@@ -6,7 +6,8 @@
 //
 // Usage: npm run dev, then
 //   npm run shots                     → docs/screens/m06/
-//   npm run shots -- --out=dir --only=online,shelf --os=mac --sizes=default
+//   npm run shots -- --out=dir --only=online,shelf --os=mac --sizes=default --scheme=dark
+// (--scheme sets the system's light or dark appearance, for the old look)
 // Uses the installed Google Chrome (no Playwright browser download).
 import { mkdirSync, readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
@@ -18,6 +19,7 @@ const only = arg('only', '').split(',').filter(Boolean)
 const oses = arg('os', 'mac,win').split(',')
 const SIZES = { default: [552, 780], min: [300, 360] }
 const sizes = arg('sizes', 'default,min').split(',')
+const scheme = arg('scheme', 'light')
 mkdirSync(out, { recursive: true })
 
 // The scenarios, as the scenario index and the overlap check list them
@@ -74,7 +76,7 @@ for (const [name, query, act, own] of cases) {
   for (const os of oses) {
     for (const size of own ? ['default'] : sizes) {
       const [width, height] = own ?? SIZES[size]
-      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
+      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: scheme })
       const errors = []
       page.on('pageerror', (e) => errors.push(e.message))
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
