@@ -181,16 +181,6 @@ try {
     await until('the system flipped it', async () => (await invoke('plugin:autostart|is_enabled')) === !was)
     await click(checkbox('Open at login'))
   })
-  for (const [label, value] of [
-    ['Dark', 'dark'],
-    ['Light', 'light'],
-    ['System', 'system'],
-  ]) {
-    await check(`Appearance: ${label}`, async () => {
-      await click(radio(label))
-      await until(`the core's appearance is ${value}`, async () => (await me()).appearance === value)
-    })
-  }
   await check('Install updates automatically', async () => {
     const was = (await me()).autoUpdate
     await click(checkbox('Install updates automatically'))
@@ -248,14 +238,14 @@ try {
   // ---- Shelf -----------------------------------------------------------------
   await check('Shelf: add a private item', async () => {
     await click(button('Shelf'))
-    await typeInto(field('Name (optional)'), 'E2E key')
+    // Mission 06: the black bar (no name field); the lock is Private
     await typeInto(`//textarea[@aria-label="Text to keep"]`, 'e2e-secret-123')
-    await click(checkbox('Private'))
-    await click(`//button[normalize-space(.)="Add to Shelf"]`)
-    await until('the core keeps it, private', async () => (await snap()).shelf.some((i) => i.name === 'E2E key' && i.private))
+    await click(button('Private'))
+    await click(button('Add'))
+    await until('the core keeps it, private', async () => (await snap()).shelf.some((i) => i.private))
   })
   await check('Shelf: Reveal', async () => {
-    await click(button('Reveal E2E key'))
+    await click(button('Reveal this private item'))
     await until('its text shows', async () => (await pageText()).includes('e2e-secret-123'))
   })
   await check('Shelf: Copy', async () => {
@@ -264,11 +254,11 @@ try {
     await until('the window answered', async () => /Copied|clipboard/i.test(await pageText()))
   })
   await check('Shelf: Remove, then Undo', async () => {
-    await click(button('Remove E2E key'))
+    await click(button('Remove this private item'))
     await click(`//button[normalize-space(.)="Remove"]`)
-    await until('the core removed it', async () => !(await snap()).shelf.some((i) => i.name === 'E2E key'))
+    await until('the core removed it', async () => !(await snap()).shelf.some((i) => i.private))
     await click(button('Undo'))
-    await until('the core has it back', async () => (await snap()).shelf.some((i) => i.name === 'E2E key'))
+    await until('the core has it back', async () => (await snap()).shelf.some((i) => i.private))
   })
   await check('Shelf: Clear Shelf', async () => {
     await click(button('Clear Shelf…'))
@@ -289,11 +279,11 @@ try {
 const notCovered = [
   ['Received files: Change…', 'opens the system folder picker'],
   ['Received files: Open', 'opens the file manager; nothing in the core changes'],
-  ['Drop zone, Add files, Add folder', 'open the system file picker (dropping is the core’s describe/send, covered by the core tests)'],
-  ['Clipboard panel (Send clipboard, sync, pause, Recently received)', 'needs a paired computer'],
-  ['Device tiles and the "+" beside them', 'shown only with two or more paired computers'],
+  ['The send card: drop area, +, Files, Folder', 'open the system file picker (dropping is the core’s describe/send, covered by the core tests)'],
+  ['The send card’s Clipboard, and the Clipboard place (Send clipboard, sync, pause, Recently received)', 'need a paired computer'],
+  ['Your devices: the tiles (where files go) and Add', 'shown with a paired computer'],
   ['Paired device controls (Rename, Remove, Files from, Share the Shelf, Disconnect)', 'need a paired computer'],
-  ['Shelf: Share with …', 'needs a paired computer'],
+  ['Appearance', 'hidden while the look is cream only (Mission 06); its stored value is kept'],
   ['Allow pairing again', 'shown only after three wrong codes'],
   ['Fix it (Windows firewall)', 'shown only when a firewall rule blocks SeamDrop'],
   ['Restart SeamDrop to update', 'needs a newer build on the feed, and restarts the app'],

@@ -70,6 +70,12 @@
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
 }
+.devicesKeys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: auto;
+}
 .devicesTitle {
   font-size: var(--text-lg);
   font-weight: var(--weight-bold);
@@ -213,7 +219,8 @@ button.tile[data-on]:focus-visible {
 /* Three or more, or a short window: compact tiles (icon beside the words) */
 .tiles[data-many] {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
 }
 .tiles[data-many] .tile,
 .tiles[data-many] .addTile {
@@ -428,4 +435,65 @@ button.tile[data-on]:focus-visible {
   .navPill[data-on] {
     padding: 0 18px;
   }
+}
+
+/* ---- Short windows (700 px and under): the frame gives the stage room --- */
+@media (max-height: 700px) {
+  .topBar {
+    min-height: 36px;
+  }
+  .round {
+    width: 36px;
+    height: 36px;
+  }
+  .devices {
+    gap: var(--space-2);
+  }
+  /* The tiles say it ("Not reachable"); the longer line waits for room */
+  .devicesNote {
+    display: none;
+  }
+  .nav {
+    --nav-size: 44px;
+    gap: 4px;
+    padding: 4px;
+  }
+  .navPill[data-on] {
+    padding: 0 18px;
+  }
+  /* One line a tile: icon, name, dot; the state's words in the tooltip */
+  .tiles[data-many] .tile {
+    padding: 6px 10px 6px 6px;
+  }
+  .tiles[data-many] .tileIcon {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-tile-sm);
+  }
+  .tiles[data-many] .tileIcon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .tiles[data-many] .tileText {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  .tiles[data-many] .tileWords {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+/* Three or more devices: Add is a pill beside the title, not a tile */
+.addPill {
+  composes: pill;
+}
+.addPill svg {
+  width: 14px;
+  height: 14px;
 }

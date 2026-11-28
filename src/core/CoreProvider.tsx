@@ -10,7 +10,7 @@ import { PortalContext } from '../engine/context'
 import type { Live } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
 import { useThemeEffect } from '../engine/theme'
-import type { Action, QueuedItem } from '../engine/types'
+import type { Action, Panel, QueuedItem } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
 import { names } from '../engine/words'
@@ -73,6 +73,17 @@ const failWords: Partial<Record<Action['type'], string>> = {
 const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e))
 const WORKING_OUT = etaWords({ kind: 'working_out' })
 
+const PANELS: readonly Panel[] = ['settings', 'connect', 'doctor', 'clipboard', 'shelf', 'add', 'details', 'help']
+
+/** Dev preview only (`?mock=…&panel=shelf`): open a place from a link, so
+    every screen has an address to click (Mission 06 §4). Never in the app. */
+function previewPanel(): { panel?: Panel } {
+  if (!import.meta.env.DEV) return {}
+  const q = new URLSearchParams(location.search)
+  const panel = q.get('panel') as Panel | null
+  return q.get('mock') && panel && PANELS.includes(panel) ? { panel } : {}
+}
+
 function systemTheme(): 'light' | 'dark' {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
@@ -88,7 +99,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   const [ui, setUi] = useState<CoreUi>(() => {
     // The app follows the system appearance; the dev panel can override it for this session
     const base = defaultUi()
-    return { ...base, dev: { ...base.dev, ...loadDev(), theme: systemTheme() } }
+    return { ...base, ...previewPanel(), dev: { ...base.dev, ...loadDev(), theme: systemTheme() } }
   })
   const [mountedAt] = useState(() => Date.now())
   // The arrival moment, per transfer: a near-instant one still shows the

@@ -34,13 +34,23 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  /* A wide window keeps one calm column in the middle */
+  width: 100%;
+  max-width: 680px;
   min-height: 0;
+  margin-inline: auto;
   padding: 0 var(--window-pad) var(--space-3);
 }
 .macBar,
 .winBar {
   position: relative;
   z-index: 1;
+}
+
+@media (max-height: 700px) {
+  .body {
+    gap: 10px;
+  }
 }
 
 /* ---- The soft light behind a screen (Mission 06 §1): two static,

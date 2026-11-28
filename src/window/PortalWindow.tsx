@@ -223,6 +223,8 @@ function Devices({ peers }: { peers: Peer[] }) {
   const syncing = peers.filter((p) => p.clip?.mine)
   const away = peers.filter((p) => p.status === 'unreachable')
   const several = peers.length > 1
+  // Three or more: compact tiles, and Add beside the title
+  const many = peers.length > 2
   const toggle = (id: string) => {
     const on = world.target.includes(id)
     const next = on ? world.target.filter((t) => t !== id) : [...world.target, id]
@@ -242,9 +244,17 @@ function Devices({ peers }: { peers: Peer[] }) {
             locked={world.sessions.some((x) => x.phase === 'transfer' || x.phase === 'offer')}
           />
         )}
-        {syncing.length > 0 && <SyncPill peers={peers} syncing={syncing} />}
+        <span className={s.devicesKeys}>
+          {syncing.length > 0 && <SyncPill peers={peers} syncing={syncing} />}
+          {many && (
+            <button type="button" className={s.addPill} aria-label="Pair another computer" title="Pair another computer" onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
+              <PlusIcon weight="bold" aria-hidden />
+              Add
+            </button>
+          )}
+        </span>
       </div>
-      <div className={s.tiles} data-many={peers.length > 2 ? '' : undefined} role={several ? 'group' : undefined} aria-label={several ? 'Where files and the clipboard go' : undefined}>
+      <div className={s.tiles} data-many={many ? '' : undefined} role={several ? 'group' : undefined} aria-label={several ? 'Where files and the clipboard go' : undefined}>
         {peers.map((p) => {
           const on = world.target.includes(p.id) || !several
           const { words, ok } = stateOf(world, p)
@@ -258,7 +268,7 @@ function Devices({ peers }: { peers: Peer[] }) {
                 <span className={s.tileName}>{p.name}</span>
                 <span className={s.tileState} data-ok={ok ? '' : undefined} data-status={p.status}>
                   <span className={s.dot} aria-hidden />
-                  {words}
+                  <span className={s.tileWords}>{words}</span>
                 </span>
               </span>
             </>
@@ -283,10 +293,12 @@ function Devices({ peers }: { peers: Peer[] }) {
             </div>
           )
         })}
-        <button type="button" className={s.addTile} aria-label="Pair another computer" title="Pair another computer" onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
-          <PlusIcon weight="bold" aria-hidden />
-          <span>Add</span>
-        </button>
+        {!many && (
+          <button type="button" className={s.addTile} aria-label="Pair another computer" title="Pair another computer" onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
+            <PlusIcon weight="bold" aria-hidden />
+            <span>Add</span>
+          </button>
+        )}
       </div>
       {away.length > 0 && (
         <p className={s.devicesNote}>

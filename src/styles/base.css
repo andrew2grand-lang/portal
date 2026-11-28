@@ -1,4 +1,6 @@
-@import '@fontsource-variable/mona-sans/wdth.css';
+/* Inter, bundled with the app, is the face (Mission 06): until
+   @fontsource-variable/inter is installed (one approval), --font-sans
+   falls back to the system face. Never a request to Google Fonts. */
 @import '@fontsource-variable/geist-mono/wght.css';
 @import './tokens.css';
 
@@ -88,10 +90,31 @@ ol {
   scrollbar-color: var(--hairline-strong) transparent;
 }
 
+/* Reduced motion (the OS, or the dev panel): no press scale, no pulse, no
+   looping CSS animation. The travelling light and the orb stop themselves. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
   }
+  button:active,
+  button:active * {
+    transform: none !important;
+    scale: none !important;
+  }
+}
+:root[data-reduced-motion] *,
+:root[data-reduced-motion] *::before,
+:root[data-reduced-motion] *::after {
+  transition-duration: 1ms !important;
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+}
+:root[data-reduced-motion] button:active,
+:root[data-reduced-motion] button:active * {
+  transform: none !important;
+  scale: none !important;
 }

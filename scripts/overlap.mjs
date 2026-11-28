@@ -180,8 +180,8 @@ const CASES = [
   ['shelf-private', 'online', async (p) => {
     await pick(p, 'Shelf')
     await p.waitForTimeout(400)
-    // The box's input lies over its label here, so press the box itself
-    await p.getByRole('checkbox', { name: 'Private' }).click({ force: true })
+    // Mission 06: the lock in the black bar is Private
+    await p.getByRole('button', { name: 'Private' }).click()
     await p.getByRole('textbox', { name: 'Text to keep' }).fill('hunter2 is the password')
   }],
   ['shelf-revealed', 'online&shelf=1', async (p) => {

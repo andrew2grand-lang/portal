@@ -83,6 +83,16 @@
     min-height: calc(var(--text-sm) * var(--leading-body) * 3);
   }
 }
+/* Short windows: one line kept (a longer message takes what it needs) */
+@media (max-height: 700px) {
+  .message,
+  .foot .message {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+  }
+  .foot {
+    gap: var(--space-1);
+  }
+}
 .messageText {
   grid-area: 1 / 1;
   color: var(--text-1);

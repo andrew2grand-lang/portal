@@ -1,5 +1,20 @@
 # Progress
 
+# Mission 06: the calm look (design pass, branch `design-pass`, 2026-11-28)
+
+**Skills loaded:** `frontend-design` (visual design: the boards' tokens, layout and type), `apple-design` (motion: the press and spring back, the orb and the travelling light, reduced motion), `accessibility-review` (contrast, focus rings, names on icon-only buttons).
+
+**What changed (look only; behaviour, Rust, settings data, identity and feeds untouched):**
+- One tokens file with the boards' values (decision 312); cream only, Appearance hidden, its value kept (313). The old look is the tag `look-seamdrop-0.5`; `docs/design/THEMES.md` says how to bring it back, and how to add a dark token set.
+- The frame: the Ithmo lockup and a round Settings at the top, "Your devices" as tiles, the floating nav (Send · Clipboard · Shelf) at the bottom (314–315).
+- Home's black send card (316); the transfer ring with the orb, the stats strip (317); the offer (318); Done (319); pairing's code boxes (320); the Shelf (321); Clipboard, Settings, Help (322). Every other state (searching, nearby, connecting, offline, paused, stopped, failed, several transfers, mini mode, the accept window) restyled in the same language.
+- Every button presses and springs back; focus rings; reduced motion respected; no animated blur (323).
+- The receiving light runs clockwise, with a test for both directions (324).
+
+**Left for Mission 07:** Recent on Home (no recent-transfers list exists); Pause on the transfer screen (no user pause in the core); Inter installed (one approval, 311); the Picture chooser in Settings (pictures aren't shown now); the Shelf's name field and sharing, removed properly; the Windows title bar's old mark and name; the nav circles' icon contrast (326, one line); and the mission's own list (icons, rename, builds, releases…).
+
+**Proof:** screenshots in `docs/screens/m06/` (`npm run shots`), the UI tests and the layout check, run here.
+
 # 0.5.0-beta.2: the Settings hotfix (2026-11-24)
 
 **Why:** in beta.1 Settings did nothing in the real app (decision 300). **Fixed, and guarded:**

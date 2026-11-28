@@ -11,6 +11,11 @@
   min-height: 200px;
   margin-inline: calc(var(--window-pad) * -1);
 }
+@media (max-height: 700px) {
+  .shell {
+    min-height: 172px;
+  }
+}
 
 .core {
   position: relative;
@@ -568,7 +573,7 @@
     width: 1px;
     height: 1px;
     overflow: hidden;
-    clip-path: inset(50%);
+    clip: rect(0 0 0 0);
     white-space: nowrap;
   }
   .dropTitle {
@@ -708,12 +713,11 @@
 .xferName {
   max-width: 100%;
   margin-top: 6px;
-  overflow: hidden;
   font-size: var(--text-lg);
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-heading);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .xferWho {
   color: var(--text-2);
@@ -818,12 +822,11 @@
 }
 .stats dd {
   margin: 0;
-  overflow: hidden;
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
 }
 
 /* The several-transfers rows keep a thin bar */
@@ -1448,6 +1451,15 @@
 }
 
 
+/* Least room (a notice above many tiles in a short window): the drop area
+   goes; the whole window still takes drops, and the + and Files · Folder ·
+   Clipboard stay */
+@container idle (max-height: 220px) {
+  .drop {
+    display: none;
+  }
+}
+
 /* Sends that didn't start */
 .sendErrors {
   display: flex;
@@ -1973,7 +1985,7 @@
 }
 .shelfTitle {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
   margin: 0;
@@ -1985,12 +1997,12 @@
   flex: none;
   width: 14px;
   height: 14px;
+  margin-top: 3px;
 }
+/* Never cut off (Mission 04 §1.5): a long line wraps */
 .shelfLine {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .shelfLine[data-secret],
 .shelfBody[data-secret] {
@@ -1998,11 +2010,9 @@
 }
 .shelfBody {
   margin: 0;
-  overflow: hidden;
   color: var(--text-2);
   font-size: var(--text-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .shelfRow .clipMeta {
   margin: 0;
@@ -2281,15 +2291,20 @@
     height: 40px;
   }
 }
+@media (max-height: 700px) {
+  .offerKicker {
+    display: none;
+  }
+}
 @media (max-height: 640px) {
   .offerFrom {
-    width: 110px;
-    height: 96px;
+    width: 96px;
+    height: 84px;
   }
   .offerTile,
   .ping {
-    width: 76px;
-    height: 76px;
+    width: 72px;
+    height: 72px;
     border-radius: var(--radius-card-lg);
   }
   .offerTile svg {
