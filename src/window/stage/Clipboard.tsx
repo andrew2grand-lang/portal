@@ -78,39 +78,42 @@ export function ClipboardView() {
   const paused = c.paused !== undefined
   const files = c.last?.files
   return (
-    <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })}>
+    <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })} closeKey={false}>
       <Head title="Clipboard" sub={syncStatus(paired, paused, c.paused)} />
       <ClipNoticeCard />
-      <div className={s.sendClip}>
-        <Key size="lg" variant="ink" icon={<ArrowsLeftRightIcon />} disabled={!to.length} onClick={() => dispatch({ type: 'sendClipboard', ids: to.map((p) => p.id) })}>
-          Send clipboard
-        </Key>
-        {key && <span className={s.sendClipKey}>{key}</span>}
+      {/* The black card: Send clipboard, its shortcut, and where it goes (Mission 06 §3.8) */}
+      <div className={s.clipCard} data-on-ink="">
+        <div className={s.sendClip}>
+          <Key size="lg" icon={<ArrowsLeftRightIcon />} disabled={!to.length} onClick={() => dispatch({ type: 'sendClipboard', ids: to.map((p) => p.id) })}>
+            Send clipboard
+          </Key>
+          {key && <span className={s.sendClipKey}>{key}</span>}
+        </div>
+        {/* Where Send clipboard goes, before it goes (review 05): the ticked computers, not only the synced one */}
+        {to.length > 0 && <p className={s.clipTo}>To {to.length > 2 ? `${to.length} computers: ` : ''}{names(to.map((p) => p.name))}.</p>}
+        {!to.length && (
+          <p className={s.clipTo}>
+            {paired.length > 1
+              ? 'Choose a connected computer to send to.'
+              : paired[0]
+                ? `${paired[0].name} isn’t connected.`
+                : 'Pair a computer to send to.'}
+          </p>
+        )}
+        {/* Files copied in Finder or Explorer: a real button (Mission 05 §3.1) */}
+        {files && files.length > 0 && to.length > 0 && (
+          <Key size="sm" icon={<FilesIcon />} onClick={() => dispatch({ type: 'sendPaths', paths: files })}>
+            Send {files.length === 1 ? '1 file' : `${files.length} files`} to {to.length > 2 ? `${to.length} computers` : names(to.map((p) => p.name))}
+          </Key>
+        )}
       </div>
-      {/* Where Send clipboard goes, before it goes (review 05): the ticked computers, not only the synced one */}
-      {to.length > 0 && <p className={s.aside}>To {to.length > 2 ? `${to.length} computers: ` : ''}{names(to.map((p) => p.name))}.</p>}
-      {/* Files copied in Finder or Explorer: a real button (Mission 05 §3.1) */}
-      {files && files.length > 0 && to.length > 0 && (
-        <Key icon={<FilesIcon />} onClick={() => dispatch({ type: 'sendPaths', paths: files })}>
-          Send {files.length === 1 ? '1 file' : `${files.length} files`} to {to.length > 2 ? `${to.length} computers` : names(to.map((p) => p.name))}
-        </Key>
-      )}
-      {!to.length && (
-        <p className={s.aside}>
-          {paired.length > 1
-            ? 'Tick a connected computer to send to.'
-            : paired[0]
-              ? `${paired[0].name} isn’t connected.`
-              : 'Pair a computer to send to.'}
-        </p>
-      )}
       {c.shortcutError && (
         <p className={s.clipResult} data-tone="warn">
           The shortcut isn’t working. Change it in Settings.
         </p>
       )}
       {paired.length > 0 && (
-        <Section title="Automatic sync">
+        <Section title="Automatic sync" rows>
           {paired.map((p) => (
             <div key={p.id} className={s.syncRow}>
               <Checkbox checked={!!p.clip?.mine} onChange={(on) => dispatch({ type: 'setClipSync', id: p.id, on })}>
@@ -156,7 +159,7 @@ function Received() {
   const items = world.clipboard?.items ?? []
   if (!items.length) return null
   return (
-    <Section title="Recently received">
+    <Section title="Recently received" rows>
       <ul className={s.clips} aria-label="Recently received">
         {items.map((item) => (
           <li key={item.id} className={s.clip}>
@@ -179,11 +182,6 @@ function Received() {
               </p>
             </div>
             <div className={s.clipKeys}>
-              {item.copyable && (
-                <Key size="sm" onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
-                  Copy
-                </Key>
-              )}
               {item.copyable && item.kind === 'image' && (
                 <Key size="sm" icon={<DownloadSimpleIcon />} onClick={() => dispatch({ type: 'saveClipImage', id: item.id })}>
                   Save as file
@@ -192,6 +190,11 @@ function Received() {
               {item.copyable && item.kind !== 'image' && (
                 <Key size="sm" onClick={() => dispatch({ type: 'shelfPutReceived', id: item.id })}>
                   Put on Shelf
+                </Key>
+              )}
+              {item.copyable && (
+                <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
+                  Copy
                 </Key>
               )}
             </div>

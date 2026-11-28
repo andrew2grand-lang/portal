@@ -7,22 +7,33 @@ export const spring = {
   ui: { type: 'spring', bounce: 0, duration: 0.42 },
   layout: { type: 'spring', bounce: 0.08, duration: 0.45 },
   press: { type: 'spring', bounce: 0, duration: 0.1 },
-  release: { type: 'spring', bounce: 0.45, duration: 0.32 },
+  release: { type: 'spring', bounce: 0.35, duration: 0.3 },
 } satisfies Record<string, Transition>
 
 export const easeOut = [0.16, 1, 0.3, 1] as const
 
-/* State-to-state "materialize": surfaces arrive with blur + rise, not a plain fade */
+/* State-to-state: surfaces rise into place. Opacity and position only:
+   never an animated blur (Mission 06 §3.9) */
 export const materialize = {
-  initial: { opacity: 0, y: 10, filter: 'blur(6px)' },
-  animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
-  exit: { opacity: 0, y: -6, filter: 'blur(4px)' },
+  initial: { opacity: 0, y: 10 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0, y: -6 },
 }
 export const fadeOnly = {
   initial: { opacity: 0 },
   animate: { opacity: 1 },
   exit: { opacity: 0 },
 }
+
+/* Edge glow: which way the light travels. Clockwise both ways (Mission 06
+   §3.10): receiving used to turn the other way (Mission 05 §1.1), which the
+   owner didn't like; it keeps its warm colours. */
+export const glowTurn = {
+  sending: '1turn',
+  receiving: '1turn',
+  working: '1turn',
+  off: '1turn',
+} as const satisfies Record<'sending' | 'receiving' | 'working' | 'off', '1turn' | '-1turn'>
 
 /* Edge glow: seconds per lap around the window */
 export const glowLap = {

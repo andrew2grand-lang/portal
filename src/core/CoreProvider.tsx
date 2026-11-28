@@ -212,9 +212,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
   }, [])
-  // Settings → Appearance: System follows the OS (and the dev panel's pick)
-  const appearance = snap?.value.me.appearance ?? 'system'
-  useThemeEffect(appearance === 'system' ? ui.dev.theme : appearance)
+  // Cream only (Mission 06): the calm look has no dark version yet, so the
+  // window is light whatever Settings → Appearance holds. The stored value
+  // stays as it was (the setting is hidden, not cleared), so it can return
+  // with a dark token set (docs/design/THEMES.md).
+  useThemeEffect('light')
 
   // The arrival moments' clock also moves when a moment's time is up
   const transfers = snap?.value.transfers

@@ -1,4 +1,4 @@
-import { Children, isValidElement, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Children, isValidElement, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { motion, useMotionValueEvent, useTransform } from 'motion/react'
 import {
@@ -20,7 +20,7 @@ import { Key } from '../../components/Key/Key'
 import { Orb } from '../../components/Orb/Orb'
 import type { OrbState } from '../../components/Orb/Orb'
 import { Spinner } from '../../components/Spinner/Spinner'
-import { formatBytes, formatSpeed, overLink } from '../../engine/format'
+import { formatBytes, formatSpeed } from '../../engine/format'
 import { useLive, usePortal } from '../../engine/context'
 import type { CheckStatus, DoctorCheck, FileItem, Link } from '../../engine/types'
 import { useSide } from '../WindowContext'
@@ -65,6 +65,8 @@ export function SendMore() {
 interface PaneProps {
   children: ReactNode
   onClose?: () => void
+  /** false: Esc still closes, but no ✕ (the nav's places: Shelf, Clipboard) */
+  closeKey?: boolean
   /** center: a short state sits in the middle of the stage, like the drop zone */
   align?: 'start' | 'center'
 }
@@ -74,7 +76,7 @@ interface PaneProps {
  * docked below it so the primary action is always in view. Centred states
  * keep their actions inside the centred group.
  */
-export function Pane({ children, onClose, align = 'start' }: PaneProps) {
+export function Pane({ children, onClose, closeKey = true, align = 'start' }: PaneProps) {
   // Esc closes a panel, like the ✕
   useEffect(() => {
     if (!onClose) return
@@ -92,14 +94,14 @@ export function Pane({ children, onClose, align = 'start' }: PaneProps) {
   const top = onClose && align === 'start' ? all.filter((c) => isValidElement(c) && c.type === Head).slice(0, 1) : []
   const body = all.filter((c) => !docked.includes(c) && !top.includes(c))
   return (
-    <div className={s.pane} data-closable={onClose ? '' : undefined} data-align={align} data-top={top.length ? '' : undefined}>
+    <div className={s.pane} data-closable={onClose && closeKey ? '' : undefined} data-align={align} data-top={top.length ? '' : undefined}>
       {top.length > 0 ? (
         <div className={s.paneTop}>
           {top}
-          <Key size="sm" icon={<XIcon />} aria-label="Close" title="Close (Esc)" onClick={onClose} />
+          {closeKey && <Key size="sm" icon={<XIcon />} aria-label="Close" title="Close (Esc)" onClick={onClose} />}
         </div>
       ) : (
-        onClose && <Key className={s.close} size="sm" icon={<XIcon />} aria-label="Close" title="Close (Esc)" onClick={onClose} />
+        onClose && closeKey && <Key className={s.close} size="sm" icon={<XIcon />} aria-label="Close" title="Close (Esc)" onClick={onClose} />
       )}
       <div className={s.paneBody}>
         {body}
@@ -127,7 +129,7 @@ export function StateTile({
   tone = 'neutral',
   children,
 }: {
-  tone?: 'neutral' | 'send' | 'land' | 'danger'
+  tone?: 'neutral' | 'send' | 'land' | 'danger' | 'done'
   children: ReactNode
 }) {
   return (
@@ -141,11 +143,23 @@ export function StateTile({
  * Pass actions primary-first. macOS puts the primary on the right,
  * Windows on the left; both right-align the group.
  */
-export function Actions({ children, leading }: { children: ReactNode; leading?: ReactNode }) {
+export function Actions({
+  children,
+  leading,
+  wide,
+  kind,
+}: {
+  children: ReactNode
+  leading?: ReactNode
+  /** Big buttons that share the width (a screen's one decision) */
+  wide?: boolean
+  /** answer: the ✕ and ✓ of an offer, in a pill (board 03) */
+  kind?: 'answer'
+}) {
   const side = useSide()
   const keys = Children.toArray(children)
   return (
-    <div className={s.actions}>
+    <div className={s.actions} data-wide={wide ? '' : undefined} data-kind={kind}>
       {leading}
       <div className={s.keys}>{side === 'mac' ? keys.reverse() : keys}</div>
     </div>
@@ -174,8 +188,10 @@ function itemIcon(item: FileItem, project: boolean) {
 
 /** The small raised tile with a file or folder glyph */
 export function ItemTile({ item, project = false }: { item: FileItem; project?: boolean }) {
+  const ext = item.name.split('.').pop()?.toLowerCase()
+  const picture = item.kind !== 'folder' && !!ext && ['jpg', 'jpeg', 'png', 'heic', 'gif', 'webp'].includes(ext)
   return (
-    <span className={s.itemTile} aria-hidden>
+    <span className={s.itemTile} data-kind={picture ? 'image' : 'doc'} aria-hidden>
       {itemIcon(item, project)}
     </span>
   )
@@ -239,20 +255,24 @@ export function LiveItemList({ id, items, stack, moving }: { id: string; items: 
 
 /* ---- Transfer progress (motion values: updates without re-rendering) ------ */
 
+/** The transfer's ring (Mission 06, board 02): the gradient fills as it
+    moves, the thinking orb at its centre (its own 64 px preset, never scaled
+    up) and the percentage under it; then "382 MB of 633 MB". Still when
+    paused or waiting, and under reduced motion. */
 export function TransferProgress({
   id,
   total,
-  link,
   stalled = false,
   paused = false,
   checking = false,
-  peerName,
   orb,
+  tone = 'send',
 }: {
   /** The transfer, for its live numbers */
   id: string
   total: number
-  link: Link
+  /** How it's connected (said in the stats strip and the link chip) */
+  link?: Link
   stalled?: boolean
   /** Paused (the connection dropped): what's kept, no speed or time left */
   paused?: boolean
@@ -260,18 +280,17 @@ export function TransferProgress({
   checking?: boolean
   /** Who it's waiting for when nothing moves */
   peerName?: string
-  /** Beside the percentage while files move (still when stalled or paused) */
+  /** At the ring's centre while files move (still when stalled or paused) */
   orb?: OrbState
+  /** Sending leads with blue, receiving with orange */
+  tone?: 'send' | 'land'
 }) {
-  const { progress, rate, eta } = useLive(id)
+  const { progress } = useLive(id)
+  const gradient = useId()
   const percent = useTransform(progress, (p) => String(Math.floor(p * 100)))
   const delivered = useTransform(progress, (p) => formatBytes(p * total))
-  // Speed and time left are already calm: the core decides (Mission 04 §1.2)
-  const speed = useTransform(rate, (r) => (r > 0 ? `${formatSpeed(r)} ${overLink[link]}` : overLinkCap[link]))
   // Movement means work is happening: paused or waiting, everything is still
   const still = (paused && !checking) || stalled
-  // The gradient is fixed to the track, so the leading edge warms from blue to orange
-  const clip = useTransform(progress, (p) => `inset(0 ${((1 - p) * 100).toFixed(2)}% 0 0 round 999px)`)
 
   // Coarse value for assistive tech; the visuals update every frame
   const [announced, setAnnounced] = useState(() => Math.floor(progress.get() * 10) * 10)
@@ -283,48 +302,89 @@ export function TransferProgress({
       setAnnounced(step)
     }
   })
+  const land = tone === 'land'
 
   return (
-    <div className={s.progress}>
-      <div className={s.percentRow}>
-        <p className={s.percent} aria-hidden>
-          <motion.span>{percent}</motion.span>
-          <span className={s.percentUnit}>%</span>
-        </p>
-        {orb && !still && <Orb state={orb} />}
-        {orb && still && (
-          <span className={s.stillMark} aria-hidden>
-            {paused ? <PauseIcon weight="fill" /> : <HourglassMediumIcon weight="regular" />}
-          </span>
-        )}
-      </div>
+    <div className={s.progress} data-tone={tone}>
       <div
-        className={s.bar}
+        className={s.ring}
         role="progressbar"
         aria-label="Transfer progress"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={announced}
       >
-        <motion.span className={s.fill} style={{ clipPath: clip }} />
-      </div>
-      <div className={s.meta}>
-        <span>
-          <motion.span>{delivered}</motion.span> of {formatBytes(total)}
+        <svg className={s.ringArt} viewBox="0 0 220 220" aria-hidden>
+          <defs>
+            <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor={land ? 'var(--ring-to)' : 'var(--ring-from)'} />
+              <stop offset="0.55" stopColor="var(--ring-mid)" />
+              <stop offset="1" stopColor={land ? 'var(--ring-from)' : 'var(--ring-to)'} />
+            </linearGradient>
+          </defs>
+          <circle className={s.ringTrack} cx="110" cy="110" r="100" />
+          <motion.circle className={s.ringArc} cx="110" cy="110" r="100" stroke={`url(#${gradient})`} style={{ pathLength: progress }} />
+        </svg>
+        <span className={s.ringCore} aria-hidden />
+        <span className={s.ringMiddle}>
+          {orb && !still && <Orb state={orb} size={64} tone={tone} />}
+          {orb && still && (
+            <span className={s.stillMark} aria-hidden>
+              {paused ? <PauseIcon weight="fill" /> : <HourglassMediumIcon weight="regular" />}
+            </span>
+          )}
+          <span className={s.percent} aria-hidden>
+            <motion.span>{percent}</motion.span>
+            <span className={s.percentUnit}>%</span>
+          </span>
         </span>
-        {paused ? (
-          <span className={s.eta}>{checking ? 'Checking…' : 'Paused'}</span>
-        ) : stalled ? (
-          // Nothing has moved for 2 s: no speed (never a number draining away)
-          <span className={s.eta}>{peerName ? `Waiting for ${peerName}…` : 'Waiting…'}</span>
-        ) : (
-          <>
-            <motion.span>{speed}</motion.span>
-            <motion.span className={s.eta}>{eta}</motion.span>
-          </>
-        )}
       </div>
+      <p className={s.bytes}>
+        <motion.span>{delivered}</motion.span> of {formatBytes(total)}
+      </p>
     </div>
+  )
+}
+
+/** The black strip under the ring: Time left · Speed · Up next, today's
+    values (Mission 06 §3.3) */
+export function TransferStats({
+  id,
+  peer,
+  paused = false,
+  checking = false,
+  stalled = false,
+  link,
+}: {
+  id: string
+  /** The device at the other end: what's next for it */
+  peer: string
+  paused?: boolean
+  checking?: boolean
+  stalled?: boolean
+  link?: Link
+}) {
+  const { world } = usePortal()
+  const { rate, eta } = useLive(id)
+  // Speed and time left are already calm: the core decides (Mission 04 §1.2)
+  const speed = useTransform(rate, (r) => (r > 0 ? formatSpeed(r) : '—'))
+  const next = world.next.filter((n) => n.peer === peer).reduce((n, x) => n + x.names.length, 0)
+  const upNext = next ? (next === 1 ? '1 item' : `${next} items`) : 'Nothing'
+  return (
+    <dl className={s.stats} data-on-ink="">
+      <div>
+        <dt>Time left</dt>
+        <dd>{paused ? (checking ? 'Checking…' : 'Paused') : stalled ? '—' : <motion.span>{eta}</motion.span>}</dd>
+      </div>
+      <div>
+        <dt>Speed</dt>
+        <dd title={link ? overLinkCap[link] : undefined}>{paused ? '—' : stalled ? 'Waiting…' : <motion.span>{speed}</motion.span>}</dd>
+      </div>
+      <div>
+        <dt>Up next</dt>
+        <dd>{upNext}</dd>
+      </div>
+    </dl>
   )
 }
 
@@ -398,21 +458,39 @@ export function DoctorList({ checks }: { checks: DoctorCheck[] }) {
   )
 }
 
-/** The six-digit pairing code, grouped 3 + 3 */
+/** Six code boxes in two groups of three, split by a thin dash (Mission 06,
+    board 04). `caret` marks the box being typed into. */
+export function CodeBoxes({ digits, caret = -1 }: { digits: string; caret?: number }) {
+  const box = (i: number) => (
+    <span key={i} className={s.codeBox} data-active={i === caret ? '' : undefined}>
+      {digits[i] ?? ''}
+      {i === caret && <span className={s.caret} />}
+    </span>
+  )
+  return (
+    <span className={s.codeBoxes} aria-hidden>
+      {[0, 1, 2].map(box)}
+      <span className={s.codeDash} />
+      {[3, 4, 5].map(box)}
+    </span>
+  )
+}
+
+/** The six-digit pairing code, shown: the same boxes, filled */
 export function PairCode({ code, dim }: { code: string; dim?: boolean }) {
   const digits = code.replace(/\D/g, '')
   return (
     <p className={s.code} data-dim={dim ? '' : undefined} aria-label={`Code ${digits.split('').join(' ')}`}>
-      <span>{digits.slice(0, 3)}</span>
-      <span>{digits.slice(3)}</span>
+      <CodeBoxes digits={digits} />
     </p>
   )
 }
 
-/** A titled group inside a panel (settings) */
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+/** A titled group inside a panel: a white card (Settings), or a title over
+    white rows (Clipboard) */
+export function Section({ title, children, rows = false }: { title: string; children: ReactNode; rows?: boolean }) {
   return (
-    <section className={s.section}>
+    <section className={s.section} data-rows={rows ? '' : undefined}>
       <h3 className={s.sectionTitle}>{title}</h3>
       {children}
     </section>

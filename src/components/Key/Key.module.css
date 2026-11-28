@@ -1,19 +1,23 @@
-/* Keycap. Geometry comes from --h / --px / --r; colour from the --key-*
-   tokens in tokens.css, swapped per variant and tone below. */
+/* A button in the calm look (Mission 06): a flat pill. Geometry comes from
+   --h / --px / --r; colour from the --key-* tokens in tokens.css, swapped
+   per variant below. Pressed: 0.97 and a slightly darker fill for about
+   100 ms, then it springs back (the scale is Key.tsx's, so reduced motion
+   drops it). The layers (glow, drop, base) stay for richer keys later; in
+   this look they're empty. */
 .key {
-  --h: 40px;
-  --px: 16px;
-  --r: var(--radius-key);
-  --travel: 2px;
-  --fs: var(--text-sm);
-  --icon: 16px;
+  --h: 44px;
+  --px: 18px;
+  --r: var(--radius-pill);
+  --travel: 0px;
+  --fs: var(--text-base);
+  --icon: 18px;
 
   position: relative;
   display: inline-flex;
   flex: none;
-  height: calc(var(--h) + var(--travel));
+  height: var(--h);
   margin: 0;
-  padding: 0 0 var(--travel);
+  padding: 0;
   border: 0;
   border-radius: var(--r);
   background: none;
@@ -24,15 +28,16 @@
 }
 
 .key[data-size='sm'] {
-  --h: 32px;
-  --px: 12px;
-  --r: var(--radius-key-sm);
-  --icon: 15px;
+  --h: 36px;
+  --px: 14px;
+  --fs: var(--text-sm);
+  --icon: 16px;
 }
 .key[data-size='lg'] {
-  --h: 44px;
-  --px: 20px;
-  --fs: var(--text-base);
+  --h: 56px;
+  --px: 24px;
+  --fs: var(--text-md);
+  --icon: 18px;
 }
 .key[data-icon-only] {
   --px: 0px;
@@ -43,30 +48,21 @@
 .drop,
 .base {
   position: absolute;
-  inset: var(--travel) 0 0;
+  inset: 0;
   border-radius: var(--r);
   pointer-events: none;
 }
-
 .glow {
   z-index: -4;
-  inset: 35% 8% -8px;
-  background: var(--key-glow, transparent);
-  filter: blur(12px);
   opacity: 0;
-  transition: opacity var(--dur-glow) var(--ease-out);
 }
-
 .drop {
   z-index: -3;
   box-shadow: var(--key-drop);
 }
-
 .base {
   z-index: -2;
   background: var(--key-skirt);
-  box-shadow: var(--key-skirt-edge);
-  transition: background-color var(--dur-glow) var(--ease-out);
 }
 
 .cap {
@@ -82,7 +78,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
   width: 100%;
   height: 100%;
   padding: 0 var(--px);
@@ -92,26 +88,16 @@
   color: var(--key-text);
   font-size: var(--fs);
   font-weight: var(--weight-semibold);
-  font-stretch: 104%;
   letter-spacing: -0.006em;
   line-height: 1;
   white-space: nowrap;
   transition:
-    color var(--dur-slow) var(--ease-out),
-    translate var(--dur-base) var(--ease-out),
-    filter var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out),
+    background-color var(--dur-press) var(--ease-out),
     box-shadow var(--dur-base) var(--ease-out);
 }
-
-/* Backlight layer: fades in so a key "turns on" rather than snapping */
 .face::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--key-lit-face, transparent);
-  opacity: 0;
-  transition: opacity var(--dur-glow) var(--ease-out);
+  content: none;
 }
 
 .icon,
@@ -125,20 +111,15 @@
 }
 
 .led {
-  position: absolute;
-  top: 5px;
-  right: 6px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--key-led, transparent);
-  box-shadow: 0 0 6px 1px var(--key-led, transparent);
-  opacity: 0;
-  transition: opacity var(--dur-glow) var(--ease-out);
+  display: none;
 }
 
 .key:hover .face {
   filter: var(--key-hover);
+}
+/* The darker fill while pressed */
+.key:active:not(:disabled) .face {
+  background: var(--key-face-pressed);
 }
 
 .key:focus-visible {
@@ -149,60 +130,36 @@
 }
 
 /* ---- Variants ---------------------------------------------------------- */
+/* Black: the main action of a row */
 .key[data-variant='ink'] {
   --key-face: var(--key-ink-face);
-  --key-skirt: var(--key-ink-skirt);
+  --key-face-pressed: var(--key-ink-face-pressed);
   --key-bevel: var(--key-ink-bevel);
-  --key-drop: var(--key-ink-drop);
   --key-text: var(--key-ink-text);
 }
 
-/* Removes things everywhere (Clear Shelf): the plain cap, its words in red */
+/* Removes things everywhere (Clear Shelf): the light pill, its words in red */
 .key[data-variant='danger'] {
   --key-text: var(--text-danger);
 }
 
-.key[data-tone='blue'] {
-  --key-lit-face: var(--key-lit-face-blue);
-  --key-glow: var(--key-lit-glow-blue);
-  --key-led: var(--key-led-blue);
-  --key-lit-text: var(--key-lit-text-blue);
-}
-.key[data-tone='orange'] {
-  --key-lit-face: var(--key-lit-face-orange);
-  --key-glow: var(--key-lit-glow-orange);
-  --key-led: var(--key-led-orange);
-  --key-lit-text: var(--key-lit-text-orange);
-}
-.key[data-tone='dual'] {
-  --key-lit-face: var(--key-lit-face-dual);
-  --key-glow: var(--key-lit-glow-dual);
-  --key-led: var(--key-led-blue);
-  --key-lit-text: var(--key-lit-text-dual);
+/* Selected: black, its words light */
+.key[data-variant='lit'] {
+  --key-face: var(--key-lit-face-blue);
+  --key-face-pressed: var(--key-ink-face-pressed);
+  --key-bevel: none;
+  --key-text: var(--key-lit-text-blue);
 }
 
-/* A selected key latches: it stays seated lower than its neighbours */
-.key[data-variant='lit'] .face {
-  color: var(--key-lit-text);
-  translate: 0 1.5px;
+/* On a black card (Clipboard, the send card): a dark pill */
+:global([data-on-ink]) .key[data-variant='plain'] {
+  --key-face: var(--key-on-ink-face);
+  --key-face-pressed: var(--key-on-ink-face-pressed);
+  --key-bevel: none;
+  --key-text: var(--key-on-ink-text);
 }
-.key[data-variant='lit'] .drop {
-  box-shadow: var(--key-drop-latched, var(--key-drop));
-}
-.key[data-variant='lit'] .face::before,
-.key[data-variant='lit'] .glow,
-.key[data-variant='lit'] .led {
-  opacity: 1;
-}
-/* The skirt picks up the backlight, like light leaking from under a cap */
-.key[data-variant='lit'] .base {
-  background: color-mix(in srgb, var(--key-skirt) 72%, var(--key-led));
-}
-.key[data-variant='lit'][data-tone='dual'] .led {
-  background: linear-gradient(90deg, var(--key-led-blue), var(--key-led-orange));
-  box-shadow:
-    -2px 0 6px var(--key-led-blue),
-    2px 0 6px var(--key-led-orange);
+:global([data-on-ink]) .key:focus-visible .face {
+  box-shadow: var(--focus-ring-on-ink);
 }
 
 /* ---- Disabled ------------------------------------------------------------ */
@@ -211,8 +168,10 @@
 }
 .key:disabled .face {
   color: var(--text-3);
-  filter: saturate(0.4);
+  filter: none;
 }
-.key:disabled .drop {
-  opacity: 0.4;
+.key[data-variant='ink']:disabled .face,
+.key[data-variant='lit']:disabled .face {
+  background: var(--surface-sunken);
+  color: var(--text-3);
 }

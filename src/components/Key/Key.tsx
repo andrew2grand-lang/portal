@@ -9,7 +9,7 @@ export type KeyTone = 'blue' | 'orange' | 'dual'
 export type KeySize = 'sm' | 'md' | 'lg'
 
 export interface KeyProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
-  /** plain: neutral cap. ink: high-contrast primary. lit: softly backlit (selected, or a signature action). danger: a plain cap in red, for what removes things everywhere (Clear Shelf) */
+  /** plain: the light pill. ink: black, a row's main action. lit: selected (black). danger: the light pill in red, for what removes things everywhere (Clear Shelf) */
   variant?: KeyVariant
   /** Backlight colour when lit: blue = sending end, orange = receiving end, dual = both */
   tone?: KeyTone
@@ -29,9 +29,11 @@ export interface KeyProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
     cap   travels down onto the base when pressed
       face  bevelled top surface, label + icon + LED
 */
+/* Pressed: 0.97 at once, then a spring back (Mission 06 §3.9). Motion
+   drops the scale under reduced motion; the darker fill is CSS. */
 const capVariants: Variants = {
-  rest: { y: 0, transition: spring.release },
-  pressed: { y: 2, transition: spring.press },
+  rest: { scale: 1, transition: spring.release },
+  pressed: { scale: 0.97, transition: spring.press },
 }
 const dropVariants: Variants = {
   rest: { opacity: 1, transition: spring.release },

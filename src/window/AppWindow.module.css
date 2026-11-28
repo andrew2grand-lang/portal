@@ -28,12 +28,113 @@
 }
 
 .body {
+  position: relative;
+  z-index: 1;
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
   min-height: 0;
-  padding: var(--space-2) var(--window-pad) var(--space-5);
+  padding: 0 var(--window-pad) var(--space-3);
+}
+.macBar,
+.winBar {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- The soft light behind a screen (Mission 06 §1): two static,
+        pre-blurred blobs and, on a transfer or an offer, the inset edge
+        light. Never animated, never in the layout, never in the way. ---- */
+.ground {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.ground > span {
+  position: absolute;
+  display: none;
+  border-radius: 50%;
+}
+.ground::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+/* Home: blue from the left, orange from the right, behind the send card */
+.window[data-ground='home'] .ground > span {
+  display: block;
+  width: 380px;
+  height: 380px;
+}
+.window[data-ground='home'] .ground > :first-child {
+  left: -150px;
+  top: 220px;
+  background: var(--blob-blue);
+}
+.window[data-ground='home'] .ground > :last-child {
+  right: -150px;
+  top: 340px;
+  background: var(--blob-orange);
+}
+/* Sending: blue in the top corner, orange in the bottom one, and the edge */
+.window[data-ground='send'] .ground > span,
+.window[data-ground='land'] .ground > span {
+  display: block;
+  width: 440px;
+  height: 440px;
+}
+.window[data-ground='send'] .ground > :first-child {
+  left: -130px;
+  top: -140px;
+  background: var(--blob-blue-strong);
+}
+.window[data-ground='send'] .ground > :last-child {
+  right: -170px;
+  bottom: -160px;
+  background: var(--blob-orange-strong);
+}
+.window[data-ground='send'] .ground::after {
+  box-shadow: var(--edge-send);
+}
+/* Receiving: the same screen, led by orange */
+.window[data-ground='land'] .ground > :first-child {
+  left: -60px;
+  top: -230px;
+  width: 520px;
+  height: 520px;
+  background: var(--blob-orange-top);
+}
+.window[data-ground='land'] .ground > :last-child {
+  right: -180px;
+  bottom: -160px;
+  background: var(--blob-violet);
+}
+.window[data-ground='land'] .ground::after,
+.window[data-ground='offer'] .ground::after {
+  box-shadow: var(--edge-land);
+}
+/* An offer: warm from the top, violet low on the left */
+.window[data-ground='offer'] .ground > span {
+  display: block;
+}
+.window[data-ground='offer'] .ground > :first-child {
+  left: -50px;
+  top: -250px;
+  width: 520px;
+  height: 520px;
+  background: var(--blob-orange-top);
+}
+.window[data-ground='offer'] .ground > :last-child {
+  left: -180px;
+  bottom: -150px;
+  width: 420px;
+  height: 420px;
+  background: var(--blob-violet);
 }
 
 /* ---- macOS ---------------------------------------------------------------- */
@@ -86,6 +187,7 @@
 
 /* ---- Windows -------------------------------------------------------------- */
 .winBar {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;

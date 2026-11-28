@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { CheckCircleIcon, CopyIcon, DownloadSimpleIcon, EnvelopeSimpleIcon, ListBulletsIcon, WarningIcon } from '@phosphor-icons/react'
 import { Checkbox } from '../components/Checkbox/Checkbox'
@@ -12,13 +13,13 @@ import { names } from '../engine/words'
 import st from './stage/Stage.module.css'
 import s from './Details.module.css'
 
-/** The bottom of the window: a small Details button, and the one fixed place
-    where clipboard messages show and fade (Mission 04 §1.5, §4.1). The row
-    keeps its height, so a message never moves anything. */
 /** Where Details remembers whether to show the technical part */
 const TECH_KEY = 'seamdrop.details.technical'
 
-export function Foot() {
+/** The bottom of the window: the one fixed place where clipboard messages
+    show and fade (Mission 04 §1.5, §4.1; it keeps its height, so a message
+    never moves anything), then Details and the floating nav (Mission 06). */
+export function Foot({ children }: { children?: ReactNode }) {
   const { world, dispatch } = usePortal()
   const reduced = useReducedMotionPref()
   const open = world.panel === 'details'
@@ -26,15 +27,6 @@ export function Foot() {
   const { to } = targets(world)
   return (
     <div className={s.foot}>
-      <button
-        type="button"
-        className={s.toggle}
-        aria-pressed={open}
-        onClick={() => dispatch({ type: 'openPanel', panel: open ? null : 'details' })}
-      >
-        <ListBulletsIcon className={s.toggleIcon} />
-        <span className={s.toggleLabel}>Details</span>
-      </button>
       <div className={s.message} role="status" aria-live="polite">
         <AnimatePresence initial={false}>
           {last && (
@@ -59,7 +51,7 @@ export function Foot() {
                   </button>
                 </>
               )}
-              {/* "…paste it into the Shelf's text box": the Shelf is an icon up top, so one press opens it */}
+              {/* "…paste it into the Shelf's text box": one press opens it */}
               {!last.files && /\bShelf\b/.test(last.text) && world.panel !== 'shelf' && (
                 <>
                   {' · '}
@@ -71,6 +63,20 @@ export function Foot() {
             </motion.div>
           )}
         </AnimatePresence>
+      </div>
+      <div className={s.dock}>
+        <button
+          type="button"
+          className={s.toggle}
+          aria-pressed={open}
+          aria-label="Details"
+          title="Details: what happened"
+          onClick={() => dispatch({ type: 'openPanel', panel: open ? null : 'details' })}
+        >
+          <ListBulletsIcon className={s.toggleIcon} aria-hidden />
+          <span className={s.toggleLabel}>Details</span>
+        </button>
+        {children}
       </div>
     </div>
   )

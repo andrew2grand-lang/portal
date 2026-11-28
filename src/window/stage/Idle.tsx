@@ -1,5 +1,5 @@
 import { formatBytes, plural } from '../../engine/format'
-import { ArrowUpRightIcon, CodeBlockIcon, FilePlusIcon, FilesIcon, FolderPlusIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowUpRightIcon, ClipboardIcon, CodeBlockIcon, FileIcon, FilePlusIcon, FolderPlusIcon, FolderSimpleIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
@@ -8,56 +8,93 @@ import { names } from '../../engine/words'
 import { Actions, Head, ItemTile, Pane, StateTile } from './parts'
 import { SendErrors } from './Clipboard'
 import { targets } from './where'
-import { dropLine, sendListTitle } from '../../engine/views'
+import { linkLabel } from '../../engine/format'
+import { sendListTitle } from '../../engine/views'
 import s from './Stage.module.css'
 
-/** Idle: the whole stage is the drop zone; files collect, then Send. One
-    job (Mission 05 §3, §6): files and folders. The icon, "Drop files here",
-    Add files · Add folder; where they go is the ticked strip above. */
+/** Home (Mission 06, board 01): the black send card. Who it's sending to
+    and the yellow +, the drop area with its rings and glowing icon, then
+    Files · Folder · Clipboard. The whole window still takes drops. */
 export function IdleView() {
   const { world, dispatch } = usePortal()
   const project = world.mode === 'project'
   if (project) return <ComingSoonView />
   if (world.queue.length > 0) return <QueueView />
-  const { to, away } = targets(world)
+  const { to, away, busy } = targets(world)
+  const ticked = [...to, ...busy, ...away]
   // Only when it prevents a mistake: nothing ticked can take them
-  const why = !to.length ? (away.length ? `${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected.` : 'Tick where they go above.') : null
+  const why = !to.length ? (away.length ? `${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected.` : 'Choose where they go above.') : null
+  // Who gets them now; if nobody can, who's chosen (the line below says why)
+  const shown = to.length ? to : ticked
+  const who = shown.length > 3 ? `${shown.length} computers` : shown.length ? names(shown.map((p) => p.name)) : 'No computer chosen'
+  // Over what, when everything it goes to is connected the same way (beta.2)
+  const links = new Set(to.map((p) => p.link))
+  const [only] = [...links]
+  const over = to.length && links.size === 1 && only && only !== 'other' ? ` over ${linkLabel[only]}` : ''
 
   return (
     <div className={s.idle}>
-      <button
-        type="button"
-        className={s.drop}
-        data-over={world.dragOver ? '' : undefined}
-        onClick={() => dispatch({ type: 'pickFiles' })}
-      >
-        <span className={s.dropMark} aria-hidden>
-          <span className={s.rings}>
-            <span />
-            <span />
-            <span />
+      <div className={s.sendCard} data-on-ink="">
+        <div className={s.sendHead}>
+          <div className={s.sendWho}>
+            <p className={s.sendLabel}>Sending{over} to</p>
+            <p className={s.sendTo}>{who}</p>
+          </div>
+          <button type="button" className={s.plus} aria-label="Choose files" title="Choose files" onClick={() => dispatch({ type: 'pickFiles' })}>
+            <PlusIcon weight="bold" aria-hidden />
+          </button>
+        </div>
+        <button
+          type="button"
+          className={s.drop}
+          data-over={world.dragOver ? '' : undefined}
+          onClick={() => dispatch({ type: 'pickFiles' })}
+        >
+          <span className={s.dropMark} aria-hidden>
+            <span className={s.rings}>
+              <span />
+              <span />
+              <span />
+            </span>
+            <span className={s.dropTile}>
+              <FileIcon />
+            </span>
           </span>
-          <span className={s.dropTile}>
-            <FilesIcon weight="light" />
+          <span className={s.dropTitle}>Drop files or folders</span>
+          {/* Why nothing ticked can take them (beta.2) */}
+          <span className={s.dropSub} data-why={why ? '' : undefined}>
+            {why}
           </span>
-        </span>
-        <span className={s.dropTitle}>Drop files or folders</span>
-        {/* Where they go, in one line; or why nothing ticked can take them (beta.2) */}
-        <span className={s.dropSub} data-why={why ? '' : undefined}>
-          {why ?? dropLine(to)}
-        </span>
-      </button>
-      <div className={s.idleFoot}>
-        <SendErrors />
-        <div className={s.idleKeys}>
-          <Key size="sm" icon={<FilePlusIcon />} onClick={() => dispatch({ type: 'pickFiles' })}>
-            Add files
-          </Key>
-          <Key size="sm" icon={<FolderPlusIcon />} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
-            Add folder
-          </Key>
+        </button>
+        <div className={s.sendKeys}>
+          <button type="button" className={s.cardKey} aria-label="Add files" onClick={() => dispatch({ type: 'pickFiles' })}>
+            <span className={s.cardKeyIcon} aria-hidden>
+              <FileIcon />
+            </span>
+            <span className={s.cardKeyLabel}>Files</span>
+          </button>
+          <button type="button" className={s.cardKey} aria-label="Add folder" onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
+            <span className={s.cardKeyIcon} aria-hidden>
+              <FolderSimpleIcon />
+            </span>
+            <span className={s.cardKeyLabel}>Folder</span>
+          </button>
+          <button
+            type="button"
+            className={s.cardKey}
+            aria-label="Send clipboard"
+            title={to.length ? `Send what’s on the clipboard to ${names(to.map((p) => p.name))}` : 'No connected computer to send it to'}
+            disabled={!to.length}
+            onClick={() => dispatch({ type: 'sendClipboard', ids: to.map((p) => p.id) })}
+          >
+            <span className={s.cardKeyIcon} aria-hidden>
+              <ClipboardIcon />
+            </span>
+            <span className={s.cardKeyLabel}>Clipboard</span>
+          </button>
         </div>
       </div>
+      <SendErrors />
     </div>
   )
 }

@@ -6,8 +6,8 @@
   width: 1em;
   height: 1em;
   border-radius: 50%;
-  background: var(--pic, var(--ink-3));
-  color: #fff;
+  background: var(--pic, var(--surface-icon));
+  color: var(--text-on-ink);
   overflow: hidden;
   vertical-align: middle;
 }

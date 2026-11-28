@@ -19,21 +19,24 @@
   height: 96px;
   padding: 0;
   border: 0;
-  border-radius: 28px;
-  background: var(--surface-tile);
-  box-shadow:
-    0 1px 0 rgb(255 255 255 / 0.6) inset,
-    0 8px 24px rgb(20 26 40 / 0.12);
-  color: var(--text-1);
+  border-radius: var(--radius-send-card);
+  background: var(--surface-ink);
+  box-shadow: var(--shadow-glow);
+  color: var(--accent);
   cursor: pointer;
+  transition: transform var(--dur-press) var(--ease-out);
 }
 .drop > svg:not(.ring) {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
+  filter: var(--accent-icon-glow);
+}
+.drop:active {
+  transform: scale(var(--press-scale));
 }
 .drop:focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring);
+  box-shadow: var(--shadow-glow), var(--focus-ring);
 }
 .drop[data-over] {
   transform: scale(1.04);
@@ -57,7 +60,7 @@
   stroke: var(--progress-track);
 }
 .arc {
-  stroke: var(--send);
+  stroke: var(--ring-from);
   stroke-linecap: round;
 }
 .drop[data-paused] .arc {
@@ -72,6 +75,14 @@
 .target {
   display: inline-grid;
   place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-tile);
+  background: var(--surface-card);
+}
+.target svg {
+  width: 20px;
+  height: 20px;
 }
 .target [data-picture] {
   width: 30px;

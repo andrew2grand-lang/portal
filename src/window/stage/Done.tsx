@@ -67,12 +67,13 @@ export function DoneInView({ session }: { session: Session }) {
   const what = deliveredWhat(p)
   return (
     <Pane>
-      <StateTile tone="land">
+      {/* The big yellow tick on black, a short glow (Mission 06 §3.5) */}
+      <StateTile tone="done">
         <CheckIcon weight="bold" />
       </StateTile>
       <Head
-        title={`Received ${p.items.length === 1 ? `‘${what}’` : what} from ${from.name}`}
-        sub={`${doneTiming(p.totalBytes, r?.keptBytes ?? 0, r ? session.elapsed : undefined, 'arrived')} · saved in ${where}${r ? ' · every file checked' : ''}`}
+        title={`Received from ${from.name}`}
+        sub={`${p.items.length === 1 ? `‘${what}’` : what} · ${doneTiming(p.totalBytes, r?.keptBytes ?? 0, r ? session.elapsed : undefined, 'arrived')} · saved in ${where}${r ? ' · every file checked' : ''}`}
       />
       <ItemList items={p.items} dim />
       <Notes result={r} />
@@ -104,10 +105,10 @@ export function DoneOutView({ session }: { session: Session }) {
   const what = deliveredWhat(p)
   return (
     <Pane>
-      <StateTile tone="send">
+      <StateTile tone="done">
         <CheckIcon weight="bold" />
       </StateTile>
-      <Head title={`Sent ${p.items.length === 1 ? `‘${what}’` : what} to ${peer.name}`} sub={`${doneTiming(p.totalBytes, r?.keptBytes ?? 0, session.elapsed, 'sent')} ${how}${where}`} />
+      <Head title={`Sent to ${peer.name}`} sub={`${p.items.length === 1 ? `‘${what}’` : what} · ${doneTiming(p.totalBytes, r?.keptBytes ?? 0, session.elapsed, 'sent')} ${how}${where}`} />
       <ItemList items={p.items} dim />
       <Notes result={r} />
       <Actions>

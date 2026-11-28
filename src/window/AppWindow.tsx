@@ -14,13 +14,16 @@ interface AppWindowProps {
   glow?: ReactNode
   /** A real OS window (Tauri): the OS draws the frame, the HTML chrome turns live */
   native?: boolean
-  /** A small control in the title bar (settings) */
+  /** A small control in the title bar */
   accessory?: ReactNode
+  /** The soft light behind this screen (Mission 06): static layers, never
+      in the way of a click */
+  ground?: string
   children: ReactNode
 }
 
 /** One app window with OS-native chrome. Same brand, each OS's conventions. */
-export function AppWindow({ side, glow, native = false, accessory, children }: AppWindowProps) {
+export function AppWindow({ side, glow, native = false, accessory, ground = 'plain', children }: AppWindowProps) {
   const { world } = usePortal()
   return (
     <section
@@ -30,7 +33,11 @@ export function AppWindow({ side, glow, native = false, accessory, children }: A
       aria-label={native ? APP_NAME : `${APP_NAME} on ${world.me.name}`}
     >
       {glow}
-      <div className={s.window}>
+      <div className={s.window} data-ground={ground}>
+        <span className={s.ground} aria-hidden>
+          <span />
+          <span />
+        </span>
         {side === 'mac' ? (
           <MacTitlebar native={native} accessory={accessory} />
         ) : (

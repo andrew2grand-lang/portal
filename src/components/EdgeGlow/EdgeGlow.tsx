@@ -2,12 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { animate, motion, useMotionValue, useReducedMotionConfig, useSpring, useTransform } from 'motion/react'
 import type { Link } from '../../engine/types'
 import type { GlowMode } from '../../engine/views'
-import { glowLap } from '../../styles/motion'
+import { glowLap, glowTurn } from '../../styles/motion'
 import s from './EdgeGlow.module.css'
 
 interface EdgeGlowProps {
   /** sending: light travels clockwise around the edge. receiving: the same
-      light, warm, turning the other way. working: a slow orbit while the
+      light in warm colours, also clockwise. working: a slow orbit while the
       receiver converts a project. Paused is `off`: still. */
   mode: GlowMode
   /** Lap speed follows the link: the cable is visibly faster */
@@ -30,10 +30,8 @@ const FADE_MS = 800
  * gradient painted once on a square layer, turned by a Web Animations API
  * `transform` animation and masked to the ring, so it keeps going when
  * JavaScript is busy. Lap changes ease the playback rate (no jump).
- * Receiving turns the same way a sender's light would arrive: the other
- * way round, in the warm landing colours (Mission 05 §1.1: the old progress
- * fill crawled a degree at a time on a big transfer; the bar in the window
- * already shows progress).
+ * Receiving runs clockwise like sending, in the warm landing colours
+ * (Mission 06 §3.10; Mission 05 had turned it the other way).
  */
 export function EdgeGlow({ mode, link, arrival }: EdgeGlowProps) {
   // The OS setting, or the dev panel's (via MotionConfig)
@@ -63,7 +61,8 @@ export function EdgeGlow({ mode, link, arrival }: EdgeGlowProps) {
   // (Chromium: "no visible change", "invalid compositing state").
   const orbiting = !reduced && paint !== 'off'
   const running = !reduced && mode !== 'off'
-  const turn = paint === 'receiving' ? '-1turn' : '1turn'
+  // Clockwise, sending or receiving (Mission 06 §3.10)
+  const turn = glowTurn[paint]
   const lap = paint === 'working' ? glowLap.working : glowLap[link]
   const anims = useRef<Animation[]>([])
   const rateNow = useRef(BASE_LAP / lap)

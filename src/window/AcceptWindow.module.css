@@ -1,12 +1,40 @@
-/* The compact accept window: the stage plate on the window ground, with a
+/* The compact accept window (Mission 06, board 03): the offer on the cream,
+   warm light from the top and violet low on the left, the edge lit; a
    quiet line above (more waiting) and below (the keys) */
 .accept {
+  --window-pad: var(--space-5);
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   height: 100dvh;
-  padding: var(--space-4);
+  overflow: hidden;
+  padding: var(--space-4) var(--window-pad);
   background: var(--window-ground);
+  box-shadow: var(--edge-land);
+}
+.accept::before,
+.accept::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.accept::before {
+  left: -50px;
+  top: -250px;
+  width: 520px;
+  height: 520px;
+  background: var(--blob-orange-top);
+}
+.accept::after {
+  left: -180px;
+  bottom: -150px;
+  width: 420px;
+  height: 420px;
+  background: var(--blob-violet);
 }
 .accept > div {
   flex: 1;

@@ -10,7 +10,7 @@ import { restartLabel } from '../../engine/updates'
 import { nearbyRows } from '../../engine/views'
 import { DeviceIcon } from '../PortalWindow'
 import s from './Stage.module.css'
-import { Actions, Countdown, DoctorList, Head, PairCode, Pane, StateTile, Waiting } from './parts'
+import { Actions, CodeBoxes, Countdown, DoctorList, Head, PairCode, Pane, StateTile, Waiting } from './parts'
 
 /** How long the search runs before the doctor's suggestions appear (brief §6.1) */
 const SUGGEST_AFTER_MS = 10_000
@@ -279,6 +279,9 @@ export function PairingView() {
     }
     return (
       <Pane align="center">
+        <StateTile>
+          <DeviceIcon device={peer} />
+        </StateTile>
         <Head
           title={`Type this code on ${peer.name}`}
           sub={
@@ -320,6 +323,7 @@ export function PairingView() {
   return (
     <TypeCode
       key={p.triesLeft}
+      peer={peer}
       name={peer.name}
       wrong={p.step === 'wrong'}
       checking={p.step === 'checking'}
@@ -330,8 +334,12 @@ export function PairingView() {
   )
 }
 
-/** The asker: six digits, typed as shown */
+/** The asker (Mission 06, board 04): the device, "Type the code shown on…",
+    six boxes and Pair. One real input lies over the boxes, so typing and
+    pasting work as before; the boxes show what it holds. No on-screen
+    numpad on a computer. */
 function TypeCode({
+  peer,
   name,
   wrong,
   checking,
@@ -339,6 +347,7 @@ function TypeCode({
   expiresAt,
   cancel,
 }: {
+  peer: Peer
   name: string
   wrong: boolean
   checking: boolean
@@ -348,31 +357,39 @@ function TypeCode({
 }) {
   const { dispatch } = usePortal()
   const [typed, setTyped] = useState('')
+  const [focused, setFocused] = useState(false)
   const digits = typed.replace(/\D/g, '')
   const ready = digits.length === 6 && !checking
   const submit = () => ready && dispatch({ type: 'pairCode', code: digits })
   return (
     <Pane align="center">
-      <Head title={`Type the code shown on ${name}`} sub={`On ${name}, press Show code, then type its six digits here.`} />
-      <input
-        className={s.codeInput}
-        aria-label={`Code shown on ${name}`}
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        autoFocus
-        maxLength={7}
-        placeholder="___ ___"
-        value={typed}
-        disabled={checking}
-        aria-invalid={wrong || undefined}
-        onChange={(e) => setTyped(e.target.value.replace(/[^\d ]/g, ''))}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            submit()
-          }
-        }}
-      />
+      <StateTile>
+        <DeviceIcon device={peer} />
+      </StateTile>
+      <Head title={name} sub={`Type the code shown on ${name}`} />
+      <span className={s.codeEntry} data-invalid={wrong && !checking ? '' : undefined} data-disabled={checking ? '' : undefined}>
+        <input
+          className={s.codeInput}
+          aria-label={`Code shown on ${name}`}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          autoFocus
+          maxLength={7}
+          value={typed}
+          disabled={checking}
+          aria-invalid={wrong || undefined}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onChange={(e) => setTyped(e.target.value.replace(/[^\d ]/g, ''))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              submit()
+            }
+          }}
+        />
+        <CodeBoxes digits={digits} caret={focused && !checking && digits.length < 6 ? digits.length : -1} />
+      </span>
       {wrong && !checking && (
         <p className={s.codeError} role="alert">
           That’s not it. Check the 6 digits on {name}: it’s the same code. {triesLeft === 1 ? '1 try left' : `${triesLeft} tries left`}, then you’ll
@@ -380,7 +397,7 @@ function TypeCode({
         </p>
       )}
       {checking ? <Waiting>Checking…</Waiting> : <Countdown at={expiresAt}>{(left) => `The code works for ${left} more.`}</Countdown>}
-      <Actions>
+      <Actions wide>
         <Key variant="ink" disabled={!ready} onClick={submit}>
           Pair
         </Key>

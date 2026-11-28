@@ -1,3 +1,4 @@
+import { CheckIcon, XIcon } from '@phosphor-icons/react'
 import { Checkbox } from '../../components/Checkbox/Checkbox'
 import { Key } from '../../components/Key/Key'
 import { formatBytes, plural } from '../../engine/format'
@@ -8,12 +9,17 @@ import { useSide } from '../WindowContext'
 import s from './Stage.module.css'
 import { Actions, Head, ItemList, Pane, Waiting } from './parts'
 import { shortFolder } from './where'
+import { DeviceIcon } from '../PortalWindow'
 
+/** "3 files · 18 MB", "1 item · 611 MB" */
 function summary(p: Payload) {
-  return `${plural(p.items.length, 'item')}, ${formatBytes(p.totalBytes)}.`
+  const folders = p.items.some((i) => i.kind === 'folder')
+  const what = folders ? plural(p.items.length, 'item') : plural(p.items.length, 'file')
+  return `${what} · ${formatBytes(p.totalBytes)}`
 }
 
-/** Receiver: someone wants to send. Says where the files will go. */
+/** Receiver: someone wants to send (Mission 06, board 03). Who, with soft
+    pulsing rings; what; where it goes; ✕ and ✓. */
 export function OfferInView({ session }: { session: Session }) {
   const side = useSide()
   const { world, dispatch } = usePortal()
@@ -23,20 +29,37 @@ export function OfferInView({ session }: { session: Session }) {
   const folder = shortFolder(session.saveTo ?? world.settings.receiveDir, side)
   return (
     <Pane>
-      <Head title={`${sender.name} wants to send`} sub={summary(p)} />
+      <div className={s.offer}>
+        <p className={s.offerKicker}>Incoming</p>
+        <span className={s.offerFrom} aria-hidden>
+          <span className={s.ping} />
+          <span className={s.ping} />
+          <span className={s.offerTile}>
+            <DeviceIcon device={sender} />
+          </span>
+        </span>
+        <h2 className={s.offerName}>{sender.name}</h2>
+        <p className={s.offerWhat}>
+          wants to send you <strong>{summary(p)}</strong>
+        </p>
+      </div>
       <ItemList items={p.items} />
-      {folder && <p className={s.aside}>Saved in {folder} if you accept.</p>}
-      <Checkbox
-        checked={sender.incoming === 'always'}
-        onChange={(value) => dispatch({ type: 'setPeerIncoming', id: sender.id, value: value ? 'always' : 'ask' })}
-      >
-        Always accept from {sender.name}
-      </Checkbox>
-      <Actions>
-        <Key variant="ink" onClick={() => dispatch({ type: 'accept', id: session.id })}>
-          Accept
-        </Key>
-        <Key onClick={() => dispatch({ type: 'decline', id: session.id })}>Decline</Key>
+      {folder && <p className={s.offerWhere}>Saves to {folder}</p>}
+      <span className={s.offerAlways}>
+        <Checkbox
+          checked={sender.incoming === 'always'}
+          onChange={(value) => dispatch({ type: 'setPeerIncoming', id: sender.id, value: value ? 'always' : 'ask' })}
+        >
+          Always accept from {sender.name}
+        </Checkbox>
+      </span>
+      <Actions kind="answer">
+        <button type="button" className={s.answerKey} data-accept="" aria-label="Accept" title="Accept" onClick={() => dispatch({ type: 'accept', id: session.id })}>
+          <CheckIcon weight="bold" aria-hidden />
+        </button>
+        <button type="button" className={s.answerKey} aria-label="Decline" title="Decline" onClick={() => dispatch({ type: 'decline', id: session.id })}>
+          <XIcon weight="bold" aria-hidden />
+        </button>
       </Actions>
     </Pane>
   )

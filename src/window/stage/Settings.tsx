@@ -6,7 +6,7 @@ import { Choice } from '../../components/Choice/Choice'
 import { Key } from '../../components/Key/Key'
 import { TextField } from '../../components/TextField/TextField'
 import { usePortal } from '../../engine/context'
-import type { Appearance, ClipboardInfo, Incoming, Peer, UpdateInfo } from '../../engine/types'
+import type { ClipboardInfo, Incoming, Peer, UpdateInfo } from '../../engine/types'
 import { names } from '../../engine/words'
 import { DeviceIcon } from '../PortalWindow'
 import { acceleratorFrom, shortcutLabel } from '../../engine/shortcut'
@@ -39,16 +39,8 @@ export function SettingsView() {
         <Checkbox checked={st.openAtLogin} onChange={(value) => dispatch({ type: 'setOpenAtLogin', value })}>
           Open at login
         </Checkbox>
-        <div className={s.incoming}>
-          <p className={s.incomingLabel}>Appearance</p>
-          <Choice
-            id="appearance"
-            label="Appearance"
-            value={world.appearance}
-            options={appearanceOptions}
-            onChange={(value) => dispatch({ type: 'setAppearance', value })}
-          />
-        </div>
+        {/* Appearance is hidden while the look is cream only (Mission 06): its
+            stored value is kept, so it can come back with a dark token set */}
       </Section>
 
       <Section title="Paired devices">
@@ -261,12 +253,6 @@ function NameField({ saved }: { saved: string }) {
 }
 
 /* Mission 04 §1.7: the menu bar / tray has the same switch */
-const appearanceOptions: { value: Appearance; label: string }[] = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-]
-
 const incomingOptions: { value: Incoming; label: string }[] = [
   { value: 'ask', label: 'Ask every time' },
   { value: 'always', label: 'Always accept' },
