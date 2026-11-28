@@ -1,6 +1,6 @@
-/* Inter, bundled with the app, is the face (Mission 06): until
-   @fontsource-variable/inter is installed (one approval), --font-sans
-   falls back to the system face. Never a request to Google Fonts. */
+/* Inter, bundled with the app, is the face (Mission 06): served from the
+   app itself, never a request to Google Fonts */
+@import '@fontsource-variable/inter/wght.css';
 @import '@fontsource-variable/geist-mono/wght.css';
 @import './tokens.css';
 
