@@ -5,9 +5,9 @@ About 35–40 minutes, most important first. You need all three computers: **thi
 The logs are in `~/Library/Logs/com.ithmo.desktop/ithmo.log` on a Mac and `%LOCALAPPDATA%\com.ithmo.desktop\logs\ithmo.log` on Windows.
 
 **Install and clean up (8 min)**
-1. **PC:** follow "Hand installs" under Needs the owner in `docs/PROGRESS.md` (install Ithmo, More info → Run anyway, uninstall SeamDrop). You should see Ithmo open with the small black mark and "Ithmo" in the title bar, and Ithmo in the Start menu with the black icon. Send a screenshot of the window and of the Start menu entry.
+1. **PC:** follow "Hand installs" under Needs the owner in `docs/PROGRESS.md` (install Ithmo, More info → Run anyway, uninstall SeamDrop). You should see Ithmo open with the **ithmo logo** (the mark and "ithmo" with a small star over the i) at the top left, and **Ithmo** (capital I) in the Start menu with the black icon. Say whether the star looks like a star or a dot on this screen. Send a screenshot of the window and of the Start menu entry.
 2. **MacBook Air:** install it the same way (the xattr line, then delete SeamDrop). You should see the black Ithmo icon in the Dock, the mark in the menu bar, and macOS asking about the local network (press Allow). Send a screenshot of the menu bar icon.
-3. **This Mac:** Ithmo is already installed in `~/Applications`. Open it. You should see the same window and menu bar icon.
+3. **This Mac:** Ithmo is already installed in `~/Applications`. Open it. You should see the same logo centred at the top and the menu bar icon. Then look at `docs/screens/m07/titlebar/` and say which title bar you want: the full logo (`lockup-…`) or the mark alone (`mark-…`).
 
 **Pairing (5 min)**
 4. **PC:** in the list of nearby computers, press **Pair** beside this Mac; on this Mac press **Show code**; type the six digits on the PC. You should see "Paired with" on both. Then on both, **Settings → Devices**: the other computer's card says Incoming files **Always accept** and **Shelf sharing** on. Send a screenshot of Settings → Devices on the PC.
@@ -26,7 +26,7 @@ The logs are in `~/Library/Logs/com.ithmo.desktop/ithmo.log` on a Mac and `%LOCA
 11. Start a big transfer from the PC to this Mac and quit Ithmo on the PC halfway (tray icon → right-click → Quit Ithmo). Open it again. You should see "stopped partway" with **Resume** and **Cancel**, and this Mac waiting. Press Resume; it should finish.
 
 **The device panel and the chooser (3 min)**
-12. On this Mac (two other computers paired), the top panel shows two tiles and "2 computers" with their names. Press **Change**: a card under the panel with both computers, tick boxes, Select all, Pair another computer and Done; the rest of the window dimmed. Untick one, press Done; the panel shows that one. Turn the other computer off or quit Ithmo there: its row is greyed and can't be ticked. Send a screenshot with the card open.
+12. On this Mac (two other computers paired), the top panel shows two tiles and "2 computers" with their names. Press **Change**: a card under the panel with both computers, tick boxes (Select all shows only when one isn't ticked), Pair another computer and Done; the rest of the window dimmed. Untick one, press Done; the panel shows that one. Turn the other computer off or quit Ithmo there: its row is greyed and can't be ticked. Send a screenshot with the card open.
 
 **"Send with Ithmo" from the file manager (5 min)**
 13. **This Mac:** in Finder, select three files, right-click → **Quick Actions** (or **Services**) → **Send with Ithmo**. Ithmo should come to the front with the three files in the send list and the chooser open; press Done, then **Send**. If it isn't in the menu: System Settings → Keyboard → Keyboard Shortcuts → Services → Files and Folders → tick "Send with Ithmo". Send a screenshot of the menu.
@@ -46,7 +46,7 @@ The logs are in `~/Library/Logs/com.ithmo.desktop/ithmo.log` on a Mac and `%LOCA
 19. On the PC, open **Settings** and each tab: General, Devices, Received files, Clipboard; a device's **⋯** (Rename, Disconnect, Remove); General's **About** and **Advanced**. Nothing waiting (no banners) shows inside Settings. Send a screenshot of each tab.
 
 **The smallest window (2 min)**
-20. On each computer, make the window as small as it goes (it stops at its minimum). Look at Send, Clipboard, Shelf, Settings and a transfer: nothing overlaps or is cut off. Send a screenshot of anything that is.
+20. On each computer, make the window as small as it goes (it stops at its minimum). Look at Send, Clipboard, Shelf, Settings, a transfer and a pairing request: nothing overlaps, and the buttons are always in view. Where there's more than fits, it scrolls: the words fade out above a thin line over the buttons. Send a screenshot of anything cut off without that fade.
 
 ---
 

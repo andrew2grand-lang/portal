@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { MinusIcon, SquareIcon, XIcon } from '@phosphor-icons/react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { IthmoMark } from '../components/IthmoMark/IthmoMark'
+import { TitleBrand } from '../components/TitleBrand/TitleBrand'
 
 import type { Side } from '../engine/types'
 import { APP_NAME } from '../platform'
@@ -54,11 +54,9 @@ function MacTitlebar({ native, accessory }: { native: boolean; accessory?: React
           <span data-light="zoom" />
         </span>
       )}
+      {/* The brand kit's lockup or mark (src/brand.ts), never the name set in a font */}
       <span className={s.macTitle} data-tauri-drag-region={native ? '' : undefined}>
-        <span className={s.mark} aria-hidden>
-          <IthmoMark />
-        </span>
-        {APP_NAME}
+        <TitleBrand />
       </span>
       {accessory && <span className={s.macAccessory}>{accessory}</span>}
     </header>
@@ -71,11 +69,9 @@ function WinTitlebar({ native, accessory }: { native: boolean; accessory?: React
   const drag = native ? '' : undefined
   return (
     <header className={s.winBar} data-tauri-drag-region={drag}>
+      {/* The brand kit's lockup or mark (src/brand.ts), never the name set in a font */}
       <span className={s.winIcon} data-tauri-drag-region={drag}>
-        <IthmoMark />
-      </span>
-      <span className={s.winTitle} data-tauri-drag-region={drag}>
-        {APP_NAME}
+        <TitleBrand />
       </span>
       {accessory && <span className={s.winAccessory}>{accessory}</span>}
       {native ? (

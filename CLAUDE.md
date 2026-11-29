@@ -25,6 +25,13 @@ These hold in every session, for every change.
 - **Never put any API key in the app or repo.** The updater signing key lives only in
   GitHub Actions secrets and `~/.tauri/`: never print, read or commit it.
 
+## The name and the logo
+
+- The name is **Ithmo**, capital I, wherever the system or a sentence shows it
+  (a test enforces it). The logo is the brand kit's SVG (`brand/`): never type
+  "ithmo" in a font to stand for it. The title bar's brand is `TitleBrand`; one
+  setting, `TITLEBAR_BRAND` in `src/brand.ts`, picks the lockup or the mark.
+
 ## Branches and builds
 
 - Work happens on **`main`** (the restyle was merged into it at Mission 07's first CI

@@ -77,3 +77,40 @@ describe('the old name', () => {
     }
   })
 })
+
+// Mission 07, the owner's addition: the name is "Ithmo", with a capital I,
+// everywhere the system or a sentence shows it. Lowercase "ithmo" is only
+// the logo (the kit's SVG, never typed) and ids: domains, bundle ids, the
+// service type, file and storage names.
+describe('the name', () => {
+  it('is Ithmo in the app, window and installer configs', () => {
+    const conf = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8'))
+    expect(conf.productName).toBe('Ithmo')
+    for (const f of ['src-tauri/tauri.conf.json', 'src-tauri/tauri.macos.conf.json', 'src-tauri/tauri.windows.conf.json']) {
+      for (const [, title] of readFileSync(join(root, f), 'utf8').matchAll(/"title":\s*"([^"]*)"/g)) expect(title, f).toBe('Ithmo')
+    }
+  })
+
+  it('is never "ithmo" as a word in what ships', () => {
+    // A word on its own: not part of an id like com.ithmo.desktop, ithmo.com,
+    // _ithmo._tcp, ithmo-releases, ithmo.log, ithmo:fix-firewall, ITHMO_APP_NAME
+    const word = /(^|[\s'"`>(])ithmo(?=[\s'"`<)!?;,]|\.(?!\w)|$)/
+    // Where lowercase is right: the logo described, and names only tests use
+    const allowed: [string, string][] = [
+      ['src/brand.ts', 'the mark and "ithmo" with the star'],
+      ['crates/portal-sys/src/clipboard/macos.rs', '"ithmo pasteboard test"'],
+      ['crates/portal-sys/src/windows.rs', "'ithmo test block'"],
+    ]
+    const found: string[] = []
+    for (const file of SHIPPED.flatMap(files)) {
+      readFileSync(join(root, file), 'utf8')
+        .split('\n')
+        .forEach((line, i) => {
+          if (!word.test(line)) return
+          if (allowed.some(([f, text]) => f === file && line.includes(text))) return
+          found.push(`${file}:${i + 1}: ${line.trim()}`)
+        })
+    }
+    expect(found).toEqual([])
+  })
+})

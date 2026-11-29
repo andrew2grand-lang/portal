@@ -199,6 +199,10 @@
   --titlebar-text: var(--gray-600);
   --titlebar-mark: var(--gray-900);
   --titlebar-divider: rgb(20 26 40 / 0.06);
+  /* The title bar's brand (src/brand.ts picks which): the kit's lockup, or
+     the mark alone */
+  --titlebar-lockup-height: 24px;
+  --titlebar-mark-height: 16px;
 
   /* The stage: a translucent shell, a white card one bezel inside it */
   --surface-shell: rgb(255 255 255 / 0.32);

@@ -98,10 +98,6 @@
   font-size: var(--text-meta);
   font-weight: var(--weight-medium);
 }
-.mark {
-  display: inline-flex;
-  color: var(--titlebar-mark);
-}
 
 /* ---- Windows -------------------------------------------------------------- */
 .winBar {
@@ -118,11 +114,6 @@
   color: var(--titlebar-mark);
 }
 
-.winTitle {
-  color: var(--titlebar-text);
-  font-size: var(--text-meta);
-  font-weight: var(--weight-regular);
-}
 
 .winAccessory {
   display: inline-flex;

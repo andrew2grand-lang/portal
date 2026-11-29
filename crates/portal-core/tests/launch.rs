@@ -117,6 +117,7 @@ struct Running {
     lines: mpsc::Receiver<(Instant, String)>,
     log: Vec<String>,
     online_at: Option<Instant>,
+    exited: bool,
 }
 
 impl Running {
@@ -126,6 +127,14 @@ impl Running {
                 self.online_at = Some(at);
             }
             self.log.push(line);
+        }
+        // An app that quit says so in the failure, with its exit status
+        // (Mission 07: on Windows CI one of a pair sometimes printed nothing)
+        if !self.exited
+            && let Ok(Some(status)) = self.child.try_wait()
+        {
+            self.exited = true;
+            self.log.push(format!("exited: {status}"));
         }
     }
 }
@@ -149,7 +158,7 @@ fn spawn(
         .arg(node.0.path())
         .args(["--port", &node.1.to_string(), "--udp-port", &node.2.to_string(), "--no-mdns"])
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     if matches!(v, Variant::Found | Variant::Restart) {
         cmd.args(["--announce-to", &format!("127.0.0.1:{other_udp}")]);
     } else {
@@ -163,7 +172,9 @@ fn spawn(
     }
     let mut child = cmd.spawn().expect("start examples/peer.rs");
     let out = child.stdout.take().unwrap();
+    let err = child.stderr.take().unwrap();
     let (tx, rx) = mpsc::channel();
+    let tx_err = tx.clone();
     std::thread::spawn(move || {
         for line in BufReader::new(out).lines().map_while(Result::ok) {
             if tx.send((Instant::now(), line)).is_err() {
@@ -171,7 +182,18 @@ fn spawn(
             }
         }
     });
-    Running { child, lines: rx, log: Vec::new(), online_at: None }
+    // Only errors from stderr (its tracing is noisy), so a failure says why
+    std::thread::spawn(move || {
+        for line in BufReader::new(err).lines().map_while(Result::ok) {
+            let lower = line.to_lowercase();
+            if (lower.contains("error") || lower.contains("panick"))
+                && tx_err.send((Instant::now(), format!("stderr: {line}"))).is_err()
+            {
+                return;
+            }
+        }
+    });
+    Running { child, lines: rx, log: Vec::new(), online_at: None, exited: false }
 }
 
 /// Starts the two, `offset` apart. Returns how long after both were up they

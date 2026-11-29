@@ -86,7 +86,8 @@ const cases = [
   ['update-ready', 'online&update=ready'],
   // Mission 07: History, Send with Ithmo (staged, the chooser open), the Shelf's ✕ on hover
   ['history', 'online', steps(async (p) => {
-    await p.getByText('See all', { exact: true }).click()
+    // "See all", or "History" where the card is too short for Recent's rows
+    await p.getByRole('button', { name: /^(See all|History)$/ }).first().click()
     await p.waitForTimeout(700)
   })],
   ['history-empty', 'online&history=0', steps(press('Settings'), tab('General'))],

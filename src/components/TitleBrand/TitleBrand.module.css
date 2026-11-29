@@ -1,0 +1,20 @@
+/* The kit's SVG at the title bar's size; the bar stays draggable through it */
+.brand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  pointer-events: none;
+  user-select: none;
+}
+.brand svg {
+  display: block;
+  width: auto;
+}
+.brand[data-brand='lockup'] svg {
+  height: var(--titlebar-lockup-height);
+  aspect-ratio: 6514 / 2054;
+}
+.brand[data-brand='mark'] svg {
+  height: var(--titlebar-mark-height);
+  aspect-ratio: 564 / 864;
+}
