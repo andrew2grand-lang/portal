@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=420">
+<title>Incoming files — Ithmo design reference</title>
+<!-- Design reference for Mission 06 (mobile-first board, 420 x 860). Static: no logic. -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#111}a:hover{color:#000}
+button{font-family:inherit;cursor:pointer}
+@keyframes ithmo-pulse{0%{transform:scale(0.9);opacity:0.7}100%{transform:scale(1.5);opacity:0}}
+.ith-ping{animation:ithmo-pulse 2.4s ease-out infinite}
+.ith-ping2{animation:ithmo-pulse 2.4s ease-out 1.2s infinite}
+@media (prefers-reduced-motion: reduce){.ith-ping,.ith-ping2{animation:none;opacity:0.25}}
+</style>
+<style>html{background:#D9D5CC} body{display:flex;justify-content:center;padding:24px 0}</style>
+</head>
+<body>
+<div style="width: 420px; height: 860px; box-sizing: border-box; background: #EDEAE3; font-family: Inter, system-ui, sans-serif; color: #111111; padding: 22px 20px; display: flex; flex-direction: column; gap: 20px; position: relative; overflow: hidden">
+
+  <div aria-hidden="true" style="position: absolute; width: 520px; height: 520px; left: -50px; top: -250px; border-radius: 260px; background: radial-gradient(circle, rgba(255,140,70,0.32), rgba(255,140,70,0) 65%)"></div>
+  <div aria-hidden="true" style="position: absolute; width: 420px; height: 420px; left: -180px; bottom: -150px; border-radius: 210px; background: radial-gradient(circle, rgba(176,103,232,0.22), rgba(176,103,232,0) 65%)"></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; border-radius: 28px; box-shadow: inset 0 0 0 1.5px rgba(255,140,70,0.40), inset 0 0 36px rgba(255,140,70,0.18); pointer-events: none"></div>
+
+  <div style="display: flex; align-items: center; justify-content: center; height: 44px; position: relative">
+    <div style="font-size: 15px; font-weight: 600; color: #5F5C55">Incoming</div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 12px; position: relative">
+    <div style="position: relative; width: 150px; height: 150px; display: flex; align-items: center; justify-content: center">
+      <div class="ith-ping" aria-hidden="true" style="position: absolute; width: 104px; height: 104px; border-radius: 36px; border: 2px solid rgba(255,140,70,0.55)"></div>
+      <div class="ith-ping2" aria-hidden="true" style="position: absolute; width: 104px; height: 104px; border-radius: 36px; border: 2px solid rgba(176,103,232,0.45)"></div>
+      <div style="position: relative; width: 104px; height: 104px; border-radius: 34px; background: #111; display: flex; align-items: center; justify-content: center; box-shadow: 0 16px 40px rgba(255,120,60,0.35)">
+        <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#FAF9F6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9H4z"/><path d="M2 18h20"/></svg>
+      </div>
+    </div>
+    <div style="font-size: 22px; font-weight: 700">MacBook Air</div>
+    <div style="font-size: 14px; color: #5F5C55">wants to send you <span style="color: #111; font-weight: 600">3 files · 18 MB</span></div>
+  </div>
+
+  <div style="background: rgba(250,249,246,0.85); border-radius: 26px; padding: 6px; display: flex; flex-direction: column; position: relative">
+    <div style="padding: 10px 12px; display: flex; align-items: center; gap: 12px">
+      <div style="width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, #FFD7BF, #E9D5FF); display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg></div>
+      <div style="flex: 1; font-size: 14px; font-weight: 600">IMG_4021.HEIC</div><div style="font-size: 12px; color: #5F5C55">6.1 MB</div>
+    </div>
+    <div style="padding: 10px 12px; display: flex; align-items: center; gap: 12px">
+      <div style="width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, #FFD7BF, #E9D5FF); display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg></div>
+      <div style="flex: 1; font-size: 14px; font-weight: 600">IMG_4022.HEIC</div><div style="font-size: 12px; color: #5F5C55">5.8 MB</div>
+    </div>
+    <div style="padding: 10px 12px; display: flex; align-items: center; gap: 12px">
+      <div style="width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, #DDE3FF, #E9D5FF); display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></div>
+      <div style="flex: 1; font-size: 14px; font-weight: 600">trip-plan.pdf</div><div style="font-size: 12px; color: #5F5C55">6.2 MB</div>
+    </div>
+  </div>
+
+  <div style="font-size: 13px; color: #5F5C55; text-align: center; position: relative">Saves to Downloads</div>
+
+  <div style="position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); background: rgba(220,216,207,0.9); border-radius: 44px; padding: 8px; display: flex; gap: 70px; box-shadow: 0 10px 30px rgba(255,120,60,0.18)">
+    <button aria-label="Decline" style="width: 68px; height: 68px; border-radius: 34px; border: none; background: #A7A399; display: flex; align-items: center; justify-content: center">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FAF9F6" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <button aria-label="Accept" style="width: 68px; height: 68px; border-radius: 34px; border: none; background: #111; display: flex; align-items: center; justify-content: center; box-shadow: -8px 8px 22px -6px rgba(79,107,255,0.75), 8px 10px 22px -6px rgba(255,138,76,0.75)">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F2E94E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+    </button>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>07-settings — Ithmo restyle reference</title>
+<!-- Static design reference (552 x 780, the default window). Values are exact; build with real components and tokens. -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font-family:inherit;cursor:pointer}
+.win{position:relative;width:552px;height:780px;box-sizing:border-box;overflow:hidden;font-family:Inter,system-ui,sans-serif;color:#141824;background:radial-gradient(80% 50% at 0% 0%,rgb(94 143 255/.3),transparent 64%),radial-gradient(75% 55% at 100% 100%,rgb(255 148 82/.3),transparent 64%),radial-gradient(70% 40% at 100% 0%,rgb(203 190 240/.32),transparent 70%),radial-gradient(120% 45% at 30% 110%,rgb(231 201 218/.55),transparent 72%),linear-gradient(180deg,#f8f9fc 0%,#f6f3f8 62%,#f2ecf4 100%);display:flex;flex-direction:column}
+
+.win::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.55),inset 0 1px 0 rgba(255,255,255,.9)}
+.z{position:relative;z-index:1}
+.tbar{height:38px;display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;font-size:12.5px;color:#4A5160}
+.tbar .sp{flex:1}
+.wc{width:44px;height:30px;display:flex;align-items:center;justify-content:center}
+/* keycaps */
+.key{position:relative;display:inline-flex;flex:none;border:0;background:none;padding:0 0 3px;border-radius:12px;height:43px;isolation:isolate}
+.key .base{position:absolute;inset:3px 0 0;border-radius:inherit;background:#D3D9E3;box-shadow:0 0 0 1px rgba(20,30,60,.07),0 3px 6px -1px rgba(20,30,60,.16),0 10px 18px -10px rgba(20,30,60,.24);z-index:-2}
+.key .face{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:40px;padding:0 16px;box-sizing:border-box;border-radius:inherit;background:linear-gradient(180deg,#FFFFFF 0%,#F3F5F9 100%);box-shadow:inset 0 1px 0 #fff,inset 0 -1px 0 rgba(20,30,60,.05);font-size:14px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;color:#141824}
+.key.ink .base{background:#000;box-shadow:0 0 0 1px rgba(0,0,0,.5),0 4px 8px -2px rgba(10,10,10,.3),0 12px 22px -12px rgba(10,10,10,.45)}
+.key.ink .face{background:linear-gradient(180deg,#2B3142 0%,#161A25 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(0,0,0,.3);color:#FFFFFF}
+.key.lit .glow{position:absolute;inset:40% 6% -10px;border-radius:inherit;background:linear-gradient(90deg,rgba(79,107,255,.75),rgba(255,138,76,.75));filter:blur(14px);z-index:-3}
+.key.lit .face::before{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(75% 95% at 12% 125%,rgba(79,107,255,.35),transparent 70%),radial-gradient(75% 95% at 88% 125%,rgba(255,138,76,.35),transparent 70%)}
+.key.lit .led{position:absolute;top:6px;right:7px;width:4px;height:4px;border-radius:50%;background:linear-gradient(90deg,#4F6BFF,#FF8A4C);box-shadow:-2px 0 6px #4F6BFF,2px 0 6px #FF8A4C}
+.key.lg{height:55px;border-radius:15px}.key.lg .face{height:52px;font-size:15.5px;padding:0 22px}
+.key.sm{height:34px;border-radius:10px;padding-bottom:2px}.key.sm .base{inset:2px 0 0}.key.sm .face{height:32px;font-size:13px;padding:0 12px}
+.key.icon .face{padding:0;width:40px}.key.icon{width:40px}
+.key.sm.icon,.key.sm.icon .face{width:32px}
+.key .face>*{position:relative}
+/* tiny shortcut caps */
+.cap{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;box-sizing:border-box;border-radius:6px;background:linear-gradient(180deg,#363C4D,#20242F);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 0 #000;color:#DDE2EC;font-size:11.5px;font-weight:600}
+/* segmented tray */
+.tray{display:inline-flex;gap:2px;padding:3px;border-radius:15px;background:rgba(20,30,60,.06);box-shadow:inset 0 1px 2px rgba(20,30,60,.08)}
+.seg{height:36px;padding:0 16px;border:0;background:transparent;border-radius:12px;display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600;color:#4A5160}
+.seg.on{background:linear-gradient(180deg,#FFFFFF,#F4F6FA);color:#141824;box-shadow:0 0 0 1px rgba(20,30,60,.06),0 1px 2px rgba(20,30,60,.12),0 4px 10px -4px rgba(20,30,60,.18),inset 0 1px 0 #fff}
+/* device tile */
+.tile{position:relative;width:56px;height:59px;padding-bottom:3px;box-sizing:border-box}
+.tile .base{position:absolute;inset:3px 0 0;border-radius:16px;background:#D3D9E3;box-shadow:0 0 0 1px rgba(20,30,60,.07),0 6px 14px -6px rgba(20,30,60,.25)}
+.tile .face{position:relative;height:56px;border-radius:16px;background:linear-gradient(180deg,#fff,#F2F4F8);box-shadow:inset 0 1px 0 #fff;display:flex;align-items:center;justify-content:center}
+.chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:15px;background:rgba(255,255,255,.9);box-shadow:0 0 0 1px rgba(20,30,60,.06),0 1px 2px rgba(20,30,60,.08);font-size:12.5px;font-weight:600}
+/* stage: double bezel */
+.shell{flex:1;min-height:0;margin:0 14px;padding:6px;border-radius:30px;background:rgba(255,255,255,.32);box-shadow:inset 0 0 0 1px rgba(255,255,255,.75)}
+.stage{height:100%;box-sizing:border-box;border-radius:24px;background:#FFFFFF;box-shadow:0 1px 1px rgba(20,30,60,.04),0 18px 40px -22px rgba(20,30,60,.28);padding:24px 24px 20px;display:flex;flex-direction:column;overflow:hidden}
+.h1{font-size:26px;font-weight:700;letter-spacing:-.6px;line-height:1.15;margin:0}
+.sub{font-size:14px;color:#4A5160;margin-top:6px}
+.label{font-size:12px;font-weight:600;color:#656C7B;letter-spacing:.02em}
+.row{display:flex;align-items:center;gap:12px}
+.ftile{width:36px;height:36px;border-radius:10px;background:#EEF1F6;display:flex;align-items:center;justify-content:center;flex:none}
+.muted{color:#4A5160}
+.details{height:44px;display:flex;align-items:center;gap:8px;padding:0 22px;font-size:13px;font-weight:600;color:#4A5160}
+.switch{width:40px;height:24px;border-radius:12px;background:#141824;position:relative;box-shadow:inset 0 1px 2px rgba(0,0,0,.4)}
+.switch::after{content:"";position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:10px;background:linear-gradient(180deg,#fff,#E9ECF2);box-shadow:0 1px 2px rgba(0,0,0,.3)}
+</style>
+</head><body style="margin:0">
+<div class="win">
+<div class="tbar z"><svg width="11" height="16" viewBox="0 0 564 864" aria-hidden="true"><path fill="#141824" d="M0,0H264V264A264,264 0 0 1 0,0Z M300,264A264,264 0 0 1 564,0V264Z M0,300H264A264,264 0 0 1 0,564Z M0,600A264,264 0 0 1 264,864H0Z M300,300A264,264 0 0 1 564,564V864H300Z"/></svg><span>Ithmo</span><span class="sp"></span><div class="wc"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="#4A5160"/></svg></div><div class="wc"><svg width="10" height="10" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="#4A5160"/></svg></div><div class="wc"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="#4A5160"/></svg></div></div>
+<div class="z" style="display:flex;align-items:center;padding:10px 22px 14px"><span style="font-size:28px;font-weight:700;letter-spacing:-.8px;flex:1">Settings</span><button class="key sm"><span class="base"></span><span class="face"><span>Done</span></span></button></div>
+<div class="shell z"><div class="stage" style="padding:18px 24px">
+  <div class="label">This computer</div>
+  <div class="row" style="padding:11px 0;border-bottom:1px solid rgba(20,30,60,.07)"><div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600">Name</div></div><span style="font-size:14px;font-weight:600">Office PC</span></div>
+  <div class="label" style="margin-top:18px">Desk PC</div>
+  <div class="row" style="padding:11px 0;border-bottom:1px solid rgba(20,30,60,.07)"><div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600">Incoming files</div></div><div class="tray" style="padding:2px"><button class="seg" style="height:30px;padding:0 11px;font-size:13px">Ask</button><button class="seg on" style="height:30px;padding:0 11px;font-size:13px">Always accept</button><button class="seg" style="height:30px;padding:0 11px;font-size:13px">Never</button></div></div>
+  <div class="row" style="padding:11px 0;border-bottom:1px solid rgba(20,30,60,.07)"><div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600">Clipboard sync</div></div><div class="switch"></div></div>
+  <div class="row" style="padding:11px 0;border-bottom:1px solid rgba(20,30,60,.07)"><div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600">Shelf sharing</div></div><div class="switch"></div></div>
+  <div class="label" style="margin-top:18px">Received files</div>
+  <div class="row" style="padding:11px 0;border-bottom:1px solid rgba(20,30,60,.07)"><div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600">Downloads</div><div style="font-size:12.5px;margin-top:2px" class="muted">Files arrive loose, dated when they arrive</div></div><button class="key sm"><span class="base"></span><span class="face"><span>Change…</span></span></button></div>
+  <div class="label" style="margin-top:18px">Updates</div>
+  <div class="row" style="padding:11px 0;border-bottom:1px solid rgba(20,30,60,.07)"><div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600">Get test builds</div></div><div class="switch" style="background:#D3D9E3"></div></div>
+  <div style="flex:1"></div>
+  <div style="display:flex;gap:8px"><button class="key sm"><span class="base"></span><span class="face"><span>Help</span></span></button><button class="key sm"><span class="base"></span><span class="face"><span>About</span></span></button><button class="key sm"><span class="base"></span><span class="face"><span>Advanced</span></span></button></div>
+</div></div>
+<div class="details z"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4A5160" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-5-6-5M12 19h8"/></svg>Details<span style="flex:1"></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4A5160" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div></div>
+</body></html>
