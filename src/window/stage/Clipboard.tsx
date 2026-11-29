@@ -1,9 +1,9 @@
-import { ArrowsLeftRightIcon, DownloadSimpleIcon, FilesIcon, ImageIcon, LockSimpleIcon, QuestionIcon, TextAlignLeftIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
-import { Checkbox } from '../../components/Checkbox/Checkbox'
+import { ClipboardIcon, DownloadSimpleIcon, FilesIcon, ImageIcon, LockSimpleIcon, QuestionIcon, TextAlignLeftIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
+import { Switch } from '../../components/Switch/Switch'
 import { usePortal } from '../../engine/context'
 import { noticeWords, syncStatus, syncWord } from '../../engine/clipboard'
-import { shortcutLabel } from '../../engine/shortcut'
+import { shortcutKeys, shortcutLabel } from '../../engine/shortcut'
 import { names } from '../../engine/words'
 import { useSide } from '../WindowContext'
 import { clock, targets } from './where'
@@ -64,31 +64,55 @@ export function ClipNoticeCard() {
   )
 }
 
-/** Clipboard: copy here, paste there. Send clipboard, automatic sync (the
-    only place it's switched), and what arrived lately (Mission 05 §3.1) */
+/** Clipboard (board 02): "Copy here, paste there" and how sync stands; the
+    dark panel with Send clipboard and its shortcut; automatic sync as a real
+    switch (the place it's switched, besides Settings), the pause keys; what
+    arrived lately (Mission 05 §3.1) */
 export function ClipboardView() {
   const side = useSide()
   const { world, dispatch } = usePortal()
   const c = world.clipboard
   if (!c) return null
-  const key = shortcutLabel(c.shortcut, side)
+  const keys = shortcutKeys(c.shortcut, side)
   const paired = world.peers.filter((p) => p.paired)
   const { to } = targets(world)
   const syncing = paired.some((p) => p.clip?.mine)
+  const live = paired.some((p) => p.clip?.mine && p.clip?.theirs && p.status === 'connected')
   const paused = c.paused !== undefined
   const files = c.last?.files
   return (
-    <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })}>
-      <Head title="Clipboard" sub={syncStatus(paired, paused, c.paused)} />
+    <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })} closeKey={false}>
+      <Head
+        title="Copy here, paste there"
+        sub={
+          <span className={s.syncLine}>
+            <span className={s.dot} data-on={live && !paused ? '' : undefined} aria-hidden />
+            {syncStatus(paired, paused, c.paused)}
+          </span>
+        }
+      />
       <ClipNoticeCard />
       <div className={s.sendClip}>
-        <Key size="lg" variant="ink" icon={<ArrowsLeftRightIcon />} disabled={!to.length} onClick={() => dispatch({ type: 'sendClipboard', ids: to.map((p) => p.id) })}>
+        <Key size="lg" lit icon={<ClipboardIcon />} disabled={!to.length} onClick={() => dispatch({ type: 'sendClipboard', ids: to.map((p) => p.id) })}>
           Send clipboard
         </Key>
-        {key && <span className={s.sendClipKey}>{key}</span>}
+        {keys.length > 0 && (
+          <span className={s.caps} aria-label={`Shortcut ${shortcutLabel(c.shortcut, side)}`} role="img">
+            {keys.map((k, i) => (
+              <span key={i} className={s.cap} aria-hidden>
+                {k}
+              </span>
+            ))}
+          </span>
+        )}
       </div>
-      {/* Where Send clipboard goes, before it goes (review 05): the ticked computers, not only the synced one */}
-      {to.length > 0 && <p className={s.aside}>To {to.length > 2 ? `${to.length} computers: ` : ''}{names(to.map((p) => p.name))}.</p>}
+      {/* Where Send clipboard goes, before it goes (review 05): with several, the chosen ones */}
+      {to.length > 0 && paired.length > 1 && (
+        <p className={s.aside}>
+          To {to.length > 2 ? `${to.length} computers: ` : ''}
+          {names(to.map((p) => p.name))}.
+        </p>
+      )}
       {/* Files copied in Finder or Explorer: a real button (Mission 05 §3.1) */}
       {files && files.length > 0 && to.length > 0 && (
         <Key icon={<FilesIcon />} onClick={() => dispatch({ type: 'sendPaths', paths: files })}>
@@ -97,11 +121,7 @@ export function ClipboardView() {
       )}
       {!to.length && (
         <p className={s.aside}>
-          {paired.length > 1
-            ? 'Tick a connected computer to send to.'
-            : paired[0]
-              ? `${paired[0].name} isn’t connected.`
-              : 'Pair a computer to send to.'}
+          {paired.length > 1 ? 'Tick a connected computer to send to.' : paired[0] ? `${paired[0].name} isn’t connected.` : 'Pair a computer to send to.'}
         </p>
       )}
       {c.shortcutError && (
@@ -110,37 +130,42 @@ export function ClipboardView() {
         </p>
       )}
       {paired.length > 0 && (
-        <Section title="Automatic sync">
+        <div className={s.syncRows}>
           {paired.map((p) => (
-            <div key={p.id} className={s.syncRow}>
-              <Checkbox checked={!!p.clip?.mine} onChange={(on) => dispatch({ type: 'setClipSync', id: p.id, on })}>
-                Sync with {p.name}
-              </Checkbox>
-              <span className={s.syncWord}>{syncWord(p.clip, p.name, paused)}</span>
-            </div>
+            <Switch
+              key={p.id}
+              checked={!!p.clip?.mine}
+              onChange={(on) => dispatch({ type: 'setClipSync', id: p.id, on })}
+              sub={p.clip?.mine && p.clip?.theirs && !paused ? `Copies go to ${p.name} by themselves` : syncWord(p.clip, p.name, paused)}
+            >
+              {paired.length > 1 ? `Sync with ${p.name}` : 'Automatic sync'}
+            </Switch>
           ))}
-          {syncing && (
-            <div className={s.deviceKeys}>
-              {paused ? (
-                <Key size="sm" onClick={() => dispatch({ type: 'resumeClipSync' })}>
-                  Resume
-                </Key>
-              ) : (
-                <>
-                  <Key size="sm" onClick={() => dispatch({ type: 'pauseClipSync', minutes: 60 })}>
-                    Pause 1 hour
-                  </Key>
-                  <Key size="sm" onClick={() => dispatch({ type: 'pauseClipSync' })}>
-                    Pause until restart
-                  </Key>
-                </>
-              )}
-              <Key size="sm" onClick={() => dispatch({ type: 'clipSyncOff' })}>
-                Turn off
+        </div>
+      )}
+      {syncing && (
+        <div className={s.rowKeys} data-start="">
+          {paused ? (
+            <Key size="sm" onClick={() => dispatch({ type: 'resumeClipSync' })}>
+              Resume
+            </Key>
+          ) : (
+            <>
+              <Key size="sm" onClick={() => dispatch({ type: 'pauseClipSync', minutes: 60 })}>
+                Pause 1 hour
               </Key>
-            </div>
+              <Key size="sm" onClick={() => dispatch({ type: 'pauseClipSync' })}>
+                Pause until restart
+              </Key>
+            </>
           )}
-        </Section>
+          {/* With one computer its switch turns it off; with several, all at once */}
+          {paired.length > 1 && (
+            <Key size="sm" onClick={() => dispatch({ type: 'clipSyncOff' })}>
+              Turn off
+            </Key>
+          )}
+        </div>
       )}
       <Received />
       <button type="button" className={s.helpLink} onClick={() => dispatch({ type: 'openPanel', panel: 'help', topic: 'Clipboard and sync' })}>
@@ -179,11 +204,6 @@ function Received() {
               </p>
             </div>
             <div className={s.clipKeys}>
-              {item.copyable && (
-                <Key size="sm" onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
-                  Copy
-                </Key>
-              )}
               {item.copyable && item.kind === 'image' && (
                 <Key size="sm" icon={<DownloadSimpleIcon />} onClick={() => dispatch({ type: 'saveClipImage', id: item.id })}>
                   Save as file
@@ -192,6 +212,11 @@ function Received() {
               {item.copyable && item.kind !== 'image' && (
                 <Key size="sm" onClick={() => dispatch({ type: 'shelfPutReceived', id: item.id })}>
                   Put on Shelf
+                </Key>
+              )}
+              {item.copyable && (
+                <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
+                  Copy
                 </Key>
               )}
             </div>

@@ -1,5 +1,5 @@
 import { formatBytes, plural } from '../../engine/format'
-import { ArrowUpRightIcon, CodeBlockIcon, FilePlusIcon, FilesIcon, FolderPlusIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowUpRightIcon, CodeBlockIcon, FileIcon, FilePlusIcon, FolderIcon, FolderPlusIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
@@ -8,55 +8,54 @@ import { names } from '../../engine/words'
 import { Actions, Head, ItemTile, Pane, StateTile } from './parts'
 import { SendErrors } from './Clipboard'
 import { targets } from './where'
-import { dropLine, sendListTitle } from '../../engine/views'
+import { sendListTitle } from '../../engine/views'
 import s from './Stage.module.css'
 
-/** Idle: the whole stage is the drop zone; files collect, then Send. One
-    job (Mission 05 §3, §6): files and folders. The icon, "Drop files here",
-    Add files · Add folder; where they go is the ticked strip above. */
+/** Send (board 01): "Send to Desk PC", one line, the drop well (the whole
+    window still takes drops), then Add files and Add folder. Where files
+    go is the header's ▾. */
 export function IdleView() {
   const { world, dispatch } = usePortal()
   const project = world.mode === 'project'
   if (project) return <ComingSoonView />
   if (world.queue.length > 0) return <QueueView />
-  const { to, away } = targets(world)
-  // Only when it prevents a mistake: nothing ticked can take them
-  const why = !to.length ? (away.length ? `${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected.` : 'Tick where they go above.') : null
+  const { to, busy, away } = targets(world)
+  const chosen = [...to, ...busy, ...away]
+  const who = chosen.length > 3 ? `${chosen.length} computers` : names(chosen.map((p) => p.name))
+  const are = (ps: Peer[]) => (ps.length > 1 ? 'are' : 'is')
+  // Only when it prevents a mistake: nothing chosen can take them now
+  const why = to.length
+    ? null
+    : away.length
+      ? `${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected.`
+      : busy.length
+        ? `${names(busy.map((p) => p.name))} ${are(busy)} busy: these go next.`
+        : null
 
   return (
     <div className={s.idle}>
-      <button
-        type="button"
-        className={s.drop}
-        data-over={world.dragOver ? '' : undefined}
-        onClick={() => dispatch({ type: 'pickFiles' })}
-      >
-        <span className={s.dropMark} aria-hidden>
-          <span className={s.rings}>
-            <span />
-            <span />
-            <span />
-          </span>
-          <span className={s.dropTile}>
-            <FilesIcon weight="light" />
+      <Head title={who ? `Send to ${who}` : 'Send files'} sub={<span data-why={why ? '' : undefined}>{why ?? 'Drop files or folders anywhere in this window.'}</span>} />
+      <button type="button" className={s.drop} data-over={world.dragOver ? '' : undefined} onClick={() => dispatch({ type: 'pickFiles' })}>
+        <span className={s.rings} aria-hidden>
+          <span />
+          <span />
+        </span>
+        <span className={s.dropTile} aria-hidden>
+          <span className={s.dropGlow} />
+          <span className={s.dropFace}>
+            <FileIcon weight="regular" />
           </span>
         </span>
-        <span className={s.dropTitle}>Drop files or folders</span>
-        {/* Where they go, in one line; or why nothing ticked can take them (beta.2) */}
-        <span className={s.dropSub} data-why={why ? '' : undefined}>
-          {why ?? dropLine(to)}
-        </span>
+        <span className={s.dropTitle}>Drop files here</span>
       </button>
-      <div className={s.idleFoot}>
-        <SendErrors />
-        <div className={s.idleKeys}>
-          <Key size="sm" icon={<FilePlusIcon />} onClick={() => dispatch({ type: 'pickFiles' })}>
-            Add files
-          </Key>
-          <Key size="sm" icon={<FolderPlusIcon />} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
-            Add folder
-          </Key>
-        </div>
+      <SendErrors />
+      <div className={s.idleKeys}>
+        <Key size="lg" variant="ink" lit icon={<FileIcon />} onClick={() => dispatch({ type: 'pickFiles' })}>
+          Add files
+        </Key>
+        <Key size="lg" icon={<FolderIcon />} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
+          Add folder
+        </Key>
       </div>
     </div>
   )
@@ -152,7 +151,7 @@ function QueueView() {
       {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
       <SendErrors />
       <Actions>
-        <Key variant="ink" icon={<ArrowUpRightIcon />} disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
+        <Key variant="ink" lit icon={<ArrowUpRightIcon />} disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
           {to.length || !busy.length ? 'Send' : 'Send next'}
         </Key>
         <Key onClick={() => dispatch({ type: 'clearQueue' })}>Clear</Key>

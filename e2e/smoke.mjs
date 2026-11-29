@@ -4,15 +4,16 @@
 // right but changes nothing fails. No WebDriver library: plain HTTP.
 //
 //   tauri-driver &   (on Windows: --native-driver <msedgedriver.exe>)
-//   node e2e/smoke.mjs <path to the built app> [<a .png for the photo>]
+//   node e2e/smoke.mjs <path to the built app>
+// (CI also passes a photo: ignored since the restyle took the picture out of Settings)
 //
 // Exits 1 when a covered control fails. Writes e2e-results.json.
 import { writeFileSync } from 'node:fs'
 
 const DRIVER = process.env.TAURI_DRIVER ?? 'http://127.0.0.1:4444'
-const [app, photo] = process.argv.slice(2)
+const [app] = process.argv.slice(2)
 if (!app) {
-  console.error('usage: node e2e/smoke.mjs <app> [photo.png]')
+  console.error('usage: node e2e/smoke.mjs <app>')
   process.exit(2)
 }
 const EL = 'element-6066-11e4-a23d-4f5a6e4b5b33'
@@ -128,28 +129,7 @@ try {
     await typeInto(field('Name'), 'E2E Computer\uE007')
     await until('the core has the new name', async () => (await me()).name === 'E2E Computer')
   })
-  await check('Picture: a colour', async () => {
-    await click(button('Colour #d6508f'))
-    await until('the core has the colour', async () => {
-      const p = (await me()).picture
-      return p?.kind === 'mark' && p.color === 0xd6508f
-    })
-  })
-  await check('Picture: an icon', async () => {
-    await click(button('Phone'))
-    await until('the core has the icon', async () => (await me()).picture?.icon === 'phone')
-  })
-  if (photo) {
-    await check('Picture: a photo', async () => {
-      const el = await find(`//input[@type="file"]`)
-      await wd('POST', S(`/element/${el}/value`), { text: photo })
-      await until('the core has a photo', async () => (await me()).picture?.kind === 'photo', 12000)
-    })
-  }
-  await check('Picture: Default', async () => {
-    await click(button('Default'))
-    await until('back to the default', async () => (await me()).picture === null)
-  })
+  // The restyle: the device picture and colour are gone from Settings (the owner cut them)
   for (const [label, mode] of [
     ['SeamDrop folder', 'app_folder'],
     ['New folder each time', 'numbered'],
@@ -181,16 +161,6 @@ try {
     await until('the system flipped it', async () => (await invoke('plugin:autostart|is_enabled')) === !was)
     await click(checkbox('Open at login'))
   })
-  for (const [label, value] of [
-    ['Dark', 'dark'],
-    ['Light', 'light'],
-    ['System', 'system'],
-  ]) {
-    await check(`Appearance: ${label}`, async () => {
-      await click(radio(label))
-      await until(`the core's appearance is ${value}`, async () => (await me()).appearance === value)
-    })
-  }
   await check('Install updates automatically', async () => {
     const was = (await me()).autoUpdate
     await click(checkbox('Install updates automatically'))
@@ -206,10 +176,13 @@ try {
     }, 30000)
     if (u.state === 'failed') throw new Error(`the update check failed: ${u.message}`)
   })
-  await check('Check for updates', async () => {
+  await check('Check for updates (Settings → About)', async () => {
     const before = (await invoke('portal_update_status'))?.checkedMs ?? 0
+    await click(button('About'))
     await click(button('Check for updates'))
     await until('a new check finished', async () => ((await invoke('portal_update_status'))?.checkedMs ?? 0) > before, 30000)
+    await click(button('Back'))
+    await find(`//h2[normalize-space(.)="Settings"]`)
   })
   await check('Send clipboard shortcut: Change…', async () => {
     const was = (await invoke('portal_shortcut'))?.shortcut
@@ -223,19 +196,23 @@ try {
       return now && now !== was
     })
   })
-  await check('Connection check', async () => {
+  await check('Connection check (Settings → Advanced)', async () => {
+    await openSettings()
+    await click(button('Advanced'))
     await click(button('Connection check'))
     await find(`//h2[normalize-space(.)="Connection check"]`)
     await until('the core listed its checks', async () => (await snap()).doctor?.length > 0)
   })
-  await check('Connect by IP (an address that doesn’t answer is said)', async () => {
+  await check('Connect by IP (Settings → Advanced; an address that doesn’t answer is said)', async () => {
     await openSettings()
+    await click(button('Advanced'))
     await click(button('Connect by IP'))
     await typeInto(field('The other computer’s IP address'), '127.0.0.1:9\uE007')
     await until('the window said it didn’t answer', async () => /answer|reach|couldn/i.test(await pageText()), 20000)
   })
-  await check('Save technical log', async () => {
+  await check('Save technical log (Settings → About)', async () => {
     await openSettings()
+    await click(button('About'))
     await click(button('Save technical log'))
     await until('the window said where it went', async () => /technical log/i.test(await pageText()))
   })
@@ -248,14 +225,14 @@ try {
   // ---- Shelf -----------------------------------------------------------------
   await check('Shelf: add a private item', async () => {
     await click(button('Shelf'))
-    await typeInto(field('Name (optional)'), 'E2E key')
+    // The restyle: the sunken box (no name field), the lock key is Private
     await typeInto(`//textarea[@aria-label="Text to keep"]`, 'e2e-secret-123')
-    await click(checkbox('Private'))
-    await click(`//button[normalize-space(.)="Add to Shelf"]`)
-    await until('the core keeps it, private', async () => (await snap()).shelf.some((i) => i.name === 'E2E key' && i.private))
+    await click(button('Private'))
+    await click(button('Add'))
+    await until('the core keeps it, private', async () => (await snap()).shelf.some((i) => i.private))
   })
   await check('Shelf: Reveal', async () => {
-    await click(button('Reveal E2E key'))
+    await click(button('Reveal this private item'))
     await until('its text shows', async () => (await pageText()).includes('e2e-secret-123'))
   })
   await check('Shelf: Copy', async () => {
@@ -264,11 +241,11 @@ try {
     await until('the window answered', async () => /Copied|clipboard/i.test(await pageText()))
   })
   await check('Shelf: Remove, then Undo', async () => {
-    await click(button('Remove E2E key'))
+    await click(button('Remove this private item'))
     await click(`//button[normalize-space(.)="Remove"]`)
-    await until('the core removed it', async () => !(await snap()).shelf.some((i) => i.name === 'E2E key'))
+    await until('the core removed it', async () => !(await snap()).shelf.some((i) => i.private))
     await click(button('Undo'))
-    await until('the core has it back', async () => (await snap()).shelf.some((i) => i.name === 'E2E key'))
+    await until('the core has it back', async () => (await snap()).shelf.some((i) => i.private))
   })
   await check('Shelf: Clear Shelf', async () => {
     await click(button('Clear Shelf…'))
@@ -289,11 +266,12 @@ try {
 const notCovered = [
   ['Received files: Change…', 'opens the system folder picker'],
   ['Received files: Open', 'opens the file manager; nothing in the core changes'],
-  ['Drop zone, Add files, Add folder', 'open the system file picker (dropping is the core’s describe/send, covered by the core tests)'],
-  ['Clipboard panel (Send clipboard, sync, pause, Recently received)', 'needs a paired computer'],
-  ['Device tiles and the "+" beside them', 'shown only with two or more paired computers'],
-  ['Paired device controls (Rename, Remove, Files from, Share the Shelf, Disconnect)', 'need a paired computer'],
-  ['Shelf: Share with …', 'needs a paired computer'],
+  ['Drop well, Add files, Add folder', 'open the system file picker (dropping is the core’s describe/send, covered by the core tests)'],
+  ['Clipboard place (Send clipboard, sync switches, pause, Recently received)', 'needs a paired computer'],
+  ['The header’s ▾ menu (where files go, Pair another computer)', 'shown only with two or more paired computers'],
+  ['Paired device controls (Incoming files, Clipboard sync, Shelf sharing, Rename, Disconnect, Remove)', 'need a paired computer'],
+  ['Appearance', 'hidden: the restyle is light only; its stored value is kept'],
+  ['Device picture and colour', 'removed from Settings by the owner (the data stays for Mission 07)'],
   ['Allow pairing again', 'shown only after three wrong codes'],
   ['Fix it (Windows firewall)', 'shown only when a firewall rule blocks SeamDrop'],
   ['Restart SeamDrop to update', 'needs a newer build on the feed, and restarts the app'],

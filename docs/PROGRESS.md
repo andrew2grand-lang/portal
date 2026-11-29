@@ -1,5 +1,23 @@
 # Progress
 
+# Restyle: Portal's structure and keycaps, the fresh white look (2026-11-29)
+
+Brief: `docs/design/restyle/RESTYLE.md`; boards beside it. **Look only:** no Rust, protocol, discovery, update-feed, name or identifier changes. Branch `restyle` from `main` (decision 334); the cream pass stays on `design-pass`. Decisions 334–367.
+
+**The window, top to bottom (every screen):** the Ithmo mark and the name in the title bar with Settings as a small keycap · the device header (keycap tile, the name big with ▾ when there are several, "Windows · Connected" with its dot, the Wi-Fi/Ethernet chip) · Send · Clipboard · Shelf as a sunken switch · a white card one bezel inside a translucent shell · the Details bar.
+
+**Keycaps everywhere** (`Key`): plain white, ink for a screen's main action with the blue/orange backlight under it, small keys for rows; no LED; the cap travels down when pressed (not under reduced motion).
+
+**Screens:** Send (board 01), Clipboard (02), the transfer ring with the real orb (03), the offer and the accept window (04), the pairing code boxes (05), the Shelf (06), Settings with About and Advanced (07), the centred not-connected states (08); the rest (send list, several transfers, done, paused, stopped, errors, searching, nearby, Help, Details, mini mode) in the same language.
+
+**Removed as the owner asked:** the device picture and colour (system icons everywhere; data kept), Appearance (light only; value kept). **Moved to Settings → Advanced:** Connect by IP, the connection check, this computer's addresses.
+
+**Left out (not visual, for Mission 07):** Recent on Send (no list of past transfers exists); Pause on a transfer (no user pause exists); in-app "Return accepts · Esc declines" (the main window doesn't take those keys; the accept window does and says so).
+
+**Leftover-looking settings, for the owner to decide** (decision 366): Skip system files; Keep original dates; Received files' three ways and "A folder for each computer"; Open at login; the website line ("not live yet"); Save technical log; the tray menu's own Appearance switch.
+
+**Tested (this Mac):** 115 UI tests, types, lint; the overlap check, 1,968 layouts (328 states × 6 sizes, Mac and Windows chrome, 1 and 6 devices), 0 problems; 270 screenshots in `docs/screens/restyle/` (every screen, Mac and Windows, 552 × 780 and the 300 × 360 minimum, and the accept window); live in the real app with `tauri dev`. No CI run, no beta, nothing merged into `main`. The e2e test (`e2e/smoke.mjs`) is updated for the new Settings and Shelf but runs only in CI on `main`.
+
 # 0.5.0-beta.2: the Settings hotfix (2026-11-24)
 
 **Why:** in beta.1 Settings did nothing in the real app (decision 300). **Fixed, and guarded:**

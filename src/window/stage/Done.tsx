@@ -67,19 +67,21 @@ export function DoneInView({ session }: { session: Session }) {
   const what = deliveredWhat(p)
   return (
     <Pane>
-      <StateTile tone="land">
-        <CheckIcon weight="bold" />
-      </StateTile>
-      <Head
+      <div className={s.hero}>
+        <StateTile tone="done">
+          <CheckIcon weight="bold" />
+        </StateTile>
+        <Head
         title={`Received ${p.items.length === 1 ? `‘${what}’` : what} from ${from.name}`}
         sub={`${doneTiming(p.totalBytes, r?.keptBytes ?? 0, r ? session.elapsed : undefined, 'arrived')} · saved in ${where}${r ? ' · every file checked' : ''}`}
-      />
+        />
+      </div>
       <ItemList items={p.items} dim />
       <Notes result={r} />
       {/* The first files this computer ever received: where they go, and Change */}
       {r?.firstArrival && <p className={s.aside}>Received files go to {where} from now on.</p>}
       <Actions>
-        <Key variant="ink" icon={<FolderOpenIcon />} onClick={() => dispatch({ type: 'reveal', path: r?.revealPath ?? r?.savedTo })}>
+        <Key variant="ink" lit icon={<FolderOpenIcon />} onClick={() => dispatch({ type: 'reveal', path: r?.revealPath ?? r?.savedTo })}>
           {revealLabel[side]}
         </Key>
         {r?.openPath && <Key onClick={() => dispatch({ type: 'openFile', path: r.openPath! })}>Open</Key>}
@@ -104,14 +106,16 @@ export function DoneOutView({ session }: { session: Session }) {
   const what = deliveredWhat(p)
   return (
     <Pane>
-      <StateTile tone="send">
-        <CheckIcon weight="bold" />
-      </StateTile>
-      <Head title={`Sent ${p.items.length === 1 ? `‘${what}’` : what} to ${peer.name}`} sub={`${doneTiming(p.totalBytes, r?.keptBytes ?? 0, session.elapsed, 'sent')} ${how}${where}`} />
+      <div className={s.hero}>
+        <StateTile tone="done">
+          <CheckIcon weight="bold" />
+        </StateTile>
+        <Head title={`Sent ${p.items.length === 1 ? `‘${what}’` : what} to ${peer.name}`} sub={`${doneTiming(p.totalBytes, r?.keptBytes ?? 0, session.elapsed, 'sent')} ${how}${where}`} />
+      </div>
       <ItemList items={p.items} dim />
       <Notes result={r} />
       <Actions>
-        <Key variant="ink" onClick={() => dispatch({ type: 'dismiss', id: session.id })}>
+        <Key variant="ink" lit onClick={() => dispatch({ type: 'dismiss', id: session.id })}>
           Done
         </Key>
       </Actions>
@@ -130,7 +134,7 @@ export function DeclinedView({ session }: { session: Session }) {
       </StateTile>
       <Head title={`${peer.name} declined`} sub={`Nothing was sent. Everything is still on ${world.me.self}.`} />
       <Actions>
-        <Key variant="ink" onClick={() => dispatch({ type: 'dismiss', id: session.id })}>
+        <Key variant="ink" lit onClick={() => dispatch({ type: 'dismiss', id: session.id })}>
           OK
         </Key>
       </Actions>
@@ -148,14 +152,14 @@ export function FailedView({ session }: { session: Session }) {
       <StateTile tone={session.cancelled ? 'neutral' : 'danger'}>
         <XIcon />
       </StateTile>
-      <Head title={session.cancelled ? 'Cancelled' : 'Transfer stopped'} sub={session.failure ?? 'Nothing was saved.'} />
+      <Head big title={session.cancelled ? 'Cancelled' : 'Transfer stopped'} sub={session.failure ?? 'Nothing was saved.'} />
       <Actions>
         {again && (
-          <Key variant="ink" icon={<ArrowClockwiseIcon />} onClick={() => dispatch({ type: 'sendAgain', id: session.id })}>
+          <Key variant="ink" lit icon={<ArrowClockwiseIcon />} onClick={() => dispatch({ type: 'sendAgain', id: session.id })}>
             Send again
           </Key>
         )}
-        <Key variant={again ? 'plain' : 'ink'} onClick={() => dispatch({ type: 'dismiss', id: session.id })}>
+        <Key variant={again ? 'plain' : 'ink'} lit={!again} onClick={() => dispatch({ type: 'dismiss', id: session.id })}>
           OK
         </Key>
       </Actions>

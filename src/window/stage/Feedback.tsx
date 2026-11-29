@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { DownloadSimpleIcon, EnvelopeSimpleIcon } from '@phosphor-icons/react'
-import { Checkbox } from '../../components/Checkbox/Checkbox'
+import { Switch } from '../../components/Switch/Switch'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
 import { LINKS } from '../../links'
@@ -35,10 +35,10 @@ export function FeedbackKeys() {
         <Key size="sm" icon={<EnvelopeSimpleIcon />} onClick={() => dispatch({ type: 'sendFeedback', withLog })}>
           Send feedback
         </Key>
-        <Checkbox checked={withLog} onChange={setWithLog}>
-          Include technical log
-        </Checkbox>
       </div>
+      <Switch checked={withLog} onChange={setWithLog}>
+        Include technical log
+      </Switch>
       {withLog && <p className={s.aside}>{LOG_HOLDS}</p>}
     </div>
   )

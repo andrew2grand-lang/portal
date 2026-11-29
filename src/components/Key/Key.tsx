@@ -1,70 +1,63 @@
-import { motion } from 'motion/react'
+import { motion, useReducedMotionConfig } from 'motion/react'
 import type { HTMLMotionProps, Variants } from 'motion/react'
 import type { ReactNode } from 'react'
 import { spring } from '../../styles/motion'
 import s from './Key.module.css'
 
-export type KeyVariant = 'plain' | 'ink' | 'lit' | 'danger'
-export type KeyTone = 'blue' | 'orange' | 'dual'
+export type KeyVariant = 'plain' | 'ink' | 'danger'
 export type KeySize = 'sm' | 'md' | 'lg'
 
 export interface KeyProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
-  /** plain: neutral cap. ink: high-contrast primary. lit: softly backlit (selected, or a signature action). danger: a plain cap in red, for what removes things everywhere (Clear Shelf) */
+  /** plain: the white keycap. ink: the navy-black cap, for a screen's main
+      action and Copy. danger: a plain cap in red, for what removes things
+      everywhere (Clear Shelf) */
   variant?: KeyVariant
-  /** Backlight colour when lit: blue = sending end, orange = receiving end, dual = both */
-  tone?: KeyTone
+  /** The blue/orange backlight under the cap: a screen's main action only */
+  lit?: boolean
   size?: KeySize
   icon?: ReactNode
-  /** Indicator LED in the cap corner, visible when lit */
-  led?: boolean
   children?: ReactNode
 }
 
+/** How far the cap travels when pressed (px), per size: the skirt's height */
+const travel: Record<KeySize, number> = { sm: 2, md: 3, lg: 3 }
+
 /*
-  Layer stack (bottom to top), each its own element so richer key
-  animations can target them later without changing the API:
-    glow  backlight spilling onto the surface (lit only)
+  Layer stack (bottom to top), each its own element:
+    glow  the backlight spilling onto the surface (lit only)
     drop  soft cast shadow, compresses on press
     base  the key's skirt, the "height" you see below the cap
     cap   travels down onto the base when pressed
-      face  bevelled top surface, label + icon + LED
+      face  bevelled top surface: icon + label
 */
-const capVariants: Variants = {
-  rest: { y: 0, transition: spring.release },
-  pressed: { y: 2, transition: spring.press },
-}
 const dropVariants: Variants = {
   rest: { opacity: 1, transition: spring.release },
   pressed: { opacity: 0.35, transition: spring.press },
 }
 
-export function Key({
-  variant = 'plain',
-  tone = 'blue',
-  size = 'md',
-  icon,
-  led = false,
-  children,
-  className,
-  type = 'button',
-  disabled,
-  ...rest
-}: KeyProps) {
+export function Key({ variant = 'plain', lit = false, size = 'md', icon, children, className, type = 'button', disabled, ...rest }: KeyProps) {
+  // Reduced motion (the OS, or the dev panel): no travel; the face darkens instead
+  const reduced = useReducedMotionConfig()
+  const capVariants: Variants = {
+    rest: { y: 0, transition: spring.release },
+    pressed: { y: travel[size], transition: spring.press },
+  }
   return (
     <motion.button
       type={type}
       className={className ? `${s.key} ${className}` : s.key}
       data-variant={variant}
-      data-tone={tone}
+      data-lit={lit ? '' : undefined}
       data-size={size}
       data-icon-only={children ? undefined : ''}
+      data-still={reduced ? '' : undefined}
       disabled={disabled}
       initial={false}
       animate="rest"
-      whileTap={disabled ? undefined : 'pressed'}
+      whileTap={disabled || reduced ? undefined : 'pressed'}
       {...rest}
     >
-      <span className={s.glow} aria-hidden />
+      {lit && <span className={s.glow} aria-hidden />}
       <motion.span className={s.drop} variants={dropVariants} aria-hidden />
       <span className={s.base} aria-hidden />
       <motion.span className={s.cap} variants={capVariants}>
@@ -75,7 +68,6 @@ export function Key({
             </span>
           )}
           {children && <span className={s.label}>{children}</span>}
-          {led && <span className={s.led} aria-hidden />}
         </span>
       </motion.span>
     </motion.button>

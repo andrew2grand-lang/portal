@@ -1,19 +1,19 @@
 /* ==========================================================================
-   Stage: the window's main area. A frosted plate (core) sitting in a
-   translucent tray (shell): the one double-bezel surface in the app.
+   Stage: the window's main area (the restyle boards). A white card sitting
+   one bezel inside a translucent shell: the one double-bezel surface.
+   Inside, each screen: a bold headline, one short line, then its content.
    ========================================================================== */
 .shell {
   flex: 1;
   display: flex;
-  /* Room for the drop zone's title, its line and its keys; what's above the
-     stage scrolls first */
+  /* Room for a headline, its line and the keys; what's above the stage
+     scrolls first */
   min-height: 200px;
+  margin: 0 var(--stage-margin);
   padding: var(--radius-stage-inset);
   border-radius: var(--radius-stage);
   background: var(--surface-shell);
-  box-shadow:
-    inset 0 0 0 1px var(--surface-shell-ring),
-    var(--shadow-stage);
+  box-shadow: inset 0 0 0 1px var(--surface-shell-ring);
 }
 
 .core {
@@ -23,13 +23,8 @@
   min-width: 0;
   overflow: hidden;
   border-radius: calc(var(--radius-stage) - var(--radius-stage-inset));
-  background: var(--surface-glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow:
-    inset 0 1px 0 var(--highlight),
-    0 0 0 1px var(--hairline),
-    var(--shadow-1);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
 }
 
 .view {
@@ -41,7 +36,7 @@
 }
 
 /* ---- Pane layout ----------------------------------------------------------- */
-/* The window frame never resizes: a long state scrolls inside the plate
+/* The window frame never resizes: a long state scrolls inside the card
    (fading at its lower edge) while the action row stays docked below. */
 .pane {
   position: relative;
@@ -55,15 +50,15 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--space-5);
+  gap: var(--space-4);
   min-height: 0;
-  padding: var(--space-7) var(--space-7) var(--space-5);
+  padding: var(--stage-pad) var(--stage-pad) var(--space-5);
   overflow-y: auto;
   overscroll-behavior: contain;
-  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 22px), transparent);
-  mask: linear-gradient(180deg, #000 calc(100% - 22px), transparent);
+  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
+  mask: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
 }
-/* Content never squashes when the plate is short; it scrolls instead */
+/* Content never squashes when the card is short; it scrolls instead */
 .paneBody > * {
   flex-shrink: 0;
 }
@@ -72,18 +67,20 @@
 }
 .paneFooter {
   flex: none;
-  padding: 0 var(--space-7) var(--space-6);
+  padding: 0 var(--stage-pad) var(--space-5);
 }
 .paneFooter .actions {
   margin-top: 0;
   padding-top: 0;
 }
 
-/* Short states sit in the middle of the stage, like the drop zone */
+/* Short states sit in the middle of the card (board 08): the icon tile,
+   a big title, one line, the keys */
 .pane[data-align='center'] .paneBody {
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   text-align: center;
+  padding-block: var(--space-8);
 }
 .pane[data-align='center'] .paneBody > :where(span, p) {
   align-self: center;
@@ -94,12 +91,43 @@
 .pane[data-align='center'] .headText {
   align-items: center;
 }
+.title[data-big] {
+  font-size: var(--text-state);
+}
+/* A screen's opening: its tile and headline centred (Done) */
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+.hero .head {
+  justify-content: center;
+}
+.hero .headText {
+  align-items: center;
+}
+.pane[data-align='center'] .sub {
+  font-size: var(--text-md);
+}
+.pane[data-align='center'] .stateTile {
+  margin-bottom: var(--space-1);
+}
 .pane[data-align='center'] .actions {
   margin-top: var(--space-2);
 }
 .pane[data-align='center'] .keys {
+  /* Short of room, the main key (last, on the right) keeps the top line
+     and the others go under it */
+  flex-wrap: wrap-reverse;
   justify-content: center;
   margin-left: 0;
+}
+/* Lists inside a centred state keep their own left edge */
+.pane[data-align='center'] :where(.items, .notes, .which, .doctor, .clipResult) {
+  align-self: stretch;
+  text-align: left;
 }
 
 /* Scoped to .pane so it outranks Key's own `position: relative` whatever
@@ -116,7 +144,7 @@
   flex: none;
   align-items: flex-start;
   gap: var(--space-4);
-  padding: var(--space-7) var(--space-6) var(--space-3) var(--space-7);
+  padding: var(--stage-pad) calc(var(--stage-pad) - 4px) var(--space-2) var(--stage-pad);
 }
 .paneTop > .head {
   flex: 1;
@@ -135,6 +163,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
+  margin-bottom: 2px;
 }
 
 .headText {
@@ -145,16 +174,15 @@
 }
 
 .title {
-  font-size: var(--text-xl);
+  font-size: var(--text-h1);
   font-weight: var(--weight-bold);
-  font-stretch: var(--stretch-heading);
   letter-spacing: var(--tracking-heading);
   line-height: var(--leading-snug);
   text-wrap: balance;
 }
 
 .sub {
-  max-width: 46ch;
+  max-width: 50ch;
   color: var(--text-2);
   font-size: var(--text-base);
   text-wrap: pretty;
@@ -165,6 +193,7 @@
   font-size: var(--text-sm);
 }
 
+/* ---- Keys --------------------------------------------------------------------- */
 /* A question above the keys that answer it (Cancel: what stays, what goes) */
 .actions:has(.ask) {
   flex-wrap: wrap;
@@ -179,6 +208,7 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   margin-top: auto;
@@ -191,30 +221,89 @@
   gap: 10px;
   margin-left: auto;
 }
+/* Docked at the foot of the card, or under a centred state: large keys
+   (boards 03, 04, 05, 08). Docked, they share the row. */
+.paneFooter .keys > button[data-size='md'],
+.pane[data-align='center'] .keys > button[data-size='md'] {
+  --h: 52px;
+  --px: 22px;
+  --r: var(--radius-key-lg);
+  --fs: var(--text-key-lg);
+  --icon: 17px;
+}
+.paneFooter .keys {
+  flex: 1 1 100%;
+  margin-left: 0;
+}
+.paneFooter .keys > button {
+  flex: 1 1 0;
+  min-width: max-content;
+}
+/* "Return accepts · Esc declines" (the accept window) */
+.footnote {
+  flex: 1 1 100%;
+  margin: 2px 0 0;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  text-align: center;
+}
 
+/* A centred state's icon tile: a white keycap on its skirt (board 08) */
 .stateTile {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: var(--tile-state);
+  height: calc(var(--tile-state) + var(--tile-travel));
+  padding-bottom: var(--tile-travel);
+  isolation: isolate;
+}
+.stateTile::before {
+  content: '';
+  position: absolute;
+  inset: var(--tile-travel) 0 0;
+  z-index: -1;
+  border-radius: var(--radius-tile);
+  background: var(--tile-skirt);
+  box-shadow: var(--tile-skirt-shadow);
+}
+.stateFace {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: 100%;
+  height: var(--tile-state);
   border-radius: var(--radius-tile);
-  background: var(--surface-tile);
-  box-shadow: var(--shadow-tile);
-  color: var(--text-2);
+  background: var(--tile-face);
+  box-shadow: var(--tile-bevel);
+  color: var(--tile-icon);
 }
-.stateTile svg {
-  width: 22px;
-  height: 22px;
+.stateFace svg {
+  width: 26px;
+  height: 26px;
 }
-.stateTile [data-picture] {
+.stateTile[data-tone='danger'] .stateFace {
+  color: var(--text-danger);
+}
+/* Done: the big navy tick with the backlight under it */
+.stateTile[data-tone='done']::before {
+  background: var(--key-ink-skirt);
+  box-shadow: var(--key-ink-skirt-edge), var(--key-ink-drop);
+}
+.stateTile[data-tone='done'] .stateFace {
+  background: var(--key-ink-face);
+  box-shadow: var(--key-ink-bevel);
+  color: var(--text-on-ink);
+}
+.stateTile[data-tone='done'] .stateFace svg {
   width: 28px;
   height: 28px;
 }
-.stateTile[data-tone='send'] {
-  color: var(--text-send);
-}
-.stateTile[data-tone='land'] {
-  color: var(--text-land);
+.stateGlow {
+  position: absolute;
+  inset: 30% -26% -26px;
+  z-index: -2;
+  background: var(--key-lit-glow);
+  pointer-events: none;
 }
 
 .waiting {
@@ -225,226 +314,245 @@
   font-size: var(--text-sm);
 }
 
-/* ---- Drop zone -------------------------------------------------------------- */
+/* ---- Send: the drop well (board 01) ------------------------------------------ */
+/* Idle: the headline, the well (it takes the room there is: no dead space),
+   then the keys. As the card gets shorter the well sheds its rings, then
+   its words; the tile stays to the end (Mission 05 §5). */
+.idle {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--stage-pad) var(--stage-pad) var(--space-5);
+  /* Never clipped: in the tightest window it scrolls */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container: idle / size;
+}
+.idle > * {
+  flex-shrink: 0;
+}
+.idle > .drop {
+  flex-shrink: 1;
+}
+/* A short card: the headline's line goes first, then the well shrinks */
+@container idle (max-height: 330px) {
+  .idle .sub {
+    display: none;
+  }
+  .idle {
+    gap: var(--space-3);
+    padding-top: var(--space-4);
+    padding-bottom: var(--space-4);
+  }
+}
 .drop {
   position: relative;
-  flex: 1;
+  flex: 1 1 196px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
-  margin: 0;
-  padding: var(--space-8);
-  border: 0;
-  border-radius: calc(var(--radius-stage) - var(--radius-stage-inset));
-  background: transparent;
+  gap: 14px;
+  min-height: 52px;
+  max-height: 320px;
+  margin: 2px 0 0;
+  padding: var(--space-4);
+  overflow: hidden;
+  border: 1.5px dashed var(--well-border);
+  border-radius: var(--radius-well);
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
   color: inherit;
   text-align: center;
   cursor: pointer;
+  container: well / size;
+  transition:
+    border-color var(--dur-slow) var(--ease-out),
+    background-color var(--dur-slow) var(--ease-out);
 }
 .drop:focus-visible {
-  box-shadow: var(--focus-inset);
-  border-radius: calc(var(--radius-stage) - var(--radius-stage-inset));
+  box-shadow: var(--well-shadow), var(--focus-ring);
+  border-radius: var(--radius-well);
+}
+.drop[data-over] {
+  border-color: var(--well-over-border);
+  background-color: var(--well-over-bg);
 }
 
-.dropMark {
-  position: relative;
-  display: grid;
-  place-items: center;
-  margin-bottom: var(--space-4);
-}
-/* Soft light inside the portal: blue on the sending side, warming to orange */
-.dropMark::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 260px;
-  height: 200px;
-  border-radius: 50%;
-  background: var(--portal-glow);
-  filter: blur(8px);
-  opacity: 0.7;
-  translate: -50% -50%;
-  transition:
-    opacity var(--dur-glow) var(--ease-out),
-    scale var(--dur-glow) var(--ease-out);
-}
-.drop:hover .dropMark::before {
-  opacity: 1;
-}
-.drop[data-over] .dropMark::before {
-  opacity: 1;
-  scale: 1.15;
-}
-.drop[data-muted] .dropMark::before {
-  opacity: 0.2;
-}
-
-/* Faint concentric rings: the portal, widening when something is dragged over.
-   Masked out below the tile so they never run through the text. */
+/* Two faint rings around the tile */
 .rings {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 300px;
-  height: 300px;
-  translate: -50% -50%;
-  -webkit-mask: linear-gradient(180deg, #000 34%, transparent 62%);
-  mask: linear-gradient(180deg, #000 34%, transparent 62%);
+  inset: 0;
+  pointer-events: none;
 }
 .rings span {
   position: absolute;
-  top: 50%;
+  top: calc(50% - 16px);
   left: 50%;
-  border: 1px solid var(--hairline-strong);
   border-radius: 50%;
   translate: -50% -50%;
-  transition:
-    scale var(--dur-glow) var(--ease-out),
-    border-color var(--dur-slow) var(--ease-out);
+  transition: scale var(--dur-glow) var(--ease-out);
 }
 .rings span:nth-child(1) {
-  width: 116px;
-  height: 116px;
-  opacity: 0.85;
+  width: 250px;
+  height: 250px;
+  border: 1px solid var(--well-ring-outer);
 }
 .rings span:nth-child(2) {
-  width: 188px;
-  height: 188px;
-  opacity: 0.5;
-  transition-delay: 30ms;
-}
-.rings span:nth-child(3) {
-  width: 270px;
-  height: 270px;
-  opacity: 0.24;
-  transition-delay: 60ms;
+  width: 170px;
+  height: 170px;
+  border: 1px solid var(--well-ring-inner);
 }
 .drop:hover .rings span {
-  scale: 1.04;
+  scale: 1.03;
 }
 .drop[data-over] .rings span {
-  scale: 1.1;
-  border-color: var(--send-ring-strong);
+  scale: 1.08;
 }
 
+/* The black keycap tile with a white file icon and its backlight */
 .dropTile {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: 68px;
-  height: 68px;
-  border-radius: var(--radius-drop-tile);
-  background: var(--surface-tile);
-  box-shadow: var(--shadow-tile);
-  color: var(--text-1);
-  transition:
-    translate var(--dur-slow) var(--ease-out),
-    color var(--dur-slow) var(--ease-out);
+  display: block;
+  flex: none;
+  width: var(--drop-tile);
+  height: calc(var(--drop-tile) + 4px);
+  isolation: isolate;
+  transition: translate var(--dur-slow) var(--ease-out);
 }
-.dropTile svg {
-  width: 32px;
-  height: 32px;
-}
-/* The file icon glows (beta.2): a soft halo of the portal's light, just
-   behind the tile, stronger when something is dragged over */
 .dropTile::before {
   content: '';
   position: absolute;
-  inset: -14px;
+  inset: 4px 0 0;
   z-index: -1;
-  border-radius: 50%;
-  background: var(--portal-glow);
-  filter: blur(14px);
-  opacity: 0.75;
-  transition: opacity var(--dur-glow) var(--ease-out);
+  border-radius: var(--radius-drop-tile);
+  background: var(--key-ink-skirt);
 }
-.drop:hover .dropTile::before,
-.drop[data-over] .dropTile::before {
-  opacity: 1;
+.dropGlow {
+  position: absolute;
+  inset: 34% -24% -24px;
+  z-index: -2;
+  background: var(--key-lit-glow);
+  pointer-events: none;
 }
-.drop[data-muted] .dropTile::before {
-  opacity: 0.25;
+.dropFace {
+  display: grid;
+  place-items: center;
+  height: var(--drop-tile);
+  border-radius: var(--radius-drop-tile);
+  background: var(--key-ink-face);
+  box-shadow: var(--key-ink-bevel);
+  color: var(--text-on-ink);
+}
+.dropFace svg {
+  width: 26px;
+  height: 26px;
 }
 .drop:hover .dropTile {
   translate: 0 -2px;
 }
 .drop[data-over] .dropTile {
   translate: 0 -4px;
-  color: var(--text-send);
 }
 
 .dropTitle {
   position: relative;
-  font-size: var(--text-xl);
-  font-weight: var(--weight-bold);
-  font-stretch: var(--stretch-heading);
-  letter-spacing: var(--tracking-heading);
-  line-height: var(--leading-snug);
-}
-.dropSub {
-  position: relative;
-  max-width: 34ch;
   color: var(--text-2);
   font-size: var(--text-base);
-  text-wrap: balance;
-}
-.dropSub:empty {
-  display: none;
+  font-weight: var(--weight-semibold);
 }
 
-.drop[data-muted] .dropTile {
-  color: var(--text-3);
+@container well (max-height: 200px) {
+  .rings span:nth-child(1) {
+    display: none;
+  }
 }
-.drop[data-muted] .rings {
-  opacity: 0.5;
+@container well (max-height: 150px) {
+  .rings,
+  .dropTitle {
+    display: none;
+  }
+}
+/* Very short: the words alone say what it's for */
+@container well (max-height: 100px) {
+  .dropTile {
+    display: none;
+  }
+  .dropTitle {
+    display: block;
+  }
 }
 
-/* ---- Items --------------------------------------------------------------------- */
+.idleKeys {
+  display: flex;
+  flex: none;
+  gap: 10px;
+}
+.idleKeys > button {
+  flex: 1 1 0;
+  min-width: max-content;
+}
+
+.sendErrors {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  color: var(--text-1);
+  font-size: var(--text-sm);
+}
+.sendErrors > div {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---- Items: a sunken well of rows (board 04) ------------------------------- */
 .items {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  padding: 4px 0;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  box-shadow: var(--sunken-shadow);
 }
 .item {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
+  padding: 9px 12px;
 }
 .itemTile {
   display: grid;
   flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: var(--tile-row);
+  height: var(--tile-row);
   border-radius: var(--radius-tile-sm);
-  background: var(--surface-tile);
-  box-shadow: var(--shadow-tile);
-  color: var(--text-2);
+  background: var(--surface-icon-raised);
+  box-shadow: var(--icon-raised-ring);
+  color: var(--text-1);
 }
 .itemTile svg {
-  width: 19px;
-  height: 19px;
-}
-.itemTile [data-picture] {
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
 }
 .itemName {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .itemMeta {
   flex: none;
-  color: var(--text-3);
-  font-size: var(--text-sm);
+  color: var(--text-2);
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
 }
 .items[data-dim] .itemName {
@@ -480,243 +588,319 @@
 .unqueue {
   flex: none;
 }
-/* Where more can be dropped: a quiet sunken strip that lights up like the
-   drop zone while something is dragged over the window */
+/* Where more can be dropped: a quiet strip that lights up like the drop
+   well while something is dragged over the window */
 .addMore {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  margin-top: var(--space-1);
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-tile);
-  background: var(--surface-sunken);
-  box-shadow: var(--inset-shadow);
-  color: var(--text-3);
+  border: 1.5px dashed var(--well-border);
+  border-radius: var(--radius-card);
+  background: var(--well-bg);
+  color: var(--text-2);
   font-size: var(--text-sm);
   transition:
-    background var(--dur-glow) var(--ease-out),
-    color var(--dur-glow) var(--ease-out);
+    background-color var(--dur-glow) var(--ease-out),
+    border-color var(--dur-glow) var(--ease-out);
 }
 .addMore > span {
-  margin-right: auto;
+  flex: 1 1 100%;
 }
 .addMore[data-over] {
-  background: var(--send-soft);
-  color: var(--text-send);
+  border-color: var(--well-over-border);
+  background-color: var(--well-over-bg);
 }
 
-/* ---- Transfer --------------------------------------------------------------- */
-.progress {
+/* ---- Transfer: the ring (board 03) ----------------------------------------- */
+.xfer {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-}
-
-/* The percentage, with the thinking orb keeping it company */
-.percentRow {
-  display: flex;
   align-items: center;
-  gap: var(--space-4);
+  margin-top: 4px;
+  text-align: center;
+}
+.ring {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--ring-size);
+  height: var(--ring-size);
+}
+.ring[data-small] {
+  --ring-size: var(--ring-size-small);
+  align-self: center;
+}
+.ringArt {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  rotate: -90deg;
+}
+.ringTrack,
+.ringArc {
+  fill: none;
+  stroke-width: var(--ring-stroke);
+}
+.ringTrack {
+  stroke: var(--ring-track);
+}
+.ringArc {
+  stroke-linecap: round;
+}
+.ringGlow {
+  position: absolute;
+  width: 72%;
+  height: 72%;
+  border-radius: 50%;
+  background: var(--ring-inner-glow);
+  pointer-events: none;
+}
+.ringCore {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
 }
 .percent {
   display: flex;
   align-items: baseline;
-  gap: 2px;
-  font-size: var(--text-display);
-  font-weight: var(--weight-heavy);
-  font-stretch: var(--stretch-display);
+  gap: 1px;
+  font-size: var(--text-state);
+  font-weight: var(--weight-bold);
   font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tracking-display);
+  letter-spacing: -0.033em;
   line-height: 1;
 }
 .percentUnit {
-  color: var(--text-3);
-  font-size: var(--text-xl);
-  font-weight: var(--weight-bold);
-}
-
-.bar {
-  position: relative;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--progress-track);
-  box-shadow: var(--inset-shadow);
-}
-.fill {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--progress-fill);
-}
-
-.meta {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-3);
   color: var(--text-2);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0;
 }
-.eta {
-  min-width: 9ch;
-  text-align: right;
+.ring[data-small] .percent {
+  font-size: var(--text-xl);
 }
-
-.notice {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 14px 9px 12px;
+/* Paused or waiting: a still mark where the orb was. Movement means work is
+   happening; nothing here moves. */
+.stillMark {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
   border-radius: var(--radius-pill);
-  background: var(--send-soft);
-  color: var(--text-send);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-}
-.notice svg {
-  width: 15px;
-  height: 15px;
-}
-.notice[data-tone='fallback'],
-.notice[data-tone='stalled'] {
   background: var(--surface-sunken);
   color: var(--text-2);
 }
-
-/* ---- Conversion ---------------------------------------------------------------- */
-.checklist {
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
+.stillMark svg {
+  width: 22px;
+  height: 22px;
 }
-.check {
+.ring[data-small] .stillMark {
+  width: 32px;
+  height: 32px;
+}
+.ring[data-small] .stillMark svg {
+  width: 14px;
+  height: 14px;
+}
+
+.xferName {
+  max-width: 100%;
+  margin-top: 14px;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+}
+.xferSub {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Time left · Speed · Up next, in a sunken strip */
+.stats {
+  display: flex;
+  margin: 2px 0 0;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  box-shadow: var(--sunken-shadow);
+}
+.stat {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 12px 14px;
+}
+.stat + .stat::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 1px;
+  background: var(--stats-divider);
+}
+.stat dt {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+.stat dd {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The file moving right now, inside a folder */
+.current {
+  margin: -4px 0 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Pairing: six code boxes pressed into the card (board 05) --------------- */
+.code {
+  margin: var(--space-2) 0 0;
+}
+.codeEntry {
+  position: relative;
+  margin-top: var(--space-3);
+}
+.codeBoxes {
   display: flex;
   align-items: center;
-  gap: 11px;
-  font-size: var(--text-base);
+  justify-content: center;
+  gap: 8px;
 }
-.checkIcon {
+.codeBox {
   display: grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--surface-sunken);
+  width: var(--code-box-w);
+  height: var(--code-box-h);
+  border-radius: var(--radius-code);
+  background: var(--code-box-bg);
+  box-shadow: var(--code-box-shadow);
   color: var(--text-1);
+  font-size: var(--text-code);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
-.checkIcon svg {
-  width: 12px;
-  height: 12px;
+.codeBox[data-active] {
+  background: var(--code-box-active-bg);
+  box-shadow: var(--code-box-active-ring);
 }
-.check[data-tone='pending'] {
+.codeBoxes[data-wrong] .codeBox {
+  box-shadow: var(--code-box-shadow), var(--code-box-error-ring);
+}
+.codeBoxes[data-dim] .codeBox {
   color: var(--text-3);
 }
-.check[data-tone='pending'] .checkIcon {
-  background: transparent;
-  color: var(--text-land);
+/* A still caret: never blinking */
+.caret {
+  width: 2px;
+  height: 28px;
+  background: var(--code-caret);
 }
-.check[data-tone='skip'] {
-  color: var(--text-2);
-}
-.check[data-tone='skip'] .checkIcon {
-  color: var(--text-3);
-}
-.check[data-tone='fix'] .checkIcon {
-  background: var(--land-soft);
-  color: var(--text-land);
-}
-.check[data-tone='block'] .checkIcon {
-  background: var(--danger-soft);
-  color: var(--text-danger);
-}
-.check[data-tone='pass'] .checkIcon {
-  background: var(--send-soft);
-  color: var(--text-send);
-}
-.check[data-tone='pass'] .checkIcon svg {
-  width: 15px;
-  height: 15px;
-}
-.checklist[data-compact] {
-  gap: 7px;
-}
-.checklist[data-compact] .check {
-  gap: 9px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-.checklist[data-compact] .checkIcon {
-  width: 18px;
-  height: 18px;
-}
-.checklist[data-compact] .checkIcon svg {
+.codeDash {
+  flex: none;
   width: 10px;
-  height: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--code-dash);
 }
-
-.routeArrow {
-  width: 13px;
-  height: 13px;
-  margin: 0 4px;
-  vertical-align: -2px;
+/* The one real input lies over the boxes: clicks, typing, paste, autofill */
+.codeInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
+  opacity: 0;
+  cursor: text;
 }
-
-@keyframes breathe {
-  50% {
-    opacity: 0.45;
+/* What went wrong with the code, next to the boxes */
+.codeError {
+  max-width: 40ch;
+  margin: 0 auto;
+  color: var(--text-danger);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-align: center;
+  text-wrap: pretty;
+}
+.countdown {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 440px) {
+  .codeBoxes {
+    gap: 6px;
+  }
+  .codeBox {
+    width: 40px;
+    height: 54px;
+    border-radius: 12px;
+    font-size: 26px;
+  }
+  .caret {
+    height: 22px;
   }
 }
 
-/* ---- Done ------------------------------------------------------------------- */
-.path {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  overflow-wrap: anywhere;
-}
-
-.running {
-  display: inline-flex;
+.locked {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
-  color: var(--text-send);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--land-soft);
+  color: var(--text-1);
+  font-size: var(--text-sm);
+  text-align: left;
 }
-.liveDot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--send);
-  box-shadow: 0 0 0 4px var(--send-soft);
-  animation: breathe 1.8s var(--ease-in-out) infinite;
+.locked p {
+  flex: 1 1 24ch;
 }
 
-.blockers {
+/* ---- Connection doctor ------------------------------------------------------- */
+.doctor {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  box-shadow: var(--sunken-shadow);
+  list-style: none;
 }
 .blocker {
   display: grid;
   grid-template-columns: 22px 1fr;
   column-gap: 11px;
   row-gap: 3px;
-}
-.blockerIcon {
-  display: grid;
-  grid-row: span 2;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--danger-soft);
-  color: var(--text-danger);
-}
-.blockerIcon svg {
-  width: 11px;
-  height: 11px;
 }
 .blockerTitle {
   font-weight: var(--weight-semibold);
@@ -726,75 +910,6 @@
   color: var(--text-2);
   font-size: var(--text-sm);
 }
-
-.confirm {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-.confirm svg {
-  width: 14px;
-  height: 14px;
-  color: var(--text-send);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .liveDot {
-    animation: none;
-  }
-}
-:root[data-reduced-motion] .liveDot {
-  animation: none;
-}
-
-@media (max-width: 520px) {
-  .paneBody {
-    padding: var(--space-5) var(--space-5) var(--space-4);
-  }
-  .paneTop {
-    padding: var(--space-5) var(--space-4) var(--space-2) var(--space-5);
-  }
-  .pane[data-top] .paneBody {
-    padding-top: var(--space-2);
-  }
-  .paneFooter {
-    padding: 0 var(--space-5) var(--space-5);
-  }
-  .drop {
-    padding: var(--space-6) var(--space-4);
-  }
-  .meta {
-    flex-wrap: wrap;
-  }
-  /* Side by side while they fit, so the keys never cover what they act on */
-  .keys {
-    flex-wrap: wrap;
-    width: 100%;
-  }
-  .keys > * {
-    flex: 1 1 auto;
-  }
-  section:not([data-native]) .shell {
-    min-height: 352px;
-  }
-}
-
-/* ---- Connection, pairing, settings ----------------------------------------- */
-
-.stateTile[data-tone='danger'] {
-  color: var(--text-danger);
-}
-
-.doctor {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 .doctorIcon {
   display: grid;
   grid-row: span 2;
@@ -802,7 +917,8 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--surface-sunken);
+  background: var(--surface-card);
+  box-shadow: var(--icon-raised-ring);
   color: var(--text-2);
 }
 .doctorAction {
@@ -814,8 +930,7 @@
   height: 11px;
 }
 [data-status='pass'] > .doctorIcon {
-  background: var(--send-soft);
-  color: var(--text-send);
+  color: var(--dot-on);
 }
 [data-status='fail'] > .doctorIcon {
   background: var(--danger-soft);
@@ -826,40 +941,114 @@
   color: var(--text-land);
 }
 
-/* Pairing code: big, even digits, two groups of three */
-.code {
-  display: flex;
-  gap: 0.42em;
-  justify-content: center;
-  margin: var(--space-2) 0;
-  color: var(--text-1);
-  font-size: 46px;
-  font-weight: var(--weight-heavy);
-  font-stretch: var(--stretch-display);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
-  line-height: 1;
-}
-.code[data-dim] {
-  color: var(--text-3);
-}
-
+/* ---- Groups and rows (board 07: Settings; the clipboard's lists) ------------ */
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
 }
 .section + .section {
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--hairline);
+  margin-top: 6px;
 }
 .sectionTitle {
-  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin: 0 0 4px;
   color: var(--text-3);
   font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+}
+.sectionTitle > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sectionAside {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-3);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+}
+/* Settings rows: 11 px apart, a hairline under each */
+.section > label,
+.section > .setRow,
+.section > .fieldRow {
+  padding: 11px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.section > .aside,
+.section > .clipResult {
+  padding-top: 8px;
+}
+
+.setRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.setRow[data-keys] {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.setLabel {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+}
+.setText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.setText .setLabel {
+  flex: none;
+}
+.setSub {
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+/* The device name, edited in place: plain text until hovered or focused */
+.inlineField {
+  flex: 0 1 60%;
+  min-width: 0;
+  height: 32px;
+  margin: -6px -8px -6px 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-key-sm);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  text-align: right;
+  text-overflow: ellipsis;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.inlineField:hover {
+  background: var(--surface-sunken);
+}
+.inlineField:focus-visible {
+  background: var(--surface-sunken);
+  box-shadow: var(--focus-ring);
+  text-align: left;
+}
+/* Help · About · Advanced, at the foot of Settings */
+.setFoot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-3);
 }
 
 .fieldRow {
@@ -872,22 +1061,8 @@
   flex: 1;
   min-width: 0;
 }
-
-.device {
-  display: grid;
-  grid-template-columns: 40px 1fr auto;
-  align-items: center;
-  column-gap: var(--space-3);
-  row-gap: var(--space-2);
-}
-.deviceName {
-  overflow: hidden;
-  font-weight: var(--weight-semibold);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .deviceMeta {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--text-sm);
 }
 .deviceKeys {
@@ -895,69 +1070,23 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
-.deviceMore {
-  grid-column: 2 / -1;
-}
-.deviceOptions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-/* "Files from <device>": what this computer does with its files */
-.incoming {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.incomingLabel {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-}
 
 .addresses {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 6px var(--space-4);
+  gap: 8px var(--space-4);
   margin: 0;
+  padding: 11px 0;
   font-size: var(--text-sm);
 }
 .addresses dt {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .addresses dd {
   margin: 0;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
-  color: var(--text-2);
-}
-
-.steps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin: 0;
-  padding-left: 1.3em;
-  color: var(--text-2);
-  list-style: decimal;
-}
-.steps li {
-  padding-left: 0.2em;
-}
-.steps li::marker {
-  color: var(--text-3);
-  font-weight: var(--weight-semibold);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Secondary pick under the drop zone (folders: the native picker can't mix) */
-.chooser {
-  position: absolute;
-  bottom: var(--space-5);
-  left: 50%;
-  z-index: 2;
-  translate: -50% 0;
+  color: var(--text-1);
 }
 
 /* Done screen notes: renames, skipped links, long paths */
@@ -993,7 +1122,7 @@
   width: fit-content;
   padding-left: 24px;
   color: var(--text-1);
-  font-weight: var(--weight-medium, 500);
+  font-weight: var(--weight-medium);
   cursor: pointer;
 }
 .which > summary:focus-visible {
@@ -1007,8 +1136,9 @@
   gap: 6px;
   margin: 8px 0 0;
   padding: 10px 12px;
-  border-radius: var(--radius-tile);
+  border-radius: var(--radius-card);
   background: var(--surface-sunken);
+  box-shadow: var(--sunken-shadow);
   list-style: none;
 }
 .which li {
@@ -1028,71 +1158,123 @@
   font-size: var(--text-xs);
 }
 
-/* The file moving right now (real transfers) */
-.current {
-  margin: -6px 0 0;
-  overflow: hidden;
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* ---- Clipboard (board 02) ------------------------------------------------------- */
+.syncLine {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.dot {
+  flex: none;
+  width: var(--dot-size);
+  height: var(--dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--dot-off);
+}
+.dot[data-on] {
+  background: var(--dot-on);
 }
 
-/* Settings → About: the app and its version */
-.aboutName {
-  color: var(--text-1);
-  font-size: var(--text-sm);
+/* The dark panel: Send clipboard, and its shortcut as tiny keycaps */
+.sendClip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 2px;
+  padding: var(--space-4);
+  border-radius: var(--radius-well);
+  background: var(--panel-ink);
+  box-shadow: var(--panel-ink-edge);
+}
+.sendClip > button {
+  flex: 1 1 auto;
+}
+.caps {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: var(--radius-cap);
+  background: var(--cap-face);
+  box-shadow: var(--cap-edge);
+  color: var(--cap-text);
+  font-size: 11.5px;
   font-weight: var(--weight-semibold);
 }
+@media (max-width: 400px) {
+  .caps {
+    display: none;
+  }
+}
 
-/* ---- Clipboard ----------------------------------------------------------- */
+/* Automatic sync: real switches, a hairline under each */
+.syncRows {
+  display: flex;
+  flex-direction: column;
+}
+.syncRows > label {
+  padding: 12px 4px 12px 2px;
+  border-bottom: 1px solid var(--hairline);
+}
+
 .clips {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  margin-top: 8px;
 }
-
 .clip {
   display: grid;
-  grid-template-columns: 40px 1fr auto;
+  grid-template-columns: var(--tile-row) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-3);
 }
-
 .clipIcon {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--tile-row);
+  height: var(--tile-row);
+  overflow: hidden;
   border-radius: var(--radius-tile-sm);
-  background: var(--surface-tile);
-  box-shadow: var(--shadow-tile);
-  color: var(--text-2);
+  background: var(--surface-icon);
+  color: var(--text-1);
 }
 .clipIcon svg {
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
 }
-
 .clipText {
   min-width: 0;
 }
-
 /* Previews are short already (the core cuts them to a line's worth): they
    wrap rather than lose their end on a narrow window */
 .clipPreview {
   color: var(--text-1);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
 }
-
 .clipMeta {
-  color: var(--text-3);
-  font-size: var(--text-xs);
+  color: var(--text-2);
+  font-size: var(--text-meta);
 }
-
+.clipThumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.clipKeys {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
 .clipResult {
   color: var(--text-2);
   font-size: var(--text-sm);
@@ -1100,348 +1282,15 @@
 .clipResult[data-tone='warn'] {
   color: var(--text-1);
 }
-
-/* How to receive: a quiet second line under the drop zone's own */
-.dropHint {
-  max-width: 40ch;
-  margin-top: var(--space-1);
-  color: var(--text-3);
-  font-size: var(--text-sm);
-  text-wrap: pretty;
-}
-
-/* Idle: the drop zone above, its keys below, in one column. Nothing sits on
-   top of anything; as the plate gets shorter the drop zone sheds its picture,
-   then the receiving hint (Mission 04 §1.5). */
-.idle {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  container: idle / size;
-}
-.idle > .drop {
-  min-height: 0;
-}
-
-/* Add a folder, Send clipboard, what arrived; sends that didn't start */
-.idleFoot {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0 var(--space-5) var(--space-5);
-}
-.idleKeys {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-2);
-}
-
-.sendErrors {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  max-width: 46ch;
-  color: var(--text-1);
-  font-size: var(--text-sm);
-}
-
-/* Mission 05 §5: helper text goes first, the drop icon last */
-/* As the drop area gets shorter (beta.2): the rings and glow shrink before
-   anything goes; then the where-line, then the title; the glowing icon and
-   its rings stay to the end (Mission 05 §5) */
-@container idle (max-height: 430px) {
-  .dropMark {
-    scale: 0.82;
-    margin-block: -8px var(--space-1);
+/* A narrow window: each received row puts its keys on a line of their own */
+@media (max-width: 460px) {
+  .clip {
+    grid-template-columns: var(--tile-row) minmax(0, 1fr);
+  }
+  .clipKeys {
+    grid-column: 2;
   }
 }
-@container idle (max-height: 330px) {
-  .dropSub:not([data-why]) {
-    display: none;
-  }
-  .dropMark {
-    scale: 0.7;
-    margin-block: -14px 0;
-  }
-  .drop {
-    padding-block: var(--space-4);
-  }
-}
-/* Very short (a notice above six tiles in the smallest window): the title
-   and the keys; the ticked tiles above already say where files go */
-@container idle (max-height: 260px) {
-  .dropSub {
-    display: none;
-  }
-  .drop {
-    padding-block: var(--space-2);
-  }
-}
-
-/* Paused or waiting: a still mark where the orb was. Movement means work is
-   happening; nothing here moves. */
-.stillMark {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  color: var(--text-2);
-  background: var(--surface-sunken);
-}
-.stillMark svg {
-  width: 14px;
-  height: 14px;
-}
-
-/* ---- Several transfers (Mission 04 §3) ---------------------------------- */
-.rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border-radius: var(--radius-card);
-  background: var(--surface-sunken);
-}
-.rowText {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-.rowTitle {
-  overflow: hidden;
-  font-size: var(--text-base);
-  font-weight: var(--weight-semibold);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.rowMeta {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-.rowKeys {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-.rowProgress {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-top: 4px;
-}
-.rowBar {
-  position: relative;
-  flex: 1;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--hairline);
-}
-.rowNumbers {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-2);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.rowNumbers svg {
-  width: 11px;
-  height: 11px;
-}
-
-@media (max-width: 520px) {
-  .row {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .rowKeys {
-    grid-column: 1 / -1;
-  }
-}
-
-/* Pairing: the code typed where Pair was pressed, as big as it's shown */
-.codeInput {
-  width: min(100%, 9ch);
-  margin: var(--space-2) auto;
-  padding: 10px 14px;
-  border: 0;
-  border-radius: var(--radius-tile);
-  background: var(--surface-sunken);
-  box-shadow: var(--inset-shadow);
-  color: var(--text-1);
-  font: inherit;
-  font-size: 36px;
-  font-weight: var(--weight-heavy);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.08em;
-  text-align: center;
-}
-/* Blanks to fill, never digits that could pass for a code */
-.codeInput::placeholder {
-  color: var(--text-3);
-  font-weight: var(--weight-regular, 400);
-  opacity: 0.6;
-}
-/* What went wrong with the code, next to the box */
-.codeError {
-  max-width: 40ch;
-  margin: 0 auto;
-  color: var(--text-land);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium, 500);
-  text-align: center;
-  text-wrap: pretty;
-}
-.countdown {
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-.codeInput:focus-visible {
-  outline: none;
-  box-shadow: var(--inset-shadow), var(--focus-ring);
-}
-.codeInput[aria-invalid] {
-  box-shadow: var(--inset-shadow), 0 0 0 1.5px var(--land);
-}
-.codeInput:disabled {
-  color: var(--text-3);
-}
-
-.locked {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-card);
-  background: var(--land-soft);
-  color: var(--text-1);
-  font-size: var(--text-sm);
-}
-.locked p {
-  flex: 1 1 24ch;
-}
-
-/* The Shelf's text box: compact, two lines to start */
-.sendText {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.sendTextBox {
-  width: 100%;
-  min-height: calc(var(--text-base) * var(--leading-body) * 2 + 20px);
-  max-height: 160px;
-  padding: 10px 12px;
-  resize: vertical;
-  border: 0;
-  border-radius: var(--radius-tile-sm);
-  background: var(--surface-sunken);
-  box-shadow: var(--inset-shadow);
-  color: var(--text-1);
-  font: inherit;
-  font-size: var(--text-base);
-  line-height: var(--leading-body);
-}
-.sendTextBox::placeholder {
-  color: var(--text-3);
-}
-/* Private: hidden while typed, like a password field */
-.sendTextBox[data-secret] {
-  -webkit-text-security: disc;
-}
-.sendTextBox:focus-visible {
-  outline: none;
-  box-shadow: var(--inset-shadow), var(--focus-ring);
-}
-.sendTextFoot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-}
-.sendTextFoot > p {
-  flex: 1 1 18ch;
-  margin: 0;
-}
-.clipKeys {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.feedback {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.feedback .deviceKeys {
-  align-items: center;
-}
-
-/* What goes next to a busy device (Mission 05 §1.5) */
-.nextList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-}
-.nextRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 8px 10px;
-  border-radius: 12px;
-  background: var(--surface-sunken);
-}
-.nextText {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: 1.35;
-  color: var(--text-2);
-}
-.nextText strong {
-  font-weight: 600;
-  color: var(--text-1);
-}
-
-/* "✓ Paired" in the nearby list (Mission 05 §2.2) */
-.pairedMark {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-}
-
-/* ---- Clipboard and Shelf (Mission 05 §3) --------------------------------- */
 
 /* A copy that wasn't synced: said once, with the fix beside it */
 .clipNotice {
@@ -1449,7 +1298,7 @@
   align-items: center;
   gap: var(--space-2);
   padding: 10px 12px;
-  border-radius: var(--radius-tile-sm);
+  border-radius: var(--radius-card);
   background: var(--danger-soft);
 }
 .clipNoticeIcon {
@@ -1464,38 +1313,6 @@
   margin: 0;
   color: var(--text-1);
   font-size: var(--text-sm);
-}
-
-/* Send clipboard: the place's one big key, with its shortcut beside it */
-.sendClip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-.sendClipKey {
-  color: var(--text-3);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.syncRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
-}
-.syncWord {
-  color: var(--text-3);
-  font-size: var(--text-sm);
-}
-
-.clipThumb {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-tile-sm);
-  object-fit: cover;
 }
 
 /* "? How the Shelf works": the way to Help from a place */
@@ -1520,49 +1337,57 @@
   height: 15px;
 }
 
-.shareAsk,
-.undoBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: 10px 12px;
-  border-radius: var(--radius-tile-sm);
-  background: var(--surface-sunken);
-  font-size: var(--text-sm);
-}
-.shareAsk p,
-.undoBar p {
-  margin: 0;
-  color: var(--text-2);
-}
-.shareAsk strong {
-  color: var(--text-1);
-  font-weight: var(--weight-semibold);
-}
-
+/* ---- Shelf (board 06) ----------------------------------------------------------- */
+/* The sunken text box, the lock, Add */
 .shelfAdd {
   display: flex;
-  flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-2);
+  margin-top: 2px;
+}
+.sendTextBox {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  min-height: 40px;
+  max-height: 140px;
+  padding: 10px 14px;
+  resize: none;
+  field-sizing: content;
+  border: 0;
+  border-radius: var(--radius-field);
+  background: var(--surface-sunken);
+  box-shadow: var(--sunken-shadow);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-base);
+  line-height: 20px;
+}
+.sendTextBox::placeholder {
+  color: var(--text-3);
+}
+/* Private: hidden while typed, like a password field */
+.sendTextBox[data-secret] {
+  -webkit-text-security: disc;
+}
+.sendTextBox:focus-visible {
+  outline: none;
+  box-shadow: var(--sunken-shadow), var(--focus-ring);
 }
 
 .shelfItems {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
+  margin: -4px 0 0;
   padding: 0;
   list-style: none;
 }
 .shelfRow {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-3);
-  padding: 10px 12px;
-  border-radius: var(--radius-tile-sm);
-  background: var(--surface-sunken);
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--hairline);
 }
 .shelfText {
   flex: 1;
@@ -1570,19 +1395,26 @@
 }
 .shelfTitle {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
   margin: 0;
   color: var(--text-1);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: var(--weight-semibold);
-  overflow-wrap: anywhere;
 }
 .shelfTitle svg {
   flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--text-3);
+  width: 15px;
+  height: 15px;
+}
+.shelfLine {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.shelfLine[data-secret],
+.shelfBody[data-secret] {
+  letter-spacing: 2px;
 }
 .shelfBody {
   margin: 2px 0 0;
@@ -1590,24 +1422,8 @@
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
-.shelfBody[data-secret] {
-  letter-spacing: 0.12em;
-  color: var(--text-3);
-}
 .shelfRow .clipMeta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin: 4px 0 0;
-}
-.shelfRow .clipMeta svg {
-  width: 12px;
-  height: 12px;
-}
-.shelfRow .clipMeta [data-picture] {
-  width: 14px;
-  height: 14px;
+  margin: 2px 0 0;
 }
 .shelfAsk {
   display: flex;
@@ -1629,7 +1445,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 .shelfFoot {
   display: flex;
@@ -1637,6 +1453,164 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  margin-top: auto;
+}
+
+.undoBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  font-size: var(--text-sm);
+}
+.undoBar p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+/* ---- Rows: nearby computers, several transfers ---------------------------------- */
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--hairline);
+}
+.row .itemTile {
+  background: var(--surface-icon);
+  box-shadow: none;
+}
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rowTitle {
+  overflow: hidden;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rowMeta {
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  overflow-wrap: anywhere;
+}
+.rowKeys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.rowKeys[data-start] {
+  justify-content: flex-start;
+}
+.rowProgress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: 6px;
+}
+.rowBar {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--progress-track);
+}
+.fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--progress-fill);
+}
+.rowNumbers {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rowNumbers svg {
+  width: 11px;
+  height: 11px;
+}
+@media (max-width: 520px) {
+  .row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .rowKeys {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+/* "✓ Paired" in the nearby list (Mission 05 §2.2) */
+.pairedMark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+/* What goes next to a busy device (Mission 05 §1.5) */
+.nextList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.nextRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+}
+.nextText {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.nextText strong {
+  font-weight: var(--weight-semibold);
+  color: var(--text-1);
+}
+
+.feedback {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 11px 0;
+}
+.feedback .deviceKeys {
+  align-items: center;
 }
 
 /* Help (Mission 05 §6): the only place with paragraphs */
@@ -1659,12 +1633,30 @@
   line-height: var(--leading-body);
 }
 
-/* Settings → Received files (Mission 05 §4) */
-.receivedFiles {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+/* ---- Smaller windows -------------------------------------------------------------- */
+@media (max-width: 520px) {
+  .idle {
+    padding: var(--stage-pad) var(--stage-pad) var(--space-4);
+  }
+  .paneFooter {
+    padding: 0 var(--stage-pad) var(--space-4);
+  }
 }
-.receivedFiles .path {
-  font-family: inherit;
+/* A short window: the card keeps its content in view */
+@media (max-height: 700px) {
+  .paneBody,
+  .idle {
+    padding-top: var(--space-5);
+    gap: var(--space-3);
+  }
+  .pane[data-align='center'] .paneBody {
+    padding-block: var(--space-5);
+  }
+  .title,
+  .title[data-big] {
+    font-size: var(--text-xl);
+  }
+  .ring {
+    --ring-size: 172px;
+  }
 }

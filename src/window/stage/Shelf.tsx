@@ -1,31 +1,26 @@
 import { useState } from 'react'
-import { CopyIcon, EyeIcon, LockSimpleIcon, PlusIcon, QuestionIcon, XIcon } from '@phosphor-icons/react'
-import { Checkbox } from '../../components/Checkbox/Checkbox'
+import { EyeIcon, LockSimpleIcon, QuestionIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
-import { TextField } from '../../components/TextField/TextField'
 import { usePortal } from '../../engine/context'
 import type { Peer, ShelfItem } from '../../engine/types'
 import { names } from '../../engine/words'
-import { DeviceIcon } from '../PortalWindow'
 import { clock } from './where'
 import s from './Stage.module.css'
 import { Head, Pane } from './parts'
 
-/** The Shelf: things you keep, deliberately, on the devices you share it
-    with (Mission 05 §3.2). Nothing lands here by itself. */
+/** The Shelf (board 06): things you keep, deliberately, on the devices you
+    share it with (Mission 05 §3.2). Nothing lands here by itself. The name
+    field and the Share buttons are hidden (the owner cut them; their data
+    stays): sharing is switched in Settings, and the window asks once. */
 export function ShelfView() {
   const { world, dispatch } = usePortal()
   const items = world.shelf
   const paired = world.peers.filter((p) => p.paired)
-  const asking = paired.filter((p) => p.shelf && !p.shelf.answered)
   const shared = paired.filter((p) => p.shelf?.mine && p.shelf?.theirs)
   return (
-    <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })}>
-      <Head title="Shelf" sub="Text you keep, to copy here or on your other computers." />
-      {asking.map((p) => (
-        <ShareAsk key={p.id} peer={p} />
-      ))}
-      {items.length === 0 && <AddForm />}
+    <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })} closeKey={false}>
+      <Head title="Shelf" sub="Things you keep, on your devices." />
+      <AddBar />
       {world.shelfUndoUntil && (
         <div className={s.undoBar} role="status">
           <p>Removed.</p>
@@ -34,15 +29,14 @@ export function ShelfView() {
           </Key>
         </div>
       )}
-      {items.length > 0 ? (
+      {items.length > 0 && (
         <ul className={s.shelfItems} aria-label="Shelf">
           {items.map((item) => (
             <ShelfRow key={item.id} item={item} />
           ))}
         </ul>
-      ) : null}
-      {items.length > 0 && <AddMore />}
-      <ShelfSharing paired={paired.filter((p) => !asking.includes(p))} shared={shared} />
+      )}
+      <ShelfSharing paired={paired} shared={shared} />
       <div className={s.shelfFoot}>
         {items.length > 0 && <ClearShelf shared={shared} />}
         <button type="button" className={s.helpLink} onClick={() => dispatch({ type: 'openPanel', panel: 'help', topic: 'The Shelf' })}>
@@ -53,14 +47,11 @@ export function ShelfView() {
   )
 }
 
-/** Where the Shelf goes, and sharing it from here (review 05: sharing was
-    only in Settings): who has it, who is away (they get it when they're
-    back), who hasn't said yes yet, and a Share key for the rest */
+/** Where the Shelf goes, in words only (its Share keys are hidden): who has
+    it, who is away (they get it when they're back), who hasn't said yes */
 function ShelfSharing({ paired, shared }: { paired: Peer[]; shared: Peer[] }) {
-  const { dispatch } = usePortal()
   const away = shared.filter((p) => p.status !== 'connected')
   const waiting = paired.filter((p) => p.shelf?.mine && !p.shelf.theirs)
-  const offer = paired.filter((p) => !p.shelf?.mine)
   return (
     <div className={s.shelfSharing}>
       <p className={s.shelfShared}>
@@ -72,74 +63,29 @@ function ShelfSharing({ paired, shared }: { paired: Peer[]; shared: Peer[] }) {
           Waiting for {p.name}: on {p.name}, press Share.
         </p>
       ))}
-      {offer.length > 0 && (
-        <div className={s.rowKeys}>
-          {offer.map((p) => (
-            <Key key={p.id} size="sm" onClick={() => dispatch({ type: 'setShelfShare', id: p.id, on: true })}>
-              Share with {p.name}
-            </Key>
-          ))}
-        </div>
-      )}
     </div>
   )
 }
 
-/** "Share the Shelf with Desk PC?" asked once per paired device */
-function ShareAsk({ peer }: { peer: Peer }) {
+/** The sunken text box, the lock (Private, as a toggle), Add. ⌘/Ctrl +
+    Return adds, as before. */
+function AddBar() {
   const { dispatch } = usePortal()
-  const theirs = peer.shelf?.theirs
-  return (
-    <div className={s.shareAsk}>
-      <p>
-        <strong>Share the Shelf with {peer.name}?</strong>
-        {theirs ? ` ${peer.name} said yes.` : ''}
-      </p>
-      <div className={s.rowKeys}>
-        <Key size="sm" onClick={() => dispatch({ type: 'setShelfShare', id: peer.id, on: false })}>
-          Not now
-        </Key>
-        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'setShelfShare', id: peer.id, on: true })}>
-          Share
-        </Key>
-      </div>
-    </div>
-  )
-}
-
-/** With items there: the form opens from a key, so the items come first */
-function AddMore() {
-  const [open, setOpen] = useState(false)
-  if (open) return <AddForm onDone={() => setOpen(false)} />
-  return (
-    <Key size="sm" icon={<PlusIcon />} onClick={() => setOpen(true)}>
-      Add to Shelf
-    </Key>
-  )
-}
-
-/** Add to Shelf: an optional name, the text, Private */
-function AddForm({ onDone }: { onDone?: () => void }) {
-  const { dispatch } = usePortal()
-  const [name, setName] = useState('')
   const [text, setText] = useState('')
   const [secret, setSecret] = useState(false)
   const add = () => {
     if (!text.trim()) return
-    dispatch({ type: 'shelfAdd', name, text, private: secret })
-    setName('')
+    dispatch({ type: 'shelfAdd', name: '', text, private: secret })
     setText('')
     setSecret(false)
-    onDone?.()
   }
   return (
     <div className={s.shelfAdd}>
-      <TextField label="Name (optional)" value={name} onChange={setName} placeholder="Wi-Fi password" />
       <textarea
         className={s.sendTextBox}
         aria-label="Text to keep"
-        placeholder="Type or paste text to keep"
-        rows={2}
+        placeholder="Paste or type to keep…"
+        rows={1}
         value={text}
         spellCheck={false}
         autoComplete="off"
@@ -154,45 +100,50 @@ function AddForm({ onDone }: { onDone?: () => void }) {
           }
         }}
       />
-      <div className={s.sendTextFoot}>
-        <Checkbox checked={secret} onChange={setSecret}>
-          Private
-        </Checkbox>
-        <Key size="sm" variant="ink" icon={<PlusIcon />} disabled={!text.trim()} onClick={add}>
-          Add to Shelf
-        </Key>
-      </div>
+      <Key
+        icon={<LockSimpleIcon weight={secret ? 'fill' : 'regular'} />}
+        aria-label="Private"
+        aria-pressed={secret}
+        title={secret ? 'Private: hidden until revealed, never in clipboard history' : 'Keep it private'}
+        data-on={secret ? '' : undefined}
+        onClick={() => setSecret((v) => !v)}
+      />
+      <Key variant="ink" disabled={!text.trim()} onClick={add}>
+        Add
+      </Key>
     </div>
   )
 }
 
+/** A row (board 06): the text (a private one as dots with its lock), where
+    it came from and when, Copy; Reveal and Remove quieter beside it */
 function ShelfRow({ item }: { item: ShelfItem }) {
   const { world, dispatch } = usePortal()
   const [asking, setAsking] = useState(false)
-  const from = item.mine ? world.me : world.peers.find((p) => p.id === item.from)
   const revealed = world.revealed?.id === item.id ? world.revealed.text : undefined
-  const title = item.name || (item.private ? 'Private text' : (item.preview ?? ''))
-  const body = item.private ? (revealed ?? '••••••••••••') : item.name ? item.preview : undefined
+  const hidden = item.private && !revealed
+  const text = item.private ? (revealed ?? '••••••••••••') : (item.preview ?? '')
   const label = item.name || (item.private ? 'this private item' : 'this item')
   return (
     <li className={s.shelfRow}>
       <div className={s.shelfText}>
         <p className={s.shelfTitle}>
           {item.private && <LockSimpleIcon weight="bold" aria-label="Private" />}
-          {title}
+          {/* A name given before the field was hidden still shows */}
+          {item.name ? item.name : <span className={s.shelfLine} data-secret={hidden ? '' : undefined}>{text}</span>}
         </p>
-        {body && (
-          <p className={s.shelfBody} data-secret={item.private && !revealed ? '' : undefined}>
-            {body}
+        {item.name && (
+          <p className={s.shelfBody} data-secret={hidden ? '' : undefined}>
+            {text}
           </p>
         )}
         <p className={s.clipMeta}>
-          from {from && <DeviceIcon device={from} />} {item.mine ? 'this computer' : item.fromName} · {clock(item.at)}
+          {item.mine ? world.me.self.charAt(0).toUpperCase() + world.me.self.slice(1) : item.fromName} · {clock(item.at)}
         </p>
         {asking && (
           <div className={s.shelfAsk}>
             <p>Remove {item.name ? `‘${item.name}’` : label} from the Shelf on your devices?</p>
-            <div className={s.rowKeys}>
+            <div className={s.rowKeys} data-start="">
               <Key size="sm" onClick={() => setAsking(false)}>
                 Keep
               </Key>
@@ -211,13 +162,13 @@ function ShelfRow({ item }: { item: ShelfItem }) {
         )}
       </div>
       <div className={s.rowKeys}>
-        {item.private && !revealed && (
+        {hidden && (
           <Key size="sm" icon={<EyeIcon />} aria-label={`Reveal ${label}`} title="Reveal for a few seconds" onClick={() => dispatch({ type: 'shelfReveal', id: item.id })} />
         )}
-        <Key size="sm" variant="ink" icon={<CopyIcon />} onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>
+        <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove" onClick={() => setAsking(true)} />
+        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>
           Copy
         </Key>
-        <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove" onClick={() => setAsking(true)} />
       </div>
     </li>
   )

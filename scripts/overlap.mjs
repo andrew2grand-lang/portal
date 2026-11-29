@@ -144,7 +144,7 @@ const CASES = [
     await p.waitForTimeout(300)
     // The box itself, pressed where it is (its input lies over the label here;
     // WebKit won't click the input under its drawn box without force)
-    await p.getByRole('checkbox', { name: 'A folder for each computer' }).click({ force: true })
+    await p.getByRole('switch', { name: 'A folder for each computer' }).click({ force: true })
   }],
   ['settings-bottom', 'online&clip=sync', async (p) => {
     await pick(p, 'Settings')
@@ -155,7 +155,29 @@ const CASES = [
   ['doctor', 'online', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(500)
+    await pick(p, 'Advanced')
+    await p.waitForTimeout(500)
     await pick(p, 'Connection check')
+  }],
+  // The restyle: Settings' two pages, and the header's device menu
+  ['about', 'online&update=ready', async (p) => {
+    await pick(p, 'Settings')
+    await p.waitForTimeout(500)
+    await pick(p, 'About')
+  }],
+  ['advanced', 'online', async (p) => {
+    await pick(p, 'Settings')
+    await p.waitForTimeout(500)
+    await pick(p, 'Advanced')
+  }],
+  ['settings-devices', 'online&devices=2', async (p) => {
+    await pick(p, 'Settings')
+    await p.waitForTimeout(600)
+    await p.getByText('Incoming files').last().scrollIntoViewIfNeeded()
+  }],
+  ['chooser', 'online&devices=3', async (p) => {
+    await pick(p, 'Choose where files go')
+    await p.waitForTimeout(300)
   }],
   ['add-device', 'online', async (p) => {
     await pick(p, 'Settings')
@@ -180,8 +202,8 @@ const CASES = [
   ['shelf-private', 'online', async (p) => {
     await pick(p, 'Shelf')
     await p.waitForTimeout(400)
-    // The box's input lies over its label here, so press the box itself
-    await p.getByRole('checkbox', { name: 'Private' }).click({ force: true })
+    // The restyle: Private is the lock key beside the box
+    await pick(p, 'Private')
     await p.getByRole('textbox', { name: 'Text to keep' }).fill('hunter2 is the password')
   }],
   ['shelf-revealed', 'online&shelf=1', async (p) => {

@@ -1,5 +1,6 @@
 import { motion } from 'motion/react'
-import { ArrowsLeftRightIcon, ArrowUpRightIcon, FilesIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowUpRightIcon, ClipboardIcon, FileIcon, XIcon } from '@phosphor-icons/react'
+import { useId } from 'react'
 import { Key } from '../components/Key/Key'
 import { useLive, usePortal } from '../engine/context'
 import { names } from '../engine/words'
@@ -34,7 +35,7 @@ export function MiniStage() {
         <Key size="sm" onClick={() => dispatch({ type: 'decline', id: offer.id })}>
           Decline
         </Key>
-        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'accept', id: offer.id })}>
+        <Key size="sm" variant="ink" lit onClick={() => dispatch({ type: 'accept', id: offer.id })}>
           Accept
         </Key>
       </Note>
@@ -45,7 +46,7 @@ export function MiniStage() {
     return (
       <Note text={`${ready === 1 ? '1 item' : `${ready} items`} to ${to.length ? names(to.map((p) => p.name)) : 'nowhere yet'}.`}>
         <Key size="sm" icon={<XIcon />} aria-label="Clear" title="Clear" onClick={() => dispatch({ type: 'clearQueue' })} />
-        <Key size="sm" variant="ink" icon={<ArrowUpRightIcon />} disabled={!ready || !to.length} onClick={() => dispatch({ type: 'sendQueue' })}>
+        <Key size="sm" variant="ink" lit icon={<ArrowUpRightIcon />} disabled={!ready || !to.length} onClick={() => dispatch({ type: 'sendQueue' })}>
           Send
         </Key>
       </Note>
@@ -63,7 +64,9 @@ export function MiniStage() {
         onClick={() => dispatch({ type: 'pickFiles' })}
       >
         {moving && <Ring id={moving.id} />}
-        <FilesIcon weight="light" aria-hidden />
+        <span className={s.face}>
+          <FileIcon aria-hidden />
+        </span>
       </button>
       <div className={s.row}>
         {target && (
@@ -71,7 +74,7 @@ export function MiniStage() {
             <DeviceIcon device={target} />
           </span>
         )}
-        <Key size="sm" icon={<ArrowsLeftRightIcon />} aria-label="Send clipboard" title="Send clipboard" onClick={() => dispatch({ type: 'sendClipboard' })} />
+        <Key size="sm" icon={<ClipboardIcon />} aria-label="Send clipboard" title="Send clipboard" onClick={() => dispatch({ type: 'sendClipboard' })} />
       </div>
     </div>
   )
@@ -80,10 +83,18 @@ export function MiniStage() {
 /** A transfer's progress, drawn around the drop icon */
 function Ring({ id }: { id: string }) {
   const { progress } = useLive(id)
+  const gradient = `mini${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   return (
     <svg className={s.ring} viewBox="0 0 100 100" aria-hidden>
+      <defs>
+        <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="var(--ring-from)" />
+          <stop offset="0.55" stopColor="var(--ring-mid)" />
+          <stop offset="1" stopColor="var(--ring-to)" />
+        </linearGradient>
+      </defs>
       <circle className={s.track} cx="50" cy="50" r="46" />
-      <motion.circle className={s.arc} cx="50" cy="50" r="46" style={{ pathLength: progress }} />
+      <motion.circle className={s.arc} cx="50" cy="50" r="46" stroke={`url(#${gradient})`} style={{ pathLength: progress }} />
     </svg>
   )
 }

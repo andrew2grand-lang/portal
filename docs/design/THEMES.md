@@ -1,9 +1,10 @@
-# Themes: the old look, the calm look, and a dark one later
+# Themes: the old look, the restyle, the calm attempt, and a dark one later
 
 The app's look lives in one tokens file, `src/styles/tokens.css`. Components read
-only its **semantic** tokens (`--text-*`, `--surface-*`, `--key-*`, `--glow-*`,
-`--radius-*`, …), never the raw palette at the top of that file. A look is a set of
-values for those tokens, plus the few component files that give it its shapes.
+only its **semantic** tokens (`--text-*`, `--surface-*`, `--key-*`, `--tile-*`,
+`--glow-*`, `--radius-*`, …), never the raw palette at the top of that file. A look
+is a set of values for those tokens, plus the few component files that give it its
+shapes.
 
 ## Where the old SeamDrop look is kept
 
@@ -11,26 +12,36 @@ Three copies, none of which may be deleted or changed (`CLAUDE.md`):
 
 | What | Where |
 |---|---|
-| The code, exactly as it was | the git tag **`look-seamdrop-0.5`** (on GitHub; commit `204ec5b`, whose `src/` is identical to the last commit before Mission 06) |
+| The code, exactly as it was | the git tag **`look-seamdrop-0.5`** (on GitHub; commit `204ec5b`, whose `src/` is identical to `main`'s) |
 | Its stylesheets, light and dark, readable without git | `src/styles/legacy/` (not imported by the app; see its README) |
 | Every screen, light and dark, Mac and Windows, default and minimum size | `docs/screens/legacy/light/` and `docs/screens/legacy/dark/` |
 
-## The calm look (Mission 06, now)
+## The restyle (now, on the `restyle` branch)
 
-From the owner's approved boards in `docs/design/ithmo-calm/`. Cream only: the
-window is always light (`useThemeEffect('light')` in `src/core/CoreProvider.tsx`),
-and Settings → Appearance is hidden. Its stored value is kept, so it can come back.
+From the owner's approved boards in `docs/design/restyle/` (`RESTYLE.md` is the
+brief; each board is an exact `.html` and a `.png`). It's Portal's original white
+theme and keycaps, calmer and tidier. Light only: the window is always light
+(`useThemeEffect('light')` in `src/core/CoreProvider.tsx`), Settings → Appearance
+is hidden, and its stored value is kept. Screens: `docs/screens/restyle/`.
 
 Small changes are one line in `tokens.css`:
 
 | Want | Change |
 |---|---|
-| Less (or more) glow | `--glow-strength` (0.7 now) |
-| Smaller device tiles | `--device-tile-icon`, `--device-tile-min` |
-| Rounder or squarer | the `--radius-*` steps (16 code boxes, 20 rows, 22/26 cards, 30 the send card) |
-| A different accent | `--yellow` (raw) or `--accent` (where it's used) |
-| Quieter background light | the `--blob-*` gradients |
-| A smaller transfer ring | `--ring-size` |
+| Less (or more) backlight under the main keys | the alphas in `--key-lit-glow` and `--key-lit-face` |
+| Rounder or squarer | the `--radius-*` steps (30 the stage, 20 the drop well, 16 lists and tiles, 15/12/10 the keys) |
+| Bigger or smaller device tile | `--tile-size` (56), `--tile-state` (64), `--drop-tile` (76) |
+| A smaller transfer ring | `--ring-size`, `--ring-stroke` |
+| More or less room around the stage | `--window-pad`, `--stage-margin`, `--stage-pad` |
+| The ring's and the backlight's colours | `--brand-blue`, `--brand-violet`, `--brand-orange` |
+| The window's soft washes | `--window-ground` |
+
+## The calm look (a record, not in use)
+
+The cream "ithmo calm" pass (Mission 06) is on the branch **`design-pass`** (on
+GitHub, never merged), with its boards in `docs/design/ithmo-calm/`. The owner
+preferred the original Portal look, so the restyle replaced it. Its decisions are
+numbered 310–333 in that branch's `docs/DECISIONS.md`.
 
 ## Just look at the old design
 
@@ -46,55 +57,60 @@ cd ../portal-old-look && npm ci && npx vite --port 5181
 ## Switch the app back to the old look
 
 The old look has exactly the same behaviour; only the look differs. Do it on a new
-branch, never on the tag:
+branch from `restyle`, never on the tag:
 
 1. `git switch -c old-look`
-2. Restore every UI file Mission 06 touched from the tag:
+2. Restore every file the restyle touched from the tag:
 
    ```sh
    git checkout look-seamdrop-0.5 -- \
      src/styles/tokens.css src/styles/base.css \
-     src/components/Key src/components/Checkbox src/components/ModeSwitch \
-     src/components/TextField src/components/Orb src/components/BrandMark/BrandMark.tsx \
-     src/core/CoreProvider.tsx \
+     src/components/Key src/components/Choice src/components/ModeSwitch \
+     src/components/TextField \
+     src/core/CoreProvider.tsx src/engine/types.ts src/engine/views.ts \
+     src/engine/shortcut.ts src/engine/shortcut.test.ts \
      src/window/AppWindow.tsx src/window/AppWindow.module.css \
      src/window/PortalWindow.tsx src/window/PortalWindow.module.css \
      src/window/Details.tsx src/window/Details.module.css \
-     src/window/MiniWindow.module.css src/window/AcceptWindow.module.css \
-     src/window/UpdateNotice.module.css src/window/picture/DevicePicture.module.css \
+     src/window/MiniWindow.tsx src/window/MiniWindow.module.css \
+     src/window/AcceptWindow.tsx src/window/AcceptWindow.module.css \
+     src/window/UpdateNotice.module.css \
      src/window/stage
    ```
 
-3. Remove what only the calm look uses: `git rm -r src/components/Lockup`.
-4. **Keep** `src/components/EdgeGlow/` and `src/styles/motion.ts` from the calm look:
+3. Remove what only the restyle uses:
+   `git rm -r src/components/IthmoMark src/components/Switch src/window/stage/useTransfer.ts`
+   (the last one only if `git checkout` above didn't already drop it).
+4. **Keep** `src/components/EdgeGlow/` and `src/styles/motion.ts` as they are now:
    together they make the receiving light run clockwise, as the owner wants (the
-   tag's turns it anticlockwise). The tag's `motion.ts` differs only in a blur on
-   view changes and a bouncier key release.
+   tag's turns it anticlockwise), and views change without an animated blur. The
+   tag's `motion.ts` differs only in that blur and a bouncier key release.
 5. Keep `src/styles/legacy/` and `docs/screens/legacy/` as they are.
 6. Check: `npm test`, `node scripts/overlap.mjs --engine=chrome`, and compare
    `npm run shots -- --out=/tmp/old --scheme=dark` with `docs/screens/legacy/dark/`.
 
-That brings back the old tokens (light and dark), the keycap buttons, the title-bar
-keys, the frosted stage and Appearance in Settings. It also drops two calm-look
-extras: Inter (the import in `base.css`) and the preview's `&panel=` links (in
-`CoreProvider.tsx`). `git diff look-seamdrop-0.5 -- src` shows everything that changed.
+That brings back the old tokens (light and dark), Mona Sans, the title-bar
+Clipboard and Shelf keys, the device strip, the frosted stage, the picture
+chooser and Appearance in Settings. `git diff look-seamdrop-0.5 -- src` shows
+everything that changed.
 
-## Add a dark version of the calm look later
+## Add a dark version of the restyle later
 
 It's one more token set, not a second set of components:
 
-1. In `tokens.css`, add a `:root[data-theme='dark'] { … }` block that redefines the
-   **semantic** half only (everything under "SEMANTIC TOKENS"): `--window-ground`,
-   `--text-*`, `--surface-*`, `--key-*`, `--line*`, `--focus-ring*`, `--blob-*`,
-   `--edge-*`, `--ring-track`, `--nav-*`, `--log-*`. The black cards
-   (`--surface-ink`) can stay near-black on a dark ground, with a lighter edge.
-   The old dark tokens in `src/styles/legacy/tokens.css` show how SeamDrop did it.
+1. In `tokens.css`, rewrite the `:root[data-theme='dark'] { … }` block (kept from
+   the old look, unused now) so it redefines the restyle's **semantic** tokens:
+   `--window-ground`, `--text-*`, `--surface-*` (`--surface-card` above all),
+   `--shadow-card`, `--sunken-shadow`, `--tile-*`, `--well-*`, `--key-*` (the
+   plain cap goes dark; the ink cap can turn light, as the old dark theme did),
+   `--tray-*`, `--switch-*`, `--toggle-*`, `--chip-*`, `--code-box-*`, `--panel-*`,
+   `--dot-*`, `--focus-ring`, `--ring-track`, `--log-*`. The old dark values show
+   how SeamDrop did it.
 2. In `src/core/CoreProvider.tsx`, put back
    `useThemeEffect(appearance === 'system' ? ui.dev.theme : appearance)` (from the
-   tag) instead of `useThemeEffect('light')`.
-3. In `src/window/stage/Settings.tsx`, put the Appearance `Choice` back (it's in the
-   tag, beside the comment that marks where it was).
-4. In `src/components/Orb/Orb.tsx`, change the orb's `theme="light"` to `"auto"`, so
-   it draws light ink on the dark ground.
+   tag, and in the comment above it) instead of `useThemeEffect('light')`.
+3. In `src/window/stage/Settings.tsx`, put the Appearance `Choice` back in "This
+   computer" (it's in the tag, where the comment marks it).
+4. The orb follows `data-theme` by itself (`src/components/Orb/Orb.tsx`).
 5. Check both looks with `npm run shots -- --scheme=dark` and
-   `node scripts/overlap.mjs --engine=chrome`.
+   `node scripts/overlap.mjs --engine=chrome --themes=light,dark`.

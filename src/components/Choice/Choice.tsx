@@ -12,10 +12,12 @@ interface ChoiceProps<T extends string> {
   value: T
   options: { value: T; label: string }[]
   onChange: (value: T) => void
+  /** sm: a settings row's small raised switch (board 07) */
+  size?: 'sm' | 'md'
 }
 
 /** One of a few choices, with the mode switch's sliding thumb */
-export function Choice<T extends string>({ id, label, value, options, onChange }: ChoiceProps<T>) {
+export function Choice<T extends string>({ id, label, value, options, onChange, size = 'md' }: ChoiceProps<T>) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([])
   const onKeyDown = (e: KeyboardEvent, index: number) => {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
@@ -26,7 +28,7 @@ export function Choice<T extends string>({ id, label, value, options, onChange }
     buttons.current[next]?.focus()
   }
   return (
-    <div className={s.track} role="radiogroup" aria-label={label}>
+    <div className={s.track} role="radiogroup" aria-label={label} data-size={size}>
       {options.map((o, i) => {
         const selected = o.value === value
         return (

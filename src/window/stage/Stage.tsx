@@ -20,7 +20,7 @@ import {
 import { DeclinedView, DoneInView, DoneOutView, FailedView } from './Done'
 import { IdleView } from './Idle'
 import { OfferInView, OfferOutView } from './Offer'
-import { SettingsView } from './Settings'
+import { AboutView, AdvancedView, SettingsView } from './Settings'
 import { PausedView, TransferView } from './Transfer'
 import { TransferList } from './TransferList'
 import { SendMoreContext } from './sendMore'
@@ -71,6 +71,10 @@ function renderView(view: ViewKind, sessions: Session[], searchStartedAt: number
       return <IncompatibleView />
     case 'settings':
       return <SettingsView />
+    case 'about':
+      return <AboutView />
+    case 'advanced':
+      return <AdvancedView />
     case 'connect':
       return <ConnectView />
     case 'add':
@@ -102,7 +106,7 @@ function renderView(view: ViewKind, sessions: Session[], searchStartedAt: number
   }
 }
 
-/** The main area: a frosted plate in a tray (double bezel) */
+/** The main area: a white card one bezel inside a translucent shell */
 export function Stage() {
   const { world } = usePortal()
   const reduced = useReducedMotionPref()

@@ -1,14 +1,21 @@
 /* ==========================================================================
    SeamDrop design tokens
-   Every colour, type, spacing, radius, shadow, key and motion value lives
-   here. Components read the semantic tokens (--surface-*, --text-*, --key-*,
-   --glow-*), never raw hex, so the look changes from this one file.
-   Light is the primary theme; [data-theme='dark'] overrides below.
+   Every colour, type, spacing, radius, shadow, glow, key and motion value
+   lives here. Components read the semantic tokens (--surface-*, --text-*,
+   --key-*, --tile-*, --glow-*), never raw hex, so the look changes from this
+   one file. The restyle (docs/design/restyle/): Portal's white theme and
+   keycaps, calmer. Light only; the dark set below is kept, unused, so dark
+   can come back (docs/design/THEMES.md).
    ========================================================================== */
 
 :root {
   /* ---- Raw palette ------------------------------------------------------ */
-  /* The two ends of a transfer */
+  /* The two ends of a transfer: the backlight under main keys, the ring,
+     the edge light. Nothing else glows. */
+  --brand-blue: #4f6bff;
+  --brand-violet: #b067e8;
+  --brand-orange: #ff8a4c;
+
   --blue-300: #93b4ff;
   --blue-500: #2f6bff;
   --blue-600: #1f55e0;
@@ -16,11 +23,23 @@
   --orange-400: #ff9452;
   --orange-500: #ff7a2e;
   --orange-700: #b84a0c;
+  --green-600: #2e9d5b;
 
   /* Cool neutrals */
+  --gray-300: #c3c9d4;
+  --gray-350: #a3a9b5;
+  --gray-200: #d3d9e3;
+  --gray-150: #d2d8e2;
+  --gray-100: #eef1f6;
   --gray-600: #4a5160;
   --gray-700: #3a404c;
   --gray-900: #141824;
+
+  /* Navies: the ink keys, the dark clipboard panel */
+  --ink-600: #363c4d;
+  --ink-500: #2b3142;
+  --ink-700: #20242f;
+  --ink-800: #161a25;
 
   /* Deep navies (dark theme) */
   --navy-900: #080a11;
@@ -28,37 +47,44 @@
   --navy-800: #11151f;
 
   /* ---- Type ------------------------------------------------------------- */
-  --font-sans: 'Mona Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
 
   --text-2xs: 0.6875rem; /* 11 */
-  --text-xs: 0.75rem; /* 12 */
+  --text-xs: 0.75rem; /* 12: group labels */
+  --text-meta: 0.78125rem; /* 12.5: second lines, the title bar, the chip */
   --text-sm: 0.8125rem; /* 13 */
-  --text-base: 0.875rem; /* 14 */
+  --text-base: 0.875rem; /* 14: body, keys, rows */
   --text-md: 0.9375rem; /* 15 */
-  --text-lg: 1.0625rem; /* 17 */
+  --text-key-lg: 0.96875rem; /* 15.5: the large keys */
+  --text-lg: 1.0625rem; /* 17: the file in flight */
   --text-xl: 1.375rem; /* 22 */
-  --text-2xl: 1.75rem; /* 28 */
-  --text-display: 3.25rem; /* 52, transfer percentage */
+  --text-h1: 1.625rem; /* 26: a screen's headline */
+  --text-2xl: 1.75rem; /* 28: the device name, the Settings title */
+  --text-state: 1.875rem; /* 30: a centred state's title, the percentage */
+  --text-code: 2rem; /* 32: a pairing digit */
+  --text-display: 3.25rem; /* 52 */
 
-  --weight-regular: 430;
-  --weight-medium: 520;
-  --weight-semibold: 620;
-  --weight-bold: 720;
-  --weight-heavy: 800;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --weight-heavy: 700;
 
-  /* Width axis: headings run wide, body stays normal */
-  --stretch-display: 115%;
-  --stretch-heading: 108%;
+  /* Inter has no width axis: everything at its normal width */
+  --stretch-display: 100%;
+  --stretch-heading: 100%;
   --stretch-body: 100%;
 
-  --leading-tight: 1.06;
-  --leading-snug: 1.22;
+  --leading-tight: 1.1;
+  --leading-snug: 1.15;
   --leading-body: 1.45;
 
-  --tracking-display: -0.035em;
-  --tracking-heading: -0.022em;
-  --tracking-body: -0.004em;
+  --tracking-display: -0.029em; /* 28 px: -0.8 px */
+  --tracking-heading: -0.023em; /* 26 px: -0.6 px */
+  --tracking-key: -0.01em;
+  --tracking-body: 0em;
+  --tracking-label: 0.02em;
 
   /* ---- Spacing (4px grid) ---------------------------------------------- */
   --space-1: 4px;
@@ -74,30 +100,52 @@
   --space-14: 56px;
 
   /* ---- Radii ----------------------------------------------------------
-     Rule: windows follow their OS; the stage is the largest app radius;
-     keys and tiles share one step; chips and tags are full pills.        */
+     Windows follow their OS; the stage is the largest app radius; its card
+     sits one bezel (6 px) inside it; keys, trays and wells step down.     */
   --radius-window-mac: 20px;
   --radius-window-win: 10px;
   /* Real windows: match the corner the OS draws so the edge glow follows it */
   --radius-window-native-mac: 16px;
   --radius-window-native-win: 8px;
-  --radius-stage: 28px;
-  --radius-stage-inset: 6px; /* double-bezel gap: inner = stage - inset */
-  --radius-card: 16px;
+  --radius-stage: 30px;
+  --radius-stage-inset: 6px; /* double bezel: the card is 24 */
+  --radius-well: 20px; /* the drop well, the clipboard panel */
+  --radius-card: 16px; /* sunken lists, the stats strip, notices */
+  --radius-field: 12px; /* text boxes */
+  --radius-code: 16px; /* a pairing digit */
+  --radius-key-lg: 15px;
   --radius-key: 12px;
   --radius-key-sm: 10px;
   --radius-tray: 15px;
-  --radius-tile: 12px;
+  --radius-seg: 12px;
+  --radius-tile: 16px; /* the device tile */
+  --radius-tile-sm: 10px; /* a row's icon */
+  --radius-drop-tile: 22px;
   --radius-check: 6px;
-  --radius-tile-sm: 10px;
-  --radius-drop-tile: 20px;
+  --radius-cap: 6px; /* a shortcut's tiny keycap */
   --radius-focus: 8px;
   --radius-pill: 999px;
+
+  /* ---- Sizes ------------------------------------------------------------ */
+  --tile-size: 56px; /* the device tile */
+  --tile-state: 64px; /* a centred state's icon tile */
+  --tile-row: 36px; /* a row's icon */
+  --drop-tile: 76px;
+  --ring-size: 208px; /* the transfer ring */
+  --ring-size-small: 148px; /* paused, stopped */
+  --ring-stroke: 9px;
+  --orb-size: 64;
+  --code-box-w: 54px;
+  --code-box-h: 70px;
+  --toggle-w: 40px;
+  --toggle-h: 24px;
 
   /* ---- Layout ----------------------------------------------------------- */
   --window-width: 552px;
   --window-height: 780px;
-  --window-pad: var(--space-6);
+  --window-pad: 22px; /* the header, the switch, the Details bar */
+  --stage-margin: 14px; /* the stage's outer shell, from the window edge */
+  --stage-pad: 24px; /* inside the card */
   --canvas-gap: var(--space-14);
 
   /* ---- Motion ----------------------------------------------------------- */
@@ -109,7 +157,7 @@
   --dur-glow: 600ms;
 
   /* ======================================================================
-     LIGHT THEME (primary)
+     LIGHT THEME (the only one shown)
      ====================================================================== */
   color-scheme: light;
 
@@ -118,13 +166,14 @@
   --text-1: var(--gray-900);
   --text-2: var(--gray-600);
   --text-3: #656c7b;
-  --text-on-ink: #f7f8fb;
+  --text-on-ink: #ffffff;
+  --text-on-ink-2: #dde2ec;
   --text-send: var(--blue-600);
   --text-land: var(--orange-700);
   --text-danger: #c22f35;
 
-  /* Window ground: airy, cool white with a blue-to-orange wash that settles
-     into a rose-lilac horizon at the bottom */
+  /* Window ground: airy, cool white with a blue wash top left, orange
+     bottom right, lilac top right and a rose horizon */
   --window-ground:
     radial-gradient(80% 50% at 0% 0%, rgb(94 143 255 / 0.3), transparent 64%),
     radial-gradient(75% 55% at 100% 100%, rgb(255 148 82 / 0.3), transparent 64%),
@@ -132,116 +181,176 @@
     radial-gradient(120% 45% at 30% 110%, rgb(231 201 218 / 0.55), transparent 72%),
     linear-gradient(180deg, #f8f9fc 0%, #f6f3f8 62%, #f2ecf4 100%);
   --window-ring: rgb(20 26 40 / 0.1);
+  --window-edge: inset 0 0 0 1px rgb(255 255 255 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.9);
   --window-shadow:
     0 0 0 0.5px rgb(20 26 40 / 0.12), 0 1px 1px rgb(16 22 40 / 0.04),
     0 14px 28px -10px rgb(16 22 40 / 0.14), 0 44px 90px -30px rgb(16 22 40 / 0.28);
   --titlebar-text: var(--gray-600);
+  --titlebar-mark: var(--gray-900);
   --titlebar-divider: rgb(20 26 40 / 0.06);
 
-  /* Frosted surfaces */
-  --surface-shell: rgb(255 255 255 / 0.3);
-  --surface-shell-ring: rgb(255 255 255 / 0.7);
+  /* The stage: a translucent shell, a white card one bezel inside it */
+  --surface-shell: rgb(255 255 255 / 0.32);
+  --surface-shell-ring: rgb(255 255 255 / 0.75);
+  --surface-card: #ffffff;
+  --shadow-card: 0 1px 1px rgb(20 30 60 / 0.04), 0 18px 40px -22px rgb(20 30 60 / 0.28);
+
+  /* Frosted and sunken surfaces */
   --surface-glass: rgb(255 255 255 / 0.56);
-  --surface-glass-strong: rgb(255 255 255 / 0.86);
-  --surface-sunken: rgb(20 26 40 / 0.04);
+  --surface-glass-strong: rgb(255 255 255 / 0.9);
+  --surface-sunken: rgb(20 30 60 / 0.04);
+  --sunken-shadow: inset 0 1px 2px rgb(20 30 60 / 0.09), inset 0 0 0 1px rgb(20 30 60 / 0.04);
   --surface-tile: linear-gradient(180deg, #ffffff 0%, #f2f4f8 100%);
+  --surface-icon: var(--gray-100); /* a row's flat icon square */
+  --surface-icon-raised: #ffffff; /* a row's icon inside a sunken list */
+  --icon-raised-ring: 0 0 0 1px rgb(20 30 60 / 0.06);
   --glass-blur: blur(22px) saturate(160%);
-  --hairline: rgb(20 26 40 / 0.08);
-  --hairline-strong: rgb(20 26 40 / 0.14);
+  --hairline: rgb(20 30 60 / 0.07);
+  --hairline-strong: rgb(20 30 60 / 0.14);
+  --divider: rgb(20 30 60 / 0.08);
   --highlight: rgb(255 255 255 / 0.95);
 
   --shadow-1: 0 1px 2px rgb(23 32 60 / 0.06), 0 1px 1px rgb(23 32 60 / 0.03);
   --shadow-2: 0 1px 2px rgb(23 32 60 / 0.05), 0 10px 26px -12px rgb(23 32 60 / 0.16);
-  --shadow-stage: 0 1px 1px rgb(23 32 60 / 0.03), 0 18px 40px -22px rgb(23 32 60 / 0.22);
+  --shadow-stage: var(--shadow-card);
   --shadow-tile:
     inset 0 1px 0 rgb(255 255 255 / 0.95), 0 0 0 1px rgb(20 26 40 / 0.07),
     0 2px 0 0 #dfe3ea, 0 6px 14px -6px rgb(20 30 60 / 0.18);
 
+  /* ---- Keycap tiles (the device tile, a state's icon) -------------------- */
+  --tile-face: linear-gradient(180deg, #ffffff 0%, #f2f4f8 100%);
+  --tile-bevel: inset 0 1px 0 #ffffff;
+  --tile-skirt: var(--gray-200);
+  --tile-skirt-shadow: 0 0 0 1px rgb(20 30 60 / 0.07), 0 6px 14px -6px rgb(20 30 60 / 0.25);
+  --tile-travel: 3px;
+  --tile-icon: var(--text-1);
+
+  /* ---- The drop well (Send) -------------------------------------------- */
+  --well-bg: rgb(20 30 60 / 0.035);
+  --well-shadow: inset 0 1px 2px rgb(20 30 60 / 0.07);
+  --well-border: var(--gray-150);
+  --well-ring-outer: rgb(20 30 60 / 0.06);
+  --well-ring-inner: rgb(20 30 60 / 0.08);
+  --well-over-bg: rgb(79 107 255 / 0.06);
+  --well-over-border: rgb(79 107 255 / 0.45);
+
   /* Accent fields */
-  --send: var(--blue-500);
-  --send-soft: rgb(47 107 255 / 0.1);
+  --send: var(--brand-blue);
+  --send-soft: rgb(79 107 255 / 0.1);
   --land: var(--orange-500);
   --land-soft: rgb(255 122 46 / 0.11);
   --danger-soft: rgb(217 61 66 / 0.09);
-  --progress-track: rgb(20 26 40 / 0.07);
-  --progress-fill: linear-gradient(90deg, var(--blue-500), #9b7cf0 55%, var(--orange-500));
-  --gradient-outline: linear-gradient(100deg, var(--blue-500), #a77fe6 52%, var(--orange-500));
+  --progress-track: rgb(20 30 60 / 0.07);
+  --progress-fill: linear-gradient(90deg, var(--brand-blue), var(--brand-violet) 55%, var(--brand-orange));
+  --gradient-outline: linear-gradient(100deg, var(--brand-blue), var(--brand-violet) 52%, var(--brand-orange));
 
-  --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px rgb(47 107 255 / 0.7);
-  --focus-inset: inset 0 0 0 2px rgb(47 107 255 / 0.55);
-  --send-ring: rgb(47 107 255 / 0.16);
-  --send-ring-strong: rgb(47 107 255 / 0.4);
+  /* ---- The transfer ring ------------------------------------------------- */
+  --ring-track: rgb(20 30 60 / 0.07);
+  --ring-from: var(--brand-blue);
+  --ring-mid: var(--brand-violet);
+  --ring-to: var(--brand-orange);
+  /* A faint, pre-blurred light inside the ring, behind the orb */
+  --ring-inner-glow: radial-gradient(circle, rgb(110 120 255 / 0.12), rgb(255 138 76 / 0.06) 55%, transparent 72%);
+  --stats-divider: rgb(20 30 60 / 0.08);
+
+  /* ---- Pairing code boxes ------------------------------------------------ */
+  --code-box-bg: rgb(20 30 60 / 0.04);
+  --code-box-shadow: inset 0 1px 2px rgb(20 30 60 / 0.1), inset 0 0 0 1px rgb(20 30 60 / 0.05);
+  --code-box-active-bg: #ffffff;
+  --code-box-active-ring: inset 0 0 0 2px var(--gray-900);
+  --code-box-error-ring: inset 0 0 0 2px var(--text-danger);
+  --code-dash: var(--gray-300);
+  --code-caret: var(--gray-900);
+
+  /* ---- The dark clipboard panel and a shortcut's tiny keycaps ------------ */
+  --panel-ink: var(--ink-800);
+  --panel-ink-edge: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --cap-face: linear-gradient(180deg, var(--ink-600), var(--ink-700));
+  --cap-edge: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 2px 0 #000000;
+  --cap-text: var(--text-on-ink-2);
+
+  /* ---- Status dots -------------------------------------------------------- */
+  --dot-on: var(--green-600);
+  --dot-off: var(--gray-350);
+  --dot-warn: var(--brand-orange);
+  --dot-size: 7px;
+
+  /* ---- The link chip ------------------------------------------------------ */
+  --chip-bg: rgb(255 255 255 / 0.9);
+  --chip-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 1px 2px rgb(20 30 60 / 0.08);
+
+  --focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px rgb(79 107 255 / 0.75);
+  --focus-inset: inset 0 0 0 2px rgb(79 107 255 / 0.6);
+  --send-ring: rgb(79 107 255 / 0.16);
+  --send-ring-strong: rgb(79 107 255 / 0.4);
   --land-ring: rgb(255 122 46 / 0.2);
   --danger-ring: rgb(217 61 66 / 0.18);
-  --inset-shadow: inset 0 1px 2px rgb(20 26 40 / 0.07);
+  --inset-shadow: inset 0 1px 2px rgb(20 30 60 / 0.07);
   --check-drop: 0 2px 4px -1px rgb(20 30 60 / 0.14);
-  /* Soft light inside the drop zone: blue warming to orange */
-  --portal-glow:
-    radial-gradient(closest-side at 38% 50%, rgb(94 143 255 / 0.2), transparent),
-    radial-gradient(closest-side at 64% 54%, rgb(255 148 82 / 0.16), transparent);
-  --selection: rgb(47 107 255 / 0.18);
+  --selection: rgb(79 107 255 / 0.18);
 
-  /* ---- Keys (mechanical keycaps, softened) ------------------------------ */
-  --tray-bg: rgb(20 26 40 / 0.05);
-  --tray-shadow:
-    inset 0 1px 2px rgb(20 26 40 / 0.1), inset 0 0 0 1px rgb(20 26 40 / 0.05),
-    0 1px 0 rgb(255 255 255 / 0.85);
+  /* ---- Keys (mechanical keycaps) --------------------------------------- */
+  --tray-bg: rgb(20 30 60 / 0.06);
+  --tray-shadow: inset 0 1px 2px rgb(20 30 60 / 0.08);
 
   --key-face: linear-gradient(180deg, #ffffff 0%, #f3f5f9 100%);
-  --key-skirt: #d3d9e3;
-  --key-skirt-edge: 0 0 0 1px rgb(20 26 40 / 0.07);
-  --key-bevel: inset 0 1px 0 rgb(255 255 255 / 1), inset 0 -1px 0 rgb(20 26 40 / 0.04),
-    0 0 0 1px rgb(20 26 40 / 0.07);
-  --key-drop: 0 3px 6px -1px rgb(20 30 60 / 0.16), 0 10px 18px -10px rgb(20 30 60 / 0.22);
+  --key-skirt: var(--gray-200);
+  --key-skirt-edge: 0 0 0 1px rgb(20 30 60 / 0.07);
+  --key-bevel: inset 0 1px 0 #ffffff, inset 0 -1px 0 rgb(20 30 60 / 0.05);
+  --key-drop: 0 3px 6px -1px rgb(20 30 60 / 0.16), 0 10px 18px -10px rgb(20 30 60 / 0.24);
   --key-text: var(--text-1);
   --key-hover: brightness(1.015);
-  --key-drop-latched: 0 1px 2px rgb(20 30 60 / 0.14);
+  --key-pressed: brightness(0.97);
 
-  --key-ink-face: linear-gradient(180deg, #2b3142 0%, #161a25 100%);
-  --key-ink-skirt: #05070c;
-  --key-ink-bevel: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(0 0 0 / 0.3),
-    0 0 0 1px rgb(5 7 12 / 0.9);
-  --key-ink-drop: 0 4px 8px -2px rgb(10 14 30 / 0.3), 0 12px 22px -12px rgb(10 14 30 / 0.45);
+  --key-ink-face: linear-gradient(180deg, var(--ink-500) 0%, var(--ink-800) 100%);
+  --key-ink-skirt: #000000;
+  --key-ink-skirt-edge: 0 0 0 1px rgb(0 0 0 / 0.5);
+  --key-ink-bevel: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(0 0 0 / 0.3);
+  --key-ink-drop: 0 4px 8px -2px rgb(10 10 10 / 0.3), 0 12px 22px -12px rgb(10 10 10 / 0.45);
   --key-ink-text: var(--text-on-ink);
+  --key-ink-hover: brightness(1.12);
 
-  /* Backlight: light rises from under the cap */
-  --key-lit-face-blue: radial-gradient(120% 95% at 50% 125%, rgb(47 107 255 / 0.34), transparent 64%),
-    linear-gradient(180deg, #ffffff 0%, #eef3ff 100%);
-  --key-lit-face-orange: radial-gradient(120% 95% at 50% 125%, rgb(255 122 46 / 0.32), transparent 64%),
-    linear-gradient(180deg, #ffffff 0%, #fff3eb 100%);
-  --key-lit-face-dual: radial-gradient(75% 95% at 12% 125%, rgb(47 107 255 / 0.3), transparent 70%),
-    radial-gradient(75% 95% at 88% 125%, rgb(255 122 46 / 0.3), transparent 70%),
-    linear-gradient(180deg, #ffffff 0%, #f5f3fb 100%);
-  --key-lit-glow-blue: rgb(47 107 255 / 0.5);
-  --key-lit-glow-orange: rgb(255 122 46 / 0.48);
-  --key-lit-glow-dual: linear-gradient(90deg, rgb(47 107 255 / 0.48), rgb(255 122 46 / 0.48));
-  --key-lit-text-blue: var(--blue-600);
-  --key-lit-text-orange: var(--orange-700);
-  --key-lit-text-dual: var(--gray-900);
-  --key-led-blue: var(--blue-500);
-  --key-led-orange: var(--orange-500);
+  /* Backlight under a main action: blue on the left, orange on the right.
+     A pre-blurred gradient (never a filter, never animated) */
+  --key-lit-glow:
+    radial-gradient(closest-side at 32% 50%, rgb(79 107 255 / 0.5), rgb(79 107 255 / 0.16) 58%, transparent),
+    radial-gradient(closest-side at 68% 50%, rgb(255 138 76 / 0.46), rgb(255 138 76 / 0.15) 58%, transparent);
+  --key-lit-face:
+    radial-gradient(75% 95% at 12% 125%, rgb(79 107 255 / 0.35), transparent 70%),
+    radial-gradient(75% 95% at 88% 125%, rgb(255 138 76 / 0.35), transparent 70%);
 
-  /* Segmented switch */
-  --switch-track: rgb(20 26 40 / 0.05);
-  --switch-thumb: linear-gradient(180deg, #ffffff 0%, #f6f7fa 100%);
-  --switch-thumb-shadow: 0 0 0 1px rgb(20 26 40 / 0.07), 0 1px 2px rgb(20 30 60 / 0.1),
-    0 4px 10px -4px rgb(20 30 60 / 0.16);
+  /* The segmented switch: a sunken tray, the chosen one a raised white cap */
+  --switch-track: var(--tray-bg);
+  --switch-thumb: linear-gradient(180deg, #ffffff 0%, #f4f6fa 100%);
+  --switch-thumb-shadow:
+    0 0 0 1px rgb(20 30 60 / 0.06), 0 1px 2px rgb(20 30 60 / 0.12), 0 4px 10px -4px rgb(20 30 60 / 0.18),
+    inset 0 1px 0 #ffffff;
+  --switch-text: var(--text-2);
+  --switch-text-on: var(--text-1);
+
+  /* On/off switches */
+  --toggle-on: var(--gray-900);
+  --toggle-off: var(--gray-200);
+  --toggle-track-shadow: inset 0 1px 2px rgb(0 0 0 / 0.4);
+  --toggle-track-shadow-off: inset 0 1px 2px rgb(20 30 60 / 0.16);
+  --toggle-thumb: linear-gradient(180deg, #ffffff, #e9ecf2);
+  --toggle-thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
 
   /* ---- Edge glow (signature) -------------------------------------------- */
-  --glow-send: var(--blue-500);
-  --glow-head: #c9dbff;
-  --glow-tail: var(--orange-400);
-  --glow-land: var(--orange-500);
+  --glow-send: var(--brand-blue);
+  --glow-head: #c9d3ff;
+  --glow-tail: var(--brand-orange);
+  --glow-land: var(--brand-orange);
   --glow-land-tip: #ffe7d4;
   --glow-ring-width: 2.2px;
   --glow-halo-blur: 18px;
   --glow-halo-strength: 0.95;
-  --glow-inner-send: rgb(47 107 255 / 0.3);
-  --glow-inner-land: rgb(255 122 46 / 0.32);
+  --glow-inner-send: rgb(79 107 255 / 0.3);
+  --glow-inner-land: rgb(255 138 76 / 0.32);
 
   /* ---- Log (mini terminal) ---------------------------------------------- */
-  --log-bg: rgb(20 26 40 / 0.045);
-  --log-ring: rgb(20 26 40 / 0.06);
+  --log-bg: rgb(20 30 60 / 0.04);
+  --log-ring: rgb(20 30 60 / 0.06);
   --log-text: var(--gray-700);
   --log-time: #8a91a0;
   --log-tag: var(--gray-900);
@@ -259,10 +368,11 @@
   --caption-hover: rgb(20 26 40 / 0.06);
   --caption-close-hover: #c42b1c;
   --caption-close-text: #ffffff;
+  --caption-icon: var(--gray-600);
 }
 
 /* ==========================================================================
-   DARK THEME: near-black and deep navy, light glowing from the edges
+   DARK THEME (kept, unused: the restyle is light only)
    ========================================================================== */
 :root[data-theme='dark'] {
   color-scheme: dark;

@@ -57,10 +57,9 @@ export function AcceptWindow() {
         )}
         <div className={stage.shell}>
           <div className={stage.core}>
-            <div className={stage.view}>{offer && <OfferInView key={offer.id} session={offer} />}</div>
+            <div className={stage.view}>{offer && <OfferInView key={offer.id} session={offer} keysHint />}</div>
           </div>
         </div>
-        <p className={s.keys}>Return accepts · Esc declines</p>
       </main>
     </WindowContext>
   )

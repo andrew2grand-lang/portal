@@ -47,7 +47,7 @@ export function LabWindow({ side, viewKey, glow = 'off', arrival = null, setting
         accessory={
           <Key
             size="sm"
-            variant={settingsOpen ? 'lit' : 'plain'}
+            variant="plain"
             icon={<GearSixIcon />}
             aria-label="Settings"
             aria-pressed={!!settingsOpen}

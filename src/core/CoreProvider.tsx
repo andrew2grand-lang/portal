@@ -212,9 +212,10 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
   }, [])
-  // Settings → Appearance: System follows the OS (and the dev panel's pick)
-  const appearance = snap?.value.me.appearance ?? 'system'
-  useThemeEffect(appearance === 'system' ? ui.dev.theme : appearance)
+  // Light only (the restyle): Settings → Appearance is hidden, its stored
+  // value kept, so dark can come back as one more token set (THEMES.md).
+  // It was: useThemeEffect(appearance === 'system' ? ui.dev.theme : appearance)
+  useThemeEffect('light')
 
   // The arrival moments' clock also moves when a moment's time is up
   const transfers = snap?.value.transfers

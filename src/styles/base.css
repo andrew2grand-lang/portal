@@ -1,4 +1,6 @@
-@import '@fontsource-variable/mona-sans/wdth.css';
+/* Inter, bundled with the app (the restyle boards' face): served from the
+   app itself, never a request to Google Fonts */
+@import '@fontsource-variable/inter/wght.css';
 @import '@fontsource-variable/geist-mono/wght.css';
 @import './tokens.css';
 
@@ -88,10 +90,21 @@ ol {
   scrollbar-color: var(--hairline-strong) transparent;
 }
 
+/* Reduced motion (the OS, or the dev panel): no key travel, no pulse, no
+   looping CSS animation. The edge light and the orb stop themselves. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
   }
+}
+:root[data-reduced-motion] *,
+:root[data-reduced-motion] *::before,
+:root[data-reduced-motion] *::after {
+  transition-duration: 1ms !important;
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
 }

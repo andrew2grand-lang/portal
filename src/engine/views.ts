@@ -13,6 +13,9 @@ export type ViewKind =
   | 'disconnected'
   | 'incompatible'
   | 'settings'
+  /** Settings' pages: version and updates; Connect by IP and the addresses */
+  | 'about'
+  | 'advanced'
   | 'connect'
   | 'doctor'
   | 'clipboard'

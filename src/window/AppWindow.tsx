@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { MinusIcon, SquareIcon, XIcon } from '@phosphor-icons/react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { BrandMark } from '../components/BrandMark/BrandMark'
+import { IthmoMark } from '../components/IthmoMark/IthmoMark'
 
 import type { Side } from '../engine/types'
 import { APP_NAME } from '../platform'
@@ -42,8 +42,8 @@ export function AppWindow({ side, glow, native = false, accessory, children }: A
   )
 }
 
-/* macOS: traffic lights top-left, centred title. In the app the OS draws the
-   real traffic lights over this bar (overlay title bar), so only the title stays. */
+/* macOS: traffic lights top-left, the mark and the name centred. In the app
+   the OS draws the real traffic lights over this bar (overlay title bar). */
 function MacTitlebar({ native, accessory }: { native: boolean; accessory?: ReactNode }) {
   return (
     <header className={s.macBar} data-tauri-drag-region={native ? '' : undefined}>
@@ -55,6 +55,9 @@ function MacTitlebar({ native, accessory }: { native: boolean; accessory?: React
         </span>
       )}
       <span className={s.macTitle} data-tauri-drag-region={native ? '' : undefined}>
+        <span className={s.mark} aria-hidden>
+          <IthmoMark />
+        </span>
         {APP_NAME}
       </span>
       {accessory && <span className={s.macAccessory}>{accessory}</span>}
@@ -62,14 +65,14 @@ function MacTitlebar({ native, accessory }: { native: boolean; accessory?: React
   )
 }
 
-/* Windows: app icon + left-aligned title, caption buttons top-right. In the
-   app the window is undecorated and these buttons drive it. */
+/* Windows: the small Ithmo mark + the name on the left, caption buttons
+   top-right. In the app the window is undecorated and these buttons drive it. */
 function WinTitlebar({ native, accessory }: { native: boolean; accessory?: ReactNode }) {
   const drag = native ? '' : undefined
   return (
     <header className={s.winBar} data-tauri-drag-region={drag}>
       <span className={s.winIcon} data-tauri-drag-region={drag}>
-        <BrandMark size={16} />
+        <IthmoMark />
       </span>
       <span className={s.winTitle} data-tauri-drag-region={drag}>
         {APP_NAME}

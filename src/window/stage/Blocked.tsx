@@ -12,7 +12,7 @@ export function BlockedPeerView({ session }: { session: Session }) {
   const peer = usePeer(session.peer).name
   const me = world.me
   return (
-    <Pane>
+    <Pane align="center">
       <StateTile>
         <ProhibitIcon weight="light" />
       </StateTile>

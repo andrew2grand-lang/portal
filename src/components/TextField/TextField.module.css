@@ -11,17 +11,15 @@
   font-weight: var(--weight-semibold);
 }
 
-/* Sunken like the key tray, so it reads as a place to type into */
+/* Sunken into the card (board 06), so it reads as a place to type into */
 .input {
   width: 100%;
-  height: 44px;
+  height: 40px;
   padding: 0 14px;
   border: 0;
-  border-radius: var(--radius-tile);
+  border-radius: var(--radius-field);
   background: var(--surface-sunken);
-  box-shadow:
-    var(--inset-shadow),
-    inset 0 0 0 1px var(--hairline);
+  box-shadow: var(--sunken-shadow);
   color: var(--text-1);
   font: inherit;
   font-size: var(--text-base);
@@ -36,20 +34,19 @@
 }
 .input:hover {
   box-shadow:
-    var(--inset-shadow),
+    var(--sunken-shadow),
     inset 0 0 0 1px var(--hairline-strong);
 }
 .input:focus-visible {
   outline: none;
-  border-radius: var(--radius-tile);
+  border-radius: var(--radius-field);
   box-shadow:
-    var(--inset-shadow),
-    inset 0 0 0 1px var(--hairline-strong),
+    var(--sunken-shadow),
     var(--focus-ring);
 }
 .input[aria-invalid] {
   box-shadow:
-    var(--inset-shadow),
+    var(--sunken-shadow),
     inset 0 0 0 1px var(--danger-ring);
 }
 

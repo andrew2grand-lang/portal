@@ -1,0 +1,85 @@
+/* An on/off switch in a row (board 07): navy when on, a raised white thumb */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  cursor: pointer;
+}
+.row[data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.label {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+}
+.sub {
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: var(--toggle-w);
+  height: var(--toggle-h);
+}
+/* The real checkbox covers the switch: clicks, keys and screen readers */
+.input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--toggle-off);
+  box-shadow: var(--toggle-track-shadow-off);
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+.track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(var(--toggle-h) - 4px);
+  height: calc(var(--toggle-h) - 4px);
+  border-radius: var(--radius-pill);
+  background: var(--toggle-thumb);
+  box-shadow: var(--toggle-thumb-shadow);
+  transition: translate var(--dur-base) var(--ease-out);
+}
+.input:checked + .track {
+  background: var(--toggle-on);
+  box-shadow: var(--toggle-track-shadow);
+}
+.input:checked + .track::after {
+  translate: calc(var(--toggle-w) - var(--toggle-h)) 0;
+}
+.input:focus-visible + .track {
+  box-shadow: var(--toggle-track-shadow-off), var(--focus-ring);
+}
+.input:checked:focus-visible + .track {
+  box-shadow: var(--toggle-track-shadow), var(--focus-ring);
+}

@@ -1,146 +1,361 @@
-/* ---- Paired device -------------------------------------------------------- */
-.peer {
+/* ---- The device header (board 01): a keycap tile, the name big with ▾,
+        "Windows · Connected" with its dot, the link chip --------------- */
+.header {
+  position: relative;
+  z-index: 4;
   display: flex;
+  flex: none;
   align-items: center;
-  gap: var(--space-4);
-  padding-top: var(--space-1);
+  gap: 14px;
+  padding: 0 var(--window-pad);
 }
 
-.peerTile {
-  display: grid;
+/* The device tile: a white keycap (cap on a skirt), not pressable */
+.tile {
+  position: relative;
   flex: none;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-tile);
-  background: var(--surface-tile);
-  box-shadow: var(--shadow-tile);
-  color: var(--text-1);
+  width: var(--tile-size);
+  height: calc(var(--tile-size) + var(--tile-travel));
+  padding-bottom: var(--tile-travel);
 }
-.peerTile svg {
+.tile::before {
+  content: '';
+  position: absolute;
+  inset: var(--tile-travel) 0 0;
+  border-radius: var(--radius-tile);
+  background: var(--tile-skirt);
+  box-shadow: var(--tile-skirt-shadow);
+}
+.tileFace {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: var(--tile-size);
+  border-radius: var(--radius-tile);
+  background: var(--tile-face);
+  box-shadow: var(--tile-bevel);
+  color: var(--tile-icon);
+}
+.tileFace svg {
   width: 26px;
   height: 26px;
 }
-.peerTile [data-picture] {
-  width: 32px;
-  height: 32px;
-}
 
-.peerText {
+.headText {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
 }
-
-.peerName {
+.nameRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* A long name wraps: every name is read in full */
+.name {
+  min-width: 0;
   font-size: var(--text-2xl);
-  font-weight: var(--weight-heavy);
-  font-stretch: var(--stretch-display);
+  font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-display);
   line-height: var(--leading-tight);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
-
-.peerMeta {
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   color: var(--text-2);
   font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
 }
 
-.link {
+/* The status dot: still (never pulsing); its colour carries the state */
+.dot {
+  flex: none;
+  width: var(--dot-size);
+  height: var(--dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--dot-off);
+}
+.dot[data-presence='on'] {
+  background: var(--dot-on);
+}
+.dot[data-presence='warn'] {
+  background: var(--dot-warn);
+}
+.dot[data-presence='trying'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--dot-off);
+}
+
+/* ---- The chip: Wi-Fi / Ethernet, and clipboard sync ----------------------- */
+.chip {
   display: inline-flex;
   flex: none;
-  align-self: flex-start;
+  align-items: center;
   height: 30px;
-  margin-top: 6px;
   overflow: hidden;
+  border: 0;
   border-radius: var(--radius-pill);
-  background: var(--surface-glass-strong);
-  box-shadow:
-    inset 0 1px 0 var(--highlight),
-    0 0 0 1px var(--hairline),
-    var(--shadow-1);
+  background: var(--chip-bg);
+  box-shadow: var(--chip-shadow);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-meta);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
 }
-.linkInner {
+.header > .chip {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.chipInner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+}
+.chip svg {
+  width: 14px;
+  height: 14px;
+}
+/* Clipboard sync: the chip as a button (never silent) */
+.chip[data-sync] {
+  gap: 6px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+.chip[data-sync] svg {
+  color: var(--dot-on);
+}
+.chip[data-sync]:focus-visible {
+  box-shadow: var(--chip-shadow), var(--focus-ring);
+}
+.chipWords {
+  white-space: nowrap;
+}
+
+/* ---- ▾ and the device menu ------------------------------------------------ */
+.chooser {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.caret {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-key-sm);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.caret svg {
+  width: 14px;
+  height: 14px;
+  transition: rotate var(--dur-base) var(--ease-out);
+}
+.caret[aria-expanded='true'] svg {
+  rotate: 180deg;
+}
+.caret:hover {
+  background: var(--tray-bg);
+  color: var(--text-1);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: -6px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(300px, calc(100vw - 48px));
+  padding: 6px;
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    var(--shadow-2);
+}
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-key-sm);
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.menuItem:hover,
+.menuItem:focus-visible {
+  background: var(--surface-sunken);
+  box-shadow: none;
+}
+.menuItem:focus-visible {
+  box-shadow: var(--focus-inset);
+}
+.tick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-check);
+  box-shadow: inset 0 0 0 1.5px var(--hairline-strong);
+  color: var(--text-on-ink);
+}
+.tick[data-on] {
+  background: var(--toggle-on);
+  box-shadow: none;
+}
+.tick[data-add] {
+  box-shadow: none;
+  color: var(--text-2);
+}
+.tick svg {
+  width: 11px;
+  height: 11px;
+}
+.menuIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-2);
+}
+.menuIcon svg {
+  width: 20px;
+  height: 20px;
+}
+.menuText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.menuName {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+.menuMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: var(--text-meta);
+}
+.menuMeta .dot {
+  width: 6px;
+  height: 6px;
+}
+.menuRule {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--divider);
+}
+
+/* ---- Settings' header: its title and Done (board 07) ---------------------- */
+.pageHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--window-pad) 14px;
+}
+.pageTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+}
+
+/* ---- Places: the segmented switch ----------------------------------------- */
+.places {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 16px var(--window-pad) 14px;
+}
+.tray {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: var(--radius-tray);
+  background: var(--switch-track);
+  box-shadow: var(--tray-shadow);
+}
+.seg {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 0 13px 0 11px;
-  color: var(--text-1);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-seg);
+  background: transparent;
+  color: var(--switch-text);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-key);
   white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out);
 }
-.linkInner svg {
+.seg svg {
   width: 16px;
   height: 16px;
-  color: var(--text-2);
+}
+.seg:hover {
+  color: var(--switch-text-on);
+}
+.seg[aria-pressed='true'] {
+  background: var(--switch-thumb);
+  box-shadow: var(--switch-thumb-shadow);
+  color: var(--switch-text-on);
+}
+.seg:focus-visible {
+  border-radius: var(--radius-seg);
+}
+/* Short of room, the chip goes under the switch rather than squeezing */
+.places > .chip {
+  flex: none;
+  margin-left: auto;
 }
 
-/* ---- Mode ---------------------------------------------------------------------- */
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-@media (max-width: 520px) {
-  .peer {
-    flex-wrap: wrap;
-    row-gap: var(--space-3);
-  }
-  .peerText {
-    min-width: 150px;
-  }
-  .peerName {
-    font-size: var(--text-xl);
-  }
-  .peerTile {
-    width: 42px;
-    height: 42px;
-  }
-  /* The link pill drops under the name rather than squeezing it */
-  .link {
-    margin-top: 0;
-    margin-left: calc(42px + var(--space-4));
-  }
-}
-
-/* The clipboard sync indicator: the link pill, as a button (never silent) */
-.link[data-sync] {
-  margin-top: 0;
-  padding: 0;
-  border: 0;
-  cursor: pointer;
-  font: inherit;
-}
-.link[data-sync]:focus-visible {
-  outline: 2px solid var(--focus, currentColor);
-  outline-offset: 2px;
-}
-
-/* ---- Several devices (Mission 04 §3): each with its status; ticked ones
-        are where files and the clipboard go -------------------------------- */
-/* The device strip and any notices. Shrinks (and scrolls) before the stage
-   does; the stage keeps its minimum. Room for focus rings inside. */
+/* ---- Notices between the switch and the stage ------------------------------ */
+/* Shrinks (and scrolls) before the stage does; room for focus rings inside */
 .top {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-2);
   min-height: 0;
-  margin: -4px -4px -14px;
-  padding: 4px 4px 14px;
+  margin: -4px 0 0;
+  padding: 4px var(--stage-margin) 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* What scrolls fades out at the lower edge; with nothing to scroll the
-     fade only covers the empty padding */
   -webkit-mask: linear-gradient(180deg, #000 calc(100% - 10px), transparent);
   mask: linear-gradient(180deg, #000 calc(100% - 10px), transparent);
 }
@@ -151,208 +366,51 @@
   flex: none;
 }
 
-/* The tiles, the "+" beside them, and a word about one that isn't reachable */
-.stripArea {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+/* ---- Smaller windows ---------------------------------------------------------- */
+@media (max-width: 520px) {
+  .header {
+    gap: 12px;
+  }
+  .name,
+  .pageTitle {
+    font-size: var(--text-xl);
+  }
+  .seg {
+    padding: 0 12px;
+  }
 }
-.stripRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+/* Narrow: the switch keeps its words; the sync chip shows its icon only */
+@media (max-width: 459.98px) {
+  .chipWords {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .header > .chip {
+    display: none;
+  }
 }
-.stripRow > .strip {
-  flex: 1;
-  min-width: 0;
+@media (max-width: 379.98px) {
+  .seg svg {
+    display: none;
+  }
 }
+/* A short window: the header and the switch give the stage room */
+@media (max-height: 700px) {
+  .places {
+    padding-top: 12px;
+    padding-bottom: 10px;
+  }
+}
+
 /* Mini mode on Windows: the title gives way to the keys and the caption buttons */
 @media (max-width: 359.98px) {
   :global([class*='winTitle']) {
     display: none;
   }
-  :global([data-os='mac'] [class*='macTitle']) {
-    visibility: hidden;
-  }
-}
-
-/* The smallest windows keep the tiles' names whole: "+" gives way there
-   (Settings → Pair another computer still has it) */
-@media (max-width: 479.98px) {
-  .stripAdd {
-    display: none;
-  }
-}
-.stripNote {
-  margin: 0;
-  color: var(--text-3);
-  font-size: var(--text-sm);
-}
-.strip {
-  display: grid;
-  /* auto-fit: in a wide window the tiles share the whole width */
-  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
-  gap: var(--space-2);
-}
-
-.device {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  padding: 8px 12px 8px 9px;
-  border: 0;
-  border-radius: var(--radius-tile);
-  background: var(--surface-glass);
-  box-shadow:
-    inset 0 1px 0 var(--highlight),
-    0 0 0 1px var(--hairline);
-  color: var(--text-1);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.device[data-on] {
-  background: var(--surface-glass-strong);
-  box-shadow:
-    inset 0 1px 0 var(--highlight),
-    0 0 0 1.5px var(--send-ring-strong),
-    var(--shadow-1);
-}
-.device:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-.device > [data-picture] {
-  width: 22px;
-  height: 22px;
-}
-.device > svg {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  color: var(--text-2);
-}
-
-.deviceTick {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-check);
-  box-shadow: inset 0 0 0 1.5px var(--hairline-strong);
-  color: var(--text-on-ink);
-}
-.device[data-on] .deviceTick {
-  background: var(--send);
-  box-shadow: none;
-}
-.deviceTick svg {
-  width: 11px;
-  height: 11px;
-}
-
-.deviceText {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-/* A long name wraps: every name is read in full */
-.deviceName {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold, 600);
-  line-height: var(--leading-snug);
-  overflow-wrap: anywhere;
-}
-.deviceStatus {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-2);
-  font-size: var(--text-xs);
-}
-
-/* A short window: each tile keeps to one line (name, then its dot), so the
-   transfers and lists below keep their room (Review 04). The words stay for
-   screen readers and in the tooltip. */
-@media (max-height: 700px) {
-  .strip {
-    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
-    gap: 6px;
-  }
-  .device {
-    gap: 7px;
-    padding: 5px 10px 5px 8px;
-  }
-  .device > svg,
-  .device > [data-picture] {
-    width: 17px;
-    height: 17px;
-  }
-  .deviceText {
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-  }
-  .deviceName {
-    overflow: hidden;
-    overflow-wrap: normal;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .deviceStatus {
-    flex: none;
-    font-size: 0;
-  }
-}
-
-/* The status dot: still (never pulsing); its colour carries the state */
-.dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--text-3);
-}
-.device[data-status='connected'] .dot {
-  background: var(--send);
-}
-.device[data-status='connecting'] .dot {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--text-3);
-}
-.device[data-status='unreachable'] .dot,
-.device[data-status='incompatible'] .dot {
-  background: var(--land);
-}
-
-/* The title bar's keys: Shelf, Settings */
-.titleKeys {
-  display: inline-flex;
-  gap: 6px;
-}
-/* The words beside Clipboard and Shelf: from the normal window size up;
-   below it the icons alone (their names in the tooltip) */
-.titleWord {
-  display: none;
-}
-@media (min-width: 520px) {
-  .titleWord {
-    display: inline;
-  }
-}
-/* Without their words, the keys are square like the gear */
-@media (max-width: 519.98px) {
-  .titleKeys > button {
-    --px: 0px;
-    width: var(--h);
-  }
-}
-/* The Mac's title is centred, and the words would run into it below 640 px:
-   there the words win (the name is in the menu bar and the Dock anyway) */
-@media (min-width: 520px) and (max-width: 639.98px) {
   :global([data-os='mac'] [class*='macTitle']) {
     visibility: hidden;
   }

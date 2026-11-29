@@ -10,7 +10,7 @@ import { restartLabel } from '../../engine/updates'
 import { nearbyRows } from '../../engine/views'
 import { DeviceIcon } from '../PortalWindow'
 import s from './Stage.module.css'
-import { Actions, Countdown, DoctorList, Head, PairCode, Pane, StateTile, Waiting } from './parts'
+import { Actions, CodeBoxes, Countdown, DoctorList, Head, PairCode, Pane, StateTile, Waiting } from './parts'
 
 /** How long the search runs before the doctor's suggestions appear (brief §6.1) */
 const SUGGEST_AFTER_MS = 10_000
@@ -29,6 +29,7 @@ function rescueActions(dispatch: Dispatch<Action>, stop?: Peer, onTry?: () => vo
     <Actions>
       <Key
         variant="ink"
+        lit
         icon={<ArrowsClockwiseIcon />}
         onClick={() => {
           dispatch({ type: 'retrySearch' })
@@ -99,7 +100,7 @@ export function NearbyView() {
         </StateTile>
         <Head title={`${revoked.name} removed this pairing.`} sub="Nothing goes between them now." />
         <Actions>
-          <Key variant="ink" onClick={() => dispatch({ type: 'pair', id: revoked.id })}>
+          <Key variant="ink" lit onClick={() => dispatch({ type: 'pair', id: revoked.id })}>
             Pair again
           </Key>
           {/* OK: just a computer nearby, nothing pushing to pair (Mission 05 §2.1) */}
@@ -212,11 +213,12 @@ export function PairingView() {
     const again = p.mine && world.peers.some((x) => x.id === p.peer)
     return (
       <Pane align="center">
-        <Head title="Not paired" sub={p.failed} />
+        <Head big title="Not paired" sub={p.failed} />
         <Actions>
           {again && (
             <Key
               variant="ink"
+              lit
               onClick={() => {
                 act('dismiss')
                 dispatch({ type: 'pair', id: p.peer })
@@ -225,7 +227,7 @@ export function PairingView() {
               Pair again
             </Key>
           )}
-          <Key variant={again ? 'plain' : 'ink'} onClick={() => act('dismiss')}>
+          <Key variant={again ? 'plain' : 'ink'} lit={!again} onClick={() => act('dismiss')}>
             OK
           </Key>
         </Actions>
@@ -242,6 +244,7 @@ export function PairingView() {
         <Actions>
           <Key
             variant="ink"
+            lit
             onClick={() => {
               act('dismiss')
               // Back to the list with it marked, so the next pairing is quick
@@ -269,7 +272,7 @@ export function PairingView() {
           />
           <Countdown at={p.expiresAt}>{(left) => `The request goes away in ${left} if nobody answers.`}</Countdown>
           <Actions>
-            <Key variant="ink" onClick={() => act('showCode')}>
+            <Key variant="ink" lit onClick={() => act('showCode')}>
               Show code
             </Key>
             <Key onClick={() => act('ignore')}>Ignore</Key>
@@ -291,7 +294,7 @@ export function PairingView() {
         {p.step === 'checking' ? <Waiting>Checking…</Waiting> : <Countdown at={p.expiresAt}>{(left) => `The code works for ${left} more.`}</Countdown>}
         {/* Someone else may be guessing: stopping is the main thing to do */}
         <Actions>
-          <Key variant={p.step === 'wrong' ? 'ink' : 'plain'} onClick={() => act('cancel')}>
+          <Key variant={p.step === 'wrong' ? 'ink' : 'plain'} lit={p.step === 'wrong'} onClick={() => act('cancel')}>
             Cancel
           </Key>
         </Actions>
@@ -330,7 +333,8 @@ export function PairingView() {
   )
 }
 
-/** The asker: six digits, typed as shown */
+/** The asker (board 05): six code boxes pressed into the card, the next one
+    white with a caret; one real input over them takes the typing */
 function TypeCode({
   name,
   wrong,
@@ -348,31 +352,36 @@ function TypeCode({
 }) {
   const { dispatch } = usePortal()
   const [typed, setTyped] = useState('')
-  const digits = typed.replace(/\D/g, '')
+  const [focused, setFocused] = useState(true)
+  const digits = typed.replace(/\D/g, '').slice(0, 6)
   const ready = digits.length === 6 && !checking
   const submit = () => ready && dispatch({ type: 'pairCode', code: digits })
   return (
     <Pane align="center">
-      <Head title={`Type the code shown on ${name}`} sub={`On ${name}, press Show code, then type its six digits here.`} />
-      <input
-        className={s.codeInput}
-        aria-label={`Code shown on ${name}`}
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        autoFocus
-        maxLength={7}
-        placeholder="___ ___"
-        value={typed}
-        disabled={checking}
-        aria-invalid={wrong || undefined}
-        onChange={(e) => setTyped(e.target.value.replace(/[^\d ]/g, ''))}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            submit()
-          }
-        }}
-      />
+      <Head title={`Type the code shown on ${name}`} sub={`It’s on ${name}’s screen now.`} />
+      <div className={s.codeEntry}>
+        <CodeBoxes digits={digits} caret={focused && !checking} wrong={wrong && !checking && !digits} dim={checking} />
+        <input
+          className={s.codeInput}
+          aria-label={`Code shown on ${name}`}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          autoFocus
+          maxLength={7}
+          value={digits}
+          disabled={checking}
+          aria-invalid={wrong || undefined}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onChange={(e) => setTyped(e.target.value.replace(/[^\d]/g, ''))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              submit()
+            }
+          }}
+        />
+      </div>
       {wrong && !checking && (
         <p className={s.codeError} role="alert">
           That’s not it. Check the 6 digits on {name}: it’s the same code. {triesLeft === 1 ? '1 try left' : `${triesLeft} tries left`}, then you’ll
@@ -381,7 +390,7 @@ function TypeCode({
       )}
       {checking ? <Waiting>Checking…</Waiting> : <Countdown at={expiresAt}>{(left) => `The code works for ${left} more.`}</Countdown>}
       <Actions>
-        <Key variant="ink" disabled={!ready} onClick={submit}>
+        <Key variant="ink" lit disabled={!ready} onClick={submit}>
           Pair
         </Key>
         {cancel}
@@ -412,15 +421,18 @@ export function OfflineView() {
   // Try again says it tried (review 05: nothing seemed to happen)
   const [tried, setTried] = useState(false)
   return (
-    <Pane>
-      {/* The likeliest cause first, in plain words; the numbers after */}
+    <Pane align="center">
+      <StateTile>
+        <DeviceIcon device={peer} />
+      </StateTile>
+      {/* The likeliest cause first, in plain words; the checks after the keys */}
       <Head
         title={`${peer.name} isn’t reachable`}
         sub={`Is ${peer.name} on and awake, with ${APP_NAME} open? It connects by itself when it’s back.`}
       />
       {tried ? <p className={s.aside}>Tried again just now: no answer yet.</p> : failure && <p className={s.aside}>{failure}.</p>}
-      <DoctorList checks={world.doctor} />
       {rescueActions(dispatch, peer, () => setTried(true))}
+      <DoctorList checks={world.doctor} />
     </Pane>
   )
 }
@@ -434,12 +446,9 @@ export function DisconnectedView() {
       <StateTile>
         <LinkBreakIcon weight="light" />
       </StateTile>
-      <Head
-        title={`Disconnected from ${peer.name}`}
-        sub="Still paired. Press Connect to use it again."
-      />
+      <Head big title="Disconnected" sub="Still paired. Connect to use it again." />
       <Actions>
-        <Key variant="ink" onClick={() => dispatch({ type: 'setConnected', id: peer.id, value: true })}>
+        <Key variant="ink" lit onClick={() => dispatch({ type: 'setConnected', id: peer.id, value: true })}>
           Connect
         </Key>
       </Actions>
@@ -467,19 +476,20 @@ export function IncompatibleView() {
       />
       <Actions>
         {here && world.update && (world.update.state === 'ready' || world.update.state === 'available') ? (
-          <Key variant="ink" onClick={() => dispatch({ type: 'restartToUpdate' })}>
+          <Key variant="ink" lit onClick={() => dispatch({ type: 'restartToUpdate' })}>
             {restartLabel(world.update)}
           </Key>
         ) : here && world.update ? (
           <Key
             variant="ink"
+            lit
             disabled={['checking', 'downloading', 'installing'].includes(world.update.state)}
             onClick={() => dispatch({ type: 'checkUpdates' })}
           >
             {world.update.state === 'checking' ? 'Checking…' : 'Check for updates'}
           </Key>
         ) : null}
-        <Key variant={here && world.update ? 'plain' : 'ink'} onClick={() => dispatch({ type: 'retrySearch' })}>
+        <Key variant={here && world.update ? 'plain' : 'ink'} lit={!(here && world.update)} onClick={() => dispatch({ type: 'retrySearch' })}>
           Try again
         </Key>
       </Actions>
@@ -535,7 +545,7 @@ export function ConnectView() {
         </div>
       )}
       <Actions>
-        <Key variant="ink" onClick={submit} disabled={world.connect.busy || !address.trim()}>
+        <Key variant="ink" lit onClick={submit} disabled={world.connect.busy || !address.trim()}>
           {world.connect.busy ? 'Connecting…' : 'Connect'}
         </Key>
         <Key onClick={close}>Cancel</Key>

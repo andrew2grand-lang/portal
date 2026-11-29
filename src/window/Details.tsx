@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { CheckCircleIcon, CopyIcon, DownloadSimpleIcon, EnvelopeSimpleIcon, ListBulletsIcon, WarningIcon } from '@phosphor-icons/react'
-import { Checkbox } from '../components/Checkbox/Checkbox'
+import { CaretDownIcon, CheckCircleIcon, CopyIcon, DownloadSimpleIcon, EnvelopeSimpleIcon, TerminalIcon, WarningIcon } from '@phosphor-icons/react'
+import { Switch } from '../components/Switch/Switch'
 import { LINKS } from '../links'
 import { LOG_HOLDS } from './stage/Feedback'
 import { Key } from '../components/Key/Key'
@@ -32,7 +32,7 @@ export function Foot() {
         aria-pressed={open}
         onClick={() => dispatch({ type: 'openPanel', panel: open ? null : 'details' })}
       >
-        <ListBulletsIcon className={s.toggleIcon} />
+        <TerminalIcon className={s.toggleIcon} weight="bold" aria-hidden />
         <span className={s.toggleLabel}>Details</span>
       </button>
       <div className={s.message} role="status" aria-live="polite">
@@ -72,6 +72,16 @@ export function Foot() {
           )}
         </AnimatePresence>
       </div>
+      <button
+        type="button"
+        className={s.caret}
+        aria-hidden
+        tabIndex={-1}
+        data-open={open ? '' : undefined}
+        onClick={() => dispatch({ type: 'openPanel', panel: open ? null : 'details' })}
+      >
+        <CaretDownIcon weight="bold" />
+      </button>
     </div>
   )
 }
@@ -123,9 +133,11 @@ export function DetailsView() {
         title="Details"
         sub="What happened, newest last."
         aside={
-          <Checkbox checked={tech} onChange={showTech}>
-            Technical details
-          </Checkbox>
+          <span className={s.techSwitch}>
+            <Switch checked={tech} onChange={showTech}>
+              Technical details
+            </Switch>
+          </span>
         }
       />
       {lines.length === 0 ? (

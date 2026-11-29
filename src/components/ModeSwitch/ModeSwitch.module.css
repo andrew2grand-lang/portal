@@ -4,8 +4,9 @@
   align-self: flex-start;
   width: fit-content;
   max-width: 100%;
-  padding: 4px;
-  border-radius: var(--radius-pill);
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-tray);
   background: var(--switch-track);
   box-shadow: var(--tray-shadow);
 }
@@ -15,26 +16,26 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 32px;
-  padding: 0 14px;
+  height: 36px;
+  padding: 0 16px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-seg);
   background: none;
-  color: var(--text-2);
-  font-size: var(--text-sm);
+  color: var(--switch-text);
+  font-size: var(--text-base);
   font-weight: var(--weight-semibold);
-  font-stretch: 104%;
+  letter-spacing: var(--tracking-key);
   cursor: pointer;
   transition: color var(--dur-base) var(--ease-out);
 }
 .option[aria-checked='true'] {
-  color: var(--text-1);
+  color: var(--switch-text-on);
 }
 .option:not([aria-checked='true']):hover {
-  color: var(--text-1);
+  color: var(--switch-text-on);
 }
 .option:focus-visible {
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-seg);
 }
 .track[data-locked] .option {
   cursor: not-allowed;
@@ -70,7 +71,6 @@
   color: var(--text-2);
   font-size: var(--text-2xs);
   font-weight: var(--weight-semibold);
-  font-stretch: 100%;
   letter-spacing: 0.01em;
   line-height: 1;
 }

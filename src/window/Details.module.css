@@ -1,20 +1,20 @@
-/* The bottom of the window: a small Details button and, beside it, the one
-   place clipboard messages show. Two lines tall, always, so a message never
-   moves anything. */
+/* The Details bar (as on the boards): ">_ Details", the one place clipboard
+   messages show, a chevron. It keeps its height, so a message never moves
+   anything. */
 .foot {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--space-3);
-  min-height: calc(var(--text-sm) * var(--leading-body) * 2);
-  margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1);
+  /* Two lines of message, always (about the board's 44 px) */
+  min-height: calc(var(--text-sm) * var(--leading-body) * 2 + 8px);
+  padding: 4px calc(var(--window-pad) - 8px);
 }
-
 /* Narrow windows: the longest message (a private copy, §4.3) takes three
-   lines, so the slot keeps three */
+   lines, so the bar keeps three */
 @media (max-width: 480px) {
   .foot {
-    min-height: calc(var(--text-sm) * var(--leading-body) * 3);
+    min-height: calc(var(--text-sm) * var(--leading-body) * 3 + 8px);
   }
 }
 
@@ -22,11 +22,11 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 7px;
-  height: 30px;
+  gap: 8px;
+  height: 32px;
   padding: 0 var(--space-2);
   border: 0;
-  border-radius: var(--radius-tile-sm);
+  border-radius: var(--radius-key-sm);
   background: none;
   color: var(--text-2);
   font-size: var(--text-sm);
@@ -38,7 +38,7 @@
 }
 .toggle:hover,
 .toggle[aria-pressed='true'] {
-  background: var(--surface-sunken);
+  background: var(--tray-bg);
   color: var(--text-1);
 }
 .toggleIcon {
@@ -48,6 +48,37 @@
 }
 .toggleLabel {
   flex: none;
+}
+/* The chevron: the same switch for the mouse, out of the tab order */
+.caret {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-key-sm);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.caret svg {
+  width: 14px;
+  height: 14px;
+  transition: rotate var(--dur-base) var(--ease-out);
+}
+.caret[data-open] svg {
+  rotate: 180deg;
+}
+.caret:hover {
+  background: var(--tray-bg);
+  color: var(--text-1);
+}
+/* Technical details: a small switch beside the heading */
+.techSwitch {
+  flex: none;
+  min-width: 170px;
 }
 
 /* Messages stack in one cell: a new one fades in where the old one fades out */

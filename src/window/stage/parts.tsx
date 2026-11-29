@@ -1,4 +1,4 @@
-import { Children, isValidElement, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Children, isValidElement, useContext, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { motion, useMotionValueEvent, useTransform } from 'motion/react'
 import {
@@ -20,11 +20,11 @@ import { Key } from '../../components/Key/Key'
 import { Orb } from '../../components/Orb/Orb'
 import type { OrbState } from '../../components/Orb/Orb'
 import { Spinner } from '../../components/Spinner/Spinner'
-import { formatBytes, formatSpeed, overLink } from '../../engine/format'
+import { formatBytes, formatSpeed } from '../../engine/format'
 import { useLive, usePortal } from '../../engine/context'
 import type { CheckStatus, DoctorCheck, FileItem, Link } from '../../engine/types'
-import { useSide } from '../WindowContext'
 import s from './Stage.module.css'
+import { useCurrentItem } from './useTransfer'
 import { SendMoreContext } from './sendMore'
 
 /* ---- Layout -------------------------------------------------------------- */
@@ -65,8 +65,11 @@ export function SendMore() {
 interface PaneProps {
   children: ReactNode
   onClose?: () => void
-  /** center: a short state sits in the middle of the stage, like the drop zone */
+  /** center: a short state sits in the middle of the card (board 08) */
   align?: 'start' | 'center'
+  /** false: Esc still closes, but no ✕ (the Places switch, or Settings'
+      Done and Back, take you out) */
+  closeKey?: boolean
 }
 
 /**
@@ -74,7 +77,7 @@ interface PaneProps {
  * docked below it so the primary action is always in view. Centred states
  * keep their actions inside the centred group.
  */
-export function Pane({ children, onClose, align = 'start' }: PaneProps) {
+export function Pane({ children, onClose, align = 'start', closeKey = true }: PaneProps) {
   // Esc closes a panel, like the ✕
   useEffect(() => {
     if (!onClose) return
@@ -89,17 +92,18 @@ export function Pane({ children, onClose, align = 'start' }: PaneProps) {
   const docked = align === 'start' ? all.filter((c) => isValidElement(c) && c.type === Actions) : []
   // A panel keeps its heading and ✕ in place: what scrolls goes under them,
   // never beside the ✕ (Review 04)
+  const showClose = !!onClose && closeKey
   const top = onClose && align === 'start' ? all.filter((c) => isValidElement(c) && c.type === Head).slice(0, 1) : []
   const body = all.filter((c) => !docked.includes(c) && !top.includes(c))
   return (
-    <div className={s.pane} data-closable={onClose ? '' : undefined} data-align={align} data-top={top.length ? '' : undefined}>
+    <div className={s.pane} data-closable={showClose ? '' : undefined} data-align={align} data-top={top.length ? '' : undefined}>
       {top.length > 0 ? (
         <div className={s.paneTop}>
           {top}
-          <Key size="sm" icon={<XIcon />} aria-label="Close" title="Close (Esc)" onClick={onClose} />
+          {showClose && <Key size="sm" icon={<XIcon />} aria-label="Close" title="Close (Esc)" onClick={onClose} />}
         </div>
       ) : (
-        onClose && <Key className={s.close} size="sm" icon={<XIcon />} aria-label="Close" title="Close (Esc)" onClick={onClose} />
+        showClose && <Key className={s.close} size="sm" icon={<XIcon />} aria-label="Close" title="Close (Esc)" onClick={onClose} />
       )}
       <div className={s.paneBody}>
         {body}
@@ -110,11 +114,15 @@ export function Pane({ children, onClose, align = 'start' }: PaneProps) {
   )
 }
 
-export function Head({ title, sub, aside }: { title: ReactNode; sub?: ReactNode; aside?: ReactNode }) {
+/** A screen's headline (26 px) and its one line. `big`: a centred state's
+    short title, as on board 08 ("Disconnected", 30 px) */
+export function Head({ title, sub, aside, big = false }: { title: ReactNode; sub?: ReactNode; aside?: ReactNode; big?: boolean }) {
   return (
     <div className={s.head}>
       <div className={s.headText}>
-        <h2 className={s.title}>{title}</h2>
+        <h2 className={s.title} data-big={big ? '' : undefined}>
+          {title}
+        </h2>
         {sub && <p className={s.sub}>{sub}</p>}
       </div>
       {aside}
@@ -122,32 +130,36 @@ export function Head({ title, sub, aside }: { title: ReactNode; sub?: ReactNode;
   )
 }
 
-/** Large icon tile that opens a state; tone ties it to the role key that caused it */
+/** A centred state's icon tile: a white keycap (board 08). Done is the big
+    navy tick with the backlight under it; danger draws its icon in red. */
 export function StateTile({
   tone = 'neutral',
   children,
 }: {
-  tone?: 'neutral' | 'send' | 'land' | 'danger'
+  tone?: 'neutral' | 'done' | 'send' | 'land' | 'danger'
   children: ReactNode
 }) {
+  const done = tone === 'done' || tone === 'send' || tone === 'land'
   return (
-    <span className={s.stateTile} data-tone={tone} aria-hidden>
-      {children}
+    <span className={s.stateTile} data-tone={done ? 'done' : tone} aria-hidden>
+      {done && <span className={s.stateGlow} />}
+      <span className={s.stateFace}>{children}</span>
     </span>
   )
 }
 
 /**
- * Pass actions primary-first. macOS puts the primary on the right,
- * Windows on the left; both right-align the group.
+ * Pass actions primary-first. The main action sits on the right, as on the
+ * boards (both systems); docked at the foot of a card the keys are large
+ * and share the row.
  */
-export function Actions({ children, leading }: { children: ReactNode; leading?: ReactNode }) {
-  const side = useSide()
+export function Actions({ children, leading, footnote }: { children: ReactNode; leading?: ReactNode; footnote?: ReactNode }) {
   const keys = Children.toArray(children)
   return (
-    <div className={s.actions}>
+    <div className={s.actions} data-footnote={footnote ? '' : undefined}>
       {leading}
-      <div className={s.keys}>{side === 'mac' ? keys.reverse() : keys}</div>
+      <div className={s.keys}>{keys.reverse()}</div>
+      {footnote && <p className={s.footnote}>{footnote}</p>}
     </div>
   )
 }
@@ -221,57 +233,42 @@ export function ItemList({ items, stack, dim, current, moving = 'Sending' }: Ite
 
 /** Item list that follows the byte progress: done, in flight, queued */
 export function LiveItemList({ id, items, stack, moving }: { id: string; items: FileItem[]; stack?: string; moving?: 'Sending' | 'Receiving' }) {
-  const { progress } = useLive(id)
-  const ends = useMemo(() => {
-    const total = items.reduce((n, i) => n + i.bytes, 0) || 1
-    const out: number[] = []
-    for (const item of items) out.push(((out.at(-1) ?? 0) * total + item.bytes) / total)
-    return out
-  }, [items])
-  const indexAt = (p: number) => ends.findIndex((end) => p < end - 1e-6)
-  const [current, setCurrent] = useState(() => indexAt(progress.get()))
-  useMotionValueEvent(progress, 'change', (p) => {
-    const next = indexAt(p)
-    setCurrent((prev) => (prev === next ? prev : next))
-  })
+  const current = useCurrentItem(id, items)
   return <ItemList items={items} stack={stack} current={current} moving={moving} />
 }
 
 /* ---- Transfer progress (motion values: updates without re-rendering) ------ */
 
-export function TransferProgress({
+/**
+ * The transfer ring (board 03): the gradient arc fills with progress, the
+ * real thinking orb inside it while files move (a still mark when nothing
+ * does), the percentage under the orb.
+ */
+export function TransferRing({
   id,
-  total,
-  link,
-  stalled = false,
+  orb,
   paused = false,
   checking = false,
-  peerName,
-  orb,
+  stalled = false,
+  small = false,
 }: {
-  /** The transfer, for its live numbers */
   id: string
-  total: number
-  link: Link
-  stalled?: boolean
-  /** Paused (the connection dropped): what's kept, no speed or time left */
+  /** The orb's mood while files move */
+  orb: OrbState
+  /** Paused (the connection dropped, or the app closed): still */
   paused?: boolean
   /** Paused, and checking what already arrived before it continues */
   checking?: boolean
-  /** Who it's waiting for when nothing moves */
-  peerName?: string
-  /** Beside the percentage while files move (still when stalled or paused) */
-  orb?: OrbState
+  /** Nothing has moved for 2 s */
+  stalled?: boolean
+  /** Paused and stopped screens: a smaller ring under their words */
+  small?: boolean
 }) {
-  const { progress, rate, eta } = useLive(id)
+  const { progress } = useLive(id)
+  const gradient = `ring${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   const percent = useTransform(progress, (p) => String(Math.floor(p * 100)))
-  const delivered = useTransform(progress, (p) => formatBytes(p * total))
-  // Speed and time left are already calm: the core decides (Mission 04 §1.2)
-  const speed = useTransform(rate, (r) => (r > 0 ? `${formatSpeed(r)} ${overLink[link]}` : overLinkCap[link]))
   // Movement means work is happening: paused or waiting, everything is still
   const still = (paused && !checking) || stalled
-  // The gradient is fixed to the track, so the leading edge warms from blue to orange
-  const clip = useTransform(progress, (p) => `inset(0 ${((1 - p) * 100).toFixed(2)}% 0 0 round 999px)`)
 
   // Coarse value for assistive tech; the visuals update every frame
   const [announced, setAnnounced] = useState(() => Math.floor(progress.get() * 10) * 10)
@@ -285,46 +282,88 @@ export function TransferProgress({
   })
 
   return (
-    <div className={s.progress}>
-      <div className={s.percentRow}>
-        <p className={s.percent} aria-hidden>
+    <div
+      className={s.ring}
+      data-small={small ? '' : undefined}
+      role="progressbar"
+      aria-label="Transfer progress"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={announced}
+    >
+      <svg className={s.ringArt} viewBox="0 0 208 208" aria-hidden>
+        <defs>
+          <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="var(--ring-from)" />
+            <stop offset="0.55" stopColor="var(--ring-mid)" />
+            <stop offset="1" stopColor="var(--ring-to)" />
+          </linearGradient>
+        </defs>
+        <circle className={s.ringTrack} cx="104" cy="104" r="92" />
+        <motion.circle className={s.ringArc} cx="104" cy="104" r="92" stroke={`url(#${gradient})`} style={{ pathLength: progress }} />
+      </svg>
+      <span className={s.ringGlow} aria-hidden />
+      <span className={s.ringCore} aria-hidden>
+        {still ? (
+          <span className={s.stillMark}>{paused ? <PauseIcon weight="fill" /> : <HourglassMediumIcon weight="regular" />}</span>
+        ) : (
+          <Orb state={orb} size={small ? 32 : 64} />
+        )}
+        <span className={s.percent}>
           <motion.span>{percent}</motion.span>
           <span className={s.percentUnit}>%</span>
-        </p>
-        {orb && !still && <Orb state={orb} />}
-        {orb && still && (
-          <span className={s.stillMark} aria-hidden>
-            {paused ? <PauseIcon weight="fill" /> : <HourglassMediumIcon weight="regular" />}
-          </span>
-        )}
-      </div>
-      <div
-        className={s.bar}
-        role="progressbar"
-        aria-label="Transfer progress"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={announced}
-      >
-        <motion.span className={s.fill} style={{ clipPath: clip }} />
-      </div>
-      <div className={s.meta}>
-        <span>
-          <motion.span>{delivered}</motion.span> of {formatBytes(total)}
         </span>
-        {paused ? (
-          <span className={s.eta}>{checking ? 'Checking…' : 'Paused'}</span>
-        ) : stalled ? (
-          // Nothing has moved for 2 s: no speed (never a number draining away)
-          <span className={s.eta}>{peerName ? `Waiting for ${peerName}…` : 'Waiting…'}</span>
-        ) : (
-          <>
-            <motion.span>{speed}</motion.span>
-            <motion.span className={s.eta}>{eta}</motion.span>
-          </>
-        )}
-      </div>
+      </span>
     </div>
+  )
+}
+
+/** Time left · Speed · Up next, in a sunken strip (board 03). Paused or
+    waiting: what it's waiting for, never a number draining away. */
+export function TransferStats({
+  id,
+  link,
+  stalled = false,
+  paused = false,
+  checking = false,
+  peerName,
+  upNext,
+}: {
+  id: string
+  link: Link
+  stalled?: boolean
+  paused?: boolean
+  checking?: boolean
+  /** Who it's waiting for when nothing moves */
+  peerName?: string
+  /** "2 files": what follows the item in flight (none: no column) */
+  upNext?: string
+}) {
+  const { rate, eta } = useLive(id)
+  // Speed and time left are already calm: the core decides (Mission 04 §1.2)
+  const speed = useTransform(rate, (r) => (r > 0 ? `${formatSpeed(r)}` : overLinkCap[link]))
+  const left = paused ? (checking ? 'Checking…' : 'Paused') : stalled ? (peerName ? `Waiting for ${peerName}…` : 'Waiting…') : null
+  return (
+    <dl className={s.stats}>
+      <div className={s.stat}>
+        <dt>Time left</dt>
+        <dd>{left ?? <motion.span>{eta}</motion.span>}</dd>
+      </div>
+      {!left && (
+        <div className={s.stat}>
+          <dt>Speed</dt>
+          <dd>
+            <motion.span>{speed}</motion.span>
+          </dd>
+        </div>
+      )}
+      {upNext && (
+        <div className={s.stat}>
+          <dt>Up next</dt>
+          <dd>{upNext}</dd>
+        </div>
+      )}
+    </dl>
   )
 }
 
@@ -335,7 +374,6 @@ const overLinkCap: Record<Link, string> = {
   ethernet: 'Over Ethernet',
   other: 'Over the network',
 }
-
 
 /* ---- Connection doctor ------------------------------------------------------ */
 
@@ -398,22 +436,42 @@ export function DoctorList({ checks }: { checks: DoctorCheck[] }) {
   )
 }
 
-/** The six-digit pairing code, grouped 3 + 3 */
+/** Six code boxes pressed into the card, 3 + 3 (board 05). Typing: the
+    next box is white with a dark outline and a caret. */
+export function CodeBoxes({ digits, caret, wrong, dim }: { digits: string; caret?: boolean; wrong?: boolean; dim?: boolean }) {
+  const at = Math.min(digits.length, 5)
+  return (
+    <span className={s.codeBoxes} data-dim={dim ? '' : undefined} data-wrong={wrong ? '' : undefined} aria-hidden>
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <span key={i} style={{ display: 'contents' }}>
+          {i === 3 && <span className={s.codeDash} />}
+          <span className={s.codeBox} data-active={caret && i === at && digits.length < 6 ? '' : undefined}>
+            {digits[i] ?? (caret && i === at && digits.length < 6 ? <span className={s.caret} /> : null)}
+          </span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** The six-digit pairing code to type on the other computer: the same boxes, filled */
 export function PairCode({ code, dim }: { code: string; dim?: boolean }) {
   const digits = code.replace(/\D/g, '')
   return (
-    <p className={s.code} data-dim={dim ? '' : undefined} aria-label={`Code ${digits.split('').join(' ')}`}>
-      <span>{digits.slice(0, 3)}</span>
-      <span>{digits.slice(3)}</span>
+    <p className={s.code} aria-label={`Code ${digits.split('').join(' ')}`}>
+      <CodeBoxes digits={digits} dim={dim} />
     </p>
   )
 }
 
-/** A titled group inside a panel (settings) */
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+/** A group of rows under a small label (board 07): settings, the clipboard's lists */
+export function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <section className={s.section}>
-      <h3 className={s.sectionTitle}>{title}</h3>
+      <h3 className={s.sectionTitle}>
+        <span>{title}</span>
+        {aside && <span className={s.sectionAside}>{aside}</span>}
+      </h3>
       {children}
     </section>
   )

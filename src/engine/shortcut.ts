@@ -21,6 +21,16 @@ export function shortcutLabel(accelerator: string, side: Side): string {
   return [...parts.map((p) => WIN[p] ?? p), key].join('+')
 }
 
+/** The shortcut as separate keys, for drawing each as a tiny keycap:
+    ["⌃", "⌥", "⌘", "C"] on a Mac, ["Ctrl", "Alt", "C"] on Windows */
+export function shortcutKeys(accelerator: string, side: Side): string[] {
+  if (!accelerator) return []
+  const parts = accelerator.split('+')
+  const key = keyName(parts.pop() ?? '')
+  const names = side === 'mac' ? MAC : WIN
+  return [...parts.map((p) => names[p] ?? p), key]
+}
+
 /** A key press as a shortcut, or null until it has a modifier besides Shift and a key */
 export function acceleratorFrom(e: KeyboardEvent, side: Side): string | null {
   if (['Control', 'Alt', 'Shift', 'Meta', 'OS'].includes(e.key)) return null

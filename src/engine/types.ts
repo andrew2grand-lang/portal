@@ -82,7 +82,9 @@ export interface Peer extends Device {
 }
 
 /** In-window panels that replace the stage */
-export type Panel = 'settings' | 'connect' | 'doctor' | 'clipboard' | 'shelf' | 'add' | 'details' | 'help'
+/** About and Advanced are Settings' two pages (the restyle: Help · About ·
+    Advanced keys at its foot); window state only, never sent to the core */
+export type Panel = 'settings' | 'about' | 'advanced' | 'connect' | 'doctor' | 'clipboard' | 'shelf' | 'add' | 'details' | 'help'
 
 export type CheckStatus = 'pass' | 'fail' | 'likely' | 'unknown'
 

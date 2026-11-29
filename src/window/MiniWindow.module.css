@@ -10,42 +10,76 @@
   min-height: 0;
   padding: var(--space-4);
 }
+/* Room for the progress ring between the tile and the row under it */
+.mini {
+  gap: var(--space-6);
+}
 
+/* The drop tile: the Send screen's black keycap, with its backlight */
 .drop {
   position: relative;
   display: grid;
   place-items: center;
-  width: 96px;
+  width: 92px;
   height: 96px;
-  padding: 0;
+  padding: 0 0 4px;
   border: 0;
-  border-radius: 28px;
-  background: var(--surface-tile);
-  box-shadow:
-    0 1px 0 rgb(255 255 255 / 0.6) inset,
-    0 8px 24px rgb(20 26 40 / 0.12);
-  color: var(--text-1);
+  background: none;
+  color: var(--text-on-ink);
   cursor: pointer;
+  isolation: isolate;
+  transition: translate var(--dur-slow) var(--ease-out);
 }
-.drop > svg:not(.ring) {
-  width: 40px;
-  height: 40px;
+.drop::before {
+  content: '';
+  position: absolute;
+  inset: 4px 0 0;
+  z-index: -1;
+  border-radius: 26px;
+  background: var(--key-ink-skirt);
+}
+.drop::after {
+  content: '';
+  position: absolute;
+  inset: 34% -26% -26px;
+  z-index: -2;
+  background: var(--key-lit-glow);
+  pointer-events: none;
+}
+.face {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  border-radius: 26px;
+  background: var(--key-ink-face);
+  box-shadow: var(--key-ink-bevel);
+}
+.face svg {
+  width: 32px;
+  height: 32px;
 }
 .drop:focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring);
+  box-shadow: none;
 }
+.drop:focus-visible .face {
+  box-shadow: var(--key-ink-bevel), var(--focus-ring);
+}
+.drop:hover,
 .drop[data-over] {
-  transform: scale(1.04);
+  translate: 0 -3px;
 }
 
-/* The progress ring sits just outside the tile */
+/* The progress ring sits just outside the tile, in the ring's colours */
 .ring {
   position: absolute;
-  inset: -8px;
-  width: calc(100% + 16px);
-  height: calc(100% + 16px);
-  transform: rotate(-90deg);
+  /* Centred on the 92 px cap (the skirt adds 4 below), clear of its corners */
+  top: -17px;
+  left: -17px;
+  width: calc(100% + 34px);
+  height: calc(100% + 30px);
+  rotate: -90deg;
   pointer-events: none;
 }
 .track,
@@ -54,10 +88,9 @@
   stroke-width: 3;
 }
 .track {
-  stroke: var(--progress-track);
+  stroke: var(--ring-track);
 }
 .arc {
-  stroke: var(--send);
   stroke-linecap: round;
 }
 .drop[data-paused] .arc {

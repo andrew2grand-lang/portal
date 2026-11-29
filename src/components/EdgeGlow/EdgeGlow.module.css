@@ -97,16 +97,16 @@
   --glow-inner: var(--glow-inner-send);
 }
 
-/* Receiving: the same comet in the landing colours, mirrored so its head
-   leads as the layer turns the other way (Mission 05 §1.1) */
+/* Receiving: the same comet in the landing colours, its head leading
+   clockwise like sending's (Mission 06 §3.10) */
 .root[data-mode='receiving'] {
   --glow-spin: conic-gradient(
     from 0deg,
-    transparent 0deg,
-    var(--glow-land-tip) 6deg,
-    var(--glow-land) 38deg,
-    color-mix(in srgb, var(--glow-land) 55%, transparent) 98deg,
-    transparent 138deg 360deg
+    transparent 0deg 222deg,
+    color-mix(in srgb, var(--glow-land) 55%, transparent) 262deg,
+    var(--glow-land) 322deg,
+    var(--glow-land-tip) 354deg,
+    transparent 360deg
   );
   --glow-inner: var(--glow-inner-land);
 }
