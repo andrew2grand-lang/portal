@@ -21,12 +21,32 @@ pub struct TestNode {
     seen: Vec<LogLine>,
 }
 
+/// A port for a test, from 20000–29999: below every system's ephemeral range
+/// (Windows and macOS 49152+, Linux 32768+), so no outgoing connection is
+/// given it between reserving it and a core binding it. Asking the system for
+/// port 0 handed out exactly those ports, and on Windows CI one was taken
+/// before its app started (error 10048, Mission 07 decision 414).
+fn test_port(free: impl Fn(u16) -> bool) -> u16 {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    // Each test binary starts somewhere else in the range
+    let start = (std::process::id() % 1000) * 10;
+    for _ in 0..10_000 {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let port = 20_000 + ((start + n) % 10_000) as u16;
+        if free(port) {
+            return port;
+        }
+    }
+    panic!("no free test port in 20000–29999")
+}
+
 pub fn free_udp_port() -> u16 {
-    std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    test_port(|p| std::net::UdpSocket::bind(("127.0.0.1", p)).is_ok())
 }
 
 pub fn free_tcp_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    test_port(|p| std::net::TcpListener::bind(("127.0.0.1", p)).is_ok())
 }
 
 /// Rewrites every paired device's last-known addresses in a stopped core's data folder.
