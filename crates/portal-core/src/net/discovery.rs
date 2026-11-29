@@ -1,8 +1,8 @@
 //! Finding the other machine (brief §6.1).
 //!
-//! 1. mDNS / DNS-SD: `_seamdrop._tcp` (the old `_portal._tcp` went in Mission
+//! 1. mDNS / DNS-SD: `_ithmo._tcp` (the old `_portal._tcp` went in Mission
 //!    05: protocol 4 can't talk to Portal), instance = device id, unique host name
-//!    `seamdrop-<id>.local.` (never the machine's own hostname, which macOS's
+//!    `ithmo-<id>.local.` (never the machine's own hostname, which macOS's
 //!    mDNSResponder and Windows' own mDNS already answer for).
 //! 2. UDP announce on every interface's *directed* broadcast address (incl.
 //!    169.254.255.255 on link-local interfaces), 255.255.255.255 and IPv6
@@ -539,7 +539,7 @@ mod tests {
 
     #[test]
     fn both_the_new_and_the_old_service_type_are_used_during_the_migration() {
-        assert_eq!(SERVICE_TYPES, ["_seamdrop._tcp.local."]);
+        assert_eq!(SERVICE_TYPES, ["_ithmo._tcp.local."]);
     }
 
     #[test]

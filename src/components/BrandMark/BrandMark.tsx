@@ -1,6 +1,6 @@
 import { useId } from 'react'
 
-/** Placeholder app mark for SeamDrop: a rounded frame lit
+/** Placeholder app mark for Ithmo: a rounded frame lit
     from blue (sending end) to orange (receiving end). */
 export function BrandMark({ size = 16 }: { size?: number }) {
   const id = `pm${useId().replace(/[^a-zA-Z0-9]/g, '')}`

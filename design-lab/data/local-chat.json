@@ -297,7 +297,7 @@
       "file": ".env",
       "line": null,
       "evidence": ".env: OPENAI_API_KEY, HF_TOKEN, CHAT_MODEL",
-      "why": ".env holds these settings: OPENAI_API_KEY, HF_TOKEN, CHAT_MODEL. SeamDrop never sends secrets without asking.",
+      "why": ".env holds these settings: OPENAI_API_KEY, HF_TOKEN, CHAT_MODEL. Ithmo never sends secrets without asking.",
       "fixPattern": "Move them yourself, or set them up again on Windows (a password manager helps).",
       "autoFixable": false,
       "targets": [

@@ -80,7 +80,7 @@ pub static RULES: &[RuleMeta] = &[
         why: "{reason}",
         fix: concat!(
             "Rename it. ",
-            env!("SEAMDROP_APP_NAME"),
+            env!("ITHMO_APP_NAME"),
             " renames such files when they arrive and lists each change, but code that refers to the old name breaks."
         ),
         auto_fixable: true,
@@ -477,7 +477,7 @@ pub static RULES: &[RuleMeta] = &[
         category: Secrets,
         state: NeedsYou,
         severity: High,
-        why: concat!("{file} holds {what}. ", env!("SEAMDROP_APP_NAME"), " never sends secrets without asking."),
+        why: concat!("{file} holds {what}. ", env!("ITHMO_APP_NAME"), " never sends secrets without asking."),
         fix: "Move them yourself, or set them up again on {target} (a password manager helps).",
         auto_fixable: false,
         targets: BOTH,

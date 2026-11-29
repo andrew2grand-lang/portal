@@ -1,5 +1,5 @@
 /* ==========================================================================
-   SeamDrop design tokens
+   Ithmo design tokens
    Every colour, type, spacing, radius, shadow, glow, key and motion value
    lives here. Components read the semantic tokens (--surface-*, --text-*,
    --key-*, --tile-*, --glow-*), never raw hex, so the look changes from this
@@ -120,6 +120,13 @@
   --radius-seg: 12px;
   --radius-tile: 16px; /* the device tile */
   --radius-tile-sm: 10px; /* a row's icon */
+  --radius-devpanel: 20px; /* the device panel (board 09) */
+  --radius-devtile: 12px; /* its tiles, and a chooser row's */
+  --radius-chooser: 22px;
+  --radius-chooser-row: 14px;
+  --radius-tickbox: 8px;
+  --radius-setcard: 20px; /* Settings' cards (board 11) */
+  --radius-menu: 14px; /* a small menu (⋯) */
   --radius-drop-tile: 22px;
   --radius-check: 6px;
   --radius-cap: 6px; /* a shortcut's tiny keycap */
@@ -181,6 +188,10 @@
     radial-gradient(120% 45% at 30% 110%, rgb(231 201 218 / 0.55), transparent 72%),
     linear-gradient(180deg, #f8f9fc 0%, #f6f3f8 62%, #f2ecf4 100%);
   --window-ring: rgb(20 26 40 / 0.1);
+  /* What the window shows before the page paints (tauri.conf.json's three
+     backgroundColor values and index.html; windowConfig.test.ts keeps them
+     in step): the ground's own colour, so opening never flashes */
+  --window-first-paint: #f7f6fa;
   --window-edge: inset 0 0 0 1px rgb(255 255 255 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.9);
   --window-shadow:
     0 0 0 0.5px rgb(20 26 40 / 0.12), 0 1px 1px rgb(16 22 40 / 0.04),
@@ -278,6 +289,37 @@
   /* ---- The link chip ------------------------------------------------------ */
   --chip-bg: rgb(255 255 255 / 0.9);
   --chip-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 1px 2px rgb(20 30 60 / 0.08);
+
+  /* ---- The device panel and its chooser (boards 09, 10) ---- */
+  --devpanel-bg: rgb(255 255 255 / 0.35);
+  --devpanel-ring: inset 0 0 0 1px rgb(255 255 255 / 0.8);
+  --devpanel-bg-open: rgb(255 255 255 / 0.7);
+  --devpanel-shadow-open: 0 0 0 1px rgb(20 30 60 / 0.08), 0 8px 20px -10px rgb(20 30 60 / 0.25);
+  --devtile: 40px;
+  --devtile-overlap: 14px;
+  --devtile-ring: 0 0 0 2px #ffffff, 0 2px 4px rgb(20 30 60 / 0.12);
+  /* each tile casts a faint shadow onto the one behind it */
+  --devtile-stack: drop-shadow(4px 0 4px rgb(20 30 60 / 0.22));
+  --chooser-bg: #ffffff;
+  --chooser-shadow: 0 0 0 1px rgb(20 30 60 / 0.08), 0 24px 50px -16px rgb(20 30 60 / 0.35), 0 8px 16px -8px rgb(20 30 60 / 0.15);
+  --chooser-row-on: #f4f6fa;
+  --chooser-row-on-ring: inset 0 0 0 1px rgb(20 30 60 / 0.06);
+  --chooser-row-tile-ring: 0 0 0 1px rgb(20 30 60 / 0.08), 0 2px 4px rgb(20 30 60 / 0.12);
+  --chooser-row-off: 0.55; /* an unreachable row's opacity */
+  --scrim: rgb(20 26 40 / 0.1);
+  /* A small dot on a key: an update is ready (Mission 07 §4.6) */
+  --badge: var(--brand-blue);
+  --badge-ring: #ffffff;
+  --tickbox: 24px;
+  --tickbox-on: linear-gradient(180deg, var(--ink-500) 0%, var(--ink-800) 100%);
+  --tickbox-on-edge: 0 2px 0 #05070c;
+  --tickbox-off: #ffffff;
+  --tickbox-off-ring: inset 0 0 0 1.5px var(--gray-300);
+
+  /* ---- Settings' cards (board 11): white, straight on the window ---- */
+  --setcard-bg: #ffffff;
+  --setcard-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 2px 4px rgb(20 30 60 / 0.05), 0 12px 24px -16px rgb(20 30 60 / 0.2);
+  --menu-shadow: 0 0 0 1px rgb(20 30 60 / 0.08), 0 16px 32px -12px rgb(20 30 60 / 0.3), 0 4px 10px -4px rgb(20 30 60 / 0.12);
 
   --focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px rgb(79 107 255 / 0.75);
   --focus-inset: inset 0 0 0 2px rgb(79 107 255 / 0.6);

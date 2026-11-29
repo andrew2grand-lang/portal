@@ -78,14 +78,11 @@ export function DoneInView({ session }: { session: Session }) {
       </div>
       <ItemList items={p.items} dim />
       <Notes result={r} />
-      {/* The first files this computer ever received: where they go, and Change */}
-      {r?.firstArrival && <p className={s.aside}>Received files go to {where} from now on.</p>}
       <Actions>
         <Key variant="ink" lit icon={<FolderOpenIcon />} onClick={() => dispatch({ type: 'reveal', path: r?.revealPath ?? r?.savedTo })}>
           {revealLabel[side]}
         </Key>
         {r?.openPath && <Key onClick={() => dispatch({ type: 'openFile', path: r.openPath! })}>Open</Key>}
-        {r?.firstArrival && <Key onClick={() => dispatch({ type: 'chooseReceiveDir' })}>Change…</Key>}
         <Key onClick={() => dispatch({ type: 'dismiss', id: session.id })}>Done</Key>
       </Actions>
     </Pane>
@@ -99,7 +96,7 @@ export function DoneOutView({ session }: { session: Session }) {
   const p = session.payload
   const how = overLink[session.linkAtEnd ?? 'wifi']
   const r = session.result
-  // The receiver's folder, in its own style: "Downloads\SeamDrop"
+  // The receiver's folder, in its own style: "Downloads\Ithmo"
   const savedTo = r?.savedTo
   const theirs = savedTo?.includes('\\') ? '\\' : '/'
   const where = savedTo ? ` · saved in ${savedTo.split(/[\\/]/).filter(Boolean).slice(-2).join(theirs)} on ${peer.name} · every file checked` : ''

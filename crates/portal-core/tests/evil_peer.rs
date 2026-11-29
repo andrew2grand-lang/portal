@@ -104,7 +104,7 @@ async fn attack(path: Vec<String>) -> (tempfile::TempDir, Option<Msg>) {
     (victim.dir, reply)
 }
 
-/// Traversal from `<victim>/Received/.seamdrop-incoming/<transfer>/` could land
+/// Traversal from `<victim>/Received/.ithmo-incoming/<transfer>/` could land
 /// anywhere up the tree: check the victim folder, its parent and grandparent.
 fn nothing_escaped(victim: &std::path::Path) {
     fn walk(dir: &std::path::Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
@@ -146,7 +146,7 @@ async fn dot_dot_paths_are_refused_and_nothing_is_written() {
             other => panic!("{path:?}: expected a protocol cancel, got {other:?}"),
         }
         nothing_escaped(victim.path());
-        let staging = victim.path().join("Received/.seamdrop-incoming");
+        let staging = victim.path().join("Received/.ithmo-incoming");
         let clean = || !staging.exists() || std::fs::read_dir(&staging).unwrap().next().is_none();
         for _ in 0..50 {
             if clean() {

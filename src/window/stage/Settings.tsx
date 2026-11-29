@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { FolderOpenIcon, GlobeSimpleIcon, PlusIcon } from '@phosphor-icons/react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import { DotsThreeIcon, DownloadSimpleIcon, FolderOpenIcon, PlusIcon } from '@phosphor-icons/react'
 import { Choice } from '../../components/Choice/Choice'
 import { Key } from '../../components/Key/Key'
 import { Switch } from '../../components/Switch/Switch'
@@ -7,82 +8,152 @@ import { TextField } from '../../components/TextField/TextField'
 import { usePortal } from '../../engine/context'
 import { syncWord } from '../../engine/clipboard'
 import type { ClipboardInfo, Incoming, Peer, UpdateInfo } from '../../engine/types'
-import { names } from '../../engine/words'
 import { acceleratorFrom, shortcutLabel } from '../../engine/shortcut'
 import { restartLabel, updateLine } from '../../engine/updates'
 import { APP_NAME } from '../../platform'
 import { useSide } from '../WindowContext'
+import { DeviceIcon } from '../PortalWindow'
+import { presenceOf, statusWords } from '../deviceWords'
 import s from './Stage.module.css'
-import { Pane, Section } from './parts'
 import { shortFolder } from './where'
 import { PairingLocked } from './Connection'
-import { FeedbackKeys } from './Feedback'
-import { LINKS, websiteLink } from '../../links'
+import { FeedbackKeys, LOG_HOLDS } from './Feedback'
+import { ClearShelf } from './Shelf'
+import { LINKS } from '../../links'
 
-/** Settings (board 07): grouped rows with small labels; this computer, each
-    paired device, received files, the clipboard shortcut, updates; Help ·
-    About · Advanced at the foot. The title and Done sit above the card.
-    Removed by the owner: the device picture and colour (pictures aren't
-    shown; their data stays for Mission 07) and Appearance (light only;
-    its stored value stays). Connect by IP, the connection check and this
-    computer's addresses are in Advanced. */
+/* Settings (board 11, Mission 07 §3.2): "Settings" and Done above a tab
+   switch, General · Devices · Received files · Clipboard, in the main
+   switch's raised-tray style; under it, white cards straight on the window
+   (no stage card). About and Advanced (from General's foot) use the same
+   cards, with Back. */
+
+type Tab = 'general' | 'devices' | 'received' | 'clipboard'
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'general', label: 'General' },
+  { id: 'devices', label: 'Devices' },
+  { id: 'received', label: 'Received files' },
+  { id: 'clipboard', label: 'Clipboard' },
+]
+
+/** The tab last shown, while the app runs: About, Advanced or Pair another
+    computer and back land where you were */
+const remembered: { tab: Tab } = { tab: 'general' }
+
+/** A Settings page: Esc closes it (like Done or Back) */
+function SetPage({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return <div className={s.setPage}>{children}</div>
+}
+
+/** A white card of rows, a hairline between them; an optional small title */
+function SetCard({ title, children, label }: { title?: string; children: ReactNode; label?: string }) {
+  return (
+    <section className={s.setCard} aria-label={title ? undefined : label}>
+      {title && <h3 className={s.setCardTitle}>{title}</h3>}
+      {children}
+    </section>
+  )
+}
+
 export function SettingsView() {
   const { world, dispatch } = usePortal()
-  const st = world.settings
-  const paired = world.peers.filter((p) => p.paired)
+  const [tab, setTab] = useState<Tab>(remembered.tab)
+  const id = useId()
+  useEffect(() => {
+    remembered.tab = tab
+  }, [tab])
+  const shown = TABS.filter((t) => t.id !== 'clipboard' || world.clipboard)
+  const current = shown.some((t) => t.id === tab) ? tab : 'general'
+  // Left and right arrows move between the tabs (and select them)
+  const onTabKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+    e.preventDefault()
+    const at = shown.findIndex((t) => t.id === current)
+    const next = shown[(at + (e.key === 'ArrowRight' ? 1 : -1) + shown.length) % shown.length]
+    setTab(next.id)
+    document.getElementById(`${id}-${next.id}`)?.focus()
+  }
 
   return (
-    <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })} closeKey={false}>
-      <Section title="This computer">
+    <SetPage onClose={() => dispatch({ type: 'openPanel', panel: null })}>
+      <div className={s.setTabs}>
+        <div className={s.tabTray} role="tablist" aria-label="Settings" onKeyDown={onTabKey}>
+          {shown.map((t) => (
+            <button
+              key={t.id}
+              id={`${id}-${t.id}`}
+              type="button"
+              role="tab"
+              className={s.tab}
+              aria-selected={current === t.id}
+              aria-controls={`${id}-panel`}
+              tabIndex={current === t.id ? 0 : -1}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className={s.setScroll} id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${current}`}>
+        {current === 'general' && <General />}
+        {current === 'devices' && <Devices />}
+        {current === 'received' && <ReceivedFiles />}
+        {current === 'clipboard' && world.clipboard && <ClipboardTab clip={world.clipboard} />}
+      </div>
+    </SetPage>
+  )
+}
+
+/* ---- General ------------------------------------------------------------- */
+
+/** Name, Open at login, Skip system files, Keep original dates, Get test
+    builds; clearing the Shelf; Help · About · Advanced */
+function General() {
+  const { world, dispatch } = usePortal()
+  const st = world.settings
+  const shared = world.peers.filter((p) => p.paired && p.shelf?.mine && p.shelf.theirs)
+  return (
+    <>
+      <SetCard label="This computer">
         <NameRow key={st.deviceName} saved={st.deviceName} />
         <Switch checked={st.openAtLogin} onChange={(value) => dispatch({ type: 'setOpenAtLogin', value })}>
           Open at login
         </Switch>
         <Switch checked={st.skipJunk} onChange={(skipJunk) => dispatch({ type: 'saveSettings', patch: { skipJunk } })}>
-          Skip system files like .DS_Store and Thumbs.db
+          Skip system files
         </Switch>
-        {/* Appearance was here: hidden (light only), its stored value kept */}
-      </Section>
-
-      {paired.map((d) => (
-        <DeviceGroup key={d.id} device={d} shelved={world.shelf.filter((i) => i.from === d.id).length} />
-      ))}
-      {paired.length === 0 ? (
-        <Section title="Paired devices">
-          <PairingLocked />
-          <p className={s.aside}>None yet. Devices appear here once you pair them.</p>
-          <div className={s.setRow}>
-            <Key size="sm" icon={<PlusIcon />} onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
-              Pair another computer
-            </Key>
-          </div>
-        </Section>
-      ) : (
-        <>
-          <PairingLocked />
-          <div className={s.setRow}>
-            <Key size="sm" icon={<PlusIcon />} onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
-              Pair another computer
-            </Key>
-          </div>
-        </>
-      )}
-
-      <ReceivedFiles />
-
-      {world.clipboard && <ClipboardSection clip={world.clipboard} />}
-
-      {world.update && (
-        <Section title="Updates">
-          <Switch checked={world.update.auto} onChange={(autoUpdate) => dispatch({ type: 'saveSettings', patch: { autoUpdate } })}>
-            Install updates automatically
-          </Switch>
+        <Switch checked={st.keepDates} onChange={(keepDates) => dispatch({ type: 'saveSettings', patch: { keepDates } })}>
+          Keep original dates
+        </Switch>
+        {world.update && (
           <Switch checked={world.update.testBuilds} onChange={(testBuilds) => dispatch({ type: 'saveSettings', patch: { testBuilds } })}>
             Get test builds
           </Switch>
-        </Section>
+        )}
+      </SetCard>
+      {(world.shelf.length > 0 || world.historyCount > 0) && (
+        <SetCard label="Clear">
+          {world.historyCount > 0 && (
+            <div className={s.setRow}>
+              <span className={s.setLabel}>History</span>
+              <ClearHistory />
+            </div>
+          )}
+          {world.shelf.length > 0 && (
+            <div className={s.setRow}>
+              <span className={s.setLabel}>Shelf</span>
+              <ClearShelf shared={shared} />
+            </div>
+          )}
+        </SetCard>
       )}
-
       <div className={s.setFoot}>
         <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'help' })}>
           Help
@@ -94,7 +165,36 @@ export function SettingsView() {
           Advanced
         </Key>
       </div>
-    </Pane>
+    </>
+  )
+}
+
+/** Clear history: red, asks first (Mission 07 §4.4.2) */
+function ClearHistory() {
+  const { dispatch } = usePortal()
+  const [asking, setAsking] = useState(false)
+  if (!asking)
+    return (
+      <Key size="sm" variant="danger" onClick={() => setAsking(true)}>
+        Clear history…
+      </Key>
+    )
+  return (
+    <div className={s.rowKeys}>
+      <Key size="sm" onClick={() => setAsking(false)}>
+        Keep
+      </Key>
+      <Key
+        size="sm"
+        variant="danger"
+        onClick={() => {
+          setAsking(false)
+          dispatch({ type: 'clearHistory' })
+        }}
+      >
+        Clear history
+      </Key>
+    </div>
   )
 }
 
@@ -140,6 +240,32 @@ function NameRow({ saved }: { saved: string }) {
   )
 }
 
+/* ---- Devices --------------------------------------------------------------- */
+
+/** One card per paired computer, then Pair another computer */
+function Devices() {
+  const { world, dispatch } = usePortal()
+  const paired = world.peers.filter((p) => p.paired)
+  return (
+    <>
+      <PairingLocked />
+      {paired.length === 0 && (
+        <SetCard label="Paired computers">
+          <p className={s.setEmpty}>None yet. Computers appear here once you pair them.</p>
+        </SetCard>
+      )}
+      {paired.map((d) => (
+        <DeviceCard key={d.id} device={d} shelved={world.shelf.filter((i) => i.from === d.id).length} />
+      ))}
+      <div className={s.setFoot}>
+        <Key size="sm" icon={<PlusIcon weight="bold" />} onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
+          Pair another computer
+        </Key>
+      </div>
+    </>
+  )
+}
+
 /* Board 07 shows the shorter "Ask" */
 const incomingOptions: { value: Incoming; label: string }[] = [
   { value: 'ask', label: 'Ask' },
@@ -147,19 +273,10 @@ const incomingOptions: { value: Incoming; label: string }[] = [
   { value: 'never', label: 'Never' },
 ]
 
-const statusWords: Record<Peer['status'], string> = {
-  connected: 'Connected',
-  connecting: 'Connecting…',
-  unreachable: 'Not reachable',
-  disconnected: 'Disconnected',
-  nearby: 'Not paired',
-  incompatible: 'Runs another version',
-  revoked: 'Removed this computer',
-}
-
-/** One paired device: incoming files, clipboard sync, Shelf sharing, then
-    Rename · Disconnect · Remove */
-function DeviceGroup({ device, shelved }: { device: Peer; shelved: number }) {
+/** One paired computer (board 11): its tile, name and state with a ⋯ key
+    (Rename, Disconnect, Remove), then its own rows: incoming files,
+    clipboard sync, Shelf sharing */
+function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
   const { world, dispatch } = usePortal()
   const [mode, setMode] = useState<'view' | 'rename' | 'remove'>('view')
   const [name, setName] = useState(device.name)
@@ -173,11 +290,56 @@ function DeviceGroup({ device, shelved }: { device: Peer; shelved: number }) {
   const clipWord = syncWord(device.clip, device.name, paused)
 
   return (
-    <Section title={device.name} aside={`${device.os} · ${statusWords[device.status]}`}>
-      <div className={s.setRow}>
-        <span className={s.setLabel} id={`incoming-label-${device.id}`}>
-          Incoming files
+    <section className={s.setCard} aria-label={device.name}>
+      <div className={s.devHead}>
+        <span className={s.devTile} aria-hidden>
+          <DeviceIcon device={device} />
         </span>
+        <div className={s.devText}>
+          <h3 className={s.devName}>{device.name}</h3>
+          <p className={s.devMeta}>
+            <span className={s.devDot} data-presence={presenceOf(device.status)} aria-hidden />
+            {device.os} · {statusWords[device.status]}
+          </p>
+        </div>
+        <MoreMenu
+          label={`More for ${device.name}`}
+          items={[
+            { label: 'Rename…', onSelect: () => setMode('rename') },
+            {
+              label: disconnected ? 'Connect' : 'Disconnect',
+              onSelect: () => dispatch({ type: 'setConnected', id: device.id, value: disconnected }),
+            },
+            { label: 'Remove…', onSelect: () => setMode('remove') },
+          ]}
+        />
+      </div>
+      {mode === 'rename' && (
+        <div className={s.fieldRow}>
+          <TextField label="New name" value={name} onChange={setName} onSubmit={rename} maxLength={63} autoFocus />
+          <Key size="sm" variant="ink" onClick={rename}>
+            Save
+          </Key>
+          <Key size="sm" onClick={() => setMode('view')}>
+            Cancel
+          </Key>
+        </div>
+      )}
+      {mode === 'remove' && (
+        <div className={s.fieldRow}>
+          <p className={s.deviceMeta}>
+            {`Remove ${device.name}? Nothing more goes either way${shelved ? `, and its Shelf items leave` : ''}. Received files stay.`}
+          </p>
+          <Key size="sm" variant="danger" onClick={() => dispatch({ type: 'removePeer', id: device.id })}>
+            Remove
+          </Key>
+          <Key size="sm" onClick={() => setMode('view')}>
+            Keep
+          </Key>
+        </div>
+      )}
+      <div className={s.setRow}>
+        <span className={s.setLabel}>Incoming files</span>
         <Choice
           id={`incoming-${device.id}`}
           label={`Files from ${device.name}`}
@@ -201,55 +363,87 @@ function DeviceGroup({ device, shelved }: { device: Peer; shelved: number }) {
       >
         Shelf sharing
       </Switch>
-      {mode === 'view' && (
-        <div className={s.setRow} data-keys="">
-          <Key size="sm" onClick={() => setMode('rename')}>
-            Rename
-          </Key>
-          <Key size="sm" onClick={() => dispatch({ type: 'setConnected', id: device.id, value: disconnected })}>
-            {disconnected ? 'Connect' : 'Disconnect'}
-          </Key>
-          <Key size="sm" onClick={() => setMode('remove')}>
-            Remove
-          </Key>
-        </div>
-      )}
-      {mode === 'rename' && (
-        <div className={s.fieldRow}>
-          <TextField label="New name" value={name} onChange={setName} onSubmit={rename} maxLength={63} autoFocus />
-          <Key size="sm" variant="ink" onClick={rename}>
-            Save
-          </Key>
-          <Key size="sm" onClick={() => setMode('view')}>
-            Cancel
-          </Key>
-        </div>
-      )}
-      {mode === 'remove' && (
-        <div className={s.fieldRow}>
-          <p className={s.deviceMeta}>
-            {`Remove ${device.name}? Nothing more goes either way${shelved ? `, and its Shelf items leave` : ''}. Received files stay.`}
-          </p>
-          <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'removePeer', id: device.id })}>
-            Remove
-          </Key>
-          <Key size="sm" onClick={() => setMode('view')}>
-            Keep
-          </Key>
-        </div>
-      )}
-    </Section>
+    </section>
   )
 }
 
+/** ⋯: a small keycap that opens a short menu under it. Esc or a click
+    outside closes it; arrow keys move between its items. */
+function MoreMenu({ label, items }: { label: string; items: { label: string; onSelect: () => void }[] }) {
+  const [open, setOpen] = useState(false)
+  const key = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (!menu.current?.contains(t) && !key.current?.contains(t)) setOpen(false)
+    }
+    window.addEventListener('pointerdown', onDown)
+    return () => window.removeEventListener('pointerdown', onDown)
+  }, [open])
+  const close = () => {
+    setOpen(false)
+    key.current?.focus()
+  }
+  const onKey = (e: ReactKeyboardEvent) => {
+    const all = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+    const at = all.indexOf(document.activeElement as HTMLElement)
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      close()
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      all[(at + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus()
+    } else if (e.key === 'Tab') {
+      setOpen(false)
+    }
+  }
+  return (
+    <span className={s.more}>
+      <Key
+        ref={key}
+        size="sm"
+        icon={<DotsThreeIcon weight="bold" />}
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      />
+      {open && (
+        <div ref={menu} className={s.moreMenu} role="menu" aria-label={label} onKeyDown={onKey}>
+          {items.map((i) => (
+            <button
+              key={i.label}
+              type="button"
+              role="menuitem"
+              className={s.moreItem}
+              onClick={() => {
+                setOpen(false)
+                i.onSelect()
+              }}
+            >
+              {i.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}
+
+/* ---- Received files ---------------------------------------------------------- */
+
 const receiveOptions: { value: 'loose' | 'app_folder' | 'numbered'; label: string }[] = [
   { value: 'loose', label: 'Straight in' },
-  { value: 'app_folder', label: 'SeamDrop folder' },
+  { value: 'app_folder', label: `${APP_NAME} folder` },
   { value: 'numbered', label: 'New folder each time' },
 ]
 
-/** Received files (Mission 05 §4): how they arrive, the folder with Change…,
-    and the two switches */
+/** The folder with Change…, and the three ways to receive (Mission 05 §4) */
 function ReceivedFiles() {
   const side = useSide()
   const { world, dispatch } = usePortal()
@@ -259,12 +453,12 @@ function ReceivedFiles() {
     st.receiveMode === 'loose'
       ? `Files and folders go straight into ${folder}.`
       : st.receiveMode === 'numbered'
-        ? `Each delivery gets its own folder in ${folder}, like “SeamDrop 012 – from Desk PC”.`
+        ? `Each delivery gets its own folder in ${folder}, like “${APP_NAME} 012 – from Desk PC”.`
         : st.folderPerDevice
           ? `In ${folder}, one folder for each computer.`
           : `Everything goes into ${folder}.`
   return (
-    <Section title="Received files">
+    <SetCard label="Received files">
       <div className={s.setRow}>
         <div className={s.setText}>
           <p className={s.setLabel}>{folder}</p>
@@ -290,19 +484,16 @@ function ReceivedFiles() {
           A folder for each computer
         </Switch>
       )}
-      <Switch checked={st.keepDates} onChange={(keepDates) => dispatch({ type: 'saveSettings', patch: { keepDates } })}>
-        Keep original dates
-      </Switch>
-    </Section>
+    </SetCard>
   )
 }
 
-/** The Send clipboard shortcut, and where Send clipboard goes */
-function ClipboardSection({ clip }: { clip: ClipboardInfo }) {
+/* ---- Clipboard -------------------------------------------------------------- */
+
+/** The Send clipboard shortcut and its Change… */
+function ClipboardTab({ clip }: { clip: ClipboardInfo }) {
   const side = useSide()
-  const { world, dispatch } = usePortal()
-  const to = world.peers.filter((p) => p.paired && world.target.includes(p.id)).map((p) => p.name)
-  const several = world.peers.filter((p) => p.paired).length > 1
+  const { dispatch } = usePortal()
   const [recording, setRecording] = useState(false)
   useEffect(() => {
     if (!recording) return
@@ -320,7 +511,7 @@ function ClipboardSection({ clip }: { clip: ClipboardInfo }) {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [recording, side, dispatch])
   return (
-    <Section title="Clipboard">
+    <SetCard label="Clipboard">
       <div className={s.setRow}>
         <div className={s.setText}>
           <p className={s.setLabel}>Send clipboard shortcut</p>
@@ -343,13 +534,7 @@ function ClipboardSection({ clip }: { clip: ClipboardInfo }) {
           {clip.shortcutError}
         </p>
       )}
-      {to.length > 0 && <p className={s.aside}>Sends to {several ? 'the ticked computers' : names(to)}.</p>}
-      <div className={s.setRow}>
-        <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'clipboard' })}>
-          Automatic sync…
-        </Key>
-      </div>
-    </Section>
+    </SetCard>
   )
 }
 
@@ -362,22 +547,24 @@ function spelledOut(accelerator: string): string {
     .join(' + ')
 }
 
-/* ---- About: the version, updates, the website, feedback ---------------- */
+/* ---- About: the version and updates; feedback once it works ----------------- */
 
-/** About (Settings' foot): version and updates (Mission 03 §6), the website, feedback */
 export function AboutView() {
   const { world, dispatch } = usePortal()
   const u = world.update
   return (
-    <Pane onClose={() => dispatch({ type: 'openPanel', panel: 'settings' })} closeKey={false}>
-      {u && <Version update={u} />}
-      <Section title="Website">
-        <Website />
-      </Section>
-      <Section title="Feedback">
-        <FeedbackKeys />
-      </Section>
-    </Pane>
+    <SetPage onClose={() => dispatch({ type: 'openPanel', panel: 'settings' })}>
+      <div className={s.setScroll} data-page="">
+        {u && <Version update={u} />}
+        {/* Feedback by email waits for the address (Mission 07 §1.6); until
+            then the technical log is saved from Advanced */}
+        {LINKS.confirmed && (
+          <SetCard title="Feedback">
+            <FeedbackKeys />
+          </SetCard>
+        )}
+      </div>
+    </SetPage>
   )
 }
 
@@ -386,7 +573,7 @@ function Version({ update: u }: { update: UpdateInfo }) {
   const busy = ['checking', 'downloading', 'installing'].includes(u.state)
   const offer = u.state === 'ready' || u.state === 'available'
   return (
-    <Section title={APP_NAME}>
+    <SetCard label={APP_NAME}>
       <div className={s.setRow}>
         <div className={s.setText}>
           <p className={s.setLabel}>
@@ -406,64 +593,59 @@ function Version({ update: u }: { update: UpdateInfo }) {
           </Key>
         )}
       </div>
-      {/* What the check does, in one line (beta.2: it's about trust) */}
-      <p className={s.aside}>
-        {`Checks for updates when ${APP_NAME} opens and every 4 hours, sending nothing about you; installs only updates signed by ${APP_NAME}.`}
-        {!u.auto && ' With this off, it asks before downloading.'}
-      </p>
-    </Section>
-  )
-}
-
-/** The website: a link once confirmed; until then the address as text,
-    marked "not live yet" (we don't own it; Mission 04 §5) */
-function Website() {
-  const { dispatch } = usePortal()
-  const url = websiteLink()
-  const shown = LINKS.website.replace(/^https:\/\//, '')
-  if (!url) {
-    return <p className={s.aside}>Website: {shown} (not live yet)</p>
-  }
-  return (
-    <div className={s.setRow}>
-      <Key size="sm" icon={<GlobeSimpleIcon />} onClick={() => dispatch({ type: 'openUrl', url })}>
-        {shown}
-      </Key>
-    </div>
+      <Switch
+        checked={u.auto}
+        onChange={(autoUpdate) => dispatch({ type: 'saveSettings', patch: { autoUpdate } })}
+        sub={`Checks when ${APP_NAME} opens and every 4 hours; installs only updates signed by ${APP_NAME}.`}
+      >
+        Install updates automatically
+      </Switch>
+    </SetCard>
   )
 }
 
 /* ---- Advanced: tucked away, not removed ---------------------------------- */
 
-/** Advanced (Settings' foot): the connection check, Connect by IP, and this
-    computer's addresses (for networks that hide devices from each other) */
+/** The connection check, Connect by IP, this computer's addresses (for
+    networks that hide devices from each other), the technical log */
 export function AdvancedView() {
   const { world, dispatch } = usePortal()
   const st = world.settings
   return (
-    <Pane onClose={() => dispatch({ type: 'openPanel', panel: 'settings' })} closeKey={false}>
-      <Section title="Connection">
-        <div className={s.setRow} data-keys="">
-          <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'doctor' })}>
-            Connection check
-          </Key>
-          <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>
-            Connect by IP
-          </Key>
-        </div>
-      </Section>
-      {st.addresses.length > 0 && (
-        <Section title="This computer’s addresses">
-          <dl className={s.addresses}>
-            {st.addresses.map((a) => (
-              <div key={a.address} style={{ display: 'contents' }}>
-                <dt>{a.label}</dt>
-                <dd>{a.address}</dd>
-              </div>
-            ))}
-          </dl>
-        </Section>
-      )}
-    </Pane>
+    <SetPage onClose={() => dispatch({ type: 'openPanel', panel: 'settings' })}>
+      <div className={s.setScroll} data-page="">
+        <SetCard title="Connection">
+          <div className={s.setRow} data-keys="">
+            <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'doctor' })}>
+              Connection check
+            </Key>
+            <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>
+              Connect by IP
+            </Key>
+          </div>
+        </SetCard>
+        {st.addresses.length > 0 && (
+          <SetCard title="This computer’s addresses">
+            <dl className={s.addresses}>
+              {st.addresses.map((a) => (
+                <div key={a.address} style={{ display: 'contents' }}>
+                  <dt>{a.label}</dt>
+                  <dd>{a.address}</dd>
+                </div>
+              ))}
+            </dl>
+          </SetCard>
+        )}
+        <SetCard title="Technical log">
+          <div className={s.setRow} data-keys="">
+            <Key size="sm" icon={<DownloadSimpleIcon />} onClick={() => dispatch({ type: 'saveTechnicalLog' })}>
+              Save technical log
+            </Key>
+          </div>
+          <p className={s.aside}>{LOG_HOLDS} It’s saved in Downloads.</p>
+        </SetCard>
+      </div>
+    </SetPage>
   )
 }
+

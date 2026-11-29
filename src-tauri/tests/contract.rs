@@ -70,10 +70,22 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_continue" => {
             arg::<String>(cmd, args, "transferId")?;
         }
+        "portal_pause" => {
+            arg::<String>(cmd, args, "transferId")?;
+        }
+        "portal_resume" => {
+            arg::<String>(cmd, args, "transferId")?;
+        }
         "portal_fix_firewall" => {}
         "portal_send_again" => {
             arg::<String>(cmd, args, "transferId")?;
         }
+        "portal_take_staged" => {}
+        "portal_history" => {}
+        "portal_history_send_again" => {
+            arg::<String>(cmd, args, "id")?;
+        }
+        "portal_clear_history" => {}
         "portal_dismiss" => {
             arg::<String>(cmd, args, "transferId")?;
         }
@@ -112,9 +124,6 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_copy_technical_log" => {}
         "portal_save_technical_log" => {}
         "portal_clear_clips" => {}
-        "portal_set_picture" => {
-            arg::<Option<portal_core::picture::Picture>>(cmd, args, "picture")?;
-        }
         "portal_shelf_add" => {
             arg::<String>(cmd, args, "name")?;
             arg::<String>(cmd, args, "text")?;
@@ -138,9 +147,6 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_set_shelf_share" => {
             arg::<String>(cmd, args, "peer")?;
             arg::<bool>(cmd, args, "on")?;
-        }
-        "portal_shelf_put_marked" => {
-            arg::<u64>(cmd, args, "count")?;
         }
         "portal_shelf_put_received" => {
             arg::<u64>(cmd, args, "id")?;
@@ -186,8 +192,14 @@ const COMMANDS: &[&str] = &[
     "portal_decline",
     "portal_cancel",
     "portal_continue",
+    "portal_pause",
+    "portal_resume",
     "portal_fix_firewall",
     "portal_send_again",
+    "portal_take_staged",
+    "portal_history",
+    "portal_history_send_again",
+    "portal_clear_history",
     "portal_dismiss",
     "portal_update_status",
     "portal_update_check",
@@ -206,7 +218,6 @@ const COMMANDS: &[&str] = &[
     "portal_copy_technical_log",
     "portal_save_technical_log",
     "portal_clear_clips",
-    "portal_set_picture",
     "portal_shelf_add",
     "portal_shelf_edit",
     "portal_shelf_remove",
@@ -214,7 +225,6 @@ const COMMANDS: &[&str] = &[
     "portal_shelf_copy",
     "portal_shelf_reveal",
     "portal_set_shelf_share",
-    "portal_shelf_put_marked",
     "portal_shelf_put_received",
     "portal_save_clip_image",
     "portal_dismiss_clip_notice",

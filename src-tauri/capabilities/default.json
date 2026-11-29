@@ -35,10 +35,10 @@
           "url": "windowsdefender:*"
         },
         {
-          "url": "https://seamdrop.com/*"
+          "url": "https://ithmo.com/*"
         },
         {
-          "url": "mailto:feedback@seamdrop.com*"
+          "url": "mailto:feedback@ithmo.com*"
         }
       ]
     }

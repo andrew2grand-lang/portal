@@ -1,12 +1,12 @@
-/* Where SeamDrop lives on the web, and where feedback goes: one place
-   (Mission 04 §5). We don't own seamdrop.com: somebody else registered it.
-   Nothing opens the site or starts an email to it until `confirmed` is true
-   (The owner switches it; see "Needs the owner" in docs/PROGRESS.md). */
+/* Where Ithmo lives on the web, and where feedback goes: one place
+   (Mission 04 §5). ithmo.com isn't registered yet (Mission 07 §1.6), so
+   nothing opens the site or starts an email to it until `confirmed` is true
+   (the owner switches it; see "Needs the owner" in docs/PROGRESS.md). */
 import { APP_NAME } from './platform'
 
 export const LINKS = {
-  website: 'https://seamdrop.com',
-  feedback: 'feedback@seamdrop.com',
+  website: 'https://ithmo.com',
+  feedback: 'feedback@ithmo.com',
   confirmed: false,
 } as const
 
@@ -26,7 +26,7 @@ export function feedbackMail(
   const body = [
     `${APP_NAME} ${about.version} · ${about.os}`,
     '',
-    about.withLog ? 'The technical log is attached (SeamDrop saved it in Downloads).' : '',
+    about.withLog ? 'The technical log is attached (Ithmo saved it in Downloads).' : '',
     '',
     'What happened:',
   ].join('\n')

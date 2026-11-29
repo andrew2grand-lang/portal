@@ -1,4 +1,4 @@
-//! Repairing SeamDrop's Windows Firewall rules (the "Fix it" button).
+//! Repairing Ithmo's Windows Firewall rules (the "Fix it" button).
 //!
 //! Pressing Cancel on Windows' "allow this app?" question leaves an inbound
 //! Block rule for the program, and Block always wins over the installer's
@@ -85,14 +85,14 @@ mod tests {
 
     #[test]
     fn a_path_with_quotes_and_spaces_stays_one_string() {
-        let script = fix_script(r"C:\Program Files\Sam's Apps\seamdrop.exe", "SeamDrop");
-        assert!(script.contains(r"$exe = 'C:\Program Files\Sam''s Apps\seamdrop.exe'"), "{script}");
-        assert!(script.contains("$name = 'SeamDrop'"));
+        let script = fix_script(r"C:\Program Files\Sam's Apps\ithmo.exe", "Ithmo");
+        assert!(script.contains(r"$exe = 'C:\Program Files\Sam''s Apps\ithmo.exe'"), "{script}");
+        assert!(script.contains("$name = 'Ithmo'"));
     }
 
     #[test]
     fn it_removes_inbound_rules_then_adds_both_allow_rules_back() {
-        let script = fix_script(r"C:\SeamDrop\seamdrop.exe", "SeamDrop");
+        let script = fix_script(r"C:\Ithmo\ithmo.exe", "Ithmo");
         let remove = script.find("Remove-NetFirewallRule").expect("removes");
         let tcp = script.find("-Protocol TCP").expect("TCP rule");
         let udp = script.find("-Protocol UDP").expect("UDP rule");

@@ -18,7 +18,7 @@ pub enum Event {
     Notice(Notice),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
     Out,
@@ -143,6 +143,17 @@ pub struct TransferView {
     /// The percentage is known for sure (a sender after a crash only knows
     /// once the receiver says what it kept).
     pub percent_known: bool,
+    /// Paused by a person (Mission 07 §4.4.1): here, or on the other
+    /// computer. Either side's Resume continues it; nothing else does.
+    pub paused_by: Option<PausedBy>,
+}
+
+/// Who pressed Pause.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PausedBy {
+    Here,
+    There,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -209,14 +220,47 @@ pub struct Snapshot {
     pub shelf: Vec<ShelfView>,
     /// The latest copy that wasn't synced, and why (Mission 05 §3.1).
     pub clip_notice: Option<ClipNotice>,
+    /// The newest few delivered transfers (Mission 07 §4.4.2: Send's Recent);
+    /// the whole list comes from `Core::history`.
+    pub history: Vec<HistoryView>,
+    /// How many are kept in all.
+    pub history_count: usize,
+}
+
+/// One delivered transfer in History.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryView {
+    pub id: String,
+    pub at_ms: u64,
+    pub direction: Direction,
+    pub peer_id: DeviceId,
+    pub peer_name: String,
+    pub items: Vec<HistoryItemView>,
+    pub files: u64,
+    pub bytes: u64,
+    /// Sent: every item is still where it was. Received: something of it is
+    /// still where it was saved.
+    pub available: bool,
+    /// Sent, still available, and that computer is still paired.
+    pub can_send_again: bool,
+    /// Received: what to show in Finder / File Explorer, if still there.
+    pub reveal: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryItemView {
+    pub name: String,
+    pub folder: bool,
 }
 
 /// Why a copy wasn't synced (Mission 05 §3.1), said once in the window.
+/// Only what has a fix: a copy another app marked private is never synced
+/// and says nothing (Mission 07 §4.1; Help explains, Details has a line).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClipNoticeKind {
-    /// "Not synced: the app you copied from marked it private." [Put on Shelf]
-    Private,
     /// "Too big for the clipboard." [Send as file]
     TooBig,
     /// "Couldn't read that copy. Try Send clipboard."
@@ -340,7 +384,7 @@ pub struct Me {
     /// Copies sync with at least one device right now (both agreed; not
     /// paused). Per device: `PeerView::clip`.
     pub clipboard_sync: bool,
-    /// Sync is paused here until then (unix ms; 0: until SeamDrop restarts).
+    /// Sync is paused here until then (unix ms; 0: until Ithmo restarts).
     pub clipboard_paused: Option<u64>,
     /// Where files and the clipboard go: the remembered choice (every
     /// paired device until one is made).
@@ -356,8 +400,6 @@ pub struct Me {
     pub keep_dates: bool,
     /// What changed about received files with the update, said once.
     pub receive_note: Option<String>,
-    /// This computer's picture (None: the default).
-    pub picture: Option<crate::picture::Picture>,
     /// Too many wrong pairing codes: requests are turned down until the
     /// person allows them again.
     pub pairing_locked: bool,
@@ -365,7 +407,7 @@ pub struct Me {
     pub pairing_locked_by: Option<String>,
     /// When (epoch ms)
     pub pairing_locked_at_ms: Option<u64>,
-    /// The app's version and the OS's, for Send feedback ("SeamDrop 0.4.0 ·
+    /// The app's version and the OS's, for Send feedback ("Ithmo 0.4.0 ·
     /// macOS 15.1 (24B83)")
     pub app_version: String,
     pub os_version: String,
@@ -432,9 +474,6 @@ pub struct PeerView {
     pub clip: Option<ClipPeerView>,
     /// Sharing the Shelf with it (paired devices only).
     pub shelf: Option<ShelfPeerView>,
-    /// Its picture, as it sent it and once checked (Mission 05 §2.3); None:
-    /// the default (a colour from its id and its system's icon).
-    pub picture: Option<crate::picture::Picture>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

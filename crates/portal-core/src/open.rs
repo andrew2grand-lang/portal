@@ -1,6 +1,6 @@
 //! Which received files the done screen may **Open** (Mission 05 §1.6).
 //!
-//! SeamDrop doesn't mark received files the way browsers mark downloads (the
+//! Ithmo doesn't mark received files the way browsers mark downloads (the
 //! macOS quarantine flag, Windows' Mark of the Web), so opening a received
 //! app or script would run it with no Gatekeeper or SmartScreen check.
 //! Rather than mark every file (Office then opens them all in Protected

@@ -1,4 +1,4 @@
-//! Every computer running SeamDrop nearby shows up (Mission 05 §1.8): three
+//! Every computer running Ithmo nearby shows up (Mission 05 §1.8): three
 //! cores on one machine, nothing paired, each finding the other two by the
 //! unicast sweep (the same packets as the UDP broadcast, sent to each
 //! other's ports, as on a network that passes no multicast).

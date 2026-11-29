@@ -5,7 +5,7 @@
 // InPrivate / incognito one), it copies a sentence twice, with Ctrl+C on a
 // selection and with a page's copy button (navigator.clipboard.writeText),
 // then lists the clipboard by format name with examples/clip_formats (never
-// the content) and what SeamDrop makes of it.
+// the content) and what Ithmo makes of it.
 //
 // "Normal" needs launchPersistentContext: Playwright's default contexts are
 // off the record, like incognito. Firefox is Playwright's build; Edge and
@@ -89,7 +89,7 @@ const rows = results.map((r) => {
   if (r.error) return `${r.browser.padEnd(8)} ${r.mode.padEnd(10)} ${(r.method ?? '').padEnd(10)} ERROR ${r.error}`
   const marks = r.formats.filter((f) => PRIVATE.includes(f))
   const can = `history=${r.canIncludeInClipboardHistory ?? '-'} cloud=${r.canUploadToCloudClipboard ?? '-'}`
-  return `${r.browser.padEnd(8)} ${r.mode.padEnd(10)} ${r.method.padEnd(10)} ${(marks.join(', ') || 'no markers').padEnd(60)} ${can.padEnd(22)} source=${r.source ?? '-'}  SeamDrop: ${r.seamdrop}`
+  return `${r.browser.padEnd(8)} ${r.mode.padEnd(10)} ${r.method.padEnd(10)} ${(marks.join(', ') || 'no markers').padEnd(60)} ${can.padEnd(22)} source=${r.source ?? '-'}  Ithmo: ${r.ithmo}`
 })
 console.log(['browser  mode       method     markers' + ' '.repeat(53) + 'Can… values', ...rows].join('\n'))
 process.exit(0)

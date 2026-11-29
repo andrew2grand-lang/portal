@@ -1660,3 +1660,348 @@
     --ring-size: 172px;
   }
 }
+
+
+/* ==========================================================================
+   Settings in tabs (board 11, Mission 07 §3.2): the tab switch under the
+   title, then white cards straight on the window (no stage card)
+   ========================================================================== */
+.bare {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.setPage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.setTabs {
+  flex: none;
+  padding: 12px var(--window-pad);
+}
+/* The main switch's raised-tray style, a little smaller */
+.tabTray {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: var(--radius-tray);
+  background: var(--switch-track);
+  box-shadow: var(--tray-shadow);
+}
+.tab {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-seg);
+  background: transparent;
+  color: var(--switch-text);
+  font: inherit;
+  font-size: 0.84375rem; /* 13.5 */
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-key);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out);
+}
+.tab:hover {
+  color: var(--switch-text-on);
+}
+.tab[aria-selected='true'] {
+  background: var(--switch-thumb);
+  box-shadow: var(--switch-thumb-shadow);
+  color: var(--switch-text-on);
+}
+.setScroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: 2px var(--stage-margin) var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 14px), transparent);
+  mask: linear-gradient(180deg, #000 calc(100% - 14px), transparent);
+}
+/* About and Advanced: no tabs, the cards start under the title */
+.setScroll[data-page] {
+  padding-top: var(--space-3);
+}
+.setScroll > * {
+  flex: none;
+}
+.setCard {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 18px 8px;
+  border-radius: var(--radius-setcard);
+  background: var(--setcard-bg);
+  box-shadow: var(--setcard-shadow);
+}
+.setCardTitle {
+  padding: 12px 0 2px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-label);
+}
+/* Rows 11 px apart, a hairline between them */
+.setCard > :where(label, .setRow, .fieldRow, .addresses) {
+  padding: 11px 0;
+}
+.setCard > :where(label, .setRow, .fieldRow) + :where(label, .setRow, .fieldRow) {
+  border-top: 1px solid var(--hairline);
+}
+.setCard > .aside,
+.setCard > .clipResult {
+  padding: 2px 0 8px;
+}
+.setEmpty {
+  padding: 14px 0 8px;
+  color: var(--text-2);
+  font-size: var(--text-base);
+}
+.setScroll .setFoot {
+  margin-top: 0;
+  padding: 2px 4px 0;
+}
+
+/* A computer's card head: its tile, name and state, ⋯ */
+.devHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 14px 0 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+.devTile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--devtile);
+  height: var(--devtile);
+  border-radius: var(--radius-devtile);
+  background: var(--tile-face);
+  box-shadow: var(--chooser-row-tile-ring);
+  color: var(--tile-icon);
+}
+.devTile svg {
+  width: 20px;
+  height: 20px;
+}
+.devText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.devName {
+  font-size: 1rem;
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+.devMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--text-meta);
+}
+.devDot {
+  flex: none;
+  width: var(--dot-size);
+  height: var(--dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--dot-off);
+}
+.devDot[data-presence='on'] {
+  background: var(--dot-on);
+}
+.devDot[data-presence='warn'] {
+  background: var(--dot-warn);
+}
+.devDot[data-presence='trying'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--dot-off);
+}
+.devHead + .setRow,
+.devHead + label,
+.devHead + .fieldRow {
+  border-top: 0;
+}
+
+/* ⋯ and its short menu */
+.more {
+  position: relative;
+  flex: none;
+}
+.moreMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 168px;
+  padding: 6px;
+  border-radius: var(--radius-menu);
+  background: var(--setcard-bg);
+  box-shadow: var(--menu-shadow);
+}
+.moreItem {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-key-sm);
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+.moreItem:hover,
+.moreItem:focus-visible {
+  background: var(--surface-sunken);
+}
+.moreItem:focus-visible {
+  box-shadow: var(--focus-inset);
+}
+
+/* Mission 07 §4.3: a Shelf row's ✕ shows on hover or focus (a right-click
+   on the row asks the same) */
+.shelfRemove {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.shelfRow:hover .shelfRemove,
+.shelfRow:focus-within .shelfRemove {
+  opacity: 1;
+}
+
+/* The minimum window (420 wide): the four tabs still fit on one line */
+@media (max-width: 459.98px) {
+  .setTabs {
+    padding-right: var(--stage-margin);
+    padding-left: var(--stage-margin);
+  }
+  .tab {
+    padding: 0 10px;
+  }
+}
+
+/* ---- History (Mission 07 §4.4.2): Send's Recent (board 01) and the list -- */
+.recent {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 6px;
+}
+.recentHead {
+  display: flex;
+  align-items: center;
+}
+.recentLabel {
+  flex: 1;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-label);
+}
+.seeAll {
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border: 0;
+  border-radius: var(--radius-focus);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-meta);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.seeAll:hover {
+  color: var(--text-1);
+}
+.recentList,
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.recentRow,
+.historyRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.historyRow[data-gone] .recentName {
+  color: var(--text-2);
+}
+.historyTile {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tile-row);
+  height: var(--tile-row);
+  border-radius: var(--radius-tile-sm);
+  background: var(--surface-icon);
+  color: var(--text-1);
+}
+.historyTile > svg {
+  width: 18px;
+  height: 18px;
+}
+/* Which way it went: a small badge on the tile */
+.historyDir {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  box-shadow: var(--icon-raised-ring);
+  color: var(--text-2);
+}
+.historyDir svg {
+  width: 10px;
+  height: 10px;
+}
+.recentText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.recentName {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+.recentLine,
+.recentWhen,
+.historyGone {
+  color: var(--text-2);
+  font-size: var(--text-meta);
+}
+.recentWhen,
+.historyGone {
+  flex: none;
+}

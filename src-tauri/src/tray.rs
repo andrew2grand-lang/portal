@@ -8,9 +8,8 @@
 use std::sync::Mutex;
 
 use portal_core::events::{Direction, LinkKind, PairStep, PeerView, ReachState, Snapshot, TransferPhase};
-use portal_core::model::Appearance;
 use tauri::image::Image;
-use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 
@@ -20,20 +19,8 @@ use crate::shell;
 #[derive(Clone, Debug, PartialEq)]
 enum Line {
     Text(String),
-    Action {
-        id: &'static str,
-        text: String,
-        enabled: bool,
-    },
-    Sub {
-        text: String,
-        items: Vec<(&'static str, String)>,
-    },
-    /// A submenu with one item ticked (Appearance)
-    Pick {
-        text: String,
-        items: Vec<(&'static str, String, bool)>,
-    },
+    Action { id: &'static str, text: String, enabled: bool },
+    Sub { text: String, items: Vec<(&'static str, String)> },
     Sep,
 }
 
@@ -48,14 +35,38 @@ pub struct Tray {
     alert: std::sync::atomic::AtomicBool,
 }
 
+/// The icon (Mission 07 §2): on macOS the black mark as a template image
+/// (macOS recolours it); on Windows a black mark on a light taskbar and a
+/// white one on a dark taskbar, at the notification area's pixel size so it
+/// stays crisp (16, 24 or 32 px). `alert`: a dot, files are waiting.
 fn image(alert: bool) -> Image<'static> {
-    let bytes: &'static [u8] = match (cfg!(target_os = "macos"), alert) {
-        (true, false) => include_bytes!("../icons/tray/mac.png"),
-        (true, true) => include_bytes!("../icons/tray/mac-alert.png"),
-        (false, false) => include_bytes!("../icons/tray/win.png"),
-        (false, true) => include_bytes!("../icons/tray/win-alert.png"),
+    let bytes: &'static [u8] = if cfg!(target_os = "macos") {
+        if alert { include_bytes!("../icons/tray/mac-alert.png") } else { include_bytes!("../icons/tray/mac.png") }
+    } else {
+        win_icon(portal_sys::taskbar::is_light(), alert, portal_sys::taskbar::icon_px())
     };
     Image::from_bytes(bytes).expect("bundled tray icon")
+}
+
+/// The Windows tray image for a taskbar theme, alert and size (the smallest
+/// rendered size at least `px`, else the largest).
+fn win_icon(light: bool, alert: bool, px: u32) -> &'static [u8] {
+    macro_rules! set {
+        ($tone:literal) => {
+            [
+                (16, include_bytes!(concat!("../icons/tray/win-", $tone, "-16.png")).as_slice()),
+                (24, include_bytes!(concat!("../icons/tray/win-", $tone, "-24.png")).as_slice()),
+                (32, include_bytes!(concat!("../icons/tray/win-", $tone, "-32.png")).as_slice()),
+            ]
+        };
+    }
+    let sizes = match (light, alert) {
+        (true, false) => set!("black"),
+        (true, true) => set!("black-alert"),
+        (false, false) => set!("white"),
+        (false, true) => set!("white-alert"),
+    };
+    sizes.iter().find(|(size, _)| *size >= px).unwrap_or(&sizes[2]).1
 }
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
@@ -94,6 +105,14 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         last: Mutex::new(None),
         alert: false.into(),
     });
+    // Windows: follow the taskbar's light or dark theme as it changes.
+    let handle = app.clone();
+    portal_sys::taskbar::watch(move |_light| {
+        if let Some(tray) = handle.try_state::<Tray>() {
+            let alert = tray.alert.load(std::sync::atomic::Ordering::SeqCst);
+            let _ = tray.icon.set_icon(Some(image(alert)));
+        }
+    });
     Ok(())
 }
 
@@ -122,21 +141,9 @@ fn on_menu(app: &AppHandle, id: &str) {
         "clip_off" => {
             spawn(|app| Box::pin(async move { with_core(&app, |c| async move { c.clip_sync_off().await }).await }))
         }
-        "look_system" => appearance(app, Appearance::System),
-        "look_light" => appearance(app, Appearance::Light),
-        "look_dark" => appearance(app, Appearance::Dark),
         "quit" => shell::quit(app),
         _ => {}
     }
-}
-
-/// The tray's Appearance switch: the same setting as Settings → Appearance.
-fn appearance(app: &AppHandle, value: Appearance) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let patch = portal_core::node::SettingsPatch { appearance: Some(value), ..Default::default() };
-        with_core(&app, |c| async move { c.update_settings(patch).await }).await;
-    });
 }
 
 async fn with_core<F, Fut>(app: &AppHandle, f: F)
@@ -168,14 +175,6 @@ fn menu_of(app: &AppHandle, lines: &[Line]) -> tauri::Result<(Menu<Wry>, Option<
                 let children: Vec<MenuItem<Wry>> = items
                     .iter()
                     .map(|(id, t)| MenuItem::with_id(app, *id, t, true, None::<&str>))
-                    .collect::<tauri::Result<_>>()?;
-                let refs: Vec<&dyn IsMenuItem<Wry>> = children.iter().map(|c| c as &dyn IsMenuItem<Wry>).collect();
-                menu.append(&Submenu::with_items(app, text, true, &refs)?)?;
-            }
-            Line::Pick { text, items } => {
-                let children: Vec<CheckMenuItem<Wry>> = items
-                    .iter()
-                    .map(|(id, t, on)| CheckMenuItem::with_id(app, *id, t, true, *on, None::<&str>))
                     .collect::<tauri::Result<_>>()?;
                 let refs: Vec<&dyn IsMenuItem<Wry>> = children.iter().map(|c| c as &dyn IsMenuItem<Wry>).collect();
                 menu.append(&Submenu::with_items(app, text, true, &refs)?)?;
@@ -305,7 +304,7 @@ fn lines_of(app: &AppHandle, s: &Snapshot, update: &(String, bool)) -> Vec<Line>
     let asking: Vec<String> =
         paired.iter().filter(|p| p.clip.as_ref().is_some_and(|c| c.asks)).map(|p| p.name.clone()).collect();
     let sync_text = match (s.me.clipboard_paused, syncing.is_empty()) {
-        (Some(0), _) => "Clipboard sync paused until SeamDrop restarts".to_owned(),
+        (Some(0), _) => "Clipboard sync paused until Ithmo restarts".to_owned(),
         // The window shows when it ends, in local time
         (Some(_), _) => "Clipboard sync paused (1 hour)".to_owned(),
         (None, false) => format!("Clipboard sync on with {}", crate::updates::names(&syncing)),
@@ -329,15 +328,6 @@ fn lines_of(app: &AppHandle, s: &Snapshot, update: &(String, bool)) -> Vec<Line>
         lines.push(Line::Action { id: "clip_off", text: "Turn off clipboard sync".into(), enabled: true });
     }
     lines.push(Line::Sep);
-    let look = s.me.appearance;
-    lines.push(Line::Pick {
-        text: "Appearance".into(),
-        items: vec![
-            ("look_system", "System".into(), look == Appearance::System),
-            ("look_light", "Light".into(), look == Appearance::Light),
-            ("look_dark", "Dark".into(), look == Appearance::Dark),
-        ],
-    });
     lines.push(Line::Action { id: "update", text: update.0.clone(), enabled: update.1 });
     lines.push(Line::Action { id: "quit", text: format!("Quit {name}"), enabled: true });
     lines

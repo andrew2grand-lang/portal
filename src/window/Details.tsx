@@ -16,7 +16,7 @@ import s from './Details.module.css'
     where clipboard messages show and fade (Mission 04 §1.5, §4.1). The row
     keeps its height, so a message never moves anything. */
 /** Where Details remembers whether to show the technical part */
-const TECH_KEY = 'seamdrop.details.technical'
+const TECH_KEY = 'ithmo.details.technical'
 
 export function Foot() {
   const { world, dispatch } = usePortal()

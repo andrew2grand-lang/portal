@@ -174,9 +174,13 @@ async fn after_a_network_change_a_dead_link_is_replaced_within_seconds() {
     relay.drop_out();
     let started = Instant::now();
     mac.core.network_changed().await;
-    let direct = pc.addr();
+    // A new link that doesn't go through the dead relay. Both computers
+    // notice and dial at about the same moment, and the smaller device id
+    // keeps the newer of the two links, so it may be either one (decision
+    // 309: this test used to wait for the Mac's own, which lost the race now
+    // and then).
     mac.wait_for_within(Duration::from_secs(12), "a new, direct link", |s| {
-        s.peers.iter().any(|p| p.paired && p.online && p.addr.as_deref() == Some(&direct))
+        s.peers.iter().any(|p| p.paired && p.online && p.addr.as_deref().is_some_and(|a| a != via_relay))
     })
     .await;
     eprintln!("dead link after a network change: replaced in {:?}", started.elapsed());

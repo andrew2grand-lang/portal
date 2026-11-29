@@ -1,3 +1,55 @@
+# Ithmo 0.6.0-beta.1: the test round (Mission 07 §8)
+
+About 35–40 minutes, most important first. You need all three computers: **this Mac**, **the PC** and **the MacBook Air**, at home on your own router. Each step says what to do, what you should see, and what to send back. If something isn't as described, send a screenshot with **Details** open (bottom left of the window) and say which step.
+
+The logs are in `~/Library/Logs/com.ithmo.desktop/ithmo.log` on a Mac and `%LOCALAPPDATA%\com.ithmo.desktop\logs\ithmo.log` on Windows.
+
+**Install and clean up (8 min)**
+1. **PC:** follow "Hand installs" under Needs the owner in `docs/PROGRESS.md` (install Ithmo, More info → Run anyway, uninstall SeamDrop). You should see Ithmo open with the small black mark and "Ithmo" in the title bar, and Ithmo in the Start menu with the black icon. Send a screenshot of the window and of the Start menu entry.
+2. **MacBook Air:** install it the same way (the xattr line, then delete SeamDrop). You should see the black Ithmo icon in the Dock, the mark in the menu bar, and macOS asking about the local network (press Allow). Send a screenshot of the menu bar icon.
+3. **This Mac:** Ithmo is already installed in `~/Applications`. Open it. You should see the same window and menu bar icon.
+
+**Pairing (5 min)**
+4. **PC:** in the list of nearby computers, press **Pair** beside this Mac; on this Mac press **Show code**; type the six digits on the PC. You should see "Paired with" on both. Then on both, **Settings → Devices**: the other computer's card says Incoming files **Always accept** and **Shelf sharing** on. Send a screenshot of Settings → Devices on the PC.
+5. Pair **PC ↔ MacBook Air**, then **this Mac ↔ MacBook Air**, the same way.
+
+**Pause and Resume from each side (6 min)**
+6. From this Mac, send a big file (1 GB or more) to the PC. While it moves, press **Pause** on this Mac. You should see "Paused" here and "**Paused by** (this Mac's name)" on the PC, and nothing moving for 30 seconds. Press **Resume on the PC**: it carries on from where it stopped, not from zero. Send screenshots of both paused screens.
+7. Send again; this time press **Pause on the PC** (the receiving side), wait 30 seconds, and press **Resume on the PC**. It should finish, and the file should open.
+8. Send again, press **Pause**, then **quit Ithmo on this Mac** (menu bar icon → Quit Ithmo) and open it again. You should see the transfer still paused, with **Resume** and **Cancel**; the PC still shows it paused. Press Resume. Tell me what you saw.
+
+**Send both ways, and the clockwise light (5 min)**
+9. From this Mac, drag a folder onto the window with only the PC chosen. You should see the ring with the moving orb, Time left · Speed · Up next, and on the PC the files arriving **without a question**, with the light running round the window's edge. On the PC's Done screen, press **Show in File Explorer**. Send a screenshot of both screens mid-transfer.
+10. From the PC, send a big file to the **MacBook Air**. Watch the Air's window edge: the warm receiving light should run **clockwise**, the same way as sending. Say which way it ran.
+
+**Quit mid-transfer (2 min)**
+11. Start a big transfer from the PC to this Mac and quit Ithmo on the PC halfway (tray icon → right-click → Quit Ithmo). Open it again. You should see "stopped partway" with **Continue** and **Cancel**, and this Mac waiting. Press Continue; it should finish.
+
+**The device panel and the chooser (3 min)**
+12. On this Mac (two other computers paired), the top panel shows two tiles and "2 computers" with their names. Press **Change**: a card under the panel with both computers, tick boxes, Select all, Pair another computer and Done; the rest of the window dimmed. Untick one, press Done; the panel shows that one. Turn the other computer off or quit Ithmo there: its row is greyed and can't be ticked. Send a screenshot with the card open.
+
+**"Send with Ithmo" from the file manager (5 min)**
+13. **This Mac:** in Finder, select three files, right-click → **Quick Actions** (or **Services**) → **Send with Ithmo**. Ithmo should come to the front with the three files in the send list and the chooser open; press Done, then **Send**. If it isn't in the menu: System Settings → Keyboard → Keyboard Shortcuts → Services → Files and Folders → tick "Send with Ithmo". Send a screenshot of the menu.
+14. **PC:** right-click two files → **Show more options** → **Send with Ithmo**; then right-click a folder → the same. You should see them all in one list in Ithmo. Send a screenshot of the menu.
+15. **This Mac:** drop a file on Ithmo's **Dock icon**. It should be staged the same way.
+
+**History and Send again (2 min)**
+16. On this Mac, Send shows **Recent** (the two newest) under Add files; **See all** opens History. Press **Send again** on something you sent: it goes again. Move one of the sent files to another folder: History says "Moved or deleted". On a received entry, press **Show in Finder**.
+
+**The Shelf with a private item (3 min)**
+17. On this Mac, **Shelf**: type a made-up password, press the **lock**, then **Add**. It shows as dots. On the PC's Shelf it appears as dots too; **Reveal** shows it for a few seconds, **Copy** pastes it. Point at a row: a small ✕ appears; right-click a row: it asks before removing, and **Undo** brings it back. Send a screenshot of the PC's Shelf.
+
+**Clipboard sync (2 min)**
+18. On both this Mac and the PC, **Settings → Devices** → the other's **Clipboard sync** on. Copy some text on the Mac and paste on the PC within a few seconds. Copy something from a password manager: it is not synced and nothing pops up (that's on purpose).
+
+**Settings (2 min)**
+19. On the PC, open **Settings** and each tab: General, Devices, Received files, Clipboard; a device's **⋯** (Rename, Disconnect, Remove); General's **About** and **Advanced**. Nothing waiting (no banners) shows inside Settings. Send a screenshot of each tab.
+
+**The smallest window (2 min)**
+20. On each computer, make the window as small as it goes (it stops at its minimum). Look at Send, Clipboard, Shelf, Settings and a transfer: nothing overlaps or is cut off. Send a screenshot of anything that is.
+
+---
+
 # Manual tests: Mac ↔ Windows on home Wi-Fi (brief §4, updated)
 
 Everything here needs your real Mac and PC. Each test says what to do, what you should see, and what to send back if it doesn't happen. Tick them off as you go.

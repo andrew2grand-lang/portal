@@ -114,7 +114,10 @@ pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
             }
             m = tokio::time::timeout(stall, inbound.recv()) => match m {
                 Err(_) | Ok(None) => {
+                    // Paused (the link went, or a person pressed Pause):
+                    // nothing still queued may go out after it
                     pump.abort();
+                    link.discard_queued();
                     return Err(Failure::Lost);
                 }
                 // What the receiver has: speed and time left are measured from it.

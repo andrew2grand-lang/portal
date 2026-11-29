@@ -1,0 +1,96 @@
+//! History (Mission 07 §4.4.2): every delivered transfer, sent and received,
+//! newest first. Kept on this computer only, at most `MAX_ENTRIES`, as names
+//! and paths (never contents; clipboard and Shelf items never come here), in
+//! `history.json` in the app's data folder. An unreadable file is an empty
+//! history, never a failure.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::events::Direction;
+use crate::model::DeviceId;
+
+pub const MAX_ENTRIES: usize = 200;
+const FILE: &str = "history.json";
+
+/// One top-level item: its name, and where it is (sent: where it was sent
+/// from; received: where it was saved).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Item {
+    pub name: String,
+    pub folder: bool,
+    pub path: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: u64,
+    /// When it was delivered (unix ms).
+    pub at_ms: u64,
+    pub direction: Direction,
+    pub peer: DeviceId,
+    pub peer_name: String,
+    pub items: Vec<Item>,
+    pub files: u64,
+    pub bytes: u64,
+}
+
+impl Entry {
+    /// Sent: every item is still where it was (Send again may go).
+    /// Received: something of it is still where it was saved.
+    pub fn available(&self) -> bool {
+        match self.direction {
+            Direction::Out => !self.items.is_empty() && self.items.iter().all(|i| i.path.exists()),
+            Direction::In => self.items.iter().any(|i| i.path.exists()),
+        }
+    }
+
+    /// Received: the first item still there, to show in Finder / Explorer.
+    pub fn reveal(&self) -> Option<&Path> {
+        if self.direction != Direction::In {
+            return None;
+        }
+        self.items.iter().map(|i| i.path.as_path()).find(|p| p.exists())
+    }
+}
+
+pub struct History {
+    path: PathBuf,
+    entries: Vec<Entry>,
+}
+
+impl History {
+    pub fn open(data_dir: &Path) -> History {
+        let path = data_dir.join(FILE);
+        let entries =
+            std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Vec<Entry>>(&b).ok()).unwrap_or_default();
+        History { path, entries }
+    }
+
+    /// Newest first.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    pub fn get(&self, id: u64) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.id == id)
+    }
+
+    /// Adds an entry at the top, keeping the newest `MAX_ENTRIES`.
+    pub fn add(&mut self, entry: Entry) -> std::io::Result<()> {
+        self.entries.insert(0, entry);
+        self.entries.truncate(MAX_ENTRIES);
+        self.save()
+    }
+
+    pub fn clear(&mut self) -> std::io::Result<()> {
+        self.entries.clear();
+        self.save()
+    }
+
+    fn save(&self) -> std::io::Result<()> {
+        let bytes = serde_json::to_vec_pretty(&self.entries).map_err(std::io::Error::other)?;
+        portal_sys::fs::write_private_file(&self.path, &bytes)
+    }
+}

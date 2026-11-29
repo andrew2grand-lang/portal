@@ -1,7 +1,7 @@
 //! Updates (Mission 03 §3): checked quietly 10 s after launch and every 4
 //! hours from the public releases repo. With "Install updates automatically"
 //! on (the default) a new version is downloaded and verified in the
-//! background, then offered as "Restart SeamDrop to update"; with it off, it's offered
+//! background, then offered as "Restart Ithmo to update"; with it off, it's offered
 //! first. The app never restarts while a transfer runs: it waits for it to
 //! end and says so. Anything that goes wrong is said in plain words, and the
 //! current version keeps running.
@@ -20,11 +20,11 @@ const FIRST_CHECK: Duration = Duration::from_secs(10);
 /// The stable feed (the same as in tauri.conf.json): the newest release
 /// that isn't a pre-release.
 pub const STABLE_FEED: &str =
-    "https://github.com/andrew2grand-lang/seamdrop-releases/releases/latest/download/latest.json";
+    "https://github.com/andrew2grand-lang/ithmo-releases/releases/latest/download/latest.json";
 /// The test-build feed (Mission 05 §8.2): a fixed file in the public
 /// releases repo that each beta's publish replaces. The stable feed never
 /// sees a beta.
-pub const BETA_FEED: &str = "https://raw.githubusercontent.com/andrew2grand-lang/seamdrop-releases/main/beta.json";
+pub const BETA_FEED: &str = "https://raw.githubusercontent.com/andrew2grand-lang/ithmo-releases/main/beta.json";
 
 /// The feeds to check: the stable one, and with "Get test builds" on the
 /// beta one too.

@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { motion } from 'motion/react'
+import { PauseIcon, PlayIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { APP_NAME } from '../../platform'
 import { formatBytes, plural } from '../../engine/format'
@@ -16,7 +18,7 @@ import { useCurrentItem, useDelivered } from './useTransfer'
  * Returns the <Actions> element itself (not a wrapper component) so Pane
  * docks it below the scroll area.
  */
-function useCancelActions(session: Session, keepLabel: string) {
+function useCancelActions(session: Session, keepLabel: string, main?: ReactNode) {
   const { dispatch } = usePortal()
   const other = usePeer(session.peer).name
   const [asking, setAsking] = useState(false)
@@ -24,6 +26,7 @@ function useCancelActions(session: Session, keepLabel: string) {
   if (!asking) {
     return (
       <Actions>
+        {main}
         <Key onClick={() => setAsking(true)}>Cancel</Key>
       </Actions>
     )
@@ -43,14 +46,19 @@ function useCancelActions(session: Session, keepLabel: string) {
 
 /** One transfer, moving (board 03): the ring with the orb, the item in
     flight, how much of how much and to whom, Time left · Speed · Up next,
-    then Cancel. The edge light does the rest. */
+    then Cancel and Pause (Mission 07 §4.4.1). The edge light does the rest. */
 export function TransferView({ session }: { session: Session }) {
-  const { world } = usePortal()
+  const { world, dispatch } = usePortal()
   const peer = usePeer(session.peer)
   const out = session.direction === 'out'
   const title = out ? `Sending to ${peer.name}` : `Receiving from ${peer.name}`
   const p = session.payload
-  const cancel = useCancelActions(session, out ? 'Keep sending' : 'Keep receiving')
+  const pause = (
+    <Key variant="ink" lit icon={<PauseIcon weight="fill" />} onClick={() => dispatch({ type: 'pause', id: session.id })}>
+      Pause
+    </Key>
+  )
+  const cancel = useCancelActions(session, out ? 'Keep sending' : 'Keep receiving', pause)
   const file = world.currentFile[session.id]
   const current = useCurrentItem(session.id, p.items)
   const delivered = useDelivered(session.id, p.totalBytes)
@@ -67,7 +75,12 @@ export function TransferView({ session }: { session: Session }) {
 
   const item = p.items[current === -1 ? p.items.length - 1 : current]
   const rest = current === -1 ? [] : p.items.slice(current + 1)
-  const upNext = rest.length ? plural(rest.length, rest.some((i) => i.kind === 'folder') ? 'item' : 'file') : undefined
+  // Mission 07 §4.2: the queue is the "Up next" cell too (what's waiting to
+  // go to this computer after this transfer), not a list under it
+  const queued = world.next.filter((n) => n.peer === session.peer)
+  const waiting = rest.length + queued.reduce((k, n) => k + n.names.length, 0)
+  const folders = rest.some((i) => i.kind === 'folder') || queued.some((n) => n.folders > 0)
+  const upNext = waiting ? plural(waiting, folders ? 'item' : 'file') : undefined
   const stalled = session.linkNote === 'stalled'
   return (
     <Pane>
@@ -90,7 +103,6 @@ export function TransferView({ session }: { session: Session }) {
       )}
       {/* three 7: nothing moving, but still connected: say what happens */}
       {stalled && <p className={s.aside}>Nothing is moving right now. It carries on by itself, or pauses if {peer.name} goes away.</p>}
-      <NextList peer={session.peer} />
       {world.queue.length > 0 && <p className={s.aside}>{plural(world.queue.length, 'more item')} waiting in the send list.</p>}
       {!out && session.autoAccepted && <p className={s.aside}>Accepted automatically (Always accept).</p>}
       {/* Already delivered: nothing left to cancel */}
@@ -102,8 +114,35 @@ export function TransferView({ session }: { session: Session }) {
 /** The connection dropped: both sides keep what's done and wait for each
     other (Mission 03 §2). It continues by itself; Cancel removes what's kept. */
 export function PausedView({ session }: { session: Session }) {
+  if (session.pausedBy) return <PausedByPerson session={session} />
   if (session.stoppedHere) return <StoppedHere session={session} />
   return <PausedWaiting session={session} />
+}
+
+/** Pause pressed, here or on the other computer (Mission 07 §4.4.1): still
+    ring and orb, no estimate, Resume (either side may) and Cancel */
+function PausedByPerson({ session }: { session: Session }) {
+  const { dispatch } = usePortal()
+  const other = usePeer(session.peer)
+  const out = session.direction === 'out'
+  const here = session.pausedBy === 'here'
+  const resume = (
+    <Key variant="ink" lit icon={<PlayIcon weight="fill" />} onClick={() => dispatch({ type: 'resume', id: session.id })}>
+      Resume
+    </Key>
+  )
+  const cancel = useCancelActions(session, 'Keep it paused', resume)
+  return (
+    <Pane>
+      <Head
+        title={here ? 'Paused' : `Paused by ${other.name}`}
+        sub={`${out ? 'Sending to' : 'Receiving from'} ${other.name}. What’s done is kept.`}
+      />
+      <TransferRing id={session.id} paused orb={out ? 'working' : 'weaving'} small />
+      <NextList peer={session.peer} />
+      {cancel}
+    </Pane>
+  )
 }
 
 /** The app was quit (or crashed) partway: Continue or Cancel (Mission 05 §1.4) */

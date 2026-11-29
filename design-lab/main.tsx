@@ -1,4 +1,4 @@
-/* SeamDrop's design lab: every Project Send screen, in real SeamDrop windows.
+/* Ithmo's design lab: every Project Send screen, in real Ithmo windows.
    Nothing here ships in the app. */
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'

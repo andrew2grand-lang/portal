@@ -8,10 +8,11 @@ import { clock } from './where'
 import s from './Stage.module.css'
 import { Head, Pane } from './parts'
 
-/** The Shelf (board 06): things you keep, deliberately, on the devices you
-    share it with (Mission 05 §3.2). Nothing lands here by itself. The name
-    field and the Share buttons are hidden (the owner cut them; their data
-    stays): sharing is switched in Settings, and the window asks once. */
+/** The Shelf (board 06, Mission 07 §4.3): things you keep, deliberately,
+    on the devices you share it with. Nothing lands here by itself. One text
+    box, the lock and Add; rows with Copy, and ✕ on hover or focus (or a
+    right-click); no names, no Share buttons: pairing shares it, and each
+    computer's switch is in Settings → Devices. Clear Shelf is in Settings. */
 export function ShelfView() {
   const { world, dispatch } = usePortal()
   const items = world.shelf
@@ -38,7 +39,6 @@ export function ShelfView() {
       )}
       <ShelfSharing paired={paired} shared={shared} />
       <div className={s.shelfFoot}>
-        {items.length > 0 && <ClearShelf shared={shared} />}
         <button type="button" className={s.helpLink} onClick={() => dispatch({ type: 'openPanel', panel: 'help', topic: 'The Shelf' })}>
           <QuestionIcon aria-hidden /> How the Shelf works
         </button>
@@ -60,7 +60,7 @@ function ShelfSharing({ paired, shared }: { paired: Peer[]; shared: Peer[] }) {
       </p>
       {waiting.map((p) => (
         <p key={p.id} className={s.shelfShared}>
-          Waiting for {p.name}: on {p.name}, press Share.
+          {p.name} has Shelf sharing off.
         </p>
       ))}
     </div>
@@ -116,33 +116,37 @@ function AddBar() {
 }
 
 /** A row (board 06): the text (a private one as dots with its lock), where
-    it came from and when, Copy; Reveal and Remove quieter beside it */
+    it came from and when, Copy; Reveal for a private one; ✕ shows on hover
+    or focus, and a right-click asks the same (Mission 07 §4.3). Names given
+    before Mission 07 aren't shown; the text is. */
 function ShelfRow({ item }: { item: ShelfItem }) {
   const { world, dispatch } = usePortal()
   const [asking, setAsking] = useState(false)
   const revealed = world.revealed?.id === item.id ? world.revealed.text : undefined
   const hidden = item.private && !revealed
   const text = item.private ? (revealed ?? '••••••••••••') : (item.preview ?? '')
-  const label = item.name || (item.private ? 'this private item' : 'this item')
+  const label = item.private ? 'this private item' : 'this item'
   return (
-    <li className={s.shelfRow}>
+    <li
+      className={s.shelfRow}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        setAsking(true)
+      }}
+    >
       <div className={s.shelfText}>
         <p className={s.shelfTitle}>
           {item.private && <LockSimpleIcon weight="bold" aria-label="Private" />}
-          {/* A name given before the field was hidden still shows */}
-          {item.name ? item.name : <span className={s.shelfLine} data-secret={hidden ? '' : undefined}>{text}</span>}
-        </p>
-        {item.name && (
-          <p className={s.shelfBody} data-secret={hidden ? '' : undefined}>
+          <span className={s.shelfLine} data-secret={hidden ? '' : undefined}>
             {text}
-          </p>
-        )}
+          </span>
+        </p>
         <p className={s.clipMeta}>
           {item.mine ? world.me.self.charAt(0).toUpperCase() + world.me.self.slice(1) : item.fromName} · {clock(item.at)}
         </p>
         {asking && (
           <div className={s.shelfAsk}>
-            <p>Remove {item.name ? `‘${item.name}’` : label} from the Shelf on your devices?</p>
+            <p>Remove {label} from the Shelf on your devices?</p>
             <div className={s.rowKeys} data-start="">
               <Key size="sm" onClick={() => setAsking(false)}>
                 Keep
@@ -165,7 +169,7 @@ function ShelfRow({ item }: { item: ShelfItem }) {
         {hidden && (
           <Key size="sm" icon={<EyeIcon />} aria-label={`Reveal ${label}`} title="Reveal for a few seconds" onClick={() => dispatch({ type: 'shelfReveal', id: item.id })} />
         )}
-        <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove" onClick={() => setAsking(true)} />
+        <Key size="sm" className={s.shelfRemove} icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove" onClick={() => setAsking(true)} />
         <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>
           Copy
         </Key>
@@ -175,7 +179,7 @@ function ShelfRow({ item }: { item: ShelfItem }) {
 }
 
 /** Clear Shelf: red, asks first, and names the devices it clears */
-function ClearShelf({ shared }: { shared: Peer[] }) {
+export function ClearShelf({ shared }: { shared: Peer[] }) {
   const { world, dispatch } = usePortal()
   const [asking, setAsking] = useState(false)
   const where = names([world.me.self, ...shared.map((p) => p.name)])

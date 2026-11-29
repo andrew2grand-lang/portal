@@ -37,7 +37,7 @@ describe('CI code signing', () => {
         S_AZURE_CLIENT_SECRET: 's',
         S_AZURE_TENANT_ID: 't',
         S_AZURE_SIGNING_ENDPOINT: 'https://weu.codesigning.azure.net',
-        S_AZURE_SIGNING_ACCOUNT: 'seamdrop',
+        S_AZURE_SIGNING_ACCOUNT: 'ithmo',
         S_AZURE_CERT_PROFILE: 'public',
         S_WINDOWS_CERTIFICATE: 'pfx',
         S_WINDOWS_CERTIFICATE_PASSWORD: 'pw',
@@ -47,7 +47,7 @@ describe('CI code signing', () => {
     expect(p.signed).toBe('azure')
     expect(p.config).toEqual({
       bundle: {
-        windows: { signCommand: 'artifact-signing-cli -e https://weu.codesigning.azure.net -a seamdrop -c public -d SeamDrop %1' },
+        windows: { signCommand: 'artifact-signing-cli -e https://weu.codesigning.azure.net -a ithmo -c public -d Ithmo %1' },
       },
     })
     expect(p.vars).toEqual({ AZURE_CLIENT_ID: 'c', AZURE_CLIENT_SECRET: 's', AZURE_TENANT_ID: 't' })

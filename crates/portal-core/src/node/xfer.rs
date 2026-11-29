@@ -11,8 +11,8 @@ use tokio::sync::watch;
 use super::{Internal, Node};
 use crate::consts::{APP_NAME, INCOMING_DIR};
 use crate::events::{
-    Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, ProgressView, ResultView, Tone,
-    TransferPhase, TransferView,
+    Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, PausedBy, ProgressView, ResultView,
+    Tone, TransferPhase, TransferView,
 };
 use crate::model::{DeviceId, Incoming, Os};
 use crate::proto::{CancelReason, DeclineReason, ItemKind, Msg, Offer, Summary, TransferId};
@@ -88,6 +88,19 @@ pub(super) struct Transfer {
     /// Started from what was next for this device: refused as busy, it
     /// goes back to the front.
     pub from_next: Option<super::next::NextUp>,
+    /// Paused by a person, here or there (Mission 07 §4.4.1)
+    pub manual: Option<PausedBy>,
+    /// How many pause and resume changes this side knows of (`Msg::Pause`)
+    pub manual_rev: u64,
+    /// The last of them was made here (it's what this side tells the other
+    /// when they meet again; a change heard from there isn't repeated back)
+    pub manual_mine: bool,
+    /// This side paused: it tells the other side once its own run has
+    /// stopped (so nothing of the old run follows the message)
+    pub tell_pause: bool,
+    /// Receiver, resumed on this link: it starts again when the sender asks
+    /// (the question comes after everything the old run sent), not before
+    pub wait_ask: Option<crate::net::link::LinkId>,
 }
 
 impl Transfer {
@@ -131,6 +144,11 @@ impl Transfer {
             waiting_there: false,
             percent_known: true,
             from_next: None,
+            manual: None,
+            manual_rev: 0,
+            manual_mine: false,
+            tell_pause: false,
+            wait_ask: None,
         }
     }
 
@@ -229,6 +247,7 @@ impl Transfer {
             stopped_here: self.stopped_here && self.phase == TransferPhase::Paused,
             waiting_there: self.waiting_there && self.phase == TransferPhase::Paused,
             percent_known: self.percent_known,
+            paused_by: self.manual.filter(|_| self.phase == TransferPhase::Paused),
             resuming: self.resuming,
             can_send_again: self.dir == Direction::Out
                 && matches!(self.phase, TransferPhase::Failed | TransferPhase::Cancelled)
@@ -538,7 +557,7 @@ impl Node {
     }
 
     /// Where files from `peer` are saved (Mission 05 §4): straight into the
-    /// folder; in the SeamDrop folder, with "A folder for each device" its
+    /// folder; in the Ithmo folder, with "A folder for each device" its
     /// own folder inside it (Mission 04 §1.8); or a new numbered folder for
     /// each delivery, made (so its number is taken) only when `reserve`.
     pub(super) fn receive_dir_for(&mut self, peer: Option<DeviceId>) -> PathBuf {
@@ -677,6 +696,7 @@ impl Node {
             partial: None,
             paused_at: None,
             stopped: None,
+            pause_rev: 0,
             keep_dates,
         };
         // Saved before anything arrives, so even a crash in the first second resumes.
@@ -908,6 +928,7 @@ impl Node {
                         None,
                     );
                 }
+                self.record_history(tid, None, &[]);
                 self.say("verify", format!("Every file checked on {name} ✓"), Some("BLAKE3".into()), None);
                 self.say(
                     "sent",
@@ -1037,6 +1058,9 @@ impl Node {
                     first_arrival,
                 });
                 t.phase = TransferPhase::Done;
+                let (saved, numbered) = (r.saved.clone(), r.numbered.clone());
+                self.record_history(tid, Some(&saved), &numbered);
+                let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 if first_arrival && let Err(e) = self.store.update_settings(|s| s.received_before = true) {
                     tracing::warn!("saving settings: {e}");
                 }
@@ -1179,6 +1203,88 @@ impl Node {
         }
     }
 
+    // ---- History (Mission 07 §4.4.2) ----------------------------------------
+
+    /// A delivered transfer goes into History: its top-level items with where
+    /// they are (sent: where they were sent from; received: where they were
+    /// saved, `saved`), the computer, the size. Names and paths only.
+    pub(super) fn record_history(&mut self, tid: TransferId, saved: Option<&[PathBuf]>, numbered: &[(String, String)]) {
+        let Some(t) = find(&self.transfers, tid) else { return };
+        let Some(offer) = t.offer.as_ref() else { return };
+        let named = |paths: &[PathBuf], name: &str| {
+            paths.iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy() == name)).cloned()
+        };
+        let items = offer
+            .items
+            .iter()
+            .map(|item| {
+                let path = match saved {
+                    // Saved under its own name, or numbered because it existed
+                    Some(saved) => named(saved, &item.name).or_else(|| {
+                        numbered.iter().find(|(wanted, _)| wanted == &item.name).and_then(|(_, got)| named(saved, got))
+                    }),
+                    None => named(&t.paths, &item.name),
+                };
+                crate::history::Item {
+                    name: item.name.clone(),
+                    folder: item.kind == ItemKind::Folder,
+                    path: path.unwrap_or_default(),
+                }
+            })
+            .collect();
+        let entry = crate::history::Entry {
+            id: u64::from_be_bytes(random_bytes::<8>()),
+            at_ms: crate::util::now_ms(),
+            direction: t.dir,
+            peer: t.peer.clone(),
+            peer_name: t.peer_name.clone(),
+            items,
+            files: offer.file_count,
+            bytes: offer.total_bytes,
+        };
+        if let Err(e) = self.history.add(entry) {
+            self.say("history", "Couldn’t add this to History", Some(e.to_string()), Some(Tone::Dim));
+        }
+    }
+
+    pub(super) fn history_view(&self, e: &crate::history::Entry) -> crate::events::HistoryView {
+        let available = e.available();
+        crate::events::HistoryView {
+            id: format!("{:016x}", e.id),
+            at_ms: e.at_ms,
+            direction: e.direction,
+            peer_id: e.peer.clone(),
+            // What this computer calls it now (renamed since, say)
+            peer_name: self.store.peer(&e.peer).map_or_else(|| e.peer_name.clone(), |p| p.name.clone()),
+            items: e
+                .items
+                .iter()
+                .map(|i| crate::events::HistoryItemView { name: i.name.clone(), folder: i.folder })
+                .collect(),
+            files: e.files,
+            bytes: e.bytes,
+            available,
+            can_send_again: e.direction == Direction::Out && available && self.trusts(&e.peer),
+            reveal: e.reveal().map(|p| p.display().to_string()),
+        }
+    }
+
+    /// Send again from History: the same items to the same computer.
+    pub(super) fn history_send_again(&mut self, id: &str) -> Result<(), String> {
+        let id = u64::from_str_radix(id, 16).map_err(|_| "That isn’t in History any more.".to_owned())?;
+        let Some(e) = self.history.get(id).cloned() else { return Err("That isn’t in History any more.".into()) };
+        if e.direction != Direction::Out {
+            return Err("Only what was sent from here can be sent again.".into());
+        }
+        if !e.available() {
+            return Err("Moved or deleted".into());
+        }
+        if !self.trusts(&e.peer) {
+            return Err(format!("{} isn’t paired any more.", e.peer_name));
+        }
+        self.cmd_send(e.peer.clone(), e.items.iter().map(|i| i.path.clone()).collect())
+    }
+
     fn name_rules(&self) -> crate::fsafe::Target {
         self.cfg.name_rules.unwrap_or_else(crate::fsafe::Target::current)
     }
@@ -1277,8 +1383,7 @@ impl Node {
     /// a paused transfer's staging folder is kept.
     pub(super) fn clean_staging(&self) {
         let receive = &self.store.settings().receive_dir;
-        let legacy = receive.join(crate::consts::LEGACY_INCOMING_DIR);
-        let mut removed = legacy.exists() && std::fs::remove_dir_all(&legacy).is_ok();
+        let mut removed = false;
         let keep = self.kept_staging();
         let staging = receive.join(INCOMING_DIR);
         for e in std::fs::read_dir(&staging).into_iter().flatten().flatten() {
@@ -1305,7 +1410,7 @@ fn renamed_words(n: u64) -> String {
 /// What Details says when a transfer's progress can't be saved
 pub(super) const SAVE_FAILED: &str = "Couldn’t save this transfer’s progress, so it can’t continue after a restart";
 
-/// "Downloads/SeamDrop": the last two parts of a folder, for a story line
+/// "Downloads/Ithmo": the last two parts of a folder, for a story line
 fn short_dir(p: &std::path::Path) -> String {
     let parts: Vec<_> = p.components().rev().take(2).map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
     parts.into_iter().rev().collect::<Vec<_>>().join("/")
@@ -1391,7 +1496,7 @@ pub(super) fn describe(offer: &Offer) -> String {
     }
 }
 
-/// "SeamDrop 012 – from Desk PC": the next number after the highest already
+/// "Ithmo 012 – from Desk PC": the next number after the highest already
 /// in `base` (so they sort in order of arrival), made now so two deliveries
 /// can't take the same one. The device name is made safe on every system.
 pub(super) fn numbered_folder(base: &std::path::Path, from: &str) -> Option<PathBuf> {

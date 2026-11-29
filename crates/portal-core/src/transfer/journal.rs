@@ -34,6 +34,9 @@ pub enum Stopped {
     Crash,
     Network,
     Update,
+    /// A person pressed Pause (Mission 07 §4.4.1): it waits for Resume, also
+    /// after a quit (the next launch shows it paused, with Resume and Cancel).
+    Paused,
 }
 
 impl Stopped {
@@ -72,6 +75,10 @@ pub struct OutState {
     /// Why it stopped; None while it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<Stopped>,
+    /// Pause and Resume presses known of (`Msg::Pause`), kept so a quit
+    /// doesn't make this side's next press look older than the other's.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pause_rev: u64,
 }
 
 /// The file being received when it paused.
@@ -97,7 +104,7 @@ pub struct InState {
     pub offer: Offer,
     pub auto_accepted: bool,
     pub receive_dir: PathBuf,
-    /// `<receive>/.seamdrop-incoming/<transfer>`
+    /// `<receive>/.ithmo-incoming/<transfer>`
     pub staging: PathBuf,
     pub target: Target,
     pub namer: Namer,
@@ -113,6 +120,9 @@ pub struct InState {
     /// Why it stopped; None while it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<Stopped>,
+    /// Pause and Resume presses known of (see `OutState::pause_rev`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pause_rev: u64,
     /// Keep the sender's file and folder dates (Mission 05 §4; off: dated
     /// when they arrive).
     #[serde(default)]
@@ -236,6 +246,33 @@ impl Journal {
         }
     }
 
+    /// Why a paused transfer waits, changed while it waits (Pause pressed on
+    /// a transfer the network had paused, or Resume pressed).
+    pub fn set_why(&self, tid: TransferId, why: Stopped) {
+        let Some(mut saved) = self.load(tid) else { return };
+        match &mut saved {
+            Saved::Out(s) if s.paused_at.is_some() => s.stopped = Some(why),
+            Saved::In(s) if s.paused_at.is_some() => s.stopped = Some(why),
+            _ => return,
+        }
+        if let Err(e) = self.save(&saved) {
+            tracing::warn!("couldn't save why the transfer waits: {e}");
+        }
+    }
+
+    /// Pause and Resume presses known of, for after a restart.
+    pub fn set_pause_rev(&self, tid: TransferId, rev: u64) {
+        let Some(mut saved) = self.load(tid) else { return };
+        match &mut saved {
+            Saved::Out(s) => s.pause_rev = rev,
+            Saved::In(s) => s.pause_rev = rev,
+            Saved::Ended(_) => return,
+        }
+        if let Err(e) = self.save(&saved) {
+            tracing::warn!("couldn't save the transfer's pause count: {e}");
+        }
+    }
+
     /// A paused transfer is running again: the pause no longer counts
     /// towards the time limit.
     pub fn set_running(&self, tid: TransferId) {
@@ -297,4 +334,8 @@ pub fn write_atomic(path: &Path, saved: &Saved) -> std::io::Result<()> {
     let tmp = path.with_extension("json.tmp");
     portal_sys::fs::write_private_file(&tmp, &serde_json::to_vec(saved).map_err(std::io::Error::other)?)?;
     std::fs::rename(&tmp, path)
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }

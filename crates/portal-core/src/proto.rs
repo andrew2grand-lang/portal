@@ -1,4 +1,4 @@
-//! SeamDrop's wire protocol: length-prefixed frames over one TLS stream.
+//! Ithmo's wire protocol: length-prefixed frames over one TLS stream.
 //!
 //! `[kind: u8][len: u32 big-endian][payload]`
 //! - kind 1: control message, JSON (≤ 4 MiB)
@@ -91,7 +91,7 @@ pub struct Hello {
     pub os: Os,
     /// Always Both since Mission 02 (Mission 01 builds require the field).
     pub role: Role,
-    /// App version, for the log and "Update SeamDrop" messages.
+    /// App version, for the log and "Update Ithmo" messages.
     pub app: String,
     /// The sender's listen port, so the other side can dial back.
     pub port: u16,
@@ -360,6 +360,19 @@ pub enum Msg {
         tid: TransferId,
         on: bool,
     },
+    /// Protocol 5 (Mission 07 §4.4.1): a person paused (`on`) or resumed
+    /// this transfer, on whichever side. `rev` counts the changes (each side
+    /// takes one more than the highest it has seen), so after a reconnect the
+    /// newer change wins without trusting either computer's clock. Sent by
+    /// the pausing side once its own run has stopped, so nothing of that run
+    /// follows it on the link; a receiver starts again only when the sender
+    /// asks (`resume_ask`), after everything the old run sent. Not transfer
+    /// traffic: it always reaches the node.
+    Pause {
+        tid: TransferId,
+        on: bool,
+        rev: u64,
+    },
     /// Protocol 4 (Mission 05 §1.5): when the earliest of what this computer
     /// has waiting for you was queued (unix ms), or None. When the transfer
     /// between you ends, the one queued earliest goes first (the lower device
@@ -378,11 +391,6 @@ pub enum Msg {
     /// third device's: no relaying). On link up, all of them; then each change.
     Shelf {
         items: Vec<crate::shelf::ShelfRecord>,
-    },
-    /// Protocol 4 (Mission 05 §2.3): this device's picture, or None for the
-    /// default. Checked before decoding (`picture.rs`).
-    Picture {
-        picture: Option<crate::picture::Picture>,
     },
     /// Protocol 4: receiver → sender, for a paused transfer: the bytes it has
     /// kept (checked and on disk), so a sender that crashed shows a

@@ -2,7 +2,7 @@
 //!
 //! Windows: DPAPI (`CryptProtectData`, current-user scope), so the key file is
 //! useless on another account or machine. macOS: the bytes are stored as-is in
-//! a 0600 file (see `fs::write_private_file`); the Keychain waits until SeamDrop
+//! a 0600 file (see `fs::write_private_file`); the Keychain waits until Ithmo
 //! has a stable Developer ID signature.
 
 use std::io;

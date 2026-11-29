@@ -1,4 +1,4 @@
-//! Where received files go (Mission 04 §1.8): one folder, `Downloads/SeamDrop`,
+//! Where received files go (Mission 04 §1.8): one folder, `Downloads/Ithmo`,
 //! or, if chosen, a folder for each device inside it.
 
 mod common;
@@ -41,7 +41,7 @@ async fn send(from: &mut TestNode, to: &mut TestNode, name: &str) -> portal_core
 }
 
 fn per_device(on: bool) -> SettingsPatch {
-    // Mission 05 §4: a folder per device is part of "In a SeamDrop folder"
+    // Mission 05 §4: a folder per device is part of "In an Ithmo folder"
     SettingsPatch {
         folder_per_device: Some(on),
         receive_mode: Some(portal_core::store::ReceiveMode::AppFolder),

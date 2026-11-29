@@ -20,7 +20,7 @@ import { Key } from '../../components/Key/Key'
 import { Orb } from '../../components/Orb/Orb'
 import type { OrbState } from '../../components/Orb/Orb'
 import { Spinner } from '../../components/Spinner/Spinner'
-import { formatBytes, formatSpeed } from '../../engine/format'
+import { formatBytes, formatSpeed, plural } from '../../engine/format'
 import { useLive, usePortal } from '../../engine/context'
 import type { CheckStatus, DoctorCheck, FileItem, Link } from '../../engine/types'
 import s from './Stage.module.css'
@@ -392,7 +392,7 @@ const statusWord: Record<CheckStatus, string> = {
 }
 
 /** The app's own fixes, handled here rather than opened as a link */
-const FIX_FIREWALL = 'seamdrop:fix-firewall'
+const FIX_FIREWALL = 'ithmo:fix-firewall'
 
 /** Each check: passed, failed, likely or unknown, with a plain fix */
 export function DoctorList({ checks }: { checks: DoctorCheck[] }) {
@@ -479,8 +479,8 @@ export function Section({ title, aside, children }: { title: string; aside?: Rea
 
 /* ---- What goes next to a busy device (Mission 05 §1.5) ------------------- */
 
-/** "Next for Desk PC: 2 files · starts when the current transfer finishes",
-    each with ✕; kept through a quit, it waits for Continue */
+/** One line each (Mission 07 §4.2): "Next for Desk PC: 2 files" with ✕;
+    kept through a quit, it waits for Continue */
 export function NextList({ peer }: { peer?: string }) {
   const { world, dispatch } = usePortal()
   const items = world.next.filter((n) => !peer || n.peer === peer)
@@ -489,13 +489,12 @@ export function NextList({ peer }: { peer?: string }) {
   return (
     <ul className={s.nextList} aria-label="Next">
       {items.map((n) => {
-        const what =
-          n.names.length <= 2 ? n.names.join(' and ') : `${n.names[0]} and ${n.names.length - 1} more`
-        const when = n.held ? 'waiting for you' : n.afterPaused ? 'after the paused transfer' : 'starts when the current transfer finishes'
+        const what = n.names.length === 1 ? n.names[0] : plural(n.names.length, n.folders > 0 ? 'item' : 'file')
         return (
           <li key={n.id} className={s.nextRow}>
             <p className={s.nextText}>
-              <strong>Next for {nameOf(n.peer)}:</strong> {what} · {when}
+              <strong>Next for {nameOf(n.peer)}:</strong> {what}
+              {n.held && ' · waiting for you'}
             </p>
             {n.held && (
               <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'continueNext', peer: n.peer })}>

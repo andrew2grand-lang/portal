@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::Result;
 use crate::model::{Appearance, ClipTo, DeviceId, Fingerprint, Incoming, Os};
 
-const SETTINGS_FILE: &str = "settings.json";
+pub const SETTINGS_FILE: &str = "settings.json";
 const PEERS_FILE: &str = "peers.json";
 /// Last-known addresses kept per peer.
 pub const MAX_ADDRS: usize = 8;
@@ -19,10 +19,10 @@ pub enum ReceiveMode {
     /// Straight into the folder: files and folders arrive loose (Downloads).
     #[default]
     Loose,
-    /// In a SeamDrop folder (`Downloads/SeamDrop`), optionally one folder
+    /// In an Ithmo folder (`Downloads/Ithmo`), optionally one folder
     /// per device inside it.
     AppFolder,
-    /// A new numbered folder for each delivery: "SeamDrop 012 – from Desk PC".
+    /// A new numbered folder for each delivery: "Ithmo 012 – from Desk PC".
     Numbered,
 }
 
@@ -49,7 +49,7 @@ pub struct Settings {
     pub send_to: Vec<DeviceId>,
     /// System, Light or Dark (Settings and the tray)
     pub appearance: Appearance,
-    /// "A folder for each device": `SeamDrop/From MacBook Pro/…` (off by default)
+    /// "A folder for each device": `Ithmo/From MacBook Pro/…` (off by default)
     pub folder_per_device: bool,
     /// Files have arrived here before (the first done screen says where
     /// they go, with Change folder).
@@ -62,10 +62,6 @@ pub struct Settings {
     pub keep_dates: bool,
     /// What changed about received files with the update, said once.
     pub receive_note: Option<String>,
-    /// This computer's picture, shared with paired devices (Mission 05 §2.3);
-    /// None: a colour from the device id and the OS's icon.
-    #[serde(default)]
-    pub picture: Option<crate::picture::Picture>,
 }
 
 impl Default for Settings {
@@ -92,13 +88,12 @@ impl Default for Settings {
             receive_mode: Some(ReceiveMode::Loose),
             keep_dates: false,
             receive_note: None,
-            picture: None,
         }
     }
 }
 
-/// `Downloads/SeamDrop`: the default before Mission 05, and the "In a
-/// SeamDrop folder" choice's folder.
+/// `Downloads/Ithmo`: the default before Mission 05, and the "In a
+/// Ithmo folder" choice's folder.
 pub fn default_receive_dir() -> PathBuf {
     downloads_dir().join(crate::consts::APP_NAME)
 }
@@ -192,7 +187,7 @@ impl Store {
         };
         // Mission 04 → 05: received files have three ways to go (§4). The old
         // default folder becomes "straight into Downloads"; a folder someone
-        // chose stays, loose; "a folder for each device" becomes the SeamDrop
+        // chose stays, loose; "a folder for each device" becomes the Ithmo
         // folder with a folder per device. Said once if anything visible changed.
         let settings_changed = if before_05 || store.settings.receive_mode.is_none() {
             let s = &mut store.settings;

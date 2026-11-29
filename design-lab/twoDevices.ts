@@ -64,6 +64,8 @@ export function worldFor(side: Side, lab: LabSettings): World {
     currentFile: {},
     queue: [],
     ignored: [],
+    recent: [],
+    historyCount: 0,
   next: [],
   shelf: [],
     mode: 'project',

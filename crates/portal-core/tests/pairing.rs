@@ -85,7 +85,8 @@ async fn the_right_code_pairs_both_and_both_say_so() {
     for (n, other) in [(&mut pc, "MacBook Pro"), (&mut mac, "Desk PC")] {
         let (logs, notices) = n.drain_logs_keeping(|e| matches!(e, Event::Notice(x) if x.kind == NoticeKind::Paired));
         assert!(logs.iter().any(|l| l.contains(&format!("Paired with {other}"))), "{logs:#?}");
-        assert_eq!(notices.len(), 1, "a notification: Paired with {other}");
+        // Mission 07 §4.6: the window says "Paired with"; no notification
+        assert!(notices.is_empty(), "no notification for a pairing just made");
     }
 }
 
@@ -531,4 +532,36 @@ async fn a_device_whose_key_changed_is_refused() {
     let s = mac.core.snapshot().await.unwrap();
     assert!(s.peers.iter().any(|p| p.paired && !p.online), "still paired, not connected: {:?}", s.peers);
     let _ = pc.wait_for("pc not trusted", |s| !paired_online(s)).await;
+}
+
+/// Mission 07 §4.2 and §4.3: between your own computers a new pairing
+/// accepts files by itself and shares the Shelf from the start (pairing took
+/// the code on both); each is a switch in Settings → Devices.
+#[tokio::test]
+async fn new_pairing_defaults() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    let addr = mac.addr();
+    common::pair_via_keeping_defaults(&mut mac, &mut pc, &addr).await;
+    let (idm, idp) = (mac.id().await, pc.id().await);
+    for (node, other) in [(&mut mac, &idp), (&mut pc, &idm)] {
+        let s = node
+            .wait_for("shared both ways", |s| {
+                s.peers.iter().any(|p| &p.id == other && p.shelf.as_ref().is_some_and(|x| x.mine && x.theirs))
+            })
+            .await;
+        let p = s.peers.iter().find(|p| &p.id == other).unwrap();
+        assert_eq!(p.incoming, portal_core::model::Incoming::Always);
+    }
+    // An offer goes straight in, no question
+    let src = mac.dir.path().join("out/hello.txt");
+    std::fs::create_dir_all(src.parent().unwrap()).unwrap();
+    std::fs::write(&src, "hello").unwrap();
+    mac.core.send(&idp, vec![src]).await.unwrap();
+    let done = pc
+        .wait_for("received without asking", |s| {
+            s.transfers.iter().any(|t| t.phase == portal_core::events::TransferPhase::Done)
+        })
+        .await;
+    assert!(done.transfers.iter().any(|t| t.auto_accepted));
 }

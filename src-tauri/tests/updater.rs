@@ -116,7 +116,7 @@ async fn a_bad_signature_is_refused_in_plain_words() {
         match fetch(std::slice::from_ref(&updater), true, "0.1.0", |_| {}).await {
             Err(e) => assert_eq!(
                 e,
-                "The update didn’t download correctly, so it was thrown away. Nothing on this computer changed; SeamDrop 0.1.0 keeps running and tries again later.",
+                "The update didn’t download correctly, so it was thrown away. Nothing on this computer changed; Ithmo 0.1.0 keeps running and tries again later.",
                 "{sig}"
             ),
             Ok(_) => panic!("{sig}: a bad signature must not pass"),
@@ -131,10 +131,7 @@ async fn no_network_is_said_in_plain_words() {
     let (_app, updater) = updater(&format!("http://{closed}/latest.json"));
     match fetch(std::slice::from_ref(&updater), true, "0.1.0", |_| {}).await {
         Err(e) => {
-            assert_eq!(
-                e,
-                "Couldn’t reach the update server. Check the internet connection; SeamDrop tries again later."
-            )
+            assert_eq!(e, "Couldn’t reach the update server. Check the internet connection; Ithmo tries again later.")
         }
         Ok(_) => panic!("nothing should be found offline"),
     }

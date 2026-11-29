@@ -1,5 +1,5 @@
 ---
-name: SeamDrop
+name: Ithmo
 description: A direct link between a Mac and a Windows PC; the window edge carries the light of a transfer.
 colors:
   send-blue: "#2f6bff"
@@ -206,7 +206,7 @@ components:
     padding: "12px 14px"
 ---
 
-# Design System: SeamDrop
+# Design System: Ithmo
 
 All values live in `src/styles/tokens.css` (CSS) and `src/styles/motion.ts` (springs, lap speeds). Components read the semantic tokens (`--surface-*`, `--text-*`, `--key-*`, `--glow-*`), so the look changes from those two files. The frontmatter above records the light theme (the primary) plus the dark-theme anchors; tokens.css is the source when they disagree.
 
@@ -382,8 +382,8 @@ Built only from existing parts: Pane, Head, StateTile, Waiting, Actions, Key, Ch
 - **Sections (settings):** an all-caps 12px Ink Muted label over its controls; sections after the first get a hairline rule and 16px above.
 - **Rescue actions** (Try again, Connect by IP) dock below the scrolling checklist like every other action row.
 - **Send list ("Ready to send"):** dropping or picking files no longer sends at once; they collect here. Head with the totals ("214 files · 633 MB · to Desk PC"), the standard item rows (tile, name, meta) each ending in a small plain ✕ key; a row that's still being counted shows a small spinner and "Counting…" and keeps Send disabled; an unreadable item or link is dimmed with "Can't be sent". Under the list, a sunken strip ("Drop more here, or" + small **Add files** / **Add a folder** keys) that turns `--send-soft` with Sending Blue text while something is dragged over the window. Docked actions: **Send** (ink, ↗) and **Clear**. With an empty list the stage is the usual drop zone, which says files wait until you press Send.
-- **Thinking orb (transfers only):** one small thinking orb (`thinking-orbs`, 32 px, monochrome dots that follow `data-theme`) sits just right of the big percentage while files move: **working** when sending, **weaving** when receiving. It holds still when the transfer stalls (connection interrupted) and under reduced motion. Nowhere else: searching, pairing and waiting keep the calm spinner and tiles, and nothing moves while SeamDrop can't reach the other computer.
-- **Disconnected:** "Disconnect" (on "isn't reachable", and in Settings under "Files from …") stops SeamDrop connecting to a paired device, either way, until **Connect**. The stage shows a calm state: StateTile with a broken-link glyph, "Disconnected from Desk PC", one ink **Connect** key. The header says "Disconnected". The device stays paired: no code to connect again.
+- **Thinking orb (transfers only):** one small thinking orb (`thinking-orbs`, 32 px, monochrome dots that follow `data-theme`) sits just right of the big percentage while files move: **working** when sending, **weaving** when receiving. It holds still when the transfer stalls (connection interrupted) and under reduced motion. Nowhere else: searching, pairing and waiting keep the calm spinner and tiles, and nothing moves while Ithmo can't reach the other computer.
+- **Disconnected:** "Disconnect" (on "isn't reachable", and in Settings under "Files from …") stops Ithmo connecting to a paired device, either way, until **Connect**. The stage shows a calm state: StateTile with a broken-link glyph, "Disconnected from Desk PC", one ink **Connect** key. The header says "Disconnected". The device stays paired: no code to connect again.
 - **Refused (Mission 02):** when the receiver's "Files from <this computer>" is Never, the sender's stage says "Desk PC doesn’t accept files from this Mac", names the setting to change on the other computer, lists what's waiting (dimmed) with a calm "Waiting for Desk PC…", and offers **Cancel**. A neutral StateTile with a prohibit glyph: it's information, not an error. The receiver shows nothing; its log notes the refusal.
 - **Arrival moment (Mission 02):** a transfer that's done in under 0.4 s never shows the progress bar: the stage shows "Sending to / Receiving from" with the items, the edge light plays (comet on the sender; on the receiver the edge fills in 0.6 s), and the moment lasts at least 0.9 s before "Sent to" / "Received from" and the arrival flash. Under reduced motion the same order with the still ring and the gentle pulse.
 - **Connection interrupted:** while a running transfer moves nothing for 3 s, the existing link-notice pill (sunken, Ink Soft, Wi-Fi-slash icon) sits under the progress bar saying "Connection interrupted. Waiting for it to come back…", and "Waiting" replaces the time left. It goes away by itself when bytes move again.

@@ -26,6 +26,8 @@ export type ViewKind =
   | 'add'
   /** What happened (Details, open) */
   | 'details'
+  /** Every delivered transfer, newest first (Mission 07 §4.4.2) */
+  | 'history'
   /** One transfer: its own screen, as with one device */
   | 'session'
   /** Several transfers: one row each */

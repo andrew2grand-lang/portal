@@ -184,7 +184,7 @@ mod tests {
         }
 
         // Review 04 (privacy): text sent as private is marked as password
-        // managers mark theirs, so clipboard managers (and SeamDrop) leave it
+        // managers mark theirs, so clipboard managers (and Ithmo) leave it
         super::super::write_private(&Contents { text: Some("hunter2".into()), ..Default::default() }).unwrap();
         let names = super::super::formats().names;
         for ty in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"] {
@@ -212,7 +212,7 @@ mod tests {
         );
 
         // Files copied in Finder come back as their paths
-        let dir = std::env::temp_dir().join("seamdrop pasteboard test");
+        let dir = std::env::temp_dir().join("ithmo pasteboard test");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("Résumé Q3.pdf");
         std::fs::write(&file, b"x").unwrap();

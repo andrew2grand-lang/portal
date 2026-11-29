@@ -5,7 +5,7 @@ import type { Side } from '../../engine/types'
 /* OS conventions for the same action */
 export const revealLabel: Record<Side, string> = { mac: 'Show in Finder', win: 'Show in File Explorer' }
 
-/** "Downloads/SeamDrop" (the last two parts, in this OS's style) */
+/** "Downloads/Ithmo" (the last two parts, in this OS's style) */
 export function shortFolder(path: string | undefined, side: Side): string {
   if (!path) return 'Downloads'
   return path.split(/[\\/]/).filter(Boolean).slice(-2).join(side === 'win' ? '\\' : '/')

@@ -55,7 +55,7 @@ impl PypiSource for HttpPypi {
         let agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).build().new_agent();
         match agent
             .get(&url)
-            .header("User-Agent", concat!("portal-scan (", env!("SEAMDROP_APP_NAME"), " project scanner)"))
+            .header("User-Agent", concat!("portal-scan (", env!("ITHMO_APP_NAME"), " project scanner)"))
             .call()
         {
             Ok(mut resp) => {

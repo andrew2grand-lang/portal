@@ -63,7 +63,7 @@ pub fn view(app: &AppHandle) -> ShortcutView {
 /// Makes `wanted` the shortcut (replacing the current one).
 pub fn register(app: &AppHandle, wanted: &str) -> Result<(), String> {
     let shortcut =
-        Shortcut::from_str(wanted).map_err(|_| "That isn’t a shortcut SeamDrop can use. Try another.".to_owned())?;
+        Shortcut::from_str(wanted).map_err(|_| "That isn’t a shortcut Ithmo can use. Try another.".to_owned())?;
     let gs = app.global_shortcut();
     let current = view(app).shortcut;
     if let Ok(old) = Shortcut::from_str(&current) {
@@ -126,7 +126,7 @@ pub async fn send(app: &AppHandle) {
 
 /// Files from the clipboard to the remembered, connected devices; what to say.
 async fn send_files(core: &portal_core::Core, files: Vec<std::path::PathBuf>) -> String {
-    let Ok(s) = core.snapshot().await else { return "SeamDrop isn’t ready yet.".into() };
+    let Ok(s) = core.snapshot().await else { return "Ithmo isn’t ready yet.".into() };
     let online: Vec<_> = s.peers.iter().filter(|p| p.paired && p.online && s.me.send_to.contains(&p.id)).collect();
     if online.is_empty() {
         return "Nothing ticked is connected right now.".into();

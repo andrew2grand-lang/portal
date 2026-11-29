@@ -41,6 +41,8 @@ use crate::util::now_ms;
 const EARLY_MAX: usize = 256;
 const EARLY_KEEP: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_secs(1);
+/// History entries in every snapshot (Send's Recent, Mission 07 §4.4.2).
+const RECENT: usize = 3;
 const IFACE_EVERY: Duration = Duration::from_secs(3);
 /// A path nobody has confirmed for this long is forgotten.
 const PATH_TTL: Duration = Duration::from_secs(90);
@@ -75,9 +77,6 @@ pub struct Config {
     pub fault_write_limit: Option<u64>,
     /// Apply another OS's naming rules to received files (tests; default: this OS).
     pub name_rules: Option<crate::fsafe::Target>,
-    /// The old app's data folder: settings, paired devices and keys are
-    /// copied from it on the first start (see `migrate`).
-    pub migrate_from: Option<PathBuf>,
     /// How long a paused transfer waits for the other computer.
     pub resume_for: Duration,
     /// Fault injection for tests: the sender closes the link once, after
@@ -125,7 +124,6 @@ impl Config {
             fault_free_space: None,
             fault_write_limit: None,
             name_rules: None,
-            migrate_from: None,
             resume_for: crate::transfer::journal::RESUME_FOR,
             fault_cut_at: None,
             fault_rate: None,
@@ -186,6 +184,11 @@ enum Cmd {
     RemoveClip(u64),
     Shutdown(crate::transfer::journal::Stopped, oneshot::Sender<()>),
     Continue(TransferId),
+    History(oneshot::Sender<Vec<crate::events::HistoryView>>),
+    HistorySendAgain(String, oneshot::Sender<Result<(), String>>),
+    ClearHistory,
+    Pause(TransferId),
+    Resume(TransferId),
     UnqueueNext(u64),
     ShelfAdd(String, String, bool, oneshot::Sender<Result<String, String>>),
     ShelfEdit(String, Option<String>, Option<String>, oneshot::Sender<Result<(), String>>),
@@ -194,11 +197,9 @@ enum Cmd {
     ShelfCopy(String, oneshot::Sender<Result<(), String>>),
     ShelfReveal(String, oneshot::Sender<Option<String>>),
     SetShelfShare(DeviceId, bool),
-    ShelfPutMarked(u64, oneshot::Sender<Result<(), String>>),
     ShelfPutReceived(u64, oneshot::Sender<Result<(), String>>),
     SaveClipImage(u64, String, oneshot::Sender<Result<String, String>>),
     DismissClipNotice,
-    SetPicture(Option<crate::picture::Picture>, oneshot::Sender<Result<(), String>>),
     ContinueNext(DeviceId),
 }
 
@@ -341,7 +342,7 @@ impl Core {
         let _ = self.tx.send(Cmd::ClipSyncOffAll).await;
     }
 
-    /// Pause sync here (local: consent stays). `None`: until SeamDrop restarts.
+    /// Pause sync here (local: consent stays). `None`: until Ithmo restarts.
     pub async fn pause_clip_sync(&self, wait: Option<Duration>) {
         let _ = self.tx.send(Cmd::PauseClipSync(wait)).await;
     }
@@ -391,9 +392,37 @@ impl Core {
         let _ = self.call(|done| Cmd::Shutdown(why, done)).await;
     }
 
+    /// History (Mission 07 §4.4.2): every kept entry, newest first, with
+    /// whether its items are still where they were.
+    pub async fn history(&self) -> Vec<crate::events::HistoryView> {
+        self.call(Cmd::History).await.unwrap_or_default()
+    }
+
+    /// Send again: the same items to the same computer, only while every one
+    /// is still where it was ("Moved or deleted" otherwise).
+    pub async fn history_send_again(&self, id: &str) -> Result<(), String> {
+        let id = id.to_owned();
+        self.call(|tx| Cmd::HistorySendAgain(id, tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// Settings → General → Clear history.
+    pub async fn clear_history(&self) {
+        let _ = self.tx.send(Cmd::ClearHistory).await;
+    }
+
     /// Continue pressed on a transfer that stopped partway here.
     pub async fn continue_transfer(&self, tid: TransferId) {
         let _ = self.tx.send(Cmd::Continue(tid)).await;
+    }
+
+    /// Pause pressed on a transfer (either side; Mission 07 §4.4.1).
+    pub async fn pause(&self, tid: TransferId) {
+        let _ = self.tx.send(Cmd::Pause(tid)).await;
+    }
+
+    /// Resume pressed on a paused transfer (either side, whoever paused it).
+    pub async fn resume(&self, tid: TransferId) {
+        let _ = self.tx.send(Cmd::Resume(tid)).await;
     }
 
     /// Add to Shelf: kept here and on the devices it's shared with.
@@ -434,12 +463,6 @@ impl Core {
         let _ = self.tx.send(Cmd::SetShelfShare(id.clone(), on)).await;
     }
 
-    /// Put on Shelf from a "marked private" notice: reads that copy now, only
-    /// if the clipboard still holds it (`count`).
-    pub async fn shelf_put_marked(&self, count: u64) -> Result<(), String> {
-        self.call(|tx| Cmd::ShelfPutMarked(count, tx)).await.map_err(|e| e.to_string())?
-    }
-
     /// Put on Shelf from Recently received (text).
     pub async fn shelf_put_received(&self, id: u64) -> Result<(), String> {
         self.call(|tx| Cmd::ShelfPutReceived(id, tx)).await.map_err(|e| e.to_string())?
@@ -453,11 +476,6 @@ impl Core {
     /// The not-synced notice was seen.
     pub async fn dismiss_clip_notice(&self) {
         let _ = self.tx.send(Cmd::DismissClipNotice).await;
-    }
-
-    /// This computer's picture (None: the default), shared with paired devices.
-    pub async fn set_picture(&self, picture: Option<crate::picture::Picture>) -> Result<(), String> {
-        self.call(|tx| Cmd::SetPicture(picture, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// ✕ on something waiting to go next to a busy device.
@@ -592,7 +610,7 @@ struct Node {
     stopping: Option<crate::transfer::journal::Stopped>,
     /// What goes next to busy devices (Mission 05 §1.5).
     next: next::Queue,
-    /// The Shelf and device pictures (Mission 05 §3.2, §2.3).
+    /// The Shelf (Mission 05 §3.2).
     shelf: shelf::ShelfState,
     next_id: u64,
     last_ifaces: Instant,
@@ -614,6 +632,8 @@ struct Node {
     transfers: Vec<xfer::Transfer>,
     /// Saved state of transfers, so a paused one survives a restart.
     journal: crate::transfer::journal::Journal,
+    /// Delivered transfers (Mission 07 §4.4.2)
+    history: crate::history::History,
     /// Test fault: (cut after this many bytes, already cut).
     cut: Option<(u64, Arc<std::sync::atomic::AtomicBool>)>,
     clip: clip::ClipState,
@@ -665,9 +685,14 @@ struct DoctorFacts {
 
 impl Node {
     async fn new(cfg: Config, events: mpsc::UnboundedSender<Event>) -> crate::Result<Self> {
-        let migrated = cfg.migrate_from.as_ref().map(|old| crate::migrate::migrate(old, &cfg.data_dir));
         let identity = Identity::load_or_create(&cfg.data_dir)?;
+        let fresh = !cfg.data_dir.join(crate::store::SETTINGS_FILE).exists();
         let mut store = Store::open(&cfg.data_dir)?;
+        // Mission 07 §6.3 (our addition): a test build installed fresh gets
+        // the next test builds in the app; a stable build starts with it off
+        if fresh && cfg.app_version.contains("-beta") {
+            store.update_settings(|s| s.test_builds = true)?;
+        }
         if let Some(name) = &cfg.device_name {
             store.update_settings(|s| s.device_name = name.clone())?;
         }
@@ -716,6 +741,7 @@ impl Node {
         };
 
         let journal = crate::transfer::journal::Journal::new(&cfg.data_dir);
+        let history = crate::history::History::open(&cfg.data_dir);
         let cut = cfg.fault_cut_at.map(|at| (at, Arc::default()));
         let turned_away: Arc<RwLock<HashSet<Fingerprint>>> = Default::default();
         let accept_task = {
@@ -774,6 +800,7 @@ impl Node {
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
             journal,
+            history,
             cut,
             clip: Default::default(),
             facts: DoctorFacts::default(),
@@ -786,16 +813,6 @@ impl Node {
             last_tick: (SystemTime::now(), Instant::now()),
             sweep: SweepState::default(),
         };
-        match migrated {
-            Some(Ok(Some(m))) => node.log_migration(&m),
-            Some(Err(e)) => node.say(
-                "migrate",
-                "Couldn’t bring over the old app’s settings. Pair again if the other computer asks",
-                Some(e.to_string()),
-                Some(Tone::Warn),
-            ),
-            _ => {}
-        }
         let now = Instant::now();
         for t in node.store.peers().iter().filter(|t| t.trusted && !t.disconnected) {
             node.reach.start(&t.id, now);
@@ -882,29 +899,6 @@ impl Node {
 
     // ---- logging & snapshot ------------------------------------------------
 
-    fn log_migration(&self, m: &crate::migrate::Migrated) {
-        let devices = match m.devices {
-            1 => "1 paired device".to_owned(),
-            n => format!("{n} paired devices"),
-        };
-        self.say(
-            "migrate",
-            format!("Brought over the settings, {devices} and keys from Portal"),
-            Some(format!("old folder left at {}", m.from.display())),
-            None,
-        );
-        if let Some((before, after)) = &m.receive_dir {
-            self.say(
-                "migrate",
-                format!("Received files now go to {}; earlier ones stay in {}", after.display(), before.display()),
-                None,
-                None,
-            );
-            // Partial files from the old app can't be resumed.
-            let _ = std::fs::remove_dir_all(before.join(crate::consts::LEGACY_INCOMING_DIR));
-        }
-    }
-
     /// A line of the story Details tells (and of the technical log): plain
     /// words first, the technical part in `detail`. Tone: see [`Tone`].
     fn say(&self, tag: &str, text: impl Into<String>, detail: Option<String>, tone: Option<Tone>) {
@@ -943,7 +937,6 @@ impl Node {
                 receive_mode: s.receive_mode.unwrap_or_default(),
                 keep_dates: s.keep_dates,
                 receive_note: s.receive_note.clone(),
-                picture: s.picture.clone(),
                 pairing_locked: self.pairing_locked(),
                 pairing_locked_by: self
                     .pairing_locked()
@@ -964,6 +957,8 @@ impl Node {
             next: self.next_views(),
             shelf: self.shelf_views(),
             clip_notice: self.clip.notice.clone(),
+            history: self.history.entries().iter().take(RECENT).map(|e| self.history_view(e)).collect(),
+            history_count: self.history.entries().len(),
         }
     }
 
@@ -998,7 +993,6 @@ impl Node {
                     reach: self.reach_view(&t.id),
                     clip: self.clip_peer_view(&t.id),
                     shelf: self.shelf_peer_view(&t.id),
-                    picture: self.shelf.pictures.get(&t.id).cloned(),
                 });
             }
         }
@@ -1039,7 +1033,6 @@ impl Node {
             reach: if link.is_some() { None } else { self.reach_view(&p.id) },
             clip: self.clip_peer_view(&p.id),
             shelf: self.shelf_peer_view(&p.id),
-            picture: self.shelf.pictures.get(&p.id).cloned(),
         }
     }
 
@@ -1295,6 +1288,20 @@ impl Node {
             }
             Cmd::Shutdown(..) => unreachable!("handled in run"),
             Cmd::Continue(tid) => self.continue_held(tid),
+            Cmd::History(reply) => {
+                let _ = reply.send(self.history.entries().iter().map(|e| self.history_view(e)).collect());
+            }
+            Cmd::HistorySendAgain(id, reply) => {
+                let _ = reply.send(self.history_send_again(&id));
+            }
+            Cmd::ClearHistory => {
+                if let Err(e) = self.history.clear() {
+                    self.say("history", "Couldn’t clear the history", Some(e.to_string()), Some(Tone::Warn));
+                }
+                self.dirty = true;
+            }
+            Cmd::Pause(tid) => self.pause_here(tid),
+            Cmd::Resume(tid) => self.resume_here(tid),
             Cmd::UnqueueNext(id) => self.cmd_unqueue_next(id),
             Cmd::ShelfAdd(name, text, private, reply) => {
                 let _ = reply.send(self.shelf_add(name, text, private).map(|_| ()).map(|_| String::new()));
@@ -1313,9 +1320,6 @@ impl Node {
                 let _ = reply.send(self.shelf_text(&id).map(|(t, _)| t));
             }
             Cmd::SetShelfShare(id, on) => self.set_shelf_share(&id, on),
-            Cmd::ShelfPutMarked(count, reply) => {
-                let _ = reply.send(self.shelf_put_marked(count));
-            }
             Cmd::ShelfPutReceived(id, reply) => {
                 let _ = reply.send(self.shelf_put_received(id));
             }
@@ -1325,17 +1329,6 @@ impl Node {
             Cmd::DismissClipNotice => {
                 self.clip.notice = None;
                 self.dirty = true;
-            }
-            Cmd::SetPicture(p, reply) => {
-                let r = match p.as_ref().map(crate::picture::check) {
-                    Some(Err(e)) => Err(format!("That picture can’t be used ({e:?}).")),
-                    _ => self.store.update_settings(|s| s.picture = p.clone()).map(|_| ()).map_err(|e| e.to_string()),
-                };
-                if r.is_ok() {
-                    self.send_picture_all();
-                    self.dirty = true;
-                }
-                let _ = reply.send(r);
             }
             Cmd::ContinueNext(peer) => self.cmd_continue_next(peer),
         }
@@ -1621,10 +1614,10 @@ impl Node {
             Msg::ClipSync { on, at } => self.on_clip_sync(&link, on, at),
             msg @ (Msg::ResumeAsk { .. } | Msg::ResumeFrom { .. }) => self.on_resume_msg(&link, msg),
             Msg::Hold { tid, on } => self.on_hold(&link, tid, on),
+            Msg::Pause { tid, on, rev } => self.on_pause(&link, tid, on, rev),
             Msg::QueueHead { at } => self.on_queue_head(link.info().hello.id.clone(), at),
             Msg::ShelfShare { on, .. } => self.on_shelf_share(&link, on),
             Msg::Shelf { items } => self.on_shelf(&link, items),
-            Msg::Picture { picture } => self.on_picture(&link, picture),
             Msg::Kept { tid, bytes } => self.on_kept(&link, tid, bytes),
             msg @ (Msg::Cancel { tid, .. } | Msg::Complete { tid, .. })
                 if xfer::find(&self.transfers, tid)

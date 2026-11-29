@@ -266,8 +266,8 @@ async fn start_big_transfer(mac: &mut TestNode, pc: &mut TestNode) {
 /// blocking the runtime it runs on), then insist.
 async fn assert_clean(receive: &Path) {
     let clean = || {
-        files_in(receive).iter().all(|n| n == ".seamdrop-incoming")
-            && files_in(&receive.join(".seamdrop-incoming")).is_empty()
+        files_in(receive).iter().all(|n| n == ".ithmo-incoming")
+            && files_in(&receive.join(".ithmo-incoming")).is_empty()
     };
     for _ in 0..50 {
         if clean() {
@@ -275,7 +275,7 @@ async fn assert_clean(receive: &Path) {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("partial files left behind: {:?} / {:?}", files_in(receive), files_in(&receive.join(".seamdrop-incoming")));
+    panic!("partial files left behind: {:?} / {:?}", files_in(receive), files_in(&receive.join(".ithmo-incoming")));
 }
 
 #[tokio::test]

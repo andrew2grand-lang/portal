@@ -1,5 +1,108 @@
 # Progress
 
+# Mission 07: Ithmo, ready
+
+Plan: `docs/PLAN-07.md`. Spec: `MISSION-07-ithmo-ready.md`. Started 2026-11-29 17:02 GMT on `restyle`; `main` from CI milestone 1.
+
+## Skills (Mission 07)
+
+**Loaded and used:**
+- Process: `superpowers:writing-plans` (PLAN-07), `superpowers:test-driven-development` (Pause and History test-first; a failing test before each bug fix), `superpowers:systematic-debugging` (cause first, file and line), `superpowers:verification-before-completion`, `superpowers:dispatching-parallel-agents` (§9's three reviewers), `engineering:system-design` and `engineering:architecture` (Pause on the wire, History, the hand-over of right-clicked paths), `engineering:testing-strategy` (loopback pause tests, the rename guard), `security-review` (paths from the command line and Services, the context-menu verb, the release repo), `engineering:code-review`, `engineering:deploy-checklist` (the release).
+- UI and words: `impeccable`, `frontend-design`, `apple-design` (motion: still orb and light while paused, reduced motion), `design:accessibility-review` (contrast, focus order, labels), `design:ux-copy` (the writing rules, word counts), `design:design-critique`, `web-design-guidelines`, `vercel-composition-patterns`, `playwright-cli` (screenshots, the overlap check).
+
+**Available but not relevant:** GSAP, Lenis, react-bits, image generation and brand-kit skills (the kit is given), `design-md`, the taste skills, the marketing library, finance / legal / sales / PE / IB / small-business / financial-advisor plugins, Vercel / Wix / Shopify / Canva / Figma / Notion connectors, docs/pptx/xlsx/pdf skills.
+
+**Missing:** no Rust, Tauri, macOS or Windows platform-integration skill is installed. I work from the Tauri v2 guides and bundler source, Apple's Services and Info.plist documentation, Microsoft's shell-verb and registry documentation, and the crate docs (`objc2`, `tokio`).
+
+## Status (Mission 07)
+
+| # | Step (spec §11) | Status | Time |
+|---|---|---|---|
+| 1 | Plan, boards | done (`docs/PLAN-07.md`; boards 09–11 in `docs/design/restyle/`) | 17:02–17:06 (4 min) |
+| 2 | §1 rename, §1.6 links, §2 brand kit | done: decisions 368–376; the guard test `scripts/no-old-name.test.ts`; app icon and tray icons from the kit | 17:06–17:15 (9 min) |
+| 3 | §3 round 2 of the look (boards 09–11) | done: the device panel and chooser, Settings in tabs, About and Advanced as cards (decisions 377–382) | 17:15–17:30 (15 min) |
+| 4 | §4.1–4.3 cuts, quieter, Shelf; §4.4.1 Pause (test-first); §4.4.2 History; §4.5; §4.6 audit | done: decisions 383–397, 402 | 17:30–18:25 (55 min) |
+| 5 | §4.4.3 Send with Ithmo (and the Dock icon) | done in code and unit tests (decisions 398–400); checked by hand at the local install | 18:25–18:40 (15 min) |
+| — | CI milestone 1 | late: steps 2–5 went in together, because I didn't stop to commit between them; merged into `main` once the full suites passed (below) | |
+
+## Needs the owner (Mission 07)
+
+1. **Install Ithmo 0.6.0-beta.1 on the PC** (from https://github.com/andrew2grand-lang/ithmo-releases/releases, "Ithmo 0.6.0-beta.1", marked Pre-release):
+   1. Download `Ithmo_0.6.0-beta.1_x64-setup.exe` and run it.
+   2. Windows shows "Windows protected your PC": click **More info → Run anyway**. It appears because the installer isn't signed yet.
+   3. Uninstall SeamDrop: **Settings → Apps → Installed apps → SeamDrop → Uninstall**.
+   4. Check its autostart entry is gone: **Task Manager → Startup apps** has no SeamDrop (or **Settings → Apps → Startup**). If it's still listed, turn it off there.
+2. **Install it on the MacBook Air:**
+   1. Download `Ithmo_0.6.0-beta.1_universal.dmg` from the same page, open it, and drag **Ithmo** into **Applications**.
+   2. In Terminal: `xattr -dr com.apple.quarantine /Applications/Ithmo.app` (that's where step 1 puts it; if you dragged it into your own Applications folder instead, use `~/Applications/Ithmo.app`).
+   3. Open Ithmo, press **Allow** when it asks about the local network, then quit SeamDrop (menu bar → Quit SeamDrop) and move **SeamDrop** from Applications to the Bin.
+3. **Pair once, in this order:** PC ↔ this Mac, then PC ↔ MacBook Air, then this Mac ↔ MacBook Air (Ithmo starts fresh: nothing came over from SeamDrop).
+4. **SeamDrop's old data folders** can be deleted once Ithmo works (I haven't deleted anything):
+   - **Mac** (this one has all of these; the Air probably has the SeamDrop ones): `~/Library/Application Support/com.seamdrop.desktop`, `~/Library/Logs/com.seamdrop.desktop`, `~/Library/Caches/com.seamdrop.desktop`, `~/Library/WebKit/com.seamdrop.desktop`, `~/Library/Preferences/com.seamdrop.desktop.plist`; and Portal's `~/Library/Application Support/com.project1000.portal`, `~/Library/Logs/com.project1000.portal`, `~/Library/Caches/com.project1000.portal`, `~/Library/WebKit/com.project1000.portal`. (Finder → Go → Go to Folder…, paste the path.)
+   - **PC:** `%APPDATA%\com.seamdrop.desktop` and `%LOCALAPPDATA%\com.seamdrop.desktop` (paste into File Explorer's address bar), and `%APPDATA%\com.project1000.portal` if it's there.
+   - **This Mac's old apps** are in `~/Applications/Old SeamDrop/` (the 0.5.0-beta.2 app and the two saved looks); delete that folder when you no longer want them.
+5. **Register ithmo.com** (and ithmo.app if you want it), set up the feedback address, then flip `confirmed` to `true` in `src/links.ts`. The app already allows only `https://ithmo.com/*` and `mailto:feedback@ithmo.com`.
+6. **Optional: a `RELEASES_TOKEN`** that can write to `andrew2grand-lang/ithmo-releases` (a fine-grained token with Contents: read and write on that one repo, saved as an Actions secret of `portal`), so the release workflow publishes by itself. Until then a release is published from this Mac after its run passes: `npm run release:publish -- vX.Y.Z-beta.N`.
+7. **Still open from before:** back up the updater key `~/.tauri/seamdrop-updater.key` and its password somewhere off this Mac (the same key signs Ithmo's updates).
+8. **Run the test round** at the top of `docs/MANUAL-TESTS.md` and send what it asks for.
+
+## §4.6: every notice, before and after
+
+| Where | Notice (before) | After | Why |
+|---|---|---|---|
+| Notification | "Transfer paused: Lost the connection to Desk PC…" | gone | Expected: it continues by itself; the window shows it paused |
+| Notification + in the window | "Clipboard from Desk PC: … ready to paste" | gone | Expected (the brief's example); one line in Details |
+| Notification | "Clipboard sync is off: turned off on Desk PC" | gone | Expected: the other person did it; the switch shows it |
+| Notification | "Desk PC asks to sync the clipboard" | gone | The window still asks (a question, kept in the window) |
+| Notification | "Paired with Desk PC" | gone | The window says "Paired with" |
+| In the window | "Not synced: the app you copied from marked it private" + Put on Shelf | gone | §4.1; Help explains it |
+| In the window | "Received files go to Downloads now" | gone | §4.2 |
+| Done screen | "Received files go to Downloads from now on" + Change… | gone | §4.2 |
+| In the window | "Share the Shelf with Desk PC?" | gone | Pairing is the consent (§4.3) |
+| Clipboard chip and line | "Clipboard sync waits" / "Desk PC isn't reachable; sync waits." | "Clipboard sync on" / "On with Desk PC." with a grey dot | §4.6: the device's grey state says it |
+| Update banner | "Ithmo 0.6.0 is ready / available" | a dot on the gear; About and the tray menu have Restart | Expected; nothing failed |
+| Update banner | "Downloading Ithmo 0.6.0… 40 %" | gone (About shows it) | The brief's example |
+| Inside Settings | Every waiting notice (it showed above the tabs) | none inside Settings, About or Advanced | The owner's report |
+| **Kept** | A failed send or transfer, a copy too big (Send as file), a copy that couldn't be read, pairing failed or locked (Allow again), a folder that can't be written, the update banner while it waits for a transfer, installs or failed after the person asked; notifications for an offer, a pairing request, a failure, Shelf full, and "Received …" while the window is closed | | Something the person asked for didn't happen and there's something to do; or an answer is needed |
+
+Screenshots of the after: `docs/screens/m07/` (online, clipboard, settings, update-ready, clip-notice); of the before: `docs/screens/restyle/`.
+
+## §4.7: words per screen, before and after
+
+Counted by `scripts/words.mjs`: the words a person reads in the window (the panel, the switch, notices, the card; not the title bar or Details), on the Mac at 552 × 780, against the mock core. Before: the `restyle` branch; after: now. Settings after is its General tab (each tab is its own screen now). The rules are unchanged: titles of at most about six words, at most one helper line of about twelve, no paragraphs outside Help.
+
+| Screen | Before | After |
+|---|---|---|
+| Send | 19 | 19 |
+| Send, 3 computers | 23 | 23 |
+| Sending | 31 | 31 |
+| Receiving | 31 | 31 |
+| Paused (drop) | 62 | 62 |
+| Offer | 44 | 44 |
+| Done (received) | 64 | 64 |
+| Done (sent) | 94 | 94 |
+| Failed | 32 | 32 |
+| Pairing code | 27 | 27 |
+| Searching | 28 | 28 |
+| Nearby | 29 | 29 |
+| Disconnected | 16 | 16 |
+| Not reachable | 73 | 73 |
+| Clipboard | 79 | 79 |
+| Shelf | 53 | 47 |
+| Settings | 83 | 23 |
+| Stopped partway | 33 | 33 |
+| **Total** | **821** | **755** |
+
+## §5: things that are easy to miss
+
+- **No flash on open:** the window opens in the ground's colour `#f7f6fa` (`--window-first-paint`, the three window configs and `index.html`; a test keeps them in step). This Mac only.
+- **Contrast (WCAG AA):** every text pair passes, lowest 4.87:1 (grey labels on the chooser's selected rows); white on the ink keys 13–17:1; the shortcut caps 11.9:1; the green dot 3.45:1. **Below 3:1:** the empty tick box's ring (`#c3c9d4`, 1.66:1), as on board 10: its state is also in `aria-checked` and the whole row is the control. Left as the board has it, for the owner.
+- **Focus and labels:** the chooser is a dialog ("Send to") of checkboxes, Escape returns focus to Change; Settings' tabs are a tablist with arrow keys; ⋯ is "More for Desk PC" with a menu; icon-only keys have names (Settings, Private, Remove this item, Reveal…).
+- **Notifications, installer, uninstaller:** the identifier and product name come from `tauri.conf.json`, so they say Ithmo; the uninstaller removes the context-menu verbs and the "Open at login" value (`windows/hooks.nsh`). Untested on real hardware until the PC install.
+- **No layout shift:** the chooser floats over the window (a scrim under it); a transfer starting changes only the panel's second line.
+- **Reduced motion:** unchanged from the restyle (no key travel, no pulses, a still orb and light).
+
+
 # Restyle: Portal's structure and keycaps, the fresh white look (2026-11-29)
 
 Brief: `docs/design/restyle/RESTYLE.md`; boards beside it. **Look only:** no Rust, protocol, discovery, update-feed, name or identifier changes. Branch `restyle` from `main` (decision 334); the cream pass stays on `design-pass`. Decisions 334–367.

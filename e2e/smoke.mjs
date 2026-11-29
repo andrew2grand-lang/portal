@@ -5,7 +5,6 @@
 //
 //   tauri-driver &   (on Windows: --native-driver <msedgedriver.exe>)
 //   node e2e/smoke.mjs <path to the built app>
-// (CI also passes a photo: ignored since the restyle took the picture out of Settings)
 //
 // Exits 1 when a covered control fails. Writes e2e-results.json.
 import { writeFileSync } from 'node:fs'
@@ -98,6 +97,7 @@ const pageText = () => exec('return document.body.innerText')
 const button = (name) => `//button[normalize-space(.)="${name}" or @aria-label="${name}"]`
 const radio = (name) => `//*[@role="radio"][normalize-space(.)="${name}"]`
 const checkbox = (text) => `//label[.//span[normalize-space(.)="${text}"]]//input[@type="checkbox"]`
+const tab = (name) => `//*[@role="tab"][normalize-space(.)="${name}"]`
 const field = (label) => `//input[@id=(//label[normalize-space(.)="${label}"]/@for)]`
 
 const results = []
@@ -113,10 +113,12 @@ async function check(name, fn) {
 }
 const me = async () => (await snap()).me
 /** Settings showing, whatever is open now (its key toggles, so don't just press it) */
-async function openSettings() {
+async function openSettings(on = 'General') {
   const open = await exec(`return !!${inPage('//h2[normalize-space(.)="Settings"]')}`)
   if (!open) await click(button('Settings'))
   await find(`//h2[normalize-space(.)="Settings"]`)
+  // Mission 07 §3.2: Settings is in tabs
+  await click(tab(on))
 }
 
 try {
@@ -126,33 +128,35 @@ try {
   // ---- Settings ------------------------------------------------------------
   await check('Settings opens', () => click(button('Settings')).then(() => find(`//h2[normalize-space(.)="Settings"]`)))
   await check('Name', async () => {
+    await openSettings('General')
     await typeInto(field('Name'), 'E2E Computer\uE007')
     await until('the core has the new name', async () => (await me()).name === 'E2E Computer')
   })
-  // The restyle: the device picture and colour are gone from Settings (the owner cut them)
   for (const [label, mode] of [
-    ['SeamDrop folder', 'app_folder'],
+    ['Ithmo folder', 'app_folder'],
     ['New folder each time', 'numbered'],
     ['Straight in', 'loose'],
   ]) {
     await check(`Received files: ${label}`, async () => {
+      await openSettings('Received files')
       await click(radio(label))
       await until(`the core's mode is ${mode}`, async () => (await me()).receiveMode === mode)
     })
   }
   await check('A folder for each computer', async () => {
-    await click(radio('SeamDrop folder'))
+    await click(radio('Ithmo folder'))
     await click(checkbox('A folder for each computer'))
     await until('the core has a folder per computer', async () => (await me()).folderPerDevice === true)
     await click(radio('Straight in'))
   })
   await check('Keep original dates', async () => {
+    await openSettings('General')
     await click(checkbox('Keep original dates'))
     await until('the core keeps dates', async () => (await me()).keepDates === true)
   })
   await check('Skip system files', async () => {
     const was = (await me()).skipJunk
-    await click(checkbox('Skip system files like .DS_Store and Thumbs.db'))
+    await click(checkbox('Skip system files'))
     await until('the core flipped it', async () => (await me()).skipJunk === !was)
   })
   await check('Open at login', async () => {
@@ -161,13 +165,8 @@ try {
     await until('the system flipped it', async () => (await invoke('plugin:autostart|is_enabled')) === !was)
     await click(checkbox('Open at login'))
   })
-  await check('Install updates automatically', async () => {
-    const was = (await me()).autoUpdate
-    await click(checkbox('Install updates automatically'))
-    await until('the core flipped it', async () => (await me()).autoUpdate === !was)
-    await click(checkbox('Install updates automatically'))
-  })
   await check('Get test builds (and the check that follows is not an error)', async () => {
+    await openSettings('General')
     await click(checkbox('Get test builds'))
     await until('the core gets test builds', async () => (await me()).testBuilds === true)
     const u = await until('an update check finished', async () => {
@@ -176,15 +175,23 @@ try {
     }, 30000)
     if (u.state === 'failed') throw new Error(`the update check failed: ${u.message}`)
   })
+  await check('Install updates automatically (Settings → About)', async () => {
+    await openSettings('General')
+    await click(button('About'))
+    const was = (await me()).autoUpdate
+    await click(checkbox('Install updates automatically'))
+    await until('the core flipped it', async () => (await me()).autoUpdate === !was)
+    await click(checkbox('Install updates automatically'))
+  })
   await check('Check for updates (Settings → About)', async () => {
     const before = (await invoke('portal_update_status'))?.checkedMs ?? 0
-    await click(button('About'))
     await click(button('Check for updates'))
     await until('a new check finished', async () => ((await invoke('portal_update_status'))?.checkedMs ?? 0) > before, 30000)
     await click(button('Back'))
     await find(`//h2[normalize-space(.)="Settings"]`)
   })
-  await check('Send clipboard shortcut: Change…', async () => {
+  await check('Send clipboard shortcut: Change… (Settings → Clipboard)', async () => {
+    await openSettings('Clipboard')
     const was = (await invoke('portal_shortcut'))?.shortcut
     // The Change… beside the shortcut (not the received files' one)
     await click(`//p[normalize-space(.)="Send clipboard shortcut"]/../following-sibling::button[1]`)
@@ -210,9 +217,9 @@ try {
     await typeInto(field('The other computer’s IP address'), '127.0.0.1:9\uE007')
     await until('the window said it didn’t answer', async () => /answer|reach|couldn/i.test(await pageText()), 20000)
   })
-  await check('Save technical log (Settings → About)', async () => {
+  await check('Save technical log (Settings → Advanced)', async () => {
     await openSettings()
-    await click(button('About'))
+    await click(button('Advanced'))
     await click(button('Save technical log'))
     await until('the window said where it went', async () => /technical log/i.test(await pageText()))
   })
@@ -248,6 +255,7 @@ try {
     await until('the core has it back', async () => (await snap()).shelf.some((i) => i.private))
   })
   await check('Shelf: Clear Shelf', async () => {
+    await openSettings('General')
     await click(button('Clear Shelf…'))
     await click(`//button[normalize-space(.)="Clear Shelf"]`)
     await until('the core cleared it', async () => (await snap()).shelf.length === 0)
@@ -268,13 +276,15 @@ const notCovered = [
   ['Received files: Open', 'opens the file manager; nothing in the core changes'],
   ['Drop well, Add files, Add folder', 'open the system file picker (dropping is the core’s describe/send, covered by the core tests)'],
   ['Clipboard place (Send clipboard, sync switches, pause, Recently received)', 'needs a paired computer'],
-  ['The header’s ▾ menu (where files go, Pair another computer)', 'shown only with two or more paired computers'],
-  ['Paired device controls (Incoming files, Clipboard sync, Shelf sharing, Rename, Disconnect, Remove)', 'need a paired computer'],
+  ['The device panel’s Change ▾ (where files go, Select all, Pair another computer)', 'shown only with two or more paired computers'],
+  ['Settings → Devices (Incoming files, Clipboard sync, Shelf sharing; ⋯ Rename, Disconnect, Remove)', 'need a paired computer'],
   ['Appearance', 'hidden: the restyle is light only; its stored value is kept'],
-  ['Device picture and colour', 'removed from Settings by the owner (the data stays for Mission 07)'],
+  ['Pause and Resume (Mission 07)', 'need a transfer between two computers (the core’s loopback tests cover both sides)'],
+  ['History: Recent, See all, Send again, Show in Finder / File Explorer, Clear history', 'need a delivered transfer (the core’s loopback tests cover it)'],
+  ['Send with Ithmo (File Explorer’s context menu, Finder’s Services, the Dock icon)', 'start from the system’s file manager; the hand-over is covered by unit tests'],
   ['Allow pairing again', 'shown only after three wrong codes'],
-  ['Fix it (Windows firewall)', 'shown only when a firewall rule blocks SeamDrop'],
-  ['Restart SeamDrop to update', 'needs a newer build on the feed, and restarts the app'],
+  ['Fix it (Windows firewall)', 'shown only when a firewall rule blocks Ithmo'],
+  ['Restart Ithmo to update', 'needs a newer build on the feed, and restarts the app'],
 ]
 writeFileSync('e2e-results.json', JSON.stringify({ results, notCovered }, null, 2))
 const failed = results.filter((r) => !r.ok)

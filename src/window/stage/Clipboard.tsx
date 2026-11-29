@@ -49,11 +49,6 @@ export function ClipNoticeCard() {
     <div className={s.clipNotice} role="status">
       <WarningIcon weight="fill" className={s.clipNoticeIcon} aria-hidden />
       <p className={s.clipNoticeText}>{w.text}</p>
-      {n.kind === 'private' && (
-        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'shelfPutMarked', count: n.count })}>
-          Put on Shelf
-        </Key>
-      )}
       {n.kind === 'tooBig' && (
         <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'sendClipboard', ids: targets(world).to.map((p) => p.id) })}>
           Send as file

@@ -4,15 +4,15 @@
       {
         "label": "main",
         "create": false,
-        "title": "SeamDrop",
+        "title": "Ithmo",
         "width": 552,
         "height": 780,
-        "minWidth": 300,
-        "minHeight": 360,
+        "minWidth": 420,
+        "minHeight": 560,
         "center": true,
         "visible": false,
         "dragDropEnabled": true,
-        "backgroundColor": "#e7e9ee",
+        "backgroundColor": "#f7f6fa",
         "decorations": false,
         "shadow": true
       }

@@ -92,8 +92,8 @@ pub struct Facts {
 const MAC_LOCAL_NETWORK: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork";
 const WIN_NETWORK: &str = "ms-settings:network-status";
 const WIN_RANSOMWARE: &str = "windowsdefender://ransomwareprotection/";
-/// Handled by the app: repairs SeamDrop's firewall rules (asks for an administrator).
-pub const FIX_FIREWALL: &str = "seamdrop:fix-firewall";
+/// Handled by the app: repairs Ithmo's firewall rules (asks for an administrator).
+pub const FIX_FIREWALL: &str = "ithmo:fix-firewall";
 const ALL_PROFILES: i32 = 1 | 2 | 4;
 const PUBLIC: i32 = 4;
 /// How long to look before suggesting the network is the problem (brief §6.1).
@@ -123,7 +123,7 @@ pub fn diagnose(f: &Facts) -> Vec<Check> {
             "connected",
             Status::Pass,
             format!("Connected to {} right now", crate::util::and_list(&f.connected_names)),
-            Some("So this network and this computer’s settings work for SeamDrop.".into()),
+            Some("So this network and this computer’s settings work for Ithmo.".into()),
         ));
     }
 

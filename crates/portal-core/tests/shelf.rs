@@ -175,7 +175,11 @@ async fn nothing_is_shared_unless_both_say_yes_and_unsharing_takes_it_back() {
     let mut a = start("MacBook Pro", |_| {}).await;
     let mut b = start("Desk PC", |_| {}).await;
     pair(&mut a, &mut b).await;
-    a.core.set_shelf_share(&b.id().await, true).await; // only A says yes
+    // Both say yes at pairing (Mission 07 §4.3): B takes its yes back, so
+    // only A says yes
+    b.core.set_shelf_share(&a.id().await, false).await;
+    a.wait_for("a hears b's no", |s| s.peers.iter().any(|p| p.shelf.as_ref().is_some_and(|x| x.mine && !x.theirs)))
+        .await;
     a.core.shelf_add("", "only here", false).await.unwrap();
     b.core.shelf_add("", "only there", false).await.unwrap();
     never(&b, "shared without B's yes", Duration::from_secs(2), |s| has(s, "only here")).await;

@@ -2,6 +2,7 @@
    Devices are keyed by id; this computer is one of them (Mission 04 §3). */
 import { genericDoctor } from '../engine/words'
 import type {
+  HistoryEntry,
   DevState,
   Device,
   DeviceStatus,
@@ -16,7 +17,7 @@ import type {
   UpdateInfo,
   World,
 } from '../engine/types'
-import type { CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
+import type { CoreHistoryEntry, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
 export interface CoreUi {
@@ -50,6 +51,11 @@ export interface CoreUi {
   revealed?: { id: string; text: string }
   /** Undo after a removal from the Shelf, until then (epoch ms) */
   shelfUndoUntil?: number
+  /** History's whole list, while it's open */
+  history?: HistoryEntry[]
+  /** "Send with Ithmo" staged files and there's a choice of where: the
+      chooser opens (when) */
+  chooseAt?: number
 }
 
 export function defaultUi(dev?: DevState): CoreUi {
@@ -107,7 +113,6 @@ export function reachInfo(p: CorePeer): ReachInfo | undefined {
 function peerOf(p: CorePeer, myProto: number): Peer {
   return {
     ...device(p.id, p.name, p.os),
-    picture: p.picture ?? null,
     paired: p.paired,
     status: statusOf(p),
     link: p.online && p.link ? p.link : undefined,
@@ -190,7 +195,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
   const target = saved.filter((id) => paired.some((p) => p.id === id))
   return {
     ready: !!snap,
-    me: me ? { ...device(me.id, me.name, me.os), picture: me.picture ?? null } : placeholderMe,
+    me: me ? device(me.id, me.name, me.os) : placeholderMe,
     peers,
     target: target.length ? target : paired.map((p) => p.id),
     focus: focusOf(peers, pairing?.peerId),
@@ -231,6 +236,10 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       mine: i.mine,
       at: i.atMs,
     })),
+    recent: (snap?.history ?? []).map(historyEntry),
+    historyCount: snap?.historyCount ?? 0,
+    history: ui.history,
+    chooseAt: ui.chooseAt,
     revealed: ui.revealed,
     shelfUndoUntil: ui.shelfUndoUntil,
     next: (snap?.next ?? []).map((n) => ({
@@ -330,7 +339,6 @@ export function sessionOf(t: CoreTransfer): Session {
           skippedItems: t.result.skippedItems ?? [],
           renamedItems: t.result.renamedItems ?? [],
           notes: t.result.notes,
-          firstArrival: t.result.firstArrival,
         }
       : undefined,
     failure: t.failure ?? undefined,
@@ -338,6 +346,7 @@ export function sessionOf(t: CoreTransfer): Session {
     resuming: t.resuming,
     stoppedHere: t.stoppedHere || undefined,
     waitingThere: t.waitingThere || undefined,
+    pausedBy: t.pausedBy ?? undefined,
     percentKnown: t.percentKnown,
     cancelled: t.phase === 'cancelled',
     canSendAgain: t.canSendAgain,
@@ -360,5 +369,22 @@ export function updateInfo(u: CoreUpdate, auto: boolean, testBuilds = false): Up
     auto,
     testBuilds,
     checkedAt: u.checkedMs ?? undefined,
+  }
+}
+
+/** A History entry as the window uses it */
+export function historyEntry(e: CoreHistoryEntry): HistoryEntry {
+  return {
+    id: e.id,
+    at: e.atMs,
+    direction: e.direction,
+    peer: e.peerId,
+    peerName: e.peerName,
+    items: e.items,
+    files: e.files,
+    bytes: e.bytes,
+    available: e.available,
+    canSendAgain: e.canSendAgain,
+    reveal: e.reveal ?? undefined,
   }
 }

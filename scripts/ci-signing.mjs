@@ -41,7 +41,7 @@ export function plan(env, platform) {
   } else if (platform === 'win32') {
     if (has('AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_TENANT_ID', 'AZURE_SIGNING_ENDPOINT', 'AZURE_SIGNING_ACCOUNT', 'AZURE_CERT_PROFILE')) {
       for (const n of ['AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_TENANT_ID']) vars[n] = get(n)
-      const cmd = `artifact-signing-cli -e ${get('AZURE_SIGNING_ENDPOINT')} -a ${get('AZURE_SIGNING_ACCOUNT')} -c ${get('AZURE_CERT_PROFILE')} -d SeamDrop %1`
+      const cmd = `artifact-signing-cli -e ${get('AZURE_SIGNING_ENDPOINT')} -a ${get('AZURE_SIGNING_ACCOUNT')} -c ${get('AZURE_CERT_PROFILE')} -d Ithmo %1`
       config = { bundle: { windows: { signCommand: cmd } } }
       signed = 'azure'
       what = 'Azure Artifact Signing'
@@ -66,7 +66,7 @@ export function plan(env, platform) {
 
 function run() {
   const env = process.env
-  const out = (name, value) => appendFileSync(env.GITHUB_ENV, `${name}<<__SEAMDROP_EOF__\n${value}\n__SEAMDROP_EOF__\n`)
+  const out = (name, value) => appendFileSync(env.GITHUB_ENV, `${name}<<__ITHMO_EOF__\n${value}\n__ITHMO_EOF__\n`)
   const p = plan(env, process.platform)
   const tmp = env.RUNNER_TEMP
   for (const [k, v] of Object.entries(p.vars)) out(k, v)
@@ -92,7 +92,7 @@ function run() {
     writeFileSync(file, JSON.stringify(config))
     out('SIGN_ARGS', `--config ${file}`)
   }
-  if (p.signed) out('SEAMDROP_SIGNED', p.signed)
+  if (p.signed) out('ITHMO_SIGNED', p.signed)
   console.log(`::notice::Code signing: ${p.what}`)
 }
 

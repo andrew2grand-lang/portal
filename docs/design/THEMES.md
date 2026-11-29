@@ -16,13 +16,15 @@ Three copies, none of which may be deleted or changed (`CLAUDE.md`):
 | Its stylesheets, light and dark, readable without git | `src/styles/legacy/` (not imported by the app; see its README) |
 | Every screen, light and dark, Mac and Windows, default and minimum size | `docs/screens/legacy/light/` and `docs/screens/legacy/dark/` |
 
-## The restyle (now, on the `restyle` branch)
+## The restyle (now, on `main` since Mission 07)
 
 From the owner's approved boards in `docs/design/restyle/` (`RESTYLE.md` is the
-brief; each board is an exact `.html` and a `.png`). It's Portal's original white
+brief; each board is an exact `.html` and a `.png`; boards 09–11 are round 2,
+from Mission 07). It's Portal's original white
 theme and keycaps, calmer and tidier. Light only: the window is always light
 (`useThemeEffect('light')` in `src/core/CoreProvider.tsx`), Settings → Appearance
-is hidden, and its stored value is kept. Screens: `docs/screens/restyle/`.
+is hidden, and its stored value is kept. Screens: `docs/screens/restyle/`, and
+`docs/screens/m07/` from Mission 07.
 
 Small changes are one line in `tokens.css`:
 

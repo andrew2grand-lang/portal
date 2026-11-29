@@ -374,6 +374,18 @@
   }
  },
  {
+  "cmd": "portal_pause",
+  "args": {
+   "transferId": "0000000000a1b2c3"
+  }
+ },
+ {
+  "cmd": "portal_resume",
+  "args": {
+   "transferId": "0000000000a1b2c3"
+  }
+ },
+ {
   "cmd": "portal_open_file",
   "args": {
    "path": "/Users/sam/Downloads/plan.pdf"
@@ -384,6 +396,24 @@
   "args": {
    "transferId": "0000000000a1b2c3"
   }
+ },
+ {
+  "cmd": "portal_history",
+  "args": {}
+ },
+ {
+  "cmd": "portal_take_staged",
+  "args": {}
+ },
+ {
+  "cmd": "portal_history_send_again",
+  "args": {
+   "id": "00000000000000ab"
+  }
+ },
+ {
+  "cmd": "portal_clear_history",
+  "args": {}
  },
  {
   "cmd": "portal_fix_firewall",
@@ -593,37 +623,6 @@
   "args": {
    "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "on": false
-  }
- },
- {
-  "cmd": "portal_set_picture",
-  "args": {
-   "picture": {
-    "kind": "mark",
-    "color": 5204973,
-    "icon": "laptop"
-   }
-  }
- },
- {
-  "cmd": "portal_set_picture",
-  "args": {
-   "picture": {
-    "kind": "photo",
-    "png": "iVBORw0KGgo="
-   }
-  }
- },
- {
-  "cmd": "portal_set_picture",
-  "args": {
-   "picture": null
-  }
- },
- {
-  "cmd": "portal_shelf_put_marked",
-  "args": {
-   "count": 3
   }
  },
  {

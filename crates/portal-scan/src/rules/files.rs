@@ -7,7 +7,7 @@ use portal_core::fsafe::{self, Target};
 use super::{Ctx, Hit};
 use crate::report::TargetOs;
 
-/// Roughly `C:\Users\<name>\Downloads\SeamDrop\` in front of every received path.
+/// Roughly `C:\Users\<name>\Downloads\Ithmo\` in front of every received path.
 const RECEIVE_PREFIX: usize = 40;
 const WINDOWS_MAX_PATH: usize = 260;
 

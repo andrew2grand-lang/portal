@@ -1,8 +1,9 @@
 // Mission 04 §1.5: no text overlaps or is cut off, in any state, at any size.
 //
 // Walks every state of the real window against the mock core (the dev
-// server's /?mock=…), at 420×640 (the minimum), 552×780, 800×900 and
-// 1280×900, light and dark, with 1 and with 6 paired devices, and asserts:
+// server's /?mock=…), at 420×560 (the minimum, Mission 07 §4.1), 420×780,
+// 552×560, 552×780, 800×900 and 1280×900, light (and dark when asked), with
+// 1 and with 6 paired devices, and asserts:
 //   - no two visible pieces of text overlap (their line boxes, not their
 //     elements' boxes);
 //   - no text is cut off: by an ancestor that clips without scrolling, by the
@@ -34,15 +35,15 @@ const engine = arg('engine', 'chromium')
 const only = arg('only', '')
 const shots = arg('shots', '')
 const SIZES = [
-  // Mission 05 §5: mini mode (under 360 wide or 480 high), and the new minimum
-  [300, 360],
-  [340, 460],
-  [420, 640],
+  // Mission 07 §4.1: no mini mode; the minimum, narrow and tall, wide and short
+  [420, 560],
+  [420, 780],
+  [552, 560],
   [552, 780],
   [800, 900],
   [1280, 900],
 ]
-const THEMES = arg('themes', 'light,dark').split(',')
+const THEMES = arg('themes', 'light').split(',')
 const DEVICES = [1, 6]
 
 const pick = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
@@ -69,6 +70,8 @@ const CASES = [
   ['pairing-locked', 'pairing-locked', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(500)
+    await p.getByRole('tab', { name: 'Devices' }).click()
+    await p.waitForTimeout(300)
     await pick(p, 'Pair another computer')
   }],
   ['online', 'online'],
@@ -89,7 +92,6 @@ const CASES = [
   ['resuming', 'resuming'],
   ['done-in', 'done-in'],
   ['done-out', 'done-out'],
-  ['first-arrival', 'done-in&first=1'],
   ['failed', 'failed'],
   ['cancelled', 'cancelled'],
   ['cancelled-in', 'cancelled-in'],
@@ -123,33 +125,43 @@ const CASES = [
   ['clipboard', 'online&clip=history', (p) => pick(p, 'Clipboard')],
   ['clipboard-paused', 'online&clip=paused', (p) => pick(p, 'Clipboard')],
   ['clipboard-sync', 'online&clip=sync', (p) => pick(p, 'Clipboard')],
-  ['clipboard-notice', 'online&clip=notice', (p) => pick(p, 'Clipboard')],
+  ['clipboard-unreadable', 'online&clip=unreadable', (p) => pick(p, 'Clipboard')],
   ['clipboard-toobig', 'online&clip=toobig', (p) => pick(p, 'Clipboard')],
   ['shelf', 'online&shelf=1', (p) => pick(p, 'Shelf')],
   ['shelf-empty', 'online', (p) => pick(p, 'Shelf')],
-  ['shelf-ask', 'online&shelf=1&devices=2'],
+  ['shelf-two', 'online&shelf=1&devices=2', (p) => pick(p, 'Shelf')],
   ['help', 'online', async (p) => {
     await pick(p, 'Clipboard')
     await p.waitForTimeout(400)
     await pick(p, 'How the clipboard works')
   }],
   // Review 05: a copy that wasn't synced is said in the main window
-  ['clip-notice', 'online&clip=notice'],
+  ['clip-notice', 'online&clip=toobig'],
   ['settings', 'online&update=ready', (p) => pick(p, 'Settings')],
-  // Mission 05 §4: received files in a SeamDrop folder, one for each computer
+  // Mission 05 §4: received files in an Ithmo folder, one for each computer
   ['settings-folders', 'online', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(500)
-    await p.getByRole('radio', { name: 'SeamDrop folder' }).click({ force: true })
+    await p.getByRole('tab', { name: 'Received files' }).click()
+    await p.waitForTimeout(300)
+    await p.getByRole('radio', { name: 'Ithmo folder' }).click({ force: true })
     await p.waitForTimeout(300)
     // The box itself, pressed where it is (its input lies over the label here;
     // WebKit won't click the input under its drawn box without force)
     await p.getByRole('switch', { name: 'A folder for each computer' }).click({ force: true })
   }],
-  ['settings-bottom', 'online&clip=sync', async (p) => {
+  // Mission 07 §3.2: Settings in tabs
+  ['settings-clipboard', 'online&clip=sync', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(600)
-    await p.getByText('Install updates automatically').scrollIntoViewIfNeeded()
+    await p.getByRole('tab', { name: 'Clipboard' }).click()
+  }],
+  ['settings-more', 'online&devices=2', async (p) => {
+    await pick(p, 'Settings')
+    await p.waitForTimeout(600)
+    await p.getByRole('tab', { name: 'Devices' }).click()
+    await p.waitForTimeout(300)
+    await p.getByRole('button', { name: /^More for / }).first().click()
   }],
   ['connect', 'searching', (p) => pick(p, 'Connect by IP')],
   ['doctor', 'online', async (p) => {
@@ -173,15 +185,19 @@ const CASES = [
   ['settings-devices', 'online&devices=2', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(600)
+    await p.getByRole('tab', { name: 'Devices' }).click()
+    await p.waitForTimeout(300)
     await p.getByText('Incoming files').last().scrollIntoViewIfNeeded()
   }],
   ['chooser', 'online&devices=3', async (p) => {
-    await pick(p, 'Choose where files go')
+    await pick(p, 'Change')
     await p.waitForTimeout(300)
   }],
   ['add-device', 'online', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(500)
+    await p.getByRole('tab', { name: 'Devices' }).click()
+    await p.waitForTimeout(300)
     await pick(p, 'Pair another computer')
     // Settings fades out as this comes in: measure the screen, not the crossing
     await p.waitForTimeout(600)
@@ -216,9 +232,12 @@ const CASES = [
     await p.waitForTimeout(400)
     await p.getByRole('button', { name: /^Remove / }).first().click()
   }],
+  // Mission 07 §4.3: Clear Shelf is in Settings → General
   ['shelf-clear', 'online&shelf=1', async (p) => {
-    await pick(p, 'Shelf')
-    await p.waitForTimeout(400)
+    await pick(p, 'Settings')
+    await p.waitForTimeout(500)
+    await p.getByRole('tab', { name: 'General' }).click()
+    await p.waitForTimeout(300)
     await pick(p, 'Clear Shelf…')
   }],
   // Mission 05 §1.4, §1.5, §1.8
@@ -270,7 +289,10 @@ function measure() {
         break
       }
     }
-    const raw = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5)
+    // Text that ends in an ellipsis on purpose (Mission 07 §3.1, the device
+    // panel's names) is measured as its box, which is what shows
+    const box = el.closest('[data-ellipsis]')
+    const raw = (box ? [box.getBoundingClientRect()] : [...range.getClientRects()]).filter((r) => r.width > 0.5 && r.height > 0.5)
     // Areas here scroll up and down only: text running off a side is cut off
     const offSide = view && raw.some((r) => r.right > view.right + 1 || r.left < view.left - 1)
     const rects = raw
@@ -285,7 +307,14 @@ function measure() {
           : r,
       )
       .filter((r) => r.width > 0.5 && r.height > 0.5)
-    if (rects.length || offSide) runs.push({ el, rects, label: label(el), offSide })
+    // Under an open menu or dialog (the chooser, ⋯): not on show, so not an overlap
+    const popover = (r) => {
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      const over = hit?.closest('[role="menu"], [role="dialog"]')
+      return !!over && !over.contains(el)
+    }
+    const shown = rects.filter((r) => !popover(r))
+    if (shown.length || offSide) runs.push({ el, rects: shown, label: label(el), offSide })
   }
   const problems = []
   // Overlaps: line boxes of different text runs
@@ -311,6 +340,9 @@ function measure() {
     if (run.offSide) cut('past the side of a scrolling area')
     let scrolls = false
     for (let e = run.el; e && e !== document.body; e = e.parentElement) {
+      // Mission 07 §3.1: the device panel's list of names may end in an
+      // ellipsis on purpose (the full list is its title and the chooser)
+      if (e.hasAttribute('data-ellipsis')) break
       const cs = getComputedStyle(e)
       const ox = cs.overflowX
       const oy = cs.overflowY
@@ -363,7 +395,6 @@ function measure() {
   }
   // A page with no text at all hasn't rendered (a reload mid-check, a crash):
   // it must never pass for want of anything to measure
-  // (Mini mode is all icons: keys on screen count as rendered)
   if (!runs.length && !document.querySelector('button')) problems.push('nothing on screen: the window didn’t render')
   return { problems: [...new Set(problems)], signature: runs.map((r) => r.rects.map((x) => `${x.x | 0},${x.y | 0},${x.width | 0}`).join(';')).join('|') }
 }
@@ -390,8 +421,7 @@ for (const os of oses) for (const [name, query, act] of CASES) {
 
 async function run(job) {
   const { os, name, query, act, devices, theme } = job
-  // Opened at the normal size, where every state can be reached (smaller
-  // sizes include mini mode, which hides the panels)
+  // Opened at the normal size, where every state is reached
   const page = await browser.newPage({ viewport: { width: 552, height: 780 }, colorScheme: theme })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -410,10 +440,6 @@ async function run(job) {
   }
   for (const [w, h] of SIZES) {
     await page.setViewportSize({ width: w, height: h })
-    // Mini mode below 360 × 480: wait until the window has switched (WebKit
-    // can land the switch after the first settled frame)
-    const mini = w < 360 || h < 480 ? '1' : '0'
-    await page.waitForFunction((m) => document.documentElement.dataset.mini === m, mini, { timeout: 5000 }).catch(() => {})
     await settled(page)
     // A page that throws (or reloads) mid-measure is a problem for this
     // layout, said with the error, not the end of the whole run

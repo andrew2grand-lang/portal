@@ -201,3 +201,23 @@ fn updates_install_automatically_unless_turned_off() {
     store.update_settings(|s| s.auto_update = false).unwrap();
     assert!(!Store::open(dir.path()).unwrap().settings().auto_update, "kept");
 }
+
+/// Mission 07 §6.3: a fresh install of a test build gets test builds; a
+/// stable build, or an install that already has settings, keeps its choice.
+#[tokio::test]
+async fn a_fresh_test_build_gets_test_builds() {
+    for (version, fresh, want) in [("0.6.0-beta.1", true, true), ("0.6.0", true, false), ("0.6.0-beta.2", false, false)]
+    {
+        let dir = tempfile::tempdir().unwrap();
+        if !fresh {
+            let mut store = portal_core::store::Store::open(dir.path()).unwrap();
+            store.update_settings(|s| s.test_builds = false).unwrap();
+        }
+        let mut cfg = portal_core::Config::new(dir.path(), version);
+        cfg.port = 0;
+        cfg.loopback_only = true;
+        let (core, _events) = portal_core::Core::start(cfg).await.unwrap();
+        assert_eq!(core.snapshot().await.unwrap().me.test_builds, want, "{version}, fresh: {fresh}");
+        core.shutdown().await;
+    }
+}

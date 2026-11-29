@@ -50,10 +50,11 @@ pub fn normalize_code(typed: &str) -> Option<String> {
     (kept.len() == 6 && kept.chars().all(|c| c.is_ascii_digit())).then_some(kept)
 }
 
-/// SPAKE2's w for a code: HKDF-SHA256 (salt "SeamDrop pairing v1", the six
-/// ASCII digits, info "w") to 48 bytes, reduced mod p. No memory-hard hash:
-/// a code is used for one exchange and never travels in any form, so there's
-/// nothing to attack offline.
+/// SPAKE2's w for a code: HKDF-SHA256 (salt "SeamDrop pairing v1", a
+/// protocol id kept through the rename to Ithmo; the six ASCII digits; info
+/// "w") to 48 bytes, reduced mod p. No memory-hard hash: a code is used for
+/// one exchange and never travels in any form, so there's nothing to attack
+/// offline.
 pub fn password(code: &str) -> Scalar {
     let mut wide = [0u8; 48];
     ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, LABEL)

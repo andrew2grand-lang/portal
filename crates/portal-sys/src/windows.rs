@@ -220,7 +220,7 @@ pub enum FirewallFix {
     Failed(String),
 }
 
-/// Removes inbound Block rules for `exe` and puts SeamDrop's Allow rules back,
+/// Removes inbound Block rules for `exe` and puts Ithmo's Allow rules back,
 /// in an elevated PowerShell (Windows asks for an administrator). Blocks
 /// until it's done.
 pub fn fix_firewall(exe: &Path, name: &str) -> FirewallFix {
@@ -259,16 +259,16 @@ mod firewall_tests {
     #[test]
     #[ignore = "changes Windows Firewall rules; needs an administrator"]
     fn real_firewall_fix() {
-        let exe = Path::new(r"C:\SeamDrop Test\it's seamdrop.exe");
+        let exe = Path::new(r"C:\Ithmo Test\it's ithmo.exe");
         let quoted = exe.to_string_lossy().replace('\'', "''");
         let block = format!(
-            "New-NetFirewallRule -DisplayName 'seamdrop test block' -Direction Inbound -Action Block -Program '{quoted}' | Out-Null"
+            "New-NetFirewallRule -DisplayName 'ithmo test block' -Direction Inbound -Action Block -Program '{quoted}' | Out-Null"
         );
         assert_eq!(run(&block), Some(0), "made a Block rule");
         let before = firewall_rules_for(exe).unwrap();
         assert_eq!(before.block.len(), 1, "{before:?}");
 
-        assert_eq!(run(&crate::firewall::fix_script(&exe.to_string_lossy(), "SeamDrop Test")), Some(0));
+        assert_eq!(run(&crate::firewall::fix_script(&exe.to_string_lossy(), "Ithmo Test")), Some(0));
         let after = firewall_rules_for(exe).unwrap();
         let cleanup = format!(
             "Get-NetFirewallApplicationFilter -Program '{quoted}' | Get-NetFirewallRule | Remove-NetFirewallRule"

@@ -26,6 +26,7 @@ import { TransferList } from './TransferList'
 import { SendMoreContext } from './sendMore'
 import { ClipboardView } from './Clipboard'
 import { HelpView } from './Help'
+import { HistoryView } from './History'
 import { ShelfView } from './Shelf'
 import { DetailsView } from '../Details'
 import s from './Stage.module.css'
@@ -89,6 +90,8 @@ function renderView(view: ViewKind, sessions: Session[], searchStartedAt: number
       return <HelpView />
     case 'details':
       return <DetailsView />
+    case 'history':
+      return <HistoryView />
     case 'session':
       if (!sessions[0]) return <IdleView />
       // With other devices to send to, a transfer's screen offers that too
@@ -106,6 +109,9 @@ function renderView(view: ViewKind, sessions: Session[], searchStartedAt: number
   }
 }
 
+/** Views drawn as cards on the window, without the stage card */
+const BARE: ViewKind[] = ['settings', 'about', 'advanced']
+
 /** The main area: a white card one bezel inside a translucent shell */
 export function Stage() {
   const { world } = usePortal()
@@ -115,22 +121,25 @@ export function Stage() {
   const key = view === 'session' ? `session-${sessions[0]?.id}-${sessions[0]?.phase}-${sessions[0]?.direction}` : view
   const t = reduced ? fadeOnly : materialize
 
+  const views = (
+    <AnimatePresence mode="popLayout" initial={false}>
+      <motion.div
+        key={key}
+        className={s.view}
+        initial={t.initial}
+        animate={t.animate}
+        exit={t.exit}
+        transition={{ duration: reduced ? 0.2 : 0.4, ease: easeOut }}
+      >
+        {renderView(view, sessions, world.searchStartedAt, world.peers.filter((p) => p.paired).length > 1)}
+      </motion.div>
+    </AnimatePresence>
+  )
+  // Settings and its pages: white cards straight on the window (board 11)
+  if (BARE.includes(view)) return <div className={s.bare}>{views}</div>
   return (
     <div className={s.shell}>
-      <div className={s.core}>
-        <AnimatePresence mode="popLayout" initial={false}>
-          <motion.div
-            key={key}
-            className={s.view}
-            initial={t.initial}
-            animate={t.animate}
-            exit={t.exit}
-            transition={{ duration: reduced ? 0.2 : 0.4, ease: easeOut }}
-          >
-            {renderView(view, sessions, world.searchStartedAt, world.peers.filter((p) => p.paired).length > 1)}
-          </motion.div>
-        </AnimatePresence>
-      </div>
+      <div className={s.core}>{views}</div>
     </div>
   )
 }

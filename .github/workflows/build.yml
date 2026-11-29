@@ -113,7 +113,7 @@ jobs:
           S_WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
         run: node scripts/ci-signing.mjs
       - name: Azure Artifact Signing tool
-        if: env.SEAMDROP_SIGNED == 'azure'
+        if: env.ITHMO_SIGNED == 'azure'
         run: cargo install artifact-signing-cli --version 0.11.0 --locked
       - name: Build and bundle
         uses: tauri-apps/tauri-action@v1
@@ -121,29 +121,29 @@ jobs:
           tauriScript: npx tauri
           args: ${{ matrix.args }} ${{ env.SIGN_ARGS }}
           uploadWorkflowArtifacts: true
-          workflowArtifactNamePattern: "SeamDrop-[platform]-[arch]-[bundle]"
+          workflowArtifactNamePattern: "Ithmo-[platform]-[arch]-[bundle]"
       - name: Check the Mac bundle (Local Network keys, signature, LC_UUID, update package)
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          APP=target/universal-apple-darwin/release/bundle/macos/SeamDrop.app
+          APP=target/universal-apple-darwin/release/bundle/macos/Ithmo.app
           /usr/libexec/PlistBuddy -c "Print :NSLocalNetworkUsageDescription" "$APP/Contents/Info.plist"
-          services=$(/usr/libexec/PlistBuddy -c "Print :NSBonjourServices" "$APP/Contents/Info.plist"); echo "$services"; grep -q "_seamdrop._tcp" <<<"$services"
+          services=$(/usr/libexec/PlistBuddy -c "Print :NSBonjourServices" "$APP/Contents/Info.plist"); echo "$services"; grep -q "_ithmo._tcp" <<<"$services"
           # Mission 05 dropped the old Portal service (decision 268)
           if grep -q "_portal._tcp" <<<"$services"; then echo "::error::the old _portal._tcp service is still declared"; exit 1; fi
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")" = "com.seamdrop.desktop"
-          if [ -n "$SEAMDROP_SIGNED" ]; then
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")" = "com.ithmo.desktop"
+          if [ -n "$ITHMO_SIGNED" ]; then
             codesign --verify --deep --strict "$APP"
             sig=$(codesign -dv --verbose=2 "$APP" 2>&1); echo "$sig"; grep -q "Authority=Developer ID Application" <<<"$sig"
             xcrun stapler validate "$APP" || echo "::warning::Not notarised (add the notarisation secrets, docs/SIGNING.md)"
           else
             sig=$(codesign -dv "$APP" 2>&1); echo "$sig"; grep -q "Signature=adhoc" <<<"$sig"
           fi
-          dwarfdump --uuid "$APP/Contents/MacOS/SeamDrop"
-          lipo -archs "$APP/Contents/MacOS/SeamDrop"
+          dwarfdump --uuid "$APP/Contents/MacOS/Ithmo"
+          lipo -archs "$APP/Contents/MacOS/Ithmo"
           test -s "$APP.tar.gz" && test -s "$APP.tar.gz.sig"
       - name: Check the Windows installer's signature (when signing is set up)
-        if: runner.os == 'Windows' && env.SEAMDROP_SIGNED != ''
+        if: runner.os == 'Windows' && env.ITHMO_SIGNED != ''
         shell: pwsh
         run: |
           $exe = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1

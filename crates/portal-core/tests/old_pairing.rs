@@ -1,6 +1,6 @@
 //! Mission 04 §2: existing pairings keep working after the update. Their
 //! keys are pinned; nobody pairs again. `fixtures/paired-0.3.1` holds two
-//! data folders paired by SeamDrop 0.3.1 (protocol 2, numeric comparison).
+//! data folders paired by SeamDrop 0.3.1, the app's earlier name (protocol 2, numeric comparison).
 
 mod common;
 

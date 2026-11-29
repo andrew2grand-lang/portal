@@ -39,6 +39,9 @@ export const scenarioList = [
   'stopped-out',
   'stopped-in',
   'waiting-there',
+  /** Pause pressed (Mission 07 §4.4.1): here, and on the other computer */
+  'paused-here',
+  'paused-there',
   /** Paused, the other computer is back: checking what arrived */
   'resuming',
   'done-in',

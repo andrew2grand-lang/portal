@@ -5,8 +5,9 @@ import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
 import type { Peer, QueuedItem } from '../../engine/types'
 import { names } from '../../engine/words'
-import { Actions, Head, ItemTile, Pane, StateTile } from './parts'
+import { Actions, Head, ItemTile, NextList, Pane, StateTile } from './parts'
 import { SendErrors } from './Clipboard'
+import { Recent } from './History'
 import { targets } from './where'
 import { sendListTitle } from '../../engine/views'
 import s from './Stage.module.css'
@@ -21,7 +22,7 @@ export function IdleView() {
   if (world.queue.length > 0) return <QueueView />
   const { to, busy, away } = targets(world)
   const chosen = [...to, ...busy, ...away]
-  const who = chosen.length > 3 ? `${chosen.length} computers` : names(chosen.map((p) => p.name))
+  const who = chosen.length > 2 ? `${chosen.length} computers` : names(chosen.map((p) => p.name))
   const are = (ps: Peer[]) => (ps.length > 1 ? 'are' : 'is')
   // Only when it prevents a mistake: nothing chosen can take them now
   const why = to.length
@@ -48,6 +49,8 @@ export function IdleView() {
         </span>
         <span className={s.dropTitle}>Drop files here</span>
       </button>
+      {/* Mission 07 §4.2: what waits for a busy computer, one line each */}
+      <NextList />
       <SendErrors />
       <div className={s.idleKeys}>
         <Key size="lg" variant="ink" lit icon={<FileIcon />} onClick={() => dispatch({ type: 'pickFiles' })}>
@@ -57,6 +60,8 @@ export function IdleView() {
           Add folder
         </Key>
       </div>
+      {/* Board 01, Mission 07 §4.4.2: the newest two, See all opens History */}
+      <Recent />
     </div>
   )
 }

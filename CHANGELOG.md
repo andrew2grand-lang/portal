@@ -1,6 +1,13 @@
-# What's new in SeamDrop
+# What's new in Ithmo
 
-Each version's notes appear in the app's update notice ("What's new: …") and on its release page, so keep them short and in plain words.
+Each version's notes appear in the app's update notice ("What's new: …") and on its release page, so keep them short and in plain words. Ithmo was called SeamDrop up to 0.5 (and Portal before that); the older notes below keep the name they had.
+
+## 0.6.0-beta.1
+- SeamDrop is now Ithmo: a new app that starts fresh. Pair your computers once more, and remove SeamDrop.
+- Pause and Resume a transfer, from either computer.
+- History, with Send again; Recent on the Send screen.
+- Right-click files or folders: Send with Ithmo.
+- A calmer look: the device panel and its chooser, Settings in tabs, fewer notices.
 
 ## 0.5.0-beta.2
 - Settings work again: Appearance, Get test builds and the other switches now save.

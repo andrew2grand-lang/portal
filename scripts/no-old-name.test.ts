@@ -1,0 +1,79 @@
+// Mission 07 §1.5: the app is Ithmo. Fails if "SeamDrop" (any case) appears
+// in anything that ships: the window's source, the Rust crates' source, the
+// Tauri and installer configs. History docs aren't scanned; the few lines that
+// must still name the old app are listed below, each with its reason.
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const root = join(import.meta.dirname, '..')
+
+/** Folders and files that ship (or configure what ships). */
+const SHIPPED = [
+  'src',
+  'public',
+  'index.html',
+  'package.json',
+  'crates/portal-core/src',
+  'crates/portal-core/build.rs',
+  'crates/portal-core/Cargo.toml',
+  'crates/portal-sys/src',
+  'crates/portal-sys/Cargo.toml',
+  'crates/portal-scan/src',
+  'crates/portal-scan/build.rs',
+  'crates/portal-scan/Cargo.toml',
+  'src-tauri/src',
+  'src-tauri/build.rs',
+  'src-tauri/Cargo.toml',
+  'src-tauri/tauri.conf.json',
+  'src-tauri/tauri.macos.conf.json',
+  'src-tauri/tauri.windows.conf.json',
+  'src-tauri/Info.plist',
+  'src-tauri/capabilities',
+  'src-tauri/windows',
+]
+
+/** Never scanned: the old look, kept unchanged on purpose (CLAUDE.md). */
+const FROZEN = ['src/styles/legacy']
+
+/** [file, text on the line]: the only places the old name may stay. */
+const ALLOWED: [string, string][] = [
+  // Protocol and format ids are independent of the product name (consts.rs)
+  ['crates/portal-core/src/pairing.rs', 'b"SeamDrop pairing v1"'],
+  ['crates/portal-core/src/pairing.rs', '(salt "SeamDrop pairing v1", a'],
+  ['crates/portal-core/src/shelf.rs', 'b"seamdrop-shelf-1"'],
+  // History, in comments
+  ['crates/portal-core/src/consts.rs', "2: SeamDrop, the app's earlier name"],
+  ['src-tauri/src/lib.rs', 'nothing is brought over from SeamDrop or Portal'],
+]
+
+const TEXT = /\.(ts|tsx|js|mjs|css|html|json|rs|toml|plist|nsh|md|txt|svg)$/
+
+function files(path: string): string[] {
+  const abs = join(root, path)
+  if (FROZEN.some((f) => path === f || path.startsWith(`${f}/`))) return []
+  if (statSync(abs).isDirectory()) return readdirSync(abs).flatMap((n) => files(join(path, n)))
+  return TEXT.test(path) ? [path] : []
+}
+
+describe('the old name', () => {
+  it('appears nowhere in what ships, except the listed lines', () => {
+    const found: string[] = []
+    for (const file of SHIPPED.flatMap(files)) {
+      readFileSync(join(root, file), 'utf8')
+        .split('\n')
+        .forEach((line, i) => {
+          if (!/seamdrop/i.test(line)) return
+          if (ALLOWED.some(([f, text]) => f === file && line.includes(text))) return
+          found.push(`${relative(root, join(root, file))}:${i + 1}: ${line.trim()}`)
+        })
+    }
+    expect(found).toEqual([])
+  })
+
+  it('the allowlist has no stale entries', () => {
+    for (const [file, text] of ALLOWED) {
+      expect(readFileSync(join(root, file), 'utf8').includes(text), `${file}: ${text}`).toBe(true)
+    }
+  })
+})

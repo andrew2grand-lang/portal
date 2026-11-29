@@ -1,4 +1,4 @@
-//! SeamDrop's core: discovery, pairing, links, transfers and cross-OS file
+//! Ithmo's core: discovery, pairing, links, transfers and cross-OS file
 //! safety. No Tauri dependency, so everything here runs headless in tests.
 
 pub mod clip;
@@ -7,14 +7,13 @@ pub mod doctor;
 pub mod error;
 pub mod events;
 pub mod fsafe;
+pub mod history;
 pub mod identity;
-pub mod migrate;
 pub mod model;
 pub mod net;
 pub mod node;
 pub mod open;
 pub mod pairing;
-pub mod picture;
 pub mod proto;
 pub mod shelf;
 pub mod spake2;

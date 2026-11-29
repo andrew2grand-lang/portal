@@ -18,7 +18,7 @@ People who work across a Mac and a Windows PC at the same desk or on the same ne
 
 ## Product Purpose
 
-SeamDrop moves things between a Mac and a Windows PC.
+Ithmo moves things between a Mac and a Windows PC.
 
 - Free tier: send files and folders over the home network: Wi-Fi, or a computer plugged into the router.
 - Paid tier, "Project": send a code project; it arrives converted and ready to run on the other OS, or, when it cannot convert, with a clear report of the blockers.
@@ -31,7 +31,7 @@ Not a sync service or a cloud drive: a direct link between two paired machines, 
 
 ## Operating Context
 
-Two paired machines, each running SeamDrop. Each one decides, per paired device, what happens to files from it: "Files from <device>: Ask every time · Always accept · Never" (Settings → Devices; Ask every time by default). The usual setup is a PC wired to the router and a Mac on its Wi-Fi; they find each other again by themselves after sleep or a new address, and a connection that drops mid-transfer pauses and continues by itself when they see each other again (for up to a day).
+Two paired machines, each running Ithmo. Each one decides, per paired device, what happens to files from it: "Files from <device>: Ask every time · Always accept · Never" (Settings → Devices; Ask every time by default). The usual setup is a PC wired to the router and a Mac on its Wi-Fi; they find each other again by themselves after sleep or a new address, and a connection that drops mid-transfer pauses and continues by itself when they see each other again (for up to a day).
 
 ## Capabilities and Constraints
 
@@ -42,7 +42,7 @@ Two paired machines, each running SeamDrop. Each one decides, per paired device,
 
 ## Brand Commitments
 
-- Name: SeamDrop (was the working name "Portal"). Same brand on both OSes; each window follows its OS conventions (macOS traffic lights + centred title; Windows caption buttons top-right + left title with app icon).
+- Name: Ithmo (was the working name "Portal"). Same brand on both OSes; each window follows its OS conventions (macOS traffic lights + centred title; Windows caption buttons top-right + left title with app icon).
 - No Apple or Windows logos. No logos, wordmarks or brand elements from the reference images.
 - Colour story: electric blue and warm orange are the two ends of a transfer, used sparingly.
 

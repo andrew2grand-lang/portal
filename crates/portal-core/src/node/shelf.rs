@@ -1,9 +1,6 @@
 //! The Shelf on the node (Mission 05 §3.2): consent per pair of devices,
 //! records over the encrypted link without relaying, and the commands the
 //! window uses. The data model and its rules are in `crate::shelf`.
-//!
-//! Also device pictures (§2.3): ours to every trusted link, theirs checked
-//! before use.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -27,8 +24,6 @@ pub(super) struct ShelfState {
     pub undo: Option<(Instant, Vec<ShelfRecord>)>,
     /// A "full" notice was already shown for this device.
     pub full_noted: HashMap<DeviceId, Instant>,
-    /// Pictures from paired devices (checked).
-    pub pictures: HashMap<DeviceId, crate::picture::Picture>,
 }
 
 fn now_ms() -> u64 {
@@ -141,13 +136,12 @@ impl Node {
         self.dirty = true;
     }
 
-    /// On a fresh trusted link: our answer, our picture.
+    /// On a fresh trusted link: our answer.
     pub(super) fn shelf_on_link(&mut self, link: &Link) {
         let id = link.info().hello.id.clone();
         if let Some(p) = self.store.peer(&id).filter(|p| p.trusted) {
             link.try_send(Msg::ShelfShare { on: p.shelf_share, at: p.shelf_share_at });
         }
-        link.try_send(Msg::Picture { picture: self.store.settings().picture.clone() });
     }
 
     /// `shelf_share` from a trusted device.
@@ -399,51 +393,11 @@ impl Node {
         }
     }
 
-    /// A device unpaired: its items leave, and its picture.
+    /// A device unpaired: its items leave.
     pub(super) fn forget_shelf_from(&mut self, id: &DeviceId) {
         self.shelf.theirs.remove(id);
-        self.shelf.pictures.remove(id);
         if self.shelf.shelf.forget_origin(id) > 0 {
             self.save_shelf();
-        }
-    }
-
-    // ---- pictures (§2.3) -------------------------------------------------------
-
-    pub(super) fn on_picture(&mut self, link: &Link, picture: Option<crate::picture::Picture>) {
-        let id = link.info().hello.id.clone();
-        if !self.trusts(&id) {
-            return;
-        }
-        match picture {
-            Some(p) => match crate::picture::check(&p) {
-                Ok(()) => {
-                    self.shelf.pictures.insert(id, p);
-                }
-                Err(e) => {
-                    self.shelf.pictures.remove(&id);
-                    self.say(
-                        "picture",
-                        "A device picture didn’t pass the checks; showing the default",
-                        Some(format!("{e:?}")),
-                        Some(Tone::Dim),
-                    );
-                }
-            },
-            None => {
-                self.shelf.pictures.remove(&id);
-            }
-        }
-        self.dirty = true;
-    }
-
-    /// Ours changed: tell every trusted link.
-    pub(super) fn send_picture_all(&self) {
-        let picture = self.store.settings().picture.clone();
-        for link in self.links.values() {
-            if self.trusts(&link.info().hello.id) {
-                link.try_send(Msg::Picture { picture: picture.clone() });
-            }
         }
     }
 }

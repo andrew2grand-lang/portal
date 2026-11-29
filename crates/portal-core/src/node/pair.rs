@@ -501,6 +501,7 @@ impl Node {
         let addr = super::with_port(info.remote, info.hello.port).to_string();
         // Paired again (it removed this computer, say): keep what was set here
         let before = self.store.peer(&info.hello.id).cloned();
+        let now = crate::util::now_ms();
         let peer = TrustedPeer {
             id: info.hello.id.clone(),
             name: before.as_ref().filter(|p| p.renamed).map_or_else(|| info.hello.name.clone(), |p| p.name.clone()),
@@ -508,17 +509,23 @@ impl Node {
             fingerprint: info.peer_fp,
             addrs: vec![addr],
             trusted: true,
-            incoming: crate::model::Incoming::Ask,
-            paired_at: crate::util::now_ms() / 1000,
+            // Mission 07 §4.2: between your own computers, files come in by
+            // themselves (pairing already took the code on both); Settings →
+            // Devices changes it per computer
+            incoming: crate::model::Incoming::Always,
+            paired_at: now / 1000,
             renamed: before.as_ref().is_some_and(|p| p.renamed),
             disconnected: false,
             clip_sync: false,
             clip_sync_at: 0,
             clip_to: before.as_ref().map(|p| p.clip_to).unwrap_or_default(),
-            // Asked fresh at pairing: "Share the Shelf with it?" (off until both say yes)
-            shelf_share: false,
-            shelf_share_at: 0,
-            shelf_answered: false,
+            // Mission 07 §4.3: pairing is the mutual consent (both typed or
+            // saw the code), so the Shelf is shared from the start, without
+            // the "Share the Shelf with it?" question; Settings → Devices
+            // turns it off per computer. No relaying and the item limits stay.
+            shelf_share: true,
+            shelf_share_at: now,
+            shelf_answered: true,
             folder: before.and_then(|p| p.folder),
         };
         if let Err(e) = self.store.upsert_peer(peer) {
@@ -538,15 +545,13 @@ impl Node {
         }
         let name = info.hello.name.clone();
         self.say("pair", format!("Paired with {name}"), Some(format!("key {}", &info.peer_fp.to_hex()[..12])), None);
-        self.notice(
-            NoticeKind::Paired,
-            format!("Paired with {name}"),
-            format!("Files and the clipboard can go between this computer and {name} now."),
-        );
+        // The window shows "Paired with": no notification (Mission 07 §4.6)
         // Anything else claiming this id with another key is an impostor.
         self.close_impostors(&info.hello.id);
-        // A fresh pairing starts at Ask: say so, replacing anything it heard before
+        // A fresh pairing starts at Always accept: say so, replacing anything
+        // it heard before; and that this side shares the Shelf
         self.send_status(link);
+        link.try_send(Msg::ShelfShare { on: true, at: now });
         self.dirty = true;
     }
 

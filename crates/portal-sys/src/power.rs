@@ -1,7 +1,7 @@
 //! Keeping the computer awake while files move.
 //!
 //! - macOS: a user-initiated `NSProcessInfo` activity. No idle sleep, and no
-//!   App Nap throttling while SeamDrop works from the menu bar.
+//!   App Nap throttling while Ithmo works from the menu bar.
 //! - Windows: a `PowerRequestSystemRequired` power request. Unlike
 //!   `SetThreadExecutionState` it belongs to a handle, not to a thread.
 //!

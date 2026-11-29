@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use portal_core::events::{Direction, Event, LogLine, PairStep, Snapshot, TransferPhase, TransferView};
-use portal_core::model::DeviceId;
+use portal_core::model::{DeviceId, Incoming};
 use portal_core::node::{Config, Core, PairAction};
 use tokio::sync::mpsc;
 
@@ -235,7 +235,22 @@ pub async fn ask_and_show(a: &mut TestNode, b: &mut TestNode) -> String {
 }
 
 /// Like `pair`, with `b` dialling `a` at `addr` (e.g. a relay in front of it).
+///
+/// Mission 07 §4.2 made new pairings accept files by themselves; most tests
+/// here are about the offer and its answer, so both sides are set back to
+/// Ask after pairing (`new_pairing_defaults` in pairing.rs checks the new
+/// default itself).
 pub async fn pair_via(a: &mut TestNode, b: &mut TestNode, addr: &str) {
+    pair_via_keeping_defaults(a, b, addr).await;
+    let (ida, idb) = (a.id().await, b.id().await);
+    a.core.set_incoming(&idb, Incoming::Ask).await;
+    b.core.set_incoming(&ida, Incoming::Ask).await;
+    a.wait_for("asks", |s| s.peers.iter().any(|p| p.id == idb && p.incoming == Incoming::Ask)).await;
+    b.wait_for("asks", |s| s.peers.iter().any(|p| p.id == ida && p.incoming == Incoming::Ask)).await;
+}
+
+/// Pairs and leaves the new pairing's defaults as they are.
+pub async fn pair_via_keeping_defaults(a: &mut TestNode, b: &mut TestNode, addr: &str) {
     let (ida, idb) = (a.id().await, b.id().await);
     b.core.connect(addr).await.unwrap();
     let code = ask_and_show(a, b).await;
@@ -254,9 +269,9 @@ fn names_in(dir: &Path) -> Vec<String> {
 /// Nothing partial in the receive folder: at most an empty staging folder.
 /// Cleanup runs in the receiver's own task, so allow it a moment.
 pub async fn assert_nothing_partial(receive: &Path) {
-    let staging = receive.join(".seamdrop-incoming");
+    let staging = receive.join(".ithmo-incoming");
     for _ in 0..50 {
-        if names_in(receive).iter().all(|n| n == ".seamdrop-incoming") && names_in(&staging).is_empty() {
+        if names_in(receive).iter().all(|n| n == ".ithmo-incoming") && names_in(&staging).is_empty() {
             return;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;

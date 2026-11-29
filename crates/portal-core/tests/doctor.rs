@@ -45,7 +45,7 @@ fn facts(os: Os) -> Facts {
         host_unreachable: false,
         local_dial_ok: false,
         windows: None,
-        receive_dir: "/Users/sam/Downloads/SeamDrop".into(),
+        receive_dir: "/Users/sam/Downloads/Ithmo".into(),
         write_denied: false,
         remote_disconnected: None,
         twin: false,
@@ -143,7 +143,7 @@ fn windows(allow: Option<i32>, block: Vec<&str>, profiles: Vec<(&str, Category)>
 #[test]
 fn a_firewall_block_rule_is_a_failure_with_how_to_remove_it() {
     let mut f = facts(Os::Windows);
-    f.windows = Some(windows(Some(7), vec!["SeamDrop"], vec![("Home", Category::Private)]));
+    f.windows = Some(windows(Some(7), vec!["Ithmo"], vec![("Home", Category::Private)]));
     let c = diagnose(&f);
     let block = check(&c, "firewall-block").unwrap();
     assert_eq!(block.status, Status::Fail);
@@ -151,7 +151,7 @@ fn a_firewall_block_rule_is_a_failure_with_how_to_remove_it() {
     let fix = block.fix.as_ref().unwrap();
     assert!(fix.contains("Cancel") && fix.contains("administrator"), "{fix}");
     let action = block.action.as_ref().unwrap();
-    assert_eq!((action.label.as_str(), action.url.as_str()), ("Fix it", "seamdrop:fix-firewall"));
+    assert_eq!((action.label.as_str(), action.url.as_str()), ("Fix it", "ithmo:fix-firewall"));
 }
 
 #[test]
@@ -160,11 +160,11 @@ fn a_missing_allow_rule_fails_and_a_partial_one_is_likely() {
     f.windows = Some(windows(Some(0), vec![], vec![]));
     let missing = diagnose(&f);
     assert_eq!(check(&missing, "firewall").unwrap().status, Status::Fail);
-    assert_eq!(check(&missing, "firewall").unwrap().action.as_ref().unwrap().url, "seamdrop:fix-firewall");
+    assert_eq!(check(&missing, "firewall").unwrap().action.as_ref().unwrap().url, "ithmo:fix-firewall");
     f.windows = Some(windows(Some(2), vec![], vec![]));
     let partial = diagnose(&f);
     assert_eq!(check(&partial, "firewall").unwrap().status, Status::Likely);
-    assert_eq!(check(&partial, "firewall").unwrap().action.as_ref().unwrap().url, "seamdrop:fix-firewall");
+    assert_eq!(check(&partial, "firewall").unwrap().action.as_ref().unwrap().url, "ithmo:fix-firewall");
     f.windows = Some(windows(Some(7), vec![], vec![]));
     assert_eq!(check(&diagnose(&f), "firewall").unwrap().status, Status::Pass);
 }
@@ -187,10 +187,10 @@ fn a_public_network_is_explained_and_only_a_problem_without_the_public_rule() {
 #[test]
 fn controlled_folder_access_is_flagged_only_for_protected_folders() {
     let mut f = facts(Os::Windows);
-    f.receive_dir = "C:\\Users\\Sam\\Documents\\SeamDrop".into();
+    f.receive_dir = "C:\\Users\\Sam\\Documents\\Ithmo".into();
     f.windows = Some(WindowsFacts { cfa: Some(true), ..windows(Some(7), vec![], vec![]) });
     assert_eq!(check(&diagnose(&f), "cfa").unwrap().status, Status::Likely);
-    f.receive_dir = "C:\\Users\\Sam\\Downloads\\SeamDrop".into();
+    f.receive_dir = "C:\\Users\\Sam\\Downloads\\Ithmo".into();
     assert!(check(&diagnose(&f), "cfa").is_none());
 }
 
@@ -292,7 +292,7 @@ fn the_old_app_still_open_on_this_computer_is_named_with_how_to_remove_it() {
         assert_eq!(d.status, Status::Fail);
         assert_eq!(d.title, format!("The old Portal app is still open on {this}"));
         let fix = d.fix.as_ref().unwrap();
-        assert!(fix.contains("SeamDrop replaces it") && fix.contains(how), "{fix}");
+        assert!(fix.contains("Ithmo replaces it") && fix.contains(how), "{fix}");
     }
 }
 
@@ -305,10 +305,10 @@ fn every_check_names_the_app_by_its_current_name() {
         block_rules: vec![],
         cfa: Some(true),
     });
-    f.receive_dir = "C:\\Users\\Sam\\Documents\\SeamDrop".into();
+    f.receive_dir = "C:\\Users\\Sam\\Documents\\Ithmo".into();
     f.write_denied = true;
     let all: String =
         diagnose(&f).iter().map(|c| format!("{} {} ", c.title, c.fix.clone().unwrap_or_default())).collect();
-    assert!(all.contains("SeamDrop"), "{all}");
+    assert!(all.contains("Ithmo"), "{all}");
     assert!(!all.contains("Portal"), "{all}");
 }

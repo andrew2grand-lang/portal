@@ -9,5 +9,5 @@ fn main() {
         .find_map(|l| l.trim().strip_prefix("\"productName\":"))
         .and_then(|v| v.trim().trim_end_matches(',').trim().strip_prefix('"')?.strip_suffix('"').map(str::to_owned))
         .unwrap_or_else(|| panic!("no \"productName\" in {conf}"));
-    println!("cargo:rustc-env=SEAMDROP_APP_NAME={name}");
+    println!("cargo:rustc-env=ITHMO_APP_NAME={name}");
 }

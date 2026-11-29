@@ -3,7 +3,7 @@
    only. Speaks the same snapshot and commands as src-tauri/src/bridge.rs. */
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
-import type { CoreClip, CoreEta, CoreEvent, CoreLogLine, CorePairAction, CorePairing, CorePeer, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
+import type { CoreClip, CoreEta, CoreHistoryEntry, CoreEvent, CoreLogLine, CorePairAction, CorePairing, CorePeer, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
 import { scenarioList } from './scenarioList'
 import type { Scenario } from './scenarioList'
 
@@ -92,6 +92,7 @@ function baseTransfer(os: Os, over: Partial<CoreTransfer> = {}): CoreTransfer {
     resuming: false,
     stoppedHere: false,
     waitingThere: false,
+    pausedBy: null,
     percentKnown: true,
     canSendAgain: false,
     ...over,
@@ -130,8 +131,8 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
     { path: 'Site photos/.DS_Store', why: 'a system file the other computer makes for itself' },
   ]
   const doneResult = {
-    savedTo: os === 'mac' ? '/Users/sam/Downloads/SeamDrop' : 'C:\\Users\\Sam\\Downloads\\SeamDrop',
-    reveal: os === 'mac' ? '/Users/sam/Downloads/SeamDrop/Site photos' : 'C:\\Users\\Sam\\Downloads\\SeamDrop\\Site photos',
+    savedTo: os === 'mac' ? '/Users/sam/Downloads/Ithmo' : 'C:\\Users\\Sam\\Downloads\\Ithmo',
+    reveal: os === 'mac' ? '/Users/sam/Downloads/Ithmo/Site photos' : 'C:\\Users\\Sam\\Downloads\\Ithmo\\Site photos',
     files: 214,
     bytes: 632_500_000,
     renamed: os === 'win' ? 1 : 0,
@@ -144,8 +145,7 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
       ...(os === 'win' ? ['1 name changed so it works on Windows.'] : []),
       `2 items left out on ${peerName}: 1 link and 1 system file.`,
     ],
-    // `&first=1`: the first files this computer ever received
-    firstArrival: new URLSearchParams(window.location.search).get('first') === '1',
+    firstArrival: false,
   }
   const me = os === 'mac' ? 'this Mac' : 'this PC'
   switch (s) {
@@ -172,6 +172,11 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
       return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, waitingThere: true }]
     case 'paused-in':
       return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000 }]
+    // Mission 07 §4.4.1: Pause pressed here, or on the other computer
+    case 'paused-here':
+      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, pausedBy: 'here' }]
+    case 'paused-there':
+      return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, pausedBy: 'there' }]
     case 'resuming':
       return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, resuming: true }]
     case 'done-in':
@@ -185,7 +190,7 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
           elapsedMs: 7_400,
           result: {
             ...doneResult,
-            savedTo: os === 'mac' ? 'C:\\Users\\Sam\\Downloads\\SeamDrop' : '/Users/sam/Downloads/SeamDrop',
+            savedTo: os === 'mac' ? 'C:\\Users\\Sam\\Downloads\\Ithmo' : '/Users/sam/Downloads/Ithmo',
             reveal: null,
             keptBytes: 280_000_000,
             renamed: os === 'mac' ? 1 : 0,
@@ -245,7 +250,7 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
           phase: 'done',
           bytes: base.totalBytes,
           elapsedMs: 9_100,
-          result: { ...doneResult, savedTo: 'C:\\Users\\Sam\\Downloads\\SeamDrop', reveal: null, notes: [] },
+          result: { ...doneResult, savedTo: 'C:\\Users\\Sam\\Downloads\\Ithmo', reveal: null, notes: [] },
         },
       ]
     case 'many-offers':
@@ -302,7 +307,7 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
         line(1400, 'skip', `${peerName} left out Site photos/latest.jpg`, 'link (shortcut), skipped', 'dim'),
         line(1300, 'skip', `${peerName} left out Site photos/.DS_Store`, 'system file, skipped', 'dim'),
         line(1000, 'verify', 'Every file checked ✓', 'BLAKE3, 214 files'),
-        line(900, 'saved', 'Saved 3 items in Downloads/SeamDrop', `632.5 MB, ${os === 'mac' ? '/Users/sam/Downloads/SeamDrop' : 'C:\\Users\\Sam\\Downloads\\SeamDrop'}`),
+        line(900, 'saved', 'Saved 3 items in Downloads/Ithmo', `632.5 MB, ${os === 'mac' ? '/Users/sam/Downloads/Ithmo' : 'C:\\Users\\Sam\\Downloads\\Ithmo'}`),
       ]
     case 'done-out':
       return [
@@ -401,7 +406,7 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     os: os === 'mac' ? ('macos' as const) : ('windows' as const),
     port: 47920,
     proto: 3,
-    receiveDir: os === 'mac' ? '/Users/sam/Downloads/SeamDrop' : 'C:\\Users\\Sam\\Downloads\\SeamDrop',
+    receiveDir: os === 'mac' ? '/Users/sam/Downloads/Ithmo' : 'C:\\Users\\Sam\\Downloads\\Ithmo',
     skipJunk: true,
     autoUpdate: true,
     testBuilds: false,
@@ -444,22 +449,22 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
             ...(s === 'offline'
               ? [{ id: 'local-network', status: 'pass' as const, title: 'Local network access is on', fix: null, action: null }]
               : [
-                  { id: 'local-network', status: 'likely' as const, title: 'SeamDrop may need Local Network access on this Mac', fix: 'Turn SeamDrop on in System Settings → Privacy & Security → Local Network. Until then, on the PC, use Connect by IP and type this Mac’s address: 192.168.1.24.', action: { label: 'Open Settings', url: 'x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork' } },
+                  { id: 'local-network', status: 'likely' as const, title: 'Ithmo may need Local Network access on this Mac', fix: 'Turn Ithmo on in System Settings → Privacy & Security → Local Network. Until then, on the PC, use Connect by IP and type this Mac’s address: 192.168.1.24.', action: { label: 'Open Settings', url: 'x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork' } },
                   { id: 'isolation', status: 'likely' as const, title: 'Your network may be keeping devices apart', fix: 'Guest, school and office Wi-Fi often do. Use your home network, or Connect by IP.', action: null },
                 ]),
-            { id: 'peer-open', status: 'unknown', title: 'Is SeamDrop open on the other computer?', fix: 'Open SeamDrop there too. It keeps running from the menu bar or system tray.', action: null },
+            { id: 'peer-open', status: 'unknown', title: 'Is Ithmo open on the other computer?', fix: 'Open Ithmo there too. It keeps running from the menu bar or system tray.', action: null },
             { id: 'network', status: 'pass', title: 'On Wi-Fi', fix: null, action: null },
             { id: 'vpn', status: 'pass', title: 'No VPN in the way', fix: null, action: null },
           ]
         : [
-            { id: 'firewall-block', status: 'fail', title: 'A Windows Firewall rule blocks SeamDrop', fix: 'Usually left by pressing Cancel on a Windows Firewall question about SeamDrop. Fix it removes the block (SeamDrop) and allows SeamDrop again; Windows asks for an administrator first.', action: { label: 'Fix it', url: 'seamdrop:fix-firewall' } },
-            { id: 'profile', status: 'pass', title: '“Home Wi-Fi” is a Public network, and SeamDrop is allowed there', fix: 'If the Mac still can’t reach this PC, the PC connects out to the Mac instead.', action: null },
-            { id: 'peer-open', status: 'unknown', title: 'Is SeamDrop open on the other computer?', fix: 'Open SeamDrop there too. It keeps running from the menu bar or system tray.', action: null },
+            { id: 'firewall-block', status: 'fail', title: 'A Windows Firewall rule blocks Ithmo', fix: 'Usually left by pressing Cancel on a Windows Firewall question about Ithmo. Fix it removes the block (Ithmo) and allows Ithmo again; Windows asks for an administrator first.', action: { label: 'Fix it', url: 'ithmo:fix-firewall' } },
+            { id: 'profile', status: 'pass', title: '“Home Wi-Fi” is a Public network, and Ithmo is allowed there', fix: 'If the Mac still can’t reach this PC, the PC connects out to the Mac instead.', action: null },
+            { id: 'peer-open', status: 'unknown', title: 'Is Ithmo open on the other computer?', fix: 'Open Ithmo there too. It keeps running from the menu bar or system tray.', action: null },
             { id: 'network', status: 'pass', title: 'On Wi-Fi', fix: null, action: null },
           ]
       : // What the core says while paired devices are connected: that first
         [
-          ...(online.length ? [{ id: 'connected', status: 'pass' as const, title: `Connected to ${names(online)} right now`, fix: 'So this network and this computer’s settings work for SeamDrop.', action: null }] : []),
+          ...(online.length ? [{ id: 'connected', status: 'pass' as const, title: `Connected to ${names(online)} right now`, fix: 'So this network and this computer’s settings work for Ithmo.', action: null }] : []),
           { id: 'network', status: 'pass', title: live.some((p) => p.link === 'ethernet') ? 'On Ethernet' : 'On Wi-Fi', fix: null, action: null },
           { id: 'vpn', status: 'pass', title: 'No VPN in the way', fix: null, action: null },
         ]
@@ -468,7 +473,36 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     s === 'next'
       ? [{ id: 1, peerId: peers[0]?.id ?? '', peerName: peers[0]?.name ?? '', names: ['notes.txt', 'plan.pdf'], folders: 0, held: false, waitingForPaused: false }]
       : []
-  return { doctor, me, peers, pairing, transfers: transfersFor(s === 'next' ? 'sending' : s, os), searchMs: s === 'searching-long' ? 12_000 : 0, clips: [], next, shelf: [], clipNotice: null }
+  const history = historyFor(s, os, peers)
+  return { doctor, me, peers, pairing, transfers: transfersFor(s === 'next' ? 'sending' : s, os), searchMs: s === 'searching-long' ? 12_000 : 0, clips: [], next, shelf: [], clipNotice: null, history: history.slice(0, 3), historyCount: history.length }
+}
+
+/** History (Mission 07 §4.4.2): a few deliveries with a paired computer;
+    `&history=0` for none (a fresh install) */
+function historyFor(s: Scenario, os: Os, peers: CorePeer[]): CoreHistoryEntry[] {
+  const peer = peers.find((p) => p.paired)
+  if (!peer || new URLSearchParams(window.location.search).get('history') === '0' || s === 'nearby' || s.startsWith('searching') || s.startsWith('pairing')) return []
+  const home = os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads'
+  const now = Date.now()
+  const entry = (n: number, direction: 'out' | 'in', items: { name: string; folder: boolean }[], files: number, bytes: number, agoMin: number, available = true): CoreHistoryEntry => ({
+    id: `00000000000000${(n + 160).toString(16)}`,
+    atMs: now - agoMin * 60_000,
+    direction,
+    peerId: peer.id,
+    peerName: peer.name,
+    items,
+    files,
+    bytes,
+    available,
+    canSendAgain: direction === 'out' && available,
+    reveal: direction === 'in' && available ? `${home}${os === 'mac' ? '/' : '\\'}${items[0].name}` : null,
+  })
+  return [
+    entry(1, 'out', [{ name: 'Quarterly report.pdf', folder: false }], 1, 2_400_000, 12),
+    entry(2, 'in', [{ name: 'Site photos', folder: true }], 212, 611_400_000, 95),
+    entry(3, 'out', [{ name: 'notes.txt', folder: false }, { name: 'plan.dwg', folder: false }, { name: 'logo.svg', folder: false }], 3, 18_900_000, 60 * 26, false),
+    entry(4, 'in', [{ name: 'Invoice 0412.pdf', folder: false }], 1, 310_000, 60 * 50),
+  ]
 }
 
 /** `&update=…`: where updates stand (Settings → About and the notice) */
@@ -493,10 +527,10 @@ function updateFor(kind: string | null): CoreUpdate {
         ...next,
         requested: true,
         state: 'failed',
-        message: 'The update didn’t download correctly, so it was thrown away. Nothing on this computer changed; SeamDrop 0.3.1 keeps running and tries again later.',
+        message: 'The update didn’t download correctly, so it was thrown away. Nothing on this computer changed; Ithmo 0.3.1 keeps running and tries again later.',
       }
     case 'offline':
-      return { ...base, state: 'failed', message: 'Couldn’t reach the update server. Check the internet connection; SeamDrop tries again later.' }
+      return { ...base, state: 'failed', message: 'Couldn’t reach the update server. Check the internet connection; Ithmo tries again later.' }
     default:
       return { ...base, state: 'upToDate' }
   }
@@ -524,6 +558,8 @@ export function installMockCore(scenario: string, os: Os) {
   const s = (scenarioList as readonly string[]).includes(scenario) ? (scenario as Scenario) : 'searching'
   const params = new URLSearchParams(window.location.search)
   let snap = initial(s, os, Number(params.get('devices') ?? '1'))
+  let history = historyFor(s, os, snap.peers)
+  let stagedTaken = false
   let removedShelf: CoreSnapshot['shelf'] = []
   let update = updateFor(params.get('update'))
   // `&clip=history|sync|asking|request|private|files|taken|paused`: the clipboard's states
@@ -568,13 +604,13 @@ export function installMockCore(scenario: string, os: Os) {
       ],
     }
   }
-  // `&clip=notice|toobig|unreadable`: a copy that wasn't synced (Mission 05 §3.1)
-  if (clipKind === 'notice' || clipKind === 'toobig' || clipKind === 'unreadable') {
+  // `&clip=toobig|unreadable`: a copy that wasn't synced, with a fix (Mission 05 §3.1)
+  if (clipKind === 'toobig' || clipKind === 'unreadable') {
     setClip(main?.id, { mine: true, theirs: true })
     snap = {
       ...snap,
       me: { ...snap.me, clipboardSync: true },
-      clipNotice: { id: 1, kind: clipKind === 'notice' ? 'private' : clipKind === 'toobig' ? 'too_big' : 'unreadable', count: 41, atMs: Date.now() - 2000 },
+      clipNotice: { id: 1, kind: clipKind === 'toobig' ? 'too_big' : 'unreadable', count: 41, atMs: Date.now() - 2000 },
     }
   }
   // `&shelf=1`: things kept on the Shelf, shared with the first device (Mission 05 §3.2)
@@ -602,7 +638,7 @@ export function installMockCore(scenario: string, os: Os) {
   const ago = (ms: number) => Date.now() - ms
   const linked = first && (first.online || first.reach || first.incompatible)
   const logs: CoreLogLine[] = [
-    { atMs: ago(60_000), tag: 'start', text: `SeamDrop started as ${snap.me.name}`, detail: 'port 47920, protocol 3', tone: 'dim' as const },
+    { atMs: ago(60_000), tag: 'start', text: `Ithmo started as ${snap.me.name}`, detail: 'port 47920, protocol 3', tone: 'dim' as const },
     ...(first ? [{ atMs: ago(58_000), tag: 'found', text: `Found ${first.name} on this network`, detail: `${first.addr} via mDNS`, tone: null }] : []),
     ...(linked && !first.incompatible
       ? [
@@ -616,7 +652,7 @@ export function installMockCore(scenario: string, os: Os) {
         ]
       : []),
     ...(first?.incompatible
-      ? [{ atMs: ago(57_900), tag: 'error', text: `${first.name} runs another version of SeamDrop`, detail: `its protocol ${first.incompatible}, this one 3`, tone: 'warn' as const }]
+      ? [{ atMs: ago(57_900), tag: 'error', text: `${first.name} runs another version of Ithmo`, detail: `its protocol ${first.incompatible}, this one 3`, tone: 'warn' as const }]
       : []),
     ...(first?.reach
       ? [
@@ -683,7 +719,7 @@ export function installMockCore(scenario: string, os: Os) {
           finishing.add(t.id)
           window.setTimeout(() => {
             const done: CoreResult = {
-              savedTo: t.direction === 'in' ? (os === 'mac' ? '/Users/sam/Downloads/SeamDrop' : 'C:\\Users\\Sam\\Downloads\\SeamDrop') : null,
+              savedTo: t.direction === 'in' ? (os === 'mac' ? '/Users/sam/Downloads/Ithmo' : 'C:\\Users\\Sam\\Downloads\\Ithmo') : null,
               reveal: null,
               files: t.fileCount,
               bytes: t.totalBytes,
@@ -915,9 +951,27 @@ export function installMockCore(scenario: string, os: Os) {
           return new Promise((done) =>
             window.setTimeout(() => {
               push({ ...snap, doctor: snap.doctor.filter((c) => c.id !== 'firewall-block') })
-              done('Fixed. Windows Firewall allows SeamDrop again.')
+              done('Fixed. Windows Firewall allows Ithmo again.')
             }, 1500),
           )
+        case 'portal_history':
+          return history
+        // `&staged=1`: files right-clicked → Send with Ithmo, once
+        case 'portal_take_staged': {
+          if (params.get('staged') !== '1' || stagedTaken) return []
+          stagedTaken = true
+          const home = os === 'mac' ? '/Users/sam/Desktop/' : 'C:\\Users\\Sam\\Desktop\\'
+          return [`${home}Site photos`, `${home}Floor plan.dwg`]
+        }
+        case 'portal_history_send_again': {
+          const e = history.find((h) => h.id === a.id)
+          if (!e?.canSendAgain) throw 'Moved or deleted'
+          return null
+        }
+        case 'portal_clear_history':
+          history = []
+          push({ ...snap, history: [], historyCount: 0 })
+          return null
         case 'portal_send_again':
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'offered' as const, failure: null, canSendAgain: false, bytes: 0 } : t)))
           return null
@@ -953,10 +1007,6 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_set_shelf_share':
           push({ ...snap, peers: snap.peers.map((p) => (p.id === a.peer ? { ...p, shelf: { mine: !!a.on, theirs: !!p.shelf?.theirs, answered: true } } : p)) })
           return null
-        case 'portal_set_picture':
-          push({ ...snap, me: { ...snap.me, picture: (a.picture as CoreSnapshot['me']['picture']) ?? null } })
-          return null
-        case 'portal_shelf_put_marked':
         case 'portal_shelf_put_received': {
           // As the core does: the text goes on the Shelf (private stays private)
           const clip = a.id !== undefined ? snap.clips.find((c) => c.id === Number(a.id)) : undefined
@@ -977,6 +1027,12 @@ export function installMockCore(scenario: string, os: Os) {
           return null
         case 'portal_continue_next':
           push({ ...snap, next: snap.next.map((n) => (n.peerId === a.peer ? { ...n, held: false } : n)) })
+          return null
+        case 'portal_pause':
+          setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'paused' as const, pausedBy: 'here' as const, pausedSinceMs: Date.now() } : t)))
+          return null
+        case 'portal_resume':
+          setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, pausedBy: null, pausedSinceMs: null } : t)))
           return null
         case 'portal_continue':
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, stoppedHere: false, pausedSinceMs: null } : t)))
@@ -1033,7 +1089,7 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_save_technical_log': {
           // Stamped like the core: now, in UTC
           const stamp = `${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-')} UTC`
-          return os === 'win' ? `C:\\Users\\Sam\\Downloads\\SeamDrop technical log ${stamp}.txt` : `/Users/sam/Downloads/SeamDrop technical log ${stamp}.txt`
+          return os === 'win' ? `C:\\Users\\Sam\\Downloads\\Ithmo technical log ${stamp}.txt` : `/Users/sam/Downloads/Ithmo technical log ${stamp}.txt`
         }
         case 'portal_clear_clips':
           push({ ...snap, clips: [] })

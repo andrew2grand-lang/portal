@@ -3,10 +3,10 @@
 
 pub mod bridge;
 mod clipboard;
-mod legacy;
 #[cfg(target_os = "macos")]
 mod macos;
 mod notify;
+pub(crate) mod send_with;
 mod shell;
 mod tray;
 pub mod updates;
@@ -51,35 +51,28 @@ fn start_core(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("{} {} starting", app.package_info().name, app.package_info().version);
     let data_dir = app.path().app_data_dir()?;
     let version = app.package_info().version.to_string();
-    let mut config = Config::new(data_dir.clone(), &version);
-    // The app was called Portal: its settings, paired devices and keys come
-    // over on the first start (the core logs it in Details).
-    let old_dir = data_dir.parent().map(|p| p.join(portal_core::consts::LEGACY_BUNDLE_ID));
-    let first_start_after_rename =
-        old_dir.as_ref().is_some_and(|d| d.join("identity.json").is_file()) && !data_dir.join("identity.json").exists();
-    config.migrate_from = old_dir;
+    // Ithmo starts fresh: nothing is brought over from SeamDrop or Portal
+    // (Mission 07 §1.2; their data folders are left where they are).
+    let config = Config::new(data_dir, &version);
     let (core, events) = tauri::async_runtime::block_on(Core::start(config))?;
-    if first_start_after_rename {
-        legacy::move_login_item(app.handle());
-    }
     app.manage(bridge::Bridge::new(core));
     tauri::async_runtime::spawn(bridge::forward(app.handle().clone(), events));
     Ok(())
 }
 
 /// The log file's name in the OS log folder (see `init_logging`)
-pub(crate) const LOG_FILE: &str = "seamdrop.log";
+pub(crate) const LOG_FILE: &str = "ithmo.log";
 
-/// Logs go to stdout and to `seamdrop.log` in the OS log folder
-/// (macOS ~/Library/Logs/com.seamdrop.desktop, Windows
-/// %LOCALAPPDATA%\com.seamdrop.desktop\logs), so a release build on
+/// Logs go to stdout and to `ithmo.log` in the OS log folder
+/// (macOS ~/Library/Logs/com.ithmo.desktop, Windows
+/// %LOCALAPPDATA%\com.ithmo.desktop\logs), so a release build on
 /// Windows, which has no console, can still be diagnosed.
 fn init_logging(dir: &std::path::Path) {
     use tracing_subscriber::fmt::writer::MakeWriterExt;
     let _ = std::fs::create_dir_all(dir);
     let path = dir.join(LOG_FILE);
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
-        let _ = std::fs::rename(&path, dir.join("seamdrop.old.log"));
+        let _ = std::fs::rename(&path, dir.join("ithmo.old.log"));
     }
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
@@ -95,8 +88,12 @@ fn init_logging(dir: &std::path::Path) {
 
 pub fn run() {
     tauri::Builder::default()
-        // Must be first: a second launch focuses this instance and exits.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| shell::open_for_attention(app)))
+        // Must be first: a second launch focuses this instance and exits. A
+        // launch from File Explorer's "Send with Ithmo" hands its path over.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let paths = send_with::paths_from_args(&args);
+            if paths.is_empty() { shell::open_for_attention(app) } else { send_with::add(app, paths) }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -107,6 +104,7 @@ pub fn run() {
             Some(vec![HIDDEN_ARG]),
         ))
         .invoke_handler(tauri::generate_handler![
+            bridge::portal_take_staged,
             bridge::portal_snapshot,
             bridge::portal_logs,
             bridge::portal_connect,
@@ -124,6 +122,11 @@ pub fn run() {
             bridge::portal_decline,
             bridge::portal_cancel,
             bridge::portal_continue,
+            bridge::portal_pause,
+            bridge::portal_history,
+            bridge::portal_history_send_again,
+            bridge::portal_clear_history,
+            bridge::portal_resume,
             bridge::portal_send_again,
             bridge::portal_fix_firewall,
             bridge::portal_dismiss,
@@ -146,7 +149,6 @@ pub fn run() {
             bridge::portal_clear_clips,
             bridge::portal_remove_clip,
             bridge::portal_unqueue_next,
-            bridge::portal_set_picture,
             bridge::portal_shelf_add,
             bridge::portal_shelf_edit,
             bridge::portal_shelf_remove,
@@ -154,7 +156,6 @@ pub fn run() {
             bridge::portal_shelf_copy,
             bridge::portal_shelf_reveal,
             bridge::portal_set_shelf_share,
-            bridge::portal_shelf_put_marked,
             bridge::portal_shelf_put_received,
             bridge::portal_save_clip_image,
             bridge::portal_dismiss_clip_notice,
@@ -200,6 +201,15 @@ pub fn run() {
                     }
                 });
                 portal_core::net::trigger_local_network_prompt();
+                // Finder → Quick Actions / Services → Send with Ithmo
+                macos::register_services(app.handle());
+                // Files dropped on the menu-bar icon (built just above)
+                macos::accept_tray_drops(app.handle());
+            }
+            // Started by "Send with Ithmo" (Windows) with paths to stage
+            let staged = send_with::paths_from_args(&std::env::args().collect::<Vec<_>>());
+            if !staged.is_empty() {
+                send_with::add(app.handle(), staged);
             }
             if !std::env::args().any(|a| a == HIDDEN_ARG) {
                 shell::show_main(app.handle());
@@ -215,6 +225,11 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => shell::show_main(app),
+            // Files dropped on the Dock icon, or opened with Ithmo
+            #[cfg(target_os = "macos")]
+            RunEvent::Opened { urls } => {
+                send_with::add(app, urls.iter().filter_map(|u| u.to_file_path().ok()).collect())
+            }
             _ => {
                 let _ = app;
             }

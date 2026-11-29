@@ -1,4 +1,3 @@
-import type { Picture } from '../window/picture/picture'
 /** The OS this window runs on: its chrome and wording (never "which device") */
 export type Side = 'mac' | 'win'
 /** What a computer does with files from another one (Settings → Devices) */
@@ -21,8 +20,6 @@ export interface Device {
   self: string
   /** The icon */
   kind: 'mac' | 'pc' | 'other'
-  /** Its picture (Mission 05 §2.3); none: a colour from its id and its system's icon */
-  picture?: Picture | null
 }
 
 /** Where this computer stands with another one */
@@ -84,7 +81,7 @@ export interface Peer extends Device {
 /** In-window panels that replace the stage */
 /** About and Advanced are Settings' two pages (the restyle: Help · About ·
     Advanced keys at its foot); window state only, never sent to the core */
-export type Panel = 'settings' | 'about' | 'advanced' | 'connect' | 'doctor' | 'clipboard' | 'shelf' | 'add' | 'details' | 'help'
+export type Panel = 'settings' | 'about' | 'advanced' | 'connect' | 'doctor' | 'clipboard' | 'shelf' | 'add' | 'details' | 'help' | 'history'
 
 export type CheckStatus = 'pass' | 'fail' | 'likely' | 'unknown'
 
@@ -124,9 +121,9 @@ export interface SettingsState {
   deviceName: string
   receiveDir: string
   skipJunk: boolean
-  /** "A folder for each device": SeamDrop/From MacBook Pro/… */
+  /** "A folder for each device": Ithmo/From MacBook Pro/… */
   folderPerDevice: boolean
-  /** Straight into a folder, in a SeamDrop folder, or a numbered folder each delivery */
+  /** Straight into a folder, in an Ithmo folder, or a numbered folder each delivery */
   receiveMode: 'loose' | 'app_folder' | 'numbered'
   /** Keep the sender's dates (off: dated on arrival) */
   keepDates: boolean
@@ -176,6 +173,21 @@ export interface NextItem {
   afterPaused: boolean
 }
 
+/** One delivered transfer in History (Mission 07 §4.4.2) */
+export interface HistoryEntry {
+  id: string
+  at: number
+  direction: 'out' | 'in'
+  peer: string
+  peerName: string
+  items: { name: string; folder: boolean }[]
+  files: number
+  bytes: number
+  available: boolean
+  canSendAgain: boolean
+  reveal?: string
+}
+
 /** One transfer with one device */
 export interface Session {
   /** The core's transfer id (hex) */
@@ -208,6 +220,8 @@ export interface Session {
   stoppedHere?: boolean
   /** The other computer was quit or crashed partway: waiting for it */
   waitingThere?: boolean
+  /** Paused by a person: here, or on the other computer (Mission 07 §4.4.1) */
+  pausedBy?: 'here' | 'there'
   /** The percentage is known for sure (false: don't show one) */
   percentKnown?: boolean
   /** Stopped because Cancel was pressed on this computer */
@@ -220,7 +234,6 @@ export interface Session {
 
 export interface TransferResult {
   /** The first files this computer ever received */
-  firstArrival?: boolean
   savedTo?: string
   /** First received item, for "Show in Finder" */
   revealPath?: string
@@ -358,7 +371,7 @@ export interface ShelfItem {
 /** A copy that wasn't synced, said once (Mission 05 §3.1) */
 export interface ClipNotice {
   id: number
-  kind: 'private' | 'tooBig' | 'unreadable'
+  kind: 'tooBig' | 'unreadable'
   /** The clipboard change it's about (Put on Shelf reads only that one) */
   count: number
   at: number
@@ -368,7 +381,7 @@ export interface ClipNotice {
 export interface ClipboardInfo {
   /** Copies sync with at least one device right now */
   sync: boolean
-  /** Paused here until then (epoch ms; 0: until SeamDrop restarts) */
+  /** Paused here until then (epoch ms; 0: until Ithmo restarts) */
   paused?: number
   /** Accelerator form, e.g. "Control+Alt+Super+C" */
   shortcut: string
@@ -421,6 +434,15 @@ export interface World {
   next: NextItem[]
   /** The Shelf, newest first (Mission 05 §3.2) */
   shelf: ShelfItem[]
+  /** The newest few delivered transfers, and how many History keeps
+      (Mission 07 §4.4.2) */
+  recent: HistoryEntry[]
+  historyCount: number
+  /** Every History entry, while History is open (fetched from the core) */
+  history?: HistoryEntry[]
+  /** Files were staged by "Send with Ithmo" and there's a choice of where:
+      the chooser opens (when) */
+  chooseAt?: number
   /** A private Shelf item revealed for a few seconds (memory only) */
   revealed?: { id: string; text: string }
   /** Undo after a removal from the Shelf, until then (epoch ms) */
@@ -443,6 +465,11 @@ export type Action =
   | { type: 'cancel'; id: string }
   /** A transfer that stopped partway here (the app was quit) goes on */
   | { type: 'continue'; id: string }
+  | { type: 'pause'; id: string }
+  | { type: 'historySendAgain'; id: string }
+  | { type: 'clearHistory' }
+  | { type: 'chooseTargetShown' }
+  | { type: 'resume'; id: string }
   /** The Shelf (Mission 05 §3.2) */
   | { type: 'shelfAdd'; name: string; text: string; private: boolean }
   | { type: 'shelfRename'; id: string; name: string }
@@ -452,7 +479,6 @@ export type Action =
   | { type: 'shelfReveal'; id: string }
   | { type: 'setShelfShare'; id: string; on: boolean }
   /** Put on Shelf: from a not-synced private copy, or a received text */
-  | { type: 'shelfPutMarked'; count: number }
   | { type: 'shelfPutReceived'; id: number }
   | { type: 'saveClipImage'; id: number }
   | { type: 'dismissClipNotice' }
@@ -469,7 +495,6 @@ export type Action =
   | { type: 'setTarget'; ids: string[] }
   | { type: 'dev'; patch: Partial<DevState> }
   | { type: 'openPanel'; panel: Panel | null; topic?: string }
-  | { type: 'setPicture'; picture: Picture | null }
   | { type: 'pair'; id: string }
   /** Show code, Ignore, Cancel, OK, Allow pairing again */
   | { type: 'pairing'; action: 'showCode' | 'ignore' | 'cancel' | 'dismiss' | 'allowAgain' }

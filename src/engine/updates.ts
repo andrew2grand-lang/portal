@@ -4,32 +4,26 @@ import type { UpdateInfo } from './types'
 import { names } from './words'
 
 /** What the notice says, or null when it stays out of the way. `paused`:
-    the devices a paused transfer waits for (they continue after a restart). */
+    the devices a paused transfer waits for (they continue after a restart).
+    Mission 07 §4.6: an update that's ready, available or downloading is
+    expected, so it isn't a banner (About says it, the gear has a dot, the
+    tray menu has Restart); the notice is for what the person asked for that
+    didn't happen yet (waiting for a transfer, installing) or didn't work. */
 export function noticeFor(
   u: UpdateInfo | undefined,
   paused: string[] = [],
 ): { title: string; sub?: string; keys: 'offer' | 'later' | 'failed' | null } | null {
   if (!u) return null
   const next = `${APP_NAME} ${u.version ?? ''}`.trim()
-  // The first paragraph only: the notice is one calm line, never a wall of text
-  const lead = u.notes?.split(/\n\s*\n/)[0].trim()
-  const whatsNew = lead ? `What’s new: ${lead}` : undefined
   const transfers = paused.length > 1 ? 'transfers' : 'transfer'
   const kept = paused.length ? `The paused ${transfers} with ${names(paused)} continue${paused.length > 1 ? '' : 's'}` : ''
-  const offerSub = [whatsNew, kept && `${kept} after the restart.`].filter(Boolean).join(' ') || undefined
   switch (u.state) {
-    case 'ready':
-      return u.dismissed ? null : { title: `${next} is ready`, sub: offerSub, keys: 'offer' }
-    case 'available':
-      return u.dismissed ? null : { title: `${next} is available`, sub: offerSub, keys: 'offer' }
     case 'waiting':
       return {
         title: `${APP_NAME} restarts to update when the transfer finishes`,
         sub: `${APP_NAME} waits for the transfer with ${u.peer}, then installs ${u.version}. Nothing is lost.`,
         keys: 'later',
       }
-    case 'downloading':
-      return u.requested ? { title: `Downloading ${next}… ${u.percent ?? 0}%`, sub: whatsNew, keys: null } : null
     case 'installing':
       return { title: `Installing ${next}`, sub: `${APP_NAME} restarts in a moment.${kept ? ` ${kept} after it.` : ''}`, keys: null }
     case 'failed':

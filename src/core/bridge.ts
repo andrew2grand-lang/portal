@@ -1,6 +1,5 @@
 /* Types and calls for the Rust core (src-tauri/src/bridge.rs). The webview
    only ever sends paths and choices; file bytes never pass through it. */
-import type { Picture } from '../window/picture/picture'
 import { invoke } from '@tauri-apps/api/core'
 
 /** What a computer does with files from one paired device */
@@ -31,7 +30,7 @@ export interface CoreMe {
   testBuilds: boolean
   /** Copies sync with at least one device right now (both agreed, not paused) */
   clipboardSync: boolean
-  /** Sync is paused here until then (epoch ms; 0: until SeamDrop restarts) */
+  /** Sync is paused here until then (epoch ms; 0: until Ithmo restarts) */
   clipboardPaused: number | null
   /** Where files and the clipboard go: the remembered choice */
   sendTo: string[]
@@ -54,16 +53,12 @@ export interface CoreMe {
   appVersion: string
   osVersion: string
   addresses: CoreAddress[]
-  /** This computer's picture (Mission 05 §2.3); null: the default */
-  picture?: Picture | null
 }
 
 export interface CorePeer {
   id: string
   name: string
   os: CoreOs
-  /** Its picture, once checked by the core; null: the default */
-  picture?: Picture | null
   paired: boolean
   online: boolean
   link: CoreLink | null
@@ -202,6 +197,8 @@ export interface CoreTransfer {
   stoppedHere: boolean
   /** The other computer was quit or crashed: waiting for it to continue */
   waitingThere: boolean
+  /** Paused by a person, here or on the other computer (Mission 07 §4.4.1) */
+  pausedBy: 'here' | 'there' | null
   /** False while the percentage is a guess */
   percentKnown: boolean
   /** Sender, stopped or cancelled: Send again sends the same items */
@@ -336,7 +333,7 @@ export interface CoreShelfItem {
 /** A copy that wasn't synced, and why (Mission 05 §3.1) */
 export interface CoreClipNotice {
   id: number
-  kind: 'private' | 'too_big' | 'unreadable'
+  kind: 'too_big' | 'unreadable'
   count: number
   atMs: number
 }
@@ -392,6 +389,27 @@ export interface CoreSnapshot {
   shelf: CoreShelfItem[]
   /** The latest copy that wasn't synced */
   clipNotice: CoreClipNotice | null
+  /** The newest few delivered transfers (Mission 07 §4.4.2: Send's Recent) */
+  history: CoreHistoryEntry[]
+  /** How many History keeps in all */
+  historyCount: number
+}
+
+/** One delivered transfer in History (Mission 07 §4.4.2) */
+export interface CoreHistoryEntry {
+  id: string
+  atMs: number
+  direction: 'out' | 'in'
+  peerId: string
+  peerName: string
+  items: { name: string; folder: boolean }[]
+  files: number
+  bytes: number
+  /** Sent: every item still where it was. Received: something still saved there */
+  available: boolean
+  canSendAgain: boolean
+  /** Received: what to show in Finder / File Explorer, if still there */
+  reveal: string | null
 }
 
 export interface CoreLogLine {
@@ -412,6 +430,8 @@ export type CoreEvent =
 
 export const EVENT = 'portal:event'
 export const UPDATE_EVENT = 'portal:update'
+/** Paths from "Send with Ithmo" or a Dock drop are waiting (`takeStaged`) */
+export const STAGED_EVENT = 'portal:staged'
 
 export const core = {
   snapshot: () => invoke<CoreSnapshot>('portal_snapshot'),
@@ -432,8 +452,14 @@ export const core = {
   decline: (transferId: string) => invoke<void>('portal_decline', { transferId }),
   cancel: (transferId: string) => invoke<void>('portal_cancel', { transferId }),
   continueTransfer: (transferId: string) => invoke<void>('portal_continue', { transferId }),
+  pause: (transferId: string) => invoke<void>('portal_pause', { transferId }),
+  resume: (transferId: string) => invoke<void>('portal_resume', { transferId }),
   openFile: (path: string) => invoke<void>('portal_open_file', { path }),
   sendAgain: (transferId: string) => invoke<void>('portal_send_again', { transferId }),
+  history: () => invoke<CoreHistoryEntry[]>('portal_history'),
+  takeStaged: () => invoke<string[]>('portal_take_staged'),
+  historySendAgain: (id: string) => invoke<void>('portal_history_send_again', { id }),
+  clearHistory: () => invoke<void>('portal_clear_history'),
   fixFirewall: () => invoke<string>('portal_fix_firewall'),
   dismiss: (transferId: string) => invoke<void>('portal_dismiss', { transferId }),
   updateStatus: () => invoke<CoreUpdate | null>('portal_update_status'),
@@ -467,8 +493,6 @@ export const core = {
   shelfCopy: (id: string) => invoke<void>('portal_shelf_copy', { id }),
   shelfReveal: (id: string) => invoke<string | null>('portal_shelf_reveal', { id }),
   setShelfShare: (peer: string, on: boolean) => invoke<void>('portal_set_shelf_share', { peer, on }),
-  setPicture: (picture: Picture | null) => invoke<void>('portal_set_picture', { picture }),
-  shelfPutMarked: (count: number) => invoke<void>('portal_shelf_put_marked', { count }),
   shelfPutReceived: (id: number) => invoke<void>('portal_shelf_put_received', { id }),
   saveClipImage: (id: number, name: string) => invoke<string>('portal_save_clip_image', { id, name }),
   dismissClipNotice: () => invoke<void>('portal_dismiss_clip_notice'),

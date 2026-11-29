@@ -34,8 +34,8 @@ tracing-subscriber.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"
-objc2-foundation = { version = "=0.3.2", features = ["NSNotification", "NSOperation", "NSString", "block2"] }
-objc2-app-kit = { version = "=0.3.2", features = ["NSApplication"] }
+objc2-foundation = { version = "=0.3.2", features = ["NSNotification", "NSOperation", "NSString", "NSArray", "NSURL", "block2"] }
+objc2-app-kit = { version = "=0.3.2", features = ["NSApplication", "NSPasteboard", "NSResponder", "NSView", "NSWindow"] }
 block2 = "=0.6.2"
 
 [target.'cfg(windows)'.dependencies]
@@ -43,3 +43,4 @@ tauri-winrt-notification = "=0.8.1"
 
 [dev-dependencies]
 tauri = { version = "=2.12.2", features = ["tray-icon", "image-png", "test"] }
+tempfile.workspace = true

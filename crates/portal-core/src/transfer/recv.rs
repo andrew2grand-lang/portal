@@ -107,7 +107,7 @@ pub async fn run(ctx: RecvCtx) -> Result<Received, Failure> {
     result
 }
 
-/// Removes a transfer's staging folder, and `.seamdrop-incoming` if it's empty.
+/// Removes a transfer's staging folder, and `.ithmo-incoming` if it's empty.
 pub fn cleanup(staging: &Path) {
     let _ = std::fs::remove_dir_all(staging);
     if let Some(parent) = staging.parent() {
@@ -646,7 +646,7 @@ mod tests {
     #[test]
     fn a_failed_move_rolls_back_items_already_moved() {
         let root = tempfile::tempdir().unwrap();
-        let staging = root.path().join(".seamdrop-incoming/t1");
+        let staging = root.path().join(".ithmo-incoming/t1");
         let receive = root.path().join("Received");
         std::fs::create_dir_all(staging.join("Photos")).unwrap();
         std::fs::write(staging.join("Photos/a.jpg"), b"a").unwrap();

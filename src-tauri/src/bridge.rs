@@ -264,6 +264,20 @@ pub async fn portal_continue(bridge: State<'_, Bridge>, transfer_id: String) -> 
     Ok(())
 }
 
+/// Pause pressed on a transfer, on either side (Mission 07 §4.4.1).
+#[tauri::command]
+pub async fn portal_pause(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
+    bridge.core.pause(transfer_id_of(&transfer_id)?).await;
+    Ok(())
+}
+
+/// Resume pressed on a paused transfer, whoever paused it.
+#[tauri::command]
+pub async fn portal_resume(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
+    bridge.core.resume(transfer_id_of(&transfer_id)?).await;
+    Ok(())
+}
+
 fn transfer_id_of(id: &str) -> Result<u64, String> {
     transfer_id(id)
 }
@@ -301,6 +315,33 @@ pub async fn portal_fix_firewall(app: AppHandle, bridge: State<'_, Bridge>) -> R
 #[tauri::command]
 pub async fn portal_send_again(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
     bridge.core.send_again(transfer_id_of(&transfer_id)?).await
+}
+
+/// Files from "Send with Ithmo" or a Dock or menu-bar drop, waiting for the
+/// send list (Mission 07 §4.4.3); taken once.
+#[tauri::command]
+pub fn portal_take_staged() -> Vec<String> {
+    crate::send_with::take_staged()
+}
+
+/// History (Mission 07 §4.4.2): every kept entry, newest first.
+#[tauri::command]
+pub async fn portal_history(bridge: State<'_, Bridge>) -> Result<Vec<portal_core::events::HistoryView>, String> {
+    Ok(bridge.core.history().await)
+}
+
+/// Send again from History: the same items to the same computer, if they're
+/// all still where they were.
+#[tauri::command]
+pub async fn portal_history_send_again(bridge: State<'_, Bridge>, id: String) -> Result<(), String> {
+    bridge.core.history_send_again(&id).await
+}
+
+/// Settings → General → Clear history.
+#[tauri::command]
+pub async fn portal_clear_history(bridge: State<'_, Bridge>) -> Result<(), String> {
+    bridge.core.clear_history().await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -382,7 +423,7 @@ pub async fn portal_clip_sync_off(bridge: State<'_, Bridge>) -> Result<(), Strin
     Ok(())
 }
 
-/// Pause sync here for `minutes`, or (none) until SeamDrop restarts.
+/// Pause sync here for `minutes`, or (none) until Ithmo restarts.
 #[tauri::command]
 pub async fn portal_pause_clip_sync(bridge: State<'_, Bridge>, minutes: Option<u64>) -> Result<(), String> {
     bridge.core.pause_clip_sync(minutes.map(|m| std::time::Duration::from_secs(m * 60))).await;
@@ -501,7 +542,7 @@ fn utc_stamp(t: std::time::SystemTime) -> String {
     format!("{year:04}-{month:02}-{day:02} {:02}-{:02} UTC", rest / 3600, rest % 3600 / 60)
 }
 
-/// Saves the technical log as a file in Downloads ("SeamDrop technical log
+/// Saves the technical log as a file in Downloads ("Ithmo technical log
 /// 2026-11-15 19-31 UTC.txt") and returns its path, for Show in Finder.
 #[tauri::command]
 pub fn portal_save_technical_log(app: AppHandle) -> Result<String, String> {
@@ -521,17 +562,6 @@ pub async fn portal_clear_clips(bridge: State<'_, Bridge>) -> Result<(), String>
 }
 
 /// The Shelf (Mission 05 §3.2): Add to Shelf.
-/// Settings → This computer → Picture (Mission 05 §2.3): a photo the window
-/// already cropped and re-encoded as PNG, a colour and an icon, or None for
-/// the default. The core checks it before keeping or sending it.
-#[tauri::command]
-pub async fn portal_set_picture(
-    bridge: State<'_, Bridge>,
-    picture: Option<portal_core::picture::Picture>,
-) -> Result<(), String> {
-    bridge.core.set_picture(picture).await
-}
-
 #[tauri::command]
 pub async fn portal_shelf_add(
     bridge: State<'_, Bridge>,
@@ -581,12 +611,6 @@ pub async fn portal_shelf_reveal(bridge: State<'_, Bridge>, id: String) -> Resul
 pub async fn portal_set_shelf_share(bridge: State<'_, Bridge>, peer: String, on: bool) -> Result<(), String> {
     bridge.core.set_shelf_share(&device_id(&peer)?, on).await;
     Ok(())
-}
-
-/// Put on Shelf from a "marked private" notice (reads it now, if it's still there).
-#[tauri::command]
-pub async fn portal_shelf_put_marked(bridge: State<'_, Bridge>, count: u64) -> Result<(), String> {
-    bridge.core.shelf_put_marked(count).await
 }
 
 #[tauri::command]

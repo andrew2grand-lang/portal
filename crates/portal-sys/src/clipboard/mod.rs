@@ -73,7 +73,7 @@ pub enum Read {
     /// it, when the system says (a bundle id on macOS, an .exe name on
     /// Windows).
     Private { marker: String, source: Option<String> },
-    /// `ours`: SeamDrop put it there (it arrived from the other computer).
+    /// `ours`: Ithmo put it there (it arrived from the other computer).
     Contents { contents: Contents, ours: bool },
 }
 
@@ -103,8 +103,8 @@ pub const WINDOWS_OPT_OUT_FORMATS: &[&str] = &["CanIncludeInClipboardHistory", "
 pub const MAC_SOURCE_TYPE: &str = "org.nspasteboard.source";
 
 /// Our own marker on what we write.
-pub const MAC_OURS: &str = "com.seamdrop.desktop.received";
-pub const WINDOWS_OURS: &str = "SeamDropReceived";
+pub const MAC_OURS: &str = "com.ithmo.desktop.received";
+pub const WINDOWS_OURS: &str = "IthmoReceived";
 
 /// Goes up by one (or more) every time anything changes the clipboard.
 pub fn change_count() -> u64 {
@@ -161,7 +161,7 @@ pub fn write(contents: &Contents) -> std::io::Result<u64> {
 /// clipboard managers, clipboard history and cloud clipboard leave it alone
 /// (macOS: nspasteboard.org's concealed and transient types; Windows: the
 /// formats in Microsoft's "Cloud Clipboard and Clipboard History Formats").
-/// SeamDrop itself then reads it as private too, so it's never sent on.
+/// Ithmo itself then reads it as private too, so it's never sent on.
 pub fn write_private(contents: &Contents) -> std::io::Result<u64> {
     imp::write(contents, true)
 }

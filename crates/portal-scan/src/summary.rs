@@ -281,7 +281,7 @@ pub fn handoff(r: &Report) -> Option<String> {
     let target = r.target.name();
     let mut md = String::new();
     md.push_str(&format!("# Moving {} to {target}\n\n", r.project.name));
-    md.push_str(concat!("Written by ", env!("SEAMDROP_APP_NAME"), "'s scanner, which read the project and ran nothing. Everything below is what it found, not a promise that anything works.\n\n"));
+    md.push_str(concat!("Written by ", env!("ITHMO_APP_NAME"), "'s scanner, which read the project and ran nothing. Everything below is what it found, not a promise that anything works.\n\n"));
     md.push_str("## What this project is\n\n");
     md.push_str(&format!("- {}\n", r.tier.reason));
     let langs: Vec<String> = r

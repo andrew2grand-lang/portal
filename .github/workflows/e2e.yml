@@ -71,35 +71,32 @@ jobs:
           Write-Host "WebView2 $v"
           Invoke-WebRequest "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile edgedriver.zip
           Expand-Archive edgedriver.zip -DestinationPath edgedriver
-      - name: A picture to choose
-        shell: bash
-        run: node -e "require('fs').writeFileSync('e2e-photo.png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))"
       - name: Drive it (Windows)
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          APP=target/debug/SeamDrop.exe
+          APP=target/debug/Ithmo.exe
           ls -l "$APP"
           tauri-driver --native-driver "$PWD/edgedriver/msedgedriver.exe" &
           sleep 3
-          node e2e/smoke.mjs "$PWD/$APP" "$PWD/e2e-photo.png"
+          node e2e/smoke.mjs "$PWD/$APP"
       - name: Drive it (Linux)
         if: runner.os == 'Linux'
         run: |
-          APP=target/debug/SeamDrop
+          APP=target/debug/Ithmo
           ls -l "$APP"
-          xvfb-run -a bash -c "tauri-driver & sleep 3; node e2e/smoke.mjs '$PWD/$APP' '$PWD/e2e-photo.png'"
+          xvfb-run -a bash -c "tauri-driver & sleep 3; node e2e/smoke.mjs '$PWD/$APP'"
       # When Edge's driver can't reach the app: the app's own log, and whether
       # its WebView opens a debugging port when asked to
       - name: Why Windows couldn't drive it (on failure)
         if: failure() && runner.os == 'Windows'
         shell: pwsh
         run: |
-          Get-Process | Where-Object { $_.ProcessName -match 'SeamDrop|msedge' } | Format-Table ProcessName, Id
-          $log = "$env:LOCALAPPDATA\com.seamdrop.desktop\logs\seamdrop.log"
+          Get-Process | Where-Object { $_.ProcessName -match 'Ithmo|msedge' } | Format-Table ProcessName, Id
+          $log = "$env:LOCALAPPDATA\com.ithmo.desktop\logs\ithmo.log"
           if (Test-Path $log) { Get-Content $log -Tail 40 } else { "no app log at $log" }
           $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
-          $p = Start-Process -FilePath target\debug\SeamDrop.exe -PassThru
+          $p = Start-Process -FilePath target\debug\Ithmo.exe -PassThru
           Start-Sleep 15
           try { (Invoke-WebRequest http://127.0.0.1:9222/json/version -UseBasicParsing).Content } catch { "no DevTools on 9222: $_" }
           Get-ChildItem -Recurse "$env:LOCALAPPDATA" -Filter DevToolsActivePort -ErrorAction SilentlyContinue | Select-Object FullName

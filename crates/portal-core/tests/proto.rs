@@ -188,7 +188,7 @@ fn the_old_pairing_messages_are_not_understood_any_more() {
     ] {
         assert_eq!(serde_json::from_str::<Msg>(old).unwrap(), Msg::Unknown, "{old}");
     }
-    assert_eq!(proto::PROTOCOL_VERSION, 4, "Mission 05 speaks protocol 4");
+    assert_eq!(proto::PROTOCOL_VERSION, 5, "Mission 07 (Ithmo) speaks protocol 5");
 }
 
 #[test]
@@ -196,4 +196,17 @@ fn a_share_is_exactly_65_bytes() {
     assert!(serde_json::from_str::<Msg>(&format!(r#"{{"t":"pair_key","share":"{}"}}"#, "04".repeat(64))).is_err());
     assert!(serde_json::from_str::<Msg>(&format!(r#"{{"t":"pair_key","share":"{}"}}"#, "04".repeat(66))).is_err());
     assert!(serde_json::from_str::<Msg>(&format!(r#"{{"t":"pair_key","share":"{}"}}"#, "04".repeat(65))).is_ok());
+}
+
+/// Mission 07 §4.1: device pictures are gone. A picture message from an
+/// older build (or a newer one that brings them back) decodes as unknown and
+/// is dropped; it doesn't break the link.
+#[test]
+fn an_old_picture_message_is_ignored() {
+    for old in [
+        r#"{"t":"picture","picture":null}"#,
+        r#"{"t":"picture","picture":{"kind":"colour","colour":3,"icon":"laptop"}}"#,
+    ] {
+        assert_eq!(serde_json::from_str::<Msg>(old).unwrap(), Msg::Unknown, "{old}");
+    }
 }

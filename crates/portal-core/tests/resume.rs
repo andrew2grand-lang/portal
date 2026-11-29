@@ -67,7 +67,7 @@ fn names_in(dir: &Path) -> Vec<String> {
 
 /// After a transfer that finished: nothing left in the staging folder.
 async fn assert_no_staging(receive: &Path) {
-    let staging = receive.join(".seamdrop-incoming");
+    let staging = receive.join(".ithmo-incoming");
     for _ in 0..100 {
         if names_in(&staging).is_empty() {
             return;
@@ -79,9 +79,9 @@ async fn assert_no_staging(receive: &Path) {
 
 /// Nothing partial in the receive folder (cleanup may lag a moment).
 async fn assert_clean(receive: &Path) {
-    let staging = receive.join(".seamdrop-incoming");
+    let staging = receive.join(".ithmo-incoming");
     for _ in 0..100 {
-        if names_in(receive).iter().all(|n| n == ".seamdrop-incoming") && names_in(&staging).is_empty() {
+        if names_in(receive).iter().all(|n| n == ".ithmo-incoming") && names_in(&staging).is_empty() {
             return;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -418,7 +418,7 @@ async fn a_partial_file_changed_on_disk_while_paused_starts_again() {
     let (name, port) = (pc.name.clone(), pc.port);
     pc.core.shutdown_for(portal_core::transfer::journal::Stopped::Update).await;
 
-    let staging = pc.received().join(".seamdrop-incoming");
+    let staging = pc.received().join(".ithmo-incoming");
     let tid = names_in(&staging).pop().expect("a partial transfer is kept");
     let partial = staging.join(tid).join("big.bin");
     let mut bytes = std::fs::read(&partial).unwrap();
@@ -517,17 +517,4 @@ async fn a_paused_transfer_expires() {
     .await;
     let sent = mac.wait_for("sender told", |s| phase(s) == Some(TransferPhase::Failed)).await;
     assert!(failure(&sent).contains("Send it again"), "{}", failure(&sent));
-}
-
-/// Builds before the rename kept partial files in `.portal-incoming`; they
-/// can't be resumed, so they're removed.
-#[tokio::test]
-async fn partial_files_from_before_the_rename_are_removed() {
-    let dir = tempfile::tempdir().unwrap();
-    let old = dir.path().join("Received/.portal-incoming/00000000000000ab");
-    std::fs::create_dir_all(&old).unwrap();
-    std::fs::write(old.join("half.bin"), b"half").unwrap();
-    let mut node = start_in("Desk PC", dir, |_| {}).await;
-    node.wait_for("started", |_| true).await;
-    assert!(!node.received().join(".portal-incoming").exists());
 }

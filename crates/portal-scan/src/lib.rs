@@ -1,4 +1,4 @@
-//! SeamDrop's project scanner: reads a project folder, never runs it, and
+//! Ithmo's project scanner: reads a project folder, never runs it, and
 //! writes an honest report of what blocks it on the other OS.
 //!
 //! Never executed: the project's code, scripts, notebooks or package managers.
@@ -6,7 +6,7 @@
 //! only PyPI's JSON API.
 
 /// The product name, from `productName` in `src-tauri/tauri.conf.json` (see `build.rs`).
-pub const APP_NAME: &str = env!("SEAMDROP_APP_NAME");
+pub const APP_NAME: &str = env!("ITHMO_APP_NAME");
 
 pub mod online;
 pub mod parse;

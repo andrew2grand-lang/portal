@@ -17,9 +17,9 @@ import { names } from '../engine/words'
 import { targets } from '../engine/views'
 import { hostSide } from '../platform'
 import { feedbackMail } from '../links'
-import { core, EVENT, UPDATE_EVENT } from './bridge'
+import { core, EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreEvent, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
-import { appendLog, buildWorld, defaultUi } from './buildWorld'
+import { appendLog, buildWorld, defaultUi, historyEntry } from './buildWorld'
 import type { CoreUi, LogRun } from './buildWorld'
 import { moment, startClock } from './moment'
 import type { Shown } from './moment'
@@ -29,6 +29,7 @@ const MAX_LOG = 300
 /** What the window says when an action fails: short, plain, what to do */
 const SETTING = 'Couldn’t save that setting. Try again.'
 const failWords: Partial<Record<Action['type'], string>> = {
+  clearHistory: 'Couldn’t clear the history. Try again.',
   saveSettings: SETTING,
   setTarget: SETTING,
   setAppearance: SETTING,
@@ -37,7 +38,6 @@ const failWords: Partial<Record<Action['type'], string>> = {
   setConnected: SETTING,
   renamePeer: 'Couldn’t rename that computer. Try again.',
   removePeer: 'Couldn’t remove that computer. Try again.',
-  setPicture: 'Couldn’t save that picture. Try again.',
   setShortcut: SETTING,
   setClipTo: SETTING,
   setClipSync: SETTING,
@@ -191,7 +191,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     const unlistenUpdate = listen<CoreUpdate>(UPDATE_EVENT, ({ payload }) => alive && patchUi({ update: payload }))
     core.updateStatus().then((u) => alive && u && patchUi({ update: u }), (e) => fail('Couldn’t read the update state.', 'updateStatus', e))
     core.shortcut().then((k) => alive && patchUi({ shortcut: k }), (e) => fail('Couldn’t read the clipboard shortcut.', 'shortcut', e))
-    core.snapshot().then((s) => alive && accept(s), (e) => fail('SeamDrop couldn’t start properly. Quit and open it again.', 'snapshot', e))
+    core.snapshot().then((s) => alive && accept(s), (e) => fail('Ithmo couldn’t start properly. Quit and open it again.', 'snapshot', e))
     core.logs().then(
       (history) => alive && setLogs((cur) => [...history.reduce((runs: LogRun[], l) => appendLog(runs, l, MAX_LOG), []), ...cur].slice(-MAX_LOG)),
       (e) => fail('Couldn’t read what happened so far.', 'logs', e),
@@ -341,6 +341,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
         case 'openPanel':
           patchUi({ panel: a.panel, helpTopic: a.topic, connect: { busy: false } })
+          // History: its whole list, from the core (Send shows the newest few)
+          if (a.panel === 'history') core.history().then((list) => patchUi({ history: list.map(historyEntry) }), report)
           // Pair another computer: look again, so every computer nearby shows (Mission 05 §1.8)
           if (a.panel === 'add') void core.retry().catch(report)
           return
@@ -558,17 +560,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             window.setTimeout(() => setUi((u) => (u.revealed?.id === a.id ? { ...u, revealed: undefined } : u)), 6000)
           }, report)
           return
-        case 'setPicture':
-          void core.setPicture(a.picture).catch(report)
-          return
         case 'setShelfShare':
           void core.setShelfShare(a.id, a.on).catch(report)
-          return
-        case 'shelfPutMarked':
-          core.shelfPutMarked(a.count).then(
-            () => sayClip(true, 'Kept on the Shelf, private.'),
-            (e) => sayClip(false, String(e)),
-          )
           return
         case 'shelfPutReceived': {
           const priv = latest.current.clipboard?.items.some((c) => c.id === a.id && c.private)
@@ -648,6 +641,24 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         case 'cancel':
           void core.cancel(a.id).catch(report)
           return
+        case 'historySendAgain':
+          core.historySendAgain(a.id).then(
+            () => patchUi({ panel: null }),
+            (e: unknown) => patchUi({ sendErrors: [String(e)] }),
+          )
+          return
+        case 'chooseTargetShown':
+          patchUi({ chooseAt: undefined })
+          return
+        case 'clearHistory':
+          core.clearHistory().then(() => patchUi({ history: [] }), report)
+          return
+        case 'pause':
+          void core.pause(a.id).catch(report)
+          return
+        case 'resume':
+          void core.resume(a.id).catch(report)
+          return
         case 'continue':
           void core.continueTransfer(a.id).catch(report)
           return
@@ -671,6 +682,25 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     },
     [patchUi, sendPaths, queuePaths, sayClip, fail],
   )
+
+  // "Send with Ithmo" (Finder's Services, Explorer's context menu) and drops
+  // on the Dock icon: the shell stages paths and says so; they join the send
+  // list for the current target, and with a choice of where, the chooser
+  // opens (Mission 07 §4.4.3). Nothing is sent until Send is pressed.
+  useEffect(() => {
+    // Taken paths are handed over once: always used, even if this effect
+    // has been torn down meanwhile (React runs it twice in development)
+    const take = () =>
+      core.takeStaged().then((paths) => {
+        if (!paths.length) return
+        // The device panel opens the chooser if there's a choice of where
+        patchUi({ panel: null, chooseAt: Date.now() })
+        queuePaths(paths)
+      }, (e: unknown) => fail('Couldn’t pick up the files to send. Try again.', 'takeStaged', e))
+    const off = listen(STAGED_EVENT, () => void take())
+    void take()
+    return () => void off.then((f) => f())
+  }, [patchUi, queuePaths, fail])
 
   // Native drag and drop: hover state for the drop zone; dropped paths join the send list
   useEffect(() => {

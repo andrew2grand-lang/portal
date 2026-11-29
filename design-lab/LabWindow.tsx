@@ -28,7 +28,7 @@ interface LabWindowProps {
   children: ReactNode
 }
 
-/** One SeamDrop window as the app draws it (after Mission 02's fix: no role
+/** One Ithmo window as the app draws it (after Mission 02's fix: no role
     keys), with the Project tab selected and a lab screen on the stage. */
 export function LabWindow({ side, viewKey, glow = 'off', arrival = null, settingsOpen, onMode, children }: LabWindowProps) {
   const lab = useLab()

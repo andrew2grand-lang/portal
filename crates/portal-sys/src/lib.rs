@@ -1,4 +1,4 @@
-//! Small, safe wrappers over the OS APIs SeamDrop needs.
+//! Small, safe wrappers over the OS APIs Ithmo needs.
 //!
 //! Everything here is plain Rust or FFI with no C build step, so the Windows
 //! code can be type-checked from a Mac with
@@ -10,6 +10,7 @@ pub mod fs;
 pub mod host;
 pub mod power;
 pub mod secret;
+pub mod taskbar;
 
 #[cfg(windows)]
 pub mod windows;

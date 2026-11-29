@@ -66,14 +66,14 @@ async fn a_new_numbered_folder_for_each_delivery_keeps_sent_folders_whole() {
     send_old_folder(&mac, &mut pc, "Site photos").await;
     pc.dismiss().await;
     send_old_folder(&mac, &mut pc, "Invoices").await;
-    let first = pc.received().join("SeamDrop 001 – from MacBook Pro");
-    let second = pc.received().join("SeamDrop 002 – from MacBook Pro");
+    let first = pc.received().join("Ithmo 001 – from MacBook Pro");
+    let second = pc.received().join("Ithmo 002 – from MacBook Pro");
     assert!(first.join("Site photos/plan.pdf").is_file(), "the sent folder keeps its own name inside");
     assert!(second.join("Invoices/plan.pdf").is_file());
 }
 
 #[tokio::test]
-async fn in_a_seamdrop_folder_with_one_per_device() {
+async fn in_a_ithmo_folder_with_one_per_device() {
     let (mac, mut pc) = pair_always().await;
     pc.core
         .update_settings(SettingsPatch {
@@ -103,7 +103,7 @@ fn new_installs_go_straight_into_downloads() {
 
 #[test]
 fn the_update_moves_received_files_over_as_the_spec_says() {
-    // The old default (Downloads/SeamDrop): straight into Downloads, said once.
+    // The old default (Downloads/Ithmo): straight into Downloads, said once.
     let dir = tempfile::tempdir().unwrap();
     settings_json(dir.path(), serde_json::json!({ "device_name": "Desk PC", "receive_dir": default_receive_dir() }));
     let s = Store::open(dir.path()).unwrap().settings().clone();
@@ -121,7 +121,7 @@ fn the_update_moves_received_files_over_as_the_spec_says() {
     assert_eq!((s.receive_mode, s.receive_dir.clone()), (Some(ReceiveMode::Loose), chosen));
     assert_eq!(s.receive_note, None);
 
-    // "A folder for each device" was on: the SeamDrop folder, one per device.
+    // "A folder for each device" was on: the Ithmo folder, one per device.
     let dir = tempfile::tempdir().unwrap();
     settings_json(
         dir.path(),

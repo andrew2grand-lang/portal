@@ -63,21 +63,16 @@ async fn text_sent_from_one_computer_is_ready_to_paste_on_the_other() {
     let got = arrives(&pc_clip, holds(&text("meeting notes"))).await;
     assert!(matches!(got, Read::Contents { ours: true, .. }), "marked as arrived, so it isn't sent back");
 
-    // The notice, the history, and a log that never quotes it.
+    // The history, a log that never quotes it, and (Mission 07 §4.6: ready
+    // to paste is expected) no notification.
     let s = pc.wait_for("history", |s| !s.clips.is_empty()).await;
     assert_eq!(s.clips[0].from, "MacBook Pro");
     assert_eq!(s.clips[0].summary, "text, 13 bytes");
-    let (mut notice, mut pc_logs) = (None, pc.drain_logs_keeping(|ev| matches!(ev, Event::Notice(_))));
-    for ev in pc_logs.1.drain(..) {
-        if let Event::Notice(n) = ev
-            && n.kind == NoticeKind::Clipboard
-        {
-            notice = Some(n);
-        }
-    }
-    let notice = notice.expect("a notice");
-    assert_eq!(notice.title, "Clipboard from MacBook Pro");
-    assert_eq!(notice.body, "“meeting notes” — ready to paste.");
+    let mut pc_logs = pc.drain_logs_keeping(|ev| matches!(ev, Event::Notice(_)));
+    assert!(
+        !pc_logs.1.iter().any(|ev| matches!(ev, Event::Notice(n) if n.kind == NoticeKind::Clipboard)),
+        "no notice for a copy that arrived"
+    );
     for logs in [mac.drain_logs(), std::mem::take(&mut pc_logs.0)] {
         assert!(logs.iter().any(|l| l.starts_with("clipboard") && l.contains("text, 13 bytes")), "{logs:#?}");
         assert!(!logs.iter().any(|l| l.contains("meeting")), "no contents in the log: {logs:#?}");
@@ -372,8 +367,8 @@ async fn the_technical_log_copied_here_stays_here() {
     pc.wait_for("both on", |s| s.me.clipboard_sync).await;
     tokio::time::sleep(Duration::from_millis(1000)).await;
 
-    mac.core.copy_text("SeamDrop technical log".into()).await.unwrap();
-    assert!(holds(&text("SeamDrop technical log"))(&mac_clip.current()));
+    mac.core.copy_text("Ithmo technical log".into()).await.unwrap();
+    assert!(holds(&text("Ithmo technical log"))(&mac_clip.current()));
     tokio::time::sleep(Duration::from_millis(2000)).await;
     assert_eq!(pc_clip.current(), Read::Empty, "the log isn't synced");
 
@@ -479,37 +474,23 @@ async fn a_copy_held_by_another_app_for_a_moment_still_syncs() {
     panic!("a copy that couldn't be read was never mentioned");
 }
 
-/// Mission 05 §3.1: a copy an app marked private isn't synced, and says so
-/// once (not on every tick); Put on Shelf reads it only on the click, and
-/// only if the clipboard still holds that copy.
+/// A copy an app marked private is never synced. Mission 07 §4.1 changed
+/// how it's said: no notice in the window any more (it's expected; Help
+/// explains it), one line in Details, once per copy (not on every tick).
 #[tokio::test]
-async fn a_private_copy_is_said_once_and_can_be_put_on_the_shelf_while_it_is_still_there() {
+async fn a_private_copy_is_never_synced_and_raises_no_notice() {
     let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
     mac.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
     pc.wait_for("asked", asks).await;
     pc.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
     mac.wait_for("both on", |s| s.me.clipboard_sync).await;
     tokio::time::sleep(Duration::from_millis(800)).await;
+    mac.drain_logs();
 
     mac_clip.copy_private_text("hunter2-from-1password");
-    let s = mac.wait_for("said", |s| s.clip_notice.is_some()).await;
-    let n = s.clip_notice.clone().unwrap();
-    assert_eq!(n.kind, portal_core::events::ClipNoticeKind::Private);
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    assert_eq!(mac.core.snapshot().await.unwrap().clip_notice.unwrap().id, n.id, "said once per copy");
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(mac.core.snapshot().await.unwrap().clip_notice.is_none(), "no notice for expected behaviour");
     assert_eq!(pc_clip.current(), Read::Empty, "not synced");
-
-    // Still the same copy: Put on Shelf keeps it, private.
-    mac.core.shelf_put_marked(n.count).await.unwrap();
-    let s = mac.wait_for("on the shelf", |s| s.shelf.iter().any(|i| i.private)).await;
-    let id = s.shelf.iter().find(|i| i.private).unwrap().id.clone();
-    assert_eq!(mac.core.shelf_reveal(&id).await.as_deref(), Some("hunter2-from-1password"));
-
-    // Another copy since: it's gone, and nothing is read.
-    mac_clip.copy_private_text("second secret");
-    let s = mac.wait_for("said again", |s| s.clip_notice.as_ref().is_some_and(|x| x.id != n.id)).await;
-    let n2 = s.clip_notice.clone().unwrap();
-    mac_clip.copy(text("something else entirely"));
-    let err = mac.core.shelf_put_marked(n2.count).await.unwrap_err();
-    assert_eq!(err, "That copy is gone; copy it again.");
+    let said = mac.drain_logs().iter().filter(|l| l.contains("private")).count();
+    assert_eq!(said, 1, "one line in Details, once per copy");
 }

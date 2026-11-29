@@ -344,7 +344,7 @@ impl Node {
     }
 }
 
-/// The folder a way of receiving starts with: Downloads, or Downloads/SeamDrop.
+/// The folder a way of receiving starts with: Downloads, or Downloads/Ithmo.
 fn default_dir(m: crate::store::ReceiveMode) -> std::path::PathBuf {
     match m {
         crate::store::ReceiveMode::AppFolder => crate::store::default_receive_dir(),

@@ -1,6 +1,6 @@
 //! Prints what's on the clipboard by name only, as one JSON line: every
 //! format (Windows) or type (macOS), the two "Can…" DWORDs on Windows, the
-//! app that put it there, and what SeamDrop would make of it ("private" with
+//! app that put it there, and what Ithmo would make of it ("private" with
 //! the marker, "files", "contents" or "empty"). Never the content.
 //!
 //!   cargo run -p portal-sys --example clip_formats
@@ -22,7 +22,7 @@ fn main() {
     let source =
         f.source.map_or("null".to_owned(), |s| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")));
     println!(
-        "{{\"formats\":[{}],\"canIncludeInClipboardHistory\":{},\"canUploadToCloudClipboard\":{},\"source\":{},\"seamdrop\":\"{}\"}}",
+        "{{\"formats\":[{}],\"canIncludeInClipboardHistory\":{},\"canUploadToCloudClipboard\":{},\"source\":{},\"ithmo\":\"{}\"}}",
         names.join(","),
         opt(f.can_include_in_history),
         opt(f.can_upload_to_cloud),

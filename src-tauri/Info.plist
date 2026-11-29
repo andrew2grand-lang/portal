@@ -3,10 +3,49 @@
 <plist version="1.0">
 <dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>SeamDrop finds your other computer on this network and sends files to it directly. Nothing leaves your network.</string>
+  <string>Ithmo finds your other computer on this network and sends files to it directly. Nothing leaves your network.</string>
   <key>NSBonjourServices</key>
   <array>
-    <string>_seamdrop._tcp</string>
+    <string>_ithmo._tcp</string>
+  </array>
+  <!-- Mission 07 §4.4.3: Finder → Quick Actions / Services → Send with Ithmo,
+       for files and folders (handled by macos::register_services) -->
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <key>NSMenuItem</key>
+      <dict>
+        <key>default</key>
+        <string>Send with Ithmo</string>
+      </dict>
+      <key>NSMessage</key>
+      <string>sendWithIthmo</string>
+      <key>NSPortName</key>
+      <string>Ithmo</string>
+      <key>NSRequiredContext</key>
+      <dict/>
+      <key>NSSendFileTypes</key>
+      <array>
+        <string>public.item</string>
+      </array>
+    </dict>
+  </array>
+  <!-- Files dropped on the Dock icon (and Open With → Ithmo) are staged to
+       send; Alternate: Ithmo is never anything's default app -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Files and folders to send</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.item</string>
+      </array>
+    </dict>
   </array>
 </dict>
 </plist>

@@ -37,11 +37,12 @@ export function syncStatus(paired: Peer[], paused: boolean, until?: number): str
   if (!on.length) return paired.some((p) => p.clip?.mine) ? 'Sync waits for the other computer to agree.' : 'Automatic sync is off.'
   if (paused) {
     const t = until ? new Date(until) : undefined
-    return t ? `Sync paused until ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}.` : 'Sync paused until SeamDrop restarts.'
+    return t ? `Sync paused until ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}.` : 'Sync paused until Ithmo restarts.'
   }
   const away = on.filter((p) => p.status !== 'connected')
   const here = on.filter((p) => p.status === 'connected')
-  if (!here.length) return `${listNames(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} reachable; sync waits.`
+  // Away: the dot is grey; nothing more to say (Mission 07 §4.6)
+  if (!here.length) return `On with ${listNames(away.map((p) => p.name))}.`
   return `Syncing with ${listNames(here.map((p) => p.name))}.`
 }
 
@@ -57,8 +58,6 @@ export function syncWord(c: PeerClip | undefined, peer: string, paused: boolean)
 /** A copy that wasn't synced, in one sentence (Mission 05 §3.1) */
 export function noticeWords(kind: ClipNotice['kind']): { text: string } {
   switch (kind) {
-    case 'private':
-      return { text: 'Not synced: the app you copied from marked it private.' }
     case 'tooBig':
       return { text: 'Too big for the clipboard.' }
     case 'unreadable':

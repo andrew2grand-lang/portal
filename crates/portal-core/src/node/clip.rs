@@ -73,7 +73,7 @@ pub(super) struct Theirs {
 pub(super) enum Pause {
     /// Until this time (and unix ms, for the UI).
     Until(Instant, u64),
-    /// Until SeamDrop restarts.
+    /// Until Ithmo restarts.
     Restart,
 }
 
@@ -235,15 +235,8 @@ impl Node {
                         Some(s) => format!("{marker}, from {s}"),
                         None => marker.clone(),
                     };
+                    // Expected behaviour: a line in Details, no notice (Mission 07 §4.1)
                     self.say("clipboard", clip::private_words(source.as_deref()), Some(detail), tone);
-                    if let Some(c) = count {
-                        self.not_synced(
-                            crate::events::ClipNoticeKind::Private,
-                            c,
-                            "Not synced",
-                            "The app you copied from marked it private. Put it on the Shelf to keep it.",
-                        );
-                    }
                 }
                 return answer(who, Err(clip::PRIVATE_SAID.into()));
             }
@@ -512,7 +505,8 @@ impl Node {
         from: String,
         from_id: Option<DeviceId>,
         contents: Contents,
-        auto: bool,
+        // Sent by automatic sync (it used to decide whether to notify)
+        _auto: bool,
         pasted: bool,
         private: bool,
     ) {
@@ -524,11 +518,7 @@ impl Node {
         let where_ = if pasted { "ready to paste" } else { "on the Shelf" };
         let what = if private { "Private text" } else { "Clipboard" };
         self.say("clipboard", format!("{what} from {from}, {where_}"), Some(summary.clone()), None);
-        if !auto {
-            let body =
-                if pasted { format!("{preview} — ready to paste.") } else { format!("{preview} — on the Shelf.") };
-            self.notice(NoticeKind::Clipboard, format!("Clipboard from {from}"), body);
-        }
+        // Ready to paste is expected: a line in Details, no notice (Mission 07 §4.6)
         self.clip.next_id += 1;
         let thumb = if private { None } else { contents.png.as_deref().and_then(clip::thumbnail) };
         let entry = Entry {
@@ -556,24 +546,6 @@ impl Node {
             }
         }
         self.dirty = true;
-    }
-
-    /// Put on Shelf from a private-copy notice (Mission 05 §3.1, amending
-    /// decision 146): the marked copy is read only now, on the click, and
-    /// only if the clipboard still holds the copy the notice was about.
-    pub(super) fn shelf_put_marked(&mut self, count: u64) -> Result<(), String> {
-        const GONE: &str = "That copy is gone; copy it again.";
-        if self.cfg.clipboard.change_count() != count {
-            return Err(GONE.into());
-        }
-        let Some((text, at)) = self.cfg.clipboard.read_marked_text() else { return Err(GONE.into()) };
-        if at != count || text.trim().is_empty() {
-            return Err(GONE.into());
-        }
-        self.shelf_add(String::new(), text, true)?;
-        self.clip.notice = None;
-        self.dirty = true;
-        Ok(())
     }
 
     /// Put on Shelf from Recently received (text only).
@@ -804,7 +776,7 @@ impl Node {
         self.dirty = true;
     }
 
-    /// Pause here: `None` until SeamDrop restarts.
+    /// Pause here: `None` until Ithmo restarts.
     pub(super) fn pause_clip_sync(&mut self, wait: Option<Duration>) {
         self.clip.pause = Some(match wait {
             Some(d) => Pause::Until(Instant::now() + d, now_ms() + d.as_millis() as u64),
@@ -850,11 +822,6 @@ impl Node {
                     self.say("error", "Couldn’t save the settings", Some(e.to_string()), Some(Tone::Err));
                 }
                 self.say("clipboard", format!("Clipboard sync with {name} is off: turned off on {name}"), None, None);
-                self.notice(
-                    NoticeKind::ClipboardSync,
-                    "Clipboard sync is off".into(),
-                    format!("Turned off on {name}. Copies stay on each computer."),
-                );
             } else if was {
                 self.say("clipboard", format!("Clipboard sync is off on {name}"), None, Some(Tone::Dim));
             }
@@ -876,11 +843,6 @@ impl Node {
                 None,
                 None,
             );
-            self.notice(
-                NoticeKind::ClipboardSync,
-                format!("{name} asks to sync the clipboard"),
-                format!("Copies would go between {name} and this computer by themselves. It stays off unless you turn it on."),
-            );
         }
     }
 
@@ -898,7 +860,7 @@ impl Node {
         Some(ClipPeerView { mine: p.clip_sync, theirs: t.on, asks: t.asks && !p.clip_sync, to: p.clip_to })
     }
 
-    /// When the pause ends (unix ms), or 0 for "until SeamDrop restarts".
+    /// When the pause ends (unix ms), or 0 for "until Ithmo restarts".
     pub(super) fn clip_pause_view(&self) -> Option<u64> {
         match self.clip.pause {
             Some(Pause::Until(until, ms)) if Instant::now() < until => Some(ms),

@@ -1,4 +1,4 @@
-// Publishes a release to the public repo andrew2grand-lang/seamdrop-releases:
+// Publishes a release to the public repo andrew2grand-lang/ithmo-releases:
 // the installers, the signed update packages, and latest.json (what the app
 // checks). Used by CI (release.yml, with RELEASES_TOKEN) and, until that token
 // exists, from a Mac with the GitHub CLI logged in (docs/RELEASING.md):
@@ -18,7 +18,7 @@ import { copyFileSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const REPO = 'andrew2grand-lang/seamdrop-releases'
+const REPO = 'andrew2grand-lang/ithmo-releases'
 const args = process.argv.slice(2)
 const tag = args.find((a) => /^v\d+\.\d+\.\d+(-beta\.\d+)?$/.test(a))
 const dirArg = args.includes('--dir') ? args[args.indexOf('--dir') + 1] : null
@@ -47,7 +47,7 @@ if (!dir) {
   if (found.status !== 'completed' || found.conclusion !== 'success') {
     throw new Error(`The release run for ${tag} is ${found.status} (${found.conclusion ?? 'running'}). Wait for it to pass.`)
   }
-  dir = mkdtempSync(join(tmpdir(), 'seamdrop-release-'))
+  dir = mkdtempSync(join(tmpdir(), 'ithmo-release-'))
   run('gh', ['run', 'download', String(found.databaseId), '--dir', dir], { stdio: 'inherit' })
 }
 
@@ -63,28 +63,28 @@ const pick = (re, what) => {
   if (!hit) throw new Error(`Missing ${what} in ${dir}`)
   return hit
 }
-const dmg = pick(/SeamDrop_[\w.-]+_universal\.dmg$/, 'the Mac disk image')
-const macUpdate = pick(/SeamDrop\.app\.tar\.gz$/, 'the Mac update package')
-const macSig = pick(/SeamDrop\.app\.tar\.gz\.sig$/, 'the Mac update signature')
-const exe = pick(/SeamDrop_[\w.-]+_x64-setup\.exe$/, 'the Windows installer')
-const exeSig = pick(/SeamDrop_[\w.-]+_x64-setup\.exe\.sig$/, 'the Windows installer signature')
+const dmg = pick(/Ithmo_[\w.-]+_universal\.dmg$/, 'the Mac disk image')
+const macUpdate = pick(/Ithmo\.app\.tar\.gz$/, 'the Mac update package')
+const macSig = pick(/Ithmo\.app\.tar\.gz\.sig$/, 'the Mac update signature')
+const exe = pick(/Ithmo_[\w.-]+_x64-setup\.exe$/, 'the Windows installer')
+const exeSig = pick(/Ithmo_[\w.-]+_x64-setup\.exe\.sig$/, 'the Windows installer signature')
 for (const f of [dmg, exe]) {
   if (!f.includes(`_${version}_`)) throw new Error(`${f} isn't version ${version}`)
 }
 
 // 2. Names on the release page, and latest.json pointing at them.
-const out = mkdtempSync(join(tmpdir(), 'seamdrop-publish-'))
+const out = mkdtempSync(join(tmpdir(), 'ithmo-publish-'))
 const assets = {
-  [`SeamDrop_${version}_universal.dmg`]: dmg,
-  [`SeamDrop_${version}_universal.app.tar.gz`]: macUpdate,
-  [`SeamDrop_${version}_universal.app.tar.gz.sig`]: macSig,
-  [`SeamDrop_${version}_x64-setup.exe`]: exe,
-  [`SeamDrop_${version}_x64-setup.exe.sig`]: exeSig,
+  [`Ithmo_${version}_universal.dmg`]: dmg,
+  [`Ithmo_${version}_universal.app.tar.gz`]: macUpdate,
+  [`Ithmo_${version}_universal.app.tar.gz.sig`]: macSig,
+  [`Ithmo_${version}_x64-setup.exe`]: exe,
+  [`Ithmo_${version}_x64-setup.exe.sig`]: exeSig,
 }
 for (const [name, from] of Object.entries(assets)) copyFileSync(from, join(out, name))
 const url = (name) => `https://github.com/${REPO}/releases/download/${tag}/${name}`
-const mac = { signature: readFileSync(macSig, 'utf8').trim(), url: url(`SeamDrop_${version}_universal.app.tar.gz`) }
-const win = { signature: readFileSync(exeSig, 'utf8').trim(), url: url(`SeamDrop_${version}_x64-setup.exe`) }
+const mac = { signature: readFileSync(macSig, 'utf8').trim(), url: url(`Ithmo_${version}_universal.app.tar.gz`) }
+const win = { signature: readFileSync(exeSig, 'utf8').trim(), url: url(`Ithmo_${version}_x64-setup.exe`) }
 const latest = {
   version,
   notes: plain,
@@ -117,13 +117,13 @@ const keyPrint = createHash('sha256').update(pubkey).digest('hex').slice(0, 32)
 const howToCheck = [
   '## Check your download',
   '',
-  'On a Mac: `shasum -a 256 SeamDrop_*.dmg`. On Windows (PowerShell): `Get-FileHash .\\SeamDrop_*.exe`. The result should match:',
+  'On a Mac: `shasum -a 256 Ithmo_*.dmg`. On Windows (PowerShell): `Get-FileHash .\\Ithmo_*.exe`. The result should match:',
   '',
   '```',
   sums,
   '```',
   '',
-  `Updates are checked against the SeamDrop update key, fingerprint \`${keyPrint}\` (SHA-256 of the public key in the app).`,
+  `Updates are checked against the Ithmo update key, fingerprint \`${keyPrint}\` (SHA-256 of the public key in the app).`,
 ].join('\n')
 writeFileSync(join(out, 'notes.md'), notes + '\n\n' + howToCheck + '\n')
 console.log(`Prepared ${tag} in ${out}:`)
@@ -142,7 +142,7 @@ const feedNow = (url) => {
 const stableBefore = beta ? feedNow(STABLE_FEED) : null
 const files = [...Object.keys(assets), feedName, 'SHA256SUMS.txt'].map((n) => join(out, n))
 const kind = beta ? ['--prerelease', '--latest=false'] : ['--latest']
-run('gh', ['release', 'create', tag, ...files, '--repo', REPO, '--title', `SeamDrop ${version}`, '--notes-file', join(out, 'notes.md'), ...kind], {
+run('gh', ['release', 'create', tag, ...files, '--repo', REPO, '--title', `Ithmo ${version}`, '--notes-file', join(out, 'notes.md'), ...kind], {
   stdio: 'inherit',
 })
 
