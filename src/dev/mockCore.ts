@@ -23,13 +23,15 @@ function mainPeer(over: Partial<CorePeer>, os: Os): CorePeer {
     link: 'wifi',
     addr: peerIsMac ? '192.168.1.24:47920' : '192.168.1.31:47920',
     via: 'mdns',
-    incoming: 'ask',
+    // A pairing's defaults since Mission 07: Always accept, the Shelf shared
+    incoming: 'always',
     accepts: null,
     incompatible: null,
     revoked: false,
     disconnected: false,
     reach: null,
     clip: null,
+    shelf: { mine: true, theirs: true, answered: true },
     ...over,
   }
 }
@@ -619,7 +621,7 @@ export function installMockCore(scenario: string, os: Os) {
     const at = Date.now()
     snap = {
       ...snap,
-      peers: snap.peers.map((p, i) => (p.paired ? { ...p, shelf: { mine: i === 0, theirs: i === 0, answered: i === 0 } } : p)),
+      peers: snap.peers.map((p) => (p.paired ? { ...p, shelf: { mine: true, theirs: true, answered: true } } : p)),
       shelf: [
         { id: 'a'.repeat(32), name: 'Vercel key', preview: null, private: true, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 60_000 },
         { id: 'b'.repeat(32), name: 'Office address', preview: '14 Rue de la Paix, 75002 Paris', private: false, fromId: other?.id ?? snap.me.id, fromName: other?.name ?? snap.me.name, mine: !other, atMs: at - 3_600_000 },

@@ -58,3 +58,26 @@
 .note[data-error] {
   color: var(--text-danger);
 }
+
+/* An icon inside the field (Help's search) */
+.box {
+  position: relative;
+  display: flex;
+}
+.icon {
+  position: absolute;
+  top: 50%;
+  left: 13px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  translate: 0 -50%;
+  pointer-events: none;
+}
+.icon svg {
+  width: 16px;
+  height: 16px;
+}
+.input[data-icon] {
+  padding-left: 38px;
+}

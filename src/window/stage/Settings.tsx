@@ -126,7 +126,11 @@ function General() {
         <Switch checked={st.openAtLogin} onChange={(value) => dispatch({ type: 'setOpenAtLogin', value })}>
           Open at login
         </Switch>
-        <Switch checked={st.skipJunk} onChange={(skipJunk) => dispatch({ type: 'saveSettings', patch: { skipJunk } })}>
+        <Switch
+          checked={st.skipJunk}
+          onChange={(skipJunk) => dispatch({ type: 'saveSettings', patch: { skipJunk } })}
+          sub="Like .DS_Store and Thumbs.db; never your own files."
+        >
           Skip system files
         </Switch>
         <Switch checked={st.keepDates} onChange={(keepDates) => dispatch({ type: 'saveSettings', patch: { keepDates } })}>
@@ -308,9 +312,10 @@ function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
             { label: 'Rename…', onSelect: () => setMode('rename') },
             {
               label: disconnected ? 'Connect' : 'Disconnect',
+              note: disconnected ? undefined : 'Stays paired; Connect brings it back',
               onSelect: () => dispatch({ type: 'setConnected', id: device.id, value: disconnected }),
             },
-            { label: 'Remove…', onSelect: () => setMode('remove') },
+            { label: 'Remove…', note: 'Unpair; you’d pair again with a code', onSelect: () => setMode('remove') },
           ]}
         />
       </div>
@@ -369,7 +374,7 @@ function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
 
 /** ⋯: a small keycap that opens a short menu under it. Esc or a click
     outside closes it; arrow keys move between its items. */
-function MoreMenu({ label, items }: { label: string; items: { label: string; onSelect: () => void }[] }) {
+function MoreMenu({ label, items }: { label: string; items: { label: string; note?: string; onSelect: () => void }[] }) {
   const [open, setOpen] = useState(false)
   const key = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -427,6 +432,7 @@ function MoreMenu({ label, items }: { label: string; items: { label: string; onS
               }}
             >
               {i.label}
+              {i.note && <span className={s.moreNote}>{i.note}</span>}
             </button>
           ))}
         </div>

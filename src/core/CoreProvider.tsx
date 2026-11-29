@@ -647,6 +647,9 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             (e: unknown) => patchUi({ sendErrors: [String(e)] }),
           )
           return
+        case 'shelfHide':
+          patchUi({ revealed: undefined })
+          return
         case 'chooseTargetShown':
           patchUi({ chooseAt: undefined })
           return

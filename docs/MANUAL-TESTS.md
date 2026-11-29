@@ -23,7 +23,7 @@ The logs are in `~/Library/Logs/com.ithmo.desktop/ithmo.log` on a Mac and `%LOCA
 10. From the PC, send a big file to the **MacBook Air**. Watch the Air's window edge: the warm receiving light should run **clockwise**, the same way as sending. Say which way it ran.
 
 **Quit mid-transfer (2 min)**
-11. Start a big transfer from the PC to this Mac and quit Ithmo on the PC halfway (tray icon → right-click → Quit Ithmo). Open it again. You should see "stopped partway" with **Continue** and **Cancel**, and this Mac waiting. Press Continue; it should finish.
+11. Start a big transfer from the PC to this Mac and quit Ithmo on the PC halfway (tray icon → right-click → Quit Ithmo). Open it again. You should see "stopped partway" with **Resume** and **Cancel**, and this Mac waiting. Press Resume; it should finish.
 
 **The device panel and the chooser (3 min)**
 12. On this Mac (two other computers paired), the top panel shows two tiles and "2 computers" with their names. Press **Change**: a card under the panel with both computers, tick boxes, Select all, Pair another computer and Done; the rest of the window dimmed. Untick one, press Done; the panel shows that one. Turn the other computer off or quit Ithmo there: its row is greyed and can't be ticked. Send a screenshot with the card open.

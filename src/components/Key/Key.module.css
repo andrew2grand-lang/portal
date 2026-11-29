@@ -42,6 +42,10 @@
   --px: 0px;
   width: var(--h);
 }
+/* A key with a word is never a square ("OK" read as an icon tile, Review 07) */
+.key:not([data-icon-only]) {
+  min-width: calc(var(--h) * 2);
+}
 
 .glow,
 .drop,
@@ -159,17 +163,20 @@
 .key:disabled {
   cursor: not-allowed;
 }
-.key:disabled .face {
+/* Flat and sunken, whatever the variant (Review 07: a dark raised key with
+   grey words still looked ready to press) */
+.key:disabled .face,
+.key[data-variant='ink']:disabled .face {
+  background: var(--surface-sunken);
+  box-shadow: none;
   color: var(--text-3);
   filter: none;
-}
-.key[data-variant='ink']:disabled .face {
-  color: rgb(255 255 255 / 0.45);
 }
 .key:disabled .glow,
 .key:disabled .face::before {
   opacity: 0;
 }
-.key:disabled .drop {
-  opacity: 0.4;
+.key:disabled .drop,
+.key:disabled .base {
+  opacity: 0;
 }

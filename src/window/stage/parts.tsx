@@ -1,4 +1,4 @@
-import { Children, isValidElement, useContext, useEffect, useId, useRef, useState } from 'react'
+import { Children, isValidElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { motion, useMotionValueEvent, useTransform } from 'motion/react'
 import {
@@ -73,9 +73,60 @@ interface PaneProps {
 }
 
 /**
+ * Keeps a pane honest about what's out of view (Review 07): `data-more` on the
+ * body while there's more below (a longer fade and a line over the keys say
+ * so), and whether a centred state's keys must dock under the body because
+ * the group no longer fits. Docking has some slack, so it never flickers.
+ */
+function useFit(center: boolean) {
+  const pane = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const foot = useRef<HTMLDivElement>(null)
+  const [dock, setDock] = useState(false)
+  useLayoutEffect(() => {
+    const b = body.current
+    const p = pane.current
+    if (!b || !p) return
+    const run = () => {
+      b.toggleAttribute('data-more', b.scrollTop + b.clientHeight < b.scrollHeight - 2)
+      if (!center) return
+      const kids = [...b.children].filter((k) => (k as HTMLElement).offsetParent !== null)
+      if (!kids.length) return
+      const cs = getComputedStyle(b)
+      const natural =
+        kids[kids.length - 1].getBoundingClientRect().bottom -
+        kids[0].getBoundingClientRect().top +
+        parseFloat(cs.paddingTop) +
+        parseFloat(cs.paddingBottom)
+      const keys = foot.current?.offsetHeight ?? 0
+      if (!dock && natural > b.clientHeight + 1) setDock(true)
+      // Docked, the keys need their own height back in the group, plus slack
+      else if (dock && natural + keys + 12 <= b.clientHeight + keys) setDock(false)
+    }
+    run()
+    const ro = new ResizeObserver(run)
+    ro.observe(p)
+    for (const k of b.children) ro.observe(k)
+    const mo = new MutationObserver(() => {
+      for (const k of b.children) ro.observe(k)
+      run()
+    })
+    mo.observe(b, { childList: true })
+    b.addEventListener('scroll', run, { passive: true })
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+      b.removeEventListener('scroll', run)
+    }
+  }, [center, dock])
+  return { pane, body, foot, dock }
+}
+
+/**
  * A stage state. Content scrolls inside the fixed window; the action row is
  * docked below it so the primary action is always in view. Centred states
- * keep their actions inside the centred group.
+ * keep their actions inside the centred group while it fits, and dock them
+ * when it doesn't.
  */
 export function Pane({ children, onClose, align = 'start', closeKey = true }: PaneProps) {
   // Esc closes a panel, like the ✕
@@ -88,15 +139,16 @@ export function Pane({ children, onClose, align = 'start', closeKey = true }: Pa
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   const more = useContext(SendMoreContext)
+  const { pane, body: bodyRef, foot, dock } = useFit(align === 'center')
   const all = Children.toArray(children)
-  const docked = align === 'start' ? all.filter((c) => isValidElement(c) && c.type === Actions) : []
+  const docked = align === 'start' || dock ? all.filter((c) => isValidElement(c) && c.type === Actions) : []
   // A panel keeps its heading and ✕ in place: what scrolls goes under them,
   // never beside the ✕ (Review 04)
   const showClose = !!onClose && closeKey
   const top = onClose && align === 'start' ? all.filter((c) => isValidElement(c) && c.type === Head).slice(0, 1) : []
   const body = all.filter((c) => !docked.includes(c) && !top.includes(c))
   return (
-    <div className={s.pane} data-closable={showClose ? '' : undefined} data-align={align} data-top={top.length ? '' : undefined}>
+    <div ref={pane} className={s.pane} data-closable={showClose ? '' : undefined} data-align={align} data-top={top.length ? '' : undefined}>
       {top.length > 0 ? (
         <div className={s.paneTop}>
           {top}
@@ -105,11 +157,15 @@ export function Pane({ children, onClose, align = 'start', closeKey = true }: Pa
       ) : (
         showClose && <Key className={s.close} size="sm" icon={<XIcon />} aria-label="Close" title="Close (Esc)" onClick={onClose} />
       )}
-      <div className={s.paneBody}>
+      <div ref={bodyRef} className={s.paneBody}>
         {body}
         {more && <SendMore />}
       </div>
-      {docked.length > 0 && <div className={s.paneFooter}>{docked}</div>}
+      {docked.length > 0 && (
+        <div ref={foot} className={s.paneFooter}>
+          {docked}
+        </div>
+      )}
     </div>
   )
 }
@@ -498,7 +554,7 @@ export function NextList({ peer }: { peer?: string }) {
             </p>
             {n.held && (
               <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'continueNext', peer: n.peer })}>
-                Continue
+                Resume
               </Key>
             )}
             <Key size="sm" icon={<XIcon />} aria-label={`Don’t send ${what}`} title="Don’t send" onClick={() => dispatch({ type: 'unqueueNext', id: n.id })} />

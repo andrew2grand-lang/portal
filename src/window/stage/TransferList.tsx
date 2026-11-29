@@ -93,7 +93,7 @@ function TransferRow({ session: x }: { session: Session }) {
           Cancel
         </Key>
         <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'continue', id: x.id })}>
-          Continue
+          Resume
         </Key>
       </>
     )

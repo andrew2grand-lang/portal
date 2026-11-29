@@ -24,7 +24,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
       paras: [
         `Open ${APP_NAME} on both computers, on the same network. Each computer running it shows up in the list with its name, system and address.`,
         'Press Pair beside the one you want. The other computer asks first: press Show code there, then type its six digits on the computer where you pressed Pair. The code works once and expires after two minutes.',
-        'Show a code only when you are pairing that computer with your own. Three wrong codes lock pairing on that computer until you allow it again in Settings.',
+        'Show a code only when you are pairing that computer with your own. Each code allows three tries. After ten wrong codes, pairing locks on the computer showing them, until you press Allow pairing again on its main screen.',
         'Pair once: from then on the two know each other and connect by themselves whenever both are open. Files from a computer you paired come in by themselves, and you share the Shelf with it; both can be changed for each computer in Settings → Devices.',
       ],
     },
@@ -35,18 +35,18 @@ function topics(side: 'mac' | 'win'): Topic[] {
         `${side === 'mac' ? 'In Finder, right-click files or a folder and choose Quick Actions or Services → Send with Ithmo' : 'In File Explorer, right-click files or a folder and choose Send with Ithmo (on Windows 11, under Show more options)'}: Ithmo opens with them ready to send.`,
         'Files from your own paired computers come in by themselves; a computer set to Ask in Settings → Devices asks first. Every file is checked when it arrives, to make sure it is complete and unchanged.',
         'A computer that is busy with a transfer gets your files next: they wait, and start when that transfer ends.',
-        'Pause stops a transfer on both computers, keeping what has arrived; either computer can press Resume. A paused transfer waits until someone presses Resume, also after a quit.',
-        'If the connection drops, the transfer pauses and continues by itself when both computers can see each other again. If you quit the app during a transfer, it asks next time whether to continue or cancel.',
+        'Pause stops a transfer on both computers, keeping what has arrived; either computer can press Resume. A paused transfer waits for Resume, also after a quit, for up to 24 hours; after that the part already sent is removed and the originals stay.',
+        'If the connection drops, the transfer pauses and continues by itself when both computers can see each other again. If you quit the app during a transfer, it asks next time whether to resume or cancel.',
         'History lists what was sent and received, newest first, on this computer only. Send again sends the same files to the same computer if they are still where they were. Clear history is in Settings → General.',
       ],
     },
     {
       title: 'Clipboard and sync',
       paras: [
-        `Send clipboard sends what you copied to the ticked computers, ready to paste with ${paste} there. Files you copied go as a transfer instead.`,
+        `Send clipboard sends what you copied to the computers you send to (Change chooses them), ready to paste with ${paste} there. Files you copied go as a transfer instead.`,
         'Automatic sync sends every copy by itself. Both computers have to turn it on, in Clipboard; turning it off on either one stops it. Pause stops it on this computer for a while.',
         'Recently received keeps the last five things that arrived, until you quit. Images can be saved as a file from there.',
-        'If a copy is too big or could not be read, the window says so once, with what to do. A copy the app you copied from marked private, as password managers do, is never synced and nothing is said: to send something private on purpose, put it on the Shelf with the lock.',
+        'If a copy is too big or could not be read, the window says so once, with what to do. A copy the app you copied from marked private, as password managers do, is never synced by itself; if you press Send clipboard, the window says why it wasn’t sent. To send something private on purpose, put it on the Shelf with the lock.',
         'Copies made while the other computer is away are not sent later; the next copy after it is back is.',
         `What arrives marked private, and what you copy from a private Shelf item, is kept out of clipboard history${side === 'win' ? ' (Win+V) and the cloud clipboard' : ' and clipboard managers that respect the private mark'}.`,
       ],
@@ -77,7 +77,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
     {
       title: 'Where files go',
       paras: [
-        'Received files go to your Downloads folder by default. In Settings you can choose: straight into a folder, into an Ithmo folder (optionally one for each computer), or a new numbered folder for each delivery.',
+        'Received files go to Downloads/Ithmo by default. In Settings → Received files you can choose the folder, and how files land in it: straight in, in an Ithmo folder inside it (optionally one for each computer), or in a new numbered folder for each delivery.',
         `Files and folders are dated when they arrive, so they are the newest in the folder; Settings can keep the sender’s dates instead. ${reveal} on the finished screen opens the folder with the new files selected.`,
       ],
     },
@@ -122,7 +122,7 @@ export function HelpView() {
   return (
     <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })}>
       <Head title="Help" />
-      <TextField label={<MagnifyingGlassIcon aria-label="Search Help" />} value={q} onChange={setQ} placeholder="Search Help" />
+      <TextField label="Search Help" labelHidden icon={<MagnifyingGlassIcon />} value={q} onChange={setQ} placeholder="Search Help" />
       {shown.length === 0 && <p className={s.aside}>Nothing in Help matches that.</p>}
       <div ref={sections}>
         {shown.map((t) => (

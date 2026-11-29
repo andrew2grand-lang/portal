@@ -60,7 +60,8 @@ export function Recent() {
       <div className={s.recentHead}>
         <h3 className={s.recentLabel}>Recent</h3>
         <button type="button" className={s.seeAll} onClick={() => dispatch({ type: 'openPanel', panel: 'history' })}>
-          See all
+          <span className={s.seeAllLong}>See all</span>
+          <span className={s.seeAllShort}>History</span>
         </button>
       </div>
       <ul className={s.recentList}>

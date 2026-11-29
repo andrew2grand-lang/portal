@@ -42,7 +42,7 @@ function rescueActions(dispatch: Dispatch<Action>, stop?: Peer, onTry?: () => vo
       {/* Not "Stop trying" (review 05: it sounded like unpairing): it stays paired */}
       {stop && (
         <Key icon={<LinkBreakIcon />} onClick={() => dispatch({ type: 'setConnected', id: stop.id, value: false })}>
-          Stop for now
+          Disconnect
         </Key>
       )}
     </Actions>
@@ -81,7 +81,7 @@ export function SearchingView() {
       </StateTile>
       <Head
         title="Looking for your other computer"
-        sub={`Open ${APP_NAME} on your other computer, on this network.`}
+        sub={`Install and open ${APP_NAME} on your other computer too, on this network.`}
       />
       <Waiting>This usually takes a few seconds</Waiting>
     </Pane>
@@ -167,7 +167,8 @@ export function AddView() {
   const { dispatch } = usePortal()
   const close = () => dispatch({ type: 'openPanel', panel: null })
   return (
-    <Pane onClose={close}>
+    // Done closes it (one way out, Review 07); Esc still works
+    <Pane onClose={close} closeKey={false}>
       <Head title="Pair another computer" sub={`Open ${APP_NAME} on it, on this network.`} />
       <PairingLocked />
       <NearbyList />
@@ -189,7 +190,7 @@ export function PairingLocked() {
   return (
     <div className={s.locked} role="status">
       <p>
-        <strong>Pairing is locked: someone typed three wrong codes.</strong> Nothing was paired.{last} Allow it again only to pair your own computer.
+        <strong>Pairing is locked: too many wrong codes were typed.</strong> Nothing was paired.{last} Allow it again only to pair your own computer.
       </p>
       <Key size="sm" onClick={() => dispatch({ type: 'pairing', action: 'allowAgain' })}>
         Allow pairing again
@@ -512,7 +513,8 @@ export function ConnectView() {
     dispatch({ type: 'connect', address })
   }
   return (
-    <Pane onClose={close}>
+    // Cancel closes it (one way out, Review 07); Esc still works
+    <Pane onClose={close} closeKey={false}>
       <Head
         title="Connect by IP"
         sub={`It’s in ${APP_NAME}’s Settings on the other computer.`}

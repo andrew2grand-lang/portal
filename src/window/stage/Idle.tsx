@@ -22,7 +22,8 @@ export function IdleView() {
   if (world.queue.length > 0) return <QueueView />
   const { to, busy, away } = targets(world)
   const chosen = [...to, ...busy, ...away]
-  const who = chosen.length > 2 ? `${chosen.length} computers` : names(chosen.map((p) => p.name))
+  // A computer's name stays on one line ("MacBook / Pro" read as two, Review 07)
+  const who = chosen.length > 2 ? `${chosen.length} computers` : names(chosen.map((p) => p.name.replace(/ /g, '\u00a0')))
   const are = (ps: Peer[]) => (ps.length > 1 ? 'are' : 'is')
   // Only when it prevents a mistake: nothing chosen can take them now
   const why = to.length

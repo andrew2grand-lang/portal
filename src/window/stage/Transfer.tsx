@@ -136,7 +136,7 @@ function PausedByPerson({ session }: { session: Session }) {
     <Pane>
       <Head
         title={here ? 'Paused' : `Paused by ${other.name}`}
-        sub={`${out ? 'Sending to' : 'Receiving from'} ${other.name}. What’s done is kept.`}
+        sub={`${out ? 'Sending to' : 'Receiving from'} ${other.name}. What’s done is kept for 24 hours.`}
       />
       <TransferRing id={session.id} paused orb={out ? 'working' : 'weaving'} small />
       <NextList peer={session.peer} />
@@ -171,7 +171,7 @@ function StoppedHere({ session }: { session: Session }) {
       ) : (
         <Actions>
           <Key variant="ink" lit onClick={() => dispatch({ type: 'continue', id: session.id })}>
-            Continue
+            Resume
           </Key>
           <Key onClick={() => setAsking(true)}>Cancel</Key>
         </Actions>
@@ -198,7 +198,7 @@ function PausedWaiting({ session }: { session: Session }) {
         title={title}
         sub={
           session.waitingThere
-            ? `${APP_NAME} closed on ${other.name} before it finished. Press Continue there.`
+            ? `${APP_NAME} closed on ${other.name} before it finished. Press Resume there.`
             : session.resuming
               ? `Checking the ${arrived} already ${out ? 'there' : 'here'}, then ${out ? 'sending' : 'receiving'} carries on.`
               : back

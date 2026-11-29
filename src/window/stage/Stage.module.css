@@ -66,8 +66,24 @@
   align-self: flex-start;
 }
 .paneFooter {
+  position: relative;
   flex: none;
-  padding: 0 var(--stage-pad) var(--space-5);
+  padding: var(--space-2) var(--stage-pad) var(--space-5);
+}
+/* More below (Review 07): a longer fade, and a line over the keys, so what's
+   cut off reads as "scroll", never as hidden behind the keys */
+.paneBody[data-more] {
+  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 44px), transparent);
+  mask: linear-gradient(180deg, #000 calc(100% - 44px), transparent);
+}
+.paneBody[data-more] + .paneFooter::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: var(--stage-pad);
+  left: var(--stage-pad);
+  height: 1px;
+  background: var(--hairline-strong);
 }
 .paneFooter .actions {
   margin-top: 0;
@@ -179,6 +195,7 @@
   letter-spacing: var(--tracking-heading);
   line-height: var(--leading-snug);
   text-wrap: balance;
+  overflow-wrap: break-word;
 }
 
 .sub {
@@ -992,6 +1009,15 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+/* Asking first (Clear Shelf…): the question takes its own line under the
+   label, however many computers it names */
+.setRow:has(.shelfAsk) {
+  flex-wrap: wrap;
+}
+.setRow > .shelfAsk {
+  flex: 1 1 100%;
+  min-width: 0;
+}
 .setLabel {
   flex: 1;
   min-width: 0;
@@ -1119,11 +1145,34 @@
   font-size: var(--text-sm);
 }
 .which > summary {
+  position: relative;
   width: fit-content;
   padding-left: 24px;
   color: var(--text-1);
   font-weight: var(--weight-medium);
+  list-style: none;
   cursor: pointer;
+}
+/* The app's chevron, not the browser's triangle (Review 07) */
+.which > summary::-webkit-details-marker {
+  display: none;
+}
+.which > summary::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 7px;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  translate: 0 -65%;
+  rotate: -45deg;
+  transition: rotate var(--dur-fast) var(--ease-out);
+}
+.which[open] > summary::before {
+  translate: 0 -80%;
+  rotate: 45deg;
 }
 .which > summary:focus-visible {
   border-radius: 4px;
@@ -1553,12 +1602,14 @@
   width: 11px;
   height: 11px;
 }
+/* Narrow: a row's keys take their own line under its words, lined up with
+   them; a single key (Pair, Cancel) stays on the right (Review 07) */
 @media (max-width: 520px) {
-  .row {
+  .row:not(:has(.rowKeys > :only-child)) {
     grid-template-columns: auto minmax(0, 1fr);
   }
-  .rowKeys {
-    grid-column: 1 / -1;
+  .row:not(:has(.rowKeys > :only-child)) .rowKeys {
+    grid-column: 2 / -1;
     justify-content: flex-start;
   }
 }
@@ -1619,6 +1670,9 @@
   flex-direction: column;
   gap: var(--space-2);
 }
+.helpTopic + .helpTopic {
+  margin-top: var(--space-5);
+}
 .helpTitle {
   margin: 0;
   color: var(--text-1);
@@ -1658,6 +1712,19 @@
   }
   .ring {
     --ring-size: 172px;
+  }
+}
+/* The smallest windows (Review 07): a smaller ring, and centred states drop
+   their icon tile, so the words and keys fit without scrolling */
+@media (max-height: 620px) {
+  .ring {
+    --ring-size: 136px;
+  }
+  .ring[data-small] {
+    --ring-size: 112px;
+  }
+  .pane[data-align='center'] .stateTile {
+    display: none;
   }
 }
 
@@ -1869,6 +1936,17 @@
   text-align: left;
   cursor: pointer;
 }
+/* What an item does, under it (Review 07: Disconnect vs Remove) */
+.moreItem:has(.moreNote) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.moreNote {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+}
 .moreItem:hover,
 .moreItem:focus-visible {
   background: var(--surface-sunken);
@@ -2004,4 +2082,29 @@
 .recentWhen,
 .historyGone {
   flex: none;
+}
+
+/* A short card (Review 07): the drop area keeps its room; Recent shows one
+   row, and when even that doesn't fit, only a History link (never a heading
+   over nothing) */
+.seeAllShort {
+  display: none;
+}
+@container idle (max-height: 469.98px) {
+  .recentRow:nth-child(n + 2) {
+    display: none;
+  }
+}
+@container idle (max-height: 380px) {
+  .recentList,
+  .recentLabel,
+  .seeAllLong {
+    display: none;
+  }
+  .seeAllShort {
+    display: inline;
+  }
+  .recentHead {
+    justify-content: flex-end;
+  }
 }

@@ -204,8 +204,16 @@ function SyncChip({ peers, syncing }: { peers: Peer[]; syncing: Peer[] }) {
 
 
 /** A device's system icon, everywhere (Mission 07 §4.1: no pictures) */
-export function DeviceIcon({ device, ...rest }: { device?: Pick<Device, 'kind'>; weight?: 'light' | 'regular' }) {
-  return device?.kind === 'mac' ? <LaptopIcon weight="light" {...rest} /> : <DesktopIcon weight="light" {...rest} />
+/** A laptop or a desktop. The system only says Mac or Windows, so a name
+    that says which wins ("Studio iMac", "Old Laptop", Review 07) */
+export function DeviceIcon({ device, ...rest }: { device?: Pick<Device, 'kind'> & { name?: string }; weight?: 'light' | 'regular' }) {
+  const name = device?.name ?? ''
+  const laptop = /book|laptop|notebook|surface|thinkpad/i.test(name)
+    ? true
+    : /imac|mac ?mini|mac ?studio|mac ?pro\b|desktop|tower|\bpc\b/i.test(name)
+      ? false
+      : device?.kind === 'mac'
+  return laptop ? <LaptopIcon weight="light" {...rest} /> : <DesktopIcon weight="light" {...rest} />
 }
 
 /** What a computer is doing with this one right now, in a word or two:
@@ -213,7 +221,7 @@ export function DeviceIcon({ device, ...rest }: { device?: Pick<Device, 'kind'>;
 function activity(w: World, id: string): string | undefined {
   const x = w.sessions.find((s) => s.peer === id && (s.phase === 'transfer' || s.phase === 'paused' || s.phase === 'offer'))
   if (!x) return undefined
-  if (x.phase === 'paused') return 'Paused'
+  if (x.phase === 'paused') return x.resuming ? 'Resuming…' : 'Paused'
   if (x.phase === 'offer') return x.direction === 'in' ? 'Wants to send' : 'Asked to accept'
   if (x.linkNote === 'stalled') return 'Reconnecting…'
   return x.direction === 'out' ? 'Sending' : 'Receiving'
@@ -273,7 +281,17 @@ function peerLook(world: World, peer?: Peer): Look {
         ? 'Not paired'
         : 'Pairing'
     : (doing ?? (peer.status === 'incompatible' && peer.outdated === 'self' ? 'Newer version' : statusWords[peer.status]))
-  const presence: Presence = pairing ? (world.pairing?.step === 'paired' ? 'on' : 'off') : doing === 'Reconnecting…' ? 'trying' : presenceOf(peer.status)
+  // One colour per state (Review 07): paused is orange whoever paused it,
+  // on its way back is hollow
+  const presence: Presence = pairing
+    ? world.pairing?.step === 'paired'
+      ? 'on'
+      : 'off'
+    : doing === 'Reconnecting…' || doing === 'Resuming…'
+      ? 'trying'
+      : doing === 'Paused'
+        ? 'warn'
+        : presenceOf(peer.status)
   return {
     tiles: [{ key: peer.id, icon: <DeviceIcon device={peer} /> }],
     name: peer.name,
@@ -441,14 +459,16 @@ function Chooser({ onClose, change }: { onClose: (refocus: boolean) => void; cha
       >
         <div className={s.chooserHead}>
           <span className={s.chooserLabel}>Send to</span>
-          <button
-            type="button"
-            className={s.selectAll}
-            disabled={allOn}
-            onClick={() => dispatch({ type: 'setTarget', ids: [...new Set([...world.target.filter((id) => paired.some((p) => p.id === id)), ...reachable.map((p) => p.id)])] })}
-          >
-            Select all
-          </button>
+          {/* Only offered when it would tick something (Review 07) */}
+          {!allOn && (
+            <button
+              type="button"
+              className={s.selectAll}
+              onClick={() => dispatch({ type: 'setTarget', ids: [...new Set([...world.target.filter((id) => paired.some((p) => p.id === id)), ...reachable.map((p) => p.id)])] })}
+            >
+              Select all
+            </button>
+          )}
         </div>
         <div className={s.rows}>
           {paired.map((p) => {

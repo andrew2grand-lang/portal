@@ -167,6 +167,12 @@ try {
   })
   await check('Get test builds (and the check that follows is not an error)', async () => {
     await openSettings('General')
+    // A fresh test build starts with it on (Mission 07 §4.2): off first, so
+    // switching it on is what's checked
+    if ((await me()).testBuilds) {
+      await click(checkbox('Get test builds'))
+      await until('the core stopped getting test builds', async () => (await me()).testBuilds === false)
+    }
     await click(checkbox('Get test builds'))
     await until('the core gets test builds', async () => (await me()).testBuilds === true)
     const u = await until('an update check finished', async () => {
@@ -222,6 +228,9 @@ try {
     await click(button('Advanced'))
     await click(button('Save technical log'))
     await until('the window said where it went', async () => /technical log/i.test(await pageText()))
+    // Back to Settings' tabs (Advanced has Back, not the gear)
+    await click(button('Back'))
+    await find(`//h2[normalize-space(.)="Settings"]`)
   })
   await check('Help (Settings → Help)', async () => {
     await openSettings()
@@ -282,7 +291,7 @@ const notCovered = [
   ['Pause and Resume (Mission 07)', 'need a transfer between two computers (the core’s loopback tests cover both sides)'],
   ['History: Recent, See all, Send again, Show in Finder / File Explorer, Clear history', 'need a delivered transfer (the core’s loopback tests cover it)'],
   ['Send with Ithmo (File Explorer’s context menu, Finder’s Services, the Dock icon)', 'start from the system’s file manager; the hand-over is covered by unit tests'],
-  ['Allow pairing again', 'shown only after three wrong codes'],
+  ['Allow pairing again', 'shown only after ten wrong codes'],
   ['Fix it (Windows firewall)', 'shown only when a firewall rule blocks Ithmo'],
   ['Restart Ithmo to update', 'needs a newer build on the feed, and restarts the app'],
 ]

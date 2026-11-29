@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { EyeIcon, LockSimpleIcon, QuestionIcon, XIcon } from '@phosphor-icons/react'
+import { EyeIcon, EyeSlashIcon, LockSimpleIcon, QuestionIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
 import type { Peer, ShelfItem } from '../../engine/types'
@@ -20,7 +20,7 @@ export function ShelfView() {
   const shared = paired.filter((p) => p.shelf?.mine && p.shelf?.theirs)
   return (
     <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })} closeKey={false}>
-      <Head title="Shelf" sub="Things you keep, on your devices." />
+      <Head title="Shelf" sub="Text you keep, on your computers." />
       <AddBar />
       {world.shelfUndoUntil && (
         <div className={s.undoBar} role="status">
@@ -84,7 +84,7 @@ function AddBar() {
       <textarea
         className={s.sendTextBox}
         aria-label="Text to keep"
-        placeholder="Paste or type to keep…"
+        placeholder="Paste or type text to keep…"
         rows={1}
         value={text}
         spellCheck={false}
@@ -101,6 +101,7 @@ function AddBar() {
         }}
       />
       <Key
+        variant={secret ? 'ink' : 'plain'}
         icon={<LockSimpleIcon weight={secret ? 'fill' : 'regular'} />}
         aria-label="Private"
         aria-pressed={secret}
@@ -168,6 +169,9 @@ function ShelfRow({ item }: { item: ShelfItem }) {
       <div className={s.rowKeys}>
         {hidden && (
           <Key size="sm" icon={<EyeIcon />} aria-label={`Reveal ${label}`} title="Reveal for a few seconds" onClick={() => dispatch({ type: 'shelfReveal', id: item.id })} />
+        )}
+        {item.private && !hidden && (
+          <Key size="sm" icon={<EyeSlashIcon />} aria-label={`Hide ${label}`} title="Hide it again" onClick={() => dispatch({ type: 'shelfHide' })} />
         )}
         <Key size="sm" className={s.shelfRemove} icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove" onClick={() => setAsking(true)} />
         <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>

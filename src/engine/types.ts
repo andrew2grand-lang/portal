@@ -469,6 +469,7 @@ export type Action =
   | { type: 'historySendAgain'; id: string }
   | { type: 'clearHistory' }
   | { type: 'chooseTargetShown' }
+  | { type: 'shelfHide' }
   | { type: 'resume'; id: string }
   /** The Shelf (Mission 05 §3.2) */
   | { type: 'shelfAdd'; name: string; text: string; private: boolean }

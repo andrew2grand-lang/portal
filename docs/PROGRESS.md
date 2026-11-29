@@ -23,7 +23,9 @@ Plan: `docs/PLAN-07.md`. Spec: `MISSION-07-ithmo-ready.md`. Started 2026-11-29 1
 | 3 | §3 round 2 of the look (boards 09–11) | done: the device panel and chooser, Settings in tabs, About and Advanced as cards (decisions 377–382) | 17:15–17:30 (15 min) |
 | 4 | §4.1–4.3 cuts, quieter, Shelf; §4.4.1 Pause (test-first); §4.4.2 History; §4.5; §4.6 audit | done: decisions 383–397, 402 | 17:30–18:25 (55 min) |
 | 5 | §4.4.3 Send with Ithmo (and the Dock icon) | done in code and unit tests (decisions 398–400); checked by hand at the local install | 18:25–18:40 (15 min) |
-| — | CI milestone 1 | late: steps 2–5 went in together, because I didn't stop to commit between them; merged into `main` once the full suites passed (below) | |
+| — | CI milestone 1 | late: steps 2–5 went in together, because I didn't stop to commit between them; merged into `main` (cd551d4) once the full suites passed here. **CI on real macOS/Windows:** ui (types, lint, 115 UI tests, the layout check in WebKit on macOS and Edge on Windows), scan, phones and build (Windows x64 and macOS universal) passed. Two failed: e2e (my test script, decision 409, fixed) and `windows-core`'s `two_apps_opened_together_connect_within_five_seconds`, which passed on the same commit on the `restyle` branch minutes earlier: a Windows-runner timing flake, re-run (result in step 8) | 19:05–19:30 |
+| 6 | §9 fresh-eyes review; fixes | done: `docs/review-07/SUMMARY.md`. Nothing rated "blocks use"; 24 "confuses"/"looks broken" fixed and re-checked with new screenshots (decisions 404–409); the rest listed there with reasons. 310 screenshots in `docs/screens/m07` (552 × 780 and 420 × 560, Mac and Windows) | 19:10–19:55 |
+| 7 | Should-haves (§4.4 drop on the Dock and menu-bar icons) | done in step 5 and decision 403 (inside the 6-hour limit) | |
 
 ## Needs the owner (Mission 07)
 
@@ -69,29 +71,29 @@ Screenshots of the after: `docs/screens/m07/` (online, clipboard, settings, upda
 
 ## §4.7: words per screen, before and after
 
-Counted by `scripts/words.mjs`: the words a person reads in the window (the panel, the switch, notices, the card; not the title bar or Details), on the Mac at 552 × 780, against the mock core. Before: the `restyle` branch; after: now. Settings after is its General tab (each tab is its own screen now). The rules are unchanged: titles of at most about six words, at most one helper line of about twelve, no paragraphs outside Help.
+Counted by `scripts/words.mjs`: the words a person reads in the window (the panel, the switch, notices, the card; not the title bar or Details), on the Mac at 552 × 780, against the mock core. Before: the `restyle` branch; after: now, recounted after the Review 07 fixes (they added a few words where a reviewer was missing a fact: the 24-hour line on pauses, "Install … too" on Searching, the line under Skip system files). Settings after is its General tab (each tab is its own screen now). The rules are unchanged: titles of at most about six words, at most one helper line of about twelve, no paragraphs outside Help.
 
 | Screen | Before | After |
 |---|---|---|
 | Send | 19 | 19 |
 | Send, 3 computers | 23 | 23 |
-| Sending | 31 | 31 |
-| Receiving | 31 | 31 |
+| Sending | 31 | 33 |
+| Receiving | 31 | 33 |
 | Paused (drop) | 62 | 62 |
 | Offer | 44 | 44 |
 | Done (received) | 64 | 64 |
 | Done (sent) | 94 | 94 |
 | Failed | 32 | 32 |
 | Pairing code | 27 | 27 |
-| Searching | 28 | 28 |
+| Searching | 28 | 31 |
 | Nearby | 29 | 29 |
 | Disconnected | 16 | 16 |
-| Not reachable | 73 | 73 |
+| Not reachable | 73 | 71 |
 | Clipboard | 79 | 79 |
 | Shelf | 53 | 47 |
-| Settings | 83 | 23 |
+| Settings | 83 | 31 |
 | Stopped partway | 33 | 33 |
-| **Total** | **821** | **755** |
+| **Total** | **821** | **768** |
 
 ## §5: things that are easy to miss
 

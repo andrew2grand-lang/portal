@@ -845,7 +845,7 @@ impl Node {
         let (name, pct, held) = (t.peer_name.clone(), t.percent(), t.stopped_here);
         self.transfers.push(t);
         let text = if held {
-            format!("A transfer with {name} stopped partway when {APP_NAME} last closed; it waits for Continue")
+            format!("A transfer with {name} stopped partway when {APP_NAME} last closed; it waits for Resume")
         } else {
             format!("A transfer with {name} is paused at {pct} %; it continues when {name} is back")
         };

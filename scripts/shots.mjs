@@ -43,7 +43,12 @@ const steps =
 
 /** [name, query, interaction?, size override?] */
 const cases = [
-  ...scenarios.map((sc) => [sc, sc]),
+  // "refused" only shows once something is sent (Review 07 saw the idle screen)
+  ...scenarios.map((sc) =>
+    sc === 'refused'
+      ? [sc, sc, steps(press('Add files'), async (p) => p.waitForTimeout(1200), press('Send'), async (p) => p.waitForTimeout(900))]
+      : [sc, sc],
+  ),
   ['home-two', 'online&devices=2'],
   ['home-six', 'online&devices=6'],
   ['chooser', 'online&devices=3', press('Change')],
@@ -106,30 +111,41 @@ const cases = [
 const browser = await chromium.launch({ channel: 'chrome' })
 let failures = 0
 let taken = 0
+const jobs = []
 for (const [name, query, act, own] of cases) {
   if (only.length && !only.includes(name)) continue
-  for (const os of oses) {
-    for (const size of own ? ['default'] : sizes) {
-      const [width, height] = own ?? SIZES[size]
-      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: scheme })
-      const errors = []
-      page.on('pageerror', (e) => errors.push(e.message))
-      page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-      await page.goto(`${base}?mock=${query}&os=${os}`)
-      await page.locator('main').waitFor()
-      await page.waitForTimeout(1300)
-      if (act) await act(page).catch((e) => errors.push(`couldn't: ${String(e.message).split('\n')[0]}`))
-      const file = `${out}/${name}-${os}-${own ? `${width}x${height}` : size}.png`
-      await page.screenshot({ path: file })
-      taken++
-      if (errors.length) {
-        failures++
-        console.log(`✗ ${file}: ${errors.join(' | ')}`)
-      }
-      await page.close()
-    }
-  }
+  for (const os of oses) for (const size of own ? ['default'] : sizes) jobs.push({ name, query, act, own, os, size })
 }
+// Several pages at once (one at a time took a minute and a half per ten)
+async function shoot({ name, query, act, own, os, size }) {
+  const [width, height] = own ?? SIZES[size]
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: scheme })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  await page.goto(`${base}?mock=${query}&os=${os}`, { timeout: 90_000 })
+  await page.locator('main').waitFor({ timeout: 60_000 })
+  await page.waitForTimeout(1300)
+  if (act) await act(page).catch((e) => errors.push(`couldn't: ${String(e.message).split('\n')[0]}`))
+  const file = `${out}/${name}-${os}-${own ? `${width}x${height}` : size}.png`
+  // The pointer off the window, so no hover state from the last click shows
+  // (Review 07 read a hovered tab as selected)
+  await page.mouse.move(0, height - 1)
+  await page.waitForTimeout(150)
+  await page.screenshot({ path: file })
+  taken++
+  if (errors.length) {
+    failures++
+    console.log(`✗ ${file}: ${errors.join(' | ')}`)
+  }
+  await page.close()
+}
+const queue = [...jobs]
+await Promise.all(
+  Array.from({ length: Number(arg('jobs', '6')) }, async () => {
+    while (queue.length) await shoot(queue.shift()).catch((e) => (failures++, console.log(`✗ ${String(e.message).split('\n')[0]}`)))
+  }),
+)
 await browser.close()
 console.log(`${taken} screenshots in ${out}${failures ? `, ${failures} with errors` : ''}`)
 process.exit(failures ? 1 : 0)

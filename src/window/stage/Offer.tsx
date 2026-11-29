@@ -33,7 +33,7 @@ export function OfferInView({ session, keysHint = false }: { session: Session; k
       >
         Always accept from {sender.name}
       </Switch>
-      <Actions footnote={keysHint ? 'Return accepts · Esc declines' : undefined}>
+      <Actions footnote={keysHint ? `${side === 'win' ? 'Enter' : 'Return'} accepts · Esc declines` : undefined}>
         <Key variant="ink" lit onClick={() => dispatch({ type: 'accept', id: session.id })}>
           Accept
         </Key>
