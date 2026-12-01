@@ -16,7 +16,8 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
+import { keyId } from './updater-key.mjs'
 
 const REPO = 'andrew2grand-lang/ithmo-releases'
 const args = process.argv.slice(2)
@@ -72,6 +73,33 @@ for (const f of [dmg, exe]) {
   if (!f.includes(`_${version}_`)) throw new Error(`${f} isn't version ${version}`)
 }
 
+// 1b. The update key (docs/RELEASING.md, "Rotating the update key"): a
+// release must be signed with the key the version before it trusts, or the
+// copies people have installed refuse it. This catches switching the signing
+// secrets one release too early, and forgetting to switch them after.
+const trustedAt = (ref) => keyId(JSON.parse(run('git', ['show', `${ref}:src-tauri/tauri.conf.json`])).plugins.updater.pubkey)
+let before = null
+try {
+  before = run('git', ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', `${tag}^`], { stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+} catch {
+  // The first release: nothing installed to accept it yet
+}
+const trustedNow = trustedAt(tag)
+const trustedBefore = before ? trustedAt(before) : trustedNow
+for (const sig of [macSig, exeSig]) {
+  const by = keyId(readFileSync(sig, 'utf8'))
+  if (by !== trustedBefore) {
+    throw new Error(
+      `${basename(sig)} is signed with update key ${by}, but ${before ?? tag} (what people have installed) trusts ${trustedBefore}: ` +
+        'they would refuse this update. See "Rotating the update key" in docs/RELEASING.md.',
+    )
+  }
+}
+console.log(`Signed with update key ${trustedBefore}, the key ${before ?? 'this release'} trusts.`)
+if (trustedNow !== trustedBefore) {
+  console.log(`${tag} trusts a new update key, ${trustedNow}: once it is published, switch the signing secrets (docs/RELEASING.md).`)
+}
+
 // 2. Names on the release page, and latest.json pointing at them.
 const out = mkdtempSync(join(tmpdir(), 'ithmo-publish-'))
 const assets = {
@@ -112,7 +140,7 @@ const sums = Object.keys(assets)
   .map((n) => `${sha256(join(out, n))}  ${n}`)
   .join('\n')
 writeFileSync(join(out, 'SHA256SUMS.txt'), sums + '\n')
-const pubkey = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).plugins.updater.pubkey
+const pubkey = JSON.parse(run('git', ['show', `${tag}:src-tauri/tauri.conf.json`])).plugins.updater.pubkey
 const keyPrint = createHash('sha256').update(pubkey).digest('hex').slice(0, 32)
 const howToCheck = [
   '## Check your download',
@@ -124,6 +152,9 @@ const howToCheck = [
   '```',
   '',
   `Updates are checked against the Ithmo update key, fingerprint \`${keyPrint}\` (SHA-256 of the public key in the app).`,
+  ...(trustedNow !== trustedBefore
+    ? ['', `This version is signed with update key \`${trustedBefore}\`, which earlier versions trust, and trusts a new key, \`${trustedNow}\`, for the updates after it.`]
+    : []),
 ].join('\n')
 writeFileSync(join(out, 'notes.md'), notes + '\n\n' + howToCheck + '\n')
 console.log(`Prepared ${tag} in ${out}:`)

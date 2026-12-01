@@ -129,6 +129,9 @@ jobs:
       HAS_TOKEN: ${{ secrets.RELEASES_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Every tag: the update-key check reads what the previous version trusts
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 24
