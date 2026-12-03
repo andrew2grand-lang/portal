@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-03T15:54:20.728Z",
+        "reason": "Owner's website brief: try both system-ui and Inter, switchable by one variable (system-ui is the default); brand/README.md names Inter as the app and website face"
+      }
+    ]
+  }
+}
