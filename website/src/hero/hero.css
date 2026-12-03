@@ -1,0 +1,40 @@
+/* The window fills its iframe; the page around it draws the OS shadow */
+html,
+body {
+  background: transparent;
+  overflow: hidden;
+}
+body {
+  min-height: 0;
+  transition: none;
+}
+.hero-app {
+  height: 100dvh;
+  overflow: clip;
+}
+/* macOS's traffic lights, where the app asks the OS to put them
+   (tauri.macos.conf.json: 20 px in, centred on the 52 px title bar) */
+.traffic {
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  z-index: 10;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+.traffic span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px var(--traffic-ring);
+}
+.traffic span:nth-child(1) {
+  background: var(--traffic-close);
+}
+.traffic span:nth-child(2) {
+  background: var(--traffic-min);
+}
+.traffic span:nth-child(3) {
+  background: var(--traffic-zoom);
+}

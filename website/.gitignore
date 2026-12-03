@@ -1,0 +1,5 @@
+node_modules
+dist
+dist-ssr
+# The root .gitignore ignores every `shots` folder; these are the deliverable
+!shots/

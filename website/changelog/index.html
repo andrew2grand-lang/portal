@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Changelog · Ithmo</title>
+    <meta name="description" content="What's new in each version of Ithmo." />
+    <meta name="theme-color" content="#f7f8fb" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- The font, before anything paints: system-ui (default) or ?font=inter, remembered for the visit -->
+    <script>
+      try {
+        var f = new URLSearchParams(location.search).get('font') || sessionStorage.getItem('ithmo-font')
+        if (f === 'inter' || f === 'system') (document.documentElement.dataset.font = f), sessionStorage.setItem('ithmo-font', f)
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="/src/styles/site.css" />
+  </head>
+  <body>
+    <div id="root"><!--ssr:changelog--></div>
+    <script type="module" src="/src/pages/changelog.client.tsx"></script>
+  </body>
+</html>

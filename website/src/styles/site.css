@@ -1,0 +1,667 @@
+/* The website's styles: Tailwind v4 for layout, the app's own tokens for
+   every colour, key and glow (src/styles/tokens.css, the white theme), and
+   the few site-only values below. */
+@import 'tailwindcss';
+@import '../../../src/styles/tokens.css';
+
+/* tokens.css owns these names (--text-sm is 13 px there, --ease-out its own
+   curve…): Tailwind's defaults step aside so the app's values win, and the
+   site uses arbitrary sizes (text-[15px]) instead of named ones. */
+@theme {
+  --text-*: initial;
+  --leading-*: initial;
+  --tracking-*: initial;
+  --ease-*: initial;
+  --font-*: initial;
+  --breakpoint-xs: 30rem;
+}
+
+/* ---- Site tokens ------------------------------------------------------- */
+:root {
+  /* The font: one variable. system-ui is SF Pro on Apple devices and
+     Segoe UI on Windows (native); Inter is the app's face. `?font=inter`
+     in the address switches it for a visit (index.html's first script). */
+  --font-system: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --font-inter: 'Inter Variable', 'Inter', var(--font-system);
+  --site-font: var(--font-system);
+
+  --page: #f7f8fb;
+  --page-ink: var(--text-1);
+  --page-ink-2: var(--text-2);
+  --page-ink-3: var(--text-3);
+  --page-rule: var(--hairline);
+  --page-max: 1200px;
+
+  /* The headline's one highlighted word: the transfer ring's colours */
+  --highlight-fill: var(--gradient-outline);
+
+  /* The hero's desktop: dusk in the app's two transfer colours */
+  --desk-radius: 40px;
+  --desk-shadow: 0 0 0 1px rgb(20 26 40 / 0.08), 0 30px 60px -30px rgb(20 26 60 / 0.45), 0 60px 120px -60px rgb(20 26 60 / 0.35);
+  --desk-bar: rgb(14 18 32 / 0.32);
+  --desk-bar-text: rgb(255 255 255 / 0.92);
+  --desk-seam: rgb(255 255 255 / 0.16);
+  --window-os-shadow-mac: 0 0 0 0.5px rgb(0 0 0 / 0.28), 0 24px 48px -12px rgb(8 10 30 / 0.55), 0 8px 18px -8px rgb(8 10 30 / 0.4);
+  --window-os-shadow-win: 0 0 0 1px rgb(0 0 0 / 0.22), 0 26px 50px -14px rgb(8 10 30 / 0.55), 0 8px 16px -8px rgb(8 10 30 / 0.35);
+
+  /* Springs, sampled from a real spring (scripts in the README): the key
+     coming back up (the app's `spring.release`, bounce 0.35) and a softer
+     one for things settling into place */
+  --spring-release: linear(0, 0.0416, 0.145, 0.2824, 0.4324, 0.5791, 0.7122, 0.8256, 0.9166, 0.9852, 1.0333, 1.0634, 1.079, 1.0835, 1.0801, 1.0714, 1.0599, 1.0474, 1.0352, 1.024, 1.0146, 1.007, 1.0012, 0.9972, 0.9947, 0.9934, 0.993, 0.9933, 0.994, 0.995, 1);
+  --spring-soft: linear(0, 0.0396, 0.1345, 0.257, 0.3877, 0.5138, 0.6278, 0.726, 0.8071, 0.8717, 0.9213, 0.9578, 0.9837, 1.0009, 1.0116, 1.0174, 1.0197, 1.0197, 1.0182, 1.016, 1.0134, 1.0109, 1.0085, 1.0064, 1.0046, 1.0031, 1.002, 1.0012, 1.0005, 1.0001, 1);
+  --ease-press: cubic-bezier(0.3, 0, 0.2, 1);
+}
+
+:root[data-font='inter'] {
+  --site-font: var(--font-inter);
+}
+
+/* Inter, only fetched when it's the chosen face (the latin file, 48 KB) */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ---- Page -------------------------------------------------------------- */
+html {
+  background: var(--page);
+  color: var(--page-ink);
+  font-family: var(--site-font);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  scroll-padding-top: 96px;
+}
+body {
+  min-height: 100dvh;
+}
+::selection {
+  background: var(--selection);
+}
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-focus);
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Page to page: a short fade and a 12 px rise (cross-document view
+   transitions: no script) */
+@view-transition {
+  navigation: auto;
+}
+::view-transition-old(root) {
+  animation: 160ms var(--ease-press) both page-out;
+}
+::view-transition-new(root) {
+  animation: 300ms var(--ease-out) both page-in;
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+
+/* ---- The headline ------------------------------------------------------ */
+.headline {
+  font-size: clamp(2.875rem, 1.2rem + 6.2vw, 6.5rem);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.042em;
+  text-wrap: balance;
+}
+.highlight {
+  /* Room for the descender inside the clipped gradient */
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+  background: var(--highlight-fill);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.lede {
+  font-size: clamp(1.0625rem, 0.95rem + 0.45vw, 1.3125rem);
+  line-height: 1.45;
+  letter-spacing: -0.012em;
+  color: var(--page-ink-2);
+  text-wrap: pretty;
+}
+.fine {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--page-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Keycaps (the app's keys, rebuilt in CSS so the page needs no motion
+   library): a skirt below, a cap that travels down on press and springs
+   back. Colours are the app's --key-* tokens. ------------------------- */
+.key {
+  --h: 48px;
+  --px: 20px;
+  --r: var(--radius-key-lg);
+  --travel: 3px;
+  --fs: 15px;
+  --icon: 18px;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  height: calc(var(--h) + var(--travel));
+  padding-bottom: var(--travel);
+  border-radius: var(--r);
+  cursor: pointer;
+  isolation: isolate;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.key[data-size='sm'] {
+  --h: 36px;
+  --px: 14px;
+  --r: var(--radius-key-sm);
+  --travel: 2px;
+  --fs: 14px;
+  --icon: 16px;
+}
+.key[data-size='lg'] {
+  --h: 56px;
+  --px: 24px;
+  --r: 16px;
+  --fs: 16px;
+}
+.key-glow,
+.key-drop,
+.key-base {
+  position: absolute;
+  inset: var(--travel) 0 0;
+  border-radius: var(--r);
+  pointer-events: none;
+}
+.key-glow {
+  z-index: -4;
+  inset: 22% -12% -26px;
+  border-radius: 0;
+  background: var(--key-lit-glow);
+}
+.key-drop {
+  z-index: -3;
+  box-shadow: var(--key-drop);
+  transition: opacity 420ms var(--spring-release);
+}
+.key-base {
+  z-index: -2;
+  background: var(--key-skirt);
+  box-shadow: var(--key-skirt-edge);
+}
+.key-cap {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: var(--h);
+  border-radius: var(--r);
+  transition: translate 480ms var(--spring-release);
+}
+.key-face {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--px);
+  border-radius: var(--r);
+  background: var(--key-face);
+  box-shadow: var(--key-bevel);
+  color: var(--key-text);
+  font-size: var(--fs);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1;
+  white-space: nowrap;
+  transition: filter 200ms var(--ease-out);
+}
+.key[data-lit] .key-face::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--key-lit-face);
+  pointer-events: none;
+}
+.key-face svg {
+  position: relative;
+  width: var(--icon);
+  height: var(--icon);
+  flex: none;
+}
+.key-face > span {
+  position: relative;
+}
+.key:hover .key-face {
+  filter: var(--key-hover);
+}
+.key:active .key-cap {
+  translate: 0 var(--travel);
+  transition: translate 90ms var(--ease-press);
+}
+.key:active .key-drop {
+  opacity: 0.35;
+  transition: opacity 90ms var(--ease-press);
+}
+.key:focus-visible {
+  box-shadow: none;
+}
+.key:focus-visible .key-face {
+  box-shadow: var(--key-bevel), var(--focus-ring);
+}
+.key[data-variant='ink'] {
+  --key-face: var(--key-ink-face);
+  --key-skirt: var(--key-ink-skirt);
+  --key-skirt-edge: var(--key-ink-skirt-edge);
+  --key-bevel: var(--key-ink-bevel);
+  --key-drop: var(--key-ink-drop);
+  --key-text: var(--key-ink-text);
+  --key-hover: var(--key-ink-hover);
+}
+
+/* ---- Feature tiles: the app's device tile, a keycap holding an icon ---- */
+.tile {
+  --t: 68px;
+  --travel: 4px;
+  position: relative;
+  display: grid;
+  width: var(--t);
+  height: calc(var(--t) + var(--travel));
+  padding-bottom: var(--travel);
+  isolation: isolate;
+}
+.tile-cap {
+  display: grid;
+  place-items: center;
+  height: var(--t);
+  border-radius: 20px;
+  background: var(--tile-face);
+  box-shadow: var(--tile-bevel), 0 0 0 1px rgb(20 30 60 / 0.05);
+  color: var(--tile-icon);
+  transition: translate 520ms var(--spring-release);
+}
+.tile-cap svg {
+  width: 30px;
+  height: 30px;
+}
+.feature:hover .tile-cap {
+  translate: 0 1.5px;
+}
+.feature:active .tile-cap {
+  translate: 0 var(--travel);
+  transition: translate 90ms var(--ease-press);
+}
+.feature-name {
+  font-size: clamp(1.125rem, 0.9rem + 0.7vw, 1.5rem);
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -0.024em;
+  text-wrap: balance;
+}
+
+/* ---- Header links ------------------------------------------------------ */
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  color: var(--page-ink);
+  transition:
+    background-color 200ms var(--ease-out),
+    scale 420ms var(--spring-release);
+}
+.nav-link svg {
+  width: 18px;
+  height: 18px;
+  color: var(--page-ink-2);
+}
+.nav-link:hover {
+  background: rgb(20 30 60 / 0.05);
+}
+.nav-link:active {
+  scale: 0.96;
+  transition: scale 90ms var(--ease-press);
+}
+
+/* ---- The hero: a desktop with the live app on it ----------------------- */
+.desk {
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--desk-radius);
+  box-shadow: var(--desk-shadow);
+  background: #262c64;
+}
+.desk-wall {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.desk-wall svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.desk-enter {
+  animation: desk-in 1100ms var(--spring-soft) 80ms both;
+}
+@keyframes desk-in {
+  from {
+    opacity: 0;
+    translate: 0 28px;
+  }
+}
+.desk-bar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  color: var(--desk-bar-text);
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.005em;
+  background: var(--desk-bar);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+}
+.desk-bar svg {
+  width: 15px;
+  height: 15px;
+}
+.desk-seam {
+  background: linear-gradient(180deg, transparent, var(--desk-seam) 20%, var(--desk-seam) 80%, transparent);
+}
+
+/* One app window: an iframe running the real app UI, and below it, until
+   that has painted, a still outline of the window so nothing jumps */
+.os-window {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--ww);
+  height: var(--wh);
+  translate: -50% -50%;
+  scale: var(--fit, 1);
+}
+.os-window[data-os='mac'] {
+  --wr: var(--radius-window-native-mac);
+  --os-shadow: var(--window-os-shadow-mac);
+}
+.os-window[data-os='win'] {
+  --wr: var(--radius-window-native-win);
+  --os-shadow: var(--window-os-shadow-win);
+}
+.os-window-shape,
+.os-window iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: var(--wr);
+}
+.os-window-shape {
+  background: var(--window-ground);
+  box-shadow: var(--os-shadow);
+}
+.os-window iframe {
+  background: transparent;
+  color-scheme: light;
+  opacity: 0;
+  transition: opacity 420ms var(--ease-out);
+}
+.os-window[data-ready] iframe {
+  opacity: 1;
+}
+/* The still outline: the title bar and the stage card, faintly */
+.os-window-shape::before {
+  content: '';
+  position: absolute;
+  inset: 128px 14px 56px;
+  border-radius: var(--radius-stage);
+  background: var(--surface-shell);
+  box-shadow: inset 0 0 0 1px var(--surface-shell-ring);
+}
+
+.hint {
+  display: block;
+  max-width: min(62ch, 100%);
+  text-wrap: balance;
+  font-size: 14px;
+  font-weight: 560;
+  color: var(--page-ink-3);
+  letter-spacing: -0.006em;
+}
+.hint svg {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin: -3px 7px 0 0;
+  vertical-align: middle;
+}
+.hint .ic-touch {
+  display: none;
+}
+@media (pointer: coarse) {
+  .hint .ic-touch {
+    display: inline-block;
+  }
+  .hint .ic-mouse {
+    display: none;
+  }
+}
+.hint b {
+  white-space: nowrap;
+  color: var(--page-ink);
+  font-weight: 620;
+}
+.hint-swap {
+  animation: hint-in 480ms var(--spring-soft) both;
+}
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+/* Phones: the two screens side by side, one at a time (swipe) */
+.desk-track {
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.desk-track::-webkit-scrollbar {
+  display: none;
+}
+.desk-track > * {
+  scroll-snap-align: center;
+}
+
+/* ---- Footer: the lockup, huge and faded -------------------------------- */
+.foot-mark {
+  color: var(--page-ink);
+  opacity: 0.055;
+  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 95%);
+  mask-image: linear-gradient(180deg, #000 30%, transparent 95%);
+}
+.foot-mark svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.foot-mark svg g,
+.foot-mark svg path {
+  fill: currentColor;
+}
+
+/* ---- FAQ and changelog ------------------------------------------------- */
+.prose-h {
+  font-size: clamp(2.25rem, 1.4rem + 3vw, 3.75rem);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.038em;
+}
+.card {
+  border-radius: 24px;
+  background: var(--setcard-bg);
+  box-shadow: var(--setcard-shadow);
+}
+.qa summary {
+  list-style: none;
+  cursor: pointer;
+}
+.qa summary::-webkit-details-marker {
+  display: none;
+}
+.qa summary svg {
+  transition: rotate 480ms var(--spring-release);
+}
+.qa[open] summary svg {
+  rotate: 45deg;
+}
+.qa-body {
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--page-ink-2);
+  letter-spacing: -0.006em;
+}
+.qa-body a,
+.log-body a {
+  color: var(--text-send);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.log-body {
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--page-ink-2);
+}
+.log-body li {
+  position: relative;
+  padding-left: 20px;
+}
+.log-body li::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0.68em;
+  width: 6px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--page-ink-3);
+}
+.chip-version {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--chip-bg);
+  box-shadow: var(--chip-shadow);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Reduced motion: nothing travels, rises or springs ----------------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+  }
+  .key:active .key-cap,
+  .feature:hover .tile-cap,
+  .feature:active .tile-cap {
+    translate: none;
+  }
+  .key:active .key-face {
+    filter: var(--key-pressed);
+  }
+  @view-transition {
+    navigation: none;
+  }
+}
+
+/* ---- Additions: icon-only keys, the tile's skirt, the hero's sizes ----- */
+.key[data-icon-only] {
+  width: var(--h);
+}
+.key[data-icon-only] .key-face {
+  padding: 0;
+}
+.tile-skirt {
+  position: absolute;
+  inset: var(--travel) 0 0;
+  z-index: -1;
+  background: var(--tile-skirt);
+}
+.tile {
+  filter: drop-shadow(0 6px 10px rgb(20 30 60 / 0.16)) drop-shadow(0 1px 1px rgb(20 30 60 / 0.08));
+}
+
+/* The desk's height, the window's own size inside each iframe (the app's
+   layout at that size) and a first guess at its scale, refined by script */
+.hero {
+  --desk-h: 640px;
+}
+.screen {
+  --ww: 420px;
+  --wh: 700px;
+  --fit: 0.76;
+}
+@media (min-width: 768px) {
+  .hero {
+    --desk-h: 600px;
+  }
+  .screen {
+    --ww: 440px;
+    --wh: 640px;
+    --fit: 0.77;
+  }
+}
+@media (min-width: 1024px) {
+  .hero {
+    --desk-h: 720px;
+  }
+  .screen {
+    --ww: 528px;
+    --wh: 700px;
+    --fit: 0.84;
+  }
+}
+@media (min-width: 1280px) {
+  .hero {
+    --desk-h: 810px;
+  }
+  .screen {
+    --fit: 0.98;
+  }
+}
