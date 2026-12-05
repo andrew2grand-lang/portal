@@ -502,7 +502,8 @@ export const core = {
   clearClips: () => invoke<void>('portal_clear_clips'),
   removeClip: (id: number) => invoke<void>('portal_remove_clip', { id }),
   shelfAdd: (name: string, text: string, isPrivate: boolean) => invoke<void>('portal_shelf_add', { name, text, private: isPrivate }),
-  shelfEdit: (id: string, name: string | null, text: string | null) => invoke<void>('portal_shelf_edit', { id, name, text }),
+  shelfEdit: (id: string, name: string | null, text: string | null, isPrivate: boolean | null = null) =>
+    invoke<void>('portal_shelf_edit', { id, name, text, private: isPrivate }),
   shelfRemove: (ids: string[] | null) => invoke<void>('portal_shelf_remove', { ids }),
   shelfUndo: () => invoke<void>('portal_shelf_undo'),
   shelfCopy: (id: string) => invoke<void>('portal_shelf_copy', { id }),

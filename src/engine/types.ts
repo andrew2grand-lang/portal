@@ -484,6 +484,8 @@ export type Action =
   /** The Shelf (Mission 05 §3.2) */
   | { type: 'shelfAdd'; name: string; text: string; private: boolean }
   | { type: 'shelfRename'; id: string; name: string }
+  /** The Shelf's edit card (Mission 08 §5.2): the whole text, and the lock */
+  | { type: 'shelfEdit'; id: string; text: string; private: boolean }
   | { type: 'shelfRemove'; ids: string[] | null }
   | { type: 'shelfUndo' }
   | { type: 'shelfCopy'; id: string }

@@ -257,7 +257,9 @@ try {
     await until('the window answered', async () => /Copied|clipboard/i.test(await pageText()))
   })
   await check('Shelf: Remove, then Undo', async () => {
-    await click(button('Remove this private item'))
+    // Mission 08 §5.1: Edit and Remove are in the row's ⋯
+    await click(button('More for this private item'))
+    await click(`//*[@role="menuitem"][normalize-space(.)="Remove"]`)
     await click(`//button[normalize-space(.)="Remove"]`)
     await until('the core removed it', async () => !(await snap()).shelf.some((i) => i.private))
     await click(button('Undo'))
@@ -289,7 +291,7 @@ const notCovered = [
   ['Settings → Devices (Incoming files, Clipboard sync, Shelf sharing; ⋯ Rename, Disconnect, Remove)', 'need a paired computer'],
   ['Appearance', 'hidden: the restyle is light only; its stored value is kept'],
   ['Pause and Resume (Mission 07)', 'need a transfer between two computers (the core’s loopback tests cover both sides)'],
-  ['History: Recent, See all, Send again, Show in Finder / File Explorer, Clear history', 'need a delivered transfer (the core’s loopback tests cover it)'],
+  ['History: Recent, See all, Send again, Copy, Show in Finder / File Explorer, Clear transfer history', 'need a delivered transfer (the core’s loopback tests cover it)'],
   ['Send with Ithmo (File Explorer’s context menu, Finder’s Services, the Dock icon)', 'start from the system’s file manager; the hand-over is covered by unit tests'],
   ['Allow pairing again', 'shown only after ten wrong codes'],
   ['Fix it (Windows firewall)', 'shown only when a firewall rule blocks Ithmo'],

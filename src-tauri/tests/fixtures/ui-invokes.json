@@ -614,7 +614,8 @@
   "args": {
    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "name": "New name",
-   "text": null
+   "text": null,
+   "private": null
   }
  },
  {
@@ -622,7 +623,17 @@
   "args": {
    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "name": null,
-   "text": "new text"
+   "text": "new text",
+   "private": null
+  }
+ },
+ {
+  "cmd": "portal_shelf_edit",
+  "args": {
+   "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "name": null,
+   "text": "new text",
+   "private": true
   }
  },
  {

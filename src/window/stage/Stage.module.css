@@ -2451,3 +2451,87 @@
   flex: none;
   gap: 6px;
 }
+
+/* ---- Mission 08 §5: Shelf rows and the edit card ------------------------- */
+.shelfOpen {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.shelfOpen:focus-visible {
+  border-radius: var(--radius-focus);
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+.shelfOpen .shelfLine {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: pre-line;
+}
+.shelfEdit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  box-shadow: var(--menu-shadow);
+}
+.shelfEditText {
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-field);
+  background: var(--surface-sunken);
+  box-shadow: var(--sunken-shadow);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-base);
+  resize: vertical;
+}
+.shelfEditText:focus-visible {
+  box-shadow: var(--sunken-shadow), var(--focus-ring);
+  outline: none;
+}
+.shelfEditFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.shelfEditWhere {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+.lockToggle {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.lockToggle[aria-pressed='true'] {
+  background: var(--chip-on-bg);
+  box-shadow: inset 0 0 0 1px var(--chip-on-border);
+}
+.lockToggle:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}

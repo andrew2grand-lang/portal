@@ -198,7 +198,7 @@ enum Cmd {
     Resume(TransferId),
     UnqueueNext(u64),
     ShelfAdd(String, String, bool, oneshot::Sender<Result<String, String>>),
-    ShelfEdit(String, Option<String>, Option<String>, oneshot::Sender<Result<(), String>>),
+    ShelfEdit(String, Option<String>, Option<String>, Option<bool>, oneshot::Sender<Result<(), String>>),
     ShelfRemove(Option<Vec<String>>),
     ShelfUndo(oneshot::Sender<Result<(), String>>),
     ShelfCopy(String, oneshot::Sender<Result<(), String>>),
@@ -452,7 +452,18 @@ impl Core {
 
     /// Renames or edits a Shelf item.
     pub async fn shelf_edit(&self, id: &str, name: Option<String>, text: Option<String>) -> Result<(), String> {
-        self.call(|tx| Cmd::ShelfEdit(id.into(), name, text, tx)).await.map_err(|e| e.to_string())?
+        self.shelf_edit_card(id, name, text, None).await
+    }
+
+    /// The Shelf's edit card (Mission 08 §5.2): the text, and the lock.
+    pub async fn shelf_edit_card(
+        &self,
+        id: &str,
+        name: Option<String>,
+        text: Option<String>,
+        private: Option<bool>,
+    ) -> Result<(), String> {
+        self.call(|tx| Cmd::ShelfEdit(id.into(), name, text, private, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// ✕ on one item (Some) or Clear Shelf (None), on every device it's shared with.
@@ -882,8 +893,10 @@ impl Node {
                     Some(Cmd::Shutdown(why, done)) => {
                         self.stopping = Some(why);
                         self.save_next(Some(why));
-                        self.stop();
+                        let links: Vec<Link> = self.links.values().cloned().collect();
+                        let accept = self.stop();
                         self.wait_for_pause(&mut internal_rx).await;
+                        sockets_closed(accept, links).await;
                         let _ = done.send(());
                         return;
                     }
@@ -923,14 +936,19 @@ impl Node {
         }
     }
 
-    fn stop(&mut self) {
+    /// Closes every link and stops listening. Returns the listening task,
+    /// asked to end: it ends (and its socket closes) when a worker next gets
+    /// to it, which can be after this returns.
+    fn stop(&mut self) -> Option<tokio::task::JoinHandle<()>> {
         for link in self.links.values() {
             link.close();
         }
-        if let Some(t) = self.accept_task.take() {
+        let accept = self.accept_task.take();
+        if let Some(t) = &accept {
             t.abort();
         }
         self.discovery = None;
+        accept
     }
 
     // ---- logging & snapshot ------------------------------------------------
@@ -1373,8 +1391,8 @@ impl Node {
                     let _ = tx.blocking_send(Internal::ShelfAdd { name, text, private, reply });
                 });
             }
-            Cmd::ShelfEdit(id, name, text, reply) => {
-                let _ = reply.send(self.shelf_edit(&id, name, text));
+            Cmd::ShelfEdit(id, name, text, private, reply) => {
+                let _ = reply.send(self.shelf_edit(&id, name, text, private));
             }
             Cmd::ShelfRemove(ids) => self.shelf_remove(ids),
             Cmd::ShelfUndo(reply) => {
@@ -2056,6 +2074,23 @@ fn local_bind_for(ifaces: &[Iface], addr: &SocketAddr) -> Option<dial::LocalBind
     let iface = iface::iface_for(ifaces, addr, None)?;
     let (ip, _) = iface.v4.iter().find(|(a, _)| a.is_link_local())?;
     Some(dial::LocalBind { ip: IpAddr::V4(*ip), if_index: iface.index })
+}
+
+/// After `stop`, before shutdown says it's done: waits until the listening
+/// task has ended and every link's socket is closed, so the port is free for
+/// the next app at once (Mission 08 §7.2: the launch test's first app found
+/// it still listening on Windows CI). At most 2 s: a peer that stopped
+/// reading mustn't hold up quitting.
+async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<Link>) {
+    let all = async {
+        if let Some(t) = accept {
+            let _ = t.await;
+        }
+        for link in &links {
+            link.socket_closed().await;
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(2), all).await;
 }
 
 async fn accept_loop(

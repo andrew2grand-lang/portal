@@ -31,10 +31,13 @@ fn now_ms() -> u64 {
 }
 
 /// The first line, up to 80 characters.
+/// The first two lines with words (up to 160 characters), for the row
+/// (Mission 08 §5.2: long notes show a line or two; a click opens all of it).
 fn preview(text: &str) -> String {
-    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
-    let mut s: String = line.chars().take(80).collect();
-    if line.chars().count() > 80 {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let shown = lines.iter().take(2).copied().collect::<Vec<_>>().join("\n");
+    let mut s: String = shown.chars().take(160).collect();
+    if shown.chars().count() > 160 || lines.len() > 2 {
         s.push('…');
     }
     s
@@ -296,7 +299,13 @@ impl Node {
     }
 
     /// Renames (or edits) an item, wherever it was added.
-    pub(super) fn shelf_edit(&mut self, id: &str, name: Option<String>, text: Option<String>) -> Result<(), String> {
+    pub(super) fn shelf_edit(
+        &mut self,
+        id: &str,
+        name: Option<String>,
+        text: Option<String>,
+        private: Option<bool>,
+    ) -> Result<(), String> {
         let Some(mut r) = self.shelf.shelf.records.get(id).filter(|r| !r.removed).cloned() else {
             return Err("That item isn’t on the Shelf any more.".into());
         };
@@ -308,6 +317,10 @@ impl Node {
                 return Err("The text must be between 1 byte and 64 KB.".into());
             }
             r.text = t;
+        }
+        // The edit card's lock (Mission 08 §5.2)
+        if let Some(p) = private {
+            r.private = p;
         }
         r.stamp = self.shelf.shelf.stamp(now_ms());
         r.by = self.identity.device_id.clone();

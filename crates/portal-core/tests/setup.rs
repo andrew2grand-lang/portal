@@ -206,9 +206,11 @@ async fn unreadable_vanished_and_empty_files_end_cleanly() {
     assert_eq!(left_out, 2, "both sides say 2 items were left out");
 }
 
-/// §1.7: a 1 KB file finishes in well under 0.2 s on a LAN, whichever side
-/// opened the connection (the Air's slow sends were on a link the other
-/// computer had dialled).
+/// §1.7: a 1 KB file finishes in well under the reported second, whichever
+/// side opened the connection (the Air's slow sends were on a link the other
+/// computer had dialled). Here 20-25 ms; the limit is 0.5 s because a shared
+/// Windows CI machine (Defender scans each new file) took up to 261 ms, and
+/// half a second still catches a one-second delay.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_1kb_file_finishes_quickly_whichever_side_dialled() {
     let mut a = start("MacBook Air", |_| {}).await;
@@ -231,6 +233,6 @@ async fn a_1kb_file_finishes_quickly_whichever_side_dialled() {
     }
     eprintln!("1 KB, send → saved: {times:?}");
     for t in &times {
-        assert!(*t < Duration::from_millis(200), "{times:?}");
+        assert!(*t < Duration::from_millis(500), "{times:?}");
     }
 }

@@ -604,8 +604,9 @@ pub async fn portal_shelf_edit(
     id: String,
     name: Option<String>,
     text: Option<String>,
+    private: Option<bool>,
 ) -> Result<(), String> {
-    bridge.core.shelf_edit(&id, name, text).await
+    bridge.core.shelf_edit_card(&id, name, text, private).await
 }
 
 /// ✕ on items (or Clear Shelf: none named), on every device it's shared with.

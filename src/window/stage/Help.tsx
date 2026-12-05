@@ -25,17 +25,18 @@ function topics(side: 'mac' | 'win'): Topic[] {
         `Open ${APP_NAME} on both computers, on the same network. Each computer running it shows up in the list with its name, system and address.`,
         'Press Pair beside the one you want. The other computer asks first: press Show code there, then type its six digits on the computer where you pressed Pair. The code works once and expires after two minutes.',
         'Show a code only when you are pairing that computer with your own. Each code allows three tries. After ten wrong codes, pairing locks on the computer showing them, until you press Allow pairing again on its main screen.',
-        'Pair once: from then on the two know each other and connect by themselves whenever both are open. Files from a computer you paired come in by themselves, and you share the Shelf with it; both can be changed for each computer in Settings → Devices.',
+        'Pair once: from then on the two know each other and connect by themselves whenever both are open. Files from a new pairing ask before they come in (switch a computer to Always accept in Settings → Devices), and you share the Shelf with it. Right after pairing, one question: whether to send your copies there.',
       ],
     },
     {
       title: 'Sending files',
       paras: [
-        'Drop files or folders on the window, or use Add files and Add folder. With several computers paired, Change chooses where they go. Then press Send.',
+        'Drop files or folders on the window, or use Add files and Add folder. With several computers paired, tick where they go under Send to; only a connected computer can be ticked. Then press Send.',
         `${side === 'mac' ? 'In Finder, right-click files or a folder and choose Quick Actions or Services → Send with Ithmo' : 'In File Explorer, right-click files or a folder and choose Send with Ithmo (on Windows 11, under Show more options)'}: Ithmo opens with them ready to send.`,
-        'Files from your own paired computers come in by themselves; a computer set to Ask in Settings → Devices asks first. Every file is checked when it arrives, to make sure it is complete and unchanged.',
+        'A computer set to Ask (new pairings are) asks first; one set to Always accept sends straight in. When something arrives, or asks, the window comes forward without taking your keyboard, and the Dock or taskbar icon shows how many answers are waiting. Every file is checked when it arrives, to make sure it is complete and unchanged; Copy on the finished screen puts the files on the clipboard to paste anywhere.',
+        'Apps and other bundles (a .app, a .framework) go whole, with their links and permissions, and work on the other Mac. On Windows they are saved as a .tar archive. A file that can’t be read when its turn comes, or a link that points outside what you sent, is left out, and both computers say so.',
         'A computer that is busy with a transfer gets your files next: they wait, and start when that transfer ends.',
-        'Pause stops a transfer on both computers, keeping what has arrived; either computer can press Resume. A paused transfer waits for Resume, also after a quit, for up to 24 hours; after that the part already sent is removed and the originals stay.',
+        'Pause stops a transfer on both computers, keeping what has arrived. A pause belongs to whoever pressed it: the other computer shows Paused by that computer and can still cancel, and if both paused it goes on once both resume. Cancel works from either computer, and the other one says who cancelled. A paused transfer waits, also after a quit, for up to 24 hours; after that the part already sent is removed and the originals stay.',
         'If the connection drops, the transfer pauses and continues by itself when both computers can see each other again. If you quit the app during a transfer, it asks next time whether to resume or cancel.',
         'History lists what was sent and received, newest first, on this computer only. Send again sends the same files to the same computer if they are still where they were. Clear history is in Settings → General.',
       ],
@@ -43,10 +44,10 @@ function topics(side: 'mac' | 'win'): Topic[] {
     {
       title: 'Clipboard and sync',
       paras: [
-        `Send clipboard sends what you copied to the computers you send to (Change chooses them), ready to paste with ${paste} there. Files you copied go as a transfer instead.`,
-        'Automatic sync sends every copy by itself. Both computers have to turn it on, in Clipboard; turning it off on either one stops it. Pause stops it on this computer for a while.',
+        `Send clipboard sends what you copied to the computers ticked under Send to, ready to paste with ${paste} there. Files you copied go as a transfer instead.`,
+        'Automatic sync: each paired computer has its own switch in Clipboard, Send my copies to that computer. It decides only what this computer sends; nothing waits for the other one. A paired computer that sends you its copies needs nothing from you. Pause (in the ⋯) stops it both ways on this computer for a while.',
         'Recently received keeps the last five things that arrived, until you quit. Images can be saved as a file from there.',
-        'If a copy is too big or could not be read, the window says so once, with what to do. A copy the app you copied from marked private, as password managers do, is never synced by itself; if you press Send clipboard, the window says why it wasn’t sent. To send something private on purpose, put it on the Shelf with the lock.',
+        'If a copy is too big or could not be read, the window says so once, with what to do. A copy the app you copied from marked private, as password managers do, or one made in a password app, is never sent; if you press Send clipboard, the window says why. What arrived from another computer is never sent back out. To send something private on purpose, put it on the Shelf with the lock.',
         'Copies made while the other computer is away are not sent later; the next copy after it is back is.',
         `What arrives marked private, and what you copy from a private Shelf item, is kept out of clipboard history${side === 'win' ? ' (Win+V) and the cloud clipboard' : ' and clipboard managers that respect the private mark'}.`,
       ],
@@ -58,7 +59,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
         'Type or paste text and press Add (with the lock, it stays hidden as dots until you press Reveal), or press Put on Shelf on something that arrived. Copy puts an item back on the clipboard.',
         'The Shelf is shared with every computer you pair with; Settings → Devices turns it off for one. Each computer shows its own items and those of the computers it shares with directly; items are not passed further along.',
         'A computer that is away gets what changed when it is back.',
-        'To remove an item, point at it and press ✕, or right-click it. That, or Clear Shelf in Settings → General, removes it on every computer it is shared with. Undo brings it back for a few seconds.',
+        'Click an item to open it in full, change it and save; its lock is there too, and the change reaches every computer it is shared with. Text pasted while the clipboard holds a private copy is kept with the lock on. Edit and Remove are also in each item’s ⋯ (or right-click it); Remove, or Clear Shelf in Settings → General, removes it on every computer it is shared with. Undo brings it back for a few seconds.',
       ],
     },
     {
@@ -66,7 +67,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
       paras: [
         `${APP_NAME} works only on your network, between your own computers. Files and the clipboard go directly between them, encrypted, never through a server.`,
         'Apps can mark what they copy as private, as password managers do, and some browsers do in private windows: Edge, Chrome and Firefox, and Tor Browser always. Those copies are never synced. Other browsers may not mark them, so copy from them with care.',
-        `${APP_NAME} never looks at what you copied to guess whether it is private; only those marks count, and it never reads a marked copy.`,
+        `${APP_NAME} never looks at what you copied to guess whether it is private. Two things count: the private marks, and which app you copied from (a copy made in Passwords, Keychain Access or a password manager is private, marked or not). It never reads a marked copy.`,
         'History keeps only names and where things are, never what is in them, and never clipboard or Shelf items.',
         side === 'mac'
           ? 'The Shelf is kept encrypted on disk. On a Mac its key is a file next to it that only your account can read: this stops backups, sync tools and someone copying the files, but not another app running as you.'
@@ -77,7 +78,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
     {
       title: 'Where files go',
       paras: [
-        'Received files go to Downloads/Ithmo by default. In Settings → Received files you can choose the folder, and how files land in it: straight in, in an Ithmo folder inside it (optionally one for each computer), or in a new numbered folder for each delivery.',
+        'Received files go straight into Downloads by default. In Settings → Received files you can choose the folder, and how files land in it: straight in, in an Ithmo folder inside it (optionally one for each computer), or in a new numbered folder for each delivery; each choice shows an example.',
         `Files and folders are dated when they arrive, so they are the newest in the folder; Settings can keep the sender’s dates instead. ${reveal} on the finished screen opens the folder with the new files selected.`,
       ],
     },

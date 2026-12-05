@@ -551,6 +551,12 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             (e) => sayClip(false, String(e)),
           )
           return
+        case 'shelfEdit':
+          core.shelfEdit(a.id, null, a.text, a.private).then(
+            () => sayClip(true, 'Saved on the Shelf.'),
+            (e: unknown) => sayClip(false, String(e)),
+          )
+          return
         case 'shelfRename':
           core.shelfEdit(a.id, a.name, null).catch((e) => sayClip(false, String(e)))
           return

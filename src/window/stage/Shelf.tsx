@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { EyeIcon, EyeSlashIcon, LockSimpleIcon, QuestionIcon, XIcon } from '@phosphor-icons/react'
+import { useEffect, useRef, useState } from 'react'
+import { EyeIcon, EyeSlashIcon, LockSimpleIcon, LockSimpleOpenIcon, PencilSimpleIcon, QuestionIcon, XIcon } from '@phosphor-icons/react'
+import { More } from '../../components/More/More'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
 import type { Peer, ShelfItem } from '../../engine/types'
@@ -116,32 +117,36 @@ function AddBar() {
   )
 }
 
-/** A row (board 06): the text (a private one as dots with its lock), where
-    it came from and when, Copy; Reveal for a private one; ✕ shows on hover
-    or focus, and a right-click asks the same (Mission 07 §4.3). Names given
-    before Mission 07 aren't shown; the text is. */
+/** A row (board 06, Mission 08 §5.1): the text (a line or two; a private
+    one as dots with its lock), where it came from and when; Reveal and Copy
+    side by side; Edit and Remove in the ⋯ (right-click opens it too). It
+    looks finished without hovering. A click on the text opens the edit card. */
 function ShelfRow({ item }: { item: ShelfItem }) {
   const { world, dispatch } = usePortal()
   const [asking, setAsking] = useState(false)
+  const [editing, setEditing] = useState(false)
   const revealed = world.revealed?.id === item.id ? world.revealed.text : undefined
   const hidden = item.private && !revealed
   const text = item.private ? (revealed ?? '••••••••••••') : (item.preview ?? '')
   const label = item.private ? 'this private item' : 'this item'
+  if (editing) return <ShelfEditCard item={item} onClose={() => setEditing(false)} />
   return (
     <li
       className={s.shelfRow}
       onContextMenu={(e) => {
         e.preventDefault()
-        setAsking(true)
+        setEditing(true)
       }}
     >
       <div className={s.shelfText}>
-        <p className={s.shelfTitle}>
-          {item.private && <LockSimpleIcon weight="bold" aria-label="Private" />}
-          <span className={s.shelfLine} data-secret={hidden ? '' : undefined}>
-            {text}
+        <button type="button" className={s.shelfOpen} onClick={() => setEditing(true)} aria-label={`Open ${label}`}>
+          <span className={s.shelfTitle}>
+            {item.private && <LockSimpleIcon weight="bold" aria-label="Private" />}
+            <span className={s.shelfLine} data-secret={hidden ? '' : undefined}>
+              {text}
+            </span>
           </span>
-        </p>
+        </button>
         <p className={s.clipMeta}>
           {item.mine ? world.me.self.charAt(0).toUpperCase() + world.me.self.slice(1) : item.fromName} · {clock(item.at)}
         </p>
@@ -173,9 +178,82 @@ function ShelfRow({ item }: { item: ShelfItem }) {
         {item.private && !hidden && (
           <Key size="sm" icon={<EyeSlashIcon />} aria-label={`Hide ${label}`} title="Hide it again" onClick={() => dispatch({ type: 'shelfHide' })} />
         )}
-        <Key size="sm" className={s.shelfRemove} icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove" onClick={() => setAsking(true)} />
         <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>
           Copy
+        </Key>
+        <More
+          size="sm"
+          label={`More for ${label}`}
+          items={[
+            { label: 'Edit', icon: <PencilSimpleIcon aria-hidden />, onSelect: () => setEditing(true) },
+            { label: 'Remove', icon: <XIcon aria-hidden />, danger: true, onSelect: () => setAsking(true) },
+          ]}
+        />
+      </div>
+    </li>
+  )
+}
+
+/** The edit card (Mission 08 §5.2): the whole text to change, its lock, Save
+    or Cancel. Edits reach the computers it's shared with. A private item's
+    text is fetched from the core when the card opens. */
+function ShelfEditCard({ item, onClose }: { item: ShelfItem; onClose: () => void }) {
+  const { world, dispatch } = usePortal()
+  const [text, setText] = useState<string | null>(null)
+  const [locked, setLocked] = useState(item.private)
+  const field = useRef<HTMLTextAreaElement>(null)
+  const card = useRef<HTMLLIElement>(null)
+  // The whole text, from the core (Reveal's way), kept here while editing
+  useEffect(() => {
+    dispatch({ type: 'shelfReveal', id: item.id })
+  }, [dispatch, item.id])
+  const fetched = world.revealed?.id === item.id ? world.revealed.text : undefined
+  if (text === null && fetched !== undefined) setText(fetched)
+  // Once the text is in: the whole card in view (Save and Cancel too, at the
+  // smallest window), and the cursor in the text
+  const ready = text !== null
+  useEffect(() => {
+    if (!ready) return
+    card.current?.scrollIntoView({ block: 'nearest' })
+    field.current?.focus({ preventScroll: true })
+  }, [ready])
+  const close = () => {
+    dispatch({ type: 'shelfHide' })
+    onClose()
+  }
+  const save = () => {
+    if (text === null || !text.trim()) return
+    dispatch({ type: 'shelfEdit', id: item.id, text, private: locked })
+    close()
+  }
+  const shared = world.peers.filter((p) => p.paired && p.shelf?.mine && p.shelf.theirs)
+  return (
+    <li ref={card} className={s.shelfEdit} role="group" aria-label="Edit on the Shelf">
+      <textarea
+        ref={field}
+        className={s.shelfEditText}
+        value={text ?? ''}
+        disabled={text === null}
+        rows={4}
+        aria-label="Text"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation()
+            close()
+          } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save()
+        }}
+      />
+      <p className={s.shelfEditWhere}>{shared.length ? `Saved here and on ${shared.length === 1 ? shared[0].name : `${shared.length} computers`}` : 'Saved on this computer'}</p>
+      <div className={s.shelfEditFoot}>
+        <button type="button" className={s.lockToggle} aria-pressed={locked} onClick={() => setLocked((v) => !v)}>
+          {locked ? <LockSimpleIcon weight="bold" aria-hidden /> : <LockSimpleOpenIcon aria-hidden />} {locked ? 'Private' : 'Not private'}
+        </button>
+        <Key size="sm" onClick={close}>
+          Cancel
+        </Key>
+        <Key size="sm" variant="ink" disabled={!text?.trim()} onClick={save}>
+          Save
         </Key>
       </div>
     </li>

@@ -1013,7 +1013,8 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_shelf_copy':
           return null
         case 'portal_shelf_reveal':
-          return shelfTexts.get(String(a.id)) ?? 'sk_live_51H…demo'
+          // As the core does: the item's own text (a shown item's is its preview)
+          return shelfTexts.get(String(a.id)) ?? (snap.shelf.find((i) => i.id === a.id && !i.private)?.preview ?? 'sk_live_51H…demo')
         case 'portal_set_shelf_share':
           push({ ...snap, peers: snap.peers.map((p) => (p.id === a.peer ? { ...p, shelf: { mine: !!a.on, theirs: !!p.shelf?.theirs, answered: true } } : p)) })
           return null

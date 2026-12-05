@@ -6,7 +6,7 @@
 // Restyle §0.6.
 //
 // Usage: npm run dev, then
-//   npm run shots                     → docs/screens/m07/
+//   npm run shots                     → docs/screens/m08/
 //   npm run shots -- --out=dir --only=online,shelf --os=mac --sizes=default --scheme=dark
 // (--scheme sets the system's light or dark appearance: the old look follows it;
 // the restyle is light only)
@@ -16,7 +16,7 @@ import { chromium } from 'playwright'
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
 const base = process.env.PORTAL_URL ?? 'http://localhost:5180/'
-const out = arg('out', 'docs/screens/m07')
+const out = arg('out', 'docs/screens/m08')
 const only = arg('only', '').split(',').filter(Boolean)
 const oses = arg('os', 'mac,win').split(',')
 const SIZES = { default: [552, 780], min: [420, 560] }
@@ -51,8 +51,9 @@ const cases = [
   ),
   ['home-two', 'online&devices=2'],
   ['home-six', 'online&devices=6'],
-  ['chooser', 'online&devices=3', press('Change')],
-  ['chooser-away', 'online&devices=4', press('Change')],
+  // Mission 08 §4.6: "Send to" chips replaced the Change chooser
+  ['send-to', 'online&devices=3'],
+  ['send-to-away', 'online&devices=4'],
   ['queue', 'online', steps(press('Add files'), async (p) => p.waitForTimeout(1800))],
   ['cancel-ask', 'sending', press('Cancel')],
   ['settings', 'online&shelf=1', steps(press('Settings'), tab('General'))],
@@ -79,7 +80,10 @@ const cases = [
   [
     'add',
     'online&devices=2',
-    steps(press('Change'), press('Pair another computer')),
+    steps(async (p) => {
+      await p.getByRole('button', { name: /Pair another/ }).first().click()
+      await p.waitForTimeout(600)
+    }),
   ],
   ['doctor', 'online', steps(press('Settings'), tab('General'), press('Advanced'), press('Connection check'))],
   ['connect', 'online', steps(press('Settings'), tab('General'), press('Advanced'), press('Connect by IP'))],
@@ -93,10 +97,21 @@ const cases = [
   ['history-empty', 'online&history=0', steps(press('Settings'), tab('General'))],
   ['send-with', 'online&devices=3&staged=1', async (p) => p.waitForTimeout(1500)],
   ['send-with-one', 'online&staged=1', async (p) => p.waitForTimeout(1500)],
-  ['shelf-hover', 'online&shelf=1', steps(press('Shelf'), async (p) => {
-    await p.locator('li[class*="shelfRow"]').first().hover()
+  // Mission 08 §5: the row's ⋯, and the edit card
+  ['shelf-more', 'online&shelf=1', steps(press('Shelf'), async (p) => {
+    await p.getByRole('button', { name: /^More for / }).first().click()
     await p.waitForTimeout(300)
   })],
+  ['shelf-edit', 'online&shelf=1', steps(press('Shelf'), async (p) => {
+    await p.getByRole('button', { name: /^Open this item/ }).first().click()
+    await p.waitForTimeout(500)
+  })],
+  // Mission 08 §4.7, §6.3: the Clipboard ⋯; files dropped with nothing paired
+  ['clipboard-more', 'online', steps(press('Clipboard'), async (p) => {
+    await p.getByRole('button', { name: 'More clipboard options' }).click()
+    await p.waitForTimeout(300)
+  })],
+  ['drop-unpaired', 'nearby&staged=1', async (p) => p.waitForTimeout(1500)],
   ['clip-request', 'online&clip=request'],
   [
     'pairing-typing',

@@ -223,3 +223,28 @@ async fn private_items_leave_no_plaintext_in_the_data_folders_or_the_logs() {
     assert!(!lines.is_empty());
     assert!(lines.iter().all(|l| !l.contains("PLAINTEXT_CANARY")), "a log line has the secret");
 }
+
+/// Mission 08 §5.2: the row shows the first two lines; the edit card
+/// changes the whole text and the lock, and both reach the computer it's
+/// shared with.
+#[tokio::test]
+async fn the_edit_card_changes_the_text_and_the_lock_everywhere() {
+    let mut a = start("MacBook Pro", |_| {}).await;
+    let mut b = start("Desk PC", |_| {}).await;
+    pair(&mut a, &mut b).await;
+    share(&a, &b).await;
+
+    a.core.shelf_add("", "first line\n\nsecond line\nthird line", false).await.unwrap();
+    a.wait_for("two lines in the row", |s| has(s, "first line\nsecond line…")).await;
+    b.wait_for("b has it", |s| has(s, "first line\nsecond line…")).await;
+    let id = id_of(&b, "first line\nsecond line…").await;
+
+    // B locks it and changes the text: A sees a private item with the new text
+    b.core.shelf_edit_card(&id, None, Some("NEW=secret".into()), Some(true)).await.unwrap();
+    a.wait_for("private on a", |s| s.shelf.iter().any(|i| i.id == id && i.private && i.preview.is_none())).await;
+    assert_eq!(a.core.shelf_reveal(&id).await.as_deref(), Some("NEW=secret"));
+
+    // Unlocked again from A: B shows the text in the row
+    a.core.shelf_edit_card(&id, None, None, Some(false)).await.unwrap();
+    b.wait_for("not private on b", |s| has(s, "NEW=secret")).await;
+}

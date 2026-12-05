@@ -130,10 +130,17 @@ const CASES = [
   ['shelf', 'online&shelf=1', (p) => pick(p, 'Shelf')],
   ['shelf-empty', 'online', (p) => pick(p, 'Shelf')],
   ['shelf-two', 'online&shelf=1&devices=2', (p) => pick(p, 'Shelf')],
+  // Mission 08 §4.7: Help is in the Clipboard place's ⋯
   ['help', 'online', async (p) => {
     await pick(p, 'Clipboard')
     await p.waitForTimeout(400)
-    await pick(p, 'How the clipboard works')
+    await p.getByRole('button', { name: 'More clipboard options' }).click()
+    await p.getByRole('menuitem', { name: 'How the clipboard works' }).click()
+  }],
+  ['clipboard-more', 'online', async (p) => {
+    await pick(p, 'Clipboard')
+    await p.waitForTimeout(400)
+    await p.getByRole('button', { name: 'More clipboard options' }).click()
   }],
   // Review 05: a copy that wasn't synced is said in the main window
   ['clip-notice', 'online&clip=toobig'],
@@ -189,10 +196,9 @@ const CASES = [
     await p.waitForTimeout(300)
     await p.getByText('Incoming files').last().scrollIntoViewIfNeeded()
   }],
-  ['chooser', 'online&devices=3', async (p) => {
-    await pick(p, 'Change')
-    await p.waitForTimeout(300)
-  }],
+  // Mission 08 §4.6: "Send to" chips replaced the Change chooser
+  ['send-to', 'online&devices=3'],
+  ['send-to-two', 'online&devices=2'],
   ['add-device', 'online', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(500)
@@ -227,10 +233,23 @@ const CASES = [
     await p.waitForTimeout(400)
     await p.getByRole('button', { name: /^Reveal/ }).first().click()
   }],
+  // Mission 08 §5.1: Remove is in the row's ⋯
   ['shelf-remove-ask', 'online&shelf=1', async (p) => {
     await pick(p, 'Shelf')
     await p.waitForTimeout(400)
-    await p.getByRole('button', { name: /^Remove / }).first().click()
+    await p.getByRole('button', { name: /^More for / }).first().click()
+    await p.getByRole('menuitem', { name: 'Remove' }).click()
+  }],
+  // Mission 08 §5.2: the edit card, and the ⋯ menu open
+  ['shelf-edit', 'online&shelf=1', async (p) => {
+    await pick(p, 'Shelf')
+    await p.waitForTimeout(400)
+    await p.getByRole('button', { name: /^Open this item/ }).first().click()
+  }],
+  ['shelf-more', 'online&shelf=1', async (p) => {
+    await pick(p, 'Shelf')
+    await p.waitForTimeout(400)
+    await p.getByRole('button', { name: /^More for / }).first().click()
   }],
   // Mission 07 §4.3: Clear Shelf is in Settings → General
   ['shelf-clear', 'online&shelf=1', async (p) => {
@@ -314,12 +333,17 @@ function measure() {
       return !!over && !over.contains(el)
     }
     const shown = rects.filter((r) => !popover(r))
-    if (shown.length || offSide) runs.push({ el, rects: shown, label: label(el), offSide })
+    // Inside an open menu or dialog: it floats over the page by design
+    const floats = el.closest('[role="menu"], [role="dialog"]')
+    if (shown.length || offSide) runs.push({ el, rects: shown, label: label(el), offSide, floats })
   }
   const problems = []
   // Overlaps: line boxes of different text runs
   for (let i = 0; i < runs.length; i++) {
     for (let j = i + 1; j < runs.length; j++) {
+      // A menu over the page's text is on top of it, not overlapping it
+      // (the centre check above misses text it covers only in part)
+      if (runs[i].floats !== runs[j].floats && (!runs[i].floats || !runs[j].floats)) continue
       for (const a of runs[i].rects) {
         for (const b of runs[j].rects) {
           const w = Math.min(a.right, b.right) - Math.max(a.left, b.left)

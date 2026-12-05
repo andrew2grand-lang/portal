@@ -196,7 +196,11 @@ function QueueView() {
       : away.length
         ? 'no ticked computer can take them right now'
         : 'tick a computer to send to'
-  const summary = counting ? `Counting what’s in it · ${dest}` : `${plural(files, 'file')} · ${formatBytes(bytes)} · ${dest}`
+  const pairedAny = world.peers.some((p) => p.paired)
+  // With nothing paired the title says what to do; the line says only what's there
+  const sized = `${plural(files, 'file')} · ${formatBytes(bytes)}`
+  const summary0 = counting ? `Counting what’s in it · ${dest}` : `${sized} · ${dest}`
+  const summary = pairedAny ? summary0 : counting ? 'Counting what’s in it' : sized
   const live = world.sessions.filter((x) => x.phase === 'transfer' || x.phase === 'paused' || x.phase === 'offer').length
   const paired = world.peers.filter((p) => p.paired)
   // Mission 08 §4.11 and §6.3: what's staged, plainly, and where it goes

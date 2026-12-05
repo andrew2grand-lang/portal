@@ -59,3 +59,31 @@ async fn the_sender_measures_what_arrived_and_works_out_time_left_first() {
     }
     assert!(seen.iter().any(|(_, p)| p.eta != Eta::WorkingOut), "time left is shown once worked out");
 }
+
+/// §3: the single-stream path, measured (not a pass/fail check): one 1 GB
+/// file, send → saved, over loopback, three times. Run by hand on a quiet
+/// machine: `cargo test --release -p portal-core --test speed single_stream -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "a measurement: run by hand on a quiet machine"]
+async fn single_stream_loopback_throughput() {
+    let mut mac = common::start("Mac", |_| {}).await;
+    let mut pc = common::start("PC", |c| c.fault_free_space = Some(u64::MAX / 4)).await;
+    common::pair(&mut mac, &mut pc).await;
+    pc.core.set_incoming(&mac.id().await, portal_core::model::Incoming::Always).await;
+    let size = 1024 * 1024 * 1024usize;
+    // Not all one byte: a pattern nothing along the way could shortcut
+    let data: Vec<u8> = (0..size).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+    let to = pc.id().await;
+    let mut rates = Vec::new();
+    for run in 0..3 {
+        let src = mac.dir.path().join(format!("big-{run}.bin"));
+        std::fs::write(&src, &data).unwrap();
+        let before = pc.core.snapshot().await.unwrap().history_count;
+        let started = Instant::now();
+        mac.core.send(&to, vec![src]).await.unwrap();
+        pc.wait_for_within(Duration::from_secs(120), "saved", |s| s.history_count > before).await;
+        let secs = started.elapsed().as_secs_f64();
+        rates.push(size as f64 / secs / MB as f64);
+    }
+    println!("1 GiB over loopback, send → saved: {:?} MB/s", rates.iter().map(|r| r.round()).collect::<Vec<_>>());
+}

@@ -126,6 +126,9 @@ struct Inner {
     /// A transfer is offered, set up or moving on it: the strict `SILENCE`
     /// applies; otherwise `IDLE_SILENCE`.
     busy: AtomicBool,
+    /// Ends when the reader and the writer have both ended, which is when
+    /// the socket is closed (Mission 08 §7.2: shutdown waits for it).
+    socket: Mutex<Option<mpsc::Receiver<()>>>,
 }
 
 impl std::fmt::Debug for Link {
@@ -193,6 +196,15 @@ impl Link {
     /// Something is offered, set up or moving on this link (strict liveness).
     pub fn set_busy(&self, busy: bool) {
         self.inner.busy.store(busy, Ordering::Relaxed);
+    }
+
+    /// After `close`: waits until the reader and the writer have ended and
+    /// the socket is closed, so its port is free (Mission 08 §7.2).
+    pub async fn socket_closed(&self) {
+        let rx = self.inner.socket.lock().ok().and_then(|mut s| s.take());
+        if let Some(mut rx) = rx {
+            let _ = rx.recv().await;
+        }
     }
 
     pub fn is_closed(&self) -> bool {
@@ -303,6 +315,8 @@ pub async fn handshake(
     let (ctrl_tx, ctrl_rx) = mpsc::channel(256);
     let (ordered_tx, ordered_rx) = mpsc::channel(8);
     let (closed_tx, closed_rx) = watch::channel(false);
+    // The reader and the writer each hold a sender; both gone = socket closed
+    let (gone_tx, gone_rx) = mpsc::channel::<()>(1);
     let inner = Arc::new(Inner {
         info,
         ctrl: ctrl_tx,
@@ -315,12 +329,21 @@ pub async fn handshake(
         silent: AtomicBool::new(false),
         busy: AtomicBool::new(false),
         silent_for: AtomicU64::new(0),
+        socket: Mutex::new(Some(gone_rx)),
     });
 
-    tokio::spawn(write_loop(wr, ctrl_rx, ordered_rx, closed_rx.clone(), inner.clone()));
+    let (writing, gone) = (write_loop(wr, ctrl_rx, ordered_rx, closed_rx.clone(), inner.clone()), gone_tx.clone());
+    tokio::spawn(async move {
+        writing.await;
+        drop(gone);
+    });
     tokio::spawn(keep_alive(inner.clone(), closed_rx.clone()));
     let rd = Heard { inner: rd, link: inner.clone() };
-    tokio::spawn(read_loop(rd, inner.clone(), events, closed_rx));
+    let reading = read_loop(rd, inner.clone(), events, closed_rx);
+    tokio::spawn(async move {
+        reading.await;
+        drop(gone_tx);
+    });
     Ok(Link { inner })
 }
 
