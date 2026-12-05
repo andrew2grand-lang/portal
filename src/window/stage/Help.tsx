@@ -25,7 +25,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
         `Open ${APP_NAME} on both computers, on the same network. Each computer running it shows up in the list with its name, system and address.`,
         'Press Pair beside the one you want. The other computer asks first: press Show code there, then type its six digits on the computer where you pressed Pair. The code works once and expires after two minutes.',
         'Show a code only when you are pairing that computer with your own. Each code allows three tries. After ten wrong codes, pairing locks on the computer showing them, until you press Allow pairing again on its main screen.',
-        'Pair once: from then on the two know each other and connect by themselves whenever both are open. Files from a new pairing ask before they come in (switch a computer to Always accept in Settings → Devices), and you share the Shelf with it. Right after pairing, one question: whether to send your copies there.',
+        'Pair once: from then on the two know each other and connect by themselves whenever both are open. Files from a new pairing ask before they come in (switch a computer to Always accept in Settings → Devices), and you share the Shelf with it. Right after pairing, one question: whether to send your copies there. To pair another computer later: Settings → Devices → Pair another computer.',
       ],
     },
     {

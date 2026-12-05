@@ -287,7 +287,7 @@ const notCovered = [
   ['Received files: Open', 'opens the file manager; nothing in the core changes'],
   ['Drop well, Add files, Add folder', 'open the system file picker (dropping is the core’s describe/send, covered by the core tests)'],
   ['Clipboard place (Send clipboard, sync switches, pause, Recently received)', 'needs a paired computer'],
-  ['The device panel’s Change ▾ (where files go, Select all, Pair another computer)', 'shown only with two or more paired computers'],
+  ['Send to chips (where files go)', 'shown only with two or more paired computers'],
   ['Settings → Devices (Incoming files, Clipboard sync, Shelf sharing; ⋯ Rename, Disconnect, Remove)', 'need a paired computer'],
   ['Appearance', 'hidden: the restyle is light only; its stored value is kept'],
   ['Pause and Resume (Mission 07)', 'need a transfer between two computers (the core’s loopback tests cover both sides)'],

@@ -30,7 +30,7 @@ export function ClipSyncAsk() {
           <ArrowsLeftRightIcon className={s.icon} weight="light" aria-hidden />
           <div className={s.text}>
             <p className={s.title}>Send your copies to {name}?</p>
-            <p className={s.sub}>What you copy here is ready to paste there. You can change it on the Clipboard tab.</p>
+            <p className={s.sub}>What you copy here, ready to paste there.</p>
           </div>
           <div className={s.keys}>
             <Key size="sm" variant="ink" onClick={() => answer(true)}>

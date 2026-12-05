@@ -1204,7 +1204,11 @@ impl Node {
                 t.started.elapsed().as_secs_f64(),
             ),
         );
-        let (Some(a), Some(b)) = t.marks else { return };
+        // The 90 % point was passed by the end at the latest: when the last
+        // progress report before Done was under 90 % (fast receivers report
+        // in big steps; Windows CI, Mission 08), the end stands in for it
+        let (Some(a), b) = t.marks else { return };
+        let b = b.unwrap_or_else(Instant::now);
         let total = t.offer.as_ref().map(|o| o.total_bytes).unwrap_or(0);
         let secs = b.duration_since(a).as_secs_f64();
         if total >= 100 * 1024 * 1024 && secs > 0.0 {

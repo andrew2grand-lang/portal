@@ -170,7 +170,12 @@ const CASES = [
     await p.waitForTimeout(300)
     await p.getByRole('button', { name: /^More for / }).first().click()
   }],
-  ['connect', 'searching', (p) => pick(p, 'Connect by IP')],
+  // Measured once the view it replaces has gone (CI's WebKit once caught the
+  // crossfade, both headings on screen)
+  ['connect', 'searching', async (p) => {
+    await pick(p, 'Connect by IP')
+    await p.getByRole('heading', { name: 'Still looking' }).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {})
+  }],
   ['doctor', 'online', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(500)

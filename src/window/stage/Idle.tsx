@@ -1,5 +1,5 @@
 import { formatBytes, plural } from '../../engine/format'
-import { ArrowUpRightIcon, CheckIcon, CodeBlockIcon, FileIcon, FilePlusIcon, FolderIcon, FolderPlusIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowUpRightIcon, CheckIcon, CodeBlockIcon, FileIcon, FilePlusIcon, FolderIcon, FolderPlusIcon, XIcon } from '@phosphor-icons/react'
 import { DeviceIcon } from '../PortalWindow'
 import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
@@ -22,7 +22,6 @@ export function SendTo() {
   const { world, dispatch } = usePortal()
   const paired = world.peers.filter((p) => p.paired)
   if (paired.length < 2) return null
-  const connected = paired.filter((p) => p.status === 'connected')
   const toggle = (p: Peer) => {
     // Only a connected computer can be ticked or unticked
     if (p.status !== 'connected') return
@@ -30,26 +29,14 @@ export function SendTo() {
     const next = on ? world.target.filter((t) => t !== p.id) : [...world.target, p.id]
     if (next.length) dispatch({ type: 'setTarget', ids: next })
   }
-  const allOn = connected.length > 0 && connected.every((p) => world.target.includes(p.id))
   const statusWord = (p: Peer) =>
     p.status === 'connected' ? null : p.status === 'connecting' ? 'Connecting…' : p.status === 'disconnected' ? 'Disconnected' : 'Away'
   return (
     <div className={s.sendTo} role="group" aria-label="Send to">
       <div className={s.sendToHead}>
+        {/* The owner's rule (Mission 08): no Select all or Pair another here;
+            the chips do the one, Settings → Devices → Add the other */}
         <span className={s.sendToLabel}>Send to</span>
-        <span className={s.sendToFrom}>from {world.me.self}</span>
-        {!allOn && connected.length > 1 && (
-          <button
-            type="button"
-            className={s.sendToAll}
-            onClick={() => dispatch({ type: 'setTarget', ids: [...new Set([...world.target.filter((id) => paired.some((p) => p.id === id)), ...connected.map((p) => p.id)])] })}
-          >
-            Select all
-          </button>
-        )}
-        <button type="button" className={s.sendToAll} onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
-          <PlusIcon weight="bold" aria-hidden /> Pair another
-        </button>
       </div>
       <div className={s.sendToChips}>
         {paired.map((p) => {

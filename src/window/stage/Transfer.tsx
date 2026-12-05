@@ -8,7 +8,7 @@ import { payloadTitle } from '../../engine/words'
 import { useLive, usePeer, usePortal } from '../../engine/context'
 import type { Session } from '../../engine/types'
 import s from './Stage.module.css'
-import { Actions, Head, ItemList, LiveItemList, NextList, Pane, TransferMeter } from './parts'
+import { Actions, Head, LiveItemList, NextList, Pane, TransferMeter } from './parts'
 
 /**
  * Cancel asks first, saying what stays and what goes: pressed by reflex on a
@@ -122,7 +122,7 @@ function PausedByPerson({ session }: { session: Session }) {
     <Pane>
       <Head title={title} sub={sub} />
       <TransferMeter id={session.id} total={session.payload.totalBytes} out={out} orb={out ? 'working' : 'connecting'} paused peerName={other.name} link={session.linkAtEnd ?? other.link ?? 'wifi'} />
-      <LiveItemList id={session.id} items={session.payload.items} moving={out ? 'Sending' : 'Receiving'} still />
+      {/* Nothing moves: the meter, not the item list (the owner's rule: no busier than beta.1) */}
       <NextList peer={session.peer} />
       {cancel}
     </Pane>
@@ -210,7 +210,6 @@ function PausedWaiting({ session }: { session: Session }) {
           : 'What arrived is kept for 24 hours and checked again before it continues.'}
       </p>
       <NextList peer={session.peer} />
-      <ItemList items={p.items} />
       {cancel}
     </Pane>
   )

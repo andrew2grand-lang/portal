@@ -80,8 +80,9 @@ const cases = [
   [
     'add',
     'online&devices=2',
-    steps(async (p) => {
-      await p.getByRole('button', { name: /Pair another/ }).first().click()
+    // Pairing another computer is in Settings → Devices (the owner's rule: not day to day)
+    steps(press('Settings'), tab('Devices'), async (p) => {
+      await p.getByRole('button', { name: /^(Add|Pair another computer)/ }).first().click()
       await p.waitForTimeout(600)
     }),
   ],

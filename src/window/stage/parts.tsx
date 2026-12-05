@@ -481,9 +481,13 @@ export function TransferMeter({
       <div className={s.bar} aria-hidden>
         <motion.span className={s.barFill} style={{ scaleX: progress }} data-still={still ? '' : undefined} />
       </div>
-      <p className={s.statsLine}>
-        <motion.span>{line}</motion.span>
-      </p>
+      {/* Paused or checking: the title already says so; no line repeating it
+          (the owner's rule: no busier than beta.1) */}
+      {!paused && (
+        <p className={s.statsLine}>
+          <motion.span>{line}</motion.span>
+        </p>
+      )}
     </div>
   )
 }

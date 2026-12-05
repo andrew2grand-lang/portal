@@ -229,7 +229,6 @@ function ShelfEditCard({ item, onClose }: { item: ShelfItem; onClose: () => void
     dispatch({ type: 'shelfEdit', id: item.id, text, private: locked })
     close()
   }
-  const shared = world.peers.filter((p) => p.paired && p.shelf?.mine && p.shelf.theirs)
   return (
     <li ref={card} className={s.shelfEdit} role="group" aria-label="Edit on the Shelf">
       <textarea
@@ -247,7 +246,6 @@ function ShelfEditCard({ item, onClose }: { item: ShelfItem; onClose: () => void
           } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save()
         }}
       />
-      <p className={s.shelfEditWhere}>{shared.length ? `Saves here and on ${shared.length === 1 ? shared[0].name : `${shared.length} computers`}` : 'Saves on this computer'}</p>
       <div className={s.shelfEditFoot}>
         <button type="button" className={s.lockToggle} aria-pressed={locked} onClick={() => setLocked((v) => !v)}>
           {locked ? <LockSimpleIcon weight="bold" aria-hidden /> : <LockSimpleOpenIcon aria-hidden />} {locked ? 'Private' : 'Not private'}

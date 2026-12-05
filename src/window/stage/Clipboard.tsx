@@ -96,12 +96,6 @@ export function ClipboardView() {
             <span className={s.syncLine}>
               <span className={s.dot} data-tone={syncTone(paired, paused)} aria-hidden />
               {syncStatus(paired, paused, c.paused)}
-              {/* Paused: Resume right here, not only in the ⋯ (review 08) */}
-              {paused && (
-                <button type="button" className={s.inlineLink} onClick={() => dispatch({ type: 'resumeClipSync' })}>
-                  Resume
-                </button>
-              )}
             </span>
           }
         />
@@ -115,7 +109,8 @@ export function ClipboardView() {
               <span className={s.sendRowIcon} aria-hidden>
                 <DeviceIcon device={p} />
               </span>
-              <Switch checked={!!p.clip?.mine} onChange={(on) => dispatch({ type: 'setClipSync', id: p.id, on })} sub={peerWord(p)}>
+              {/* Its state only when it isn't connected (the header already says connected) */}
+              <Switch checked={!!p.clip?.mine} onChange={(on) => dispatch({ type: 'setClipSync', id: p.id, on })} sub={p.status === 'connected' ? undefined : peerWord(p)}>
                 Send my copies to {p.name}
               </Switch>
             </li>
