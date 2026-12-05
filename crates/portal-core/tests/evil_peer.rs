@@ -86,7 +86,7 @@ async fn attack(path: Vec<String>) -> (tempfile::TempDir, Option<Msg>) {
     .unwrap_or(false);
     assert!(accepted, "victim auto-accepts from a trusted device");
 
-    link.send_ordered(Msg::File { tid, idx: 0, path, size: 5, mtime: None, from: 0 }).await.unwrap();
+    link.send_ordered(Msg::File { tid, idx: 0, path, size: 5, mtime: None, from: 0, bundle: false }).await.unwrap();
     link.send_data(b"pwned".to_vec()).await.unwrap();
     link.send_ordered(Msg::FileEnd { tid, idx: 0, blake3: B32(*blake3::hash(b"pwned").as_bytes()) }).await.unwrap();
     link.send_ordered(Msg::Done { tid }).await.unwrap();

@@ -26,6 +26,7 @@ enum ReadItem {
         size: u64,
         mtime: Option<Mtime>,
         from: u64,
+        bundle: bool,
     },
     Chunk(Vec<u8>),
     End {
@@ -164,9 +165,9 @@ async fn pump(
     let mut sent = 0u64;
     while let Some(item) = rx.recv().await {
         match item {
-            ReadItem::Start { idx, rel, size, mtime, from } => {
+            ReadItem::Start { idx, rel, size, mtime, from, bundle } => {
                 progress.set_current(rel.last().map(String::as_str).unwrap_or_default());
-                link.send_ordered(Msg::File { tid, idx, path: rel, size, mtime, from }).await.map_err(lost)?;
+                link.send_ordered(Msg::File { tid, idx, path: rel, size, mtime, from, bundle }).await.map_err(lost)?;
             }
             ReadItem::Chunk(bytes) => {
                 let n = bytes.len() as u64;
@@ -222,6 +223,20 @@ fn read_all(
     for (idx, f) in files.into_iter().enumerate().skip(start.file as usize) {
         let idx = idx as u64;
         let shown = f.rel.join("/");
+        // A bundle: one stream, made as it goes (Mission 08 §1.5).
+        if let Some(layout) = f.bundle.as_deref() {
+            let from = if idx == start.file { start.offset } else { 0 };
+            let item = match bundle_stream(idx, &f, layout, from, start.prefix, &tx, notes, here, keepalive) {
+                Ok(hash) => ReadItem::End { idx, hash },
+                Err(Failure::CancelledHere) => return,
+                Err(e) => ReadItem::Failed(e),
+            };
+            let failed = matches!(item, ReadItem::Failed(_));
+            if tx.blocking_send(item).is_err() || failed {
+                return;
+            }
+            continue;
+        }
         // Send the file as it is now; say so if it changed since it was chosen.
         // Gone since it was chosen: left out, and the rest go on.
         let (size, mtime) = match mtime_now(&f.src) {
@@ -301,7 +316,8 @@ fn read_all(
                 file.rewind().map_err(|_| changed_while())?;
             }
             debug_assert_eq!(file.stream_position().ok(), Some(from));
-            if tx.blocking_send(ReadItem::Start { idx, rel: f.rel.clone(), size, mtime, from }).is_err() {
+            if tx.blocking_send(ReadItem::Start { idx, rel: f.rel.clone(), size, mtime, from, bundle: false }).is_err()
+            {
                 return Err(Failure::CancelledHere);
             }
             let mut left = size - from;
@@ -325,5 +341,162 @@ fn read_all(
         if tx.blocking_send(item).is_err() {
             return;
         }
+    }
+}
+
+/// Streams a bundle (Mission 08 §1.5): the first `from` bytes (a resume) are
+/// made and hashed again but not sent; if they don't match what the
+/// receiver has, the bundle starts again from the beginning, with a note.
+#[allow(clippy::too_many_arguments)]
+fn bundle_stream(
+    idx: u64,
+    f: &PlannedFile,
+    layout: &super::bundle::Layout,
+    mut from: u64,
+    prefix: Option<B32>,
+    tx: &mpsc::Sender<ReadItem>,
+    notes: &Progress,
+    here: &str,
+    keepalive: Duration,
+) -> Result<[u8; 32], Failure> {
+    let shown = f.rel.join("/");
+    loop {
+        let mut sink = Sink {
+            tx,
+            idx,
+            rel: f.rel.clone(),
+            size: layout.size,
+            mtime: f.mtime,
+            from,
+            prefix,
+            hasher: blake3::Hasher::new(),
+            pos: 0,
+            buf: Vec::with_capacity(CHUNK),
+            started: false,
+            posted: Instant::now(),
+            keepalive,
+            restart: false,
+            gone: false,
+        };
+        let written = super::bundle::write(layout, &mut sink, &mut |src, _| Ok(Box::new(std::fs::File::open(src)?)));
+        if sink.gone {
+            return Err(Failure::CancelledHere);
+        }
+        if sink.restart {
+            notes.note(format!(
+                "“{shown}” changed on {here} while the transfer was paused, so it was sent again from the start."
+            ));
+            from = 0;
+            continue;
+        }
+        written.map_err(|e| Failure::ReadFailed(format!("{shown}: {e}")))?;
+        sink.finish()?;
+        if sink.restart {
+            from = 0;
+            continue;
+        }
+        if sink.pos != layout.size {
+            return Err(Failure::ReadFailed(format!("{shown} changed while sending")));
+        }
+        return Ok(*sink.hasher.finalize().as_bytes());
+    }
+}
+
+/// Where a bundle's stream goes: hashed, then sent in `CHUNK`s after `from`.
+struct Sink<'a> {
+    tx: &'a mpsc::Sender<ReadItem>,
+    idx: u64,
+    rel: Vec<String>,
+    size: u64,
+    mtime: Option<Mtime>,
+    from: u64,
+    prefix: Option<B32>,
+    hasher: blake3::Hasher,
+    pos: u64,
+    buf: Vec<u8>,
+    started: bool,
+    posted: Instant,
+    keepalive: Duration,
+    /// What the receiver has isn't what's here: start again from 0.
+    restart: bool,
+    /// Nobody's listening any more (cancelled or paused).
+    gone: bool,
+}
+
+impl Sink<'_> {
+    fn send(&mut self, item: ReadItem) -> std::io::Result<()> {
+        if self.tx.blocking_send(item).is_err() {
+            self.gone = true;
+            return Err(std::io::Error::other("stopped"));
+        }
+        Ok(())
+    }
+
+    fn start(&mut self) -> std::io::Result<()> {
+        if self.from > 0 && self.prefix.is_some_and(|p| self.hasher.finalize().as_bytes() != &p.0) {
+            self.restart = true;
+            return Err(std::io::Error::other("start again"));
+        }
+        self.started = true;
+        let start = ReadItem::Start {
+            idx: self.idx,
+            rel: self.rel.clone(),
+            size: self.size,
+            mtime: self.mtime,
+            from: self.from,
+            bundle: true,
+        };
+        self.send(start)
+    }
+
+    /// The last part, and the start if the whole stream was already there.
+    fn finish(&mut self) -> Result<(), Failure> {
+        if !self.started && self.start().is_err() {
+            return if self.restart { Ok(()) } else { Err(Failure::CancelledHere) };
+        }
+        if !self.buf.is_empty() {
+            let chunk = std::mem::take(&mut self.buf);
+            if self.send(ReadItem::Chunk(chunk)).is_err() {
+                return Err(Failure::CancelledHere);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl std::io::Write for Sink<'_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        let len = data.len();
+        let mut data = data;
+        while !data.is_empty() {
+            if self.pos < self.from {
+                let n = ((self.from - self.pos) as usize).min(data.len());
+                self.hasher.update(&data[..n]);
+                self.pos += n as u64;
+                data = &data[n..];
+                if self.posted.elapsed() >= self.keepalive {
+                    self.posted = Instant::now();
+                    self.send(ReadItem::Checking(self.pos))?;
+                }
+                continue;
+            }
+            if !self.started {
+                self.start()?;
+            }
+            let n = (CHUNK - self.buf.len()).min(data.len());
+            self.hasher.update(&data[..n]);
+            self.buf.extend_from_slice(&data[..n]);
+            self.pos += n as u64;
+            data = &data[n..];
+            if self.buf.len() == CHUNK {
+                let chunk = std::mem::replace(&mut self.buf, Vec::with_capacity(CHUNK));
+                self.send(ReadItem::Chunk(chunk))?;
+            }
+        }
+        Ok(len)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }

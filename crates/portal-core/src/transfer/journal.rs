@@ -131,6 +131,10 @@ pub struct InState {
     /// 012 – from …"): removed again if nothing was saved in it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub made_dir: bool,
+    /// Received files (staging paths) that are bundle streams, unpacked when
+    /// everything has arrived (Mission 08 §1.5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bundles: Vec<Vec<String>>,
 }
 
 impl InState {

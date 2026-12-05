@@ -319,7 +319,7 @@ export function sessionOf(t: CoreTransfer): Session {
       items: t.items.map((i) => ({ name: i.name, kind: i.folder ? 'folder' : 'file', bytes: i.bytes, count: i.folder ? i.files : undefined })),
       totalBytes: t.totalBytes,
     },
-    phase: phases[t.phase],
+    phase: t.accepting && t.phase === 'offered' ? 'transfer' : phases[t.phase],
     block: t.block === 'not_accepted' ? 'not-accepted' : undefined,
     autoAccepted: t.autoAccepted,
     linkNote: t.stalled ? 'stalled' : null,

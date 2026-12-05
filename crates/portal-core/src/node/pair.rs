@@ -509,10 +509,10 @@ impl Node {
             fingerprint: info.peer_fp,
             addrs: vec![addr],
             trusted: true,
-            // Mission 07 §4.2: between your own computers, files come in by
-            // themselves (pairing already took the code on both); Settings →
-            // Devices changes it per computer
-            incoming: crate::model::Incoming::Always,
+            // Mission 08 §2.1 (the owner, safety first): a new pairing asks
+            // before files come in; Settings → Devices switches a computer to
+            // Always accept (an existing pairing keeps what it has)
+            incoming: crate::model::Incoming::Ask,
             paired_at: now / 1000,
             renamed: before.as_ref().is_some_and(|p| p.renamed),
             disconnected: false,

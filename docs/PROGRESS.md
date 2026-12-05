@@ -34,7 +34,8 @@ documentation (clipboard formats, taskbar overlay icons, `FlashWindowEx`), and t
 |---|---|---|---|
 | 1 | Plan, evidence in its ignored folder | done (`docs/PLAN-08.md`; `docs/evidence-08/` in `.gitignore`) | 14:45–15:05 (20 min) |
 | 2 | Privacy: §1.1, §1.2, §1.9 wording and Shelf lock | done: decisions 419–424; causes below; 7 tests failed first, then pass (**loopback between processes**: two cores, in-memory clipboards); the any-item marker test on the **real pasteboard, this Mac only**; `docs/research/mac-password-pasteboard.md`. A build-cache wipe outside this session (27 GB of `target/` vanished mid-build at 15:04) cost a rebuild | 14:58–15:28 (30 min) |
-| 3a | Engine: §1.3, §1.8, §1.7, §1.6, §1.4, speed logging | done: decisions 425–432; 4 of the 6 new §1.3 tests and the idle-doze test failed first; §1.7 and §1.4 measured (no Ithmo-side cause; numbers in 430 and 432). All **loopback between processes**, this Mac | 15:28–16:25 (57 min) |
+| 3a | Engine: §1.3, §1.8, §1.7, §1.6, §1.4, speed logging | done: decisions 425–432; 4 of the 6 new §1.3 tests and the idle-doze test failed first; §1.7 and §1.4 measured (no Ithmo-side cause; numbers in 430 and 432). All **loopback between processes**, this Mac | 15:28–16:00 (32 min) |
+| 3b | Engine: §1.5 bundles and links | done: decisions 433–437. `an_app_bundle_arrives_whole_and_runs` failed first (all 4 links left out), then passes with the app run after arrival; resume inside a bundle, hostile archives, links in folders. **Loopback between processes, this Mac** (the bundle tests run on macOS only). Tests changed because the wire changed: `Msg::File` gained `bundle` and `DirEntry` gained `link`, so their literals in `proto.rs`, `evil_peer.rs`, `link.rs` and `resume_wire.rs` say `bundle: false` / `link: None` | 16:00–16:30 (30 min) |
 
 ## Causes found (Mission 08)
 

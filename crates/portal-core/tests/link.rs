@@ -99,7 +99,15 @@ async fn transfer_messages_and_data_reach_the_sink_in_order() {
     server_link.set_sink(Some(sink_tx));
 
     client_link
-        .send_ordered(Msg::File { tid: 1, idx: 0, path: vec!["a".into()], size: 3, mtime: None, from: 0 })
+        .send_ordered(Msg::File {
+            tid: 1,
+            idx: 0,
+            path: vec!["a".into()],
+            size: 3,
+            mtime: None,
+            from: 0,
+            bundle: false,
+        })
         .await
         .unwrap();
     client_link.send_data(vec![1, 2, 3]).await.unwrap();

@@ -17,6 +17,29 @@ pub struct PlannedFile {
     pub rel: Vec<String>,
     pub size: u64,
     pub mtime: Option<Mtime>,
+    /// A bundle sent whole as one stream (Mission 08 §1.5); `size` is the stream's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle: Option<Box<super::bundle::Layout>>,
+}
+
+/// A folder that travels whole (an app, a framework…), at `rel`.
+fn bundle_file(src: &Path, rel: Vec<String>, meta: &Metadata, skipped: &mut Vec<SkipNote>) -> Option<PlannedFile> {
+    match super::bundle::layout(src, &rel) {
+        Ok((layout, notes)) => {
+            skipped.extend(notes);
+            Some(PlannedFile {
+                src: src.to_path_buf(),
+                rel,
+                size: layout.size,
+                mtime: mtime_of(meta),
+                bundle: Some(Box::new(layout)),
+            })
+        }
+        Err(_) => {
+            skipped.push(SkipNote { path: rel, reason: SkipReason::Unreadable });
+            None
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +74,12 @@ fn unique_top_name(name: String, is_dir: bool, taken: &mut HashSet<String>) -> S
 /// Never follows symlinks; skips junk when asked; folders keep their structure.
 /// Items picked from different places may share a name: later ones are numbered.
 pub fn plan(tid: TransferId, inputs: &[PathBuf], skip_junk: bool) -> std::io::Result<Planned> {
+    plan_with(tid, inputs, skip_junk, false)
+}
+
+/// The same; `links`: relative links that stay inside the folder sent go too,
+/// as links (Mission 08 §1.5: only Mac to Mac, where they mean the same).
+pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bool) -> std::io::Result<Planned> {
     let mut dirs = Vec::new();
     let mut files = Vec::new();
     let mut skipped = Vec::new();
@@ -73,12 +102,19 @@ pub fn plan(tid: TransferId, inputs: &[PathBuf], skip_junk: bool) -> std::io::Re
                 rel: vec![name.clone()],
                 size: meta.len(),
                 mtime: mtime_of(&meta),
+                bundle: None,
             });
             items.push(OfferItem { name, kind: ItemKind::File, bytes: meta.len(), files: 1 });
+        } else if ft.is_dir() && super::bundle::is_bundle(input) {
+            if let Some(f) = bundle_file(input, vec![name.clone()], &meta, &mut skipped) {
+                let (bytes, count) = (f.size, f.bundle.as_ref().map_or(1, |b| b.files));
+                files.push(f);
+                items.push(OfferItem { name, kind: ItemKind::Folder, bytes, files: count });
+            }
         } else if ft.is_dir() {
             let (before_files, before_bytes) = (files.len(), files.iter().map(|f| f.size).sum::<u64>());
-            dirs.push(DirEntry { path: vec![name.clone()], mtime: mtime_of(&meta) });
-            walk(input, std::slice::from_ref(&name), skip_junk, &mut dirs, &mut files, &mut skipped);
+            dirs.push(DirEntry { path: vec![name.clone()], mtime: mtime_of(&meta), link: None });
+            walk(input, std::slice::from_ref(&name), skip_junk, links, &mut dirs, &mut files, &mut skipped);
             let bytes = files.iter().map(|f| f.size).sum::<u64>() - before_bytes;
             items.push(OfferItem { name, kind: ItemKind::Folder, bytes, files: (files.len() - before_files) as u64 });
         } else {
@@ -109,6 +145,7 @@ fn walk(
     dir: &Path,
     rel: &[String],
     skip_junk: bool,
+    links: bool,
     dirs: &mut Vec<DirEntry>,
     files: &mut Vec<PlannedFile>,
     skipped: &mut Vec<SkipNote>,
@@ -125,8 +162,10 @@ fn walk(
         let name = entry.file_name().to_string_lossy().into_owned();
         let mut path = rel.to_vec();
         path.push(name.clone());
+        // .DS_Store, Thumbs.db and the like: left out without a word (Mission
+        // 08 §1.5: "Done · N items left out" counts only what matters).
         if skip_junk && fsafe::is_junk(&name) {
-            skipped.push(SkipNote { path, reason: SkipReason::Junk });
+            tracing::debug!("left out a system file: {}", path.join("/"));
             continue;
         }
         let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
@@ -135,12 +174,27 @@ fn walk(
         };
         let ft = meta.file_type();
         if ft.is_symlink() {
-            skipped.push(SkipNote { path, reason: SkipReason::Symlink });
+            // Inside the folder sent (never above its top), Mac to Mac: kept.
+            let target = std::fs::read_link(entry.path()).ok().map(|t| t.to_string_lossy().into_owned());
+            match target.filter(|t| links && super::bundle::link_stays_inside(&path[1..], t)) {
+                Some(t) => dirs.push(DirEntry { path, mtime: None, link: Some(t) }),
+                None => skipped.push(SkipNote { path, reason: SkipReason::Symlink }),
+            }
+        } else if ft.is_dir() && super::bundle::is_bundle(&entry.path()) {
+            if let Some(f) = bundle_file(&entry.path(), path, &meta, skipped) {
+                files.push(f);
+            }
         } else if ft.is_dir() {
-            dirs.push(DirEntry { path: path.clone(), mtime: mtime_of(&meta) });
-            walk(&entry.path(), &path, skip_junk, dirs, files, skipped);
+            dirs.push(DirEntry { path: path.clone(), mtime: mtime_of(&meta), link: None });
+            walk(&entry.path(), &path, skip_junk, links, dirs, files, skipped);
         } else if ft.is_file() {
-            files.push(PlannedFile { src: entry.path(), rel: path, size: meta.len(), mtime: mtime_of(&meta) });
+            files.push(PlannedFile {
+                src: entry.path(),
+                rel: path,
+                size: meta.len(),
+                mtime: mtime_of(&meta),
+                bundle: None,
+            });
         } else {
             skipped.push(SkipNote { path, reason: SkipReason::Special });
         }

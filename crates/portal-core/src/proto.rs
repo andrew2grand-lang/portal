@@ -201,6 +201,10 @@ pub struct Mtime {
 pub struct DirEntry {
     pub path: Vec<String>,
     pub mtime: Option<Mtime>,
+    /// A link inside the folder sent, Mac to Mac (Mission 08 §1.5): its
+    /// relative target. None: a folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// Receiver's end-of-transfer report.
@@ -305,6 +309,10 @@ pub enum Msg {
         /// The data that follows starts at this byte (resuming a file).
         #[serde(default, skip_serializing_if = "is_zero")]
         from: u64,
+        /// A bundle's stream (Mission 08 §1.5): unpacked on a Mac, kept as
+        /// `<name>.tar` elsewhere.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        bundle: bool,
     },
     FileEnd {
         tid: TransferId,

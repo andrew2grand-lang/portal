@@ -136,7 +136,7 @@ async fn offer_one(c: &mut Conn, total: usize) {
 }
 
 fn big(from: u64, total: usize) -> Msg {
-    Msg::File { tid: TID, idx: 0, path: vec!["big.bin".into()], size: total as u64, mtime: None, from }
+    Msg::File { tid: TID, idx: 0, path: vec!["big.bin".into()], size: total as u64, mtime: None, from, bundle: false }
 }
 
 async fn send_bytes(c: &Conn, bytes: &[u8]) {
@@ -293,6 +293,7 @@ async fn a_saved_state_from_a_moment_before_a_crash_still_resumes() {
         size: size as u64,
         mtime: None,
         from,
+        bundle: false,
     };
     c.link.send_ordered(file(0, 0)).await.unwrap();
     c.link.send_data(content.clone()).await.unwrap();

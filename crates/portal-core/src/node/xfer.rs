@@ -228,8 +228,8 @@ impl Transfer {
             direction: self.dir,
             peer_id: self.peer.clone(),
             peer_name: self.peer_name.clone(),
-            // Accepted and setting up: receiving, at nothing yet.
-            phase: if self.setting_up { TransferPhase::Running } else { self.phase },
+            phase: self.phase,
+            accepting: self.setting_up,
             block: self.block,
             items: offer
                 .map(|o| {
@@ -404,11 +404,13 @@ impl Node {
             return Err(format!("{name} isn’t connected right now."));
         }
         let (tid, skip_junk) = (t.tid, self.store.settings().skip_junk);
+        // Links inside folders mean the same only Mac to Mac (Mission 08 §1.5).
+        let links = cfg!(target_os = "macos") && self.store.peer(&peer).is_some_and(|p| p.os == Os::Macos);
         self.add_transfer(t);
         self.dirty = true;
         let internal = self.internal_tx.clone();
         tokio::task::spawn_blocking(move || {
-            let result = plan::plan(tid, &paths, skip_junk).map_err(|e| e.to_string());
+            let result = plan::plan_with(tid, &paths, skip_junk, links).map_err(|e| e.to_string());
             let _ = internal.blocking_send(Internal::Planned(tid, result));
         });
         Ok(())
@@ -712,6 +714,7 @@ impl Node {
             pause_rev: 0,
             keep_dates,
             made_dir: false,
+            bundles: Vec::new(),
         };
         let (journal, delay, internal) = (self.journal.path(tid), self.cfg.fault_setup_delay, self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
@@ -774,12 +777,14 @@ impl Node {
             if let Some(l) = &link {
                 l.try_send(Msg::Decline { tid, reason: DeclineReason::Other });
             }
+            let msg = format!("{} couldn’t write to {}: {e}", crate::consts::APP_NAME, state.receive_dir.display());
             t.phase = TransferPhase::Failed;
-            t.failure =
-                Some(format!("{} couldn’t write to {}: {e}", crate::consts::APP_NAME, state.receive_dir.display()));
+            t.failure = Some(msg.clone());
             if state.made_dir {
                 let _ = std::fs::remove_dir(&state.receive_dir);
             }
+            self.journal.end(tid, &state.peer, Ending::Cancelled);
+            self.say("stop", msg, Some(e), Some(Tone::Err));
             self.dirty = true;
             return;
         }
@@ -1229,6 +1234,9 @@ impl Node {
                             size(kept)
                         ),
                     );
+                }
+                for name in &r.archived {
+                    notes.push(format!("{name} is for a Mac, so it was saved as an archive ({name}.tar)."));
                 }
                 if s.long_paths > 0 {
                     notes.push(format!(

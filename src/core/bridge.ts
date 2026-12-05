@@ -174,6 +174,9 @@ export interface CoreTransfer {
   peerId: string
   peerName: string
   phase: CorePhase
+  /** Accepted here, getting the folder ready (still `offered` for a moment):
+      shown as receiving (Mission 08 §1.3) */
+  accepting?: boolean
   /** The receiver's "Files from <this computer>" is Never */
   block: 'not_accepted' | null
   items: { name: string; folder: boolean; bytes: number; files: number }[]

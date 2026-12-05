@@ -24,6 +24,7 @@ unicode-normalization.workspace = true
 subtle.workspace = true
 p256.workspace = true
 filetime.workspace = true
+tar.workspace = true
 fs4.workspace = true
 dirs.workspace = true
 thiserror.workspace = true

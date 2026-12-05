@@ -534,9 +534,10 @@ async fn a_device_whose_key_changed_is_refused() {
     let _ = pc.wait_for("pc not trusted", |s| !paired_online(s)).await;
 }
 
-/// Mission 07 §4.2 and §4.3: between your own computers a new pairing
-/// accepts files by itself and shares the Shelf from the start (pairing took
-/// the code on both); each is a switch in Settings → Devices.
+/// Mission 08 §2.1 (the owner, 5 Dec: safety first) replaces Mission 07
+/// §4.2: a new pairing asks before files come in (Settings → Devices switches
+/// a computer to Always accept). Mission 07 §4.3 stays: the Shelf is shared
+/// from the start.
 #[tokio::test]
 async fn new_pairing_defaults() {
     let mut mac = start("MacBook Pro", |_| {}).await;
@@ -551,17 +552,18 @@ async fn new_pairing_defaults() {
             })
             .await;
         let p = s.peers.iter().find(|p| &p.id == other).unwrap();
-        assert_eq!(p.incoming, portal_core::model::Incoming::Always);
+        assert_eq!(p.incoming, portal_core::model::Incoming::Ask);
     }
-    // An offer goes straight in, no question
+    // An offer waits for an answer
     let src = mac.dir.path().join("out/hello.txt");
     std::fs::create_dir_all(src.parent().unwrap()).unwrap();
     std::fs::write(&src, "hello").unwrap();
     mac.core.send(&idp, vec![src]).await.unwrap();
-    let done = pc
-        .wait_for("received without asking", |s| {
-            s.transfers.iter().any(|t| t.phase == portal_core::events::TransferPhase::Done)
-        })
-        .await;
-    assert!(done.transfers.iter().any(|t| t.auto_accepted));
+    pc.wait_for("asked", |s| s.transfers.iter().any(|t| t.phase == portal_core::events::TransferPhase::Offered)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let s = pc.core.snapshot().await.unwrap();
+    assert!(
+        s.transfers.iter().all(|t| t.phase == portal_core::events::TransferPhase::Offered),
+        "nothing came in by itself"
+    );
 }

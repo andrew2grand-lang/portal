@@ -1079,7 +1079,10 @@ impl Node {
             // Anything under way with that computer, paused included (Mission
             // 07: liveness keeps running while paused).
             let peer = &link.info().hello.id;
-            let busy = self.transfers.iter().any(|t| &t.peer == peer && t.active());
+            // …and links being checked after a network change or a wake,
+            // when a dead one should go at once.
+            let busy =
+                self.transfers.iter().any(|t| &t.peer == peer && t.active()) || self.probing.contains_key(&link.id());
             link.set_busy(busy);
         }
     }

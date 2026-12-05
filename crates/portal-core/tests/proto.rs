@@ -51,8 +51,19 @@ fn samples() -> Vec<Msg> {
         Msg::Accept { tid },
         Msg::Decline { tid, reason: DeclineReason::NoSpace { needed: 10, available: 5 } },
         Msg::Decline { tid, reason: DeclineReason::NotAccepting },
-        Msg::Dirs { tid, entries: vec![DirEntry { path: vec!["Photos".into()], mtime: Some(Mtime { s: 1, ns: 2 }) }] },
-        Msg::File { tid, idx: 0, path: vec!["Photos".into(), "é.jpg".into()], size: 7, mtime: None, from: 0 },
+        Msg::Dirs {
+            tid,
+            entries: vec![DirEntry { path: vec!["Photos".into()], mtime: Some(Mtime { s: 1, ns: 2 }), link: None }],
+        },
+        Msg::File {
+            tid,
+            idx: 0,
+            path: vec!["Photos".into(), "é.jpg".into()],
+            size: 7,
+            mtime: None,
+            from: 0,
+            bundle: false,
+        },
         Msg::FileEnd { tid, idx: 0, blake3: B32([9; 32]) },
         Msg::Done { tid },
         Msg::Complete {

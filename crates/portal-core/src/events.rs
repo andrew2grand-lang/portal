@@ -112,6 +112,10 @@ pub struct TransferView {
     pub peer_id: DeviceId,
     pub peer_name: String,
     pub phase: TransferPhase,
+    /// Accepted here and getting ready to receive (still `Offered` for a
+    /// moment): the window says "Receiving…" (Mission 08 §1.3, §4.2).
+    #[serde(default)]
+    pub accepting: bool,
     pub block: Option<Block>,
     pub items: Vec<ItemView>,
     pub total_bytes: u64,

@@ -50,10 +50,17 @@ pub struct Received {
     pub numbered: Vec<(String, String)>,
     /// Saved paths longer than 260 characters (Windows).
     pub long: Vec<PathBuf>,
+    /// Bundles kept as `.tar` (not on a Mac), by name (Mission 08 §1.5).
+    pub archived: Vec<String>,
 }
 
 enum WriteCmd {
     Dir(PathBuf),
+    /// A link inside the folder sent (Mission 08 §1.5).
+    Link {
+        path: PathBuf,
+        target: String,
+    },
     Open {
         path: PathBuf,
     },
@@ -168,6 +175,7 @@ struct Current {
     mtime: Option<Mtime>,
     wire: Vec<String>,
     local: Vec<String>,
+    bundle: bool,
 }
 
 async fn receive(
@@ -190,6 +198,8 @@ async fn receive(
     let mut next_idx = state.done;
     // Left out by the sender while sending (Mission 08 §1.3).
     let mut late: Vec<crate::proto::SkipNote> = Vec::new();
+    // Bundle streams received so far (Mission 08 §1.5).
+    let mut bundles: Vec<Vec<String>> = state.bundles.clone();
     let mut files = state.done;
     let mut bytes = state.bytes_done;
     let mut last_report = Instant::now();
@@ -213,8 +223,10 @@ async fn receive(
                       current: &Option<Current>,
                       resumed: &Option<(Partial, Option<blake3::Hasher>)>,
                       next_idx: u64,
-                      bytes: u64| {
+                      bytes: u64,
+                      bundles: &[Vec<String>]| {
         let mut s = state.clone();
+        s.bundles = bundles.to_vec();
         s.namer = namer.clone();
         s.dir_times = dir_times.to_vec();
         s.dirs = dirs;
@@ -248,7 +260,7 @@ async fn receive(
                 let msg = match m {
                     Err(_) | Ok(None) => {
                         // Paused: save where it got to (the writer drains first).
-                        let _ = wtx.send(checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes)).await;
+                        let _ = wtx.send(checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles)).await;
                         return Err(Failure::Lost);
                     }
                     Ok(Some(m)) => m,
@@ -260,6 +272,19 @@ async fn receive(
                             if let Err(err) = fsafe::validate_components(&e.path) {
                                 return fail(&link, protocol(&format!("refused folder path: {err}")));
                             }
+                            // A link inside the folder (Mission 08 §1.5): made here
+                            // only if it stays inside, on a system with links.
+                            if let Some(target) = &e.link {
+                                dirs += 1;
+                                let inside = e.path.len() > 1 && super::bundle::link_stays_inside(&e.path[1..], target);
+                                if cfg!(unix) && inside {
+                                    let local = namer.map_file(&e.path);
+                                    let _ = wtx.send(WriteCmd::Link { path: join(&staging, &local), target: target.clone() }).await;
+                                } else {
+                                    late.push(crate::proto::SkipNote { path: e.path.clone(), reason: crate::proto::SkipReason::Symlink });
+                                }
+                                continue;
+                            }
                             let local = namer.map_dir(&e.path);
                             // Dated on arrival unless "Keep original dates" (Mission 05 §4)
                             if let Some(t) = e.mtime.filter(|_| keep_dates) {
@@ -269,7 +294,7 @@ async fn receive(
                             let _ = wtx.send(WriteCmd::Dir(join(&staging, &local))).await;
                         }
                     }
-                    Inbound::Msg(Msg::File { idx, path, size, mtime, from, .. }) => {
+                    Inbound::Msg(Msg::File { idx, path, size, mtime, from, bundle, .. }) => {
                         progress.started.store(true, Ordering::Relaxed);
                         if current.is_some() || idx != next_idx {
                             return fail(&link, protocol("file out of order"));
@@ -308,7 +333,7 @@ async fn receive(
                                 local
                             }
                         };
-                        current = Some(Current { idx, size, got: from, name, mtime, wire: path, local });
+                        current = Some(Current { idx, size, got: from, name, mtime, wire: path, local, bundle });
                         next_idx += 1;
                     }
                     Inbound::Data(chunk) => {
@@ -328,7 +353,7 @@ async fn receive(
                         }
                         if last_checkpoint.elapsed() >= CHECKPOINT_EVERY {
                             last_checkpoint = Instant::now();
-                            let _ = wtx.send(checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes)).await;
+                            let _ = wtx.send(checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles)).await;
                         }
                     }
                     Inbound::Msg(Msg::FileEnd { idx, blake3, .. }) => {
@@ -339,6 +364,9 @@ async fn receive(
                             return fail(&link, protocol("file ended early"));
                         }
                         let mtime = c.mtime.filter(|_| keep_dates);
+                        if c.bundle {
+                            bundles.push(c.local.clone());
+                        }
                         let _ = wtx.send(WriteCmd::Close { expect: blake3.0, name: c.name, mtime }).await;
                         // Many small files: report here too (data alone may be too short to).
                         if last_report.elapsed() >= REPORT_EVERY {
@@ -347,7 +375,7 @@ async fn receive(
                         }
                         if last_checkpoint.elapsed() >= CHECKPOINT_EVERY {
                             last_checkpoint = Instant::now();
-                            let _ = wtx.send(checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes)).await;
+                            let _ = wtx.send(checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles)).await;
                         }
                     }
                     Inbound::Msg(Msg::Skip { idx, path, size, reason, .. }) => {
@@ -378,12 +406,16 @@ async fn receive(
                         }
                         let out = tokio::task::spawn_blocking({
                             let (staging, receive_dir) = (staging.clone(), receive_dir.clone());
-                            let top = namer.top.clone();
-                            move || finalize(&staging, &receive_dir, &top, &mut dir_times, target)
+                            let mut top = namer.top.clone();
+                            let bundles = bundles.clone();
+                            move || {
+                                let archived = open_bundles(&staging, &bundles, &mut top)?;
+                                finalize(&staging, &receive_dir, &top, &mut dir_times, target).map(|f| (f, archived))
+                            }
                         })
                         .await
                         .map_err(|_| Failure::Io("finishing".into()));
-                        let (saved, numbered) = match out {
+                        let ((saved, numbered), archived) = match out {
                             Ok(Ok(v)) => v,
                             Ok(Err(f)) | Err(f) => return fail(&link, f),
                         };
@@ -406,7 +438,15 @@ async fn receive(
                             skips: late.iter().take(LISTED).cloned().collect(),
                         };
                         link.try_send(Msg::Complete { tid, summary: summary.clone() });
-                        return Ok(Received { summary, saved_in: receive_dir.clone(), saved, renames: namer.renames, numbered, long });
+                        return Ok(Received {
+                            summary,
+                            saved_in: receive_dir.clone(),
+                            saved,
+                            renames: namer.renames,
+                            numbered,
+                            long,
+                            archived,
+                        });
                     }
                     // The sender is re-reading what's here: answer, so it
                     // doesn't take the quiet for a stall either.
@@ -464,6 +504,18 @@ fn writer(
         let step: Result<Option<WriteEvent>, Failure> = (|| match cmd {
             WriteCmd::Dir(path) => {
                 std::fs::create_dir_all(&path).map_err(|e| Failure::from_io(&e, "creating a folder"))?;
+                Ok(None)
+            }
+            WriteCmd::Link { path, target } => {
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| Failure::from_io(&e, "creating a folder"))?;
+                }
+                #[cfg(unix)]
+                if std::fs::symlink_metadata(&path).is_err() {
+                    std::os::unix::fs::symlink(&target, &path).map_err(|e| Failure::from_io(&e, "making a link"))?;
+                }
+                #[cfg(not(unix))]
+                let _ = target;
                 Ok(None)
             }
             WriteCmd::Open { path } => {
@@ -568,6 +620,39 @@ fn writer(
 }
 
 type Finalized = (Vec<PathBuf>, Vec<(String, String)>);
+
+/// Bundle streams become their folders again (a Mac: links, modes and
+/// extended attributes as sent), or stay archives named `<name>.tar`
+/// elsewhere; the names kept as archives (Mission 08 §1.5).
+fn open_bundles(staging: &Path, bundles: &[Vec<String>], top: &mut [(String, bool)]) -> Result<Vec<String>, Failure> {
+    let mut archived = Vec::new();
+    for local in bundles {
+        let file = join(staging, local);
+        let Some(name) = local.last().cloned() else { continue };
+        let damaged = |e: std::io::Error| Failure::Corrupt(format!("{} ({e})", local.join("/")));
+        if cfg!(unix) {
+            let dir = super::bundle::unpacked_name(&file);
+            super::bundle::unpack(&file, &dir).map_err(damaged)?;
+            std::fs::remove_file(&file).map_err(|e| Failure::from_io(&e, "unpacking"))?;
+            std::fs::rename(&dir, &file).map_err(|e| Failure::from_io(&e, "unpacking"))?;
+            if local.len() == 1
+                && let Some(t) = top.iter_mut().find(|(n, _)| *n == name)
+            {
+                t.1 = true;
+            }
+        } else {
+            let kept = format!("{name}.tar");
+            std::fs::rename(&file, file.with_file_name(&kept)).map_err(|e| Failure::from_io(&e, "saving"))?;
+            if local.len() == 1
+                && let Some(t) = top.iter_mut().find(|(n, _)| *n == name)
+            {
+                t.0 = kept;
+            }
+            archived.push(name);
+        }
+    }
+    Ok(archived)
+}
 
 /// Folder times (deepest first), then each top-level item into place with a
 /// no-replace rename, numbering on collision.

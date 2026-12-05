@@ -3449,6 +3449,7 @@ dependencies = [
  "serde_json",
  "socket2",
  "subtle",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

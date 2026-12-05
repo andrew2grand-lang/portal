@@ -135,7 +135,7 @@ async fn cancel_during_setup_from_the_receiver() {
     let file = mac.dir.path().join("notes.txt");
     std::fs::write(&file, b"hello").unwrap();
     mac.core.send(&neo.id().await, vec![file]).await.unwrap();
-    neo.wait_for("accepted", |s| s.transfer().is_some_and(|t| t.phase != TransferPhase::Offered)).await;
+    neo.wait_for("accepted, setting up", |s| s.transfer().is_some_and(|t| t.accepting)).await;
     neo.cancel().await;
     mac.wait_for_within(Duration::from_secs(4), "told", |s| phase(s) == Some(TransferPhase::Cancelled)).await;
     neo.wait_for_within(Duration::from_secs(4), "ended", ended).await;

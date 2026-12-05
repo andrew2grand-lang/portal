@@ -4,6 +4,7 @@
 //! give backpressure all the way from the receiver's disk to the sender's.
 //! Files never pass through memory whole: 1 MiB at a time.
 
+pub mod bundle;
 pub mod estimate;
 pub mod journal;
 pub mod plan;
