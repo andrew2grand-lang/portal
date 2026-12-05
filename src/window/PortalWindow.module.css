@@ -414,7 +414,11 @@
 /* Shrinks (and scrolls) before the stage does; room for focus rings inside */
 .top {
   display: flex;
-  flex: 0 1 auto;
+  /* Mission 08 review: a question or warning shows whole (it was squeezed to a
+     fading sliver at the smallest window); only past 40 % of the window does it
+     scroll, so the card keeps room */
+  flex: 0 0 auto;
+  max-height: 40%;
   flex-direction: column;
   gap: var(--space-2);
   min-height: 0;

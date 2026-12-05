@@ -66,7 +66,7 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
                     .map(|t| (t.id.clone(), (t.direction == Direction::In, t.peer_name.clone())))
                     .collect();
                 let (app2, snap) = (app.clone(), s.clone());
-                let waiting = crate::badge::waiting(&s);
+                let waiting = crate::badge::waiting(s);
                 let _ = app.run_on_main_thread(move || {
                     crate::tray::update(&app2, &snap);
                     crate::badge::set(&app2, waiting);

@@ -8,7 +8,7 @@ import { payloadTitle } from '../../engine/words'
 import { useLive, usePeer, usePortal } from '../../engine/context'
 import type { Session } from '../../engine/types'
 import s from './Stage.module.css'
-import { Actions, Head, ItemList, LiveItemList, NextList, Pane, TransferMeter, TransferRing } from './parts'
+import { Actions, Head, ItemList, LiveItemList, NextList, Pane, TransferMeter } from './parts'
 
 /**
  * Cancel asks first, saying what stays and what goes: pressed by reflex on a
@@ -144,7 +144,10 @@ function StoppedHere({ session }: { session: Session }) {
         title={out ? `Sending ${named} to ${other.name} stopped partway` : `Receiving ${named} from ${other.name} stopped partway`}
         sub={`${APP_NAME} closed before it finished. What’s done is kept for 24 hours.`}
       />
-      {session.percentKnown !== false && <TransferRing id={session.id} paused orb={out ? 'working' : 'connecting'} small />}
+      {/* One progress style, moving or still (review 08: a ring here read as another app) */}
+      {session.percentKnown !== false && (
+        <TransferMeter id={session.id} total={p.totalBytes} out={out} orb={out ? 'working' : 'connecting'} paused peerName={other.name} link={session.linkAtEnd ?? other.link ?? 'wifi'} />
+      )}
       {asking ? (
         <Actions leading={<p className={s.ask}>{out ? `Your files here stay; the part on ${other.name} is removed.` : `What arrived is removed; it stays on ${other.name}.`}</p>}>
           <Key variant="ink" lit onClick={() => setAsking(false)}>
@@ -190,7 +193,16 @@ function PausedWaiting({ session }: { session: Session }) {
                 : `Lost connection. Is ${other.kind === 'mac' ? 'the Mac' : other.kind === 'pc' ? 'the PC' : 'it'} asleep or off the network? It continues by itself.`
         }
       />
-      <TransferRing id={session.id} paused checking={session.resuming} orb={out ? 'working' : 'connecting'} small />
+      <TransferMeter
+        id={session.id}
+        total={p.totalBytes}
+        out={out}
+        orb={out ? 'working' : 'connecting'}
+        paused
+        checking={session.resuming}
+        peerName={other.name}
+        link={session.linkAtEnd ?? other.link ?? 'wifi'}
+      />
       {/* What's safe and for how long (beta.2: cut in Mission 05 §6; a reviewer had praised it) */}
       <p className={s.aside}>
         {out

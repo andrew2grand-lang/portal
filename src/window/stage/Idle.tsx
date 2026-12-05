@@ -24,8 +24,9 @@ export function SendTo() {
   if (paired.length < 2) return null
   const connected = paired.filter((p) => p.status === 'connected')
   const toggle = (p: Peer) => {
+    // Only a connected computer can be ticked or unticked
+    if (p.status !== 'connected') return
     const on = world.target.includes(p.id)
-    if (!on && p.status !== 'connected') return
     const next = on ? world.target.filter((t) => t !== p.id) : [...world.target, p.id]
     if (next.length) dispatch({ type: 'setTarget', ids: next })
   }
@@ -52,7 +53,9 @@ export function SendTo() {
       </div>
       <div className={s.sendToChips}>
         {paired.map((p) => {
-          const on = world.target.includes(p.id)
+          // Ticked only when it will get them: a ticked computer that's away
+          // keeps its place and is ticked again when it's back (review 08)
+          const on = world.target.includes(p.id) && p.status === 'connected'
           const word = statusWord(p)
           return (
             <button
@@ -60,7 +63,7 @@ export function SendTo() {
               type="button"
               role="checkbox"
               aria-checked={on}
-              aria-disabled={!on && p.status !== 'connected'}
+              aria-disabled={p.status !== 'connected'}
               aria-label={word ? `${p.name}, ${word}` : p.name}
               className={s.sendChip}
               data-on={on ? '' : undefined}
@@ -92,13 +95,16 @@ export function IdleView() {
   if (project) return <ComingSoonView />
   if (world.queue.length > 0) return <QueueView />
   const { to, busy, away } = targets(world)
-  const chosen = [...to, ...busy, ...away]
+  // Only what will get them counts (an away computer gets nothing, review 08)
+  const chosen = to.length || busy.length ? [...to, ...busy] : away
   // A computer's name stays on one line ("MacBook / Pro" read as two, Review 07)
   const who = chosen.length > 2 ? `${chosen.length} computers` : names(chosen.map((p) => p.name.replace(/ /g, '\u00a0')))
   const are = (ps: Peer[]) => (ps.length > 1 ? 'are' : 'is')
   // Only when it prevents a mistake: nothing chosen can take them now
   const why = to.length
-    ? null
+    ? away.length
+      ? `${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected and won’t get them.`
+      : null
     : away.length
       ? `${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected.`
       : busy.length
@@ -200,7 +206,9 @@ function QueueView() {
   // With nothing paired the title says what to do; the line says only what's there
   const sized = `${plural(files, 'file')} · ${formatBytes(bytes)}`
   const summary0 = counting ? `Counting what’s in it · ${dest}` : `${sized} · ${dest}`
-  const summary = pairedAny ? summary0 : counting ? 'Counting what’s in it' : sized
+  // With chips (two or more paired) they say where; the line says only what
+  const chips = world.peers.filter((p) => p.paired).length > 1
+  const summary = pairedAny && !chips ? summary0 : counting ? 'Counting what’s in it' : sized
   const live = world.sessions.filter((x) => x.phase === 'transfer' || x.phase === 'paused' || x.phase === 'offer').length
   const paired = world.peers.filter((p) => p.paired)
   // Mission 08 §4.11 and §6.3: what's staged, plainly, and where it goes

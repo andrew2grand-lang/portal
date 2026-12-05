@@ -3400,7 +3400,7 @@ dependencies = [
 
 [[package]]
 name = "portal-app"
-version = "0.6.0-beta.1"
+version = "0.6.0-beta.2"
 dependencies = [
  "block2",
  "objc2",
@@ -3429,7 +3429,7 @@ dependencies = [
 
 [[package]]
 name = "portal-core"
-version = "0.6.0-beta.1"
+version = "0.6.0-beta.2"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -3461,7 +3461,7 @@ dependencies = [
 
 [[package]]
 name = "portal-scan"
-version = "0.6.0-beta.1"
+version = "0.6.0-beta.2"
 dependencies = [
  "dirs 7.0.0",
  "ignore",
@@ -3484,7 +3484,7 @@ dependencies = [
 
 [[package]]
 name = "portal-sys"
-version = "0.6.0-beta.1"
+version = "0.6.0-beta.2"
 dependencies = [
  "libc",
  "objc2",

@@ -9,8 +9,8 @@
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use tokio::sync::{mpsc, watch};
@@ -489,6 +489,84 @@ struct OpenFile {
     written: u64,
 }
 
+/// Saves checkpoints on a thread of its own (Mission 08 §3). Each save ends
+/// in a full flush of the drive, which on a Mac waits for everything written
+/// since the last one; on the writer's own thread that stalled receiving for
+/// about a third of the time (measured: 1,096 of 3,063 samples). A newer
+/// checkpoint replaces one not yet saved; dropping the saver waits until the
+/// last one is on disk, so the writer still returns after its final save.
+struct Saver {
+    slot: Arc<(Mutex<SaverSlot>, Condvar)>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    journal: PathBuf,
+}
+
+#[derive(Default)]
+struct SaverSlot {
+    next: Option<Saved>,
+    done: bool,
+}
+
+fn save_now(journal: &Path, saved: &Saved) {
+    if let Err(e) = journal::write_atomic(journal, saved) {
+        tracing::warn!("couldn't save the transfer's progress: {e}");
+    }
+}
+
+impl Saver {
+    fn start(journal: &Path) -> Self {
+        let slot: Arc<(Mutex<SaverSlot>, Condvar)> = Arc::default();
+        let (shared, path) = (slot.clone(), journal.to_path_buf());
+        let thread = std::thread::Builder::new()
+            .name("checkpoints".into())
+            .spawn(move || {
+                let (lock, ready) = &*shared;
+                loop {
+                    let job = {
+                        let mut s = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        loop {
+                            // What's waiting is saved even after `done`
+                            if let Some(saved) = s.next.take() {
+                                break Some(saved);
+                            }
+                            if s.done {
+                                break None;
+                            }
+                            s = ready.wait(s).unwrap_or_else(|e| e.into_inner());
+                        }
+                    };
+                    match job {
+                        Some(saved) => save_now(&path, &saved),
+                        None => return,
+                    }
+                }
+            })
+            .ok();
+        Self { slot, thread, journal: journal.to_path_buf() }
+    }
+
+    fn save(&self, saved: Saved) {
+        if self.thread.is_none() {
+            // No thread to spare: saved here, as before
+            return save_now(&self.journal, &saved);
+        }
+        let (lock, ready) = &*self.slot;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).next = Some(saved);
+        ready.notify_one();
+    }
+}
+
+impl Drop for Saver {
+    fn drop(&mut self) {
+        let (lock, ready) = &*self.slot;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).done = true;
+        ready.notify_one();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
 /// Blocking: writes and hashes, one file at a time, and saves checkpoints.
 /// Stops at once when `abort` is set.
 fn writer(
@@ -504,6 +582,7 @@ fn writer(
     // checkpoint flushes them before it counts them as done (a power cut
     // could otherwise leave a "done" file empty, and it's never checked again).
     let mut unsynced: Vec<PathBuf> = Vec::new();
+    let saver = Saver::start(journal);
     while let Some(cmd) = rx.blocking_recv() {
         if abort.load(Ordering::SeqCst) {
             return;
@@ -600,9 +679,8 @@ fn writer(
                     p.written = f.written;
                     p.hash = B32(*f.hasher.clone().finalize().as_bytes());
                 }
-                if let Err(e) = journal::write_atomic(journal, &Saved::In(state)) {
-                    tracing::warn!("couldn't save the transfer's progress: {e}");
-                }
+                // Off this thread: the drive's full flush mustn't hold up receiving
+                saver.save(Saved::In(state));
                 Ok(None)
             }
             WriteCmd::Finish => Ok(Some(WriteEvent::Finished)),

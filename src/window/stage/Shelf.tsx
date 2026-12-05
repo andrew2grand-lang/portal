@@ -101,15 +101,18 @@ function AddBar() {
           }
         }}
       />
+      {/* Its word on it, and an open lock when off (review 08: an icon alone
+          didn't say what it does or whether it's on) */}
       <Key
         variant={secret ? 'ink' : 'plain'}
-        icon={<LockSimpleIcon weight={secret ? 'fill' : 'regular'} />}
-        aria-label="Private"
+        icon={secret ? <LockSimpleIcon weight="fill" /> : <LockSimpleOpenIcon />}
         aria-pressed={secret}
         title={secret ? 'Private: hidden until revealed, never in clipboard history' : 'Keep it private'}
         data-on={secret ? '' : undefined}
         onClick={() => setSecret((v) => !v)}
-      />
+      >
+        Private
+      </Key>
       <Key variant="ink" disabled={!text.trim()} onClick={add}>
         Add
       </Key>
@@ -244,7 +247,7 @@ function ShelfEditCard({ item, onClose }: { item: ShelfItem; onClose: () => void
           } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save()
         }}
       />
-      <p className={s.shelfEditWhere}>{shared.length ? `Saved here and on ${shared.length === 1 ? shared[0].name : `${shared.length} computers`}` : 'Saved on this computer'}</p>
+      <p className={s.shelfEditWhere}>{shared.length ? `Saves here and on ${shared.length === 1 ? shared[0].name : `${shared.length} computers`}` : 'Saves on this computer'}</p>
       <div className={s.shelfEditFoot}>
         <button type="button" className={s.lockToggle} aria-pressed={locked} onClick={() => setLocked((v) => !v)}>
           {locked ? <LockSimpleIcon weight="bold" aria-hidden /> : <LockSimpleOpenIcon aria-hidden />} {locked ? 'Private' : 'Not private'}

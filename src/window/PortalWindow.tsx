@@ -277,23 +277,29 @@ function peerLook(world: World, peer?: Peer): Look {
   }
 }
 
-/** Several computers ticked: their tiles, how many, their names; the dot is
-    green only when every one is connected, else the most honest state */
+/** Several computers ticked: their tiles, how many, their names. The dot
+    shows the best state (review 08: grey with 3 of 4 connected read as all
+    away): blue while anything moves, green while any is connected; the line
+    says how many are connected when not all are. */
 function groupLook(world: World, peers: Peer[]): Look {
-  const all = peers.map((p) => (activity(world, p.id) === 'Reconnecting…' ? 'connecting' : p.status))
-  const presence: Presence = all.every((x) => x === 'connected')
-    ? 'on'
-    : all.some((x) => x === 'incompatible')
-      ? 'warn'
-      : all.some((x) => x === 'connecting')
-        ? 'trying'
-        : 'off'
+  const doing = peers.map((p) => activity(world, p.id))
+  const all = peers.map((p, i) => (doing[i] === 'Reconnecting…' ? 'connecting' : p.status))
+  const connected = all.filter((x) => x === 'connected').length
+  const presence: Presence = doing.some((d) => d === 'Sending' || d === 'Receiving')
+    ? 'active'
+    : connected
+      ? 'on'
+      : all.some((x) => x === 'incompatible')
+        ? 'warn'
+        : all.some((x) => x === 'connecting')
+          ? 'trying'
+          : 'off'
   const shown = peers.length > MAX_TILES ? peers.slice(0, MAX_TILES) : peers
   return {
     tiles: shown.map((p) => ({ key: p.id, icon: <DeviceIcon device={p} /> })),
     more: peers.length - shown.length || undefined,
     name: `${peers.length} computers`,
-    meta: peers.map((p) => p.name).join(', '),
+    meta: (connected < peers.length ? `${connected} of ${peers.length} connected · ` : '') + peers.map((p) => p.name).join(', '),
     presence,
   }
 }

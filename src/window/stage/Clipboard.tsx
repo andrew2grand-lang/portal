@@ -96,6 +96,12 @@ export function ClipboardView() {
             <span className={s.syncLine}>
               <span className={s.dot} data-tone={syncTone(paired, paused)} aria-hidden />
               {syncStatus(paired, paused, c.paused)}
+              {/* Paused: Resume right here, not only in the ⋯ (review 08) */}
+              {paused && (
+                <button type="button" className={s.inlineLink} onClick={() => dispatch({ type: 'resumeClipSync' })}>
+                  Resume
+                </button>
+              )}
             </span>
           }
         />
@@ -103,7 +109,7 @@ export function ClipboardView() {
       </div>
       <ClipNoticeCard />
       {paired.length > 0 && (
-        <ul className={s.sendRows} aria-label="Where your copies go">
+        <ul className={s.sendRows} aria-label="Where your copies go" data-paused={paused ? '' : undefined}>
           {paired.map((p) => (
             <li key={p.id} className={s.sendRow} data-away={p.status !== 'connected' ? '' : undefined}>
               <span className={s.sendRowIcon} aria-hidden>

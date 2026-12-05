@@ -1748,6 +1748,15 @@
   .pane[data-align='center'] .stateTile {
     display: none;
   }
+  /* Review 08: the Received/Sent moment drops its tile too, so its summary
+     line isn't under the keys; and with a notice above it, the card may
+     go down to 150 px (its content scrolls inside) rather than off the window */
+  .pane .arrived {
+    display: none;
+  }
+  .shell {
+    min-height: 150px;
+  }
 }
 
 
@@ -2534,4 +2543,40 @@
 .lockToggle:focus-visible {
   box-shadow: var(--focus-ring);
   outline: none;
+}
+
+/* ---- Mission 08 review fixes ---------------------------------------------- */
+/* Clipboard paused: Resume on the status line, and the switches dimmed */
+.inlineLink {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-link);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.inlineLink:focus-visible {
+  border-radius: var(--radius-focus);
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+.sendRows[data-paused] {
+  opacity: 0.55;
+}
+/* Review 08: at the narrowest window a row's long key and a heading's switch
+   take a line of their own, instead of squeezing the words one per line */
+@media (max-width: 459.98px) {
+  .head {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .historyRow {
+    flex-wrap: wrap;
+  }
+  .historyRow .historyKeys {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
 }

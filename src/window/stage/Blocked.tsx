@@ -2,7 +2,7 @@ import { ProhibitIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { usePeer, usePortal } from '../../engine/context'
 import type { Session } from '../../engine/types'
-import { Actions, Head, ItemList, Pane, StateTile, Waiting } from './parts'
+import { Actions, Head, ItemList, Pane, StateTile } from './parts'
 
 /** Sender: the other computer's "Files from <this one>" is set to Never.
     Names the computer and the exact setting to change; nothing was sent,
@@ -18,10 +18,9 @@ export function BlockedPeerView({ session }: { session: Session }) {
       </StateTile>
       <Head
         title={`${peer} doesn’t accept files from ${me.self}`}
-        sub={`Nothing was sent. On ${peer}, allow files from ${me.name} in Settings.`}
+        sub={`Nothing has been sent yet. They go as soon as ${peer} allows files from ${me.name} (Settings → Devices there).`}
       />
       <ItemList items={session.payload.items} dim />
-      <Waiting>Waiting for {peer}…</Waiting>
       <Actions>
         <Key onClick={() => dispatch({ type: 'cancel', id: session.id })}>Cancel</Key>
       </Actions>

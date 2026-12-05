@@ -2,6 +2,12 @@
 
 Each version's notes appear in the app's update notice ("What's new: …") and on its release page, so keep them short and in plain words. Ithmo was called SeamDrop up to 0.5 (and Portal before that); the older notes below keep the name they had.
 
+## 0.6.0-beta.2
+- Update both computers: this version and 0.6.0-beta.1 can't connect to each other.
+- Safer clipboard: copies from password apps are never sent, and nothing comes back to where it came from. One switch per computer: "Send my copies to …".
+- Apps and folders with links arrive whole; small files and big ones go faster; no more drops when idle.
+- The transfer screen you knew, a moment when files arrive, Copy them anywhere, and the Shelf's edit card.
+
 ## 0.6.0-beta.1
 - SeamDrop is now Ithmo: a new app that starts fresh. Pair your computers once more, and remove SeamDrop.
 - Pause and Resume a transfer, from either computer.

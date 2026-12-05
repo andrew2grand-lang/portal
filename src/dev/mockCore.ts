@@ -23,8 +23,8 @@ function mainPeer(over: Partial<CorePeer>, os: Os): CorePeer {
     link: 'wifi',
     addr: peerIsMac ? '192.168.1.24:47920' : '192.168.1.31:47920',
     via: 'mdns',
-    // A pairing's defaults since Mission 07: Always accept, the Shelf shared
-    incoming: 'always',
+    // A pairing's defaults since Mission 08 §2.1: Ask every time, the Shelf shared
+    incoming: 'ask',
     accepts: null,
     incompatible: null,
     revoked: false,
@@ -129,12 +129,13 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
   // Names change only for a Windows receiver (macOS takes what Windows allows)
   const renamedItems = [{ path: 'Résumé: Q3?.pdf', why: 'saved as “Résumé_ Q3_.pdf”: ‘:’ and ‘?’ aren’t allowed in Windows names' }]
   const skippedItems = [
-    { path: 'Site photos/latest.jpg', why: 'a link (shortcut): links aren’t sent' },
-    { path: 'Site photos/.DS_Store', why: 'a system file the other computer makes for itself' },
+    // System files are left out silently (decision 435); these two are said
+    { path: 'Site photos/latest.jpg', why: 'a link to something outside what was sent' },
+    { path: 'Site photos/raw/DSC_0412.NEF', why: 'couldn’t be read (in use, or no permission)' },
   ]
   const doneResult = {
-    savedTo: os === 'mac' ? '/Users/sam/Downloads/Ithmo' : 'C:\\Users\\Sam\\Downloads\\Ithmo',
-    reveal: os === 'mac' ? '/Users/sam/Downloads/Ithmo/Site photos' : 'C:\\Users\\Sam\\Downloads\\Ithmo\\Site photos',
+    savedTo: os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads',
+    reveal: os === 'mac' ? '/Users/sam/Downloads/Site photos' : 'C:\\Users\\Sam\\Downloads\\Site photos',
     files: 214,
     bytes: 632_500_000,
     renamed: os === 'win' ? 1 : 0,
@@ -145,7 +146,7 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
     renamedItems: os === 'win' ? renamedItems : [],
     notes: [
       ...(os === 'win' ? ['1 name changed so it works on Windows.'] : []),
-      `2 items left out on ${peerName}: 1 link and 1 system file.`,
+      `2 items left out on ${peerName}: 1 link and 1 file that couldn’t be read.`,
     ],
     firstArrival: false,
   }
@@ -195,7 +196,7 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
           elapsedMs: 7_400,
           result: {
             ...doneResult,
-            savedTo: os === 'mac' ? 'C:\\Users\\Sam\\Downloads\\Ithmo' : '/Users/sam/Downloads/Ithmo',
+            savedTo: os === 'mac' ? 'C:\\Users\\Sam\\Downloads' : '/Users/sam/Downloads',
             reveal: null,
             keptBytes: 280_000_000,
             renamed: os === 'mac' ? 1 : 0,
@@ -203,7 +204,7 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
             notes: [
               `Continued after the connection dropped: the 280 MB already on ${peerName} wasn’t sent again.`,
               ...(os === 'mac' ? ['1 name changed so it works on Windows.'] : []),
-              '2 items left out: 1 link and 1 system file.',
+              '2 items left out: 1 link and 1 file that couldn’t be read.',
             ],
           },
         },
@@ -258,7 +259,7 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
           phase: 'done',
           bytes: base.totalBytes,
           elapsedMs: 9_100,
-          result: { ...doneResult, savedTo: 'C:\\Users\\Sam\\Downloads\\Ithmo', reveal: null, notes: [] },
+          result: { ...doneResult, savedTo: 'C:\\Users\\Sam\\Downloads', reveal: null, notes: [] },
         },
       ]
     case 'many-offers':
@@ -313,9 +314,9 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
         accepted,
         ...(os === 'win' ? [line(1500, 'rename', 'Renamed Résumé: Q3?.pdf to Résumé_ Q3_.pdf', '‘:’ and ‘?’ aren’t allowed in Windows names')] : []),
         line(1400, 'skip', `${peerName} left out Site photos/latest.jpg`, 'link (shortcut), skipped', 'dim'),
-        line(1300, 'skip', `${peerName} left out Site photos/.DS_Store`, 'system file, skipped', 'dim'),
+        line(1300, 'skip', `Couldn’t read Site photos/raw/DSC_0412.NEF`, 'left out', 'dim'),
         line(1000, 'verify', 'Every file checked ✓', 'BLAKE3, 214 files'),
-        line(900, 'saved', 'Saved 3 items in Downloads/Ithmo', `632.5 MB, ${os === 'mac' ? '/Users/sam/Downloads/Ithmo' : 'C:\\Users\\Sam\\Downloads\\Ithmo'}`),
+        line(900, 'saved', 'Saved 3 items in Downloads', `632.5 MB, ${os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads'}`),
       ]
     case 'done-out':
       return [
@@ -414,10 +415,11 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     os: os === 'mac' ? ('macos' as const) : ('windows' as const),
     port: 47920,
     proto: 3,
-    receiveDir: os === 'mac' ? '/Users/sam/Downloads/Ithmo' : 'C:\\Users\\Sam\\Downloads\\Ithmo',
+    receiveDir: os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads',
     skipJunk: true,
     autoUpdate: true,
-    testBuilds: false,
+    // A test build's own default (decision 402)
+    testBuilds: true,
     clipboardSync: false,
     clipboardPaused: null as number | null,
     sendTo: [] as string[],
@@ -427,7 +429,7 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     pairingLocked: s === 'pairing-locked',
     pairingLockedBy: s === 'pairing-locked' ? `Stranger’s laptop (192.168.1.57)` : null,
     pairingLockedAtMs: s === 'pairing-locked' ? Date.now() - 6 * 60_000 : null,
-    appVersion: '0.4.0',
+    appVersion: '0.6.0-beta.2',
     osVersion: os === 'mac' ? 'macOS 15.1 (24B83)' : 'Windows 11 24H2 (build 26100)',
     addresses: [{ label: 'Wi-Fi', address: os === 'mac' ? '192.168.1.24' : '192.168.1.31' }],
   }
@@ -515,9 +517,9 @@ function historyFor(s: Scenario, os: Os, peers: CorePeer[]): CoreHistoryEntry[] 
 
 /** `&update=…`: where updates stand (Settings → About and the notice) */
 function updateFor(kind: string | null): CoreUpdate {
-  const base = { current: '0.5.0-beta.1', version: null, notes: null, dismissed: false, requested: false, checkedMs: Date.now() - 600_000 }
+  const base = { current: '0.6.0-beta.2', version: null, notes: null, dismissed: false, requested: false, checkedMs: Date.now() - 600_000 }
   const next = {
-    version: '0.5.0-beta.2',
+    version: '0.6.0-beta.3',
     notes: 'Pair by typing a code, send to several computers at once, and keep text on the Shelf, shared with the computers you choose.',
   }
   switch (kind) {
@@ -603,7 +605,7 @@ export function installMockCore(scenario: string, os: Os) {
     snap = {
       ...snap,
       clips: [
-        item({ id: 5, atMs: at - 30_000, summary: 'private text, 23 bytes', preview: 'Private text', private: true }),
+        // No private item: a copy marked private is never sent (review 08 read one here as a leak)
         item({ id: 4, atMs: at - 60_000 }),
         item({ id: 3, atMs: at - 600_000, kind: 'image', summary: 'image, 23.9 MB', preview: 'An image, 6000 × 4000', thumb: THUMB }),
         item({ id: 2, atMs: at - 3_600_000, kind: 'image', summary: 'image, 24.6 MB', preview: 'An image, 5472 × 3648' }),
@@ -727,7 +729,7 @@ export function installMockCore(scenario: string, os: Os) {
           finishing.add(t.id)
           window.setTimeout(() => {
             const done: CoreResult = {
-              savedTo: t.direction === 'in' ? (os === 'mac' ? '/Users/sam/Downloads/Ithmo' : 'C:\\Users\\Sam\\Downloads\\Ithmo') : null,
+              savedTo: t.direction === 'in' ? (os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads') : null,
               reveal: null,
               files: t.fileCount,
               bytes: t.totalBytes,
