@@ -1,6 +1,7 @@
 //! Thin Tauri bridge over `portal-core`: commands in, events out, plus the
 //! desktop shell (windows, tray, notifications).
 
+mod badge;
 pub mod bridge;
 mod clipboard;
 #[cfg(target_os = "macos")]

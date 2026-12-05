@@ -2426,3 +2426,28 @@
   border-radius: 14px;
   object-fit: cover;
 }
+
+/* Mission 08 §4.9: the quieter keys under a calm state's main key */
+.quietKeys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Mission 08 §6.2: short tips when no computer shows up */
+.tips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.historyKeys {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}

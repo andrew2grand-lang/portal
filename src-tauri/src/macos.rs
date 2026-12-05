@@ -183,3 +183,12 @@ pub fn order_front_without_focus(w: &tauri::WebviewWindow) {
     let window: &objc2_app_kit::NSWindow = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
     window.orderFrontRegardless();
 }
+
+/// Makes Ithmo the active app (Send with Ithmo, Mission 08 §4.11: the person
+/// asked for it, so the window comes to the front with the keyboard). Main
+/// thread only.
+#[allow(deprecated, reason = "activate() needs macOS 14; this works on every version")]
+pub fn activate_app() {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+}

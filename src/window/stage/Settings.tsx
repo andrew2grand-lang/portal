@@ -135,6 +135,16 @@ function General() {
         <Switch checked={st.keepDates} onChange={(keepDates) => dispatch({ type: 'saveSettings', patch: { keepDates } })}>
           Keep original dates
         </Switch>
+        <Switch
+          checked={st.bringForward}
+          onChange={(bringForward) => dispatch({ type: 'saveSettings', patch: { bringForward } })}
+          sub="Without taking the keyboard from what you’re typing in."
+        >
+          Bring {APP_NAME} forward when something arrives
+        </Switch>
+        <Switch checked={st.edgeLight} onChange={(edgeLight) => dispatch({ type: 'saveSettings', patch: { edgeLight } })}>
+          Light around the window while files move
+        </Switch>
         {world.update && (
           <Switch checked={world.update.testBuilds} onChange={(testBuilds) => dispatch({ type: 'saveSettings', patch: { testBuilds } })}>
             Get test builds
@@ -145,8 +155,8 @@ function General() {
         <SetCard label="Clear">
           {world.historyCount > 0 && (
             <div className={s.setRow}>
-              <span className={s.setLabel}>History</span>
-              <ClearHistory />
+              <span className={s.setLabel}>Transfer history</span>
+              <ClearHistory count={world.historyCount} />
             </div>
           )}
           {world.shelf.length > 0 && (
@@ -173,13 +183,14 @@ function General() {
 }
 
 /** Clear history: red, asks first (Mission 07 §4.4.2) */
-function ClearHistory() {
+function ClearHistory({ count }: { count: number }) {
   const { dispatch } = usePortal()
   const [asking, setAsking] = useState(false)
+  // Mission 08 §6.4: what it clears, and how many
   if (!asking)
     return (
       <Key size="sm" variant="danger" onClick={() => setAsking(true)}>
-        Clear history…
+        Clear transfer history ({count})…
       </Key>
     )
   return (
@@ -453,14 +464,17 @@ function ReceivedFiles() {
   const { world, dispatch } = usePortal()
   const st = world.settings
   const folder = shortFolder(st.receiveDir, side)
+  // Mission 08 §4.10: each option with an example of where a file lands
+  const other = world.peers.find((p) => p.paired)?.name ?? 'MacBook Air'
+  const sep = side === 'win' ? '\\' : '/'
   const example =
     st.receiveMode === 'loose'
-      ? `Files and folders go straight into ${folder}.`
+      ? `Straight into the folder: ${folder}${sep}photo.jpg`
       : st.receiveMode === 'numbered'
-        ? `Each delivery gets its own folder in ${folder}, like “${APP_NAME} 012 – from Desk PC”.`
+        ? `A new folder for each delivery: ${folder}${sep}${APP_NAME} 002 – from ${other}`
         : st.folderPerDevice
-          ? `In ${folder}, one folder for each computer.`
-          : `Everything goes into ${folder}.`
+          ? `A folder for each computer: ${folder}${sep}From ${other}${sep}photo.jpg`
+          : `All in one folder: ${folder}${sep}photo.jpg`
   return (
     <SetCard label="Received files">
       <div className={s.setRow}>
@@ -484,7 +498,11 @@ function ReceivedFiles() {
         />
       </div>
       {st.receiveMode === 'app_folder' && (
-        <Switch checked={st.folderPerDevice} onChange={(folderPerDevice) => dispatch({ type: 'saveSettings', patch: { folderPerDevice } })}>
+        <Switch
+          checked={st.folderPerDevice}
+          onChange={(folderPerDevice) => dispatch({ type: 'saveSettings', patch: { folderPerDevice } })}
+          sub={`Like ${folder}${sep}From ${other}${sep}…`}
+        >
           A folder for each computer
         </Switch>
       )}

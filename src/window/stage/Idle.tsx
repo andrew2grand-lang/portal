@@ -198,9 +198,16 @@ function QueueView() {
         : 'tick a computer to send to'
   const summary = counting ? `Counting what’s in it · ${dest}` : `${plural(files, 'file')} · ${formatBytes(bytes)} · ${dest}`
   const live = world.sessions.filter((x) => x.phase === 'transfer' || x.phase === 'paused' || x.phase === 'offer').length
+  const paired = world.peers.filter((p) => p.paired)
+  // Mission 08 §4.11 and §6.3: what's staged, plainly, and where it goes
+  const queueTitle = !paired.length
+    ? 'Pair a computer to send these'
+    : to.length && !counting
+      ? `Ready to send ${plural(ready.length, 'item')} to ${to.length > 2 ? `${to.length} computers` : names(to.map((p) => p.name))}`
+      : sendListTitle(world)
   return (
     <Pane>
-      <Head title={sendListTitle(world)} sub={summary} />
+      <Head title={queueTitle} sub={summary} />
       <SendTo />
       <ul className={s.items} aria-label="Send list">
         {items.map((item) => (
@@ -235,9 +242,16 @@ function QueueView() {
       {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
       <SendErrors />
       <Actions>
-        <Key variant="ink" lit icon={<ArrowUpRightIcon />} disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
-          {to.length || !busy.length ? 'Send' : 'Send next'}
-        </Key>
+        {paired.length ? (
+          <Key variant="ink" lit icon={<ArrowUpRightIcon />} disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
+            {to.length || !busy.length ? 'Send' : 'Send next'}
+          </Key>
+        ) : (
+          // Nothing paired yet: the files wait here while you pair (§6.3)
+          <Key variant="ink" lit onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
+            Pair
+          </Key>
+        )}
         <Key onClick={() => dispatch({ type: 'clearQueue' })}>Clear</Key>
       </Actions>
     </Pane>

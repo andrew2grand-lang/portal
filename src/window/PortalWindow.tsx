@@ -76,9 +76,9 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
         }
         glow={
           <EdgeGlow
-            mode={glowFor(world)}
+            mode={world.settings.edgeLight ? glowFor(world) : 'off'}
             link={world.sessions.find((x) => x.phase === 'transfer')?.linkAtEnd ?? 'wifi'}
-            arrival={arrivalFor(world)}
+            arrival={world.settings.edgeLight ? arrivalFor(world) : null}
           />
         }
       >
@@ -133,12 +133,20 @@ function Places({ side }: { side: Side }) {
   const paired = world.peers.filter((p) => p.paired)
   const here = !world.panel ? 'send' : world.panel === 'clipboard' ? 'clipboard' : world.panel === 'shelf' ? 'shelf' : null
   const go = (panel: Panel | null) => dispatch({ type: 'openPanel', panel })
+  // Mission 08 §6.5: offers waiting for an answer, the same count as the
+  // Dock or taskbar badge, where they're answered
+  const waiting = world.sessions.filter((x) => x.phase === 'offer' && x.direction === 'in').length
   return (
     <div className={s.places}>
       <div className={s.tray} role="group" aria-label="Places">
         <button type="button" className={s.seg} aria-pressed={here === 'send'} onClick={() => go(null)}>
           <ArrowRightIcon weight="bold" aria-hidden />
           Send
+          {waiting > 0 && (
+            <span className={s.badge} role="status" aria-label={`${waiting} waiting for your answer`}>
+              {waiting}
+            </span>
+          )}
         </button>
         {/* One job per place (Mission 05 §3): Clipboard needs a paired computer */}
         {paired.length > 0 && (

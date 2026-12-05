@@ -84,7 +84,12 @@ pub fn add(app: &AppHandle, paths: Vec<PathBuf>) {
         tracing::info!("send with: {n} {} staged", if n == 1 { "item" } else { "items" });
         STAGED.lock().unwrap_or_else(|e| e.into_inner()).extend(list);
         let handle = app.clone();
-        let _ = app.run_on_main_thread(move || crate::shell::show_main(&handle));
+        let _ = app.run_on_main_thread(move || {
+            // Asked for from Finder or Explorer: Ithmo comes to the front (§4.11)
+            #[cfg(target_os = "macos")]
+            crate::macos::activate_app();
+            crate::shell::show_main(&handle)
+        });
         let _ = app.emit(EVENT, ());
     });
 }

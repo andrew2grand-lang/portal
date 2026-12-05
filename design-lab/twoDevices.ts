@@ -51,7 +51,7 @@ export function worldFor(side: Side, lab: LabSettings): World {
       deviceName: labDevices[side].name,
       receiveDir: '',
       skipJunk: true,
-      folderPerDevice: false, receiveMode: 'loose', keepDates: false,
+      folderPerDevice: false, receiveMode: 'loose', keepDates: false, bringForward: true, edgeLight: true,
       pairingLocked: false,
       appVersion: '0.4.0',
       osVersion: '',

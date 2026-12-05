@@ -1,4 +1,4 @@
-import { ArrowDownLeftIcon, ArrowUpRightIcon, FileIcon, FolderIcon, FolderOpenIcon } from '@phosphor-icons/react'
+import { ArrowDownLeftIcon, ArrowUpRightIcon, CopyIcon, FileIcon, FolderIcon, FolderOpenIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
 import { formatBytes, plural } from '../../engine/format'
@@ -54,7 +54,16 @@ function Icon({ e }: { e: HistoryEntry }) {
 export function Recent() {
   const { world, dispatch } = usePortal()
   const items = world.recent.slice(0, 2)
-  if (!items.length) return null
+  // Mission 08 §6.4: History has a way in from Send even before anything moved
+  if (!items.length)
+    return (
+      <div className={s.recentHead}>
+        <span className={s.recentLabel} />
+        <button type="button" className={s.seeAll} onClick={() => dispatch({ type: 'openPanel', panel: 'history' })}>
+          History
+        </button>
+      </div>
+    )
   return (
     <section className={s.recent} aria-label="Recent">
       <div className={s.recentHead}>
@@ -109,9 +118,13 @@ export function HistoryView() {
                   <span className={s.historyGone}>{e.available ? 'Not paired' : 'Moved or deleted'}</span>
                 )
               ) : e.reveal ? (
-                <Key size="sm" icon={<FolderOpenIcon />} onClick={() => dispatch({ type: 'reveal', path: e.reveal })}>
-                  {revealWord[side]}
-                </Key>
+                <span className={s.historyKeys}>
+                  {/* Mission 08 §6.1: the received files on the clipboard, as files */}
+                  <Key size="sm" icon={<CopyIcon />} aria-label="Copy" title="Copy the files, to paste them anywhere" onClick={() => dispatch({ type: 'copyReceived', id: e.id })} />
+                  <Key size="sm" icon={<FolderOpenIcon />} onClick={() => dispatch({ type: 'reveal', path: e.reveal })}>
+                    {revealWord[side]}
+                  </Key>
+                </span>
               ) : (
                 <span className={s.historyGone}>Moved or deleted</span>
               )}

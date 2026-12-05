@@ -42,6 +42,9 @@ export interface CoreMe {
   folderPerDevice: boolean
   receiveMode: 'loose' | 'app_folder' | 'numbered'
   keepDates: boolean
+  /** Mission 08 §2.4 and §2.5 */
+  bringForward?: boolean
+  edgeLight?: boolean
   receiveNote: string | null
   /** Too many wrong pairing codes: requests are turned down until allowed again */
   pairingLocked: boolean
@@ -286,6 +289,8 @@ export interface SettingsPatch {
   /** Mission 05 §4: how received files are put away, and their dates */
   receiveMode?: 'loose' | 'app_folder' | 'numbered'
   keepDates?: boolean
+  bringForward?: boolean
+  edgeLight?: boolean
   clearReceiveNote?: boolean
 }
 

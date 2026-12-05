@@ -125,6 +125,10 @@ export interface SettingsState {
   receiveMode: 'loose' | 'app_folder' | 'numbered'
   /** Keep the sender's dates (off: dated on arrival) */
   keepDates: boolean
+  /** "Bring Ithmo forward when something arrives" (Mission 08 §2.4) */
+  bringForward: boolean
+  /** The window-edge light (Mission 08 §2.5) */
+  edgeLight: boolean
   /** What changed about received files with the update, said once */
   receiveNote?: string
   /** Too many wrong pairing codes: requests are turned down until allowed again */
@@ -511,7 +515,7 @@ export type Action =
   | { type: 'retrySearch' }
   | {
       type: 'saveSettings'
-      patch: Partial<Pick<SettingsState, 'deviceName' | 'skipJunk' | 'folderPerDevice' | 'receiveMode' | 'keepDates'>> & {
+      patch: Partial<Pick<SettingsState, 'deviceName' | 'skipJunk' | 'folderPerDevice' | 'receiveMode' | 'keepDates' | 'bringForward' | 'edgeLight'>> & {
         autoUpdate?: boolean
         testBuilds?: boolean
         clipboardSync?: boolean

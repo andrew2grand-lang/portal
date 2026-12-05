@@ -316,6 +316,38 @@
   "cmd": "portal_save_settings",
   "args": {
    "patch": {
+    "bringForward": true
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "bringForward": false
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "edgeLight": true
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "edgeLight": false
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
     "receiveMode": "app_folder",
     "folderPerDevice": true
    }

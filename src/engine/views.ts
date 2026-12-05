@@ -94,7 +94,7 @@ export function viewFor(w: World): ViewKind {
   // Files added while transfers run: the send list shows (an offer waiting
   // for an answer comes first)
   const answer = sessions.some((s) => s.phase === 'offer' && s.direction === 'in')
-  if (w.queue.length > 0 && sessions.length > 0 && !answer) return 'idle'
+  if (w.queue.length > 0 && !answer) return 'idle'
   if (sessions.length === 1) return 'session'
   if (sessions.length > 1) return 'sessions'
   const paired = w.peers.filter((p) => p.paired)

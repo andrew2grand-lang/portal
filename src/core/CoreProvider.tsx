@@ -744,7 +744,9 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         patchUi({ dragOver: false })
       } else if (payload.type === 'drop') {
         patchUi({ dragOver: false })
-        if (latest.current.peers.some((p) => p.paired && p.status === 'connected')) queuePaths(payload.paths)
+        // Mission 08 §6.3: kept even with nothing paired or connected; the
+        // send list says what's needed ("Pair a computer to send these")
+        queuePaths(payload.paths)
       }
     })
     return () => void off.then((f) => f())

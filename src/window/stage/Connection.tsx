@@ -125,7 +125,26 @@ export function NearbyView() {
 function NearbyList() {
   const { world, dispatch } = usePortal()
   const rows = nearbyRows(world)
-  if (!rows.some((r) => !r.paired)) return <Waiting>Looking on this network…</Waiting>
+  // Mission 08 §6.2: always this list (never a paired computer's "not
+  // reachable"), with short tips when nothing shows after a few seconds
+  const [long, setLong] = useState(false)
+  useEffect(() => {
+    const id = window.setTimeout(() => setLong(true), 6000)
+    return () => window.clearTimeout(id)
+  }, [])
+  if (!rows.some((r) => !r.paired))
+    return (
+      <>
+        <Waiting>Looking for computers…</Waiting>
+        {long && (
+          <ul className={s.tips} aria-label="If it doesn’t show">
+            <li>Open {APP_NAME} on the other computer.</li>
+            <li>Put both on the same Wi-Fi, or plug both into the same router.</li>
+            <li>Still nothing? Use Connect by IP.</li>
+          </ul>
+        )}
+      </>
+    )
   return (
     <ul className={s.rows} aria-label="Nearby computers">
       {rows.map(({ peer: p, paired }) => {
@@ -418,22 +437,45 @@ export function ConnectingView() {
 export function OfflineView() {
   const { peer } = useFocus()
   const { world, dispatch } = usePortal()
-  const failure = peer.reach?.lastFailure
   // Try again says it tried (review 05: nothing seemed to happen)
   const [tried, setTried] = useState(false)
+  // Mission 08 §4.9, calm: the header already says "Not reachable"; the card
+  // says why in one line, what happens next in another, and the keys (Try
+  // again lit; Connect by IP and Disconnect quieter). The checks are one
+  // key away, not a list that contradicts itself.
+  const elsewhere = world.doctor.some((c) => c.id === 'same-network' && c.status === 'likely')
+  const why = elsewhere ? 'Last seen on another network' : 'Not answering right now'
   return (
     <Pane align="center">
       <StateTile>
         <DeviceIcon device={peer} />
       </StateTile>
-      {/* The likeliest cause first, in plain words; the checks after the keys */}
-      <Head
-        title={`${peer.name} isn’t reachable`}
-        sub={`Is ${peer.name} on and awake, with ${APP_NAME} open? It connects by itself when it’s back.`}
-      />
-      {tried ? <p className={s.aside}>Tried again just now: no answer yet.</p> : failure && <p className={s.aside}>{failure}.</p>}
-      {rescueActions(dispatch, peer, () => setTried(true))}
-      <DoctorList checks={world.doctor} />
+      <Head big title={why} sub={tried ? 'Tried again just now: no answer yet.' : 'It connects by itself when it’s back.'} />
+      <Actions>
+        <Key
+          variant="ink"
+          lit
+          icon={<ArrowsClockwiseIcon />}
+          onClick={() => {
+            dispatch({ type: 'retrySearch' })
+            setTried(true)
+          }}
+        >
+          Try again
+        </Key>
+      </Actions>
+      <div className={s.quietKeys}>
+        <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'doctor' })}>
+          Check connection
+        </Key>
+        <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>
+          Connect by IP
+        </Key>
+        {/* Not "Stop trying" (review 05: it sounded like unpairing): it stays paired */}
+        <Key size="sm" icon={<LinkBreakIcon />} onClick={() => dispatch({ type: 'setConnected', id: peer.id, value: false })}>
+          Disconnect
+        </Key>
+      </div>
     </Pane>
   )
 }

@@ -270,6 +270,8 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       folderPerDevice: me?.folderPerDevice ?? false,
       receiveMode: me?.receiveMode ?? 'loose',
       keepDates: me?.keepDates ?? false,
+      bringForward: me?.bringForward ?? true,
+      edgeLight: me?.edgeLight ?? true,
       receiveNote: me?.receiveNote ?? undefined,
       pairingLocked: me?.pairingLocked ?? false,
       pairingLockedBy: me?.pairingLockedBy ?? undefined,
