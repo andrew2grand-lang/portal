@@ -288,6 +288,52 @@ pub fn write(c: &Contents, private: bool) -> std::io::Result<u64> {
     result.map(|_| change_count())
 }
 
+/// Puts files on the clipboard as files (`CF_HDROP`), marked as ours, so they
+/// paste into File Explorer and apps (Mission 08 §6.1).
+pub fn write_files(paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
+    // DROPFILES: where the names start (20), a point and "non-client" (unused),
+    // wide names: then each path, NUL-terminated, and one more NUL.
+    let mut bytes: Vec<u8> = Vec::new();
+    for v in [20u32, 0, 0, 0, 1] {
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    for p in paths {
+        for u in p.as_os_str().to_string_lossy().encode_utf16().chain([0]) {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+    }
+    bytes.extend_from_slice(&[0, 0]);
+    // SAFETY: a message-only STATIC window, destroyed below on this thread.
+    let owner = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("STATIC"),
+            w!(""),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            None,
+            None,
+        )
+    }
+    .map_err(std::io::Error::other)?;
+    let result = (|| {
+        let _open = Open::new(Some(owner))?;
+        // SAFETY: open, with an owner.
+        unsafe { EmptyClipboard() }.map_err(std::io::Error::other)?;
+        put(u32::from(CF_HDROP.0), &bytes)?;
+        put(format(WINDOWS_OURS), &[1])?;
+        Ok(())
+    })();
+    // SAFETY: the window this thread made above.
+    let _ = unsafe { DestroyWindow(owner) };
+    result.map(|_| change_count())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -18,9 +18,10 @@ import {
 } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { Orb } from '../../components/Orb/Orb'
+import { orbSpeed } from '../../components/Orb/speed'
 import type { OrbState } from '../../components/Orb/Orb'
 import { Spinner } from '../../components/Spinner/Spinner'
-import { formatBytes, formatSpeed, plural } from '../../engine/format'
+import { formatBytes, formatSpeed, ofTotal, plural } from '../../engine/format'
 import { useLive, usePortal } from '../../engine/context'
 import type { CheckStatus, DoctorCheck, FileItem, Link } from '../../engine/types'
 import s from './Stage.module.css'
@@ -370,6 +371,105 @@ export function TransferRing({
           <span className={s.percentUnit}>%</span>
         </span>
       </span>
+    </div>
+  )
+}
+
+/** "About 2 minutes" → "About 2 minutes left"; other words as they are */
+const leftWords = (eta: string) => (/^About |^A few seconds/.test(eta) ? `${eta} left` : eta)
+
+/**
+ * The transfer's meter (Mission 08 §4.1: the old SeamDrop layout in the new
+ * style): the big percentage with the thinking orb beside it, the gradient
+ * bar, and one stats line ("5.9 of 10 GB · 12 MB/s · About 2 minutes left").
+ * Until the first bytes move it says "Sending…" or "Receiving…", never
+ * "0 %" (§4.2). Paused or stalled: the orb stands still.
+ */
+export function TransferMeter({
+  id,
+  total,
+  out,
+  orb,
+  paused = false,
+  checking = false,
+  stalled = false,
+  peerName,
+  link,
+}: {
+  id: string
+  total: number
+  out: boolean
+  orb: OrbState
+  paused?: boolean
+  checking?: boolean
+  stalled?: boolean
+  peerName?: string
+  link: Link
+}) {
+  const { progress, rate, eta } = useLive(id)
+  const percent = useTransform(progress, (p) => String(Math.floor(p * 100)))
+  const [started, setStarted] = useState(() => progress.get() > 0)
+  // Coarse value for assistive tech; the visuals update every frame
+  const [announced, setAnnounced] = useState(() => Math.floor(progress.get() * 10) * 10)
+  const last = useRef(announced)
+  useMotionValueEvent(progress, 'change', (p) => {
+    if (p > 0 && !started) setStarted(true)
+    const step = Math.floor(p * 10) * 10
+    if (step !== last.current) {
+      last.current = step
+      setAnnounced(step)
+    }
+  })
+  // The orb keeps pace with the transfer (Mission 08 §4.4)
+  const [pace, setPace] = useState(() => orbSpeed(rate.get()))
+  useMotionValueEvent(rate, 'change', (r) => {
+    const next = orbSpeed(r)
+    if (next !== pace) setPace(next)
+  })
+  const still = (paused && !checking) || stalled
+  const waiting = paused ? (checking ? 'Checking what already arrived…' : 'Paused') : stalled ? `Waiting for ${peerName ?? 'the other computer'}…` : null
+  const line = useTransform(() => {
+    const done = ofTotal(progress.get() * total, total)
+    if (waiting) return `${done} · ${waiting}`
+    const r = rate.get()
+    const speed = r > 0 ? formatSpeed(r) : overLinkCap[link]
+    const left = leftWords(eta.get())
+    return [done, speed, left].filter(Boolean).join(' · ')
+  })
+  return (
+    <div
+      className={s.meter}
+      role="progressbar"
+      aria-label={out ? 'Sending' : 'Receiving'}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={announced}
+    >
+      <div className={s.meterTop}>
+        {started || paused ? (
+          <span className={s.bigPercent}>
+            <motion.span>{percent}</motion.span>
+            <span className={s.bigUnit}>%</span>
+          </span>
+        ) : (
+          <span className={s.bigWord}>{out ? 'Sending…' : 'Receiving…'}</span>
+        )}
+        <span className={s.meterOrb} aria-hidden>
+          {still ? (
+            <span className={s.stillMark} data-small="">
+              {paused ? <PauseIcon weight="fill" /> : <HourglassMediumIcon weight="regular" />}
+            </span>
+          ) : (
+            <Orb state={orb} size={64} speed={pace} />
+          )}
+        </span>
+      </div>
+      <div className={s.bar} aria-hidden>
+        <motion.span className={s.barFill} style={{ scaleX: progress }} data-still={still ? '' : undefined} />
+      </div>
+      <p className={s.statsLine}>
+        <motion.span>{line}</motion.span>
+      </p>
     </div>
   )
 }

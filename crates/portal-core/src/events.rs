@@ -116,6 +116,9 @@ pub struct TransferView {
     /// moment): the window says "Receiving…" (Mission 08 §1.3, §4.2).
     #[serde(default)]
     pub accepting: bool,
+    /// Cancelled by a person on the other computer (Mission 08 §2.3): its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancelled_by: Option<String>,
     pub block: Option<Block>,
     pub items: Vec<ItemView>,
     pub total_bytes: u64,
@@ -158,6 +161,8 @@ pub struct TransferView {
 pub enum PausedBy {
     Here,
     There,
+    /// Paused on both sides (Mission 08 §2.2): each lifts only its own.
+    Both,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -329,12 +334,11 @@ pub struct ClipView {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipPeerView {
-    /// This computer agreed to sync with it.
+    /// "Send my copies to <device>" (Mission 08 §2.6): this computer's own
+    /// switch; it decides only what this computer sends.
     pub mine: bool,
-    /// It agreed to sync with this computer.
-    pub theirs: bool,
-    /// It asks this computer to agree (unanswered here).
-    pub asks: bool,
+    /// Just paired: "Send your copies to <device>?" not answered yet.
+    pub ask: bool,
     /// Where its clipboard items go here.
     pub to: ClipTo,
 }
@@ -404,6 +408,10 @@ pub struct Me {
     pub keep_dates: bool,
     /// What changed about received files with the update, said once.
     pub receive_note: Option<String>,
+    /// "Bring Ithmo forward when something arrives" (Mission 08 §2.4).
+    pub bring_forward: bool,
+    /// The window-edge light (Mission 08 §2.5).
+    pub edge_light: bool,
     /// Too many wrong pairing codes: requests are turned down until the
     /// person allows them again.
     pub pairing_locked: bool,

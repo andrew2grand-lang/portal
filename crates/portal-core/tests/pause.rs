@@ -125,25 +125,53 @@ async fn the_receiver_pauses_and_resumes() {
     same(&pc, &src);
 }
 
+/// Mission 08 §2.2 replaces Mission 07 §4.4 ("either side resumes"): a
+/// pause belongs to whoever pressed it. The other side shows "Paused by
+/// <device>"; its Resume does nothing, but it can still Cancel.
 #[tokio::test]
-async fn either_side_resumes_a_pause_made_on_the_other() {
+async fn only_the_side_that_paused_can_resume_and_the_other_can_cancel() {
     let (mut mac, mut pc) = pair_up(slow, |_| {}).await;
     let src = start_sending(&mut mac, &mut pc).await;
     let t = tid(&mac).await;
     mac.core.pause(t).await;
     both_paused(&mut mac, &mut pc, Duration::from_secs(1)).await;
-    // "Paused by MacBook Pro" on the PC, with its own Resume
     pc.core.resume(t).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let (m, p) = (view(&mac.core.snapshot().await.unwrap()), view(&pc.core.snapshot().await.unwrap()));
+    assert_eq!((m.phase, m.paused_by), (TransferPhase::Paused, Some(PausedBy::Here)), "still the Mac's pause");
+    assert_eq!((p.phase, p.paused_by), (TransferPhase::Paused, Some(PausedBy::There)), "the PC can't lift it");
+    mac.core.resume(t).await;
     both_done(&mut mac, &mut pc).await;
     same(&pc, &src);
 
-    // And the other way round
+    // The other side can always cancel.
     let (mut mac, mut pc) = pair_up(slow, |_| {}).await;
-    let src = start_sending(&mut mac, &mut pc).await;
+    start_sending(&mut mac, &mut pc).await;
     let t = tid(&pc).await;
     pc.core.pause(t).await;
-    both_paused(&mut pc, &mut mac, Duration::from_secs(1)).await;
+    both_paused(&mut pc, &mut mac, Duration::from_millis(500)).await;
+    mac.cancel().await;
+    let ended = |s: &Snapshot| matches!(phase(s), Some(TransferPhase::Cancelled | TransferPhase::Failed));
+    pc.wait_for_within(Duration::from_secs(5), "cancelled there", ended).await;
+}
+
+/// Both paused: each lifts only its own; it moves when neither holds it.
+#[tokio::test]
+async fn both_paused_each_lifts_only_their_own() {
+    let (mut mac, mut pc) = pair_up(slow, |_| {}).await;
+    let src = start_sending(&mut mac, &mut pc).await;
+    let t = tid(&mac).await;
+    mac.core.pause(t).await;
+    both_paused(&mut mac, &mut pc, Duration::from_millis(500)).await;
+    pc.core.pause(t).await;
+    mac.wait_for("both", |s| paused_by(s, PausedBy::Both)).await;
+    pc.wait_for("both", |s| paused_by(s, PausedBy::Both)).await;
     mac.core.resume(t).await;
+    mac.wait_for("still the PC's", |s| paused_by(s, PausedBy::There)).await;
+    pc.wait_for("still mine", |s| paused_by(s, PausedBy::Here)).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(phase(&mac.core.snapshot().await.unwrap()), Some(TransferPhase::Paused));
+    pc.core.resume(t).await;
     both_done(&mut mac, &mut pc).await;
     same(&pc, &src);
 }
@@ -289,6 +317,34 @@ async fn cancel_while_paused_cleans_up_both_from_either_side() {
         let ended = |s: &Snapshot| matches!(phase(s), Some(TransferPhase::Cancelled | TransferPhase::Failed));
         mac.wait_for("ended on the Mac", ended).await;
         pc.wait_for("ended on the PC", ended).await;
+        common::assert_nothing_partial(&pc.received()).await;
+    }
+}
+
+/// Mission 08 §2.3: cancel stays one-sided, and the other side is told at
+/// once: "Cancelled by <device>", nothing half-received kept.
+#[tokio::test]
+async fn a_cancel_says_who_cancelled_on_the_other_side() {
+    for (who_cancels, paused) in [("sender", false), ("receiver", false), ("sender", true), ("receiver", true)] {
+        let (mut mac, mut pc) = pair_up(slow, |_| {}).await;
+        start_sending(&mut mac, &mut pc).await;
+        if paused {
+            let t = tid(&mac).await;
+            mac.core.pause(t).await;
+            both_paused(&mut mac, &mut pc, Duration::from_millis(300)).await;
+        }
+        let (canceller, other, name) =
+            if who_cancels == "sender" { (&mut mac, &mut pc, "MacBook Pro") } else { (&mut pc, &mut mac, "Desk PC") };
+        canceller.cancel().await;
+        let s =
+            other.wait_for_within(Duration::from_secs(5), "told", |s| phase(s) == Some(TransferPhase::Cancelled)).await;
+        let v = view(&s);
+        assert_eq!(v.cancelled_by.as_deref(), Some(name), "{who_cancels}, paused {paused}");
+        assert!(
+            v.failure.as_deref().is_some_and(|f| f.starts_with(&format!("Cancelled by {name}."))),
+            "{:?}",
+            v.failure
+        );
         common::assert_nothing_partial(&pc.received()).await;
     }
 }

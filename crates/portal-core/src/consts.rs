@@ -16,7 +16,9 @@ pub const APP_NAME: &str = env!("ITHMO_APP_NAME");
 ///    device pictures).
 /// 5: Ithmo, Mission 07 (Pause and Resume by either side; device pictures
 ///    gone).
-pub const PROTOCOL_VERSION: u32 = 5;
+/// 6: Mission 08 (each side owns its pause; clipboard consent messages gone;
+///    files skipped while sending; bundles as one stream; links in folders).
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// DNS-SD service type (also listed in macOS `NSBonjourServices`).
 pub const SERVICE_TYPE: &str = "_ithmo._tcp.local.";

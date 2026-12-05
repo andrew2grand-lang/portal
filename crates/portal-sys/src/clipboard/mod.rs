@@ -39,6 +39,9 @@ mod imp {
     pub fn source_app() -> Option<String> {
         None
     }
+    pub fn write_files(_: &[std::path::PathBuf]) -> std::io::Result<u64> {
+        Err(std::io::Error::other("no clipboard support on this system"))
+    }
 }
 
 /// What can travel: each representation the clipboard had.
@@ -161,6 +164,12 @@ pub fn read_marked_text() -> Option<(String, u64)> {
 /// private mark at all.
 pub fn source_app() -> Option<String> {
     imp::source_app()
+}
+
+/// Puts files on the clipboard as files (Copy on a delivery, Mission 08
+/// §6.1): they paste into Finder or File Explorer and apps. Marked as ours.
+pub fn write_files(paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
+    imp::write_files(paths)
 }
 
 /// Replaces the clipboard with `contents`, marked as ours. Returns the change

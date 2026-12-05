@@ -144,3 +144,27 @@ fn at_most_200_entries_newest_first() {
     std::fs::write(dir.path().join("history.json"), b"{not json").unwrap();
     assert!(History::open(dir.path()).entries().is_empty());
 }
+
+/// Mission 08 §6.1: Copy on a delivery (its Received moment, or History)
+/// puts the received files on the clipboard as files, to paste in Finder,
+/// File Explorer or an app.
+#[tokio::test]
+async fn copy_puts_received_files_on_the_clipboard() {
+    use portal_core::clip::{MemoryClipboard, Read};
+    let clip = std::sync::Arc::new(MemoryClipboard::default());
+    let c2 = clip.clone();
+    let mut mac = common::start("MacBook Pro", |_| {}).await;
+    let mut pc = common::start("Desk PC", move |c| c.clipboard = c2).await;
+    common::pair(&mut mac, &mut pc).await;
+    let src = mac.dir.path().join("out/report.pdf");
+    std::fs::create_dir_all(src.parent().unwrap()).unwrap();
+    std::fs::write(&src, b"%PDF").unwrap();
+    mac.core.send(&pc.id().await, vec![src]).await.unwrap();
+    pc.wait_for("offer", |s| s.transfers.iter().any(|t| t.phase == portal_core::events::TransferPhase::Offered)).await;
+    pc.accept(false).await;
+    let s = pc.wait_for("received", |s| s.history_count == 1).await;
+    let id = s.history[0].id.clone();
+    pc.core.copy_received(&id).await.unwrap();
+    assert_eq!(clip.current(), Read::Files(vec![pc.received().join("report.pdf")]));
+    assert!(pc.core.copy_received("ffffffffffffffff").await.is_err(), "an unknown delivery says so");
+}

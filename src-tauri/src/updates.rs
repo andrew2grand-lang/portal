@@ -131,7 +131,9 @@ pub async fn newest(updaters: &[Updater]) -> Result<Newest, Error> {
                 }
             }
             Ok(None) => answered = true,
-            Err(Error::ReleaseNotFound) => {}
+            Err(Error::ReleaseNotFound) => {
+                tracing::info!("update check: a feed has nothing published yet (only test builds so far)");
+            }
             Err(e) => {
                 failed.get_or_insert(e);
             }

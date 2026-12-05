@@ -1,5 +1,6 @@
 import { formatBytes, plural } from '../../engine/format'
-import { ArrowUpRightIcon, CodeBlockIcon, FileIcon, FilePlusIcon, FolderIcon, FolderPlusIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowUpRightIcon, CheckIcon, CodeBlockIcon, FileIcon, FilePlusIcon, FolderIcon, FolderPlusIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
+import { DeviceIcon } from '../PortalWindow'
 import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
@@ -12,9 +13,79 @@ import { targets } from './where'
 import { sendListTitle } from '../../engine/views'
 import s from './Stage.module.css'
 
+/** Mission 08 §4.6: where files go, said and chosen on Send itself ("Send to"
+    with a chip per paired computer), not behind the header's Change ▾.
+    Only a connected computer can be ticked (§1.9); one that's connecting is
+    grey with "Connecting…". At least one stays ticked. With one paired
+    computer there's nothing to choose: it's the target. */
+export function SendTo() {
+  const { world, dispatch } = usePortal()
+  const paired = world.peers.filter((p) => p.paired)
+  if (paired.length < 2) return null
+  const connected = paired.filter((p) => p.status === 'connected')
+  const toggle = (p: Peer) => {
+    const on = world.target.includes(p.id)
+    if (!on && p.status !== 'connected') return
+    const next = on ? world.target.filter((t) => t !== p.id) : [...world.target, p.id]
+    if (next.length) dispatch({ type: 'setTarget', ids: next })
+  }
+  const allOn = connected.length > 0 && connected.every((p) => world.target.includes(p.id))
+  const statusWord = (p: Peer) =>
+    p.status === 'connected' ? null : p.status === 'connecting' ? 'Connecting…' : p.status === 'disconnected' ? 'Disconnected' : 'Away'
+  return (
+    <div className={s.sendTo} role="group" aria-label="Send to">
+      <div className={s.sendToHead}>
+        <span className={s.sendToLabel}>Send to</span>
+        <span className={s.sendToFrom}>from {world.me.self}</span>
+        {!allOn && connected.length > 1 && (
+          <button
+            type="button"
+            className={s.sendToAll}
+            onClick={() => dispatch({ type: 'setTarget', ids: [...new Set([...world.target.filter((id) => paired.some((p) => p.id === id)), ...connected.map((p) => p.id)])] })}
+          >
+            Select all
+          </button>
+        )}
+        <button type="button" className={s.sendToAll} onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
+          <PlusIcon weight="bold" aria-hidden /> Pair another
+        </button>
+      </div>
+      <div className={s.sendToChips}>
+        {paired.map((p) => {
+          const on = world.target.includes(p.id)
+          const word = statusWord(p)
+          return (
+            <button
+              key={p.id}
+              type="button"
+              role="checkbox"
+              aria-checked={on}
+              aria-disabled={!on && p.status !== 'connected'}
+              aria-label={word ? `${p.name}, ${word}` : p.name}
+              className={s.sendChip}
+              data-on={on ? '' : undefined}
+              data-away={p.status !== 'connected' ? '' : undefined}
+              onClick={() => toggle(p)}
+            >
+              <span className={s.sendChipTick} aria-hidden>
+                {on && <CheckIcon weight="bold" />}
+              </span>
+              <span className={s.sendChipIcon} aria-hidden>
+                <DeviceIcon device={p} />
+              </span>
+              <span className={s.sendChipName}>{p.name}</span>
+              {word && <span className={s.sendChipStatus}>{word}</span>}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 /** Send (board 01): "Send to Desk PC", one line, the drop well (the whole
-    window still takes drops), then Add files and Add folder. Where files
-    go is the header's ▾. */
+    window still takes drops), then Add files and Add folder; with several
+    paired computers, "Send to" chips choose where (Mission 08 §4.6). */
 export function IdleView() {
   const { world, dispatch } = usePortal()
   const project = world.mode === 'project'
@@ -37,18 +108,24 @@ export function IdleView() {
   return (
     <div className={s.idle}>
       <Head title={who ? `Send to ${who}` : 'Send files'} sub={<span data-why={why ? '' : undefined}>{why ?? 'Drop files or folders anywhere in this window.'}</span>} />
+      <SendTo />
       <button type="button" className={s.drop} data-over={world.dragOver ? '' : undefined} onClick={() => dispatch({ type: 'pickFiles' })}>
-        <span className={s.rings} aria-hidden>
-          <span />
-          <span />
-        </span>
-        <span className={s.dropTile} aria-hidden>
-          <span className={s.dropGlow} />
-          <span className={s.dropFace}>
-            <FileIcon weight="regular" />
+        {/* Mission 08 §4.5: the circles centre on the tile, the words sit below them */}
+        <span className={s.dropStack}>
+          <span className={s.dropTarget} aria-hidden>
+            <span className={s.rings}>
+              <span />
+              <span />
+            </span>
+            <span className={s.dropTile}>
+              <span className={s.dropGlow} />
+              <span className={s.dropFace}>
+                <FileIcon weight="regular" />
+              </span>
+            </span>
           </span>
+          <span className={s.dropTitle}>Drop files here</span>
         </span>
-        <span className={s.dropTitle}>Drop files here</span>
       </button>
       {/* Mission 07 §4.2: what waits for a busy computer, one line each */}
       <NextList />
@@ -124,6 +201,7 @@ function QueueView() {
   return (
     <Pane>
       <Head title={sendListTitle(world)} sub={summary} />
+      <SendTo />
       <ul className={s.items} aria-label="Send list">
         {items.map((item) => (
           <li key={item.path} className={s.item} data-state={item.unusable ? 'queued' : undefined}>

@@ -50,6 +50,7 @@ async fn setup() -> (Identity, TestNode) {
             disconnected: false,
             clip_sync: false,
             clip_sync_at: 0,
+            clip_asked: true,
             shelf_share: false,
             shelf_share_at: 0,
             shelf_answered: false,

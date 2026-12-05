@@ -466,8 +466,9 @@ async fn cancelling_a_paused_transfer_on_the_sender_cleans_up_both_sides() {
 
     let TestNode { dir, .. } = pc;
     let mut pc = start_in(&name, dir, |c| c.port = port).await;
-    let got = pc.wait_for("told it was cancelled", |s| phase(s) == Some(TransferPhase::Failed)).await;
-    assert!(failure(&got).contains("MacBook Pro cancelled"), "{}", failure(&got));
+    // Mission 08 §2.3: said as a cancel, with who (was a failure, "MacBook Pro cancelled")
+    let got = pc.wait_for("told it was cancelled", |s| phase(s) == Some(TransferPhase::Cancelled)).await;
+    assert!(failure(&got).contains("Cancelled by MacBook Pro"), "{}", failure(&got));
     assert_clean(&pc.received()).await;
 }
 
@@ -488,8 +489,8 @@ async fn cancelling_a_paused_transfer_on_the_receiver_cleans_up_both_sides() {
 
     let TestNode { dir, .. } = mac;
     let mut mac = start_in(&name, dir, |c| c.port = port).await;
-    let sent = mac.wait_for("told it was cancelled", |s| phase(s) == Some(TransferPhase::Failed)).await;
-    assert!(failure(&sent).contains("Desk PC cancelled"), "{}", failure(&sent));
+    let sent = mac.wait_for("told it was cancelled", |s| phase(s) == Some(TransferPhase::Cancelled)).await;
+    assert!(failure(&sent).contains("Cancelled by Desk PC"), "{}", failure(&sent));
 }
 
 /// Paused for longer than the limit: the partial data goes, and both sides

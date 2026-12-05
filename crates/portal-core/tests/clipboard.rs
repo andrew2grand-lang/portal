@@ -22,13 +22,13 @@ async fn pair_up() -> (TestNode, Arc<MemoryClipboard>, TestNode, Arc<MemoryClipb
     (mac, mac_clip, pc, pc_clip)
 }
 
-/// A paired device asks this computer to sync the clipboard.
-fn asks(s: &portal_core::events::Snapshot) -> bool {
-    asking(s).is_some()
-}
-
-fn asking(s: &portal_core::events::Snapshot) -> Option<String> {
-    s.peers.iter().find(|p| p.clip.as_ref().is_some_and(|c| c.asks)).map(|p| p.name.clone())
+/// This computer sends its copies to `other` (its own switch, Mission 08 §2.6).
+async fn send_mine(node: &mut TestNode, other: &portal_core::model::DeviceId, on: bool) {
+    node.core.set_clip_sync(other, on).await;
+    node.wait_for("my switch", |s| {
+        s.peers.iter().any(|p| &p.id == other && p.clip.as_ref().is_some_and(|c| c.mine == on))
+    })
+    .await;
 }
 
 fn text(s: &str) -> Contents {
@@ -188,63 +188,57 @@ async fn huge_text_and_big_images_go_as_a_file_instead() {
     assert_eq!(pc_clip.current(), Read::Empty, "the clipboard itself is left alone");
 }
 
+/// Mission 08 §2.6 replaces the two-sided consent (decisions 155/180):
+/// pairing is the trust. Each computer has one switch per paired computer,
+/// "Send my copies to <device>"; it decides only what this computer sends,
+/// and nothing waits for the other side.
 #[tokio::test]
-async fn automatic_sync_needs_both_computers_to_say_yes() {
+async fn each_computer_decides_only_what_it_sends() {
     let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    let (idm, idp) = (mac.id().await, pc.id().await);
     mac_clip.copy(text("before"));
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(pc_clip.current(), Read::Empty, "off by default: nothing syncs");
 
-    // The Mac turns it on: the PC is asked, and nothing flows until it says yes.
-    mac.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    let s = pc.wait_for("asked", asks).await;
-    assert_eq!(asking(&s).as_deref(), Some("MacBook Pro"));
-    assert!(!s.me.clipboard_sync, "never switched on from the other computer");
-    mac_clip.copy(text("not yet"));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    assert_eq!(pc_clip.current(), Read::Empty, "nothing flows before the PC agrees");
-
-    // The PC says yes: copies go both ways, and what was copied before isn't sent.
-    pc.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    mac.wait_for("both on", |s| s.me.clipboard_sync).await;
-    let s = pc.wait_for("both on", |s| s.me.clipboard_sync).await;
-    assert!(!asks(&s), "the question is answered");
-    tokio::time::sleep(Duration::from_millis(1000)).await;
-    assert_eq!(pc_clip.current(), Read::Empty);
+    // The Mac sends its copies to the PC: at once, nothing asked of the PC.
+    send_mine(&mut mac, &idp, true).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(pc_clip.current(), Read::Empty, "what was copied before isn't sent");
     mac_clip.copy(text("first copy"));
     arrives(&pc_clip, holds(&text("first copy"))).await;
+    let s = pc.core.snapshot().await.unwrap();
+    assert!(!s.peers.iter().any(|p| p.clip.as_ref().is_some_and(|c| c.mine)), "the PC's own switch is untouched");
+
+    // The PC's copies don't go to the Mac until the PC's own switch is on.
+    pc_clip.copy(text("from the PC"));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!matches!(mac_clip.current(), Read::Contents { contents, .. } if contents == text("from the PC")));
+    send_mine(&mut pc, &idm, true).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
     pc_clip.copy(text("reply from the PC"));
     arrives(&mac_clip, holds(&text("reply from the PC"))).await;
 
-    // No echo: the Mac doesn't send the PC's copy back.
+    // No echo, private copies stay.
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let s = pc.core.snapshot().await.unwrap();
     assert_eq!(s.clips.len(), 1, "the PC received one item, nothing came back");
-
-    // Private copies don't sync either.
     mac_clip.copy_private();
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(matches!(pc_clip.current(), Read::Contents { contents, .. } if contents == text("reply from the PC")));
 
-    // Off from either computer is off for both.
-    pc.core.update_settings(SettingsPatch { clipboard_sync: Some(false), ..Default::default() }).await;
-    mac.wait_for("sync off there too", |s| !s.me.clipboard_sync).await;
+    // Off on the PC changes only what the PC sends.
+    send_mine(&mut pc, &idm, false).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let s = mac.core.snapshot().await.unwrap();
+    assert!(
+        s.peers.iter().any(|p| p.id == idp && p.clip.as_ref().is_some_and(|c| c.mine)),
+        "the Mac's switch stays on"
+    );
     mac_clip.copy(text("after"));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    assert!(!matches!(pc_clip.current(), Read::Contents { contents, .. } if contents == text("after")));
-    let logs = mac.drain_logs();
-    assert!(logs.iter().any(|l| l.starts_with("clipboard") && l.contains("turned off on")), "{logs:#?}");
-}
-
-/// "Not now" on the computer that's asked turns it off on the one that asked.
-#[tokio::test]
-async fn saying_no_to_automatic_sync_turns_it_off_on_both() {
-    let (mut mac, _mac_clip, mut pc, _pc_clip) = pair_up().await;
-    mac.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    pc.wait_for("asked", asks).await;
-    pc.core.update_settings(SettingsPatch { clipboard_sync: Some(false), ..Default::default() }).await;
-    mac.wait_for("turned off", |s| s.peers.iter().all(|p| p.clip.as_ref().is_none_or(|c| !c.mine))).await;
-    pc.wait_for("question gone", |s| !asks(s)).await;
+    arrives(&pc_clip, holds(&text("after"))).await;
+    let logs = [mac.drain_logs(), pc.drain_logs()].concat();
+    let dance: Vec<_> = logs.iter().filter(|l| l.contains("agree") || l.contains("asks to sync")).collect();
+    assert!(dance.is_empty(), "no consent dance: {dance:#?}");
 }
 
 /// Stands in for the paired Mac (after stopping the real one) on a raw link.
@@ -273,49 +267,41 @@ async fn fake_mac(
     (link, rx)
 }
 
-/// Copies sent by automatic sync are refused by a computer that hasn't said
-/// yes, even from its paired device (an old or misbehaving build).
+/// Receiving needs no switch: a paired computer that sends copies is one
+/// you paired. Pause here still stops them for a while.
 #[tokio::test]
-async fn automatic_copies_are_refused_without_consent() {
+async fn automatic_copies_from_a_paired_computer_are_taken() {
     let (mac, _mac_clip, mut pc, pc_clip) = pair_up().await;
     let (link, _rx) = fake_mac(mac, &mut pc).await;
     for m in clip::parts(1, &text("pushed"), true) {
         link.send(m).await.unwrap();
     }
+    arrives(&pc_clip, holds(&text("pushed"))).await;
+    pc.core.pause_clip_sync(Some(Duration::from_secs(3600))).await;
+    pc.wait_for("paused", |s| s.me.clipboard_paused.is_some()).await;
+    for m in clip::parts(2, &text("while paused"), true) {
+        link.send(m).await.unwrap();
+    }
     tokio::time::sleep(Duration::from_millis(800)).await;
-    assert_eq!(pc_clip.current(), Read::Empty);
-    let logs = pc.drain_logs();
-    assert!(logs.iter().any(|l| l.contains("automatic") && l.contains("off here")), "{logs:#?}");
+    assert!(matches!(pc_clip.current(), Read::Contents { contents, .. } if contents == text("pushed")));
 }
 
-/// The other computer's clock runs ten minutes ahead: a change made here
-/// afterwards still counts as the newer one there.
+/// Right after pairing: one question, "Send your copies to <device>?" (Yes
+/// / Not now), asked once. Pairings made before this version aren't asked.
 #[tokio::test]
-async fn a_change_here_is_newer_even_when_the_other_clock_runs_ahead() {
-    use portal_core::net::link::LinkEvent;
-    use portal_core::proto::Msg;
-    let (mac, _mac_clip, mut pc, _pc_clip) = pair_up().await;
-    let (link, mut rx) = fake_mac(mac, &mut pc).await;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-    let ahead = now + 10 * 60 * 1000;
-    link.send(Msg::ClipSync { on: true, at: ahead }).await.unwrap();
-    pc.wait_for("asked", asks).await;
-    pc.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    pc.core.update_settings(SettingsPatch { clipboard_sync: Some(false), ..Default::default() }).await;
-    let off = tokio::time::timeout(Duration::from_secs(5), async {
-        let mut said_yes = false;
-        loop {
-            match rx.recv().await {
-                Some(LinkEvent::Msg(_, Msg::ClipSync { on: true, .. })) => said_yes = true,
-                Some(LinkEvent::Msg(_, Msg::ClipSync { on: false, at })) if said_yes => return at,
-                Some(_) => {}
-                None => panic!("link closed"),
-            }
-        }
-    })
-    .await
-    .expect("told the Mac it's off");
-    assert!(off > ahead, "{off} should be after {ahead}");
+async fn a_new_pairing_asks_once_whether_to_send_copies() {
+    let (mut mac, _mac_clip, mut pc, _pc_clip) = pair_up().await;
+    let idp = pc.id().await;
+    let s = mac.wait_for("asked", |s| s.peers.iter().any(|p| p.clip.as_ref().is_some_and(|c| c.ask))).await;
+    assert!(s.peers.iter().any(|p| p.id == idp && p.clip.as_ref().is_some_and(|c| !c.mine)), "off until Yes");
+    // Yes
+    send_mine(&mut mac, &idp, true).await;
+    mac.wait_for("answered", |s| s.peers.iter().all(|p| p.clip.as_ref().is_none_or(|c| !c.ask))).await;
+    // Not now
+    let idm = mac.id().await;
+    pc.core.clip_not_now(&idm).await;
+    let s = pc.wait_for("answered", |s| s.peers.iter().all(|p| p.clip.as_ref().is_none_or(|c| !c.ask))).await;
+    assert!(s.peers.iter().all(|p| p.clip.as_ref().is_none_or(|c| !c.mine)));
 }
 
 #[tokio::test]
@@ -360,12 +346,7 @@ async fn recently_received_keeps_the_last_five_and_can_be_cleared_or_copied_agai
 #[tokio::test]
 async fn the_technical_log_copied_here_stays_here() {
     let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
-    mac.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    pc.wait_for("asked", asks).await;
-    pc.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    mac.wait_for("both on", |s| s.me.clipboard_sync).await;
-    pc.wait_for("both on", |s| s.me.clipboard_sync).await;
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    sync_both(&mut mac, &mut pc).await;
 
     mac.core.copy_text("Ithmo technical log".into()).await.unwrap();
     assert!(holds(&text("Ithmo technical log"))(&mac_clip.current()));
@@ -449,11 +430,7 @@ async fn one_item_can_be_removed_and_removing_a_device_clears_what_it_sent() {
 #[tokio::test]
 async fn a_copy_held_by_another_app_for_a_moment_still_syncs() {
     let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
-    mac.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    pc.wait_for("asked", asks).await;
-    pc.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    mac.wait_for("both on", |s| s.me.clipboard_sync).await;
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    sync_both(&mut mac, &mut pc).await;
 
     // The next 4 reads (about 2 s) find the clipboard busy.
     mac_clip.copy(text("VERCEL_TOKEN=abc123"));
@@ -480,11 +457,7 @@ async fn a_copy_held_by_another_app_for_a_moment_still_syncs() {
 #[tokio::test]
 async fn a_private_copy_is_never_synced_and_raises_no_notice() {
     let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
-    mac.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    pc.wait_for("asked", asks).await;
-    pc.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    mac.wait_for("both on", |s| s.me.clipboard_sync).await;
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    sync_both(&mut mac, &mut pc).await;
     mac.drain_logs();
 
     mac_clip.copy_private_text("hunter2-from-1password");
@@ -499,11 +472,11 @@ async fn a_private_copy_is_never_synced_and_raises_no_notice() {
 
 /// Automatic sync on between the two (both switches on).
 async fn sync_both(mac: &mut TestNode, pc: &mut TestNode) {
+    // Each sends its copies to the other (Mission 08 §2.6: two one-way switches).
     mac.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    pc.wait_for("asked", asks).await;
     pc.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
-    mac.wait_for("both on", |s| s.me.clipboard_sync).await;
-    pc.wait_for("both on", |s| s.me.clipboard_sync).await;
+    mac.wait_for("sending", |s| s.me.clipboard_sync).await;
+    pc.wait_for("sending", |s| s.me.clipboard_sync).await;
     tokio::time::sleep(Duration::from_millis(800)).await;
 }
 

@@ -97,3 +97,10 @@ export const overLink: Record<Link, string> = {
   ethernet: 'over Ethernet',
   other: 'over the network',
 }
+
+/** "5.9 of 10 GB" (one unit when both use it), else "800 MB of 1.2 GB" (Mission 08 §4.1) */
+export function ofTotal(done: number, total: number): string {
+  const [d, t] = [formatBytes(done), formatBytes(total)]
+  const unit = (x: string) => x.split(' ').at(-1)
+  return unit(d) === unit(t) ? `${d.split(' ')[0]} of ${t}` : `${d} of ${t}`
+}

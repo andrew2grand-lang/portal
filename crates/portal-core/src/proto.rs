@@ -361,12 +361,6 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         private: bool,
     },
-    /// Automatic clipboard sync turned on or off; the newest change (`at`,
-    /// unix ms) wins on both computers.
-    ClipSync {
-        on: bool,
-        at: u64,
-    },
     /// Sender → receiver when a trusted link comes back: "I still have this
     /// paused transfer for you."
     ResumeAsk {

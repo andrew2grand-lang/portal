@@ -518,6 +518,8 @@ impl Node {
             disconnected: false,
             clip_sync: false,
             clip_sync_at: 0,
+            // Asked once, right after pairing (Mission 08 §2.6)
+            clip_asked: false,
             clip_to: before.as_ref().map(|p| p.clip_to).unwrap_or_default(),
             // Mission 07 §4.3: pairing is the mutual consent (both typed or
             // saw the code), so the Shelf is shared from the start, without

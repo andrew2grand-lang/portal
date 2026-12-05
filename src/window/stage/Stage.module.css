@@ -398,7 +398,21 @@
   background-color: var(--well-over-bg);
 }
 
-/* Two faint rings around the tile */
+/* The tile with two faint circles centred on it, the words below the outer
+   one; the group centred in the dashed area (Mission 08 §4.5) */
+.dropStack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.dropTarget {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--drop-ring-inner);
+  height: var(--drop-ring-inner);
+}
 .rings {
   position: absolute;
   inset: 0;
@@ -406,20 +420,20 @@
 }
 .rings span {
   position: absolute;
-  top: calc(50% - 16px);
+  top: 50%;
   left: 50%;
   border-radius: 50%;
   translate: -50% -50%;
   transition: scale var(--dur-glow) var(--ease-out);
 }
 .rings span:nth-child(1) {
-  width: 250px;
-  height: 250px;
+  width: var(--drop-ring-outer);
+  height: var(--drop-ring-outer);
   border: 1px solid var(--well-ring-outer);
 }
 .rings span:nth-child(2) {
-  width: 170px;
-  height: 170px;
+  width: var(--drop-ring-inner);
+  height: var(--drop-ring-inner);
   border: 1px solid var(--well-ring-inner);
 }
 .drop:hover .rings span {
@@ -476,6 +490,7 @@
 
 .dropTitle {
   position: relative;
+  margin-top: calc((var(--drop-ring-outer) - var(--drop-ring-inner)) / 2 + 6px);
   color: var(--text-2);
   font-size: var(--text-base);
   font-weight: var(--weight-semibold);
@@ -485,11 +500,18 @@
   .rings span:nth-child(1) {
     display: none;
   }
+  .dropTitle {
+    margin-top: 8px;
+  }
 }
 @container well (max-height: 150px) {
   .rings,
   .dropTitle {
     display: none;
+  }
+  .dropTarget {
+    width: auto;
+    height: auto;
   }
 }
 /* Very short: the words alone say what it's for */
@@ -2107,4 +2129,183 @@
   .recentHead {
     justify-content: flex-end;
   }
+}
+
+/* ---- Mission 08 §4.1: the transfer meter (the old layout, new style) ------ */
+.meter {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 6px;
+}
+.meterTop {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+}
+.bigPercent {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  font-size: var(--text-display);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.bigUnit {
+  color: var(--text-2);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0;
+}
+.bigWord {
+  color: var(--text-1);
+  font-size: var(--text-state);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.meterOrb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+}
+/* The 64 px orb's tuned design, drawn at 52 px beside the percentage */
+.meterOrb canvas {
+  width: 52px !important;
+  height: 52px !important;
+}
+.stillMark[data-small] {
+  width: 40px;
+  height: 40px;
+}
+.stillMark[data-small] svg {
+  width: 16px;
+  height: 16px;
+}
+.bar {
+  position: relative;
+  height: var(--bar-height);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--progress-track);
+}
+.barFill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--progress-fill);
+  transform-origin: 0 50%;
+}
+.statsLine {
+  color: var(--text-2);
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Mission 08 §4.6: "Send to", chips on Send ---------------------------- */
+.sendTo {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+.sendToHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.sendToLabel {
+  color: var(--text-1);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+.sendToFrom {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+.sendToAll {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-link);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.sendToChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sendChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--chip-border);
+  border-radius: var(--radius-pill);
+  background: var(--key-face);
+  box-shadow: var(--chip-shadow);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.sendChip:focus-visible {
+  box-shadow: var(--chip-shadow), var(--focus-ring);
+  outline: none;
+}
+.sendChip[data-on] {
+  border-color: var(--chip-on-border);
+  background: var(--chip-on-bg);
+}
+.sendChip[data-away] {
+  color: var(--text-3);
+  cursor: default;
+}
+.sendChip[data-add] {
+  padding-left: 10px;
+  color: var(--text-2);
+}
+.sendChipTick {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--tickbox-off);
+  box-shadow: var(--tickbox-off-ring);
+  color: var(--text-on-ink);
+}
+.sendChip[data-on] .sendChipTick {
+  background: var(--tickbox-on);
+}
+.sendChipTick svg {
+  width: 10px;
+  height: 10px;
+}
+.sendChipIcon {
+  display: grid;
+  place-items: center;
+}
+.sendChipIcon svg {
+  width: 15px;
+  height: 15px;
+}
+.sendChipStatus {
+  color: var(--text-3);
+  font-weight: var(--weight-regular);
 }

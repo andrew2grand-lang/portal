@@ -283,8 +283,9 @@ async fn cancelling_on_the_sender_cleans_up_both_sides() {
     let (mut mac, mut pc) = paired_pair().await;
     start_big_transfer(&mut mac, &mut pc).await;
     mac.cancel().await;
-    let got = pc.wait_for("receiver told", |s| phase(s) == Some(TransferPhase::Failed)).await;
-    assert!(got.transfer().cloned().unwrap().failure.unwrap().contains("cancelled"));
+    // Mission 08 §2.3: said as a cancel, with who (was a failure, "… cancelled")
+    let got = pc.wait_for("receiver told", |s| phase(s) == Some(TransferPhase::Cancelled)).await;
+    assert!(got.transfer().cloned().unwrap().failure.unwrap().contains("Cancelled by MacBook Pro"));
     assert_clean(&pc.received()).await;
     // The sender says so, and can send the same items again.
     let here = mac.wait_for("cancelled here", |s| phase(s) == Some(TransferPhase::Cancelled)).await;
@@ -299,8 +300,8 @@ async fn cancelling_on_the_receiver_cleans_up_both_sides() {
     let (mut mac, mut pc) = paired_pair().await;
     start_big_transfer(&mut mac, &mut pc).await;
     pc.cancel().await;
-    let sent = mac.wait_for("sender told", |s| phase(s) == Some(TransferPhase::Failed)).await;
-    assert!(sent.transfer().cloned().unwrap().failure.unwrap().contains("cancelled"));
+    let sent = mac.wait_for("sender told", |s| phase(s) == Some(TransferPhase::Cancelled)).await;
+    assert!(sent.transfer().cloned().unwrap().failure.unwrap().contains("Cancelled by Desk PC"));
     assert_clean(&pc.received()).await;
 }
 

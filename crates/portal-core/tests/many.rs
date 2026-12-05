@@ -319,7 +319,7 @@ async fn automatic_sync_with_two_devices_never_loops() {
     for d in [&mut mac, &mut pc, &mut air] {
         d.node
             .wait_for("syncing with both", |s| {
-                s.peers.iter().filter(|p| p.clip.as_ref().is_some_and(|c| c.mine && c.theirs)).count() == 2
+                s.peers.iter().filter(|p| p.clip.as_ref().is_some_and(|c| c.mine)).count() == 2
             })
             .await;
     }

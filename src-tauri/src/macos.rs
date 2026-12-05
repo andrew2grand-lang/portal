@@ -166,3 +166,20 @@ pub fn accept_tray_drops(app: &tauri::AppHandle) {
     let types = NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]);
     target.registerForDraggedTypes(&types);
 }
+
+// ---- Something arrived (Mission 08 §2.4) -----------------------------------
+
+/// Puts `w` in front of every other window without making Ithmo the active
+/// app: whatever the person is typing in keeps the keyboard. The app is
+/// unhidden first (if it was hidden) the same way. Main thread only.
+pub fn order_front_without_focus(w: &tauri::WebviewWindow) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Ok(ptr) = w.ns_window() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    if app.isHidden() {
+        app.unhideWithoutActivation();
+    }
+    // SAFETY: Tauri's ns_window is the window's live NSWindow, used on the main thread.
+    let window: &objc2_app_kit::NSWindow = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+    window.orderFrontRegardless();
+}

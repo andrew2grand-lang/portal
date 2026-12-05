@@ -5,10 +5,11 @@
 //!   puts it on its Shelf and, unless it set that device to "Shelf only",
 //!   on its clipboard (marked as arrived, so it's never sent back). Too big
 //!   for a clipboard: sent as a file.
-//! - **Automatic sync** is agreed per pair of devices: it runs between two
-//!   devices only when both said yes. Off on either side turns it off for
-//!   that pair on both. Pausing is local: nothing is sent or taken from
-//!   here for a while, and nobody's consent changes.
+//! - **Automatic sync** is one switch per paired device on each computer,
+//!   "Send my copies to <device>" (Mission 08 §2.6: pairing is the trust).
+//!   It decides only what this computer sends; nothing waits for the other
+//!   side, and receiving needs no switch. Pausing is local: nothing is sent
+//!   or taken from here for a while, and no switch changes.
 //! - Content an app marked private is never read, let alone sent. Only paired,
 //!   trusted links carry it, over the same encrypted connection. The log says
 //!   only the kind and size.
@@ -57,8 +58,6 @@ pub(super) struct ClipState {
     /// The latest copy that wasn't synced, said once in the window (§3.1).
     pub(super) notice: Option<crate::events::ClipNotice>,
     notices: u64,
-    /// What each paired device said about syncing with this one.
-    pub(super) theirs: HashMap<DeviceId, Theirs>,
     /// Paused here (local only: consent stays as it is).
     pub(super) pause: Option<Pause>,
     /// Fingerprints of what arrived lately and who sent it: never sent back
@@ -68,17 +67,6 @@ pub(super) struct ClipState {
     /// private copy (Mission 08 §1.2).
     last_sent: Option<[u8; 16]>,
     private_at: Option<Instant>,
-}
-
-/// One paired device's side of automatic sync with this computer.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Theirs {
-    /// It agreed to sync with this computer.
-    pub on: bool,
-    /// When it last changed that (its clock).
-    pub at: u64,
-    /// It asks this computer to agree, unanswered.
-    pub asks: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -515,12 +503,11 @@ impl Node {
                 let peer = link.info().hello.id.clone();
                 let from =
                     self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_else(|| link.info().hello.name.clone());
-                if auto && !self.clip_sync_with(&peer) {
-                    let why =
-                        if self.clip.pause.is_some() { "sync is paused here" } else { "sync with it is off here" };
+                // Receiving needs no switch (§2.6); a pause here still holds it.
+                if auto && self.clip_paused() {
                     self.say(
                         "clipboard",
-                        format!("Didn’t take an automatic copy from {from}: {why}"),
+                        format!("Didn’t take an automatic copy from {from}: sync is paused here"),
                         Some(clip::summary(&contents)),
                         Some(Tone::Dim),
                     );
@@ -743,10 +730,10 @@ impl Node {
         self.store.peer(id).is_some_and(|p| p.trusted && p.clip_sync)
     }
 
-    /// Copies go between this computer and `id` by themselves: both agreed,
+    /// This computer's copies go to `id` by themselves: its switch is on,
     /// and it isn't paused here.
     pub(super) fn clip_sync_with(&self, id: &DeviceId) -> bool {
-        self.clip_mine(id) && self.clip.theirs.get(id).is_some_and(|t| t.on) && !self.clip_paused()
+        self.clip_mine(id) && !self.clip_paused()
     }
 
     fn clip_paused(&self) -> bool {
@@ -809,54 +796,44 @@ impl Node {
         self.read_clipboard(Reader::Watch(count));
     }
 
-    /// This computer agrees (or stops agreeing) to sync with `id`, and tells it.
+    /// "Send my copies to <device>" on or off (Mission 08 §2.6). Answers the
+    /// pairing question too. Nothing is sent to the other computer about it.
     pub(super) fn set_clip_sync(&mut self, id: &DeviceId, on: bool, now: u64) {
         let Some(p) = self.store.peer(id).filter(|p| p.trusted).cloned() else { return };
-        // Newer than any change seen from either computer, whatever their
-        // clocks say, so the other side takes it as the latest.
-        let theirs_at = self.clip.theirs.get(id).map_or(0, |t| t.at);
-        let at = now.max(p.clip_sync_at + 1).max(theirs_at + 1);
-        if let Err(e) = self.store.set_clip_sync(id, on, at) {
+        let at = now.max(p.clip_sync_at + 1);
+        if let Err(e) =
+            self.store.set_clip_sync(id, on, at).and_then(|_| self.store.update_peer(id, |t| t.clip_asked = true))
+        {
             self.say("error", "Couldn’t save the settings", Some(e.to_string()), Some(Tone::Err));
             return;
-        }
-        // Answered: on is a yes, off is a no.
-        if let Some(t) = self.clip.theirs.get_mut(id) {
-            t.asks = false;
         }
         if on {
             // From now on: what's already on the clipboard isn't sent.
             self.clip.last_seen = self.cfg.clipboard.change_count();
         }
-        let theirs = self.clip.theirs.get(id).is_some_and(|t| t.on);
-        let state = match (on, theirs) {
-            (true, true) => format!("Clipboard sync with {} is on: both agreed", p.name),
-            (true, false) => format!("Clipboard sync with {0} is on here; waiting for {0} to agree", p.name),
-            (false, _) => format!("Clipboard sync with {} is off", p.name),
+        let state = if on {
+            format!("Sending your copies to {}", p.name)
+        } else {
+            format!("Not sending your copies to {}", p.name)
         };
         self.say("clipboard", state, None, None);
-        if let Some(link) = self.link_for(id) {
-            link.try_send(Msg::ClipSync { on, at });
+        self.dirty = true;
+    }
+
+    /// "Not now" to the pairing question: asked once, the switch stays off.
+    pub(super) fn clip_not_now(&mut self, id: &DeviceId) {
+        if let Err(e) = self.store.update_peer(id, |t| t.clip_asked = true) {
+            self.say("error", "Couldn’t save the settings", Some(e.to_string()), Some(Tone::Err));
         }
         self.dirty = true;
     }
 
-    /// "Turn off clipboard sync": off with every device, which also answers
-    /// "no" to any that asked (or are on, waiting for this one).
+    /// "Turn off clipboard sync": this computer stops sending to every device.
     pub(super) fn clip_sync_off_all(&mut self) {
-        let ids: Vec<DeviceId> = self
-            .store
-            .peers()
-            .iter()
-            .filter(|p| p.trusted)
-            .filter(|p| p.clip_sync || self.clip.theirs.get(&p.id).is_some_and(|t| t.on || t.asks))
-            .map(|p| p.id.clone())
-            .collect();
+        let ids: Vec<DeviceId> =
+            self.store.peers().iter().filter(|p| p.trusted && p.clip_sync).map(|p| p.id.clone()).collect();
         for id in ids {
             self.set_clip_sync(&id, false, now_ms());
-        }
-        for t in self.clip.theirs.values_mut() {
-            t.asks = false;
         }
         self.dirty = true;
     }
@@ -888,61 +865,10 @@ impl Node {
         }
     }
 
-    /// `clip_sync` from a trusted link: that device's side of the pair. Off
-    /// turns it off here too for this pair (when it's newer than our own
-    /// change); on never turns it on here: it asks.
-    pub(super) fn on_clip_sync(&mut self, link: &Link, on: bool, at: u64) {
-        let id = link.info().hello.id.clone();
-        let Some(p) = self.store.peer(&id).cloned() else { return };
-        let name = p.name.clone();
-        let t = self.clip.theirs.entry(id.clone()).or_default();
-        let was = t.on;
-        t.on = on;
-        t.at = t.at.max(at);
-        self.dirty = true;
-        if !on {
-            t.asks = false;
-            if p.clip_sync && at > p.clip_sync_at {
-                if let Err(e) = self.store.set_clip_sync(&id, false, at) {
-                    self.say("error", "Couldn’t save the settings", Some(e.to_string()), Some(Tone::Err));
-                }
-                self.say("clipboard", format!("Clipboard sync with {name} is off: turned off on {name}"), None, None);
-            } else if was {
-                self.say("clipboard", format!("Clipboard sync is off on {name}"), None, Some(Tone::Dim));
-            }
-            return;
-        }
-        if p.clip_sync {
-            if !was {
-                // Both have said yes now: start from what's copied next.
-                self.clip.last_seen = self.cfg.clipboard.change_count();
-                self.say("clipboard", format!("Clipboard sync with {name} is on: both agreed"), None, None);
-            }
-            return;
-        }
-        if !t.asks {
-            t.asks = true;
-            self.say(
-                "clipboard",
-                format!("{name} asks to sync the clipboard; it stays off unless you agree"),
-                None,
-                None,
-            );
-        }
-    }
-
-    /// A trusted link came up: say where sync with it stands here.
-    pub(super) fn send_clip_sync(&self, link: &Link) {
-        let id = &link.info().hello.id;
-        let (on, at) = self.store.peer(id).map_or((false, 0), |p| (p.clip_sync, p.clip_sync_at));
-        link.try_send(Msg::ClipSync { on, at });
-    }
-
     /// A paired device's clipboard state, for its row in the window.
     pub(super) fn clip_peer_view(&self, id: &DeviceId) -> Option<ClipPeerView> {
         let p = self.store.peer(id).filter(|p| p.trusted)?;
-        let t = self.clip.theirs.get(id).copied().unwrap_or_default();
-        Some(ClipPeerView { mine: p.clip_sync, theirs: t.on, asks: t.asks && !p.clip_sync, to: p.clip_to })
+        Some(ClipPeerView { mine: p.clip_sync, ask: !p.clip_asked, to: p.clip_to })
     }
 
     /// When the pause ends (unix ms), or 0 for "until Ithmo restarts".

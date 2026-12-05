@@ -46,6 +46,9 @@ pub struct SettingsPatch {
     /// Mission 05 §4: how received files are put away, and their dates.
     pub receive_mode: Option<crate::store::ReceiveMode>,
     pub keep_dates: Option<bool>,
+    /// Mission 08 §2.4 and §2.5.
+    pub bring_forward: Option<bool>,
+    pub edge_light: Option<bool>,
     /// The one-time note about received files was read.
     pub clear_receive_note: bool,
 }
@@ -310,6 +313,12 @@ impl Node {
             }
             if let Some(k) = patch.keep_dates {
                 s.keep_dates = k;
+            }
+            if let Some(b) = patch.bring_forward {
+                s.bring_forward = b;
+            }
+            if let Some(e) = patch.edge_light {
+                s.edge_light = e;
             }
             if patch.clear_receive_note {
                 s.receive_note = None;

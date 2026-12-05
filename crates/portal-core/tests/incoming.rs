@@ -184,10 +184,11 @@ async fn pairing_again_forgets_an_old_never() {
     let code = common::ask_and_show(&mut pc, &mut mac).await;
     mac.core.pairing(portal_core::node::PairAction::Code(code)).await.unwrap();
     mac.wait_for("paired", |s| s.peers.iter().any(|p| p.paired && p.online)).await;
-    // A new pairing starts at Always accept (Mission 07 §4.2), never at the old Never
-    pc.wait_for("the PC accepts again", |s| incoming(s, "MacBook Pro") == Incoming::Always).await;
+    // A new pairing starts at Ask every time (Mission 08 §2.1, replacing Mission
+    // 07 §4.2's Always), never at the old Never
+    pc.wait_for("the PC accepts again", |s| incoming(s, "MacBook Pro") == Incoming::Ask).await;
     mac.wait_for("the Mac hears it", |s| s.peers.iter().any(|p| p.paired && p.accepts != Some(Incoming::Never))).await;
 
     mac.core.send(&pc_id, vec![file(mac.dir.path())]).await.unwrap();
-    pc.wait_for("it arrives", |s| matches!(phase(s), Some(TransferPhase::Running | TransferPhase::Done))).await;
+    pc.wait_for("it's offered", |s| matches!(phase(s), Some(TransferPhase::Offered))).await;
 }

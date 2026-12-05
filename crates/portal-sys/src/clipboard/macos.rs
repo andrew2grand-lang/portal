@@ -116,6 +116,27 @@ pub fn write(c: &Contents, private: bool) -> std::io::Result<u64> {
     })
 }
 
+/// Puts files on the pasteboard as file URLs, marked as ours, so they paste
+/// into Finder and apps (Mission 08 §6.1).
+pub fn write_files(paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
+    use objc2::runtime::ProtocolObject;
+    use objc2_app_kit::NSPasteboardWriting;
+    use objc2_foundation::NSArray;
+    autoreleasepool(|_| {
+        let pb = NSPasteboard::generalPasteboard();
+        pb.clearContents();
+        let urls: Vec<objc2::rc::Retained<NSURL>> =
+            paths.iter().map(|p| NSURL::fileURLWithPath(&NSString::from_str(&p.display().to_string()))).collect();
+        let objects: Vec<&ProtocolObject<dyn NSPasteboardWriting>> =
+            urls.iter().map(|u| ProtocolObject::from_ref(&**u)).collect();
+        if !pb.writeObjects(&NSArray::from_slice(&objects)) {
+            return Err(std::io::Error::other("the pasteboard refused the files"));
+        }
+        pb.setData_forType(Some(&NSData::new()), &NSString::from_str(MAC_OURS));
+        Ok(pb.changeCount() as u64)
+    })
+}
+
 /// Every item's file URL as a path (Finder puts file reference URLs, which
 /// NSURL resolves).
 fn file_paths(pb: &NSPasteboard) -> Vec<std::path::PathBuf> {

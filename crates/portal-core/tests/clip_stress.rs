@@ -54,8 +54,8 @@ async fn sync_all(devices: &mut [&mut Device]) {
     let n = devices.len() - 1;
     for d in devices.iter_mut() {
         d.node
-            .wait_for("everyone agreed", |s| {
-                s.peers.iter().filter(|p| p.clip.as_ref().is_some_and(|c| c.mine && c.theirs)).count() == n
+            .wait_for("everyone sends to everyone", |s| {
+                s.peers.iter().filter(|p| p.clip.as_ref().is_some_and(|c| c.mine)).count() == n
             })
             .await;
     }

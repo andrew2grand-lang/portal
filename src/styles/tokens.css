@@ -138,9 +138,13 @@
   --tile-state: 64px; /* a centred state's icon tile */
   --tile-row: 36px; /* a row's icon */
   --drop-tile: 76px;
+  /* The two faint circles around the drop tile, centred on it (Mission 08 §4.5) */
+  --drop-ring-inner: 120px;
+  --drop-ring-outer: 164px;
   --ring-size: 208px; /* the transfer ring */
   --ring-size-small: 148px; /* paused, stopped */
   --ring-stroke: 9px;
+  --bar-height: 8px; /* the transfer bar (Mission 08 §4.1) */
   --orb-size: 64;
   --code-box-w: 54px;
   --code-box-h: 70px;
@@ -293,6 +297,12 @@
   /* ---- The link chip ------------------------------------------------------ */
   --chip-bg: rgb(255 255 255 / 0.9);
   --chip-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 1px 2px rgb(20 30 60 / 0.08);
+  /* "Send to" chips (Mission 08 §4.6): ticked ones carry a blue edge */
+  --chip-border: transparent;
+  --chip-on-border: rgb(79 107 255 / 0.5);
+  --chip-on-bg: linear-gradient(180deg, #ffffff 0%, #eef1ff 100%);
+  /* A text link (5.9:1 on white, AA) */
+  --text-link: #2f48d6;
 
   /* ---- The device panel and its chooser (boards 09, 10) ---- */
   --devpanel-bg: rgb(255 255 255 / 0.35);

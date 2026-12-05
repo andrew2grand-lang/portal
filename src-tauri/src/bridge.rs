@@ -58,6 +58,7 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
                 let offer =
                     s.transfers.iter().any(|t| t.direction == Direction::In && t.phase == TransferPhase::Offered);
                 crate::shell::OFFER_PENDING.store(offer, Ordering::SeqCst);
+                crate::shell::BRING_FORWARD.store(s.me.bring_forward, Ordering::SeqCst);
                 current = s
                     .transfers
                     .iter()
@@ -84,7 +85,14 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
                 let app2 = app.clone();
                 let (title, body) = (n.title.clone(), n.body.clone());
                 let delivery = n.kind == portal_core::events::NoticeKind::Received;
+                let offer = n.kind == portal_core::events::NoticeKind::Offer;
                 let _ = app.run_on_main_thread(move || {
+                    // Mission 08 §2.4: the window itself comes forward (no
+                    // focus taken), so no system notification on top of it.
+                    if (delivery || offer) && crate::shell::BRING_FORWARD.load(Ordering::SeqCst) {
+                        crate::shell::bring_forward(&app2);
+                        return;
+                    }
                     if !(crate::shell::main_visible(&app2) && crate::shell::main_focused(&app2)) {
                         // On the Mac a click on the notification only activates
                         // the app (decision 50), so activation shows the latest

@@ -229,13 +229,24 @@ describe('transfers', () => {
       expect(targets(busy(queued, transfer({ phase: 'done' }))).to.map((p) => p.name)).toEqual(['Desk PC', 'Laptop'])
     })
   })
-  // Review 04 (developer, four computers): the heading counts what's on screen
+  // Review 04 (developer, four computers): the heading counts what's on
+  // screen. Mission 08 §4.1: only what's under way is on screen while
+  // anything is; several going one way read as one ("Sending to 2 computers").
   it('the list’s heading says what each transfer is doing', () => {
     const t = (over: Partial<CoreTransfer>, id: string) => transfer({ id, peerId: id.repeat(2).padEnd(32, '0'), ...over })
     const list = (...ts: CoreTransfer[]) => listTitle(shownSessions(w(...ts)))
-    expect(list(t({}, 'a1'), t({ direction: 'in' }, 'a2'), t({ phase: 'paused' }, 'a3'), t({ phase: 'done' }, 'a4'))).toBe('2 moving · 1 paused · 1 done')
+    expect(list(t({}, 'a1'), t({ direction: 'in' }, 'a2'), t({ phase: 'paused' }, 'a3'), t({ phase: 'done' }, 'a4'))).toBe('2 moving · 1 paused')
     expect(list(t({ direction: 'in', phase: 'offered' }, 'b1'), t({ direction: 'in', phase: 'offered' }, 'b2'))).toBe('2 waiting for you')
-    expect(list(t({ phase: 'offered' }, 'c1'), t({ phase: 'failed' }, 'c2'))).toBe('1 waiting to be accepted · 1 stopped')
+    expect(list(t({ phase: 'offered' }, 'c1'), t({ phase: 'failed' }, 'c2'))).toBe('1 waiting to be accepted')
+    expect(list(t({}, 'd1'), t({}, 'd2'))).toBe('Sending to 2 computers')
+    expect(list(t({ direction: 'in' }, 'e1'), t({ direction: 'in' }, 'e2'))).toBe('Receiving from 2 computers')
+    // Nothing under way: what finished is what's left to see
+    expect(list(t({ phase: 'done' }, 'f1'), t({ phase: 'failed' }, 'f2'))).toBe('1 done · 1 stopped')
+  })
+  it('only what’s moving: a finished transfer leaves the screen when another starts', () => {
+    const t = (over: Partial<CoreTransfer>, id: string) => transfer({ id, peerId: id.repeat(2).padEnd(32, '0'), ...over })
+    const shown = shownSessions(w(t({ direction: 'in', phase: 'done' }, 'g1'), t({ direction: 'in' }, 'g2')))
+    expect(shown.map((x) => x.id)).toEqual(['g2'])
   })
   it('a refused or declined transfer is only news to the sender', () => {
     expect(shownSessions(w(transfer({ direction: 'in', phase: 'declined' })))).toEqual([])

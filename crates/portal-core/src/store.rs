@@ -62,6 +62,10 @@ pub struct Settings {
     pub keep_dates: bool,
     /// What changed about received files with the update, said once.
     pub receive_note: Option<String>,
+    /// "Bring Ithmo forward when something arrives" (Mission 08 §2.4, on by default).
+    pub bring_forward: bool,
+    /// The window-edge light while files move (Mission 08 §2.5, on by default).
+    pub edge_light: bool,
 }
 
 impl Default for Settings {
@@ -88,6 +92,8 @@ impl Default for Settings {
             receive_mode: Some(ReceiveMode::Loose),
             keep_dates: false,
             receive_note: None,
+            bring_forward: true,
+            edge_light: true,
         }
     }
 }
@@ -125,13 +131,17 @@ pub struct TrustedPeer {
     /// way) until they press Connect.
     #[serde(default)]
     pub disconnected: bool,
-    /// This computer agreed to sync the clipboard automatically with it
-    /// (it runs only when that device agreed too), and when that last
-    /// changed (unix ms; the newest change wins on both).
+    /// "Send my copies to <device>" (Mission 08 §2.6: one-way, pairing is the
+    /// trust; before, both had to agree), and when it last changed (unix ms).
+    /// A pair that had agreed keeps sending both ways: each side kept its own.
     #[serde(default)]
     pub clip_sync: bool,
     #[serde(default)]
     pub clip_sync_at: u64,
+    /// "Send your copies to <device>?" was answered (asked once, right after
+    /// pairing). Pairings from before Mission 08 aren't asked.
+    #[serde(default = "answered")]
+    pub clip_asked: bool,
     /// Where its clipboard items go here.
     #[serde(default)]
     pub clip_to: ClipTo,
@@ -149,6 +159,10 @@ pub struct TrustedPeer {
     /// chosen the first time and kept, whatever it's renamed to later.
     #[serde(default)]
     pub folder: Option<String>,
+}
+
+fn answered() -> bool {
+    true
 }
 
 #[derive(Debug)]

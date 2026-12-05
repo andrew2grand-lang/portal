@@ -116,6 +116,7 @@ impl Node {
         for link in self.links.values() {
             link.try_send(Msg::Ping);
             self.probing.insert(link.id(), now);
+            self.strict_until.insert(link.id(), now + PROBE_TIMEOUT);
         }
         self.dirty = true;
     }

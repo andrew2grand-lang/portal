@@ -79,6 +79,9 @@ pub struct OutState {
     /// doesn't make this side's next press look older than the other's.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pause_rev: u64,
+    /// Who holds a pause (Mission 08 §2.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pauses: Option<Pauses>,
 }
 
 /// The file being received when it paused.
@@ -94,6 +97,15 @@ pub struct Partial {
     pub written: u64,
     /// BLAKE3 of those bytes.
     pub hash: B32,
+}
+
+/// Mission 08 §2.2: a pause belongs to whoever pressed it. Each side's own,
+/// and the other side's as last heard (with its count of changes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pauses {
+    pub here: bool,
+    pub there: bool,
+    pub rev_there: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -120,6 +132,9 @@ pub struct InState {
     /// Why it stopped; None while it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<Stopped>,
+    /// Who holds a pause (Mission 08 §2.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pauses: Option<Pauses>,
     /// Pause and Resume presses known of (see `OutState::pause_rev`).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pause_rev: u64,
@@ -268,12 +283,18 @@ impl Journal {
         }
     }
 
-    /// Pause and Resume presses known of, for after a restart.
-    pub fn set_pause_rev(&self, tid: TransferId, rev: u64) {
+    /// Pause and Resume presses known of, and who holds a pause, for after a restart.
+    pub fn set_pauses(&self, tid: TransferId, rev: u64, pauses: Pauses) {
         let Some(mut saved) = self.load(tid) else { return };
         match &mut saved {
-            Saved::Out(s) => s.pause_rev = rev,
-            Saved::In(s) => s.pause_rev = rev,
+            Saved::Out(s) => {
+                s.pause_rev = rev;
+                s.pauses = Some(pauses);
+            }
+            Saved::In(s) => {
+                s.pause_rev = rev;
+                s.pauses = Some(pauses);
+            }
             Saved::Ended(_) => return,
         }
         if let Err(e) = self.save(&saved) {

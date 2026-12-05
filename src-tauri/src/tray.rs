@@ -297,19 +297,16 @@ fn lines_of(app: &AppHandle, s: &Snapshot, update: &(String, bool)) -> Vec<Line>
         },
         enabled: !online.is_empty(),
     });
-    // Never silent while sync is on: who with, or that it's paused.
+    // Never silent while sync is on: who gets this computer's copies, or
+    // that it's paused (Mission 08 §2.6: one switch per device, one way).
     let syncing: Vec<String> =
-        paired.iter().filter(|p| p.clip.as_ref().is_some_and(|c| c.mine && c.theirs)).map(|p| p.name.clone()).collect();
-    let mine = paired.iter().any(|p| p.clip.as_ref().is_some_and(|c| c.mine));
-    let asking: Vec<String> =
-        paired.iter().filter(|p| p.clip.as_ref().is_some_and(|c| c.asks)).map(|p| p.name.clone()).collect();
+        paired.iter().filter(|p| p.clip.as_ref().is_some_and(|c| c.mine)).map(|p| p.name.clone()).collect();
+    let mine = !syncing.is_empty();
     let sync_text = match (s.me.clipboard_paused, syncing.is_empty()) {
         (Some(0), _) => "Clipboard sync paused until Ithmo restarts".to_owned(),
         // The window shows when it ends, in local time
         (Some(_), _) => "Clipboard sync paused (1 hour)".to_owned(),
-        (None, false) => format!("Clipboard sync on with {}", crate::updates::names(&syncing)),
-        (None, true) if mine => "Clipboard sync: waiting for the other side".into(),
-        (None, true) if !asking.is_empty() => format!("{} asks to sync the clipboard", crate::updates::names(&asking)),
+        (None, false) => format!("Sending your copies to {}", crate::updates::names(&syncing)),
         _ => "Clipboard sync off".into(),
     };
     lines.push(Line::Text(sync_text));

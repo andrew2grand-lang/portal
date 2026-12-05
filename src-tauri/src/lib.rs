@@ -74,7 +74,11 @@ fn init_logging(dir: &std::path::Path) {
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
         let _ = std::fs::rename(&path, dir.join("ithmo.old.log"));
     }
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    // The updater plugin logs a 404 as an ERROR before returning it; a feed
+    // with nothing published yet isn't one (Mission 08 §1.9): `updates.rs`
+    // says what the check found, at info.
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| "info,tauri_plugin_updater=off".into());
     match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         Ok(file) => {
             let writer = std::io::stdout.and(std::sync::Mutex::new(file));

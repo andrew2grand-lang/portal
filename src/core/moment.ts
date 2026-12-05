@@ -1,12 +1,13 @@
-/* The arrival moment (Mission 02 §7.2). A transfer that finishes almost
-   instantly still shows the light travelling and the landing for a short
-   minimum, and never flashes a progress bar on the way. */
+/* The arrival moment (Mission 02 §7.2, changed by Mission 08 §4.2). Every
+   transfer shows its bar from the start ("Sending…" until bytes move, never
+   "0 %"), and at least `MOMENT_MS` of it gliding to 100 %, even when the bytes
+   took 0.2 s: only the animation waits, the file is saved and usable at once. */
 import type { CorePhase } from './bridge'
 
-/** The light plus the landing last at least this long */
-export const MOMENT_MS = 900
-/** A transfer shorter than this never shows the progress bar */
-export const BAR_AFTER_MS = 400
+/** Visible progress lasts at least this long (Mission 08 §4.2: about 2 s) */
+export const MOMENT_MS = 2000
+/** The bar shows from the start (Mission 08 §4.2; it was 400 ms) */
+export const BAR_AFTER_MS = 0
 
 export interface MomentClock {
   id: string | null

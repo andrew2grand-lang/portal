@@ -131,6 +131,7 @@ impl Node {
             paused_at: None,
             stopped: None,
             pause_rev: t.manual_rev,
+            pauses: Some(t.pauses()),
         };
         if let Err(e) = self.journal.save(&Saved::Out(state)) {
             self.say("pause", super::xfer::SAVE_FAILED, Some(e.to_string()), Some(Tone::Warn));
@@ -159,13 +160,16 @@ impl Node {
             t.pending = None;
             self.journal.set_paused(tid, at, bytes, Stopped::Paused);
             // (a receiver's last checkpoint was written by its run, without it)
-            self.journal.set_pause_rev(tid, rev);
+            if let Some(t) = find(&self.transfers, tid) {
+                self.journal.set_pauses(tid, rev, t.pauses());
+            }
             if tell && let Some(link) = self.link_for(&peer) {
                 link.try_send(Msg::Pause { tid, on: true, rev });
             }
             let text = match who {
                 PausedBy::Here => format!("Paused at {pct} %"),
                 PausedBy::There => format!("{name} paused the transfer at {pct} %"),
+                PausedBy::Both => format!("Paused at {pct} %, here and on {name}"),
             };
             self.say("pause", text, Some(format!("{} of {}", size(bytes), size(total))), None);
             self.dirty = true;
@@ -240,11 +244,12 @@ impl Node {
         for t in self.transfers.iter_mut().filter(|t| &t.peer == peer && t.phase == TransferPhase::Paused) {
             // Who paused it (or that it was resumed while that computer was
             // away): the newer change wins on both sides (Mission 07 §4.4.1)
-            if t.manual_mine && t.asked.is_none_or(|a| a.elapsed() >= ASK_AGAIN) {
-                if t.manual.is_some() {
+            // This side's own pause only (Mission 08 §2.2): each side says its own.
+            if t.manual_rev > 0 && t.asked.is_none_or(|a| a.elapsed() >= ASK_AGAIN) {
+                if t.pause_here {
                     t.asked = Some(std::time::Instant::now());
                 }
-                link.try_send(Msg::Pause { tid: t.tid, on: t.manual.is_some(), rev: t.manual_rev });
+                link.try_send(Msg::Pause { tid: t.tid, on: t.pause_here, rev: t.manual_rev });
             }
             if !t.stopped_here || t.asked.is_some_and(|a| a.elapsed() < ASK_AGAIN) {
                 continue;
@@ -330,15 +335,16 @@ impl Node {
         else {
             return;
         };
-        if t.manual == Some(PausedBy::Here) {
+        if t.pause_here {
             return;
         }
-        t.manual = Some(PausedBy::Here);
+        t.pause_here = true;
+        t.sync_manual();
         t.manual_rev += 1;
         t.manual_mine = true;
         t.asked = None;
-        let (phase, rev, run, peer) = (t.phase, t.manual_rev, t.link, t.peer.clone());
-        self.journal.set_pause_rev(tid, rev);
+        let (phase, rev, run, peer, pauses) = (t.phase, t.manual_rev, t.link, t.peer.clone(), t.pauses());
+        self.journal.set_pauses(tid, rev, pauses);
         self.dirty = true;
         if phase == TransferPhase::Running {
             // Its run ends as if the link had dropped; `pause` takes it from there
@@ -358,35 +364,45 @@ impl Node {
         }
     }
 
-    /// Resume pressed here, whoever paused it. The sender asks to continue;
-    /// a receiver waits for that question, which comes after everything the
-    /// old run sent.
+    /// Resume pressed here: lifts this side's own pause only (Mission 08
+    /// §2.2 replaces Mission 07's "either side"). It moves again when neither
+    /// side holds it: the sender asks to continue; a receiver waits for that
+    /// question, which comes after everything the old run sent.
     pub(super) fn resume_here(&mut self, tid: TransferId) {
         let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| t.phase == TransferPhase::Paused) else { return };
         if t.stopped_here {
             // Quit or crashed here mid-run: that's Continue
-            t.manual = None;
+            t.pause_here = false;
+            t.sync_manual();
             return self.continue_held(tid);
         }
-        if t.manual.is_none() {
-            return; // paused by the network: it continues by itself
+        if !t.pause_here {
+            return; // the other side's pause, or the network's: not this side's to lift
         }
-        t.manual = None;
+        t.pause_here = false;
+        t.sync_manual();
         t.manual_rev += 1;
         t.manual_mine = true;
         t.asked = None;
-        let (peer, dir, rev, name) = (t.peer.clone(), t.dir, t.manual_rev, t.peer_name.clone());
-        self.journal.set_pause_rev(tid, rev);
+        let (peer, dir, rev, name, there, pauses) =
+            (t.peer.clone(), t.dir, t.manual_rev, t.peer_name.clone(), t.pause_there, t.pauses());
+        self.journal.set_pauses(tid, rev, pauses);
+        self.dirty = true;
+        let link = self.link_for(&peer);
+        if let Some(link) = &link {
+            link.try_send(Msg::Pause { tid, on: false, rev });
+        }
+        if there {
+            self.say("resume", format!("Resumed here; {name} still has it paused"), None, None);
+            return;
+        }
         self.journal.set_why(tid, Stopped::Network);
         self.say("resume", format!("Resuming the transfer with {name}"), None, None);
-        self.dirty = true;
-        if let Some(link) = self.link_for(&peer) {
-            link.try_send(Msg::Pause { tid, on: false, rev });
-            if dir == Direction::In
-                && let Some(t) = find_mut(&mut self.transfers, tid)
-            {
-                t.wait_ask = Some(link.id());
-            }
+        if let Some(link) = link
+            && dir == Direction::In
+            && let Some(t) = find_mut(&mut self.transfers, tid)
+        {
+            t.wait_ask = Some(link.id());
         }
         if dir == Direction::Out {
             self.peer_back(&peer);
@@ -404,20 +420,22 @@ impl Node {
             }
             return;
         };
-        let newer = rev > t.manual_rev || (rev == t.manual_rev && on && t.manual.is_none());
-        if !newer {
+        // That side's own pause (Mission 08 §2.2): the newer of its changes wins.
+        if rev <= t.rev_there {
             return;
         }
-        t.manual_rev = rev;
-        t.manual_mine = false;
-        let (phase, dir, run, name) = (t.phase, t.dir, t.link, t.peer_name.clone());
-        self.journal.set_pause_rev(tid, rev);
+        t.rev_there = rev;
+        let was = t.pause_there;
+        t.pause_there = on;
+        t.sync_manual();
+        let (phase, dir, run, name, here, pauses, mine) =
+            (t.phase, t.dir, t.link, t.peer_name.clone(), t.pause_here, t.pauses(), t.manual_rev);
+        self.journal.set_pauses(tid, mine, pauses);
         self.dirty = true;
+        if on == was {
+            return;
+        }
         if on {
-            let was = t.manual.replace(PausedBy::There);
-            if was.is_some() {
-                return; // paused already: only who changed
-            }
             if phase == TransferPhase::Running {
                 // Stop here too, quietly; `pause` says it
                 if let Some(l) = run.and_then(|id| self.links.get(&id)) {
@@ -427,19 +445,21 @@ impl Node {
                 self.journal.set_why(tid, Stopped::Paused);
                 self.say("pause", format!("{name} paused the transfer"), None, None);
             }
-        } else {
-            if t.manual.take().is_none() {
-                return;
-            }
-            t.asked = None;
-            if dir == Direction::In {
-                t.wait_ask = Some(link.id());
-            }
-            self.journal.set_why(tid, Stopped::Network);
-            self.say("resume", format!("{name} resumed the transfer"), None, None);
-            if dir == Direction::Out {
-                self.peer_back(&peer);
-            }
+            return;
+        }
+        if here {
+            self.say("resume", format!("{name} resumed; it’s still paused here"), None, None);
+            return;
+        }
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        t.asked = None;
+        if dir == Direction::In {
+            t.wait_ask = Some(link.id());
+        }
+        self.journal.set_why(tid, Stopped::Network);
+        self.say("resume", format!("{name} resumed the transfer"), None, None);
+        if dir == Direction::Out {
+            self.peer_back(&peer);
         }
     }
 
@@ -598,7 +618,7 @@ impl Node {
             find(&self.transfers, tid).filter(|t| t.peer == peer && t.active()).map(|t| (t.dir, t.phase, t.link));
         // Paused by a person (here or there): not yet, and say so
         if let Some(t) = find(&self.transfers, tid).filter(|t| t.peer == peer && t.active() && t.manual.is_some()) {
-            if t.phase == TransferPhase::Paused {
+            if t.phase == TransferPhase::Paused && t.pause_here {
                 link.try_send(Msg::Pause { tid, on: true, rev: t.manual_rev });
             }
             return;
@@ -742,8 +762,19 @@ impl Node {
             CancelReason::Error { code, msg } => Failure::CancelledThere { code: Some(code), msg },
         };
         let text = self.failure_text(&f, t.dir, &t.peer_name.clone(), t.percent());
-        self.say("cancel", format!("{} ended the paused transfer", t.peer_name), Some(f.detail()), Some(Tone::Warn));
+        let name = t.peer_name.clone();
+        let by_person = matches!(f, Failure::CancelledThere { code: None, .. });
+        if by_person {
+            self.say("cancel", format!("Cancelled by {name}"), None, None);
+        } else {
+            self.say("cancel", format!("{name} ended the paused transfer"), Some(f.detail()), Some(Tone::Warn));
+        }
         self.end_paused(tid, Ending::Cancelled, text);
+        // A person there cancelled (§2.3): said as a cancel, with who.
+        if by_person && let Some(t) = find_mut(&mut self.transfers, tid) {
+            t.phase = TransferPhase::Cancelled;
+            t.cancelled_by = Some(name);
+        }
     }
 
     /// Every second: a transfer paused for longer than `resume_for` ends.
@@ -811,9 +842,7 @@ impl Node {
                 let mut t = Transfer::new(s.tid, Direction::Out, s.peer.clone(), s.peer_name.clone());
                 let why = Stopped::of(s.stopped, s.paused_at);
                 t.stopped_here = why.asks();
-                t.manual = (why == Stopped::Paused).then_some(PausedBy::Here);
-                t.manual_mine = t.manual.is_some();
-                t.manual_rev = s.pause_rev;
+                restore_pauses(&mut t, why, s.pauses, s.pause_rev);
                 // After a crash the bytes saved are from when it started:
                 // the receiver says what it kept once it's connected.
                 t.percent_known = why != Stopped::Crash;
@@ -831,9 +860,7 @@ impl Node {
                 let mut t = Transfer::new(s.tid, Direction::In, s.peer.clone(), s.peer_name.clone());
                 let why = Stopped::of(s.stopped, s.paused_at);
                 t.stopped_here = why.asks();
-                t.manual = (why == Stopped::Paused).then_some(PausedBy::Here);
-                t.manual_mine = t.manual.is_some();
-                t.manual_rev = s.pause_rev;
+                restore_pauses(&mut t, why, s.pauses, s.pause_rev);
                 t.progress.set(s.bytes());
                 // Running when the app stopped: saved every second, so the
                 // last save is when it stopped.
@@ -919,4 +946,20 @@ fn human(d: std::time::Duration) -> String {
         (s, "second")
     };
     format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
+}
+
+/// Who held a pause when it was saved (Mission 08 §2.2); a state saved before
+/// that knew only "paused by a person", taken as this side's own, as then.
+fn restore_pauses(t: &mut Transfer, why: Stopped, pauses: Option<crate::transfer::journal::Pauses>, rev: u64) {
+    match pauses.filter(|p| p.here || p.there || why != Stopped::Paused) {
+        Some(p) => {
+            t.pause_here = p.here;
+            t.pause_there = p.there;
+            t.rev_there = p.rev_there;
+        }
+        None => t.pause_here = why == Stopped::Paused,
+    }
+    t.sync_manual();
+    t.manual_mine = t.pause_here;
+    t.manual_rev = rev;
 }

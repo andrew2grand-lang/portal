@@ -179,6 +179,8 @@ enum Cmd {
     SendText(Option<Vec<DeviceId>>, String, bool, oneshot::Sender<Result<String, String>>),
     SetClipSync(DeviceId, bool),
     ClipSyncOffAll,
+    ClipNotNow(DeviceId),
+    CopyReceived(String, oneshot::Sender<Result<(), String>>),
     PauseClipSync(Option<Duration>),
     ResumeClipSync,
     SetClipTo(DeviceId, crate::model::ClipTo),
@@ -348,6 +350,16 @@ impl Core {
     }
 
     /// Pause sync here (local: consent stays). `None`: until Ithmo restarts.
+    /// Copy on a delivery (Mission 08 §6.1): its files on the clipboard, as files.
+    pub async fn copy_received(&self, id: &str) -> Result<(), String> {
+        self.call(|tx| Cmd::CopyReceived(id.into(), tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// "Not now" to "Send your copies to <device>?" after pairing (Mission 08 §2.6).
+    pub async fn clip_not_now(&self, id: &DeviceId) {
+        let _ = self.tx.send(Cmd::ClipNotNow(id.clone())).await;
+    }
+
     pub async fn pause_clip_sync(&self, wait: Option<Duration>) {
         let _ = self.tx.send(Cmd::PauseClipSync(wait)).await;
     }
@@ -667,6 +679,10 @@ struct Node {
     early: HashMap<LinkId, (Instant, Vec<Msg>)>,
     /// Links pinged after a network change, and when.
     probing: HashMap<LinkId, Instant>,
+    /// Links on the strict silence limit until then, whatever they hear
+    /// meanwhile (after a network change or a wake: a byte already on its way
+    /// before the change mustn't pass for the link being alive; §1.8).
+    strict_until: HashMap<LinkId, Instant>,
     /// Keys of paired devices disconnected here: turned away before the hellos.
     turned_away: Arc<RwLock<HashSet<Fingerprint>>>,
     /// Wall and monotonic time at the last tick (to notice sleep).
@@ -827,6 +843,7 @@ impl Node {
             link_born: HashMap::new(),
             early: HashMap::new(),
             probing: HashMap::new(),
+            strict_until: HashMap::new(),
             turned_away,
             last_tick: (SystemTime::now(), Instant::now()),
             sweep: SweepState::default(),
@@ -955,6 +972,8 @@ impl Node {
                 folder_per_device: s.folder_per_device,
                 receive_mode: s.receive_mode.unwrap_or_default(),
                 keep_dates: s.keep_dates,
+                bring_forward: s.bring_forward,
+                edge_light: s.edge_light,
                 receive_note: s.receive_note.clone(),
                 pairing_locked: self.pairing_locked(),
                 pairing_locked_by: self
@@ -1081,8 +1100,8 @@ impl Node {
             let peer = &link.info().hello.id;
             // …and links being checked after a network change or a wake,
             // when a dead one should go at once.
-            let busy =
-                self.transfers.iter().any(|t| &t.peer == peer && t.active()) || self.probing.contains_key(&link.id());
+            let busy = self.transfers.iter().any(|t| &t.peer == peer && t.active())
+                || self.strict_until.get(&link.id()).is_some_and(|until| Instant::now() < *until);
             link.set_busy(busy);
         }
     }
@@ -1286,6 +1305,8 @@ impl Node {
             }
             Cmd::SetClipSync(id, on) => self.set_clip_sync(&id, on, crate::util::now_ms()),
             Cmd::ClipSyncOffAll => self.clip_sync_off_all(),
+            Cmd::ClipNotNow(id) => self.clip_not_now(&id),
+            Cmd::CopyReceived(id, reply) => self.cmd_copy_received(&id, reply),
             Cmd::PauseClipSync(wait) => self.pause_clip_sync(wait),
             Cmd::ResumeClipSync => self.resume_clip_sync(),
             Cmd::SetClipTo(id, to) => {
@@ -1584,6 +1605,7 @@ impl Node {
                 self.link_born.remove(&id);
                 self.forget_clip_link(id);
                 self.probing.remove(&id);
+                self.strict_until.remove(&id);
                 let peer_id = link.info().hello.id.clone();
                 let replacement = self.link_for(&peer_id).map(|l| l.id());
                 if let Some(peer) = self.peers.get_mut(&peer_id)
@@ -1667,7 +1689,6 @@ impl Node {
             }
             Msg::Offer(offer) => self.on_offer(&link, offer),
             msg @ Msg::Clip { .. } => self.on_clip_part(&link, msg),
-            Msg::ClipSync { on, at } => self.on_clip_sync(&link, on, at),
             msg @ (Msg::ResumeAsk { .. } | Msg::ResumeFrom { .. }) => self.on_resume_msg(&link, msg),
             Msg::Hold { tid, on } => self.on_hold(&link, tid, on),
             Msg::Pause { tid, on, rev } => self.on_pause(&link, tid, on, rev),
@@ -1909,7 +1930,6 @@ impl Node {
                 self.send_status(link);
             }
             if let Some(link) = self.links.get(&link_id_for_status) {
-                self.send_clip_sync(link);
                 self.shelf_on_link(&link.clone());
             }
             self.peer_back(&id);

@@ -244,8 +244,9 @@ function DeviceHeader() {
     return <Header {...peerLook(world, paired.length || world.focus?.status === 'revoked' ? world.focus : undefined)} />
   }
   const chosen = paired.filter((p) => world.target.includes(p.id))
-  if (chosen.length === 1) return <Header {...peerLook(world, chosen[0])} chooser />
-  return <Header {...groupLook(world, chosen.length ? chosen : paired)} chooser />
+  // Mission 08 §4.6: where files go is chosen on Send ("Send to"), not here
+  if (chosen.length === 1) return <Header {...peerLook(world, chosen[0])} />
+  return <Header {...groupLook(world, chosen.length ? chosen : paired)} />
 }
 
 interface Look {
@@ -398,7 +399,9 @@ export function PeerHeader({ peer, chooser = false }: { peer?: Peer; chooser?: b
 }
 
 /** A computer can be ticked while it's connected or on its way back */
-const tickable = (p: Peer) => p.status === 'connected' || p.status === 'connecting'
+// Mission 08 §1.9: only a connected computer can be ticked (a connecting
+// one showed as tickable for a few seconds, then greyed out)
+const tickable = (p: Peer) => p.status === 'connected'
 
 /** The chooser (board 10): a card under the panel, the rest of the window
     dimmed. "Send to" and Select all; a row per paired computer with a tick

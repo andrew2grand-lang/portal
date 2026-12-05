@@ -15,6 +15,7 @@ fn peer(id: &str) -> TrustedPeer {
         disconnected: false,
         clip_sync: false,
         clip_sync_at: 0,
+        clip_asked: true,
         clip_to: Default::default(),
         shelf_share: false,
         shelf_share_at: 0,
@@ -220,4 +221,36 @@ async fn a_fresh_test_build_gets_test_builds() {
         assert_eq!(core.snapshot().await.unwrap().me.test_builds, want, "{version}, fresh: {fresh}");
         core.shutdown().await;
     }
+}
+
+/// Mission 08 §2.6: a pairing that had clipboard sync on keeps sending; one
+/// that didn't stays off; pairings from before aren't asked the new
+/// question (only a new pairing is).
+#[test]
+fn clipboard_switches_survive_the_move_to_one_way_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut on = serde_json::to_value(peer(ID_A)).unwrap();
+    let mut off = serde_json::to_value(peer(ID_B)).unwrap();
+    for (p, sync) in [(&mut on, true), (&mut off, false)] {
+        let o = p.as_object_mut().unwrap();
+        o.insert("clip_sync".into(), sync.into());
+        o.insert("clip_sync_at".into(), 1_733_400_000_000u64.into());
+        o.remove("clip_asked");
+    }
+    std::fs::write(dir.path().join("peers.json"), serde_json::to_vec(&vec![on, off]).unwrap()).unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let got: Vec<(bool, bool)> = store.peers().iter().map(|p| (p.clip_sync, p.clip_asked)).collect();
+    assert_eq!(got, vec![(true, true), (false, true)]);
+}
+
+/// Mission 08 §1.9: a fresh install puts received files straight into
+/// Downloads (Mission 05 §4), not Downloads/Ithmo.
+#[test]
+fn a_fresh_install_receives_straight_into_downloads() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let s = store.settings();
+    assert_eq!(s.receive_mode, Some(portal_core::store::ReceiveMode::Loose));
+    assert!(!s.receive_dir.ends_with("Ithmo"), "{}", s.receive_dir.display());
+    assert!(!s.folder_per_device);
 }

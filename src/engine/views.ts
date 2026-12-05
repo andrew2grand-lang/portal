@@ -35,9 +35,16 @@ export type ViewKind =
   /** Before the core's first answer: nothing yet */
   | 'starting'
 
-/** Transfers this window shows (refused or declined ones are only news to the sender) */
+/** Under way: offered, moving or paused */
+const underWay = (s: Session) => s.phase === 'transfer' || s.phase === 'paused' || s.phase === 'offer'
+
+/** Transfers this window shows (refused or declined ones are only news to the
+    sender). Mission 08 §4.1, only what's moving: while anything is under way,
+    only those; what finished is in History and Recent. */
 export function shownSessions(w: World): Session[] {
-  return w.sessions.filter((s) => s.direction === 'out' || (s.phase !== 'blocked' && s.phase !== 'declined'))
+  const all = w.sessions.filter((s) => s.direction === 'out' || (s.phase !== 'blocked' && s.phase !== 'declined'))
+  const going = all.filter(underWay)
+  return going.length ? going : all
 }
 
 /** A device's one transfer slot is taken (one at a time per device) */
@@ -135,6 +142,11 @@ export function arrivalFor(w: World): string | null {
     "2 moving · 1 paused · 1 done", "2 waiting for you" */
 export function listTitle(sessions: Session[]): string {
   const count = (f: (s: Session) => boolean) => sessions.filter(f).length
+  // Several moving the same way: one combined heading (Mission 08 §4.1)
+  if (sessions.length > 1 && sessions.every((s) => s.phase === 'transfer')) {
+    if (sessions.every((s) => s.direction === 'out')) return `Sending to ${sessions.length} computers`
+    if (sessions.every((s) => s.direction === 'in')) return `Receiving from ${sessions.length} computers`
+  }
   const parts: [number, string][] = [
     [count((s) => s.phase === 'transfer'), 'moving'],
     [count((s) => s.phase === 'paused'), 'paused'],

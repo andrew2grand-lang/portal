@@ -278,3 +278,19 @@ mod firewall_tests {
         assert_eq!(after.allow_profiles & 7, 7, "allowed on every profile: {after:?}");
     }
 }
+
+/// Shows a window over the others without activating it (Mission 08 §2.4):
+/// whatever the person is typing in keeps the keyboard.
+pub fn show_without_focus(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HWND_TOP, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow,
+    };
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    // SAFETY: plain Win32 calls on a window handle Tauri gave us.
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let _ =
+            SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}

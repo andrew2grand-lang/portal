@@ -80,7 +80,8 @@ pub fn add(app: &AppHandle, paths: Vec<PathBuf>) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(GATHER).await;
         let list = GATHERING.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Gatherer::default).take();
-        tracing::info!("send with: {} items staged", list.len());
+        let n = list.len();
+        tracing::info!("send with: {n} {} staged", if n == 1 { "item" } else { "items" });
         STAGED.lock().unwrap_or_else(|e| e.into_inner()).extend(list);
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || crate::shell::show_main(&handle));

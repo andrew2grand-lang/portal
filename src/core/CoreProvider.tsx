@@ -21,7 +21,7 @@ import { core, EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreEvent, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 import { appendLog, buildWorld, defaultUi, historyEntry } from './buildWorld'
 import type { CoreUi, LogRun } from './buildWorld'
-import { moment, startClock } from './moment'
+import { moment, startClock, MOMENT_MS } from './moment'
 import type { Shown } from './moment'
 
 const MAX_LOG = 300
@@ -79,6 +79,20 @@ function systemTheme(): 'light' | 'dark' {
 
 const newLive = (): Live => ({ progress: motionValue(0), rate: motionValue(0), eta: motionValue(WORKING_OUT) })
 
+/** Mission 08 §4.2: the bar and the % glide toward what the core says, never
+    jump, and take at least `MOMENT_MS` from 0 to 100 % (only the animation:
+    the file is saved at once). Backwards (a resume) and reduced motion: at once. */
+function glide(l: Live, target: number, reduced: boolean, running: Map<Live, { stop: () => void }>) {
+  running.get(l)?.stop()
+  const from = l.progress.get()
+  if (reduced || target <= from) {
+    l.progress.set(target)
+    return
+  }
+  const duration = Math.max(0.35, ((target - from) * MOMENT_MS) / 1000)
+  running.set(l, animate(l.progress, target, { duration, ease: [0.25, 0.1, 0.25, 1] }))
+}
+
 /** The real app: the world comes from the Rust core; actions become commands. */
 export function CoreProvider({ children }: { children: ReactNode }) {
   const [snap, setSnap] = useState<{ value: CoreSnapshot; at: number } | null>(null)
@@ -95,6 +109,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   // light and the landing
   const [shown, setShown] = useState<Record<string, Shown>>({})
   const lives = useRef(new Map<string, Live>())
+  const glides = useRef(new Map<Live, { stop: () => void }>())
+  const reducedRef = useRef(false)
   const live = useCallback((id: string) => {
     let l = lives.current.get(id)
     if (!l) {
@@ -151,6 +167,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           l.rate.set(0)
           l.eta.set(WORKING_OUT)
         }
+        // Done before (or without) a last progress report: glide to the end
+        if (t.phase === 'done' && was !== 'done' && was !== undefined) glide(l, 1, reducedRef.current, glides.current)
         seen.set(t.id, t.phase)
       }
       for (const id of [...lives.current.keys()]) {
@@ -177,7 +195,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
       else if (payload.type === 'log') setLogs((l) => appendLog(l, payload, MAX_LOG))
       else if (payload.type === 'progress') {
         const l = live(payload.id)
-        l.progress.set(payload.total ? payload.bytes / payload.total : 0)
+        glide(l, payload.total ? payload.bytes / payload.total : 0, reducedRef.current, glides.current)
         l.rate.set(payload.speed ?? 0)
         // Everything has crossed: the other side is checking and saving the last of it
         l.eta.set(payload.total && payload.bytes >= payload.total ? 'Finishing…' : etaWords(payload.eta))
@@ -239,6 +257,9 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   // Landing without a bar: the receiving edge fills quickly, then the flash
   const landing = transfers?.find((t) => t.phase === 'done' && shown[t.id]?.phase === 'running' && !shown[t.id]?.bar)?.id ?? null
   const reducedMotion = ui.dev.reducedMotion
+  useEffect(() => {
+    reducedRef.current = reducedMotion || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  }, [reducedMotion])
   useEffect(() => {
     if (!landing) return
     const progress = live(landing).progress

@@ -210,6 +210,8 @@ pub trait ClipboardIo: Send + Sync + std::fmt::Debug {
     fn type_names(&self) -> Vec<String> {
         Vec::new()
     }
+    /// Files, as files (Copy on a delivery, Mission 08 §6.1); the change count after.
+    fn write_files(&self, paths: &[std::path::PathBuf]) -> std::io::Result<u64>;
 }
 
 #[derive(Debug, Default)]
@@ -236,6 +238,9 @@ impl ClipboardIo for SystemClipboard {
     }
     fn type_names(&self) -> Vec<String> {
         portal_sys::clipboard::formats().names
+    }
+    fn write_files(&self, paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
+        portal_sys::clipboard::write_files(paths)
     }
 }
 
@@ -333,6 +338,9 @@ impl ClipboardIo for MemoryClipboard {
     }
     fn source_app(&self) -> Option<String> {
         self.3.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+    fn write_files(&self, paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
+        Ok(self.set(Read::Files(paths.to_vec())))
     }
 }
 

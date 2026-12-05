@@ -207,7 +207,7 @@ fn the_old_pairing_messages_are_not_understood_any_more() {
     ] {
         assert_eq!(serde_json::from_str::<Msg>(old).unwrap(), Msg::Unknown, "{old}");
     }
-    assert_eq!(proto::PROTOCOL_VERSION, 5, "Mission 07 (Ithmo) speaks protocol 5");
+    assert_eq!(proto::PROTOCOL_VERSION, 6, "Mission 08 speaks protocol 6");
 }
 
 #[test]

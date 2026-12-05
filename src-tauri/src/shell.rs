@@ -51,6 +51,34 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
+/// "Bring Ithmo forward when something arrives" (Settings → General, kept
+/// current by the bridge from the snapshot).
+pub static BRING_FORWARD: AtomicBool = AtomicBool::new(true);
+
+/// Mission 08 §2.4: an offer that needs an answer, or a delivery that just
+/// finished, brings the main window in front of the others, without taking
+/// the keyboard from the app being typed in; the Dock icon bounces once (the
+/// taskbar button flashes on Windows) for when the system keeps it behind.
+/// Main thread only.
+pub fn bring_forward(app: &AppHandle) {
+    let Some(w) = app.get_webview_window(MAIN) else { return };
+    let _ = w.unminimize();
+    #[cfg(target_os = "macos")]
+    crate::macos::order_front_without_focus(&w);
+    #[cfg(windows)]
+    match w.hwnd() {
+        Ok(h) => portal_sys::windows::show_without_focus(h.0 as isize),
+        Err(_) => {
+            let _ = w.show();
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = w.show();
+    if !main_focused(app) {
+        let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
+}
+
 pub fn main_visible(app: &AppHandle) -> bool {
     app.get_webview_window(MAIN).and_then(|w| w.is_visible().ok()).unwrap_or(false)
 }

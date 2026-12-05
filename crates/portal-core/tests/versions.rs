@@ -21,7 +21,7 @@ fn old_hello(proto: u32, id: portal_core::model::DeviceId, name: &str) -> Hello 
 
 #[test]
 fn the_advice_names_the_computer_that_needs_the_update() {
-    assert_eq!(PROTOCOL_VERSION, 5, "Mission 07 (Ithmo) speaks protocol 5");
+    assert_eq!(PROTOCOL_VERSION, 6, "Mission 08 speaks protocol 6");
     assert_eq!(
         update_advice(2, "Desk PC"),
         "Update Ithmo on Desk PC. It runs an older version that can’t talk to this one."
@@ -74,11 +74,11 @@ async fn a_paired_computer_back_on_the_old_version_is_marked_for_update() {
     let tcp = dial::dial(mac.addr().parse().unwrap(), None, Duration::from_secs(3)).await.unwrap();
     let tls = link::connect_tls(tcp, tls::client_config(&pc_identity, None).unwrap()).await.unwrap();
     let (tx, _rx) = mpsc::channel(8);
-    // (This side's own check runs against protocol 5; the Mac is the one that refuses.)
+    // (This side's own check runs against protocol 6; the Mac is the one that refuses.)
     let _ = link::handshake(tls, true, old_hello(2, pc_identity.device_id.clone(), "Desk PC"), tx).await;
 
     let s = mac
         .wait_for("marked incompatible", |s| s.peers.iter().any(|p| p.name == "Desk PC" && p.incompatible == Some(2)))
         .await;
-    assert_eq!(s.me.proto, 5);
+    assert_eq!(s.me.proto, 6);
 }

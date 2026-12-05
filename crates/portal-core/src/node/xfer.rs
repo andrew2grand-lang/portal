@@ -111,6 +111,13 @@ pub(super) struct Transfer {
     pub speed_mark: Option<(Instant, u64)>,
     /// When the first byte moved (for the final speed line's phases).
     pub first_byte: Option<Instant>,
+    /// Mission 08 §2.2: this side's pause (only this side lifts it), the
+    /// other side's as last heard, and its count of changes there.
+    pub pause_here: bool,
+    pub pause_there: bool,
+    pub rev_there: u64,
+    /// Cancelled by a person there: their name (Mission 08 §2.3).
+    pub cancelled_by: Option<String>,
 }
 
 impl Transfer {
@@ -162,7 +169,25 @@ impl Transfer {
             setting_up: false,
             speed_mark: None,
             first_byte: None,
+            pause_here: false,
+            pause_there: false,
+            rev_there: 0,
+            cancelled_by: None,
         }
+    }
+
+    /// Who holds it paused, from the two sides' own pauses (§2.2).
+    pub(super) fn sync_manual(&mut self) {
+        self.manual = match (self.pause_here, self.pause_there) {
+            (true, true) => Some(PausedBy::Both),
+            (true, false) => Some(PausedBy::Here),
+            (false, true) => Some(PausedBy::There),
+            (false, false) => None,
+        };
+    }
+
+    pub(super) fn pauses(&self) -> crate::transfer::journal::Pauses {
+        crate::transfer::journal::Pauses { here: self.pause_here, there: self.pause_there, rev_there: self.rev_there }
     }
 
     /// Running from now on: keep the computer awake until it ends.
@@ -230,6 +255,7 @@ impl Transfer {
             peer_name: self.peer_name.clone(),
             phase: self.phase,
             accepting: self.setting_up,
+            cancelled_by: self.cancelled_by.clone(),
             block: self.block,
             items: offer
                 .map(|o| {
@@ -712,6 +738,7 @@ impl Node {
             paused_at: None,
             stopped: None,
             pause_rev: 0,
+            pauses: None,
             keep_dates,
             made_dir: false,
             bundles: Vec::new(),
@@ -957,6 +984,7 @@ impl Node {
                 t.phase = TransferPhase::Cancelled;
                 t.failure = Some(text);
                 t.planned = None;
+                t.cancelled_by = Some(name.clone());
                 self.say("cancel", format!("{name} cancelled the transfer"), None, None);
                 self.dirty = true;
             }
@@ -972,6 +1000,7 @@ impl Node {
                     t.setting_up = false;
                     t.phase = TransferPhase::Cancelled;
                     t.failure = Some(text);
+                    t.cancelled_by = Some(name.clone());
                     self.journal.end(tid, &peer, Ending::Cancelled);
                     self.say("cancel", format!("{name} cancelled the transfer"), None, None);
                 } else {
@@ -1110,6 +1139,16 @@ impl Node {
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 t.phase = TransferPhase::Cancelled;
                 t.failure = Some(text);
+            }
+            // Cancelled by a person there (§2.3): said plainly, not as a failure.
+            Err(f @ Failure::CancelledThere { code: None, .. }) => {
+                self.journal.end(tid, &t.peer, Ending::Cancelled);
+                let msg = self.failure_text(&f, Direction::Out, &name, percent);
+                self.say("cancel", format!("Cancelled by {name}"), None, None);
+                let t = find_mut(&mut self.transfers, tid).expect("transfer");
+                t.phase = TransferPhase::Cancelled;
+                t.failure = Some(msg);
+                t.cancelled_by = Some(name);
             }
             Err(f) => {
                 self.journal.remove(tid);
@@ -1329,6 +1368,17 @@ impl Node {
                 t.phase = TransferPhase::Cancelled;
                 t.failure = Some(text);
             }
+            Err(f @ Failure::CancelledThere { code: None, .. }) => {
+                let peer = t.peer.clone();
+                self.drop_partial(tid);
+                self.journal.end(tid, &peer, Ending::Cancelled);
+                let msg = self.failure_text(&f, Direction::In, &name, percent);
+                self.say("cancel", format!("Cancelled by {name}; the partial files were removed"), None, None);
+                let t = find_mut(&mut self.transfers, tid).expect("transfer");
+                t.phase = TransferPhase::Cancelled;
+                t.failure = Some(msg);
+                t.cancelled_by = Some(name);
+            }
             Err(f) => {
                 self.journal.remove(tid);
                 self.facts.write_denied = matches!(f, Failure::AccessDenied(_));
@@ -1381,7 +1431,7 @@ impl Node {
         };
         match f {
             Failure::CancelledHere => format!("Cancelled. {nothing}"),
-            Failure::CancelledThere { code: None, .. } => format!("{name} cancelled. {nothing}"),
+            Failure::CancelledThere { code: None, .. } => format!("Cancelled by {name}. {nothing}"),
             Failure::CancelledThere { code: Some(code), msg } => match code.as_str() {
                 "disk_full" => format!("{name} ran out of space. {nothing}"),
                 "access_denied" => format!("{name} couldn’t save the files ({msg}). {nothing}"),
@@ -1479,6 +1529,27 @@ impl Node {
             can_send_again: e.direction == Direction::Out && available && self.trusts(&e.peer),
             reveal: e.reveal().map(|p| p.display().to_string()),
         }
+    }
+
+    /// Copy on a delivery (Mission 08 §6.1): the received items still where
+    /// they were saved go on the clipboard as files. Its own paths only, by id.
+    pub(super) fn cmd_copy_received(&mut self, id: &str, reply: tokio::sync::oneshot::Sender<Result<(), String>>) {
+        let entry = u64::from_str_radix(id, 16).ok().and_then(|id| self.history.get(id).cloned());
+        let Some(e) = entry.filter(|e| e.direction == Direction::In) else {
+            let _ = reply.send(Err("That isn’t in History any more.".into()));
+            return;
+        };
+        let paths: Vec<PathBuf> = e.items.iter().map(|i| i.path.clone()).filter(|p| p.exists()).collect();
+        if paths.is_empty() {
+            let _ = reply.send(Err("Moved or deleted since it arrived.".into()));
+            return;
+        }
+        let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
+        tokio::task::spawn_blocking(move || {
+            let written = io.write_files(&paths).map_err(|e| e.to_string());
+            let _ = tx.blocking_send(Internal::ClipCopied(written.as_ref().ok().copied()));
+            let _ = reply.send(written.map(|_| ()).map_err(|e| format!("Couldn’t copy them: {e}")));
+        });
     }
 
     /// Send again from History: the same items to the same computer.

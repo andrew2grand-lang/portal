@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { motion } from 'motion/react'
 import { PauseIcon, PlayIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { APP_NAME } from '../../platform'
@@ -9,8 +8,7 @@ import { payloadTitle } from '../../engine/words'
 import { useLive, usePeer, usePortal } from '../../engine/context'
 import type { Session } from '../../engine/types'
 import s from './Stage.module.css'
-import { Actions, Head, ItemList, NextList, Pane, TransferRing, TransferStats } from './parts'
-import { useCurrentItem, useDelivered } from './useTransfer'
+import { Actions, Head, ItemList, LiveItemList, NextList, Pane, TransferMeter, TransferRing } from './parts'
 
 /**
  * Cancel asks first, saying what stays and what goes: pressed by reflex on a
@@ -44,9 +42,11 @@ function useCancelActions(session: Session, keepLabel: string, main?: ReactNode)
   )
 }
 
-/** One transfer, moving (board 03): the ring with the orb, the item in
-    flight, how much of how much and to whom, Time left · Speed · Up next,
-    then Cancel and Pause (Mission 07 §4.4.1). The edge light does the rest. */
+/** One transfer, moving (Mission 08 §4.1: the old layout in the new style):
+    "Sending to <device>" with what's going under it, the big percentage with
+    the orb beside it, the gradient bar, one stats line, the items (the one
+    in flight marked, the rest greyed, finished ones ticked), then Cancel and
+    Pause. No line for each file's path. The edge light does the rest. */
 export function TransferView({ session }: { session: Session }) {
   const { world, dispatch } = usePortal()
   const peer = usePeer(session.peer)
@@ -59,52 +59,22 @@ export function TransferView({ session }: { session: Session }) {
     </Key>
   )
   const cancel = useCancelActions(session, out ? 'Keep sending' : 'Keep receiving', pause)
-  const file = world.currentFile[session.id]
-  const current = useCurrentItem(session.id, p.items)
-  const delivered = useDelivered(session.id, p.totalBytes)
-
-  // Too quick for a progress bar: the edge light says it moved
-  if (session.brief) {
-    return (
-      <Pane>
-        <Head title={title} sub={payloadTitle(p)} />
-        <ItemList items={p.items} />
-      </Pane>
-    )
-  }
-
-  const item = p.items[current === -1 ? p.items.length - 1 : current]
-  const rest = current === -1 ? [] : p.items.slice(current + 1)
-  // Mission 07 §4.2: the queue is the "Up next" cell too (what's waiting to
-  // go to this computer after this transfer), not a list under it
-  const queued = world.next.filter((n) => n.peer === session.peer)
-  const waiting = rest.length + queued.reduce((k, n) => k + n.names.length, 0)
-  const folders = rest.some((i) => i.kind === 'folder') || queued.some((n) => n.folders > 0)
-  const upNext = waiting ? plural(waiting, folders ? 'item' : 'file') : undefined
   const stalled = session.linkNote === 'stalled'
   return (
     <Pane>
-      <h2 className="sr-only">{title}</h2>
-      <div className={s.xfer}>
-        <TransferRing id={session.id} orb={out ? 'working' : 'weaving'} stalled={stalled} />
-        <p className={s.xferName} title={file ?? item?.name}>
-          {item?.name ?? payloadTitle(p)}
-        </p>
-        <p className={s.xferSub}>
-          <motion.span>{delivered}</motion.span> · {out ? 'to' : 'from'} {peer.name}
-        </p>
-      </div>
-      <TransferStats id={session.id} link={session.linkAtEnd ?? peer.link ?? 'wifi'} stalled={stalled} peerName={peer.name} upNext={upNext} />
-      {/* Inside a folder: the file in flight */}
-      {file && item?.kind === 'folder' && (
-        <p className={s.current} title={file}>
-          {file}
-        </p>
-      )}
-      {/* three 7: nothing moving, but still connected: say what happens */}
-      {stalled && <p className={s.aside}>Nothing is moving right now. It carries on by itself, or pauses if {peer.name} goes away.</p>}
+      <Head title={title} sub={payloadTitle(p)} />
+      <TransferMeter
+        id={session.id}
+        total={p.totalBytes}
+        out={out}
+        orb={out ? 'working' : 'connecting'}
+        stalled={stalled}
+        peerName={peer.name}
+        link={session.linkAtEnd ?? peer.link ?? 'wifi'}
+      />
+      <LiveItemList id={session.id} items={p.items} moving={out ? 'Sending' : 'Receiving'} />
+      <NextList peer={session.peer} />
       {world.queue.length > 0 && <p className={s.aside}>{plural(world.queue.length, 'more item')} waiting in the send list.</p>}
-      {!out && session.autoAccepted && <p className={s.aside}>Accepted automatically (Always accept).</p>}
       {/* Already delivered: nothing left to cancel */}
       {!session.held && cancel}
     </Pane>
@@ -138,7 +108,7 @@ function PausedByPerson({ session }: { session: Session }) {
         title={here ? 'Paused' : `Paused by ${other.name}`}
         sub={`${out ? 'Sending to' : 'Receiving from'} ${other.name}. What’s done is kept for 24 hours.`}
       />
-      <TransferRing id={session.id} paused orb={out ? 'working' : 'weaving'} small />
+      <TransferRing id={session.id} paused orb={out ? 'working' : 'connecting'} small />
       <NextList peer={session.peer} />
       {cancel}
     </Pane>
@@ -160,7 +130,7 @@ function StoppedHere({ session }: { session: Session }) {
         title={out ? `Sending ${named} to ${other.name} stopped partway` : `Receiving ${named} from ${other.name} stopped partway`}
         sub={`${APP_NAME} closed before it finished. What’s done is kept for 24 hours.`}
       />
-      {session.percentKnown !== false && <TransferRing id={session.id} paused orb={out ? 'working' : 'weaving'} small />}
+      {session.percentKnown !== false && <TransferRing id={session.id} paused orb={out ? 'working' : 'connecting'} small />}
       {asking ? (
         <Actions leading={<p className={s.ask}>{out ? `Your files here stay; the part on ${other.name} is removed.` : `What arrived is removed; it stays on ${other.name}.`}</p>}>
           <Key variant="ink" lit onClick={() => setAsking(false)}>
@@ -206,7 +176,7 @@ function PausedWaiting({ session }: { session: Session }) {
                 : `Lost connection. Is ${other.kind === 'mac' ? 'the Mac' : other.kind === 'pc' ? 'the PC' : 'it'} asleep or off the network? It continues by itself.`
         }
       />
-      <TransferRing id={session.id} paused checking={session.resuming} orb={out ? 'working' : 'weaving'} small />
+      <TransferRing id={session.id} paused checking={session.resuming} orb={out ? 'working' : 'connecting'} small />
       {/* What's safe and for how long (beta.2: cut in Mission 05 §6; a reviewer had praised it) */}
       <p className={s.aside}>
         {out
