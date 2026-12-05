@@ -64,6 +64,14 @@ fn read_once() -> Read {
     })
 }
 
+/// The frontmost app's bundle id.
+pub fn source_app() -> Option<String> {
+    autoreleasepool(|_| {
+        let app = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        app.bundleIdentifier().map(|s| s.to_string())
+    })
+}
+
 /// Every pasteboard type, never the data; the source app if it says.
 pub fn formats() -> super::Formats {
     autoreleasepool(|_| {
@@ -152,6 +160,41 @@ mod tests {
         let back = tiff_to_png(&png_to_tiff(&png).unwrap()).unwrap();
         assert_eq!(super::super::convert::png_size(&back), Some((4, 3)));
         assert_eq!(super::super::convert::rgba_of(&back), super::super::convert::rgba_of(&png));
+    }
+
+    /// Mission 08 §1.1: a private marker on any item of the copy, not only
+    /// the first, makes the whole copy private. Uses the real pasteboard:
+    /// `cargo test -p portal-sys -- --ignored a_marker_on_any_item`.
+    #[test]
+    #[ignore = "uses the real clipboard"]
+    fn a_marker_on_any_item_makes_the_copy_private() {
+        use objc2::runtime::ProtocolObject;
+        use objc2_app_kit::{NSPasteboardItem, NSPasteboardWriting};
+        use objc2_foundation::NSArray;
+        let saved = autoreleasepool(|_| unsafe {
+            NSPasteboard::generalPasteboard().stringForType(NSPasteboardTypeString).map(|s| s.to_string())
+        });
+        autoreleasepool(|_| unsafe {
+            let pb = NSPasteboard::generalPasteboard();
+            pb.clearContents();
+            let first = NSPasteboardItem::new();
+            first.setString_forType(&NSString::from_str("user name"), NSPasteboardTypeString);
+            let second = NSPasteboardItem::new();
+            second.setString_forType(&NSString::from_str("hunter2"), NSPasteboardTypeString);
+            second.setData_forType(&NSData::new(), &NSString::from_str("org.nspasteboard.ConcealedType"));
+            let items: [&ProtocolObject<dyn NSPasteboardWriting>; 2] =
+                [ProtocolObject::from_ref(&*first), ProtocolObject::from_ref(&*second)];
+            assert!(pb.writeObjects(&NSArray::from_slice(&items)));
+        });
+        let read = super::super::read();
+        autoreleasepool(|_| unsafe {
+            let pb = NSPasteboard::generalPasteboard();
+            pb.clearContents();
+            if let Some(text) = saved {
+                pb.setString_forType(&NSString::from_str(&text), NSPasteboardTypeString);
+            }
+        });
+        assert!(matches!(read, Read::Private { .. }), "{read:?}");
     }
 
     /// Uses the real pasteboard: `cargo test -p portal-sys -- --ignored real_pasteboard`.

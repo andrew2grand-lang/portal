@@ -579,6 +579,12 @@ enum Internal {
         written: Result<u64, String>,
     },
     ClipCopied(Option<u64>),
+    ShelfAdd {
+        name: String,
+        text: String,
+        private: bool,
+        reply: oneshot::Sender<Result<String, String>>,
+    },
     Accepted(Result<Link, HandshakeError>, SocketAddr),
     Dialed {
         addr: SocketAddr,
@@ -1303,8 +1309,20 @@ impl Node {
             Cmd::Pause(tid) => self.pause_here(tid),
             Cmd::Resume(tid) => self.resume_here(tid),
             Cmd::UnqueueNext(id) => self.cmd_unqueue_next(id),
-            Cmd::ShelfAdd(name, text, private, reply) => {
+            Cmd::ShelfAdd(name, text, private, reply) if private => {
                 let _ = reply.send(self.shelf_add(name, text, private).map(|_| ()).map(|_| String::new()));
+            }
+            // Pasted while the clipboard holds a private copy of the same
+            // text: kept locked (Mission 08 §1.9). The check reads the
+            // clipboard, so not on this task.
+            Cmd::ShelfAdd(name, text, _, reply) => {
+                let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
+                tokio::task::spawn_blocking(move || {
+                    let same = |t: &str| t.split_whitespace().eq(text.split_whitespace());
+                    let private = matches!(io.read(), crate::clip::Read::Private { .. })
+                        && io.read_marked_text().is_some_and(|(t, _)| same(&t));
+                    let _ = tx.blocking_send(Internal::ShelfAdd { name, text, private, reply });
+                });
             }
             Cmd::ShelfEdit(id, name, text, reply) => {
                 let _ = reply.send(self.shelf_edit(&id, name, text));
@@ -1405,6 +1423,9 @@ impl Node {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
             Internal::ClipCopied(count) => self.on_clip_copied(count),
+            Internal::ShelfAdd { name, text, private, reply } => {
+                let _ = reply.send(self.shelf_add(name, text, private).map(|_| String::new()));
+            }
             Internal::Accepted(Ok(link), _) => {
                 let _ = self.adopt(link, Via::Inbound, None);
             }

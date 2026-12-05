@@ -149,29 +149,29 @@ async fn details_says_who_marked_a_copy_private() {
         (
             "ExcludeClipboardContentFromMonitorProcessing",
             Some("firefox.exe"),
-            "Not sent: Firefox marked this copy as private, as it does in private windows (Tor Browser always does)",
+            "Firefox marked this copy as private (for example a password), so it wasn’t sent",
         ),
         (
             "CanUploadToCloudClipboard = 0",
             Some("msedge.exe"),
-            "Not sent: Edge marked this copy as private, as it does in private windows (Tor Browser always does)",
+            "Edge marked this copy as private (for example a password), so it wasn’t sent",
         ),
         (
             "org.nspasteboard.ConcealedType",
             Some("com.agilebits.onepassword7"),
-            "Not sent: 1Password marked it as private, as password managers do",
+            "1Password marked this copy as private (for example a password), so it wasn’t sent",
         ),
         (
             "Clipboard Viewer Ignore",
             None,
-            "Not sent: the app you copied this from marked it as private (password managers do, and browsers in private windows)",
+            "The app you copied this from marked it as private (for example a password), so it wasn’t sent",
         ),
     ];
     for (marker, source, words) in cases {
         mac_clip.copy_private_from(marker, source);
         let _ = mac.core.send_clipboard(None).await.unwrap_err();
         let lines = mac.drain_lines();
-        let line = lines.iter().find(|l| l.text.starts_with("Not sent")).expect("a Details line");
+        let line = lines.iter().find(|l| l.text.ends_with("so it wasn’t sent")).expect("a Details line");
         assert_eq!(line.text, words);
         assert!(line.detail.as_deref().is_some_and(|d| d.contains(marker)), "{:?}", line.detail);
     }
@@ -493,4 +493,151 @@ async fn a_private_copy_is_never_synced_and_raises_no_notice() {
     assert_eq!(pc_clip.current(), Read::Empty, "not synced");
     let said = mac.drain_logs().iter().filter(|l| l.contains("private")).count();
     assert_eq!(said, 1, "one line in Details, once per copy");
+}
+
+// ---- Mission 08 §1.1–1.2: privacy -------------------------------------------
+
+/// Automatic sync on between the two (both switches on).
+async fn sync_both(mac: &mut TestNode, pc: &mut TestNode) {
+    mac.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
+    pc.wait_for("asked", asks).await;
+    pc.core.update_settings(SettingsPatch { clipboard_sync: Some(true), ..Default::default() }).await;
+    mac.wait_for("both on", |s| s.me.clipboard_sync).await;
+    pc.wait_for("both on", |s| s.me.clipboard_sync).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+}
+
+fn rich(plain: &str) -> Contents {
+    Contents {
+        text: Some(plain.into()),
+        rtf: Some(format!("{{\\rtf1\\ansi\\ansicpg1252\\cocoartf2822 {{\\fonttbl}} \\f0\\fs24 {plain}}}").into_bytes()),
+        html: None,
+        png: None,
+    }
+}
+
+/// §1.2 (Air log 12:52:39–12:56:19, 14:18:32–14:26:46): after a private copy
+/// was skipped, the clipboard went back to the copy synced before it, and
+/// that went out again, half a second later, every time. The other
+/// computers already have it: it isn't sent again. A new copy is, once.
+#[tokio::test]
+async fn after_a_private_copy_the_previous_copy_is_not_sent_again() {
+    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    sync_both(&mut mac, &mut pc).await;
+    let a = rich("The previous ordinary copy");
+    mac_clip.copy(a.clone());
+    arrives(&pc_clip, holds(&a)).await;
+    pc.wait_for("A arrived", |s| s.clips.len() == 1).await;
+
+    mac_clip.copy_private();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    // What the Air's clipboard did: back to A (a new change, not marked ours).
+    mac_clip.copy(a.clone());
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(pc.core.snapshot().await.unwrap().clips.len(), 1, "A wasn't sent a second time");
+
+    let b = text("A new copy");
+    mac_clip.copy(b.clone());
+    arrives(&pc_clip, holds(&b)).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let s = pc.core.snapshot().await.unwrap();
+    assert_eq!(s.clips.len(), 2, "B sent once: {:?}", s.clips.iter().map(|c| &c.summary).collect::<Vec<_>>());
+}
+
+/// §1.1 (school Mac 12:35:44): what arrived from another computer went back
+/// to it 17 s later as rich text. Whatever arrived is never sent back out,
+/// in any form: compared on its plain text, not on one format's bytes.
+#[tokio::test]
+async fn a_received_item_copied_again_as_rich_text_is_not_sent_back() {
+    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    sync_both(&mut mac, &mut pc).await;
+    mac_clip.copy(text("s3cr3t-pa55"));
+    arrives(&pc_clip, holds(&text("s3cr3t-pa55"))).await;
+    pc.wait_for("arrived", |s| s.clips.len() == 1).await;
+
+    // Pasted into a text editor on the PC and copied from there (not marked ours).
+    pc_clip.copy(rich("  s3cr3t-pa55\n"));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // And copied again as plain text.
+    pc_clip.copy(text("s3cr3t-pa55"));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(mac.core.snapshot().await.unwrap().clips.is_empty(), "nothing came back to the Mac");
+    let logs = pc.drain_logs();
+    assert!(logs.iter().any(|l| l.contains("came from MacBook Pro")), "said why: {logs:#?}");
+}
+
+/// §1.1: Apple's Passwords app doesn't mark every copy. A copy made while a
+/// password app is in front is private, whatever it carries.
+#[tokio::test]
+async fn a_copy_made_in_a_password_app_is_private() {
+    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    sync_both(&mut mac, &mut pc).await;
+    mac.drain_logs();
+    for app in ["com.apple.Passwords", "com.apple.keychainaccess", "KeePass.exe"] {
+        mac_clip.set_source_app(Some(app));
+        mac_clip.copy(text("hunter2"));
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        assert_eq!(pc_clip.current(), Read::Empty, "{app}: not synced");
+        // Send clipboard refuses it too, and says why.
+        let err = mac.core.send_clipboard(None).await.unwrap_err();
+        assert!(err.contains("marked it as private"), "{app}: {err}");
+    }
+    let logs = mac.drain_logs();
+    assert!(logs.iter().any(|l| l.contains("Passwords marked this copy as private")), "{logs:#?}");
+    // Another app in front: syncs as usual.
+    mac_clip.set_source_app(Some("com.apple.TextEdit"));
+    mac_clip.copy(text("a shopping list"));
+    arrives(&pc_clip, holds(&text("a shopping list"))).await;
+}
+
+/// §1.1.3: every path that reads the clipboard to send it goes through the
+/// one gate: the watcher, its retry while another app holds the clipboard,
+/// and Send clipboard (window, tray and shortcut share it).
+#[tokio::test]
+async fn every_send_path_goes_through_the_gate() {
+    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    sync_both(&mut mac, &mut pc).await;
+    // The retry: busy for two reads, then readable and private.
+    mac_clip.copy_private();
+    mac_clip.busy_for(2);
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    assert_eq!(pc_clip.current(), Read::Empty, "the retry found it private");
+    // A password app in front, busy first, then readable.
+    mac_clip.set_source_app(Some("com.apple.Passwords"));
+    mac_clip.copy(text("from the retry"));
+    mac_clip.busy_for(2);
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    assert_eq!(pc_clip.current(), Read::Empty, "the retry used the gate");
+    // Send clipboard.
+    assert!(mac.core.send_clipboard(None).await.is_err());
+    assert_eq!(pc_clip.current(), Read::Empty);
+    assert!(pc.core.snapshot().await.unwrap().clips.is_empty());
+}
+
+/// §1.9: "<app> marked this copy as private (for example a password)", for
+/// browsers too (a copy from Brave's password manager isn't a private window).
+#[tokio::test]
+async fn the_private_words_are_general() {
+    assert_eq!(
+        clip::private_words(Some("brave.exe")),
+        "Brave marked this copy as private (for example a password), so it wasn’t sent"
+    );
+    assert_eq!(
+        clip::private_words(Some("com.apple.Passwords")),
+        "Passwords marked this copy as private (for example a password), so it wasn’t sent"
+    );
+}
+
+/// §1.9: pasting a private copy onto the Shelf turns its lock on by itself.
+#[tokio::test]
+async fn a_private_copy_pasted_on_the_shelf_is_locked() {
+    let (mut mac, mac_clip, _pc, _pc_clip) = pair_up().await;
+    mac_clip.copy_private_text("hunter2-from-1password");
+    mac.core.shelf_add("", "hunter2-from-1password", false).await.unwrap();
+    let s = mac.wait_for("kept", |s| !s.shelf.is_empty()).await;
+    assert!(s.shelf[0].private, "locked by itself");
+    // Ordinary text stays unlocked.
+    mac.core.shelf_add("", "a note", false).await.unwrap();
+    let s = mac.wait_for("two", |s| s.shelf.len() == 2).await;
+    assert!(s.shelf.iter().any(|i| !i.private));
 }

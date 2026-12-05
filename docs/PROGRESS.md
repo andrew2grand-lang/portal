@@ -33,6 +33,25 @@ documentation (clipboard formats, taskbar overlay icons, `FlashWindowEx`), and t
 | # | Step (spec §12) | Status | Time |
 |---|---|---|---|
 | 1 | Plan, evidence in its ignored folder | done (`docs/PLAN-08.md`; `docs/evidence-08/` in `.gitignore`) | 14:45–15:05 (20 min) |
+| 2 | Privacy: §1.1, §1.2, §1.9 wording and Shelf lock | done: decisions 419–424; causes below; 7 tests failed first, then pass (**loopback between processes**: two cores, in-memory clipboards); the any-item marker test on the **real pasteboard, this Mac only**; `docs/research/mac-password-pasteboard.md`. A build-cache wipe outside this session (27 GB of `target/` vanished mid-build at 15:04) cost a rebuild | 15:05–16:05 (60 min) |
+
+## Causes found (Mission 08)
+
+**§1.1 a password reached the other Mac.** Two separate holes. (1) The Air's 12:35:27 copy ("Clipboard synced …
+(text, 10 bytes)", no "Not sent" before it) carried **no private type at all**: `macos.rs` `read_once` checks
+`pb.types()`, and a test on the real pasteboard shows `types` is already the union of every item's types, so a
+mark on another item wasn't the gap. Fixed by `clip::gate` also treating copies made in a password app as private
+(decision 419). (2) The school Mac's 12:35:44 "synced to Katie's MacBook Air (rich text, 344 bytes)" was the
+password coming back: `node/clip.rs` `on_clip_read` only refused copies still carrying Ithmo's own pasteboard
+marker, so the same words copied again from wherever it was pasted went out. Fixed by the plain-text echo guard
+(decision 420). Tests: `a_copy_made_in_a_password_app_is_private`, `a_received_item_copied_again_as_rich_text_is_not_sent_back`,
+`every_send_path_goes_through_the_gate`.
+
+**§1.2 the previous copy sent again.** Not a cache: Ithmo has none (`read_clipboard` reads afresh each time). The
+Air's clipboard itself went back to the previous copy as a new change ~0.5 s after each concealed copy; Ithmo read
+it on its next 500 ms tick and synced it. The quiet 14:00–14:16 stretch fits: the previous copy then was one Ithmo
+had written, and it came back still carrying Ithmo's marker. Fixed in `on_clip_read` (decision 421). Test:
+`after_a_private_copy_the_previous_copy_is_not_sent_again`.
 
 # Mission 07: Ithmo, ready
 

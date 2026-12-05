@@ -35,6 +35,11 @@ pub(super) const WATCH_EVERY: Duration = Duration::from_millis(500);
 const BUSY_TRIES: u32 = 8;
 /// Contents kept for Copy again, all items together; older ones let go first.
 const KEEP_BYTES: usize = 64 * 1024 * 1024;
+/// What arrived lately, remembered (as fingerprints) so it's never sent back.
+const ARRIVED_KEPT: usize = 32;
+/// After a private copy, the clipboard going back to the copy sent last
+/// within this long isn't a new copy (Mission 08 §1.2).
+const WENT_BACK: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Default)]
 pub(super) struct ClipState {
@@ -56,6 +61,13 @@ pub(super) struct ClipState {
     pub(super) theirs: HashMap<DeviceId, Theirs>,
     /// Paused here (local only: consent stays as it is).
     pub(super) pause: Option<Pause>,
+    /// Fingerprints of what arrived lately and who sent it: never sent back
+    /// out, in any form (Mission 08 §1.1).
+    arrived: VecDeque<([u8; 16], String)>,
+    /// What this computer sent last, and when automatic sync last skipped a
+    /// private copy (Mission 08 §1.2).
+    last_sent: Option<[u8; 16]>,
+    private_at: Option<Instant>,
 }
 
 /// One paired device's side of automatic sync with this computer.
@@ -111,6 +123,28 @@ struct Targets {
 }
 
 pub(super) use crate::util::and_list as names;
+
+/// For the technical log: what a read found, by kind only.
+fn read_kind(r: &Read) -> String {
+    match r {
+        Read::Empty => "empty".into(),
+        Read::Busy => "busy".into(),
+        Read::Files(f) => format!("{} files", f.len()),
+        Read::Private { marker, .. } => format!("private ({marker})"),
+        Read::Contents { contents, ours } => {
+            let kinds: Vec<&str> = [
+                contents.text.as_ref().map(|_| "text"),
+                contents.rtf.as_ref().map(|_| "rtf"),
+                contents.html.as_ref().map(|_| "html"),
+                contents.png.as_ref().map(|_| "png"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            format!("{}{}", kinds.join("+"), if *ours { ", Ithmo's own" } else { "" })
+        }
+    }
+}
 
 impl Node {
     pub(super) fn clip_views(&self) -> Vec<ClipView> {
@@ -181,10 +215,25 @@ impl Node {
         self.read_clipboard(Reader::Button(to, reply));
     }
 
+    /// Every read that could be sent goes through the gate here, off the
+    /// node's task (a pasteboard call can be slow).
     fn read_clipboard(&mut self, who: Reader) {
         let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
             let read = io.read();
+            let app = if matches!(read, Read::Contents { .. }) { io.source_app() } else { None };
+            // The type names and the app, never the content: what the next
+            // test round needs to see which copies carry no private mark.
+            if matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. }) {
+                tracing::info!(
+                    target: "portal",
+                    "clipread {}; app {}; types {}",
+                    read_kind(&read),
+                    app.as_deref().unwrap_or("unknown"),
+                    io.type_names().join(", ")
+                );
+            }
+            let read = clip::gate(read, app.as_deref());
             let _ = tx.blocking_send(Internal::ClipRead(who, read));
         });
     }
@@ -228,6 +277,9 @@ impl Node {
         let contents = match read {
             Read::Private { marker, source } => {
                 let count = if let Reader::Watch(c) = who { Some(c) } else { None };
+                if auto {
+                    self.clip.private_at = Some(Instant::now());
+                }
                 if !auto || self.clip.private_noted != count {
                     self.clip.private_noted = count;
                     let tone = if auto { Some(Tone::Dim) } else { None };
@@ -264,6 +316,30 @@ impl Node {
             }
             Read::Contents { contents, .. } => contents,
         };
+        let print = clip::fingerprint(&contents);
+        if auto && let Some(print) = print {
+            // Whatever arrived is never sent back out, in any form (§1.1).
+            if let Some(from) = self.clip.arrived.iter().find(|(p, _)| *p == print).map(|(_, f)| f.clone()) {
+                self.say(
+                    "clipboard",
+                    format!("Not sent back: it came from {from}"),
+                    Some(clip::summary(&contents)),
+                    Some(Tone::Dim),
+                );
+                return;
+            }
+            // Back to the copy sent just before a private one: not a new copy (§1.2).
+            let went_back = self.clip.private_at.take().is_some_and(|t| t.elapsed() < WENT_BACK);
+            if went_back && self.clip.last_sent == Some(print) {
+                self.say(
+                    "clipboard",
+                    "Not sent again: the clipboard went back to the copy before the private one",
+                    Some(clip::summary(&contents)),
+                    Some(Tone::Dim),
+                );
+                return;
+            }
+        }
         let targets = if auto {
             let to: Vec<_> = self
                 .store
@@ -300,6 +376,9 @@ impl Node {
             return;
         }
         let said = self.send_contents(&contents, &targets, auto, false, "Clipboard");
+        if said.is_ok() {
+            self.clip.last_sent = print;
+        }
         answer(who, said)
     }
 
@@ -492,9 +571,15 @@ impl Node {
                 return;
             }
         };
-        // Our own write: automatic sync must not send it back.
+        // Our own write: automatic sync must not send it back, and neither
+        // anything with the same words copied from it later (§1.1).
         self.clip.ignore = Some(count);
         self.clip.last_seen = count;
+        if let Some(print) = clip::fingerprint(&contents) {
+            self.clip.arrived.retain(|(p, _)| *p != print);
+            self.clip.arrived.push_front((print, from.clone()));
+            self.clip.arrived.truncate(ARRIVED_KEPT);
+        }
         self.shelve(from, Some(from_id), contents, auto, true, private);
     }
 

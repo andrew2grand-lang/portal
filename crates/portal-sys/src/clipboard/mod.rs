@@ -36,6 +36,9 @@ mod imp {
     pub fn formats() -> super::Formats {
         super::Formats::default()
     }
+    pub fn source_app() -> Option<String> {
+        None
+    }
 }
 
 /// What can travel: each representation the clipboard had.
@@ -149,6 +152,15 @@ pub fn read_marked_text() -> Option<(String, u64)> {
     let before = imp::change_count();
     let text = imp::read_marked_text()?;
     (imp::change_count() == before).then_some((text, before))
+}
+
+/// The app a copy most likely came from: macOS, the frontmost app (copies are
+/// made in the app in front, and automatic sync reads within half a second);
+/// Windows, the clipboard's owner. Its id only ("com.apple.Passwords",
+/// "keepass.exe"). Mission 08 §1.1: some copies from password apps carry no
+/// private mark at all.
+pub fn source_app() -> Option<String> {
+    imp::source_app()
 }
 
 /// Replaces the clipboard with `contents`, marked as ours. Returns the change

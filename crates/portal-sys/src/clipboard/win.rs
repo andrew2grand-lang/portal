@@ -89,6 +89,11 @@ fn cut_at_nul(mut b: Vec<u8>) -> Vec<u8> {
 
 /// The .exe name of the app that put what's on the clipboard, if Windows
 /// says (its window may be gone). Never the content.
+/// The clipboard's owner (Mission 08 §1.1).
+pub fn source_app() -> Option<String> {
+    owner_app()
+}
+
 fn owner_app() -> Option<String> {
     // SAFETY: plain Win32 queries; the process handle is closed before returning.
     unsafe {

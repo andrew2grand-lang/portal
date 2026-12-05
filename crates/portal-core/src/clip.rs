@@ -200,6 +200,16 @@ pub trait ClipboardIo: Send + Sync + std::fmt::Debug {
     /// The text even if it's marked private, with the change count it was
     /// read at: only for Put on Shelf, on the person's click (Mission 05 §3.1).
     fn read_marked_text(&self) -> Option<(String, u64)>;
+    /// The app the copy most likely came from (Mission 08 §1.1): on macOS the
+    /// frontmost app when it's read, on Windows the clipboard's owner. An id
+    /// ("com.apple.Passwords", "keepass.exe"), never anything copied.
+    fn source_app(&self) -> Option<String> {
+        None
+    }
+    /// Every type or format on it, by name only (for the technical log).
+    fn type_names(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -221,6 +231,12 @@ impl ClipboardIo for SystemClipboard {
     fn read_marked_text(&self) -> Option<(String, u64)> {
         portal_sys::clipboard::read_marked_text()
     }
+    fn source_app(&self) -> Option<String> {
+        portal_sys::clipboard::source_app()
+    }
+    fn type_names(&self) -> Vec<String> {
+        portal_sys::clipboard::formats().names
+    }
 }
 
 /// A clipboard in memory, with the ways other apps fill it.
@@ -230,11 +246,18 @@ pub struct MemoryClipboard(
     std::sync::atomic::AtomicU32,
     /// The text behind the last private copy (`copy_private_text`), and its count.
     std::sync::Mutex<Option<(String, u64)>>,
+    /// The app in front (`set_source_app`).
+    std::sync::Mutex<Option<String>>,
 );
 
 impl Default for MemoryClipboard {
     fn default() -> Self {
-        Self(std::sync::Mutex::new((0, Read::Empty)), std::sync::atomic::AtomicU32::new(0), std::sync::Mutex::new(None))
+        Self(
+            std::sync::Mutex::new((0, Read::Empty)),
+            std::sync::atomic::AtomicU32::new(0),
+            std::sync::Mutex::new(None),
+            std::sync::Mutex::new(None),
+        )
     }
 }
 
@@ -265,6 +288,10 @@ impl MemoryClipboard {
     /// Files were copied in Finder or Explorer.
     pub fn copy_files(&self, paths: Vec<std::path::PathBuf>) {
         self.set(Read::Files(paths));
+    }
+    /// The app the next copies are made in (None: unknown).
+    pub fn set_source_app(&self, app: Option<&str>) {
+        *self.3.lock().unwrap_or_else(|e| e.into_inner()) = app.map(Into::into);
     }
     pub fn current(&self) -> Read {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
@@ -304,6 +331,9 @@ impl ClipboardIo for MemoryClipboard {
         let count = self.change_count();
         self.2.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(_, n)| *n == count)
     }
+    fn source_app(&self) -> Option<String> {
+        self.3.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 }
 
 /// What Send clipboard did.
@@ -321,16 +351,118 @@ pub struct ClipSent {
 /// "we detected": the app said so.
 pub const PRIVATE_SAID: &str = "The app you copied this from marked it as private, so it wasn’t sent. To send it anyway, paste it into the Shelf’s text box.";
 
-/// Details' plain words for a private copy: who marked it, where known.
-/// (`marker` goes in the line's technical part.)
+/// Details' plain words for a private copy: who marked it, where known
+/// (Mission 08 §1.9: one general sentence; a copy from a browser's password
+/// manager isn't a private window). `marker` goes in the line's technical part.
 pub fn private_words(source: Option<&str>) -> String {
     match source.and_then(app_name) {
-        Some(name) if is_browser(name) => {
-            format!("Not sent: {name} marked this copy as private, as it does in private windows (Tor Browser always does)")
-        }
-        Some(name) => format!("Not sent: {name} marked it as private, as password managers do"),
-        None => "Not sent: the app you copied this from marked it as private (password managers do, and browsers in private windows)".into(),
+        Some(name) => format!("{name} marked this copy as private (for example a password), so it wasn’t sent"),
+        None => "The app you copied this from marked it as private (for example a password), so it wasn’t sent".into(),
     }
+}
+
+/// Apps whose copies are private whether or not they mark them (Mission 08
+/// §1.1: Apple's Passwords app doesn't mark every way of copying). Bundle ids
+/// (macOS) and .exe names (Windows), lower case; a trailing `*` is a prefix.
+pub const PRIVATE_APPS: &[&str] = &[
+    "com.apple.passwords",
+    "com.apple.passwords*",
+    "com.apple.keychainaccess",
+    "com.agilebits.onepassword*",
+    "com.1password.*",
+    "com.bitwarden.desktop",
+    "org.keepassxc.keepassxc",
+    "com.lastpass.lastpass*",
+    "com.dashlane.*",
+    "in.sinew.enpass-desktop",
+    "me.proton.pass*",
+    "keepass.exe",
+    "keepassxc.exe",
+    "1password.exe",
+    "bitwarden.exe",
+    "enpass.exe",
+];
+
+/// A copy made in this app is private.
+pub fn private_app(source: &str) -> bool {
+    let s = source.to_ascii_lowercase();
+    PRIVATE_APPS.iter().any(|p| match p.strip_suffix('*') {
+        Some(prefix) => s.starts_with(prefix),
+        None => s == *p,
+    })
+}
+
+/// The one privacy gate (Mission 08 §1.1): every read that could be sent
+/// (automatic sync, its retry, Send clipboard) goes through here. A private
+/// type on any item has already made the read `Private`; a copy made in a
+/// password app becomes `Private` here too, whatever it carries.
+pub fn gate(read: Read, source_app: Option<&str>) -> Read {
+    match read {
+        Read::Contents { ours: false, .. } if source_app.is_some_and(private_app) => Read::Private {
+            marker: format!("copied in {}", source_app.unwrap_or_default()),
+            source: source_app.map(Into::into),
+        },
+        other => other,
+    }
+}
+
+/// What a copy says, as plain text with its spaces folded: the same words
+/// copied as plain text, rich text or HTML compare equal (Mission 08 §1.1:
+/// what arrived is never sent back out, in any form). Images by their bytes.
+pub fn fingerprint(c: &Contents) -> Option<[u8; 16]> {
+    let plain =
+        c.text.clone().or_else(|| c.html.as_deref().map(strip_html)).or_else(|| c.rtf.as_deref().map(strip_rtf));
+    let mut h = blake3::Hasher::new();
+    match plain.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty()) {
+        Some(t) => {
+            h.update(b"text\0");
+            h.update(t.trim_matches(|ch| ch == '\u{feff}' || ch == '\u{200b}').as_bytes());
+        }
+        None => {
+            h.update(b"png\0");
+            h.update(c.png.as_deref()?);
+        }
+    }
+    Some(h.finalize().as_bytes()[..16].try_into().expect("16 bytes"))
+}
+
+fn strip_html(html: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for ch in html.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                out.push(' ');
+            }
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
+}
+
+/// Rough: the text outside RTF's groups of control words.
+fn strip_rtf(rtf: &[u8]) -> String {
+    let s = String::from_utf8_lossy(rtf);
+    let mut out = String::new();
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '{' | '}' => out.push(' '),
+            '\\' => {
+                while chars.peek().is_some_and(|c| c.is_ascii_alphanumeric() || *c == '-') {
+                    chars.next();
+                }
+                if chars.peek() == Some(&' ') {
+                    chars.next();
+                }
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 /// A friendly name for the app that copied, from its .exe name (Windows) or
@@ -346,17 +478,18 @@ fn app_name(source: &str) -> Option<&'static str> {
         "brave" | "com.brave.browser" => "Brave",
         "com.apple.safari" => "Safari",
         "keepass" => "KeePass",
+        "enpass" | "in.sinew.enpass-desktop" => "Enpass",
         "keepassxc" | "org.keepassxc.keepassxc" => "KeePassXC",
         "bitwarden" | "com.bitwarden.desktop" => "Bitwarden",
         "1password" => "1Password",
         _ if s.starts_with("com.agilebits.onepassword") || s.starts_with("com.1password") => "1Password",
-        "com.apple.passwords" | "com.apple.keychainaccess" => "Passwords",
+        _ if s.starts_with("com.lastpass") => "LastPass",
+        _ if s.starts_with("com.dashlane") => "Dashlane",
+        _ if s.starts_with("me.proton.pass") => "Proton Pass",
+        "com.apple.passwords" | "com.apple.passwords.menubarextra" => "Passwords",
+        "com.apple.keychainaccess" => "Keychain Access",
         _ => return None,
     })
-}
-
-fn is_browser(name: &str) -> bool {
-    matches!(name, "Firefox" | "Tor Browser" | "Chrome" | "Edge" | "Brave" | "Safari")
 }
 
 /// A small preview of a copied image for Recently received: at most 96 px on
