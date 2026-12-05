@@ -1,5 +1,39 @@
 # Progress
 
+# Mission 08: the real-world pass
+
+Plan: `docs/PLAN-08.md`. Spec: `MISSION-08-the-real-world-pass.md`, kept with the evidence (logs from the three
+computers, the owner's screenshots) in `docs/evidence-08/`, which git ignores: the logs hold home addresses, user
+names and file names. Quotes here are times and messages only. Started 2026-12-05 14:45 GMT on `main`.
+
+## Skills (Mission 08)
+
+**Loaded and used:**
+- Process: `superpowers:writing-plans` (PLAN-08), `superpowers:test-driven-development` (a failing test before
+  every bug fix), `superpowers:systematic-debugging` (cause first, file and line, checked against the logs),
+  `superpowers:verification-before-completion`, `superpowers:dispatching-parallel-agents` (§12.6's reviewers),
+  `engineering:system-design` and `engineering:architecture` (the privacy gate, one-sided clipboard switches,
+  pause ownership on the wire, bundles as one item), `engineering:testing-strategy` (loopback engine tests),
+  `security-review` (clipboard privacy, symlinks and archives from another computer), `engineering:code-review`,
+  `engineering:deploy-checklist` (beta.2).
+- UI and words: `impeccable`, `frontend-design`, `apple-design` (motion: glide, orb energy, reduced motion),
+  `design:accessibility-review` (contrast of the new status colours, focus order, labels), `design:ux-copy`,
+  `design:design-critique`, `web-design-guidelines`, `playwright-cli` (screenshots, overlap check, QA agent).
+
+**Available but not relevant:** GSAP, Lenis, react-bits, image-generation and brand-kit skills, `design-md`, the
+taste skills, the marketing library, finance / legal / sales / PE / IB / small-business / financial-advisor
+plugins, Vercel / Wix / Shopify / Canva / Figma / Notion connectors, docs/pptx/xlsx/pdf skills.
+
+**Missing:** no Rust, Tauri, networking, macOS or Windows platform-integration skill is installed. I work from the
+Tauri v2 guides and source, Apple's AppKit/NSPasteboard and Network framework documentation, Microsoft's
+documentation (clipboard formats, taskbar overlay icons, `FlashWindowEx`), and the crate docs (`tokio`, `objc2`).
+
+## Status (Mission 08)
+
+| # | Step (spec §12) | Status | Time |
+|---|---|---|---|
+| 1 | Plan, evidence in its ignored folder | done (`docs/PLAN-08.md`; `docs/evidence-08/` in `.gitignore`) | 14:45–15:05 (20 min) |
+
 # Mission 07: Ithmo, ready
 
 Plan: `docs/PLAN-07.md`. Spec: `MISSION-07-ithmo-ready.md`. Started 2026-11-29 17:02 GMT on `restyle`; `main` from CI milestone 1.

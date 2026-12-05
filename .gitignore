@@ -34,3 +34,6 @@ shots
 
 # A design tool's local cache (absolute paths on this computer)
 .impeccable/hook.cache.json
+
+# Mission 08 evidence pack (logs and screenshots from the owner's machines; not committed)
+docs/evidence-08/
