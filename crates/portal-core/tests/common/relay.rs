@@ -24,6 +24,8 @@ pub struct Shape {
 
 pub struct Relay {
     pub addr: SocketAddr,
+    /// Bytes per second each way, now (0: unlimited); `set_rate` changes it.
+    rate: std::sync::Arc<std::sync::atomic::AtomicU64>,
     down: watch::Sender<bool>,
     stop: watch::Sender<bool>,
 }
@@ -34,6 +36,8 @@ impl Relay {
         let addr = listener.local_addr().unwrap();
         let (down, down_rx) = watch::channel(false);
         let (stop, stop_rx) = watch::channel(false);
+        let rate = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(shape.rate));
+        let rate_all = rate.clone();
         let mut stopped = stop_rx.clone();
         tokio::spawn(async move {
             loop {
@@ -45,16 +49,25 @@ impl Relay {
                     },
                 };
                 let (down, stop) = (down_rx.clone(), stop_rx.clone());
+                let rate = rate_all.clone();
                 tokio::spawn(async move {
                     let Ok(server) = TcpStream::connect(target).await else { return };
                     let _ = (client.set_nodelay(true), server.set_nodelay(true));
                     let (cr, cw) = client.into_split();
                     let (sr, sw) = server.into_split();
-                    tokio::join!(pipe(cr, sw, shape, down.clone(), stop.clone()), pipe(sr, cw, shape, down, stop));
+                    tokio::join!(
+                        pipe(cr, sw, shape, rate.clone(), down.clone(), stop.clone()),
+                        pipe(sr, cw, shape, rate, down, stop)
+                    );
                 });
             }
         });
-        Relay { addr, down, stop }
+        Relay { addr, rate, down, stop }
+    }
+
+    /// The bandwidth changes (0: unlimited), for connections already open too.
+    pub fn set_rate(&self, bytes_per_s: u64) {
+        self.rate.store(bytes_per_s, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The link goes dead: nothing passes either way, nothing is closed.
@@ -78,6 +91,7 @@ async fn pipe(
     mut from: OwnedReadHalf,
     mut to: OwnedWriteHalf,
     shape: Shape,
+    rate: std::sync::Arc<std::sync::atomic::AtomicU64>,
     down: watch::Receiver<bool>,
     stop: watch::Receiver<bool>,
 ) {
@@ -121,9 +135,8 @@ async fn pipe(
             if !until(&mut down_w, false).await || to.write_all(&data).await.is_err() {
                 return;
             }
-            if shape.rate > 0 {
-                next_free = due + Duration::from_secs_f64(data.len() as f64 / shape.rate as f64);
-            }
+            let rate = rate.load(std::sync::atomic::Ordering::Relaxed);
+            next_free = if rate > 0 { due + Duration::from_secs_f64(data.len() as f64 / rate as f64) } else { due };
         }
         let _ = to.shutdown().await;
     };

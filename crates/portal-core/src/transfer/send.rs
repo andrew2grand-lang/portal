@@ -32,6 +32,13 @@ enum ReadItem {
         idx: u64,
         hash: [u8; 32],
     },
+    /// Couldn't be read when its turn came: left out (Mission 08 §1.3).
+    Skip {
+        idx: u64,
+        rel: Vec<String>,
+        size: u64,
+        reason: crate::proto::SkipReason,
+    },
     /// Still re-reading the part the receiver has (this many bytes so far).
     Checking(u64),
     Failed(Failure),
@@ -183,6 +190,11 @@ async fn pump(
                 link.send_ordered(Msg::FileEnd { tid, idx, blake3: B32(hash) }).await.map_err(lost)?;
                 progress.files_done.fetch_add(1, Ordering::Relaxed);
             }
+            ReadItem::Skip { idx, rel, size, reason } => {
+                link.send_ordered(Msg::Skip { tid, idx, path: rel, size, reason }).await.map_err(lost)?;
+                progress.add(size);
+                progress.files_done.fetch_add(1, Ordering::Relaxed);
+            }
             ReadItem::Checking(bytes) => {
                 link.send_ordered(Msg::Progress { tid, bytes }).await.map_err(lost)?;
             }
@@ -211,13 +223,35 @@ fn read_all(
         let idx = idx as u64;
         let shown = f.rel.join("/");
         // Send the file as it is now; say so if it changed since it was chosen.
+        // Gone since it was chosen: left out, and the rest go on.
         let (size, mtime) = match mtime_now(&f.src) {
             Some(now) => now,
-            None => {
+            None if idx == start.file && start.offset > 0 => {
                 let _ = tx.blocking_send(ReadItem::Failed(Failure::ReadFailed(shown)));
                 return;
             }
+            None => {
+                let skip =
+                    ReadItem::Skip { idx, rel: f.rel.clone(), size: f.size, reason: crate::proto::SkipReason::Gone };
+                if tx.blocking_send(skip).is_err() {
+                    return;
+                }
+                continue;
+            }
         };
+        // Can't be opened (no permission, locked): the same (not for the file
+        // a resume continues: the receiver holds part of it).
+        if !(idx == start.file && start.offset > 0)
+            && let Err(e) = std::fs::File::open(&f.src)
+        {
+            tracing::debug!("{shown}: {e}");
+            let skip =
+                ReadItem::Skip { idx, rel: f.rel.clone(), size: f.size, reason: crate::proto::SkipReason::Unreadable };
+            if tx.blocking_send(skip).is_err() {
+                return;
+            }
+            continue;
+        }
         let changed = size != f.size || mtime != f.mtime;
         let mut from = if idx == start.file { start.offset } else { 0 };
         let again = || {

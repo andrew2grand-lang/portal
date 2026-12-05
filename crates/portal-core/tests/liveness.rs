@@ -242,3 +242,23 @@ async fn a_computer_that_stalls_for_a_moment_does_not_drop_a_healthy_link() {
     let s = mac.core.snapshot().await.unwrap();
     assert_eq!(s.peers.iter().find(|p| p.paired).and_then(|p| p.addr.clone()), link_before);
 }
+
+/// Mission 08 §1.8: the PC's drops every 3–4 minutes on 1 Dec were the Macs
+/// dozing. An idle link allows a longer silence than a busy one, so a short
+/// doze or a busy Wi-Fi doesn't flap the status.
+#[tokio::test]
+async fn an_idle_link_survives_a_6s_doze() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let relay = Relay::start(mac.addr().parse().unwrap(), Shape::default()).await;
+    let mut pc = pc_through(&mut mac, &relay, pc_only_dials).await;
+    mac.drain_logs();
+    pc.drain_logs();
+    relay.drop_out();
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    relay.come_back();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let logs = [mac.drain_logs(), pc.drain_logs()].concat();
+    let dropped: Vec<_> = logs.iter().filter(|l| l.contains("nothing heard for")).collect();
+    assert!(dropped.is_empty(), "an idle link was dropped by a 6 s doze: {dropped:?}");
+    assert!(common::paired_online(&pc.core.snapshot().await.unwrap()));
+}

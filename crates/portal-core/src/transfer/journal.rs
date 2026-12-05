@@ -127,6 +127,10 @@ pub struct InState {
     /// when they arrive).
     #[serde(default)]
     pub keep_dates: bool,
+    /// `receive_dir` is a numbered folder made for this delivery ("Ithmo
+    /// 012 – from …"): removed again if nothing was saved in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub made_dir: bool,
 }
 
 impl InState {

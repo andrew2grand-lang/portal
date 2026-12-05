@@ -28,9 +28,14 @@ use crate::proto::{self, ErrorCode, Frame, Hello, Msg};
 
 pub type LinkId = u64;
 
-/// Nothing at all read from the peer for this long closes the link (it
-/// pings every `PING_EVERY`, so a live peer is never this quiet).
+/// Nothing at all read from the peer for this long closes a busy link (a
+/// transfer offered, being set up or moving): it pings every `PING_EVERY`, so
+/// a live peer is never this quiet.
 pub const SILENCE: Duration = Duration::from_millis(2500);
+/// The same for an idle link (Mission 08 §1.8): a computer dozing for a few
+/// seconds, or a busy Wi-Fi, mustn't flap the status. A new connection from
+/// the other side replaces a link this quiet at once.
+pub const IDLE_SILENCE: Duration = Duration::from_secs(20);
 /// Each side pings this often.
 pub const PING_EVERY: Duration = Duration::from_secs(1);
 /// How often the watchdog looks.
@@ -116,6 +121,11 @@ struct Inner {
     delivering: AtomicBool,
     /// The watchdog closed the link: nothing heard for `SILENCE`.
     silent: AtomicBool,
+    /// How long it was quiet when the watchdog closed it (ms), for the log.
+    silent_for: AtomicU64,
+    /// A transfer is offered, set up or moving on it: the strict `SILENCE`
+    /// applies; otherwise `IDLE_SILENCE`.
+    busy: AtomicBool,
 }
 
 impl std::fmt::Debug for Link {
@@ -178,6 +188,11 @@ impl Link {
     pub fn close(&self) {
         let _ = self.inner.ctrl.try_send(Msg::Bye);
         self.inner.closed.send_replace(true);
+    }
+
+    /// Something is offered, set up or moving on this link (strict liveness).
+    pub fn set_busy(&self, busy: bool) {
+        self.inner.busy.store(busy, Ordering::Relaxed);
     }
 
     pub fn is_closed(&self) -> bool {
@@ -298,6 +313,8 @@ pub async fn handshake(
         heard: AtomicU64::new(now_us()),
         delivering: AtomicBool::new(false),
         silent: AtomicBool::new(false),
+        busy: AtomicBool::new(false),
+        silent_for: AtomicU64::new(0),
     });
 
     tokio::spawn(write_loop(wr, ctrl_rx, ordered_rx, closed_rx.clone(), inner.clone()));
@@ -356,7 +373,9 @@ async fn keep_alive(inner: Arc<Inner>, mut closed: watch::Receiver<bool>) {
             continue;
         }
         let since = inner.heard.load(Ordering::Relaxed).max(awake_since);
-        if now_us().saturating_sub(since) >= SILENCE.as_micros() as u64 {
+        let limit = if inner.busy.load(Ordering::Relaxed) { SILENCE } else { IDLE_SILENCE };
+        if now_us().saturating_sub(since) >= limit.as_micros() as u64 {
+            inner.silent_for.store(limit.as_millis() as u64, Ordering::Relaxed);
             inner.silent.store(true, Ordering::Relaxed);
             inner.closed.send_replace(true);
             return;
@@ -424,7 +443,7 @@ async fn read_loop(
     let reason = loop {
         let frame = tokio::select! {
             _ = closed.wait_for(|c| *c) => break if inner.silent.load(Ordering::Relaxed) {
-                format!("nothing heard for {:.1} s", SILENCE.as_secs_f32())
+                format!("nothing heard for {:.1} s", inner.silent_for.load(Ordering::Relaxed) as f32 / 1000.0)
             } else {
                 "closed here".to_owned()
             },

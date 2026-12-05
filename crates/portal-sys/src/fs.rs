@@ -13,6 +13,70 @@ pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     imp::rename_noreplace(from, to)
 }
 
+/// Every extended attribute of `path` (name, value), not following a link
+/// (Mission 08 §1.5: bundles keep them). Empty if there are none or they
+/// can't be read.
+#[cfg(target_vendor = "apple")]
+pub fn xattrs(path: &Path) -> Vec<(String, Vec<u8>)> {
+    use std::ffi::{CStr, CString};
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = CString::new(path.as_os_str().as_bytes()) else { return Vec::new() };
+    // SAFETY: `c` is NUL-terminated; each buffer is sized by the call before it.
+    unsafe {
+        let len = libc::listxattr(c.as_ptr(), std::ptr::null_mut(), 0, libc::XATTR_NOFOLLOW);
+        if len <= 0 {
+            return Vec::new();
+        }
+        let mut names = vec![0u8; len as usize];
+        let len = libc::listxattr(c.as_ptr(), names.as_mut_ptr().cast(), names.len(), libc::XATTR_NOFOLLOW);
+        if len <= 0 {
+            return Vec::new();
+        }
+        names.truncate(len as usize);
+        let mut out = Vec::new();
+        for name in names.split(|b| *b == 0).filter(|n| !n.is_empty()) {
+            let Ok(cname) = CString::new(name) else { continue };
+            let size = libc::getxattr(c.as_ptr(), cname.as_ptr(), std::ptr::null_mut(), 0, 0, libc::XATTR_NOFOLLOW);
+            if size < 0 {
+                continue;
+            }
+            let mut value = vec![0u8; size as usize];
+            let got = libc::getxattr(
+                c.as_ptr(),
+                cname.as_ptr(),
+                value.as_mut_ptr().cast(),
+                value.len(),
+                0,
+                libc::XATTR_NOFOLLOW,
+            );
+            if got < 0 {
+                continue;
+            }
+            value.truncate(got as usize);
+            out.push((CStr::from_ptr(cname.as_ptr()).to_string_lossy().into_owned(), value));
+        }
+        out
+    }
+}
+
+/// Hands a file's data to the drive (Mission 08 §1.6). On macOS a plain
+/// `fsync`: std's `sync_data` is `F_FULLFSYNC` there, which empties the
+/// drive's whole cache and takes milliseconds to seconds, once per file. The
+/// caller follows a batch of these with one full flush (any `F_FULLFSYNC`
+/// covers everything written before it), so the batch is just as safe.
+/// Elsewhere it is `sync_data`.
+pub fn flush_data(file: &std::fs::File) -> io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: the descriptor belongs to `file`, open for the whole call.
+        let rc = unsafe { libc::fsync(file.as_raw_fd()) };
+        if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    file.sync_data()
+}
+
 /// Writes `bytes` to `path` through a temporary file in the same folder, then
 /// renames it over `path` (replacing it on purpose). On Unix the file is
 /// created with mode 0600 before any byte is written.

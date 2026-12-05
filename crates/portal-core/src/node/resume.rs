@@ -655,6 +655,21 @@ impl Node {
                     link.try_send(again);
                 }
             }
+            // Sender that never heard the accept (the link dropped as it came,
+            // Mission 08 §1.3, 12:52): the receiver's resume is that accept.
+            (Some((Direction::Out, TransferPhase::Offered, _)), Some((start, have))) => {
+                let Some(t) = find(&self.transfers, tid) else { return };
+                let Some(planned) = t.planned.clone() else { return };
+                self.save_out(t, &planned);
+                let name = link.info().hello.name.clone();
+                self.say(
+                    "accept",
+                    format!("{name} had accepted; sending"),
+                    Some("its answer was lost with the connection".into()),
+                    None,
+                );
+                self.continue_sending(tid, link, start, have);
+            }
             (Some(_), _) => {}
             // Not (or no longer) here: say how it ended.
             (None, _) => self.tell_ending(link, tid, from.is_none()),
@@ -856,7 +871,13 @@ impl Node {
     /// says they are, else where they'd be now).
     pub(super) fn drop_partial(&self, tid: TransferId) {
         let staging = match self.journal.load(tid) {
-            Some(Saved::In(state)) => state.staging,
+            Some(Saved::In(state)) => {
+                // A numbered folder made for this delivery, still empty (§1.3).
+                if state.made_dir {
+                    let _ = std::fs::remove_dir(&state.receive_dir);
+                }
+                state.staging
+            }
             _ => self.store.settings().receive_dir.join(INCOMING_DIR).join(format!("{tid:016x}")),
         };
         recv::cleanup(&staging);

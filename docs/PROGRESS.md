@@ -33,7 +33,8 @@ documentation (clipboard formats, taskbar overlay icons, `FlashWindowEx`), and t
 | # | Step (spec §12) | Status | Time |
 |---|---|---|---|
 | 1 | Plan, evidence in its ignored folder | done (`docs/PLAN-08.md`; `docs/evidence-08/` in `.gitignore`) | 14:45–15:05 (20 min) |
-| 2 | Privacy: §1.1, §1.2, §1.9 wording and Shelf lock | done: decisions 419–424; causes below; 7 tests failed first, then pass (**loopback between processes**: two cores, in-memory clipboards); the any-item marker test on the **real pasteboard, this Mac only**; `docs/research/mac-password-pasteboard.md`. A build-cache wipe outside this session (27 GB of `target/` vanished mid-build at 15:04) cost a rebuild | 15:05–16:05 (60 min) |
+| 2 | Privacy: §1.1, §1.2, §1.9 wording and Shelf lock | done: decisions 419–424; causes below; 7 tests failed first, then pass (**loopback between processes**: two cores, in-memory clipboards); the any-item marker test on the **real pasteboard, this Mac only**; `docs/research/mac-password-pasteboard.md`. A build-cache wipe outside this session (27 GB of `target/` vanished mid-build at 15:04) cost a rebuild | 14:58–15:28 (30 min) |
+| 3a | Engine: §1.3, §1.8, §1.7, §1.6, §1.4, speed logging | done: decisions 425–432; 4 of the 6 new §1.3 tests and the idle-doze test failed first; §1.7 and §1.4 measured (no Ithmo-side cause; numbers in 430 and 432). All **loopback between processes**, this Mac | 15:28–16:25 (57 min) |
 
 ## Causes found (Mission 08)
 
@@ -52,6 +53,20 @@ Air's clipboard itself went back to the previous copy as a new change ~0.5 s aft
 it on its next 500 ms tick and synced it. The quiet 14:00–14:16 stretch fits: the previous copy then was one Ithmo
 had written, and it came back still carrying Ithmo's marker. Fixed in `on_clip_read` (decision 421). Test:
 `after_a_private_copy_the_previous_copy_is_not_sent_again`.
+
+**§1.3 the .ics loop (12:52).** Three findings. (1) The loop: `node/resume.rs` `on_resume_msg` matched the
+sender's state `(Out, Offered)` + the receiver's `ResumeFrom` only by its catch-all `(Some(_), _) => {}`, so the
+school Mac's "Resuming at 0 bytes… continue from file 1 of 1" (12:52:09, again 12:53:09) went unanswered until
+12:54:03. Test `a_reconnect_where_the_sender_has_only_an_offer_finishes` failed, then passes. (2) The empty
+"Ithmo 001" folder: `numbered_folder` (`node/xfer.rs`) makes it at accept and nothing removed it; the next delivery
+(12:54:35) went to 002. (3) The 2.5 s: `accept_offer` did its disk work on the node's task, but a test shows a
+blocked node task doesn't silence a link, so the whole school Mac process stalled; App Nap is the likeliest
+reason (decision 427). Proven: the code path; not proven: App Nap itself.
+
+**§1.4, §1.6, §1.7:** see decisions 430–432 for what was measured and where the cause was and wasn't.
+
+**§1.8:** the 2.5 s silence limit applied to idle links too (`net/link.rs` `keep_alive`), so every doze over 2.5 s
+dropped the link. Test `an_idle_link_survives_a_6s_doze` failed ("nothing heard for 2.5 s" on both), then passes.
 
 # Mission 07: Ithmo, ready
 

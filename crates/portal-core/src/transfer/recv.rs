@@ -188,6 +188,8 @@ async fn receive(
     // The partial file a resumed transfer continues, with its hash so far.
     let mut resumed: Option<(Partial, Option<blake3::Hasher>)> = state.partial.clone().map(|p| (p, hasher));
     let mut next_idx = state.done;
+    // Left out by the sender while sending (Mission 08 §1.3).
+    let mut late: Vec<crate::proto::SkipNote> = Vec::new();
     let mut files = state.done;
     let mut bytes = state.bytes_done;
     let mut last_report = Instant::now();
@@ -348,6 +350,15 @@ async fn receive(
                             let _ = wtx.send(checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes)).await;
                         }
                     }
+                    Inbound::Msg(Msg::Skip { idx, path, size, reason, .. }) => {
+                        if current.is_some() || idx != next_idx {
+                            return fail(&link, protocol("skip out of order"));
+                        }
+                        next_idx += 1;
+                        // Counted as moved, so the bar still ends at 100 %.
+                        progress.add(size);
+                        late.push(crate::proto::SkipNote { path, reason });
+                    }
                     Inbound::Msg(Msg::Done { .. }) => {
                         if current.is_some() || next_idx != offer.file_count {
                             return fail(&link, protocol("transfer ended early"));
@@ -383,7 +394,7 @@ async fn receive(
                             files,
                             bytes,
                             renamed: namer.renames.len() as u64,
-                            skipped: offer.skipped.len() as u64,
+                            skipped: (offer.skipped.len() + late.len()) as u64,
                             long_paths,
                             saved_in: Some(receive_dir.display().to_string()),
                             renames: namer
@@ -392,6 +403,7 @@ async fn receive(
                                 .take(LISTED)
                                 .map(|r| RenameNote { from: r.from.clone(), to: r.to.clone(), reason: r.reason.clone() })
                                 .collect(),
+                            skips: late.iter().take(LISTED).cloned().collect(),
                         };
                         link.try_send(Msg::Complete { tid, summary: summary.clone() });
                         return Ok(Received { summary, saved_in: receive_dir.clone(), saved, renames: namer.renames, numbered, long });
@@ -510,8 +522,17 @@ fn writer(
                 Ok(Some(WriteEvent::Closed))
             }
             WriteCmd::Checkpoint(mut state) => {
-                unsynced
-                    .retain(|p| std::fs::OpenOptions::new().write(true).open(p).and_then(|f| f.sync_data()).is_err());
+                // Each small file handed to the drive, then one full flush
+                // for them all: the saved state's own (`write_atomic` syncs
+                // fully), written after them (Mission 08 §1.6: a full flush
+                // per file stalled Excel.app's 37,821 files for seconds).
+                unsynced.retain(|p| {
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(p)
+                        .and_then(|f| portal_sys::fs::flush_data(&f))
+                        .is_err()
+                });
                 if !unsynced.is_empty() {
                     tracing::warn!("couldn't flush received files to disk; keeping the previous checkpoint");
                     return Ok(None);

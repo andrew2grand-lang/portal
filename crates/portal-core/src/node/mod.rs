@@ -101,6 +101,10 @@ pub struct Config {
     /// dials stored addresses (like a firewall that lets only the other
     /// side's connections through).
     pub fault_blind: bool,
+    /// Fault injection for tests: setting up to receive (the folder, the
+    /// staging area, the first saved state) takes this long, like a slow
+    /// disk flush (Mission 08 §1.3).
+    pub fault_setup_delay: Option<Duration>,
     /// A pairing that isn't finished in this time is abandoned (tests shorten it).
     pub pair_timeout: Duration,
     /// Pairing requests allowed per device key and per address in 10 minutes
@@ -133,6 +137,7 @@ impl Config {
             clipboard: Arc::new(crate::clip::SystemClipboard),
             fault_listen_after: None,
             fault_blind: false,
+            fault_setup_delay: None,
             pair_timeout: crate::pairing::TIMEOUT,
             pair_asks: crate::pairing::MAX_ATTEMPTS,
         }
@@ -579,6 +584,13 @@ enum Internal {
         written: Result<u64, String>,
     },
     ClipCopied(Option<u64>),
+    /// The receiver's folder and first saved state (Mission 08 §1.3).
+    SetUp {
+        tid: crate::proto::TransferId,
+        state: Box<crate::transfer::journal::InState>,
+        made: Result<(), String>,
+        saved: Option<String>,
+    },
     ShelfAdd {
         name: String,
         text: String,
@@ -875,6 +887,7 @@ impl Node {
             }
             if self.dirty {
                 self.dirty = false;
+                self.mark_busy_links();
                 let snapshot = self.snapshot();
                 let _ = self.events.send(Event::Snapshot(Box::new(snapshot)));
             }
@@ -1057,6 +1070,18 @@ impl Node {
 
     fn link_kind(&self, remote: &SocketAddr, local_ip: Option<IpAddr>, if_hint: Option<u32>) -> LinkKind {
         paths::classify(&self.ifaces, remote, local_ip, if_hint)
+    }
+
+    /// Strict liveness on links with a transfer offered, set up or moving;
+    /// the longer idle silence on the rest (Mission 08 §1.8).
+    fn mark_busy_links(&self) {
+        for link in self.links.values() {
+            // Anything under way with that computer, paused included (Mission
+            // 07: liveness keeps running while paused).
+            let peer = &link.info().hello.id;
+            let busy = self.transfers.iter().any(|t| &t.peer == peer && t.active());
+            link.set_busy(busy);
+        }
     }
 
     /// Unpaired connections exist only to pair; close them when idle.
@@ -1423,6 +1448,7 @@ impl Node {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
             Internal::ClipCopied(count) => self.on_clip_copied(count),
+            Internal::SetUp { tid, state, made, saved } => self.on_set_up(tid, *state, made, saved),
             Internal::ShelfAdd { name, text, private, reply } => {
                 let _ = reply.send(self.shelf_add(name, text, private).map(|_| String::new()));
             }
@@ -1568,12 +1594,18 @@ impl Node {
                 if replacement.is_none() && self.link_for(&peer_id).is_none() && self.wants_link(&peer_id) {
                     self.reach.start(&peer_id, Instant::now());
                 }
-                self.say(
-                    "link",
-                    format!("The connection to {} closed", link.info().hello.name),
-                    Some(reason.to_string()),
-                    Some(Tone::Dim),
-                );
+                // A duplicate (both dialled at once) or a replaced path: the
+                // other link carries on, so it's only in the technical log (§1.8).
+                if replacement.is_some() {
+                    self.tech("link", format!("A second connection to {} closed ({reason})", link.info().hello.name));
+                } else {
+                    self.say(
+                        "link",
+                        format!("The connection to {} closed", link.info().hello.name),
+                        Some(reason.to_string()),
+                        Some(Tone::Dim),
+                    );
+                }
             }
         }
     }

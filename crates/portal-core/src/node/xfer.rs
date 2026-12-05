@@ -25,6 +25,8 @@ use crate::util::random_bytes;
 /// Nothing moved for this long: the window says it's waiting (the estimator
 /// hides the speed at the same moment, `estimate::STOPPED`).
 const STALLED_AFTER: Duration = crate::transfer::estimate::STOPPED;
+/// A speed line per transfer this often while it moves (Mission 08 §1.4).
+const SPEED_LINE_EVERY: Duration = Duration::from_secs(10);
 
 pub(super) struct Transfer {
     pub tid: TransferId,
@@ -101,6 +103,14 @@ pub(super) struct Transfer {
     /// Receiver, resumed on this link: it starts again when the sender asks
     /// (the question comes after everything the old run sent), not before
     pub wait_ask: Option<crate::net::link::LinkId>,
+    /// Receiver: accepted, and making its folder and first saved state off
+    /// the node's task (Mission 08 §1.3); still `Offered` until that's done,
+    /// shown as receiving.
+    pub setting_up: bool,
+    /// The last per-transfer speed line (Mission 08 §1.4): when, at what bytes.
+    pub speed_mark: Option<(Instant, u64)>,
+    /// When the first byte moved (for the final speed line's phases).
+    pub first_byte: Option<Instant>,
 }
 
 impl Transfer {
@@ -149,6 +159,9 @@ impl Transfer {
             manual_mine: false,
             tell_pause: false,
             wait_ask: None,
+            setting_up: false,
+            speed_mark: None,
+            first_byte: None,
         }
     }
 
@@ -215,7 +228,8 @@ impl Transfer {
             direction: self.dir,
             peer_id: self.peer.clone(),
             peer_name: self.peer_name.clone(),
-            phase: self.phase,
+            // Accepted and setting up: receiving, at nothing yet.
+            phase: if self.setting_up { TransferPhase::Running } else { self.phase },
             block: self.block,
             items: offer
                 .map(|o| {
@@ -638,8 +652,8 @@ impl Node {
     }
 
     pub(super) fn cmd_accept(&mut self, tid: TransferId, always: bool) {
-        let Some(t) =
-            find(&self.transfers, tid).filter(|t| t.dir == Direction::In && t.phase == TransferPhase::Offered)
+        let Some(t) = find(&self.transfers, tid)
+            .filter(|t| t.dir == Direction::In && t.phase == TransferPhase::Offered && !t.setting_up)
         else {
             return;
         };
@@ -650,42 +664,41 @@ impl Node {
         self.accept_offer(tid, false);
     }
 
+    /// Accepted: the folder, the staging area and the first saved state are
+    /// made off the node's task (a numbered folder lists the folder; the
+    /// saved state is flushed to disk, which can take seconds on a busy
+    /// Mac), then the receive starts and the sender is told (Mission 08 §1.3).
     fn accept_offer(&mut self, tid: TransferId, auto: bool) {
-        let receive_dir = self.receive_dir_reserving(find(&self.transfers, tid).map(|t| t.peer.clone()), true);
+        let peer = find(&self.transfers, tid).map(|t| t.peer.clone());
+        let numbered = self.store.settings().receive_mode.unwrap_or_default() == crate::store::ReceiveMode::Numbered;
+        let base = self.store.settings().receive_dir.clone();
+        let fixed = self.receive_dir_for(peer.clone());
+        let from = peer.and_then(|p| self.store.peer(&p).map(|t| t.name.clone())).unwrap_or_default();
         let keep_dates = self.store.settings().keep_dates;
         let link = find(&self.transfers, tid).and_then(|t| t.link).and_then(|id| self.links.get(&id).cloned());
         let kind = link.as_ref().map(|l| self.link_kind(&l.info().remote, Some(l.info().local.ip()), None));
         let target = self.name_rules();
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
-        let Some(link) = link.filter(|l| !l.is_closed()) else {
+        if link.as_ref().is_none_or(|l| l.is_closed()) {
             t.phase = TransferPhase::Failed;
             t.failure = Some(format!("Lost the connection to {}. Nothing was saved.", t.peer_name));
             self.dirty = true;
             return;
-        };
+        }
         // Unfinished files wait in the one folder's hidden staging area,
         // wherever they're saved in the end (one place to tidy up).
-        let staging = self.store.settings().receive_dir.join(INCOMING_DIR).join(format!("{:016x}", t.tid));
-        if let Err(e) = std::fs::create_dir_all(&staging).and_then(|()| std::fs::create_dir_all(&receive_dir)) {
-            link.try_send(Msg::Decline { tid: t.tid, reason: DeclineReason::Other });
-            t.phase = TransferPhase::Failed;
-            t.failure = Some(format!("{} couldn’t write to {}: {e}", crate::consts::APP_NAME, receive_dir.display()));
-            self.dirty = true;
-            return;
-        }
-        if let Some(area) = staging.parent() {
-            portal_sys::fs::hide(area);
-        }
-        t.save_to = Some(receive_dir.clone());
+        let staging = base.join(INCOMING_DIR).join(format!("{:016x}", t.tid));
+        t.save_to = Some(fixed.clone());
         t.auto_accepted = auto;
         t.link_kind = kind;
+        t.setting_up = true;
         let state = InState {
             tid: t.tid,
             peer: t.peer.clone(),
             peer_name: t.peer_name.clone(),
             offer: t.offer.clone().expect("offer"),
             auto_accepted: auto,
-            receive_dir,
+            receive_dir: fixed.clone(),
             staging,
             target,
             namer: crate::fsafe::Namer::new(target),
@@ -698,14 +711,98 @@ impl Node {
             stopped: None,
             pause_rev: 0,
             keep_dates,
+            made_dir: false,
         };
-        // Saved before anything arrives, so even a crash in the first second resumes.
-        if let Err(e) = self.journal.save(&Saved::In(Box::new(state.clone()))) {
-            self.say("pause", SAVE_FAILED, Some(e.to_string()), Some(Tone::Warn));
+        let (journal, delay, internal) = (self.journal.path(tid), self.cfg.fault_setup_delay, self.internal_tx.clone());
+        tokio::task::spawn_blocking(move || {
+            if let Some(d) = delay {
+                std::thread::sleep(d);
+            }
+            let mut state = state;
+            if numbered && let Some(dir) = numbered_folder(&base, &from) {
+                state.receive_dir = dir;
+                state.made_dir = true;
+            }
+            let made = std::fs::create_dir_all(&state.staging)
+                .and_then(|()| std::fs::create_dir_all(&state.receive_dir))
+                .map_err(|e| e.to_string());
+            if made.is_ok()
+                && let Some(area) = state.staging.parent()
+            {
+                portal_sys::fs::hide(area);
+            }
+            // Saved before anything arrives, so even a crash in the first second resumes.
+            let saved = match &made {
+                Ok(()) => crate::transfer::journal::write_atomic(&journal, &Saved::In(Box::new(state.clone())))
+                    .err()
+                    .map(|e| e.to_string()),
+                Err(_) => None,
+            };
+            let _ = internal.blocking_send(super::Internal::SetUp { tid, state: Box::new(state), made, saved });
+        });
+        self.dirty = true;
+    }
+
+    /// The folder and first saved state are ready (or couldn't be made).
+    pub(super) fn on_set_up(
+        &mut self,
+        tid: TransferId,
+        state: InState,
+        made: Result<(), String>,
+        saved: Option<String>,
+    ) {
+        let still = find(&self.transfers, tid)
+            .filter(|t| t.dir == Direction::In && t.phase == TransferPhase::Offered && t.setting_up)
+            .map(|t| t.link);
+        let Some(link_id) = still else {
+            // Cancelled (here or there) or gone meanwhile: what was made goes.
+            recv::cleanup(&state.staging);
+            if state.made_dir {
+                let _ = std::fs::remove_dir(&state.receive_dir);
+            }
+            if let Some(ending) = self.journal.ending(tid) {
+                self.journal.end(tid, &state.peer, ending);
+            } else if matches!(self.journal.load(tid), Some(Saved::In(_))) {
+                self.journal.remove(tid);
+            }
+            return;
+        };
+        let link = link_id.and_then(|id| self.links.get(&id).cloned());
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        t.setting_up = false;
+        if let Err(e) = made {
+            if let Some(l) = &link {
+                l.try_send(Msg::Decline { tid, reason: DeclineReason::Other });
+            }
+            t.phase = TransferPhase::Failed;
+            t.failure =
+                Some(format!("{} couldn’t write to {}: {e}", crate::consts::APP_NAME, state.receive_dir.display()));
+            if state.made_dir {
+                let _ = std::fs::remove_dir(&state.receive_dir);
+            }
+            self.dirty = true;
+            return;
         }
-        self.spawn_recv(tid, &link, state, None);
-        link.try_send(Msg::Accept { tid });
-        self.tech("stream", "receiving, 1 MiB chunks, BLAKE3 per file");
+        t.save_to = Some(state.receive_dir.clone());
+        if let Some(e) = saved {
+            self.say("pause", SAVE_FAILED, Some(e), Some(Tone::Warn));
+        }
+        match link.filter(|l| !l.is_closed()) {
+            Some(link) => {
+                self.spawn_recv(tid, &link, state, None);
+                link.try_send(Msg::Accept { tid });
+                self.tech("stream", "receiving, 1 MiB chunks, BLAKE3 per file");
+            }
+            // The link went while it was being set up: paused, like any
+            // transfer that loses its link; it continues when the sender is
+            // back (its offer takes our resume as the accept it missed).
+            None => {
+                if let Some(t) = find_mut(&mut self.transfers, tid) {
+                    t.run();
+                }
+                self.pause(tid);
+            }
+        }
         self.dirty = true;
     }
 
@@ -737,6 +834,21 @@ impl Node {
                 if let Some(c) = &t.cancel {
                     c.send_replace(true);
                 }
+            }
+            // Accepted and still setting up: a cancel, which the sender hears at once.
+            TransferPhase::Offered if t.dir == Direction::In && t.setting_up => {
+                let (peer, name) = (t.peer.clone(), t.peer_name.clone());
+                let text = self.cancelled_text(Direction::In, &name);
+                let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+                t.cancelled_here = true;
+                t.setting_up = false;
+                t.phase = TransferPhase::Cancelled;
+                t.failure = Some(text);
+                if let Some(link) = self.link_for(&peer) {
+                    link.try_send(Msg::Cancel { tid, reason: CancelReason::User });
+                }
+                self.journal.end(tid, &peer, Ending::Cancelled);
+                self.say("cancel", "Cancelled; nothing was kept", None, None);
             }
             TransferPhase::Offered if t.dir == Direction::In => return self.cmd_decline(tid),
             TransferPhase::Offered => {
@@ -831,10 +943,36 @@ impl Node {
                 }
                 self.dirty = true;
             }
+            // Accepted there, then cancelled while it was setting up (§1.3, §2.3).
+            Msg::Cancel { tid, .. } if tid == t.tid && t.dir == Direction::Out && t.phase == TransferPhase::Offered => {
+                let name = t.peer_name.clone();
+                let gone = Failure::CancelledThere { code: None, msg: String::new() };
+                let text = self.failure_text(&gone, Direction::Out, &name, 0);
+                let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+                t.phase = TransferPhase::Cancelled;
+                t.failure = Some(text);
+                t.planned = None;
+                self.say("cancel", format!("{name} cancelled the transfer"), None, None);
+                self.dirty = true;
+            }
             Msg::Cancel { tid, .. } if tid == t.tid && t.dir == Direction::In && t.phase == TransferPhase::Offered => {
                 let name = t.peer_name.clone();
-                self.say("cancel", format!("{name} withdrew the offer"), None, None);
-                self.remove_transfer(tid);
+                if t.setting_up {
+                    // Accepted here, still setting up: cancelled there (the
+                    // set-up tidies what it made when it finishes).
+                    let peer = t.peer.clone();
+                    let gone = Failure::CancelledThere { code: None, msg: String::new() };
+                    let text = self.failure_text(&gone, Direction::In, &name, 0);
+                    let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+                    t.setting_up = false;
+                    t.phase = TransferPhase::Cancelled;
+                    t.failure = Some(text);
+                    self.journal.end(tid, &peer, Ending::Cancelled);
+                    self.say("cancel", format!("{name} cancelled the transfer"), None, None);
+                } else {
+                    self.say("cancel", format!("{name} withdrew the offer"), None, None);
+                    self.remove_transfer(tid);
+                }
                 self.dirty = true;
             }
             _ => {}
@@ -881,6 +1019,21 @@ impl Node {
         let percent = t.percent();
         match outcome {
             Ok(summary) => {
+                // Left out while sending (Mission 08 §1.3): said by name.
+                let here = self.this_computer();
+                for n in &summary.skips {
+                    let why = match n.reason {
+                        crate::proto::SkipReason::Gone => "it was moved or deleted",
+                        _ => "it couldn’t be opened",
+                    };
+                    self.say(
+                        "skip",
+                        format!("Couldn’t read {} on {here}, so it was left out", n.path.join("/")),
+                        Some(why.into()),
+                        Some(Tone::Warn),
+                    );
+                }
+                let Some(t) = find_mut(&mut self.transfers, tid) else { return };
                 self.journal.remove(tid);
                 let skipped = t.offer.as_ref().map(|o| o.skipped.len() as u64).unwrap_or(0);
                 let mut notes = t.notes.clone();
@@ -896,8 +1049,16 @@ impl Node {
                 if summary.renamed > 0 {
                     notes.push(format!("{} on {}.", renamed_words(summary.renamed), os_word(peer_os)));
                 }
+                let all_skips: Vec<crate::proto::SkipNote> = t
+                    .offer
+                    .as_ref()
+                    .map(|o| o.skipped.clone())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .chain(summary.skips.iter().cloned())
+                    .collect();
                 if skipped > 0 {
-                    let words = t.offer.as_ref().map(|o| skip_words(&o.skipped)).unwrap_or_default();
+                    let words = skip_words(&all_skips);
                     notes.push(format!("{} left out: {words}.", plural(skipped, "item", "items")));
                 }
                 let kept = t.kept.unwrap_or(0);
@@ -912,7 +1073,7 @@ impl Node {
                     skipped,
                     long_paths: summary.long_paths,
                     kept_bytes: kept,
-                    skipped_items: t.offer.as_ref().map(|o| skipped_items(&o.skipped)).unwrap_or_default(),
+                    skipped_items: skipped_items(&all_skips),
                     renamed_items: renamed_list,
                     notes,
                     first_arrival: false,
@@ -961,9 +1122,43 @@ impl Node {
         self.peer_back(&peer_id);
     }
 
-    /// "middle 80 %: 112.4 MB/s" in Details, for transfers long enough to measure.
+    /// "middle 80 %: 112.4 MB/s" in Details, for transfers long enough to
+    /// measure; and for every transfer one technical line (§1.4, §3): how
+    /// long each phase took, and over which connection and interface.
     fn log_middle_speed(&self, tid: TransferId) {
         let Some(t) = find(&self.transfers, tid).filter(|t| t.phase == TransferPhase::Done) else { return };
+        let ms = |d: Duration| format!("{} ms", d.as_millis());
+        let (to_first, moving) = match t.first_byte {
+            Some(f) => (ms(f.saturating_duration_since(t.started)), ms(f.elapsed())),
+            None => ("none".into(), "none".into()),
+        };
+        let via = t.link.and_then(|id| self.links.get(&id)).map_or("unknown".to_owned(), |l| {
+            let kind = match t.link_kind {
+                Some(LinkKind::Cable) => "a direct cable",
+                Some(LinkKind::Ethernet) => "Ethernet",
+                Some(LinkKind::Wifi) => "Wi-Fi",
+                _ => "the network",
+            };
+            let ip = l.info().local.ip();
+            let iface = self
+                .ifaces
+                .iter()
+                .find(|i| match ip {
+                    std::net::IpAddr::V4(v4) => i.v4.iter().any(|(a, _)| *a == v4),
+                    std::net::IpAddr::V6(v6) => i.v6.contains(&v6),
+                })
+                .map_or("?".to_owned(), |i| i.name.clone());
+            format!("{kind} ({iface}, {})", if ip.is_ipv6() { "IPv6" } else { "IPv4" })
+        });
+        self.tech(
+            "speed",
+            format!(
+                "done with {}: {} in {:.2} s; first byte {to_first} after it started, then {moving} until done; over {via}",
+                t.peer_name,
+                size(t.total()),
+                t.started.elapsed().as_secs_f64(),
+            ),
+        );
         let (Some(a), Some(b)) = t.marks else { return };
         let total = t.offer.as_ref().map(|o| o.total_bytes).unwrap_or(0);
         let secs = b.duration_since(a).as_secs_f64();
@@ -991,6 +1186,14 @@ impl Node {
         if matches!(outcome, Err(Failure::Lost)) && !t.cancelled_here {
             return self.pause(tid);
         }
+        // Ended without saving anything: a numbered folder made for it goes too (§1.3).
+        if outcome.is_err()
+            && let Some(Saved::In(state)) = self.journal.load(tid)
+            && state.made_dir
+        {
+            let _ = std::fs::remove_dir(&state.receive_dir);
+        }
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         let name = t.peer_name.clone();
         let peer_id = t.peer.clone();
         t.elapsed = Some(t.started.elapsed().saturating_sub(t.paused_for));
@@ -1036,7 +1239,8 @@ impl Node {
                 let receive_dir = r.saved_in.display().to_string();
                 let renames = r.renames.clone();
                 let first_arrival = !self.store.settings().received_before;
-                let skipped_list = t.offer.as_ref().map(|o| o.skipped.clone()).unwrap_or_default();
+                let mut skipped_list = t.offer.as_ref().map(|o| o.skipped.clone()).unwrap_or_default();
+                skipped_list.extend(s.skips.iter().cloned());
                 t.result = Some(ResultView {
                     saved_to: Some(receive_dir.clone()),
                     reveal: r.saved.first().map(|p| p.display().to_string()),
@@ -1317,7 +1521,14 @@ impl Node {
         }
         let total = t.total();
         // At 100 % the receiver may still be verifying and saving: not a stall.
-        let stalled = bytes < total && now.duration_since(t.moved.0) >= STALLED_AFTER;
+        // A pause in the bytes while the other computer still answers (a disk
+        // catching up, thousands of small files) isn't one either: "waiting"
+        // only when the link itself has gone quiet (Mission 08 §1.6).
+        let quiet = match t.link.and_then(|id| self.links.get(&id)) {
+            Some(l) => !l.heard_since(now - STALLED_AFTER),
+            None => true,
+        };
+        let stalled = bytes < total && quiet && now.duration_since(t.moved.0) >= STALLED_AFTER;
         let mut said = None;
         if stalled != t.stalled {
             t.stalled = stalled;
@@ -1328,6 +1539,21 @@ impl Node {
             } else {
                 format!("Moving again with {name}")
             });
+        }
+        // One short line per transfer every 10 s while it moves (§1.4): what
+        // each receiver really got, for the next test round.
+        if bytes > 0 && t.first_byte.is_none() {
+            t.first_byte = Some(now);
+        }
+        let mut speed_line = None;
+        match t.speed_mark {
+            None if bytes > 0 => t.speed_mark = Some((now, bytes)),
+            Some((at, b)) if now.duration_since(at) >= SPEED_LINE_EVERY => {
+                let rate = bytes.saturating_sub(b) as f64 / now.duration_since(at).as_secs_f64() / 1e6;
+                speed_line = Some(format!("{}: {rate:.1} MB/s over the last 10 s, at {} %", t.peer_name, t.percent()));
+                t.speed_mark = Some((now, bytes));
+            }
+            _ => {}
         }
         if total > 0 && t.marks.0.is_none() && bytes * 10 >= total {
             t.marks.0 = Some(now);
@@ -1340,6 +1566,9 @@ impl Node {
         let file = t.progress.current();
         if let Some(text) = said {
             self.say("net", text, None, None);
+        }
+        if let Some(line) = speed_line {
+            self.tech("speed", line);
         }
         let Some(shown) = shown else { return };
         let view = ProgressView {
@@ -1424,6 +1653,7 @@ fn skipped_items(notes: &[crate::proto::SkipNote]) -> Vec<ListedItem> {
         Junk => "a system file the other computer makes for itself",
         Unreadable => "couldn’t be read on the sending computer",
         Special => "not a regular file",
+        Gone => "was moved or deleted before its turn",
     };
     notes.iter().take(LISTED).map(|n| ListedItem { path: n.path.join("/"), why: why(n.reason).into() }).collect()
 }
@@ -1459,6 +1689,7 @@ fn skip_reason(r: crate::proto::SkipReason) -> &'static str {
         Junk => "system file, skipped",
         Unreadable => "couldn’t be read, skipped",
         Special => "not a regular file, skipped",
+        Gone => "moved or deleted before its turn, skipped",
     }
 }
 
@@ -1471,6 +1702,7 @@ fn skip_words(notes: &[crate::proto::SkipNote]) -> String {
         (count(Junk), "system file", "system files"),
         (count(Unreadable), "unreadable item", "unreadable items"),
         (count(Special), "special file", "special files"),
+        (count(Gone), "file moved or deleted", "files moved or deleted"),
     ]
     .into_iter()
     .filter(|(n, _, _)| *n > 0)

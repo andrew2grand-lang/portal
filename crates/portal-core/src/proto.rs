@@ -139,6 +139,8 @@ pub enum SkipReason {
     Unreadable,
     /// Sockets, devices, FIFOs.
     Special,
+    /// Moved or deleted after it was chosen (Mission 08 §1.3).
+    Gone,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -217,6 +219,9 @@ pub struct Summary {
     /// Which names changed (the first 50), so the sender can say which.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renames: Vec<RenameNote>,
+    /// Files left out while sending (couldn't be read, or gone), the first 50.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skips: Vec<SkipNote>,
 }
 
 /// A name the receiver changed: the path as sent, as saved, and why.
@@ -305,6 +310,15 @@ pub enum Msg {
         tid: TransferId,
         idx: u64,
         blake3: B32,
+    },
+    /// A file the sender couldn't read when its turn came (Mission 08
+    /// §1.3): left out, in order, instead of ending the transfer.
+    Skip {
+        tid: TransferId,
+        idx: u64,
+        path: Vec<String>,
+        size: u64,
+        reason: SkipReason,
     },
     Done {
         tid: TransferId,
@@ -427,6 +441,7 @@ impl Msg {
             Msg::Dirs { tid, .. }
             | Msg::File { tid, .. }
             | Msg::FileEnd { tid, .. }
+            | Msg::Skip { tid, .. }
             | Msg::Done { tid }
             | Msg::Complete { tid, .. }
             | Msg::Progress { tid, .. }
