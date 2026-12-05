@@ -668,6 +668,15 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             (e: unknown) => patchUi({ sendErrors: [String(e)] }),
           )
           return
+        case 'copyReceived':
+          core.copyReceived(a.id).then(
+            () => sayClip(true, hostSide === 'mac' ? 'Copied. Paste them in Finder or an app with ⌘V.' : 'Copied. Paste them in File Explorer or an app with Ctrl+V.'),
+            (e: unknown) => sayClip(false, String(e)),
+          )
+          return
+        case 'clipNotNow':
+          void core.clipNotNow(a.id).catch(report)
+          return
         case 'shelfHide':
           patchUi({ revealed: undefined })
           return

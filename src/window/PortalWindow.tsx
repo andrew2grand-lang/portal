@@ -4,7 +4,6 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   ArchiveIcon,
   ArrowRightIcon,
-  ArrowsLeftRightIcon,
   CaretDownIcon,
   CaretLeftIcon,
   CheckIcon,
@@ -24,7 +23,6 @@ import { usePortal } from '../engine/context'
 import { linkLabel } from '../engine/format'
 import type { Device, Link, Panel, Peer, Side, World } from '../engine/types'
 import { arrivalFor, glowFor } from '../engine/views'
-import { names } from '../engine/words'
 import { spring } from '../styles/motion'
 import { AppWindow } from './AppWindow'
 import { Foot } from './Details'
@@ -133,7 +131,6 @@ function PageHeader({ title, back }: { title: string; back?: Panel }) {
 function Places({ side }: { side: Side }) {
   const { world, dispatch } = usePortal()
   const paired = world.peers.filter((p) => p.paired)
-  const syncing = paired.filter((p) => p.clip?.mine)
   const here = !world.panel ? 'send' : world.panel === 'clipboard' ? 'clipboard' : world.panel === 'shelf' ? 'shelf' : null
   const go = (panel: Panel | null) => dispatch({ type: 'openPanel', panel })
   return (
@@ -163,42 +160,10 @@ function Places({ side }: { side: Side }) {
           locked={world.sessions.some((x) => x.phase === 'transfer' || x.phase === 'offer')}
         />
       )}
-      {syncing.length > 0 && <SyncChip peers={paired} syncing={syncing} />}
     </div>
   )
 }
 
-/** Clipboard sync is never silent: a chip beside the switch while it's on */
-function SyncChip({ peers, syncing }: { peers: Peer[]; syncing: Peer[] }) {
-  const { world, dispatch } = usePortal()
-  const active = syncing.filter((p) => p.clip?.theirs).map((p) => p.name)
-  // Mission 07 §4.6: a computer that's away shows as its grey dot, not as
-  // "sync waits"
-  const words =
-    world.clipboard?.paused !== undefined
-      ? 'Clipboard sync paused'
-      : active.length
-          ? peers.length > 1
-            ? `Clipboard sync: ${active.length === 1 ? active[0] : `${active.length} devices`}`
-            : 'Clipboard sync on'
-          : `Sync: waiting for ${names(syncing.map((p) => p.name))}`
-  return (
-    <button
-      type="button"
-      className={s.chip}
-      data-sync=""
-      title={
-        active.length
-          ? `Copies sync with ${names(active)}. Open the clipboard to pause or turn it off.`
-          : 'Turned on here. Nothing syncs until the other side turns it on too.'
-      }
-      onClick={() => dispatch({ type: 'openPanel', panel: 'clipboard' })}
-    >
-      <ArrowsLeftRightIcon weight="bold" aria-hidden />
-      <span className={s.chipWords}>{words}</span>
-    </button>
-  )
-}
 
 /* ---- The device header --------------------------------------------------- */
 
@@ -290,9 +255,11 @@ function peerLook(world: World, peer?: Peer): Look {
       : 'off'
     : doing === 'Reconnecting…' || doing === 'Resuming…'
       ? 'trying'
-      : doing === 'Paused'
+      : doing === 'Paused' || doing === 'Wants to send' || doing === 'Asked to accept'
         ? 'warn'
-        : presenceOf(peer.status)
+        : doing === 'Sending' || doing === 'Receiving'
+          ? 'active'
+          : presenceOf(peer.status)
   return {
     tiles: [{ key: peer.id, icon: <DeviceIcon device={peer} /> }],
     name: peer.name,
@@ -308,7 +275,7 @@ function groupLook(world: World, peers: Peer[]): Look {
   const all = peers.map((p) => (activity(world, p.id) === 'Reconnecting…' ? 'connecting' : p.status))
   const presence: Presence = all.every((x) => x === 'connected')
     ? 'on'
-    : all.some((x) => x === 'unreachable' || x === 'incompatible')
+    : all.some((x) => x === 'incompatible')
       ? 'warn'
       : all.some((x) => x === 'connecting')
         ? 'trying'

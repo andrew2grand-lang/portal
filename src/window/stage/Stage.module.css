@@ -2309,3 +2309,120 @@
   color: var(--text-3);
   font-weight: var(--weight-regular);
 }
+
+/* ---- Mission 08 §4.7: the Clipboard place, calmer ------------------------- */
+.clipHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.clipHead > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.sendRows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  box-shadow: var(--sunken-shadow);
+  list-style: none;
+}
+.sendRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+}
+.sendRow + .sendRow {
+  border-top: 1px solid var(--stats-divider);
+}
+.sendRow > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+.sendRowIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--tile-face);
+  box-shadow: var(--chip-shadow);
+  color: var(--text-1);
+}
+.sendRowIcon svg {
+  width: 17px;
+  height: 17px;
+}
+.sendRow[data-away] .sendRowIcon {
+  color: var(--text-3);
+}
+.clipAway {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  box-shadow: var(--sunken-shadow);
+}
+.clipAway p {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-1);
+  font-size: var(--text-base);
+}
+/* The status dot's colour, for meaning (Mission 08 §4.8) */
+.dot[data-tone='on'] {
+  background: var(--status-on);
+}
+.dot[data-tone='waiting'] {
+  background: var(--status-waiting);
+}
+.dot[data-tone='away'],
+.dot[data-tone='off'] {
+  background: var(--status-away);
+}
+
+/* ---- Mission 08 §4.3: the Received / Sent moment --------------------------- */
+.moment {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  margin: 8px 0 4px;
+  text-align: center;
+}
+.arrived {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.arrivedWhat {
+  display: grid;
+  place-items: center;
+  margin-left: -14px;
+  border-radius: 16px;
+  background: var(--surface-card);
+  box-shadow: var(--chip-shadow);
+}
+.arrivedWhat > span {
+  width: 64px;
+  height: 64px;
+}
+.arrivedWhat > span svg {
+  width: 28px;
+  height: 28px;
+}
+.arrivedThumb {
+  display: block;
+  max-width: 96px;
+  max-height: 96px;
+  border-radius: 14px;
+  object-fit: cover;
+}

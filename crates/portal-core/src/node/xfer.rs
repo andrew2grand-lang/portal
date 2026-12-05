@@ -1111,6 +1111,7 @@ impl Node {
                     renamed_items: renamed_list,
                     notes,
                     first_arrival: false,
+                    thumb: None,
                 });
                 t.phase = TransferPhase::Done;
                 let secs = t.elapsed.map(|d| d.as_secs_f64()).unwrap_or(0.0).max(0.001);
@@ -1307,6 +1308,7 @@ impl Node {
                     renamed_items: renamed_items(&s.renames),
                     notes,
                     first_arrival,
+                    thumb: r.thumb.clone(),
                 });
                 t.phase = TransferPhase::Done;
                 let (saved, numbered) = (r.saved.clone(), r.numbered.clone());

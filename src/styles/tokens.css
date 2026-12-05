@@ -290,8 +290,17 @@
 
   /* ---- Status dots -------------------------------------------------------- */
   --dot-on: var(--green-600);
-  --dot-off: var(--gray-350);
-  --dot-warn: var(--brand-orange);
+  /* Colour for meaning (Mission 08 §4.8), used sparingly and the same way
+     everywhere; each at least 3:1 on white (a dot carries meaning):
+     green connected, blue moving, grey away, amber waiting (orange-leaning:
+     the restyle has no yellow) */
+  --status-on: #2e9d5b; /* 3.4:1 */
+  --status-active: #4f6bff; /* 4.2:1 */
+  --status-away: #878e9c; /* 3.3:1 */
+  --status-waiting: #c96f12; /* 3.6:1 */
+  --dot-off: var(--status-away);
+  --dot-warn: var(--status-waiting);
+  --dot-active: var(--status-active);
   --dot-size: 7px;
 
   /* ---- The link chip ------------------------------------------------------ */
@@ -301,7 +310,7 @@
   --chip-border: transparent;
   --chip-on-border: rgb(79 107 255 / 0.5);
   --chip-on-bg: linear-gradient(180deg, #ffffff 0%, #eef1ff 100%);
-  /* A text link (5.9:1 on white, AA) */
+  /* A text link (7.0:1 on white, AA) */
   --text-link: #2f48d6;
 
   /* ---- The device panel and its chooser (boards 09, 10) ---- */

@@ -303,13 +303,13 @@ describe('doctor', () => {
 })
 
 describe('clipboard sync, per device', () => {
-  const clip = (over: Partial<NonNullable<CorePeer['clip']>>) => ({ mine: false, theirs: false, asks: false, to: 'clipboard' as const, ...over })
+  const clip = (over: Partial<NonNullable<CorePeer['clip']>>) => ({ mine: false, ask: false, to: 'clipboard' as const, ...over })
   it('carries each device’s side and the pause', () => {
     const w = world({
-      ...snap([peer({ paired: true, online: true, clip: clip({ mine: true, theirs: true }) })]),
+      ...snap([peer({ paired: true, online: true, clip: clip({ mine: true }) })]),
       me: { ...me, clipboardSync: true, clipboardPaused: 0 },
     })
-    expect(w.peers[0].clip).toEqual(clip({ mine: true, theirs: true }))
+    expect(w.peers[0].clip).toEqual(clip({ mine: true }))
     expect(w.clipboard).toMatchObject({ sync: true, paused: 0 })
   })
 })

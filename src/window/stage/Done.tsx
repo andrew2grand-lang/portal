@@ -1,11 +1,11 @@
-import { ArrowClockwiseIcon, CheckIcon, FolderOpenIcon, InfoIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowClockwiseIcon, CheckIcon, CopyIcon, FolderOpenIcon, InfoIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
-import { doneTiming, overLink, plural } from '../../engine/format'
+import { formatBytes, plural } from '../../engine/format'
 import { usePeer, usePortal } from '../../engine/context'
 import type { Session, TransferResult } from '../../engine/types'
 import { useSide } from '../WindowContext'
 import s from './Stage.module.css'
-import { Actions, Head, ItemList, Pane, StateTile } from './parts'
+import { Actions, Head, ItemTile, Pane, StateTile } from './parts'
 import { revealLabel, shortFolder } from './where'
 
 
@@ -55,8 +55,24 @@ function deliveredWhat(p: Session['payload']): string {
   return folders ? `${p.items.length} items` : `${p.items.length} files`
 }
 
-/** Receiver: the delivery landed. The same finished moment as the sender's
-    (Mission 05 §1.6): the tick, what came from whom, then where it is. */
+/** What arrived, at a glance (Mission 08 §4.3): the image itself when one
+    PNG arrived, else its kind's icon, on the tick tile's backlight */
+function Arrived({ p, thumb }: { p: Session['payload']; thumb?: string }) {
+  const one = p.items.length === 1 ? p.items[0] : undefined
+  return (
+    <span className={s.arrived} aria-hidden>
+      <StateTile tone="done">
+        <CheckIcon weight="bold" />
+      </StateTile>
+      <span className={s.arrivedWhat}>{thumb ? <img src={thumb} alt="" className={s.arrivedThumb} /> : one ? <ItemTile item={one} /> : <ItemTile item={{ name: 'files', kind: 'folder', bytes: p.totalBytes }} />}</span>
+    </span>
+  )
+}
+
+/** Receiver: the delivery landed (Mission 08 §4.3): the tick with the
+    backlight and a picture of what came, its name or "3 files", the size
+    and who from; Open (safe types only), Show in Finder / File Explorer,
+    Copy (to paste the files anywhere). Items left out are said here. */
 export function DoneInView({ session }: { session: Session }) {
   const side = useSide()
   const { dispatch } = usePortal()
@@ -65,51 +81,46 @@ export function DoneInView({ session }: { session: Session }) {
   const r = session.result
   const where = shortFolder(r?.savedTo, side)
   const what = deliveredWhat(p)
+  const leftOut = r && r.skipped > 0 ? ` · ${plural(r.skipped, 'item')} left out` : ''
   return (
     <Pane>
-      <div className={s.hero}>
-        <StateTile tone="done">
-          <CheckIcon weight="bold" />
-        </StateTile>
+      <div className={s.moment}>
+        <Arrived p={p} thumb={r?.thumb} />
         <Head
-        title={`Received ${p.items.length === 1 ? `‘${what}’` : what} from ${from.name}`}
-        sub={`${doneTiming(p.totalBytes, r?.keptBytes ?? 0, r ? session.elapsed : undefined, 'arrived')} · saved in ${where}${r ? ' · every file checked' : ''}`}
+          title={`Received ${p.items.length === 1 ? `‘${what}’` : what}`}
+          sub={`${formatBytes(p.totalBytes)} from ${from.name} · saved in ${where}${leftOut}`}
         />
       </div>
-      <ItemList items={p.items} dim />
       <Notes result={r} />
       <Actions>
         <Key variant="ink" lit icon={<FolderOpenIcon />} onClick={() => dispatch({ type: 'reveal', path: r?.revealPath ?? r?.savedTo })}>
           {revealLabel[side]}
         </Key>
         {r?.openPath && <Key onClick={() => dispatch({ type: 'openFile', path: r.openPath! })}>Open</Key>}
+        <Key icon={<CopyIcon />} onClick={() => dispatch({ type: 'copyReceived', id: session.id })}>
+          Copy
+        </Key>
         <Key onClick={() => dispatch({ type: 'dismiss', id: session.id })}>Done</Key>
       </Actions>
     </Pane>
   )
 }
 
-/** Sender: delivered */
+/** Sender: delivered (the same moment as the receiver's): the tick, what
+    went, to whom; Done */
 export function DoneOutView({ session }: { session: Session }) {
   const { dispatch } = usePortal()
   const peer = usePeer(session.peer)
   const p = session.payload
-  const how = overLink[session.linkAtEnd ?? 'wifi']
   const r = session.result
-  // The receiver's folder, in its own style: "Downloads\Ithmo"
-  const savedTo = r?.savedTo
-  const theirs = savedTo?.includes('\\') ? '\\' : '/'
-  const where = savedTo ? ` · saved in ${savedTo.split(/[\\/]/).filter(Boolean).slice(-2).join(theirs)} on ${peer.name} · every file checked` : ''
   const what = deliveredWhat(p)
+  const leftOut = r && r.skipped > 0 ? ` · ${plural(r.skipped, 'item')} left out` : ''
   return (
     <Pane>
-      <div className={s.hero}>
-        <StateTile tone="done">
-          <CheckIcon weight="bold" />
-        </StateTile>
-        <Head title={`Sent ${p.items.length === 1 ? `‘${what}’` : what} to ${peer.name}`} sub={`${doneTiming(p.totalBytes, r?.keptBytes ?? 0, session.elapsed, 'sent')} ${how}${where}`} />
+      <div className={s.moment}>
+        <Arrived p={p} />
+        <Head title={`Sent ${p.items.length === 1 ? `‘${what}’` : what}`} sub={`${formatBytes(p.totalBytes)} to ${peer.name} · every file checked${leftOut}`} />
       </div>
-      <ItemList items={p.items} dim />
       <Notes result={r} />
       <Actions>
         <Key variant="ink" lit onClick={() => dispatch({ type: 'dismiss', id: session.id })}>
@@ -149,7 +160,11 @@ export function FailedView({ session }: { session: Session }) {
       <StateTile tone={session.cancelled ? 'neutral' : 'danger'}>
         <XIcon />
       </StateTile>
-      <Head big title={session.cancelled ? 'Cancelled' : 'Transfer stopped'} sub={session.failure ?? 'Nothing was saved.'} />
+      <Head
+        big
+        title={session.cancelledBy ? `Cancelled by ${session.cancelledBy}` : session.cancelled ? 'Cancelled' : 'Transfer stopped'}
+        sub={(session.cancelledBy ? session.failure?.replace(`Cancelled by ${session.cancelledBy}. `, '') : session.failure) ?? 'Nothing was saved.'}
+      />
       <Actions>
         {again && (
           <Key variant="ink" lit icon={<ArrowClockwiseIcon />} onClick={() => dispatch({ type: 'sendAgain', id: session.id })}>

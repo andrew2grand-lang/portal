@@ -81,12 +81,10 @@ export interface CorePeer {
 }
 
 export interface CoreClipPeer {
-  /** This computer agreed to sync with it */
+  /** "Send my copies to <device>" (Mission 08 §2.6) */
   mine: boolean
-  /** It agreed to sync with this computer */
-  theirs: boolean
-  /** It asks this computer to agree */
-  asks: boolean
+  /** Just paired: "Send your copies to <device>?" not answered yet */
+  ask: boolean
   /** Where its clipboard items go here */
   to: 'clipboard' | 'shelf'
 }
@@ -166,6 +164,8 @@ export interface CoreResult {
   notes: string[]
   /** The first files this computer ever received (the done screen offers Change folder) */
   firstArrival: boolean
+  /** One image arrived: a small preview (Mission 08 §4.3) */
+  thumb?: string | null
 }
 
 export interface CoreTransfer {
@@ -201,7 +201,10 @@ export interface CoreTransfer {
   /** The other computer was quit or crashed: waiting for it to continue */
   waitingThere: boolean
   /** Paused by a person, here or on the other computer (Mission 07 §4.4.1) */
-  pausedBy: 'here' | 'there' | null
+  /** Mission 08 §2.2: each side owns its pause; both can hold one */
+  pausedBy: 'here' | 'there' | 'both' | null
+  /** Mission 08 §2.3: a person on the other computer cancelled it */
+  cancelledBy?: string | null
   /** False while the percentage is a guess */
   percentKnown: boolean
   /** Sender, stopped or cancelled: Send again sends the same items */
@@ -462,6 +465,10 @@ export const core = {
   history: () => invoke<CoreHistoryEntry[]>('portal_history'),
   takeStaged: () => invoke<string[]>('portal_take_staged'),
   historySendAgain: (id: string) => invoke<void>('portal_history_send_again', { id }),
+  /** Mission 08 §6.1: a delivery's files on the clipboard, as files */
+  copyReceived: (id: string) => invoke<void>('portal_copy_received', { id }),
+  /** Mission 08 §2.6: "Not now" to "Send your copies to <device>?" */
+  clipNotNow: (peerId: string) => invoke<void>('portal_clip_not_now', { peerId }),
   clearHistory: () => invoke<void>('portal_clear_history'),
   fixFirewall: () => invoke<string>('portal_fix_firewall'),
   dismiss: (transferId: string) => invoke<void>('portal_dismiss', { transferId }),

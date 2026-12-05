@@ -5,16 +5,16 @@ import { usePortal, useReducedMotionPref } from '../engine/context'
 import { easeOut, fadeOnly, materialize } from '../styles/motion'
 import s from './UpdateNotice.module.css'
 
-/** A paired device turned on automatic clipboard sync and asks this one.
-    Nothing syncs until this computer says yes; Not now turns it off for
-    that pair on both. One question at a time (the oldest first). */
+/** Mission 08 §2.6: right after pairing, one question, "Send your copies to
+    <device>?" (Yes / Not now), asked once. It decides only what this
+    computer sends; nothing waits for the other side. */
 export function ClipSyncAsk() {
   const { world, dispatch } = usePortal()
   const reduced = useReducedMotionPref()
-  const asking = world.peers.find((p) => p.paired && p.clip?.asks)
+  const asking = world.peers.find((p) => p.paired && p.clip?.ask)
   const name = asking?.name
   const t = reduced ? fadeOnly : materialize
-  const answer = (on: boolean) => asking && dispatch({ type: 'setClipSync', id: asking.id, on })
+  const answer = (on: boolean) => asking && dispatch(on ? { type: 'setClipSync', id: asking.id, on } : { type: 'clipNotNow', id: asking.id })
   return (
     <AnimatePresence initial={false}>
       {name && (
@@ -29,12 +29,12 @@ export function ClipSyncAsk() {
         >
           <ArrowsLeftRightIcon className={s.icon} weight="light" aria-hidden />
           <div className={s.text}>
-            <p className={s.title}>{name} asks to sync the clipboard</p>
-            <p className={s.sub}>Nothing syncs unless you turn it on.</p>
+            <p className={s.title}>Send your copies to {name}?</p>
+            <p className={s.sub}>What you copy here is ready to paste there. Change it in Clipboard.</p>
           </div>
           <div className={s.keys}>
             <Key size="sm" variant="ink" onClick={() => answer(true)}>
-              Turn on
+              Yes
             </Key>
             <Key size="sm" onClick={() => answer(false)}>
               Not now

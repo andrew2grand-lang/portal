@@ -36,7 +36,7 @@ function mainPeer(over: Partial<CorePeer>, os: Os): CorePeer {
   }
 }
 
-const pairedClip = { mine: false, theirs: false, asks: false, to: 'clipboard' as const }
+const pairedClip = { mine: false, ask: false, to: 'clipboard' as const }
 
 /** More paired devices for `&devices=N`: a household of computers */
 function extraPeers(n: number): CorePeer[] {
@@ -179,6 +179,9 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
       return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, pausedBy: 'here' }]
     case 'paused-there':
       return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, pausedBy: 'there' }]
+    // Mission 08 §2.2: both pressed Pause; each lifts only their own
+    case 'paused-both':
+      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, pausedBy: 'both' }]
     case 'resuming':
       return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, resuming: true }]
     case 'done-in':
@@ -219,6 +222,9 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
       return [{ ...base, phase: 'cancelled', bytes: 280_000_000, canSendAgain: true, failure: `You cancelled it. Your files are still on ${me}; nothing was saved on ${peerName}.` }]
     case 'cancelled-in':
       return [{ ...base, direction: 'in', phase: 'cancelled', bytes: 280_000_000, failure: `You cancelled it. What had arrived from ${peerName} was removed.` }]
+    // Mission 08 §2.3: cancelled on the other computer, said at once
+    case 'cancelled-there':
+      return [{ ...base, direction: 'in', phase: 'cancelled', bytes: 280_000_000, cancelledBy: peerName, failure: `Cancelled by ${peerName}. Nothing was saved.` }]
     case 'blocked-peer':
       return [{ ...base, phase: 'blocked', block: 'not_accepted' }]
     case 'declined':
@@ -570,9 +576,9 @@ export function installMockCore(scenario: string, os: Os) {
   const setClip = (id: string | undefined, clip: Partial<NonNullable<CorePeer['clip']>>) =>
     (snap = { ...snap, peers: snap.peers.map((p) => (p.id === id ? { ...p, clip: { ...pairedClip, ...p.clip, ...clip } } : p)) })
   if (clipKind === 'asking') setClip(main?.id, { mine: true })
-  if (clipKind === 'request') setClip(main?.id, { theirs: true, asks: true })
+  if (clipKind === 'request') setClip(main?.id, { ask: true })
   if (clipKind === 'sync' || clipKind === 'paused') {
-    setClip(main?.id, { mine: true, theirs: true })
+    setClip(main?.id, { mine: true })
     snap = { ...snap, me: { ...snap.me, clipboardSync: clipKind === 'sync', clipboardPaused: clipKind === 'paused' ? Date.now() + 50 * 60_000 : null } }
   }
   let shortcut = {
@@ -608,7 +614,7 @@ export function installMockCore(scenario: string, os: Os) {
   }
   // `&clip=toobig|unreadable`: a copy that wasn't synced, with a fix (Mission 05 §3.1)
   if (clipKind === 'toobig' || clipKind === 'unreadable') {
-    setClip(main?.id, { mine: true, theirs: true })
+    setClip(main?.id, { mine: true })
     snap = {
       ...snap,
       me: { ...snap.me, clipboardSync: true },
@@ -847,20 +853,22 @@ export function installMockCore(scenario: string, os: Os) {
           const on = !!a.on
           snap = {
             ...snap,
-            peers: snap.peers.map((p) => {
-              if (p.id !== a.peerId) return p
-              const agreed = (p.clip?.asks || p.clip?.theirs) ?? false
-              return { ...p, clip: { ...pairedClip, ...p.clip, mine: on, asks: false, theirs: on ? agreed : false } }
-            }),
+            peers: snap.peers.map((p) => (p.id !== a.peerId ? p : { ...p, clip: { ...pairedClip, ...p.clip, mine: on, ask: false } })),
           }
-          push({ ...snap, me: { ...snap.me, clipboardSync: snap.peers.some((p) => p.clip?.mine && p.clip.theirs) } })
+          push({ ...snap, me: { ...snap.me, clipboardSync: snap.peers.some((p) => p.clip?.mine) } })
           return null
         }
+        case 'portal_clip_not_now':
+          snap = { ...snap, peers: snap.peers.map((p) => (p.id !== a.peerId || !p.clip ? p : { ...p, clip: { ...p.clip, ask: false } })) }
+          push(snap)
+          return null
+        case 'portal_copy_received':
+          return null
         case 'portal_clip_sync_off':
           push({
             ...snap,
             me: { ...snap.me, clipboardSync: false, clipboardPaused: null },
-            peers: snap.peers.map((p) => (p.clip ? { ...p, clip: { ...p.clip, mine: false, theirs: false, asks: false } } : p)),
+            peers: snap.peers.map((p) => (p.clip ? { ...p, clip: { ...p.clip, mine: false, ask: false } } : p)),
           })
           return null
         case 'portal_pause_clip_sync':

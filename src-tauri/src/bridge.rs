@@ -340,6 +340,19 @@ pub async fn portal_history(bridge: State<'_, Bridge>) -> Result<Vec<portal_core
 
 /// Send again from History: the same items to the same computer, if they're
 /// all still where they were.
+/// Mission 08 §6.1: a delivery's files on the clipboard, as files.
+#[tauri::command]
+pub async fn portal_copy_received(bridge: State<'_, Bridge>, id: String) -> Result<(), String> {
+    bridge.core.copy_received(&id).await
+}
+
+/// Mission 08 §2.6: "Not now" to "Send your copies to <device>?".
+#[tauri::command]
+pub async fn portal_clip_not_now(bridge: State<'_, Bridge>, peer_id: String) -> Result<(), String> {
+    bridge.core.clip_not_now(&device_id(&peer_id)?).await;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn portal_history_send_again(bridge: State<'_, Bridge>, id: String) -> Result<(), String> {
     bridge.core.history_send_again(&id).await

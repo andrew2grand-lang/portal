@@ -50,12 +50,10 @@ export interface ReachInfo {
 
 /** The clipboard with one paired device */
 export interface PeerClip {
-  /** This computer agreed to sync with it */
+  /** "Send my copies to <device>" (Mission 08 §2.6): this computer's own switch */
   mine: boolean
-  /** It agreed to sync with this computer */
-  theirs: boolean
-  /** It asks this computer to agree */
-  asks: boolean
+  /** Just paired: "Send your copies to <device>?" not answered yet */
+  ask: boolean
   /** Where its clipboard items go here */
   to: 'clipboard' | 'shelf'
 }
@@ -221,7 +219,9 @@ export interface Session {
   /** The other computer was quit or crashed partway: waiting for it */
   waitingThere?: boolean
   /** Paused by a person: here, or on the other computer (Mission 07 §4.4.1) */
-  pausedBy?: 'here' | 'there'
+  pausedBy?: 'here' | 'there' | 'both'
+  /** Cancelled by a person on the other computer (Mission 08 §2.3) */
+  cancelledBy?: string
   /** The percentage is known for sure (false: don't show one) */
   percentKnown?: boolean
   /** Stopped because Cancel was pressed on this computer */
@@ -239,6 +239,8 @@ export interface TransferResult {
   revealPath?: string
   /** One received file that's safe to Open (the core decides: never apps, scripts or archives) */
   openPath?: string
+  /** One image arrived: a small preview (Mission 08 §4.3) */
+  thumb?: string
   files: number
   renamed: number
   skipped: number
@@ -467,6 +469,10 @@ export type Action =
   | { type: 'continue'; id: string }
   | { type: 'pause'; id: string }
   | { type: 'historySendAgain'; id: string }
+  /** Mission 08 §6.1: Copy on a delivery (its id) */
+  | { type: 'copyReceived'; id: string }
+  /** Mission 08 §2.6: "Not now" to the question after pairing */
+  | { type: 'clipNotNow'; id: string }
   | { type: 'clearHistory' }
   | { type: 'chooseTargetShown' }
   | { type: 'shelfHide' }

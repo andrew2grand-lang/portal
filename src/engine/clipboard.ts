@@ -1,7 +1,7 @@
 /* What the window says about the shared clipboard (Mission 03 §4, Mission
-   04 §3–4), as pure functions. Automatic sync runs between two devices only
-   when both have said yes. */
-import type { ClipNotice, Peer, PeerClip } from './types'
+   04 §3–4, Mission 08 §2.6), as pure functions. Each computer sends its
+   copies to the computers it chose; nothing waits for the other side. */
+import type { ClipNotice, Peer } from './types'
 
 /** Where copies go and what never does, said exactly (Mission 04 §4.4) */
 export const PRIVATE_RULE =
@@ -14,45 +14,44 @@ export const PRIVATE_RULE =
 export const BROWSER_NOTE =
   'On Windows, what you copy in a private window of Edge, Chrome or Firefox (Tor Browser too) is marked private, so it isn’t sent. Other browsers may not mark it: copy from them with care.'
 
-/** Automatic sync's rule, said once above the devices */
-export const SYNC_RULE = 'Both computers have to turn it on; turning it off on either one stops it.'
+/** Automatic sync's rule, said once (Mission 08 §2.6: pairing is the trust) */
+export const SYNC_RULE = 'Each computer decides only what it sends. A paired computer that sends you its copies needs nothing from you.'
 
-/** Where automatic sync with one device stands, in one sentence */
-export function syncLine(c: PeerClip | undefined, peer: string, paused: boolean): string {
-  if (!c) return ''
-  if (c.mine && c.theirs) {
-    return paused
-      ? `On with ${peer}, paused here: nothing goes either way until the pause ends.`
-      : `On: what you copy here or on ${peer} is ready to paste on the other within a second.`
-  }
-  if (c.mine) return `On here. Nothing syncs until ${peer} turns it on too.`
-  if (c.asks) return `${peer} asks to sync. Nothing syncs unless you turn it on.`
-  return 'Off.'
-}
-
-/** The Clipboard place's one-line status (Mission 05 §3.1): "Syncing with
-    macbook one", "Off", or why it waits */
+/** The Clipboard place's one status line (Mission 08 §4.7): where this
+    computer's copies go, or until when it's paused. With three or more
+    computers it says how many get them, so a missing pair shows at a glance. */
 export function syncStatus(paired: Peer[], paused: boolean, until?: number): string {
-  const on = paired.filter((p) => p.clip?.mine && p.clip?.theirs)
-  if (!on.length) return paired.some((p) => p.clip?.mine) ? 'Sync waits for the other computer to agree.' : 'Automatic sync is off.'
+  const on = paired.filter((p) => p.clip?.mine)
   if (paused) {
     const t = until ? new Date(until) : undefined
-    return t ? `Sync paused until ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}.` : 'Sync paused until Ithmo restarts.'
+    return t ? `Paused until ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` : 'Paused until Ithmo restarts'
   }
-  const away = on.filter((p) => p.status !== 'connected')
-  const here = on.filter((p) => p.status === 'connected')
-  // Away: the dot is grey; nothing more to say (Mission 07 §4.6)
-  if (!here.length) return `On with ${listNames(away.map((p) => p.name))}.`
-  return `Syncing with ${listNames(here.map((p) => p.name))}.`
+  if (!on.length) return 'Not sending your copies anywhere'
+  if (paired.length > 1 && on.length < paired.length) return `Sending your copies to ${on.length} of ${paired.length} computers`
+  return `Sending your copies to ${listNames(on.map((p) => p.name))}`
 }
 
-/** One device's sync state in a few words, beside its switch */
-export function syncWord(c: PeerClip | undefined, peer: string, paused: boolean): string {
-  if (!c) return ''
-  if (c.mine && c.theirs) return paused ? 'Paused here' : 'On'
-  if (c.mine) return `Waiting for ${peer}`
-  if (c.asks) return `${peer} asks`
-  return 'Off'
+/** The status dot's colour (Mission 08 §4.8): green when copies go now, amber
+    while paused, grey when the computers they'd go to are away or none */
+export function syncTone(paired: Peer[], paused: boolean): 'on' | 'waiting' | 'away' | 'off' {
+  const on = paired.filter((p) => p.clip?.mine)
+  if (!on.length) return 'off'
+  if (paused) return 'waiting'
+  return on.some((p) => p.status === 'connected') ? 'on' : 'away'
+}
+
+/** One computer's row: how it is right now, beside its switch */
+export function peerWord(p: Peer): string {
+  switch (p.status) {
+    case 'connected':
+      return 'Connected'
+    case 'connecting':
+      return 'Connecting…'
+    case 'disconnected':
+      return 'Disconnected'
+    default:
+      return 'Not connected'
+  }
 }
 
 /** A copy that wasn't synced, in one sentence (Mission 05 §3.1) */

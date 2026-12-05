@@ -264,9 +264,11 @@ interface ItemListProps {
   current?: number
   /** What the item in flight is doing, for screen readers ("Receiving" on the receiving side) */
   moving?: 'Sending' | 'Receiving'
+  /** Paused: the item in flight stands still (Mission 08 §2.2) */
+  still?: boolean
 }
 
-export function ItemList({ items, stack, dim, current, moving = 'Sending' }: ItemListProps) {
+export function ItemList({ items, stack, dim, current, moving = 'Sending', still = false }: ItemListProps) {
   const live = current !== undefined
   const stateOf = (i: number) => (current === -1 || (live && i < current!) ? 'done' : i === current ? 'active' : 'queued')
   return (
@@ -278,7 +280,7 @@ export function ItemList({ items, stack, dim, current, moving = 'Sending' }: Ite
           <span className={s.itemMeta}>{itemMeta(item, stack)}</span>
           {live && (
             <span className={s.itemStatus}>
-              {stateOf(i) === 'done' ? <CheckIcon weight="bold" /> : stateOf(i) === 'active' ? <Spinner size={13} /> : null}
+              {stateOf(i) === 'done' ? <CheckIcon weight="bold" /> : stateOf(i) === 'active' ? still ? <PauseIcon weight="fill" /> : <Spinner size={13} /> : null}
               <span className="sr-only">{stateOf(i) === 'done' ? 'Done' : stateOf(i) === 'active' ? moving : 'Waiting'}</span>
             </span>
           )}
@@ -289,9 +291,21 @@ export function ItemList({ items, stack, dim, current, moving = 'Sending' }: Ite
 }
 
 /** Item list that follows the byte progress: done, in flight, queued */
-export function LiveItemList({ id, items, stack, moving }: { id: string; items: FileItem[]; stack?: string; moving?: 'Sending' | 'Receiving' }) {
+export function LiveItemList({
+  id,
+  items,
+  stack,
+  moving,
+  still,
+}: {
+  id: string
+  items: FileItem[]
+  stack?: string
+  moving?: 'Sending' | 'Receiving'
+  still?: boolean
+}) {
   const current = useCurrentItem(id, items)
-  return <ItemList items={items} stack={stack} current={current} moving={moving} />
+  return <ItemList items={items} stack={stack} current={current} moving={moving} still={still} />
 }
 
 /* ---- Transfer progress (motion values: updates without re-rendering) ------ */
@@ -379,7 +393,7 @@ export function TransferRing({
 const leftWords = (eta: string) => (/^About |^A few seconds/.test(eta) ? `${eta} left` : eta)
 
 /**
- * The transfer's meter (Mission 08 §4.1: the old SeamDrop layout in the new
+ * The transfer's meter (Mission 08 §4.1: the old transfer layout in the new
  * style): the big percentage with the thinking orb beside it, the gradient
  * bar, and one stats line ("5.9 of 10 GB · 12 MB/s · About 2 minutes left").
  * Until the first bytes move it says "Sending…" or "Receiving…", never

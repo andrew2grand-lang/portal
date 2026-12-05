@@ -42,6 +42,8 @@ export const scenarioList = [
   /** Pause pressed (Mission 07 §4.4.1): here, and on the other computer */
   'paused-here',
   'paused-there',
+  /** Mission 08 §2.2: paused on both sides */
+  'paused-both',
   /** Paused, the other computer is back: checking what arrived */
   'resuming',
   'done-in',
@@ -50,6 +52,8 @@ export const scenarioList = [
   /** Cancel pressed here: the sender's and the receiver's screens */
   'cancelled',
   'cancelled-in',
+  /** Mission 08 §2.3: cancelled on the other computer */
+  'cancelled-there',
   'blocked-peer',
   'declined',
   'refused',

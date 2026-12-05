@@ -82,6 +82,12 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         }
         "portal_take_staged" => {}
         "portal_history" => {}
+        "portal_copy_received" => {
+            arg::<String>(cmd, args, "id")?;
+        }
+        "portal_clip_not_now" => {
+            arg::<String>(cmd, args, "peerId")?;
+        }
         "portal_history_send_again" => {
             arg::<String>(cmd, args, "id")?;
         }
@@ -198,6 +204,8 @@ const COMMANDS: &[&str] = &[
     "portal_send_again",
     "portal_take_staged",
     "portal_history",
+    "portal_copy_received",
+    "portal_clip_not_now",
     "portal_history_send_again",
     "portal_clear_history",
     "portal_dismiss",

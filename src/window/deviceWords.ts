@@ -13,10 +13,11 @@ export const statusWords: Record<Peer['status'], string> = {
 }
 
 /** The dot's colour: connected green, trying hollow, trouble orange, else grey */
-export type Presence = 'on' | 'trying' | 'warn' | 'off'
+export type Presence = 'on' | 'active' | 'trying' | 'warn' | 'off'
 export function presenceOf(status: Peer['status'] | 'searching'): Presence {
   if (status === 'connected') return 'on'
   if (status === 'connecting') return 'trying'
-  if (status === 'unreachable' || status === 'incompatible') return 'warn'
+  // Mission 08 §4.8: away is grey; an update needed is amber (waiting on a person)
+  if (status === 'incompatible') return 'warn'
   return 'off'
 }

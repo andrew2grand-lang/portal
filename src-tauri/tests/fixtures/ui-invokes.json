@@ -412,6 +412,18 @@
   }
  },
  {
+  "cmd": "portal_copy_received",
+  "args": {
+   "id": "00000000000000ab"
+  }
+ },
+ {
+  "cmd": "portal_clip_not_now",
+  "args": {
+   "peerId": "0123456789abcdef0123456789abcdef"
+  }
+ },
+ {
   "cmd": "portal_clear_history",
   "args": {}
  },

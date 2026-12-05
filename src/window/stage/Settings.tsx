@@ -6,7 +6,6 @@ import { Key } from '../../components/Key/Key'
 import { Switch } from '../../components/Switch/Switch'
 import { TextField } from '../../components/TextField/TextField'
 import { usePortal } from '../../engine/context'
-import { syncWord } from '../../engine/clipboard'
 import type { ClipboardInfo, Incoming, Peer, UpdateInfo } from '../../engine/types'
 import { acceleratorFrom, shortcutLabel } from '../../engine/shortcut'
 import { restartLabel, updateLine } from '../../engine/updates'
@@ -291,7 +290,6 @@ function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
   }
   const disconnected = device.status === 'disconnected'
   const paused = world.clipboard?.paused !== undefined
-  const clipWord = syncWord(device.clip, device.name, paused)
 
   return (
     <section className={s.setCard} aria-label={device.name}>
@@ -357,9 +355,9 @@ function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
       <Switch
         checked={!!device.clip?.mine}
         onChange={(on) => dispatch({ type: 'setClipSync', id: device.id, on })}
-        sub={device.clip?.mine && clipWord !== 'On' ? clipWord : device.clip?.asks && !device.clip.mine ? clipWord : undefined}
+        sub={device.clip?.mine && paused ? 'Paused here' : undefined}
       >
-        Clipboard sync
+        Send my copies to {device.name}
       </Switch>
       <Switch
         checked={!!device.shelf?.mine}

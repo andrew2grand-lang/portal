@@ -116,6 +116,9 @@
 .dot[data-presence='on'] {
   background: var(--dot-on);
 }
+.dot[data-presence='active'] {
+  background: var(--dot-active);
+}
 .dot[data-presence='warn'] {
   background: var(--dot-warn);
 }

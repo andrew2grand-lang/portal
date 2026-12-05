@@ -89,26 +89,40 @@ export function PausedView({ session }: { session: Session }) {
   return <PausedWaiting session={session} />
 }
 
-/** Pause pressed, here or on the other computer (Mission 07 §4.4.1): still
-    ring and orb, no estimate, Resume (either side may) and Cancel */
+/** Pause pressed, here or on the other computer (Mission 07 §4.4.1, Mission
+    08 §2.2): still bar and orb, no estimate. A pause belongs to whoever
+    pressed it: "Paused by <device>" here has Resume greyed, and Cancel. */
 function PausedByPerson({ session }: { session: Session }) {
   const { dispatch } = usePortal()
   const other = usePeer(session.peer)
   const out = session.direction === 'out'
-  const here = session.pausedBy === 'here'
+  const by = session.pausedBy
+  const mine = by === 'here' || by === 'both'
   const resume = (
-    <Key variant="ink" lit icon={<PlayIcon weight="fill" />} onClick={() => dispatch({ type: 'resume', id: session.id })}>
+    <Key
+      variant="ink"
+      lit={mine}
+      disabled={!mine}
+      icon={<PlayIcon weight="fill" />}
+      title={mine ? undefined : `Only ${other.name} can resume it`}
+      onClick={() => dispatch({ type: 'resume', id: session.id })}
+    >
       Resume
     </Key>
   )
   const cancel = useCancelActions(session, 'Keep it paused', resume)
+  const title = by === 'here' ? 'Paused' : by === 'both' ? `Paused here and on ${other.name}` : `Paused by ${other.name}`
+  const sub =
+    by === 'there'
+      ? `Only ${other.name} can resume it. What’s done is kept for 24 hours.`
+      : by === 'both'
+        ? `It goes on once both resume. What’s done is kept for 24 hours.`
+        : `${out ? 'Sending to' : 'Receiving from'} ${other.name}. What’s done is kept for 24 hours.`
   return (
     <Pane>
-      <Head
-        title={here ? 'Paused' : `Paused by ${other.name}`}
-        sub={`${out ? 'Sending to' : 'Receiving from'} ${other.name}. What’s done is kept for 24 hours.`}
-      />
-      <TransferRing id={session.id} paused orb={out ? 'working' : 'connecting'} small />
+      <Head title={title} sub={sub} />
+      <TransferMeter id={session.id} total={session.payload.totalBytes} out={out} orb={out ? 'working' : 'connecting'} paused peerName={other.name} link={session.linkAtEnd ?? other.link ?? 'wifi'} />
+      <LiveItemList id={session.id} items={session.payload.items} moving={out ? 'Sending' : 'Receiving'} still />
       <NextList peer={session.peer} />
       {cancel}
     </Pane>

@@ -99,6 +99,9 @@ pub struct ResultView {
     /// Receiver: the first files this computer ever received (the done
     /// screen offers Change folder too).
     pub first_arrival: bool,
+    /// Receiver: one image arrived, a small preview (`data:` URL) (Mission 08 §4.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]

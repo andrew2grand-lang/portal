@@ -129,6 +129,8 @@ pub fn run() {
             bridge::portal_pause,
             bridge::portal_history,
             bridge::portal_history_send_again,
+            bridge::portal_copy_received,
+            bridge::portal_clip_not_now,
             bridge::portal_clear_history,
             bridge::portal_resume,
             bridge::portal_send_again,
