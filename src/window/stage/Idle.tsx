@@ -33,12 +33,9 @@ export function SendTo() {
     p.status === 'connected' ? null : p.status === 'connecting' ? 'Connecting…' : p.status === 'disconnected' ? 'Disconnected' : 'Away'
   return (
     <div className={s.sendTo} role="group" aria-label="Send to">
-      <div className={s.sendToHead}>
-        {/* The owner's rule (Mission 08): no Select all or Pair another here;
-            the chips do the one, Settings → Devices → Add the other */}
-        <span className={s.sendToLabel}>Send to</span>
-      </div>
-      <div className={s.sendToChips}>
+      {/* The owner's rule (Mission 08): no label, Select all or Pair another
+          here; the title says it, the chips do it, Settings → Devices pairs */}
+      <div className={s.sendToChips} data-scroll-x="">
         {paired.map((p) => {
           // Ticked only when it will get them: a ticked computer that's away
           // keeps its place and is ticked again when it's back (review 08)
@@ -100,7 +97,9 @@ export function IdleView() {
 
   return (
     <div className={s.idle}>
-      <Head title={who ? `Send to ${who}` : 'Send files'} sub={<span data-why={why ? '' : undefined}>{why ?? 'Drop files or folders anywhere in this window.'}</span>} />
+      {/* A line under the title only when something's wrong (review 08: "Drop
+          files or folders anywhere" said what "Drop files here" says) */}
+      <Head title={who ? `Send to ${who}` : 'Send files'} sub={why ? <span data-why="">{why}</span> : undefined} />
       <SendTo />
       <button type="button" className={s.drop} data-over={world.dragOver ? '' : undefined} onClick={() => dispatch({ type: 'pickFiles' })}>
         {/* Mission 08 §4.5: the circles centre on the tile, the words sit below them */}
@@ -177,7 +176,6 @@ function QueueView() {
   const { world, dispatch } = usePortal()
   const items = world.queue
   const ready = items.filter((i) => !i.unusable)
-  const unusable = items.filter((i) => i.unusable)
   const counting = items.some((i) => i.kind === null)
   const files = ready.reduce((n, i) => n + (i.kind === 'folder' ? (i.count ?? 0) : 1), 0)
   const bytes = ready.reduce((n, i) => n + (i.bytes ?? 0), 0)
@@ -195,7 +193,8 @@ function QueueView() {
   const summary0 = counting ? `Counting what’s in it · ${dest}` : `${sized} · ${dest}`
   // With chips (two or more paired) they say where; the line says only what
   const chips = world.peers.filter((p) => p.paired).length > 1
-  const summary = pairedAny && !chips ? summary0 : counting ? 'Counting what’s in it' : sized
+  // Where is said once: in the title when it can go now (review 08 round 2)
+  const summary = pairedAny && !chips && !to.length ? summary0 : counting ? 'Counting what’s in it' : sized
   const live = world.sessions.filter((x) => x.phase === 'transfer' || x.phase === 'paused' || x.phase === 'offer').length
   const paired = world.peers.filter((p) => p.paired)
   // Mission 08 §4.11 and §6.3: what's staged, plainly, and where it goes
@@ -232,11 +231,7 @@ function QueueView() {
           Add folder
         </Key>
       </div>
-      {unusable.length > 0 && (
-        <p className={s.aside}>
-          {names(unusable.map((i) => i.name))} can’t be sent (a link, or unreadable).
-        </p>
-      )}
+      {/* Each row already says "Can't be sent"; Help says why (review 08 round 2) */}
       <LeftOut busy={busy} away={away} />
       {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
       <SendErrors />

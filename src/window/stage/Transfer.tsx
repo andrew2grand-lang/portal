@@ -98,18 +98,13 @@ function PausedByPerson({ session }: { session: Session }) {
   const out = session.direction === 'out'
   const by = session.pausedBy
   const mine = by === 'here' || by === 'both'
-  const resume = (
-    <Key
-      variant="ink"
-      lit={mine}
-      disabled={!mine}
-      icon={<PlayIcon weight="fill" />}
-      title={mine ? undefined : `Only ${other.name} can resume it`}
-      onClick={() => dispatch({ type: 'resume', id: session.id })}
-    >
+  // Only the one who paused can resume: no greyed key that can never be
+  // pressed (review 08 round 2); the line under the title says who can
+  const resume = mine ? (
+    <Key variant="ink" lit icon={<PlayIcon weight="fill" />} onClick={() => dispatch({ type: 'resume', id: session.id })}>
       Resume
     </Key>
-  )
+  ) : undefined
   const cancel = useCancelActions(session, 'Keep it paused', resume)
   const title = by === 'here' ? 'Paused' : by === 'both' ? `Paused here and on ${other.name}` : `Paused by ${other.name}`
   const sub =
@@ -141,8 +136,8 @@ function StoppedHere({ session }: { session: Session }) {
   return (
     <Pane>
       <Head
-        title={out ? `Sending ${named} to ${other.name} stopped partway` : `Receiving ${named} from ${other.name} stopped partway`}
-        sub={`${APP_NAME} closed before it finished. What’s done is kept for 24 hours.`}
+        title={`${out ? 'Sending to' : 'Receiving from'} ${other.name}: stopped partway`}
+        sub={`${named.charAt(0).toUpperCase() + named.slice(1)}. ${APP_NAME} closed before it finished; what’s done is kept for 24 hours.`}
       />
       {/* One progress style, moving or still (review 08: a ring here read as another app) */}
       {session.percentKnown !== false && (
@@ -157,7 +152,7 @@ function StoppedHere({ session }: { session: Session }) {
         </Actions>
       ) : (
         <Actions>
-          <Key variant="ink" lit onClick={() => dispatch({ type: 'continue', id: session.id })}>
+          <Key variant="ink" lit icon={<PlayIcon weight="fill" />} onClick={() => dispatch({ type: 'continue', id: session.id })}>
             Resume
           </Key>
           <Key onClick={() => setAsking(true)}>Cancel</Key>

@@ -34,7 +34,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
         'Drop files or folders on the window, or use Add files and Add folder. With several computers paired, tick where they go under Send to; only a connected computer can be ticked. Then press Send.',
         `${side === 'mac' ? 'In Finder, right-click files or a folder and choose Quick Actions or Services → Send with Ithmo' : 'In File Explorer, right-click files or a folder and choose Send with Ithmo (on Windows 11, under Show more options)'}: Ithmo opens with them ready to send.`,
         'A computer set to Ask (new pairings are) asks first; one set to Always accept sends straight in; one set to Never can’t send you files, and it says so. When something arrives, or asks, the window comes forward without taking your keyboard, and the Dock or taskbar icon shows how many answers are waiting. Every file is checked when it arrives, to make sure it is complete and unchanged; Copy on the finished screen puts the files on the clipboard to paste anywhere.',
-        'Apps and other bundles (a .app, a .framework) go whole, with their links and permissions, and work on the other Mac. On Windows they are saved as a .tar archive. A file that can’t be read when its turn comes, or a link that points outside what you sent, is left out, and both computers say so.',
+        'An app arrives whole and works on the other Mac; on Windows it’s saved as one archive file. A file that can’t be read when its turn comes is left out, and both computers say so.',
         'A computer that is busy with a transfer gets your files next: they wait, and start when that transfer ends.',
         'Pause stops a transfer on both computers, keeping what has arrived. A pause belongs to whoever pressed it: the other computer shows Paused by that computer and can still cancel, and if both paused it goes on once both resume. Cancel works from either computer, and the other one says who cancelled. A paused transfer waits, also after a quit, for up to 24 hours; after that the part already sent is removed and the originals stay.',
         'If the connection drops, the transfer pauses and continues by itself when both computers can see each other again. If you quit the app during a transfer, it asks next time whether to resume or cancel.',
@@ -49,7 +49,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
         'Recently received keeps the last five things that arrived, until you quit. Images can be saved as a file from there.',
         'If a copy is too big or could not be read, the window says so once, with what to do. A copy the app you copied from marked private, as password managers do, or one made in a password app, is never sent; if you press Send clipboard, the window says why. What arrived from another computer is never sent back out. To send something private on purpose, put it on the Shelf with the lock.',
         'Copies made while the other computer is away are not sent later; the next copy after it is back is.',
-        `What arrives marked private, and what you copy from a private Shelf item, is kept out of clipboard history${side === 'win' ? ' (Win+V) and the cloud clipboard' : ' and clipboard managers that respect the private mark'}.`,
+        `What arrives marked private, and what you copy from a private Shelf item, is kept out of clipboard history${side === 'win' ? ' (Win+V) and the cloud clipboard' : ' and clipboard apps that keep private copies out'}.`,
       ],
     },
     {
@@ -57,7 +57,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
       paras: [
         'The Shelf is text you keep, to copy here or on your other computers: addresses, passwords, snippets you paste often. Nothing lands on it by itself.',
         'Type or paste text and press Add (with the lock, it stays hidden as dots until you press Reveal), or press Put on Shelf on something that arrived. Copy puts an item back on the clipboard.',
-        'The Shelf is shared with every computer you pair with; Settings → Devices turns it off for one. Each computer shows its own items and those of the computers it shares with directly; items are not passed further along.',
+        'The Shelf is shared with every computer you pair with; Settings → Devices turns it off for one. Each computer shows its own items and those of the computers it shares with.',
         'A computer that is away gets what changed when it is back.',
         'Click an item to open it in full, change it and save; its lock is there too, and the change reaches every computer it is shared with. Text pasted while the clipboard holds a private copy is kept with the lock on. Edit and Remove are also in each item’s ⋯ (or right-click it); Remove, or Clear Shelf in Settings → General, removes it on every computer it is shared with. Undo brings it back for a few seconds.',
       ],
@@ -67,7 +67,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
       paras: [
         `${APP_NAME} works only on your network, between your own computers. Files and the clipboard go directly between them, encrypted, never through a server.`,
         'Apps can mark what they copy as private, as password managers do, and some browsers do in private windows: Edge, Chrome and Firefox, and Tor Browser always. Those copies are never synced. Other browsers may not mark them, so copy from them with care.',
-        `${APP_NAME} never looks at what you copied to guess whether it is private. Two things count: the private marks, and which app you copied from (a copy made in Passwords, Keychain Access or a password manager is private, marked or not). It never reads a marked copy.`,
+        `${APP_NAME} never looks at what you copied to guess whether it is private. Two things count: the private marks, and which app you copied from (a copy made in ${side === 'mac' ? 'Passwords, Keychain Access or a password manager' : 'a password manager such as 1Password, Bitwarden or KeePass'} is private, marked or not). It never reads a marked copy.`,
         'History keeps only names and where things are, never what is in them, and never clipboard or Shelf items.',
         side === 'mac'
           ? 'The Shelf is kept encrypted on disk. On a Mac its key is a file next to it that only your account can read: this stops backups, sync tools and someone copying the files, but not another app running as you.'

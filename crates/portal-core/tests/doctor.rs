@@ -176,7 +176,8 @@ fn a_public_network_is_explained_and_only_a_problem_without_the_public_rule() {
     let ok = diagnose(&f);
     let p = check(&ok, "profile").unwrap();
     assert_eq!(p.status, Status::Pass);
-    assert!(p.title.contains("Public"));
+    // The network type is named (review 08: in plain words, lower case)
+    assert!(p.title.to_lowercase().contains("public network"), "{}", p.title);
     f.windows = Some(windows(Some(3), vec![], vec![("Home", Category::Public)]));
     let bad = diagnose(&f);
     let p = check(&bad, "profile").unwrap();

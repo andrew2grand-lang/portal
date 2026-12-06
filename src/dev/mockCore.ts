@@ -467,8 +467,8 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
             { id: 'vpn', status: 'pass', title: 'No VPN in the way', fix: null, action: null },
           ]
         : [
-            { id: 'firewall-block', status: 'fail', title: 'A Windows Firewall rule blocks Ithmo', fix: 'Usually left by pressing Cancel on a Windows Firewall question about Ithmo. Fix it removes the block (Ithmo) and allows Ithmo again; Windows asks for an administrator first.', action: { label: 'Fix it', url: 'ithmo:fix-firewall' } },
-            { id: 'profile', status: 'pass', title: '“Home Wi-Fi” is a Public network, and Ithmo is allowed there', fix: 'If the Mac still can’t reach this PC, the PC connects out to the Mac instead.', action: null },
+            { id: 'firewall-block', status: 'fail', title: 'A Windows Firewall rule blocks Ithmo', fix: 'Usually left by pressing Cancel when Windows asked about Ithmo. Fix it lets Ithmo through again; Windows asks for an administrator first.', action: { label: 'Fix it', url: 'ithmo:fix-firewall' } },
+            { id: 'profile', status: 'pass', title: 'Windows treats “Home Wi-Fi” as a public network; Ithmo is allowed on it', fix: null, action: null },
             { id: 'peer-open', status: 'unknown', title: 'Is Ithmo open on the other computer?', fix: 'Open Ithmo there too. It keeps running from the menu bar or system tray.', action: null },
             { id: 'network', status: 'pass', title: 'On Wi-Fi', fix: null, action: null },
           ]

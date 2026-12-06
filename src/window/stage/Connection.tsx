@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Dispatch, ReactNode } from 'react'
 import { ArrowsClockwiseIcon, CheckIcon, LinkBreakIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
+import { More } from '../../components/More/More'
 import { APP_NAME } from '../../platform'
 import { TextField } from '../../components/TextField/TextField'
 import { unknownPeer, usePortal } from '../../engine/context'
@@ -98,7 +99,7 @@ export function NearbyView() {
         <StateTile>
           <DeviceIcon device={revoked} />
         </StateTile>
-        <Head title={`${revoked.name} removed this pairing.`} sub="Nothing goes between them now." />
+        <Head title={`${revoked.name} removed this pairing`} sub={`Nothing goes between ${revoked.name} and this computer now.`} />
         <Actions>
           <Key variant="ink" lit onClick={() => dispatch({ type: 'pair', id: revoked.id })}>
             Pair again
@@ -440,9 +441,8 @@ export function OfflineView() {
   // Try again says it tried (review 05: nothing seemed to happen)
   const [tried, setTried] = useState(false)
   // Mission 08 §4.9, calm: the header already says "Not reachable"; the card
-  // says why in one line, what happens next in another, and the keys (Try
-  // again lit; Connect by IP and Disconnect quieter). The checks are one
-  // key away, not a list that contradicts itself.
+  // says why in one line, what happens next in another, and Try again; the
+  // checks, Connect by IP and Disconnect are in its ⋯.
   const elsewhere = world.doctor.some((c) => c.id === 'same-network' && c.status === 'likely')
   const why = elsewhere ? 'Last seen on another network' : 'Not answering right now'
   return (
@@ -451,7 +451,21 @@ export function OfflineView() {
         <DeviceIcon device={peer} />
       </StateTile>
       <Head big title={why} sub={tried ? 'Tried again just now: no answer yet.' : 'It connects by itself when it’s back.'} />
-      <Actions>
+      {/* One key; the connection check, Connect by IP and Disconnect behind
+          the ⋯ (the owner's rule: connection checks aren't day to day) */}
+      <Actions
+        leading={
+          <More
+            label="More for this computer"
+            items={[
+              { label: 'Check connection', onSelect: () => dispatch({ type: 'openPanel', panel: 'doctor' }) },
+              { label: 'Connect by IP', onSelect: () => dispatch({ type: 'openPanel', panel: 'connect' }) },
+              // Not "Stop trying" (review 05: it sounded like unpairing): it stays paired
+              { label: 'Disconnect (stays paired)', icon: <LinkBreakIcon aria-hidden />, onSelect: () => dispatch({ type: 'setConnected', id: peer.id, value: false }) },
+            ]}
+          />
+        }
+      >
         <Key
           variant="ink"
           lit
@@ -464,18 +478,6 @@ export function OfflineView() {
           Try again
         </Key>
       </Actions>
-      <div className={s.quietKeys}>
-        <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'doctor' })}>
-          Check connection
-        </Key>
-        <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>
-          Connect by IP
-        </Key>
-        {/* Not "Stop trying" (review 05: it sounded like unpairing): it stays paired */}
-        <Key size="sm" icon={<LinkBreakIcon />} onClick={() => dispatch({ type: 'setConnected', id: peer.id, value: false })}>
-          Disconnect
-        </Key>
-      </div>
     </Pane>
   )
 }

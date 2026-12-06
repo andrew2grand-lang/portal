@@ -158,10 +158,11 @@ const CASES = [
     await p.getByRole('switch', { name: 'A folder for each computer' }).click({ force: true })
   }],
   // Mission 07 §3.2: Settings in tabs
+  // Mission 08: the shortcut's row is in General (no Clipboard tab)
   ['settings-clipboard', 'online&clip=sync', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(600)
-    await p.getByRole('tab', { name: 'Clipboard' }).click()
+    await p.getByRole('tab', { name: 'General' }).click()
   }],
   ['settings-more', 'online&devices=2', async (p) => {
     await pick(p, 'Settings')
@@ -213,7 +214,14 @@ const CASES = [
     // Settings fades out as this comes in: measure the screen, not the crossing
     await p.waitForTimeout(600)
   }],
-  ['details', 'sending', (p) => pick(p, 'Details')],
+  // Mission 08: Details opens from Settings → Advanced
+  ['details', 'sending', async (p) => {
+    await pick(p, 'Settings')
+    await p.waitForTimeout(500)
+    await pick(p, 'Advanced')
+    await p.waitForTimeout(500)
+    await pick(p, 'Details')
+  }],
   ['many-sending', 'many-sending'],
   ['many-mixed', 'many-mixed'],
   ['many-offers', 'many-offers'],
@@ -257,11 +265,12 @@ const CASES = [
     await p.getByRole('button', { name: /^More for / }).first().click()
   }],
   // Mission 07 §4.3: Clear Shelf is in Settings → General
+  // Mission 08: clearing is in Settings → Advanced
   ['shelf-clear', 'online&shelf=1', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(500)
-    await p.getByRole('tab', { name: 'General' }).click()
-    await p.waitForTimeout(300)
+    await pick(p, 'Advanced')
+    await p.waitForTimeout(500)
     await pick(p, 'Clear Shelf…')
   }],
   // Mission 05 §1.4, §1.5, §1.8
@@ -317,8 +326,10 @@ function measure() {
     // panel's names) is measured as its box, which is what shows
     const box = el.closest('[data-ellipsis]')
     const raw = (box ? [box.getBoundingClientRect()] : [...range.getClientRects()]).filter((r) => r.width > 0.5 && r.height > 0.5)
-    // Areas here scroll up and down only: text running off a side is cut off
-    const offSide = view && raw.some((r) => r.right > view.right + 1 || r.left < view.left - 1)
+    // Areas here scroll up and down, except one marked to scroll sideways on
+    // purpose (the Send to chips, review 08): elsewhere text off a side is cut off
+    const sideways = !!el.closest('[data-scroll-x]')
+    const offSide = view && !sideways && raw.some((r) => r.right > view.right + 1 || r.left < view.left - 1)
     const rects = raw
       .map((r) =>
         view

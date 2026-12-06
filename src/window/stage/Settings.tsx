@@ -26,12 +26,13 @@ import { LINKS } from '../../links'
    (no stage card). About and Advanced (from General's foot) use the same
    cards, with Back. */
 
-type Tab = 'general' | 'devices' | 'received' | 'clipboard'
+// The owner's rule (Mission 08): the Clipboard tab held one row, the
+// shortcut; it's in General now
+type Tab = 'general' | 'devices' | 'received'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'general', label: 'General' },
   { id: 'devices', label: 'Devices' },
   { id: 'received', label: 'Received files' },
-  { id: 'clipboard', label: 'Clipboard' },
 ]
 
 /** The tab last shown, while the app runs: About, Advanced or Pair another
@@ -61,13 +62,13 @@ function SetCard({ title, children, label }: { title?: string; children: ReactNo
 }
 
 export function SettingsView() {
-  const { world, dispatch } = usePortal()
+  const { dispatch } = usePortal()
   const [tab, setTab] = useState<Tab>(remembered.tab)
   const id = useId()
   useEffect(() => {
     remembered.tab = tab
   }, [tab])
-  const shown = TABS.filter((t) => t.id !== 'clipboard' || world.clipboard)
+  const shown = TABS
   const current = shown.some((t) => t.id === tab) ? tab : 'general'
   // Left and right arrows move between the tabs (and select them)
   const onTabKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -104,7 +105,6 @@ export function SettingsView() {
         {current === 'general' && <General />}
         {current === 'devices' && <Devices />}
         {current === 'received' && <ReceivedFiles />}
-        {current === 'clipboard' && world.clipboard && <ClipboardTab clip={world.clipboard} />}
       </div>
     </SetPage>
   )
@@ -117,7 +117,6 @@ export function SettingsView() {
 function General() {
   const { world, dispatch } = usePortal()
   const st = world.settings
-  const shared = world.peers.filter((p) => p.paired && p.shelf?.mine && p.shelf.theirs)
   return (
     <>
       <SetCard label="This computer">
@@ -125,48 +124,11 @@ function General() {
         <Switch checked={st.openAtLogin} onChange={(value) => dispatch({ type: 'setOpenAtLogin', value })}>
           Open at login
         </Switch>
-        <Switch
-          checked={st.skipJunk}
-          onChange={(skipJunk) => dispatch({ type: 'saveSettings', patch: { skipJunk } })}
-          sub="Like .DS_Store and Thumbs.db; never your own files."
-        >
-          Skip system files
-        </Switch>
-        <Switch checked={st.keepDates} onChange={(keepDates) => dispatch({ type: 'saveSettings', patch: { keepDates } })}>
-          Keep original dates
-        </Switch>
-        <Switch
-          checked={st.bringForward}
-          onChange={(bringForward) => dispatch({ type: 'saveSettings', patch: { bringForward } })}
-          sub="Without taking the keyboard from what you’re typing in."
-        >
+        <Switch checked={st.bringForward} onChange={(bringForward) => dispatch({ type: 'saveSettings', patch: { bringForward } })}>
           Bring {APP_NAME} forward when something arrives
         </Switch>
-        <Switch checked={st.edgeLight} onChange={(edgeLight) => dispatch({ type: 'saveSettings', patch: { edgeLight } })}>
-          Light around the window while files move
-        </Switch>
-        {world.update && (
-          <Switch checked={world.update.testBuilds} onChange={(testBuilds) => dispatch({ type: 'saveSettings', patch: { testBuilds } })}>
-            Get test builds
-          </Switch>
-        )}
+        {world.clipboard && <ShortcutRow clip={world.clipboard} />}
       </SetCard>
-      {(world.shelf.length > 0 || world.historyCount > 0) && (
-        <SetCard label="Clear">
-          {world.historyCount > 0 && (
-            <div className={s.setRow}>
-              <span className={s.setLabel}>Transfer history</span>
-              <ClearHistory count={world.historyCount} />
-            </div>
-          )}
-          {world.shelf.length > 0 && (
-            <div className={s.setRow}>
-              <span className={s.setLabel}>Shelf</span>
-              <ClearShelf shared={shared} />
-            </div>
-          )}
-        </SetCard>
-      )}
       <div className={s.setFoot}>
         <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'help' })}>
           Help
@@ -288,10 +250,10 @@ const incomingOptions: { value: Incoming; label: string }[] = [
 ]
 
 /** One paired computer (board 11): its tile, name and state with a ⋯ key
-    (Rename, Disconnect, Remove), then its own rows: incoming files,
-    clipboard sync, Shelf sharing */
+    (Rename, Disconnect, Remove), then its own rows: incoming files and
+    Shelf sharing (its clipboard switch is on the Clipboard place only) */
 function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
-  const { world, dispatch } = usePortal()
+  const { dispatch } = usePortal()
   const [mode, setMode] = useState<'view' | 'rename' | 'remove'>('view')
   const [name, setName] = useState(device.name)
   const rename = () => {
@@ -300,7 +262,6 @@ function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
     setMode('view')
   }
   const disconnected = device.status === 'disconnected'
-  const paused = world.clipboard?.paused !== undefined
 
   return (
     <section className={s.setCard} aria-label={device.name}>
@@ -363,13 +324,6 @@ function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
           onChange={(value) => dispatch({ type: 'setPeerIncoming', id: device.id, value })}
         />
       </div>
-      <Switch
-        checked={!!device.clip?.mine}
-        onChange={(on) => dispatch({ type: 'setClipSync', id: device.id, on })}
-        sub={device.clip?.mine && paused ? 'Paused here' : undefined}
-      >
-        Send my copies to {device.name}
-      </Switch>
       <Switch
         checked={!!device.shelf?.mine}
         onChange={(on) => dispatch({ type: 'setShelfShare', id: device.id, on })}
@@ -506,6 +460,12 @@ function ReceivedFiles() {
           A folder for each computer
         </Switch>
       )}
+      <Switch checked={st.keepDates} onChange={(keepDates) => dispatch({ type: 'saveSettings', patch: { keepDates } })}>
+        Keep original dates
+      </Switch>
+      <Switch checked={st.skipJunk} onChange={(skipJunk) => dispatch({ type: 'saveSettings', patch: { skipJunk } })}>
+        Skip system files
+      </Switch>
     </SetCard>
   )
 }
@@ -513,7 +473,7 @@ function ReceivedFiles() {
 /* ---- Clipboard -------------------------------------------------------------- */
 
 /** The Send clipboard shortcut and its Change… */
-function ClipboardTab({ clip }: { clip: ClipboardInfo }) {
+function ShortcutRow({ clip }: { clip: ClipboardInfo }) {
   const side = useSide()
   const { dispatch } = usePortal()
   const [recording, setRecording] = useState(false)
@@ -533,7 +493,7 @@ function ClipboardTab({ clip }: { clip: ClipboardInfo }) {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [recording, side, dispatch])
   return (
-    <SetCard label="Clipboard">
+    <>
       <div className={s.setRow}>
         <div className={s.setText}>
           <p className={s.setLabel}>Send clipboard shortcut</p>
@@ -556,7 +516,7 @@ function ClipboardTab({ clip }: { clip: ClipboardInfo }) {
           {clip.shortcutError}
         </p>
       )}
-    </SetCard>
+    </>
   )
 }
 
@@ -622,6 +582,9 @@ function Version({ update: u }: { update: UpdateInfo }) {
       >
         Install updates automatically
       </Switch>
+      <Switch checked={u.testBuilds} onChange={(testBuilds) => dispatch({ type: 'saveSettings', patch: { testBuilds } })}>
+        Get test builds
+      </Switch>
     </SetCard>
   )
 }
@@ -656,6 +619,34 @@ export function AdvancedView() {
                 </div>
               ))}
             </dl>
+          </SetCard>
+        )}
+        <SetCard title="What happened">
+          <div className={s.setRow} data-keys="">
+            <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'details' })}>
+              Details
+            </Key>
+          </div>
+        </SetCard>
+        <SetCard title="Window">
+          <Switch checked={st.edgeLight} onChange={(edgeLight) => dispatch({ type: 'saveSettings', patch: { edgeLight } })}>
+            Light around the window while files move
+          </Switch>
+        </SetCard>
+        {(world.shelf.length > 0 || world.historyCount > 0) && (
+          <SetCard title="Clear">
+            {world.historyCount > 0 && (
+              <div className={s.setRow}>
+                <span className={s.setLabel}>Transfer history</span>
+                <ClearHistory count={world.historyCount} />
+              </div>
+            )}
+            {world.shelf.length > 0 && (
+              <div className={s.setRow}>
+                <span className={s.setLabel}>Shelf</span>
+                <ClearShelf shared={world.peers.filter((p) => p.paired && p.shelf?.mine && p.shelf.theirs)} />
+              </div>
+            )}
           </SetCard>
         )}
         <SetCard title="Technical log">

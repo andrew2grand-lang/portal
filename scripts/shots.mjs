@@ -63,7 +63,6 @@ const cases = [
     await p.waitForTimeout(300)
   })],
   ['settings-received', 'online', steps(press('Settings'), tab('Received files'))],
-  ['settings-clipboard', 'online', steps(press('Settings'), tab('Clipboard'))],
   ['about', 'online&update=ready', steps(press('Settings'), tab('General'), press('About'))],
   ['advanced', 'online', steps(press('Settings'), tab('General'), press('Advanced'))],
   ['clipboard', 'online&clip=history', press('Clipboard')],
@@ -76,7 +75,8 @@ const cases = [
     await p.waitForTimeout(400)
   })],
   ['help', 'online', steps(press('Settings'), tab('General'), press('Help'))],
-  ['details', 'online', press('Details')],
+  // Mission 08: Details opens from Settings → Advanced
+  ['details', 'online', steps(press('Settings'), tab('General'), press('Advanced'), press('Details'))],
   [
     'add',
     'online&devices=2',

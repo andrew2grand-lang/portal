@@ -306,7 +306,7 @@ function groupLook(world: World, peers: Peer[]): Look {
 
 /** The panel itself: the tiles, the name, its line with the dot; Change ▾
     (several paired) or the Wi-Fi / Ethernet chip (one) */
-function Header({ tiles, more, name, meta, presence, link, chooser = false }: Look & { chooser?: boolean }) {
+function Header({ tiles, more, name, meta, presence, chooser = false }: Look & { chooser?: boolean }) {
   const { world, dispatch } = usePortal()
   const [open, setOpen] = useState(false)
   const change = useRef<HTMLButtonElement>(null)
@@ -360,9 +360,9 @@ function Header({ tiles, more, name, meta, presence, link, chooser = false }: Lo
             Change
             <CaretDownIcon weight="bold" className={s.caret} aria-hidden />
           </Key>
-        ) : (
-          link && <LinkPill link={link} />
-        )}
+        ) : null}
+        {/* No Wi-Fi pill on the header (the owner's rule, review 08): how it's
+            connected is in Details and the connection check */}
       </div>
       <AnimatePresence>
         {open && (

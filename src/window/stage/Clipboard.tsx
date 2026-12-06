@@ -90,13 +90,17 @@ export function ClipboardView() {
   return (
     <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })} closeKey={false}>
       <div className={s.clipHead}>
+        {/* The status line only when it adds something: paused, or several
+            computers with some on (one switch already says it, review 08) */}
         <Head
           title="Copy here, paste there"
           sub={
-            <span className={s.syncLine}>
-              <span className={s.dot} data-tone={syncTone(paired, paused)} aria-hidden />
-              {syncStatus(paired, paused, c.paused)}
-            </span>
+            paused || (paired.length > 1 && paired.some((p) => p.clip?.mine)) ? (
+              <span className={s.syncLine}>
+                <span className={s.dot} data-tone={syncTone(paired, paused)} aria-hidden />
+                {syncStatus(paired, paused, c.paused)}
+              </span>
+            ) : undefined
           }
         />
         <More label="More clipboard options" items={more} />
@@ -217,23 +221,23 @@ function Received() {
                 {!item.copyable && ' · too big to keep'}
               </p>
             </div>
-            <div className={s.clipKeys}>
-              {item.copyable && item.kind === 'image' && (
-                <Key size="sm" icon={<DownloadSimpleIcon />} onClick={() => dispatch({ type: 'saveClipImage', id: item.id })}>
-                  Save as file
-                </Key>
-              )}
-              {item.copyable && item.kind !== 'image' && (
-                <Key size="sm" onClick={() => dispatch({ type: 'shelfPutReceived', id: item.id })}>
-                  Put on Shelf
-                </Key>
-              )}
-              {item.copyable && (
-                <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
+            {/* Copy, and the rest in a ⋯ (review 08 round 2: two keys a row) */}
+            {item.copyable && (
+              <div className={s.clipKeys}>
+                <Key size="sm" onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
                   Copy
                 </Key>
-              )}
-            </div>
+                <More
+                  size="sm"
+                  label="More for this item"
+                  items={[
+                    item.kind === 'image'
+                      ? { label: 'Save as file', icon: <DownloadSimpleIcon aria-hidden />, onSelect: () => dispatch({ type: 'saveClipImage', id: item.id }) }
+                      : { label: 'Put on Shelf', onSelect: () => dispatch({ type: 'shelfPutReceived', id: item.id }) },
+                  ]}
+                />
+              </div>
+            )}
           </li>
         ))}
       </ul>

@@ -248,9 +248,9 @@ pub fn diagnose(f: &Facts) -> Vec<Check> {
                 "firewall-block",
                 Status::Fail,
                 format!("A Windows Firewall rule blocks {APP_NAME}"),
+                // Plain words (review 08); the rules' names are in the technical log
                 Some(format!(
-                    "Usually left by pressing Cancel on a Windows Firewall question about {APP_NAME}. Fix it removes the block ({}) and allows {APP_NAME} again; Windows asks for an administrator first.",
-                    w.block_rules.join(", ")
+                    "Usually left by pressing Cancel when Windows asked about {APP_NAME}. Fix it lets {APP_NAME} through again; Windows asks for an administrator first."
                 )),
             );
             c.action = action("Fix it", FIX_FIREWALL);
@@ -297,8 +297,8 @@ pub fn diagnose(f: &Facts) -> Vec<Check> {
                 check(
                     "profile",
                     Status::Pass,
-                    format!("{what} is a Public network, and {APP_NAME} is allowed there"),
-                    Some("If the Mac still can’t reach this PC, the PC connects out to the Mac instead.".into()),
+                    format!("Windows treats {what} as a public network; {APP_NAME} is allowed on it"),
+                    None,
                 )
             } else {
                 let mut c = check(

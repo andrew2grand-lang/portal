@@ -370,6 +370,7 @@
   box-shadow: var(--tray-shadow);
 }
 .seg {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -495,6 +496,11 @@
 
 /* Mission 08 §6.5: offers waiting for an answer, as on the Dock icon */
 .badge {
+  /* On the tab's corner, so it never widens the tab and moves the others
+     (review 08 round 2) */
+  position: absolute;
+  top: -4px;
+  right: -4px;
   display: inline-grid;
   place-items: center;
   min-width: 18px;

@@ -149,8 +149,9 @@ try {
     await until('the core has a folder per computer', async () => (await me()).folderPerDevice === true)
     await click(radio('Straight in'))
   })
+  // The owner's rule (Mission 08): these two are with the received files now
   await check('Keep original dates', async () => {
-    await openSettings('General')
+    await openSettings('Received files')
     await click(checkbox('Keep original dates'))
     await until('the core keeps dates', async () => (await me()).keepDates === true)
   })
@@ -165,8 +166,10 @@ try {
     await until('the system flipped it', async () => (await invoke('plugin:autostart|is_enabled')) === !was)
     await click(checkbox('Open at login'))
   })
+  // Mission 08: Get test builds is in About, beside Install updates automatically
   await check('Get test builds (and the check that follows is not an error)', async () => {
     await openSettings('General')
+    await click(button('About'))
     // A fresh test build starts with it on (Mission 07 §4.2): off first, so
     // switching it on is what's checked
     if ((await me()).testBuilds) {
@@ -180,6 +183,8 @@ try {
       return s && !['idle', 'checking'].includes(s.state) && s
     }, 30000)
     if (u.state === 'failed') throw new Error(`the update check failed: ${u.message}`)
+    await click(button('Back'))
+    await find(`//h2[normalize-space(.)="Settings"]`)
   })
   await check('Install updates automatically (Settings → About)', async () => {
     await openSettings('General')
@@ -196,8 +201,9 @@ try {
     await click(button('Back'))
     await find(`//h2[normalize-space(.)="Settings"]`)
   })
-  await check('Send clipboard shortcut: Change… (Settings → Clipboard)', async () => {
-    await openSettings('Clipboard')
+  // Mission 08: the shortcut is a row of General (its tab held only it)
+  await check('Send clipboard shortcut: Change… (Settings → General)', async () => {
+    await openSettings('General')
     const was = (await invoke('portal_shortcut'))?.shortcut
     // The Change… beside the shortcut (not the received files' one)
     await click(`//p[normalize-space(.)="Send clipboard shortcut"]/../following-sibling::button[1]`)
@@ -265,15 +271,21 @@ try {
     await click(button('Undo'))
     await until('the core has it back', async () => (await snap()).shelf.some((i) => i.private))
   })
+  // Mission 08: clearing is in Settings → Advanced
   await check('Shelf: Clear Shelf', async () => {
     await openSettings('General')
+    await click(button('Advanced'))
     await click(button('Clear Shelf…'))
     await click(`//button[normalize-space(.)="Clear Shelf"]`)
     await until('the core cleared it', async () => (await snap()).shelf.length === 0)
+    await click(button('Back'))
   })
 
   // ---- Home ------------------------------------------------------------------
+  // Mission 08: Details opens from Settings → Advanced
   await check('Details shows what the core did', async () => {
+    await openSettings('General')
+    await click(button('Advanced'))
     await click(button('Details'))
     await until('the core’s lines are there', async () => /started as/i.test(await pageText()))
   })

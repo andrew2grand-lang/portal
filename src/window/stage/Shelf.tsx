@@ -101,22 +101,30 @@ function AddBar() {
           }
         }}
       />
-      {/* Its word on it, and an open lock when off (review 08: an icon alone
-          didn't say what it does or whether it's on) */}
-      <Key
-        variant={secret ? 'ink' : 'plain'}
-        icon={secret ? <LockSimpleIcon weight="fill" /> : <LockSimpleOpenIcon />}
-        aria-pressed={secret}
-        title={secret ? 'Private: hidden until revealed, never in clipboard history' : 'Keep it private'}
-        data-on={secret ? '' : undefined}
-        onClick={() => setSecret((v) => !v)}
-      >
-        Private
-      </Key>
+      {/* A toggle, not a second key beside Add (review 08 round 2): dark with
+          a closed lock when on, an open lock when off; the same as the edit card's */}
+      <PrivateToggle on={secret} onChange={setSecret} />
       <Key variant="ink" disabled={!text.trim()} onClick={add}>
         Add
       </Key>
     </div>
+  )
+}
+
+/** Private, on or off: one look in the add box and the edit card */
+function PrivateToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      className={s.lockToggle}
+      aria-label="Private"
+      aria-pressed={on}
+      title={on ? 'Private: hidden until revealed, never in clipboard history' : 'Keep it private'}
+      onClick={() => onChange(!on)}
+    >
+      {on ? <LockSimpleIcon weight="fill" aria-hidden /> : <LockSimpleOpenIcon aria-hidden />}
+      <span className={s.lockWord}>Private</span>
+    </button>
   )
 }
 
@@ -181,7 +189,7 @@ function ShelfRow({ item }: { item: ShelfItem }) {
         {item.private && !hidden && (
           <Key size="sm" icon={<EyeSlashIcon />} aria-label={`Hide ${label}`} title="Hide it again" onClick={() => dispatch({ type: 'shelfHide' })} />
         )}
-        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>
+        <Key size="sm" onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>
           Copy
         </Key>
         <More
@@ -247,9 +255,7 @@ function ShelfEditCard({ item, onClose }: { item: ShelfItem; onClose: () => void
         }}
       />
       <div className={s.shelfEditFoot}>
-        <button type="button" className={s.lockToggle} aria-pressed={locked} onClick={() => setLocked((v) => !v)}>
-          {locked ? <LockSimpleIcon weight="bold" aria-hidden /> : <LockSimpleOpenIcon aria-hidden />} {locked ? 'Private' : 'Not private'}
-        </button>
+        <PrivateToggle on={locked} onChange={setLocked} />
         <Key size="sm" onClick={close}>
           Cancel
         </Key>

@@ -1,5 +1,7 @@
 # Ithmo 0.6.0-beta.2: the test round (Mission 08 §10)
 
+*These steps describe 0.6.0-beta.2 as published. The simpler screens made after it (the owner's rule: Details and the Wi-Fi pill off the main screens, the Clipboard settings tab folded into General, fewer keys) are on `main` and come in beta.3.*
+
 About 30 minutes, most important first, with all three computers: **this Mac**, **the PC** and **the MacBook Air**. Each step says what to do, what you should see, and what to send back. If something isn't as described, send a screenshot with **Details** open (bottom left of the window) and say which step.
 
 1. **The update, on all three (5 min).** Open Ithmo on each computer, then **Settings → About → Check for updates**. You should see "Ithmo 0.6.0-beta.2 is ready" and **Restart Ithmo to update**; press it. After the restart, About says 0.6.0-beta.2. (This Mac is already on it.) Update all three before going on: beta.1 and beta.2 can't connect to each other. If one doesn't offer it within a minute: check **Get test builds** is on in About, press Check for updates again, and if it still doesn't come, download it from the "Ithmo 0.6.0-beta.2" release on https://github.com/andrew2grand-lang/ithmo-releases/releases and install it by hand. Send: which computers updated by themselves.

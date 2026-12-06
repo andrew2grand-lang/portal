@@ -40,7 +40,14 @@ const CASES = [
   ['shelf', 'online&shelf=1', tab('Shelf')],
   ['shelf-empty', 'online', tab('Shelf')],
   ['settings', 'online', tab('Settings')],
-  ['details', 'online', tab('Details')],
+  // beta.1 had a Details key on every screen; now it's Settings → Advanced
+  ['details', 'online', async (p) => {
+    const direct = p.getByRole('button', { name: 'Details', exact: true })
+    if (await direct.count()) return tab('Details')(p)
+    await tab('Settings')(p)
+    await tab('Advanced')(p)
+    await tab('Details')(p)
+  }],
 ]
 
 /** In the page: what's on screen now */

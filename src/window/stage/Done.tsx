@@ -17,12 +17,20 @@ function Notes({ result }: { result?: TransferResult }) {
     { key: 'skipped', label: `Show the ${plural(result.skipped, 'item')} left out`, items: result.skippedItems, total: result.skipped },
     { key: 'renamed', label: `Show the ${plural(result.renamed, 'changed name')}`, items: result.renamedItems, total: result.renamed },
   ].filter((l) => l.items.length > 0)
-  if (!result.notes.length && !lists.length) return null
+  // Each thing said once (review 08 round 2): a note that a "Show the…" row
+  // already says goes, and so does reassurance on success
+  const notes = result.notes.filter(
+    (n) =>
+      !(lists.some((l) => l.key === 'skipped') && /left out/.test(n)) &&
+      !(lists.some((l) => l.key === 'renamed') && /names? changed/.test(n)) &&
+      !/^Continued after/.test(n),
+  )
+  if (!notes.length && !lists.length) return null
   return (
     <>
-      {result.notes.length > 0 && (
+      {notes.length > 0 && (
         <ul className={s.notes}>
-          {result.notes.map((n) => (
+          {notes.map((n) => (
             <li key={n}>
               <InfoIcon aria-hidden />
               {n}
@@ -81,14 +89,13 @@ export function DoneInView({ session }: { session: Session }) {
   const r = session.result
   const where = shortFolder(r?.savedTo, side)
   const what = deliveredWhat(p)
-  const leftOut = r && r.skipped > 0 ? ` · ${plural(r.skipped, 'item')} left out` : ''
   return (
     <Pane>
       <div className={s.moment}>
         <Arrived p={p} thumb={r?.thumb} />
         <Head
           title={`Received ${p.items.length === 1 ? `‘${what}’` : what}`}
-          sub={`${formatBytes(p.totalBytes)} from ${from.name} · saved in ${where}${leftOut}`}
+          sub={`${formatBytes(p.totalBytes)} from ${from.name} · saved in ${where}`}
         />
       </div>
       <Notes result={r} />
@@ -114,12 +121,11 @@ export function DoneOutView({ session }: { session: Session }) {
   const p = session.payload
   const r = session.result
   const what = deliveredWhat(p)
-  const leftOut = r && r.skipped > 0 ? ` · ${plural(r.skipped, 'item')} left out` : ''
   return (
     <Pane>
       <div className={s.moment}>
         <Arrived p={p} />
-        <Head title={`Sent ${p.items.length === 1 ? `‘${what}’` : what}`} sub={`${formatBytes(p.totalBytes)} to ${peer.name} · every file checked${leftOut}`} />
+        <Head title={`Sent ${p.items.length === 1 ? `‘${what}’` : what}`} sub={`${formatBytes(p.totalBytes)} to ${peer.name}`} />
       </div>
       <Notes result={r} />
       <Actions>
