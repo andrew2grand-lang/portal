@@ -161,6 +161,7 @@ try {
     await until('the core flipped it', async () => (await me()).skipJunk === !was)
   })
   await check('Open at login', async () => {
+    await openSettings('General')
     const was = await invoke('plugin:autostart|is_enabled')
     await click(checkbox('Open at login'))
     await until('the system flipped it', async () => (await invoke('plugin:autostart|is_enabled')) === !was)
