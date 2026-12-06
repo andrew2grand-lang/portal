@@ -1,4 +1,4 @@
-import { ArrowDownLeftIcon, ArrowUpRightIcon, CopyIcon, FileIcon, FolderOpenIcon } from '@phosphor-icons/react'
+import { ArrowDownLeftIcon, ArrowUpRightIcon, CopyIcon, FileIcon, FolderOpenIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
 import { formatBytes, plural } from '../../engine/format'
@@ -97,7 +97,26 @@ export function HistoryView() {
   const list = world.history ?? world.recent
   return (
     <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })}>
-      <Head title="History" sub={list.length ? 'Sent and received, newest first.' : 'Nothing sent or received yet.'} />
+      <Head
+        title="History"
+        sub={list.length ? 'Sent and received, newest first.' : 'Nothing in History.'}
+        aside={
+          // The owner's History fix: empties the list (the files stay), with Undo
+          list.length > 0 ? (
+            <button type="button" className={s.historyClear} onClick={() => dispatch({ type: 'historyRemove', ids: null })}>
+              Clear all
+            </button>
+          ) : undefined
+        }
+      />
+      {world.historyUndoUntil && (
+        <div className={s.undoBar} role="status">
+          <p>Cleared.</p>
+          <Key size="sm" onClick={() => dispatch({ type: 'historyUndo' })}>
+            Undo
+          </Key>
+        </div>
+      )}
       <SendErrors />
       {list.length > 0 && (
         <ul className={s.historyList} aria-label="History">
@@ -129,6 +148,11 @@ export function HistoryView() {
               ) : (
                 <span className={s.historyGone}>Moved or deleted</span>
               )}
+              {/* Always there (hover-only keys look broken, the owner): off
+                  the list only, the files stay where they are */}
+              <button type="button" className={s.historyRemove} aria-label={`Remove ${what(e)} from History`} title="Remove from History" onClick={() => dispatch({ type: 'historyRemove', ids: [e.id] })}>
+                <XIcon weight="bold" aria-hidden />
+              </button>
             </li>
           ))}
         </ul>

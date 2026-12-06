@@ -1787,12 +1787,8 @@
   .pane[data-align='center'] .stateTile {
     display: none;
   }
-  /* Review 08: the Received/Sent moment drops its tile too, so its summary
-     line isn't under the keys; and with a notice above it, the card may
-     go down to 150 px (its content scrolls inside) rather than off the window */
-  .pane .arrived {
-    display: none;
-  }
+  /* With a notice above it, the card may go down to 150 px (its content
+     scrolls inside) rather than off the window */
   .shell {
     min-height: 150px;
   }
@@ -2319,33 +2315,231 @@
   margin: 8px 0 4px;
   text-align: center;
 }
-.arrived {
+/* ---- The success moment (the owner's option A): what went is the one
+        object, a round dark tick on its corner, the light under it ------- */
+.success {
+  --card-w: var(--success-card-w);
+  --card-h: var(--success-card-h);
+  --photo-w: var(--success-photo-w);
+  --photo-h: var(--success-photo-h);
+  --badge: var(--success-badge);
   position: relative;
-  display: flex;
-  align-items: center;
-}
-.arrivedWhat {
   display: grid;
   place-items: center;
-  margin-left: -14px;
-  border-radius: 16px;
-  background: var(--surface-card);
-  box-shadow: var(--chip-shadow);
+  /* room for the badge and the cards stacked behind */
+  padding: 10px calc(var(--badge) / 2 + 4px) calc(var(--badge) / 2 + 2px);
 }
-.arrivedWhat > span {
-  width: 64px;
-  height: 64px;
+.successGlow {
+  position: absolute;
+  inset: 45% 4% -2px;
+  z-index: 0;
+  background: var(--key-lit-glow);
+  pointer-events: none;
+  animation: success-glow var(--dur-success-glow) var(--ease-out) both;
 }
-.arrivedWhat > span svg {
-  width: 28px;
-  height: 28px;
-}
-.arrivedThumb {
+.successFront {
+  position: relative;
+  z-index: 1;
   display: block;
-  max-width: 96px;
-  max-height: 96px;
-  border-radius: 14px;
-  object-fit: cover;
+}
+/* Several items: one or two cards behind the first */
+.successBehind {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--radius-doc);
+  background: var(--doc-behind-bg);
+  box-shadow: var(--doc-behind-ring);
+}
+.successBehind[data-n='1'] {
+  transform: translate(10px, -7px) rotate(5deg);
+}
+.successBehind[data-n='2'] {
+  transform: translate(-9px, -5px) rotate(-5deg);
+}
+/* The white document card: a sheet with its top-right corner folded */
+.docCard {
+  position: relative;
+  display: block;
+  filter: var(--doc-shadow);
+}
+.docSheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: var(--card-w);
+  height: var(--card-h);
+  border-radius: var(--radius-doc);
+  background: var(--doc-face);
+  color: var(--text-1);
+  clip-path: polygon(0 0, calc(100% - var(--doc-fold)) 0, 100% var(--doc-fold), 100% 100%, 0 100%);
+}
+.docSheet::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--doc-fold);
+  height: var(--doc-fold);
+  border-bottom-left-radius: 5px;
+  background: linear-gradient(to bottom left, transparent 50%, var(--doc-fold-face) 50%);
+}
+.docSheet svg {
+  width: calc(var(--card-w) * 0.3);
+  height: calc(var(--card-w) * 0.3);
+}
+/* Word, Excel, PowerPoint: their glyph carries its letters, so it's bigger */
+.docSheet[data-office] svg {
+  width: calc(var(--card-w) * 0.5);
+  height: calc(var(--card-w) * 0.5);
+}
+.docLabel {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.04em;
+}
+/* A folder: wider, a tab on top, no fold */
+.docCard[data-folder] .docSheet {
+  width: calc(var(--card-w) * 1.25);
+  height: calc(var(--card-h) * 0.8);
+  clip-path: none;
+}
+.docCard[data-folder] .docSheet::after {
+  display: none;
+}
+.docCard[data-folder]::before {
+  content: '';
+  position: absolute;
+  top: -9px;
+  left: 12px;
+  width: 42%;
+  height: 16px;
+  border-radius: 7px 7px 0 0;
+  background: var(--doc-tab);
+}
+/* An image: its own picture in a thin white frame, its proportions kept */
+.successPhoto {
+  display: block;
+  padding: var(--photo-frame);
+  border-radius: var(--radius-photo);
+  background: var(--surface-card);
+  box-shadow: var(--photo-shadow);
+}
+.successPhoto img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: var(--photo-w);
+  max-height: var(--photo-h);
+  border-radius: calc(var(--radius-photo) - var(--photo-frame));
+  animation: preview-in var(--dur-base) var(--ease-out);
+}
+.successBadge {
+  position: absolute;
+  right: calc(var(--badge) / -2 + 2px);
+  bottom: calc(var(--badge) / -2 + 2px);
+  display: grid;
+  place-items: center;
+  width: var(--badge);
+  height: var(--badge);
+  border-radius: var(--radius-pill);
+  background: var(--tickbox-on);
+  box-shadow: var(--success-badge-ring);
+  color: var(--text-on-ink);
+  animation: success-badge var(--dur-success-badge) var(--ease-out) 120ms both;
+}
+.successBadge svg {
+  width: calc(var(--badge) * 0.46);
+  height: calc(var(--badge) * 0.46);
+}
+@keyframes success-glow {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+@keyframes success-badge {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+/* The object steps down with the room left above the keys (they stay as
+   they are: two rows in a narrow window), and in the very least room the
+   words stand alone (review 08 did the same for the old tile) */
+.paneBody:has(> .moment) {
+  container: moment / size;
+}
+@container moment (max-height: 279.98px) {
+  .success {
+    --card-w: var(--success-card-w-small);
+    --card-h: var(--success-card-h-small);
+    --photo-w: var(--success-photo-w-small);
+    --photo-h: var(--success-photo-h-small);
+    --badge: var(--success-badge-small);
+  }
+}
+@container moment (max-height: 225.98px) {
+  .success {
+    --card-w: var(--success-card-w-smallest);
+    --card-h: var(--success-card-h-smallest);
+    --photo-w: var(--success-photo-w-smallest);
+    --photo-h: var(--success-photo-h-smallest);
+    --badge: var(--success-badge-smallest);
+    padding-top: 4px;
+  }
+  .moment {
+    gap: 10px;
+    margin-top: 0;
+  }
+  .docLabel {
+    display: none;
+  }
+}
+@container moment (max-height: 177.98px) {
+  .success {
+    display: none;
+  }
+}
+
+/* Its words: the big "Received", the name on one line, the small line */
+.successWords {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+.successWords .title {
+  margin-bottom: 2px;
+}
+.successName {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+/* A long name loses its middle, never its end */
+.successNameHead {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.successNameTail {
+  flex: none;
+}
+.successLine {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-wrap: balance;
 }
 
 /* Mission 08 §4.9: the quieter keys under a calm state's main key */
@@ -2367,6 +2561,50 @@
   font-size: var(--text-sm);
 }
 
+/* History's Clear all: a quiet word beside the ✕ that closes it, centred on it */
+.historyClear {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: var(--key-sm-height);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-focus);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-meta);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.historyClear:hover {
+  background: var(--surface-sunken);
+  color: var(--text-1);
+}
+/* A History row's ✕: small and grey, always there; off the list only */
+.historyRemove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--history-remove);
+  height: var(--history-remove);
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.historyRemove:hover {
+  background: var(--surface-sunken);
+  color: var(--text-1);
+}
+.historyRemove svg {
+  width: 12px;
+  height: 12px;
+}
 .historyKeys {
   display: flex;
   flex: none;
@@ -2501,7 +2739,12 @@
   .historyRow {
     flex-wrap: wrap;
   }
+  /* The ✕ stays on the row's first line, beside the name */
+  .historyRow .historyRemove {
+    order: 2;
+  }
   .historyRow .historyKeys {
+    order: 3;
     flex-basis: 100%;
     justify-content: flex-end;
   }

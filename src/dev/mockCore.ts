@@ -73,7 +73,16 @@ function extraPeers(n: number): CorePeer[] {
 /** A drawn landscape for an image's preview, its colours by its name (the
     mock has no real photos) */
 function mockPreview(name: string): string {
-  const dusk = /dusk|sunset|harbour/i.test(name)
+  const dusk = /dusk|sunset|harbour|2041/i.test(name)
+  // IMG_2042 is a photo taken upright
+  if (/2042/.test(name)) {
+    const svg =
+      `<svg xmlns='http://www.w3.org/2000/svg' width='120' height='160' viewBox='0 0 120 160'>` +
+      `<defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#9fd3ff'/><stop offset='1' stop-color='#e9f6ff'/></linearGradient></defs>` +
+      `<rect width='120' height='160' fill='url(#s)'/><circle cx='80' cy='44' r='13' fill='#ffffff'/>` +
+      `<path d='M0 112 Q30 84 60 104 T120 98 V160 H0Z' fill='#3f8a5a'/><path d='M0 128 Q40 114 80 128 T120 124 V160 H0Z' fill='#3f8a5a' opacity='0.7'/></svg>`
+    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+  }
   const [top, bottom, sun, land] = dusk ? ['#ffb27a', '#7c6fd6', '#fff1c2', '#2e3a5c'] : ['#9fd3ff', '#e9f6ff', '#ffffff', '#3f8a5a']
   const svg =
     `<svg xmlns='http://www.w3.org/2000/svg' width='160' height='120' viewBox='0 0 160 120'>` +
@@ -141,7 +150,46 @@ function fileAt(t: CoreTransfer, bytes: number): string {
   return ''
 }
 
+/** `&got=`: what a finished transfer held (the owner's success screen):
+    a landscape or portrait photo, a PDF with a long name, a Word file, a
+    folder, or three files. The first item's path is where it is here. */
+const GOT: Record<string, { items: CoreTransfer['items']; file: string }> = {
+  photo: { items: [{ name: 'IMG_2041.jpg', folder: false, bytes: 3_400_000, files: 1 }], file: 'IMG_2041.jpg' },
+  portrait: { items: [{ name: 'IMG_2042.HEIC', folder: false, bytes: 2_900_000, files: 1 }], file: 'IMG_2042.HEIC' },
+  pdf: { items: [{ name: 'The_Big_Kitchen_Renovation_-_Final_Quote_2027.pdf', folder: false, bytes: 7_700_000, files: 1 }], file: 'The_Big_Kitchen_Renovation_-_Final_Quote_2027.pdf' },
+  word: { items: [{ name: 'Proposal.docx', folder: false, bytes: 1_200_000, files: 1 }], file: 'Proposal.docx' },
+  folder: { items: [{ name: 'Site photos', folder: true, bytes: 611_400_000, files: 212 }], file: 'Site photos' },
+  three: {
+    items: [
+      { name: 'Floor plan.dwg', folder: false, bytes: 18_700_000, files: 1 },
+      { name: 'Budget 2027.xlsx', folder: false, bytes: 420_000, files: 1 },
+      { name: 'Notes.txt', folder: false, bytes: 4_000, files: 1 },
+    ],
+    file: 'Floor plan.dwg',
+  },
+}
+
+/** A finished transfer as `&got=` says, if it says */
+function gotWhat(t: CoreTransfer, os: Os): CoreTransfer {
+  const got = GOT[new URLSearchParams(window.location.search).get('got') ?? '']
+  if (!got || !t.result) return t
+  const dir = t.direction === 'in' ? (os === 'mac' ? '/Users/sam/Downloads/' : 'C:\\Users\\Sam\\Downloads\\') : os === 'mac' ? '/Users/sam/Pictures/' : 'C:\\Users\\Sam\\Pictures\\'
+  const totalBytes = got.items.reduce((n, i) => n + i.bytes, 0)
+  return {
+    ...t,
+    items: got.items,
+    totalBytes,
+    bytes: totalBytes,
+    fileCount: got.items.reduce((n, i) => n + i.files, 0),
+    result: { ...t.result, reveal: dir + got.file, skipped: 0, skippedItems: [], renamed: 0, renamedItems: [], notes: [] },
+  }
+}
+
 function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
+  return transfersForScenario(s, os).map((t) => (t.phase === 'done' ? gotWhat(t, os) : t))
+}
+
+function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   const peerName = os === 'win' ? 'MacBook Pro' : 'Desk PC'
   const base = baseTransfer(os)
   // Names change only for a Windows receiver (macOS takes what Windows allows)
@@ -587,6 +635,7 @@ export function installMockCore(scenario: string, os: Os) {
   const params = new URLSearchParams(window.location.search)
   let snap = initial(s, os, Number(params.get('devices') ?? '1'))
   let history = historyFor(s, os, snap.peers)
+  let historyGone: typeof history = []
   let stagedTaken = false
   let removedShelf: CoreSnapshot['shelf'] = []
   let update = updateFor(params.get('update'))
@@ -1002,6 +1051,21 @@ export function installMockCore(scenario: string, os: Os) {
           history = []
           push({ ...snap, history: [], historyCount: 0 })
           return null
+        // History's ✕ (ids) or Clear all (null), and Undo for Clear all
+        case 'portal_history_remove': {
+          const ids = a.ids as string[] | null
+          historyGone = history.filter((h) => !ids || ids.includes(h.id))
+          history = history.filter((h) => ids && !ids.includes(h.id))
+          push({ ...snap, history: history.slice(0, 3), historyCount: history.length })
+          return null
+        }
+        case 'portal_history_undo': {
+          if (!historyGone.length) throw 'Nothing to undo.'
+          history = [...history, ...historyGone].sort((x, y) => y.atMs - x.atMs)
+          historyGone = []
+          push({ ...snap, history: history.slice(0, 3), historyCount: history.length })
+          return null
+        }
         case 'portal_send_again':
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'offered' as const, failure: null, canSendAgain: false, bytes: 0 } : t)))
           return null

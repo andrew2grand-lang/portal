@@ -52,8 +52,6 @@ pub struct Received {
     pub long: Vec<PathBuf>,
     /// Bundles kept as `.tar` (not on a Mac), by name (Mission 08 §1.5).
     pub archived: Vec<String>,
-    /// One PNG image arrived: a small preview for its Received moment (§4.3).
-    pub thumb: Option<String>,
 }
 
 enum WriteCmd {
@@ -440,10 +438,6 @@ async fn receive(
                             skips: late.iter().take(LISTED).cloned().collect(),
                         };
                         link.try_send(Msg::Complete { tid, summary: summary.clone() });
-                        let thumb = match saved.as_slice() {
-                            [one] => preview(one).await,
-                            _ => None,
-                        };
                         return Ok(Received {
                             summary,
                             saved_in: receive_dir.clone(),
@@ -452,7 +446,6 @@ async fn receive(
                             numbered,
                             long,
                             archived,
-                            thumb,
                         });
                     }
                     // The sender is re-reading what's here: answer, so it
@@ -705,17 +698,6 @@ fn writer(
 }
 
 type Finalized = (Vec<PathBuf>, Vec<(String, String)>);
-
-/// A small preview of one received PNG image (up to 16 MB), off the async
-/// threads; other kinds show their file-type icon (Mission 08 §4.3).
-async fn preview(path: &Path) -> Option<String> {
-    let is_png = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
-    if !is_png || std::fs::metadata(path).ok()?.len() > 16 * 1024 * 1024 {
-        return None;
-    }
-    let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || crate::clip::thumbnail(&std::fs::read(path).ok()?)).await.ok()?
-}
 
 /// Bundle streams become their folders again (a Mac: links, modes and
 /// extended attributes as sent), or stay archives named `<name>.tar`

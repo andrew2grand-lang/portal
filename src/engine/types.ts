@@ -239,12 +239,11 @@ export interface Session {
 export interface TransferResult {
   /** The first files this computer ever received */
   savedTo?: string
-  /** First received item, for "Show in Finder" */
+  /** The first item on this computer: received, where it was saved (Show
+      in Finder); sent, where it was sent from (the success screen's picture) */
   revealPath?: string
   /** One received file that's safe to Open (the core decides: never apps, scripts or archives) */
   openPath?: string
-  /** One image arrived: a small preview (Mission 08 §4.3) */
-  thumb?: string
   files: number
   renamed: number
   skipped: number
@@ -455,6 +454,10 @@ export interface World {
   revealed?: { id: string; text: string }
   /** Undo after a removal from the Shelf, until then (epoch ms) */
   shelfUndoUntil?: number
+  /** Undo after History's Clear all, until then (epoch ms) */
+  historyUndoUntil?: number
+  /** Pictures of finished transfers' images, by path (the success screen) */
+  previews: Record<string, string>
   /** Devices whose pairing request was ignored here (this session) */
   ignored: string[]
   mode: Mode
@@ -480,6 +483,11 @@ export type Action =
   /** Mission 08 §2.6: "Not now" to the question after pairing */
   | { type: 'clipNotNow'; id: string }
   | { type: 'clearHistory' }
+  /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
+  | { type: 'historyRemove'; ids: string[] | null }
+  | { type: 'historyUndo' }
+  /** A picture of a finished transfer's image (the success screen), once */
+  | { type: 'preview'; path: string }
   | { type: 'chooseTargetShown' }
   | { type: 'shelfHide' }
   | { type: 'resume'; id: string }

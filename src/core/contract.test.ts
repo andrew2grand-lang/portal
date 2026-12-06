@@ -86,6 +86,8 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   historySendAgain: [['00000000000000ab']],
   copyReceived: [['00000000000000ab']],
   clipNotNow: [['0123456789abcdef0123456789abcdef']],
+  historyRemove: [[['00000000000000ab']], [null]],
+  historyUndo: [[]],
   clearHistory: [[]],
   fixFirewall: [[]],
   dismiss: [[TID]],

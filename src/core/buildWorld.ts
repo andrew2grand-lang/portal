@@ -51,6 +51,10 @@ export interface CoreUi {
   revealed?: { id: string; text: string }
   /** Undo after a removal from the Shelf, until then (epoch ms) */
   shelfUndoUntil?: number
+  /** Undo after History's Clear all, until then (epoch ms) */
+  historyUndoUntil?: number
+  /** Pictures of finished transfers' images, by path, once the core has made them */
+  previews?: Record<string, string>
   /** History's whole list, while it's open */
   history?: HistoryEntry[]
   /** "Send with Ithmo" staged files and there's a choice of where: the
@@ -242,6 +246,8 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     chooseAt: ui.chooseAt,
     revealed: ui.revealed,
     shelfUndoUntil: ui.shelfUndoUntil,
+    historyUndoUntil: ui.historyUndoUntil,
+    previews: ui.previews ?? {},
     next: (snap?.next ?? []).map((n) => ({
       id: n.id,
       peer: n.peerId,
@@ -333,7 +339,6 @@ export function sessionOf(t: CoreTransfer): Session {
           savedTo: t.result.savedTo ?? undefined,
           revealPath: t.result.reveal ?? undefined,
           openPath: t.result.open ?? undefined,
-          thumb: t.result.thumb ?? undefined,
           files: t.result.files,
           renamed: t.result.renamed,
           skipped: t.result.skipped,

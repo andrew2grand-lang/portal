@@ -38,7 +38,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
         'A computer that is busy with a transfer gets your files next: they wait, and start when that transfer ends.',
         'Pause stops a transfer on both computers, keeping what has arrived. A pause belongs to whoever pressed it: the other computer shows Paused by that computer and can still cancel, and if both paused it goes on once both resume. Cancel works from either computer, and the other one says who cancelled. A paused transfer waits, also after a quit, for up to 24 hours; after that the part already sent is removed and the originals stay.',
         'If the connection drops, the transfer pauses and continues by itself when both computers can see each other again. If you quit the app during a transfer, it asks next time whether to resume or cancel.',
-        'History lists what was sent and received, newest first, on this computer only. Send again sends the same files to the same computer if they are still where they were. Clear history is in Settings → Advanced.',
+        'History lists what was sent and received, newest first, on this computer only. Send again sends the same files to the same computer if they are still where they were. A row’s ✕ takes it off the list, and Clear all at the top empties it (Undo brings it back for a few seconds); either way only the list changes: the files stay where they are. Clear transfer history is also in Settings → Advanced.',
       ],
     },
     {

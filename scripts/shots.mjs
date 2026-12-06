@@ -110,6 +110,21 @@ const cases = [
     }
     await p.waitForTimeout(700)
   })],
+  ['history-cleared', 'online', steps(async (p) => {
+    const seeAll = p.getByRole('button', { name: /^(See all|History)$/ })
+    if (await seeAll.count()) await seeAll.first().click()
+    else {
+      await press('Settings')(p)
+      await tab('General')(p)
+      await press('Advanced')(p)
+      await press('History')(p)
+    }
+    await p.waitForTimeout(700)
+  }, press('Clear all'))],
+  // The owner's success screen (option A), received and sent
+  ...['photo', 'portrait', 'pdf', 'word', 'folder', 'three'].map((g) => [`done-in-${g}`, `done-in&got=${g}`]),
+  ['done-out-photo', 'done-out&got=photo'],
+  ['done-out-three', 'done-out&got=three'],
   ['history-empty', 'online&history=0', steps(press('Settings'), tab('General'))],
   ['send-with', 'online&devices=3&staged=1', async (p) => p.waitForTimeout(1500)],
   ['send-with-one', 'online&staged=1', async (p) => p.waitForTimeout(1500)],

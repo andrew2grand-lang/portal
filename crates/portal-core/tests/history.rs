@@ -168,3 +168,40 @@ async fn copy_puts_received_files_on_the_clipboard() {
     assert_eq!(clip.current(), Read::Files(vec![pc.received().join("report.pdf")]));
     assert!(pc.core.copy_received("ffffffffffffffff").await.is_err(), "an unknown delivery says so");
 }
+
+/// The owner's History fix: a row's ✕ takes one entry off the list and its
+/// files stay where they are; Clear all takes the rest, and Undo (a few
+/// seconds after) brings them back; after that, nothing to undo.
+#[tokio::test]
+async fn removing_an_entry_keeps_its_files_and_clear_all_can_be_undone() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    pair(&mut mac, &mut pc).await;
+    let a = mac.dir.path().join("out/a.txt");
+    let b = mac.dir.path().join("out/b.txt");
+    write(&a, "a");
+    write(&b, "b");
+    deliver(&mut mac, &mut pc, vec![a.clone()]).await;
+    deliver(&mut mac, &mut pc, vec![b.clone()]).await;
+    let s = mac.wait_for("two entries", |s| s.history.len() == 2).await;
+    let first = s.history.iter().find(|e| e.items[0].name == "a.txt").unwrap().id.clone();
+
+    mac.core.history_remove(Some(vec![first])).await;
+    let s = mac.wait_for("one removed", |s| s.history.len() == 1).await;
+    assert_eq!(s.history[0].items[0].name, "b.txt");
+    assert!(a.exists() && b.exists(), "the files stay where they are");
+
+    mac.core.history_remove(None).await;
+    mac.wait_for("cleared", |s| s.history.is_empty()).await;
+    mac.core.history_undo().await.expect("undo right after");
+    let s = mac.wait_for("back", |s| s.history.len() == 1).await;
+    assert_eq!(s.history[0].items[0].name, "b.txt");
+    assert!(mac.core.history_undo().await.is_err(), "nothing left to undo");
+
+    // Kept on disk: the removal and the undo survive a restart
+    let (name, port) = (mac.name.clone(), mac.port);
+    mac.core.shutdown().await;
+    let TestNode { dir, .. } = mac;
+    let mut mac = start_in(&name, dir, |c| c.port = port).await;
+    mac.wait_for("still one after a restart", |s| s.history.len() == 1).await;
+}

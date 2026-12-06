@@ -262,6 +262,38 @@
   --well-ring-inner: rgb(20 30 60 / 0.08);
   --well-over-bg: rgb(79 107 255 / 0.06);
   --well-over-border: rgb(79 107 255 / 0.45);
+  --history-remove: 28px; /* a History row's ✕ */
+  --key-sm-height: 32px; /* a small key's height (Key.module.css), to line words up with one */
+  /* ---- The success moment (the owner's option A) ---- */
+  --success-card-w: 96px;
+  --success-card-h: 120px;
+  --success-photo-w: 156px; /* an image's picture: its proportions kept within this box */
+  --success-photo-h: 124px;
+  --success-badge: 36px;
+  --success-card-w-small: 72px; /* the smallest windows */
+  --success-card-h-small: 90px;
+  --success-photo-w-small: 120px;
+  --success-photo-h-small: 92px;
+  --success-badge-small: 30px;
+  --success-card-w-smallest: 50px;
+  --success-card-h-smallest: 62px;
+  --success-photo-w-smallest: 80px;
+  --success-photo-h-smallest: 60px;
+  --success-badge-smallest: 24px;
+  --success-badge-ring: 0 0 0 2.5px #ffffff, 0 6px 14px -4px rgb(10 14 30 / 0.45);
+  --dur-success-glow: 700ms;
+  --dur-success-badge: 360ms;
+  --radius-doc: 14px;
+  --radius-photo: 16px;
+  --photo-frame: 5px;
+  --doc-face: linear-gradient(180deg, #ffffff 0%, #f3f5f9 100%);
+  --doc-tab: #ffffff;
+  --doc-fold: 22px;
+  --doc-fold-face: #dfe3ea;
+  --doc-shadow: drop-shadow(0 0 0.5px rgb(20 30 60 / 0.35)) drop-shadow(0 8px 14px rgb(20 30 60 / 0.14));
+  --doc-behind-bg: #eef1f6;
+  --doc-behind-ring: 0 0 0 1px rgb(20 30 60 / 0.07), 0 4px 10px -4px rgb(20 30 60 / 0.18);
+  --photo-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 10px 20px -8px rgb(20 30 60 / 0.3);
   /* Nothing can receive: the file tile greyed (board 4) */
   --drop-tile-off-face: linear-gradient(180deg, #d4d9e2 0%, #bdc3ce 100%);
   --drop-tile-off-skirt: #a8afbc;

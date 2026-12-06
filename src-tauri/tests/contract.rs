@@ -94,6 +94,10 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_history_send_again" => {
             arg::<String>(cmd, args, "id")?;
         }
+        "portal_history_remove" => {
+            arg::<Option<Vec<String>>>(cmd, args, "ids")?;
+        }
+        "portal_history_undo" => {}
         "portal_clear_history" => {}
         "portal_dismiss" => {
             arg::<String>(cmd, args, "transferId")?;
@@ -212,6 +216,8 @@ const COMMANDS: &[&str] = &[
     "portal_copy_received",
     "portal_clip_not_now",
     "portal_history_send_again",
+    "portal_history_remove",
+    "portal_history_undo",
     "portal_clear_history",
     "portal_dismiss",
     "portal_update_status",

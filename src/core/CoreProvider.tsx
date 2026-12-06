@@ -54,6 +54,8 @@ const failWords: Partial<Record<Action['type'], string>> = {
   reveal: 'Couldn’t show that in its folder. Try again.',
   openUrl: 'Couldn’t open the link.',
   pickFiles: 'Couldn’t open the file picker. Try again.',
+  historyRemove: 'Couldn’t change the history. Try again.',
+  historyUndo: 'Couldn’t bring the history back.',
   checkUpdates: 'Couldn’t check for updates. Try again.',
   restartToUpdate: 'Couldn’t start the update. Try again.',
   updateLater: 'Couldn’t put the update off. Try again.',
@@ -706,6 +708,38 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         case 'clearHistory':
           core.clearHistory().then(() => patchUi({ history: [] }), report)
           return
+        case 'historyRemove': {
+          // Off the list at once; the core's list follows (the files stay)
+          setUi((u) => ({ ...u, history: a.ids ? u.history?.filter((e) => !a.ids!.includes(e.id)) : [] }))
+          core
+            .historyRemove(a.ids)
+            .then(() => core.history())
+            .then((list) => patchUi({ history: list.map(historyEntry) }), report)
+          // Clear all can be undone for a few seconds, as on the Shelf
+          if (a.ids === null) {
+            const until = Date.now() + 8000
+            patchUi({ historyUndoUntil: until })
+            window.setTimeout(() => setUi((u) => (u.historyUndoUntil === until ? { ...u, historyUndoUntil: undefined } : u)), 8000)
+          }
+          return
+        }
+        case 'historyUndo':
+          patchUi({ historyUndoUntil: undefined })
+          core
+            .historyUndo()
+            .then(() => core.history())
+            .then((list) => patchUi({ history: list.map(historyEntry) }), report)
+          return
+        case 'preview': {
+          // Asked once per file ('' while it's being made, or if it can't be)
+          if (latest.current.previews?.[a.path] !== undefined) return
+          setUi((u) => ({ ...u, previews: { ...u.previews, [a.path]: '' } }))
+          core.preview(a.path).then(
+            (url) => url && setUi((u) => ({ ...u, previews: { ...u.previews, [a.path]: url } })),
+            () => {},
+          )
+          return
+        }
         case 'pause':
           void core.pause(a.id).catch(report)
           return

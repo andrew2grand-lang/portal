@@ -167,8 +167,6 @@ export interface CoreResult {
   notes: string[]
   /** The first files this computer ever received (the done screen offers Change folder) */
   firstArrival: boolean
-  /** One image arrived: a small preview (Mission 08 §4.3) */
-  thumb?: string | null
 }
 
 export interface CoreTransfer {
@@ -476,6 +474,9 @@ export const core = {
   copyReceived: (id: string) => invoke<void>('portal_copy_received', { id }),
   /** Mission 08 §2.6: "Not now" to "Send your copies to <device>?" */
   clipNotNow: (peerId: string) => invoke<void>('portal_clip_not_now', { peerId }),
+  /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
+  historyRemove: (ids: string[] | null) => invoke<void>('portal_history_remove', { ids }),
+  historyUndo: () => invoke<void>('portal_history_undo'),
   clearHistory: () => invoke<void>('portal_clear_history'),
   fixFirewall: () => invoke<string>('portal_fix_firewall'),
   dismiss: (transferId: string) => invoke<void>('portal_dismiss', { transferId }),

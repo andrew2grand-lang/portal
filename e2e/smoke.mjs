@@ -288,7 +288,7 @@ try {
     await openSettings('General')
     await click(button('Advanced'))
     await click(button('History'))
-    await until('History is on screen', async () => /Nothing sent or received yet|Sent and received, newest first/.test(await pageText()))
+    await until('History is on screen', async () => /Nothing in History|Sent and received, newest first/.test(await pageText()))
   })
 
   // ---- Home ------------------------------------------------------------------

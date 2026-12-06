@@ -77,7 +77,9 @@ pub struct ListedItem {
 pub struct ResultView {
     /// Receiver: the folder files were saved to.
     pub saved_to: Option<String>,
-    /// Receiver: first saved item, for "Show in Finder".
+    /// The first item on this computer: received, where it was saved (Show
+    /// in Finder); sent, where it was sent from. The success screen asks
+    /// for its picture after the finish (the owner's success screen).
     pub reveal: Option<String>,
     /// Receiver: one file that's safe to Open (a document, image or media;
     /// never an app, installer, script, shortcut or archive: `open.rs`).
@@ -99,9 +101,6 @@ pub struct ResultView {
     /// Receiver: the first files this computer ever received (the done
     /// screen offers Change folder too).
     pub first_arrival: bool,
-    /// Receiver: one image arrived, a small preview (`data:` URL) (Mission 08 §4.3).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thumb: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]

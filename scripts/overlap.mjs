@@ -92,6 +92,38 @@ const CASES = [
   ['resuming', 'resuming'],
   ['done-in', 'done-in'],
   ['done-out', 'done-out'],
+  // The owner's success screen (option A): a photo (wide, upright), a PDF
+  // with a long name, a Word file, a folder, three files; and sent
+  ...['photo', 'portrait', 'pdf', 'word', 'folder', 'three'].map((g) => [`done-in-${g}`, `done-in&got=${g}`]),
+  ['done-out-photo', 'done-out&got=photo'],
+  ['done-out-three', 'done-out&got=three'],
+  // The owner's History fix: a ✕ on each row, Clear all, Undo
+  ['history', 'online', async (p) => {
+    const seeAll = p.getByRole('button', { name: 'See all', exact: true })
+    if (await seeAll.count()) await seeAll.first().click()
+    else {
+      await pick(p, 'Settings')
+      await p.waitForTimeout(500)
+      await pick(p, 'Advanced')
+      await p.waitForTimeout(500)
+      await pick(p, 'History')
+    }
+    await p.waitForTimeout(700)
+  }],
+  ['history-cleared', 'online', async (p) => {
+    const seeAll = p.getByRole('button', { name: 'See all', exact: true })
+    if (await seeAll.count()) await seeAll.first().click()
+    else {
+      await pick(p, 'Settings')
+      await p.waitForTimeout(500)
+      await pick(p, 'Advanced')
+      await p.waitForTimeout(500)
+      await pick(p, 'History')
+    }
+    await p.waitForTimeout(700)
+    await pick(p, 'Clear all')
+    await p.waitForTimeout(400)
+  }],
   ['failed', 'failed'],
   ['cancelled', 'cancelled'],
   ['cancelled-in', 'cancelled-in'],

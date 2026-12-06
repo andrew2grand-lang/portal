@@ -1,11 +1,13 @@
-import { ArrowClockwiseIcon, CheckIcon, CopyIcon, FolderOpenIcon, InfoIcon, XIcon } from '@phosphor-icons/react'
+import { useEffect } from 'react'
+import { ArrowClockwiseIcon, CheckIcon, CopyIcon, FileIcon, FolderOpenIcon, FolderSimpleIcon, ImageIcon, InfoIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { formatBytes, plural } from '../../engine/format'
 import { usePeer, usePortal } from '../../engine/context'
-import type { Session, TransferResult } from '../../engine/types'
+import type { FileItem, Session, TransferResult } from '../../engine/types'
+import { isImageName, officeKind } from '../../engine/fileKinds'
 import { useSide } from '../WindowContext'
 import s from './Stage.module.css'
-import { Actions, Head, ItemTile, Pane, StateTile } from './parts'
+import { Actions, FileGlyph, Head, Pane, StateTile } from './parts'
 import { revealLabel, shortFolder } from './where'
 
 
@@ -63,24 +65,107 @@ function deliveredWhat(p: Session['payload']): string {
   return folders ? `${p.items.length} items` : `${p.items.length} files`
 }
 
-/** What arrived, at a glance (Mission 08 §4.3): the image itself when one
-    PNG arrived, else its kind's icon, on the tick tile's backlight */
-function Arrived({ p, thumb }: { p: Session['payload']; thumb?: string }) {
-  const one = p.items.length === 1 ? p.items[0] : undefined
+/** "PDF", "DWG", "JPG": a file's type on its card (short extensions only) */
+function typeLabel(name: string): string | undefined {
+  const dot = name.lastIndexOf('.')
+  const ext = dot > 0 ? name.slice(dot + 1) : ''
+  return ext && ext.length <= 4 ? ext.toUpperCase() : undefined
+}
+
+/** The white document card: its folded corner, the type's glyph, its type
+    (PDF; Word, Excel and PowerPoint by their own icons); a folder card for a
+    folder. An image's card stands in until its picture is ready. */
+function DocCard({ item }: { item: FileItem }) {
+  if (item.kind === 'folder')
+    return (
+      <span className={s.docCard} data-folder="">
+        <span className={s.docSheet}>
+          <FolderSimpleIcon weight="light" />
+        </span>
+      </span>
+    )
+  const office = officeKind(item.name)
+  const label = office ? undefined : typeLabel(item.name)
   return (
-    <span className={s.arrived} aria-hidden>
-      <StateTile tone="done">
-        <CheckIcon weight="bold" />
-      </StateTile>
-      <span className={s.arrivedWhat}>{thumb ? <img src={thumb} alt="" className={s.arrivedThumb} /> : one ? <ItemTile item={one} /> : <ItemTile item={{ name: 'files', kind: 'folder', bytes: p.totalBytes }} />}</span>
+    <span className={s.docCard}>
+      <span className={s.docSheet} data-office={office ? '' : undefined}>
+        {office ? <FileGlyph item={item} /> : isImageName(item.name) ? <ImageIcon weight="light" /> : <FileIcon weight="light" />}
+        {label && <span className={s.docLabel}>{label}</span>}
+      </span>
     </span>
   )
 }
 
-/** Receiver: the delivery landed (Mission 08 §4.3): the tick with the
-    backlight and a picture of what came, its name or "3 files", the size
-    and who from; Open (safe types only), Show in Finder / File Explorer,
-    Copy (to paste the files anywhere). Items left out are said here. */
+/** The success screen's one object (the owner's option A): what went, a
+    round dark tick on its corner, the soft light under it. An image is its
+    own picture once the core has made it (never holding up the finish);
+    several items are the first one's card with cards stacked behind. */
+function SuccessHero({ p, r }: { p: Session['payload']; r?: TransferResult }) {
+  const { world, dispatch } = usePortal()
+  const first = p.items[0]
+  const path = first && first.kind === 'file' && isImageName(first.name) ? r?.revealPath : undefined
+  useEffect(() => {
+    if (path) dispatch({ type: 'preview', path })
+  }, [path, dispatch])
+  const picture = path ? world.previews[path] : undefined
+  const behind = Math.min(p.items.length - 1, 2)
+  return (
+    <span className={s.success} aria-hidden>
+      <span className={s.successGlow} />
+      <span className={s.successFront}>
+        {Array.from({ length: behind }, (_, i) => (
+          <span key={i} className={s.successBehind} data-n={i + 1} />
+        ))}
+        {picture ? (
+          <span className={s.successPhoto}>
+            <img src={picture} alt="" draggable={false} />
+          </span>
+        ) : first ? (
+          <DocCard item={first} />
+        ) : (
+          <DocCard item={{ name: 'files', kind: 'folder', bytes: p.totalBytes }} />
+        )}
+        <span className={s.successBadge}>
+          <CheckIcon weight="bold" />
+        </span>
+      </span>
+    </span>
+  )
+}
+
+/** A long name on one line, shortened in the middle so its end (and its
+    type) still shows: "The_Big_Kitchen_Ren…_Quote_2027.pdf" */
+function MiddleName({ name }: { name: string }) {
+  const dot = name.lastIndexOf('.')
+  const keep = Math.min(Math.floor(name.length / 2), (dot > 0 ? name.length - dot : 0) + 9)
+  return (
+    <span className={s.successName} title={name}>
+      <span className={s.successNameHead} data-ellipsis="">
+        {name.slice(0, name.length - keep)}
+      </span>
+      <span className={s.successNameTail}>{name.slice(name.length - keep)}</span>
+    </span>
+  )
+}
+
+/** The moment's words: the big "Received" or "Sent", what (one line), then
+    its size, who, and where it was saved */
+function SuccessWords({ word, p, line }: { word: string; p: Session['payload']; line: string }) {
+  const what = deliveredWhat(p)
+  return (
+    <div className={s.successWords}>
+      <h2 className={s.title} data-big="">
+        {word}
+      </h2>
+      {p.items.length === 1 ? <MiddleName name={what} /> : <span className={s.successName}>{what}</span>}
+      <p className={s.successLine}>{line}</p>
+    </div>
+  )
+}
+
+/** Receiver: the delivery landed (the owner's option A): the object, then
+    "Received", the name and where it was saved; Show in Finder / File
+    Explorer, Open (safe types only), Copy, Done. Items left out are said here. */
 export function DoneInView({ session }: { session: Session }) {
   const side = useSide()
   const { dispatch } = usePortal()
@@ -88,15 +173,11 @@ export function DoneInView({ session }: { session: Session }) {
   const p = session.payload
   const r = session.result
   const where = shortFolder(r?.savedTo, side)
-  const what = deliveredWhat(p)
   return (
     <Pane>
       <div className={s.moment}>
-        <Arrived p={p} thumb={r?.thumb} />
-        <Head
-          title={`Received ${p.items.length === 1 ? `‘${what}’` : what}`}
-          sub={`${formatBytes(p.totalBytes)} from ${from.name} · saved in ${where}`}
-        />
+        <SuccessHero p={p} r={r} />
+        <SuccessWords word="Received" p={p} line={`${formatBytes(p.totalBytes)} from ${from.name} · saved in ${where}`} />
       </div>
       <Notes result={r} />
       <Actions>
@@ -113,19 +194,18 @@ export function DoneInView({ session }: { session: Session }) {
   )
 }
 
-/** Sender: delivered (the same moment as the receiver's): the tick, what
-    went, to whom; Done */
+/** Sender: delivered (the same moment as the receiver's): the object,
+    "Sent", the name, its size and to whom; Done */
 export function DoneOutView({ session }: { session: Session }) {
   const { dispatch } = usePortal()
   const peer = usePeer(session.peer)
   const p = session.payload
   const r = session.result
-  const what = deliveredWhat(p)
   return (
     <Pane>
       <div className={s.moment}>
-        <Arrived p={p} />
-        <Head title={`Sent ${p.items.length === 1 ? `‘${what}’` : what}`} sub={`${formatBytes(p.totalBytes)} to ${peer.name}`} />
+        <SuccessHero p={p} r={r} />
+        <SuccessWords word="Sent" p={p} line={`${formatBytes(p.totalBytes)} to ${peer.name}`} />
       </div>
       <Notes result={r} />
       <Actions>

@@ -89,6 +89,29 @@ impl History {
         self.save()
     }
 
+    /// Takes entries off the list (the ones named, or all), returning them
+    /// for Undo. Only the list changes: the files stay where they are.
+    pub fn remove(&mut self, ids: Option<&[u64]>) -> std::io::Result<Vec<Entry>> {
+        let (gone, kept): (Vec<Entry>, Vec<Entry>) =
+            std::mem::take(&mut self.entries).into_iter().partition(|e| ids.is_none_or(|ids| ids.contains(&e.id)));
+        self.entries = kept;
+        self.save()?;
+        Ok(gone)
+    }
+
+    /// Undo: removed entries back in their place, newest first (any delivered
+    /// since stay), still at most `MAX_ENTRIES`.
+    pub fn restore(&mut self, entries: Vec<Entry>) -> std::io::Result<()> {
+        for e in entries {
+            if !self.entries.iter().any(|x| x.id == e.id) {
+                self.entries.push(e);
+            }
+        }
+        self.entries.sort_by_key(|e| std::cmp::Reverse(e.at_ms));
+        self.entries.truncate(MAX_ENTRIES);
+        self.save()
+    }
+
     fn save(&self) -> std::io::Result<()> {
         let bytes = serde_json::to_vec_pretty(&self.entries).map_err(std::io::Error::other)?;
         portal_sys::fs::write_private_file(&self.path, &bytes)

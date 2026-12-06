@@ -45,6 +45,7 @@ export function worldFor(side: Side, lab: LabSettings): World {
     target: [peer.id],
     focus: peer,
     searchStartedAt: 0,
+    previews: {},
     panel: null,
     pairing: null,
     settings: {

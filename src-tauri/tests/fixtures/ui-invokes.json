@@ -462,6 +462,24 @@
   }
  },
  {
+  "cmd": "portal_history_remove",
+  "args": {
+   "ids": [
+    "00000000000000ab"
+   ]
+  }
+ },
+ {
+  "cmd": "portal_history_remove",
+  "args": {
+   "ids": null
+  }
+ },
+ {
+  "cmd": "portal_history_undo",
+  "args": {}
+ },
+ {
   "cmd": "portal_clear_history",
   "args": {}
  },
