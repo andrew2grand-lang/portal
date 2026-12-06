@@ -449,8 +449,11 @@ function measure() {
 async function settled(page) {
   let last = null
   for (let i = 0; i < 40; i++) {
+    // Never mid-crossfade: the screen going out has left (a slow CI machine
+    // once measured Send and Clipboard on screen together, as in decision 467)
+    const views = await page.evaluate(() => [...document.querySelectorAll('div')].filter((d) => [...d.classList].some((c) => /^_view_/.test(c))).length)
     const { signature } = await page.evaluate(measure)
-    if (signature && signature === last) return
+    if (views <= 1 && signature && signature === last) return
     last = signature
     await page.waitForTimeout(250)
   }
