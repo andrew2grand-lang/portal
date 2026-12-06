@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { CheckCircleIcon, CopyIcon, DownloadSimpleIcon, EnvelopeSimpleIcon, WarningIcon } from '@phosphor-icons/react'
+import { CaretDownIcon, CheckCircleIcon, CopyIcon, DownloadSimpleIcon, EnvelopeSimpleIcon, TerminalIcon, WarningIcon } from '@phosphor-icons/react'
 import { Switch } from '../components/Switch/Switch'
 import { LINKS } from '../links'
 import { LOG_HOLDS } from './stage/Feedback'
@@ -21,12 +21,20 @@ const TECH_KEY = 'ithmo.details.technical'
 export function Foot() {
   const { world, dispatch } = usePortal()
   const reduced = useReducedMotionPref()
+  const open = world.panel === 'details'
   const last = world.clipboard?.last
   const { to } = targets(world)
   return (
     <div className={s.foot}>
-      {/* The owner's rule (Mission 08): Details isn't day to day; it opens
-          from Settings → Advanced. This row keeps the short messages. */}
+      <button
+        type="button"
+        className={s.toggle}
+        aria-pressed={open}
+        onClick={() => dispatch({ type: 'openPanel', panel: open ? null : 'details' })}
+      >
+        <TerminalIcon className={s.toggleIcon} weight="bold" aria-hidden />
+        <span className={s.toggleLabel}>Details</span>
+      </button>
       <div className={s.message} role="status" aria-live="polite">
         <AnimatePresence initial={false}>
           {last && (
@@ -64,6 +72,16 @@ export function Foot() {
           )}
         </AnimatePresence>
       </div>
+      <button
+        type="button"
+        className={s.caret}
+        aria-hidden
+        tabIndex={-1}
+        data-open={open ? '' : undefined}
+        onClick={() => dispatch({ type: 'openPanel', panel: open ? null : 'details' })}
+      >
+        <CaretDownIcon weight="bold" />
+      </button>
     </div>
   )
 }

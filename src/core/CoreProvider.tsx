@@ -13,6 +13,7 @@ import { useThemeEffect } from '../engine/theme'
 import type { Action, QueuedItem } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
+import { isImageName } from '../engine/fileKinds'
 import { names } from '../engine/words'
 import { targets } from '../engine/views'
 import { hostSide } from '../platform'
@@ -25,6 +26,8 @@ import { moment, startClock, MOMENT_MS } from './moment'
 import type { Shown } from './moment'
 
 const MAX_LOG = 300
+/** Images previewed per drop or pick: the first this many (the rest keep the image icon) */
+const PREVIEWS_AT_ONCE = 50
 
 /** What the window says when an action fails: short, plain, what to do */
 const SETTING = 'Couldn’t save that setting. Try again.'
@@ -333,7 +336,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     const added: QueuedItem[] = fresh.map((path) => ({ path, name: path.split(/[\\/]/).filter(Boolean).pop() ?? path, kind: null }))
     setUi((u) => ({ ...u, queue: [...u.queue, ...added] }))
     core.describe(fresh).then(
-      (found) =>
+      (found) => {
         setUi((u) => ({
           ...u,
           queue: u.queue.map((q) => {
@@ -344,7 +347,18 @@ export function CoreProvider({ children }: { children: ReactNode }) {
               ? { ...q, name: d.name, kind: d.folder ? 'folder' : 'file', bytes: d.bytes, count: d.folder ? d.files : undefined }
               : { ...q, kind: 'file', unusable: true }
           }),
-        })),
+        }))
+        // The owner's Send review: a small picture of each image, one at a
+        // time (a big photo takes a moment), while it's still on the list
+        const images = fresh.filter((_, i) => found[i] && !found[i]!.folder && isImageName(found[i]!.name)).slice(0, PREVIEWS_AT_ONCE)
+        void (async () => {
+          for (const path of images) {
+            if (!latest.current.queue.some((q) => q.path === path)) continue
+            const url = await core.preview(path).catch(() => null)
+            if (url) setUi((u) => ({ ...u, queue: u.queue.map((q) => (q.path === path ? { ...q, preview: url } : q)) }))
+          }
+        })()
+      },
       (e: unknown) => fail('Couldn’t read what was added. Try again.', 'describe', e),
     )
   }, [fail])

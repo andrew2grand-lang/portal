@@ -1,6 +1,6 @@
 # Ithmo 0.6.0-beta.2: the test round (Mission 08 §10)
 
-*These steps describe 0.6.0-beta.2 as published. The simpler screens made after it (the owner's rule: Details and the Wi-Fi pill off the main screens, the Clipboard settings tab folded into General, fewer keys) are on `main` and come in beta.3.*
+*These steps describe 0.6.0-beta.2 as published. What's on `main` since comes in beta.3: the simpler screens (the owner's rule: the Wi-Fi pill off the main screens, the Clipboard settings tab folded into General, fewer keys), the new Send screen (computers chosen in the device panel), and image previews and Office icons on the send list.*
 
 About 30 minutes, most important first, with all three computers: **this Mac**, **the PC** and **the MacBook Air**. Each step says what to do, what you should see, and what to send back. If something isn't as described, send a screenshot with **Details** open (bottom left of the window) and say which step.
 

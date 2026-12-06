@@ -61,6 +61,8 @@ const cases = [
   ['send-away', 'online&devices=4'],
   ['send-none', 'incompatible&devices=2&away=1'],
   ['queue', 'online', steps(press('Add files'), async (p) => p.waitForTimeout(1800))],
+  // The owner's Send review: photos show a picture of themselves, Office files their icons
+  ['queue-mixed', 'online&pick=mixed', steps(press('Add files'), async (p) => p.waitForTimeout(4200))],
   ['cancel-ask', 'sending', press('Cancel')],
   ['settings', 'online&shelf=1', steps(press('Settings'), tab('General'))],
   ['settings-devices', 'online&devices=3', steps(press('Settings'), tab('Devices'))],
@@ -81,8 +83,8 @@ const cases = [
     await p.waitForTimeout(400)
   })],
   ['help', 'online', steps(press('Settings'), tab('General'), press('Help'))],
-  // Mission 08: Details opens from Settings → Advanced
-  ['details', 'online', steps(press('Settings'), tab('General'), press('Advanced'), press('Details'))],
+  // Details: the bar at the bottom of the window (decision 474)
+  ['details', 'online', press('Details')],
   [
     'add',
     'online&devices=2',

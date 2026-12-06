@@ -292,10 +292,8 @@ try {
   })
 
   // ---- Home ------------------------------------------------------------------
-  // Mission 08: Details opens from Settings → Advanced
+  // Details: the bar at the bottom of every screen (decision 474)
   await check('Details shows what the core did', async () => {
-    await openSettings('General')
-    await click(button('Advanced'))
     await click(button('Details'))
     await until('the core’s lines are there', async () => /started as/i.test(await pageText()))
   })
@@ -308,6 +306,7 @@ const notCovered = [
   ['Received files: Change…', 'opens the system folder picker'],
   ['Received files: Open', 'opens the file manager; nothing in the core changes'],
   ['Drop well, Add files, Add folder', 'open the system file picker (dropping is the core’s describe/send, covered by the core tests)'],
+  ['The send list’s image previews', 'need files picked in the system file picker (the core’s preview tests cover JPEG, PNG and turned phone photos on macOS, Windows and Linux)'],
   ['Clipboard place (Send clipboard, sync switches, pause, Recently received)', 'needs a paired computer'],
   ['The device panel’s tiles and + (where files go, pair another)', 'shown only with two or more paired computers'],
   ['Settings → Devices (Incoming files, Clipboard sync, Shelf sharing; ⋯ Rename, Disconnect, Remove)', 'need a paired computer'],

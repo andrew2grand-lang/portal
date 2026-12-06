@@ -8,6 +8,7 @@ pub mod clipboard;
 pub mod firewall;
 pub mod fs;
 pub mod host;
+pub mod image;
 pub mod power;
 pub mod secret;
 pub mod taskbar;

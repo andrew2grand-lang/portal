@@ -72,6 +72,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   saveSettings: patches.map((p) => [p]),
   send: [[[ID], ['/Users/sam/Desktop/Site photos', '/Users/sam/Desktop/plan.pdf']]],
   describe: [[['/Users/sam/Desktop/plan.pdf']]],
+  preview: [['/Users/sam/Desktop/IMG_2041.HEIC']],
   accept: [[TID, false], [TID, true]],
   decline: [[TID]],
   cancel: [[TID]],

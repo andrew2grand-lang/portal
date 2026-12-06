@@ -374,6 +374,12 @@
   }
  },
  {
+  "cmd": "portal_preview",
+  "args": {
+   "path": "/Users/sam/Desktop/IMG_2041.HEIC"
+  }
+ },
+ {
   "cmd": "portal_accept",
   "args": {
    "transferId": "0000000000a1b2c3",

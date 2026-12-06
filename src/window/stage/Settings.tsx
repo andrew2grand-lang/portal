@@ -624,12 +624,10 @@ export function AdvancedView() {
         <SetCard title="What happened">
           <div className={s.setRow} data-keys="">
             {/* Send's Recent opens History; a short window lets go of Recent
-                (the owner's Send review), so it's here too */}
+                (the owner's Send review), so it's here too. Details is the
+                bar at the bottom of the window again (decision 474) */}
             <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'history' })}>
               History
-            </Key>
-            <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'details' })}>
-              Details
             </Key>
           </div>
         </SetCard>

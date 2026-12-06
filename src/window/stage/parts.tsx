@@ -8,8 +8,11 @@ import {
   QuestionIcon,
   WarningIcon,
   FileCodeIcon,
+  FileDocIcon,
   FileIcon,
   FilePdfIcon,
+  FilePptIcon,
+  FileXlsIcon,
   FolderSimpleIcon,
   HourglassMediumIcon,
   ImageIcon,
@@ -22,6 +25,7 @@ import { orbSpeed } from '../../components/Orb/speed'
 import type { OrbState } from '../../components/Orb/Orb'
 import { Spinner } from '../../components/Spinner/Spinner'
 import { formatBytes, formatSpeed, ofTotal, plural } from '../../engine/format'
+import { isImageName, officeKind } from '../../engine/fileKinds'
 import { useLive, usePortal } from '../../engine/context'
 import type { CheckStatus, DoctorCheck, FileItem, Link } from '../../engine/types'
 import s from './Stage.module.css'
@@ -232,20 +236,34 @@ export function Waiting({ children }: { children: ReactNode }) {
 
 /* ---- Items ----------------------------------------------------------------- */
 
-function itemIcon(item: FileItem, project: boolean) {
+/** Black on the white tile: a folder, a PDF, an image, Word, Excel and
+    PowerPoint (the owner's Send review), else a plain file */
+const OFFICE_ICON = { word: FileDocIcon, excel: FileXlsIcon, powerpoint: FilePptIcon }
+
+function itemIcon(item: Pick<FileItem, 'name' | 'kind'>, project = false) {
   if (project) return <FileCodeIcon weight="light" />
   if (item.kind === 'folder') return <FolderSimpleIcon weight="light" />
-  const ext = item.name.split('.').pop()?.toLowerCase()
-  if (ext === 'pdf') return <FilePdfIcon weight="light" />
-  if (ext && ['jpg', 'jpeg', 'png', 'heic', 'gif', 'webp'].includes(ext)) return <ImageIcon weight="light" />
+  if (item.name.toLowerCase().endsWith('.pdf')) return <FilePdfIcon weight="light" />
+  if (isImageName(item.name)) return <ImageIcon weight="light" />
+  const office = officeKind(item.name)
+  if (office) {
+    const Office = OFFICE_ICON[office]
+    return <Office weight="light" />
+  }
   return <FileIcon weight="light" />
 }
 
-/** The small raised tile with a file or folder glyph */
-export function ItemTile({ item, project = false }: { item: FileItem; project?: boolean }) {
+/** A file's black glyph by its kind (History's rows use it too) */
+export function FileGlyph({ item }: { item: Pick<FileItem, 'name' | 'kind'> }) {
+  return itemIcon(item)
+}
+
+/** The small raised tile with a file or folder glyph; an image on the send
+    list shows a small picture of itself once the core has made one */
+export function ItemTile({ item, project = false, preview }: { item: FileItem; project?: boolean; preview?: string }) {
   return (
-    <span className={s.itemTile} aria-hidden>
-      {itemIcon(item, project)}
+    <span className={s.itemTile} data-preview={preview ? '' : undefined} aria-hidden>
+      {preview ? <img src={preview} alt="" className={s.itemPreview} draggable={false} /> : itemIcon(item, project)}
     </span>
   )
 }

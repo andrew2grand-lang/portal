@@ -1,0 +1,143 @@
+//! A small preview of an image file, made by the system (the owner's Send
+//! review: what's on the send list, at a glance).
+//!
+//! On macOS ImageIO reads every format the Mac can show (JPEG, PNG, HEIC from
+//! an iPhone, TIFF, RAW, …), the right way up, without decoding the whole
+//! image when it doesn't have to. Elsewhere the core decodes the common
+//! formats itself, so this returns None.
+
+use std::path::Path;
+
+/// The image at `path` as a PNG at most `max_px` on its longest side, turned
+/// the way the photo's orientation says. None if the system can't read it.
+#[cfg(target_os = "macos")]
+pub fn preview_png(path: &Path, max_px: u32) -> Option<Vec<u8>> {
+    mac::preview_png(path, max_px)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn preview_png(_path: &Path, _max_px: u32) -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ffi::{c_char, c_void};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    type CFTypeRef = *const c_void;
+    type CFIndex = isize;
+
+    #[repr(C)]
+    struct CFDictionaryKeyCallBacks {
+        version: CFIndex,
+        retain: *const c_void,
+        release: *const c_void,
+        copy_description: *const c_void,
+        equal: *const c_void,
+        hash: *const c_void,
+    }
+    #[repr(C)]
+    struct CFDictionaryValueCallBacks {
+        version: CFIndex,
+        retain: *const c_void,
+        release: *const c_void,
+        copy_description: *const c_void,
+        equal: *const c_void,
+    }
+
+    const K_CF_NUMBER_SINT32: CFIndex = 3;
+    const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFBooleanTrue: CFTypeRef;
+        static kCFTypeDictionaryKeyCallBacks: CFDictionaryKeyCallBacks;
+        static kCFTypeDictionaryValueCallBacks: CFDictionaryValueCallBacks;
+        fn CFURLCreateFromFileSystemRepresentation(alloc: CFTypeRef, buffer: *const u8, len: CFIndex, is_dir: u8) -> CFTypeRef;
+        fn CFNumberCreate(alloc: CFTypeRef, the_type: CFIndex, value: *const c_void) -> CFTypeRef;
+        fn CFDictionaryCreate(
+            alloc: CFTypeRef,
+            keys: *const CFTypeRef,
+            values: *const CFTypeRef,
+            count: CFIndex,
+            key_callbacks: *const CFDictionaryKeyCallBacks,
+            value_callbacks: *const CFDictionaryValueCallBacks,
+        ) -> CFTypeRef;
+        fn CFDataCreateMutable(alloc: CFTypeRef, capacity: CFIndex) -> CFTypeRef;
+        fn CFDataGetLength(data: CFTypeRef) -> CFIndex;
+        fn CFDataGetBytePtr(data: CFTypeRef) -> *const u8;
+        fn CFStringCreateWithCString(alloc: CFTypeRef, s: *const c_char, encoding: u32) -> CFTypeRef;
+        fn CFRelease(cf: CFTypeRef);
+    }
+
+    #[link(name = "ImageIO", kind = "framework")]
+    unsafe extern "C" {
+        static kCGImageSourceCreateThumbnailFromImageAlways: CFTypeRef;
+        static kCGImageSourceCreateThumbnailWithTransform: CFTypeRef;
+        static kCGImageSourceThumbnailMaxPixelSize: CFTypeRef;
+        fn CGImageSourceCreateWithURL(url: CFTypeRef, options: CFTypeRef) -> CFTypeRef;
+        fn CGImageSourceGetCount(source: CFTypeRef) -> usize;
+        fn CGImageSourceCreateThumbnailAtIndex(source: CFTypeRef, index: usize, options: CFTypeRef) -> CFTypeRef;
+        fn CGImageDestinationCreateWithData(data: CFTypeRef, kind: CFTypeRef, count: usize, options: CFTypeRef) -> CFTypeRef;
+        fn CGImageDestinationAddImage(dest: CFTypeRef, image: CFTypeRef, properties: CFTypeRef);
+        fn CGImageDestinationFinalize(dest: CFTypeRef) -> bool;
+    }
+
+    /// A Core Foundation object this code created (the Create rule): released once
+    struct Owned(CFTypeRef);
+    impl Owned {
+        fn new(cf: CFTypeRef) -> Option<Self> {
+            (!cf.is_null()).then_some(Self(cf))
+        }
+    }
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            // SAFETY: a non-null object from a Create or Copy function, released once
+            unsafe { CFRelease(self.0) }
+        }
+    }
+
+    pub(super) fn preview_png(path: &Path, max_px: u32) -> Option<Vec<u8>> {
+        let bytes = path.as_os_str().as_bytes();
+        let max = i32::try_from(max_px).ok()?;
+        // SAFETY: every pointer passed is either null (the default allocator,
+        // no options) or an object created above and still alive; the statics
+        // are the frameworks' own constants. Created objects are released by
+        // `Owned`; the PNG bytes are copied out before the data is released.
+        unsafe {
+            let url = Owned::new(CFURLCreateFromFileSystemRepresentation(std::ptr::null(), bytes.as_ptr(), bytes.len() as CFIndex, 0))?;
+            let source = Owned::new(CGImageSourceCreateWithURL(url.0, std::ptr::null()))?;
+            if CGImageSourceGetCount(source.0) == 0 {
+                return None;
+            }
+            let size = Owned::new(CFNumberCreate(std::ptr::null(), K_CF_NUMBER_SINT32, (&max as *const i32).cast()))?;
+            let keys = [kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform, kCGImageSourceThumbnailMaxPixelSize];
+            let values = [kCFBooleanTrue, kCFBooleanTrue, size.0];
+            let options = Owned::new(CFDictionaryCreate(
+                std::ptr::null(),
+                keys.as_ptr(),
+                values.as_ptr(),
+                keys.len() as CFIndex,
+                &kCFTypeDictionaryKeyCallBacks,
+                &kCFTypeDictionaryValueCallBacks,
+            ))?;
+            let image = Owned::new(CGImageSourceCreateThumbnailAtIndex(source.0, 0, options.0))?;
+            let data = Owned::new(CFDataCreateMutable(std::ptr::null(), 0))?;
+            let png = Owned::new(CFStringCreateWithCString(std::ptr::null(), c"public.png".as_ptr(), K_CF_STRING_ENCODING_UTF8))?;
+            let dest = Owned::new(CGImageDestinationCreateWithData(data.0, png.0, 1, std::ptr::null()))?;
+            CGImageDestinationAddImage(dest.0, image.0, std::ptr::null());
+            if !CGImageDestinationFinalize(dest.0) {
+                return None;
+            }
+            drop(dest);
+            let len = usize::try_from(CFDataGetLength(data.0)).ok()?;
+            let ptr = CFDataGetBytePtr(data.0);
+            if ptr.is_null() || len == 0 {
+                return None;
+            }
+            Some(std::slice::from_raw_parts(ptr, len).to_vec())
+        }
+    }
+}

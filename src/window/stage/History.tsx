@@ -1,10 +1,10 @@
-import { ArrowDownLeftIcon, ArrowUpRightIcon, CopyIcon, FileIcon, FolderIcon, FolderOpenIcon } from '@phosphor-icons/react'
+import { ArrowDownLeftIcon, ArrowUpRightIcon, CopyIcon, FileIcon, FolderOpenIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
 import { formatBytes, plural } from '../../engine/format'
 import type { HistoryEntry } from '../../engine/types'
 import { useSide } from '../WindowContext'
-import { Head, Pane } from './parts'
+import { FileGlyph, Head, Pane } from './parts'
 import { SendErrors } from './Clipboard'
 import s from './Stage.module.css'
 
@@ -39,10 +39,12 @@ function ago(at: number, now = Date.now()): string {
 }
 
 function Icon({ e }: { e: HistoryEntry }) {
-  const folder = e.items.length === 1 && e.items[0].folder
+  // One item: its own icon, as on the send list (Word, Excel, PowerPoint,
+  // PDF, image, folder); several: a plain file
+  const one = e.items.length === 1 ? e.items[0] : undefined
   return (
     <span className={s.historyTile} aria-hidden>
-      {folder ? <FolderIcon weight="light" /> : <FileIcon weight="light" />}
+      {one ? <FileGlyph item={{ name: one.name, kind: one.folder ? 'folder' : 'file' }} /> : <FileIcon weight="light" />}
       <span className={s.historyDir} data-dir={e.direction}>
         {e.direction === 'out' ? <ArrowUpRightIcon weight="bold" /> : <ArrowDownLeftIcon weight="bold" />}
       </span>

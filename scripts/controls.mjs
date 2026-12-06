@@ -47,7 +47,7 @@ const CASES = [
   }],
   ['send-none', 'incompatible&devices=2&away=1'],
   ['home-six', 'online&devices=6'],
-  // beta.1 had a Details key on every screen; now it's Settings → Advanced
+  // Details: the bar at the bottom (beta.1, beta.2, decision 474); between them Settings → Advanced
   ['details', 'online', async (p) => {
     const direct = p.getByRole('button', { name: 'Details', exact: true })
     if (await direct.count()) return tab('Details')(p)

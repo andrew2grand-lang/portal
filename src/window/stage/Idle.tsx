@@ -183,7 +183,7 @@ function QueueView() {
       <ul className={s.items} aria-label="Send list">
         {items.map((item) => (
           <li key={item.path} className={s.item} data-state={item.unusable ? 'queued' : undefined}>
-            <ItemTile item={{ name: item.name, kind: item.kind ?? 'file', bytes: item.bytes ?? 0, count: item.count }} />
+            <ItemTile item={{ name: item.name, kind: item.kind ?? 'file', bytes: item.bytes ?? 0, count: item.count }} preview={item.preview} />
             <span className={s.itemName} title={item.path}>
               {item.name}
             </span>

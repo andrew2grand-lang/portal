@@ -76,3 +76,5 @@ The owner's rule for this round: no more controls or text than the boards show. 
 | many-sending, many-mixed, many-offers (several transfers) | 8–10 / 0 / 10–14 | 12–14 / 0 / 8–12 | the panel is the same row of tiles on every screen (it was one "N computers" heading during transfers); two lines fewer |
 
 On board 1 itself: the gear, two tiles, +, the three places, the drop area, Add files, Add folder and See all: 11, as on the board.
+
+Then the owner asked for the Details bar back (decision 474): every main screen has one more button and one more line, the bar at the bottom, as on the boards. The send list's image previews and Office icons (475, 476) replace an icon with a picture or another icon: no count changes.

@@ -37,6 +37,9 @@ tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
 libc = "=0.2.190"
 tempfile = "=3.27.0"
 base64 = "=0.22.1"
+# Previews on the send list where the system has no image reader of its own (Windows, Linux);
+# the same version Tauri already builds
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 # P-256 group arithmetic for SPAKE2 pairing (RFC 9382; the protocol itself is ours, checked against the RFC's vectors)
 p256 = { version = "=0.14.0", default-features = false, features = ["arithmetic"] }
 

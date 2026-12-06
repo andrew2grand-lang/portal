@@ -102,6 +102,11 @@ const CASES = [
     await p.locator('button[class*="drop"]').first().click()
     await p.waitForTimeout(1800)
   }],
+  // The owner's Send review: photos show a picture of themselves, Office files their icons
+  ['queue-mixed', 'online&pick=mixed', async (p) => {
+    await p.locator('button[class*="drop"]').first().click()
+    await p.waitForTimeout(4200)
+  }],
   ['update-ready', 'online&update=ready'],
   ['update-failed', 'online&update=failed'],
   // Mission 05 §3: Clipboard and Shelf are two places, each from its key
@@ -220,14 +225,8 @@ const CASES = [
     // Settings fades out as this comes in: measure the screen, not the crossing
     await p.waitForTimeout(600)
   }],
-  // Mission 08: Details opens from Settings → Advanced
-  ['details', 'sending', async (p) => {
-    await pick(p, 'Settings')
-    await p.waitForTimeout(500)
-    await pick(p, 'Advanced')
-    await p.waitForTimeout(500)
-    await pick(p, 'Details')
-  }],
+  // Details: the bar at the bottom of the window (decision 474)
+  ['details', 'sending', (p) => pick(p, 'Details')],
   ['many-sending', 'many-sending'],
   ['many-mixed', 'many-mixed'],
   ['many-offers', 'many-offers'],

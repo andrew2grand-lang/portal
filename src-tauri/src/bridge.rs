@@ -251,6 +251,16 @@ pub async fn portal_describe(
     .map_err(|e| e.to_string())
 }
 
+/// A small picture of an image on the send list (the owner's Send review),
+/// as a `data:` URL; None for anything else, or what this computer can't read.
+/// Made off the async threads: a big photo takes a moment to read.
+#[tauri::command]
+pub async fn portal_preview(path: std::path::PathBuf) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || portal_core::preview::image_preview(&path))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn portal_accept(bridge: State<'_, Bridge>, transfer_id: String, always: bool) -> Result<(), String> {
     bridge.core.accept(transfer_id_of(&transfer_id)?, always).await;

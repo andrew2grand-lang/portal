@@ -301,6 +301,8 @@ export interface QueuedItem {
   count?: number
   /** Unreadable, or a link: it won't be sent */
   unusable?: boolean
+  /** An image: a small picture of it, as a data: URL (the owner's Send review) */
+  preview?: string
 }
 
 /** Where the app is with updates (Settings → About and the notice) */

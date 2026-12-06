@@ -70,6 +70,19 @@ function extraPeers(n: number): CorePeer[] {
   }))
 }
 
+/** A drawn landscape for an image's preview, its colours by its name (the
+    mock has no real photos) */
+function mockPreview(name: string): string {
+  const dusk = /dusk|sunset|harbour/i.test(name)
+  const [top, bottom, sun, land] = dusk ? ['#ffb27a', '#7c6fd6', '#fff1c2', '#2e3a5c'] : ['#9fd3ff', '#e9f6ff', '#ffffff', '#3f8a5a']
+  const svg =
+    `<svg xmlns='http://www.w3.org/2000/svg' width='160' height='120' viewBox='0 0 160 120'>` +
+    `<defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='${top}'/><stop offset='1' stop-color='${bottom}'/></linearGradient></defs>` +
+    `<rect width='160' height='120' fill='url(#s)'/><circle cx='108' cy='46' r='15' fill='${sun}'/>` +
+    `<path d='M0 88 Q40 58 80 82 T160 74 V120 H0Z' fill='${land}'/><path d='M0 100 Q50 84 100 100 T160 96 V120 H0Z' fill='${land}' opacity='0.7'/></svg>`
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+}
+
 const ITEMS = [
   { name: 'Site photos', folder: true, bytes: 611_400_000, files: 212 },
   { name: 'Floor plan.dwg', folder: false, bytes: 18_700_000, files: 1 },
@@ -1059,9 +1072,25 @@ export function installMockCore(scenario: string, os: Os) {
           const dir = (a.options as { directory?: boolean } | undefined)?.directory
           const home = os === 'mac' ? '/Users/sam' : 'C:\\Users\\Sam'
           const sep = os === 'mac' ? '/' : '\\'
+          // `&pick=mixed`: photos and Office files (the owner's Send review)
+          if (!dir && params.get('pick') === 'mixed')
+            return [
+              `${home}${sep}Pictures${sep}Harbour at dusk.jpg`,
+              `${home}${sep}Pictures${sep}IMG_2041.HEIC`,
+              `${home}${sep}Documents${sep}Budget 2027.xlsx`,
+              `${home}${sep}Documents${sep}Proposal.docx`,
+              `${home}${sep}Documents${sep}Pitch deck.pptx`,
+              `${home}${sep}Documents${sep}Floor plan.dwg`,
+            ]
           return dir
             ? [`${home}${sep}Pictures${sep}Site photos`]
             : [`${home}${sep}Documents${sep}Floor plan.dwg`, `${home}${sep}Documents${sep}Résumé Q3.pdf`, `${home}${sep}Desktop${sep}Shortcut to Notes.lnk`]
+        }
+        // A small picture of an image on the send list: a drawn landscape
+        case 'portal_preview': {
+          const name = String(a.path ?? '').split(/[\\/]/).pop() ?? ''
+          if (!/\.(jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif)$/i.test(name)) return null
+          return new Promise((done) => window.setTimeout(() => done(mockPreview(name)), 400))
         }
         case 'plugin:autostart|is_enabled':
           return false

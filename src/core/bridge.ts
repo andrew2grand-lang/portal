@@ -459,6 +459,8 @@ export const core = {
   /** One transfer per device; says per device what didn't start */
   send: (peerIds: string[], paths: string[]) => invoke<CoreSendResult[]>('portal_send', { peerIds, paths }),
   describe: (paths: string[]) => invoke<(CoreItem | null)[]>('portal_describe', { paths }),
+  /** A small picture of an image on the send list, as a data: URL (null: not one this computer can read) */
+  preview: (path: string) => invoke<string | null>('portal_preview', { path }),
   accept: (transferId: string, always: boolean) => invoke<void>('portal_accept', { transferId, always }),
   decline: (transferId: string) => invoke<void>('portal_decline', { transferId }),
   cancel: (transferId: string) => invoke<void>('portal_cancel', { transferId }),
