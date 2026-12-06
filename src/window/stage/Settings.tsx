@@ -12,7 +12,7 @@ import { restartLabel, updateLine } from '../../engine/updates'
 import { APP_NAME } from '../../platform'
 import { useSide } from '../WindowContext'
 import { DeviceIcon } from '../PortalWindow'
-import { presenceOf, statusWords } from '../deviceWords'
+import { presenceOf, statusWord } from '../deviceWords'
 import s from './Stage.module.css'
 import { shortFolder } from './where'
 import { PairingLocked } from './Connection'
@@ -273,7 +273,7 @@ function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
           <h3 className={s.devName}>{device.name}</h3>
           <p className={s.devMeta}>
             <span className={s.devDot} data-presence={presenceOf(device.status)} aria-hidden />
-            {device.os} · {statusWords[device.status]}
+            {device.os} · {statusWord(device)}
           </p>
         </div>
         <MoreMenu
@@ -623,6 +623,11 @@ export function AdvancedView() {
         )}
         <SetCard title="What happened">
           <div className={s.setRow} data-keys="">
+            {/* Send's Recent opens History; a short window lets go of Recent
+                (the owner's Send review), so it's here too */}
+            <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'history' })}>
+              History
+            </Key>
             <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'details' })}>
               Details
             </Key>

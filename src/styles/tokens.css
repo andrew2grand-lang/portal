@@ -121,10 +121,8 @@
   --radius-tile: 16px; /* the device tile */
   --radius-tile-sm: 10px; /* a row's icon */
   --radius-devpanel: 20px; /* the device panel (board 09) */
-  --radius-devtile: 12px; /* its tiles, and a chooser row's */
-  --radius-chooser: 22px;
-  --radius-chooser-row: 14px;
-  --radius-tickbox: 8px;
+  --radius-devtile: 12px; /* its tiles' icons, and a list row's */
+  --radius-pick: 16px; /* a computer's tile to choose (the owner's Send review) */
   --radius-setcard: 20px; /* Settings' cards (board 11) */
   --radius-menu: 14px; /* a small menu (⋯) */
   --radius-drop-tile: 22px;
@@ -137,10 +135,22 @@
   --tile-size: 56px; /* the device tile */
   --tile-state: 64px; /* a centred state's icon tile */
   --tile-row: 36px; /* a row's icon */
-  --drop-tile: 76px;
-  /* The two faint circles around the drop tile, centred on it (Mission 08 §4.5) */
-  --drop-ring-inner: 120px;
-  --drop-ring-outer: 164px;
+  /* The drop area (the owner's Send review): the dark file tile and "Drop
+     files here" are one group; two faint rings are centred on the group, the
+     inner one around tile and words with room to spare, the outer one larger
+     and cropped by the area's edges. A step smaller in a short area. */
+  --drop-tile: 72px;
+  --drop-ring-inner: 196px;
+  --drop-ring-inner-min: 182px; /* the smallest that still clears the group */
+  --drop-ring-outer: 316px;
+  --drop-tile-small: 56px;
+  --drop-ring-inner-small: 168px;
+  --drop-ring-inner-small-min: 150px;
+  --drop-ring-outer-small: 284px;
+  --drop-tile-smallest: 48px;
+  --drop-ring-inner-smallest: 146px;
+  --drop-ring-inner-smallest-min: 126px;
+  --drop-ring-outer-smallest: 252px;
   --ring-size: 208px; /* the transfer ring */
   --ring-size-small: 148px; /* paused, stopped */
   --ring-stroke: 9px;
@@ -252,6 +262,11 @@
   --well-ring-inner: rgb(20 30 60 / 0.08);
   --well-over-bg: rgb(79 107 255 / 0.06);
   --well-over-border: rgb(79 107 255 / 0.45);
+  /* Nothing can receive: the file tile greyed (board 4) */
+  --drop-tile-off-face: linear-gradient(180deg, #d4d9e2 0%, #bdc3ce 100%);
+  --drop-tile-off-skirt: #a8afbc;
+  --drop-tile-off-bevel: inset 0 1px 0 rgb(255 255 255 / 0.45);
+  --drop-tile-off-text: #ffffff;
 
   /* Accent fields */
   --send: var(--brand-blue);
@@ -316,31 +331,38 @@
   /* A text link (7.0:1 on white, AA) */
   --text-link: #2f48d6;
 
-  /* ---- The device panel and its chooser (boards 09, 10) ---- */
+  /* ---- The device panel (board 09) ---- */
   --devpanel-bg: rgb(255 255 255 / 0.35);
   --devpanel-ring: inset 0 0 0 1px rgb(255 255 255 / 0.8);
-  --devpanel-bg-open: rgb(255 255 255 / 0.7);
-  --devpanel-shadow-open: 0 0 0 1px rgb(20 30 60 / 0.08), 0 8px 20px -10px rgb(20 30 60 / 0.25);
   --devtile: 40px;
-  --devtile-overlap: 14px;
   --devtile-ring: 0 0 0 2px #ffffff, 0 2px 4px rgb(20 30 60 / 0.12);
-  /* each tile casts a faint shadow onto the one behind it */
-  --devtile-stack: drop-shadow(4px 0 4px rgb(20 30 60 / 0.22));
-  --chooser-bg: #ffffff;
-  --chooser-shadow: 0 0 0 1px rgb(20 30 60 / 0.08), 0 24px 50px -16px rgb(20 30 60 / 0.35), 0 8px 16px -8px rgb(20 30 60 / 0.15);
-  --chooser-row-on: #f4f6fa;
-  --chooser-row-on-ring: inset 0 0 0 1px rgb(20 30 60 / 0.06);
   --chooser-row-tile-ring: 0 0 0 1px rgb(20 30 60 / 0.08), 0 2px 4px rgb(20 30 60 / 0.12);
-  --chooser-row-off: 0.55; /* an unreachable row's opacity */
-  --scrim: rgb(20 26 40 / 0.1);
+  /* Several paired computers: a tile each to choose from, then + (the
+     owner's Send review, boards 1 to 4) */
+  --pick-panel-pad: 8px;
+  --pick-gap: 8px;
+  --pick-height: 64px;
+  --pick-height-short: 54px; /* the smallest windows */
+  --pick-min: 172px; /* past this many side by side, the row scrolls */
+  --pick-min-narrow: 148px;
+  --pick-max: 280px;
+  --pick-tile: 44px;
+  --pick-tile-short: 38px;
+  --pick-tick: 20px;
+  --pick-tick-ring: 0 0 0 2px #ffffff;
+  --pick-ring-width: 2px;
+  --pick-on-bg: #ffffff;
+  --pick-on-ring: var(--ink-800);
+  --pick-on-shadow: 0 1px 3px rgb(20 30 60 / 0.1);
+  --pick-hover-bg: rgb(255 255 255 / 0.45);
+  --pick-off-opacity: 0.55; /* not connected: can't be chosen */
+  --pick-add-width: 46px;
+  --pick-add-bg: rgb(255 255 255 / 0.4);
+  --pick-add-ring: inset 0 0 0 1.5px rgb(20 30 60 / 0.1);
   /* A small dot on a key: an update is ready (Mission 07 §4.6) */
   --badge: var(--brand-blue);
   --badge-ring: #ffffff;
-  --tickbox: 24px;
   --tickbox-on: linear-gradient(180deg, var(--ink-500) 0%, var(--ink-800) 100%);
-  --tickbox-on-edge: 0 2px 0 #05070c;
-  --tickbox-off: #ffffff;
-  --tickbox-off-ring: inset 0 0 0 1.5px var(--gray-300);
 
   /* ---- Settings' cards (board 11): white, straight on the window ---- */
   --setcard-bg: #ffffff;

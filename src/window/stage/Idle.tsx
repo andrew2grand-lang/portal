@@ -1,6 +1,6 @@
 import { formatBytes, plural } from '../../engine/format'
-import { ArrowUpRightIcon, CheckIcon, CodeBlockIcon, FileIcon, FilePlusIcon, FolderIcon, FolderPlusIcon, XIcon } from '@phosphor-icons/react'
-import { DeviceIcon } from '../PortalWindow'
+import { APP_NAME } from '../../platform'
+import { ArrowUpRightIcon, CodeBlockIcon, FileIcon, FilePlusIcon, FolderIcon, FolderPlusIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
@@ -13,107 +13,78 @@ import { targets } from './where'
 import { sendListTitle } from '../../engine/views'
 import s from './Stage.module.css'
 
-/** Mission 08 §4.6: where files go, said and chosen on Send itself ("Send to"
-    with a chip per paired computer), not behind the header's Change ▾.
-    Only a connected computer can be ticked (§1.9); one that's connecting is
-    grey with "Connecting…". At least one stays ticked. With one paired
-    computer there's nothing to choose: it's the target. */
-export function SendTo() {
-  const { world, dispatch } = usePortal()
-  const paired = world.peers.filter((p) => p.paired)
-  if (paired.length < 2) return null
-  const toggle = (p: Peer) => {
-    // Only a connected computer can be ticked or unticked
-    if (p.status !== 'connected') return
-    const on = world.target.includes(p.id)
-    const next = on ? world.target.filter((t) => t !== p.id) : [...world.target, p.id]
-    if (next.length) dispatch({ type: 'setTarget', ids: next })
-  }
-  const statusWord = (p: Peer) =>
-    p.status === 'connected' ? null : p.status === 'connecting' ? 'Connecting…' : p.status === 'disconnected' ? 'Disconnected' : 'Away'
-  return (
-    <div className={s.sendTo} role="group" aria-label="Send to">
-      {/* The owner's rule (Mission 08): no label, Select all or Pair another
-          here; the title says it, the chips do it, Settings → Devices pairs */}
-      <div className={s.sendToChips} data-scroll-x="">
-        {paired.map((p) => {
-          // Ticked only when it will get them: a ticked computer that's away
-          // keeps its place and is ticked again when it's back (review 08)
-          const on = world.target.includes(p.id) && p.status === 'connected'
-          const word = statusWord(p)
-          return (
-            <button
-              key={p.id}
-              type="button"
-              role="checkbox"
-              aria-checked={on}
-              aria-disabled={p.status !== 'connected'}
-              aria-label={word ? `${p.name}, ${word}` : p.name}
-              className={s.sendChip}
-              data-on={on ? '' : undefined}
-              data-away={p.status !== 'connected' ? '' : undefined}
-              onClick={() => toggle(p)}
-            >
-              <span className={s.sendChipTick} aria-hidden>
-                {on && <CheckIcon weight="bold" />}
-              </span>
-              <span className={s.sendChipIcon} aria-hidden>
-                <DeviceIcon device={p} />
-              </span>
-              <span className={s.sendChipName}>{p.name}</span>
-              {word && <span className={s.sendChipStatus}>{word}</span>}
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
+/** Why nothing can receive, in one line, naming what to do (board 4):
+    an update first (a person can act on it), then connecting, then away,
+    then switched off here. */
+function nothingWhy(paired: Peer[], self: string): string {
+  const update = paired.filter((p) => p.status === 'incompatible' && p.outdated !== 'self')
+  if (update.length) return `Update ${APP_NAME} on ${names(update.map((p) => p.name))} to send there.`
+  const newer = paired.filter((p) => p.status === 'incompatible')
+  if (newer.length) return `Update ${APP_NAME} on ${self} to send to ${names(newer.map((p) => p.name))}.`
+  const connecting = paired.filter((p) => p.status === 'connecting')
+  if (connecting.length) return `Connecting to ${names(connecting.map((p) => p.name))}…`
+  const away = paired.filter((p) => p.status !== 'disconnected')
+  if (away.length) return `Open ${APP_NAME} on ${names(away.map((p) => p.name))} to send there.`
+  return `Connect to ${names(paired.map((p) => p.name))} in Settings → Devices to send there.`
 }
 
-/** Send (board 01): "Send to Desk PC", one line, the drop well (the whole
-    window still takes drops), then Add files and Add folder; with several
-    paired computers, "Send to" chips choose where (Mission 08 §4.6). */
+/** Send (the owner's Send review, boards 1 to 5): the headline says where
+    ("Send to Desk PC", or "Send to 2 computers" with their names under it);
+    the computers themselves are chosen in the device panel above. Then the
+    drop area (the whole window still takes drops), Add files and Add folder,
+    and Recent. Nothing that can receive: the headline says so, one line
+    says why, and the tile and keys are greyed. A short window drops Recent
+    first, then the line under the headline, then shrinks the drop area. */
 export function IdleView() {
   const { world, dispatch } = usePortal()
   const project = world.mode === 'project'
   if (project) return <ComingSoonView />
   if (world.queue.length > 0) return <QueueView />
+  const paired = world.peers.filter((p) => p.paired)
   const { to, busy, away } = targets(world)
-  // Only what will get them counts (an away computer gets nothing, review 08)
-  const chosen = to.length || busy.length ? [...to, ...busy] : away
+  const chosen = [...to, ...busy]
+  // Nothing paired is connected: nothing can receive (board 4)
+  const none = !paired.some((p) => p.status === 'connected')
   // A computer's name stays on one line ("MacBook / Pro" read as two, Review 07)
-  const who = chosen.length > 2 ? `${chosen.length} computers` : names(chosen.map((p) => p.name.replace(/ /g, '\u00a0')))
-  const are = (ps: Peer[]) => (ps.length > 1 ? 'are' : 'is')
-  // Only when it prevents a mistake: nothing chosen can take them now
-  const why = to.length
-    ? away.length
-      ? `${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected and won’t get them.`
-      : null
-    : away.length
+  const one = (p: Peer) => p.name.replace(/ /g, '\u00a0')
+  const title = none
+    ? 'No computer to send to'
+    : chosen.length === 0
+      ? 'Choose where to send'
+      : chosen.length === 1
+        ? `Send to ${one(chosen[0])}`
+        : `Send to ${chosen.length} computers`
+  // One line: why, when something's wrong (it stays in a short window);
+  // else the names (several) or how to send (one)
+  const why = none
+    ? nothingWhy(paired, world.me.self)
+    : chosen.length === 0 && away.length
       ? `${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected.`
-      : busy.length
-        ? `${names(busy.map((p) => p.name))} ${are(busy)} busy: these go next.`
+      : busy.length && !to.length
+        ? `${names(busy.map((p) => p.name))} ${busy.length > 1 ? 'are' : 'is'} busy: these go next.`
         : null
+  const line = why ?? (chosen.length > 1 ? names(chosen.map((p) => p.name)) : chosen.length ? 'Drop files or folders anywhere in this window.' : null)
 
   return (
     <div className={s.idle}>
-      {/* A line under the title only when something's wrong (review 08: "Drop
-          files or folders anywhere" said what "Drop files here" says) */}
-      <Head title={who ? `Send to ${who}` : 'Send files'} sub={why ? <span data-why="">{why}</span> : undefined} />
-      <SendTo />
-      <button type="button" className={s.drop} data-over={world.dragOver ? '' : undefined} onClick={() => dispatch({ type: 'pickFiles' })}>
-        {/* Mission 08 §4.5: the circles centre on the tile, the words sit below them */}
+      <Head title={title} sub={line ? <span data-why={why ? '' : undefined}>{line}</span> : undefined} />
+      <button
+        type="button"
+        className={s.drop}
+        disabled={none}
+        data-over={world.dragOver && !none ? '' : undefined}
+        onClick={() => dispatch({ type: 'pickFiles' })}
+      >
+        {/* The tile and its words are one group; both rings are centred on it */}
         <span className={s.dropStack}>
-          <span className={s.dropTarget} aria-hidden>
-            <span className={s.rings}>
-              <span />
-              <span />
-            </span>
-            <span className={s.dropTile}>
-              <span className={s.dropGlow} />
-              <span className={s.dropFace}>
-                <FileIcon weight="regular" />
-              </span>
+          <span className={s.rings} aria-hidden>
+            <span />
+            <span />
+          </span>
+          <span className={s.dropTile} aria-hidden>
+            <span className={s.dropGlow} />
+            <span className={s.dropFace}>
+              <FileIcon weight="regular" />
             </span>
           </span>
           <span className={s.dropTitle}>Drop files here</span>
@@ -123,15 +94,18 @@ export function IdleView() {
       <NextList />
       <SendErrors />
       <div className={s.idleKeys}>
-        <Key size="lg" variant="ink" lit icon={<FileIcon />} onClick={() => dispatch({ type: 'pickFiles' })}>
+        <Key size="lg" variant="ink" lit icon={<FileIcon />} disabled={none} onClick={() => dispatch({ type: 'pickFiles' })}>
           Add files
         </Key>
-        <Key size="lg" icon={<FolderIcon />} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
+        <Key size="lg" icon={<FolderIcon />} disabled={none} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
           Add folder
         </Key>
       </div>
-      {/* Board 01, Mission 07 §4.4.2: the newest two, See all opens History */}
-      <Recent />
+      {/* Board 01, Mission 07 §4.4.2: the newest two, See all opens History.
+          The first thing a short window lets go of. */}
+      <div className={s.idleRecent}>
+        <Recent />
+      </div>
     </div>
   )
 }
@@ -185,16 +159,16 @@ function QueueView() {
     : busy.length
       ? `next for ${names(busy.map((p) => p.name))}`
       : away.length
-        ? 'no ticked computer can take them right now'
-        : 'tick a computer to send to'
+        ? 'no chosen computer can take them right now'
+        : 'choose a computer to send to'
   const pairedAny = world.peers.some((p) => p.paired)
   // With nothing paired the title says what to do; the line says only what's there
   const sized = `${plural(files, 'file')} · ${formatBytes(bytes)}`
   const summary0 = counting ? `Counting what’s in it · ${dest}` : `${sized} · ${dest}`
-  // With chips (two or more paired) they say where; the line says only what
-  const chips = world.peers.filter((p) => p.paired).length > 1
+  // With several paired, the device panel's tiles say where; the line says only what
+  const picker = world.peers.filter((p) => p.paired).length > 1
   // Where is said once: in the title when it can go now (review 08 round 2)
-  const summary = pairedAny && !chips && !to.length ? summary0 : counting ? 'Counting what’s in it' : sized
+  const summary = pairedAny && !picker && !to.length ? summary0 : counting ? 'Counting what’s in it' : sized
   const live = world.sessions.filter((x) => x.phase === 'transfer' || x.phase === 'paused' || x.phase === 'offer').length
   const paired = world.peers.filter((p) => p.paired)
   // Mission 08 §4.11 and §6.3: what's staged, plainly, and where it goes
@@ -206,7 +180,6 @@ function QueueView() {
   return (
     <Pane>
       <Head title={queueTitle} sub={summary} />
-      <SendTo />
       <ul className={s.items} aria-label="Send list">
         {items.map((item) => (
           <li key={item.path} className={s.item} data-state={item.unusable ? 'queued' : undefined}>

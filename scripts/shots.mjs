@@ -8,6 +8,7 @@
 // Usage: npm run dev, then
 //   npm run shots                     → docs/screens/m08/
 //   npm run shots -- --out=dir --only=online,shelf --os=mac --sizes=default --scheme=dark
+// (sizes: default 552 × 780, short 552 × 600 as on the owner's Send board 3, min 420 × 560)
 // (--scheme sets the system's light or dark appearance: the old look follows it;
 // the restyle is light only)
 // Uses the installed Google Chrome (no Playwright browser download).
@@ -19,7 +20,7 @@ const base = process.env.PORTAL_URL ?? 'http://localhost:5180/'
 const out = arg('out', 'docs/screens/m08')
 const only = arg('only', '').split(',').filter(Boolean)
 const oses = arg('os', 'mac,win').split(',')
-const SIZES = { default: [552, 780], min: [420, 560] }
+const SIZES = { default: [552, 780], short: [552, 600], min: [420, 560] }
 const sizes = arg('sizes', 'default,min').split(',')
 const scheme = arg('scheme', 'light')
 mkdirSync(out, { recursive: true })
@@ -51,9 +52,14 @@ const cases = [
   ),
   ['home-two', 'online&devices=2'],
   ['home-six', 'online&devices=6'],
-  // Mission 08 §4.6: "Send to" chips replaced the Change chooser
-  ['send-to', 'online&devices=3'],
-  ['send-to-away', 'online&devices=4'],
+  // The owner's Send review: the device panel's tiles choose where files go
+  ['send-one-chosen', 'online&devices=2', async (p) => {
+    await p.getByRole('checkbox').nth(1).click()
+    await p.waitForTimeout(500)
+  }],
+  ['send-three', 'online&devices=3'],
+  ['send-away', 'online&devices=4'],
+  ['send-none', 'incompatible&devices=2&away=1'],
   ['queue', 'online', steps(press('Add files'), async (p) => p.waitForTimeout(1800))],
   ['cancel-ask', 'sending', press('Cancel')],
   ['settings', 'online&shelf=1', steps(press('Settings'), tab('General'))],
@@ -91,8 +97,15 @@ const cases = [
   ['update-ready', 'online&update=ready'],
   // Mission 07: History, Send with Ithmo (staged, the chooser open), the Shelf's ✕ on hover
   ['history', 'online', steps(async (p) => {
-    // "See all", or "History" where the card is too short for Recent's rows
-    await p.getByRole('button', { name: /^(See all|History)$/ }).first().click()
+    // "See all" on Send; a card too short for Recent: Settings → Advanced
+    const seeAll = p.getByRole('button', { name: /^(See all|History)$/ })
+    if (await seeAll.count()) await seeAll.first().click()
+    else {
+      await press('Settings')(p)
+      await tab('General')(p)
+      await press('Advanced')(p)
+      await press('History')(p)
+    }
     await p.waitForTimeout(700)
   })],
   ['history-empty', 'online&history=0', steps(press('Settings'), tab('General'))],

@@ -202,9 +202,15 @@ const CASES = [
     await p.waitForTimeout(300)
     await p.getByText('Incoming files').last().scrollIntoViewIfNeeded()
   }],
-  // Mission 08 §4.6: "Send to" chips replaced the Change chooser
-  ['send-to', 'online&devices=3'],
-  ['send-to-two', 'online&devices=2'],
+  // The owner's Send review: where files go is chosen on the device panel's
+  // tiles; one chosen of two, three, six (the row scrolls), none can receive
+  ['send-one-chosen', 'online&devices=2', async (p) => {
+    await p.getByRole('checkbox').nth(1).click()
+    await p.waitForTimeout(500)
+  }],
+  ['send-three', 'online&devices=3'],
+  ['send-six', 'online&devices=6'],
+  ['send-none', 'incompatible&devices=2&away=1'],
   ['add-device', 'online', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(500)
@@ -327,7 +333,7 @@ function measure() {
     const box = el.closest('[data-ellipsis]')
     const raw = (box ? [box.getBoundingClientRect()] : [...range.getClientRects()]).filter((r) => r.width > 0.5 && r.height > 0.5)
     // Areas here scroll up and down, except one marked to scroll sideways on
-    // purpose (the Send to chips, review 08): elsewhere text off a side is cut off
+    // purpose (the device panel's tiles): elsewhere text off a side is cut off
     const sideways = !!el.closest('[data-scroll-x]')
     const offSide = view && !sideways && raw.some((r) => r.right > view.right + 1 || r.left < view.left - 1)
     const rects = raw

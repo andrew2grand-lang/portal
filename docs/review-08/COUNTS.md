@@ -62,3 +62,17 @@ Counted by `scripts/controls.mjs` in every mock state, the Mac window at 552 × 
 | shelf-empty | 10 / 0 / 5 | 8 / 0 / 5 |  |
 | settings | 12 / 4 / 8 | 9 / 2 / 6 |  |
 | details | 9 / 1 / 7 | 7 / 1 / 7 |  |
+
+## The owner's Send review (2026-12-06): `main` before it, and now
+
+The owner's rule for this round: no more controls or text than the boards show. Counted the same way (`scripts/controls.mjs`, Mac 552 × 780, `main` at 5e2dbaf served beside the new code). Only the screens below changed; every other state is identical.
+
+| Screen | before | now | Why |
+|---|---|---|---|
+| online, online-ethernet, refused (Send, one paired) | 8 / 0 / 6 | 8 / 0 / 8 | board 5: "Drop files or folders anywhere in this window." under the headline, and "Drop files here" under the tile |
+| home-two, home-three, send-one-chosen, add-device (two or three paired) | 10–11 / 0 / 6 | 11–12 / 0 / 6 | board 1: the chips became the panel's tiles (one each, as before), plus + |
+| send-none (nothing can receive) | 10 / 0 / 7 | 11 / 0 / 6 | board 4: + ; one line fewer |
+| home-six | 12 / 0 / 8 | 12 / 0 / 6 | the tiles that fit, and + |
+| many-sending, many-mixed, many-offers (several transfers) | 8–10 / 0 / 10–14 | 12–14 / 0 / 8–12 | the panel is the same row of tiles on every screen (it was one "N computers" heading during transfers); two lines fewer |
+
+On board 1 itself: the gear, two tiles, +, the three places, the drop area, Add files, Add folder and See all: 11, as on the board.

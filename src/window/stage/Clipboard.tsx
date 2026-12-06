@@ -2,7 +2,7 @@ import { ClipboardIcon, DownloadSimpleIcon, FilesIcon, ImageIcon, LockSimpleIcon
 import { Key } from '../../components/Key/Key'
 import { Switch } from '../../components/Switch/Switch'
 import { usePortal } from '../../engine/context'
-import { noticeWords, peerWord, syncStatus, syncTone } from '../../engine/clipboard'
+import { noticeWords, syncStatus, syncTone } from '../../engine/clipboard'
 import { More } from '../../components/More/More'
 import type { MoreItem } from '../../components/More/More'
 import { DeviceIcon } from '../PortalWindow'
@@ -113,8 +113,8 @@ export function ClipboardView() {
               <span className={s.sendRowIcon} aria-hidden>
                 <DeviceIcon device={p} />
               </span>
-              {/* Its state only when it isn't connected (the header already says connected) */}
-              <Switch checked={!!p.clip?.mine} onChange={(on) => dispatch({ type: 'setClipSync', id: p.id, on })} sub={p.status === 'connected' ? undefined : peerWord(p)}>
+              {/* No state here: the device panel above says it, once (the owner's Send review) */}
+              <Switch checked={!!p.clip?.mine} onChange={(on) => dispatch({ type: 'setClipSync', id: p.id, on })}>
                 Send my copies to {p.name}
               </Switch>
             </li>
@@ -144,7 +144,7 @@ export function ClipboardView() {
               ? 'Pair a computer to send your clipboard to.'
               : paired.length > 1
                 ? world.target.length && !away.length
-                  ? 'Tick a connected computer on Send.'
+                  ? 'Choose a connected computer above.'
                   : `${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected.`
                 : `${paired[0].name} isn’t connected.`}
           </p>

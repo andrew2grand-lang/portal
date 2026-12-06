@@ -440,7 +440,7 @@ export function OfflineView() {
   const { world, dispatch } = usePortal()
   // Try again says it tried (review 05: nothing seemed to happen)
   const [tried, setTried] = useState(false)
-  // Mission 08 §4.9, calm: the header already says "Not reachable"; the card
+  // Mission 08 §4.9, calm: the header already says "Away"; the card
   // says why in one line, what happens next in another, and Try again; the
   // checks, Connect by IP and Disconnect are in its ⋯.
   const elsewhere = world.doctor.some((c) => c.id === 'same-network' && c.status === 'likely')

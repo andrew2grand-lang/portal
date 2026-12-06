@@ -40,19 +40,7 @@ export function syncTone(paired: Peer[], paused: boolean): 'on' | 'waiting' | 'a
   return on.some((p) => p.status === 'connected') ? 'on' : 'away'
 }
 
-/** One computer's row: how it is right now, beside its switch */
-export function peerWord(p: Peer): string {
-  switch (p.status) {
-    case 'connected':
-      return 'Connected'
-    case 'connecting':
-      return 'Connecting…'
-    case 'disconnected':
-      return 'Disconnected'
-    default:
-      return 'Not connected'
-  }
-}
+
 
 /** A copy that wasn't synced, in one sentence (Mission 05 §3.1) */
 export function noticeWords(kind: ClipNotice['kind']): { text: string } {

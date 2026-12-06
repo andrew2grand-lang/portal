@@ -282,6 +282,15 @@ try {
     await click(button('Back'))
   })
 
+  // The owner's Send review: History is in Settings → Advanced too (a short
+  // window lets go of Send's Recent)
+  await check('History opens from Settings → Advanced', async () => {
+    await openSettings('General')
+    await click(button('Advanced'))
+    await click(button('History'))
+    await until('History is on screen', async () => /Nothing sent or received yet|Sent and received, newest first/.test(await pageText()))
+  })
+
   // ---- Home ------------------------------------------------------------------
   // Mission 08: Details opens from Settings → Advanced
   await check('Details shows what the core did', async () => {
@@ -300,7 +309,7 @@ const notCovered = [
   ['Received files: Open', 'opens the file manager; nothing in the core changes'],
   ['Drop well, Add files, Add folder', 'open the system file picker (dropping is the core’s describe/send, covered by the core tests)'],
   ['Clipboard place (Send clipboard, sync switches, pause, Recently received)', 'needs a paired computer'],
-  ['Send to chips (where files go)', 'shown only with two or more paired computers'],
+  ['The device panel’s tiles and + (where files go, pair another)', 'shown only with two or more paired computers'],
   ['Settings → Devices (Incoming files, Clipboard sync, Shelf sharing; ⋯ Rename, Disconnect, Remove)', 'need a paired computer'],
   ['Appearance', 'hidden: the restyle is light only; its stored value is kept'],
   ['Pause and Resume (Mission 07)', 'need a transfer between two computers (the core’s loopback tests cover both sides)'],

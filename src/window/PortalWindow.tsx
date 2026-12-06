@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import type { ReactNode } from 'react'
 import {
   ArchiveIcon,
   ArrowRightIcon,
-  CaretDownIcon,
   CaretLeftIcon,
   CheckIcon,
   ClipboardIcon,
@@ -12,18 +10,14 @@ import {
   GearSixIcon,
   LaptopIcon,
   MagnifyingGlassIcon,
-  NetworkIcon,
   PlusIcon,
-  WifiHighIcon,
 } from '@phosphor-icons/react'
 import { EdgeGlow } from '../components/EdgeGlow/EdgeGlow'
 import { Key } from '../components/Key/Key'
 import { ModeSwitch } from '../components/ModeSwitch/ModeSwitch'
 import { usePortal } from '../engine/context'
-import { linkLabel } from '../engine/format'
-import type { Device, Link, Panel, Peer, Side, World } from '../engine/types'
+import type { Device, Panel, Peer, Side, World } from '../engine/types'
 import { arrivalFor, glowFor } from '../engine/views'
-import { spring } from '../styles/motion'
 import { AppWindow } from './AppWindow'
 import { Foot } from './Details'
 import { Stage } from './stage/Stage'
@@ -32,7 +26,7 @@ import { UpdateNotice } from './UpdateNotice'
 import { ClipNoticeCard } from './stage/Clipboard'
 import { PairingLocked } from './stage/Connection'
 import { WindowContext } from './WindowContext'
-import { presenceOf, statusWords } from './deviceWords'
+import { peerState } from './deviceWords'
 import type { Presence } from './deviceWords'
 import s from './PortalWindow.module.css'
 
@@ -189,155 +183,62 @@ export function DeviceIcon({ device, ...rest }: { device?: Pick<Device, 'kind'> 
   return laptop ? <LaptopIcon weight="light" {...rest} /> : <DesktopIcon weight="light" {...rest} />
 }
 
-/** What a computer is doing with this one right now, in a word or two:
-    "Sending", "Receiving", "Paused", "Wants to send" */
-function activity(w: World, id: string): string | undefined {
-  const x = w.sessions.find((s) => s.peer === id && (s.phase === 'transfer' || s.phase === 'paused' || s.phase === 'offer'))
-  if (!x) return undefined
-  if (x.phase === 'paused') return x.resuming ? 'Resuming…' : 'Paused'
-  if (x.phase === 'offer') return x.direction === 'in' ? 'Wants to send' : 'Asked to accept'
-  if (x.linkNote === 'stalled') return 'Reconnecting…'
-  return x.direction === 'out' ? 'Sending' : 'Receiving'
-}
-
-
-/** The device panel (boards 09, 10): the computer being paired with; the
-    one files go to; with several ticked, their tiles and "3 computers"; with
-    nothing paired, searching. One component in every case, so the chooser
-    stays open while you tick. */
+/** The device panel. One paired computer (or one being paired with, or
+    none): the big header, its name and one line (board 09; the owner's Send
+    review, board 5). Several: one tile per paired computer to choose where
+    files and copies go, and + to pair another (the owner's Send review,
+    boards 1 to 4). */
 function DeviceHeader() {
-  const { world } = usePortal()
+  const { world, dispatch } = usePortal()
   const paired = world.peers.filter((p) => p.paired)
-  // Mission 07 §4.2: a choice only when there is one
-  const several = paired.length > 1
+  // "Send with Ithmo" asked for the choice of where: the tiles are always
+  // in view, so the request is only forgotten
+  useEffect(() => {
+    if (world.ready && world.chooseAt) dispatch({ type: 'chooseTargetShown' })
+  }, [world.ready, world.chooseAt, dispatch])
   if (world.pairing && world.focus) return <Header {...peerLook(world, world.focus)} />
-  if (!several) {
-    // Nothing paired: no computer singled out (Mission 05 §1.8), unless one
-    // is being paired with or was removed
-    return <Header {...peerLook(world, paired.length || world.focus?.status === 'revoked' ? world.focus : undefined)} />
-  }
-  const chosen = paired.filter((p) => world.target.includes(p.id))
-  // Mission 08 §4.6: where files go is chosen on Send ("Send to"), not here
-  if (chosen.length === 1) return <Header {...peerLook(world, chosen[0])} />
-  return <Header {...groupLook(world, chosen.length ? chosen : paired)} />
+  // Nothing paired: no computer singled out (Mission 05 §1.8), unless one
+  // is being paired with or was removed
+  if (paired.length < 2) return <Header {...peerLook(world, paired.length || world.focus?.status === 'revoked' ? world.focus : undefined)} />
+  return <DevicePicker paired={paired} />
 }
 
 interface Look {
-  /** One tile per computer (several: overlapping, at most 4 then "+N") */
-  tiles: { key: string; icon: ReactNode }[]
-  more?: number
+  icon: ReactNode
   name: string
   meta: string
   presence: Presence
-  link?: Link
 }
 
-/** At most this many tiles side by side; the rest is a "+N" tile */
-const MAX_TILES = 4
-
-/** One device: its system icon, its name, "Windows · Connected", its link */
+/** One device: its system icon, its name, "Windows · Connected" */
 function peerLook(world: World, peer?: Peer): Look {
   const nearby = world.peers.filter((p) => !p.paired).length
   if (!peer) {
     return {
-      tiles: [{ key: 'search', icon: <MagnifyingGlassIcon weight="light" /> }],
+      icon: <MagnifyingGlassIcon weight="light" />,
       name: nearby ? 'Nothing paired yet' : 'No computer yet',
       meta: nearby ? `${nearby} nearby` : 'Searching this network',
       presence: 'off',
     }
   }
   const pairing = world.pairing && world.pairing.peer === peer.id
-  const doing = activity(world, peer.id)
-  const state = pairing
-    ? world.pairing?.step === 'paired'
-      ? 'Paired'
-      : world.pairing?.failed
-        ? 'Not paired'
-        : 'Pairing'
-    : (doing ?? (peer.status === 'incompatible' && peer.outdated === 'self' ? 'Newer version' : statusWords[peer.status]))
-  // One colour per state (Review 07): paused is orange whoever paused it,
-  // on its way back is hollow
-  const presence: Presence = pairing
-    ? world.pairing?.step === 'paired'
-      ? 'on'
-      : 'off'
-    : doing === 'Reconnecting…' || doing === 'Resuming…'
-      ? 'trying'
-      : doing === 'Paused' || doing === 'Wants to send' || doing === 'Asked to accept'
-        ? 'warn'
-        : doing === 'Sending' || doing === 'Receiving'
-          ? 'active'
-          : presenceOf(peer.status)
+  const state = pairing ? (world.pairing?.step === 'paired' ? 'Paired' : world.pairing?.failed ? 'Not paired' : 'Pairing') : undefined
+  const now = peerState(world, peer)
   return {
-    tiles: [{ key: peer.id, icon: <DeviceIcon device={peer} /> }],
+    icon: <DeviceIcon device={peer} />,
     name: peer.name,
-    meta: `${peer.os} · ${state}`,
-    presence,
-    link: peer.status === 'connected' && doing !== 'Reconnecting…' ? peer.link : undefined,
+    meta: `${peer.os} · ${state ?? now.word}`,
+    presence: pairing ? (world.pairing?.step === 'paired' ? 'on' : 'off') : now.presence,
   }
 }
 
-/** Several computers ticked: their tiles, how many, their names. The dot
-    shows the best state (review 08: grey with 3 of 4 connected read as all
-    away): blue while anything moves, green while any is connected; the line
-    says how many are connected when not all are. */
-function groupLook(world: World, peers: Peer[]): Look {
-  const doing = peers.map((p) => activity(world, p.id))
-  const all = peers.map((p, i) => (doing[i] === 'Reconnecting…' ? 'connecting' : p.status))
-  const connected = all.filter((x) => x === 'connected').length
-  const presence: Presence = doing.some((d) => d === 'Sending' || d === 'Receiving')
-    ? 'active'
-    : connected
-      ? 'on'
-      : all.some((x) => x === 'incompatible')
-        ? 'warn'
-        : all.some((x) => x === 'connecting')
-          ? 'trying'
-          : 'off'
-  const shown = peers.length > MAX_TILES ? peers.slice(0, MAX_TILES) : peers
-  return {
-    tiles: shown.map((p) => ({ key: p.id, icon: <DeviceIcon device={p} /> })),
-    more: peers.length - shown.length || undefined,
-    name: `${peers.length} computers`,
-    meta: (connected < peers.length ? `${connected} of ${peers.length} connected · ` : '') + peers.map((p) => p.name).join(', '),
-    presence,
-  }
-}
-
-/** The panel itself: the tiles, the name, its line with the dot; Change ▾
-    (several paired) or the Wi-Fi / Ethernet chip (one) */
-function Header({ tiles, more, name, meta, presence, chooser = false }: Look & { chooser?: boolean }) {
-  const { world, dispatch } = usePortal()
-  const [open, setOpen] = useState(false)
-  const change = useRef<HTMLButtonElement>(null)
-  // "Send with Ithmo" staged files: with a choice of where, the chooser
-  // opens (once the devices are known); then the request is forgotten
-  const [seen, setSeen] = useState<number | undefined>(undefined)
-  if (chooser && world.ready && world.chooseAt && world.chooseAt !== seen) {
-    setSeen(world.chooseAt)
-    setOpen(true)
-  }
-  useEffect(() => {
-    if (world.ready && world.chooseAt) dispatch({ type: 'chooseTargetShown' })
-  }, [world.ready, world.chooseAt, dispatch])
-  const close = useCallback((refocus: boolean) => {
-    setOpen(false)
-    if (refocus) change.current?.focus()
-  }, [])
+/** The big panel: the tile, the name, its line with the dot */
+function Header({ icon, name, meta, presence }: Look) {
   return (
     <div className={s.headerWrap}>
-      <div className={s.header} data-open={open ? '' : undefined}>
-        <span className={s.tiles} aria-hidden>
-          {tiles.map((t, i) => (
-            <span key={t.key} className={s.tile} style={{ zIndex: tiles.length + 1 - i }} data-behind={i < tiles.length - 1 || more ? '' : undefined}>
-              {t.icon}
-            </span>
-          ))}
-          {more && (
-            <span className={s.tile} data-more="">
-              +{more}
-            </span>
-          )}
+      <div className={s.header}>
+        <span className={s.tile} aria-hidden>
+          {icon}
         </span>
         <div className={s.headText}>
           <p className={s.name}>{name}</p>
@@ -348,185 +249,114 @@ function Header({ tiles, more, name, meta, presence, chooser = false }: Look & {
             </span>
           </p>
         </div>
-        {chooser ? (
-          <Key
-            ref={change}
-            size="sm"
-            className={s.change}
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            onClick={() => setOpen((o) => !o)}
-          >
-            Change
-            <CaretDownIcon weight="bold" className={s.caret} aria-hidden />
-          </Key>
-        ) : null}
         {/* No Wi-Fi pill on the header (the owner's rule, review 08): how it's
             connected is in Details and the connection check */}
       </div>
-      <AnimatePresence>
-        {open && (
-          <Chooser onClose={close} change={change} />
-        )}
-      </AnimatePresence>
     </div>
   )
 }
 
-/** One device's header (also used by the design lab) */
-export function PeerHeader({ peer, chooser = false }: { peer?: Peer; chooser?: boolean }) {
+/** One device's header (the design lab) */
+export function PeerHeader({ peer }: { peer?: Peer }) {
   const { world } = usePortal()
-  return <Header {...peerLook(world, peer)} chooser={chooser} />
+  return <Header {...peerLook(world, peer)} />
 }
 
-/** A computer can be ticked while it's connected or on its way back */
-// Mission 08 §1.9: only a connected computer can be ticked (a connecting
-// one showed as tickable for a few seconds, then greyed out)
-const tickable = (p: Peer) => p.status === 'connected'
-
-/** The chooser (board 10): a card under the panel, the rest of the window
-    dimmed. "Send to" and Select all; a row per paired computer with a tick
-    box (unreachable ones greyed, not tickable; at least one stays ticked);
-    Pair another computer and Done. Esc, a click outside or Done close it. */
-function Chooser({ onClose, change }: { onClose: (refocus: boolean) => void; change: RefObject<HTMLButtonElement | null> }) {
+/** Several paired computers (the owner's Send review): a tile each, its
+    icon, name and one status line. A connected one is chosen with a tap
+    (white, a dark outline, a tick on its icon) and another tap adds the
+    next; one always stays chosen. One that isn't connected is greyed with
+    its reason and can't be chosen; if it was chosen it's chosen again when
+    it's back. The tiles scroll sideways when they don't fit; + pairs another. */
+function DevicePicker({ paired }: { paired: Peer[] }) {
   const { world, dispatch } = usePortal()
-  const card = useRef<HTMLDivElement>(null)
-  const paired = world.peers.filter((p) => p.paired)
-  const reachable = paired.filter(tickable)
-
-  // Focus goes into the card; a click outside it (not on Change) closes it
+  const row = useRef<HTMLDivElement>(null)
+  const [fade, setFade] = useState<{ start: boolean; end: boolean }>({ start: false, end: false })
+  // Fade an edge only where there's more to scroll to
+  const measure = useCallback(() => {
+    const el = row.current
+    if (!el) return
+    const start = el.scrollLeft > 1
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+    setFade((f) => (f.start === start && f.end === end ? f : { start, end }))
+  }, [])
   useEffect(() => {
-    card.current?.querySelector<HTMLElement>('[role="checkbox"]:not([aria-disabled="true"]), button')?.focus()
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Node
-      if (!card.current?.contains(t) && !change.current?.contains(t)) onClose(false)
-    }
-    window.addEventListener('pointerdown', onDown)
-    return () => window.removeEventListener('pointerdown', onDown)
-  }, [onClose, change])
-
+    const el = row.current
+    if (!el) return
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    for (const child of el.children) ro.observe(child)
+    return () => ro.disconnect()
+  }, [measure, paired.length])
+  const chosen = paired.filter((p) => p.status === 'connected' && world.target.includes(p.id))
   const toggle = (p: Peer) => {
+    if (p.status !== 'connected') return
     const on = world.target.includes(p.id)
-    if (!on && !tickable(p)) return
-    const next = on ? world.target.filter((t) => t !== p.id) : [...world.target, p.id]
-    if (next.length) dispatch({ type: 'setTarget', ids: next })
+    // One always stays chosen
+    if (on && chosen.length === 1 && chosen[0].id === p.id) return
+    dispatch({ type: 'setTarget', ids: on ? world.target.filter((t) => t !== p.id) : [...world.target, p.id] })
   }
-  const allOn = reachable.length > 0 && reachable.every((p) => world.target.includes(p.id))
-  const onKey = (e: ReactKeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      e.stopPropagation()
-      onClose(true)
-    }
-  }
-
   return (
-    <>
-      <motion.div
-        className={s.scrim}
-        aria-hidden
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.16 }}
-      />
-      <motion.div
-        ref={card}
-        className={s.chooserCard}
-        role="dialog"
-        aria-label="Send to"
-        initial={{ opacity: 0, y: -6 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -6 }}
-        transition={{ duration: 0.16 }}
-        onKeyDown={onKey}
-      >
-        <div className={s.chooserHead}>
-          <span className={s.chooserLabel}>Send to</span>
-          {/* Only offered when it would tick something (Review 07) */}
-          {!allOn && (
-            <button
-              type="button"
-              className={s.selectAll}
-              onClick={() => dispatch({ type: 'setTarget', ids: [...new Set([...world.target.filter((id) => paired.some((p) => p.id === id)), ...reachable.map((p) => p.id)])] })}
-            >
-              Select all
-            </button>
-          )}
-        </div>
-        <div className={s.rows}>
+    <div className={s.headerWrap}>
+      <div className={s.header} data-picker="">
+        <div
+          ref={row}
+          className={s.picks}
+          role="group"
+          aria-label="Send to"
+          data-scroll-x=""
+          data-fade-start={fade.start ? '' : undefined}
+          data-fade-end={fade.end ? '' : undefined}
+          onScroll={measure}
+        >
           {paired.map((p) => {
-            const on = world.target.includes(p.id)
-            const can = tickable(p)
-            // What it's doing, when it's busy; else its system and how it's connected
-            const how = activity(world, p.id) ?? (p.status === 'connected' ? (p.link ? `${p.os} · ${linkLabel[p.link]}` : p.os) : statusWords[p.status])
+            const on = p.status === 'connected' && world.target.includes(p.id)
+            const can = p.status === 'connected'
+            const { word, presence } = peerState(world, p)
             return (
               <button
                 key={p.id}
                 type="button"
                 role="checkbox"
                 aria-checked={on}
-                aria-disabled={!on && !can ? true : undefined}
-                className={s.row}
+                aria-disabled={can ? undefined : true}
+                aria-label={`${p.name}, ${word}`}
+                title={p.name}
+                className={s.pick}
                 data-on={on ? '' : undefined}
                 data-off={can ? undefined : ''}
                 onClick={() => toggle(p)}
               >
-                <span className={s.rowTile} aria-hidden>
+                <span className={s.pickTile} aria-hidden>
                   <DeviceIcon device={p} />
+                  {on && (
+                    <span className={s.pickTick}>
+                      <CheckIcon weight="bold" />
+                    </span>
+                  )}
                 </span>
-                <span className={s.rowText}>
-                  <span className={s.rowName}>{p.name}</span>
-                  <span className={s.rowMeta}>
-                    <span className={s.dot} data-presence={presenceOf(p.status)} aria-hidden />
-                    {how}
+                <span className={s.pickText} aria-hidden>
+                  <span className={s.pickName}>{p.name}</span>
+                  <span className={s.pickMeta}>
+                    <span className={s.dot} data-presence={presence} />
+                    <span className={s.metaText}>{word}</span>
                   </span>
-                </span>
-                <span className={s.tickBox} data-on={on ? '' : undefined} aria-hidden>
-                  {on && <CheckIcon weight="bold" />}
                 </span>
               </button>
             )
           })}
         </div>
-        <span className={s.chooserRule} role="separator" />
-        <div className={s.chooserFoot}>
-          <Key
-            size="sm"
-            icon={<PlusIcon weight="bold" />}
-            onClick={() => {
-              onClose(false)
-              dispatch({ type: 'openPanel', panel: 'add' })
-            }}
-          >
-            Pair another computer
-          </Key>
-          <Key size="sm" variant="ink" onClick={() => onClose(true)}>
-            Done
-          </Key>
-        </div>
-      </motion.div>
-    </>
-  )
-}
-
-/** Wi-Fi or Ethernet, only once the app knows which */
-export function LinkPill({ link }: { link: Link }) {
-  return (
-    <motion.span layout transition={spring.ui} className={s.chip} data-link={link}>
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.span
-          key={link}
-          className={s.chipInner}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={spring.ui}
+        <button
+          type="button"
+          className={s.pickAdd}
+          aria-label="Pair another computer"
+          title="Pair another computer"
+          onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}
         >
-          {link === 'cable' || link === 'ethernet' ? <NetworkIcon weight="bold" aria-hidden /> : <WifiHighIcon weight="bold" aria-hidden />}
-          {linkLabel[link]}
-        </motion.span>
-      </AnimatePresence>
-    </motion.span>
+          <PlusIcon aria-hidden />
+        </button>
+      </div>
+    </div>
   )
 }

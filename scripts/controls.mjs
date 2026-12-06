@@ -40,6 +40,13 @@ const CASES = [
   ['shelf', 'online&shelf=1', tab('Shelf')],
   ['shelf-empty', 'online', tab('Shelf')],
   ['settings', 'online', tab('Settings')],
+  // The owner's Send review: one of two chosen (board 1), nothing can receive (board 4)
+  ['send-one-chosen', 'online&devices=2', async (p) => {
+    await p.getByRole('checkbox').nth(1).click()
+    await p.waitForTimeout(700)
+  }],
+  ['send-none', 'incompatible&devices=2&away=1'],
+  ['home-six', 'online&devices=6'],
   // beta.1 had a Details key on every screen; now it's Settings → Advanced
   ['details', 'online', async (p) => {
     const direct = p.getByRole('button', { name: 'Details', exact: true })

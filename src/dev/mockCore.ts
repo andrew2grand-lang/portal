@@ -38,8 +38,10 @@ function mainPeer(over: Partial<CorePeer>, os: Os): CorePeer {
 
 const pairedClip = { mine: false, ask: false, to: 'clipboard' as const }
 
-/** More paired devices for `&devices=N`: a household of computers */
+/** More paired devices for `&devices=N`: a household of computers.
+    `&away=1`: all of them away (the owner's Send review, board 4) */
 function extraPeers(n: number): CorePeer[] {
+  const allAway = new URLSearchParams(window.location.search).get('away') === '1'
   const list: [string, CorePeer['os'], CorePeer['link'], boolean, boolean][] = [
     ['Studio iMac', 'macos', 'ethernet', true, false],
     ['MacBook Air', 'macos', 'wifi', true, false],
@@ -47,7 +49,10 @@ function extraPeers(n: number): CorePeer[] {
     ['Office PC', 'windows', 'ethernet', true, false],
     ['Kitchen Mac mini', 'macos', null, false, false],
   ]
-  return list.slice(0, Math.max(0, n)).map(([name, os, link, online, unreachable], i) => ({
+  return list
+    .slice(0, Math.max(0, n))
+    .map(([name, os, link, online, unreachable]): (typeof list)[number] => (allAway ? [name, os, null, false, true] : [name, os, link, online, unreachable]))
+    .map(([name, os, link, online, unreachable], i) => ({
     ...mainPeer({}, 'mac'),
     id: `${i + 1}`.repeat(32).slice(0, 32),
     name,
