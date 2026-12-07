@@ -12,8 +12,8 @@ import { Head, Pane } from './parts'
 /** The Shelf (the owner's round, board 4): kept on purpose, on your own
     computers only (the ones marked "It's mine"). One text box with the lock
     and Add; rows with Copy (a private one as dots, with Reveal). Click an
-    item to edit it; right-click for Edit and Remove. Clear Shelf is in
-    Settings → Advanced. */
+    item to edit it; its × removes it (after asking), and right-click has
+    Edit and Remove. Clear Shelf is in Settings → Advanced. */
 export function ShelfView() {
   const { world, dispatch } = usePortal()
   const items = world.shelf
@@ -104,8 +104,8 @@ function PrivateToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) 
 
 /** A row (board 4): its icon, the text on one line (a private one as dots),
     then "Private · Desk PC · 2d", "This Mac · yesterday" or "Kept from
-    Clipboard · 3d"; Reveal for a private one, and Copy. Click the text to
-    edit it; right-click for Edit and Remove. */
+    Clipboard · 3d"; Reveal for a private one, × (asks first) and Copy.
+    Click the text to edit it; right-click for Edit and Remove. */
 function ShelfRow({ item }: { item: ShelfItem }) {
   const { world, dispatch } = usePortal()
   const { open, menu } = useContextMenu()
@@ -165,6 +165,9 @@ function ShelfRow({ item }: { item: ShelfItem }) {
       <div className={s.rowKeys}>
         {hidden && <Key size="sm" icon={<EyeIcon />} aria-label={`Reveal ${label}`} title="Reveal for a few seconds" onClick={() => dispatch({ type: 'shelfReveal', id: item.id })} />}
         {item.private && !hidden && <Key size="sm" icon={<EyeSlashIcon />} aria-label={`Hide ${label}`} title="Hide it again" onClick={() => dispatch({ type: 'shelfHide' })} />}
+        {/* The owner: Remove on the row itself, beside Copy, then the same
+            question as before (no need to open the edit card for it) */}
+        <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove from the Shelf" onClick={() => setAsking(true)} />
         <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>
           Copy
         </Key>

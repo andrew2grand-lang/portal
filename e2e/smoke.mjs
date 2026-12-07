@@ -266,10 +266,8 @@ try {
     await until('the window answered', async () => /Copied|clipboard/i.test(await pageText()))
   })
   await check('Shelf: Remove, then Undo', async () => {
-    // The owner's round (board 4): no ⋯ on the row; the item opens its edit
-    // card, which has Remove (and right-click has Edit and Remove)
-    await click(button('Open this private item'))
-    await click(`//*[@role="group"][@aria-label="Edit on the Shelf"]//button[normalize-space(.)="Remove"]`)
+    // The owner: the row's × beside Copy, then the question
+    await click(button('Remove this private item'))
     await click(`//button[normalize-space(.)="Remove"]`)
     await until('the core removed it', async () => !(await snap()).shelf.some((i) => i.private))
     await click(button('Undo'))

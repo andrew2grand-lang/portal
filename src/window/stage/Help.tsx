@@ -37,7 +37,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
         `Clipboard is right now. What you copy here goes by itself to your computers that share it, ready to paste with ${paste}. Change, under the title, says which: one switch per computer. Send clipboard sends it by hand to the computers chosen at the top.`,
         'Recent shows the last 7 things copied here or received, each for a day, on this computer only. Copy puts one back; the bookmark keeps it on the Shelf. Pause is in the ⋯.',
         'Private clipboard contents are never sent and never shown in Recent: what password managers mark as private, and anything copied in a password app.',
-        'The Shelf is kept on purpose, on your own computers only. Type or paste something and press Add; with the lock on it stays hidden as dots until you press the eye. Click an item to change it; right-click it for Edit and Remove. Clear Shelf is in Settings → Advanced.',
+        'The Shelf is kept on purpose, on your own computers only. Type or paste something and press Add; with the lock on it stays hidden as dots until you press the eye. Click an item to change it; its × removes it, after asking. Clear Shelf is in Settings → Advanced.',
       ],
     },
     {

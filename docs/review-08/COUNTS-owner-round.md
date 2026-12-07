@@ -4,6 +4,8 @@
 
 What went up besides the History link, all moves or screens the brief asked for:
 
+- **The Shelf, after this table was counted** (decision 493): one more key per row, the × beside Copy the owner asked for after board 4 (the mock's four rows: Shelf 19 → 23, with two computers 22 → 26).
+
 - **Settings → General** (2 → 3 switches, 6 → 10 lines): the version, Check for updates and Get test builds moved here from About (item 7); About's key is gone.
 - **Advanced** (1 → 4 switches, 10 → 16 lines): the Files section (Leave out hidden system files, Keep each file's original dates, with one line each saying what they mean) and Install updates automatically moved here (item 7); History and What happened left it.
 - **Pair another computer finding nothing** (5 → 9 lines): No computers found (board 6) in place of an empty list.

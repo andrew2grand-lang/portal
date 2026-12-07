@@ -304,12 +304,11 @@ const CASES = [
     await p.getByRole('button', { name: /^Reveal/ }).first().click()
   }],
   // Mission 08 §5.1: Remove is in the row's ⋯
-  // The owner's round (board 4): right-click a row for Edit and Remove
+  // The owner: each row's × beside Copy asks first (right-click has Remove too)
   ['shelf-remove-ask', 'online&shelf=1', async (p) => {
     await pick(p, 'Shelf')
     await p.waitForTimeout(400)
-    await p.locator('[aria-label="Shelf"] li').first().click({ button: 'right' })
-    await p.getByRole('menuitem', { name: 'Remove' }).click()
+    await p.getByRole('button', { name: /^Remove this/ }).first().click()
   }],
   // Mission 08 §5.2: the edit card, and the ⋯ menu open
   ['shelf-edit', 'online&shelf=1', async (p) => {

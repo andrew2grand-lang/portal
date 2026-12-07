@@ -132,6 +132,11 @@ const cases = [
     await p.locator('[aria-label="Shelf"] li').first().click({ button: 'right' })
     await p.waitForTimeout(300)
   })],
+  // The owner: the row's × asks first
+  ['shelf-remove-ask', 'online&devices=2&shelf=1&theirs=1', steps(press('Shelf'), async (p) => {
+    await p.getByRole('button', { name: /^Remove this/ }).first().click()
+    await p.waitForTimeout(300)
+  })],
   ['shelf-edit', 'online&shelf=1', steps(press('Shelf'), async (p) => {
     await p.getByRole('button', { name: /^Open this item/ }).first().click()
     await p.waitForTimeout(500)
