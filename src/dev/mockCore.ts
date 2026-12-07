@@ -32,6 +32,9 @@ function mainPeer(over: Partial<CorePeer>, os: Os): CorePeer {
     reach: null,
     clip: null,
     shelf: { mine: true, theirs: true, answered: true },
+    // The owner's round: the demo's computers are the owner's own (`&yours=ask`
+    // asks "Is this your computer?"; `&theirs=1` makes the last one someone else's)
+    yours: true,
     ...over,
   }
 }
@@ -426,8 +429,10 @@ function peersFor(s: Scenario, os: Os): CorePeer[] {
     case 'pairing-wrong-there':
     case 'pairing-type':
     case 'pairing-wrong-here':
+    // Paired a moment ago: the question waits (the owner's round, board 1);
+    // `&devices=2` adds a computer paired before
     case 'pairing-paired':
-      return [p({ online: true })]
+      return [p({ online: true, paired: true, yours: null, shelf: { mine: false, theirs: false, answered: true } })]
     case 'pairing-locked':
       return [p({})]
     case 'online-ethernet':
@@ -491,7 +496,7 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     sendTo: [] as string[],
     clipboardShortcut: null,
     appearance: (new URLSearchParams(window.location.search).get('appearance') ?? 'system') as CoreSnapshot['me']['appearance'],
-    folderPerDevice: false, receiveMode: 'loose' as const, keepDates: false, receiveNote: null,
+    folderPerDevice: false, receiveMode: 'loose' as const, keepDates: true, receiveNote: null,
     pairingLocked: s === 'pairing-locked',
     pairingLockedBy: s === 'pairing-locked' ? `Stranger’s laptop (192.168.1.57)` : null,
     pairingLockedAtMs: s === 'pairing-locked' ? Date.now() - 6 * 60_000 : null,
@@ -550,7 +555,7 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
       ? [{ id: 1, peerId: peers[0]?.id ?? '', peerName: peers[0]?.name ?? '', names: ['notes.txt', 'plan.pdf'], folders: 0, held: false, waitingForPaused: false }]
       : []
   const history = historyFor(s, os, peers)
-  return { doctor, me, peers, pairing, transfers: transfersFor(s === 'next' ? 'sending' : s, os), searchMs: s === 'searching-long' ? 12_000 : 0, clips: [], next, shelf: [], clipNotice: null, history: history.slice(0, 3), historyCount: history.length }
+  return { doctor, me, peers, pairing, transfers: transfersFor(s === 'next' ? 'sending' : s, os), searchMs: s === 'searching-long' || new URLSearchParams(window.location.search).get('looked') === '1' ? 16_000 : 0, clips: [], next, shelf: [], clipNotice: null, history: history.slice(0, 3), historyCount: history.length }
 }
 
 /** History (Mission 07 §4.4.2): a few deliveries with a paired computer;
@@ -625,8 +630,6 @@ function etaOf(left: number): CoreEta {
   return { kind: 'few_seconds' }
 }
 
-/** A received image's small preview, for Recently received */
-const THUMB = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAYAAAD+Bd/7AAAAfElEQVR4nBXKoQ3DUAxF0UyXGTpDJjAoNI48gBUVFFhFUWQFBUUF3er1/oPPNNtPD7u12KWnnVpt18s+Ouytr22aZic4wQlOcIITnOAjBCEIQQhCEIIQhBghCUlIQhKSkIQk5AhFKEIRilCEIhShRmhCE5rQhCY0oQm96Q/ULIZxKzaNOAAAAABJRU5ErkJggg=='
 
 const ACTIVE: CoreTransfer['phase'][] = ['preparing', 'offered', 'running', 'paused']
 
@@ -634,6 +637,19 @@ export function installMockCore(scenario: string, os: Os) {
   const s = (scenarioList as readonly string[]).includes(scenario) ? (scenario as Scenario) : 'searching'
   const params = new URLSearchParams(window.location.search)
   let snap = initial(s, os, Number(params.get('devices') ?? '1'))
+  // The owner's round. `&yours=ask`: nothing answered yet (pairings from
+  // before the update); `&theirs=1`: the last paired computer is someone else's
+  const notYours = (p: CorePeer, yours: boolean | null): CorePeer => ({
+    ...p,
+    yours,
+    shelf: { mine: false, theirs: false, answered: true },
+    clip: { ...pairedClip, ...p.clip, mine: false, ask: false },
+  })
+  if (params.get('yours') === 'ask') snap = { ...snap, peers: snap.peers.map((p) => (p.paired ? notYours(p, null) : p)) }
+  if (params.get('theirs') === '1') {
+    const last = [...snap.peers].reverse().find((p) => p.paired)
+    if (last) snap = { ...snap, peers: snap.peers.map((p) => (p.id === last.id ? notYours(p, false) : p)) }
+  }
   let history = historyFor(s, os, snap.peers)
   let historyGone: typeof history = []
   let stagedTaken = false
@@ -655,7 +671,8 @@ export function installMockCore(scenario: string, os: Os) {
     default: os === 'mac' ? 'Control+Alt+Super+C' : 'Control+Alt+Shift+C',
     error: clipKind === 'taken' ? 'Another app uses that shortcut, or it can’t be used. Try another.' : null,
   }
-  if (clipKind === 'history' || clipKind === 'sync' || clipKind === 'paused') {
+  if (clipKind === 'history') setClip(main?.id, { mine: true })
+  if (clipKind === 'history' || clipKind === 'sync' || clipKind === 'paused' || clipKind === 'many' || clipKind === 'old') {
     const from = main?.name ?? 'Desk PC'
     const at = Date.now()
     const item = (over: Partial<CoreClip> & Pick<CoreClip, 'id'>): CoreClip => ({
@@ -669,17 +686,23 @@ export function installMockCore(scenario: string, os: Os) {
       pasted: true,
       ...over,
     })
-    snap = {
-      ...snap,
-      clips: [
-        // No private item: a copy marked private is never sent (review 08 read one here as a leak)
-        item({ id: 4, atMs: at - 60_000 }),
-        item({ id: 3, atMs: at - 600_000, kind: 'image', summary: 'image, 23.9 MB', preview: 'An image, 6000 × 4000', thumb: THUMB }),
-        item({ id: 2, atMs: at - 3_600_000, kind: 'image', summary: 'image, 24.6 MB', preview: 'An image, 5472 × 3648' }),
-        // Over the 64 MB the Shelf holds in all: the oldest big one is let go
-        item({ id: 1, atMs: at - 7_200_000, kind: 'image', summary: 'image, 22.4 MB', preview: 'An image, 6000 × 4000', copyable: false }),
-      ],
-    }
+    const here = (over: Partial<CoreClip> & Pick<CoreClip, 'id'>): CoreClip => item({ from: snap.me.name, fromId: snap.me.id, ...over })
+    // Recent's rules, as the core keeps them: the last 7, each for a day
+    const keepRecent = (clips: CoreClip[]) => clips.filter((c) => c.atMs > at - 24 * 3_600_000).slice(0, 7)
+    const clips: CoreClip[] =
+      clipKind === 'many'
+        ? // Nine copies a minute apart: the 8th and 9th are gone
+          Array.from({ length: 9 }, (_, i) => here({ id: 9 - i, atMs: at - (i + 1) * 60_000, preview: `“Copy number ${9 - i}”` }))
+        : clipKind === 'old'
+          ? // Copied more than a day ago: Recent has let them go
+            [item({ id: 2, atMs: at - 25 * 3_600_000, preview: '“Meeting moved to 4pm, room 2B”' }), here({ id: 1, atMs: at - 30 * 3_600_000, preview: '“Flat 3, 18 Example Road”' })]
+          : [
+              // As on board 2: copied there, copied here, and an hour ago
+              item({ id: 3, atMs: at - 2 * 60_000, preview: '“Meeting moved to 4pm, room 2B”' }),
+              here({ id: 2, atMs: at - 20 * 60_000, preview: '“https://example.com/brief”' }),
+              item({ id: 1, atMs: at - 3_600_000, preview: '“Flat 3, 18 Example Road”' }),
+            ]
+    snap = { ...snap, clips: keepRecent(clips) }
   }
   // `&clip=toobig|unreadable`: a copy that wasn't synced, with a fix (Mission 05 §3.1)
   if (clipKind === 'toobig' || clipKind === 'unreadable') {
@@ -697,10 +720,13 @@ export function installMockCore(scenario: string, os: Os) {
     snap = {
       ...snap,
       peers: snap.peers.map((p) => (p.paired ? { ...p, shelf: { mine: true, theirs: true, answered: true } } : p)),
+      // As on board 4: kept here yesterday, a private one from the other
+      // computer, an address, and one kept from Clipboard
       shelf: [
-        { id: 'a'.repeat(32), name: 'Vercel key', preview: null, private: true, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 60_000 },
-        { id: 'b'.repeat(32), name: 'Office address', preview: '14 Rue de la Paix, 75002 Paris', private: false, fromId: other?.id ?? snap.me.id, fromName: other?.name ?? snap.me.name, mine: !other, atMs: at - 3_600_000 },
-        { id: 'c'.repeat(32), name: '', preview: 'ssh -i ~/.ssh/deploy.pem deploy@203.0.113.7', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 86_400_000 },
+        { id: 'a'.repeat(32), name: '', preview: 'Wi-Fi: Home-5G', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 26 * 3_600_000 },
+        { id: 'b'.repeat(32), name: '', preview: null, private: true, fromId: other?.id ?? snap.me.id, fromName: other?.name ?? snap.me.name, mine: !other, atMs: at - 2 * 86_400_000 },
+        { id: 'c'.repeat(32), name: '', preview: 'Flat 3, 18 Example Road', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 3 * 86_400_000 },
+        { id: 'd'.repeat(32), name: '', preview: 'https://example.com/brief', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 3 * 86_400_000 - 60_000, kept: true },
       ],
     }
   }
@@ -842,7 +868,29 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_logs':
           return logs
         case 'portal_retry':
-          push({ ...snap, searchMs: 0 })
+          // `&looked=1`: the 15 seconds have passed already (No computers found)
+          push({ ...snap, searchMs: params.get('looked') === '1' ? 16_000 : 0 })
+          return null
+        // "Is this your computer?": the Shelf and the clipboard follow it
+        case 'portal_set_yours': {
+          const yours = !!a.yours
+          snap = {
+            ...snap,
+            peers: snap.peers.map((p) =>
+              p.id === a.peer
+                ? {
+                    ...p,
+                    yours,
+                    shelf: { mine: yours, theirs: !!p.shelf?.theirs, answered: true },
+                    clip: { ...pairedClip, ...p.clip, mine: yours && !!p.clip?.mine, ask: yours && !p.clip?.mine },
+                  }
+                : p,
+            ),
+          }
+          push(snap)
+          return null
+        }
+        case 'portal_copy_text':
           return null
         case 'portal_connect': {
           // Like the core: a real IPv4 address (an optional port), and the
@@ -1107,7 +1155,7 @@ export function installMockCore(scenario: string, os: Os) {
           const clip = a.id !== undefined ? snap.clips.find((c) => c.id === Number(a.id)) : undefined
           const priv = a.id === undefined || !!clip?.private
           const text = priv ? 'sk_test_51Hx3…private' : (clip?.preview ?? 'Copied text')
-          const item = { id: Math.random().toString(16).slice(2).padEnd(32, '0').slice(0, 32), name: '', preview: priv ? null : text.slice(0, 80), private: priv, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now() }
+          const item = { id: Math.random().toString(16).slice(2).padEnd(32, '0').slice(0, 32), name: '', preview: priv ? null : text.replace(/^“(.*)”$/s, '$1').slice(0, 80), private: priv, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now(), kept: a.id !== undefined }
           shelfTexts.set(item.id, text)
           push({ ...snap, clipNotice: a.id === undefined ? null : snap.clipNotice, shelf: [item, ...snap.shelf] })
           return null

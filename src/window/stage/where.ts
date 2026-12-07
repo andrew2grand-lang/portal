@@ -19,3 +19,16 @@ export const clock = (ms: number) => {
   const d = new Date(ms)
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
+
+/** "now", "2m", "1h", "yesterday", "3d", then the date: how long ago, as
+    short as the boards have it (History, the Shelf, Clipboard's Recent) */
+export function ago(at: number, now = Date.now()): string {
+  const min = Math.max(0, Math.round((now - at) / 60_000))
+  if (min < 1) return 'now'
+  if (min < 60) return `${min}m`
+  const h = Math.round(min / 60)
+  if (h < 24) return `${h}h`
+  const d = Math.round(h / 24)
+  if (d === 1) return 'yesterday'
+  return d < 7 ? `${d}d` : new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}

@@ -93,6 +93,17 @@ struct Entry {
     private: bool,
     /// An image's small preview.
     thumb: Option<String>,
+    /// What it holds, to move a copy made again to the top
+    print: Option<[u8; 16]>,
+}
+
+/// Recent's rules (the owner's round): newest first, at most `HISTORY`,
+/// none older than a day. True if anything went.
+fn keep_recent(history: &mut VecDeque<Entry>, now: u64) -> bool {
+    let before = history.len();
+    history.retain(|e| e.at_ms + clip::HISTORY_MS > now);
+    history.truncate(clip::HISTORY);
+    history.len() != before
 }
 
 /// Who asked for a read.
@@ -242,17 +253,19 @@ impl Node {
                     return; // still unseen: read again on the next tick
                 }
                 self.clip.last_seen = count;
-                self.say(
-                    "clipboard",
-                    "Couldn’t read that copy: another app kept the clipboard busy. Try Send clipboard",
-                    Some(format!("busy for {tries} tries")),
-                    Some(Tone::Warn),
-                );
-                self.notice(
-                    NoticeKind::Clipboard,
-                    "Not synced".into(),
-                    "Couldn’t read that copy. Try Send clipboard.".into(),
-                );
+                if self.clip_syncing() {
+                    self.say(
+                        "clipboard",
+                        "Couldn’t read that copy: another app kept the clipboard busy. Try Send clipboard",
+                        Some(format!("busy for {tries} tries")),
+                        Some(Tone::Warn),
+                    );
+                    self.notice(
+                        NoticeKind::Clipboard,
+                        "Not synced".into(),
+                        "Couldn’t read that copy. Try Send clipboard.".into(),
+                    );
+                }
                 return;
             }
             self.clip.last_seen = count;
@@ -268,7 +281,7 @@ impl Node {
                 if auto {
                     self.clip.private_at = Some(Instant::now());
                 }
-                if !auto || self.clip.private_noted != count {
+                if !auto || (self.clip.private_noted != count && self.clip_syncing()) {
                     self.clip.private_noted = count;
                     let tone = if auto { Some(Tone::Dim) } else { None };
                     let detail = match &source {
@@ -327,6 +340,10 @@ impl Node {
                 );
                 return;
             }
+        }
+        // Copied here: in Recent (the owner's round), whether or not it goes anywhere
+        if auto {
+            self.remember_copy(&contents, print);
         }
         let targets = if auto {
             let to: Vec<_> = self
@@ -503,11 +520,23 @@ impl Node {
                 let peer = link.info().hello.id.clone();
                 let from =
                     self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_else(|| link.info().hello.name.clone());
+                // An automatic copy only from a computer marked as yours: someone
+                // else's copies don't land on this clipboard by themselves
+                // (sent by hand, they do)
+                if auto && !self.store.peer(&peer).is_some_and(|p| p.trusted && p.yours == Some(true)) {
+                    self.say(
+                        "clipboard",
+                        format!("Didn’t take the clipboard {from} shared by itself: it’s someone else’s computer"),
+                        Some(clip::summary(&contents)),
+                        Some(Tone::Dim),
+                    );
+                    return;
+                }
                 // Receiving needs no switch (§2.6); a pause here still holds it.
                 if auto && self.clip_paused() {
                     self.say(
                         "clipboard",
-                        format!("Didn’t take an automatic copy from {from}: sync is paused here"),
+                        format!("Didn’t take the clipboard {from} shared by itself: sharing is paused here"),
                         Some(clip::summary(&contents)),
                         Some(Tone::Dim),
                     );
@@ -591,8 +620,14 @@ impl Node {
         let what = if private { "Private text" } else { "Clipboard" };
         self.say("clipboard", format!("{what} from {from}, {where_}"), Some(summary.clone()), None);
         // Ready to paste is expected: a line in Details, no notice (Mission 07 §4.6)
+        // A private copy is never in Recent (the owner's round)
+        if private {
+            self.dirty = true;
+            return;
+        }
         self.clip.next_id += 1;
-        let thumb = if private { None } else { contents.png.as_deref().and_then(clip::thumbnail) };
+        let thumb = contents.png.as_deref().and_then(clip::thumbnail);
+        let print = clip::fingerprint(&contents);
         let entry = Entry {
             id: self.clip.next_id,
             from,
@@ -605,9 +640,40 @@ impl Node {
             pasted,
             private,
             thumb,
+            print,
         };
+        self.push_recent(entry);
+    }
+
+    /// Copied on this computer: at the top of Recent ("From this Mac"),
+    /// moved up if it was there already. Kept in memory only.
+    fn remember_copy(&mut self, contents: &Contents, print: Option<[u8; 16]>) {
+        self.clip.next_id += 1;
+        let entry = Entry {
+            id: self.clip.next_id,
+            from: self.store.settings().device_name.clone(),
+            from_id: Some(self.identity.device_id.clone()),
+            at_ms: now_ms(),
+            kind: clip::kind(contents),
+            summary: clip::summary(contents),
+            preview: clip::preview(contents),
+            contents: Some(contents.clone()),
+            pasted: true,
+            private: false,
+            thumb: contents.png.as_deref().and_then(clip::thumbnail),
+            print,
+        };
+        self.push_recent(entry);
+    }
+
+    /// At the top of Recent: the same contents further down go (it moved up),
+    /// then Recent's rules, and the memory budget.
+    fn push_recent(&mut self, entry: Entry) {
+        if let Some(print) = entry.print {
+            self.clip.history.retain(|e| e.print != Some(print));
+        }
         self.clip.history.push_front(entry);
-        self.clip.history.truncate(clip::HISTORY);
+        keep_recent(&mut self.clip.history, now_ms());
         // Big items are let go (oldest first) beyond the memory budget.
         let mut kept = 0usize;
         for e in self.clip.history.iter_mut() {
@@ -631,7 +697,7 @@ impl Node {
         else {
             return Err("Only text goes on the Shelf, and that item isn’t kept any more.".into());
         };
-        self.shelf_add(String::new(), text, private).map(|_| ())
+        self.shelf_add_as(String::new(), text, private, true).map(|_| ())
     }
 
     /// Save as file, for an image in Recently received: into the received
@@ -726,8 +792,10 @@ impl Node {
     // ---- automatic sync ------------------------------------------------------
 
     /// This computer agreed to sync with `id`.
+    /// Only to a computer marked as yours (the owner's round): someone
+    /// else's gets the clipboard only by hand.
     fn clip_mine(&self, id: &DeviceId) -> bool {
-        self.store.peer(id).is_some_and(|p| p.trusted && p.clip_sync)
+        self.store.peer(id).is_some_and(|p| p.trusted && p.clip_sync && p.yours == Some(true))
     }
 
     /// This computer's copies go to `id` by themselves: its switch is on,
@@ -762,12 +830,25 @@ impl Node {
         self.clip.last_seen = count;
     }
 
+    /// The clipboard is looked at whenever it isn't paused here: Recent
+    /// shows what was copied here too (the owner's round), and copies go to
+    /// the computers that share it.
     pub(super) fn clip_watching(&self) -> bool {
+        !self.clip_paused()
+    }
+
+    /// Copies go somewhere by themselves right now: a connected computer
+    /// shares this clipboard. The "not synced" notices are only for then.
+    fn clip_syncing(&self) -> bool {
         self.store.peers().iter().any(|p| self.clip_sync_with(&p.id) && self.link_for(&p.id).is_some())
     }
 
-    /// Every second: a pause that's over ends.
+    /// Every second: a pause that's over ends, and Recent lets go of what's
+    /// older than a day.
     pub(super) fn clip_tick(&mut self) {
+        if keep_recent(&mut self.clip.history, now_ms()) {
+            self.dirty = true;
+        }
         if let Some(Pause::Until(until, _)) = self.clip.pause
             && Instant::now() >= until
         {
@@ -812,9 +893,9 @@ impl Node {
             self.clip.last_seen = self.cfg.clipboard.change_count();
         }
         let state = if on {
-            format!("Sending your copies to {}", p.name)
+            format!("Sharing your clipboard with {}", p.name)
         } else {
-            format!("Not sending your copies to {}", p.name)
+            format!("Not sharing your clipboard with {}", p.name)
         };
         self.say("clipboard", state, None, None);
         self.dirty = true;
@@ -868,7 +949,8 @@ impl Node {
     /// A paired device's clipboard state, for its row in the window.
     pub(super) fn clip_peer_view(&self, id: &DeviceId) -> Option<ClipPeerView> {
         let p = self.store.peer(id).filter(|p| p.trusted)?;
-        Some(ClipPeerView { mine: p.clip_sync, ask: !p.clip_asked, to: p.clip_to })
+        let yours = p.yours == Some(true);
+        Some(ClipPeerView { mine: p.clip_sync && yours, ask: !p.clip_asked && yours, to: p.clip_to })
     }
 
     /// When the pause ends (unix ms), or 0 for "until Ithmo restarts".
@@ -882,5 +964,43 @@ impl Node {
 
     pub(super) fn forget_clip_link(&mut self, id: LinkId) {
         self.clip.incoming.remove(&id);
+    }
+}
+
+#[cfg(test)]
+mod recent_tests {
+    use super::*;
+
+    fn entry(id: u64, at_ms: u64) -> Entry {
+        Entry {
+            id,
+            from: "Desk PC".into(),
+            from_id: None,
+            at_ms,
+            contents: None,
+            kind: "text",
+            summary: String::new(),
+            preview: format!("item {id}"),
+            pasted: true,
+            private: false,
+            thumb: None,
+            print: None,
+        }
+    }
+
+    #[test]
+    fn recent_keeps_seven_and_lets_go_after_a_day() {
+        let now = 10 * clip::HISTORY_MS;
+        let mut h: VecDeque<Entry> = (0..9).map(|i| entry(i, now - i * 1000)).collect();
+        assert!(keep_recent(&mut h, now), "the 8th and 9th go");
+        assert_eq!(h.len(), clip::HISTORY);
+        assert_eq!(h.front().map(|e| e.id), Some(0), "newest first");
+        // A day later than the newest, everything has gone
+        assert!(keep_recent(&mut h, now + clip::HISTORY_MS));
+        assert!(h.is_empty());
+        // Just under a day: it stays
+        let mut h: VecDeque<Entry> = [entry(1, now)].into();
+        assert!(!keep_recent(&mut h, now + clip::HISTORY_MS - 1));
+        assert_eq!(h.len(), 1);
     }
 }

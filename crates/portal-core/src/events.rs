@@ -374,6 +374,8 @@ pub struct ShelfView {
     pub mine: bool,
     /// When it was added (unix ms).
     pub at_ms: u64,
+    /// Kept from Clipboard's Recent: its row says so (the owner's round).
+    pub kept: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -488,6 +490,10 @@ pub struct PeerView {
     pub clip: Option<ClipPeerView>,
     /// Sharing the Shelf with it (paired devices only).
     pub shelf: Option<ShelfPeerView>,
+    /// Paired: "Is this your computer?" (the owner's round). Yours: files,
+    /// the clipboard and the Shelf; someone else's: files, the clipboard by
+    /// hand. None until answered (and it counts as someone else's).
+    pub yours: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

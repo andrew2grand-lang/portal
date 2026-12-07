@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useReducedMotionPref, usePortal } from '../../engine/context'
 import type { Session } from '../../engine/types'
-import { shownSessions, viewFor } from '../../engine/views'
+import { askYours, shownSessions, viewFor } from '../../engine/views'
 import type { ViewKind } from '../../engine/views'
 import { easeOut, fadeOnly, materialize } from '../../styles/motion'
 import { BlockedPeerView } from './Blocked'
@@ -28,6 +28,7 @@ import { ClipboardView } from './Clipboard'
 import { HelpView } from './Help'
 import { HistoryView } from './History'
 import { ShelfView } from './Shelf'
+import { OwnerAsk } from './Owner'
 import { DetailsView } from '../Details'
 import s from './Stage.module.css'
 
@@ -104,6 +105,8 @@ function renderView(view: ViewKind, sessions: Session[], searchStartedAt: number
       return <TransferList sessions={sessions} more={more} />
     case 'idle':
       return <IdleView />
+    case 'owner':
+      return <OwnerView />
     case 'starting':
       return null
   }
@@ -142,4 +145,11 @@ export function Stage() {
       <div className={s.core}>{views}</div>
     </div>
   )
+}
+
+/** "Is this your computer?" for the next paired one not answered yet */
+function OwnerView() {
+  const { world } = usePortal()
+  const peer = askYours(world)
+  return peer ? <OwnerAsk key={peer.id} peer={peer} /> : null
 }

@@ -53,9 +53,16 @@ impl Node {
         match self.shelf_files().load() {
             Ok(mut s) => {
                 s.prune(now_ms());
-                // Items from devices no longer paired leave.
-                let keep: Vec<DeviceId> =
-                    self.store.peers().iter().filter(|p| p.trusted).map(|p| p.id.clone()).collect();
+                // Items from devices no longer paired leave, and from ones not
+                // marked as yours (a pairing from before the owner's round is
+                // asked again; until then it counts as someone else's)
+                let keep: Vec<DeviceId> = self
+                    .store
+                    .peers()
+                    .iter()
+                    .filter(|p| p.trusted && p.yours == Some(true))
+                    .map(|p| p.id.clone())
+                    .collect();
                 let me = self.identity.device_id.clone();
                 s.records.retain(|_, r| r.origin == me || keep.contains(&r.origin));
                 self.shelf.shelf = s;
@@ -74,13 +81,25 @@ impl Node {
 
     /// Shared with `id` right now: both agreed.
     pub(super) fn shelf_shared_with(&self, id: &DeviceId) -> bool {
-        self.store.peer(id).is_some_and(|p| p.trusted && p.shelf_share) && self.shelf.theirs.get(id) == Some(&true)
+        self.shelf_mine(id) && self.shelf.theirs.get(id) == Some(&true)
+    }
+
+    /// This computer shares the Shelf with `id`: it's marked as yours (the
+    /// Shelf is only for your own computers).
+    fn shelf_mine(&self, id: &DeviceId) -> bool {
+        self.store.peer(id).is_some_and(|p| p.trusted && p.shelf_share && p.yours == Some(true))
+    }
+
+    /// Only for your own computers, whatever else is set: a private item
+    /// never goes to someone else's.
+    fn may_have(&self, to: &DeviceId, r: &ShelfRecord) -> bool {
+        !r.private || self.store.peer(to).is_some_and(|p| p.trusted && p.yours == Some(true))
     }
 
     pub(super) fn shelf_peer_view(&self, id: &DeviceId) -> Option<ShelfPeerView> {
         let p = self.store.peer(id).filter(|p| p.trusted)?;
         Some(ShelfPeerView {
-            mine: p.shelf_share,
+            mine: p.shelf_share && p.yours == Some(true),
             theirs: self.shelf.theirs.get(id) == Some(&true),
             answered: p.shelf_answered,
         })
@@ -104,17 +123,22 @@ impl Node {
                 },
                 mine: &r.origin == me,
                 at_ms: r.added,
+                kept: r.kept,
             })
             .collect()
     }
 
     // ---- consent -------------------------------------------------------------
 
-    /// This computer agrees (or stops agreeing) to share the Shelf with `id`.
-    pub(super) fn set_shelf_share(&mut self, id: &DeviceId, on: bool) {
+    /// "Is this your computer?" answered (the owner's round), or changed in
+    /// Settings: yours shares the Shelf (once it says the same of this one)
+    /// and is offered the clipboard; someone else's gets neither, and is
+    /// asked to let go of this computer's Shelf items (best effort: an old
+    /// version may not). Shelf sharing by itself is the same answer.
+    pub(super) fn set_yours(&mut self, id: &DeviceId, on: bool) {
         let Some(p) = self.store.peer(id).filter(|p| p.trusted).cloned() else { return };
         let at = now_ms().max(p.shelf_share_at + 1);
-        if let Err(e) = self.store.set_shelf_share(id, on, at) {
+        if let Err(e) = self.store.set_yours(id, on, at) {
             self.say("error", "Couldn’t save the settings", Some(e.to_string()), Some(Tone::Err));
             return;
         }
@@ -124,11 +148,21 @@ impl Node {
             if self.shelf.shelf.forget_origin(id) > 0 {
                 self.save_shelf();
             }
-            self.say("shelf", format!("The Shelf isn’t shared with {name} any more"), None, None);
+            self.say(
+                "pair",
+                format!("{name} is someone else’s computer: files, and the clipboard only by hand"),
+                None,
+                None,
+            );
         } else if self.shelf.theirs.get(id) == Some(&true) {
-            self.say("shelf", format!("The Shelf is shared with {name}: both agreed"), None, None);
+            self.say("pair", format!("{name} is one of your computers: the Shelf is shared"), None, None);
         } else {
-            self.say("shelf", format!("Sharing the Shelf with {name} once {name} agrees too"), None, None);
+            self.say(
+                "pair",
+                format!("{name} is one of your computers: the Shelf is shared once {name} says the same"),
+                None,
+                None,
+            );
         }
         if let Some(link) = self.link_for(id) {
             link.try_send(Msg::ShelfShare { on, at });
@@ -143,7 +177,7 @@ impl Node {
     pub(super) fn shelf_on_link(&mut self, link: &Link) {
         let id = link.info().hello.id.clone();
         if let Some(p) = self.store.peer(&id).filter(|p| p.trusted) {
-            link.try_send(Msg::ShelfShare { on: p.shelf_share, at: p.shelf_share_at });
+            link.try_send(Msg::ShelfShare { on: p.shelf_share && p.yours == Some(true), at: p.shelf_share_at });
         }
     }
 
@@ -165,7 +199,7 @@ impl Node {
             }
             return;
         }
-        if self.store.peer(&id).is_some_and(|p| p.shelf_share) {
+        if self.shelf_mine(&id) {
             if !was {
                 self.say("shelf", format!("The Shelf is shared with {name}"), None, None);
             }
@@ -177,7 +211,13 @@ impl Node {
     /// edits of its items (never a third device's).
     fn send_shelf_all(&self, link: &Link) {
         let to = link.info().hello.id.clone();
-        let items = self.shelf.shelf.for_peer(&self.identity.device_id, &to);
+        let items: Vec<ShelfRecord> = self
+            .shelf
+            .shelf
+            .for_peer(&self.identity.device_id, &to)
+            .into_iter()
+            .filter(|r| self.may_have(&to, r))
+            .collect();
         link.try_send(Msg::Shelf { items });
     }
 
@@ -193,6 +233,9 @@ impl Node {
             Vec::new()
         };
         for id in to {
+            if !self.may_have(&id, r) {
+                continue;
+            }
             if let Some(link) = self.link_for(&id) {
                 link.try_send(Msg::Shelf { items: vec![r.clone()] });
             }
@@ -260,8 +303,20 @@ impl Node {
 
     // ---- the window's commands ----------------------------------------------
 
-    /// Add to Shelf (typed or pasted), or Put on Shelf.
+    /// Add to Shelf (typed or pasted).
     pub(super) fn shelf_add(&mut self, name: String, text: String, private: bool) -> Result<String, String> {
+        self.shelf_add_as(name, text, private, false)
+    }
+
+    /// Add, or Keep on Shelf from Clipboard's Recent (`kept`: its row says
+    /// "Kept from Clipboard").
+    pub(super) fn shelf_add_as(
+        &mut self,
+        name: String,
+        text: String,
+        private: bool,
+        kept: bool,
+    ) -> Result<String, String> {
         let name = name.trim().chars().take(shelf::MAX_NAME).collect::<String>().replace(['\n', '\r'], " ");
         if text.trim().is_empty() {
             return Err("Nothing to keep: the text is empty.".into());
@@ -284,6 +339,7 @@ impl Node {
             by: me,
             added: stamp,
             removed: false,
+            kept,
         };
         let id = r.id.clone();
         self.shelf.shelf.apply(r.clone());
@@ -354,6 +410,7 @@ impl Node {
                 by: me.clone(),
                 added: r.added,
                 removed: true,
+                kept: false,
             };
             self.shelf.shelf.apply(marker.clone());
             gone.push(marker);
@@ -379,7 +436,7 @@ impl Node {
             return Err("Too late to undo.".into());
         }
         for r in items {
-            let _ = self.shelf_add(r.name, r.text, r.private);
+            let _ = self.shelf_add_as(r.name, r.text, r.private, r.kept);
         }
         Ok(())
     }

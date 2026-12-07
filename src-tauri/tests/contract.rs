@@ -158,6 +158,13 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_shelf_reveal" => {
             arg::<String>(cmd, args, "id")?;
         }
+        "portal_set_yours" => {
+            arg::<String>(cmd, args, "peer")?;
+            arg::<bool>(cmd, args, "yours")?;
+        }
+        "portal_copy_text" => {
+            arg::<String>(cmd, args, "text")?;
+        }
         "portal_set_shelf_share" => {
             arg::<String>(cmd, args, "peer")?;
             arg::<bool>(cmd, args, "on")?;
@@ -243,6 +250,8 @@ const COMMANDS: &[&str] = &[
     "portal_shelf_undo",
     "portal_shelf_copy",
     "portal_shelf_reveal",
+    "portal_set_yours",
+    "portal_copy_text",
     "portal_set_shelf_share",
     "portal_shelf_put_received",
     "portal_save_clip_image",

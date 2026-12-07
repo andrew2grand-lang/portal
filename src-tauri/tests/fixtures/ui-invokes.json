@@ -705,6 +705,26 @@
   }
  },
  {
+  "cmd": "portal_set_yours",
+  "args": {
+   "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "yours": true
+  }
+ },
+ {
+  "cmd": "portal_set_yours",
+  "args": {
+   "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "yours": false
+  }
+ },
+ {
+  "cmd": "portal_copy_text",
+  "args": {
+   "text": "https://github.com/andrew2grand-lang/ithmo-releases/releases/latest"
+  }
+ },
+ {
   "cmd": "portal_shelf_put_received",
   "args": {
    "id": 1

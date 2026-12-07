@@ -81,12 +81,14 @@ export interface CorePeer {
   /** Paired: the clipboard with it */
   clip: CoreClipPeer | null
   shelf?: CoreShelfPeer | null
+  /** Paired: "Is this your computer?" (null until answered: counts as someone else's) */
+  yours?: boolean | null
 }
 
 export interface CoreClipPeer {
-  /** "Send my copies to <device>" (Mission 08 §2.6) */
+  /** "Share my clipboard with <device>" (only a computer marked yours) */
   mine: boolean
-  /** Just paired: "Send your copies to <device>?" not answered yet */
+  /** Marked yours: "Share your clipboard with <device>?" not answered yet */
   ask: boolean
   /** Where its clipboard items go here */
   to: 'clipboard' | 'shelf'
@@ -337,6 +339,8 @@ export interface CoreShelfItem {
   fromName: string
   mine: boolean
   atMs: number
+  /** Kept from Clipboard's Recent */
+  kept?: boolean
 }
 
 /** A copy that wasn't synced, and why (Mission 05 §3.1) */
@@ -512,6 +516,10 @@ export const core = {
   shelfCopy: (id: string) => invoke<void>('portal_shelf_copy', { id }),
   shelfReveal: (id: string) => invoke<string | null>('portal_shelf_reveal', { id }),
   setShelfShare: (peer: string, on: boolean) => invoke<void>('portal_set_shelf_share', { peer, on }),
+  /** "Is this your computer?": yours (files, clipboard, Shelf) or someone else's (files) */
+  setYours: (peer: string, yours: boolean) => invoke<void>('portal_set_yours', { peer, yours }),
+  /** Text of the app's own on the clipboard (the download link) */
+  copyText: (text: string) => invoke<void>('portal_copy_text', { text }),
   shelfPutReceived: (id: number) => invoke<void>('portal_shelf_put_received', { id }),
   saveClipImage: (id: number, name: string) => invoke<string>('portal_save_clip_image', { id, name }),
   dismissClipNotice: () => invoke<void>('portal_dismiss_clip_notice'),

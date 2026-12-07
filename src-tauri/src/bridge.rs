@@ -657,6 +657,21 @@ pub async fn portal_shelf_reveal(bridge: State<'_, Bridge>, id: String) -> Resul
     Ok(bridge.core.shelf_reveal(&id).await)
 }
 
+/// "Is this your computer?" (after pairing, and Settings → Devices):
+/// yours gets files, the clipboard and the Shelf; someone else's files only.
+#[tauri::command]
+pub async fn portal_set_yours(bridge: State<'_, Bridge>, peer: String, yours: bool) -> Result<(), String> {
+    bridge.core.set_yours(&device_id(&peer)?, yours).await;
+    Ok(())
+}
+
+/// Text of the app's own on the clipboard (the download link): automatic
+/// sharing and Recent leave it.
+#[tauri::command]
+pub async fn portal_copy_text(bridge: State<'_, Bridge>, text: String) -> Result<(), String> {
+    bridge.core.copy_text(text).await
+}
+
 #[tauri::command]
 pub async fn portal_set_shelf_share(bridge: State<'_, Bridge>, peer: String, on: bool) -> Result<(), String> {
     bridge.core.set_shelf_share(&device_id(&peer)?, on).await;

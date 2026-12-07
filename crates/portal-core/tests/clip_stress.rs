@@ -18,6 +18,12 @@ struct Device {
     clip: Arc<MemoryClipboard>,
 }
 
+/// What arrived from other computers (Recent holds this computer's own
+/// copies too, the owner's round)
+fn received(s: &portal_core::events::Snapshot) -> usize {
+    s.clips.iter().filter(|c| c.from_id.as_ref() != Some(&s.me.id)).count()
+}
+
 async fn device(name: &str) -> Device {
     let clip = Arc::new(MemoryClipboard::default());
     let c = clip.clone();
@@ -78,7 +84,7 @@ async fn copying_fast_and_again_ends_with_the_last_copy_and_no_echo() {
     assert_eq!(holding(&pc.clip).as_deref(), Some("copy 39"));
     let shelf = pc.node.core.snapshot().await.unwrap().clips;
     assert!(shelf.len() <= 10, "the Shelf keeps ten at most");
-    assert_eq!(mac.node.core.snapshot().await.unwrap().clips.len(), 0, "no echo back to the Mac");
+    assert_eq!(received(&mac.node.core.snapshot().await.unwrap()), 0, "no echo back to the Mac");
 }
 
 #[tokio::test]
@@ -148,16 +154,17 @@ async fn three_computers_sync_without_loops() {
     arrives(&c.clip, "from the Mac", 5).await;
     tokio::time::sleep(Duration::from_millis(2000)).await;
     for (who, d) in [("PC", &b), ("Laptop", &c)] {
-        let shelf = d.node.core.snapshot().await.unwrap().clips;
+        let s = d.node.core.snapshot().await.unwrap();
+        let shelf: Vec<_> = s.clips.iter().filter(|c| c.from_id.as_ref() != Some(&s.me.id)).collect();
         assert_eq!(shelf.len(), 1, "{who} got it exactly once: {shelf:?}");
         assert_eq!(shelf[0].from, "Mac");
     }
-    assert!(a.node.core.snapshot().await.unwrap().clips.is_empty(), "nothing came back to the Mac");
+    assert_eq!(received(&a.node.core.snapshot().await.unwrap()), 0, "nothing came back to the Mac");
 
     // And the other way, from the Laptop
     c.clip.copy(text("from the Laptop"));
     arrives(&a.clip, "from the Laptop", 5).await;
     arrives(&b.clip, "from the Laptop", 5).await;
     tokio::time::sleep(Duration::from_millis(1500)).await;
-    assert_eq!(b.node.core.snapshot().await.unwrap().clips.len(), 2);
+    assert_eq!(received(&b.node.core.snapshot().await.unwrap()), 2);
 }

@@ -115,6 +115,8 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   shelfCopy: [[ID]],
   shelfReveal: [[ID]],
   setShelfShare: [[ID, true], [ID, false]],
+  setYours: [[ID, true], [ID, false]],
+  copyText: [['https://github.com/andrew2grand-lang/ithmo-releases/releases/latest']],
   shelfPutReceived: [[1]],
   saveClipImage: [[1, 'Clipboard image 2026-11-24 10.00.00']],
   dismissClipNotice: [[]],

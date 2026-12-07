@@ -240,13 +240,25 @@ pub async fn ask_and_show(a: &mut TestNode, b: &mut TestNode) -> String {
 /// here are about the offer and its answer, so both sides are set back to
 /// Ask after pairing (`new_pairing_defaults` in pairing.rs checks the new
 /// default itself).
+///
+/// They're one person's computers, as most tests here assume: each says the
+/// other is its own ("It's mine"), so the Shelf and the clipboard work
+/// between them (`tests/owner.rs` pairs someone else's).
 pub async fn pair_via(a: &mut TestNode, b: &mut TestNode, addr: &str) {
     pair_via_keeping_defaults(a, b, addr).await;
     let (ida, idb) = (a.id().await, b.id().await);
     a.core.set_incoming(&idb, Incoming::Ask).await;
     b.core.set_incoming(&ida, Incoming::Ask).await;
-    a.wait_for("asks", |s| s.peers.iter().any(|p| p.id == idb && p.incoming == Incoming::Ask)).await;
-    b.wait_for("asks", |s| s.peers.iter().any(|p| p.id == ida && p.incoming == Incoming::Ask)).await;
+    a.core.set_yours(&idb, true).await;
+    b.core.set_yours(&ida, true).await;
+    a.wait_for("asks, and it's mine", |s| {
+        s.peers.iter().any(|p| p.id == idb && p.incoming == Incoming::Ask && p.yours == Some(true))
+    })
+    .await;
+    b.wait_for("asks, and it's mine", |s| {
+        s.peers.iter().any(|p| p.id == ida && p.incoming == Incoming::Ask && p.yours == Some(true))
+    })
+    .await;
 }
 
 /// Pairs and leaves the new pairing's defaults as they are.

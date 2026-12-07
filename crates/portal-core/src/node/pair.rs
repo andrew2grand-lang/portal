@@ -501,6 +501,7 @@ impl Node {
         let addr = super::with_port(info.remote, info.hello.port).to_string();
         // Paired again (it removed this computer, say): keep what was set here
         let before = self.store.peer(&info.hello.id).cloned();
+        let yours = before.as_ref().and_then(|p| p.yours);
         let now = crate::util::now_ms();
         let peer = TrustedPeer {
             id: info.hello.id.clone(),
@@ -521,13 +522,13 @@ impl Node {
             // Asked once, right after pairing (Mission 08 §2.6)
             clip_asked: false,
             clip_to: before.as_ref().map(|p| p.clip_to).unwrap_or_default(),
-            // Mission 07 §4.3: pairing is the mutual consent (both typed or
-            // saw the code), so the Shelf is shared from the start, without
-            // the "Share the Shelf with it?" question; Settings → Devices
-            // turns it off per computer. No relaying and the item limits stay.
-            shelf_share: true,
+            // The owner's round: "Is this your computer?" is asked now, and
+            // until it's answered the Shelf isn't shared (paired again: what
+            // was answered before stays). No relaying, and the item limits stay.
+            shelf_share: yours == Some(true),
             shelf_share_at: now,
             shelf_answered: true,
+            yours,
             folder: before.and_then(|p| p.folder),
         };
         if let Err(e) = self.store.upsert_peer(peer) {
@@ -550,10 +551,10 @@ impl Node {
         // The window shows "Paired with": no notification (Mission 07 §4.6)
         // Anything else claiming this id with another key is an impostor.
         self.close_impostors(&info.hello.id);
-        // A fresh pairing starts at Always accept: say so, replacing anything
-        // it heard before; and that this side shares the Shelf
+        // Its files setting, replacing anything it heard before; and whether
+        // this side shares the Shelf (not before "It's mine")
         self.send_status(link);
-        link.try_send(Msg::ShelfShare { on: true, at: now });
+        link.try_send(Msg::ShelfShare { on: yours == Some(true), at: now });
         self.dirty = true;
     }
 

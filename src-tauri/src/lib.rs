@@ -166,6 +166,8 @@ pub fn run() {
             bridge::portal_shelf_copy,
             bridge::portal_shelf_reveal,
             bridge::portal_set_shelf_share,
+            bridge::portal_set_yours,
+            bridge::portal_copy_text,
             bridge::portal_shelf_put_received,
             bridge::portal_save_clip_image,
             bridge::portal_dismiss_clip_notice,

@@ -49,6 +49,25 @@
 .toggleLabel {
   flex: none;
 }
+/* History beside Details: the app's link blue (the owner's round) */
+.historyLink {
+  flex: none;
+  height: 32px;
+  margin-left: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-key-sm);
+  background: none;
+  color: var(--text-link);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.historyLink:hover,
+.historyLink[aria-pressed='true'] {
+  background: var(--tray-bg);
+}
+
 /* The chevron: the same switch for the mouse, out of the tab order */
 .caret {
   display: grid;

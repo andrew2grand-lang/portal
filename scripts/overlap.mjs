@@ -19,7 +19,7 @@
 //
 // Usage: node scripts/with-dev-server.mjs scripts/overlap.mjs [--os=mac|win]
 //   [--engine=chromium|webkit|msedge|chrome] [--themes=light,dark]
-//   [--only=scenario] [--shots=dir]
+//   [--only=scenario,scenario] [--shots=dir]
 // CI: the Mac chrome in WebKit on a macOS runner, the Windows chrome in Edge
 // on a Windows runner, light theme (the themes change colours, not sizes;
 // both pass locally), main and manual runs only.
@@ -161,18 +161,43 @@ const CASES = [
   ['clip-sync', 'online&clip=sync'],
   ['clipboard', 'online&clip=history', (p) => pick(p, 'Clipboard')],
   ['clipboard-paused', 'online&clip=paused', (p) => pick(p, 'Clipboard')],
+  // The owner's round: Change's card (someone else's greyed), Recent at 7, and after a day
+  ['clipboard-change', 'online&devices=2&clip=history&theirs=1', async (p) => {
+    await pick(p, 'Clipboard')
+    await p.waitForTimeout(500)
+    await pick(p, 'Change')
+  }],
+  ['clipboard-seven', 'online&clip=many', (p) => pick(p, 'Clipboard')],
+  ['clipboard-a-day-later', 'online&clip=old', (p) => pick(p, 'Clipboard')],
+  ['shelf-someone-elses', 'online&shelf=1&theirs=1', (p) => pick(p, 'Shelf')],
+  // "Is this your computer?" for a pairing from before the update
+  ['owner-existing', 'online&yours=ask'],
+  // Send's Recent after its newest is taken off (no backfill)
+  ['recent-removed', 'online', async (p) => {
+    const x = p.locator('[aria-label$="from Recent"]').first()
+    if (await x.isVisible()) await x.click({ force: true })
+    await p.waitForTimeout(500)
+  }],
+  // No computers found on Pair another computer, after 15 s
+  ['none-found-add', 'online&looked=1', async (p) => {
+    await pick(p, 'Settings')
+    await p.waitForTimeout(500)
+    await p.getByRole('tab', { name: 'Devices' }).click()
+    await p.waitForTimeout(300)
+    await pick(p, 'Pair another computer')
+    await p.waitForTimeout(800)
+  }],
   ['clipboard-sync', 'online&clip=sync', (p) => pick(p, 'Clipboard')],
   ['clipboard-unreadable', 'online&clip=unreadable', (p) => pick(p, 'Clipboard')],
   ['clipboard-toobig', 'online&clip=toobig', (p) => pick(p, 'Clipboard')],
   ['shelf', 'online&shelf=1', (p) => pick(p, 'Shelf')],
   ['shelf-empty', 'online', (p) => pick(p, 'Shelf')],
   ['shelf-two', 'online&shelf=1&devices=2', (p) => pick(p, 'Shelf')],
-  // Mission 08 §4.7: Help is in the Clipboard place's ⋯
+  // The owner's round: Help is in Settings
   ['help', 'online', async (p) => {
-    await pick(p, 'Clipboard')
-    await p.waitForTimeout(400)
-    await p.getByRole('button', { name: 'More clipboard options' }).click()
-    await p.getByRole('menuitem', { name: 'How the clipboard works' }).click()
+    await pick(p, 'Settings')
+    await p.waitForTimeout(500)
+    await pick(p, 'Help')
   }],
   ['clipboard-more', 'online', async (p) => {
     await pick(p, 'Clipboard')
@@ -222,11 +247,6 @@ const CASES = [
     await pick(p, 'Connection check')
   }],
   // The restyle: Settings' two pages, and the header's device menu
-  ['about', 'online&update=ready', async (p) => {
-    await pick(p, 'Settings')
-    await p.waitForTimeout(500)
-    await pick(p, 'About')
-  }],
   ['advanced', 'online', async (p) => {
     await pick(p, 'Settings')
     await p.waitForTimeout(500)
@@ -284,10 +304,11 @@ const CASES = [
     await p.getByRole('button', { name: /^Reveal/ }).first().click()
   }],
   // Mission 08 §5.1: Remove is in the row's ⋯
+  // The owner's round (board 4): right-click a row for Edit and Remove
   ['shelf-remove-ask', 'online&shelf=1', async (p) => {
     await pick(p, 'Shelf')
     await p.waitForTimeout(400)
-    await p.getByRole('button', { name: /^More for / }).first().click()
+    await p.locator('[aria-label="Shelf"] li').first().click({ button: 'right' })
     await p.getByRole('menuitem', { name: 'Remove' }).click()
   }],
   // Mission 08 §5.2: the edit card, and the ⋯ menu open
@@ -299,7 +320,7 @@ const CASES = [
   ['shelf-more', 'online&shelf=1', async (p) => {
     await pick(p, 'Shelf')
     await p.waitForTimeout(400)
-    await p.getByRole('button', { name: /^More for / }).first().click()
+    await p.locator('[aria-label="Shelf"] li').first().click({ button: 'right' })
   }],
   // Mission 07 §4.3: Clear Shelf is in Settings → General
   // Mission 08: clearing is in Settings → Advanced
@@ -495,7 +516,7 @@ let failures = 0
 let checked = 0
 const jobs = []
 for (const os of oses) for (const [name, query, act] of CASES) {
-  if (only && name !== only) continue
+  if (only && !only.split(',').includes(name)) continue
   for (const devices of DEVICES) for (const theme of THEMES) jobs.push({ os, name, query, act, devices, theme })
 }
 

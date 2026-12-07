@@ -534,10 +534,11 @@ async fn a_device_whose_key_changed_is_refused() {
     let _ = pc.wait_for("pc not trusted", |s| !paired_online(s)).await;
 }
 
-/// Mission 08 §2.1 (the owner, 5 Dec: safety first) replaces Mission 07
-/// §4.2: a new pairing asks before files come in (Settings → Devices switches
-/// a computer to Always accept). Mission 07 §4.3 stays: the Shelf is shared
-/// from the start.
+/// Mission 08 §2.1 (the owner, 5 Dec: safety first): a new pairing asks
+/// before files come in (Settings → Devices switches a computer to Always
+/// accept). The owner's "your computer or someone else's" round replaces
+/// Mission 07 §4.3: nothing but files until the person says it's theirs, so
+/// the Shelf isn't shared and "Is this your computer?" waits for an answer.
 #[tokio::test]
 async fn new_pairing_defaults() {
     let mut mac = start("MacBook Pro", |_| {}).await;
@@ -546,13 +547,12 @@ async fn new_pairing_defaults() {
     common::pair_via_keeping_defaults(&mut mac, &mut pc, &addr).await;
     let (idm, idp) = (mac.id().await, pc.id().await);
     for (node, other) in [(&mut mac, &idp), (&mut pc, &idm)] {
-        let s = node
-            .wait_for("shared both ways", |s| {
-                s.peers.iter().any(|p| &p.id == other && p.shelf.as_ref().is_some_and(|x| x.mine && x.theirs))
-            })
-            .await;
+        let s = node.core.snapshot().await.unwrap();
         let p = s.peers.iter().find(|p| &p.id == other).unwrap();
         assert_eq!(p.incoming, portal_core::model::Incoming::Ask);
+        assert_eq!(p.yours, None, "asked, not answered");
+        assert!(p.shelf.as_ref().is_some_and(|x| !x.mine), "the Shelf waits for “It’s mine”");
+        assert!(p.clip.as_ref().is_some_and(|c| !c.mine && !c.ask), "no clipboard question before “It’s mine”");
     }
     // An offer waits for an answer
     let src = mac.dir.path().join("out/hello.txt");

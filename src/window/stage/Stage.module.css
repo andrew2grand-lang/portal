@@ -159,7 +159,8 @@
   display: flex;
   flex: none;
   align-items: flex-start;
-  gap: var(--space-4);
+  /* History's Clear all sits beside the ✕ (board 5) */
+  gap: var(--space-2);
   padding: var(--stage-pad) calc(var(--stage-pad) - 4px) var(--space-2) var(--stage-pad);
 }
 .paneTop > .head {
@@ -1389,15 +1390,6 @@
 .clipResult[data-tone='warn'] {
   color: var(--text-1);
 }
-/* A narrow window: each received row puts its keys on a line of their own */
-@media (max-width: 460px) {
-  .clip {
-    grid-template-columns: var(--tile-row) minmax(0, 1fr);
-  }
-  .clipKeys {
-    grid-column: 2;
-  }
-}
 
 /* A copy that wasn't synced: said once, with the fix beside it */
 .clipNotice {
@@ -2561,50 +2553,6 @@
   font-size: var(--text-sm);
 }
 
-/* History's Clear all: a quiet word beside the ✕ that closes it, centred on it */
-.historyClear {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  height: var(--key-sm-height);
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-focus);
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--text-meta);
-  font-weight: var(--weight-semibold);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.historyClear:hover {
-  background: var(--surface-sunken);
-  color: var(--text-1);
-}
-/* A History row's ✕: small and grey, always there; off the list only */
-.historyRemove {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--history-remove);
-  height: var(--history-remove);
-  margin-right: -6px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: none;
-  color: var(--text-3);
-  cursor: pointer;
-}
-.historyRemove:hover {
-  background: var(--surface-sunken);
-  color: var(--text-1);
-}
-.historyRemove svg {
-  width: 12px;
-  height: 12px;
-}
 .historyKeys {
   display: flex;
   flex: none;
@@ -2736,17 +2684,458 @@
     flex-wrap: wrap;
     gap: var(--space-2);
   }
-  .historyRow {
-    flex-wrap: wrap;
-  }
-  /* The ✕ stays on the row's first line, beside the name */
-  .historyRow .historyRemove {
-    order: 2;
-  }
-  .historyRow .historyKeys {
-    order: 3;
-    flex-basis: 100%;
-    justify-content: flex-end;
+  /* History's Clear all stays on the ✕'s row (board 5); the line under
+     the title wraps instead */
+  .head:has(.historyClear) {
+    flex-wrap: nowrap;
   }
 }
 
+/* ==========================================================================
+   The owner's round: your computer or someone else's, Clipboard and Shelf
+   told apart, plain History rows, No computers found
+   ========================================================================== */
+
+/* "Is this your computer?" (board 1): two cards, Done, a note */
+.owner {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-4);
+  width: 100%;
+  margin-top: var(--space-2);
+}
+/* The question and No computers found sit near the top of the card, as on
+   boards 1 and 6, not in its middle */
+.pane[data-align='center'] .paneBody:has(.owner, .checks) {
+  justify-content: flex-start;
+  padding-top: var(--space-7);
+}
+.ownerCards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+.ownerCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: var(--owner-card-height);
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--radius-pick);
+  background: var(--pick-on-bg);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ownerCard:hover:not([data-on]) {
+  box-shadow: inset 0 0 0 1px var(--text-3);
+}
+.ownerCard[data-on] {
+  box-shadow: inset 0 0 0 var(--pick-ring-width) var(--pick-on-ring), var(--pick-on-shadow);
+}
+.ownerCard:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--hairline-strong), var(--focus-ring);
+}
+.ownerCard[data-on]:focus-visible {
+  box-shadow: inset 0 0 0 var(--pick-ring-width) var(--pick-on-ring), var(--focus-ring);
+}
+.ownerCardTitle {
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+.ownerCardSub {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+}
+.ownerDone {
+  width: 100%;
+}
+.ownerNote {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+@media (max-width: 459.98px) {
+  .ownerCards {
+    grid-template-columns: 1fr;
+  }
+  .ownerCard {
+    min-height: 0;
+    padding: 10px 14px;
+    gap: 2px;
+  }
+}
+/* A short window: the question and No computers found move up and close
+   ranks, so the last line stays in the card */
+@media (max-height: 659.98px) {
+  .pane[data-align='center'] .paneBody:has(.owner, .checks) {
+    padding-top: var(--space-3);
+  }
+  .owner {
+    gap: var(--space-3);
+    margin-top: 0;
+  }
+}
+
+/* Clipboard's one status line (board 2): the dot centred, one line, Change */
+.clipHead {
+  position: relative;
+}
+.syncLine {
+  max-width: 100%;
+  white-space: nowrap;
+}
+.syncWords {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.syncChange {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.syncChange:hover {
+  text-decoration-color: var(--text-1);
+}
+.dot[data-tone='off'] {
+  background: var(--dot-off);
+}
+/* "Share my clipboard with" (board 3): a small card under the status line */
+.shareCard {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  width: min(100%, var(--share-card-width));
+  padding: 12px 8px 6px;
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  box-shadow: var(--menu-shadow);
+}
+.shareCardTitle {
+  padding: 0 10px 6px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.shareRows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.shareRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 8px 10px;
+}
+.shareRow + .shareRow {
+  border-top: 1px solid var(--hairline);
+}
+.shareRow > label {
+  flex: 1;
+  min-width: 0;
+}
+.shareTile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tile-row);
+  height: var(--tile-row);
+  border-radius: var(--radius-tile-sm);
+  background: var(--tile-face);
+  box-shadow: var(--devtile-ring);
+  color: var(--tile-icon);
+}
+.shareTile svg {
+  width: 18px;
+  height: 18px;
+}
+.shareRow[data-off] .shareTile,
+.shareRow[data-off] label {
+  opacity: var(--pick-off-opacity);
+}
+.shareTheirs {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+.sendClipKey {
+  width: 100%;
+}
+/* Recent: a label, then rows; the text on one line; Keep on Shelf on hover */
+.clipRecent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.clipRecent .clips {
+  gap: 2px;
+  margin-top: 0;
+}
+.clipRecent .clip {
+  margin: 0 -8px;
+  padding: 8px;
+  border-radius: var(--radius-card);
+}
+.clipRecent .clip:hover,
+.clipRecent .clip:focus-within {
+  background: var(--row-hover);
+}
+.clipRecent .clipPreview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clipKeep {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.clip:hover .clipKeep,
+.clip:focus-within .clipKeep {
+  opacity: 1;
+}
+
+/* The Shelf (board 4): one sunken bar with the text, the lock and Add */
+.shelfAdd {
+  align-items: center;
+  padding: 5px 5px 5px 2px;
+  border-radius: var(--radius-field);
+  background: var(--surface-sunken);
+  box-shadow: var(--sunken-shadow);
+}
+.shelfAdd:focus-within {
+  box-shadow: var(--sunken-shadow), var(--focus-ring);
+}
+.shelfAdd .sendTextBox,
+.shelfAdd .sendTextBox:focus-visible {
+  height: 32px;
+  min-height: 32px;
+  padding: 6px 12px;
+  background: none;
+  box-shadow: none;
+}
+/* The hint stays on one line, cut with … in a narrow window */
+.shelfAdd .sendTextBox::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The lock: a small keycap, dark with a closed lock when on */
+.shelfAdd .lockToggle,
+.shelfEditFoot .lockToggle {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-key-sm);
+  background: var(--key-face);
+  box-shadow: var(--key-skirt-edge), 0 1px 0 var(--key-skirt);
+  color: var(--text-1);
+}
+.shelfAdd .lockToggle[aria-pressed='true'],
+.shelfEditFoot .lockToggle[aria-pressed='true'] {
+  background: var(--key-ink-face);
+  box-shadow: var(--key-ink-skirt-edge);
+  color: var(--key-ink-text);
+}
+.lockToggle svg {
+  width: 15px;
+  height: 15px;
+}
+.shelfRow {
+  padding: 8px 0;
+  border-bottom: 0;
+}
+.shelfIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tile-row);
+  height: var(--tile-row);
+  border-radius: var(--radius-tile-sm);
+  background: var(--surface-icon);
+  color: var(--text-1);
+}
+.shelfIcon svg {
+  width: 17px;
+  height: 17px;
+}
+.shelfOpen .shelfLine {
+  display: block;
+  font-weight: var(--weight-semibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shelfEditRemove {
+  margin-right: auto;
+}
+
+/* History and Send's Recent (board 5): plain rows; on hover or focus a
+   faint highlight, and the age turns into a small plain × */
+.historyRow[data-removable],
+.recentRow[data-removable] {
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-card);
+}
+.historyRow[data-removable]:hover,
+.historyRow[data-removable]:focus-within,
+.recentRow[data-removable]:hover,
+.recentRow[data-removable]:focus-within {
+  background: var(--row-hover);
+}
+.historyName {
+  overflow: hidden;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowEnd {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center end;
+  min-width: var(--row-remove);
+  height: var(--row-remove);
+}
+.rowAge {
+  color: var(--text-2);
+  font-size: var(--text-meta);
+}
+.rowRemove {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  width: var(--row-remove);
+  height: var(--row-remove);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  opacity: 0;
+  cursor: pointer;
+}
+.rowRemove:hover {
+  color: var(--text-1);
+}
+.rowRemove:focus-visible {
+  outline: none;
+  border-radius: var(--radius-focus);
+  box-shadow: var(--focus-ring);
+}
+.rowRemove svg {
+  width: 12px;
+  height: 12px;
+}
+:is(.historyRow, .recentRow):is(:hover, :focus-within) .rowAge {
+  visibility: hidden;
+}
+:is(.historyRow, .recentRow):is(:hover, :focus-within) .rowRemove {
+  opacity: 1;
+}
+
+/* No computers found (board 6) */
+.checks {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: var(--space-2) 0 0;
+  padding: 4px 16px;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  list-style: none;
+  text-align: left;
+}
+.checks li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px 0;
+  color: var(--text-1);
+  font-size: var(--text-base);
+}
+.checks li + li {
+  border-top: 1px solid var(--hairline);
+}
+.checkMark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--check-mark);
+  height: var(--check-mark);
+  border-radius: var(--radius-pill);
+  background: var(--surface-icon);
+  color: var(--text-1);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+.noneKeys {
+  display: flex;
+  gap: var(--space-3);
+  width: 100%;
+  margin-top: var(--space-2);
+}
+.noneKeys > button {
+  flex: 1 1 0;
+  min-width: max-content;
+}
+.downloadLine {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-link);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.linkButton:hover {
+  text-decoration: underline;
+}
+/* Side by side as on board 6 while both fit; one above the other only if not */
+.noneKeys {
+  flex-wrap: wrap;
+}
+@media (max-height: 659.98px) {
+  .checks {
+    margin-top: 0;
+    padding: 0 14px;
+  }
+  .checks li {
+    padding: 6px 0;
+  }
+  .noneKeys {
+    margin-top: 0;
+  }
+}

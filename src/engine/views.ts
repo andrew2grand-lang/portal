@@ -28,6 +28,8 @@ export type ViewKind =
   | 'details'
   /** Every delivered transfer, newest first (Mission 07 §4.4.2) */
   | 'history'
+  /** "Is this your computer?" for a paired one not answered yet (the owner's round) */
+  | 'owner'
   /** One transfer: its own screen, as with one device */
   | 'session'
   /** Several transfers: one row each */
@@ -86,6 +88,11 @@ export function nearbyRows(w: World): { peer: Peer; paired: boolean }[] {
     .sort((a, b) => Number(a.paired) - Number(b.paired) || a.peer.name.localeCompare(b.peer.name))
 }
 
+/** The paired computer "Is this your computer?" is asked about now, if any */
+export function askYours(w: World): Peer | undefined {
+  return w.peers.find((p) => p.paired && p.status !== 'revoked' && p.yours === undefined && !w.ownerSkipped.includes(p.id))
+}
+
 export function viewFor(w: World): ViewKind {
   if (!w.ready) return 'starting'
   if (w.panel) return w.panel
@@ -98,6 +105,10 @@ export function viewFor(w: World): ViewKind {
   if (sessions.length === 1) return 'session'
   if (sessions.length > 1) return 'sessions'
   const paired = w.peers.filter((p) => p.paired)
+  // The owner's round: "Is this your computer?" for each paired one not
+  // answered yet (a pairing from before is asked once after the update);
+  // left without an answer, it's asked again next time Ithmo opens
+  if (askYours(w)) return 'owner'
   if (paired.length === 0) {
     const focus = w.focus
     if (focus?.status === 'incompatible') return 'incompatible'

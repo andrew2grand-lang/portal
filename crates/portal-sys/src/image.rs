@@ -55,7 +55,12 @@ mod mac {
         static kCFBooleanTrue: CFTypeRef;
         static kCFTypeDictionaryKeyCallBacks: CFDictionaryKeyCallBacks;
         static kCFTypeDictionaryValueCallBacks: CFDictionaryValueCallBacks;
-        fn CFURLCreateFromFileSystemRepresentation(alloc: CFTypeRef, buffer: *const u8, len: CFIndex, is_dir: u8) -> CFTypeRef;
+        fn CFURLCreateFromFileSystemRepresentation(
+            alloc: CFTypeRef,
+            buffer: *const u8,
+            len: CFIndex,
+            is_dir: u8,
+        ) -> CFTypeRef;
         fn CFNumberCreate(alloc: CFTypeRef, the_type: CFIndex, value: *const c_void) -> CFTypeRef;
         fn CFDictionaryCreate(
             alloc: CFTypeRef,
@@ -80,7 +85,12 @@ mod mac {
         fn CGImageSourceCreateWithURL(url: CFTypeRef, options: CFTypeRef) -> CFTypeRef;
         fn CGImageSourceGetCount(source: CFTypeRef) -> usize;
         fn CGImageSourceCreateThumbnailAtIndex(source: CFTypeRef, index: usize, options: CFTypeRef) -> CFTypeRef;
-        fn CGImageDestinationCreateWithData(data: CFTypeRef, kind: CFTypeRef, count: usize, options: CFTypeRef) -> CFTypeRef;
+        fn CGImageDestinationCreateWithData(
+            data: CFTypeRef,
+            kind: CFTypeRef,
+            count: usize,
+            options: CFTypeRef,
+        ) -> CFTypeRef;
         fn CGImageDestinationAddImage(dest: CFTypeRef, image: CFTypeRef, properties: CFTypeRef);
         fn CGImageDestinationFinalize(dest: CFTypeRef) -> bool;
     }
@@ -107,13 +117,22 @@ mod mac {
         // are the frameworks' own constants. Created objects are released by
         // `Owned`; the PNG bytes are copied out before the data is released.
         unsafe {
-            let url = Owned::new(CFURLCreateFromFileSystemRepresentation(std::ptr::null(), bytes.as_ptr(), bytes.len() as CFIndex, 0))?;
+            let url = Owned::new(CFURLCreateFromFileSystemRepresentation(
+                std::ptr::null(),
+                bytes.as_ptr(),
+                bytes.len() as CFIndex,
+                0,
+            ))?;
             let source = Owned::new(CGImageSourceCreateWithURL(url.0, std::ptr::null()))?;
             if CGImageSourceGetCount(source.0) == 0 {
                 return None;
             }
             let size = Owned::new(CFNumberCreate(std::ptr::null(), K_CF_NUMBER_SINT32, (&max as *const i32).cast()))?;
-            let keys = [kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform, kCGImageSourceThumbnailMaxPixelSize];
+            let keys = [
+                kCGImageSourceCreateThumbnailFromImageAlways,
+                kCGImageSourceCreateThumbnailWithTransform,
+                kCGImageSourceThumbnailMaxPixelSize,
+            ];
             let values = [kCFBooleanTrue, kCFBooleanTrue, size.0];
             let options = Owned::new(CFDictionaryCreate(
                 std::ptr::null(),
@@ -125,7 +144,11 @@ mod mac {
             ))?;
             let image = Owned::new(CGImageSourceCreateThumbnailAtIndex(source.0, 0, options.0))?;
             let data = Owned::new(CFDataCreateMutable(std::ptr::null(), 0))?;
-            let png = Owned::new(CFStringCreateWithCString(std::ptr::null(), c"public.png".as_ptr(), K_CF_STRING_ENCODING_UTF8))?;
+            let png = Owned::new(CFStringCreateWithCString(
+                std::ptr::null(),
+                c"public.png".as_ptr(),
+                K_CF_STRING_ENCODING_UTF8,
+            ))?;
             let dest = Owned::new(CGImageDestinationCreateWithData(data.0, png.0, 1, std::ptr::null()))?;
             CGImageDestinationAddImage(dest.0, image.0, std::ptr::null());
             if !CGImageDestinationFinalize(dest.0) {

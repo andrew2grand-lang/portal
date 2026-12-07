@@ -46,6 +46,7 @@ export function worldFor(side: Side, lab: LabSettings): World {
     focus: peer,
     searchStartedAt: 0,
     previews: {},
+    ownerSkipped: [],
     panel: null,
     pairing: null,
     settings: {

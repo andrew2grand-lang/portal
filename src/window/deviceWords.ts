@@ -49,6 +49,8 @@ export function activity(w: World, id: string): string | undefined {
     the dot's colour. One colour per state (Review 07): paused is orange
     whoever paused it, on its way back is hollow. */
 export function peerState(w: World, peer: Peer): { word: string; presence: Presence } {
+  // Paired a moment ago: "Just paired" while the question is asked (board 1)
+  if (w.pairing?.step === 'paired' && w.pairing.peer === peer.id && peer.status === 'connected') return { word: 'Just paired', presence: 'on' }
   const doing = activity(w, peer.id)
   if (!doing) return { word: statusWord(peer), presence: presenceOf(peer.status) }
   const presence: Presence =

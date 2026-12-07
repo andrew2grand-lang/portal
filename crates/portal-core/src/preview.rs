@@ -60,7 +60,8 @@ fn render(path: &Path) -> Option<Vec<u8>> {
         img.apply_orientation(o);
     }
     // Smaller than a preview already: as it is (ImageIO doesn't enlarge either)
-    let small = if img.width().max(img.height()) > PREVIEW_PX { img.thumbnail(PREVIEW_PX, PREVIEW_PX) } else { img }.to_rgba8();
+    let small =
+        if img.width().max(img.height()) > PREVIEW_PX { img.thumbnail(PREVIEW_PX, PREVIEW_PX) } else { img }.to_rgba8();
     let mut png = Vec::new();
     small.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
     Some(png)

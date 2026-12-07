@@ -20,6 +20,7 @@ fn peer(id: &str) -> TrustedPeer {
         shelf_share: false,
         shelf_share_at: 0,
         shelf_answered: false,
+        yours: None,
         folder: None,
     }
 }
@@ -33,6 +34,8 @@ fn settings_have_the_defaults_from_the_brief() {
     let store = Store::open(dir.path()).unwrap();
     let s = store.settings();
     assert!(s.skip_junk);
+    // The owner's round: both file settings on by default (Advanced → Files)
+    assert!(s.keep_dates, "original dates kept");
     // Mission 05 §4: new installs receive straight into Downloads
     assert_eq!(s.receive_dir, portal_core::store::downloads_dir());
     assert!(!s.device_name.trim().is_empty());

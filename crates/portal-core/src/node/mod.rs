@@ -206,6 +206,7 @@ enum Cmd {
     ShelfCopy(String, oneshot::Sender<Result<(), String>>),
     ShelfReveal(String, oneshot::Sender<Option<String>>),
     SetShelfShare(DeviceId, bool),
+    SetYours(DeviceId, bool),
     ShelfPutReceived(u64, oneshot::Sender<Result<(), String>>),
     SaveClipImage(u64, String, oneshot::Sender<Result<String, String>>),
     DismissClipNotice,
@@ -500,6 +501,12 @@ impl Core {
     }
 
     /// This computer agrees (or not) to share the Shelf with `id`.
+    /// "Is this your computer?": yours (files, the clipboard and the Shelf)
+    /// or someone else's (files, and the clipboard only by hand).
+    pub async fn set_yours(&self, id: &DeviceId, yours: bool) {
+        let _ = self.tx.send(Cmd::SetYours(id.clone(), yours)).await;
+    }
+
     pub async fn set_shelf_share(&self, id: &DeviceId, on: bool) {
         let _ = self.tx.send(Cmd::SetShelfShare(id.clone(), on)).await;
     }
@@ -1065,6 +1072,7 @@ impl Node {
                     reach: self.reach_view(&t.id),
                     clip: self.clip_peer_view(&t.id),
                     shelf: self.shelf_peer_view(&t.id),
+                    yours: t.trusted.then_some(t.yours).flatten(),
                 });
             }
         }
@@ -1105,6 +1113,7 @@ impl Node {
             reach: if link.is_some() { None } else { self.reach_view(&p.id) },
             clip: self.clip_peer_view(&p.id),
             shelf: self.shelf_peer_view(&p.id),
+            yours: trusted.filter(|t| t.trusted).and_then(|t| t.yours),
         }
     }
 
@@ -1385,7 +1394,8 @@ impl Node {
             }
             Cmd::HistoryRemove(ids) => {
                 // Ids the window had; one it doesn't know any more is simply not there
-                let ids: Option<Vec<u64>> = ids.map(|ids| ids.iter().filter_map(|i| u64::from_str_radix(i, 16).ok()).collect());
+                let ids: Option<Vec<u64>> =
+                    ids.map(|ids| ids.iter().filter_map(|i| u64::from_str_radix(i, 16).ok()).collect());
                 match self.history.remove(ids.as_deref()) {
                     Ok(gone) => self.history_undo = (!gone.is_empty()).then(|| (Instant::now(), gone)),
                     Err(e) => self.say("history", "Couldn’t change the history", Some(e.to_string()), Some(Tone::Warn)),
@@ -1396,7 +1406,9 @@ impl Node {
                 let back = match self.history_undo.take() {
                     None => Err("Nothing to undo.".to_owned()),
                     Some((at, _)) if at.elapsed() > shelf::UNDO_FOR => Err("Too late to undo.".to_owned()),
-                    Some((_, entries)) => self.history.restore(entries).map_err(|e| format!("Couldn’t bring them back: {e}")),
+                    Some((_, entries)) => {
+                        self.history.restore(entries).map_err(|e| format!("Couldn’t bring them back: {e}"))
+                    }
                 };
                 self.dirty = true;
                 let _ = reply.send(back);
@@ -1438,7 +1450,8 @@ impl Node {
             Cmd::ShelfReveal(id, reply) => {
                 let _ = reply.send(self.shelf_text(&id).map(|(t, _)| t));
             }
-            Cmd::SetShelfShare(id, on) => self.set_shelf_share(&id, on),
+            // Shelf sharing is the same answer as "your computer" now
+            Cmd::SetShelfShare(id, on) | Cmd::SetYours(id, on) => self.set_yours(&id, on),
             Cmd::ShelfPutReceived(id, reply) => {
                 let _ = reply.send(self.shelf_put_received(id));
             }

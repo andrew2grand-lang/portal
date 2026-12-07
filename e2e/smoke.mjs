@@ -149,16 +149,30 @@ try {
     await until('the core has a folder per computer', async () => (await me()).folderPerDevice === true)
     await click(radio('Straight in'))
   })
-  // The owner's rule (Mission 08): these two are with the received files now
-  await check('Keep original dates', async () => {
-    await openSettings('Received files')
-    await click(checkbox('Keep original dates'))
-    await until('the core keeps dates', async () => (await me()).keepDates === true)
+  // The owner's round: the two file switches are in Advanced → Files, both on by default
+  await check('Keep each file’s original dates (Settings → Advanced → Files)', async () => {
+    await openSettings('General')
+    await click(button('Advanced'))
+    const was = (await me()).keepDates
+    await click(checkbox('Keep each file’s original dates'))
+    await until('the core flipped it', async () => (await me()).keepDates === !was)
+    await click(checkbox('Keep each file’s original dates'))
+    await until('and back', async () => (await me()).keepDates === was)
   })
-  await check('Skip system files', async () => {
+  await check('Leave out hidden system files (Settings → Advanced → Files)', async () => {
     const was = (await me()).skipJunk
-    await click(checkbox('Skip system files'))
+    await click(checkbox('Leave out hidden system files'))
     await until('the core flipped it', async () => (await me()).skipJunk === !was)
+    await click(checkbox('Leave out hidden system files'))
+    await until('and back', async () => (await me()).skipJunk === was)
+  })
+  await check('Install updates automatically (Settings → Advanced)', async () => {
+    const was = (await me()).autoUpdate
+    await click(checkbox('Install updates automatically'))
+    await until('the core flipped it', async () => (await me()).autoUpdate === !was)
+    await click(checkbox('Install updates automatically'))
+    await click(button('Back'))
+    await find(`//h2[normalize-space(.)="Settings"]`)
   })
   await check('Open at login', async () => {
     await openSettings('General')
@@ -167,10 +181,9 @@ try {
     await until('the system flipped it', async () => (await invoke('plugin:autostart|is_enabled')) === !was)
     await click(checkbox('Open at login'))
   })
-  // Mission 08: Get test builds is in About, beside Install updates automatically
-  await check('Get test builds (and the check that follows is not an error)', async () => {
+  // The owner's round: the version and updates are in General
+  await check('Get test builds (Settings → General; the check that follows is not an error)', async () => {
     await openSettings('General')
-    await click(button('About'))
     // A fresh test build starts with it on (Mission 07 §4.2): off first, so
     // switching it on is what's checked
     if ((await me()).testBuilds) {
@@ -184,23 +197,12 @@ try {
       return s && !['idle', 'checking'].includes(s.state) && s
     }, 30000)
     if (u.state === 'failed') throw new Error(`the update check failed: ${u.message}`)
-    await click(button('Back'))
-    await find(`//h2[normalize-space(.)="Settings"]`)
   })
-  await check('Install updates automatically (Settings → About)', async () => {
+  await check('Check for updates (Settings → General)', async () => {
     await openSettings('General')
-    await click(button('About'))
-    const was = (await me()).autoUpdate
-    await click(checkbox('Install updates automatically'))
-    await until('the core flipped it', async () => (await me()).autoUpdate === !was)
-    await click(checkbox('Install updates automatically'))
-  })
-  await check('Check for updates (Settings → About)', async () => {
     const before = (await invoke('portal_update_status'))?.checkedMs ?? 0
     await click(button('Check for updates'))
     await until('a new check finished', async () => ((await invoke('portal_update_status'))?.checkedMs ?? 0) > before, 30000)
-    await click(button('Back'))
-    await find(`//h2[normalize-space(.)="Settings"]`)
   })
   // Mission 08: the shortcut is a row of General (its tab held only it)
   await check('Send clipboard shortcut: Change… (Settings → General)', async () => {
@@ -264,9 +266,10 @@ try {
     await until('the window answered', async () => /Copied|clipboard/i.test(await pageText()))
   })
   await check('Shelf: Remove, then Undo', async () => {
-    // Mission 08 §5.1: Edit and Remove are in the row's ⋯
-    await click(button('More for this private item'))
-    await click(`//*[@role="menuitem"][normalize-space(.)="Remove"]`)
+    // The owner's round (board 4): no ⋯ on the row; the item opens its edit
+    // card, which has Remove (and right-click has Edit and Remove)
+    await click(button('Open this private item'))
+    await click(`//*[@role="group"][@aria-label="Edit on the Shelf"]//button[normalize-space(.)="Remove"]`)
     await click(`//button[normalize-space(.)="Remove"]`)
     await until('the core removed it', async () => !(await snap()).shelf.some((i) => i.private))
     await click(button('Undo'))
@@ -282,11 +285,8 @@ try {
     await click(button('Back'))
   })
 
-  // The owner's Send review: History is in Settings → Advanced too (a short
-  // window lets go of Send's Recent)
-  await check('History opens from Settings → Advanced', async () => {
-    await openSettings('General')
-    await click(button('Advanced'))
+  // The owner's round: History is the link beside Details at the bottom
+  await check('History opens from the bottom bar', async () => {
     await click(button('History'))
     await until('History is on screen', async () => /Nothing in History|Sent and received, newest first/.test(await pageText()))
   })
@@ -307,12 +307,12 @@ const notCovered = [
   ['Received files: Open', 'opens the file manager; nothing in the core changes'],
   ['Drop well, Add files, Add folder', 'open the system file picker (dropping is the core’s describe/send, covered by the core tests)'],
   ['The send list’s image previews', 'need files picked in the system file picker (the core’s preview tests cover JPEG, PNG and turned phone photos on macOS, Windows and Linux)'],
-  ['Clipboard place (Send clipboard, sync switches, pause, Recently received)', 'needs a paired computer'],
+  ['Clipboard place (Send clipboard, Change and its switches, pause, Recent, Keep on Shelf)', 'needs a paired computer'],
   ['The device panel’s tiles and + (where files go, pair another)', 'shown only with two or more paired computers'],
-  ['Settings → Devices (Incoming files, Clipboard sync, Shelf sharing; ⋯ Rename, Disconnect, Remove)', 'need a paired computer'],
+  ['Settings → Devices (Incoming files, Your computer / Someone else’s; ⋯ Rename, Disconnect, Remove), “Is this your computer?”', 'need a paired computer'],
   ['Appearance', 'hidden: the restyle is light only; its stored value is kept'],
   ['Pause and Resume (Mission 07)', 'need a transfer between two computers (the core’s loopback tests cover both sides)'],
-  ['History: Recent, See all, Send again, Copy, Show in Finder / File Explorer, Clear transfer history', 'need a delivered transfer (the core’s loopback tests cover it)'],
+  ['History: Recent and its ×, See all, a row’s × and right-click, Clear all and Undo, Clear transfer history', 'need a delivered transfer (the core’s loopback tests cover it)'],
   ['Send with Ithmo (File Explorer’s context menu, Finder’s Services, the Dock icon)', 'start from the system’s file manager; the hand-over is covered by unit tests'],
   ['Allow pairing again', 'shown only after ten wrong codes'],
   ['Fix it (Windows firewall)', 'shown only when a firewall rule blocks Ithmo'],

@@ -45,6 +45,11 @@ async fn pair_with(a: &mut TestNode, b: &mut TestNode) {
     b.core.pairing(portal_core::node::PairAction::Code(code)).await.unwrap();
     a.wait_for("paired", |s| online_with(s, &idb)).await;
     b.wait_for("paired", |s| online_with(s, &ida)).await;
+    // One household: each says the other is its own computer
+    a.core.set_yours(&idb, true).await;
+    b.core.set_yours(&ida, true).await;
+    a.wait_for("mine", |s| s.peers.iter().any(|p| p.id == idb && p.yours == Some(true))).await;
+    b.wait_for("mine", |s| s.peers.iter().any(|p| p.id == ida && p.yours == Some(true))).await;
 }
 
 fn write_file(path: &Path, len: usize, seed: u8) {
@@ -333,7 +338,10 @@ async fn automatic_sync_with_two_devices_never_loops() {
     // Quiet afterwards: each copy arrived once on each other device, and
     // nothing bounced back to where it came from.
     tokio::time::sleep(Duration::from_millis(2500)).await;
-    let shelf = |s: &Snapshot| s.clips.iter().map(|c| c.from.clone()).collect::<Vec<_>>();
+    // What arrived (each computer's own copies are in its Recent too)
+    let shelf = |s: &Snapshot| {
+        s.clips.iter().filter(|c| c.from_id.as_ref() != Some(&s.me.id)).map(|c| c.from.clone()).collect::<Vec<_>>()
+    };
     assert_eq!(shelf(&mac.node.core.snapshot().await.unwrap()), ["Desk PC"]);
     assert_eq!(shelf(&pc.node.core.snapshot().await.unwrap()), ["Studio Mac"]);
     let mut air_got = shelf(&air.node.core.snapshot().await.unwrap());

@@ -1,17 +1,16 @@
-import { ClipboardIcon, DownloadSimpleIcon, FilesIcon, ImageIcon, LockSimpleIcon, TextAlignLeftIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
+import { useEffect, useRef, useState } from 'react'
+import { BookmarkSimpleIcon, ClipboardIcon, FilesIcon, ImageIcon, TextAlignLeftIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { Switch } from '../../components/Switch/Switch'
 import { usePortal } from '../../engine/context'
-import { noticeWords, syncStatus, syncTone } from '../../engine/clipboard'
+import { clipStatus, noticeWords } from '../../engine/clipboard'
 import { More } from '../../components/More/More'
 import type { MoreItem } from '../../components/More/More'
 import { DeviceIcon } from '../PortalWindow'
-import { shortcutKeys, shortcutLabel } from '../../engine/shortcut'
 import { names } from '../../engine/words'
-import { useSide } from '../WindowContext'
-import { clock, targets } from './where'
+import { ago, targets } from './where'
 import s from './Stage.module.css'
-import { Head, Pane, Section } from './parts'
+import { Head, Pane } from './parts'
 
 
 /** What the last Send clipboard said (the provider clears it after a few seconds) */
@@ -62,109 +61,39 @@ export function ClipNoticeCard() {
   )
 }
 
-/** Clipboard (Mission 08 §4.7, calmer): one status line; one row per paired
-    computer with its own "Send my copies to <device>" switch (a computer
-    that's away greys in place; rows never move); Send clipboard and its
-    shortcut, or, with nowhere to send, why and Connect; what arrived
-    lately; Pause and Help in the ⋯. */
+/** Clipboard: right now (the owner's round, boards 2 and 3). It happens by
+    itself between your own computers, with a short history. The headline
+    and its ⋯ (pause), one status line ("Sharing with Desk PC · Change"),
+    Send clipboard while it can go somewhere, and Recent: what was copied
+    here or arrived, the last 7, each for a day. Which computers share it is
+    in Change's small card; someone else's is greyed there. */
 export function ClipboardView() {
-  const side = useSide()
   const { world, dispatch } = usePortal()
+  const [changing, setChanging] = useState(false)
   const c = world.clipboard
   if (!c) return null
-  const keys = shortcutKeys(c.shortcut, side)
-  const paired = world.peers.filter((p) => p.paired)
   const { to } = targets(world)
   const paused = c.paused !== undefined
   const files = c.last?.files
-  const away = paired.filter((p) => p.status !== 'connected')
-  const more: MoreItem[] = [
-    ...(paused
-      ? [{ label: 'Resume clipboard sync', onSelect: () => dispatch({ type: 'resumeClipSync' }) }]
-      : [
-          { label: 'Pause for 1 hour', onSelect: () => dispatch({ type: 'pauseClipSync', minutes: 60 }) },
-          { label: 'Pause until Ithmo restarts', onSelect: () => dispatch({ type: 'pauseClipSync' }) },
-        ]),
-    { label: 'How the clipboard works', onSelect: () => dispatch({ type: 'openPanel', panel: 'help', topic: 'Clipboard and sync' }) },
-  ]
+  const more: MoreItem[] = paused
+    ? [{ label: 'Resume clipboard sharing', onSelect: () => dispatch({ type: 'resumeClipSync' }) }]
+    : [
+        { label: 'Pause for 1 hour', onSelect: () => dispatch({ type: 'pauseClipSync', minutes: 60 }) },
+        { label: 'Pause until Ithmo restarts', onSelect: () => dispatch({ type: 'pauseClipSync' }) },
+      ]
   return (
     <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })} closeKey={false}>
       <div className={s.clipHead}>
-        {/* The status line only when it adds something: paused, or several
-            computers with some on (one switch already says it, review 08) */}
-        <Head
-          title="Copy here, paste there"
-          sub={
-            paused || (paired.length > 1 && paired.some((p) => p.clip?.mine)) ? (
-              <span className={s.syncLine}>
-                <span className={s.dot} data-tone={syncTone(paired, paused)} aria-hidden />
-                {syncStatus(paired, paused, c.paused)}
-              </span>
-            ) : undefined
-          }
-        />
+        <Head title="Copy here, paste there" sub={<SharingLine onChange={() => setChanging((o) => !o)} open={changing} />} />
         <More label="More clipboard options" items={more} />
+        {changing && <ShareCard onClose={() => setChanging(false)} />}
       </div>
       <ClipNoticeCard />
-      {paired.length > 0 && (
-        <ul className={s.sendRows} aria-label="Where your copies go" data-paused={paused ? '' : undefined}>
-          {paired.map((p) => (
-            <li key={p.id} className={s.sendRow} data-away={p.status !== 'connected' ? '' : undefined}>
-              <span className={s.sendRowIcon} aria-hidden>
-                <DeviceIcon device={p} />
-              </span>
-              {/* No state here: the device panel above says it, once (the owner's Send review) */}
-              <Switch checked={!!p.clip?.mine} onChange={(on) => dispatch({ type: 'setClipSync', id: p.id, on })}>
-                Send my copies to {p.name}
-              </Switch>
-            </li>
-          ))}
-        </ul>
-      )}
-      {to.length > 0 ? (
-        <div className={s.sendClip}>
-          <Key size="lg" lit icon={<ClipboardIcon />} onClick={() => dispatch({ type: 'sendClipboard', ids: to.map((p) => p.id) })}>
-            Send clipboard
-          </Key>
-          {keys.length > 0 && (
-            <span className={s.caps} aria-label={`Shortcut ${shortcutLabel(c.shortcut, side)}`} role="img">
-              {keys.map((k, i) => (
-                <span key={i} className={s.cap} aria-hidden>
-                  {k}
-                </span>
-              ))}
-            </span>
-          )}
-        </div>
-      ) : (
-        // Nowhere to send right now: say why, with what helps (not a grey key on black)
-        <div className={s.clipAway} role="status">
-          <p>
-            {paired.length === 0
-              ? 'Pair a computer to send your clipboard to.'
-              : paired.length > 1
-                ? world.target.length && !away.length
-                  ? 'Choose a connected computer above.'
-                  : `${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected.`
-                : `${paired[0].name} isn’t connected.`}
-          </p>
-          {paired.length === 0 ? (
-            <Key variant="ink" lit onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
-              Pair
-            </Key>
-          ) : (
-            <Key variant="ink" lit onClick={() => dispatch({ type: 'retrySearch' })}>
-              Connect
-            </Key>
-          )}
-        </div>
-      )}
-      {/* Where Send clipboard goes, before it goes (review 05): with several, the chosen ones */}
-      {to.length > 0 && paired.length > 1 && (
-        <p className={s.aside}>
-          To {to.length > 2 ? `${to.length} computers: ` : ''}
-          {names(to.map((p) => p.name))}.
-        </p>
+      {/* Only while it can go somewhere: a connected computer it's sent to */}
+      {to.length > 0 && (
+        <Key size="lg" variant="ink" lit icon={<ClipboardIcon />} className={s.sendClipKey} onClick={() => dispatch({ type: 'sendClipboard', ids: to.map((p) => p.id) })}>
+          Send clipboard
+        </Key>
       )}
       {/* Files copied in Finder or Explorer: a real button (Mission 05 §3.1) */}
       {files && files.length > 0 && to.length > 0 && (
@@ -177,70 +106,146 @@ export function ClipboardView() {
           The shortcut isn’t working. Change it in Settings.
         </p>
       )}
-      <Received />
+      <ClipRecent />
     </Pane>
   )
 }
 
-/** Recently received: the last 5, memory only (Mission 05 §3.1) */
-function Received() {
+/** One line, the dot centred on it: who the clipboard goes to by itself,
+    and Change */
+function SharingLine({ onChange, open }: { onChange: () => void; open: boolean }) {
+  const { world } = usePortal()
+  const c = world.clipboard
+  const { tone, words } = clipStatus(
+    world.peers.filter((p) => p.paired),
+    c?.paused !== undefined,
+    c?.paused || undefined,
+  )
+  return (
+    <span className={s.syncLine}>
+      <span className={s.dot} data-tone={tone} aria-hidden />
+      <span className={s.syncWords}>{words}</span>
+      <span aria-hidden> · </span>
+      <button type="button" className={s.syncChange} aria-expanded={open} aria-haspopup="dialog" onClick={onChange}>
+        Change
+      </button>
+    </span>
+  )
+}
+
+/** "Share my clipboard with": a switch per paired computer. Someone else's
+    is greyed: its clipboard goes only by hand (Send clipboard). Esc or a
+    click outside closes it. */
+function ShareCard({ onClose }: { onClose: () => void }) {
+  const { world, dispatch } = usePortal()
+  const card = useRef<HTMLDivElement>(null)
+  const paired = world.peers.filter((p) => p.paired)
+  useEffect(() => {
+    card.current?.querySelector<HTMLElement>('input:not(:disabled)')?.focus()
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element
+      if (!card.current?.contains(t) && !t.closest?.('[aria-haspopup="dialog"]')) onClose()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [onClose])
+  return (
+    <div ref={card} className={s.shareCard} role="dialog" aria-label="Share my clipboard with">
+      <p className={s.shareCardTitle}>Share my clipboard with</p>
+      <ul className={s.shareRows}>
+        {paired.map((p) => {
+          const theirs = p.yours !== true
+          return (
+            <li key={p.id} className={s.shareRow} data-off={theirs ? '' : undefined}>
+              <span className={s.shareTile} aria-hidden>
+                <DeviceIcon device={p} />
+              </span>
+              <Switch
+                checked={!theirs && !!p.clip?.mine}
+                disabled={theirs}
+                onChange={(on) => dispatch({ type: 'setClipSync', id: p.id, on })}
+              >
+                {p.name}
+                {theirs && <span className={s.shareTheirs}> Someone else’s</span>}
+              </Switch>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/** "“Meeting notes”" → "Meeting notes": the row is the text itself */
+function plain(preview: string): string {
+  return preview.replace(/^“(.*)”$/s, '$1')
+}
+
+/** Recent: what was copied here or arrived, the last 7, each for a day,
+    kept on this computer only (never a private copy). Each row: its text on
+    one line, where it's from and when, Copy; on hover or focus, Keep on
+    Shelf (text only). */
+function ClipRecent() {
   const { world, dispatch } = usePortal()
   const items = world.clipboard?.items ?? []
   if (!items.length) return null
+  const fromWord = (fromId: string | undefined, from: string) => (fromId === world.me.id ? world.me.self : from)
   return (
-    <Section title="Recently received">
-      <ul className={s.clips} aria-label="Recently received">
+    <section className={s.clipRecent} aria-label="Recent">
+      <h3 className={s.recentLabel}>Recent</h3>
+      <ul className={s.clips}>
         {items.map((item) => (
           <li key={item.id} className={s.clip}>
             <span className={s.clipIcon} aria-hidden>
               {item.thumb ? (
                 <img src={item.thumb} alt="" className={s.clipThumb} />
-              ) : item.private ? (
-                <LockSimpleIcon weight="light" />
               ) : item.kind === 'image' ? (
                 <ImageIcon weight="light" />
+              ) : item.kind === 'files' ? (
+                <FilesIcon weight="light" />
               ) : (
                 <TextAlignLeftIcon weight="light" />
               )}
             </span>
             <div className={s.clipText}>
-              <p className={s.clipPreview}>
-                {item.private ? (
-                  <>
-                    <span aria-hidden>••••••••</span>
-                    <span className="sr-only">Private text</span>
-                  </>
-                ) : item.kind === 'image' ? (
-                  'An image'
-                ) : (
-                  item.preview
-                )}
+              {/* One line, cut with … (board 2); Copy gives it whole */}
+              <p className={s.clipPreview} data-ellipsis="">
+                {item.kind === 'image' ? 'An image' : plain(item.preview)}
               </p>
               <p className={s.clipMeta}>
-                From {item.from} · {clock(item.at)}
-                {!item.copyable && ' · too big to keep'}
+                From {fromWord(item.fromId, item.from)} · {ago(item.at)}
               </p>
             </div>
-            {/* Copy, and the rest in a ⋯ (review 08 round 2: two keys a row) */}
             {item.copyable && (
               <div className={s.clipKeys}>
-                <Key size="sm" onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
+                {item.kind !== 'image' && (
+                  <Key
+                    size="sm"
+                    className={s.clipKeep}
+                    icon={<BookmarkSimpleIcon />}
+                    aria-label="Keep on Shelf"
+                    title="Keep on Shelf"
+                    onClick={() => dispatch({ type: 'shelfPutReceived', id: item.id })}
+                  />
+                )}
+                <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
                   Copy
                 </Key>
-                <More
-                  size="sm"
-                  label="More for this item"
-                  items={[
-                    item.kind === 'image'
-                      ? { label: 'Save as file', icon: <DownloadSimpleIcon aria-hidden />, onSelect: () => dispatch({ type: 'saveClipImage', id: item.id }) }
-                      : { label: 'Put on Shelf', onSelect: () => dispatch({ type: 'shelfPutReceived', id: item.id }) },
-                  ]}
-                />
               </div>
             )}
           </li>
         ))}
       </ul>
-    </Section>
+    </section>
   )
 }

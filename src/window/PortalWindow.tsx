@@ -17,7 +17,7 @@ import { Key } from '../components/Key/Key'
 import { ModeSwitch } from '../components/ModeSwitch/ModeSwitch'
 import { usePortal } from '../engine/context'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
-import { arrivalFor, glowFor } from '../engine/views'
+import { arrivalFor, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
 import { Foot } from './Details'
 import { Stage } from './stage/Stage'
@@ -45,6 +45,8 @@ const pages: Partial<Record<Panel, { title: string; back?: Panel }>> = {
 export function PortalWindow({ side, native = false }: { side: Side; native?: boolean }) {
   const { world, dispatch } = usePortal()
   const page = world.panel ? pages[world.panel] : undefined
+  const view = viewFor(world)
+  const standalone = view === 'pairing' || view === 'owner' || view === 'add'
   // Mission 07 §4.6: an update waiting to be installed is a dot on the gear, not a banner
   const updateReady = world.update?.state === 'ready' || world.update?.state === 'available'
 
@@ -77,7 +79,9 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
         }
       >
         {page ? <PageHeader title={page.title} back={page.back} /> : <DeviceHeader />}
-        {!page && <Places side={side} />}
+        {/* Pairing, "Is this your computer?" and the pairing list stand alone
+            (the owner's boards 1 and 6): no places switch over them */}
+        {!page && !standalone && <Places side={side} />}
         {/* Anything that asks for a decision, between the switch and the
             stage. When the window is short this part scrolls, so the
             stage keeps room to work in (Mission 04 §1.5). */}
@@ -196,7 +200,9 @@ function DeviceHeader() {
   useEffect(() => {
     if (world.ready && world.chooseAt) dispatch({ type: 'chooseTargetShown' })
   }, [world.ready, world.chooseAt, dispatch])
-  if (world.pairing && world.focus) return <Header {...peerLook(world, world.focus)} />
+  // Pairing: that computer's own panel, until it's paired; then, with others
+  // paired too, the tiles with it "Just paired" (board 1)
+  if (world.pairing && world.focus && !(world.pairing.step === 'paired' && paired.length > 1)) return <Header {...peerLook(world, world.focus)} />
   // Nothing paired: no computer singled out (Mission 05 §1.8), unless one
   // is being paired with or was removed
   if (paired.length < 2) return <Header {...peerLook(world, paired.length || world.focus?.status === 'revoked' ? world.focus : undefined)} />

@@ -35,6 +35,12 @@ fn text(s: &str) -> Contents {
     Contents { text: Some(s.into()), ..Default::default() }
 }
 
+/// What arrived from other computers (Recent holds this computer's own
+/// copies too, the owner's round)
+fn received(s: &portal_core::events::Snapshot) -> usize {
+    s.clips.iter().filter(|c| c.from_id.as_ref() != Some(&s.me.id)).count()
+}
+
 /// Waits (up to 5 s) for the clipboard to hold something matching `pred`.
 async fn arrives(clip: &MemoryClipboard, pred: impl Fn(&Read) -> bool) -> Read {
     for _ in 0..100 {
@@ -221,7 +227,7 @@ async fn each_computer_decides_only_what_it_sends() {
     // No echo, private copies stay.
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let s = pc.core.snapshot().await.unwrap();
-    assert_eq!(s.clips.len(), 1, "the PC received one item, nothing came back");
+    assert_eq!(received(&s), 1, "the PC received one item, nothing came back");
     mac_clip.copy_private();
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(matches!(pc_clip.current(), Read::Contents { contents, .. } if contents == text("reply from the PC")));
@@ -322,16 +328,16 @@ async fn sending_to_a_computer_that_is_away_says_so() {
 }
 
 #[tokio::test]
-async fn recently_received_keeps_the_last_five_and_can_be_cleared_or_copied_again() {
+async fn recent_keeps_the_last_seven_and_can_be_cleared_or_copied_again() {
     let (mac, mac_clip, mut pc, pc_clip) = pair_up().await;
     for i in 0..12 {
         mac_clip.copy(text(&format!("item {i}")));
         mac.core.send_clipboard(None).await.unwrap();
         arrives(&pc_clip, holds(&text(&format!("item {i}")))).await;
     }
-    assert_eq!(clip::HISTORY, 5, "Mission 05 §3.1: the last 5");
-    let s = pc.wait_for("five kept", |s| s.clips.len() == clip::HISTORY && s.clips[0].preview == "“item 11”").await;
-    assert_eq!(s.clips.last().unwrap().preview, "“item 7”", "newest first, oldest dropped");
+    assert_eq!(clip::HISTORY, 7, "the owner's round: the last 7");
+    let s = pc.wait_for("seven kept", |s| s.clips.len() == clip::HISTORY && s.clips[0].preview == "“item 11”").await;
+    assert_eq!(s.clips.last().unwrap().preview, "“item 5”", "newest first, oldest dropped");
 
     pc_clip.copy(text("something else"));
     pc.core.copy_clip(s.clips[2].id).await.unwrap();
@@ -385,16 +391,13 @@ async fn text_sent_as_private_arrives_marked_and_without_a_preview() {
     let said = mac.core.send_text(None, secret.into(), true).await.unwrap();
     assert!(said.contains("private"), "{said}");
     arrives(&pc_clip, |r| matches!(r, Read::Private { .. })).await;
-    let s = pc.wait_for("on the shelf", |s| !s.clips.is_empty()).await;
-    let c = s.clips[0].clone();
-    assert!(c.private, "{c:?}");
-    assert!(!c.preview.contains("hunter2") && c.summary.starts_with("private text"), "{c:?}");
+    // Ready to paste, and never in Recent (the owner's round: no private copies there)
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let s = pc.core.snapshot().await.unwrap();
+    assert!(s.clips.iter().all(|c| !c.private && !c.preview.contains("hunter2")), "{:?}", s.clips);
     for logs in [mac.drain_logs(), pc.drain_logs()] {
         assert!(!logs.iter().any(|l| l.contains("hunter2")), "{logs:#?}");
     }
-    pc_clip.copy(text("something else"));
-    pc.core.copy_clip(c.id).await.unwrap();
-    arrives(&pc_clip, |r| matches!(r, Read::Private { .. })).await;
 }
 
 /// Review 04 (privacy): one item can be taken off the Shelf, and removing a
@@ -534,7 +537,7 @@ async fn a_received_item_copied_again_as_rich_text_is_not_sent_back() {
     // And copied again as plain text.
     pc_clip.copy(text("s3cr3t-pa55"));
     tokio::time::sleep(Duration::from_millis(1500)).await;
-    assert!(mac.core.snapshot().await.unwrap().clips.is_empty(), "nothing came back to the Mac");
+    assert_eq!(received(&mac.core.snapshot().await.unwrap()), 0, "nothing came back to the Mac");
     let logs = pc.drain_logs();
     assert!(logs.iter().any(|l| l.contains("came from MacBook Pro")), "said why: {logs:#?}");
 }
@@ -613,4 +616,35 @@ async fn a_private_copy_pasted_on_the_shelf_is_locked() {
     mac.core.shelf_add("", "a note", false).await.unwrap();
     let s = mac.wait_for("two", |s| s.shelf.len() == 2).await;
     assert!(s.shelf.iter().any(|i| !i.private));
+}
+
+/// The owner's Clipboard round: Recent is the clipboard's own short
+/// history, what was copied here as well as what arrived, newest first,
+/// at most 7 (the 8th pushes the oldest off). A private copy never shows.
+#[tokio::test]
+async fn copies_made_here_are_in_recent_up_to_seven_and_never_a_private_one() {
+    let clip = Arc::new(MemoryClipboard::default());
+    let mine = clip.clone();
+    let mut mac = start("MacBook Pro", move |c| c.clipboard = mine).await;
+    let me = mac.id().await;
+    for n in 1..=9 {
+        clip.copy(text(&format!("copy {n}")));
+        let want = format!("copy {n}");
+        mac.wait_for("seen", move |s| s.clips.first().is_some_and(|c| c.preview.contains(&want))).await;
+    }
+    let s = mac.core.snapshot().await.unwrap();
+    assert_eq!(s.clips.len(), 7, "seven at most");
+    assert!(s.clips[0].preview.contains("copy 9") && s.clips[6].preview.contains("copy 3"), "newest first");
+    assert!(s.clips.iter().all(|c| c.from_id.as_ref() == Some(&me)), "copied here");
+
+    // The same thing copied again moves to the top, not a second row
+    clip.copy(text("copy 5"));
+    mac.wait_for("moved up", |s| s.clips.first().is_some_and(|c| c.preview.contains("copy 5"))).await;
+    let s = mac.core.snapshot().await.unwrap();
+    assert_eq!(s.clips.iter().filter(|c| c.preview.contains("copy 5")).count(), 1);
+
+    clip.copy_private_text("hunter2");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let s = mac.core.snapshot().await.unwrap();
+    assert!(s.clips.iter().all(|c| !c.preview.contains("hunter2") && !c.private), "no private copy in Recent");
 }

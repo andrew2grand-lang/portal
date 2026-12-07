@@ -19,9 +19,12 @@ pub const TEXT_LIMIT: usize = 8 * 1024 * 1024;
 pub const PART: usize = 768 * 1024;
 /// Parts an incoming clipboard may have (both limits, plus a little).
 pub const MAX_PARTS: u32 = ((IMAGE_LIMIT + TEXT_LIMIT) / PART + 2) as u32;
-/// Received items kept for "Copy again" (in memory only).
-/// Recently received: the last 5 (memory only, cleared on quit; Mission 05 §3.1).
-pub const HISTORY: usize = 5;
+/// Clipboard's Recent (the owner's round): what was copied here or arrived,
+/// the last 7, each for a day; in memory only, never written to disk, and
+/// never a private copy.
+pub const HISTORY: usize = 7;
+/// How long an item stays in Recent (ms): a day.
+pub const HISTORY_MS: u64 = 24 * 60 * 60 * 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TooBig {

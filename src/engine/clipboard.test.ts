@@ -1,35 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { BROWSER_NOTE, PRIVATE_RULE, SYNC_RULE, syncStatus, syncTone } from './clipboard'
+import { BROWSER_NOTE, PRIVATE_RULE, clipStatus } from './clipboard'
 import type { Peer } from './types'
 
 const peer = (name: string, mine: boolean, status: Peer['status'] = 'connected'): Peer =>
   ({ id: name, name, os: 'Windows', short: 'PC', self: 'this PC', kind: 'pc', paired: true, status, incoming: 'ask', clip: { mine, ask: false, to: 'clipboard' } }) as Peer
 
-/* Mission 08 §2.6 replaced the two-sided consent: each computer has one
-   switch per paired computer, "Send my copies to <device>", and nothing
-   waits for the other side. */
-describe('clipboard sync wording', () => {
-  it('says where this computer’s copies go, plainly', () => {
-    expect(syncStatus([peer('MacBook Air', true)], false)).toBe('Sending your copies to MacBook Air')
-    expect(syncStatus([peer('MacBook Air', false)], false)).toBe('Not sending your copies anywhere')
+/* The owner's round (board 2): Clipboard's one status line says who the
+   clipboard goes to by itself right now, with Change beside it. */
+describe('clipboard status line', () => {
+  it('names the computer it goes to, or how many', () => {
+    expect(clipStatus([peer('MacBook Air', true)], false)).toEqual({ tone: 'on', words: 'Sharing with MacBook Air' })
+    expect(clipStatus([peer('MacBook Air', true), peer('Office PC', true)], false)).toEqual({ tone: 'on', words: 'Sharing with 2 computers' })
+    // Only the connected ones count
+    expect(clipStatus([peer('MacBook Air', true), peer('Office PC', true, 'unreachable')], false).words).toBe('Sharing with MacBook Air')
   })
-  it('with three or more computers, says how many of them get copies', () => {
-    expect(syncStatus([peer('MacBook Air', true), peer('Andrey’s PC', false)], false)).toBe('Sending your copies to 1 of 2 computers')
-    expect(syncStatus([peer('MacBook Air', true), peer('Andrey’s PC', true)], false)).toBe('Sending your copies to MacBook Air and Andrey’s PC')
+  it('says when none of them is connected, and when nothing is shared', () => {
+    expect(clipStatus([peer('MacBook Air', true, 'unreachable')], false)).toEqual({ tone: 'off', words: 'Not connected right now' })
+    expect(clipStatus([peer('MacBook Air', false)], false)).toEqual({ tone: 'off', words: 'Not sharing your clipboard' })
   })
   it('a pause says until when', () => {
-    expect(syncStatus([peer('MacBook Air', true)], true)).toBe('Paused until Ithmo restarts')
-    expect(syncStatus([peer('MacBook Air', true)], true, new Date(2026, 11, 5, 15, 30).getTime())).toBe('Paused until 15:30')
+    expect(clipStatus([peer('MacBook Air', true)], true)).toEqual({ tone: 'waiting', words: 'Paused until Ithmo restarts' })
+    expect(clipStatus([peer('MacBook Air', true)], true, new Date(2026, 11, 5, 15, 30).getTime()).words).toBe('Paused until 15:30')
   })
-  it('colours the dot for meaning: on, paused, off', () => {
-    expect(syncTone([peer('MacBook Air', true)], false)).toBe('on')
-    expect(syncTone([peer('MacBook Air', true, 'unreachable')], false)).toBe('away')
-    expect(syncTone([peer('MacBook Air', true)], true)).toBe('waiting')
-    expect(syncTone([peer('MacBook Air', false)], false)).toBe('off')
-  })
-  it('the rule says each computer decides only what it sends', () => {
-    expect(SYNC_RULE).toMatch(/only what it sends/)
-    expect(SYNC_RULE).not.toMatch(/both/i)
+  it('never says “copies”', () => {
+    for (const [ps, paused] of [[[peer('A', true)], false], [[peer('A', false)], false], [[peer('A', true, 'unreachable')], false]] as const) {
+      expect(clipStatus([...ps], paused).words).not.toMatch(/copies/)
+    }
   })
   it('says which browsers mark private windows, as measured (Review 04)', () => {
     expect(BROWSER_NOTE).toMatch(/private window of Edge, Chrome or Firefox/)

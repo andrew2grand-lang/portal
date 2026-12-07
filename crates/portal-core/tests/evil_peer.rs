@@ -40,6 +40,7 @@ async fn attack(path: Vec<String>) -> (tempfile::TempDir, Option<Msg>) {
             shelf_share_at: 0,
             shelf_answered: false,
             clip_to: Default::default(),
+            yours: None,
             folder: None,
         })
         .unwrap();

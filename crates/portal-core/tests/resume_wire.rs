@@ -55,6 +55,7 @@ async fn setup() -> (Identity, TestNode) {
             shelf_share_at: 0,
             shelf_answered: false,
             clip_to: Default::default(),
+            yours: None,
             folder: None,
         })
         .unwrap();

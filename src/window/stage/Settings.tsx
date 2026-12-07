@@ -129,13 +129,17 @@ function General() {
         </Switch>
         {world.clipboard && <ShortcutRow clip={world.clipboard} />}
       </SetCard>
+      {/* The owner's round: updates and the version in plain sight */}
+      {world.update && <Version update={world.update} />}
       <div className={s.setFoot}>
         <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'help' })}>
           Help
         </Key>
-        <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'about' })}>
-          About
-        </Key>
+        {LINKS.confirmed && (
+          <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'about' })}>
+            About
+          </Key>
+        )}
         <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'advanced' })}>
           Advanced
         </Key>
@@ -242,6 +246,11 @@ function Devices() {
   )
 }
 
+const whoseOptions: { value: 'yours' | 'theirs'; label: string }[] = [
+  { value: 'yours', label: 'Your computer' },
+  { value: 'theirs', label: 'Someone else’s' },
+]
+
 /* Board 07 shows the shorter "Ask" */
 const incomingOptions: { value: Incoming; label: string }[] = [
   { value: 'ask', label: 'Ask' },
@@ -324,13 +333,18 @@ function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
           onChange={(value) => dispatch({ type: 'setPeerIncoming', id: device.id, value })}
         />
       </div>
-      <Switch
-        checked={!!device.shelf?.mine}
-        onChange={(on) => dispatch({ type: 'setShelfShare', id: device.id, on })}
-        sub={device.shelf?.mine && !device.shelf.theirs ? `Waiting for ${device.name} to agree.` : undefined}
-      >
-        Shelf sharing
-      </Switch>
+      {/* The owner's round: yours gets the clipboard and the Shelf; someone
+          else's files only (and is asked to let go of this one's Shelf) */}
+      <div className={s.setRow}>
+        <Choice
+          id={`yours-${device.id}`}
+          label={`Is ${device.name} your computer?`}
+          size="sm"
+          value={device.yours === true ? 'yours' : 'theirs'}
+          options={whoseOptions}
+          onChange={(v) => dispatch({ type: 'setYours', id: device.id, yours: v === 'yours' })}
+        />
+      </div>
     </section>
   )
 }
@@ -460,12 +474,6 @@ function ReceivedFiles() {
           A folder for each computer
         </Switch>
       )}
-      <Switch checked={st.keepDates} onChange={(keepDates) => dispatch({ type: 'saveSettings', patch: { keepDates } })}>
-        Keep original dates
-      </Switch>
-      <Switch checked={st.skipJunk} onChange={(skipJunk) => dispatch({ type: 'saveSettings', patch: { skipJunk } })}>
-        Skip system files
-      </Switch>
     </SetCard>
   )
 }
@@ -532,14 +540,13 @@ function spelledOut(accelerator: string): string {
 /* ---- About: the version and updates; feedback once it works ----------------- */
 
 export function AboutView() {
-  const { world, dispatch } = usePortal()
-  const u = world.update
+  const { dispatch } = usePortal()
   return (
     <SetPage onClose={() => dispatch({ type: 'openPanel', panel: 'settings' })}>
       <div className={s.setScroll} data-page="">
-        {u && <Version update={u} />}
         {/* Feedback by email waits for the address (Mission 07 §1.6); until
-            then the technical log is saved from Advanced */}
+            then the technical log is saved from Advanced. The version and
+            updates are in General (the owner's round) */}
         {LINKS.confirmed && (
           <SetCard title="Feedback">
             <FeedbackKeys />
@@ -555,7 +562,7 @@ function Version({ update: u }: { update: UpdateInfo }) {
   const busy = ['checking', 'downloading', 'installing'].includes(u.state)
   const offer = u.state === 'ready' || u.state === 'available'
   return (
-    <SetCard label={APP_NAME}>
+    <SetCard title="Updates">
       <div className={s.setRow}>
         <div className={s.setText}>
           <p className={s.setLabel}>
@@ -575,13 +582,6 @@ function Version({ update: u }: { update: UpdateInfo }) {
           </Key>
         )}
       </div>
-      <Switch
-        checked={u.auto}
-        onChange={(autoUpdate) => dispatch({ type: 'saveSettings', patch: { autoUpdate } })}
-        sub={`Checks when ${APP_NAME} opens and every 4 hours; installs only updates signed by ${APP_NAME}.`}
-      >
-        Install updates automatically
-      </Switch>
       <Switch checked={u.testBuilds} onChange={(testBuilds) => dispatch({ type: 'saveSettings', patch: { testBuilds } })}>
         Get test builds
       </Switch>
@@ -621,16 +621,34 @@ export function AdvancedView() {
             </dl>
           </SetCard>
         )}
-        <SetCard title="What happened">
-          <div className={s.setRow} data-keys="">
-            {/* Send's Recent opens History; a short window lets go of Recent
-                (the owner's Send review), so it's here too. Details is the
-                bar at the bottom of the window again (decision 474) */}
-            <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'history' })}>
-              History
-            </Key>
-          </div>
+        {/* Rarely changed, and easy to flip by accident on a main tab (the owner's round) */}
+        <SetCard title="Files">
+          <Switch
+            checked={st.skipJunk}
+            onChange={(skipJunk) => dispatch({ type: 'saveSettings', patch: { skipJunk } })}
+            sub="Like .DS_Store and Thumbs.db, which Macs and PCs make for themselves."
+          >
+            Leave out hidden system files
+          </Switch>
+          <Switch
+            checked={st.keepDates}
+            onChange={(keepDates) => dispatch({ type: 'saveSettings', patch: { keepDates } })}
+            sub="When each file was made and last changed, not the day it arrived."
+          >
+            Keep each file’s original dates
+          </Switch>
         </SetCard>
+        {world.update && (
+          <SetCard title="Updates">
+            <Switch
+              checked={world.update.auto}
+              onChange={(autoUpdate) => dispatch({ type: 'saveSettings', patch: { autoUpdate } })}
+              sub={`Checks when ${APP_NAME} opens and every 4 hours; installs only updates signed by ${APP_NAME}.`}
+            >
+              Install updates automatically
+            </Switch>
+          </SetCard>
+        )}
         <SetCard title="Window">
           <Switch checked={st.edgeLight} onChange={(edgeLight) => dispatch({ type: 'saveSettings', patch: { edgeLight } })}>
             Light around the window while files move

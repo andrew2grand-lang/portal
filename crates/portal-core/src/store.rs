@@ -58,7 +58,8 @@ pub struct Settings {
     /// Mission 05 (they're moved over once, `Store::open`).
     pub receive_mode: Option<ReceiveMode>,
     /// Keep the sender's file and folder dates (off: dated when they arrive,
-    /// so they're the newest in the folder).
+    /// so they're the newest in the folder). On for new installs (the
+    /// owner's round); a saved choice stays.
     pub keep_dates: bool,
     /// What changed about received files with the update, said once.
     pub receive_note: Option<String>,
@@ -90,7 +91,7 @@ impl Default for Settings {
             folder_per_device: false,
             received_before: false,
             receive_mode: Some(ReceiveMode::Loose),
-            keep_dates: false,
+            keep_dates: true,
             receive_note: None,
             bring_forward: true,
             edge_light: true,
@@ -155,6 +156,12 @@ pub struct TrustedPeer {
     /// pairing, or after the update for pairings made before).
     #[serde(default)]
     pub shelf_answered: bool,
+    /// "Is this your computer?" (the owner's round: people pair other
+    /// people's computers too): yours gets files, the clipboard and the
+    /// Shelf; someone else's gets files and only what's sent by hand. None
+    /// until it's answered, and until then it counts as someone else's.
+    #[serde(default)]
+    pub yours: Option<bool>,
     /// Its folder when "A folder for each device" is on ("From MacBook Pro"),
     /// chosen the first time and kept, whatever it's renamed to later.
     #[serde(default)]
@@ -293,6 +300,25 @@ impl Store {
             p.shelf_share = on;
             p.shelf_share_at = at;
             p.shelf_answered = true;
+        })
+    }
+
+    /// "Your computer" or "Someone else's": the Shelf follows it; someone
+    /// else's gets no automatic clipboard (its switch goes off), yours is
+    /// asked "Share your clipboard?" unless it's on already.
+    pub fn set_yours(&mut self, id: &DeviceId, yours: bool, at: u64) -> Result<bool> {
+        self.update_peer(id, |p| {
+            p.yours = Some(yours);
+            p.shelf_share = yours;
+            p.shelf_share_at = at;
+            p.shelf_answered = true;
+            if yours {
+                p.clip_asked = p.clip_sync;
+            } else {
+                p.clip_sync = false;
+                p.clip_sync_at = at;
+                p.clip_asked = true;
+            }
         })
     }
 

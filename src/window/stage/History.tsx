@@ -1,18 +1,17 @@
-import { ArrowDownLeftIcon, ArrowUpRightIcon, CopyIcon, FileIcon, FolderOpenIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowDownLeftIcon, ArrowUpRightIcon, FileIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
+import { useContextMenu } from '../../components/More/useContextMenu'
 import { usePortal } from '../../engine/context'
 import { formatBytes, plural } from '../../engine/format'
 import type { HistoryEntry } from '../../engine/types'
-import { useSide } from '../WindowContext'
 import { FileGlyph, Head, Pane } from './parts'
 import { SendErrors } from './Clipboard'
+import { ago } from './where'
 import s from './Stage.module.css'
 
-/* History (Mission 07 §4.4.2): every delivered transfer, sent and received,
-   newest first, kept on this computer (names and paths, never contents).
-   Send's Recent shows the newest two (board 01). */
-
-const revealWord = { mac: 'Show in Finder', win: 'Show in File Explorer' } as const
+/* History (Mission 07 §4.4.2; the owner's board 5): every delivered
+   transfer, sent and received, newest first, kept on this computer (names
+   and paths, never contents). Send's Recent shows the newest two. */
 
 /** "project-notes.pdf", "Site photos", "3 files" */
 function what(e: HistoryEntry): string {
@@ -27,45 +26,44 @@ function line(e: HistoryEntry): string {
   return `${who} · ${many ? plural(e.files, 'file') : formatBytes(e.bytes)}`
 }
 
-/** "2m", "1h", "3d": how long ago, as short as board 01 has it */
-function ago(at: number, now = Date.now()): string {
-  const min = Math.max(0, Math.round((now - at) / 60_000))
-  if (min < 1) return 'now'
-  if (min < 60) return `${min}m`
-  const h = Math.round(min / 60)
-  if (h < 24) return `${h}h`
-  const d = Math.round(h / 24)
-  return d < 7 ? `${d}d` : new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-}
-
-function Icon({ e }: { e: HistoryEntry }) {
-  // One item: its own icon, as on the send list (Word, Excel, PowerPoint,
-  // PDF, image, folder); several: a plain file
+/** Its kind's icon (one item: Word, PDF, image, folder…; several: a file);
+    on Send's Recent, which way it went too */
+function Icon({ e, way = false }: { e: HistoryEntry; way?: boolean }) {
   const one = e.items.length === 1 ? e.items[0] : undefined
   return (
     <span className={s.historyTile} aria-hidden>
       {one ? <FileGlyph item={{ name: one.name, kind: one.folder ? 'folder' : 'file' }} /> : <FileIcon weight="light" />}
-      <span className={s.historyDir} data-dir={e.direction}>
-        {e.direction === 'out' ? <ArrowUpRightIcon weight="bold" /> : <ArrowDownLeftIcon weight="bold" />}
-      </span>
+      {way && (
+        <span className={s.historyDir} data-dir={e.direction}>
+          {e.direction === 'out' ? <ArrowUpRightIcon weight="bold" /> : <ArrowDownLeftIcon weight="bold" />}
+        </span>
+      )}
     </span>
   )
 }
 
-/** Send's Recent (board 01): the newest two, and See all */
+/** The row's age, which turns into a small plain × on hover or keyboard
+    focus (the owner: no circle, minimal) */
+function AgeOrRemove({ at, label, onRemove }: { at: number; label: string; onRemove: () => void }) {
+  return (
+    <span className={s.rowEnd}>
+      <span className={s.rowAge}>{ago(at)}</span>
+      <button type="button" className={s.rowRemove} aria-label={label} title={label} onClick={onRemove}>
+        <XIcon weight="bold" aria-hidden />
+      </button>
+    </span>
+  )
+}
+
+/** Send's Recent (board 01): the newest two, and See all. × or right-click
+    takes one off the home screen only (it stays in History), and never
+    brings an older one back in its place. Nothing to show: no section. */
 export function Recent() {
   const { world, dispatch } = usePortal()
+  const { open, menu } = useContextMenu()
   const items = world.recent.slice(0, 2)
-  // Mission 08 §6.4: History has a way in from Send even before anything moved
-  if (!items.length)
-    return (
-      <div className={s.recentHead}>
-        <span className={s.recentLabel} />
-        <button type="button" className={s.seeAll} onClick={() => dispatch({ type: 'openPanel', panel: 'history' })}>
-          History
-        </button>
-      </div>
-    )
+  if (!items.length) return null
+  const hide = (e: HistoryEntry) => dispatch({ type: 'recentRemove', at: e.at })
   return (
     <section className={s.recent} aria-label="Recent">
       <div className={s.recentHead}>
@@ -76,36 +74,39 @@ export function Recent() {
       </div>
       <ul className={s.recentList}>
         {items.map((e) => (
-          <li key={e.id} className={s.recentRow}>
-            <Icon e={e} />
+          <li key={e.id} className={s.recentRow} data-removable="" onContextMenu={(ev) => open(ev, [{ label: 'Remove', onSelect: () => hide(e) }])}>
+            <Icon e={e} way />
             <div className={s.recentText}>
               <p className={s.recentName}>{what(e)}</p>
               <p className={s.recentLine}>{line(e)}</p>
             </div>
-            <span className={s.recentWhen}>{ago(e.at)}</span>
+            <AgeOrRemove at={e.at} label={`Remove ${what(e)} from Recent`} onRemove={() => hide(e)} />
           </li>
         ))}
       </ul>
+      {menu}
     </section>
   )
 }
 
-/** History: every entry with what can be done with it now */
+/** History (board 5): plain rows, the newest first. The age turns into a
+    small × on hover or focus, right-click has "Remove from history"; only
+    the list changes, the files stay. Clear all (Undo for a few seconds). */
 export function HistoryView() {
   const { world, dispatch } = usePortal()
-  const side = useSide()
-  const list = world.history ?? world.recent
+  const { open, menu } = useContextMenu()
+  const list = world.history
+  const remove = (e: HistoryEntry) => dispatch({ type: 'historyRemove', ids: [e.id] })
   return (
     <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })}>
       <Head
         title="History"
-        sub={list.length ? 'Sent and received, newest first.' : 'Nothing in History.'}
+        sub={list === undefined ? undefined : list.length ? 'Sent and received, newest first.' : 'Nothing in History.'}
         aside={
-          // The owner's History fix: empties the list (the files stay), with Undo
-          list.length > 0 ? (
-            <button type="button" className={s.historyClear} onClick={() => dispatch({ type: 'historyRemove', ids: null })}>
+          list?.length ? (
+            <Key size="sm" variant="danger" className={s.historyClear} onClick={() => dispatch({ type: 'historyRemove', ids: null })}>
               Clear all
-            </button>
+            </Key>
           ) : undefined
         }
       />
@@ -118,45 +119,21 @@ export function HistoryView() {
         </div>
       )}
       <SendErrors />
-      {list.length > 0 && (
+      {list && list.length > 0 && (
         <ul className={s.historyList} aria-label="History">
           {list.map((e) => (
-            <li key={e.id} className={s.historyRow} data-gone={e.available ? undefined : ''}>
+            <li key={e.id} className={s.historyRow} data-removable="" onContextMenu={(ev) => open(ev, [{ label: 'Remove from history', onSelect: () => remove(e) }])}>
               <Icon e={e} />
               <div className={s.recentText}>
-                <p className={s.recentName}>{what(e)}</p>
-                <p className={s.recentLine}>
-                  {line(e)} · {ago(e.at)}
-                </p>
+                <p className={s.historyName}>{what(e)}</p>
+                <p className={s.recentLine}>{line(e)}</p>
               </div>
-              {e.direction === 'out' ? (
-                e.canSendAgain ? (
-                  <Key size="sm" onClick={() => dispatch({ type: 'historySendAgain', id: e.id })}>
-                    Send again
-                  </Key>
-                ) : (
-                  <span className={s.historyGone}>{e.available ? 'Not paired' : 'Moved or deleted'}</span>
-                )
-              ) : e.reveal ? (
-                <span className={s.historyKeys}>
-                  {/* Mission 08 §6.1: the received files on the clipboard, as files */}
-                  <Key size="sm" icon={<CopyIcon />} aria-label="Copy" title="Copy the files, to paste them anywhere" onClick={() => dispatch({ type: 'copyReceived', id: e.id })} />
-                  <Key size="sm" icon={<FolderOpenIcon />} onClick={() => dispatch({ type: 'reveal', path: e.reveal })}>
-                    {revealWord[side]}
-                  </Key>
-                </span>
-              ) : (
-                <span className={s.historyGone}>Moved or deleted</span>
-              )}
-              {/* Always there (hover-only keys look broken, the owner): off
-                  the list only, the files stay where they are */}
-              <button type="button" className={s.historyRemove} aria-label={`Remove ${what(e)} from History`} title="Remove from History" onClick={() => dispatch({ type: 'historyRemove', ids: [e.id] })}>
-                <XIcon weight="bold" aria-hidden />
-              </button>
+              <AgeOrRemove at={e.at} label={`Remove ${what(e)} from history`} onRemove={() => remove(e)} />
             </li>
           ))}
         </ul>
       )}
+      {menu}
     </Pane>
   )
 }

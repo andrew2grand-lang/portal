@@ -306,7 +306,7 @@ fn lines_of(app: &AppHandle, s: &Snapshot, update: &(String, bool)) -> Vec<Line>
         (Some(0), _) => "Clipboard sync paused until Ithmo restarts".to_owned(),
         // The window shows when it ends, in local time
         (Some(_), _) => "Clipboard sync paused (1 hour)".to_owned(),
-        (None, false) => format!("Sending your copies to {}", crate::updates::names(&syncing)),
+        (None, false) => format!("Sharing your clipboard with {}", crate::updates::names(&syncing)),
         _ => "Clipboard sync off".into(),
     };
     lines.push(Line::Text(sync_text));

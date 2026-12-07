@@ -35,6 +35,16 @@ export function Foot() {
         <TerminalIcon className={s.toggleIcon} weight="bold" aria-hidden />
         <span className={s.toggleLabel}>Details</span>
       </button>
+      {/* History, always one click away (Send's Recent may be gone): the
+          app's link blue, so it reads as a link (the owner's round) */}
+      <button
+        type="button"
+        className={s.historyLink}
+        aria-pressed={world.panel === 'history'}
+        onClick={() => dispatch({ type: 'openPanel', panel: world.panel === 'history' ? null : 'history' })}
+      >
+        History
+      </button>
       <div className={s.message} role="status" aria-live="polite">
         <AnimatePresence initial={false}>
           {last && (

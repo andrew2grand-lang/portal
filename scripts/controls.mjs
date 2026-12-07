@@ -47,6 +47,27 @@ const CASES = [
   }],
   ['send-none', 'incompatible&devices=2&away=1'],
   ['home-six', 'online&devices=6'],
+  // The owner's round (boards 1–6): History (the link at the bottom, before
+  // that See all), Advanced, Clipboard and Shelf with two computers, the
+  // question for a pairing from before, Pair another computer finding nothing
+  ['history', 'online', async (p) => {
+    const link = p.getByRole('button', { name: 'History', exact: true })
+    await (await link.count() ? link : p.getByRole('button', { name: 'See all', exact: true })).first().click()
+    await p.waitForTimeout(700)
+  }],
+  ['advanced', 'online', async (p) => {
+    await tab('Settings')(p)
+    await tab('Advanced')(p)
+  }],
+  ['clipboard-two', 'online&devices=2&clip=history', tab('Clipboard')],
+  ['shelf-two', 'online&devices=2&shelf=1', tab('Shelf')],
+  ['owner-existing', 'online&yours=ask'],
+  ['pair-another-none', 'online&looked=1', async (p) => {
+    await tab('Settings')(p)
+    await p.getByRole('tab', { name: 'Devices' }).click()
+    await p.waitForTimeout(400)
+    await tab('Pair another computer')(p)
+  }],
   // Details: the bar at the bottom (beta.1, beta.2, decision 474); between them Settings → Advanced
   ['details', 'online', async (p) => {
     const direct = p.getByRole('button', { name: 'Details', exact: true })

@@ -7,6 +7,10 @@ import { APP_NAME } from './platform'
 export const LINKS = {
   website: 'https://ithmo.com',
   feedback: 'feedback@ithmo.com',
+  /** Where someone gets Ithmo ("Copy the download link" when no computer is
+      found): the latest release for now; the website once it's up, by
+      changing this one value */
+  download: 'https://github.com/andrew2grand-lang/ithmo-releases/releases/latest',
   confirmed: false,
 } as const
 

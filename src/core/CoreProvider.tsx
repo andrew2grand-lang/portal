@@ -17,10 +17,10 @@ import { isImageName } from '../engine/fileKinds'
 import { names } from '../engine/words'
 import { targets } from '../engine/views'
 import { hostSide } from '../platform'
-import { feedbackMail } from '../links'
+import { feedbackMail, LINKS } from '../links'
 import { core, EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreEvent, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
-import { appendLog, buildWorld, defaultUi, historyEntry } from './buildWorld'
+import { appendLog, buildWorld, defaultUi, historyEntry, RECENT_AFTER_KEY } from './buildWorld'
 import type { CoreUi, LogRun } from './buildWorld'
 import { moment, startClock, MOMENT_MS } from './moment'
 import type { Shown } from './moment'
@@ -605,6 +605,28 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
         case 'setShelfShare':
           void core.setShelfShare(a.id, a.on).catch(report)
+          return
+        case 'setYours':
+          void core.setYours(a.id, a.yours).catch(report)
+          return
+        case 'ownerSkip':
+          setUi((u) => ((u.ownerSkipped ?? []).includes(a.id) ? u : { ...u, ownerSkipped: [...(u.ownerSkipped ?? []), a.id] }))
+          return
+        case 'recentRemove': {
+          // Never replaced by an older one: Recent shows only what's newer
+          setUi((u) => {
+            const after = Math.max(u.recentAfter ?? 0, a.at)
+            try {
+              localStorage.setItem(RECENT_AFTER_KEY, String(after))
+            } catch {
+              // Storage refused: it holds until Ithmo quits
+            }
+            return { ...u, recentAfter: after }
+          })
+          return
+        }
+        case 'copyDownloadLink':
+          core.copyText(LINKS.download).then(() => sayClip(true, 'Download link copied. Paste it in a message to the other computer.'), report)
           return
         case 'shelfPutReceived': {
           const priv = latest.current.clipboard?.items.some((c) => c.id === a.id && c.private)

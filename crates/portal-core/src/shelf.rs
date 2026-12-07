@@ -68,6 +68,10 @@ pub struct ShelfRecord {
     /// A removal marker.
     #[serde(default)]
     pub removed: bool,
+    /// Kept from Clipboard (the owner's round): its row says so. Sent only
+    /// when true, so an older version reads the record as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 }
 
 impl ShelfRecord {
@@ -277,6 +281,7 @@ mod tests {
             by: origin.clone(),
             added: stamp,
             removed: false,
+            kept: false,
         }
     }
 

@@ -1,7 +1,7 @@
 import { listTitle, nearbyRows, sendListTitle, shownSessions, targets, viewFor } from '../engine/views'
 import { describe, expect, it } from 'vitest'
 import { appendLog, buildWorld, defaultUi, focusOf, toLogLines } from './buildWorld'
-import type { CoreLogLine, CorePairing, CorePeer, CoreSnapshot, CoreTransfer } from './bridge'
+import type { CoreHistoryEntry, CoreLogLine, CorePairing, CorePeer, CoreSnapshot, CoreTransfer } from './bridge'
 
 const me = {
   id: 'a'.repeat(32),
@@ -42,6 +42,8 @@ function peer(over: Partial<CorePeer> = {}): CorePeer {
     disconnected: false,
     reach: null,
     clip: null,
+    // One person's computers, as most of these tests assume (the owner's round)
+    yours: true,
     ...over,
   }
 }
@@ -377,5 +379,50 @@ describe('the nearby list', () => {
     const rows = nearbyRows(w)
     expect(rows.find((r) => r.peer.name === 'Den_PC')?.paired).toBe(true)
     expect(rows.filter((r) => !r.paired).length).toBe(2)
+  })
+})
+
+// The owner's round: people pair other people's computers too
+describe('your computer or someone else’s', () => {
+  it('asks “Is this your computer?” for a paired one not answered yet', () => {
+    const unanswered = snap([peer({ paired: true, online: true, yours: null })])
+    expect(viewFor(world(unanswered))).toBe('owner')
+    // Answered either way: the window as before
+    expect(viewFor(world(snap([peer({ paired: true, online: true, yours: false })])))).toBe('idle')
+  })
+
+  it('asks again only next time Ithmo opens once it was left without an answer', () => {
+    const unanswered = snap([peer({ paired: true, online: true, yours: null })])
+    const skipped = buildWorld(unanswered, [], { ...defaultUi(), ownerSkipped: ['b'.repeat(32)] }, 1_000_000)
+    expect(viewFor(skipped)).toBe('idle')
+    // A fresh start (a new window state) asks again
+    expect(viewFor(world(unanswered))).toBe('owner')
+  })
+})
+
+describe('Send’s Recent', () => {
+  const entry = (id: string, atMs: number): CoreHistoryEntry => ({
+    id,
+    atMs,
+    direction: 'in',
+    peerId: 'b'.repeat(32),
+    peerName: 'Desk PC',
+    items: [{ name: `${id}.pdf`, folder: false }],
+    files: 1,
+    bytes: 1000,
+    available: true,
+    canSendAgain: false,
+    reveal: null,
+  })
+  const withHistory = (history: CoreHistoryEntry[]) => ({ ...snap([peer({ paired: true, online: true })]), history, historyCount: history.length })
+
+  it('never brings back an older one in place of one taken off', () => {
+    const s = withHistory([entry('new', 3000), entry('middle', 2000), entry('old', 1000)])
+    expect(world(s).recent.map((e) => e.id)).toEqual(['new', 'middle', 'old'])
+    // "middle" taken off the home screen: only what's newer stays
+    const after = buildWorld(s, [], { ...defaultUi(), recentAfter: 2000 }, 1_000_000)
+    expect(after.recent.map((e) => e.id)).toEqual(['new'])
+    // "new" taken off too: nothing left, the section goes
+    expect(buildWorld(s, [], { ...defaultUi(), recentAfter: 3000 }, 1_000_000).recent).toEqual([])
   })
 })

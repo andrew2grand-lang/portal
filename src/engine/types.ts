@@ -52,7 +52,7 @@ export interface ReachInfo {
 export interface PeerClip {
   /** "Send my copies to <device>" (Mission 08 §2.6): this computer's own switch */
   mine: boolean
-  /** Just paired: "Send your copies to <device>?" not answered yet */
+  /** Marked yours: "Share your clipboard with <device>?" not answered yet */
   ask: boolean
   /** Where its clipboard items go here */
   to: 'clipboard' | 'shelf'
@@ -74,6 +74,10 @@ export interface Peer extends Device {
   clip?: PeerClip
   /** Sharing the Shelf with it (paired only) */
   shelf?: { mine: boolean; theirs: boolean; answered: boolean }
+  /** Paired: "Is this your computer?" (the owner's round). true: yours
+      (files, clipboard, Shelf); false: someone else's (files, clipboard by
+      hand); undefined: not answered yet, and it counts as someone else's */
+  yours?: boolean
 }
 
 /** In-window panels that replace the stage */
@@ -373,6 +377,8 @@ export interface ShelfItem {
   fromName: string
   mine: boolean
   at: number
+  /** Kept from Clipboard's Recent: its row says so */
+  kept?: boolean
 }
 
 /** A copy that wasn't synced, said once (Mission 05 §3.1) */
@@ -456,6 +462,9 @@ export interface World {
   shelfUndoUntil?: number
   /** Undo after History's Clear all, until then (epoch ms) */
   historyUndoUntil?: number
+  /** "Is this your computer?" left unanswered this session: asked again
+      next time Ithmo opens */
+  ownerSkipped: string[]
   /** Pictures of finished transfers' images, by path (the success screen) */
   previews: Record<string, string>
   /** Devices whose pairing request was ignored here (this session) */
@@ -482,6 +491,15 @@ export type Action =
   | { type: 'copyReceived'; id: string }
   /** Mission 08 §2.6: "Not now" to the question after pairing */
   | { type: 'clipNotNow'; id: string }
+  /** "Is this your computer?" answered, or changed in Settings */
+  | { type: 'setYours'; id: string; yours: boolean }
+  /** Left the question without an answer: asked again next time Ithmo opens */
+  | { type: 'ownerSkip'; id: string }
+  /** Send's Recent: hide this delivery and everything older from the home
+      screen (it stays in History) */
+  | { type: 'recentRemove'; at: number }
+  /** "Copy the download link" */
+  | { type: 'copyDownloadLink' }
   | { type: 'clearHistory' }
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
   | { type: 'historyRemove'; ids: string[] | null }

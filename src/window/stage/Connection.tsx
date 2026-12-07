@@ -10,11 +10,62 @@ import type { Action, Peer } from '../../engine/types'
 import { restartLabel } from '../../engine/updates'
 import { nearbyRows } from '../../engine/views'
 import { DeviceIcon } from '../PortalWindow'
+import { OwnerAsk } from './Owner'
 import s from './Stage.module.css'
 import { Actions, CodeBoxes, Countdown, DoctorList, Head, PairCode, Pane, StateTile, Waiting } from './parts'
 
-/** How long the search runs before the doctor's suggestions appear (brief §6.1) */
-const SUGGEST_AFTER_MS = 10_000
+/** How long the search runs before "No computers found" (the owner's board 6) */
+const LOOKED_FOR_MS = 15_000
+
+/** True once the search started at `startedAt` has run for 15 seconds */
+function useLookedLong(startedAt: number): boolean {
+  // Which search has run its 15 seconds (a new one, after Look again, hasn't)
+  const [doneFor, setDoneFor] = useState<number | null>(() => (Date.now() - startedAt >= LOOKED_FOR_MS ? startedAt : null))
+  useEffect(() => {
+    const id = window.setTimeout(() => setDoneFor(startedAt), Math.max(0, startedAt + LOOKED_FOR_MS - Date.now()))
+    return () => window.clearTimeout(id)
+  }, [startedAt])
+  return doneFor === startedAt
+}
+
+/** No computers found (the owner's board 6), after 15 seconds of looking:
+    three questions to check, Look again and Connect by IP, and the download
+    link for a computer without Ithmo (LINKS.download, one place in code). */
+function NoneFound({ onClose }: { onClose?: () => void }) {
+  const { dispatch } = usePortal()
+  return (
+    <Pane align="center" onClose={onClose}>
+      <StateTile>
+        <MagnifyingGlassIcon weight="light" />
+      </StateTile>
+      <Head title="No computers found" sub={`${APP_NAME} looked for 15 seconds.`} />
+      <ul className={s.checks} aria-label="Things to check">
+        {[`Is ${APP_NAME} open on the other computer?`, 'Are both on the same Wi-Fi?', `On a Mac: is ${APP_NAME} allowed to find devices on your network?`].map((q) => (
+          <li key={q}>
+            <span className={s.checkMark} aria-hidden>
+              ?
+            </span>
+            {q}
+          </li>
+        ))}
+      </ul>
+      <div className={s.noneKeys}>
+        <Key size="lg" variant="ink" lit onClick={() => dispatch({ type: 'retrySearch' })}>
+          Look again
+        </Key>
+        <Key size="lg" onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>
+          Connect by IP
+        </Key>
+      </div>
+      <p className={s.downloadLine}>
+        Other computer doesn’t have {APP_NAME}?{' '}
+        <button type="button" className={s.linkButton} onClick={() => dispatch({ type: 'copyDownloadLink' })}>
+          Copy the download link
+        </button>
+      </p>
+    </Pane>
+  )
+}
 
 /** The device these screens talk about */
 function useFocus() {
@@ -50,31 +101,12 @@ function rescueActions(dispatch: Dispatch<Action>, stop?: Peer, onTry?: () => vo
   )
 }
 
-/** Nothing found yet. After ten seconds, the doctor's suggestions instead of an
-    empty screen. Keyed by the search start, so "Try again" starts it over. */
+/** Nothing found yet; after 15 seconds, No computers found. Keyed by the
+    search start, so Look again starts it over. */
 export function SearchingView() {
-  const { world, dispatch } = usePortal()
-  const startedAt = world.searchStartedAt
-  const [long, setLong] = useState(() => Date.now() - startedAt >= SUGGEST_AFTER_MS)
-  useEffect(() => {
-    const left = startedAt + SUGGEST_AFTER_MS - Date.now()
-    if (left <= 0) return
-    const id = window.setTimeout(() => setLong(true), left)
-    return () => window.clearTimeout(id)
-  }, [startedAt])
-
-  if (long) {
-    return (
-      <Pane>
-        <Head
-          title="Still looking"
-          sub={`Is ${APP_NAME} open on the other computer, on this network?`}
-        />
-        <DoctorList checks={world.doctor} />
-        {rescueActions(dispatch)}
-      </Pane>
-    )
-  }
+  const { world } = usePortal()
+  const long = useLookedLong(world.searchStartedAt)
+  if (long) return <NoneFound />
   return (
     <Pane align="center">
       <StateTile>
@@ -127,25 +159,8 @@ function NearbyList() {
   const { world, dispatch } = usePortal()
   const rows = nearbyRows(world)
   // Mission 08 §6.2: always this list (never a paired computer's "not
-  // reachable"), with short tips when nothing shows after a few seconds
-  const [long, setLong] = useState(false)
-  useEffect(() => {
-    const id = window.setTimeout(() => setLong(true), 6000)
-    return () => window.clearTimeout(id)
-  }, [])
-  if (!rows.some((r) => !r.paired))
-    return (
-      <>
-        <Waiting>Looking for computers…</Waiting>
-        {long && (
-          <ul className={s.tips} aria-label="If it doesn’t show">
-            <li>Open {APP_NAME} on the other computer.</li>
-            <li>Put both on the same Wi-Fi, or plug both into the same router.</li>
-            <li>Still nothing? Use Connect by IP.</li>
-          </ul>
-        )}
-      </>
-    )
+  // reachable"); after 15 seconds with nothing, No computers found instead
+  if (!rows.some((r) => !r.paired)) return <Waiting>Looking for computers…</Waiting>
   return (
     <ul className={s.rows} aria-label="Nearby computers">
       {rows.map(({ peer: p, paired }) => {
@@ -182,10 +197,14 @@ function NearbyList() {
   )
 }
 
-/** Pair another computer (with devices already paired): what's nearby */
+/** Pair another computer (with devices already paired): what's nearby;
+    after 15 seconds with nothing found, No computers found (with its ✕:
+    the places switch isn't shown here) */
 export function AddView() {
-  const { dispatch } = usePortal()
+  const { world, dispatch } = usePortal()
   const close = () => dispatch({ type: 'openPanel', panel: null })
+  const long = useLookedLong(world.searchStartedAt)
+  if (long && !nearbyRows(world).some((r) => !r.paired)) return <NoneFound onClose={close} />
   return (
     // Done closes it (one way out, Review 07); Esc still works
     <Pane onClose={close} closeKey={false}>
@@ -256,26 +275,16 @@ export function PairingView() {
     )
   }
   if (p.step === 'paired') {
+    // The owner's round: "Paired with …, is this your computer?" (board 1)
     return (
-      <Pane align="center">
-        <StateTile tone="send">
-          <CheckIcon weight="bold" />
-        </StateTile>
-        <Head title={`Paired with ${peer.name}`} sub={`Files and the clipboard can go between ${world.me.self} and ${peer.name} now.`} />
-        <Actions>
-          <Key
-            variant="ink"
-            lit
-            onClick={() => {
-              act('dismiss')
-              // Back to the list with it marked, so the next pairing is quick
-              if (world.peers.some((x) => !x.paired && x.id !== peer.id)) dispatch({ type: 'openPanel', panel: 'add' })
-            }}
-          >
-            OK
-          </Key>
-        </Actions>
-      </Pane>
+      <OwnerAsk
+        peer={peer}
+        onDone={() => {
+          act('dismiss')
+          // Back to the list with it marked, so the next pairing is quick
+          if (world.peers.some((x) => !x.paired && x.id !== peer.id)) dispatch({ type: 'openPanel', panel: 'add' })
+        }}
+      />
     )
   }
 

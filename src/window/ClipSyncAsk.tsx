@@ -5,9 +5,9 @@ import { usePortal, useReducedMotionPref } from '../engine/context'
 import { easeOut, fadeOnly, materialize } from '../styles/motion'
 import s from './UpdateNotice.module.css'
 
-/** Mission 08 §2.6: right after pairing, one question, "Send your copies to
-    <device>?" (Yes / Not now), asked once. It decides only what this
-    computer sends; nothing waits for the other side. */
+/** Once a computer is marked as yours (the owner's round), one question:
+    "Share your clipboard with <device>?" (Yes / Not now), asked once. It
+    decides only what this computer sends; nothing waits for the other side. */
 export function ClipSyncAsk() {
   const { world, dispatch } = usePortal()
   const reduced = useReducedMotionPref()
@@ -29,7 +29,7 @@ export function ClipSyncAsk() {
         >
           <ArrowsLeftRightIcon className={s.icon} weight="light" aria-hidden />
           <div className={s.text}>
-            <p className={s.title}>Send your copies to {name}?</p>
+            <p className={s.title}>Share your clipboard with {name}?</p>
             <p className={s.sub}>What you copy here, ready to paste there.</p>
           </div>
           <div className={s.keys}>

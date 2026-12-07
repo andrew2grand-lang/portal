@@ -103,9 +103,11 @@ export function IdleView() {
       </div>
       {/* Board 01, Mission 07 §4.4.2: the newest two, See all opens History.
           The first thing a short window lets go of. */}
-      <div className={s.idleRecent}>
-        <Recent />
-      </div>
+      {world.recent.length > 0 && (
+        <div className={s.idleRecent}>
+          <Recent />
+        </div>
+      )}
     </div>
   )
 }

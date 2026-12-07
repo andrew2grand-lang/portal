@@ -71,11 +71,30 @@ const cases = [
     await p.waitForTimeout(300)
   })],
   ['settings-received', 'online', steps(press('Settings'), tab('Received files'))],
-  ['about', 'online&update=ready', steps(press('Settings'), tab('General'), press('About'))],
   ['advanced', 'online', steps(press('Settings'), tab('General'), press('Advanced'))],
   ['clipboard', 'online&clip=history', press('Clipboard')],
   ['clipboard-sync', 'online&clip=sync', press('Clipboard')],
   ['clipboard-paused', 'online&clip=paused', press('Clipboard')],
+  // The owner's round (boards 1–6)
+  ['owner-after-pairing', 'pairing-paired&devices=2'],
+  ['owner-existing', 'online&yours=ask'],
+  ['clipboard-board', 'online&devices=2&clip=history&theirs=1', press('Clipboard')],
+  ['clipboard-change', 'online&devices=2&clip=history&theirs=1', steps(press('Clipboard'), press('Change'))],
+  ['clipboard-seven', 'online&clip=many', press('Clipboard')],
+  ['clipboard-a-day-later', 'online&clip=old', press('Clipboard')],
+  ['shelf-board', 'online&devices=2&shelf=1&theirs=1', press('Shelf')],
+  ['history-board', 'online&devices=2', press('History')],
+  // (The least room hides Send's Recent: nothing to take off there)
+  ['recent-removed', 'online', async (p) => {
+    const x = p.locator('[aria-label$="from Recent"]').first()
+    if (await x.isVisible()) await x.click({ force: true })
+    await p.waitForTimeout(500)
+  }],
+  ['none-found', 'searching-long'],
+  ['none-found-add', 'online&devices=2&looked=1', steps(press('Settings'), tab('Devices'), press('Pair another computer'), async (p) => p.waitForTimeout(800))],
+  ['settings-updates', 'online', steps(press('Settings'), tab('General'))],
+  ['settings-device-whose', 'online&devices=2&theirs=1', steps(press('Settings'), tab('Devices'))],
+  ['advanced-files', 'online', steps(press('Settings'), tab('General'), press('Advanced'))],
   ['shelf', 'online&shelf=1', press('Shelf')],
   ['shelf-empty', 'online', press('Shelf')],
   ['shelf-revealed', 'online&shelf=1', steps(press('Shelf'), async (p) => {
@@ -98,29 +117,9 @@ const cases = [
   ['connect', 'online', steps(press('Settings'), tab('General'), press('Advanced'), press('Connect by IP'))],
   ['update-ready', 'online&update=ready'],
   // Mission 07: History, Send with Ithmo (staged, the chooser open), the Shelf's ✕ on hover
-  ['history', 'online', steps(async (p) => {
-    // "See all" on Send; a card too short for Recent: Settings → Advanced
-    const seeAll = p.getByRole('button', { name: /^(See all|History)$/ })
-    if (await seeAll.count()) await seeAll.first().click()
-    else {
-      await press('Settings')(p)
-      await tab('General')(p)
-      await press('Advanced')(p)
-      await press('History')(p)
-    }
-    await p.waitForTimeout(700)
-  })],
-  ['history-cleared', 'online', steps(async (p) => {
-    const seeAll = p.getByRole('button', { name: /^(See all|History)$/ })
-    if (await seeAll.count()) await seeAll.first().click()
-    else {
-      await press('Settings')(p)
-      await tab('General')(p)
-      await press('Advanced')(p)
-      await press('History')(p)
-    }
-    await p.waitForTimeout(700)
-  }, press('Clear all'))],
+  // The owner's round: History is the link beside Details, at every size
+  ['history', 'online', steps(press('History'))],
+  ['history-cleared', 'online', steps(press('History'), press('Clear all'))],
   // The owner's success screen (option A), received and sent
   ...['photo', 'portrait', 'pdf', 'word', 'folder', 'three'].map((g) => [`done-in-${g}`, `done-in&got=${g}`]),
   ['done-out-photo', 'done-out&got=photo'],
@@ -128,9 +127,9 @@ const cases = [
   ['history-empty', 'online&history=0', steps(press('Settings'), tab('General'))],
   ['send-with', 'online&devices=3&staged=1', async (p) => p.waitForTimeout(1500)],
   ['send-with-one', 'online&staged=1', async (p) => p.waitForTimeout(1500)],
-  // Mission 08 §5: the row's ⋯, and the edit card
+  // The owner's round (board 4): right-click a row; the edit card
   ['shelf-more', 'online&shelf=1', steps(press('Shelf'), async (p) => {
-    await p.getByRole('button', { name: /^More for / }).first().click()
+    await p.locator('[aria-label="Shelf"] li').first().click({ button: 'right' })
     await p.waitForTimeout(300)
   })],
   ['shelf-edit', 'online&shelf=1', steps(press('Shelf'), async (p) => {

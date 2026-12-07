@@ -42,21 +42,23 @@ async fn pair_always() -> (TestNode, TestNode) {
     (mac, pc)
 }
 
+/// The owner's round: original dates are kept by default (Advanced →
+/// Files); switched off, files and folders are dated when they arrive.
 #[tokio::test]
-async fn files_and_folders_are_dated_when_they_arrive_unless_kept() {
+async fn files_and_folders_keep_their_dates_unless_turned_off() {
     let (mac, mut pc) = pair_always().await;
-    send_old_folder(&mac, &mut pc, "Site photos").await;
-    let got = pc.received().join("Site photos");
-    assert!(age(&got.join("plan.pdf")) < Duration::from_secs(120), "the file is new in the folder");
-    assert!(age(&got) < Duration::from_secs(120), "the folder is new in the folder");
-
-    pc.core.update_settings(SettingsPatch { keep_dates: Some(true), ..Default::default() }).await;
-    pc.dismiss().await;
     send_old_folder(&mac, &mut pc, "Old photos").await;
     let got = pc.received().join("Old photos");
     let year = Duration::from_secs(365 * 24 * 3600);
     assert!(age(&got.join("plan.pdf")) > year, "Keep original dates: the sender's date");
     assert!(age(&got) > year, "and the folder's");
+
+    pc.core.update_settings(SettingsPatch { keep_dates: Some(false), ..Default::default() }).await;
+    pc.dismiss().await;
+    send_old_folder(&mac, &mut pc, "Site photos").await;
+    let got = pc.received().join("Site photos");
+    assert!(age(&got.join("plan.pdf")) < Duration::from_secs(120), "the file is new in the folder");
+    assert!(age(&got) < Duration::from_secs(120), "the folder is new in the folder");
 }
 
 #[tokio::test]
@@ -97,7 +99,7 @@ fn new_installs_go_straight_into_downloads() {
     let store = Store::open(dir.path()).unwrap();
     assert_eq!(store.settings().receive_mode, Some(ReceiveMode::Loose));
     assert_eq!(store.settings().receive_dir, downloads_dir());
-    assert!(!store.settings().keep_dates);
+    assert!(store.settings().keep_dates, "original dates kept (the owner's round)");
     assert_eq!(store.settings().receive_note, None);
 }
 

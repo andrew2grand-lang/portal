@@ -262,7 +262,11 @@
   --well-ring-inner: rgb(20 30 60 / 0.08);
   --well-over-bg: rgb(79 107 255 / 0.06);
   --well-over-border: rgb(79 107 255 / 0.45);
-  --history-remove: 28px; /* a History row's ✕ */
+  --row-remove: 28px; /* a History or Recent row's × (on hover or focus) */
+  --row-hover: rgb(20 30 60 / 0.04); /* a row's faint highlight under the pointer */
+  --owner-card-height: 96px;
+  --share-card-width: 380px; /* Clipboard's "Share my clipboard with" */
+  --check-mark: 24px; /* No computers found: the ? beside each question */
   --key-sm-height: 32px; /* a small key's height (Key.module.css), to line words up with one */
   /* ---- The success moment (the owner's option A) ---- */
   --success-card-w: 96px;

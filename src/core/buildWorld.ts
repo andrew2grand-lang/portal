@@ -53,6 +53,11 @@ export interface CoreUi {
   shelfUndoUntil?: number
   /** Undo after History's Clear all, until then (epoch ms) */
   historyUndoUntil?: number
+  /** "Is this your computer?" left this session */
+  ownerSkipped?: string[]
+  /** Send's Recent shows only deliveries after this (epoch ms; kept on this
+      computer in the window's storage) */
+  recentAfter?: number
   /** Pictures of finished transfers' images, by path, once the core has made them */
   previews?: Record<string, string>
   /** History's whole list, while it's open */
@@ -75,6 +80,19 @@ export function defaultUi(dev?: DevState): CoreUi {
     queue: [],
     update: null,
     shortcut: null,
+    recentAfter: savedRecentAfter(),
+  }
+}
+
+/** Where Send's Recent cutoff is kept (the window's own storage, this
+    computer only): a home-screen choice, never sent to the core */
+export const RECENT_AFTER_KEY = 'ithmo.recent.after'
+
+function savedRecentAfter(): number {
+  try {
+    return Number(globalThis.localStorage?.getItem(RECENT_AFTER_KEY) ?? 0) || 0
+  } catch {
+    return 0
   }
 }
 
@@ -128,6 +146,7 @@ function peerOf(p: CorePeer, myProto: number): Peer {
     addr: p.addr ?? undefined,
     clip: p.clip ?? undefined,
     shelf: p.shelf ?? undefined,
+    yours: p.yours ?? undefined,
   }
 }
 
@@ -239,14 +258,17 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       fromName: i.fromName,
       mine: i.mine,
       at: i.atMs,
+      kept: i.kept ?? false,
     })),
-    recent: (snap?.history ?? []).map(historyEntry),
+    // Only what's newer than the last one taken off the home screen (no backfill)
+    recent: (snap?.history ?? []).filter((e) => e.atMs > (ui.recentAfter ?? 0)).map(historyEntry),
     historyCount: snap?.historyCount ?? 0,
     history: ui.history,
     chooseAt: ui.chooseAt,
     revealed: ui.revealed,
     shelfUndoUntil: ui.shelfUndoUntil,
     historyUndoUntil: ui.historyUndoUntil,
+    ownerSkipped: ui.ownerSkipped ?? [],
     previews: ui.previews ?? {},
     next: (snap?.next ?? []).map((n) => ({
       id: n.id,
