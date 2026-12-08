@@ -72,6 +72,11 @@ export interface CorePeer {
   /** What it does with files from this computer, once it has said */
   accepts: CoreIncoming | null
   incompatible: number | null
+  /** With `incompatible`: which side needs the update, decided by the core
+      from the app versions (then the protocol numbers). Older cores leave it out. */
+  outdated?: 'self' | 'peer' | null
+  /** Its app version ("0.6.0-beta.3"), when it sent one */
+  theirApp?: string | null
   revoked: boolean
   /** Paired, but Disconnect was pressed here */
   disconnected: boolean

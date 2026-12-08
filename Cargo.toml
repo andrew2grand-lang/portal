@@ -24,6 +24,7 @@ socket2 = { version = "=0.6.5", features = ["all"] }
 blake3 = "=1.8.7"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.151"
+semver = "=1.0.28"
 unicode-normalization = "=0.1.25"
 subtle = "=2.6.1"
 filetime = "=0.2.29"

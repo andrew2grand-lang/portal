@@ -6,6 +6,7 @@ import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
 import type { Peer, QueuedItem } from '../../engine/types'
 import { names } from '../../engine/words'
+import { versionAdvice } from '../deviceWords'
 import { Actions, Head, ItemTile, NextList, Pane, StateTile } from './parts'
 import { SendErrors } from './Clipboard'
 import { Recent } from './History'
@@ -16,11 +17,12 @@ import s from './Stage.module.css'
 /** Why nothing can receive, in one line, naming what to do (board 4):
     an update first (a person can act on it), then connecting, then away,
     then switched off here. */
-function nothingWhy(paired: Peer[], self: string): string {
-  const update = paired.filter((p) => p.status === 'incompatible' && p.outdated !== 'self')
-  if (update.length) return `Update ${APP_NAME} on ${names(update.map((p) => p.name))} to send there.`
-  const newer = paired.filter((p) => p.status === 'incompatible')
-  if (newer.length) return `Update ${APP_NAME} on ${self} to send to ${names(newer.map((p) => p.name))}.`
+function nothingWhy(paired: Peer[]): string {
+  // The owner's words, on each side: the one behind updates itself
+  const newer = paired.filter((p) => p.status === 'incompatible' && p.outdated === 'self')
+  if (newer.length) return versionAdvice(newer.map((p) => p.name), 'self')
+  const behind = paired.filter((p) => p.status === 'incompatible')
+  if (behind.length) return versionAdvice(behind.map((p) => p.name), 'peer')
   const connecting = paired.filter((p) => p.status === 'connecting')
   if (connecting.length) return `Connecting to ${names(connecting.map((p) => p.name))}…`
   const away = paired.filter((p) => p.status !== 'disconnected')
@@ -57,7 +59,7 @@ export function IdleView() {
   // One line: why, when something's wrong (it stays in a short window);
   // else the names (several) or how to send (one)
   const why = none
-    ? nothingWhy(paired, world.me.self)
+    ? nothingWhy(paired)
     : chosen.length === 0 && away.length
       ? `${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected.`
       : busy.length && !to.length

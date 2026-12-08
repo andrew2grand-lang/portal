@@ -28,7 +28,7 @@ use socket2::{Domain, Protocol, Socket, Type};
 use tokio::net::UdpSocket;
 use tokio::sync::{Mutex, mpsc};
 
-use crate::consts::{HOST_PREFIX, PROTOCOL_VERSION, SERVICE_TYPE};
+use crate::consts::{HOST_PREFIX, SERVICE_TYPE};
 use crate::model::{DeviceId, Os};
 use crate::net::iface::{self, Iface, IfaceKind};
 
@@ -52,6 +52,9 @@ pub struct Sighting {
     pub name: String,
     pub os: Os,
     pub proto: u32,
+    /// Its app version ("0.6.0-beta.3"), from 0.6.0-beta.3 on: tells which
+    /// side is newer when the protocols differ.
+    pub app: Option<String>,
     /// TCP address to dial (IPv6 link-local carries our interface index).
     pub addr: SocketAddr,
     pub via: Via,
@@ -64,6 +67,9 @@ pub struct DiscoveryConfig {
     pub id: DeviceId,
     pub name: String,
     pub os: Os,
+    /// The protocol and app version announced (PROTOCOL_VERSION and the app's own).
+    pub proto: u32,
+    pub app: String,
     /// TCP port we listen on (advertised).
     pub port: u16,
     /// UDP port for announces.
@@ -82,6 +88,9 @@ const MAX_DATAGRAM: usize = 1200;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Announce {
     pub proto: u32,
+    /// The app version (older versions don't send it, and ignore it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
     pub id: DeviceId,
     pub name: String,
     pub os: Os,
@@ -211,7 +220,7 @@ pub const SERVICE_TYPES: [&str; 1] = [SERVICE_TYPE];
 /// or protocol): the old app still running after the rename, say. Our own
 /// announcements come back with our own port and protocol and aren't one.
 pub fn is_twin(cfg: &DiscoveryConfig, id: &DeviceId, port: u16, proto: u32) -> bool {
-    id == &cfg.id && (port != cfg.port || proto != PROTOCOL_VERSION)
+    id == &cfg.id && (port != cfg.port || proto != cfg.proto)
 }
 
 fn service_info(cfg: &DiscoveryConfig, service_type: &str) -> Result<ServiceInfo, mdns_sd::Error> {
@@ -222,7 +231,8 @@ fn service_info(cfg: &DiscoveryConfig, service_type: &str) -> Result<ServiceInfo
         ("id", cfg.id.to_string()),
         ("name", name),
         ("os", os),
-        ("proto", PROTOCOL_VERSION.to_string()),
+        ("proto", cfg.proto.to_string()),
+        ("app", cfg.app.chars().take(40).collect()),
         ("port", cfg.port.to_string()),
     ];
     Ok(ServiceInfo::new(service_type, cfg.id.as_str(), &host, "", cfg.port, &props[..])?.enable_addr_auto())
@@ -267,6 +277,7 @@ fn mdns_sightings(service: &mdns_sd::ResolvedService, cfg: &DiscoveryConfig) -> 
     let name = txt("name").unwrap_or_else(|| "Unknown device".into());
     let os = txt("os").map(|o| Os::parse(&o)).unwrap_or(Os::Other);
     let proto = txt("proto").and_then(|p| p.parse().ok()).unwrap_or(0);
+    let app = txt("app").filter(|a| !a.is_empty());
     let port = service.get_port();
     if id == cfg.id && !is_twin(cfg, &id, port, proto) {
         return vec![];
@@ -287,7 +298,16 @@ fn mdns_sightings(service: &mdns_sd::ResolvedService, cfg: &DiscoveryConfig) -> 
                 #[allow(unreachable_patterns)]
                 _ => return None,
             };
-            Some(Sighting { id: id.clone(), name: name.clone(), os, proto, addr, via: Via::Mdns, if_index })
+            Some(Sighting {
+                id: id.clone(),
+                name: name.clone(),
+                os,
+                proto,
+                app: app.clone(),
+                addr,
+                via: Via::Mdns,
+                if_index,
+            })
         })
         .collect()
 }
@@ -354,7 +374,8 @@ impl BroadcastSockets {
 
 fn announce(cfg: &DiscoveryConfig, reply: bool) -> Vec<u8> {
     encode_announce(&Announce {
-        proto: PROTOCOL_VERSION,
+        proto: cfg.proto,
+        app: Some(cfg.app.chars().take(40).collect()),
         id: cfg.id.clone(),
         name: cfg.name.chars().take(63).collect(),
         os: cfg.os,
@@ -490,8 +511,16 @@ async fn recv_loop(
             };
             send_reply(&sockets, &cfg, reply_to).await;
         }
-        let sighting =
-            Sighting { id: a.id, name: a.name, os: a.os, proto: a.proto, addr, via: Via::Broadcast, if_index };
+        let sighting = Sighting {
+            id: a.id,
+            name: a.name,
+            os: a.os,
+            proto: a.proto,
+            app: a.app,
+            addr,
+            via: Via::Broadcast,
+            if_index,
+        };
         if tx.send(sighting).await.is_err() {
             return;
         }
@@ -523,6 +552,7 @@ async fn send_reply(sockets: &BroadcastSockets, cfg: &DiscoveryConfig, to: Socke
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::consts::PROTOCOL_VERSION;
 
     fn net(kind: IfaceKind, ip: &str, prefix: u8, gateway: bool) -> Iface {
         Iface {
@@ -549,6 +579,8 @@ mod tests {
             id: me.clone(),
             name: "Mac".into(),
             os: Os::Macos,
+            proto: PROTOCOL_VERSION,
+            app: "0.6.0-beta.3".into(),
             port: 51000,
             udp_port: 47920,
             mdns: false,

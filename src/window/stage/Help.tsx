@@ -77,6 +77,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
       paras: [
         `Settings → General shows the version, Check for updates and Get test builds. When an update is ready the gear shows a dot; press Restart ${APP_NAME} to update there.`,
         'Install updates automatically is in Settings → Advanced. Only updates signed by Ithmo are installed.',
+        `Two computers on versions that can’t talk to each other both say which one to update: the older one says “Update this computer” and has Check for updates; the newer one says the other “needs updating”.`,
       ],
     },
     {

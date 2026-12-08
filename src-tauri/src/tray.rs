@@ -7,7 +7,7 @@
 
 use std::sync::Mutex;
 
-use portal_core::events::{Direction, LinkKind, PairStep, PeerView, ReachState, Snapshot, TransferPhase};
+use portal_core::events::{Direction, LinkKind, Outdated, PairStep, PeerView, ReachState, Snapshot, TransferPhase};
 use tauri::image::Image;
 use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -202,7 +202,13 @@ fn device_line(p: &PeerView) -> String {
     let how = if p.disconnected {
         "disconnected"
     } else if p.incompatible.is_some() {
-        "needs an update"
+        // Each side says the right thing (the owner's bug: beta.1 called the
+        // newer computer the older one); the core decides which is behind
+        if p.outdated == Some(Outdated::ThisComputer) {
+            "has a newer Ithmo, update this computer"
+        } else {
+            "needs updating"
+        }
     } else if p.online {
         link_word(p.link)
     } else if unreachable(p) {

@@ -16,6 +16,8 @@ fn config(name: &str, tcp_port: u16, udp_port: u16) -> DiscoveryConfig {
         id: DeviceId::random(),
         name: name.into(),
         os: Os::current(),
+        proto: portal_core::proto::PROTOCOL_VERSION,
+        app: "0.6.0-beta.3".into(),
         port: tcp_port,
         udp_port,
         mdns: false,
@@ -42,6 +44,7 @@ async fn first_sighting_of(rx: &mut mpsc::Receiver<Sighting>, id: &DeviceId, via
 fn announcements_round_trip_and_garbage_is_ignored() {
     let a = Announce {
         proto: 1,
+        app: Some("0.6.0-beta.3".into()),
         id: DeviceId::random(),
         name: "Desk PC".into(),
         os: Os::Windows,
@@ -53,6 +56,19 @@ fn announcements_round_trip_and_garbage_is_ignored() {
     assert_eq!(discovery::decode_announce(b"hello"), None);
     assert_eq!(discovery::decode_announce(b"PORTAL1\n{not json"), None);
     assert_eq!(discovery::decode_announce(&[0u8; 2000]), None);
+}
+
+/// Versions before 0.6.0-beta.3 announce no app version; theirs still reads
+/// (the protocol number then says which side is newer).
+#[test]
+fn an_announcement_from_an_older_version_still_reads() {
+    let id = DeviceId::random();
+    let old = format!(
+        r#"PORTAL1
+{{"proto":6,"id":"{id}","name":"MacBook Air","os":"macos","port":47920,"uport":47920,"reply":false}}"#
+    );
+    let a = discovery::decode_announce(old.as_bytes()).expect("reads");
+    assert_eq!((a.proto, a.app), (6, None));
 }
 
 #[tokio::test]
@@ -73,6 +89,8 @@ async fn two_devices_find_each_other_by_udp_broadcast_and_ignore_themselves() {
     let seen_by_b = first_sighting_of(&mut rxb, &ida, Via::Broadcast, Duration::from_secs(5)).await;
 
     assert_eq!(seen_by_a.name, "PC");
+    // The app version travels too, so a mismatch can say which side is newer
+    assert_eq!(seen_by_a.app.as_deref(), Some("0.6.0-beta.3"));
     assert_eq!(seen_by_a.addr, "127.0.0.1:5002".parse::<SocketAddr>().unwrap());
     assert_eq!(seen_by_b.addr, "127.0.0.1:5001".parse::<SocketAddr>().unwrap());
     // Nobody reports itself.

@@ -1,4 +1,6 @@
 import type { Peer, World } from '../engine/types'
+import { names } from '../engine/words'
+import { APP_NAME } from '../platform'
 
 /** The dot's colour: connected green, trying hollow, trouble orange, else grey */
 export type Presence = 'on' | 'active' | 'trying' | 'warn' | 'off'
@@ -25,8 +27,9 @@ export function statusWord(peer: Pick<Peer, 'status' | 'outdated'>): string {
     case 'disconnected':
       return 'Disconnected'
     case 'incompatible':
-      // The other one is newer: it's this computer that needs the update
-      return peer.outdated === 'self' ? 'Newer version' : 'Needs update'
+      // "Needs update" only for a computer that's behind; when this one is,
+      // it says so (beta.1 called a newer computer "Older version")
+      return peer.outdated === 'self' ? 'Update this computer' : 'Needs update'
     case 'nearby':
       return 'Not paired'
     case 'revoked':
@@ -60,4 +63,13 @@ export function peerState(w: World, peer: Peer): { word: string; presence: Prese
         ? 'warn'
         : 'active'
   return { word: doing, presence }
+}
+
+/** What to do when computers can't talk, on each side (the owner's words):
+    the one behind updates itself; the newer one says where. */
+export function versionAdvice(who: string[], outdated: Peer['outdated']): string {
+  const many = who.length > 1
+  return outdated === 'self'
+    ? `${names(who)} ${many ? 'have' : 'has'} a newer ${APP_NAME}. Update this computer to connect.`
+    : `${names(who)} ${many ? 'need' : 'needs'} updating. Open ${APP_NAME} there and update ${many ? 'them' : 'it'}.`
 }

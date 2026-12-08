@@ -141,8 +141,9 @@ function peerOf(p: CorePeer, myProto: number): Peer {
     reach: reachInfo(p),
     incoming: p.incoming,
     accepts: p.accepts ?? undefined,
-    // Theirs newer than ours: this computer is the one to update
-    outdated: p.incompatible ? (p.incompatible > myProto ? 'self' : 'peer') : undefined,
+    // Which computer needs the update: the core's answer (it compares the
+    // app versions); else theirs newer than ours means this one
+    outdated: p.incompatible ? (p.outdated ?? (p.incompatible > myProto ? 'self' : 'peer')) : undefined,
     addr: p.addr ?? undefined,
     clip: p.clip ?? undefined,
     shelf: p.shelf ?? undefined,

@@ -83,8 +83,8 @@ pub enum Inbound {
 
 #[derive(Debug, thiserror::Error)]
 pub enum HandshakeError {
-    #[error("{name} runs protocol version {theirs}")]
-    Incompatible { theirs: u32, name: String, id: crate::model::DeviceId },
+    #[error("{name} runs protocol version {theirs} ({app})")]
+    Incompatible { theirs: u32, app: String, name: String, id: crate::model::DeviceId },
     #[error("the other side refused: {0:?} {1}")]
     Remote(ErrorCode, String),
     #[error("no reply in time")]
@@ -283,6 +283,7 @@ pub async fn handshake(
     events: mpsc::Sender<LinkEvent>,
 ) -> Result<Link, HandshakeError> {
     let (peer_fp, exporter, remote, local) = session_facts(&stream)?;
+    let my_proto = mine.proto;
     let (mut rd, wr) = tokio::io::split(stream);
     let mut wr = BufWriter::with_capacity(256 * 1024, wr);
 
@@ -295,12 +296,17 @@ pub async fn handshake(
         Ok(Ok(Frame::Control(Msg::Error { code, msg }))) => return Err(HandshakeError::Remote(code, msg)),
         Ok(Ok(_)) => return Err(crate::Error::Protocol("expected hello".into()).into()),
     };
-    if let Err(code) = proto::check_version(theirs.proto) {
-        let msg = format!("this device runs protocol {}, you run {}", proto::PROTOCOL_VERSION, theirs.proto);
+    if let Err(code) = proto::check_versions(theirs.proto, my_proto) {
+        let msg = format!("this device runs protocol {my_proto}, you run {}", theirs.proto);
         let _ = proto::write_frame(&mut wr, &Frame::Control(Msg::Error { code, msg })).await;
         let _ = wr.flush().await;
         let _ = wr.shutdown().await;
-        return Err(HandshakeError::Incompatible { theirs: theirs.proto, name: theirs.name, id: theirs.id });
+        return Err(HandshakeError::Incompatible {
+            theirs: theirs.proto,
+            app: theirs.app,
+            name: theirs.name,
+            id: theirs.id,
+        });
     }
 
     let info = LinkInfo {

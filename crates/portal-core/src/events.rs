@@ -459,6 +459,17 @@ impl LinkKind {
     }
 }
 
+/// Of two computers that can't talk to each other, the one behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Outdated {
+    /// This computer: "<device> has a newer Ithmo. Update this computer to connect."
+    #[serde(rename = "self")]
+    ThisComputer,
+    /// The other one: "<device> needs updating. Open Ithmo there and update it."
+    #[serde(rename = "peer")]
+    Peer,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PeerView {
@@ -479,6 +490,13 @@ pub struct PeerView {
     pub accepts: Option<Incoming>,
     /// Runs a different protocol version (the UI says which side to update).
     pub incompatible: Option<u32>,
+    /// With `incompatible`: which computer needs the update, decided here
+    /// (the app versions, then the protocol numbers) so every screen says
+    /// the same thing. Beta.1's tile ignored the side and said "Older
+    /// version" about a newer computer.
+    pub outdated: Option<Outdated>,
+    /// Its app version ("0.6.0-beta.3"), when it sent one.
+    pub their_app: Option<String>,
     /// It was paired, but it removed us: pair again to send.
     pub revoked: bool,
     /// Paired, but Disconnect was pressed here: not connecting until Connect.

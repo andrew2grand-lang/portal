@@ -458,7 +458,12 @@ fn is_zero(n: &u64) -> bool {
 }
 
 pub fn check_version(theirs: u32) -> std::result::Result<(), ErrorCode> {
-    if theirs == PROTOCOL_VERSION { Ok(()) } else { Err(ErrorCode::IncompatibleVersion) }
+    check_versions(theirs, PROTOCOL_VERSION)
+}
+
+/// Against the protocol this side speaks (tests can make a node speak another).
+pub fn check_versions(theirs: u32, mine: u32) -> std::result::Result<(), ErrorCode> {
+    if theirs == mine { Ok(()) } else { Err(ErrorCode::IncompatibleVersion) }
 }
 
 /// Serialises a frame into one buffer (header + payload).

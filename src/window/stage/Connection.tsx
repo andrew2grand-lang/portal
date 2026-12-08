@@ -510,9 +510,11 @@ export function DisconnectedView() {
   )
 }
 
-/** The other side runs another protocol version: say which computer to update */
+/** The other side runs a version this one can't talk to: each side says
+    which computer to update (the owner's words; the core decides which is
+    behind from the app versions). The one behind gets Check for updates. */
 export function IncompatibleView() {
-  const { peer, me } = useFocus()
+  const { peer } = useFocus()
   const { world, dispatch } = usePortal()
   const here = peer.outdated === 'self'
   return (
@@ -521,12 +523,8 @@ export function IncompatibleView() {
         <ArrowsClockwiseIcon weight="light" />
       </StateTile>
       <Head
-        title={`Update ${APP_NAME} on ${here ? me.self : peer.name}`}
-        sub={
-          here
-            ? `${peer.name} runs a newer version that can’t talk to this one. Update ${me.self}; you stay paired.`
-            : `It runs an older version that can’t talk to this one. Update ${APP_NAME} there; you stay paired.`
-        }
+        title={here ? `${peer.name} has a newer ${APP_NAME}` : `${peer.name} needs updating`}
+        sub={here ? 'Update this computer to connect.' : `Open ${APP_NAME} there and update it.`}
       />
       <Actions>
         {here && world.update && (world.update.state === 'ready' || world.update.state === 'available') ? (

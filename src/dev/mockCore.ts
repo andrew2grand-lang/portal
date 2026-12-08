@@ -453,10 +453,11 @@ function peersFor(s: Scenario, os: Os): CorePeer[] {
     case 'disconnected':
       return [p({ paired: true, link: null, via: null, disconnected: true, clip: pairedClip })]
     // Usually a paired computer that hasn't been updated yet
+    // The core says which side is behind (from the app versions)
     case 'incompatible':
-      return [p({ incompatible: 1, paired: true })]
+      return [p({ incompatible: 1, outdated: 'peer', theirApp: '0.3.1', paired: true })]
     case 'incompatible-self':
-      return [p({ incompatible: 4, paired: true })]
+      return [p({ incompatible: 7, outdated: 'self', theirApp: '0.7.0', paired: true })]
     case 'blocked-peer':
       return [p(connected({ accepts: 'never' }))]
     case 'add-device':

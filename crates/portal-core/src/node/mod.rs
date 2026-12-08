@@ -26,7 +26,7 @@ pub use pair::PairAction;
 pub use trust::SettingsPatch;
 
 use crate::consts::{APP_NAME, DEFAULT_PORT};
-use crate::events::{AddressView, Event, LinkKind, LogLine, Me, PeerView, Snapshot, Tone};
+use crate::events::{AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, Snapshot, Tone};
 use crate::identity::Identity;
 use crate::model::{DeviceId, Fingerprint, Incoming, Os, Role};
 use crate::net::discovery::{self, Discovery, DiscoveryConfig, Sighting, Via};
@@ -97,6 +97,9 @@ pub struct Config {
     /// Fault injection for tests: start listening this long after starting
     /// (needs a fixed `port`), like an app whose listener comes up late.
     pub fault_listen_after: Option<Duration>,
+    /// Tests: speak this protocol number instead of PROTOCOL_VERSION (with
+    /// `app_version`, a computer on another version of the app).
+    pub fault_proto: Option<u32>,
     /// Fault injection for tests: ignore discovery, so this node only ever
     /// dials stored addresses (like a firewall that lets only the other
     /// side's connections through).
@@ -136,6 +139,7 @@ impl Config {
             reach_grace: reach::GRACE,
             clipboard: Arc::new(crate::clip::SystemClipboard),
             fault_listen_after: None,
+            fault_proto: None,
             fault_blind: false,
             fault_setup_delay: None,
             pair_timeout: crate::pairing::TIMEOUT,
@@ -559,11 +563,13 @@ struct Peer {
     paths: Vec<PathEntry>,
     link: Option<LinkId>,
     incompatible: Option<u32>,
+    /// Its app version, from its hello or its sighting.
+    their_app: Option<String>,
 }
 
 impl Peer {
     fn new(id: DeviceId, name: String, os: Os) -> Self {
-        Self { id, name, os, accepts: None, paths: Vec::new(), link: None, incompatible: None }
+        Self { id, name, os, accepts: None, paths: Vec::new(), link: None, incompatible: None, their_app: None }
     }
 
     fn saw(&mut self, addr: SocketAddr, via: Via, if_index: Option<u32>) {
@@ -586,6 +592,7 @@ enum DialFailure {
     NoAnswer(std::io::ErrorKind),
     Incompatible {
         theirs: u32,
+        app: String,
         name: String,
         id: DeviceId,
     },
@@ -596,7 +603,9 @@ enum DialFailure {
 impl From<HandshakeError> for DialFailure {
     fn from(e: HandshakeError) -> Self {
         match e {
-            HandshakeError::Incompatible { theirs, name, id } => DialFailure::Incompatible { theirs, name, id },
+            HandshakeError::Incompatible { theirs, app, name, id } => {
+                DialFailure::Incompatible { theirs, app, name, id }
+            }
             HandshakeError::Remote(code, _) => DialFailure::Refused(code),
             HandshakeError::Io(e) => DialFailure::NoAnswer(e.kind()),
             other => DialFailure::NotPortal(other.to_string()),
@@ -777,7 +786,7 @@ impl Node {
         let server_tls = crate::tls::server_config(&identity)?;
         let settings = store.settings().clone();
         let hello = Arc::new(RwLock::new(Hello {
-            proto: PROTOCOL_VERSION,
+            proto: cfg.fault_proto.unwrap_or(PROTOCOL_VERSION),
             id: identity.device_id.clone(),
             name: settings.device_name.clone(),
             os: Os::current(),
@@ -795,6 +804,8 @@ impl Node {
                 id: identity.device_id.clone(),
                 name: settings.device_name.clone(),
                 os: Os::current(),
+                proto: cfg.fault_proto.unwrap_or(PROTOCOL_VERSION),
+                app: cfg.app_version.clone(),
                 port,
                 udp_port: cfg.udp_port,
                 mdns: cfg.mdns,
@@ -894,7 +905,7 @@ impl Node {
         node.say(
             "start",
             format!("{APP_NAME} started as {}", node.store.settings().device_name),
-            Some(format!("port {port}, protocol {PROTOCOL_VERSION}")),
+            Some(format!("port {port}, protocol {}, version {}", node.proto(), node.cfg.app_version)),
             Some(Tone::Dim),
         );
         Ok(node)
@@ -1001,7 +1012,7 @@ impl Node {
                 name: s.device_name.clone(),
                 os: Os::current(),
                 port: self.port,
-                proto: PROTOCOL_VERSION,
+                proto: self.proto(),
                 receive_dir: s.receive_dir.display().to_string(),
                 skip_junk: s.skip_junk,
                 auto_update: s.auto_update,
@@ -1067,6 +1078,8 @@ impl Node {
                     incoming: t.incoming,
                     accepts: None,
                     incompatible: None,
+                    outdated: None,
+                    their_app: None,
                     revoked: !t.trusted,
                     disconnected: t.trusted && t.disconnected,
                     reach: self.reach_view(&t.id),
@@ -1108,6 +1121,11 @@ impl Node {
             incoming: trusted.map(|t| t.incoming).unwrap_or_default(),
             accepts: p.accepts,
             incompatible: p.incompatible,
+            outdated: p.incompatible.map(|theirs| match self.behind(p.their_app.as_deref(), theirs) {
+                Behind::Me => Outdated::ThisComputer,
+                Behind::Them => Outdated::Peer,
+            }),
+            their_app: p.their_app.clone(),
             revoked: trusted.is_some_and(|t| !t.trusted),
             disconnected: trusted.is_some_and(|t| t.trusted && t.disconnected),
             reach: if link.is_some() { None } else { self.reach_view(&p.id) },
@@ -1260,9 +1278,19 @@ impl Node {
         self.store.peer(&info.hello.id).filter(|t| t.trusted).is_some_and(|t| info.peer_fp.ct_eq(&t.fingerprint))
     }
 
+    /// The protocol this computer speaks (PROTOCOL_VERSION; tests can change it).
+    fn proto(&self) -> u32 {
+        self.cfg.fault_proto.unwrap_or(PROTOCOL_VERSION)
+    }
+
+    /// Which of this computer and one on `theirs` (with app version `app`) is behind.
+    fn behind(&self, app: Option<&str>, theirs: u32) -> Behind {
+        behind(&self.cfg.app_version, self.proto(), app, theirs)
+    }
+
     /// A device answered with another protocol version: the UI says which
     /// computer to update. Only known devices are marked (anyone can claim an id).
-    fn mark_incompatible(&mut self, id: &DeviceId, theirs: u32) {
+    fn mark_incompatible(&mut self, id: &DeviceId, theirs: u32, app: Option<String>) {
         if self.link_for(id).is_some() {
             return;
         }
@@ -1271,9 +1299,12 @@ impl Node {
             self.peers.insert(id.clone(), Peer::new(id.clone(), t.name.clone(), t.os));
         }
         if let Some(p) = self.peers.get_mut(id)
-            && p.incompatible != Some(theirs)
+            && (p.incompatible != Some(theirs) || (app.is_some() && p.their_app != app))
         {
             p.incompatible = Some(theirs);
+            if app.is_some() {
+                p.their_app = app;
+            }
             self.dirty = true;
         }
     }
@@ -1488,12 +1519,16 @@ impl Node {
             return;
         }
         let new = !self.peers.contains_key(&s.id);
+        let mine = self.proto();
         let peer = self.peers.entry(s.id.clone()).or_insert_with(|| Peer::new(s.id.clone(), s.name.clone(), s.os));
         peer.name = s.name.clone();
         peer.os = s.os;
         // A live link proves the versions match; a stale sighting doesn't undo that.
         if peer.link.is_none() {
-            peer.incompatible = (s.proto != 0 && s.proto != PROTOCOL_VERSION).then_some(s.proto);
+            peer.incompatible = (s.proto != 0 && s.proto != mine).then_some(s.proto);
+            if s.app.is_some() {
+                peer.their_app = s.app.clone();
+            }
         }
         let known_path = peer.paths.iter().any(|p| p.addr == s.addr);
         peer.saw(s.addr, s.via, s.if_index);
@@ -1547,14 +1582,15 @@ impl Node {
             Internal::Accepted(Err(HandshakeError::TurnedAway), from) => {
                 tracing::debug!("turned away {from}: disconnected here");
             }
-            Internal::Accepted(Err(HandshakeError::Incompatible { theirs, name, id }), from) => {
+            Internal::Accepted(Err(HandshakeError::Incompatible { theirs, app, name, id }), from) => {
+                let advice = update_advice(&name, self.behind(Some(&app), theirs));
                 self.say(
                     "refuse",
-                    format!("{name} runs another version of {APP_NAME}, so they can’t connect"),
-                    Some(format!("from {from}, protocol {theirs}")),
+                    advice,
+                    Some(format!("from {from}, protocol {theirs}, version {app}")),
                     Some(Tone::Warn),
                 );
-                self.mark_incompatible(&id, theirs);
+                self.mark_incompatible(&id, theirs, Some(app));
             }
             Internal::Accepted(Err(e), from) => {
                 self.tech("refuse", format!("incoming from {from}: {e}"));
@@ -1611,10 +1647,10 @@ impl Node {
                     self.reach.failed(&id, reach_failure(&addr, &failure));
                     self.dirty = true;
                 }
-                if let DialFailure::Incompatible { theirs, id: theirs_id, .. } = &failure
+                if let DialFailure::Incompatible { theirs, app, id: theirs_id, .. } = &failure
                     && theirs_id == &id
                 {
-                    self.mark_incompatible(&id, *theirs);
+                    self.mark_incompatible(&id, *theirs, Some(app.clone()));
                 }
                 if let DialFailure::Refused(ErrorCode::Disconnected) = failure {
                     let name = self.store.peer(&id).map(|p| p.name.clone()).unwrap_or_default();
@@ -1629,8 +1665,8 @@ impl Node {
                 let _ = reply.send(outcome);
             }
             (Purpose::Manual(reply), Err(failure)) => {
-                if let DialFailure::Incompatible { theirs, id, .. } = &failure {
-                    self.mark_incompatible(id, *theirs);
+                if let DialFailure::Incompatible { theirs, app, id, .. } = &failure {
+                    self.mark_incompatible(id, *theirs, Some(app.clone()));
                 }
                 let text = match &failure {
                     _ if local_network_blocked(Os::current(), &addr, &failure) => format!(
@@ -1640,7 +1676,9 @@ impl Node {
                         "Nothing answered at {}. Check the address, and that {APP_NAME} is open on the other computer.",
                         addr.ip()
                     ),
-                    DialFailure::Incompatible { theirs, name, .. } => update_advice(*theirs, name),
+                    DialFailure::Incompatible { theirs, app, name, .. } => {
+                        update_advice(name, self.behind(Some(app), *theirs))
+                    }
                     DialFailure::Refused(code) => format!("{} refused the connection ({code:?}).", addr.ip()),
                     DialFailure::NotPortal(_) => format!("Something answered at {}, but it isn’t {APP_NAME}.", addr),
                 };
@@ -1949,6 +1987,7 @@ impl Node {
         peer.os = hello.os;
         peer.accepts = (hello.role == Role::Send).then_some(Incoming::Never);
         peer.incompatible = None;
+        peer.their_app = Some(hello.app.clone()).filter(|a| !a.is_empty());
         peer.saw(addr, via, if_index);
         // Duplicates are only links with the same key; a different key claiming
         // the same id is never allowed to replace (or be replaced by) another.
@@ -2028,18 +2067,34 @@ impl Node {
     }
 }
 
-/// Which computer needs updating when a device speaks another protocol
-/// version (0: an unknown, older one).
-pub fn update_advice(theirs: u32, name: &str) -> String {
-    if theirs < PROTOCOL_VERSION {
-        format!("Update {APP_NAME} on {name}. It runs an older version that can’t talk to this one.")
-    } else {
-        let me = match Os::current() {
-            Os::Macos => "this Mac",
-            Os::Windows => "this PC",
-            _ => "this computer",
-        };
-        format!("Update {APP_NAME} on {me}. {name} runs a newer version that can’t talk to this one.")
+/// Of two computers that can't talk to each other, the one behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Behind {
+    Me,
+    Them,
+}
+
+/// Which side is behind: the app versions when both can be read ("0.6.0" is
+/// newer than "0.6.0-beta.9", "0.10.0" than "0.9.3"), else the protocol
+/// numbers (0: the oldest apps, which sent none). The app version is in every
+/// hello and, from 0.6.0-beta.3, every sighting, so a future version that
+/// turns this one away still says which computer to update.
+pub fn behind(my_app: &str, my_proto: u32, their_app: Option<&str>, their_proto: u32) -> Behind {
+    let version = |s: &str| semver::Version::parse(s.trim().trim_start_matches('v')).ok();
+    if let (Some(mine), Some(theirs)) = (version(my_app), their_app.and_then(version))
+        && mine != theirs
+    {
+        return if mine < theirs { Behind::Me } else { Behind::Them };
+    }
+    if their_proto > my_proto { Behind::Me } else { Behind::Them }
+}
+
+/// What to do when a device can't talk to this one, said on each side (the
+/// owner's words): the older one updates itself, the newer one says where.
+pub fn update_advice(name: &str, behind: Behind) -> String {
+    match behind {
+        Behind::Them => format!("{name} needs updating. Open {APP_NAME} there and update it."),
+        Behind::Me => format!("{name} has a newer {APP_NAME}. Update this computer to connect."),
     }
 }
 

@@ -90,6 +90,11 @@ describe('one device: the screens as before', () => {
     expect(older.focus?.outdated).toBe('peer')
     expect(world(snap([peer({ incompatible: 4 })])).focus?.outdated).toBe('self')
   })
+  it('takes the core’s word for which side is behind (it compares the app versions)', () => {
+    // A future version on the same protocol number that turns this one away
+    expect(world(snap([peer({ incompatible: 1, outdated: 'self', theirApp: '0.7.0' })])).focus?.outdated).toBe('self')
+    expect(world(snap([peer({ incompatible: 9, outdated: 'peer' })])).focus?.outdated).toBe('peer')
+  })
   it('says when the other side removed this device', () => {
     const w = world(snap([peer({ revoked: true })]))
     expect(viewFor(w)).toBe('nearby')
