@@ -4,6 +4,21 @@ Ithmo was called SeamDrop up to 0.5 (and Portal before that).
 
 These hold in every session, for every change.
 
+## This Mac: what to avoid
+This Mac is managed and its security software flags what looks risky. Everything we've done for months has been fine, but recently it flagged two things: an attempt to "install source code", and a "persistence" alert (something set to start automatically). A repeat puts the owner at risk, so avoid exactly these:
+
+1. Installing or building other people's tools from source. No cargo install, brew installs, cloning and building another project, or downloading programs or install scripts (curl … | sh). Normal project work is fine: npm ci, our own npm/cargo builds, tauri dev, the tests, the browser mock (and tauri build, when the owner asks for it: see 3). A new npm or Cargo dependency is fine if it's ordinary; if it runs an install script or compiles native code while installing, ask the owner first.
+
+2. Anything that starts automatically. No launch agents, login items, background helpers or cron jobs, and no edits to ~/.zshrc or other shell startup files. Ithmo's "Open at login" stays off and unregistered in dev and test builds on this Mac. It starts off and only its switch in Settings turns it on, never the app by itself (`src/core/openAtLogin.test.ts` checks this). The end-to-end test's "Open at login" step runs only on GitHub's computers, never on this Mac.
+
+3. Copying builds into ~/Applications. The security software deleted the program file from every copy of a new build put there; that was the only thing that kept getting deleted, and very likely what it flagged as "installing source code". Never copy a build into ~/Applications on this Mac: the owner runs Ithmo from the build folder, `target/release/bundle/macos/Ithmo.app`. Ask the owner before any release build.
+
+4. The in-app updater. It replaces the app on disk, which could look like the same kind of install, so don't use it on this Mac: the updater is tested on the MacBook Air and the PC only. This Mac stays on builds run from the build folder.
+
+Also leave security settings alone (no sudo, quarantine/xattr or keychain changes).
+
+If a task seems to need any of these, stop and ask in one short message instead of finding a workaround.
+
 ## The design
 
 - **The old SeamDrop look is saved** at the git tag `look-seamdrop-0.5` and in
@@ -44,10 +59,10 @@ These hold in every session, for every change.
   installed Ithmo first: both are the same app, and the second one to open hands
   over to the first. If `npm run dev` already serves port 5180, run
   `npx tauri dev --config '{"build":{"beforeDevCommand":""}}'` so it uses that server.
-- **Only do a full release build and install when the owner says a round of tweaks
-  is done:** `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'`,
-  then replace `~/Applications/Ithmo.app` (zip the installed one first if it's a
-  version worth keeping).
+- **Only do a full release build when the owner asks for one:**
+  `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'`. On this
+  Mac Ithmo then runs from `target/release/bundle/macos/Ithmo.app`: never copy it
+  into `~/Applications` (see "This Mac: what to avoid").
 
 ## Checking a change
 
