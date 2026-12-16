@@ -17,6 +17,8 @@ This Mac is managed and its security software flags what looks risky. Everything
 
 Also leave security settings alone (no sudo, quarantine/xattr or keychain changes).
 
+If the security software ever reacts to something (deletes a file, shows an alert), stop immediately and tell the owner. Never repeat it, not even once to test or measure it.
+
 If a task seems to need any of these, stop and ask in one short message instead of finding a workaround.
 
 ## The design
