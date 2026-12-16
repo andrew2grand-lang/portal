@@ -10,6 +10,9 @@
 import { writeFileSync } from 'node:fs'
 
 const DRIVER = process.env.TAURI_DRIVER ?? 'http://127.0.0.1:4444'
+// Switching Open at login on registers a login item: only on GitHub's
+// computers, never on someone's own (CLAUDE.md, "This Mac")
+const ON_GITHUB = process.env.GITHUB_ACTIONS === 'true'
 const [app] = process.argv.slice(2)
 if (!app) {
   console.error('usage: node e2e/smoke.mjs <app>')
@@ -174,13 +177,14 @@ try {
     await click(button('Back'))
     await find(`//h2[normalize-space(.)="Settings"]`)
   })
-  await check('Open at login', async () => {
-    await openSettings('General')
-    const was = await invoke('plugin:autostart|is_enabled')
-    await click(checkbox('Open at login'))
-    await until('the system flipped it', async () => (await invoke('plugin:autostart|is_enabled')) === !was)
-    await click(checkbox('Open at login'))
-  })
+  if (ON_GITHUB)
+    await check('Open at login', async () => {
+      await openSettings('General')
+      const was = await invoke('plugin:autostart|is_enabled')
+      await click(checkbox('Open at login'))
+      await until('the system flipped it', async () => (await invoke('plugin:autostart|is_enabled')) === !was)
+      await click(checkbox('Open at login'))
+    })
   // The owner's round: the version and updates are in General
   await check('Get test builds (Settings → General; the check that follows is not an error)', async () => {
     await openSettings('General')
@@ -315,6 +319,7 @@ const notCovered = [
   ['Allow pairing again', 'shown only after ten wrong codes'],
   ['Fix it (Windows firewall)', 'shown only when a firewall rule blocks Ithmo'],
   ['Restart Ithmo to update', 'needs a newer build on the feed, and restarts the app'],
+  ...(ON_GITHUB ? [] : [['Open at login', 'runs only on GitHub’s computers: switching it on registers a login item']]),
 ]
 writeFileSync('e2e-results.json', JSON.stringify({ results, notCovered }, null, 2))
 const failed = results.filter((r) => !r.ok)
