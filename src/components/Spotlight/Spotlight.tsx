@@ -32,8 +32,13 @@ function measure(selector?: string): Rect | null {
   const el = selector ? document.querySelector(selector) : null
   if (!el) return null
   const r = el.getBoundingClientRect()
+  // Hidden (display: none) or not laid out: nothing to point at
+  if (r.width === 0 && r.height === 0) return null
   return { top: r.top - PAD, left: r.left - PAD, width: r.width + 2 * PAD, height: r.height + 2 * PAD }
 }
+
+const same = (a: Rect | null, b: Rect | null) =>
+  a === b || (!!a && !!b && a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height)
 
 export function Spotlight({ target, corner, step, total, title, text, keyLabel, onKey, onSkip }: SpotlightProps) {
   const id = useId()
@@ -43,9 +48,13 @@ export function Spotlight({ target, corner, step, total, title, text, keyLabel, 
   const [cardH, setCardH] = useState(0)
 
   const remeasure = useCallback(() => {
-    setHole(measure(target))
-    setView({ width: window.innerWidth, height: window.innerHeight })
-    if (card.current) setCardH(card.current.offsetHeight)
+    const next = measure(target)
+    setHole((h) => (same(h, next) ? h : next))
+    setView((v) => (v.width === window.innerWidth && v.height === window.innerHeight ? v : { width: window.innerWidth, height: window.innerHeight }))
+    if (card.current) {
+      const h = card.current.offsetHeight
+      setCardH((c) => (c === h ? c : h))
+    }
   }, [target])
 
   // Measured a frame after each step renders (the card is invisible until then)
@@ -55,12 +64,12 @@ export function Spotlight({ target, corner, step, total, title, text, keyLabel, 
   }, [remeasure, step, title, text])
   useEffect(() => {
     window.addEventListener('resize', remeasure)
-    // The target can move without a resize (a list grows, a panel opens)
-    const ro = new ResizeObserver(remeasure)
-    ro.observe(document.body)
+    // The target can move, or go, without the window resizing (files chosen
+    // on step 2 swap the drop area for the send list): look again often
+    const every = window.setInterval(remeasure, 250)
     return () => {
       window.removeEventListener('resize', remeasure)
-      ro.disconnect()
+      window.clearInterval(every)
     }
   }, [remeasure])
 
@@ -70,19 +79,29 @@ export function Spotlight({ target, corner, step, total, title, text, keyLabel, 
   }, [step])
 
   useEffect(() => {
+    // Captured first, so Esc skips the tour and doesn't also close a panel
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
         onSkip()
-      } else if (e.key === 'Enter' && keyLabel && onKey && !(e.target instanceof HTMLInputElement)) {
+        return
+      }
+      // Return is the card's key, unless a key or a field has the focus
+      const focused = e.target instanceof Element && e.target.closest('button, a, input, textarea, select, [contenteditable]')
+      if (e.key === 'Enter' && keyLabel && onKey && !focused) {
         e.preventDefault()
         onKey()
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [onSkip, onKey, keyLabel])
 
+  // Pointing at something that isn't on screen now (the send list replaced
+  // the drop area, a pairing took over): just the card, nothing dimmed or
+  // blocked, so the window stays usable
+  const lost = !!target && !hole
   const at = hole
     ? placeCard(hole, { width: CARD_W, height: cardH }, view)
     : corner === 'bottom-right'
@@ -100,7 +119,7 @@ export function Spotlight({ target, corner, step, total, title, text, keyLabel, 
           <div className={s.block} style={{ top: hole.top, left: 0, width: Math.max(0, hole.left), height: hole.height }} />
           <div className={s.block} style={{ top: hole.top, left: hole.left + hole.width, right: 0, height: hole.height }} />
         </>
-      ) : (
+      ) : lost ? null : (
         <div className={s.scrim} />
       )}
       <div

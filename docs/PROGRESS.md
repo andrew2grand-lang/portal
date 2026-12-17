@@ -29,18 +29,18 @@ builders.
 
 | # | Task | State |
 |---|---|---|
-| 0 | Pack in `docs/design-refs-09/` (ignored), plan, skills | done |
-| 1 | Dark tokens, Settings → Appearance | |
-| 2 | Shared pieces: Ithmo tile with rings, Wi-Fi symbol, spotlight | |
-| 3 | Device kinds (detect, store, share, show) | |
-| 4 | The version message from app versions | |
-| 5 | Welcome and the Change sheet | |
-| 6 | The tour | |
-| 7 | Waiting for your computers; Ready to send rows | |
-| 8 | Wi-Fi symbol where the refs show it | |
-| 9 | The 5-line menu | |
-| 10 | Shelf × with Undo only | |
-| 11 | Dark mode over every screen; screenshots | |
+| 0 | Pack in `docs/design-refs-09/` (ignored), plan, skills | done (`d920a83`) |
+| 1 | Dark tokens, Settings → Appearance | done (`fe2f84f`): the 7 Dec set over every colour token, System / Light / Dark live, no white flash, contrast test (this Mac only; CI on real macOS/Windows for the build) |
+| 2 | Shared pieces: Ithmo tile with rings, Wi-Fi symbol, spotlight | done (`fe2f84f`) |
+| 3 | Device kinds (detect, store, share, show) | done (`b5122ca`): loopback between processes for the wire; detection tested on fake inputs only, untested on real hardware |
+| 4 | The version message from app versions | done (`b5122ca`): loopback between processes, both directions, equal versions, no version |
+| 5 | Welcome and the Change sheet | done (`b5122ca`) |
+| 6 | The tour | done (`dea51c0`); the tray pulse untested on real hardware |
+| 7 | Waiting for your computers; Ready to send rows | done (`1a00382`) |
+| 8 | Wi-Fi symbol where the refs show it | done (`dea51c0`, `1a00382`) |
+| 9 | The 5-line menu | done (`1a00382`): the lines unit-tested; the real menu untested on real hardware |
+| 10 | Shelf × with Undo only | done (`1a00382`) |
+| 11 | Dark mode over every screen; screenshots | in progress |
 | 12 | Fresh-eyes review | |
 | 13 | Final CI; ask before the release build | |
 

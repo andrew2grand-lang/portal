@@ -3225,7 +3225,7 @@
 }
 
 /* ---- Waiting for your computers (Mission 09 §4, refs 09 and 15) ---------- */
-.waiting {
+.waitCard {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -3240,24 +3240,24 @@
   overflow: hidden;
   text-align: center;
 }
-.waiting[data-size='small'] {
+.waitCard[data-size='small'] {
   flex-direction: row;
   justify-content: flex-start;
   gap: var(--space-3);
   text-align: left;
 }
-.waitingText {
+.waitCardText {
   display: grid;
   gap: 2px;
   min-width: 0;
 }
-.waitingTitle {
+.waitCardTitle {
   margin: 0;
   color: var(--text-1);
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
 }
-.waitingLine {
+.waitCardLine {
   margin: 0;
   color: var(--text-2);
   font-size: var(--text-sm);

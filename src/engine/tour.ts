@@ -12,7 +12,10 @@ export function tourProgress(w: World, t: TourState): TourState | null {
     case 1: {
       // Paired, and "Is this your computer?" answered (on either computer)
       const paired = w.peers.some((p) => p.paired && p.status !== 'revoked')
-      return paired && !w.pairing && !askYours(w) ? { step: 2, aside: false } : null
+      if (paired && !w.pairing && !askYours(w)) return { step: 2, aside: false }
+      // A pairing under way (asked from the other computer, say): step aside
+      // so it can be answered
+      return w.pairing && !t.aside ? { step: 1, aside: true } : null
     }
     case 2:
       return w.sessions.some((s) => s.direction === 'out') ? { step: 3, aside: false } : null

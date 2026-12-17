@@ -199,7 +199,11 @@ impl Store {
         let before_05 = settings.as_ref().is_some_and(|v| v.get("receive_mode").is_none());
         // Saved before Mission 09: an install that's been used, so the welcome
         // doesn't come up by itself (Help → Show the tour again brings it)
-        let before_09 = settings.as_ref().is_some_and(|v| v.get("first_run").is_none());
+        // (a settings file there that can't be read is an existing install too)
+        let before_09 = match &settings {
+            Some(v) => v.get("first_run").is_none(),
+            None => dir.join(SETTINGS_FILE).exists(),
+        };
         let (settings_changed, peers_changed) = migrate_mission_01(settings.as_mut(), peers.as_mut());
         let mut store = Self {
             dir: dir.to_owned(),

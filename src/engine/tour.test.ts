@@ -27,6 +27,12 @@ describe('the tour moves on by itself', () => {
     // "Is this your computer?" still waiting for its answer
     expect(tourProgress(world({ paired: true, yours: 'ask' }), at(1, true))).toBeNull()
   })
+  // A request from the other computer while step 1 is up: the tour steps
+  // aside so it can be answered (a fresh install on both, review finding)
+  it('steps aside on step 1 while a pairing is under way', () => {
+    expect(tourProgress(world({ pairing: true }), at(1))).toEqual(at(1, true))
+    expect(tourProgress(world({ pairing: true }), at(1, true))).toBeNull()
+  })
   it('goes to step 2 once paired and answered, on either computer', () => {
     expect(tourProgress(world({ paired: true }), at(1, true))).toEqual(at(2))
     expect(tourProgress(world({ paired: true }), at(1))).toEqual(at(2))

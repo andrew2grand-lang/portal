@@ -15,6 +15,9 @@ export interface CoreUi {
   openAtLogin: boolean
   /** The tour, while it runs (Mission 09 §3) */
   tour: TourState | null
+  /** Skip or Done was pressed: the welcome stays away until the core has
+      stored it (no flash of the welcome in between) */
+  welcomeDone: boolean
   dragOver: boolean
   /** Sends that didn't start, in plain words (shown until dismissed) */
   sendErrors: string[]
@@ -62,6 +65,7 @@ export function defaultUi(dev?: DevState): CoreUi {
     mode: 'files',
     openAtLogin: false,
     tour: null,
+    welcomeDone: false,
     dragOver: false,
     sendErrors: [],
     currentFile: {},
@@ -321,7 +325,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     dev: ui.dev,
     appearance: snap?.me.appearance ?? 'system',
     // Older cores don't say: no welcome
-    firstRun: snap?.me.firstRun ?? 'done',
+    firstRun: ui.welcomeDone ? 'done' : (snap?.me.firstRun ?? 'done'),
     tour: ui.tour,
   }
 }

@@ -27,15 +27,17 @@ export function KindSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     sheet.current?.querySelector<HTMLInputElement>('input')?.focus()
   }, [])
+  // Esc closes the sheet only (captured first: Settings behind it stays open)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
         onClose()
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [onClose])
 
   const done = () => {

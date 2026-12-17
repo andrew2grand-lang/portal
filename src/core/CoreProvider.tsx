@@ -466,7 +466,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           patchUi({ tour: a.tour })
           return
         case 'endTour':
-          patchUi({ tour: null })
+          patchUi({ tour: null, welcomeDone: true })
           core.saveSettings({ firstRun: 'done' }).catch(report)
           return
         case 'pulseTrayIcon':
@@ -474,7 +474,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           if (!reducedRef.current) core.pulseTray().catch(report)
           return
         case 'showTourAgain':
-          patchUi({ tour: null, panel: null })
+          patchUi({ tour: null, panel: null, welcomeDone: false })
           core.saveSettings({ firstRun: 'welcome' }).catch(report)
           return
         case 'setAppearance':

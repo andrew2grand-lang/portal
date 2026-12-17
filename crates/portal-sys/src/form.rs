@@ -107,7 +107,7 @@ pub fn smbios_chassis(raw: &[u8]) -> Vec<u8> {
     let Some(len) = raw.get(4..8).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize) else {
         return out;
     };
-    let table = &raw[8..raw.len().min(8 + len)];
+    let table = &raw[8.min(raw.len())..raw.len().min(len.saturating_add(8))];
     let mut at = 0;
     while at + 4 <= table.len() {
         let (kind, size) = (table[at], table[at + 1] as usize);

@@ -40,3 +40,10 @@ fn a_first_run_never_saved_stays_on_the_welcome() {
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(Store::open(dir.path()).unwrap().settings().first_run, FirstRun::Welcome);
 }
+
+#[test]
+fn a_settings_file_that_cant_be_read_is_an_existing_install() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("settings.json"), "{ not json").unwrap();
+    assert_eq!(Store::open(dir.path()).unwrap().settings().first_run, FirstRun::Done);
+}

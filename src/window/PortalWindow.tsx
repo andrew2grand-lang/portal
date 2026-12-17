@@ -53,8 +53,9 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
   // Mission 07 §4.6: an update waiting to be installed is a dot on the gear, not a banner
   const updateReady = world.update?.state === 'ready' || world.update?.state === 'available'
 
-  // Mission 09 §2.1: the welcome, once, before the window's own content
-  if (world.firstRun === 'welcome' && !world.tour)
+  // Mission 09 §2.1: the welcome, once, before the window's own content;
+  // a pairing asked from the other computer meanwhile shows over it
+  if (world.firstRun === 'welcome' && !world.tour && !world.pairing)
     return (
       <WindowContext value={side}>
         <AppWindow side={side} native={native} bare>

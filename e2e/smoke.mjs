@@ -128,6 +128,15 @@ try {
   await until('the window rendered', async () => (await pageText()).length > 20, 30000)
   await until('the core answered', async () => (await snap())?.me?.id, 30000)
 
+  // ---- The welcome and the tour (Mission 09: a fresh install starts there) --
+  await check('The welcome: Get started, then Skip tour', async () => {
+    await find(`//h2[normalize-space(.)="Welcome to Ithmo"]`, 15000)
+    await click(button('Get started'))
+    await find(`//*[@role="dialog"]//*[normalize-space(.)="1 of 4"]`)
+    await click(button('Skip tour'))
+    await until('the core marks the tour seen', async () => (await me()).firstRun === 'done')
+  })
+
   // ---- Settings ------------------------------------------------------------
   await check('Settings opens', () => click(button('Settings')).then(() => find(`//h2[normalize-space(.)="Settings"]`)))
   // Mission 09 §2.4: the name and the kind in the "How others see" sheet

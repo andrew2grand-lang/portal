@@ -25,11 +25,11 @@ export function WaitingCard({ asleep }: { asleep: Peer[] }) {
   }, [])
   const size = height >= FULL ? 'full' : height >= MEDIUM ? 'medium' : 'small'
   return (
-    <div ref={card} className={s.waiting} data-size={size} role="status">
+    <div ref={card} className={s.waitCard} data-size={size} role="status">
       <IthmoTile size="sm" px={size === 'full' ? 44 : 40} rings={size === 'full' ? 3 : size === 'medium' ? 1 : 0} pulse />
-      <div className={s.waitingText}>
-        <p className={s.waitingTitle}>Waiting for your computers</p>
-        <p className={s.waitingLine}>{waitingLine(asleep.map((p) => p.name))}</p>
+      <div className={s.waitCardText}>
+        <p className={s.waitCardTitle}>Waiting for your computers</p>
+        <p className={s.waitCardLine}>{waitingLine(asleep.map((p) => p.name))}</p>
       </div>
     </div>
   )
