@@ -368,6 +368,15 @@
   --note-tile: linear-gradient(135deg, #5b7cff 0%, #8a63f0 100%);
   --note-tile-icon: #ffffff;
 
+  /* ---- Waiting for your computers and the send list (Mission 09 §4) ---- */
+  --waiting-min: 72px;
+  --waiting-bg:
+    radial-gradient(70% 60% at 50% 38%, rgb(124 110 255 / 0.12), transparent 70%),
+    linear-gradient(180deg, #f7f6ff 0%, #fff6f1 100%);
+  --waiting-ring: inset 0 0 0 1px rgb(124 110 255 / 0.15);
+  --queue-item-bg: #ffffff;
+  --queue-item-ring: 0 0 0 1px rgb(20 30 60 / 0.07), 0 2px 6px -3px rgb(20 30 60 / 0.12);
+
   /* ---- The transfer ring ------------------------------------------------- */
   --ring-track: rgb(20 30 60 / 0.07);
   --ring-from: var(--brand-blue);
@@ -685,6 +694,13 @@
 
   --note-bg: rgb(124 140 255 / 0.1);
   --note-ring: inset 0 0 0 1px rgb(142 168 255 / 0.22);
+
+  --waiting-bg:
+    radial-gradient(70% 60% at 50% 38%, rgb(124 110 255 / 0.22), transparent 70%),
+    linear-gradient(180deg, rgb(124 110 255 / 0.14) 0%, rgb(255 138 76 / 0.07) 100%);
+  --waiting-ring: inset 0 0 0 1px rgb(150 130 255 / 0.26);
+  --queue-item-bg: #262a34;
+  --queue-item-ring: 0 0 0 1px rgb(255 255 255 / 0.06);
 
   --ring-track: rgb(255 255 255 / 0.07);
   --ring-inner-glow: radial-gradient(circle, rgb(124 110 255 / 0.16), rgb(255 138 76 / 0.07) 55%, transparent 72%);

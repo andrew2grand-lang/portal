@@ -45,10 +45,11 @@ function NoneFound({ onClose }: { onClose?: () => void }) {
       </StateTile>
       <Head title="No computers found" sub={`${APP_NAME} looked for 15 seconds.`} />
       <ul className={s.checks} aria-label="Things to check">
-        {[`Is ${APP_NAME} open on the other computer?`, 'Are both on the same Wi-Fi?', `On a Mac: is ${APP_NAME} allowed to find devices on your network?`].map((q) => (
+        {[`Is ${APP_NAME} open on the other computer?`, 'Are both on the same Wi-Fi?', `On a Mac: is ${APP_NAME} allowed to find devices on your network?`].map((q, i) => (
           <li key={q}>
+            {/* Mission 09 §1.2: the Wi-Fi question carries the Wi-Fi symbol */}
             <span className={s.checkMark} aria-hidden>
-              ?
+              {i === 1 ? <WifiIcon size={13} weight="regular" /> : '?'}
             </span>
             {q}
           </li>

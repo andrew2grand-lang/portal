@@ -600,9 +600,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
         case 'shelfRemove': {
           void core.shelfRemove(a.ids).catch(report)
-          const until = Date.now() + 8000
+          // One item: Undo for about 5 seconds (Mission 09 §9.1); Clear Shelf, 8
+          const ms = a.ids ? 5000 : 8000
+          const until = Date.now() + ms
           patchUi({ shelfUndoUntil: until })
-          window.setTimeout(() => setUi((u) => (u.shelfUndoUntil === until ? { ...u, shelfUndoUntil: undefined } : u)), 8000)
+          window.setTimeout(() => setUi((u) => (u.shelfUndoUntil === until ? { ...u, shelfUndoUntil: undefined } : u)), ms)
           return
         }
         case 'shelfUndo':

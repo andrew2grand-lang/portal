@@ -6,13 +6,14 @@ import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
 import type { Peer, QueuedItem } from '../../engine/types'
 import { names } from '../../engine/words'
-import { versionAdvice } from '../deviceWords'
+import { allAsleep, versionAdvice } from '../deviceWords'
 import { Actions, Head, ItemTile, NextList, Pane, StateTile } from './parts'
 import { SendErrors } from './Clipboard'
 import { Recent } from './History'
 import { targets } from './where'
 import { sendListTitle } from '../../engine/views'
 import s from './Stage.module.css'
+import { WaitingCard } from './WaitingCard'
 
 /** Why nothing can receive, in one line, naming what to do (board 4):
     an update first (a person can act on it), then connecting, then away,
@@ -67,14 +68,18 @@ export function IdleView() {
       : busy.length && !to.length
         ? `${names(busy.map((p) => p.name))} ${busy.length > 1 ? 'are' : 'is'} busy: these go next.`
         : null
-  const line = why ?? (chosen.length > 1 ? names(chosen.map((p) => p.name)) : chosen.length ? 'Drop files or folders anywhere in this window.' : null)
+  // Mission 09 §4: every paired computer asleep or off: a card, not a grey sentence
+  const asleep = allAsleep(world)
+  const line = asleep ? null : why ?? (chosen.length > 1 ? names(chosen.map((p) => p.name)) : chosen.length ? 'Drop files or folders anywhere in this window.' : null)
 
   return (
     <div className={s.idle}>
       <Head title={title} sub={line ? <span data-why={why ? '' : undefined}>{line}</span> : undefined} />
+      {asleep && <WaitingCard asleep={asleep} />}
       <button
         type="button"
         className={s.drop}
+        hidden={!!asleep}
         data-tour="drop"
         disabled={none}
         data-over={world.dragOver && !none ? '' : undefined}
@@ -100,10 +105,11 @@ export function IdleView() {
       <NextList />
       <SendErrors />
       <div className={s.idleKeys}>
-        <Key size="lg" variant="ink" lit icon={<FileIcon />} disabled={none} onClick={() => dispatch({ type: 'pickFiles' })}>
+        {/* Everyone asleep: files can still be lined up for when one wakes (Mission 09 §4) */}
+        <Key size="lg" variant="ink" lit icon={<FileIcon />} disabled={none && !asleep} onClick={() => dispatch({ type: 'pickFiles' })}>
           Add files
         </Key>
-        <Key size="lg" icon={<FolderIcon />} disabled={none} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
+        <Key size="lg" icon={<FolderIcon />} disabled={none && !asleep} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
           Add folder
         </Key>
       </div>
@@ -179,6 +185,7 @@ function QueueView() {
   const summary = pairedAny && !picker && !to.length ? summary0 : counting ? 'Counting what’s in it' : sized
   const live = world.sessions.filter((x) => x.phase === 'transfer' || x.phase === 'paused' || x.phase === 'offer').length
   const paired = world.peers.filter((p) => p.paired)
+  const asleepNow = allAsleep(world)
   // Mission 08 §4.11 and §6.3: what's staged, plainly, and where it goes
   const queueTitle = !paired.length
     ? 'Pair a computer to send these'
@@ -188,23 +195,26 @@ function QueueView() {
   return (
     <Pane>
       <Head title={queueTitle} sub={summary} />
-      <ul className={s.items} aria-label="Send list">
+      {/* Mission 09 §4: a card per file, its type on the left, its size under its name */}
+      <ul className={s.queueItems} aria-label="Send list">
         {items.map((item) => (
-          <li key={item.path} className={s.item} data-state={item.unusable ? 'queued' : undefined}>
-            <ItemTile item={{ name: item.name, kind: item.kind ?? 'file', bytes: item.bytes ?? 0, count: item.count }} preview={item.preview} />
-            <span className={s.itemName} title={item.path}>
-              {item.name}
-            </span>
-            <span className={s.itemMeta} data-busy={item.kind === null ? '' : undefined}>
-              {item.kind === null && <Spinner size={11} />}
-              {queuedMeta(item)}
+          <li key={item.path} className={s.queueItem} data-state={item.unusable ? 'queued' : undefined}>
+            <ItemTile item={{ name: item.name, kind: item.kind ?? 'file', bytes: item.bytes ?? 0, count: item.count }} preview={item.preview} ext />
+            <span className={s.queueText}>
+              <span className={s.itemName} title={item.path}>
+                {item.name}
+              </span>
+              <span className={s.itemMeta} data-busy={item.kind === null ? '' : undefined}>
+                {item.kind === null && <Spinner size={11} />}
+                {queuedMeta(item)}
+              </span>
             </span>
             <Key size="sm" className={s.unqueue} icon={<XIcon />} aria-label={`Remove ${item.name}`} onClick={() => dispatch({ type: 'unqueue', path: item.path })} />
           </li>
         ))}
       </ul>
       <div className={s.addMore} data-over={world.dragOver ? '' : undefined}>
-        <span>Drop more here, or</span>
+        <span data-ellipsis="">Drop more here, or</span>
         <Key size="sm" icon={<FilePlusIcon />} onClick={() => dispatch({ type: 'pickFiles' })}>
           Add files
         </Key>
@@ -213,7 +223,8 @@ function QueueView() {
         </Key>
       </div>
       {/* Each row already says "Can't be sent"; Help says why (review 08 round 2) */}
-      <LeftOut busy={busy} away={away} />
+      {/* Mission 09 §4: everyone asleep or off: the card says it (and fills the room) */}
+      {asleepNow ? <WaitingCard asleep={asleepNow} /> : <LeftOut busy={busy} away={away} />}
       {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
       <SendErrors />
       <Actions>

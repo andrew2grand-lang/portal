@@ -25,7 +25,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
       title: 'Sending files',
       paras: [
         `Drop files or folders on the window, or press Add files or Add folder. They wait on the send list; press Send. With several computers paired, choose where they go at the top of the window: press a computer to choose it, press another to add it. Only a connected computer can be chosen.`,
-        `${side === 'mac' ? 'In Finder, right-click files or a folder and choose Quick Actions or Services → Send with Ithmo' : 'In File Explorer, right-click files or a folder and choose Send with Ithmo (on Windows 11, under Show more options)'}: ${APP_NAME} opens with them ready to send.`,
+        `${side === 'mac' ? 'In Finder, right-click files or a folder and choose Quick Actions or Services → Send with Ithmo' : 'In File Explorer, right-click files or a folder and choose Send with Ithmo (on Windows 11, under Show more options)'}: ${APP_NAME} opens with them ready to send.${side === 'mac' ? ` Dropping them on ${APP_NAME}’s icon in the menu bar does the same.` : ''}`,
         'A new pairing asks before files come in. Settings → Devices sets each computer to Ask, Always accept or Never.',
         `When files arrive, the window shows what came, with ${reveal}, Open and Copy (Copy puts the files on the clipboard, to paste in ${fileManager} or an app).`,
         'Pause stops a transfer on both computers and keeps what arrived. The computer that paused it resumes it; either can cancel it. If the connection drops, it continues by itself when both can see each other again.',
@@ -38,7 +38,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
         `Clipboard is right now. What you copy here goes by itself to your computers that share it, ready to paste with ${paste}. Change, under the title, says which: one switch per computer. Send clipboard sends it by hand to the computers chosen at the top.`,
         'Recent shows the last 7 things copied here or received, each for a day, on this computer only. Copy puts one back; the bookmark keeps it on the Shelf. Pause is in the ⋯.',
         'Private clipboard contents are never sent and never shown in Recent: what password managers mark as private, and anything copied in a password app.',
-        'The Shelf is kept on purpose, on your own computers only. Type or paste something and press Add; with the lock on it stays hidden as dots until you press the eye. Click an item to change it; its × removes it, after asking. Clear Shelf is in Settings → Advanced.',
+        'The Shelf is kept on purpose, on your own computers only. Type or paste something and press Add; with the lock on it stays hidden as dots until you press the eye. Click an item to change it; its × removes it at once, with Undo for a few seconds. Clear Shelf is in Settings → Advanced.',
       ],
     },
     {
@@ -55,6 +55,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
         `Open ${APP_NAME} on both computers, on the same network. Press Pair beside the other computer; it asks there first: press Show code, then type the six digits here. A code works once, for two minutes.`,
         'Show a code only to pair a computer you trust. After ten wrong codes, pairing locks until you press Allow pairing again.',
         'To pair another computer later: the + beside your computers at the top, or Settings → Devices → Pair another computer.',
+        `Your other computers show this one by its name, as a laptop or a desktop. ${APP_NAME} picks which; Settings → General → Shows as → Change sets both.`,
       ],
     },
     {

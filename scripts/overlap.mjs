@@ -304,8 +304,8 @@ const CASES = [
     await p.getByRole('button', { name: /^Reveal/ }).first().click()
   }],
   // Mission 08 §5.1: Remove is in the row's ⋯
-  // The owner: each row's × beside Copy asks first (right-click has Remove too)
-  ['shelf-remove-ask', 'online&shelf=1', async (p) => {
+  // Mission 09 §9.1: each row's × removes at once, with Undo
+  ['shelf-removed-undo', 'online&shelf=1', async (p) => {
     await pick(p, 'Shelf')
     await p.waitForTimeout(400)
     await p.getByRole('button', { name: /^Remove this/ }).first().click()

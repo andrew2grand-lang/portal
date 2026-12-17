@@ -284,9 +284,8 @@ try {
     await until('the window answered', async () => /Copied|clipboard/i.test(await pageText()))
   })
   await check('Shelf: Remove, then Undo', async () => {
-    // The owner: the row's × beside Copy, then the question
+    // Mission 09 §9.1: the row's × beside Copy removes it at once, with Undo
     await click(button('Remove this private item'))
-    await click(`//button[normalize-space(.)="Remove"]`)
     await until('the core removed it', async () => !(await snap()).shelf.some((i) => i.private))
     await click(button('Undo'))
     await until('the core has it back', async () => (await snap()).shelf.some((i) => i.private))

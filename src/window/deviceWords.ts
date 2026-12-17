@@ -15,7 +15,7 @@ export function presenceOf(status: Peer['status'] | 'searching'): Presence {
 /** A paired computer's state, in a word or two: one honest word, the same
     wherever it shows (the owner's Send review: the header said "Older
     version" while the chip said "Away" for the same computer). Connected,
-    Away, Needs update; Connecting… and Disconnected while they're true. */
+    Asleep or off, Needs update; Connecting… and Disconnected while they're true. */
 export function statusWord(peer: Pick<Peer, 'status' | 'outdated'>): string {
   switch (peer.status) {
     case 'connected':
@@ -23,7 +23,8 @@ export function statusWord(peer: Pick<Peer, 'status' | 'outdated'>): string {
     case 'connecting':
       return 'Connecting…'
     case 'unreachable':
-      return 'Away'
+      // Mission 09 §4: what it most likely is
+      return 'Asleep or off'
     case 'disconnected':
       return 'Disconnected'
     case 'incompatible':
@@ -117,4 +118,18 @@ export function kindReasonLine(
     case 'guessed':
       return `${APP_NAME} couldn’t tell, so it guessed.`
   }
+}
+
+/** Waiting for your computers (Mission 09 §4): the paired computers when
+    every one of them looks asleep or off; none otherwise */
+export function allAsleep(w: Pick<World, 'peers'>): Peer[] | null {
+  const paired = w.peers.filter((p) => p.paired && p.status !== 'revoked')
+  return paired.length > 0 && paired.every((p) => p.status === 'unreachable') ? paired : null
+}
+
+/** The card's line, by how many are asleep */
+export function waitingLine(asleep: string[]): string {
+  if (asleep.length === 1) return `${asleep[0]} looks asleep or off. Wake it and open ${APP_NAME} on it.`
+  if (asleep.length === 2) return `Both look asleep or off. Wake one and open ${APP_NAME} on it.`
+  return `They all look asleep or off. Wake one and open ${APP_NAME} on it.`
 }

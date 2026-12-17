@@ -119,8 +119,10 @@ export function viewFor(w: World): ViewKind {
   switch (paired[0].status) {
     case 'connecting':
       return 'connecting'
+    // Mission 09 §4: asleep or off is the Send screen with "Waiting for
+    // your computers" (one computer as for several)
     case 'unreachable':
-      return 'offline'
+      return 'idle'
     case 'disconnected':
       return 'disconnected'
     case 'incompatible':

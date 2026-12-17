@@ -80,9 +80,12 @@ describe('one device: the screens as before', () => {
     expect(status(snap([peer({ paired: true })]))).toBe('connecting')
     expect(viewFor(world(snap([peer({ paired: true })])))).toBe('connecting')
   })
-  it('is offline only once the core says the paired device isn’t reachable', () => {
+  // Mission 09 §4: asleep or off is the Send screen with "Waiting for your
+  // computers" (it was its own "Not answering right now" screen)
+  it('is asleep or off only once the core says the paired device isn’t reachable', () => {
     expect(status(snap([peer({ paired: true, reach: reach('unreachable') })]))).toBe('unreachable')
-    expect(viewFor(world(snap([peer({ paired: true, reach: reach('unreachable') })])))).toBe('offline')
+    expect(viewFor(world(snap([peer({ paired: true, reach: reach('unreachable') })])))).toBe('idle')
+    expect(viewFor(world(snap([peer({ paired: true, reach: reach('connecting') })])))).toBe('connecting')
   })
   it('names the computer that needs the update when versions can’t talk', () => {
     const older = world(snap([peer({ incompatible: 1 })]))

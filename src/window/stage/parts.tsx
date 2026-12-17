@@ -8,6 +8,7 @@ import {
   QuestionIcon,
   WarningIcon,
   FileCodeIcon,
+  FileTextIcon,
   FileDocIcon,
   FileIcon,
   FilePdfIcon,
@@ -260,12 +261,39 @@ export function FileGlyph({ item }: { item: Pick<FileItem, 'name' | 'kind'> }) {
 
 /** The small raised tile with a file or folder glyph; an image on the send
     list shows a small picture of itself once the core has made one */
-export function ItemTile({ item, project = false, preview }: { item: FileItem; project?: boolean; preview?: string }) {
+export function ItemTile({ item, project = false, preview, ext = false }: { item: FileItem; project?: boolean; preview?: string; ext?: boolean }) {
+  // The send list (Mission 09 §4): a file of another type shows a code or
+  // text glyph and its extension ("HTML"); folders, PDFs, images and Office
+  // files keep their own icons, images their picture
+  const label = ext && !preview ? extLabel(item) : null
   return (
-    <span className={s.itemTile} data-preview={preview ? '' : undefined} aria-hidden>
-      {preview ? <img src={preview} alt="" className={s.itemPreview} draggable={false} /> : itemIcon(item, project)}
+    <span className={s.itemTile} data-preview={preview ? '' : undefined} data-ext={label ? '' : undefined} aria-hidden>
+      {preview ? (
+        <img src={preview} alt="" className={s.itemPreview} draggable={false} />
+      ) : label ? (
+        <>
+          {CODE_EXT.test(item.name) ? <FileCodeIcon weight="light" /> : <FileTextIcon weight="light" />}
+          <span className={s.extLabel}>{label}</span>
+        </>
+      ) : (
+        itemIcon(item, project)
+      )}
     </span>
   )
+}
+
+/** Files that are code (the glyph `< >`) */
+const CODE_EXT = /\.(html?|css|js|mjs|cjs|ts|tsx|jsx|json|xml|ya?ml|toml|py|rb|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|php|sh|zsh|bat|ps1|sql|md)$/i
+
+/** The extension a type tile shows, for files that have no icon of their own */
+function extLabel(item: Pick<FileItem, 'name' | 'kind'>): string | null {
+  if (item.kind === 'folder') return null
+  const name = item.name.toLowerCase()
+  if (name.endsWith('.pdf') || isImageName(name) || officeKind(name)) return null
+  const dot = name.lastIndexOf('.')
+  if (dot <= 0 || dot === name.length - 1) return null
+  const e = name.slice(dot + 1)
+  return e.length <= 4 ? e.toUpperCase() : null
 }
 
 function itemMeta(item: FileItem, stack?: string) {

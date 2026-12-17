@@ -25,7 +25,7 @@ export function ShelfView() {
       <AddBar />
       {world.shelfUndoUntil && (
         <div className={s.undoBar} role="status">
-          <p>Removed.</p>
+          <p>Removed</p>
           <Key size="sm" onClick={() => dispatch({ type: 'shelfUndo' })}>
             Undo
           </Key>
@@ -104,27 +104,39 @@ function PrivateToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) 
 
 /** A row (board 4): its icon, the text on one line (a private one as dots),
     then "Private · Desk PC · 2d", "This Mac · yesterday" or "Kept from
-    Clipboard · 3d"; Reveal for a private one, × (asks first) and Copy.
-    Click the text to edit it; right-click for Edit and Remove. */
+    Clipboard · 3d"; Reveal for a private one, × and Copy. × removes it at
+    once, with "Removed · Undo" for a few seconds (Mission 09 §9.1: Undo
+    only, no question). Click the text to edit it; right-click for Edit and
+    Remove. */
 function ShelfRow({ item }: { item: ShelfItem }) {
   const { world, dispatch } = usePortal()
   const { open, menu } = useContextMenu()
-  const [asking, setAsking] = useState(false)
   const [editing, setEditing] = useState(false)
+  const remove = () => dispatch({ type: 'shelfRemove', ids: [item.id] })
   const revealed = world.revealed?.id === item.id ? world.revealed.text : undefined
   const hidden = item.private && !revealed
   const text = item.private ? (revealed ?? '••••••••••') : (item.preview ?? '')
   const label = item.private ? 'this private item' : 'this item'
   const self = world.me.self.charAt(0).toUpperCase() + world.me.self.slice(1)
   const where = item.kept ? 'Kept from Clipboard' : item.mine ? self : item.fromName
-  if (editing) return <ShelfEditCard item={item} onClose={() => setEditing(false)} onRemove={() => setAsking(true)} />
+  if (editing)
+    return (
+      <ShelfEditCard
+        item={item}
+        onClose={() => setEditing(false)}
+        onRemove={() => {
+          setEditing(false)
+          remove()
+        }}
+      />
+    )
   return (
     <li
       className={s.shelfRow}
       onContextMenu={(e) =>
         open(e, [
           { label: 'Edit', icon: <PencilSimpleIcon aria-hidden />, onSelect: () => setEditing(true) },
-          { label: 'Remove', icon: <XIcon aria-hidden />, danger: true, onSelect: () => setAsking(true) },
+          { label: 'Remove', icon: <XIcon aria-hidden />, danger: true, onSelect: remove },
         ])
       }
     >
@@ -141,33 +153,12 @@ function ShelfRow({ item }: { item: ShelfItem }) {
           {item.private ? 'Private · ' : ''}
           {where} · {ago(item.at)}
         </p>
-        {asking && (
-          <div className={s.shelfAsk}>
-            <p>Remove {label} from the Shelf on your computers?</p>
-            <div className={s.rowKeys} data-start="">
-              <Key size="sm" onClick={() => setAsking(false)}>
-                Keep
-              </Key>
-              <Key
-                size="sm"
-                variant="danger"
-                onClick={() => {
-                  setAsking(false)
-                  dispatch({ type: 'shelfRemove', ids: [item.id] })
-                }}
-              >
-                Remove
-              </Key>
-            </div>
-          </div>
-        )}
       </div>
       <div className={s.rowKeys}>
         {hidden && <Key size="sm" icon={<EyeIcon />} aria-label={`Reveal ${label}`} title="Reveal for a few seconds" onClick={() => dispatch({ type: 'shelfReveal', id: item.id })} />}
         {item.private && !hidden && <Key size="sm" icon={<EyeSlashIcon />} aria-label={`Hide ${label}`} title="Hide it again" onClick={() => dispatch({ type: 'shelfHide' })} />}
-        {/* The owner: Remove on the row itself, beside Copy, then the same
-            question as before (no need to open the edit card for it) */}
-        <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove from the Shelf" onClick={() => setAsking(true)} />
+        {/* The owner: Remove on the row itself, beside Copy; at once, with Undo */}
+        <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove from the Shelf" onClick={remove} />
         <Key size="sm" variant="ink" row onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>
           Copy
         </Key>

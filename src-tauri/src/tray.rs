@@ -1,13 +1,16 @@
-//! Menu bar (macOS) / system tray (Windows): what's happening, every paired
-//! device with how it's connected, the clipboard (send, sync, pause, off),
-//! a way back into the app, and Quit. A dot on the icon means files wait.
+//! Menu bar (macOS) / system tray (Windows), five lines (Mission 09 §6): Open
+//! Ithmo; Review incoming files when some wait; Send clipboard to (each
+//! computer reachable now); Pause or Resume clipboard sync; Quit. "No
+//! computers nearby" greyed at the top when none is reachable. Everything
+//! else lives in the app. A dot on the icon means files wait; the tooltip
+//! says what's happening.
 //!
-//! The menu is rebuilt from the snapshot whenever its lines change (devices
-//! come and go); the status line alone follows transfer progress.
+//! The menu is rebuilt from the snapshot whenever its lines change (computers
+//! come and go).
 
 use std::sync::Mutex;
 
-use portal_core::events::{Direction, LinkKind, Outdated, PairStep, PeerView, ReachState, Snapshot, TransferPhase};
+use portal_core::events::{Direction, PairStep, PeerView, ReachState, Snapshot, TransferPhase};
 use tauri::image::Image;
 use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -19,18 +22,14 @@ use crate::shell;
 #[derive(Clone, Debug, PartialEq)]
 enum Line {
     Text(String),
-    Action { id: &'static str, text: String, enabled: bool },
-    Sub { text: String, items: Vec<(&'static str, String)> },
+    Action { id: String, text: String },
+    Sub { text: String, items: Vec<(String, String)> },
     Sep,
 }
 
 pub struct Tray {
     icon: TrayIcon,
-    /// The first line, kept to follow progress without a rebuild.
-    status: Mutex<Option<MenuItem<Wry>>>,
     lines: Mutex<Vec<Line>>,
-    /// The update line: (text, enabled), set by `update_offer`.
-    update: Mutex<(String, bool)>,
     last: Mutex<Option<Snapshot>>,
     alert: std::sync::atomic::AtomicBool,
 }
@@ -71,15 +70,8 @@ fn win_icon(light: bool, alert: bool, px: u32) -> &'static [u8] {
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let name = app.package_info().name.clone();
-    let version = format!("{name} {}", app.package_info().version);
-    let starting = vec![
-        Line::Text("Starting…".into()),
-        Line::Action { id: "open", text: format!("Open {name}"), enabled: true },
-        Line::Sep,
-        Line::Action { id: "update", text: version.clone(), enabled: false },
-        Line::Action { id: "quit", text: format!("Quit {name}"), enabled: true },
-    ];
-    let (menu, status) = menu_of(app, &starting)?;
+    let starting = menu_lines(&name, &MenuState::default());
+    let menu = menu_of(app, &starting)?;
     let icon = TrayIconBuilder::with_id("portal")
         .icon(image(false))
         .icon_as_template(cfg!(target_os = "macos"))
@@ -97,14 +89,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
-    app.manage(Tray {
-        icon,
-        status: Mutex::new(status),
-        lines: Mutex::new(starting),
-        update: Mutex::new((version, false)),
-        last: Mutex::new(None),
-        alert: false.into(),
-    });
+    app.manage(Tray { icon, lines: Mutex::new(starting), last: Mutex::new(None), alert: false.into() });
     // Windows: follow the taskbar's light or dark theme as it changes.
     let handle = app.clone();
     portal_sys::taskbar::watch(move |_light| {
@@ -124,8 +109,12 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => shell::show_main(app),
         "review" => shell::open_accept(app),
-        "send_clip" => spawn(|app| Box::pin(async move { crate::clipboard::send(&app).await })),
-        "update" => spawn(|app| Box::pin(async move { crate::updates::restart(&app).await })),
+        // Send clipboard to one computer (Mission 09 §6)
+        _ if id.starts_with(SEND_CLIP_TO) => {
+            let Some(to) = portal_core::model::DeviceId::parse(&id[SEND_CLIP_TO.len()..]) else { return };
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { crate::clipboard::send(&app, Some(vec![to])).await });
+        }
         "clip_pause_hour" => spawn(|app| {
             Box::pin(async move {
                 with_core(&app, |c| async move { c.pause_clip_sync(Some(std::time::Duration::from_secs(3600))).await })
@@ -137,9 +126,6 @@ fn on_menu(app: &AppHandle, id: &str) {
         }),
         "clip_resume" => {
             spawn(|app| Box::pin(async move { with_core(&app, |c| async move { c.resume_clip_sync().await }).await }))
-        }
-        "clip_off" => {
-            spawn(|app| Box::pin(async move { with_core(&app, |c| async move { c.clip_sync_off().await }).await }))
         }
         "quit" => shell::quit(app),
         _ => {}
@@ -156,25 +142,18 @@ where
     }
 }
 
-fn menu_of(app: &AppHandle, lines: &[Line]) -> tauri::Result<(Menu<Wry>, Option<MenuItem<Wry>>)> {
+fn menu_of(app: &AppHandle, lines: &[Line]) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::new(app)?;
-    let mut status = None;
     for (i, line) in lines.iter().enumerate() {
         match line {
-            Line::Text(text) => {
-                let item = MenuItem::with_id(app, format!("text{i}"), text, false, None::<&str>)?;
-                if i == 0 {
-                    status = Some(item.clone());
-                }
-                menu.append(&item)?;
-            }
-            Line::Action { id, text, enabled } => {
-                menu.append(&MenuItem::with_id(app, *id, text, *enabled, None::<&str>)?)?
+            Line::Text(text) => menu.append(&MenuItem::with_id(app, format!("text{i}"), text, false, None::<&str>)?)?,
+            Line::Action { id, text } => {
+                menu.append(&MenuItem::with_id(app, id.as_str(), text, true, None::<&str>)?)?
             }
             Line::Sub { text, items } => {
                 let children: Vec<MenuItem<Wry>> = items
                     .iter()
-                    .map(|(id, t)| MenuItem::with_id(app, *id, t, true, None::<&str>))
+                    .map(|(id, t)| MenuItem::with_id(app, id.as_str(), t, true, None::<&str>))
                     .collect::<tauri::Result<_>>()?;
                 let refs: Vec<&dyn IsMenuItem<Wry>> = children.iter().map(|c| c as &dyn IsMenuItem<Wry>).collect();
                 menu.append(&Submenu::with_items(app, text, true, &refs)?)?;
@@ -182,43 +161,14 @@ fn menu_of(app: &AppHandle, lines: &[Line]) -> tauri::Result<(Menu<Wry>, Option<
             Line::Sep => menu.append(&PredefinedMenuItem::separator(app)?)?,
         }
     }
-    Ok((menu, status))
-}
-
-fn link_word(link: Option<LinkKind>) -> &'static str {
-    match link {
-        Some(LinkKind::Cable | LinkKind::Ethernet) => "Ethernet",
-        Some(LinkKind::Wifi) => "Wi-Fi",
-        _ => "connected",
-    }
+    Ok(menu)
 }
 
 fn unreachable(p: &PeerView) -> bool {
     p.reach.as_ref().is_some_and(|r| r.state == ReachState::Unreachable)
 }
 
-/// "Desk PC · Wi-Fi", "MacBook Air · connecting", "Studio · not reachable"
-fn device_line(p: &PeerView) -> String {
-    let how = if p.disconnected {
-        "disconnected"
-    } else if p.incompatible.is_some() {
-        // Each side says the right thing (the owner's bug: beta.1 called the
-        // newer computer the older one); the core decides which is behind
-        if p.outdated == Some(Outdated::ThisComputer) {
-            "has a newer Ithmo, update this computer"
-        } else {
-            "needs updating"
-        }
-    } else if p.online {
-        link_word(p.link)
-    } else if unreachable(p) {
-        "not reachable"
-    } else {
-        "connecting"
-    };
-    format!("{} · {how}", p.name)
-}
-
+/// The tooltip: what's happening, in a line
 fn status_line(s: &Snapshot) -> String {
     let offers: Vec<&str> = s
         .transfers
@@ -263,97 +213,104 @@ fn status_line(s: &Snapshot) -> String {
     }
     match paired.as_slice() {
         [p] if p.disconnected => format!("Disconnected from {}", p.name),
-        [p] if unreachable(p) => format!("{} isn’t reachable", p.name),
+        [p] if unreachable(p) => format!("{} looks asleep or off", p.name),
         [p] => format!("Connecting to {}…", p.name),
-        _ if paired.iter().all(|p| unreachable(p) || p.disconnected) => "No device reachable".into(),
+        _ if paired.iter().all(|p| unreachable(p) || p.disconnected) => "No computers nearby".into(),
         _ => "Connecting…".into(),
     }
 }
 
-fn lines_of(app: &AppHandle, s: &Snapshot, update: &(String, bool)) -> Vec<Line> {
-    let name = app.package_info().name.clone();
-    let offer = s.transfers.iter().any(|t| t.direction == Direction::In && t.phase == TransferPhase::Offered);
-    let mut lines = vec![
-        Line::Text(status_line(s)),
-        Line::Action { id: "review", text: "Review incoming files…".into(), enabled: offer },
-    ];
-    // A device asks to pair: the question is in the window (Mission 04 §2)
-    if let Some(p) = s.pairing.as_ref().filter(|p| !p.mine && p.step == PairStep::Asked && p.failed.is_none()) {
-        lines.push(Line::Action { id: "open", text: format!("{} wants to pair…", p.peer_name), enabled: true });
-    }
-    lines.push(Line::Action { id: "open", text: format!("Open {name}"), enabled: true });
-    lines.push(Line::Sep);
-    let paired: Vec<&PeerView> = s.peers.iter().filter(|p| p.paired).collect();
-    if paired.is_empty() {
-        lines.push(Line::Text("Not paired yet".into()));
-    }
-    lines.extend(paired.iter().map(|p| Line::Text(device_line(p))));
-    lines.push(Line::Sep);
+/// The id prefix of "Send clipboard to <computer>"
+const SEND_CLIP_TO: &str = "send_clip_to:";
 
-    // Send clipboard goes to the remembered choice (Settings says so).
-    let chosen: Vec<&PeerView> =
-        s.me.send_to.iter().filter_map(|id| paired.iter().find(|p| &p.id == id).copied()).collect();
-    let online: Vec<String> = chosen.iter().filter(|p| p.online).map(|p| p.name.clone()).collect();
-    lines.push(Line::Action {
-        id: "send_clip",
-        text: if online.is_empty() {
-            "Send clipboard".into()
+/// What the menu shows, from the snapshot (Mission 09 §6)
+#[derive(Clone, Debug, Default, PartialEq)]
+struct MenuState {
+    /// Files offered and waiting for an answer
+    offers: usize,
+    /// A computer asking to pair: the question is in the window
+    pair_ask: Option<String>,
+    /// The paired computers reachable now (id, name): the clipboard may go to
+    /// any of them by hand, someone else's too
+    reachable: Vec<(String, String)>,
+    /// This computer's copies go to at least one computer
+    sync_on: bool,
+    paused: bool,
+}
+
+fn menu_state(s: &Snapshot) -> MenuState {
+    let pair_ask = s.pairing.as_ref().filter(|p| !p.mine && p.step == PairStep::Asked && p.failed.is_none());
+    MenuState {
+        offers: s
+            .transfers
+            .iter()
+            .filter(|t| t.direction == Direction::In && t.phase == TransferPhase::Offered)
+            .count(),
+        pair_ask: pair_ask.map(|p| p.peer_name.clone()),
+        reachable: s
+            .peers
+            .iter()
+            .filter(|p| p.paired && p.online)
+            .map(|p| (p.id.to_string(), p.name.clone()))
+            .collect(),
+        sync_on: s.peers.iter().any(|p| p.paired && p.clip.as_ref().is_some_and(|c| c.mine)),
+        paused: s.me.clipboard_paused.is_some(),
+    }
+}
+
+fn menu_lines(name: &str, m: &MenuState) -> Vec<Line> {
+    let action = |id: &str, text: String| Line::Action { id: id.to_owned(), text };
+    let mut lines = Vec::new();
+    if m.reachable.is_empty() {
+        lines.push(Line::Text("No computers nearby".into()));
+    }
+    lines.push(action("open", format!("Open {name}")));
+    if m.offers > 0 {
+        lines.push(action("review", format!("Review incoming files ({})", m.offers)));
+    }
+    if let Some(who) = &m.pair_ask {
+        lines.push(action("open", format!("{who} wants to pair…")));
+    }
+    let mut clip = Vec::new();
+    match m.reachable.as_slice() {
+        [] => {}
+        [(id, one)] => clip.push(action(&format!("{SEND_CLIP_TO}{id}"), format!("Send clipboard to {one}"))),
+        many => clip.push(Line::Sub {
+            text: "Send clipboard to".into(),
+            items: many.iter().map(|(id, n)| (format!("{SEND_CLIP_TO}{id}"), n.clone())).collect(),
+        }),
+    }
+    if m.sync_on {
+        clip.push(if m.paused {
+            action("clip_resume", "Resume clipboard sync".into())
         } else {
-            format!("Send clipboard to {}", crate::updates::names(&online))
-        },
-        enabled: !online.is_empty(),
-    });
-    // Never silent while sync is on: who gets this computer's copies, or
-    // that it's paused (Mission 08 §2.6: one switch per device, one way).
-    let syncing: Vec<String> =
-        paired.iter().filter(|p| p.clip.as_ref().is_some_and(|c| c.mine)).map(|p| p.name.clone()).collect();
-    let mine = !syncing.is_empty();
-    let sync_text = match (s.me.clipboard_paused, syncing.is_empty()) {
-        (Some(0), _) => "Clipboard sync paused until Ithmo restarts".to_owned(),
-        // The window shows when it ends, in local time
-        (Some(_), _) => "Clipboard sync paused (1 hour)".to_owned(),
-        (None, false) => format!("Sharing your clipboard with {}", crate::updates::names(&syncing)),
-        _ => "Clipboard sync off".into(),
-    };
-    lines.push(Line::Text(sync_text));
-    if mine {
-        if s.me.clipboard_paused.is_some() {
-            lines.push(Line::Action { id: "clip_resume", text: "Resume clipboard sync".into(), enabled: true });
-        } else {
-            lines.push(Line::Sub {
+            Line::Sub {
                 text: "Pause clipboard sync".into(),
                 items: vec![
-                    ("clip_pause_hour", "For 1 hour".into()),
-                    ("clip_pause_restart", format!("Until {name} restarts")),
+                    ("clip_pause_hour".into(), "For 1 hour".into()),
+                    ("clip_pause_restart".into(), format!("Until {name} restarts")),
                 ],
-            });
-        }
-        lines.push(Line::Action { id: "clip_off", text: "Turn off clipboard sync".into(), enabled: true });
+            }
+        });
+    }
+    if !clip.is_empty() {
+        lines.push(Line::Sep);
+        lines.extend(clip);
     }
     lines.push(Line::Sep);
-    lines.push(Line::Action { id: "update", text: update.0.clone(), enabled: update.1 });
-    lines.push(Line::Action { id: "quit", text: format!("Quit {name}"), enabled: true });
+    lines.push(action("quit", format!("Quit {name}")));
     lines
 }
 
 fn refresh(app: &AppHandle, tray: &Tray) {
     let Some(s) = tray.last.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
-    let update = tray.update.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let lines = lines_of(app, &s, &update);
+    let lines = menu_lines(&app.package_info().name, &menu_state(&s));
     let mut last = tray.lines.lock().unwrap_or_else(|e| e.into_inner());
     if *last == lines {
         return;
     }
-    // Only the status line changed: no rebuild (the menu may be open).
-    let only_status = last.len() == lines.len() && last.iter().zip(&lines).skip(1).all(|(a, b)| a == b);
-    if only_status
-        && let (Some(item), Line::Text(text)) =
-            (tray.status.lock().unwrap_or_else(|e| e.into_inner()).as_ref(), &lines[0])
-    {
-        let _ = item.set_text(text);
-    } else if let Ok((menu, status)) = menu_of(app, &lines) {
+    if let Ok(menu) = menu_of(app, &lines) {
         let _ = tray.icon.set_menu(Some(menu));
-        *tray.status.lock().unwrap_or_else(|e| e.into_inner()) = status;
     }
     *last = lines;
 }
@@ -396,34 +353,103 @@ pub fn update(app: &AppHandle, s: &Snapshot) {
     let _ = tray.icon.set_tooltip(Some(format!("{} · {status}{sync}", app.package_info().name)));
 }
 
-/// Live percentage during one transfer, without a full snapshot.
+/// Live percentage during one transfer, without a full snapshot: in the
+/// icon's tooltip (the menu has no status line, Mission 09 §6).
 pub fn progress(app: &AppHandle, direction_in: bool, peer: &str, pct: u64) {
-    if let Some(tray) = app.try_state::<Tray>()
-        && let Some(item) = tray.status.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-    {
+    if let Some(tray) = app.try_state::<Tray>() {
         let text = if direction_in {
             format!("Receiving from {peer} · {pct}%")
         } else {
             format!("Sending to {peer} · {pct}%")
         };
-        let _ = item.set_text(text);
+        let _ = tray.icon.set_tooltip(Some(format!("{} · {text}", app.package_info().name)));
     }
 }
 
-/// The update line: the version, or the way to install a waiting update.
-pub fn update_offer(app: &AppHandle, v: &crate::updates::UpdateView) {
-    use crate::updates::State;
-    let Some(tray) = app.try_state::<Tray>() else { return };
-    let name = app.package_info().name.clone();
-    let next = v.version.clone().unwrap_or_default();
-    let line = match &v.state {
-        State::Ready => (format!("Restart {name} to update to {next}"), true),
-        State::Available => (format!("Update to {next} and restart {name}"), true),
-        State::Downloading { percent } => (format!("Downloading {name} {next} · {percent}%"), false),
-        State::Waiting { peer } => (format!("Updates when the transfer with {peer} ends"), false),
-        State::Installing => (format!("Installing {name} {next}…"), false),
-        _ => (format!("{name} {}", v.current), false),
-    };
-    *tray.update.lock().unwrap_or_else(|e| e.into_inner()) = line;
-    refresh(app, &tray);
+/// Updates live in the window (the gear's dot, Settings → General): the menu
+/// keeps to its five lines (Mission 09 §6), so an update changes nothing here.
+pub fn update_offer(_app: &AppHandle, _v: &crate::updates::UpdateView) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn texts(lines: &[Line]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| match l {
+                Line::Text(t) => format!("({t})"),
+                Line::Action { text, .. } => text.clone(),
+                Line::Sub { text, items } => {
+                    format!("{text} ▸ {}", items.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join(" / "))
+                }
+                Line::Sep => "—".into(),
+            })
+            .collect()
+    }
+    fn reachable(names: &[&str]) -> Vec<(String, String)> {
+        names.iter().enumerate().map(|(i, n)| (format!("{i}"), (*n).to_owned())).collect()
+    }
+
+    #[test]
+    fn five_lines_with_one_computer_and_clipboard_sync_on() {
+        let m = MenuState { reachable: reachable(&["Desk PC"]), sync_on: true, ..Default::default() };
+        assert_eq!(
+            texts(&menu_lines("Ithmo", &m)),
+            [
+                "Open Ithmo",
+                "—",
+                "Send clipboard to Desk PC",
+                "Pause clipboard sync ▸ For 1 hour / Until Ithmo restarts",
+                "—",
+                "Quit Ithmo"
+            ]
+        );
+    }
+
+    #[test]
+    fn several_computers_are_a_submenu_and_review_shows_only_with_files_waiting() {
+        let m = MenuState { reachable: reachable(&["Desk PC", "Studio"]), offers: 2, ..Default::default() };
+        assert_eq!(
+            texts(&menu_lines("Ithmo", &m)),
+            ["Open Ithmo", "Review incoming files (2)", "—", "Send clipboard to ▸ Desk PC / Studio", "—", "Quit Ithmo"]
+        );
+    }
+
+    #[test]
+    fn paused_says_resume() {
+        let m = MenuState { reachable: reachable(&["Desk PC"]), sync_on: true, paused: true, ..Default::default() };
+        assert!(texts(&menu_lines("Ithmo", &m)).contains(&"Resume clipboard sync".to_owned()));
+    }
+
+    #[test]
+    fn nobody_nearby_says_so_greyed_and_hides_the_clipboard() {
+        let m = MenuState { sync_on: true, ..Default::default() };
+        // Sync still on for a computer that's away: Pause stays; nothing to send to
+        assert_eq!(
+            texts(&menu_lines("Ithmo", &m)),
+            [
+                "(No computers nearby)",
+                "Open Ithmo",
+                "—",
+                "Pause clipboard sync ▸ For 1 hour / Until Ithmo restarts",
+                "—",
+                "Quit Ithmo"
+            ]
+        );
+        assert_eq!(
+            texts(&menu_lines("Ithmo", &MenuState::default())),
+            ["(No computers nearby)", "Open Ithmo", "—", "Quit Ithmo"]
+        );
+    }
+
+    #[test]
+    fn each_computer_has_its_own_send_clipboard_item() {
+        let m = MenuState { reachable: reachable(&["Desk PC", "Studio"]), ..Default::default() };
+        let Some(Line::Sub { items, .. }) = menu_lines("Ithmo", &m).into_iter().find(|l| matches!(l, Line::Sub { .. }))
+        else {
+            panic!("a submenu")
+        };
+        assert_eq!(items.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["send_clip_to:0", "send_clip_to:1"]);
+    }
 }

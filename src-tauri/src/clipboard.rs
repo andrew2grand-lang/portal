@@ -72,7 +72,7 @@ pub fn register(app: &AppHandle, wanted: &str) -> Result<(), String> {
     let result = gs.on_shortcut(shortcut, |app, _shortcut, event| {
         if event.state == ShortcutState::Pressed {
             let app = app.clone();
-            tauri::async_runtime::spawn(async move { send(&app).await });
+            tauri::async_runtime::spawn(async move { send(&app, None).await });
         }
     });
     match result {
@@ -108,11 +108,11 @@ pub async fn change(app: &AppHandle, wanted: String) -> Result<ShortcutView, Str
 /// isn't in front (it shows nothing for this). Files copied in Finder or
 /// Explorer go as a transfer straight away: pressing the shortcut was the
 /// one step (Mission 04 §4.2).
-pub async fn send(app: &AppHandle) {
+pub async fn send(app: &AppHandle, to: Option<Vec<portal_core::model::DeviceId>>) {
     let Some(bridge) = app.try_state::<crate::bridge::Bridge>() else { return };
-    // The remembered choice (Settings → Clipboard says so)
-    let said = match bridge.core.send_clipboard(None).await {
-        Ok(sent) if !sent.files.is_empty() => send_files(&bridge.core, sent.files).await,
+    // To these computers (the menu's Send clipboard to), else the remembered choice
+    let said = match bridge.core.send_clipboard(to.clone()).await {
+        Ok(sent) if !sent.files.is_empty() => send_files(&bridge.core, sent.files, to.as_deref()).await,
         Ok(sent) => sent.said,
         Err(s) => s,
     };
@@ -124,10 +124,15 @@ pub async fn send(app: &AppHandle) {
     });
 }
 
-/// Files from the clipboard to the remembered, connected devices; what to say.
-async fn send_files(core: &portal_core::Core, files: Vec<std::path::PathBuf>) -> String {
+/// Files from the clipboard to these (else the remembered), connected devices; what to say.
+async fn send_files(
+    core: &portal_core::Core,
+    files: Vec<std::path::PathBuf>,
+    to: Option<&[portal_core::model::DeviceId]>,
+) -> String {
     let Ok(s) = core.snapshot().await else { return "Ithmo isn’t ready yet.".into() };
-    let online: Vec<_> = s.peers.iter().filter(|p| p.paired && p.online && s.me.send_to.contains(&p.id)).collect();
+    let wanted = |id: &portal_core::model::DeviceId| to.map_or_else(|| s.me.send_to.contains(id), |to| to.contains(id));
+    let online: Vec<_> = s.peers.iter().filter(|p| p.paired && p.online && wanted(&p.id)).collect();
     if online.is_empty() {
         return "Nothing ticked is connected right now.".into();
     }

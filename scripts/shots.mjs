@@ -55,6 +55,10 @@ const cases = [
   // Mission 09 §2: the welcome's Change sheet
   ['first-run-change', 'first-run', press('Change')],
   // Mission 09 §3: the tour's four steps over the real app (refs 04–08)
+  // Mission 09 §4: everyone asleep or off, empty and with a file waiting
+  ['waiting-one', 'offline'],
+  ['waiting-two', 'offline&devices=2&away=1'],
+  ['waiting-ready', 'offline&devices=2&away=1', steps(press('Add files'), async (p) => p.waitForTimeout(1500))],
   ['tour-1-pair', 'first-run&tour=1'],
   ['tour-1-sheet', 'nearby&first=1&tour=1&aside=1'],
   ['tour-2-send', 'online&first=1&tour=2'],
@@ -141,8 +145,8 @@ const cases = [
     await p.locator('[aria-label="Shelf"] li').first().click({ button: 'right' })
     await p.waitForTimeout(300)
   })],
-  // The owner: the row's × asks first
-  ['shelf-remove-ask', 'online&devices=2&shelf=1&theirs=1', steps(press('Shelf'), async (p) => {
+  // Mission 09 §9.1: the row's × removes at once, "Removed · Undo"
+  ['shelf-removed-undo', 'online&devices=2&shelf=1&theirs=1', steps(press('Shelf'), async (p) => {
     await p.getByRole('button', { name: /^Remove this/ }).first().click()
     await p.waitForTimeout(300)
   })],
