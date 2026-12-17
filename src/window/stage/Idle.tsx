@@ -182,7 +182,14 @@ function QueueView() {
   // With several paired, the device panel's tiles say where; the line says only what
   const picker = world.peers.filter((p) => p.paired).length > 1
   // Where is said once: in the title when it can go now (review 08 round 2)
-  const summary = pairedAny && !picker && !to.length ? summary0 : counting ? 'Counting what’s in it' : sized
+  // Everyone asleep (Mission 09 §4): why Send is greyed, at every size
+  const summary = allAsleep(world)
+    ? `${sized} · waiting for a computer`
+    : pairedAny && !picker && !to.length
+      ? summary0
+      : counting
+        ? 'Counting what’s in it'
+        : sized
   const live = world.sessions.filter((x) => x.phase === 'transfer' || x.phase === 'paused' || x.phase === 'offer').length
   const paired = world.peers.filter((p) => p.paired)
   const asleepNow = allAsleep(world)

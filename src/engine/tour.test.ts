@@ -47,7 +47,8 @@ describe('the tour moves on by itself', () => {
 describe('what the cards say', () => {
   const w = world({ paired: true })
   it('says each step in a short title and one or two lines', () => {
-    expect(tourCard(1, w, 'mac')).toEqual({ title: 'Pair your other computer', text: 'Open Ithmo on it too, then tap here.' })
+    // "click", not the board's "tap": three fresh-eyes reviewers stumbled on it (a desktop)
+    expect(tourCard(1, w, 'mac')).toEqual({ title: 'Pair your other computer', text: 'Open Ithmo on it too, then click here.' })
     expect(tourCard(2, w, 'mac').title).toBe('Send your first file')
     expect(tourCard(2, w, 'mac').text).toBe('Drag files onto this space, or click it to choose them. You’ll see them travel across to Desk PC.')
     expect(tourCard(3, w, 'mac')).toEqual({

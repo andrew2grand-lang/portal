@@ -670,7 +670,7 @@
 
   --tour-scrim: rgb(4 5 10 / 0.62);
   --tour-card-bg: #262933;
-  --tour-card-shadow: 0 0 0 1px rgb(255 255 255 / 0.09), 0 18px 40px -12px rgb(0 0 0 / 0.7);
+  --tour-card-shadow: 0 0 0 1px rgb(255 255 255 / 0.13), 0 18px 40px -12px rgb(0 0 0 / 0.7);
   --tour-pill-bg: rgb(124 110 255 / 0.2);
   --tour-pill-text: #c9c2ff;
   --tour-dot: rgb(255 255 255 / 0.18);
@@ -802,10 +802,10 @@
 
   /* On/off: on is a light track with a dark knob */
   --toggle-on: #e9ecf2;
-  --toggle-off: rgb(0 0 0 / 0.35);
+  --toggle-off: rgb(255 255 255 / 0.1);
   --toggle-track-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
-  --toggle-track-shadow-off: inset 0 1px 2px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(255 255 255 / 0.05);
-  --toggle-thumb: linear-gradient(180deg, #4b505d, #3a3e4b);
+  --toggle-track-shadow-off: inset 0 1px 2px rgb(0 0 0 / 0.45), inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  --toggle-thumb: linear-gradient(180deg, #5c6270, #4a4f5c);
   --toggle-thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
 
   /* ---- Log -------------------------------------------------------------- */

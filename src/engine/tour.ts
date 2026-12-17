@@ -32,7 +32,7 @@ export function tourCard(step: TourState['step'], w: World, side: Side): { title
   const other = w.focus?.name ?? 'your other computer'
   switch (step) {
     case 1:
-      return { title: 'Pair your other computer', text: `Open ${APP_NAME} on it too, then tap here.` }
+      return { title: 'Pair your other computer', text: `Open ${APP_NAME} on it too, then click here.` }
     case 2:
       return {
         title: 'Send your first file',

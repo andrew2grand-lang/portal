@@ -3326,3 +3326,11 @@
 .drop[hidden] {
   display: none;
 }
+
+/* No computers found in a short window (fresh-eyes review): the 15-seconds
+   line goes, so the download link stays in view */
+@media (max-height: 659.98px) {
+  .pane[data-align='center'] .paneBody:has(.checks) .head .sub {
+    display: none;
+  }
+}
