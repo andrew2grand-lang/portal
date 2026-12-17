@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
+import { Key } from '../../components/Key/Key'
 import { TextField } from '../../components/TextField/TextField'
 import { usePortal } from '../../engine/context'
 import { APP_NAME } from '../../platform'
@@ -77,7 +78,7 @@ function topics(side: 'mac' | 'win'): Topic[] {
       paras: [
         `Settings → General shows the version, Check for updates and Get test builds. When an update is ready the gear shows a dot; press Restart ${APP_NAME} to update there.`,
         'Install updates automatically is in Settings → Advanced. Only updates signed by Ithmo are installed.',
-        `Two computers on versions that can’t talk to each other both say which one to update: the older one says “Update this computer” and has Check for updates; the newer one says the other “needs updating”.`,
+        `Two computers on versions that can’t talk to each other both say which one to update: the older one says “Update this computer” and has Check for updates; the newer one says the other “needs an update”.`,
       ],
     },
     {
@@ -125,6 +126,14 @@ export function HelpView() {
           </section>
         ))}
       </div>
+      {/* Mission 09 (our addition): the welcome and the four steps, again */}
+      {!words.length && (
+        <div className={s.helpFoot}>
+          <Key size="sm" onClick={() => dispatch({ type: 'showTourAgain' })}>
+            Show the tour again
+          </Key>
+        </div>
+      )}
     </Pane>
   )
 }

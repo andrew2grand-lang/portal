@@ -27,7 +27,12 @@ fn samples() -> Vec<Msg> {
         Msg::Pong,
         Msg::Bye,
         Msg::Superseded,
-        Msg::Status { role: Role::Send, name: "Studio".into(), accepts: Some(Incoming::Never) },
+        Msg::Status {
+            role: Role::Send,
+            name: "Studio".into(),
+            accepts: Some(Incoming::Never),
+            kind: Some(portal_core::model::DeviceKind::Desktop),
+        },
         Msg::Welcome { paired: false },
         Msg::PairAsk,
         Msg::PairReady,
@@ -168,9 +173,13 @@ fn files_from_settings_travel_in_fields_mission_01_builds_understand() {
     let msg: Msg = serde_json::from_str(old_status).expect("an old Status still reads");
     assert!(matches!(msg, Msg::Status { accepts: None, .. }), "{msg:?}");
 
-    let new =
-        serde_json::to_value(Msg::Status { role: Role::Send, name: "Desk PC".into(), accepts: Some(Incoming::Never) })
-            .unwrap();
+    let new = serde_json::to_value(Msg::Status {
+        role: Role::Send,
+        name: "Desk PC".into(),
+        accepts: Some(Incoming::Never),
+        kind: None,
+    })
+    .unwrap();
     assert_eq!(new["role"], "send", "old builds read Never as a computer set to Send and block before offering");
     let decline = serde_json::to_value(Msg::Decline { tid: 1, reason: DeclineReason::NotAccepting }).unwrap();
     assert_eq!(decline["reason"]["why"], "role_send", "old builds show their own blocked screen");

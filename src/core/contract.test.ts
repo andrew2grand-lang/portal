@@ -29,6 +29,8 @@ const TID = '0000000000a1b2c3'
 /** One partial patch per field, as Settings, the tray and the menus send them */
 const oneField: { [K in keyof Required<SettingsPatch>]: SettingsPatch[K][] } = {
   deviceName: ['Desk PC'],
+  deviceKind: ['auto', 'laptop', 'desktop'],
+  firstRun: ['welcome', 'done'],
   receiveDir: ['/Users/sam/Downloads'],
   skipJunk: [true, false],
   autoUpdate: [true, false],

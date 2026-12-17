@@ -454,6 +454,21 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             .then((v) => patchUi({ openAtLogin: v }))
             .catch(report)
           return
+        // Mission 09 §3: the tour lives in the window; only "seen" is stored
+        case 'startTour':
+          patchUi({ tour: { step: latest.current.peers.some((p) => p.paired) ? 2 : 1, aside: false } })
+          return
+        case 'tourTo':
+          patchUi({ tour: a.tour })
+          return
+        case 'endTour':
+          patchUi({ tour: null })
+          core.saveSettings({ firstRun: 'done' }).catch(report)
+          return
+        case 'showTourAgain':
+          patchUi({ tour: null, panel: null })
+          core.saveSettings({ firstRun: 'welcome' }).catch(report)
+          return
         case 'setAppearance':
           core.saveSettings({ appearance: a.value }).catch(report)
           return

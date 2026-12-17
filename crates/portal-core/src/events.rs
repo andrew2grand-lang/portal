@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use crate::model::{ClipTo, DeviceId, Incoming, Os};
+use crate::model::{ClipTo, DeviceId, DeviceKind, Incoming, KindChoice, KindReason, Os};
 use crate::net::discovery::Via;
 
 #[derive(Clone, Debug, Serialize)]
@@ -426,6 +426,12 @@ pub struct Me {
     /// The app's version and the OS's, for Send feedback ("Ithmo 0.4.0 ·
     /// macOS 15.1 (24B83)")
     pub app_version: String,
+    /// The welcome and the tour, until they're finished or skipped (Mission 09)
+    pub first_run: crate::model::FirstRun,
+    /// What this computer shows as on the others, and why (Mission 09 §2.3)
+    pub kind: DeviceKind,
+    pub kind_choice: KindChoice,
+    pub kind_reason: KindReason,
     pub os_version: String,
     /// Where the other computer can reach this one (shown for "Connect by IP").
     pub addresses: Vec<AddressView>,
@@ -462,12 +468,15 @@ impl LinkKind {
 /// Of two computers that can't talk to each other, the one behind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum Outdated {
-    /// This computer: "<device> has a newer Ithmo. Update this computer to connect."
+    /// This computer: "Update this computer to use Ithmo with <device>."
     #[serde(rename = "self")]
     ThisComputer,
-    /// The other one: "<device> needs updating. Open Ithmo there and update it."
+    /// The other one: "<device> needs an update to work with this one."
     #[serde(rename = "peer")]
     Peer,
+    /// Neither (the same version): "<device> isn't compatible with this version."
+    #[serde(rename = "neither")]
+    Neither,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -497,6 +506,9 @@ pub struct PeerView {
     pub outdated: Option<Outdated>,
     /// Its app version ("0.6.0-beta.3"), when it sent one.
     pub their_app: Option<String>,
+    /// Laptop or desktop, when it said (Mission 09 §2.3); None from older
+    /// versions, which keep today's icon.
+    pub kind: Option<DeviceKind>,
     /// It was paired, but it removed us: pair again to send.
     pub revoked: bool,
     /// Paired, but Disconnect was pressed here: not connecting until Connect.

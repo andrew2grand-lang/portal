@@ -18,6 +18,7 @@ fn config(name: &str, tcp_port: u16, udp_port: u16) -> DiscoveryConfig {
         os: Os::current(),
         proto: portal_core::proto::PROTOCOL_VERSION,
         app: "0.6.0-beta.3".into(),
+        kind: None,
         port: tcp_port,
         udp_port,
         mdns: false,
@@ -48,6 +49,7 @@ fn announcements_round_trip_and_garbage_is_ignored() {
         id: DeviceId::random(),
         name: "Desk PC".into(),
         os: Os::Windows,
+        kind: Some(portal_core::model::DeviceKind::Desktop),
         port: 47920,
         uport: 47920,
         reply: false,
@@ -68,7 +70,23 @@ fn an_announcement_from_an_older_version_still_reads() {
 {{"proto":6,"id":"{id}","name":"MacBook Air","os":"macos","port":47920,"uport":47920,"reply":false}}"#
     );
     let a = discovery::decode_announce(old.as_bytes()).expect("reads");
-    assert_eq!((a.proto, a.app), (6, None));
+    assert_eq!((a.proto, a.app, a.kind), (6, None, None));
+}
+
+// Mission 09 §2.3: the kind travels as an optional field, left out when unknown
+#[test]
+fn an_announcement_carries_the_kind_only_when_there_is_one() {
+    let id = DeviceId::random();
+    let with = format!(
+        r#"PORTAL1
+{{"proto":6,"app":"0.6.0-beta.3","id":"{id}","name":"Desk PC","os":"windows","kind":"desktop","port":47920,"uport":47920,"reply":false}}"#
+    );
+    let a = discovery::decode_announce(with.as_bytes()).expect("reads");
+    assert_eq!(a.kind, Some(portal_core::model::DeviceKind::Desktop));
+    let again = discovery::decode_announce(&discovery::encode_announce(&a)).expect("round trip");
+    assert_eq!(again.kind, a.kind);
+    let none = discovery::Announce { kind: None, ..a };
+    assert!(!String::from_utf8_lossy(&discovery::encode_announce(&none)).contains("kind"));
 }
 
 #[tokio::test]

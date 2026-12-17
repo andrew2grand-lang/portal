@@ -6,6 +6,7 @@
 
 pub mod clipboard;
 pub mod firewall;
+pub mod form;
 pub mod fs;
 pub mod host;
 pub mod image;

@@ -21,8 +21,10 @@ function nothingWhy(paired: Peer[]): string {
   // The owner's words, on each side: the one behind updates itself
   const newer = paired.filter((p) => p.status === 'incompatible' && p.outdated === 'self')
   if (newer.length) return versionAdvice(newer.map((p) => p.name), 'self')
-  const behind = paired.filter((p) => p.status === 'incompatible')
+  const behind = paired.filter((p) => p.status === 'incompatible' && p.outdated !== 'neither')
   if (behind.length) return versionAdvice(behind.map((p) => p.name), 'peer')
+  const neither = paired.filter((p) => p.status === 'incompatible')
+  if (neither.length) return versionAdvice(neither.map((p) => p.name), 'neither')
   const connecting = paired.filter((p) => p.status === 'connecting')
   if (connecting.length) return `Connecting to ${names(connecting.map((p) => p.name))}…`
   const away = paired.filter((p) => p.status !== 'disconnected')

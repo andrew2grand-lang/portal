@@ -64,6 +64,7 @@
   --text-state: 1.875rem; /* 30: a centred state's title, the percentage */
   --text-code: 2rem; /* 32: a pairing digit */
   --text-display: 3.25rem; /* 52 */
+  --text-welcome: 2.25rem; /* 36: the welcome's title (Mission 09) */
 
   --weight-regular: 400;
   --weight-medium: 500;
@@ -337,6 +338,26 @@
   --tour-pill-bg: #efedff;
   --tour-pill-text: #5b4bd6;
   --tour-dot: rgb(20 30 60 / 0.16);
+
+  /* ---- The welcome and the Change sheet (Mission 09 §2) ---------------- */
+  /* Blue and orange splashes only (the owner: no pink or purple) */
+  --welcome-ground:
+    radial-gradient(60% 34% at 0% 0%, rgb(94 143 255 / 0.55), transparent 70%),
+    radial-gradient(45% 30% at 100% 6%, rgb(120 170 255 / 0.3), transparent 70%),
+    radial-gradient(50% 30% at 50% 48%, rgb(94 143 255 / 0.12), transparent 72%),
+    radial-gradient(40% 30% at 92% 60%, rgb(94 143 255 / 0.16), transparent 72%),
+    radial-gradient(55% 30% at 100% 100%, rgb(255 138 76 / 0.48), transparent 70%),
+    radial-gradient(50% 26% at 0% 100%, rgb(255 176 120 / 0.3), transparent 70%),
+    linear-gradient(180deg, #f8f9fd 0%, #f1f3f8 100%);
+  --welcome-card-bg: rgb(255 255 255 / 0.78);
+  --welcome-card-ring: 0 0 0 1px rgb(20 30 60 / 0.07), 0 6px 18px -10px rgb(20 30 60 / 0.25);
+  --sheet-scrim: rgb(12 14 22 / 0.45);
+  --sheet-bg: #ffffff;
+  --sheet-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 30px 60px -20px rgb(10 14 30 / 0.5);
+  --choice-bg: #f4f5f8;
+  --choice-ring: inset 0 0 0 1px rgb(20 30 60 / 0.08);
+  --choice-on-bg: #ffffff;
+  --choice-on-ring: inset 0 0 0 2px var(--ink-800);
 
   /* ---- The transfer ring ------------------------------------------------- */
   --ring-track: rgb(20 30 60 / 0.07);
@@ -635,6 +656,23 @@
   --tour-pill-bg: rgb(124 110 255 / 0.2);
   --tour-pill-text: #c9c2ff;
   --tour-dot: rgb(255 255 255 / 0.18);
+
+  /* The 7 Dec ground with the same splashes toned down */
+  --welcome-ground:
+    radial-gradient(60% 34% at 0% 0%, rgb(94 143 255 / 0.3), transparent 70%),
+    radial-gradient(45% 30% at 100% 6%, rgb(120 170 255 / 0.12), transparent 70%),
+    radial-gradient(55% 30% at 100% 100%, rgb(255 138 76 / 0.22), transparent 70%),
+    radial-gradient(50% 26% at 0% 100%, rgb(255 176 120 / 0.1), transparent 70%),
+    linear-gradient(160deg, #15171e 0%, #101217 100%);
+  --welcome-card-bg: rgb(255 255 255 / 0.04);
+  --welcome-card-ring: 0 0 0 1px rgb(255 255 255 / 0.08);
+  --sheet-scrim: rgb(4 5 10 / 0.6);
+  --sheet-bg: #22252e;
+  --sheet-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 30px 60px -20px rgb(0 0 0 / 0.8);
+  --choice-bg: rgb(255 255 255 / 0.04);
+  --choice-ring: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  --choice-on-bg: #2a2d38;
+  --choice-on-ring: inset 0 0 0 2px #eceef3;
 
   --ring-track: rgb(255 255 255 / 0.07);
   --ring-inner-glow: radial-gradient(circle, rgb(124 110 255 / 0.16), rgb(255 138 76 / 0.07) 55%, transparent 72%);

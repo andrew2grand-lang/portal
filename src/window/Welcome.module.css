@@ -1,0 +1,217 @@
+/* The welcome and the Change sheet (Mission 09 §2.1, §2.2; refs 01–03) */
+.welcome {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 var(--window-pad) var(--space-6);
+  overflow: hidden;
+}
+
+.hero {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 0;
+  text-align: center;
+}
+.title {
+  margin: var(--space-4) 0 0;
+  color: var(--text-1);
+  font-size: var(--text-welcome);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+}
+.line {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-lg);
+}
+
+.bottom {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: stretch;
+}
+
+/* "Others will see this Mac as <name> · Laptop", with Change */
+.shownAs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+  border-radius: var(--radius-setcard);
+  background: var(--welcome-card-bg);
+  box-shadow: var(--welcome-card-ring);
+}
+.shownTile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tile-row);
+  height: var(--tile-row);
+  border-radius: var(--radius-devtile);
+  background: var(--surface-icon-raised);
+  box-shadow: var(--icon-raised-ring);
+  color: var(--text-1);
+  font-size: 20px;
+}
+.shownText {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.shownLead {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.shownName {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-md);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.shownName b {
+  color: var(--text-1);
+  font-weight: var(--weight-semibold);
+}
+.change,
+.skip {
+  padding: 4px 2px;
+  border: 0;
+  border-radius: var(--radius-focus);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.change {
+  flex: none;
+  color: var(--text-link);
+  font-weight: var(--weight-semibold);
+}
+.skip {
+  justify-self: center;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.change:hover,
+.skip:hover {
+  color: var(--text-1);
+}
+.change:focus-visible,
+.skip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.start {
+  width: 100%;
+}
+
+/* ---- The Change sheet --------------------------------------------------- */
+.scrim {
+  /* The whole window, title bar too (ref 03) */
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: var(--window-pad);
+  background: var(--sheet-scrim);
+}
+.sheet {
+  display: grid;
+  gap: var(--space-2);
+  width: min(100%, 460px);
+  max-height: 100%;
+  padding: var(--space-6) var(--space-5) var(--space-5);
+  border-radius: var(--radius-stage);
+  background: var(--sheet-bg);
+  box-shadow: var(--sheet-shadow);
+  overflow: auto;
+}
+.sheetTitle {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-heading);
+}
+.sheetSub {
+  margin: 0 0 var(--space-2);
+  color: var(--text-2);
+  font-size: var(--text-base);
+}
+.label {
+  margin-top: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+.field {
+  height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-field);
+  background: var(--well-bg);
+  box-shadow: var(--sunken-shadow);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-md);
+}
+.field:focus {
+  outline: none;
+  box-shadow: var(--sunken-shadow), var(--focus-inset);
+}
+.choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+.choice {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: var(--space-3) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pick);
+  background: var(--choice-bg);
+  box-shadow: var(--choice-ring);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.choice[data-on] {
+  background: var(--choice-on-bg);
+  box-shadow: var(--choice-on-ring);
+  color: var(--text-1);
+}
+.choice:focus-visible {
+  outline: none;
+  box-shadow: var(--choice-ring), var(--focus-ring);
+}
+.choice[data-on]:focus-visible {
+  box-shadow: var(--choice-on-ring), var(--focus-ring);
+}
+.reason {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.sheetKeys {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}

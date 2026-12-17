@@ -51,6 +51,10 @@ pub struct SettingsPatch {
     pub edge_light: Option<bool>,
     /// The one-time note about received files was read.
     pub clear_receive_note: bool,
+    /// "Show it as" (Mission 09 §2.3)
+    pub device_kind: Option<crate::model::KindChoice>,
+    /// The welcome and the tour: done, or again (Mission 09)
+    pub first_run: Option<crate::model::FirstRun>,
 }
 
 impl Node {
@@ -266,6 +270,7 @@ impl Node {
             role: if accepts == Incoming::Never { Role::Send } else { Role::Both },
             name: self.store.settings().device_name.clone(),
             accepts: Some(accepts),
+            kind: Some(self.form().kind),
         });
     }
 
@@ -320,6 +325,12 @@ impl Node {
             if let Some(e) = patch.edge_light {
                 s.edge_light = e;
             }
+            if let Some(k) = patch.device_kind {
+                s.device_kind = k;
+            }
+            if let Some(f) = patch.first_run {
+                s.first_run = f;
+            }
             if patch.clear_receive_note {
                 s.receive_note = None;
             }
@@ -338,6 +349,17 @@ impl Node {
             }
             Some(false) => self.clip_sync_off_all(),
             None => {}
+        }
+        // Laptop or desktop: the other computers hear it now (Mission 09 §2.3)
+        if patch.device_kind.is_some() {
+            let kind = self.form().kind;
+            if let Some(d) = &self.discovery {
+                d.set_kind(Some(kind));
+            }
+            for link in self.links.values() {
+                self.send_status(link);
+            }
+            self.dirty = true;
         }
         if let Some(name) = new_name {
             self.hello.write().unwrap_or_else(|e| e.into_inner()).name = name.clone();

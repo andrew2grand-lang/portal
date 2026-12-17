@@ -516,6 +516,8 @@ impl Node {
             incoming: crate::model::Incoming::Ask,
             paired_at: now / 1000,
             renamed: before.as_ref().is_some_and(|p| p.renamed),
+            // What it said it is so far; its Status after pairing confirms it
+            kind: self.peers.get(&info.hello.id).and_then(|p| p.kind).or(before.as_ref().and_then(|p| p.kind)),
             disconnected: false,
             clip_sync: false,
             clip_sync_at: 0,

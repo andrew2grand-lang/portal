@@ -52,6 +52,8 @@ const cases = [
   ),
   ['home-two', 'online&devices=2'],
   ['home-six', 'online&devices=6'],
+  // Mission 09 §2: the welcome's Change sheet
+  ['first-run-change', 'first-run', press('Change')],
   // The owner's Send review: the device panel's tiles choose where files go
   ['send-one-chosen', 'online&devices=2', async (p) => {
     await p.getByRole('checkbox').nth(1).click()

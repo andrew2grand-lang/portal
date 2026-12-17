@@ -130,10 +130,24 @@ try {
 
   // ---- Settings ------------------------------------------------------------
   await check('Settings opens', () => click(button('Settings')).then(() => find(`//h2[normalize-space(.)="Settings"]`)))
-  await check('Name', async () => {
+  // Mission 09 §2.4: the name and the kind in the "How others see" sheet
+  await check('Name (Shows as → Change)', async () => {
     await openSettings('General')
+    await click(button('Change'))
     await typeInto(field('Name'), 'E2E Computer\uE007')
     await until('the core has the new name', async () => (await me()).name === 'E2E Computer')
+  })
+  await check('Show it as Desktop, then Laptop (Shows as → Change)', async () => {
+    await openSettings('General')
+    for (const [pick, kind] of [
+      ['Desktop', 'desktop'],
+      ['Laptop', 'laptop'],
+    ]) {
+      await click(button('Change'))
+      await click(`//button[@role="radio"][normalize-space(.)="${pick}"]`)
+      await click(`//*[@role="dialog"]//button[normalize-space(.)="Done"]`)
+      await until(`the core shows it as a ${kind}`, async () => (await me()).kindChoice === kind && (await me()).kind === kind)
+    }
   })
   for (const [label, mode] of [
     ['Ithmo folder', 'app_folder'],

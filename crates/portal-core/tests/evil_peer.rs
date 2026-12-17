@@ -32,6 +32,7 @@ async fn attack(path: Vec<String>) -> (tempfile::TempDir, Option<Msg>) {
             incoming: portal_core::model::Incoming::Always,
             paired_at: 0,
             renamed: false,
+            kind: None,
             disconnected: false,
             clip_sync: false,
             clip_sync_at: 0,

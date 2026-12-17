@@ -138,6 +138,46 @@
   "cmd": "portal_save_settings",
   "args": {
    "patch": {
+    "deviceKind": "auto"
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "deviceKind": "laptop"
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "deviceKind": "desktop"
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "firstRun": "welcome"
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "firstRun": "done"
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
     "receiveDir": "/Users/sam/Downloads"
    }
   }

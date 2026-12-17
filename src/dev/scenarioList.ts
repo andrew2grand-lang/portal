@@ -1,6 +1,8 @@
 /* Every state of the real window the mock core can show (src/dev/mockCore.ts).
    Shared by the scenario index (/), the screenshots and the overlap test. */
 export const scenarioList = [
+  /** Mission 09: the welcome on a new install (any scenario: &first=1) */
+  'first-run',
   'searching',
   'searching-long',
   'nearby',

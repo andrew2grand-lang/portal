@@ -9,6 +9,7 @@ import { unknownPeer, usePortal } from '../../engine/context'
 import type { Action, Peer } from '../../engine/types'
 import { restartLabel } from '../../engine/updates'
 import { nearbyRows } from '../../engine/views'
+import { kindWords } from '../deviceWords'
 import { DeviceIcon } from '../PortalWindow'
 import { OwnerAsk } from './Owner'
 import s from './Stage.module.css'
@@ -173,10 +174,11 @@ function NearbyList() {
             <div className={s.rowText}>
               <p className={s.rowTitle}>{p.name}</p>
               <p className={s.rowMeta}>
-                {p.os}
-                {/* Two computers can share a name: the address tells them apart */}
-                {p.addr ? ` · ${p.addr.replace(/:\d+$/, '')}` : ''}
-                {p.status === 'revoked' ? ' · removed this computer' : p.status === 'incompatible' ? ' · runs another version' : ignored ? ' · you ignored its request' : ''}
+                {/* "Mac laptop · nearby" (Mission 09 §2.3, ref 05) */}
+                {kindWords(p)}
+                {p.status === 'revoked' ? ' · removed this computer' : p.status === 'incompatible' ? ' · runs another version' : ignored ? ' · you ignored its request' : ' · nearby'}
+                {/* Two computers can share a name: then the address tells them apart */}
+                {p.addr && rows.filter((r) => r.peer.name === p.name).length > 1 ? ` · ${p.addr.replace(/:\d+$/, '')}` : ''}
               </p>
             </div>
             <div className={s.rowKeys}>
@@ -522,9 +524,16 @@ export function IncompatibleView() {
       <StateTile>
         <ArrowsClockwiseIcon weight="light" />
       </StateTile>
+      {/* Mission 09 §9.2: from the app versions; on the same version, neither */}
       <Head
-        title={here ? `${peer.name} has a newer ${APP_NAME}` : `${peer.name} needs updating`}
-        sub={here ? 'Update this computer to connect.' : `Open ${APP_NAME} there and update it.`}
+        title={here ? 'Update this computer' : peer.outdated === 'neither' ? `${peer.name} isn’t compatible` : `${peer.name} needs an update`}
+        sub={
+          here
+            ? `To use ${APP_NAME} with ${peer.name}.`
+            : peer.outdated === 'neither'
+              ? 'It can’t connect to this version. Details has more.'
+              : 'To work with this one.'
+        }
       />
       <Actions>
         {here && world.update && (world.update.state === 'ready' || world.update.state === 'available') ? (

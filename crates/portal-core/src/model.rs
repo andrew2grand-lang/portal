@@ -128,6 +128,115 @@ pub enum Appearance {
     Dark,
 }
 
+/// What sort of computer this is (Mission 09 §2.3), shown as its icon on the
+/// other computers. Phones and tablets come with the mobile apps; a kind this
+/// version doesn't know (a later one) reads as Unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceKind {
+    Laptop,
+    Desktop,
+    Phone,
+    Tablet,
+    #[serde(other)]
+    Unknown,
+}
+
+/// The welcome and the tour (Mission 09 §2.1, §3): shown once, on a new
+/// install, until they're finished or skipped
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FirstRun {
+    #[default]
+    Welcome,
+    Done,
+}
+
+/// Settings → "Show it as": Ithmo's own choice, or the person's
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KindChoice {
+    #[default]
+    Auto,
+    Laptop,
+    Desktop,
+}
+
+/// Why this computer shows as what it does (the Change sheet's reason line)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KindReason {
+    /// A Mac (or a PC without a chassis type) with a built-in battery
+    Battery,
+    NoBattery,
+    /// Windows says what its case is
+    ChassisLaptop,
+    ChassisDesktop,
+    /// The system couldn't tell: a Mac is taken for a laptop, a PC for a desktop
+    Guessed,
+    /// The person picked it
+    Picked,
+}
+
+/// A computer's kind and why
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormFactor {
+    pub kind: DeviceKind,
+    pub reason: KindReason,
+}
+
+impl FormFactor {
+    /// What this computer shows as: the person's pick, else what was found,
+    /// else a guess from the system (Mac → laptop, others → desktop).
+    pub fn resolve(choice: KindChoice, detected: Option<FormFactor>, os: Os) -> FormFactor {
+        match choice {
+            KindChoice::Laptop => FormFactor { kind: DeviceKind::Laptop, reason: KindReason::Picked },
+            KindChoice::Desktop => FormFactor { kind: DeviceKind::Desktop, reason: KindReason::Picked },
+            KindChoice::Auto => detected.unwrap_or(FormFactor {
+                kind: if os == Os::Macos { DeviceKind::Laptop } else { DeviceKind::Desktop },
+                reason: KindReason::Guessed,
+            }),
+        }
+    }
+
+    /// Asks this computer (the app calls it once at startup; tests never do).
+    pub fn detect() -> Option<FormFactor> {
+        use portal_sys::form::{Evidence, Form};
+        let (form, evidence) = portal_sys::form::form_factor()?;
+        Some(FormFactor {
+            kind: match form {
+                Form::Laptop => DeviceKind::Laptop,
+                Form::Desktop => DeviceKind::Desktop,
+            },
+            reason: match evidence {
+                Evidence::Battery => KindReason::Battery,
+                Evidence::NoBattery => KindReason::NoBattery,
+                Evidence::ChassisLaptop => KindReason::ChassisLaptop,
+                Evidence::ChassisDesktop => KindReason::ChassisDesktop,
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::*;
+
+    #[test]
+    fn a_pick_wins_then_what_was_found_then_a_guess_by_system() {
+        let found = Some(FormFactor { kind: DeviceKind::Desktop, reason: KindReason::NoBattery });
+        assert_eq!(FormFactor::resolve(KindChoice::Laptop, found, Os::Macos).reason, KindReason::Picked);
+        assert_eq!(FormFactor::resolve(KindChoice::Laptop, found, Os::Macos).kind, DeviceKind::Laptop);
+        assert_eq!(Some(FormFactor::resolve(KindChoice::Auto, found, Os::Macos)), found);
+        assert_eq!(
+            FormFactor::resolve(KindChoice::Auto, None, Os::Macos),
+            FormFactor { kind: DeviceKind::Laptop, reason: KindReason::Guessed }
+        );
+        assert_eq!(FormFactor::resolve(KindChoice::Auto, None, Os::Windows).kind, DeviceKind::Desktop);
+        assert_eq!(FormFactor::resolve(KindChoice::Auto, None, Os::Linux).kind, DeviceKind::Desktop);
+    }
+}
+
 /// Where clipboard items a paired device sends end up here (Mission 04 §4.1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

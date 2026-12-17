@@ -11,6 +11,7 @@ import { acceleratorFrom, shortcutLabel } from '../../engine/shortcut'
 import { restartLabel, updateLine } from '../../engine/updates'
 import { APP_NAME } from '../../platform'
 import { useSide } from '../WindowContext'
+import { KindSheet } from '../KindSheet'
 import { DeviceIcon } from '../PortalWindow'
 import { presenceOf, statusWord } from '../deviceWords'
 import s from './Stage.module.css'
@@ -120,7 +121,7 @@ function General() {
   return (
     <>
       <SetCard label="This computer">
-        <NameRow key={st.deviceName} saved={st.deviceName} />
+        <ShowsAsRow />
         {/* Mission 09 §8.1: System follows the computer, default System */}
         <div className={s.setRow}>
           <span className={s.setLabel}>Appearance</span>
@@ -191,43 +192,25 @@ function ClearHistory({ count }: { count: number }) {
 }
 
 /** Name ........ Office PC: edited in place */
-function NameRow({ saved }: { saved: string }) {
-  const { dispatch } = usePortal()
-  const [name, setName] = useState(saved)
-  const save = () => {
-    const next = name.trim()
-    if (!next) setName(saved)
-    else if (next !== saved) dispatch({ type: 'saveSettings', patch: { deviceName: next } })
-  }
+/** "Shows as <name> · Laptop" with Change (Mission 09 §2.4): the name and the
+    kind, in the same sheet as the welcome's */
+function ShowsAsRow() {
+  const { world } = usePortal()
+  const side = useSide()
+  const [open, setOpen] = useState(false)
+  const form = world.settings.shownAs.form ?? (side === 'mac' ? 'laptop' : 'desktop')
   return (
     <div className={s.setRow}>
-      <label className={s.setLabel} htmlFor="device-name">
-        Name
-      </label>
-      <input
-        id="device-name"
-        className={s.inlineField}
-        value={name}
-        maxLength={63}
-        spellCheck={false}
-        autoComplete="off"
-        title={`Every computer nearby running ${APP_NAME} sees it.`}
-        onChange={(e) => setName(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            save()
-            e.currentTarget.blur()
-          }
-          if (e.key === 'Escape') {
-            e.preventDefault()
-            e.stopPropagation()
-            setName(saved)
-            e.currentTarget.blur()
-          }
-        }}
-      />
+      <span className={s.setText}>
+        <span className={s.setLabel}>Shows as</span>
+        <span className={s.setSub}>
+          {world.settings.deviceName} · {form === 'laptop' ? 'Laptop' : 'Desktop'}
+        </span>
+      </span>
+      <Key size="sm" onClick={() => setOpen(true)}>
+        Change
+      </Key>
+      {open && <KindSheet onClose={() => setOpen(false)} />}
     </div>
   )
 }

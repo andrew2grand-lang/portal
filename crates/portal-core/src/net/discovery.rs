@@ -29,7 +29,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::{Mutex, mpsc};
 
 use crate::consts::{HOST_PREFIX, SERVICE_TYPE};
-use crate::model::{DeviceId, Os};
+use crate::model::{DeviceId, DeviceKind, Os};
 use crate::net::iface::{self, Iface, IfaceKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -55,6 +55,8 @@ pub struct Sighting {
     /// Its app version ("0.6.0-beta.3"), from 0.6.0-beta.3 on: tells which
     /// side is newer when the protocols differ.
     pub app: Option<String>,
+    /// Laptop or desktop, when it says (Mission 09 §2.3)
+    pub kind: Option<DeviceKind>,
     /// TCP address to dial (IPv6 link-local carries our interface index).
     pub addr: SocketAddr,
     pub via: Via,
@@ -70,6 +72,8 @@ pub struct DiscoveryConfig {
     /// The protocol and app version announced (PROTOCOL_VERSION and the app's own).
     pub proto: u32,
     pub app: String,
+    /// Laptop or desktop (Mission 09 §2.3)
+    pub kind: Option<DeviceKind>,
     /// TCP port we listen on (advertised).
     pub port: u16,
     /// UDP port for announces.
@@ -94,6 +98,10 @@ pub struct Announce {
     pub id: DeviceId,
     pub name: String,
     pub os: Os,
+    /// Laptop or desktop, from 0.6.0-beta.3 on (Mission 09 §2.3; older
+    /// versions don't send it, and ignore it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<DeviceKind>,
     /// TCP port to dial.
     pub port: u16,
     /// UDP port to reply to.
@@ -116,6 +124,7 @@ pub fn decode_announce(bytes: &[u8]) -> Option<Announce> {
 
 enum Cmd {
     Rename(String),
+    SetKind(Option<DeviceKind>),
     AnnounceNow,
     Sweep,
 }
@@ -131,6 +140,11 @@ impl Discovery {
     /// Updates the advertised device name.
     pub fn rename(&self, name: &str) {
         let _ = self.cmd.try_send(Cmd::Rename(name.to_owned()));
+    }
+
+    /// Updates the advertised kind (laptop or desktop).
+    pub fn set_kind(&self, kind: Option<DeviceKind>) {
+        let _ = self.cmd.try_send(Cmd::SetKind(kind));
     }
 
     /// Announces again now and for the next few seconds (network changed,
@@ -233,6 +247,13 @@ fn service_info(cfg: &DiscoveryConfig, service_type: &str) -> Result<ServiceInfo
         ("os", os),
         ("proto", cfg.proto.to_string()),
         ("app", cfg.app.chars().take(40).collect()),
+        (
+            "kind",
+            cfg.kind
+                .and_then(|k| serde_json::to_value(k).ok())
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default(),
+        ),
         ("port", cfg.port.to_string()),
     ];
     Ok(ServiceInfo::new(service_type, cfg.id.as_str(), &host, "", cfg.port, &props[..])?.enable_addr_auto())
@@ -278,6 +299,8 @@ fn mdns_sightings(service: &mdns_sd::ResolvedService, cfg: &DiscoveryConfig) -> 
     let os = txt("os").map(|o| Os::parse(&o)).unwrap_or(Os::Other);
     let proto = txt("proto").and_then(|p| p.parse().ok()).unwrap_or(0);
     let app = txt("app").filter(|a| !a.is_empty());
+    let kind =
+        txt("kind").filter(|k| !k.is_empty()).and_then(|k| serde_json::from_value(serde_json::Value::String(k)).ok());
     let port = service.get_port();
     if id == cfg.id && !is_twin(cfg, &id, port, proto) {
         return vec![];
@@ -304,6 +327,7 @@ fn mdns_sightings(service: &mdns_sd::ResolvedService, cfg: &DiscoveryConfig) -> 
                 os,
                 proto,
                 app: app.clone(),
+                kind,
                 addr,
                 via: Via::Mdns,
                 if_index,
@@ -328,9 +352,13 @@ fn rename_mdns(daemon: &ServiceDaemon, cfg: &DiscoveryConfig) {
 
 async fn mdns_only_loop(state: Arc<Mutex<DiscoveryConfig>>, mut cmd: mpsc::Receiver<Cmd>, mdns: Option<ServiceDaemon>) {
     while let Some(c) = cmd.recv().await {
-        if let (Cmd::Rename(name), Some(d)) = (c, &mdns) {
-            let mut cfg = state.lock().await;
-            cfg.name = name;
+        let mut cfg = state.lock().await;
+        match c {
+            Cmd::Rename(name) => cfg.name = name,
+            Cmd::SetKind(kind) => cfg.kind = kind,
+            _ => continue,
+        }
+        if let Some(d) = &mdns {
             rename_mdns(d, &cfg);
         }
     }
@@ -379,6 +407,7 @@ fn announce(cfg: &DiscoveryConfig, reply: bool) -> Vec<u8> {
         id: cfg.id.clone(),
         name: cfg.name.chars().take(63).collect(),
         os: cfg.os,
+        kind: cfg.kind,
         port: cfg.port,
         uport: cfg.udp_port,
         reply,
@@ -459,6 +488,13 @@ async fn announce_loop(
                         rename_mdns(d, &cfg);
                     }
                 }
+                Some(Cmd::SetKind(kind)) => {
+                    let mut cfg = state.lock().await;
+                    cfg.kind = kind;
+                    if let Some(d) = &mdns {
+                        rename_mdns(d, &cfg);
+                    }
+                }
             },
         }
     }
@@ -517,6 +553,7 @@ async fn recv_loop(
             os: a.os,
             proto: a.proto,
             app: a.app,
+            kind: a.kind,
             addr,
             via: Via::Broadcast,
             if_index,
@@ -581,6 +618,7 @@ mod tests {
             os: Os::Macos,
             proto: PROTOCOL_VERSION,
             app: "0.6.0-beta.3".into(),
+            kind: None,
             port: 51000,
             udp_port: 47920,
             mdns: false,

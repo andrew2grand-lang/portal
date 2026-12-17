@@ -2,6 +2,11 @@
    only ever sends paths and choices; file bytes never pass through it. */
 import { invoke } from '@tauri-apps/api/core'
 
+/** A computer's kind (Mission 09 §2.3); phones and tablets come later */
+export type CoreKind = 'laptop' | 'desktop' | 'phone' | 'tablet' | 'unknown'
+export type CoreKindChoice = 'auto' | 'laptop' | 'desktop'
+export type CoreKindReason = 'battery' | 'no_battery' | 'chassis_laptop' | 'chassis_desktop' | 'guessed' | 'picked'
+
 /** What a computer does with files from one paired device */
 export type CoreIncoming = 'ask' | 'always' | 'never'
 export type CoreOs = 'macos' | 'windows' | 'linux' | 'other'
@@ -38,6 +43,8 @@ export interface CoreMe {
   clipboardShortcut: string | null
   /** Settings → Appearance (the tray has it too) */
   appearance: 'system' | 'light' | 'dark'
+  /** Mission 09: 'welcome' on a new install until the tour is finished or skipped */
+  firstRun?: 'welcome' | 'done'
   /** "A folder for each device" */
   folderPerDevice: boolean
   receiveMode: 'loose' | 'app_folder' | 'numbered'
@@ -52,6 +59,11 @@ export interface CoreMe {
   pairingLockedBy?: string | null
   /** When (epoch ms) */
   pairingLockedAtMs?: number | null
+  /** What this computer shows as on the others, and why (Mission 09 §2.3).
+      Older cores leave them out. */
+  kind?: CoreKind
+  kindChoice?: CoreKindChoice
+  kindReason?: CoreKindReason
   /** For Send feedback: "0.4.0", "macOS 15.1 (24B83)" */
   appVersion: string
   osVersion: string
@@ -74,9 +86,11 @@ export interface CorePeer {
   incompatible: number | null
   /** With `incompatible`: which side needs the update, decided by the core
       from the app versions (then the protocol numbers). Older cores leave it out. */
-  outdated?: 'self' | 'peer' | null
+  outdated?: 'self' | 'peer' | 'neither' | null
   /** Its app version ("0.6.0-beta.3"), when it sent one */
   theirApp?: string | null
+  /** Laptop or desktop, when it said (Mission 09 §2.3); older versions don't */
+  kind?: CoreKind | null
   revoked: boolean
   /** Paired, but Disconnect was pressed here */
   disconnected: boolean
@@ -281,6 +295,8 @@ export interface CoreCheck {
 
 export interface SettingsPatch {
   deviceName?: string
+  /** "Show it as" (Mission 09 §2.3) */
+  deviceKind?: CoreKindChoice
   receiveDir?: string
   skipJunk?: boolean
   autoUpdate?: boolean
@@ -290,6 +306,8 @@ export interface SettingsPatch {
   /** Where files and the clipboard go (remembered) */
   sendTo?: string[]
   appearance?: 'system' | 'light' | 'dark'
+  /** The welcome and the tour (Mission 09): 'done' once finished or skipped */
+  firstRun?: 'welcome' | 'done'
   folderPerDevice?: boolean
   /** Mission 05 §4: how received files are put away, and their dates */
   receiveMode?: 'loose' | 'app_folder' | 'numbered'

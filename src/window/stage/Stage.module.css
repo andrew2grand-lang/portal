@@ -3139,3 +3139,9 @@
     margin-top: 0;
   }
 }
+
+/* Help's "Show the tour again" (Mission 09) */
+.helpFoot {
+  display: flex;
+  padding-top: var(--space-2);
+}

@@ -12,6 +12,7 @@ fn peer(id: &str) -> TrustedPeer {
         incoming: Incoming::Ask,
         paired_at: 1_700_000_000,
         renamed: false,
+        kind: None,
         disconnected: false,
         clip_sync: false,
         clip_sync_at: 0,

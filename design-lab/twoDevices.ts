@@ -51,6 +51,7 @@ export function worldFor(side: Side, lab: LabSettings): World {
     pairing: null,
     settings: {
       deviceName: labDevices[side].name,
+      shownAs: { form: 'laptop', choice: 'auto', reason: 'battery' },
       receiveDir: '',
       skipJunk: true,
       folderPerDevice: false, receiveMode: 'loose', keepDates: false, bringForward: true, edgeLight: true,
@@ -76,5 +77,7 @@ export function worldFor(side: Side, lab: LabSettings): World {
     logs: lab.logs[side],
     dev: { open: false, theme: lab.theme, reducedMotion: lab.reducedMotion, projectTab: true },
     appearance: 'system',
+    firstRun: 'done',
+    tour: null,
   }
 }

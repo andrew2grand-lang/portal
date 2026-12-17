@@ -431,3 +431,22 @@ describe('Send’s Recent', () => {
     expect(buildWorld(s, [], { ...defaultUi(), recentAfter: 3000 }, 1_000_000).recent).toEqual([])
   })
 })
+
+// Mission 09 §2.3: laptop or desktop, as each computer says
+describe('a computer’s kind', () => {
+  it('is what the computer said, laptop or desktop', () => {
+    const w = world(snap([peer({ kind: 'laptop' })]))
+    expect(w.focus?.form).toBe('laptop')
+    expect(world(snap([peer({ kind: 'desktop' })])).focus?.form).toBe('desktop')
+  })
+  it('is left out for an older version or a kind this one doesn’t show (the icon is guessed as before)', () => {
+    expect(world(snap([peer({})])).focus?.form).toBeUndefined()
+    expect(world(snap([peer({ kind: null })])).focus?.form).toBeUndefined()
+    expect(world(snap([peer({ kind: 'phone' })])).focus?.form).toBeUndefined()
+  })
+  it('is this computer’s too, with how it was chosen', () => {
+    const w = world({ ...snap([]), me: { ...me, kind: 'desktop', kindChoice: 'auto', kindReason: 'no_battery' } })
+    expect(w.me.form).toBe('desktop')
+    expect(w.settings.shownAs).toEqual({ form: 'desktop', choice: 'auto', reason: 'no_battery' })
+  })
+})

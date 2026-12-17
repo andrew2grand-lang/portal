@@ -54,7 +54,10 @@ fn start_core(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let version = app.package_info().version.to_string();
     // Ithmo starts fresh: nothing is brought over from SeamDrop or Portal
     // (Mission 07 §1.2; their data folders are left where they are).
-    let config = Config::new(data_dir, &version);
+    let mut config = Config::new(data_dir, &version);
+    // Laptop or desktop, asked once (Mission 09 §2.3; the Change sheet can override it)
+    config.form_factor = portal_core::model::FormFactor::detect();
+    tracing::info!(target: "portal", "kind {:?}", config.form_factor);
     let (core, events) = tauri::async_runtime::block_on(Core::start(config))?;
     app.manage(bridge::Bridge::new(core));
     tauri::async_runtime::spawn(bridge::forward(app.handle().clone(), events));

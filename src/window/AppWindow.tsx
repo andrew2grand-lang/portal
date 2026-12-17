@@ -16,25 +16,28 @@ interface AppWindowProps {
   native?: boolean
   /** A small control in the title bar (settings) */
   accessory?: ReactNode
+  /** No brand in the title bar (the welcome's large tile stands for it) */
+  bare?: boolean
   children: ReactNode
 }
 
 /** One app window with OS-native chrome. Same brand, each OS's conventions. */
-export function AppWindow({ side, glow, native = false, accessory, children }: AppWindowProps) {
+export function AppWindow({ side, glow, native = false, accessory, bare = false, children }: AppWindowProps) {
   const { world } = usePortal()
   return (
     <section
       className={s.shell}
       data-os={side}
       data-native={native ? '' : undefined}
+      data-bare={bare ? '' : undefined}
       aria-label={native ? APP_NAME : `${APP_NAME} on ${world.me.name}`}
     >
       {glow}
       <div className={s.window}>
         {side === 'mac' ? (
-          <MacTitlebar native={native} accessory={accessory} />
+          <MacTitlebar native={native} accessory={accessory} bare={bare} />
         ) : (
-          <WinTitlebar native={native} accessory={accessory} />
+          <WinTitlebar native={native} accessory={accessory} bare={bare} />
         )}
         <div className={s.body}>{children}</div>
       </div>
@@ -44,7 +47,7 @@ export function AppWindow({ side, glow, native = false, accessory, children }: A
 
 /* macOS: traffic lights top-left, the mark and the name centred. In the app
    the OS draws the real traffic lights over this bar (overlay title bar). */
-function MacTitlebar({ native, accessory }: { native: boolean; accessory?: ReactNode }) {
+function MacTitlebar({ native, accessory, bare }: { native: boolean; accessory?: ReactNode; bare: boolean }) {
   return (
     <header className={s.macBar} data-tauri-drag-region={native ? '' : undefined}>
       {!native && (
@@ -56,7 +59,7 @@ function MacTitlebar({ native, accessory }: { native: boolean; accessory?: React
       )}
       {/* The brand kit's lockup or mark (src/brand.ts), never the name set in a font */}
       <span className={s.macTitle} data-tauri-drag-region={native ? '' : undefined}>
-        <TitleBrand />
+        {!bare && <TitleBrand />}
       </span>
       {accessory && <span className={s.macAccessory}>{accessory}</span>}
     </header>
@@ -65,13 +68,13 @@ function MacTitlebar({ native, accessory }: { native: boolean; accessory?: React
 
 /* Windows: the small Ithmo mark + the name on the left, caption buttons
    top-right. In the app the window is undecorated and these buttons drive it. */
-function WinTitlebar({ native, accessory }: { native: boolean; accessory?: ReactNode }) {
+function WinTitlebar({ native, accessory, bare }: { native: boolean; accessory?: ReactNode; bare: boolean }) {
   const drag = native ? '' : undefined
   return (
     <header className={s.winBar} data-tauri-drag-region={drag}>
       {/* The brand kit's lockup or mark (src/brand.ts), never the name set in a font */}
       <span className={s.winIcon} data-tauri-drag-region={drag}>
-        <TitleBrand />
+        {!bare && <TitleBrand />}
       </span>
       {accessory && <span className={s.winAccessory}>{accessory}</span>}
       {native ? (

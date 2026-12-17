@@ -200,3 +200,8 @@
     height: auto;
   }
 }
+
+/* The welcome (Mission 09 §2.1): its ground fills the whole window, title bar too */
+.shell[data-bare] .window {
+  background: var(--welcome-ground);
+}

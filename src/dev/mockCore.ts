@@ -416,6 +416,7 @@ const nearbyCount = () => Number(new URLSearchParams(window.location.search).get
 function peersFor(s: Scenario, os: Os): CorePeer[] {
   const p = (over: Partial<CorePeer>) => mainPeer(over, os)
   switch (s) {
+    case 'first-run':
     case 'searching':
     case 'searching-long':
       return []
@@ -504,6 +505,11 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     pairingLocked: s === 'pairing-locked',
     pairingLockedBy: s === 'pairing-locked' ? `Stranger’s laptop (192.168.1.57)` : null,
     pairingLockedAtMs: s === 'pairing-locked' ? Date.now() - 6 * 60_000 : null,
+    // Mission 09: the welcome, on a new install
+    firstRun: (s === 'first-run' || new URLSearchParams(window.location.search).get('first') === '1' ? 'welcome' : 'done') as CoreSnapshot['me']['firstRun'],
+    kind: (os === 'mac' ? 'laptop' : 'desktop') as CoreSnapshot['me']['kind'],
+    kindChoice: 'auto' as CoreSnapshot['me']['kindChoice'],
+    kindReason: (os === 'mac' ? 'battery' : 'chassis_desktop') as CoreSnapshot['me']['kindReason'],
     appVersion: '0.6.0-beta.2',
     osVersion: os === 'mac' ? 'macOS 15.1 (24B83)' : 'Windows 11 24H2 (build 26100)',
     addresses: [{ label: 'Wi-Fi', address: os === 'mac' ? '192.168.1.24' : '192.168.1.31' }],
@@ -513,6 +519,10 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
   const wanted = s.startsWith('many-') ? Math.max(devices, 6) : devices
   const pairedNow = peers.filter((p) => p.paired).length
   if (wanted > 1 && pairedNow > 0) peers = [...peers, ...extraPeers(wanted - pairedNow)]
+  // Laptop or desktop, as each says (Mission 09 §2.3); &kinds=0: older
+  // versions that don't say
+  if (new URLSearchParams(window.location.search).get('kinds') !== '0')
+    peers = peers.map((p) => ({ ...p, kind: p.kind ?? (/book|laptop|air/i.test(p.name) ? 'laptop' : 'desktop') }))
   const pairStates: Partial<Record<Scenario, Pick<CorePairing, 'mine' | 'step' | 'code' | 'triesLeft'>>> = {
     'pairing-incoming': { mine: false, step: 'asked', code: null, triesLeft: 3 },
     'pairing-show': { mine: false, step: 'code', code: '048213', triesLeft: 3 },
@@ -963,6 +973,13 @@ export function installMockCore(scenario: string, os: Os) {
               testBuilds: patch.testBuilds ?? snap.me.testBuilds,
               sendTo: patch.sendTo ?? snap.me.sendTo,
               appearance: patch.appearance ?? snap.me.appearance,
+              firstRun: patch.firstRun ?? snap.me.firstRun,
+              // "Show it as": a pick, or back to what was found
+              ...(patch.deviceKind && {
+                kindChoice: patch.deviceKind,
+                kind: patch.deviceKind === 'auto' ? (os === 'mac' ? 'laptop' : 'desktop') : patch.deviceKind,
+                kindReason: patch.deviceKind === 'auto' ? (os === 'mac' ? 'battery' : 'chassis_desktop') : 'picked',
+              }),
               folderPerDevice: patch.folderPerDevice ?? snap.me.folderPerDevice,
               receiveMode: patch.receiveMode ?? snap.me.receiveMode,
               keepDates: patch.keepDates ?? snap.me.keepDates,

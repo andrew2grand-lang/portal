@@ -1,23 +1,8 @@
 /* Pure mapping from the core's snapshot to the World every view renders.
    Devices are keyed by id; this computer is one of them (Mission 04 §3). */
 import { genericDoctor } from '../engine/words'
-import type {
-  HistoryEntry,
-  DevState,
-  Device,
-  DeviceStatus,
-  LogLine,
-  Mode,
-  Panel,
-  Peer,
-  Phase,
-  QueuedItem,
-  ReachInfo,
-  Session,
-  UpdateInfo,
-  World,
-} from '../engine/types'
-import type { CoreHistoryEntry, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
+import type { DevState, Device, DeviceStatus, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, Session, TourState, UpdateInfo, World } from '../engine/types'
+import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
 export interface CoreUi {
@@ -28,6 +13,8 @@ export interface CoreUi {
   dev: DevState
   mode: Mode
   openAtLogin: boolean
+  /** The tour, while it runs (Mission 09 §3) */
+  tour: TourState | null
   dragOver: boolean
   /** Sends that didn't start, in plain words (shown until dismissed) */
   sendErrors: string[]
@@ -74,6 +61,7 @@ export function defaultUi(dev?: DevState): CoreUi {
     dev: dev ?? { open: false, theme: 'light', reducedMotion: false, projectTab: false },
     mode: 'files',
     openAtLogin: false,
+    tour: null,
     dragOver: false,
     sendErrors: [],
     currentFile: {},
@@ -103,8 +91,10 @@ const osNames: Record<CoreOs, { os: string; short: string; self: string; kind: D
   other: { os: 'Computer', short: 'computer', self: 'this computer', kind: 'other' },
 }
 
-export function device(id: string, name: string, os: CoreOs): Device {
-  return { id, name, ...osNames[os] }
+export function device(id: string, name: string, os: CoreOs, kind?: CoreKind | null): Device {
+  // Laptop or desktop when it said (Mission 09 §2.3); phones and tablets later
+  const form = kind === 'laptop' || kind === 'desktop' ? kind : undefined
+  return { id, name, ...osNames[os], ...(form && { form }) }
 }
 
 /** Before the core answers; only ever shown mid-sentence */
@@ -134,7 +124,7 @@ export function reachInfo(p: CorePeer): ReachInfo | undefined {
 
 function peerOf(p: CorePeer, myProto: number): Peer {
   return {
-    ...device(p.id, p.name, p.os),
+    ...device(p.id, p.name, p.os, p.kind),
     paired: p.paired,
     status: statusOf(p),
     link: p.online && p.link ? p.link : undefined,
@@ -219,7 +209,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
   const target = saved.filter((id) => paired.some((p) => p.id === id))
   return {
     ready: !!snap,
-    me: me ? device(me.id, me.name, me.os) : placeholderMe,
+    me: me ? device(me.id, me.name, me.os, me.kind) : placeholderMe,
     peers,
     target: target.length ? target : paired.map((p) => p.id),
     focus: focusOf(peers, pairing?.peerId),
@@ -294,6 +284,11 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     },
     settings: {
       deviceName: me?.name ?? '',
+      shownAs: {
+        form: me?.kind === 'laptop' || me?.kind === 'desktop' ? me.kind : undefined,
+        choice: me?.kindChoice ?? 'auto',
+        reason: me?.kindReason ?? 'guessed',
+      },
       receiveDir: me?.receiveDir ?? '',
       skipJunk: me?.skipJunk ?? true,
       folderPerDevice: me?.folderPerDevice ?? false,
@@ -325,6 +320,9 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     logs: toLogLines(logs),
     dev: ui.dev,
     appearance: snap?.me.appearance ?? 'system',
+    // Older cores don't say: no welcome
+    firstRun: snap?.me.firstRun ?? 'done',
+    tour: ui.tour,
   }
 }
 

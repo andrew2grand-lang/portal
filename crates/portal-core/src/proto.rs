@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub use crate::consts::PROTOCOL_VERSION;
-use crate::model::{DeviceId, Incoming, Os, Role};
+use crate::model::{DeviceId, DeviceKind, Incoming, Os, Role};
 use crate::util::{from_hex, to_hex};
 use crate::{Error, Result};
 
@@ -257,6 +257,9 @@ pub enum Msg {
         /// Mission 01 builds.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         accepts: Option<Incoming>,
+        /// Laptop or desktop (Mission 09 §2.3). Absent before 0.6.0-beta.3.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<DeviceKind>,
     },
     /// Sent once after the hello exchange: do I trust you (are we paired)?
     Welcome {

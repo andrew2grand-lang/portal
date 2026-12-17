@@ -1,4 +1,4 @@
-import type { Peer, World } from '../engine/types'
+import type { Device, Peer, SettingsState, World } from '../engine/types'
 import { names } from '../engine/words'
 import { APP_NAME } from '../platform'
 
@@ -29,7 +29,7 @@ export function statusWord(peer: Pick<Peer, 'status' | 'outdated'>): string {
     case 'incompatible':
       // "Needs update" only for a computer that's behind; when this one is,
       // it says so (beta.1 called a newer computer "Older version")
-      return peer.outdated === 'self' ? 'Update this computer' : 'Needs update'
+      return peer.outdated === 'self' ? 'Update this computer' : peer.outdated === 'neither' ? 'Not compatible' : 'Needs update'
     case 'nearby':
       return 'Not paired'
     case 'revoked':
@@ -65,11 +65,56 @@ export function peerState(w: World, peer: Peer): { word: string; presence: Prese
   return { word: doing, presence }
 }
 
-/** What to do when computers can't talk, on each side (the owner's words):
-    the one behind updates itself; the newer one says where. */
+/** What to do when computers can't talk, on each side (Mission 09 §9.2):
+    the one behind updates itself, the newer one says which needs it, and on
+    the same version neither is blamed. */
 export function versionAdvice(who: string[], outdated: Peer['outdated']): string {
   const many = who.length > 1
-  return outdated === 'self'
-    ? `${names(who)} ${many ? 'have' : 'has'} a newer ${APP_NAME}. Update this computer to connect.`
-    : `${names(who)} ${many ? 'need' : 'needs'} updating. Open ${APP_NAME} there and update ${many ? 'them' : 'it'}.`
+  if (outdated === 'self') return `Update this computer to use ${APP_NAME} with ${names(who)}.`
+  if (outdated === 'neither') return `${names(who)} ${many ? 'aren’t' : 'isn’t'} compatible with this version.`
+  return `${names(who)} ${many ? 'need' : 'needs'} an update to work with this one.`
+}
+
+/** Laptop or desktop, for a computer's icon (Mission 09 §2.3): what it says it
+    is, else a name that says ("Studio iMac", "Old Laptop", Review 07), else a
+    Mac is taken for a laptop and anything else for a desktop */
+export function isLaptop(device: Pick<Device, 'kind' | 'form'> & { name?: string }): boolean {
+  if (device.form) return device.form === 'laptop'
+  const name = device.name ?? ''
+  if (/book|laptop|notebook|surface|thinkpad/i.test(name)) return true
+  if (/imac|mac ?mini|mac ?studio|mac ?pro\b|desktop|tower|\bpc\b/i.test(name)) return false
+  return device.kind === 'mac'
+}
+
+/** "Mac laptop", "Windows desktop" (Mission 09 §2.3, the pairing list); the
+    system's name alone when the computer didn't say */
+export function kindWords(device: Pick<Device, 'kind' | 'os' | 'form'>): string {
+  if (!device.form) return device.os
+  const system = device.kind === 'mac' ? 'Mac' : device.os
+  return `${system} ${device.form}`
+}
+
+/** The Change sheet's reason line (Mission 09 §2.2): why this computer shows
+    as what it does */
+export function kindReasonLine(
+  reason: SettingsState['shownAs']['reason'],
+  form: 'laptop' | 'desktop',
+  side: 'mac' | 'win',
+): string {
+  const picked = `${APP_NAME} picked ${form === 'laptop' ? 'Laptop' : 'Desktop'}`
+  const self = side === 'mac' ? 'this Mac' : 'this PC'
+  switch (reason) {
+    case 'battery':
+      return `${picked} because ${self} has a battery.`
+    case 'no_battery':
+      return `${picked} because ${self} has no battery.`
+    case 'chassis_laptop':
+      return `${picked} because Windows says this PC is a laptop.`
+    case 'chassis_desktop':
+      return `${picked} because Windows says this PC is a desktop.`
+    case 'picked':
+      return 'You picked this.'
+    case 'guessed':
+      return `${APP_NAME} couldn’t tell, so it guessed.`
+  }
 }

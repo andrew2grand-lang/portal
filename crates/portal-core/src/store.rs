@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
-use crate::model::{Appearance, ClipTo, DeviceId, Fingerprint, Incoming, Os};
+use crate::model::{Appearance, ClipTo, DeviceId, DeviceKind, Fingerprint, FirstRun, Incoming, KindChoice, Os};
 
 pub const SETTINGS_FILE: &str = "settings.json";
 const PEERS_FILE: &str = "peers.json";
@@ -67,6 +67,11 @@ pub struct Settings {
     pub bring_forward: bool,
     /// The window-edge light while files move (Mission 08 §2.5, on by default).
     pub edge_light: bool,
+    /// "Show it as": Ithmo's choice (the default), Laptop or Desktop (Mission 09 §2.3)
+    pub device_kind: KindChoice,
+    /// The welcome and the tour (Mission 09): a new install starts on the
+    /// welcome; settings saved before Mission 09 read as done
+    pub first_run: FirstRun,
 }
 
 impl Default for Settings {
@@ -95,6 +100,8 @@ impl Default for Settings {
             receive_note: None,
             bring_forward: true,
             edge_light: true,
+            device_kind: KindChoice::Auto,
+            first_run: FirstRun::Welcome,
         }
     }
 }
@@ -128,6 +135,9 @@ pub struct TrustedPeer {
     /// The user renamed it here, so the peer's own name changes don't apply.
     #[serde(default)]
     pub renamed: bool,
+    /// Laptop or desktop, as it last said over a trusted link (Mission 09 §2.3)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<DeviceKind>,
     /// The user pressed Disconnect: stay paired, but don't connect (either
     /// way) until they press Connect.
     #[serde(default)]
@@ -187,6 +197,9 @@ impl Store {
         // Saved before Mission 05 §4: no way of receiving recorded yet (a
         // missing field would otherwise take the new-install default).
         let before_05 = settings.as_ref().is_some_and(|v| v.get("receive_mode").is_none());
+        // Saved before Mission 09: an install that's been used, so the welcome
+        // doesn't come up by itself (Help → Show the tour again brings it)
+        let before_09 = settings.as_ref().is_some_and(|v| v.get("first_run").is_none());
         let (settings_changed, peers_changed) = migrate_mission_01(settings.as_mut(), peers.as_mut());
         let mut store = Self {
             dir: dir.to_owned(),
@@ -223,6 +236,12 @@ impl Store {
             } else {
                 s.receive_mode = Some(ReceiveMode::Loose);
             }
+            true
+        } else {
+            settings_changed
+        };
+        let settings_changed = if before_09 {
+            store.settings.first_run = FirstRun::Done;
             true
         } else {
             settings_changed

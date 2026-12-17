@@ -28,7 +28,7 @@ pub use trust::SettingsPatch;
 use crate::consts::{APP_NAME, DEFAULT_PORT};
 use crate::events::{AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, Snapshot, Tone};
 use crate::identity::Identity;
-use crate::model::{DeviceId, Fingerprint, Incoming, Os, Role};
+use crate::model::{DeviceId, DeviceKind, Fingerprint, FormFactor, Incoming, Os, Role};
 use crate::net::discovery::{self, Discovery, DiscoveryConfig, Sighting, Via};
 use crate::net::iface::{self, Iface};
 use crate::net::link::{self, HandshakeError, Link, LinkEvent, LinkId};
@@ -100,6 +100,9 @@ pub struct Config {
     /// Tests: speak this protocol number instead of PROTOCOL_VERSION (with
     /// `app_version`, a computer on another version of the app).
     pub fault_proto: Option<u32>,
+    /// What sort of computer this is, found by the app at startup
+    /// (`FormFactor::detect`); tests make one up. None: Ithmo guesses.
+    pub form_factor: Option<FormFactor>,
     /// Fault injection for tests: ignore discovery, so this node only ever
     /// dials stored addresses (like a firewall that lets only the other
     /// side's connections through).
@@ -140,6 +143,7 @@ impl Config {
             clipboard: Arc::new(crate::clip::SystemClipboard),
             fault_listen_after: None,
             fault_proto: None,
+            form_factor: None,
             fault_blind: false,
             fault_setup_delay: None,
             pair_timeout: crate::pairing::TIMEOUT,
@@ -565,11 +569,23 @@ struct Peer {
     incompatible: Option<u32>,
     /// Its app version, from its hello or its sighting.
     their_app: Option<String>,
+    /// Laptop or desktop, as it last said (Mission 09 §2.3).
+    kind: Option<DeviceKind>,
 }
 
 impl Peer {
     fn new(id: DeviceId, name: String, os: Os) -> Self {
-        Self { id, name, os, accepts: None, paths: Vec::new(), link: None, incompatible: None, their_app: None }
+        Self {
+            id,
+            name,
+            os,
+            accepts: None,
+            paths: Vec::new(),
+            link: None,
+            incompatible: None,
+            their_app: None,
+            kind: None,
+        }
     }
 
     fn saw(&mut self, addr: SocketAddr, via: Via, if_index: Option<u32>) {
@@ -806,6 +822,7 @@ impl Node {
                 os: Os::current(),
                 proto: cfg.fault_proto.unwrap_or(PROTOCOL_VERSION),
                 app: cfg.app_version.clone(),
+                kind: Some(FormFactor::resolve(settings.device_kind, cfg.form_factor, Os::current()).kind),
                 port,
                 udp_port: cfg.udp_port,
                 mdns: cfg.mdns,
@@ -1004,8 +1021,15 @@ impl Node {
         tracing::info!(target: "portal", "{tag} {text}");
     }
 
+    /// What this computer shows as (Mission 09 §2.3): the person's pick, what
+    /// the app found, or a guess
+    pub(super) fn form(&self) -> FormFactor {
+        FormFactor::resolve(self.store.settings().device_kind, self.cfg.form_factor, Os::current())
+    }
+
     fn snapshot(&self) -> Snapshot {
         let s = self.store.settings();
+        let form = self.form();
         Snapshot {
             me: Me {
                 id: self.identity.device_id.clone(),
@@ -1034,6 +1058,10 @@ impl Node {
                     .flatten(),
                 pairing_locked_at_ms: self.pairing_locked().then(|| self.last_wrong.as_ref().map(|w| w.1)).flatten(),
                 app_version: self.cfg.app_version.clone(),
+                first_run: s.first_run,
+                kind: form.kind,
+                kind_choice: s.device_kind,
+                kind_reason: form.reason,
                 os_version: self.os_version.clone(),
                 clipboard_shortcut: s.clipboard_shortcut.clone(),
                 addresses: self.addresses(),
@@ -1080,6 +1108,7 @@ impl Node {
                     incompatible: None,
                     outdated: None,
                     their_app: None,
+                    kind: t.kind,
                     revoked: !t.trusted,
                     disconnected: t.trusted && t.disconnected,
                     reach: self.reach_view(&t.id),
@@ -1124,8 +1153,10 @@ impl Node {
             outdated: p.incompatible.map(|theirs| match self.behind(p.their_app.as_deref(), theirs) {
                 Behind::Me => Outdated::ThisComputer,
                 Behind::Them => Outdated::Peer,
+                Behind::Neither => Outdated::Neither,
             }),
             their_app: p.their_app.clone(),
+            kind: p.kind.or(trusted.and_then(|t| t.kind)),
             revoked: trusted.is_some_and(|t| !t.trusted),
             disconnected: trusted.is_some_and(|t| t.trusted && t.disconnected),
             reach: if link.is_some() { None } else { self.reach_view(&p.id) },
@@ -1306,6 +1337,15 @@ impl Node {
                 p.their_app = app;
             }
             self.dirty = true;
+            // Both sides' versions, for "isn't compatible" above all (§9.2)
+            let line = format!(
+                "this computer {} protocol {}, {} {} protocol {theirs}",
+                self.cfg.app_version,
+                self.cfg.fault_proto.unwrap_or(PROTOCOL_VERSION),
+                p.name,
+                p.their_app.as_deref().unwrap_or("(no version)"),
+            );
+            self.tech("versions", line);
         }
     }
 
@@ -1523,6 +1563,9 @@ impl Node {
         let peer = self.peers.entry(s.id.clone()).or_insert_with(|| Peer::new(s.id.clone(), s.name.clone(), s.os));
         peer.name = s.name.clone();
         peer.os = s.os;
+        if s.kind.is_some() {
+            peer.kind = s.kind;
+        }
         // A live link proves the versions match; a stale sighting doesn't undo that.
         if peer.link.is_none() {
             peer.incompatible = (s.proto != 0 && s.proto != mine).then_some(s.proto);
@@ -1682,12 +1725,16 @@ impl Node {
                     DialFailure::Refused(code) => format!("{} refused the connection ({code:?}).", addr.ip()),
                     DialFailure::NotPortal(_) => format!("Something answered at {}, but it isn’t {APP_NAME}.", addr),
                 };
-                self.say(
-                    "connect",
-                    format!("Couldn’t connect to {addr}"),
-                    Some(format!("{failure:?}")),
-                    Some(Tone::Warn),
-                );
+                // Both sides' versions when they can't talk (Mission 09 §9.2)
+                let detail = match &failure {
+                    DialFailure::Incompatible { theirs, app, .. } => format!(
+                        "protocol {theirs}, version {app}; this computer protocol {}, version {}",
+                        self.proto(),
+                        self.cfg.app_version
+                    ),
+                    other => format!("{other:?}"),
+                };
+                self.say("connect", format!("Couldn’t connect to {addr}"), Some(detail), Some(Tone::Warn));
                 let _ = reply.send(Err(text));
             }
         }
@@ -1743,7 +1790,7 @@ impl Node {
         let peer_id = link.info().hello.id.clone();
         let name = link.info().hello.name.clone();
         match msg {
-            Msg::Status { role, name, accepts } => {
+            Msg::Status { role, name, accepts, kind } => {
                 if self.trusts(&peer_id) && !self.link_trusted(&link) {
                     return; // not the paired device's key: ignore its claims
                 }
@@ -1752,6 +1799,16 @@ impl Node {
                 if let Some(p) = self.peers.get_mut(&peer_id) {
                     p.accepts = accepts;
                     p.name = name.clone();
+                    if kind.is_some() {
+                        p.kind = kind;
+                    }
+                }
+                // Kept, so a paired computer that's asleep keeps its icon
+                if self.link_trusted(&link)
+                    && let Some(k) = kind
+                    && self.store.peer(&peer_id).is_some_and(|t| t.kind != Some(k))
+                {
+                    let _ = self.store.update_peer(&peer_id, |t| t.kind = Some(k));
                 }
                 if self.link_trusted(&link) && self.store.peer(&peer_id).is_some_and(|t| !t.renamed && t.name != name) {
                     let _ = self.store.update_peer(&peer_id, |t| t.name = name);
@@ -2072,6 +2129,9 @@ impl Node {
 pub enum Behind {
     Me,
     Them,
+    /// The same version on both and still no common protocol (a test build):
+    /// neither is told to update (Mission 09 §9.2)
+    Neither,
 }
 
 /// Which side is behind: the app versions when both can be read ("0.6.0" is
@@ -2081,20 +2141,26 @@ pub enum Behind {
 /// turns this one away still says which computer to update.
 pub fn behind(my_app: &str, my_proto: u32, their_app: Option<&str>, their_proto: u32) -> Behind {
     let version = |s: &str| semver::Version::parse(s.trim().trim_start_matches('v')).ok();
-    if let (Some(mine), Some(theirs)) = (version(my_app), their_app.and_then(version))
-        && mine != theirs
-    {
-        return if mine < theirs { Behind::Me } else { Behind::Them };
+    // Mission 09 §9.2: a computer that sends no version is the older one
+    // (every version since 0.6.0-beta.3 sends it)
+    let Some(their_app) = their_app.filter(|a| !a.trim().is_empty()) else { return Behind::Them };
+    match (version(my_app), version(their_app)) {
+        (Some(mine), Some(theirs)) if mine < theirs => Behind::Me,
+        (Some(mine), Some(theirs)) if mine > theirs => Behind::Them,
+        (Some(_), Some(_)) => Behind::Neither,
+        // A version that isn't one ("dev"): the protocol numbers decide
+        _ if their_proto > my_proto => Behind::Me,
+        _ => Behind::Them,
     }
-    if their_proto > my_proto { Behind::Me } else { Behind::Them }
 }
 
 /// What to do when a device can't talk to this one, said on each side (the
 /// owner's words): the older one updates itself, the newer one says where.
 pub fn update_advice(name: &str, behind: Behind) -> String {
     match behind {
-        Behind::Them => format!("{name} needs updating. Open {APP_NAME} there and update it."),
-        Behind::Me => format!("{name} has a newer {APP_NAME}. Update this computer to connect."),
+        Behind::Them => format!("{name} needs an update to work with this one."),
+        Behind::Me => format!("Update this computer to use {APP_NAME} with {name}."),
+        Behind::Neither => format!("{name} isn’t compatible with this version."),
     }
 }
 

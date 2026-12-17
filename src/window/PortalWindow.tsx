@@ -19,6 +19,7 @@ import { usePortal } from '../engine/context'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
 import { arrivalFor, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
+import { Welcome } from './Welcome'
 import { Foot } from './Details'
 import { Stage } from './stage/Stage'
 import { ClipSyncAsk } from './ClipSyncAsk'
@@ -26,7 +27,7 @@ import { UpdateNotice } from './UpdateNotice'
 import { ClipNoticeCard } from './stage/Clipboard'
 import { PairingLocked } from './stage/Connection'
 import { WindowContext } from './WindowContext'
-import { peerState } from './deviceWords'
+import { isLaptop, peerState } from './deviceWords'
 import type { Presence } from './deviceWords'
 import s from './PortalWindow.module.css'
 
@@ -49,6 +50,16 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
   const standalone = view === 'pairing' || view === 'owner' || view === 'add'
   // Mission 07 §4.6: an update waiting to be installed is a dot on the gear, not a banner
   const updateReady = world.update?.state === 'ready' || world.update?.state === 'available'
+
+  // Mission 09 §2.1: the welcome, once, before the window's own content
+  if (world.firstRun === 'welcome' && !world.tour)
+    return (
+      <WindowContext value={side}>
+        <AppWindow side={side} native={native} bare>
+          <Welcome />
+        </AppWindow>
+      </WindowContext>
+    )
 
   return (
     <WindowContext value={side}>
@@ -174,16 +185,17 @@ function Places({ side }: { side: Side }) {
 /* ---- The device header --------------------------------------------------- */
 
 
-/** A device's system icon, everywhere (Mission 07 §4.1: no pictures) */
-/** A laptop or a desktop. The system only says Mac or Windows, so a name
-    that says which wins ("Studio iMac", "Old Laptop", Review 07) */
-export function DeviceIcon({ device, ...rest }: { device?: Pick<Device, 'kind'> & { name?: string }; weight?: 'light' | 'regular' }) {
-  const name = device?.name ?? ''
-  const laptop = /book|laptop|notebook|surface|thinkpad/i.test(name)
-    ? true
-    : /imac|mac ?mini|mac ?studio|mac ?pro\b|desktop|tower|\bpc\b/i.test(name)
-      ? false
-      : device?.kind === 'mac'
+/** A device's system icon, everywhere (Mission 07 §4.1: no pictures): a
+    laptop or a desktop, by what the computer says it is (Mission 09 §2.3),
+    else by its name */
+export function DeviceIcon({
+  device,
+  ...rest
+}: {
+  device?: Pick<Device, 'kind' | 'form'> & { name?: string }
+  weight?: 'light' | 'regular'
+}) {
+  const laptop = device ? isLaptop(device) : false
   return laptop ? <LaptopIcon weight="light" {...rest} /> : <DesktopIcon weight="light" {...rest} />
 }
 

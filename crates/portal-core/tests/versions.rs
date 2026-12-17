@@ -22,15 +22,13 @@ fn old_hello(proto: u32, id: portal_core::model::DeviceId, name: &str) -> Hello 
 
 /// The owner's bug: the MacBook Air, still on beta.1, said "My MacBook Neo:
 /// older version" when the Neo was the newer one. Each side now says which
-/// computer to update, in the owner's words.
+/// computer to update, from the app versions (Mission 09 §9.2's words).
 #[test]
 fn the_advice_says_on_each_side_which_computer_to_update() {
     assert_eq!(PROTOCOL_VERSION, 6, "Mission 08 speaks protocol 6");
-    assert_eq!(update_advice("Desk PC", Behind::Them), "Desk PC needs updating. Open Ithmo there and update it.");
-    assert_eq!(
-        update_advice("My MacBook Neo", Behind::Me),
-        "My MacBook Neo has a newer Ithmo. Update this computer to connect."
-    );
+    assert_eq!(update_advice("Desk PC", Behind::Them), "Desk PC needs an update to work with this one.");
+    assert_eq!(update_advice("My MacBook Neo", Behind::Me), "Update this computer to use Ithmo with My MacBook Neo.");
+    assert_eq!(update_advice("Desk PC", Behind::Neither), "Desk PC isn’t compatible with this version.");
 }
 
 /// Which side is behind: the app version each sends (in its hello and its
@@ -51,6 +49,11 @@ fn which_side_is_behind_comes_from_the_app_version_then_the_protocol() {
     assert_eq!(behind("0.6.0-beta.2", 6, Some("dev"), 7), Behind::Me);
     // Nothing to go on (protocol 0: the oldest apps sent none): theirs is older
     assert_eq!(behind("0.6.0-beta.2", 6, None, 0), Behind::Them);
+    // Mission 09 §9.2: a computer that sends no version is the older one,
+    // whatever protocol it speaks
+    assert_eq!(behind("0.6.0-beta.3", 6, None, 7), Behind::Them);
+    // The same version and still no common protocol: neither is behind
+    assert_eq!(behind("0.6.0-beta.3", 6, Some("0.6.0-beta.3"), 7), Behind::Neither);
 }
 
 fn the_peer<'a>(s: &'a Snapshot, name: &str) -> &'a portal_core::events::PeerView {
@@ -60,12 +63,17 @@ fn the_peer<'a>(s: &'a Snapshot, name: &str) -> &'a portal_core::events::PeerVie
 /// Two real computers, paired, then one comes back on a version the other
 /// can't talk to (`newer`: ahead of it, or behind). Returns both, mismatched.
 async fn mismatched(newer: bool) -> (TestNode, TestNode) {
+    let (proto, app) = if newer { (PROTOCOL_VERSION + 1, "0.7.0") } else { (PROTOCOL_VERSION - 1, "0.6.0-beta.1") };
+    mismatched_on(proto, app).await
+}
+
+/// The Neo comes back speaking `proto` as app version `app`
+async fn mismatched_on(proto: u32, app: &str) -> (TestNode, TestNode) {
     let mut air = start("MacBook Air", |c| c.app_version = "0.6.0-beta.3".into()).await;
     let mut neo = start("My MacBook Neo", |c| c.app_version = "0.6.0-beta.3".into()).await;
     pair(&mut air, &mut neo).await;
     neo.core.shutdown().await;
     air.wait_for("the Neo gone", |s| s.peers.iter().all(|p| !p.online)).await;
-    let (proto, app) = if newer { (PROTOCOL_VERSION + 1, "0.7.0") } else { (PROTOCOL_VERSION - 1, "0.6.0-beta.1") };
     let neo = start_in("My MacBook Neo", neo.dir, |c| {
         c.port = free_tcp_port();
         c.app_version = app.into();
@@ -81,7 +89,7 @@ async fn mismatched(newer: bool) -> (TestNode, TestNode) {
 async fn the_older_computer_says_to_update_itself_and_the_newer_says_to_update_the_other() {
     let (mut air, mut neo) = mismatched(true).await;
     let err = air.core.connect(&neo.addr()).await.unwrap_err();
-    assert_eq!(err, "My MacBook Neo has a newer Ithmo. Update this computer to connect.");
+    assert_eq!(err, "Update this computer to use Ithmo with My MacBook Neo.");
 
     let a = air.wait_for("the Air marks the Neo", |s| the_peer(s, "My MacBook Neo").incompatible.is_some()).await;
     let p = the_peer(&a, "My MacBook Neo");
@@ -99,7 +107,7 @@ async fn the_older_computer_says_to_update_itself_and_the_newer_says_to_update_t
 async fn the_newer_computer_says_the_older_one_needs_updating() {
     let (mut air, mut neo) = mismatched(false).await;
     let err = air.core.connect(&neo.addr()).await.unwrap_err();
-    assert_eq!(err, "My MacBook Neo needs updating. Open Ithmo there and update it.");
+    assert_eq!(err, "My MacBook Neo needs an update to work with this one.");
 
     let a = air.wait_for("the Air marks the Neo", |s| the_peer(s, "My MacBook Neo").incompatible.is_some()).await;
     let p = the_peer(&a, "My MacBook Neo");
@@ -128,7 +136,48 @@ async fn connecting_to_an_old_app_says_to_update_it() {
     });
 
     let err = mac.core.connect(&addr.to_string()).await.unwrap_err();
-    assert_eq!(err, "Old PC needs updating. Open Ithmo there and update it.");
+    assert_eq!(err, "Old PC needs an update to work with this one.");
+}
+
+/// Mission 09 §9.2: the same app version on both and still no common
+/// protocol (a test build, say): neither is told to update; a neutral line,
+/// with the details in the technical log.
+#[tokio::test]
+async fn equal_versions_that_cant_talk_say_so_without_blaming_either() {
+    let (mut air, mut neo) = mismatched_on(PROTOCOL_VERSION + 1, "0.6.0-beta.3").await;
+    let err = air.core.connect(&neo.addr()).await.unwrap_err();
+    assert_eq!(err, "My MacBook Neo isn’t compatible with this version.");
+    let a = air.wait_for("the Air marks the Neo", |s| the_peer(s, "My MacBook Neo").incompatible.is_some()).await;
+    assert_eq!(the_peer(&a, "My MacBook Neo").outdated, Some(Outdated::Neither));
+    let want = format!("protocol {}", PROTOCOL_VERSION + 1);
+    assert!(
+        air.drain_logs().iter().any(|l| l.contains("0.6.0-beta.3") && l.contains(&want)),
+        "the versions and protocols are in the technical log"
+    );
+    let n = neo.wait_for("the Neo marks the Air", |s| the_peer(s, "MacBook Air").incompatible.is_some()).await;
+    assert_eq!(the_peer(&n, "MacBook Air").outdated, Some(Outdated::Neither));
+}
+
+/// A computer that sends no version is taken for the older one (Mission 09
+/// §9.2), even when its protocol number is higher.
+#[tokio::test]
+async fn a_computer_that_sends_no_version_is_the_one_to_update() {
+    let mac = start("MacBook Pro", |_| {}).await;
+    let old_dir = tempfile::tempdir().unwrap();
+    let old = Identity::load_or_create(old_dir.path()).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tls::server_config(&old).unwrap();
+    let id = old.device_id.clone();
+    tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let tls = link::accept_tls(tcp, server).await.unwrap();
+        let (tx, _rx) = mpsc::channel(8);
+        let hello = Hello { app: String::new(), ..old_hello(PROTOCOL_VERSION + 1, id, "Odd PC") };
+        let _ = link::handshake(tls, false, hello, tx).await;
+    });
+    let err = mac.core.connect(&addr.to_string()).await.unwrap_err();
+    assert_eq!(err, "Odd PC needs an update to work with this one.");
 }
 
 /// A paired computer comes back running SeamDrop 0.3 (protocol 2): it shows

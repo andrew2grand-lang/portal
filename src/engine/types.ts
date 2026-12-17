@@ -20,6 +20,9 @@ export interface Device {
   self: string
   /** The icon */
   kind: 'mac' | 'pc' | 'other'
+  /** Laptop or desktop, when the computer said (Mission 09 §2.3); without it
+      the icon is guessed from the name, as before */
+  form?: 'laptop' | 'desktop'
 }
 
 /** Where this computer stands with another one */
@@ -68,7 +71,7 @@ export interface Peer extends Device {
   /** What it does with this computer's files, once it has said */
   accepts?: Incoming
   /** Status incompatible: which computer needs the update */
-  outdated?: 'peer' | 'self'
+  outdated?: 'peer' | 'self' | 'neither'
   /** Its address, for "MacBook Pro (192.168.1.20) wants to pair" */
   addr?: string
   clip?: PeerClip
@@ -121,6 +124,13 @@ export interface PairingState {
 
 export interface SettingsState {
   deviceName: string
+  /** How this computer shows on the others (Mission 09 §2.3): laptop or
+      desktop, picked by the person or by Ithmo, and why */
+  shownAs: {
+    form?: 'laptop' | 'desktop'
+    choice: 'auto' | 'laptop' | 'desktop'
+    reason: 'battery' | 'no_battery' | 'chassis_laptop' | 'chassis_desktop' | 'guessed' | 'picked'
+  }
   receiveDir: string
   skipJunk: boolean
   /** "A folder for each device": Ithmo/From MacBook Pro/… */
@@ -477,6 +487,18 @@ export interface World {
   logs: LogLine[]
   dev: DevState
   appearance: Appearance
+  /** The welcome and the tour, once (Mission 09 §2.1, §3): 'welcome' until
+      they're finished or skipped */
+  firstRun: 'welcome' | 'done'
+  /** The tour, while it runs */
+  tour: TourState | null
+}
+
+/** Where the tour is (Mission 09 §3): the step, and whether it has stepped
+    aside for the pairing sheet (a strip at the sheet's top instead) */
+export interface TourState {
+  step: 1 | 2 | 3 | 4
+  aside: boolean
 }
 
 export type Action =
@@ -557,6 +579,14 @@ export type Action =
   | { type: 'openReceived' }
   | { type: 'setOpenAtLogin'; value: boolean }
   | { type: 'setAppearance'; value: Appearance }
+  /** The welcome's Get started: the tour over the real app */
+  | { type: 'startTour' }
+  /** The tour moves on (or steps aside for the pairing sheet) */
+  | { type: 'tourTo'; tour: TourState }
+  /** Skip (the welcome's link or the tour's), or Done on the last step */
+  | { type: 'endTour' }
+  /** Help → Show the tour again */
+  | { type: 'showTourAgain' }
   | { type: 'renamePeer'; id: string; name: string }
   | { type: 'removePeer'; id: string }
   | { type: 'setPeerIncoming'; id: string; value: Incoming }
