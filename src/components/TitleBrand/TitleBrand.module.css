@@ -18,3 +18,16 @@
   height: var(--titlebar-mark-height);
   aspect-ratio: 564 / 864;
 }
+
+/* One file per theme: the kit's black lockup in light, its white one in dark */
+.black,
+.white {
+  display: contents;
+}
+.white,
+:global(:root[data-theme='dark']) .black {
+  display: none;
+}
+:global(:root[data-theme='dark']) .white {
+  display: contents;
+}

@@ -1,0 +1,90 @@
+/* The Ithmo tile with rings (Mission 09 §1.1). Sizes follow --tile; the box is
+   the outermost ring (or the tile), so the rings take their room in a layout. */
+.root {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--box);
+  height: var(--box);
+  pointer-events: none;
+  /* The glow and the base sit behind the tile, inside this box */
+  isolation: isolate;
+}
+
+.ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border: var(--ithmo-ring-width) solid var(--ithmo-ring-1);
+  border-radius: 50%;
+  translate: -50% -50%;
+}
+.ring[data-ring='2'] {
+  border-color: var(--ithmo-ring-2);
+}
+.ring[data-ring='3'] {
+  border-color: var(--ithmo-ring-3);
+}
+
+/* Breathing outward while looking or waiting: each ring swells a little and
+   fades, one after the other. The resting state is the first and last frame,
+   so with reduced motion (base.css stops loops) the rings stand still. */
+.root[data-pulse] .ring {
+  animation: breathe var(--ithmo-pulse) var(--ease-in-out) infinite;
+}
+.root[data-pulse] .ring[data-ring='2'] {
+  animation-delay: calc(var(--ithmo-pulse) * 0.18);
+}
+.root[data-pulse] .ring[data-ring='3'] {
+  animation-delay: calc(var(--ithmo-pulse) * 0.36);
+}
+@keyframes breathe {
+  0%,
+  100% {
+    scale: 1;
+    opacity: 1;
+  }
+  50% {
+    scale: 1.045;
+    opacity: 0.55;
+  }
+}
+
+/* The light under the tile: blue on the left, orange on the right, pre-blurred */
+.glow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--tile) * 1.5);
+  height: calc(var(--tile) * 1.1);
+  z-index: -2;
+  background: var(--ithmo-tile-glow);
+  translate: -50% -32%;
+}
+
+.tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--tile);
+  height: var(--tile);
+  border-radius: calc(var(--tile) * 0.29);
+  background: var(--ithmo-tile-face);
+  box-shadow: var(--ithmo-tile-edge);
+}
+/* The black base a few px below, for depth */
+.tile::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--ithmo-tile-base);
+  translate: 0 calc(var(--tile) * 0.05);
+}
+.tile :global(svg) {
+  display: block;
+  width: auto;
+  height: calc(var(--tile) * 0.49);
+}

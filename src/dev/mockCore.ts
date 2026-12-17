@@ -496,7 +496,10 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     clipboardPaused: null as number | null,
     sendTo: [] as string[],
     clipboardShortcut: null,
-    appearance: (new URLSearchParams(window.location.search).get('appearance') ?? 'system') as CoreSnapshot['me']['appearance'],
+    // &theme=dark|light|system (Mission 09; &appearance= still works)
+    appearance: (new URLSearchParams(window.location.search).get('theme') ??
+      new URLSearchParams(window.location.search).get('appearance') ??
+      'system') as CoreSnapshot['me']['appearance'],
     folderPerDevice: false, receiveMode: 'loose' as const, keepDates: true, receiveNote: null,
     pairingLocked: s === 'pairing-locked',
     pairingLockedBy: s === 'pairing-locked' ? `Stranger’s laptop (192.168.1.57)` : null,

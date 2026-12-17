@@ -9,7 +9,7 @@ import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
 import { PortalContext } from '../engine/context'
 import type { Live } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
-import { useThemeEffect } from '../engine/theme'
+import { themeFor, useThemeEffect } from '../engine/theme'
 import type { Action, QueuedItem } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
@@ -235,10 +235,9 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
   }, [])
-  // Light only (the restyle): Settings → Appearance is hidden, its stored
-  // value kept, so dark can come back as one more token set (THEMES.md).
-  // It was: useThemeEffect(appearance === 'system' ? ui.dev.theme : appearance)
-  useThemeEffect('light')
+  // Settings → Appearance (Mission 09 §8.1): System follows the computer
+  // live (ui.dev.theme tracks it, or the dev panel's pick); Light and Dark stay
+  useThemeEffect(themeFor(snap?.value.me.appearance, ui.dev.theme))
 
   // The arrival moments' clock also moves when a moment's time is up
   const transfers = snap?.value.transfers

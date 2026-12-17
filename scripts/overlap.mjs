@@ -528,7 +528,7 @@ async function run(job) {
   // One more try when the dev server is slow to answer (it is when other work
   // runs alongside); a second timeout is a real failure
   // still=1: simulated transfers hold where they start (they'd finish mid-check otherwise)
-  const url = `${base}?mock=${query}&os=${os}&devices=${devices}&still=1`
+  const url = `${base}?mock=${query}&os=${os}&devices=${devices}&still=1&theme=${theme}`
   await page.goto(url).catch(() => page.goto(url))
   // The window, rendered (not the empty page before the app has loaded)
   await page.waitForFunction(() => document.body.innerText.trim().length > 0, null, { timeout: 20_000 }).catch(() => {})

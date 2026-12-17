@@ -14,6 +14,10 @@ export interface KeyProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
   variant?: KeyVariant
   /** The blue/orange backlight under the cap: a screen's main action only */
   lit?: boolean
+  /** One of a list's repeated keys (a row's Copy): in dark only the screen's
+      main action is white, so a row's ink key takes the small dark cap
+      (Mission 09 §8.1) */
+  row?: boolean
   size?: KeySize
   icon?: ReactNode
   children?: ReactNode
@@ -35,7 +39,7 @@ const dropVariants: Variants = {
   pressed: { opacity: 0.35, transition: spring.press },
 }
 
-export function Key({ variant = 'plain', lit = false, size = 'md', icon, children, className, type = 'button', disabled, ...rest }: KeyProps) {
+export function Key({ variant = 'plain', lit = false, row = false, size = 'md', icon, children, className, type = 'button', disabled, ...rest }: KeyProps) {
   // Reduced motion (the OS, or the dev panel): no travel; the face darkens instead
   const reduced = useReducedMotionConfig()
   const capVariants: Variants = {
@@ -48,6 +52,7 @@ export function Key({ variant = 'plain', lit = false, size = 'md', icon, childre
       className={className ? `${s.key} ${className}` : s.key}
       data-variant={variant}
       data-lit={lit ? '' : undefined}
+      data-row={row ? '' : undefined}
       data-size={size}
       data-icon-only={children ? undefined : ''}
       data-still={reduced ? '' : undefined}

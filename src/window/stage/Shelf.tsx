@@ -168,7 +168,7 @@ function ShelfRow({ item }: { item: ShelfItem }) {
         {/* The owner: Remove on the row itself, beside Copy, then the same
             question as before (no need to open the edit card for it) */}
         <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove from the Shelf" onClick={() => setAsking(true)} />
-        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>
+        <Key size="sm" variant="ink" row onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>
           Copy
         </Key>
       </div>

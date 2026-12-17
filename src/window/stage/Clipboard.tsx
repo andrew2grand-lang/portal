@@ -238,7 +238,7 @@ function ClipRecent() {
                     onClick={() => dispatch({ type: 'shelfPutReceived', id: item.id })}
                   />
                 )}
-                <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
+                <Key size="sm" variant="ink" row onClick={() => dispatch({ type: 'copyClip', id: item.id })}>
                   Copy
                 </Key>
               </div>

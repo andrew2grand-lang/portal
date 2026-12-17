@@ -4,8 +4,8 @@
    lives here. Components read the semantic tokens (--surface-*, --text-*,
    --key-*, --tile-*, --glow-*), never raw hex, so the look changes from this
    one file. The restyle (docs/design/restyle/): Portal's white theme and
-   keycaps, calmer. Light only; the dark set below is kept, unused, so dark
-   can come back (docs/design/THEMES.md).
+   keycaps, calmer. Two token sets: light (below) and dark (the 7 Dec design,
+   Mission 09), chosen by Settings → Appearance (docs/design/THEMES.md).
    ========================================================================== */
 
 :root {
@@ -178,7 +178,7 @@
   --dur-glow: 600ms;
 
   /* ======================================================================
-     LIGHT THEME (the only one shown)
+     LIGHT THEME
      ====================================================================== */
   color-scheme: light;
 
@@ -314,6 +314,30 @@
   --progress-fill: linear-gradient(90deg, var(--brand-blue), var(--brand-violet) 55%, var(--brand-orange));
   --gradient-outline: linear-gradient(100deg, var(--brand-blue), var(--brand-violet) 52%, var(--brand-orange));
 
+  /* ---- The Ithmo tile with rings (Mission 09 §1.1) ----------------------- */
+  --ithmo-tile-face: linear-gradient(180deg, #2b3142 0%, #161a25 100%);
+  --ithmo-tile-base: #06070b;
+  --ithmo-tile-edge: inset 0 1px 0 rgb(255 255 255 / 0.12);
+  --ithmo-tile-glow:
+    radial-gradient(closest-side at 34% 50%, rgb(79 107 255 / 0.42), transparent),
+    radial-gradient(closest-side at 66% 50%, rgb(255 138 76 / 0.38), transparent);
+  --ithmo-ring-1: rgb(124 140 255 / 0.85);
+  --ithmo-ring-2: rgb(167 123 239 / 0.55);
+  --ithmo-ring-3: rgb(240 138 106 / 0.32);
+  --ithmo-ring-width: 1.5px;
+  --ithmo-pulse: 2.8s;
+
+  /* ---- The tour's spotlight and tip card (Mission 09 §1.3) ------------- */
+  --tour-scrim: rgb(12 14 22 / 0.62);
+  --tour-hole-radius: 18px;
+  --tour-edge-width: 2px;
+  --tour-hole-glow: 0 0 22px 2px rgb(124 110 255 / 0.45);
+  --tour-card-bg: #ffffff;
+  --tour-card-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 18px 40px -12px rgb(10 14 30 / 0.45);
+  --tour-pill-bg: #efedff;
+  --tour-pill-text: #5b4bd6;
+  --tour-dot: rgb(20 30 60 / 0.16);
+
   /* ---- The transfer ring ------------------------------------------------- */
   --ring-track: rgb(20 30 60 / 0.07);
   --ring-from: var(--brand-blue);
@@ -427,6 +451,15 @@
   --key-text: var(--text-1);
   --key-hover: brightness(1.015);
   --key-pressed: brightness(0.97);
+  /* Small keys: the same cap in light, a step lighter in dark */
+  --key-sm-face: var(--key-face);
+  --key-sm-text: var(--key-text);
+  /* A row's repeated ink key (Copy): ink in light, the small dark cap in dark */
+  --key-row-face: var(--key-ink-face);
+  --key-row-skirt: var(--key-ink-skirt);
+  --key-row-bevel: var(--key-ink-bevel);
+  --key-row-text: var(--key-ink-text);
+  --key-row-hover: var(--key-ink-hover);
 
   --key-ink-face: linear-gradient(180deg, var(--ink-500) 0%, var(--ink-800) 100%);
   --key-ink-skirt: #000000;
@@ -498,130 +531,230 @@
 }
 
 /* ==========================================================================
-   DARK THEME (kept, unused: the restyle is light only)
+   DARK THEME (approved 7 Dec; Mission 09 §8.2)
+   Same layout as light; only colours change. The main action is the
+   brightest thing on screen: the ink key becomes a white keycap with dark
+   words. No yellow, no LED dots, no pure black; shadows are black.
+   Text on the card (#1a1d25): --text-1 15.1:1, --text-2 7.4:1, --text-3 5.4:1
+   (tokens.test.ts checks every pair).
    ========================================================================== */
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --canvas: #030407;
+  --canvas: #0e1014;
 
-  --text-1: #eceff5;
-  --text-2: #a3abbc;
-  --text-3: #808899;
-  --text-on-ink: #0f131c;
-  --text-send: var(--blue-300);
-  --text-land: var(--orange-300);
-  --text-danger: #ff8a8e;
+  --text-1: #eceef3;
+  --text-2: #a6acb9;
+  --text-3: #8c92a1; /* labels */
+  --text-on-ink: #141824; /* on the white main key and the white tick */
+  --text-on-ink-2: #4a5160;
+  --text-send: #8ea8ff;
+  --text-land: #ffb98c;
+  --text-danger: #ff6b61;
 
   --window-ground:
-    radial-gradient(70% 16% at 50% 103%, rgb(130 160 255 / 0.42), transparent 72%),
-    radial-gradient(130% 55% at 50% 118%, rgb(66 104 255 / 0.5), transparent 66%),
-    radial-gradient(55% 28% at 88% 106%, rgb(255 128 56 / 0.16), transparent 72%),
-    radial-gradient(70% 40% at 0% 0%, rgb(66 104 255 / 0.08), transparent 70%),
-    linear-gradient(180deg, #0b0e17 0%, #080a12 100%);
+    radial-gradient(80% 50% at 0% 0%, rgb(94 143 255 / 0.16), transparent 64%),
+    radial-gradient(75% 55% at 100% 100%, rgb(255 148 82 / 0.12), transparent 64%),
+    linear-gradient(160deg, #15171e 0%, #101217 100%);
   --window-ring: rgb(255 255 255 / 0.08);
+  --window-first-paint: #131519;
+  --window-edge: inset 0 0 0 1px rgb(255 255 255 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.07);
   --window-shadow:
-    0 0 0 0.5px rgb(255 255 255 / 0.1), 0 1px 1px rgb(0 0 0 / 0.5),
-    0 24px 48px -16px rgb(0 0 0 / 0.7), 0 60px 120px -40px rgb(0 0 0 / 0.9);
+    0 0 0 0.5px rgb(0 0 0 / 0.6), 0 1px 1px rgb(0 0 0 / 0.5),
+    0 14px 28px -10px rgb(0 0 0 / 0.5), 0 44px 90px -30px rgb(0 0 0 / 0.7);
   --titlebar-text: var(--text-2);
-  --titlebar-divider: rgb(255 255 255 / 0.05);
+  --titlebar-mark: #eceef3; /* the white lockup */
+  --titlebar-divider: rgb(255 255 255 / 0.06);
 
-  --surface-shell: rgb(255 255 255 / 0.025);
+  --surface-shell: rgb(255 255 255 / 0.032);
   --surface-shell-ring: rgb(255 255 255 / 0.06);
-  --surface-glass: rgb(17 21 31 / 0.82);
-  --surface-glass-strong: rgb(22 27 39 / 0.94);
-  --surface-sunken: rgb(0 0 0 / 0.25);
-  --surface-tile: linear-gradient(180deg, #232938 0%, #191e2a 100%);
+  --surface-card: #1a1d25;
+  --shadow-card: 0 1px 1px rgb(0 0 0 / 0.35), 0 18px 40px -22px rgb(0 0 0 / 0.7);
+
+  --surface-glass: rgb(26 29 37 / 0.8);
+  --surface-glass-strong: rgb(34 37 46 / 0.97);
+  --surface-sunken: rgb(0 0 0 / 0.2);
+  --sunken-shadow: inset 0 1px 2px rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(255 255 255 / 0.04);
+  --surface-tile: linear-gradient(180deg, #2a2e39 0%, #22252e 100%);
+  --surface-icon: #262a34; /* file and row tiles */
+  --surface-icon-raised: #262a34;
+  --icon-raised-ring: 0 0 0 1px rgb(255 255 255 / 0.06);
   --hairline: rgb(255 255 255 / 0.07);
-  --hairline-strong: rgb(255 255 255 / 0.12);
+  --hairline-strong: rgb(255 255 255 / 0.14);
+  --divider: rgb(255 255 255 / 0.07);
   --highlight: rgb(255 255 255 / 0.06);
 
-  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.5);
-  --shadow-2: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 28px -12px rgb(0 0 0 / 0.7);
-  --shadow-stage: 0 1px 1px rgb(0 0 0 / 0.4), 0 24px 50px -24px rgb(0 0 0 / 0.8);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.45);
+  --shadow-2: 0 1px 2px rgb(0 0 0 / 0.45), 0 10px 26px -12px rgb(0 0 0 / 0.6);
   --shadow-tile:
-    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.55), 0 2px 0 0 #07090e,
-    0 8px 16px -6px rgb(0 0 0 / 0.6);
+    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.5),
+    0 2px 0 0 #111318, 0 6px 14px -6px rgb(0 0 0 / 0.6);
 
-  --send-soft: rgb(94 143 255 / 0.14);
+  --tile-face: linear-gradient(180deg, #2e323d 0%, #252832 100%);
+  --tile-bevel: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --tile-skirt: #111318;
+  --tile-skirt-shadow: 0 0 0 1px rgb(0 0 0 / 0.5), 0 6px 14px -6px rgb(0 0 0 / 0.6);
+
+  --well-bg: rgb(0 0 0 / 0.2);
+  --well-shadow: inset 0 1px 3px rgb(0 0 0 / 0.35);
+  --well-border: #363b48;
+  --well-ring-outer: rgb(255 255 255 / 0.05);
+  --well-ring-inner: rgb(255 255 255 / 0.07);
+  --well-over-bg: rgb(124 140 255 / 0.1);
+  --well-over-border: rgb(142 168 255 / 0.55);
+  --row-hover: rgb(255 255 255 / 0.04);
+  --success-badge-ring: 0 0 0 2.5px #1a1d25, 0 6px 14px -4px rgb(0 0 0 / 0.6);
+  --doc-face: linear-gradient(180deg, #2e323d 0%, #262a34 100%);
+  --doc-tab: #2e323d;
+  --doc-fold-face: #3a3e4b;
+  --doc-shadow: drop-shadow(0 0 0.5px rgb(0 0 0 / 0.6)) drop-shadow(0 8px 14px rgb(0 0 0 / 0.45));
+  --doc-behind-bg: #22252e;
+  --doc-behind-ring: 0 0 0 1px rgb(255 255 255 / 0.06), 0 4px 10px -4px rgb(0 0 0 / 0.5);
+  --photo-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 20px -8px rgb(0 0 0 / 0.6);
+  --drop-tile-off-face: linear-gradient(180deg, #3a3e4b 0%, #2e313c 100%);
+  --drop-tile-off-skirt: #111318;
+  --drop-tile-off-bevel: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --drop-tile-off-text: #8c92a1;
+
+  --send: #7c8cff;
+  --send-soft: rgb(124 140 255 / 0.14);
+  --land: #ff9452;
   --land-soft: rgb(255 148 82 / 0.13);
-  --danger-soft: rgb(255 110 115 / 0.1);
+  --danger-soft: rgb(255 107 97 / 0.12);
   --progress-track: rgb(255 255 255 / 0.07);
 
-  --focus-ring: 0 0 0 2px var(--navy-900), 0 0 0 4px rgb(110 155 255 / 0.85);
-  --focus-inset: inset 0 0 0 2px rgb(110 155 255 / 0.7);
-  --send-ring: rgb(94 143 255 / 0.22);
-  --send-ring-strong: rgb(110 155 255 / 0.5);
+  /* The Ithmo tile stays graphite, with a thin light edge; softer rings */
+  --ithmo-tile-edge: 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.14);
+  --ithmo-ring-1: rgb(154 143 240 / 0.42);
+  --ithmo-ring-2: rgb(167 123 239 / 0.4);
+  --ithmo-ring-3: rgb(240 138 106 / 0.26);
+
+  --tour-scrim: rgb(4 5 10 / 0.62);
+  --tour-card-bg: #262933;
+  --tour-card-shadow: 0 0 0 1px rgb(255 255 255 / 0.09), 0 18px 40px -12px rgb(0 0 0 / 0.7);
+  --tour-pill-bg: rgb(124 110 255 / 0.2);
+  --tour-pill-text: #c9c2ff;
+  --tour-dot: rgb(255 255 255 / 0.18);
+
+  --ring-track: rgb(255 255 255 / 0.07);
+  --ring-inner-glow: radial-gradient(circle, rgb(124 110 255 / 0.16), rgb(255 138 76 / 0.07) 55%, transparent 72%);
+  --stats-divider: rgb(255 255 255 / 0.07);
+
+  --code-box-bg: rgb(0 0 0 / 0.2);
+  --code-box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(255 255 255 / 0.05);
+  --code-box-active-bg: #262a34;
+  --code-box-active-ring: inset 0 0 0 2px #eceef3;
+  --code-dash: #4a5060;
+  --code-caret: #eceef3;
+
+  --panel-ink: #101217;
+  --panel-ink-edge: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --cap-face: linear-gradient(180deg, #3a3e4b, #2e313c);
+  --cap-edge: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 2px 0 #0b0c10;
+  --cap-text: #dde2ec;
+
+  /* Status (each at least 3:1 on the card) */
+  --dot-on: #45c47a;
+  --status-on: #45c47a;
+  --status-active: #8ea8ff;
+  --status-away: #6f7686;
+  --status-waiting: #eaa455;
+  --badge-bg: #e5484d;
+
+  --chip-bg: rgb(255 255 255 / 0.06);
+  --chip-shadow: 0 0 0 1px rgb(255 255 255 / 0.08);
+  --chip-on-border: rgb(142 168 255 / 0.55);
+  --chip-on-bg: linear-gradient(180deg, #2e323d 0%, #262a38 100%);
+  --text-link: #8ea8ff;
+
+  --devpanel-bg: rgb(255 255 255 / 0.03);
+  --devpanel-ring: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  --devtile-ring: 0 0 0 2px #1a1d25, 0 2px 4px rgb(0 0 0 / 0.4);
+  --chooser-row-tile-ring: 0 0 0 1px rgb(255 255 255 / 0.06), 0 2px 4px rgb(0 0 0 / 0.4);
+  /* The chosen computer: a white outline and a white tick with a dark tick */
+  --pick-tick-ring: 0 0 0 2px #15171e;
+  --pick-on-bg: #22252e;
+  --pick-on-ring: #eceef3;
+  --pick-on-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+  --pick-hover-bg: rgb(255 255 255 / 0.04);
+  --pick-add-bg: rgb(255 255 255 / 0.03);
+  --pick-add-ring: inset 0 0 0 1.5px rgb(255 255 255 / 0.1);
+  --badge: #8ea8ff;
+  --badge-ring: #15171e;
+  --tickbox-on: linear-gradient(180deg, #ffffff 0%, #e3e7ee 100%);
+
+  /* Popovers and sheets #22252e with a hairline */
+  --setcard-bg: #1a1d25;
+  --setcard-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.06), 0 2px 4px rgb(0 0 0 / 0.3), 0 12px 24px -16px rgb(0 0 0 / 0.6);
+  --menu-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 32px -12px rgb(0 0 0 / 0.7), 0 4px 10px -4px rgb(0 0 0 / 0.4);
+
+  --focus-ring: 0 0 0 2px #15171e, 0 0 0 4px rgb(142 168 255 / 0.85);
+  --focus-inset: inset 0 0 0 2px rgb(142 168 255 / 0.7);
+  --send-ring: rgb(142 168 255 / 0.2);
+  --send-ring-strong: rgb(142 168 255 / 0.5);
   --land-ring: rgb(255 148 82 / 0.24);
-  --danger-ring: rgb(255 110 115 / 0.22);
-  --inset-shadow: inset 0 1px 2px rgb(0 0 0 / 0.45);
+  --danger-ring: rgb(255 107 97 / 0.24);
+  --inset-shadow: inset 0 1px 2px rgb(0 0 0 / 0.4);
   --check-drop: 0 2px 4px -1px rgb(0 0 0 / 0.5);
-  --selection: rgb(94 143 255 / 0.3);
+  --selection: rgb(142 168 255 / 0.3);
 
-  --tray-bg: rgb(0 0 0 / 0.35);
-  --tray-shadow:
-    inset 0 1px 2px rgb(0 0 0 / 0.6), inset 0 0 0 1px rgb(0 0 0 / 0.4),
-    0 1px 0 rgb(255 255 255 / 0.05);
+  /* ---- Keys ------------------------------------------------------------- */
+  --tray-bg: rgb(0 0 0 / 0.28);
+  --tray-shadow: inset 0 1px 2px rgb(0 0 0 / 0.45), 0 1px 0 rgb(255 255 255 / 0.04);
 
-  --key-face: linear-gradient(180deg, #2a303d 0%, #1d222c 100%);
-  --key-skirt: #07090e;
-  --key-skirt-edge: 0 0 0 1px rgb(0 0 0 / 0.6);
-  --key-bevel: inset 0 1px 0 rgb(255 255 255 / 0.09), inset 0 -1px 0 rgb(0 0 0 / 0.35),
-    0 0 0 1px rgb(0 0 0 / 0.55);
-  --key-drop: 0 4px 8px -2px rgb(0 0 0 / 0.6), 0 12px 22px -12px rgb(0 0 0 / 0.8);
-  --key-text: #e3e7ef;
+  --key-face: linear-gradient(180deg, #2e323d 0%, #252832 100%);
+  --key-skirt: #111318;
+  --key-skirt-edge: 0 0 0 1px rgb(0 0 0 / 0.55);
+  --key-bevel: inset 0 1px 0 rgb(255 255 255 / 0.08), inset 0 -1px 0 rgb(0 0 0 / 0.3);
+  --key-drop: 0 3px 6px -1px rgb(0 0 0 / 0.5), 0 10px 18px -10px rgb(0 0 0 / 0.7);
   --key-hover: brightness(1.12);
+  --key-pressed: brightness(0.94);
+  /* Small keys (Copy, Keep on Shelf, Reveal, ⋯, ×) a step lighter */
+  --key-sm-face: linear-gradient(180deg, #3a3e4b 0%, #2e313c 100%);
+  --key-sm-text: #f2f4f8;
+  --key-row-face: var(--key-sm-face);
+  --key-row-skirt: var(--key-skirt);
+  --key-row-bevel: var(--key-bevel);
+  --key-row-text: var(--key-sm-text);
+  --key-row-hover: var(--key-hover);
 
-  --key-ink-face: linear-gradient(180deg, #f3f5f9 0%, #d9dee7 100%);
-  --key-ink-skirt: #8a93a4;
-  --key-ink-bevel: inset 0 1px 0 rgb(255 255 255 / 0.9), inset 0 -1px 0 rgb(0 0 0 / 0.12),
-    0 0 0 1px rgb(0 0 0 / 0.4);
-  --key-ink-drop: 0 4px 10px -2px rgb(0 0 0 / 0.6), 0 12px 24px -12px rgb(0 0 0 / 0.8);
-  --key-ink-text: #0f131c;
+  /* The main action: a white keycap with dark words, the same glow under it */
+  --key-ink-face: linear-gradient(180deg, #ffffff 0%, #e3e7ee 100%);
+  --key-ink-skirt: #8a91a0;
+  --key-ink-skirt-edge: 0 0 0 1px rgb(0 0 0 / 0.5);
+  --key-ink-bevel: inset 0 1px 0 #ffffff, inset 0 -1px 0 rgb(0 0 0 / 0.1);
+  --key-ink-drop: 0 4px 8px -2px rgb(0 0 0 / 0.55), 0 12px 22px -12px rgb(0 0 0 / 0.75);
+  --key-ink-text: #141824;
+  --key-ink-hover: brightness(1.03);
 
-  --key-lit-face-blue: radial-gradient(120% 100% at 50% 130%, rgb(76 141 255 / 0.75), transparent 66%),
-    linear-gradient(180deg, #1f2b4f 0%, #141d3b 100%);
-  --key-lit-face-orange: radial-gradient(120% 100% at 50% 130%, rgb(255 138 61 / 0.72), transparent 66%),
-    linear-gradient(180deg, #3d2618 0%, #2a170c 100%);
-  --key-lit-face-dual: radial-gradient(80% 100% at 10% 130%, rgb(76 141 255 / 0.62), transparent 70%),
-    radial-gradient(80% 100% at 90% 130%, rgb(255 138 61 / 0.6), transparent 70%),
-    linear-gradient(180deg, #2a2a42 0%, #1c1b2e 100%);
-  --key-lit-glow-blue: rgb(76 141 255 / 0.62);
-  --key-lit-glow-orange: rgb(255 138 61 / 0.58);
-  --key-lit-glow-dual: linear-gradient(90deg, rgb(76 141 255 / 0.58), rgb(255 138 61 / 0.58));
-  --key-lit-text-blue: #dbe6ff;
-  --key-lit-text-orange: #ffe4d1;
-  --key-lit-text-dual: #f1eef9;
-  --key-led-blue: #8db2ff;
-  --key-led-orange: #ffb17d;
+  /* The segmented switch: a sunken tray, the chosen one a raised dark cap */
+  --switch-thumb: linear-gradient(180deg, #343845 0%, #2a2d38 100%);
+  --switch-thumb-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.08), 0 2px 6px -2px rgb(0 0 0 / 0.6);
 
-  --switch-track: rgb(0 0 0 / 0.35);
-  --switch-thumb: linear-gradient(180deg, #2c3240 0%, #222733 100%);
-  --switch-thumb-shadow: 0 0 0 1px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.08),
-    0 4px 10px -4px rgb(0 0 0 / 0.7);
+  /* On/off: on is a light track with a dark knob */
+  --toggle-on: #e9ecf2;
+  --toggle-off: rgb(0 0 0 / 0.35);
+  --toggle-track-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
+  --toggle-track-shadow-off: inset 0 1px 2px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(255 255 255 / 0.05);
+  --toggle-thumb: linear-gradient(180deg, #4b505d, #3a3e4b);
+  --toggle-thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
 
-  --glow-send: #4c8dff;
-  --glow-head: #d8e5ff;
-  --glow-tail: #ff9452;
-  --glow-land: #ff8a3d;
-  --glow-land-tip: #fff0e3;
-  --glow-ring-width: 1.6px;
-  --glow-halo-blur: 22px;
-  --glow-halo-strength: 0.95;
-  --glow-inner-send: rgb(76 141 255 / 0.3);
-  --glow-inner-land: rgb(255 138 61 / 0.3);
-
-  --log-bg: rgb(0 0 0 / 0.35);
+  /* ---- Log -------------------------------------------------------------- */
+  --log-bg: rgb(0 0 0 / 0.25);
   --log-ring: rgb(255 255 255 / 0.05);
   --log-text: #c3c9d6;
-  --log-time: #6f7788;
-  --log-tag: #eef1f7;
-  --log-ok: var(--blue-300);
-  --log-warn: var(--orange-300);
-  --log-err: #ff8a8e;
+  --log-time: #8c92a1;
+  --log-tag: #eceef3;
+  --log-ok: #8ea8ff;
+  --log-warn: #eaa455;
 
+  /* ---- Chrome ----------------------------------------------------------- */
   --traffic-ring: rgb(0 0 0 / 0.35);
   --caption-hover: rgb(255 255 255 / 0.07);
+  --caption-icon: var(--text-2);
 }
 
 /* Reduced transparency: frosted surfaces go solid */
@@ -632,7 +765,7 @@
     --glass-blur: none;
   }
   :root[data-theme='dark'] {
-    --surface-glass: var(--navy-800);
-    --surface-shell: var(--navy-850);
+    --surface-glass: #1a1d25;
+    --surface-shell: #17191f;
   }
 }

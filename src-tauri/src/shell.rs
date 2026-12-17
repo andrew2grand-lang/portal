@@ -20,9 +20,16 @@ pub static DELIVERY_PENDING: AtomicBool = AtomicBool::new(false);
 /// Settings → Appearance, as last applied to the windows
 static APPEARANCE: std::sync::Mutex<Option<portal_core::model::Appearance>> = std::sync::Mutex::new(None);
 
+/// What a window shows before its page paints, per theme: tokens.css's
+/// `--window-first-paint` in each theme (windowConfig.test.ts keeps them in
+/// step), so opening never flashes (Mission 09 §8.3).
+pub const FIRST_PAINT_LIGHT: (u8, u8, u8) = (0xf7, 0xf6, 0xfa);
+pub const FIRST_PAINT_DARK: (u8, u8, u8) = (0x13, 0x15, 0x19);
+
 /// The OS draws every window (title bar, and what the page's
 /// `prefers-color-scheme` says) in the chosen appearance: System follows the
-/// OS, Light and Dark are fixed (Mission 04 §1.7).
+/// OS, Light and Dark are fixed (Mission 04 §1.7). The native background
+/// follows too.
 pub fn apply_appearance(app: &AppHandle, appearance: portal_core::model::Appearance) {
     let mut last = APPEARANCE.lock().unwrap_or_else(|e| e.into_inner());
     if *last == Some(appearance) {
@@ -31,7 +38,23 @@ pub fn apply_appearance(app: &AppHandle, appearance: portal_core::model::Appeara
     *last = Some(appearance);
     for w in app.webview_windows().values() {
         let _ = w.set_theme(theme_of(appearance));
+        let theme = theme_of(appearance).or_else(|| w.theme().ok()).unwrap_or(tauri::Theme::Light);
+        paint(w.as_ref().window(), theme);
     }
+}
+
+/// The OS switched between light and dark: with System, the native
+/// background follows (the page follows by itself)
+pub fn system_theme_changed(window: &tauri::Window, theme: tauri::Theme) {
+    let last = *APPEARANCE.lock().unwrap_or_else(|e| e.into_inner());
+    if matches!(last, None | Some(portal_core::model::Appearance::System)) {
+        paint(window.clone(), theme);
+    }
+}
+
+fn paint(window: tauri::Window, theme: tauri::Theme) {
+    let (r, g, b) = if theme == tauri::Theme::Dark { FIRST_PAINT_DARK } else { FIRST_PAINT_LIGHT };
+    let _ = window.set_background_color(Some(tauri::window::Color(r, g, b, 255)));
 }
 
 fn theme_of(appearance: portal_core::model::Appearance) -> Option<tauri::Theme> {

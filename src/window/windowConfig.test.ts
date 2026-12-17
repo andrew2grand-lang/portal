@@ -28,6 +28,25 @@ describe('the main window, on every system', () => {
     for (const f of ['tauri.conf.json', 'tauri.macos.conf.json', 'tauri.windows.conf.json']) expect(main(f)?.backgroundColor, f).toBe(token)
     expect(readFileSync('index.html', 'utf8')).toContain(`background: ${token}`)
   })
+  // Mission 09 §8.3: no white flash in dark, the native window and the page
+  // both start in the theme's ground
+  it('opens in the dark ground when the window is dark', () => {
+    const tokens = readFileSync('src/styles/tokens.css', 'utf8')
+    const paint = (from: number) => tokens.slice(from).match(/--window-first-paint:\s*#([0-9a-f]{6})/)?.[1]
+    const light = paint(0)
+    const dark = paint(tokens.indexOf(":root[data-theme='dark'] {"))
+    const shell = readFileSync('src-tauri/src/shell.rs', 'utf8')
+    const rust = (name: string) =>
+      shell
+        .match(new RegExp(`${name}: \\(u8, u8, u8\\) = \\(0x(..), 0x(..), 0x(..)\\)`))
+        ?.slice(1)
+        .join('')
+    expect(dark).toMatch(/^[0-9a-f]{6}$/)
+    expect(dark).not.toBe(light)
+    expect(rust('FIRST_PAINT_LIGHT')).toBe(light)
+    expect(rust('FIRST_PAINT_DARK')).toBe(dark)
+    expect(readFileSync('index.html', 'utf8')).toContain(`background: #${dark} !important`)
+  })
   it('is built by the setup hook (create: false), at least 420 × 560', () => {
     expect(base?.create).toBe(false)
     expect([base?.minWidth, base?.minHeight]).toEqual([420, 560])

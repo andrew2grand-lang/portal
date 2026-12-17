@@ -6,23 +6,23 @@
 // Restyle §0.6.
 //
 // Usage: npm run dev, then
-//   npm run shots                     → docs/screens/m08/
-//   npm run shots -- --out=dir --only=online,shelf --os=mac --sizes=default --scheme=dark
+//   npm run shots                     → docs/screens/m09/, light and dark
+//   npm run shots -- --out=dir --only=online,shelf --os=mac --sizes=default --themes=dark
 // (sizes: default 552 × 780, short 552 × 600 as on the owner's Send board 3, min 420 × 560)
-// (--scheme sets the system's light or dark appearance: the old look follows it;
-// the restyle is light only)
+// (--themes: the window's appearance, light and/or dark (Mission 09 §8); the
+// system's appearance is set to match, and each file name ends in its theme)
 // Uses the installed Google Chrome (no Playwright browser download).
 import { mkdirSync, readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
 const base = process.env.PORTAL_URL ?? 'http://localhost:5180/'
-const out = arg('out', 'docs/screens/m08')
+const out = arg('out', 'docs/screens/m09')
 const only = arg('only', '').split(',').filter(Boolean)
 const oses = arg('os', 'mac,win').split(',')
 const SIZES = { default: [552, 780], short: [552, 600], min: [420, 560] }
 const sizes = arg('sizes', 'default,min').split(',')
-const scheme = arg('scheme', 'light')
+const themes = arg('themes', 'light,dark').split(',')
 mkdirSync(out, { recursive: true })
 
 // The scenarios, as the scenario index and the overlap check list them
@@ -165,20 +165,21 @@ let taken = 0
 const jobs = []
 for (const [name, query, act, own] of cases) {
   if (only.length && !only.includes(name)) continue
-  for (const os of oses) for (const size of own ? ['default'] : sizes) jobs.push({ name, query, act, own, os, size })
+  for (const theme of themes)
+    for (const os of oses) for (const size of own ? ['default'] : sizes) jobs.push({ name, query, act, own, os, size, theme })
 }
 // Several pages at once (one at a time took a minute and a half per ten)
-async function shoot({ name, query, act, own, os, size }) {
+async function shoot({ name, query, act, own, os, size, theme }) {
   const [width, height] = own ?? SIZES[size]
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: scheme })
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: theme })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-  await page.goto(`${base}?mock=${query}&os=${os}`, { timeout: 90_000 })
+  await page.goto(`${base}?mock=${query}&os=${os}&theme=${theme}`, { timeout: 90_000 })
   await page.locator('main').waitFor({ timeout: 60_000 })
   await page.waitForTimeout(1300)
   if (act) await act(page).catch((e) => errors.push(`couldn't: ${String(e.message).split('\n')[0]}`))
-  const file = `${out}/${name}-${os}-${own ? `${width}x${height}` : size}.png`
+  const file = `${out}/${name}-${os}-${own ? `${width}x${height}` : size}-${theme}.png`
   // The pointer off the window, so no hover state from the last click shows
   // (Review 07 read a hovered tab as selected)
   await page.mouse.move(0, height - 1)

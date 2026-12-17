@@ -5,6 +5,13 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f7f6fa" />
+    <!-- Before the page paints: the dark ground when the window is dark
+         (Mission 09 §8.3; tokens.css --window-first-paint, both themes) -->
+    <style>
+      @media (prefers-color-scheme: dark) {
+        html[data-theme='light'] { background: #131519 !important; }
+      }
+    </style>
     <title>Ithmo</title>
   </head>
   <body>

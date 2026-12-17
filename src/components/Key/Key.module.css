@@ -30,6 +30,10 @@
   --travel: 2px;
   --fs: var(--text-sm);
   --icon: 15px;
+  /* A step lighter in dark (Mission 09 §8.2); the same cap in light. The
+     ink and danger variants below still win. */
+  --key-face: var(--key-sm-face);
+  --key-text: var(--key-sm-text);
 }
 .key[data-size='lg'] {
   --h: 52px;
@@ -152,6 +156,16 @@
   --key-drop: var(--key-ink-drop);
   --key-text: var(--key-ink-text);
   --key-hover: var(--key-ink-hover);
+}
+
+/* A list's repeated ink key (a row's Copy): ink in light, the small dark
+   cap in dark, so the screen's main action stays the one white thing */
+.key[data-variant='ink'][data-row] {
+  --key-face: var(--key-row-face);
+  --key-skirt: var(--key-row-skirt);
+  --key-bevel: var(--key-row-bevel);
+  --key-text: var(--key-row-text);
+  --key-hover: var(--key-row-hover);
 }
 
 /* Removes things everywhere (Clear Shelf): the plain cap, its words in red */

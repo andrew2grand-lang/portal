@@ -178,6 +178,9 @@ pub fn run() {
         // Closing the main window hides it: the app keeps receiving from the
         // menu bar / system tray. "Quit" there is the only real exit.
         .on_window_event(|window, event| {
+            if let WindowEvent::ThemeChanged(theme) = event {
+                shell::system_theme_changed(window, *theme);
+            }
             if window.label() == shell::MAIN
                 && let WindowEvent::CloseRequested { api, .. } = event
                 && !shell::QUITTING.load(Ordering::SeqCst)

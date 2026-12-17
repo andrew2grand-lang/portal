@@ -6,7 +6,7 @@ import { Key } from '../../components/Key/Key'
 import { Switch } from '../../components/Switch/Switch'
 import { TextField } from '../../components/TextField/TextField'
 import { usePortal } from '../../engine/context'
-import type { ClipboardInfo, Incoming, Peer, UpdateInfo } from '../../engine/types'
+import type { Appearance, ClipboardInfo, Incoming, Peer, UpdateInfo } from '../../engine/types'
 import { acceleratorFrom, shortcutLabel } from '../../engine/shortcut'
 import { restartLabel, updateLine } from '../../engine/updates'
 import { APP_NAME } from '../../platform'
@@ -121,6 +121,18 @@ function General() {
     <>
       <SetCard label="This computer">
         <NameRow key={st.deviceName} saved={st.deviceName} />
+        {/* Mission 09 §8.1: System follows the computer, default System */}
+        <div className={s.setRow}>
+          <span className={s.setLabel}>Appearance</span>
+          <Choice
+            id="appearance"
+            label="Appearance"
+            size="sm"
+            value={world.appearance}
+            options={appearanceOptions}
+            onChange={(value) => dispatch({ type: 'setAppearance', value })}
+          />
+        </div>
         <Switch checked={st.openAtLogin} onChange={(value) => dispatch({ type: 'setOpenAtLogin', value })}>
           Open at login
         </Switch>
@@ -252,6 +264,12 @@ const whoseOptions: { value: 'yours' | 'theirs'; label: string }[] = [
 ]
 
 /* Board 07 shows the shorter "Ask" */
+const appearanceOptions: { value: Appearance; label: string }[] = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+]
+
 const incomingOptions: { value: Incoming; label: string }[] = [
   { value: 'ask', label: 'Ask' },
   { value: 'always', label: 'Always accept' },

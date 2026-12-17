@@ -1,4 +1,4 @@
-# Themes: the old look, the restyle, the calm attempt, and a dark one later
+# Themes: the old look, the restyle (light and dark), the calm attempt
 
 The app's look lives in one tokens file, `src/styles/tokens.css`. Components read
 only its **semantic** tokens (`--text-*`, `--surface-*`, `--key-*`, `--tile-*`,
@@ -21,10 +21,26 @@ Three copies, none of which may be deleted or changed (`CLAUDE.md`):
 From the owner's approved boards in `docs/design/restyle/` (`RESTYLE.md` is the
 brief; each board is an exact `.html` and a `.png`; boards 09–11 are round 2,
 from Mission 07). It's Portal's original white
-theme and keycaps, calmer and tidier. Light only: the window is always light
-(`useThemeEffect('light')` in `src/core/CoreProvider.tsx`), Settings → Appearance
-is hidden, and its stored value is kept. Screens: `docs/screens/restyle/`, and
+theme and keycaps, calmer and tidier. Screens: `docs/screens/restyle/`, and
 `docs/screens/m07/` from Mission 07.
+
+## Dark (Mission 09, the 7 Dec design)
+
+The second token set in `tokens.css`, `:root[data-theme='dark']`, overrides the
+same semantic tokens, so no component knows which theme it's in. **Settings →
+General → Appearance: System / Light / Dark**, default System; with System the
+window follows the computer live (`themeFor` in `src/engine/theme.ts`,
+`useThemeEffect` in `CoreProvider`). The native window's background follows too
+(`shell.rs`, `FIRST_PAINT_LIGHT` / `FIRST_PAINT_DARK`), and `index.html` starts dark
+when the window is dark, so opening never flashes.
+
+The dark rules (brief §8.1): same layout as light; the main action is the one
+white thing on a screen (the ink key turns into a white keycap with dark words,
+`--key-ink-*`); a list's repeated keys (a row's Copy) stay dark (`Key`'s `row`,
+`--key-row-*`); small keys a step lighter (`--key-sm-*`); no yellow, no LED dots,
+no pure black; shadows are black. `src/styles/tokens.test.ts` checks every text
+colour for WCAG AA on the dark card and ground. Screens: `docs/screens/m09/`
+(each file name ends in `-light` or `-dark`; `npm run shots -- --themes=dark`).
 
 Small changes are one line in `tokens.css`:
 
@@ -96,23 +112,11 @@ Clipboard and Shelf keys, the device strip, the frosted stage, the picture
 chooser and Appearance in Settings. `git diff look-seamdrop-0.5 -- src` shows
 everything that changed.
 
-## Add a dark version of the restyle later
+## Changing the dark look
 
-It's one more token set, not a second set of components:
-
-1. In `tokens.css`, rewrite the `:root[data-theme='dark'] { … }` block (kept from
-   the old look, unused now) so it redefines the restyle's **semantic** tokens:
-   `--window-ground`, `--text-*`, `--surface-*` (`--surface-card` above all),
-   `--shadow-card`, `--sunken-shadow`, `--tile-*`, `--well-*`, `--key-*` (the
-   plain cap goes dark; the ink cap can turn light, as the old dark theme did),
-   `--tray-*`, `--switch-*`, `--toggle-*`, `--chip-*`, `--code-box-*`, `--panel-*`,
-   `--dot-*`, `--focus-ring`, `--ring-track`, `--log-*`. The old dark values show
-   how SeamDrop did it.
-2. In `src/core/CoreProvider.tsx`, put back
-   `useThemeEffect(appearance === 'system' ? ui.dev.theme : appearance)` (from the
-   tag, and in the comment above it) instead of `useThemeEffect('light')`.
-3. In `src/window/stage/Settings.tsx`, put the Appearance `Choice` back in "This
-   computer" (it's in the tag, where the comment marks it).
-4. The orb follows `data-theme` by itself (`src/components/Orb/Orb.tsx`).
-5. Check both looks with `npm run shots -- --scheme=dark` and
-   `node scripts/overlap.mjs --engine=chrome --themes=light,dark`.
+Done in Mission 09 (see "Dark" above), the way this section once planned: one
+token set, not a second set of components. To tune it, change the values in the
+`:root[data-theme='dark']` block, then check with `npm run shots -- --themes=dark`,
+`node scripts/overlap.mjs --engine=chrome --themes=light,dark` and `npm test`
+(the contrast test). The orb follows `data-theme` by itself
+(`src/components/Orb/Orb.tsx`).

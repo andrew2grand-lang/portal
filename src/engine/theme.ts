@@ -1,5 +1,10 @@
 import { useEffect } from 'react'
-import type { Theme } from './types'
+import type { Appearance, Theme } from './types'
+
+/** Settings → Appearance (Mission 09 §8.1): System follows the computer */
+export function themeFor(appearance: Appearance | undefined, system: Theme): Theme {
+  return !appearance || appearance === 'system' ? system : appearance
+}
 
 /** Applies the theme to the document and the browser/window chrome colour */
 export function useThemeEffect(theme: Theme) {
