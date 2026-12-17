@@ -73,5 +73,8 @@ If a task seems to need any of these, stop and ask in one short message instead 
   `&update=ready` add to them).
 - `npm test` (UI tests, including the old-name guard), `node scripts/overlap.mjs --engine=chrome`
   (nothing overlaps or is cut off, at six sizes from the 420 × 560 minimum),
-  `npm run shots` (screenshots in `docs/screens/m07/`).
+  `npm run shots` (screenshots in `docs/screens/m09/`).
+- **Screenshots stay out of git.** `docs/screens/` is in `.gitignore`: commit a handful only
+  when the owner asks, and never rewrite history to remove old ones. `docs/screens/legacy/`
+  stays tracked (the saved old look). Commit by naming paths, not `git add -A docs`.
 - Decisions go in `docs/DECISIONS.md`, with a one-line reason.

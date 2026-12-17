@@ -40,3 +40,7 @@ docs/evidence-08/
 
 # Mission 09 design pack (the owner's references, kept out of the repo)
 docs/design-refs-09/
+
+# Screenshots (npm run shots and the other shot scripts) stay out of git (the owner, 2026-12-17):
+# commit a handful only when the owner asks. docs/screens/legacy/ stays tracked: the saved old look (THEMES.md).
+docs/screens/
