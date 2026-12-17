@@ -2,6 +2,12 @@
 
 Each version's notes appear in the app's update notice ("What's new: …") and on its release page, so keep them short and in plain words. Ithmo was called SeamDrop up to 0.5 (and Portal before that); the older notes below keep the name they had.
 
+## 0.6.0-beta.3
+- A welcome and a short tour the first time you open Ithmo, and dark mode (Settings → Appearance).
+- Pairing asks whether the other computer is yours: someone else's never gets your Shelf, and gets your clipboard only when you send it.
+- Simpler screens: pick where files go on the computer tiles, laptops and desktops look the part, and "Waiting for your computers" while they're asleep.
+- The Shelf's × removes at once, with Undo, and a version mismatch says which computer to update.
+
 ## 0.6.0-beta.2
 - Update both computers: this version and 0.6.0-beta.1 can't connect to each other.
 - Safer clipboard: copies from password apps are never sent, and nothing comes back to where it came from. One switch per computer: "Send my copies to …".
