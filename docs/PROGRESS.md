@@ -42,7 +42,7 @@ builders.
 | 10 | Shelf × with Undo only | done (`1a00382`) |
 | 11 | Dark mode over every screen; screenshots | done: 948 screenshots in `docs/screens/m09/` (every state, Mac and Windows, 552 × 780 and 420 × 560, light and dark); this Mac only (the browser mock) |
 | 12 | Fresh-eyes review | done: an independent code review (5 bugs, fixed in `7158b5c`) and three fresh-eyes reviewers (6 fixes; the rest recorded in DECISIONS 530) |
-| 13 | Final CI; ask before the release build | |
+| 13 | Final CI; ask before the release build | CI on real macOS/Windows for `8c4092e`, all green: check (Rust, macOS and Windows), e2e (the real app on Windows and Linux, from the welcome), ui (overlap in WebKit on macOS and Edge on Windows), phones, build (Windows x64; macOS universal on a re-run: GitHub hadn't given the first one a runner). The first milestone's Windows check failed once in a UDP discovery timing test and passed on a re-run with the same code (a busy runner); 14 Dec's in a liveness timing test, the same kind. Waiting for the owner before the release build |
 
 ## Needs the owner (Mission 09)
 
