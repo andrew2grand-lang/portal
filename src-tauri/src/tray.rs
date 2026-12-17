@@ -358,6 +358,28 @@ fn refresh(app: &AppHandle, tray: &Tray) {
     *last = lines;
 }
 
+/// The tour's last step (Mission 09 §3.4): the window can't light up the
+/// real menu bar or tray, so the icon itself pulses for a few seconds (the
+/// window doesn't ask with reduced motion). Ends on the icon it should show.
+pub fn pulse(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for frame in 0..8 {
+            let Some(tray) = app.try_state::<Tray>() else { return };
+            let waiting = tray.alert.load(std::sync::atomic::Ordering::SeqCst);
+            let _ = tray.icon.set_icon(Some(image(waiting || frame % 2 == 0)));
+            #[cfg(target_os = "macos")]
+            let _ = tray.icon.set_icon_as_template(true);
+            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+        }
+        if let Some(tray) = app.try_state::<Tray>() {
+            let _ = tray.icon.set_icon(Some(image(tray.alert.load(std::sync::atomic::Ordering::SeqCst))));
+            #[cfg(target_os = "macos")]
+            let _ = tray.icon.set_icon_as_template(true);
+        }
+    });
+}
+
 /// Keeps the menu and the icon in step with the core.
 pub fn update(app: &AppHandle, s: &Snapshot) {
     let Some(tray) = app.try_state::<Tray>() else { return };

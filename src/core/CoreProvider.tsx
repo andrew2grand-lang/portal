@@ -107,7 +107,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   const [ui, setUi] = useState<CoreUi>(() => {
     // The app follows the system appearance; the dev panel can override it for this session
     const base = defaultUi()
-    return { ...base, dev: { ...base.dev, ...loadDev(), theme: systemTheme() } }
+    // The mock's &tour=1..4 (&aside=1): a tour step to look at (dev builds only)
+    const q = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null
+    const step = Number(q?.get('tour'))
+    const tour = step >= 1 && step <= 4 ? { step: step as 1 | 2 | 3 | 4, aside: q?.get('aside') === '1' } : null
+    return { ...base, tour, dev: { ...base.dev, ...loadDev(), theme: systemTheme() } }
   })
   const [mountedAt] = useState(() => Date.now())
   // The arrival moment, per transfer: a near-instant one still shows the
@@ -464,6 +468,10 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         case 'endTour':
           patchUi({ tour: null })
           core.saveSettings({ firstRun: 'done' }).catch(report)
+          return
+        case 'pulseTrayIcon':
+          // Still with reduced motion (§11): nothing pulses
+          if (!reducedRef.current) core.pulseTray().catch(report)
           return
         case 'showTourAgain':
           patchUi({ tour: null, panel: null })

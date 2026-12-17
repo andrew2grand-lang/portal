@@ -69,9 +69,7 @@
   opacity: 1;
   translate: 0 0;
 }
-.card:focus-visible {
-  box-shadow: var(--tour-card-shadow), var(--focus-ring);
-}
+/* Focus moves to the card so screen readers start there; its keys show their own focus */
 /* The menu bar or tray step: a small arrow towards the corner */
 .card[data-corner]::after {
   content: '';

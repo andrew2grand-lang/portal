@@ -3145,3 +3145,81 @@
   display: flex;
   padding-top: var(--space-2);
 }
+
+/* ---- Looking for your computers (Mission 09 §3.1, ref 05) ---------------- */
+.looking {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  text-align: center;
+}
+/* The heading centred (ref 05) */
+.looking .head {
+  justify-content: center;
+}
+.looking .headText {
+  align-items: center;
+}
+/* The rings take a set height; the outer one runs behind the list, as on the board */
+.lookingRings {
+  display: grid;
+  place-items: center;
+  height: var(--looking-rings-h);
+  margin: calc(var(--space-2) * -1) 0;
+  overflow: hidden;
+}
+.lookingRings[data-short] {
+  height: var(--looking-rings-h-short);
+}
+.lookingRings[data-found] {
+  margin-bottom: calc(var(--looking-rings-tuck) * -1);
+}
+.looking .rows {
+  position: relative;
+  z-index: 1;
+  text-align: left;
+}
+.permission {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--note-bg);
+  box-shadow: var(--note-ring);
+  color: var(--text-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  text-align: left;
+}
+.permissionTile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tile-row);
+  height: var(--tile-row);
+  border-radius: var(--radius-devtile);
+  background: var(--note-tile);
+  color: var(--note-tile-icon);
+}
+.quietLink {
+  align-self: center;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: var(--radius-focus);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.quietLink:hover {
+  color: var(--text-1);
+}
+.quietLink:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { Dispatch, ReactNode } from 'react'
 import { ArrowsClockwiseIcon, CheckIcon, LinkBreakIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
+import { IthmoTile } from '../../components/IthmoTile/IthmoTile'
 import { Key } from '../../components/Key/Key'
+import { WifiIcon } from '../../components/WifiIcon/WifiIcon'
 import { More } from '../../components/More/More'
 import { APP_NAME } from '../../platform'
 import { TextField } from '../../components/TextField/TextField'
@@ -11,6 +13,8 @@ import { restartLabel } from '../../engine/updates'
 import { nearbyRows } from '../../engine/views'
 import { kindWords } from '../deviceWords'
 import { DeviceIcon } from '../PortalWindow'
+import { useShort } from '../useShort'
+import { useSide } from '../WindowContext'
 import { OwnerAsk } from './Owner'
 import s from './Stage.module.css'
 import { Actions, CodeBoxes, Countdown, DoctorList, Head, PairCode, Pane, StateTile, Waiting } from './parts'
@@ -108,17 +112,55 @@ export function SearchingView() {
   const { world } = usePortal()
   const long = useLookedLong(world.searchStartedAt)
   if (long) return <NoneFound />
+  return <LookingSheet />
+}
+
+/** Looking for your computers (Mission 09 §3.1, ref 05): the Ithmo tile with
+    its rings while looking, what's found with its kind, and the system's
+    permission note. The tour's step 1 strip sits above it. */
+function LookingSheet() {
+  const { world, dispatch } = usePortal()
+  const side = useSide()
+  const short = useShort()
+  const found = nearbyRows(world).some((r) => !r.paired)
   return (
-    <Pane align="center">
-      <StateTile>
-        <MagnifyingGlassIcon weight="light" />
-      </StateTile>
-      <Head
-        title="Looking for your other computer"
-        sub={`Install and open ${APP_NAME} on your other computer too, on this network.`}
-      />
-      <Waiting>This usually takes a few seconds</Waiting>
+    <Pane>
+      <div className={s.looking}>
+        <Head title="Looking for your computers…" sub={`Keep ${APP_NAME} open on the other one, on the same Wi-Fi.`} />
+        {/* A short window keeps its room for what's found (§11) */}
+        {!(short && found) && (
+          <div className={s.lookingRings} data-found={found ? '' : undefined} data-short={short ? '' : undefined}>
+            <IthmoTile size={short ? 'sm' : 'md'} rings={short ? 1 : 3} pulse />
+          </div>
+        )}
+        {found && <NearbyList />}
+        <PermissionNote side={side} />
+        <button type="button" className={s.quietLink} onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>
+          Connect by IP
+        </button>
+      </div>
     </Pane>
+  )
+}
+
+/** The system may ask first (§3.1): on a Mac the Local Network question, on
+    Windows the firewall's */
+function PermissionNote({ side }: { side: 'mac' | 'win' }) {
+  return (
+    <p className={s.permission}>
+      <span className={s.permissionTile} aria-hidden>
+        <WifiIcon size={18} weight="regular" />
+      </span>
+      {side === 'mac' ? (
+        <span>
+          Your Mac may ask to let {APP_NAME} find devices on your network. Choose <b>Allow</b>.
+        </span>
+      ) : (
+        <span>
+          Windows may ask to let {APP_NAME} through its firewall. Choose <b>Allow access</b>.
+        </span>
+      )}
+    </p>
   )
 }
 
@@ -143,15 +185,7 @@ export function NearbyView() {
       </Pane>
     )
   }
-  return (
-    <Pane>
-      <Head title="Computers nearby" sub="Pair with your own. It shows a code; you type it here." />
-      <NearbyList />
-      <Actions>
-        <Key onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>Connect by IP</Key>
-      </Actions>
-    </Pane>
-  )
+  return <LookingSheet />
 }
 
 /** Every computer nearby with its name, system and address, each with Pair

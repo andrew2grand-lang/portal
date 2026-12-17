@@ -716,6 +716,13 @@ pub async fn portal_remove_clip(bridge: State<'_, Bridge>, id: u64) -> Result<()
     Ok(())
 }
 
+/// The tour's last step: the menu bar / tray icon pulses for a few seconds
+/// (Mission 09 §3.4).
+#[tauri::command]
+pub fn portal_tray_pulse(app: AppHandle) {
+    crate::tray::pulse(&app);
+}
+
 /// The Send clipboard shortcut, and why it isn't working if it isn't.
 #[tauri::command]
 pub fn portal_shortcut(app: AppHandle) -> crate::clipboard::ShortcutView {

@@ -54,6 +54,13 @@ const cases = [
   ['home-six', 'online&devices=6'],
   // Mission 09 §2: the welcome's Change sheet
   ['first-run-change', 'first-run', press('Change')],
+  // Mission 09 §3: the tour's four steps over the real app (refs 04–08)
+  ['tour-1-pair', 'first-run&tour=1'],
+  ['tour-1-sheet', 'nearby&first=1&tour=1&aside=1'],
+  ['tour-2-send', 'online&first=1&tour=2'],
+  ['tour-3-clipboard', 'online&first=1&tour=3'],
+  ['tour-3-someone-elses', 'online&first=1&tour=3&theirs=1'],
+  ['tour-4-menu-bar', 'online&first=1&tour=4&clip=history'],
   // The owner's Send review: the device panel's tiles choose where files go
   ['send-one-chosen', 'online&devices=2', async (p) => {
     await p.getByRole('checkbox').nth(1).click()

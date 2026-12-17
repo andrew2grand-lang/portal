@@ -550,4 +550,6 @@ export const core = {
   continueNext: (peer: string) => invoke<void>('portal_continue_next', { peer }),
   shortcut: () => invoke<CoreShortcut>('portal_shortcut'),
   setShortcut: (shortcut: string) => invoke<CoreShortcut>('portal_set_shortcut', { shortcut }),
+  /** Mission 09 §3.4: the tour's last step makes the menu bar / tray icon pulse */
+  pulseTray: () => invoke<void>('portal_tray_pulse'),
 }

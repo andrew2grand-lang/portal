@@ -1231,6 +1231,8 @@ export function installMockCore(scenario: string, os: Os) {
           return update
         case 'portal_shortcut':
           return shortcut
+        case 'portal_tray_pulse':
+          return null
         case 'portal_set_shortcut': {
           const want = String(a.shortcut ?? '') || shortcut.default
           if (want.endsWith('+V')) throw 'Another app uses that shortcut, or it can’t be used. Try another.'

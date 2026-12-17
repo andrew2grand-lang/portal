@@ -2,29 +2,16 @@
 // the computer's appearance. The Ithmo tile with its rings, one line, how the
 // other computers will see this one (with Change), Get started (the tour) and
 // a way to skip it. No name field and no "Welcome, <name>": Ithmo has no account.
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { IthmoTile } from '../components/IthmoTile/IthmoTile'
 import { Key } from '../components/Key/Key'
 import { usePortal } from '../engine/context'
 import { APP_NAME } from '../platform'
 import { KindSheet } from './KindSheet'
 import { DeviceIcon } from './PortalWindow'
+import { useShort } from './useShort'
 import { useSide } from './WindowContext'
 import s from './Welcome.module.css'
-
-/** Short windows: two rings, a smaller tile (§11: right at the minimum size) */
-function useShort() {
-  const query = '(max-height: 699.98px)'
-  const [short, setShort] = useState(() => window.matchMedia?.(query).matches ?? false)
-  useEffect(() => {
-    const mq = window.matchMedia?.(query)
-    if (!mq) return
-    const on = () => setShort(mq.matches)
-    mq.addEventListener('change', on)
-    return () => mq.removeEventListener('change', on)
-  }, [])
-  return short
-}
 
 export function Welcome() {
   const { world, dispatch } = usePortal()

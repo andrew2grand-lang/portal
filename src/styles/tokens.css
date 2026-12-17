@@ -359,6 +359,15 @@
   --choice-on-bg: #ffffff;
   --choice-on-ring: inset 0 0 0 2px var(--ink-800);
 
+  /* ---- Looking for your computers (Mission 09 §3.1, ref 05) ------------- */
+  --looking-rings-h: 196px;
+  --looking-rings-h-short: 96px;
+  --looking-rings-tuck: 26px; /* how far the outer ring runs behind the list */
+  --note-bg: rgb(79 107 255 / 0.07);
+  --note-ring: inset 0 0 0 1px rgb(79 107 255 / 0.2);
+  --note-tile: linear-gradient(135deg, #5b7cff 0%, #8a63f0 100%);
+  --note-tile-icon: #ffffff;
+
   /* ---- The transfer ring ------------------------------------------------- */
   --ring-track: rgb(20 30 60 / 0.07);
   --ring-from: var(--brand-blue);
@@ -673,6 +682,9 @@
   --choice-ring: inset 0 0 0 1px rgb(255 255 255 / 0.08);
   --choice-on-bg: #2a2d38;
   --choice-on-ring: inset 0 0 0 2px #eceef3;
+
+  --note-bg: rgb(124 140 255 / 0.1);
+  --note-ring: inset 0 0 0 1px rgb(142 168 255 / 0.22);
 
   --ring-track: rgb(255 255 255 / 0.07);
   --ring-inner-glow: radial-gradient(circle, rgb(124 110 255 / 0.16), rgb(255 138 76 / 0.07) 55%, transparent 72%);

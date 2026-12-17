@@ -75,6 +75,7 @@ export function IdleView() {
       <button
         type="button"
         className={s.drop}
+        data-tour="drop"
         disabled={none}
         data-over={world.dragOver && !none ? '' : undefined}
         onClick={() => dispatch({ type: 'pickFiles' })}
@@ -91,7 +92,8 @@ export function IdleView() {
               <FileIcon weight="regular" />
             </span>
           </span>
-          <span className={s.dropTitle}>Drop files here</span>
+          {/* Mission 09 §3.2: clicking the tile opens the file picker too */}
+          <span className={s.dropTitle}>Drop or click to choose</span>
         </span>
       </button>
       {/* Mission 07 §4.2: what waits for a busy computer, one line each */}

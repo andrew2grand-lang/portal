@@ -587,6 +587,8 @@ export type Action =
   | { type: 'endTour' }
   /** Help → Show the tour again */
   | { type: 'showTourAgain' }
+  /** The tour's last step: the real menu bar / tray icon pulses a few times */
+  | { type: 'pulseTrayIcon' }
   | { type: 'renamePeer'; id: string; name: string }
   | { type: 'removePeer'; id: string }
   | { type: 'setPeerIncoming'; id: string; value: Incoming }
