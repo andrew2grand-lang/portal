@@ -220,7 +220,7 @@ function QueueView() {
           </li>
         ))}
       </ul>
-      <div className={s.addMore} data-over={world.dragOver ? '' : undefined}>
+      <div className={s.addMore} data-queue="" data-over={world.dragOver ? '' : undefined}>
         <span data-ellipsis="">Drop more here, or</span>
         <Key size="sm" icon={<FilePlusIcon />} onClick={() => dispatch({ type: 'pickFiles' })}>
           Add files

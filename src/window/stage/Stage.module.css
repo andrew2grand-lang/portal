@@ -3311,11 +3311,12 @@
   letter-spacing: 0.02em;
   line-height: 1;
 }
-.addMore {
+/* Ready to send's strip only (the transfer screens' longer one still wraps) */
+.addMore[data-queue] {
   flex-wrap: nowrap;
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
 }
-.addMore > span {
+.addMore[data-queue] > span {
   flex: 1;
   min-width: 0;
   overflow: hidden;

@@ -40,13 +40,24 @@ builders.
 | 8 | Wi-Fi symbol where the refs show it | done (`dea51c0`, `1a00382`) |
 | 9 | The 5-line menu | done (`1a00382`): the lines unit-tested; the real menu untested on real hardware |
 | 10 | Shelf × with Undo only | done (`1a00382`) |
-| 11 | Dark mode over every screen; screenshots | in progress |
-| 12 | Fresh-eyes review | |
+| 11 | Dark mode over every screen; screenshots | done: 948 screenshots in `docs/screens/m09/` (every state, Mac and Windows, 552 × 780 and 420 × 560, light and dark); this Mac only (the browser mock) |
+| 12 | Fresh-eyes review | done: an independent code review (5 bugs, fixed in `7158b5c`) and three fresh-eyes reviewers (6 fixes; the rest recorded in DECISIONS 530) |
 | 13 | Final CI; ask before the release build | |
 
 ## Needs the owner (Mission 09)
 
-*(filled in as the mission goes)*
+1. **Say which step of the update-key rotation it's at** (`docs/RELEASING.md`, "Rotating the update key"): is 0.6.0-beta.2 published and installed on the Air and the PC, and have the signing secrets been switched (step 3)? If step 3 is still to do, run it yourself on this Mac, as written there:
+   ```bash
+   gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/ithmo-updater.key
+   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/ithmo-updater.password
+   gh secret list     # both show today's date
+   mkdir -p ~/.tauri/retired && chmod 700 ~/.tauri/retired
+   mv ~/.tauri/seamdrop-updater.key ~/.tauri/seamdrop-updater.key.pub ~/.tauri/retired/
+   ```
+   (Nothing is printed; the key and password never leave those files.)
+2. **Say yes (or not yet) to the release build of 0.6.0-beta.3.** Nothing is built or published until you do. After publishing, the Air and the PC update in the app; this Mac keeps running from the build folder.
+3. **The test round** at the top of `docs/MANUAL-TESTS.md` (about 20 minutes, on the Air and the PC).
+4. **On this Mac**, in the Ithmo you run from the build folder: Settings → General → turn **Open at login** off (it removes its own file), and Settings → Advanced → Updates → turn **Install updates automatically** off, so the in-app updater never runs here.
 
 # Mission 08: the real-world pass
 
