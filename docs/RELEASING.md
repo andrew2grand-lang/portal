@@ -78,12 +78,12 @@ Installed apps accept only updates signed with the key whose public half is in *
 
 | | Key id | Where |
 |---|---|---|
-| Old | `E63DFE9684E80FCB` | `~/.tauri/seamdrop-updater.key` (its password isn't on this Mac; PROGRESS, Needs the owner 7) and the GitHub secrets. Signed 0.5.0-beta.2 and 0.6.0-beta.1 |
+| Old | `E63DFE9684E80FCB` | `~/.tauri/seamdrop-updater.key` (its password isn't on this Mac; PROGRESS, Needs the owner 7) and the GitHub secrets. Signed 0.5.0-beta.2, 0.6.0-beta.1 and 0.6.0-beta.2, its last |
 | New | `DB69BAFD0114E17E` | `~/.tauri/ithmo-updater.key`, `.key.pub` and `ithmo-updater.password` (all 0600), made with `tauri signer generate` and a 64-character random password. Its public key is in `tauri.conf.json` from commit "Rotate the update key, step 1"; `scripts/updater-key.test.ts` fails if the app trusts any other key |
 
 1. ✅ Make the new pair and put its public key in the app (no release just for this).
-2. **The next beta** (0.6.0-beta.2 or whatever comes next) is released as usual, **with the secrets unchanged**: it's signed with `E63DFE9684E80FCB`, which 0.6.0-beta.1 trusts, so it arrives as a normal update. `release:publish` says "trusts a new update key, DB69BAFD0114E17E: once it is published, switch the signing secrets", and its notes say so too.
-3. **Only after that beta is published**, switch the secrets and retire the old key (never delete it):
+2. ✅ **The next beta** (0.6.0-beta.2, published 2026-12-05; the Air and the PC run it) is released as usual, **with the secrets unchanged**: it's signed with `E63DFE9684E80FCB`, which 0.6.0-beta.1 trusts, so it arrives as a normal update. `release:publish` says "trusts a new update key, DB69BAFD0114E17E: once it is published, switch the signing secrets", and its notes say so too.
+3. **Only after that beta is published**, switch the secrets and retire the old key (never delete it). **Next:** the owner runs it before 0.6.0-beta.3 (2026-12-17). 0.6.0-beta.2 trusts only `DB69BAFD0114E17E`, so a beta.3 signed with the old key would be turned away:
    ```bash
    gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/ithmo-updater.key
    gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/ithmo-updater.password
@@ -92,7 +92,7 @@ Installed apps accept only updates signed with the key whose public half is in *
    mv ~/.tauri/seamdrop-updater.key ~/.tauri/seamdrop-updater.key.pub ~/.tauri/retired/
    ```
    (`gh secret set` reads the value from the file; nothing is printed. `~/.tauri/retired-2026-11-24/` holds the key before `E63DFE9684E80FCB`; leave it as it is.)
-4. The release after that is signed with `DB69BAFD0114E17E`; `release:publish` checks it.
+4. The release after that (0.6.0-beta.3) is signed with `DB69BAFD0114E17E`; `release:publish` checks it.
 
 **Keeping a copy in a password manager.** These copy a file without showing it, marked private (`org.nspasteboard.ConcealedType`), so clipboard-history apps and Ithmo's clipboard sync leave it alone. Paste each into its own field, then clear the clipboard:
 

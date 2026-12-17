@@ -42,11 +42,13 @@ builders.
 | 10 | Shelf × with Undo only | done (`1a00382`) |
 | 11 | Dark mode over every screen; screenshots | done: 948 screenshots in `docs/screens/m09/` (every state, Mac and Windows, 552 × 780 and 420 × 560, light and dark); this Mac only (the browser mock) |
 | 12 | Fresh-eyes review | done: an independent code review (5 bugs, fixed in `7158b5c`) and three fresh-eyes reviewers (6 fixes; the rest recorded in DECISIONS 530) |
-| 13 | Final CI; ask before the release build | CI on real macOS/Windows for `8c4092e`, all green: check (Rust, macOS and Windows), e2e (the real app on Windows and Linux, from the welcome), ui (overlap in WebKit on macOS and Edge on Windows), phones, build (Windows x64; macOS universal on a re-run: GitHub hadn't given the first one a runner). The first milestone's Windows check failed once in a UDP discovery timing test and passed on a re-run with the same code (a busy runner); 14 Dec's in a liveness timing test, the same kind. Waiting for the owner before the release build |
+| 13 | Final CI; ask before the release build | CI on real macOS/Windows for `8c4092e`, all green: check (Rust, macOS and Windows), e2e (the real app on Windows and Linux, from the welcome), ui (overlap in WebKit on macOS and Edge on Windows), phones, build (Windows x64; macOS universal on a re-run: GitHub hadn't given the first one a runner). The first milestone's Windows check failed once in a UDP discovery timing test and passed on a re-run with the same code (a busy runner); 14 Dec's in a liveness timing test, the same kind. The owner said yes to the release (2026-12-17) and accepted decisions 497–530 as they are |
+| 14 | Release 0.6.0-beta.3 | **Ready to tag, not tagged:** the version set everywhere and the notes in `CHANGELOG.md` (`Release 0.6.0-beta.3`). Waiting for the update-key switch (Needs the owner 1): 0.6.0-beta.2, on the Air and the PC, trusts only `DB69BAFD0114E17E`, so beta.3 must be signed with it. Also done (2026-12-17): screenshots out of git (`docs/screens/` ignored and untracked, files kept; `legacy/` stays tracked), the build cache cleared (`target/debug` and the Windows check's folder, about 10 GB) |
+
 
 ## Needs the owner (Mission 09)
 
-1. **Say which step of the update-key rotation it's at** (`docs/RELEASING.md`, "Rotating the update key"): is 0.6.0-beta.2 published and installed on the Air and the PC, and have the signing secrets been switched (step 3)? If step 3 is still to do, run it yourself on this Mac, as written there:
+1. **Switch the update-key secrets** (`docs/RELEASING.md`, rotation step 3), then say it's done. The owner runs it on this Mac (2026-12-17); nothing is printed, and the key and password never leave those files:
    ```bash
    gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/ithmo-updater.key
    gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/ithmo-updater.password
@@ -54,10 +56,10 @@ builders.
    mkdir -p ~/.tauri/retired && chmod 700 ~/.tauri/retired
    mv ~/.tauri/seamdrop-updater.key ~/.tauri/seamdrop-updater.key.pub ~/.tauri/retired/
    ```
-   (Nothing is printed; the key and password never leave those files.)
-2. **Say yes (or not yet) to the release build of 0.6.0-beta.3.** Nothing is built or published until you do. After publishing, the Air and the PC update in the app; this Mac keeps running from the build folder.
-3. **The test round** at the top of `docs/MANUAL-TESTS.md` (about 20 minutes, on the Air and the PC).
-4. **On this Mac**, in the Ithmo you run from the build folder: Settings → General → turn **Open at login** off (it removes its own file), and Settings → Advanced → Updates → turn **Install updates automatically** off, so the in-app updater never runs here.
+   Signing beta.3 with the old key instead isn't possible: beta.2 trusts only the new one, so the Air and the PC would turn the update away (and `release:publish` stops before it goes up).
+2. ~~Say yes to the release of 0.6.0-beta.3~~: **yes** (2026-12-17). It's tagged and published once item 1 is done. Nothing goes into `~/Applications`, and this Mac doesn't use the in-app update: it runs the build in the build folder.
+3. **The test round** at the top of `docs/MANUAL-TESTS.md` (about 20 minutes, on the Air and the PC), once beta.3 is published.
+4. ~~On this Mac, turn Open at login and Install updates automatically off~~: **already off** (the owner, 2026-12-17).
 
 # Mission 08: the real-world pass
 
