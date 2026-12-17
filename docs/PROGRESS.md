@@ -1,5 +1,53 @@
 # Progress
 
+# Mission 09: first run, dark mode and the polish
+
+Plan: `docs/PLAN-09.md`. Brief and mockups: `docs/design-refs-09/` (git-ignored). Started 2026-12-17 on `main`.
+This Mac's rules (CLAUDE.md, "This Mac: what to avoid") apply throughout: nothing installed or downloaded, nothing
+that starts automatically, no probing this Mac, no builds copied into ~/Applications, no in-app update here, and
+a question to the owner before any release build.
+
+## Skills (Mission 09)
+
+**Loaded and used, phase by phase:**
+- Process: `superpowers:writing-plans` (PLAN-09), `superpowers:test-driven-development` (device kinds, the
+  version message, the tour, the menu lines, placement maths), `superpowers:verification-before-completion`,
+  `superpowers:systematic-debugging` (as needed), `superpowers:dispatching-parallel-agents` (§13.7's three
+  fresh-eyes reviewers), `engineering:code-review`.
+- UI, motion and words: `impeccable`, `frontend-design`, `apple-design` (the rings' pulse, the spotlight,
+  reduced motion), `design:accessibility-review` (WCAG AA in dark, focus and screen-reader order in the tour),
+  `design:ux-copy` (welcome, tour, waiting card, menu), `design:design-critique`, `web-design-guidelines`,
+  `playwright-cli` (screenshots and the overlap check, with the browsers already installed).
+- Native: no Tauri/Rust/macOS/Windows skill is installed; the Rust and Tauri work follows the repo's own patterns.
+
+**Available but not relevant:** GSAP, Lenis, react-bits, image-generation and brand-kit skills, `design-md`, the
+taste skills, the marketing library, finance / legal / sales / PE / IB / small-business / financial-advisor
+plugins, Vercel / Wix / Shopify / Canva / Figma / Notion / Miro connectors, docs/pptx/xlsx/pdf skills, widget
+builders.
+
+## Status (Mission 09)
+
+| # | Task | State |
+|---|---|---|
+| 0 | Pack in `docs/design-refs-09/` (ignored), plan, skills | done |
+| 1 | Dark tokens, Settings → Appearance | |
+| 2 | Shared pieces: Ithmo tile with rings, Wi-Fi symbol, spotlight | |
+| 3 | Device kinds (detect, store, share, show) | |
+| 4 | The version message from app versions | |
+| 5 | Welcome and the Change sheet | |
+| 6 | The tour | |
+| 7 | Waiting for your computers; Ready to send rows | |
+| 8 | Wi-Fi symbol where the refs show it | |
+| 9 | The 5-line menu | |
+| 10 | Shelf × with Undo only | |
+| 11 | Dark mode over every screen; screenshots | |
+| 12 | Fresh-eyes review | |
+| 13 | Final CI; ask before the release build | |
+
+## Needs the owner (Mission 09)
+
+*(filled in as the mission goes)*
+
 # Mission 08: the real-world pass
 
 Plan: `docs/PLAN-08.md`. Spec: `MISSION-08-the-real-world-pass.md`, kept with the evidence (logs from the three
