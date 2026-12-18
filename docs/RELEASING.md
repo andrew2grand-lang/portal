@@ -78,16 +78,16 @@ Installed apps accept only updates signed with the key whose public half is in *
 
 | | Key id | Where |
 |---|---|---|
-| Old | `E63DFE9684E80FCB` | `~/.tauri/seamdrop-updater.key` (its password isn't on this Mac; PROGRESS, Needs the owner 7) and the GitHub secrets. Signed 0.5.0-beta.2, 0.6.0-beta.1 and 0.6.0-beta.2, its last |
-| New | `DB69BAFD0114E17E` | `~/.tauri/ithmo-updater.key`, `.key.pub` and `ithmo-updater.password` (all 0600), made with `tauri signer generate` and a 64-character random password. Its public key is in `tauri.conf.json` from commit "Rotate the update key, step 1"; `scripts/updater-key.test.ts` fails if the app trusts any other key |
+| Old | `E63DFE9684E80FCB` | Retired: `~/.tauri/retired/seamdrop-updater.key` since 2026-12-18 (its password isn't on this Mac; PROGRESS, Needs the owner 7); no longer in the GitHub secrets. Signed 0.5.0-beta.2, 0.6.0-beta.1 and 0.6.0-beta.2, its last |
+| New | `DB69BAFD0114E17E` | `~/.tauri/ithmo-updater.key`, `.key.pub` and `ithmo-updater.password` (all 0600), made with `tauri signer generate` and a 64-character random password. Its public key is in `tauri.conf.json` from commit "Rotate the update key, step 1"; `scripts/updater-key.test.ts` fails if the app trusts any other key. In the GitHub secrets since 2026-12-18; signs 0.6.0-beta.3 on |
 
 1. ✅ Make the new pair and put its public key in the app (no release just for this).
 2. ✅ **The next beta** (0.6.0-beta.2, published 2026-12-05; the Air and the PC run it) is released as usual, **with the secrets unchanged**: it's signed with `E63DFE9684E80FCB`, which 0.6.0-beta.1 trusts, so it arrives as a normal update. `release:publish` says "trusts a new update key, DB69BAFD0114E17E: once it is published, switch the signing secrets", and its notes say so too.
-3. **Only after that beta is published**, switch the secrets and retire the old key (never delete it). **Next:** the owner runs it before 0.6.0-beta.3 (2026-12-17). 0.6.0-beta.2 trusts only `DB69BAFD0114E17E`, so a beta.3 signed with the old key would be turned away:
+3. ✅ **Only after that beta is published**, switch the secrets and retire the old key (never delete it). Done by the owner on 2026-12-18, before 0.6.0-beta.3: 0.6.0-beta.2 trusts only `DB69BAFD0114E17E`, so a beta.3 signed with the old key would have been turned away. Name the repo (`-R`): this clone also has the `archive` remote, so `gh` can't tell which repo is meant:
    ```bash
-   gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/ithmo-updater.key
-   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/ithmo-updater.password
-   gh secret list     # both show today's date
+   gh secret set -R andrew2grand-lang/portal TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/ithmo-updater.key
+   gh secret set -R andrew2grand-lang/portal TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/ithmo-updater.password
+   gh secret list -R andrew2grand-lang/portal     # both show today's date
    mkdir -p ~/.tauri/retired && chmod 700 ~/.tauri/retired
    mv ~/.tauri/seamdrop-updater.key ~/.tauri/seamdrop-updater.key.pub ~/.tauri/retired/
    ```

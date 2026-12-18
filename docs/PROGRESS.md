@@ -43,22 +43,15 @@ builders.
 | 11 | Dark mode over every screen; screenshots | done: 948 screenshots in `docs/screens/m09/` (every state, Mac and Windows, 552 × 780 and 420 × 560, light and dark); this Mac only (the browser mock) |
 | 12 | Fresh-eyes review | done: an independent code review (5 bugs, fixed in `7158b5c`) and three fresh-eyes reviewers (6 fixes; the rest recorded in DECISIONS 530) |
 | 13 | Final CI; ask before the release build | CI on real macOS/Windows for `8c4092e`, all green: check (Rust, macOS and Windows), e2e (the real app on Windows and Linux, from the welcome), ui (overlap in WebKit on macOS and Edge on Windows), phones, build (Windows x64; macOS universal on a re-run: GitHub hadn't given the first one a runner). The first milestone's Windows check failed once in a UDP discovery timing test and passed on a re-run with the same code (a busy runner); 14 Dec's in a liveness timing test, the same kind. The owner said yes to the release (2026-12-17) and accepted decisions 497–530 as they are |
-| 14 | Release 0.6.0-beta.3 | **Ready to tag, not tagged:** the version set everywhere and the notes in `CHANGELOG.md` (`Release 0.6.0-beta.3`). Waiting for the update-key switch (Needs the owner 1): 0.6.0-beta.2, on the Air and the PC, trusts only `DB69BAFD0114E17E`, so beta.3 must be signed with it. Also done (2026-12-17): screenshots out of git (`docs/screens/` ignored and untracked, files kept; `legacy/` stays tracked), the build cache cleared (`target/debug` and the Windows check's folder, about 10 GB) |
+| 14 | Release 0.6.0-beta.3 | **Published** 2026-12-18 15:23 as a pre-release on `ithmo-releases`: the beta feed says 0.6.0-beta.3, the stable feed unchanged (none: only test builds there), the files signed with `DB69BAFD0114E17E`, the key beta.2 trusts (checked by `release:publish`; the page's key fingerprint matches beta.2's), the downloads resolve. Tag `v0.6.0-beta.3` on `f630ccf`, after the owner switched the signing secrets (2026-12-18). **The release run's macOS build** got no GitHub runner twice ("not acquired by Runner", macOS arm64 capacity) and passed on the third try; Windows passed first time. **CI on `f630ccf`:** check failed once on Windows in `a_code_nobody_types_times_out_on_both` and passed on its rerun (a real timing race, Needs the owner 5); ui's macOS layout job got no runner, then passed on its rerun; build's macOS job got no runner twice and wasn't tried again (the release run built the same commit for macOS). **This Mac:** 0.6.0-beta.3 built into `target/release/bundle/macos/Ithmo.app` (2026-12-17; not copied anywhere, no in-app update). Also done 2026-12-17: screenshots out of git (`docs/screens/` ignored and untracked, files kept; `legacy/` stays tracked, the owner agreed), the build cache cleared (`target/debug` and the Windows check's folder, about 10 GB) |
 
 
 ## Needs the owner (Mission 09)
 
-1. **Switch the update-key secrets** (`docs/RELEASING.md`, rotation step 3), then say it's done. The owner runs it on this Mac (2026-12-17); nothing is printed, and the key and password never leave those files:
-   ```bash
-   gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/ithmo-updater.key
-   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/ithmo-updater.password
-   gh secret list     # both show today's date
-   mkdir -p ~/.tauri/retired && chmod 700 ~/.tauri/retired
-   mv ~/.tauri/seamdrop-updater.key ~/.tauri/seamdrop-updater.key.pub ~/.tauri/retired/
-   ```
-   Signing beta.3 with the old key instead isn't possible: beta.2 trusts only the new one, so the Air and the PC would turn the update away (and `release:publish` stops before it goes up).
-2. ~~Say yes to the release of 0.6.0-beta.3~~: **yes** (2026-12-17). It's tagged and published once item 1 is done. Nothing goes into `~/Applications`, and this Mac doesn't use the in-app update: it runs the build in the build folder.
-3. **The test round** at the top of `docs/MANUAL-TESTS.md` (about 20 minutes, on the Air and the PC), once beta.3 is published.
+1. ~~Switch the update-key secrets~~: **done** by the owner (2026-12-18, both secrets; the old key moved to `~/.tauri/retired/`). `docs/RELEASING.md` step 3 now names the repo (`-R andrew2grand-lang/portal`), because of the `archive` remote.
+2. ~~Say yes to the release of 0.6.0-beta.3~~: **yes** (2026-12-17); **published** 2026-12-18. Nothing goes into `~/Applications`, and this Mac doesn't use the in-app update: it runs the build in the build folder.
+3. **The test round** at the top of `docs/MANUAL-TESTS.md` (about 20 minutes, on the Air and the PC): beta.3 is published. Afterwards I clear `target/release`'s leftovers and keep only `Ithmo.app` (the owner, 2026-12-18).
+5. **Say if you want this fixed next round** (found while releasing): when a pairing code expires on both computers, the one whose timer fires second can say "<name> cancelled pairing" instead of "The code expired". The first sends a stop (`PairStop`), and a stop from the other side always reads as a cancel. It's been so since beta.1 and is rare (both timers run out within moments of each other). The fix: the stop says why (expired or cancelled), kept readable by older versions, with a test that fails first.
 4. ~~On this Mac, turn Open at login and Install updates automatically off~~: **already off** (the owner, 2026-12-17).
 
 # Mission 08: the real-world pass
