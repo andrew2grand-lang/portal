@@ -27,8 +27,14 @@
   box-shadow: var(--shadow-card);
 }
 
+/* Every screen is a layer filling the card (Mission 10 §1.1): the leaving one and
+   the arriving one never share the card's row, whatever the animation library
+   does. Before, the leaving screen was only taken out of the flow by a <style>
+   that motion injects at run time, and a CSP that carries a nonce blocks that:
+   both screens then sat side by side at half width for 0.4 s. */
 .view {
-  flex: 1;
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1792,6 +1798,7 @@
    title, then white cards straight on the window (no stage card)
    ========================================================================== */
 .bare {
+  position: relative;
   flex: 1;
   display: flex;
   min-height: 0;

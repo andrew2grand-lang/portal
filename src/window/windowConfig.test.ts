@@ -45,7 +45,8 @@ describe('the main window, on every system', () => {
     expect(dark).not.toBe(light)
     expect(rust('FIRST_PAINT_LIGHT')).toBe(light)
     expect(rust('FIRST_PAINT_DARK')).toBe(dark)
-    expect(readFileSync('index.html', 'utf8')).toContain(`background: #${dark} !important`)
+    // the rule moved from index.html to base.css (Mission 10 §1.1: no inline <style>)
+    expect(readFileSync('src/styles/base.css', 'utf8')).toContain(`background: #${dark} !important`)
   })
   it('is built by the setup hook (create: false), at least 420 × 560', () => {
     expect(base?.create).toBe(false)

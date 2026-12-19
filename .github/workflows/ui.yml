@@ -94,6 +94,38 @@ jobs:
       - run: npm ci
       - run: node scripts/with-dev-server.mjs scripts/overlap.mjs --engine=msedge --os=win --themes=light
 
+  # Mission 10 §1.1: a screen is in its final layout from its first frame, on
+  # every animation frame of every screen change, with and without the CSP
+  # nonce Tauri adds when index.html has an inline style (that was the glitch).
+  frames-chromium:
+    name: Screen changes keep their layout (Chromium, Linux)
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/with-dev-server.mjs scripts/frames.mjs --os=mac,win --themes=light,dark
+
+  frames-edge:
+    name: Screen changes keep their layout (Edge on Windows, the WebView2 engine)
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/with-dev-server.mjs scripts/frames.mjs --engine=msedge --os=win --themes=light,dark
+
   # Mission 04 §4.3: which markers Firefox, Edge and Chrome put on copies, in
   # normal and private windows (informational: it records, it doesn't judge).
   browser-markers:

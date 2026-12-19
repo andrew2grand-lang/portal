@@ -125,9 +125,10 @@ export function Stage() {
   const t = reduced ? fadeOnly : materialize
 
   const views = (
-    <AnimatePresence mode="popLayout" initial={false}>
+    <AnimatePresence mode="sync" initial={false}>
       <motion.div
         key={key}
+        data-stage-view
         className={s.view}
         initial={t.initial}
         animate={t.animate}
@@ -139,10 +140,10 @@ export function Stage() {
     </AnimatePresence>
   )
   // Settings and its pages: white cards straight on the window (board 11)
-  if (BARE.includes(view)) return <div className={s.bare}>{views}</div>
+  if (BARE.includes(view)) return <div className={s.bare} data-stage-card>{views}</div>
   return (
     <div className={s.shell}>
-      <div className={s.core}>{views}</div>
+      <div className={s.core} data-stage-card>{views}</div>
     </div>
   )
 }
