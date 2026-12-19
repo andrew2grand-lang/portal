@@ -2901,6 +2901,10 @@
   font-size: var(--text-xs);
   font-weight: var(--weight-regular);
 }
+.removeKey {
+  display: inline-flex;
+  flex: none;
+}
 .sendClipKey {
   width: 100%;
 }

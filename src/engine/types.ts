@@ -470,8 +470,6 @@ export interface World {
   chooseAt?: number
   /** A private Shelf item revealed for a few seconds (memory only) */
   revealed?: { id: string; text: string }
-  /** Undo after a removal from the Shelf, until then (epoch ms) */
-  shelfUndoUntil?: number
   /** Undo after History's Clear all, until then (epoch ms) */
   historyUndoUntil?: number
   /** "Is this your computer?" left unanswered this session: asked again
@@ -532,7 +530,6 @@ export type Action =
   /** The Shelf's edit card (Mission 08 §5.2): the whole text, and the lock */
   | { type: 'shelfEdit'; id: string; text: string; private: boolean }
   | { type: 'shelfRemove'; ids: string[] | null }
-  | { type: 'shelfUndo' }
   | { type: 'shelfCopy'; id: string }
   | { type: 'shelfReveal'; id: string }
   | { type: 'setShelfShare'; id: string; on: boolean }

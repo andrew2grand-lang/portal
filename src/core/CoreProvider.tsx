@@ -67,7 +67,6 @@ const failWords: Partial<Record<Action['type'], string>> = {
   shelfAdd: 'Couldn’t change the Shelf. Try again.',
   shelfRename: 'Couldn’t change the Shelf. Try again.',
   shelfRemove: 'Couldn’t change the Shelf. Try again.',
-  shelfUndo: 'Couldn’t change the Shelf. Try again.',
   clearClips: 'Couldn’t clear that. Try again.',
   removeClip: 'Couldn’t remove that. Try again.',
   dismissClipNotice: 'Couldn’t dismiss that. Try again.',
@@ -588,18 +587,10 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         case 'shelfRename':
           core.shelfEdit(a.id, a.name, null).catch((e) => sayClip(false, String(e)))
           return
-        case 'shelfRemove': {
+        // Mission 10 §5: no "Removed · Undo" row (it made the list jump); the Shelf's × is a
+        // double press, Clear Shelf asks first
+        case 'shelfRemove':
           void core.shelfRemove(a.ids).catch(report)
-          // One item: Undo for about 5 seconds (Mission 09 §9.1); Clear Shelf, 8
-          const ms = a.ids ? 5000 : 8000
-          const until = Date.now() + ms
-          patchUi({ shelfUndoUntil: until })
-          window.setTimeout(() => setUi((u) => (u.shelfUndoUntil === until ? { ...u, shelfUndoUntil: undefined } : u)), ms)
-          return
-        }
-        case 'shelfUndo':
-          patchUi({ shelfUndoUntil: undefined })
-          core.shelfUndo().catch((e) => sayClip(false, String(e)))
           return
         case 'shelfCopy': {
           const priv = latest.current.shelf.some((i) => i.id === a.id && i.private)

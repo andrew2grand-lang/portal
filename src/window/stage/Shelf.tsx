@@ -3,6 +3,8 @@ import { EyeIcon, EyeSlashIcon, LockSimpleIcon, LockSimpleOpenIcon, PencilSimple
 import { useContextMenu } from '../../components/More/useContextMenu'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
+import { REMOVE_ARMED_MS, removeStep } from '../../engine/shelfRemove'
+import type { RemoveEvent, RemoveState } from '../../engine/shelfRemove'
 import type { Peer, ShelfItem } from '../../engine/types'
 import { names } from '../../engine/words'
 import { ago } from './where'
@@ -23,14 +25,6 @@ export function ShelfView() {
     <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })} closeKey={false}>
       <Head title="Shelf" sub={yours.length ? `Kept on your computers: ${where}.` : `Kept on ${world.me.self}.`} />
       <AddBar />
-      {world.shelfUndoUntil && (
-        <div className={s.undoBar} role="status">
-          <p>Removed</p>
-          <Key size="sm" onClick={() => dispatch({ type: 'shelfUndo' })}>
-            Undo
-          </Key>
-        </div>
-      )}
       {items.length > 0 && (
         <ul className={s.shelfItems} aria-label="Shelf">
           {items.map((item) => (
@@ -104,10 +98,9 @@ function PrivateToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) 
 
 /** A row (board 4): its icon, the text on one line (a private one as dots),
     then "Private · Desk PC · 2d", "This Mac · yesterday" or "Kept from
-    Clipboard · 3d"; Reveal for a private one, × and Copy. × removes it at
-    once, with "Removed · Undo" for a few seconds (Mission 09 §9.1: Undo
-    only, no question). Click the text to edit it; right-click for Edit and
-    Remove. */
+    Clipboard · 3d"; Reveal for a private one, × and Copy. × is a double press
+    (Mission 10 §5: no "Removed · Undo" row that makes the list jump). Click the
+    text to edit it; right-click for Edit and Remove. */
 function ShelfRow({ item }: { item: ShelfItem }) {
   const { world, dispatch } = usePortal()
   const { open, menu } = useContextMenu()
@@ -157,14 +150,61 @@ function ShelfRow({ item }: { item: ShelfItem }) {
       <div className={s.rowKeys}>
         {hidden && <Key size="sm" icon={<EyeIcon />} aria-label={`Reveal ${label}`} title="Reveal for a few seconds" onClick={() => dispatch({ type: 'shelfReveal', id: item.id })} />}
         {item.private && !hidden && <Key size="sm" icon={<EyeSlashIcon />} aria-label={`Hide ${label}`} title="Hide it again" onClick={() => dispatch({ type: 'shelfHide' })} />}
-        {/* The owner: Remove on the row itself, beside Copy; at once, with Undo */}
-        <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove from the Shelf" onClick={remove} />
+        {/* The owner: Remove on the row itself, beside Copy. A double press (Mission 10 §5): the
+            first turns × into a red "Remove" (no question mark), the second removes it */}
+        <RemoveKey label={label} onRemove={remove} />
         <Key size="sm" variant="ink" row onClick={() => dispatch({ type: 'shelfCopy', id: item.id })}>
           Copy
         </Key>
       </div>
       {menu}
     </li>
+  )
+}
+
+/** × that becomes a red "Remove" on the first press and removes on the second.
+    Pressing anywhere else, Esc, or about 3 s turns it back. The row keeps its
+    height; the key grows to the left, so only the end of a long line is cut
+    shorter (Mission 10 §5). */
+function RemoveKey({ label, onRemove }: { label: string; onRemove: () => void }) {
+  const [state, setState] = useState<RemoveState>('idle')
+  const key = useRef<HTMLSpanElement>(null)
+  const step = (event: RemoveEvent) => {
+    const next = removeStep(state, event)
+    setState(next.state)
+    if (next.remove) onRemove()
+  }
+  useEffect(() => {
+    if (state !== 'armed') return
+    const timer = window.setTimeout(() => setState('idle'), REMOVE_ARMED_MS)
+    const onDown = (e: PointerEvent) => {
+      if (!key.current?.contains(e.target as Node)) setState('idle')
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setState('idle')
+      }
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [state])
+  return (
+    <span ref={key} className={s.removeKey} data-armed={state === 'armed' ? '' : undefined}>
+      {state === 'armed' ? (
+        <Key size="sm" variant="remove" icon={<XIcon weight="bold" />} aria-label={`Remove ${label}: press again`} onClick={() => step('press')}>
+          Remove
+        </Key>
+      ) : (
+        <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove from the Shelf" onClick={() => step('press')} />
+      )}
+    </span>
   )
 }
 

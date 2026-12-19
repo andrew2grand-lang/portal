@@ -38,7 +38,6 @@ export interface CoreUi {
   /** A private Shelf item shown for a few seconds (never saved anywhere) */
   revealed?: { id: string; text: string }
   /** Undo after a removal from the Shelf, until then (epoch ms) */
-  shelfUndoUntil?: number
   /** Undo after History's Clear all, until then (epoch ms) */
   historyUndoUntil?: number
   /** "Is this your computer?" left this session */
@@ -270,7 +269,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     history: ui.history,
     chooseAt: ui.chooseAt,
     revealed: ui.revealed,
-    shelfUndoUntil: ui.shelfUndoUntil,
     historyUndoUntil: ui.historyUndoUntil,
     ownerSkipped: ui.ownerSkipped ?? [],
     previews: ui.previews ?? {},

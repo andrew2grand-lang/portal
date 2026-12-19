@@ -4,13 +4,14 @@ import type { ReactNode } from 'react'
 import { spring } from '../../styles/motion'
 import s from './Key.module.css'
 
-export type KeyVariant = 'plain' | 'ink' | 'danger'
+export type KeyVariant = 'plain' | 'ink' | 'danger' | 'remove'
 export type KeySize = 'sm' | 'md' | 'lg'
 
 export interface KeyProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
   /** plain: the white keycap. ink: the navy-black cap, for a screen's main
       action and Copy. danger: a plain cap in red, for what removes things
-      everywhere (Clear Shelf) */
+      everywhere (Clear Shelf). remove: a solid red cap with white words, the
+      Shelf's second press (Mission 10 §5) */
   variant?: KeyVariant
   /** The blue/orange backlight under the cap: a screen's main action only */
   lit?: boolean

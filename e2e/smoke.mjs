@@ -309,12 +309,21 @@ try {
     // Copied, or (Linux has no clipboard in this build) said why not: the window answered
     await until('the window answered', async () => /Copied|clipboard/i.test(await pageText()))
   })
-  await check('Shelf: Remove, then Undo', async () => {
-    // Mission 09 §9.1: the row's × beside Copy removes it at once, with Undo
+  // Mission 10 §5: the row's × is a double press. The first turns it into a red "Remove"
+  // (nothing is removed), the second removes it; no "Removed · Undo" row.
+  await check('Shelf: × turns into Remove, a second press removes', async () => {
     await click(button('Remove this private item'))
+    await find(button('Remove this private item: press again'))
+    if (!(await snap()).shelf.some((i) => i.private)) throw new Error('the first press removed it')
+    await click(button('Remove this private item: press again'))
     await until('the core removed it', async () => !(await snap()).shelf.some((i) => i.private))
-    await click(button('Undo'))
-    await until('the core has it back', async () => (await snap()).shelf.some((i) => i.private))
+    if (/\bUndo\b/.test(await pageText())) throw new Error('an Undo row is on screen')
+  })
+  // something on the Shelf again for Clear Shelf
+  await check('Shelf: add an item to clear', async () => {
+    await typeInto(`//textarea[@aria-label="Text to keep"]`, 'e2e-clear-me')
+    await click(button('Add'))
+    await until('the core keeps it', async () => (await snap()).shelf.length > 0)
   })
   // Mission 08: clearing is in Settings → Advanced
   await check('Shelf: Clear Shelf', async () => {

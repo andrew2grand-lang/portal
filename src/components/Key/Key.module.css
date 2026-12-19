@@ -168,6 +168,16 @@
   --key-hover: var(--key-row-hover);
 }
 
+/* The Shelf's second press (Mission 10 §5, refs/02): a solid red key, white words */
+.key[data-variant='remove'] {
+  --key-face: var(--key-remove-face);
+  --key-skirt: var(--key-remove-skirt);
+  --key-skirt-edge: var(--key-remove-skirt-edge);
+  --key-bevel: var(--key-remove-bevel);
+  --key-drop: none;
+  --key-text: var(--key-remove-text);
+}
+
 /* Removes things everywhere (Clear Shelf): the plain cap, its words in red */
 .key[data-variant='danger'] {
   --key-text: var(--text-danger);

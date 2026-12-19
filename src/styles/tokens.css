@@ -354,6 +354,12 @@
   --sync-off: #c9ced8;
   --sync-thumb: #ffffff;
   --sync-thumb-shadow: 0 1px 2px rgb(20 30 60 / 0.3), 0 0 0 0.5px rgb(20 30 60 / 0.08);
+  /* The Shelf's red "Remove" (Mission 10 §5): the same in light and dark B */
+  --key-remove-face: linear-gradient(180deg, #f0524a 0%, #e03a32 100%);
+  --key-remove-skirt: #a8221b;
+  --key-remove-skirt-edge: 0 0 0 1px rgb(120 20 15 / 0.45);
+  --key-remove-bevel: inset 0 1px 0 rgb(255 255 255 / 0.28);
+  --key-remove-text: #ffffff;
   --sheet-bg: #ffffff;
   --sheet-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 30px 60px -20px rgb(10 14 30 / 0.5);
   --choice-bg: #f4f5f8;
