@@ -15,6 +15,7 @@ pub mod node;
 pub mod open;
 pub mod pairing;
 pub mod preview;
+pub mod thumbs;
 pub mod proto;
 pub mod shelf;
 pub mod spake2;

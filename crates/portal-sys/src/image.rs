@@ -12,11 +12,24 @@ use std::path::Path;
 /// the way the photo's orientation says. None if the system can't read it.
 #[cfg(target_os = "macos")]
 pub fn preview_png(path: &Path, max_px: u32) -> Option<Vec<u8>> {
-    mac::preview_png(path, max_px)
+    mac::preview(path, max_px, mac::Format::Png)
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn preview_png(_path: &Path, _max_px: u32) -> Option<Vec<u8>> {
+    None
+}
+
+/// The same as a JPEG at `quality` (0 to 100): a photo's thumbnail is a tenth of
+/// the size it is as a PNG. For images without transparency only. None if the
+/// system can't read it.
+#[cfg(target_os = "macos")]
+pub fn preview_jpeg(path: &Path, max_px: u32, quality: u8) -> Option<Vec<u8>> {
+    mac::preview(path, max_px, mac::Format::Jpeg(quality))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn preview_jpeg(_path: &Path, _max_px: u32, _quality: u8) -> Option<Vec<u8>> {
     None
 }
 
@@ -48,6 +61,7 @@ mod mac {
     }
 
     const K_CF_NUMBER_SINT32: CFIndex = 3;
+    const K_CF_NUMBER_FLOAT32: CFIndex = 5;
     const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -82,6 +96,7 @@ mod mac {
         static kCGImageSourceCreateThumbnailFromImageAlways: CFTypeRef;
         static kCGImageSourceCreateThumbnailWithTransform: CFTypeRef;
         static kCGImageSourceThumbnailMaxPixelSize: CFTypeRef;
+        static kCGImageDestinationLossyCompressionQuality: CFTypeRef;
         fn CGImageSourceCreateWithURL(url: CFTypeRef, options: CFTypeRef) -> CFTypeRef;
         fn CGImageSourceGetCount(source: CFTypeRef) -> usize;
         fn CGImageSourceCreateThumbnailAtIndex(source: CFTypeRef, index: usize, options: CFTypeRef) -> CFTypeRef;
@@ -109,7 +124,15 @@ mod mac {
         }
     }
 
-    pub(super) fn preview_png(path: &Path, max_px: u32) -> Option<Vec<u8>> {
+    /// What the thumbnail is saved as
+    #[derive(Clone, Copy)]
+    pub(super) enum Format {
+        Png,
+        /// Quality 0 to 100
+        Jpeg(u8),
+    }
+
+    pub(super) fn preview(path: &Path, max_px: u32, format: Format) -> Option<Vec<u8>> {
         let bytes = path.as_os_str().as_bytes();
         let max = i32::try_from(max_px).ok()?;
         // SAFETY: every pointer passed is either null (the default allocator,
@@ -144,13 +167,35 @@ mod mac {
             ))?;
             let image = Owned::new(CGImageSourceCreateThumbnailAtIndex(source.0, 0, options.0))?;
             let data = Owned::new(CFDataCreateMutable(std::ptr::null(), 0))?;
-            let png = Owned::new(CFStringCreateWithCString(
+            let kind = Owned::new(CFStringCreateWithCString(
                 std::ptr::null(),
-                c"public.png".as_ptr(),
+                match format {
+                    Format::Png => c"public.png",
+                    Format::Jpeg(_) => c"public.jpeg",
+                }
+                .as_ptr(),
                 K_CF_STRING_ENCODING_UTF8,
             ))?;
-            let dest = Owned::new(CGImageDestinationCreateWithData(data.0, png.0, 1, std::ptr::null()))?;
-            CGImageDestinationAddImage(dest.0, image.0, std::ptr::null());
+            let dest = Owned::new(CGImageDestinationCreateWithData(data.0, kind.0, 1, std::ptr::null()))?;
+            // JPEG: the quality, as a 0 to 1 float, in the image's properties
+            let properties = match format {
+                Format::Png => None,
+                Format::Jpeg(q) => {
+                    let quality = f32::from(q.min(100)) / 100.0;
+                    let value = Owned::new(CFNumberCreate(std::ptr::null(), K_CF_NUMBER_FLOAT32, (&quality as *const f32).cast()))?;
+                    let key = [kCGImageDestinationLossyCompressionQuality];
+                    let val = [value.0];
+                    Some(Owned::new(CFDictionaryCreate(
+                        std::ptr::null(),
+                        key.as_ptr(),
+                        val.as_ptr(),
+                        1,
+                        &kCFTypeDictionaryKeyCallBacks,
+                        &kCFTypeDictionaryValueCallBacks,
+                    ))?)
+                }
+            };
+            CGImageDestinationAddImage(dest.0, image.0, properties.as_ref().map_or(std::ptr::null(), |p| p.0));
             if !CGImageDestinationFinalize(dest.0) {
                 return None;
             }

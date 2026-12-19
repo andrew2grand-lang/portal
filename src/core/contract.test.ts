@@ -75,6 +75,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   send: [[[ID], ['/Users/sam/Desktop/Site photos', '/Users/sam/Desktop/plan.pdf']]],
   describe: [[['/Users/sam/Desktop/plan.pdf']]],
   preview: [['/Users/sam/Desktop/IMG_2041.HEIC']],
+  thumbnail: [['/Users/sam/Pictures/Harbour at dusk.jpg']],
   accept: [[TID, false], [TID, true]],
   decline: [[TID]],
   cancel: [[TID]],

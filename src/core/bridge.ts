@@ -486,6 +486,9 @@ export const core = {
   describe: (paths: string[]) => invoke<(CoreItem | null)[]>('portal_describe', { paths }),
   /** A small picture of an image on the send list, as a data: URL (null: not one this computer can read) */
   preview: (path: string) => invoke<string | null>('portal_preview', { path }),
+  /** A thumbnail for the Ready to send grid (Mission 10 §10): a JPEG or PNG of at most 256 px as a data: URL,
+      made off the UI thread, three at a time, and cached. null: none can be made (the tile keeps its type icon) */
+  thumbnail: (path: string) => invoke<string | null>('portal_thumbnail', { path }),
   accept: (transferId: string, always: boolean) => invoke<void>('portal_accept', { transferId, always }),
   decline: (transferId: string) => invoke<void>('portal_decline', { transferId }),
   cancel: (transferId: string) => invoke<void>('portal_cancel', { transferId }),

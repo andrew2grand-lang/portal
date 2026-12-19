@@ -261,6 +261,30 @@ pub async fn portal_preview(path: std::path::PathBuf) -> Result<Option<String>, 
         .map_err(|e| e.to_string())
 }
 
+/// How many thumbnails are made at the same moment: a grid of 500 photos asks for
+/// many, but only this few are decoded at once, so the machine stays free for
+/// everything else (the rest wait here, not in threads).
+const THUMBS_AT_ONCE: usize = 3;
+
+static THUMB_SLOTS: std::sync::LazyLock<tokio::sync::Semaphore> =
+    std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(THUMBS_AT_ONCE));
+static THUMBS: std::sync::LazyLock<portal_core::thumbs::ThumbCache> =
+    std::sync::LazyLock::new(|| portal_core::thumbs::ThumbCache::new(portal_core::thumbs::CACHE_BYTES));
+
+/// A thumbnail of an image on the Ready to send grid (Mission 10 §10), as a
+/// `data:` URL: a JPEG or PNG of at most 256 px on its longest side, never the
+/// photo itself. None for anything this computer can't make one of (HEIC on
+/// Windows, RAW, a huge or damaged file): that tile keeps its type icon.
+/// Made on a blocking thread, three at a time, and remembered while the file
+/// is unchanged (scrolling a grid of 500 photos back and forth costs nothing).
+#[tauri::command]
+pub async fn portal_thumbnail(path: std::path::PathBuf) -> Result<Option<String>, String> {
+    let _slot = THUMB_SLOTS.acquire().await.map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || THUMBS.thumbnail(&path).map(|url| url.to_string()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn portal_accept(bridge: State<'_, Bridge>, transfer_id: String, always: bool) -> Result<(), String> {
     bridge.core.accept(transfer_id_of(&transfer_id)?, always).await;
