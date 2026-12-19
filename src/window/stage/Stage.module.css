@@ -257,7 +257,11 @@
 }
 .paneFooter .keys {
   flex: 1 1 100%;
-  margin-left: 0;
+  /* never wider than in the default window, centred when the window is larger
+     (Mission 10 §1.4, scripts/keys.mjs): the keys are the same size on every
+     system and at every display scale */
+  max-width: var(--keys-row-max);
+  margin-inline: auto;
 }
 .paneFooter .keys > button {
   flex: 1 1 0;

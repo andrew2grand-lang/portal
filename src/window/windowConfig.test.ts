@@ -52,4 +52,9 @@ describe('the main window, on every system', () => {
     expect(base?.create).toBe(false)
     expect([base?.minWidth, base?.minHeight]).toEqual([420, 560])
   })
+  // Mission 10 §1.0: the log folder and the heartbeat file are named before the app exists
+  it('the identifier the shell starts logging with is the configured one', () => {
+    const id = readFileSync('src-tauri/src/lib.rs', 'utf8').match(/const IDENTIFIER: &str = "([^"]+)"/)?.[1]
+    expect(id).toBe((JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')) as { identifier: string }).identifier)
+  })
 })

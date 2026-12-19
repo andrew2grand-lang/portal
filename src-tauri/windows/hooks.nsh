@@ -19,6 +19,22 @@
   WriteRegStr HKCU "${KEY}\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" --send "%1"'
 !macroend
 
+; Mission 10 §1.0: a copy of Ithmo that stopped answering (a frozen window, a
+; process left behind after End task) must not stand in the way of installing
+; over it, and the owner's PC must come back without a restart. Before any file
+; is written:
+;  1. Ithmo.exe and the processes it started (taskkill /T: its WebView2 helpers
+;     are its children), by Ithmo's own program name only;
+;  2. WebView2 helpers left behind with no parent, only those whose command line
+;     holds Ithmo's own data folder (its bundle id). Never msedgewebview2.exe in
+;     general: Teams, Widgets and other apps use it too.
+; ($$ is NSIS for a literal $.)
+!macro NSIS_HOOK_PREINSTALL
+  nsExec::ExecToLog 'taskkill /F /T /IM "${MAINBINARYNAME}.exe"'
+  nsExec::ExecToLog `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object { $$_.CommandLine -like '*${BUNDLEID}*' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"`
+  Sleep 800
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${PRODUCTNAME}" program="$INSTDIR\${MAINBINARYNAME}.exe"'
   nsExec::ExecToLog 'netsh advfirewall firewall add rule name="${PRODUCTNAME}" description="${PRODUCTNAME}: receive files from your other computer" dir=in action=allow program="$INSTDIR\${MAINBINARYNAME}.exe" enable=yes profile=domain,private,public protocol=TCP'

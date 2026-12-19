@@ -139,6 +139,23 @@ try {
 
   // ---- Settings ------------------------------------------------------------
   await check('Settings opens', () => click(button('Settings')).then(() => find(`//h2[normalize-space(.)="Settings"]`)))
+  // Mission 10 §1.0: Settings → Appearance froze the Windows app (a lock held across a
+  // native call made from another thread). Switched here through the real command, in a row
+  // and without waiting between, the window must keep answering and follow the value.
+  await check('Appearance: System, Light, Dark, System, in a row, never stops answering', async () => {
+    const theme = () => exec('return document.documentElement.dataset.theme')
+    for (let round = 0; round < 4; round++) {
+      for (const value of ['light', 'dark', 'system', 'light', 'system', 'dark', 'system']) {
+        await invoke('portal_save_settings', { patch: { appearance: value } })
+        await until(`the core keeps ${value}`, async () => (await me()).appearance === value, 8000)
+        if (value !== 'system') await until(`the page is ${value}`, async () => (await theme()) === value, 8000)
+        // answered in time: a window thread stuck inside a native call can't run this
+        const t0 = Date.now()
+        await exec('return 1')
+        if (Date.now() - t0 > 4000) throw new Error(`the window took ${Date.now() - t0} ms to answer after ${value}`)
+      }
+    }
+  })
   // Mission 09 §2.4: the name and the kind in the "How others see" sheet
   await check('Name (Shows as → Change)', async () => {
     await openSettings('General')
@@ -334,7 +351,6 @@ const notCovered = [
   ['Clipboard place (Send clipboard, Change and its switches, pause, Recent, Keep on Shelf)', 'needs a paired computer'],
   ['The device panel’s tiles and + (where files go, pair another)', 'shown only with two or more paired computers'],
   ['Settings → Devices (Incoming files, Your computer / Someone else’s; ⋯ Rename, Disconnect, Remove), “Is this your computer?”', 'need a paired computer'],
-  ['Appearance', 'hidden: the restyle is light only; its stored value is kept'],
   ['Pause and Resume (Mission 07)', 'need a transfer between two computers (the core’s loopback tests cover both sides)'],
   ['History: Recent and its ×, See all, a row’s × and right-click, Clear all and Undo, Clear transfer history', 'need a delivered transfer (the core’s loopback tests cover it)'],
   ['Send with Ithmo (File Explorer’s context menu, Finder’s Services, the Dock icon)', 'start from the system’s file manager; the hand-over is covered by unit tests'],

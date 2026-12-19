@@ -1,0 +1,256 @@
+//! A launch must never hand over to a copy of Ithmo that has stopped
+//! answering (Mission 10 §1.0).
+//!
+//! The single-instance plugin hands a second launch's request to the first
+//! copy and exits. On Windows that is `SendMessageW`, which waits as long as it
+//! takes; on macOS it only needs a socket to accept, and the socket is served
+//! by a thread that has nothing to do with the window thread. Either way, a
+//! first copy whose window thread is stuck swallows every later launch: the new
+//! one waits forever, or quietly exits, and nothing ever appears. That is what
+//! the owner met on the PC after the Appearance freeze ("won't open at all,
+//! even after ending it in Task Manager").
+//!
+//! So the running copy keeps a small heartbeat file (its process id, when its
+//! window thread last proved it was alive, and whether it is still starting),
+//! written every second by the watchdog (`launch.rs`). A new launch reads it
+//! before the plugin runs. If the copy it names is still running, is this very
+//! program, and its window thread has been silent longer than it should be,
+//! the new launch ends it (and, on Windows, the WebView2 helpers it started)
+//! and starts normally. A healthy copy's file is fresh, so the plugin hands
+//! over as before.
+
+use std::path::PathBuf;
+
+use crate::launch::now_secs;
+
+/// Starting: the window thread may be slow to answer (the WebView2 runtime on
+/// a cold machine); running: it answers every second.
+const STALE_STARTING: u64 = 45;
+const STALE_RUNNING: u64 = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Starting,
+    Running,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Beat {
+    pub pid: u32,
+    /// When the window thread last proved it was alive (seconds since 1970)
+    pub alive_at: u64,
+    pub phase: Phase,
+}
+
+impl Beat {
+    pub fn render(&self) -> String {
+        let phase = match self.phase {
+            Phase::Starting => "starting",
+            Phase::Running => "running",
+        };
+        format!("{} {} {phase}\n", self.pid, self.alive_at)
+    }
+
+    pub fn parse(text: &str) -> Option<Beat> {
+        let mut parts = text.split_whitespace();
+        let pid = parts.next()?.parse().ok()?;
+        let alive_at = parts.next()?.parse().ok()?;
+        let phase = match parts.next()? {
+            "starting" => Phase::Starting,
+            "running" => Phase::Running,
+            _ => return None,
+        };
+        Some(Beat { pid, alive_at, phase })
+    }
+
+    fn stale_after(&self) -> u64 {
+        match self.phase {
+            Phase::Starting => STALE_STARTING,
+            Phase::Running => STALE_RUNNING,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Nothing to end: start (the single-instance plugin hands over to a copy that answers)
+    Start,
+    /// A copy of this program is running and has stopped answering: end it first
+    TakeOver { pid: u32, silent: u64 },
+}
+
+/// Decides from the heartbeat file. `running(pid)`: is there such a process;
+/// `ours(pid)`: does it run this very program (an id can be reused).
+pub fn verdict(beat: Option<&Beat>, now: u64, me: u32, running: impl Fn(u32) -> bool, ours: impl Fn(u32) -> bool) -> Verdict {
+    let Some(beat) = beat else { return Verdict::Start };
+    let silent = now.saturating_sub(beat.alive_at);
+    if beat.pid == me || silent <= beat.stale_after() || !running(beat.pid) || !ours(beat.pid) {
+        return Verdict::Start;
+    }
+    Verdict::TakeOver { pid: beat.pid, silent }
+}
+
+/// The heartbeat file: in the temporary folder (per user on both systems), named
+/// for the app so two builds don't share one.
+pub fn file(identifier: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("{identifier}.alive"))
+}
+
+fn runs_this_program(pid: u32) -> bool {
+    let (Some(theirs), Ok(mine)) = (portal_sys::process::exe_path(pid), std::env::current_exe()) else { return false };
+    let canon = |p: PathBuf| p.canonicalize().unwrap_or(p).to_string_lossy().to_lowercase();
+    canon(theirs) == canon(mine)
+}
+
+/// Before the single-instance plugin: ends a copy that has stopped answering.
+pub fn before_start(identifier: &'static str) {
+    watch_handover(identifier);
+    let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
+    let v = verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, runs_this_program);
+    if let Verdict::TakeOver { pid, silent } = v {
+        tracing::warn!(
+            target: "launch",
+            "the running Ithmo (process {pid}) has not answered for {silent} s: ending it and starting fresh"
+        );
+        let gone = portal_sys::process::terminate_tree(pid);
+        tracing::info!(target: "launch", "ended process {pid}: {}", if gone { "gone" } else { "still there" });
+        let _ = std::fs::remove_file(file(identifier));
+    } else {
+        tracing::info!(target: "launch", "single instance: nothing to end");
+    }
+}
+
+/// This process got past the single-instance check and is the one that runs.
+static PRIMARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn primary() {
+    PRIMARY.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Set in the environment of a launch that started itself again after ending a
+/// stuck copy, so it never does that twice.
+const RELAUNCHED: &str = "ITHMO_RELAUNCHED";
+
+/// A launch within the first seconds of a hang can still sit inside the
+/// plugin's handover (on Windows `SendMessageW` waits as long as it takes), long
+/// before the heartbeat says the copy is stuck. While this process hasn't
+/// become the running copy, look again every second; when the copy it would
+/// hand over to turns out to be stuck, end it and start this launch again (the
+/// plugin would otherwise exit this process once the handover returns).
+pub fn watch_handover(identifier: &'static str) {
+    let spawned = std::thread::Builder::new().name("ithmo-handover".into()).spawn(move || {
+        for _ in 0..90 {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            if PRIMARY.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
+            let me = std::process::id();
+            if let Verdict::TakeOver { pid, silent } = verdict(beat.as_ref(), now_secs(), me, portal_sys::process::is_running, runs_this_program) {
+                tracing::warn!(target: "launch", "this launch was waiting on process {pid}, silent for {silent} s: ending it");
+                let gone = portal_sys::process::terminate_tree(pid);
+                let _ = std::fs::remove_file(file(identifier));
+                if gone && std::env::var_os(RELAUNCHED).is_none() && let Ok(exe) = std::env::current_exe() {
+                    tracing::info!(target: "launch", "starting again");
+                    let started = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env(RELAUNCHED, "1").spawn();
+                    if started.is_ok() {
+                        std::process::exit(0);
+                    }
+                }
+                return;
+            }
+        }
+    });
+    if let Err(e) = spawned {
+        tracing::warn!(target: "launch", "couldn't start the handover watcher: {e}");
+    }
+}
+
+static PHASE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The start is over: the window thread now answers every second.
+pub fn running() {
+    PHASE.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// One heartbeat: written by the watchdog every second.
+pub fn beat(identifier: &str) {
+    let phase = if PHASE.load(std::sync::atomic::Ordering::SeqCst) { Phase::Running } else { Phase::Starting };
+    let beat = Beat { pid: std::process::id(), alive_at: crate::launch::alive_at(), phase };
+    let _ = std::fs::write(file(identifier), beat.render());
+}
+
+/// A clean exit leaves no file behind (a stale one for a dead process is
+/// ignored anyway).
+pub fn gone(identifier: &str) {
+    let _ = std::fs::remove_file(file(identifier));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ME: u32 = 100;
+    const IT: u32 = 200;
+
+    fn beat(alive_at: u64, phase: Phase) -> Beat {
+        Beat { pid: IT, alive_at, phase }
+    }
+
+    fn decide(b: Option<Beat>, now: u64, running: bool, ours: bool) -> Verdict {
+        verdict(b.as_ref(), now, ME, |_| running, |_| ours)
+    }
+
+    #[test]
+    fn a_copy_that_answers_gets_the_handover() {
+        assert_eq!(decide(Some(beat(1000, Phase::Running)), 1003, true, true), Verdict::Start);
+        assert_eq!(decide(Some(beat(1000, Phase::Running)), 1008, true, true), Verdict::Start, "8 s is still fine");
+    }
+
+    #[test]
+    fn a_running_copy_silent_for_more_than_8_seconds_is_ended() {
+        assert_eq!(decide(Some(beat(1000, Phase::Running)), 1009, true, true), Verdict::TakeOver { pid: IT, silent: 9 });
+        assert_eq!(decide(Some(beat(1000, Phase::Running)), 5000, true, true), Verdict::TakeOver { pid: IT, silent: 4000 });
+    }
+
+    #[test]
+    fn a_copy_still_starting_gets_longer() {
+        assert_eq!(decide(Some(beat(1000, Phase::Starting)), 1030, true, true), Verdict::Start, "a slow start isn't a hang");
+        assert_eq!(decide(Some(beat(1000, Phase::Starting)), 1045, true, true), Verdict::Start);
+        assert_eq!(decide(Some(beat(1000, Phase::Starting)), 1046, true, true), Verdict::TakeOver { pid: IT, silent: 46 });
+    }
+
+    #[test]
+    fn nothing_to_end_when_the_process_is_gone_or_isnt_ours_or_is_us() {
+        // a crash left the file: the process is gone, the plugin starts as the first copy
+        assert_eq!(decide(Some(beat(1000, Phase::Running)), 9000, false, true), Verdict::Start);
+        // the id was reused by some other program: never end it
+        assert_eq!(decide(Some(beat(1000, Phase::Running)), 9000, true, false), Verdict::Start);
+        // our own id (a restart reusing it)
+        let own = Beat { pid: ME, alive_at: 1000, phase: Phase::Running };
+        assert_eq!(verdict(Some(&own), 9000, ME, |_| true, |_| true), Verdict::Start);
+        // no file at all
+        assert_eq!(decide(None, 9000, true, true), Verdict::Start);
+    }
+
+    #[test]
+    fn a_clock_set_back_is_not_a_hang() {
+        assert_eq!(decide(Some(beat(5000, Phase::Running)), 1000, true, true), Verdict::Start);
+    }
+
+    #[test]
+    fn the_file_round_trips_and_garbage_is_ignored() {
+        let b = Beat { pid: 4242, alive_at: 1_700_000_000, phase: Phase::Running };
+        assert_eq!(Beat::parse(&b.render()), Some(b));
+        let s = Beat { pid: 7, alive_at: 5, phase: Phase::Starting };
+        assert_eq!(Beat::parse(&s.render()), Some(s));
+        for bad in ["", "x", "1 2", "1 2 sleeping", "a b running", "1 2 running extra"] {
+            let parsed = Beat::parse(bad);
+            if bad == "1 2 running extra" {
+                assert!(parsed.is_some(), "trailing words are ignored");
+            } else {
+                assert_eq!(parsed, None, "{bad:?}");
+            }
+        }
+    }
+}

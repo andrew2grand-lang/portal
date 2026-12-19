@@ -107,3 +107,64 @@ jobs:
           name: e2e-results-${{ matrix.name }}
           path: e2e-results.json
           if-no-files-found: ignore
+
+  # Mission 10 §1.0: the real built app opens whatever appearance was saved, sets
+  # aside a saved one the last run stopped inside, and a copy of Ithmo that
+  # has frozen (SIGSTOP; NtSuspendProcess on Windows) never keeps a new launch
+  # from opening (e2e/launch.mjs). No WebDriver; the app's own launch log is the
+  # evidence. GitHub's computers only (it ends Ithmo processes).
+  launch:
+    name: Opens whatever was saved, and past a frozen copy (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            runner: windows-latest
+            app: target/debug/Ithmo.exe
+          - name: macOS
+            runner: macos-latest
+            app: target/debug/Ithmo
+          - name: Linux
+            runner: ubuntu-24.04
+            app: target/debug/Ithmo
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e-launch
+      - name: Linux packages (Tauri's and a virtual display)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev xvfb
+      - run: npm ci
+      - name: Build the app (debug, no installer)
+        run: npx tauri build --debug --no-bundle
+      - name: Launch checks (Windows, macOS)
+        if: runner.os != 'Linux'
+        run: node e2e/launch.mjs ${{ matrix.app }}
+      - name: Launch checks (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node e2e/launch.mjs "$PWD/${{ matrix.app }}"
+      - name: The app's own log (on failure)
+        if: failure()
+        shell: bash
+        run: |
+          for f in "$LOCALAPPDATA/com.ithmo.desktop/logs/ithmo.log" "$HOME/Library/Logs/com.ithmo.desktop/ithmo.log" "$HOME/.local/share/com.ithmo.desktop/logs/ithmo.log"; do
+            if [ -f "$f" ]; then echo "== $f"; tail -n 80 "$f"; fi
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-launch-${{ matrix.name }}
+          path: e2e-launch-results.json
+          if-no-files-found: ignore

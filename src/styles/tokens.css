@@ -168,6 +168,10 @@
   --window-pad: 22px; /* the header, the switch, the Details bar */
   --stage-margin: 14px; /* the stage's outer shell, from the window edge */
   --stage-pad: 24px; /* inside the card */
+  /* The docked keys (Done, Copy, Show in File Explorer, Accept …) share one row
+     no wider than it is in the default 552 px window: a maximised window, or a
+     small screen at 150 % display scaling, never stretches them (Mission 10 §1.4) */
+  --keys-row-max: 464px;
   --canvas-gap: var(--space-14);
 
   /* ---- Motion ----------------------------------------------------------- */

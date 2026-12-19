@@ -428,3 +428,17 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     portal_sys::fs::write_private_file(path, &serde_json::to_vec_pretty(value)?)?;
     Ok(())
 }
+
+/// The saved Settings → Appearance, read straight from the settings file
+/// before the core (and so the store) starts, so the window can be built in
+/// that theme and nothing has to change it while the app opens (Mission 10
+/// §1.0). A missing, old or unreadable file, or a value this version doesn't
+/// know, is System: a saved setting never keeps Ithmo from opening.
+pub fn peek_appearance(dir: &Path) -> Appearance {
+    std::fs::read(dir.join(SETTINGS_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|v| v.get("appearance").cloned())
+        .and_then(|a| serde_json::from_value(a).ok())
+        .unwrap_or_default()
+}

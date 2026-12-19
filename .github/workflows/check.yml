@@ -33,6 +33,10 @@ jobs:
         run: cargo test -p portal-sys -p portal-core --locked -- --nocapture
       - name: Clippy
         run: cargo clippy -p portal-sys -p portal-core --all-targets --locked -- -D warnings
+      # Mission 10 §1.0: the appearance lock rules (a fake window thread that behaves
+      # like tao's), the launch guard and the stuck-copy decision
+      - name: App unit tests (appearance without a deadlock, the launch guard, the stuck-copy decision)
+        run: cargo test -p portal-app --locked --lib
       # beta.2: every invoke the window sends goes through the real Rust
       # argument types (fixture recorded by src/core/contract.test.ts)
       # (The updater tests build a mock Tauri app, which a Windows test binary

@@ -4,6 +4,8 @@
 mod badge;
 pub mod bridge;
 mod clipboard;
+mod instance;
+mod launch;
 #[cfg(target_os = "macos")]
 mod macos;
 mod notify;
@@ -17,6 +19,10 @@ use std::sync::atomic::Ordering;
 use portal_core::{Config, Core};
 use tauri::{Manager, RunEvent, WindowEvent};
 
+/// The app's identifier (tauri.conf.json; windowConfig.test.ts keeps them equal):
+/// it names the log folder and the heartbeat file before the app exists.
+const IDENTIFIER: &str = "com.ithmo.desktop";
+
 /// Launched by "Open at login": start in the background.
 const HIDDEN_ARG: &str = "--hidden";
 /// Check for an update at once and, if there is one, install it and restart
@@ -28,12 +34,19 @@ const UPDATE_NOW_ARG: &str = "--update-now";
 /// for a debugging port through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, and
 /// wry's own browser arguments would otherwise win (e2e, beta.2). Without
 /// that variable the window is exactly the configured one.
-fn main_window(app: &mut tauri::App) -> tauri::Result<()> {
+fn main_window(app: &mut tauri::App, appearance: portal_core::model::Appearance) -> tauri::Result<()> {
     let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else {
         return Ok(());
     };
     #[allow(unused_mut)]
     let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+    // The saved appearance is part of building the window, not a change made
+    // to it while the app opens (Mission 10 §1.0: that change, made from the
+    // wrong thread, is what froze the PC and then kept it from opening).
+    if let Some(theme) = shell::theme_of(appearance) {
+        let (r, g, b) = shell::first_paint(theme);
+        builder = builder.theme(Some(theme)).background_color(tauri::window::Color(r, g, b, 255));
+    }
     #[cfg(windows)]
     if let Ok(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
         // wry's defaults, then what the driver asked for
@@ -47,7 +60,7 @@ fn main_window(app: &mut tauri::App) -> tauri::Result<()> {
 
 fn start_core(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(dir) = app.path().app_log_dir() {
-        init_logging(&dir);
+        init_logging(&dir); // already started by `run`, unless that folder couldn't be worked out
     }
     tracing::info!("{} {} starting", app.package_info().name, app.package_info().version);
     let data_dir = app.path().app_data_dir()?;
@@ -73,6 +86,12 @@ pub(crate) const LOG_FILE: &str = "ithmo.log";
 /// Windows, which has no console, can still be diagnosed.
 fn init_logging(dir: &std::path::Path) {
     use tracing_subscriber::fmt::writer::MakeWriterExt;
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    let mut first = false;
+    STARTED.call_once(|| first = true);
+    if !first {
+        return;
+    }
     let _ = std::fs::create_dir_all(dir);
     let path = dir.join(LOG_FILE);
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
@@ -95,6 +114,15 @@ fn init_logging(dir: &std::path::Path) {
 }
 
 pub fn run() {
+    // Logging before anything native, so a start that stops leaves its last step
+    // in the log; then the handover check: a copy of Ithmo that has stopped
+    // answering is ended here, before the single-instance plugin would hand
+    // this launch over to it (Mission 10 §1.0)
+    if let Some(dir) = launch::early_log_dir(IDENTIFIER) {
+        init_logging(&dir);
+    }
+    tracing::info!(target: "launch", "process {} starting", std::process::id());
+    instance::before_start(IDENTIFIER);
     tauri::Builder::default()
         // Must be first: a second launch focuses this instance and exits. A
         // launch from File Explorer's "Send with Ithmo" hands its path over.
@@ -194,9 +222,41 @@ pub fn run() {
             }
         })
         .setup(|app| {
-            main_window(app)?;
+            instance::primary();
+            launch::step("setup: begin");
+            launch::watch(app.handle(), IDENTIFIER);
+            let data_dir = app.path().app_data_dir()?;
+            shell::set_guard_dir(data_dir.clone());
+            // The saved appearance, unless the last run stopped inside a native
+            // step: then System (logged), so a bad setting never keeps Ithmo shut
+            let saved = portal_core::store::peek_appearance(&data_dir);
+            let (appearance, set_aside) = launch::start_appearance(&data_dir, saved);
+            if set_aside {
+                tracing::warn!(
+                    target: "launch",
+                    "the last run stopped while {}; opening in System appearance instead of the saved {saved:?}",
+                    launch::left_behind(&data_dir).unwrap_or_default()
+                );
+            }
+            launch::enter(&data_dir, "building the window");
+            launch::step("window: building");
+            main_window(app, appearance)?;
+            launch::step("window: built");
+            shell::launched_in(appearance);
+            launch::step("core: starting");
             start_core(app)?;
+            launch::step("core: started");
+            if set_aside && let Some(bridge) = app.try_state::<bridge::Bridge>() {
+                // put the saved setting right too, so the window and the page agree
+                let core = bridge.core.clone();
+                tauri::async_runtime::block_on(core.update_settings(portal_core::node::SettingsPatch {
+                    appearance: Some(portal_core::model::Appearance::System),
+                    ..Default::default()
+                }));
+            }
+            launch::step("tray: building");
             tray::build(app.handle())?;
+            launch::step("tray: built");
             updates::start(app.handle());
             clipboard::start(app.handle());
             if std::env::args().any(|a| a == UPDATE_NOW_ARG) {
@@ -231,13 +291,18 @@ pub fn run() {
                 send_with::add(app.handle(), staged);
             }
             if !std::env::args().any(|a| a == HIDDEN_ARG) {
+                launch::step("window: showing");
                 shell::show_main(app.handle());
             }
+            launch::leave(&data_dir);
+            instance::running();
+            launch::step("ready");
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("error while building the app")
         .run(|app, event| match event {
+            RunEvent::Exit => instance::gone(IDENTIFIER),
             // Last window closed (or hidden): stay alive in the tray.
             RunEvent::ExitRequested { code: None, api, .. } if !shell::QUITTING.load(Ordering::SeqCst) => {
                 api.prevent_exit()
