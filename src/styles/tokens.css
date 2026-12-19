@@ -574,88 +574,88 @@
 }
 
 /* ==========================================================================
-   DARK THEME (approved 7 Dec; Mission 09 §8.2)
-   Same layout as light; only colours change. The main action is the
-   brightest thing on screen: the ink key becomes a white keycap with dark
-   words. No yellow, no LED dots, no pure black; shadows are black.
-   Text on the card (#1a1d25): --text-1 15.1:1, --text-2 7.4:1, --text-3 5.4:1
-   (tokens.test.ts checks every pair).
+   DARK THEME: option B, near-black (Mission 10 §7; replaces the 7 Dec set and
+   its "no pure black" rule, which made the owner call dark "greyish and
+   light" and ask for "more Vercel-like black").
+   Ground #050505 with a faint blue wash top left and orange bottom right; the
+   card #0c0c0c with no shadow; shells and panels transparent with a 1 px
+   hairline; text #ededed / #a1a1a1 / #8f8f8f; plain keys flat and dark with a
+   black skirt; the main key stays white (#ffffff to #ececec, text #0a0a0a);
+   wells #000 with a #2e2e2e dashed border; popovers and sheets #0a0a0a / #111.
+   Text on the card (#0c0c0c): --text-1 ≈ 16:1, --text-2 ≈ 7.9:1, --text-3 ≈ 6:1
+   (tokens.test.ts checks every pair). Same layout as light; only colours
+   change. refs: docs/design-refs-10/refs/04 (git-ignored).
    ========================================================================== */
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --canvas: #0e1014;
+  --canvas: #050505;
 
-  --text-1: #eceef3;
-  --text-2: #a6acb9;
-  --text-3: #8c92a1; /* labels */
+  --text-1: #ededed;
+  --text-2: #a1a1a1;
+  --text-3: #8f8f8f; /* labels */
   --text-on-ink: #141824; /* on the white main key and the white tick */
   --text-on-ink-2: #4a5160;
   --text-send: #8ea8ff;
   --text-land: #ffb98c;
   --text-danger: #ff6b61;
 
-  --window-ground:
-    radial-gradient(80% 50% at 0% 0%, rgb(94 143 255 / 0.16), transparent 64%),
-    radial-gradient(75% 55% at 100% 100%, rgb(255 148 82 / 0.12), transparent 64%),
-    linear-gradient(160deg, #15171e 0%, #101217 100%);
-  --window-ring: rgb(255 255 255 / 0.08);
-  --window-first-paint: #131519;
-  --window-edge: inset 0 0 0 1px rgb(255 255 255 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --window-ground: radial-gradient(80% 45% at 0% 0%, rgb(94 143 255 / 0.07), transparent 64%), radial-gradient(75% 50% at 100% 100%, rgb(255 148 82 / 0.06), transparent 64%), #050505;
+  --window-ring: rgb(255 255 255 / 0.10);
+  --window-first-paint: #050505;
+  --window-edge: inset 0 0 0 1px rgb(255 255 255 / 0.08);
   --window-shadow:
     0 0 0 0.5px rgb(0 0 0 / 0.6), 0 1px 1px rgb(0 0 0 / 0.5),
     0 14px 28px -10px rgb(0 0 0 / 0.5), 0 44px 90px -30px rgb(0 0 0 / 0.7);
   --titlebar-text: var(--text-2);
-  --titlebar-mark: #eceef3; /* the white lockup */
-  --titlebar-divider: rgb(255 255 255 / 0.06);
+  --titlebar-mark: #ededed; /* the white lockup */
+  --titlebar-divider: rgb(255 255 255 / 0.08);
 
-  --surface-shell: rgb(255 255 255 / 0.032);
-  --surface-shell-ring: rgb(255 255 255 / 0.06);
-  --surface-card: #1a1d25;
-  --shadow-card: 0 1px 1px rgb(0 0 0 / 0.35), 0 18px 40px -22px rgb(0 0 0 / 0.7);
+  --surface-shell: transparent;
+  --surface-shell-ring: rgb(255 255 255 / 0.10);
+  --surface-card: #0c0c0c;
+  --shadow-card: none;
 
-  --surface-glass: rgb(26 29 37 / 0.8);
-  --surface-glass-strong: rgb(34 37 46 / 0.97);
-  --surface-sunken: rgb(0 0 0 / 0.2);
-  --sunken-shadow: inset 0 1px 2px rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(255 255 255 / 0.04);
-  --surface-tile: linear-gradient(180deg, #2a2e39 0%, #22252e 100%);
-  --surface-icon: #262a34; /* file and row tiles */
-  --surface-icon-raised: #262a34;
-  --icon-raised-ring: 0 0 0 1px rgb(255 255 255 / 0.06);
-  --hairline: rgb(255 255 255 / 0.07);
-  --hairline-strong: rgb(255 255 255 / 0.14);
-  --divider: rgb(255 255 255 / 0.07);
+  --surface-glass: rgb(10 10 10 / 0.92);
+  --surface-glass-strong: #111111;
+  --surface-sunken: #000;
+  --sunken-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.10);
+  --surface-tile: #111111;
+  --surface-icon: #161616; /* file and row tiles */
+  --surface-icon-raised: #161616;
+  --icon-raised-ring: 0 0 0 1px rgb(255 255 255 / 0.10);
+  --hairline: rgb(255 255 255 / 0.09);
+  --hairline-strong: rgb(255 255 255 / 0.16);
+  --divider: rgb(255 255 255 / 0.08);
   --highlight: rgb(255 255 255 / 0.06);
 
-  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.45);
-  --shadow-2: 0 1px 2px rgb(0 0 0 / 0.45), 0 10px 26px -12px rgb(0 0 0 / 0.6);
-  --shadow-tile:
-    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.5),
-    0 2px 0 0 #111318, 0 6px 14px -6px rgb(0 0 0 / 0.6);
+  --shadow-1: none;
+  --shadow-2: 0 0 0 1px rgb(255 255 255 / 0.08);
+  --shadow-tile: inset 0 0 0 1px rgb(255 255 255 / 0.10), 0 2px 0 0 #000;
 
-  --tile-face: linear-gradient(180deg, #2e323d 0%, #252832 100%);
-  --tile-bevel: inset 0 1px 0 rgb(255 255 255 / 0.08);
-  --tile-skirt: #111318;
-  --tile-skirt-shadow: 0 0 0 1px rgb(0 0 0 / 0.5), 0 6px 14px -6px rgb(0 0 0 / 0.6);
+  --tile-face: #141414;
+  --tile-bevel: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --tile-skirt: #000;
+  --tile-skirt-shadow: 0 0 0 1px rgb(255 255 255 / 0.10);
 
-  --well-bg: rgb(0 0 0 / 0.2);
-  --well-shadow: inset 0 1px 3px rgb(0 0 0 / 0.35);
-  --well-border: #363b48;
+  --well-bg: #000;
+  --well-shadow: none;
+  --well-border: #2e2e2e;
   --well-ring-outer: rgb(255 255 255 / 0.05);
   --well-ring-inner: rgb(255 255 255 / 0.07);
   --well-over-bg: rgb(124 140 255 / 0.1);
   --well-over-border: rgb(142 168 255 / 0.55);
   --row-hover: rgb(255 255 255 / 0.04);
-  --success-badge-ring: 0 0 0 2.5px #1a1d25, 0 6px 14px -4px rgb(0 0 0 / 0.6);
-  --doc-face: linear-gradient(180deg, #2e323d 0%, #262a34 100%);
-  --doc-tab: #2e323d;
+  --success-badge-ring: 0 0 0 2.5px #0a0a0a;
+  --doc-face: #161616;
+  --doc-tab: #1f1f1f;
   --doc-fold-face: #3a3e4b;
   --doc-shadow: drop-shadow(0 0 0.5px rgb(0 0 0 / 0.6)) drop-shadow(0 8px 14px rgb(0 0 0 / 0.45));
-  --doc-behind-bg: #22252e;
+  --doc-behind-bg: #111;
   --doc-behind-ring: 0 0 0 1px rgb(255 255 255 / 0.06), 0 4px 10px -4px rgb(0 0 0 / 0.5);
   --photo-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 20px -8px rgb(0 0 0 / 0.6);
-  --drop-tile-off-face: linear-gradient(180deg, #3a3e4b 0%, #2e313c 100%);
-  --drop-tile-off-skirt: #111318;
+  --drop-tile-off-face: #1f1f1f;
+  --drop-tile-off-skirt: #000;
   --drop-tile-off-bevel: inset 0 1px 0 rgb(255 255 255 / 0.08);
   --drop-tile-off-text: #8c92a1;
 
@@ -664,7 +664,7 @@
   --land: #ff9452;
   --land-soft: rgb(255 148 82 / 0.13);
   --danger-soft: rgb(255 107 97 / 0.12);
-  --progress-track: rgb(255 255 255 / 0.07);
+  --progress-track: #1f1f1f;
 
   /* The Ithmo tile stays graphite, with a thin light edge; softer rings */
   --ithmo-tile-edge: 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.14);
@@ -689,8 +689,8 @@
   --welcome-card-bg: rgb(255 255 255 / 0.04);
   --welcome-card-ring: 0 0 0 1px rgb(255 255 255 / 0.08);
   --sheet-scrim: rgb(4 5 10 / 0.6);
-  --sheet-bg: #22252e;
-  --sheet-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 30px 60px -20px rgb(0 0 0 / 0.8);
+  --sheet-bg: #0a0a0a;
+  --sheet-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 0 30px 60px -20px #000;
   --choice-bg: rgb(255 255 255 / 0.04);
   --choice-ring: inset 0 0 0 1px rgb(255 255 255 / 0.08);
   --choice-on-bg: #2a2d38;
@@ -702,63 +702,61 @@
   --waiting-bg:
     radial-gradient(70% 60% at 50% 38%, rgb(124 110 255 / 0.22), transparent 70%),
     linear-gradient(180deg, rgb(124 110 255 / 0.14) 0%, rgb(255 138 76 / 0.07) 100%);
-  --waiting-ring: inset 0 0 0 1px rgb(150 130 255 / 0.26);
-  --queue-item-bg: #262a34;
-  --queue-item-ring: 0 0 0 1px rgb(255 255 255 / 0.06);
+  --waiting-ring: inset 0 0 0 1px rgb(150 130 255 / 0.22);
+  --queue-item-bg: #111111;
+  --queue-item-ring: 0 0 0 1px rgb(255 255 255 / 0.09);
 
-  --ring-track: rgb(255 255 255 / 0.07);
+  --ring-track: #1f1f1f;
   --ring-inner-glow: radial-gradient(circle, rgb(124 110 255 / 0.16), rgb(255 138 76 / 0.07) 55%, transparent 72%);
-  --stats-divider: rgb(255 255 255 / 0.07);
+  --stats-divider: rgb(255 255 255 / 0.08);
 
-  --code-box-bg: rgb(0 0 0 / 0.2);
-  --code-box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(255 255 255 / 0.05);
-  --code-box-active-bg: #262a34;
+  --code-box-bg: #000;
+  --code-box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+  --code-box-active-bg: #111;
   --code-box-active-ring: inset 0 0 0 2px #eceef3;
   --code-dash: #4a5060;
   --code-caret: #eceef3;
 
-  --panel-ink: #101217;
+  --panel-ink: #000;
   --panel-ink-edge: inset 0 1px 0 rgb(255 255 255 / 0.06);
-  --cap-face: linear-gradient(180deg, #3a3e4b, #2e313c);
-  --cap-edge: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 2px 0 #0b0c10;
+  --cap-face: linear-gradient(180deg, #222, #1a1a1a);
+  --cap-edge: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 2px 0 #000;
   --cap-text: #dde2ec;
 
   /* Status (each at least 3:1 on the card) */
   --dot-on: #45c47a;
   --status-on: #45c47a;
   --status-active: #8ea8ff;
-  --status-away: #6f7686;
+  --status-away: #8f8f8f;
   --status-waiting: #eaa455;
   --badge-bg: #e5484d;
 
-  --chip-bg: rgb(255 255 255 / 0.06);
-  --chip-shadow: 0 0 0 1px rgb(255 255 255 / 0.08);
+  --chip-bg: #111;
+  --chip-shadow: 0 0 0 1px rgb(255 255 255 / 0.10);
   --chip-on-border: rgb(142 168 255 / 0.55);
-  --chip-on-bg: linear-gradient(180deg, #2e323d 0%, #262a38 100%);
+  --chip-on-bg: #1a1a1a;
   --text-link: #8ea8ff;
 
-  --devpanel-bg: rgb(255 255 255 / 0.03);
-  --devpanel-ring: inset 0 0 0 1px rgb(255 255 255 / 0.06);
-  --devtile-ring: 0 0 0 2px #1a1d25, 0 2px 4px rgb(0 0 0 / 0.4);
-  --chooser-row-tile-ring: 0 0 0 1px rgb(255 255 255 / 0.06), 0 2px 4px rgb(0 0 0 / 0.4);
+  --devpanel-bg: transparent;
+  --devpanel-ring: inset 0 0 0 1px rgb(255 255 255 / 0.10);
+  --devtile-ring: 0 0 0 1px rgb(255 255 255 / 0.10);
+  --chooser-row-tile-ring: 0 0 0 1px rgb(255 255 255 / 0.10);
   /* The chosen computer: a white outline and a white tick with a dark tick */
-  --pick-tick-ring: 0 0 0 2px #15171e;
-  --pick-on-bg: #22252e;
-  --pick-on-ring: #eceef3;
+  --pick-tick-ring: 0 0 0 2px #000;
+  --pick-on-bg: #111111;
+  --pick-on-ring: #ededed;
   --pick-on-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
   --pick-hover-bg: rgb(255 255 255 / 0.04);
-  --pick-add-bg: rgb(255 255 255 / 0.03);
-  --pick-add-ring: inset 0 0 0 1.5px rgb(255 255 255 / 0.1);
+  --pick-add-bg: transparent;
+  --pick-add-ring: inset 0 0 0 1px rgb(255 255 255 / 0.12);
   --badge: #8ea8ff;
   --badge-ring: #15171e;
   --tickbox-on: linear-gradient(180deg, #ffffff 0%, #e3e7ee 100%);
 
   /* Popovers and sheets #22252e with a hairline */
-  --setcard-bg: #1a1d25;
-  --setcard-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.06), 0 2px 4px rgb(0 0 0 / 0.3), 0 12px 24px -16px rgb(0 0 0 / 0.6);
-  --menu-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 32px -12px rgb(0 0 0 / 0.7), 0 4px 10px -4px rgb(0 0 0 / 0.4);
+  --setcard-bg: #0a0a0a;
+  --setcard-shadow: 0 0 0 1px rgb(255 255 255 / 0.10);
+  --menu-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 0 16px 32px -12px rgb(0 0 0 / 0.9);
 
   --focus-ring: 0 0 0 2px #15171e, 0 0 0 4px rgb(142 168 255 / 0.85);
   --focus-inset: inset 0 0 0 2px rgb(142 168 255 / 0.7);
@@ -771,19 +769,19 @@
   --selection: rgb(142 168 255 / 0.3);
 
   /* ---- Keys ------------------------------------------------------------- */
-  --tray-bg: rgb(0 0 0 / 0.28);
-  --tray-shadow: inset 0 1px 2px rgb(0 0 0 / 0.45), 0 1px 0 rgb(255 255 255 / 0.04);
+  --tray-bg: #000;
+  --tray-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.10);
 
-  --key-face: linear-gradient(180deg, #2e323d 0%, #252832 100%);
-  --key-skirt: #111318;
-  --key-skirt-edge: 0 0 0 1px rgb(0 0 0 / 0.55);
-  --key-bevel: inset 0 1px 0 rgb(255 255 255 / 0.08), inset 0 -1px 0 rgb(0 0 0 / 0.3);
-  --key-drop: 0 3px 6px -1px rgb(0 0 0 / 0.5), 0 10px 18px -10px rgb(0 0 0 / 0.7);
+  --key-face: linear-gradient(180deg, #1a1a1a 0%, #141414 100%);
+  --key-skirt: #000;
+  --key-skirt-edge: 0 0 0 1px rgb(255 255 255 / 0.12);
+  --key-bevel: inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --key-drop: none;
   --key-hover: brightness(1.12);
   --key-pressed: brightness(0.94);
   /* Small keys (Copy, Keep on Shelf, Reveal, ⋯, ×) a step lighter */
-  --key-sm-face: linear-gradient(180deg, #3a3e4b 0%, #2e313c 100%);
-  --key-sm-text: #f2f4f8;
+  --key-sm-face: linear-gradient(180deg, #1f1f1f 0%, #171717 100%);
+  --key-sm-text: #ededed;
   --key-row-face: var(--key-sm-face);
   --key-row-skirt: var(--key-skirt);
   --key-row-bevel: var(--key-bevel);
@@ -791,30 +789,29 @@
   --key-row-hover: var(--key-hover);
 
   /* The main action: a white keycap with dark words, the same glow under it */
-  --key-ink-face: linear-gradient(180deg, #ffffff 0%, #e3e7ee 100%);
-  --key-ink-skirt: #8a91a0;
-  --key-ink-skirt-edge: 0 0 0 1px rgb(0 0 0 / 0.5);
-  --key-ink-bevel: inset 0 1px 0 #ffffff, inset 0 -1px 0 rgb(0 0 0 / 0.1);
-  --key-ink-drop: 0 4px 8px -2px rgb(0 0 0 / 0.55), 0 12px 22px -12px rgb(0 0 0 / 0.75);
-  --key-ink-text: #141824;
+  --key-ink-face: linear-gradient(180deg, #ffffff 0%, #ececec 100%);
+  --key-ink-skirt: #8f8f8f;
+  --key-ink-skirt-edge: 0 0 0 1px rgb(0 0 0 / 0.6);
+  --key-ink-bevel: inset 0 1px 0 #fff;
+  --key-ink-drop: none;
+  --key-ink-text: #0a0a0a;
   --key-ink-hover: brightness(1.03);
 
   /* The segmented switch: a sunken tray, the chosen one a raised dark cap */
-  --switch-thumb: linear-gradient(180deg, #343845 0%, #2a2d38 100%);
-  --switch-thumb-shadow:
-    0 0 0 1px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.08), 0 2px 6px -2px rgb(0 0 0 / 0.6);
+  --switch-thumb: linear-gradient(180deg, #222 0%, #1a1a1a 100%);
+  --switch-thumb-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
 
   /* On/off: on is a light track with a dark knob */
-  --toggle-on: #e9ecf2;
-  --toggle-off: rgb(255 255 255 / 0.1);
+  --toggle-on: #ededed;
+  --toggle-off: #262626;
   --toggle-track-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
   --toggle-track-shadow-off: inset 0 1px 2px rgb(0 0 0 / 0.45), inset 0 0 0 1px rgb(255 255 255 / 0.1);
   --toggle-thumb: linear-gradient(180deg, #5c6270, #4a4f5c);
   --toggle-thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
 
   /* ---- Log -------------------------------------------------------------- */
-  --log-bg: rgb(0 0 0 / 0.25);
-  --log-ring: rgb(255 255 255 / 0.05);
+  --log-bg: #000;
+  --log-ring: rgb(255 255 255 / 0.08);
   --log-text: #c3c9d6;
   --log-time: #8c92a1;
   --log-tag: #eceef3;
@@ -825,6 +822,9 @@
   --traffic-ring: rgb(0 0 0 / 0.35);
   --caption-hover: rgb(255 255 255 / 0.07);
   --caption-icon: var(--text-2);
+
+  /* ---- Dark B (Mission 10 §7): near-black, a faint brand tint -------------
+     Added by the override; tokens above kept their own values. */
 }
 
 /* Reduced transparency: frosted surfaces go solid */
@@ -835,7 +835,7 @@
     --glass-blur: none;
   }
   :root[data-theme='dark'] {
-    --surface-glass: #1a1d25;
-    --surface-shell: #17191f;
+    --surface-glass: #0a0a0a;
+    --surface-shell: #0a0a0a;
   }
 }

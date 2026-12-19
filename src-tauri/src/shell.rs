@@ -39,7 +39,7 @@ pub(crate) struct AppearanceState(std::sync::Mutex<Option<portal_core::model::Ap
 /// `--window-first-paint` in each theme (windowConfig.test.ts keeps them in
 /// step), so opening never flashes (Mission 09 §8.3).
 pub const FIRST_PAINT_LIGHT: (u8, u8, u8) = (0xf7, 0xf6, 0xfa);
-pub const FIRST_PAINT_DARK: (u8, u8, u8) = (0x13, 0x15, 0x19);
+pub const FIRST_PAINT_DARK: (u8, u8, u8) = (0x05, 0x05, 0x05);
 
 pub(crate) fn first_paint(theme: tauri::Theme) -> (u8, u8, u8) {
     if theme == tauri::Theme::Dark { FIRST_PAINT_DARK } else { FIRST_PAINT_LIGHT }

@@ -39,7 +39,7 @@ describe('contrast, dark (WCAG AA)', () => {
     })
   }
   it('the main key’s words on the white key ≥ 4.5', () => {
-    expect(ratio(hex(dark, 'key-ink-text'), '#e3e7ee')).toBeGreaterThanOrEqual(4.5)
+    expect(ratio(hex(dark, 'key-ink-text'), '#ececec')).toBeGreaterThanOrEqual(4.5)
   })
   for (const t of ['status-on', 'status-active', 'status-away', 'status-waiting']) {
     it(`--${t} dot on the card ≥ 3`, () => {

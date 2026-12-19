@@ -24,7 +24,7 @@ html {
    so it still applies before anything shows. */
 @media (prefers-color-scheme: dark) {
   html[data-theme='light'] {
-    background: #131519 !important;
+    background: #050505 !important;
   }
 }
 
