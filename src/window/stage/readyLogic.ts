@@ -47,12 +47,15 @@ export interface ReadyState {
   away: string[]
   /** Every paired computer looks asleep or off */
   asleep: boolean
+  /** Items that can be sent (the rest are shortcuts, unreadable files…); unknown: all */
+  usable?: number
 }
 
 /** The line under the header: the size, then where it goes ("112 MB, ready
     for Desk PC and Studio iMac", "…ready for 3 computers"). One line, short. */
 export function readySub(s: ReadyState): string {
   if (s.counting) return 'Counting what’s in it'
+  if (s.usable === 0) return 'None of these can be sent'
   const size = formatBytes(s.bytes)
   if (!s.paired) return `${size}, pair a computer to send these`
   if (s.asleep) return `${size}, waiting for a computer`

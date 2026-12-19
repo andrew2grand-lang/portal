@@ -345,8 +345,18 @@
   align-items: center;
   gap: 6px;
 }
-.sendIcon {
+.sendIcon,
+.sendArrow {
   flex: none;
   width: 17px;
   height: 17px;
+}
+.sendArrow {
+  margin-right: 2px;
+}
+/* The smallest windows: "Send to [computer] Desk PC" beside Clear needs the room the arrow takes */
+@media (max-width: 460px) {
+  .sendArrow {
+    display: none;
+  }
 }

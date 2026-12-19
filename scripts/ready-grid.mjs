@@ -124,6 +124,11 @@ for (const os of oses) {
       const during = slid.filter((f) => f.boxes.length === 5)
       const resized = during.filter((f) => f.boxes.some((b) => Math.abs(b.w - tw) > 0.5 || Math.abs(b.h - th) > 0.5))
       check(`${tag} ${w}×${h}: while the gap closes no tile changes size`, resized.length === 0)
+      // The gap closes smoothly: the tile that was third slides to where the second was, over several frames
+      const after = slid.filter((f) => f.boxes.length === 5)
+      const xs = after.map((f) => f.boxes.find((b) => b.i === 1)?.x).filter((x) => x !== undefined)
+      const distinct = new Set(xs)
+      check(`${tag} ${w}×${h}: the gap closes smoothly (a neighbour slides over several frames)`, distinct.size >= 4, `${distinct.size} different places on the way: ${[...distinct].slice(0, 6).join(', ')}`)
       const names = await page.locator('[class*="cell"] [class*="name"]').allTextContents()
       check(`${tag} ${w}×${h}: the right one went`, !names.includes('IMG_2041.HEIC') && names.length === 5, names.join(', '))
       await page.evaluate(() => { window.__stop = true })

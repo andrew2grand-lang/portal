@@ -57,6 +57,10 @@ describe('the header’s words', () => {
   it('only some away: the sub still says who gets them', () => {
     expect(readySub({ ...base, to: ['Desk PC'], away: ['Katie’s MacBook Air'] })).toBe('112 MB, ready for Desk PC')
   })
+  it('nothing that can be sent says so, instead of "0 B, ready for…"', () => {
+    expect(readySub({ ...base, usable: 0, to: ['Desk PC'] })).toBe('None of these can be sent')
+    expect(readySub({ ...base, usable: 2, to: ['Desk PC'] })).toBe('112 MB, ready for Desk PC')
+  })
   it('a folder still being counted has no size yet', () => {
     expect(readySub({ ...base, counting: true, to: ['Desk PC'] })).toBe('Counting what’s in it')
   })

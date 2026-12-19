@@ -265,6 +265,7 @@ export function ReadyGrid() {
     busy: busy.map((p) => p.name),
     away: away.map((p) => p.name),
     asleep: !!asleep,
+    usable: ready.length,
   }
   const words = sendWords(state)
 
@@ -359,14 +360,9 @@ export function ReadyGrid() {
       <div className={`${s.paneFooter} ${g.foot}`}>
         <Actions>
           {paired.length ? (
-            <Key
-              variant="ink"
-              lit
-              icon={target ? undefined : <ArrowUpRightIcon />}
-              disabled={!ready.length || counting || (!to.length && !busy.length)}
-              onClick={() => dispatch({ type: 'sendQueue' })}
-            >
+            <Key variant="ink" lit disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
               <span className={g.sendTo}>
+                <ArrowUpRightIcon aria-hidden className={g.sendArrow} />
                 {words.verb}
                 {target &&
                   (target.many ? (

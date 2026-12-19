@@ -29,7 +29,7 @@ mkdirSync(out, { recursive: true })
 const scenarios = [...readFileSync('src/dev/scenarioList.ts', 'utf8').matchAll(/^\s+'([a-z0-9-]+)',?$/gm)].map((m) => m[1])
 
 const press = (name) => async (p) => {
-  await p.getByRole('button', { name, exact: true }).first().click()
+  await p.getByRole('button', { name, exact: typeof name === 'string' }).first().click()
   await p.waitForTimeout(600)
 }
 const tab = (name) => async (p) => {
@@ -47,7 +47,7 @@ const cases = [
   // "refused" only shows once something is sent (Review 07 saw the idle screen)
   ...scenarios.map((sc) =>
     sc === 'refused'
-      ? [sc, sc, steps(press('Add files'), async (p) => p.waitForTimeout(1200), press('Send'), async (p) => p.waitForTimeout(900))]
+      ? [sc, sc, steps(press('Add files'), async (p) => p.waitForTimeout(1200), press(/^Send( to .+)?$/), async (p) => p.waitForTimeout(900))]
       : [sc, sc],
   ),
   ['home-two', 'online&devices=2'],
@@ -76,6 +76,21 @@ const cases = [
   ['queue', 'online', steps(press('Add files'), async (p) => p.waitForTimeout(1800))],
   // The owner's Send review: photos show a picture of themselves, Office files their icons
   ['queue-mixed', 'online&pick=mixed', steps(press('Add files'), async (p) => p.waitForTimeout(4200))],
+  // Mission 10 §10: Ready to send as a grid, and as today's list (&ready=list); `&pick=` is what the mock's file picker hands back
+  ...[
+    ['ready-six', 'online&pick=mixed', 3000],
+    ['ready-few', 'online&pick=few', 3000],
+    ['ready-one-long-name', 'online&pick=one', 3000],
+    ['ready-two-computers', 'online&devices=2&pick=mixed', 3000],
+    ['ready-three-computers', 'online&devices=3&pick=mixed', 3000],
+    ['ready-some-away', 'online&devices=4&pick=mixed', 3000],
+    ['ready-nobody', 'offline&pick=mixed', 3000],
+    ['ready-many', 'online&pick=many', 4000],
+    ['ready-names', 'online&pick=names', 3200],
+    ['ready-folders', 'online&pick=folders', 3000],
+    ['ready-list', 'online&pick=mixed&ready=list', 3000],
+    ['ready-list-nobody', 'offline&pick=mixed&ready=list', 3000],
+  ].map(([name, query, wait]) => [name, query, steps(press('Add files'), async (p) => p.waitForTimeout(wait))]),
   ['cancel-ask', 'sending', press('Cancel')],
   ['settings', 'online&shelf=1', steps(press('Settings'), tab('General'))],
   ['settings-devices', 'online&devices=3', steps(press('Settings'), tab('Devices'))],
