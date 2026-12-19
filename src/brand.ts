@@ -25,3 +25,25 @@ function chosen(): TitleBrandVariant {
 }
 
 export const titleBrand: TitleBrandVariant = chosen()
+
+/**
+ * Ready to send (Mission 10 §10, the owner's pick of version C): the one setting.
+ *   'grid': a grid of square-ish tiles with a real thumbnail for photos
+ *   'list': the layout up to 0.6, a row per file (tag `ready-list-0.6`)
+ * Both stay in the code and keep their tests and mock scenarios. To go back to
+ * the list: set this to 'list' and rebuild (docs/design/THEMES.md).
+ * In a browser preview, `?ready=list|grid` overrides it, for screenshots.
+ */
+export type ReadyLayout = 'grid' | 'list'
+
+export const READY_LAYOUT: ReadyLayout = 'grid'
+
+function chosenLayout(): ReadyLayout {
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
+    const forced = new URLSearchParams(window.location.search).get('ready')
+    if (forced === 'list' || forced === 'grid') return forced
+  }
+  return READY_LAYOUT
+}
+
+export const readyLayout: ReadyLayout = chosenLayout()

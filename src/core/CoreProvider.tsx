@@ -17,6 +17,7 @@ import { isImageName } from '../engine/fileKinds'
 import { names } from '../engine/words'
 import { targets } from '../engine/views'
 import { hostSide } from '../platform'
+import { readyLayout } from '../brand'
 import { feedbackMail, LINKS } from '../links'
 import { core, EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreEvent, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
@@ -355,7 +356,12 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         }))
         // The owner's Send review: a small picture of each image, one at a
         // time (a big photo takes a moment), while it's still on the list
-        const images = fresh.filter((_, i) => found[i] && !found[i]!.folder && isImageName(found[i]!.name)).slice(0, PREVIEWS_AT_ONCE)
+        // The grid (Mission 10 §10) asks for its own thumbnails, only for the tiles in view
+        // (stage/useThumb.ts); only the list's rows are given a picture here
+        const images =
+          readyLayout === 'list'
+            ? fresh.filter((_, i) => found[i] && !found[i]!.folder && isImageName(found[i]!.name)).slice(0, PREVIEWS_AT_ONCE)
+            : []
         void (async () => {
           for (const path of images) {
             if (!latest.current.queue.some((q) => q.path === path)) continue

@@ -14,6 +14,9 @@ import { targets } from './where'
 import { sendListTitle } from '../../engine/views'
 import s from './Stage.module.css'
 import { WaitingCard } from './WaitingCard'
+import { LeftOut } from './LeftOut'
+import { ReadyGrid } from './ReadyGrid'
+import { readyLayout } from '../../brand'
 
 /** Why nothing can receive, in one line, naming what to do (board 4):
     an update first (a person can act on it), then connecting, then away,
@@ -44,7 +47,8 @@ export function IdleView() {
   const { world, dispatch } = usePortal()
   const project = world.mode === 'project'
   if (project) return <ComingSoonView />
-  if (world.queue.length > 0) return <QueueView />
+  // Mission 10 §10: a grid of tiles, or today's list (src/brand.ts READY_LAYOUT)
+  if (world.queue.length > 0) return readyLayout === 'list' ? <QueueView /> : <ReadyGrid />
   const paired = world.peers.filter((p) => p.paired)
   const { to, busy, away } = targets(world)
   const chosen = [...to, ...busy]
@@ -121,32 +125,6 @@ export function IdleView() {
         </div>
       )}
     </div>
-  )
-}
-
-/** Who doesn't get the files on the list, and what to do about it:
-    "Desk PC is busy with another transfer…", "Old Laptop is asleep, off or
-    out of reach…", "Kitchen Mac mini is still connecting…" */
-function LeftOut({ busy, away }: { busy: Peer[]; away: Peer[] }) {
-  const connecting = away.filter((p) => p.status === 'connecting')
-  const off = away.filter((p) => p.status === 'disconnected' || p.status === 'incompatible')
-  const gone = away.filter((p) => !connecting.includes(p) && !off.includes(p))
-  const are = (ps: Peer[]) => (ps.length > 1 ? 'are' : 'is')
-  const lines = [
-    busy.length > 0 && `${names(busy.map((p) => p.name))} ${are(busy)} busy: these go next.`,
-    gone.length > 0 && `${names(gone.map((p) => p.name))} ${are(gone)} asleep or off, so ${gone.length > 1 ? 'they won’t' : 'it won’t'} get these.`,
-    connecting.length > 0 && `${names(connecting.map((p) => p.name))} ${are(connecting)} still connecting.`,
-    off.length > 0 && `${names(off.map((p) => p.name))} ${are(off)} not connected, so ${off.length > 1 ? 'they won’t' : 'it won’t'} get these.`,
-  ].filter(Boolean)
-  if (!lines.length) return null
-  return (
-    <>
-      {lines.map((l) => (
-        <p key={l as string} className={s.aside}>
-          {l}
-        </p>
-      ))}
-    </>
   )
 }
 
