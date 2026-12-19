@@ -441,3 +441,36 @@ async fn try_now_dials_at_once_instead_of_waiting_out_the_gap() {
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert_eq!(mac.core.link_stats().await.dials, before, "disconnected on purpose: Try now doesn't connect it");
 }
+
+// ---- §1.2: dials at 1, 2, 4, 8, 15 s after the network changed ------------------------------
+
+/// The Mac's only address for the PC is one that accepts and says nothing: a
+/// dial there waits 10 s. The network changes (it came back, say): the
+/// connections made on the old one mean nothing, so dials go out again at
+/// about 1, 2 and 4 s, whatever is still waiting.
+#[tokio::test]
+async fn after_a_network_change_dials_go_out_again_though_an_old_one_is_still_waiting() {
+    let (mac, pc) = paired_and_stopped("Changing Mac", "Silent PC").await;
+    drop(pc);
+    let tarpit = Tarpit::start().await;
+    set_known_addrs(mac.dir.path(), &[tarpit.addr.to_string()]);
+    let mac = start_in("Changing Mac", mac.dir, |c| c.port = free_tcp_port()).await;
+    let pc_id = mac.core.snapshot().await.unwrap().peers[0].id.clone();
+    // The first dial is under way (10 s), and nothing else is dialled.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let before = mac.core.link_stats().await.dials.get(&pc_id).copied().unwrap_or(0);
+    assert!(before >= 1, "a dial started");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(
+        mac.core.link_stats().await.dials.get(&pc_id).copied().unwrap_or(0),
+        before,
+        "an address that's being dialled isn't dialled again"
+    );
+
+    mac.core.network_changed().await;
+    tokio::time::sleep(Duration::from_millis(4600)).await;
+    let after = mac.core.link_stats().await.dials.get(&pc_id).copied().unwrap_or(0);
+    eprintln!("dials in the 4.6 s after the change: {}", after - before);
+    assert!(after - before >= 3, "dials at about 1, 2 and 4 s: {} in 4.6 s", after - before);
+    assert!(after - before <= 4, "and not a dial a moment: {} in 4.6 s", after - before);
+}
