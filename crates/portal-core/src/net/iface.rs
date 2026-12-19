@@ -73,7 +73,7 @@ const VPN_WORDS: &[&str] = &[
 /// Words in an adapter's description or name (lower case) that say it's not
 /// a network this computer is on: the host's own side of a virtual machine
 /// or container network, and the like (Mission 10 §1.6). On Windows WSL and
-/// Hyper-V make a "vEthernet" adapter with an address like 172.x.x.1 that
+/// Hyper-V make a "vEthernet" adapter with an address like 172.20.0.1 that
 /// comes and goes with the virtual machines, and used to be taken for a
 /// wired network (and a "network change") each time.
 const VIRTUAL_WORDS: &[&str] = &[
@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn windows_virtual_adapters_are_not_wired_networks() {
-        // The log of the PC: "Wi-Fi 192.168.1.216 → Ethernet 172.26.80.1".
+        // The log of the PC: "Wi-Fi 192.168.1.10 → Ethernet 172.20.0.1".
         for (friendly, description) in [
             ("vEthernet (WSL (Hyper-V firewall))", "Hyper-V Virtual Ethernet Adapter"),
             ("vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter #2"),

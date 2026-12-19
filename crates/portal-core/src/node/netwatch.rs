@@ -256,7 +256,7 @@ mod tests {
             name: raw.name.into(),
             label: raw.friendly.into(),
             kind: crate::net::iface::classify(&raw),
-            v4: vec![("172.26.80.1".parse().unwrap(), 20)],
+            v4: vec![("172.20.0.1".parse().unwrap(), 20)],
             v6: vec![],
             has_gateway: false,
             is_default: false,
@@ -265,12 +265,12 @@ mod tests {
 
     #[test]
     fn a_virtual_adapter_coming_and_going_is_no_network_change_and_never_called_ethernet() {
-        // "The network changed (Wi-Fi 192.168.1.216 → Ethernet 172.26.80.1, Wi-Fi …)"
-        let wifi = iface(IfaceKind::Wifi, &["192.168.1.216"], &[]);
+        // "The network changed (Wi-Fi 192.168.1.10 → Ethernet 172.20.0.1, Wi-Fi …)"
+        let wifi = iface(IfaceKind::Wifi, &["192.168.1.10"], &[]);
         let before = network_identity(std::slice::from_ref(&wifi));
         let after = network_identity(&[wifi.clone(), wsl()]);
         assert_eq!(before, after, "WSL starting is not a move to another network");
-        assert!(!describe(&after).contains("Ethernet") && !describe(&after).contains("172.26"), "{}", describe(&after));
+        assert!(!describe(&after).contains("Ethernet") && !describe(&after).contains("172.20"), "{}", describe(&after));
         // A real cable plugged in is one, and is called Ethernet
         let mut cable = iface(IfaceKind::Ethernet, &["192.168.1.40"], &[]);
         cable.index = 9;

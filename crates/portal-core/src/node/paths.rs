@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn a_link_across_a_virtual_adapter_is_never_labelled_ethernet() {
-        // WSL's host side: 172.26.80.1 on a "vEthernet" adapter. A peer there
+        // WSL's host side: 172.20.0.1 on a "vEthernet" adapter. A peer there
         // (a virtual machine) is not on a wired network of this computer's.
         let raw = iface::RawIface {
             name: "{GUID}",
@@ -144,14 +144,14 @@ mod tests {
             name: raw.name.into(),
             label: raw.friendly.into(),
             kind: iface::classify(&raw),
-            v4: vec![("172.26.80.1".parse().unwrap(), 20)],
+            v4: vec![("172.20.0.1".parse().unwrap(), 20)],
             v6: vec![],
             has_gateway: false,
             is_default: false,
         });
-        assert_eq!(classify(&i, &"172.26.80.9:47920".parse().unwrap(), None, None), LinkKind::Other);
+        assert_eq!(classify(&i, &"172.20.0.9:47920".parse().unwrap(), None, None), LinkKind::Other);
         assert_eq!(
-            classify(&i, &"172.26.80.9:47920".parse().unwrap(), Some("172.26.80.1".parse().unwrap()), None),
+            classify(&i, &"172.20.0.9:47920".parse().unwrap(), Some("172.20.0.1".parse().unwrap()), None),
             LinkKind::Other
         );
     }
