@@ -259,7 +259,11 @@ fn a_stop_with_a_reason_is_still_a_stop_to_an_older_version() {
         let wire = serde_json::to_string(&Msg::PairStop { why }).unwrap();
         assert_eq!(serde_json::from_str::<Older>(&wire).unwrap(), Older::PairStop, "{wire}");
     }
-    assert_eq!(serde_json::to_string(&Msg::PairStop { why: None }).unwrap(), r#"{"t":"pair_stop"}"#, "unchanged on the wire");
+    assert_eq!(
+        serde_json::to_string(&Msg::PairStop { why: None }).unwrap(),
+        r#"{"t":"pair_stop"}"#,
+        "unchanged on the wire"
+    );
     assert_eq!(
         serde_json::to_string(&Msg::PairStop { why: Some(StopWhy::Expired) }).unwrap(),
         r#"{"t":"pair_stop","why":"expired"}"#

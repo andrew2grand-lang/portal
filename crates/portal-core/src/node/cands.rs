@@ -69,7 +69,7 @@ pub fn order(paths: &[Path], stored: &[SocketAddr], ifaces: &[Iface]) -> Vec<Soc
         (class, (kind, second), Reverse(on_our_network(ifaces, &p.addr)), p.age)
     };
     let mut ranked: Vec<(&Path, Key)> = paths.iter().map(|p| (p, key(p))).collect();
-    ranked.sort_by(|a, b| a.1.cmp(&b.1));
+    ranked.sort_by_key(|a| a.1);
     let mut out: Vec<SocketAddr> = Vec::new();
     for (p, _) in &ranked {
         if !out.contains(&p.addr) {
@@ -91,10 +91,7 @@ pub fn order(paths: &[Path], stored: &[SocketAddr], ifaces: &[Iface]) -> Vec<Soc
         .min_by_key(|p| p.age)
         .map(|p| p.addr)
         .or_else(|| stored.first().copied());
-    let best_local_v4 = ranked
-        .iter()
-        .map(|(p, _)| p.addr)
-        .find(|a| a.is_ipv4() && on_our_network(ifaces, a));
+    let best_local_v4 = ranked.iter().map(|(p, _)| p.addr).find(|a| a.is_ipv4() && on_our_network(ifaces, a));
     let keep: Vec<SocketAddr> = [freshest, last_worked, best_local_v4].into_iter().flatten().collect();
 
     if out.len() > MAX {
@@ -145,9 +142,8 @@ mod tests {
         // address on (kind "other"); its old IPv6 addresses are still in the
         // list, on the Wi-Fi's prefix. Before Mission 10 the old ones ranked
         // first by link kind, and six of them pushed the new one off the end.
-        let mut paths: Vec<Path> = (1..=8)
-            .map(|n| path(&format!("[2a02:8084:1:2::{n:x}]:47920"), Via::Mdns, 50 + n))
-            .collect();
+        let mut paths: Vec<Path> =
+            (1..=8).map(|n| path(&format!("[2a02:8084:1:2::{n:x}]:47920"), Via::Mdns, 50 + n)).collect();
         paths.push(path("192.168.7.40:47920", Via::Mdns, 1));
         let order = order(&paths, &[], &[wifi()]);
         assert_eq!(order[0], addr("192.168.7.40:47920"), "{order:?}");
@@ -169,8 +165,7 @@ mod tests {
     fn the_address_that_last_worked_is_never_cut() {
         // Twelve fresher sightings at addresses that go nowhere, and the one
         // that worked last time is only in the list of earlier connections.
-        let paths: Vec<Path> =
-            (1..=12).map(|n| path(&format!("192.168.1.{}:47920", 100 + n), Via::Mdns, n)).collect();
+        let paths: Vec<Path> = (1..=12).map(|n| path(&format!("192.168.1.{}:47920", 100 + n), Via::Mdns, n)).collect();
         let stored = vec![addr("172.16.4.2:47920"), addr("10.0.0.2:47920")];
         let order = order(&paths, &stored, &[wifi()]);
         assert_eq!(order.len(), MAX);

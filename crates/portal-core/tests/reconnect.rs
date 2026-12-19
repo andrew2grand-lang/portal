@@ -170,8 +170,7 @@ async fn a_new_link_that_goes_quiet_for_three_seconds_is_not_taken_for_dead() {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, b"hello").unwrap();
     pc.core.send(&mac.id().await, vec![file]).await.unwrap();
-    mac.wait_for("offer", |s| s.transfers.iter().any(|t| t.phase == portal_core::events::TransferPhase::Offered))
-        .await;
+    mac.wait_for("offer", |s| s.transfers.iter().any(|t| t.phase == portal_core::events::TransferPhase::Offered)).await;
 
     relay.drop_out();
     tokio::time::sleep(Duration::from_millis(3000)).await;
@@ -302,8 +301,11 @@ async fn a_resume_after_a_long_pause_logs_no_speed_until_bytes_move() {
     // Paused for longer than a speed line's window, then back.
     tokio::time::sleep(Duration::from_secs(11)).await;
     let speed_lines = || {
-        [lines_with(&["Resumed Mac", "MB/s over the last 10 s"]), lines_with(&["Resumed PC", "MB/s over the last 10 s"])]
-            .concat()
+        [
+            lines_with(&["Resumed Mac", "MB/s over the last 10 s"]),
+            lines_with(&["Resumed PC", "MB/s over the last 10 s"]),
+        ]
+        .concat()
     };
     let before = speed_lines();
     relay.come_back();
@@ -319,4 +321,123 @@ async fn a_resume_after_a_long_pause_logs_no_speed_until_bytes_move() {
         "a speed line within 6 s of the resume, measured from before the pause: {:#?}",
         &after[before.len().min(after.len())..]
     );
+}
+
+// ---- §1.7: the check of what already arrived never starves the link -------------------
+
+/// The receiver re-reads what it already has before it continues. That work
+/// runs off the link's tasks, so pings keep flowing however long it takes:
+/// here it takes 8 s, longer than a new link's grace and the silence limit
+/// together (4 s + 2.5 s).
+#[tokio::test]
+async fn a_slow_check_of_what_already_arrived_does_not_drop_the_link() {
+    capture_logs();
+    let mut mac = start("Cutting Mac", |c| c.fault_cut_at = Some(5 * 1024 * 1024)).await;
+    let mut pc = start("Checking PC", |c| c.fault_restore_delay = Some(Duration::from_secs(8))).await;
+    pair(&mut mac, &mut pc).await;
+    let src = mac.dir.path().join("out/video.bin");
+    write_file(&src, 12 * 1024 * 1024, 9);
+    mac.core.send(&pc.id().await, vec![src.clone()]).await.unwrap();
+    pc.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
+    pc.accept(false).await;
+
+    let long = Duration::from_secs(60);
+    let done = |s: &Snapshot| matches!(phase(s), Some(TransferPhase::Done | TransferPhase::Failed));
+    let sent = mac.wait_for_within(long, "sender done", done).await;
+    let got = pc.wait_for_within(long, "receiver done", done).await;
+    assert_eq!(phase(&got), Some(TransferPhase::Done), "{:?}", got.transfers.last().and_then(|t| t.failure.clone()));
+    assert_eq!(phase(&sent), Some(TransferPhase::Done));
+    assert_eq!(std::fs::read(pc.received().join("video.bin")).unwrap(), std::fs::read(&src).unwrap());
+    let logs = [mac.drain_logs(), pc.drain_logs()].concat();
+    assert!(logs.iter().any(|l| l.contains("Lost the connection")), "the cut paused it first: {logs:#?}");
+    let dropped: Vec<_> = logs.iter().filter(|l| l.contains("nothing heard for")).collect();
+    assert!(dropped.is_empty(), "the link was dropped during the check: {dropped:?}");
+}
+
+// ---- §1.3: a transfer waiting for a computer retries at least every 5 s --------------------
+
+/// With a transfer paused, waiting for the computer, the next dial is never
+/// more than 5 s away, however long it has been (without one the gaps double
+/// on to 15 s: `reach.rs` has the table).
+#[tokio::test]
+async fn a_paused_transfer_keeps_retrying_every_few_seconds() {
+    fn gap_ms(s: &Snapshot) -> Option<(u32, u64)> {
+        let r = s.peers.iter().find(|p| p.paired)?.reach.as_ref()?;
+        let next = r.next_try_ms?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+        Some((r.attempts, next.saturating_sub(now)))
+    }
+    // A short first stretch of one-second dials, so the test needn't wait 20 s.
+    let mut mac = start("Waiting Mac", |c| {
+        c.reach_burst = Duration::from_secs(1);
+        c.fault_rate = Some(2 * 1024 * 1024);
+    })
+    .await;
+    let mut pc = start("Away PC", |_| {}).await;
+    pair(&mut mac, &mut pc).await;
+    let src = mac.dir.path().join("out/long.bin");
+    write_file(&src, 30 * 1024 * 1024, 4);
+    mac.core.send(&pc.id().await, vec![src]).await.unwrap();
+    pc.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
+    pc.accept(false).await;
+    mac.wait_for_within(Duration::from_secs(20), "moving", |s| s.transfers.last().is_some_and(|t| t.bytes > 1_000_000))
+        .await;
+    // The PC goes away (its app quits): the transfer pauses on the Mac.
+    pc.core.shutdown().await;
+    mac.wait_for_within(Duration::from_secs(10), "paused", |s| phase(s) == Some(TransferPhase::Paused)).await;
+
+    // Dials one second apart at first, then 2, 4, and then (waiting) 5 s,
+    // where without a transfer it would be 8, 15 …
+    let seen =
+        mac.wait_for_within(Duration::from_secs(40), "five dials", |s| gap_ms(s).is_some_and(|(n, _)| n >= 5)).await;
+    let (n, wait_ms) = gap_ms(&seen).unwrap();
+    eprintln!("after {n} dials the next is {wait_ms} ms away");
+    assert!(wait_ms <= 5_500, "a transfer is waiting but the next dial is {wait_ms} ms away after {n} dials");
+}
+
+// ---- §1.6: Try now -------------------------------------------------------------------
+
+#[tokio::test]
+async fn try_now_dials_at_once_instead_of_waiting_out_the_gap() {
+    let mut mac = start("Trying Mac", |c| c.reach_burst = Duration::from_secs(1)).await;
+    let mut pc = start("Trying PC", |_| {}).await;
+    pair(&mut mac, &mut pc).await;
+    let (pc_id, port) = (pc.id().await, pc.port);
+    pc.core.shutdown().await;
+    // Four dials in (1 s, 2 s, 4 s apart), the next is 8 s off.
+    let gap = |s: &Snapshot| {
+        let r = s.peers.iter().find(|p| p.paired)?.reach.as_ref()?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+        Some((r.attempts, r.next_try_ms?.saturating_sub(now)))
+    };
+    mac.wait_for_within(Duration::from_secs(30), "a long gap", |s| {
+        gap(s).is_some_and(|(n, left)| n >= 4 && left > 5_000)
+    })
+    .await;
+    // The PC is back (nothing tells the Mac; the PC itself looks for the Mac
+    // nowhere useful), and the person presses Try now.
+    set_known_addrs(pc.dir.path(), &["127.0.0.1:9".to_string()]);
+    let mut pc = start_in("Trying PC", pc.dir, |c| c.port = port).await;
+    let started = Instant::now();
+    mac.core.try_now(&pc_id).await;
+    mac.wait_for_within(Duration::from_secs(5), "connected", paired_online).await;
+    let took = started.elapsed();
+    eprintln!("Try now: connected in {took:?}");
+    assert!(took < Duration::from_secs(3), "{took:?}");
+    pc.wait_for("the PC too", paired_online).await;
+    // …and the connecting period is over: nothing to report.
+    assert!(mac.core.snapshot().await.unwrap().peers.iter().all(|p| p.reach.is_none()));
+    // Harmless once connected: nothing is dialled, nothing changes.
+    let before = mac.core.link_stats().await;
+    mac.core.try_now(&pc_id).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(mac.core.link_stats().await, before, "no dial, no second link");
+    // An unknown or disconnected device is left alone too.
+    mac.core.try_now(&portal_core::model::DeviceId::random()).await;
+    mac.core.set_connected(&pc_id, false).await;
+    mac.wait_for("disconnected", |s| s.peers.iter().any(|p| p.disconnected)).await;
+    let before = mac.core.link_stats().await.dials;
+    mac.core.try_now(&pc_id).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(mac.core.link_stats().await.dials, before, "disconnected on purpose: Try now doesn't connect it");
 }

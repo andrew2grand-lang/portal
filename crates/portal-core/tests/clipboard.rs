@@ -683,7 +683,7 @@ async fn a_private_copy_the_system_reports_twice_is_decided_and_noted_once() {
 /// The same for what is sent: a copy the system reports twice goes once.
 #[tokio::test]
 async fn a_copy_the_system_reports_twice_is_sent_once() {
-    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    let (mut mac, mac_clip, pc, pc_clip) = pair_up().await;
     let idp = pc.id().await;
     send_mine(&mut mac, &idp, true).await;
     mac_clip.copy(text("quarterly numbers"));

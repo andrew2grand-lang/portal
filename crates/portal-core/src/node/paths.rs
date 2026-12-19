@@ -150,7 +150,10 @@ mod tests {
             is_default: false,
         });
         assert_eq!(classify(&i, &"172.26.80.9:47920".parse().unwrap(), None, None), LinkKind::Other);
-        assert_eq!(classify(&i, &"172.26.80.9:47920".parse().unwrap(), Some("172.26.80.1".parse().unwrap()), None), LinkKind::Other);
+        assert_eq!(
+            classify(&i, &"172.26.80.9:47920".parse().unwrap(), Some("172.26.80.1".parse().unwrap()), None),
+            LinkKind::Other
+        );
     }
 
     #[test]

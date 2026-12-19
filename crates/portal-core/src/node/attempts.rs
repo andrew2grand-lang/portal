@@ -102,7 +102,8 @@ mod tests {
     fn a_long_outage_gets_a_line_every_thirty_seconds() {
         let (mut log, d) = (AttemptLog::default(), DeviceId::random());
         let t0 = Instant::now();
-        let said: Vec<u64> = (0..=125u64).filter(|s| log.worth(&d, 1, "no answer", t0 + Duration::from_secs(*s))).collect();
+        let said: Vec<u64> =
+            (0..=125u64).filter(|s| log.worth(&d, 1, "no answer", t0 + Duration::from_secs(*s))).collect();
         assert_eq!(said, [0, 30, 60, 90, 120], "five lines in two minutes of dialling every second");
     }
 

@@ -226,15 +226,17 @@ impl Node {
             let read = io.read();
             let app = if matches!(read, Read::Contents { .. }) { io.source_app() } else { None };
             // What it was before the gate: which copies carry no private mark.
-            let found = matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. }).then(|| read_kind(&read));
+            let found =
+                matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. }).then(|| read_kind(&read));
             let read = clip::gate(read, app.as_deref());
             // The same copy reported again (some apps change the clipboard in
             // steps): decided once, and logged once (Mission 10 §1.6).
             let repeat = match &who {
-                Reader::Watch(count) => repeats
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .repeat(*count, clip::signature(&read), Instant::now()),
+                Reader::Watch(count) => repeats.lock().unwrap_or_else(|e| e.into_inner()).repeat(
+                    *count,
+                    clip::signature(&read),
+                    Instant::now(),
+                ),
                 Reader::Button(..) => false,
             };
             // The type names and the app, never the content: what the next

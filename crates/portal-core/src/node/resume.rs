@@ -500,7 +500,11 @@ impl Node {
         t.resuming = true;
         self.dirty = true;
         let (tid, journal, internal) = (t.tid, self.journal.clone(), self.internal_tx.clone());
+        let slow = self.cfg.fault_restore_delay;
         tokio::task::spawn_blocking(move || {
+            if let Some(delay) = slow {
+                std::thread::sleep(delay);
+            }
             let restored = match journal.load(tid) {
                 Some(Saved::In(state)) => {
                     let mut state = *state;

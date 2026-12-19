@@ -91,11 +91,18 @@ pub struct Config {
     /// Fault injection for tests: re-read a resumed file's first part at
     /// most this many bytes per second.
     pub fault_hash_rate: Option<u64>,
+    /// Fault injection for tests: the receiver's check of what already
+    /// arrived (before it continues a paused transfer) takes this much
+    /// longer, like a slow disk.
+    pub fault_restore_delay: Option<Duration>,
     /// A running transfer that hears nothing for this long pauses.
     pub stall: Duration,
     /// A paired device shows as "isn't reachable" no sooner than this after
     /// connecting to it started (and only once real attempts failed).
     pub reach_grace: Duration,
+    /// How long dials to a device come every second at the start of a
+    /// connecting period (`reach`; tests shorten it).
+    pub reach_burst: Duration,
     /// The clipboard to share (tests use one in memory).
     pub clipboard: Arc<dyn crate::clip::ClipboardIo>,
     /// Fault injection for tests: start listening this long after starting
@@ -142,8 +149,10 @@ impl Config {
             fault_cut_at: None,
             fault_rate: None,
             fault_hash_rate: None,
+            fault_restore_delay: None,
             stall: crate::transfer::STALL,
             reach_grace: reach::GRACE,
+            reach_burst: reach::BURST,
             clipboard: Arc::new(crate::clip::SystemClipboard),
             fault_listen_after: None,
             fault_proto: None,
@@ -906,7 +915,7 @@ impl Node {
             })
         };
 
-        let cfg_grace = cfg.reach_grace;
+        let (cfg_grace, cfg_burst) = (cfg.reach_grace, cfg.reach_burst);
         let pair_asks = cfg.pair_asks;
         let mut node = Self {
             cfg,
@@ -938,7 +947,7 @@ impl Node {
             fail_cap: Default::default(),
             last_wrong: None,
             os_version: portal_sys::host::os_version(),
-            reach: reach::Reaches::new(cfg_grace),
+            reach: reach::Reaches::new(cfg_grace).with_burst(cfg_burst),
             flights: Default::default(),
             attempt_log: Default::default(),
             dial_counts: HashMap::new(),
@@ -1591,7 +1600,10 @@ impl Node {
                 }
             }
             Cmd::LinkStats(reply) => {
-                let mut stats = LinkStats { dials: self.dial_counts.iter().map(|(k, v)| (k.clone(), *v)).collect(), ..Default::default() };
+                let mut stats = LinkStats {
+                    dials: self.dial_counts.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+                    ..Default::default()
+                };
                 for link in self.links.values().filter(|l| !l.is_closed()) {
                     *stats.links.entry(link.info().hello.id.clone()).or_default() += 1;
                 }

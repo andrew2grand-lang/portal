@@ -84,12 +84,11 @@ pub fn longest_gap(age: Duration, waiting: bool) -> Duration {
 
 /// How long after a dial starts the next one is due: every second at first,
 /// then the gap doubles (from `prev`) up to the longest for this age.
-pub fn gap_after(age: Duration, prev: Duration, waiting: bool) -> Duration {
-    if age < BURST {
-        FAST
-    } else {
-        (prev * 2).clamp(FAST * 2, longest_gap(age, waiting))
-    }
+///
+/// `burst` is how long the one-second stretch lasts (`BURST`; tests shorten
+/// it with `Config::reach_burst`).
+pub fn gap_after(burst: Duration, age: Duration, prev: Duration, waiting: bool) -> Duration {
+    if age < burst { FAST } else { (prev * 2).clamp(FAST * 2, longest_gap(age, waiting)) }
 }
 
 #[derive(Debug)]
@@ -142,11 +141,18 @@ impl Reach {
 pub(super) struct Reaches {
     map: HashMap<DeviceId, Reach>,
     grace: Duration,
+    burst: Duration,
 }
 
 impl Reaches {
     pub fn new(grace: Duration) -> Self {
-        Self { map: HashMap::new(), grace }
+        Self { map: HashMap::new(), grace, burst: BURST }
+    }
+
+    /// With a shorter first stretch of one-second dials (tests).
+    pub fn with_burst(mut self, burst: Duration) -> Self {
+        self.burst = burst;
+        self
     }
 
     fn entry(&mut self, id: &DeviceId, now: Instant) -> &mut Reach {
@@ -203,11 +209,12 @@ impl Reaches {
     /// A dial is starting: count it and book the next one. `waiting`: a
     /// transfer is paused waiting for this device (the gaps stay short).
     pub fn dialing(&mut self, id: &DeviceId, now: Instant, step: ReachStep, waiting: bool) {
+        let burst = self.burst;
         let r = self.entry(id, now);
         r.attempts += 1;
         r.step = step;
         r.marks_done = r.marks_passed(now);
-        r.delay = gap_after(now.duration_since(r.since), r.delay, waiting);
+        r.delay = gap_after(burst, now.duration_since(r.since), r.delay, waiting);
         r.next = now + r.delay;
     }
 
@@ -373,9 +380,9 @@ mod tests {
         assert_eq!(longest_gap(age(600), false), age(60));
         assert_eq!(longest_gap(age(3600), false), age(60));
         // gaps double on to the new longest: 15 → 30 → 60
-        assert_eq!(gap_after(age(310), age(15), false), age(30));
-        assert_eq!(gap_after(age(700), age(30), false), age(60));
-        assert_eq!(gap_after(age(5000), age(60), false), age(60));
+        assert_eq!(gap_after(BURST, age(310), age(15), false), age(30));
+        assert_eq!(gap_after(BURST, age(700), age(30), false), age(60));
+        assert_eq!(gap_after(BURST, age(5000), age(60), false), age(60));
     }
 
     #[test]

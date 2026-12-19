@@ -468,7 +468,9 @@ impl RepeatGuard {
     pub fn repeat(&mut self, count: u64, sig: Option<[u8; 16]>, now: std::time::Instant) -> bool {
         let Some(sig) = sig else { return false };
         match &mut self.last {
-            Some((was, at, last)) if *last == sig && (*was == count || now.saturating_duration_since(*at) < SAME_COPY) => {
+            Some((was, at, last))
+                if *last == sig && (*was == count || now.saturating_duration_since(*at) < SAME_COPY) =>
+            {
                 // The window counts from the first read of this copy.
                 *was = count;
                 true

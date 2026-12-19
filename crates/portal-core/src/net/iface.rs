@@ -320,9 +320,15 @@ mod tests {
         assert_eq!(classify(&raw("{4D36E972-...}", "GigabitEthernet")), IfaceKind::Ethernet);
     }
 
-
     fn windows(friendly: &'static str, description: &'static str) -> RawIface<'static> {
-        RawIface { name: "{GUID}", description, friendly, netdev_type: "Ethernet", has_ipv4: true, ..Default::default() }
+        RawIface {
+            name: "{GUID}",
+            description,
+            friendly,
+            netdev_type: "Ethernet",
+            has_ipv4: true,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -377,7 +383,19 @@ mod tests {
 
     #[test]
     fn mac_and_linux_virtual_interfaces_are_not_wired_networks() {
-        for name in ["docker0", "veth1a2b3c", "br-4f5e6d", "virbr0", "vmnet1", "vboxnet0", "vmenet0", "vnic0", "feth0", "bridge100", "bridge102"] {
+        for name in [
+            "docker0",
+            "veth1a2b3c",
+            "br-4f5e6d",
+            "virbr0",
+            "vmnet1",
+            "vboxnet0",
+            "vmenet0",
+            "vnic0",
+            "feth0",
+            "bridge100",
+            "bridge102",
+        ] {
             let mut r = raw(name, "Ethernet");
             r.has_ipv4 = true;
             assert_eq!(classify(&r), IfaceKind::Other, "{name}");
