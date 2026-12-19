@@ -55,3 +55,23 @@ describe('contrast, light (WCAG AA)', () => {
     })
   }
 })
+
+/* Mission 10 §10: Ready to send's tiles: the type on a page, a folder's count and
+   a photo's type label sit on the tile's ground and on the page */
+describe('the Ready to send grid’s tiles, contrast (WCAG AA)', () => {
+  for (const [theme, b] of [['light', light], ['dark', dark]] as const) {
+    for (const ground of ['ready-tile-bg', 'ready-page-bg']) {
+      for (const t of ['text-1', 'text-2']) {
+        it(`${theme}: --${t} on --${ground} ≥ 4.5`, () => {
+          expect(ratio(hex(b, t), hex(b, ground))).toBeGreaterThanOrEqual(4.5)
+        })
+      }
+    }
+    it(`${theme}: the × on its small key ≥ 4.5`, () => {
+      expect(ratio(hex(b, 'text-1'), hex(b, 'ready-remove-bg'))).toBeGreaterThanOrEqual(4.5)
+    })
+    it(`${theme}: a tile’s ground is told apart from the card (its edge or its colour)`, () => {
+      expect(hex(b, 'ready-tile-bg')).not.toBe(hex(b, 'surface-card'))
+    })
+  }
+})

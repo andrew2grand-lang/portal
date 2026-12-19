@@ -1,0 +1,174 @@
+/* Ready to send as a grid (Mission 10 §10): the logic apart from the screen.
+   Columns for a width, the header's words, the one-row cut with "+3 more",
+   the arrow keys, what gets focus after a removal, and what a tile shows. */
+import { describe, expect, it } from 'vitest'
+import {
+  LAYOUT_ANIMATE_MAX,
+  columnsFor,
+  focusAfterRemove,
+  itemsTitle,
+  moveFocus,
+  readySub,
+  rowCut,
+  sendWords,
+  tileLook,
+} from './readyLogic'
+
+describe('columnsFor: how many tiles fit across', () => {
+  // The card's inside: the window less the stage margin, the shell and the card's padding
+  const inside = (window: number) => window - 2 * 14 - 2 * 6 - 2 * 24
+  it('3 across at the default window (552), 2 at the smallest (420)', () => {
+    expect(columnsFor(inside(552))).toBe(3)
+    expect(columnsFor(inside(420))).toBe(2)
+  })
+  it('more in a wider window, never fewer than 2', () => {
+    expect(columnsFor(inside(800))).toBe(4)
+    expect(columnsFor(inside(1280))).toBeGreaterThanOrEqual(6)
+    expect(columnsFor(0)).toBe(2)
+    expect(columnsFor(120)).toBe(2)
+    expect(columnsFor(Number.NaN)).toBe(2)
+  })
+  it('follows the cell width it is given (the token)', () => {
+    expect(columnsFor(464, 100)).toBe(4)
+    expect(columnsFor(464, 200)).toBe(2)
+  })
+})
+
+describe('the header’s words', () => {
+  it('counts the items', () => {
+    expect(itemsTitle(6)).toBe('6 items')
+    expect(itemsTitle(1)).toBe('1 item')
+    expect(itemsTitle(0)).toBe('Nothing to send')
+  })
+  const base = { paired: true, counting: false, bytes: 112_000_000, to: [], busy: [], away: [], asleep: false }
+  it('says where it can go now: one, two, or a count', () => {
+    expect(readySub({ ...base, to: ['Desk PC'] })).toBe('112 MB, ready for Desk PC')
+    expect(readySub({ ...base, to: ['Desk PC', 'Studio iMac'] })).toBe('112 MB, ready for Desk PC and Studio iMac')
+    expect(readySub({ ...base, to: ['Desk PC', 'Studio iMac', 'Air'] })).toBe('112 MB, ready for 3 computers')
+  })
+  it('says what it is waiting for when nothing can take it now', () => {
+    expect(readySub({ ...base, busy: ['Desk PC'] })).toBe('112 MB, next for Desk PC')
+    expect(readySub({ ...base, away: ['Katie’s MacBook Air'] })).toBe('112 MB, waiting for Katie’s MacBook Air')
+    expect(readySub({ ...base, away: ['A', 'B', 'C'] })).toBe('112 MB, waiting for 3 computers')
+    expect(readySub({ ...base, away: ['A'], asleep: true })).toBe('112 MB, waiting for a computer')
+    expect(readySub({ ...base })).toBe('112 MB, choose a computer to send to')
+    expect(readySub({ ...base, paired: false })).toBe('112 MB, pair a computer to send these')
+  })
+  it('only some away: the sub still says who gets them', () => {
+    expect(readySub({ ...base, to: ['Desk PC'], away: ['Katie’s MacBook Air'] })).toBe('112 MB, ready for Desk PC')
+  })
+  it('a folder still being counted has no size yet', () => {
+    expect(readySub({ ...base, counting: true, to: ['Desk PC'] })).toBe('Counting what’s in it')
+  })
+  it('a long name is kept on one line, even beside a count', () => {
+    // The header's room is one line: the longest thing it can say is a name and "ready for"
+    expect(readySub({ ...base, to: ['Desk PC', 'Studio iMac'] }).length).toBeLessThan(48)
+  })
+})
+
+describe('the main key’s words', () => {
+  it('Send to one computer names it; several say how many', () => {
+    expect(sendWords({ paired: true, to: ['Desk PC'], busy: [] })).toEqual({ verb: 'Send to', target: { text: 'Desk PC', many: false } })
+    expect(sendWords({ paired: true, to: ['Desk PC', 'Air'], busy: [] })).toEqual({ verb: 'Send to', target: { text: '2 computers', many: true } })
+  })
+  it('a busy computer gets them next', () => {
+    expect(sendWords({ paired: true, to: [], busy: ['Desk PC'] })).toEqual({ verb: 'Send next to', target: { text: 'Desk PC', many: false } })
+  })
+  it('nobody to send to: plain Send (it is greyed); nothing paired: Pair', () => {
+    expect(sendWords({ paired: true, to: [], busy: [] })).toEqual({ verb: 'Send', target: null })
+    expect(sendWords({ paired: false, to: [], busy: [] })).toEqual({ verb: 'Pair', target: null })
+  })
+})
+
+describe('rowCut: nobody reachable, one row of the grid, then "+3 more"', () => {
+  it('shows the first row and counts the rest', () => {
+    expect(rowCut(6, 3)).toEqual({ shown: 3, more: 3 })
+    expect(rowCut(5, 2)).toEqual({ shown: 2, more: 3 })
+    expect(rowCut(500, 3)).toEqual({ shown: 3, more: 497 })
+  })
+  it('nothing is cut when it fits', () => {
+    expect(rowCut(3, 3)).toEqual({ shown: 3, more: 0 })
+    expect(rowCut(1, 3)).toEqual({ shown: 1, more: 0 })
+    expect(rowCut(0, 3)).toEqual({ shown: 0, more: 0 })
+  })
+})
+
+describe('moveFocus: arrow keys between tiles', () => {
+  // 7 tiles, 3 across:   0 1 2 / 3 4 5 / 6
+  it('left and right step one, and stop at the ends', () => {
+    expect(moveFocus('ArrowRight', 0, 7, 3)).toBe(1)
+    expect(moveFocus('ArrowLeft', 1, 7, 3)).toBe(0)
+    expect(moveFocus('ArrowLeft', 0, 7, 3)).toBe(0)
+    expect(moveFocus('ArrowRight', 6, 7, 3)).toBe(6)
+  })
+  it('up and down step a row', () => {
+    expect(moveFocus('ArrowDown', 1, 7, 3)).toBe(4)
+    expect(moveFocus('ArrowUp', 4, 7, 3)).toBe(1)
+    expect(moveFocus('ArrowUp', 1, 7, 3)).toBe(1)
+  })
+  it('down from a column with nothing below goes to the last tile; on the last row it stays', () => {
+    expect(moveFocus('ArrowDown', 4, 7, 3)).toBe(6)
+    expect(moveFocus('ArrowDown', 6, 7, 3)).toBe(6)
+    expect(moveFocus('ArrowDown', 5, 6, 3)).toBe(5)
+  })
+  it('Home and End go to the first and the last', () => {
+    expect(moveFocus('Home', 4, 7, 3)).toBe(0)
+    expect(moveFocus('End', 1, 7, 3)).toBe(6)
+  })
+  it('other keys are not movement', () => {
+    expect(moveFocus('a', 1, 7, 3)).toBeNull()
+    expect(moveFocus('Delete', 1, 7, 3)).toBeNull()
+    expect(moveFocus('Tab', 1, 7, 3)).toBeNull()
+  })
+  it('an empty grid has nowhere to go', () => {
+    expect(moveFocus('ArrowRight', 0, 0, 3)).toBeNull()
+  })
+})
+
+describe('focusAfterRemove: Delete removes the focused tile, and focus stays in the grid', () => {
+  it('the next tile slides into its place, so the same index; the last one goes back one', () => {
+    expect(focusAfterRemove(1, 6)).toBe(1)
+    expect(focusAfterRemove(5, 6)).toBe(4)
+    expect(focusAfterRemove(0, 2)).toBe(0)
+  })
+  it('the only tile: nothing to focus', () => {
+    expect(focusAfterRemove(0, 1)).toBe(-1)
+  })
+})
+
+describe('tileLook: what a tile shows', () => {
+  it('Office files, PDF and drawings are a page with their type on it', () => {
+    expect(tileLook('Budget 2027.xlsx', 'file')).toEqual({ shows: 'page', label: 'XLS' })
+    expect(tileLook('Proposal.docx', 'file')).toEqual({ shows: 'page', label: 'DOC' })
+    expect(tileLook('Pitch deck.pptx', 'file')).toEqual({ shows: 'page', label: 'PPT' })
+    expect(tileLook('Floor plan.dwg', 'file')).toEqual({ shows: 'page', label: 'DWG' })
+    expect(tileLook('Résumé Q3.pdf', 'file')).toEqual({ shows: 'page', label: 'PDF' })
+  })
+  it('an image keeps its image icon (and its type) until, or without, a thumbnail', () => {
+    expect(tileLook('Harbour at dusk.jpg', 'file')).toEqual({ shows: 'image', label: 'JPG' })
+    expect(tileLook('IMG_2041.HEIC', 'file')).toEqual({ shows: 'image', label: 'HEIC' })
+  })
+  it('a folder is a folder, and says nothing else', () => {
+    expect(tileLook('Site photos', 'folder')).toEqual({ shows: 'folder', label: null })
+    expect(tileLook('Site photos', null)).toEqual({ shows: 'folder', label: null })
+  })
+  it('a file with no type, or a very long one, is a plain page', () => {
+    expect(tileLook('Makefile', 'file')).toEqual({ shows: 'page', label: null })
+    expect(tileLook('archive.backup2027', 'file')).toEqual({ shows: 'page', label: null })
+    expect(tileLook('.gitignore', 'file')).toEqual({ shows: 'page', label: null })
+  })
+  it('code and text show their type, in capitals', () => {
+    expect(tileLook('index.html', 'file')).toEqual({ shows: 'page', label: 'HTML' })
+    expect(tileLook('notes.txt', 'file')).toEqual({ shows: 'page', label: 'TXT' })
+  })
+  it('a file not counted yet (kind not known) shows by its name', () => {
+    expect(tileLook('Budget 2027.xlsx', null)).toEqual({ shows: 'page', label: 'XLS' })
+  })
+})
+
+describe('the grid closes its gap smoothly, but not with hundreds of tiles', () => {
+  it('the layout animation is for a few tiles', () => {
+    expect(LAYOUT_ANIMATE_MAX).toBeGreaterThanOrEqual(24)
+    expect(LAYOUT_ANIMATE_MAX).toBeLessThanOrEqual(120)
+  })
+})

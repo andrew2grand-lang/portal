@@ -381,6 +381,29 @@
   --queue-item-bg: #ffffff;
   --queue-item-ring: 0 0 0 1px rgb(20 30 60 / 0.07), 0 2px 6px -3px rgb(20 30 60 / 0.12);
 
+  /* ---- Ready to send: the grid (Mission 10 §10, ref 05 column C) ------------
+     Tiles about 124 × 96 with the name under each; 3 across in the default
+     window, 2 in the smallest (columns = the grid's width ÷ the cell's least
+     width, readyLogic.ts). Photos fill their tile with their thumbnail; a
+     document is a page with its type on it, on a quiet ground. */
+  --ready-tile-w: 124px;
+  --ready-tile-h: 96px;
+  --ready-cell-min: 144px;
+  --ready-row-gap: 14px;
+  --radius-ready-tile: 16px;
+  --ready-tile-bg: #eef1f6;
+  --ready-tile-edge: inset 0 0 0 1px rgb(20 30 60 / 0.07);
+  --ready-page-w: 54px;
+  --ready-page-h: 68px;
+  --ready-page-bg: #ffffff;
+  --ready-page-shadow: drop-shadow(0 0 0.5px rgb(20 30 60 / 0.4)) drop-shadow(0 4px 6px rgb(20 30 60 / 0.14));
+  --ready-page-fold-size: 16px;
+  --ready-page-fold: #dfe3ea;
+  --ready-page-line: #d9dee7;
+  --ready-remove: 24px;
+  --ready-remove-bg: #ffffff;
+  --ready-remove-ring: 0 0 0 1px rgb(20 30 60 / 0.1), 0 2px 6px -1px rgb(20 30 60 / 0.35);
+
   /* ---- The transfer ring ------------------------------------------------- */
   --ring-track: rgb(20 30 60 / 0.07);
   --ring-from: var(--brand-blue);
@@ -705,6 +728,14 @@
   --waiting-ring: inset 0 0 0 1px rgb(150 130 255 / 0.22);
   --queue-item-bg: #111111;
   --queue-item-ring: 0 0 0 1px rgb(255 255 255 / 0.09);
+  --ready-tile-bg: #151515;
+  --ready-tile-edge: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  --ready-page-bg: #202020;
+  --ready-page-shadow: drop-shadow(0 0 0.5px rgb(255 255 255 / 0.35)) drop-shadow(0 4px 6px rgb(0 0 0 / 0.6));
+  --ready-page-fold: #333333;
+  --ready-page-line: #3a3a3a;
+  --ready-remove-bg: #222222;
+  --ready-remove-ring: 0 0 0 1px rgb(255 255 255 / 0.16), 0 2px 6px -1px rgb(0 0 0 / 0.7);
 
   --ring-track: #1f1f1f;
   --ring-inner-glow: radial-gradient(circle, rgb(124 110 255 / 0.16), rgb(255 138 76 / 0.07) 55%, transparent 72%);
