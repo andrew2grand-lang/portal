@@ -240,6 +240,45 @@ mod tests {
         assert_eq!(describe(&[]), "no network");
     }
 
+    /// What the PC's log showed on 19 Dec: WSL's adapter, as `snapshot` would
+    /// list it.
+    fn wsl() -> Iface {
+        let raw = crate::net::iface::RawIface {
+            name: "{4D36E972-E325-11CE-BFC1-08002BE10318}",
+            description: "Hyper-V Virtual Ethernet Adapter",
+            friendly: "vEthernet (WSL (Hyper-V firewall))",
+            netdev_type: "Ethernet",
+            has_ipv4: true,
+            ..Default::default()
+        };
+        Iface {
+            index: 21,
+            name: raw.name.into(),
+            label: raw.friendly.into(),
+            kind: crate::net::iface::classify(&raw),
+            v4: vec![("172.26.80.1".parse().unwrap(), 20)],
+            v6: vec![],
+            has_gateway: false,
+            is_default: false,
+        }
+    }
+
+    #[test]
+    fn a_virtual_adapter_coming_and_going_is_no_network_change_and_never_called_ethernet() {
+        // "The network changed (Wi-Fi 192.168.1.216 → Ethernet 172.26.80.1, Wi-Fi …)"
+        let wifi = iface(IfaceKind::Wifi, &["192.168.1.216"], &[]);
+        let before = network_identity(std::slice::from_ref(&wifi));
+        let after = network_identity(&[wifi.clone(), wsl()]);
+        assert_eq!(before, after, "WSL starting is not a move to another network");
+        assert!(!describe(&after).contains("Ethernet") && !describe(&after).contains("172.26"), "{}", describe(&after));
+        // A real cable plugged in is one, and is called Ethernet
+        let mut cable = iface(IfaceKind::Ethernet, &["192.168.1.40"], &[]);
+        cable.index = 9;
+        let with_cable = network_identity(&[wifi, cable]);
+        assert_ne!(before, with_cable);
+        assert!(describe(&with_cable).contains("Ethernet 192.168.1.40"));
+    }
+
     #[test]
     fn sweeps_come_quickly_at_first_then_thin_out() {
         let gaps: Vec<u64> = (1..=10).map(|n| sweep_gap(n).as_secs()).collect();
