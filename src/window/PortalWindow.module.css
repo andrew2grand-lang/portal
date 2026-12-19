@@ -269,6 +269,7 @@
 
 /* ---- Places: the segmented switch ----------------------------------------- */
 .places {
+  container: places / inline-size;
   display: flex;
   flex: none;
   flex-wrap: wrap;

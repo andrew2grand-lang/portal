@@ -974,6 +974,7 @@ impl Node {
             node.reach.start(&t.id, now);
         }
         node.load_paused();
+        node.restore_clip_switch();
         node.load_next();
         node.load_shelf();
         node.clean_staging();

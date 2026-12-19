@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BookmarkSimpleIcon, ClipboardIcon, FilesIcon, ImageIcon, TextAlignLeftIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
-import { Switch } from '../../components/Switch/Switch'
+import { SyncToggle } from '../../components/SyncToggle/SyncToggle'
 import { usePortal } from '../../engine/context'
 import { clipStatus, noticeWords } from '../../engine/clipboard'
 import { More } from '../../components/More/More'
@@ -76,11 +76,9 @@ export function ClipboardView() {
   const paused = c.paused !== undefined
   const files = c.last?.files
   const more: MoreItem[] = paused
-    ? [{ label: 'Resume clipboard sharing', onSelect: () => dispatch({ type: 'resumeClipSync' }) }]
-    : [
-        { label: 'Pause for 1 hour', onSelect: () => dispatch({ type: 'pauseClipSync', minutes: 60 }) },
-        { label: 'Pause until Ithmo restarts', onSelect: () => dispatch({ type: 'pauseClipSync' }) },
-      ]
+    ? [{ label: 'Turn clipboard sync on', onSelect: () => dispatch({ type: 'resumeClipSync' }) }]
+    : // "until Ithmo restarts" is the switch's Off now (Mission 10 §3.1); a timed pause stays
+      [{ label: 'Pause for 1 hour', onSelect: () => dispatch({ type: 'pauseClipSync', minutes: 60 }) }]
   return (
     <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })} closeKey={false}>
       <div className={s.clipHead}>
@@ -136,7 +134,7 @@ function SharingLine({ onChange, open }: { onChange: () => void; open: boolean }
 /** "Share my clipboard with": a switch per paired computer. Someone else's
     is greyed: its clipboard goes only by hand (Send clipboard). Esc or a
     click outside closes it. */
-function ShareCard({ onClose }: { onClose: () => void }) {
+export function ShareCard({ onClose, placement }: { onClose: () => void; placement?: 'right' }) {
   const { world, dispatch } = usePortal()
   const card = useRef<HTMLDivElement>(null)
   const paired = world.peers.filter((p) => p.paired)
@@ -160,8 +158,8 @@ function ShareCard({ onClose }: { onClose: () => void }) {
     }
   }, [onClose])
   return (
-    <div ref={card} className={s.shareCard} role="dialog" aria-label="Share my clipboard with">
-      <p className={s.shareCardTitle}>Share my clipboard with</p>
+    <div ref={card} className={s.shareCard} data-placement={placement} role="dialog" aria-label="Share your clipboard with">
+      <p className={s.shareCardTitle}>Share your clipboard with</p>
       <ul className={s.shareRows}>
         {paired.map((p) => {
           const theirs = p.yours !== true
@@ -170,14 +168,16 @@ function ShareCard({ onClose }: { onClose: () => void }) {
               <span className={s.shareTile} aria-hidden>
                 <DeviceIcon device={p} />
               </span>
-              <Switch
+              <span className={s.shareWho}>
+                <span className={s.shareName}>{p.name}</span>
+                <span className={s.shareTheirs}>{theirs ? 'Someone else’s: send by hand only' : 'Your computer'}</span>
+              </span>
+              <SyncToggle
+                label={`Share your clipboard with ${p.name}`}
                 checked={!theirs && !!p.clip?.mine}
                 disabled={theirs}
                 onChange={(on) => dispatch({ type: 'setClipSync', id: p.id, on })}
-              >
-                {p.name}
-                {theirs && <span className={s.shareTheirs}> Someone else’s</span>}
-              </Switch>
+              />
             </li>
           )
         })}

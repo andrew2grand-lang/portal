@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BROWSER_NOTE, PRIVATE_RULE, clipStatus } from './clipboard'
+import { BROWSER_NOTE, PRIVATE_RULE, clipStatus, syncSwitch } from './clipboard'
 import type { Peer } from './types'
 
 const peer = (name: string, mine: boolean, status: Peer['status'] = 'connected'): Peer =>
@@ -24,7 +24,8 @@ describe('clipboard status line', () => {
     expect(clipStatus([peer('MacBook Air', false)], false)).toEqual({ tone: 'off', words: 'Not sharing your clipboard' })
   })
   it('a pause says until when', () => {
-    expect(clipStatus([peer('MacBook Air', true)], true)).toEqual({ tone: 'waiting', words: 'Paused until Ithmo restarts' })
+    // the pause with no end is the switch turned off (Mission 10 §3.1)
+    expect(clipStatus([peer('MacBook Air', true)], true)).toEqual({ tone: 'off', words: 'Clipboard sync is off' })
     expect(clipStatus([peer('MacBook Air', true)], true, new Date(2026, 11, 5, 15, 30).getTime()).words).toBe('Paused until 15:30')
   })
   it('never says “copies”', () => {
@@ -41,3 +42,32 @@ describe('clipboard status line', () => {
     expect(PRIVATE_RULE).not.toMatch(/detect/i)
   })
 })
+
+/* Mission 10 §3.1: the clipboard switch on every tab. It is the master on/off and
+   says who it goes to; the per-computer choices are underneath and never changed
+   by it ("maybe someone wants it with just one device"). */
+describe('the clipboard switch', () => {
+  const mine = (name: string, on: boolean, yours = true) => ({ ...peer(name, on), yours }) as Peer
+  it('is hidden while nothing is paired', () => {
+    expect(syncSwitch([], false).show).toBe(false)
+  })
+  it('says who it goes to: one computer, several, or none chosen yet', () => {
+    expect(syncSwitch([mine('Desk PC', true)], false)).toEqual({ show: true, on: true, sub: 'with Desk PC' })
+    expect(syncSwitch([mine('Desk PC', true), mine('Studio iMac', true)], false)).toEqual({ show: true, on: true, sub: 'with 2 computers' })
+    // on, but nothing chosen: it says so (and turning it on opens the choice)
+    expect(syncSwitch([mine('Desk PC', false)], false)).toEqual({ show: true, on: true, sub: 'Choose computers' })
+  })
+  it('only the chosen computers count, never someone else’s', () => {
+    expect(syncSwitch([mine('Desk PC', true), mine('Studio iMac', false)], false).sub).toBe('with Desk PC')
+    expect(syncSwitch([mine('Katie’s Air', true, false)], false).sub).toBe('Choose computers')
+  })
+  it('off says Off (the pause with no end), a timed pause says Paused; both leave the choices alone', () => {
+    expect(syncSwitch([mine('Desk PC', true)], true, 0)).toEqual({ show: true, on: false, sub: 'Off' })
+    expect(syncSwitch([mine('Desk PC', true)], true, Date.now() + 3600_000)).toEqual({ show: true, on: false, sub: 'Paused' })
+  })
+  it('the Clipboard screen’s line for the pause with no end says it is off', () => {
+    expect(clipStatus([mine('Desk PC', true)], true)).toEqual({ tone: 'off', words: 'Clipboard sync is off' })
+    expect(clipStatus([mine('Desk PC', true)], true, Date.UTC(2026, 11, 5, 15, 30)).tone).toBe('waiting')
+  })
+})
+

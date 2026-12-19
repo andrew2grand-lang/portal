@@ -25,6 +25,7 @@ import { Welcome } from './Welcome'
 import { Foot } from './Details'
 import { Stage } from './stage/Stage'
 import { ClipSyncAsk } from './ClipSyncAsk'
+import { ClipSyncSwitch } from './ClipSyncSwitch'
 import { UpdateNotice } from './UpdateNotice'
 import { ClipNoticeCard } from './stage/Clipboard'
 import { PairingLocked } from './stage/Connection'
@@ -201,6 +202,8 @@ function Places({ side }: { side: Side }) {
           Shelf
         </button>
       </div>
+      {/* Mission 10 §3.1: the clipboard switch, on every tab, at the right end */}
+      <ClipSyncSwitch />
       {world.dev.projectTab && (
         <ModeSwitch
           id={side}

@@ -349,6 +349,11 @@
   --popup-bg: var(--sheet-bg);
   --popup-shadow: var(--menu-shadow);
   --popup-icon-ring: none;
+  /* The clipboard switch on every tab (Mission 10 §3.1): Apple's green when on */
+  --sync-on: #34c759;
+  --sync-off: #c9ced8;
+  --sync-thumb: #ffffff;
+  --sync-thumb-shadow: 0 1px 2px rgb(20 30 60 / 0.3), 0 0 0 0.5px rgb(20 30 60 / 0.08);
   --sheet-bg: #ffffff;
   --sheet-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 30px 60px -20px rgb(10 14 30 / 0.5);
   --choice-bg: #f4f5f8;
@@ -684,6 +689,8 @@
   --choice-on-ring: inset 0 0 0 2px #eceef3;
 
   --note-bg: rgb(124 140 255 / 0.1);
+  --sync-off: #3a3a3c;
+  --sync-thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
   --note-ring: inset 0 0 0 1px rgb(142 168 255 / 0.22);
 
   --waiting-bg:

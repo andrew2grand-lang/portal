@@ -697,3 +697,34 @@ async fn a_copy_the_system_reports_twice_is_sent_once() {
     assert_eq!(received(&s), 1, "{:#?}", s.clips);
     assert_eq!(sent, 1, "{lines:#?}");
 }
+
+/// Mission 10 §3.1: the clipboard switch on every tab is the master on/off. Off
+/// is the pause that has no end ("Clipboard sync is off"): nobody's own choice
+/// changes, and it stays off after Ithmo restarts (before, "until Ithmo
+/// restarts" quietly turned it on again).
+#[tokio::test]
+async fn the_master_switch_off_survives_a_restart_and_changes_nobodys_choice() {
+    let (mac, _mac_clip, mut pc, _pc_clip) = pair_up().await;
+    let mac_id = mac.id().await;
+    let chose = |s: &portal_core::events::Snapshot| s.peers.iter().find(|p| p.id == mac_id).and_then(|p| p.clip.as_ref().map(|c| c.mine));
+    pc.core.set_clip_sync(&mac_id, true).await;
+    let before = pc.wait_for("sharing with the Mac is on", |s| chose(s) == Some(true)).await;
+    assert_eq!(chose(&before), Some(true));
+
+    pc.core.pause_clip_sync(None).await;
+    let off = pc.wait_for("paused", |s| s.me.clipboard_paused == Some(0)).await;
+    assert_eq!(chose(&off), Some(true), "off doesn't change the computer's own choice");
+
+    // restart on the same data folder
+    let (name, port) = (pc.name.clone(), pc.port);
+    pc.core.shutdown_for(portal_core::transfer::journal::Stopped::Update).await;
+    let common::TestNode { dir, .. } = pc;
+    let mut pc = common::start_in(&name, dir, |c| c.port = port).await;
+    let again = pc.wait_for("still off", |s| s.me.clipboard_paused == Some(0)).await;
+    assert_eq!(chose(&again), Some(true), "and the choice is still there");
+
+    // on again: running, choices as they were
+    pc.core.resume_clip_sync().await;
+    let on = pc.wait_for("running", |s| s.me.clipboard_paused.is_none()).await;
+    assert_eq!(chose(&on), Some(true));
+}

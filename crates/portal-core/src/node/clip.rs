@@ -21,7 +21,6 @@ use std::time::{Duration, Instant};
 
 use super::{Internal, Node};
 use crate::clip::{self, Assembly, ClipSent, Contents, Read, TooBig};
-use crate::consts::APP_NAME;
 use crate::events::{ClipPeerView, ClipView, NoticeKind, Tone};
 use crate::model::DeviceId;
 use crate::net::link::{Link, LinkId};
@@ -940,15 +939,26 @@ impl Node {
         self.dirty = true;
     }
 
-    /// Pause here: `None` until Ithmo restarts.
+    /// At start: the switch was left off (Mission 10 §3.1), so it still is.
+    pub(super) fn restore_clip_switch(&mut self) {
+        if self.store.settings().clipboard_off {
+            self.clip.pause = Some(Pause::Restart);
+        }
+    }
+
+    /// Pause here: `None` is the switch turned off, with no end (kept across
+    /// restarts since Mission 10 §3.1; it used to end when Ithmo restarted).
     pub(super) fn pause_clip_sync(&mut self, wait: Option<Duration>) {
+        if wait.is_none() && let Err(e) = self.store.update_settings(|s| s.clipboard_off = true) {
+            tracing::warn!("couldn't save the clipboard switch: {e}");
+        }
         self.clip.pause = Some(match wait {
             Some(d) => Pause::Until(Instant::now() + d, now_ms() + d.as_millis() as u64),
             None => Pause::Restart,
         });
         let until = match wait {
             Some(d) => format!("for {} minutes", d.as_secs().div_ceil(60)),
-            None => format!("until {APP_NAME} restarts"),
+            None => "(switched off)".to_owned(),
         };
         self.say(
             "clipboard",
@@ -960,6 +970,9 @@ impl Node {
     }
 
     pub(super) fn resume_clip_sync(&mut self) {
+        if self.store.settings().clipboard_off && let Err(e) = self.store.update_settings(|s| s.clipboard_off = false) {
+            tracing::warn!("couldn't save the clipboard switch: {e}");
+        }
         if self.clip.pause.take().is_some() {
             self.clip.last_seen = self.cfg.clipboard.change_count();
             self.say("clipboard", "Clipboard sync is running again", None, None);

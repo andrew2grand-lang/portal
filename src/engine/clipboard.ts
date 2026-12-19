@@ -2,7 +2,6 @@
    04 §3–4, Mission 08 §2.6, the owner's round), as pure functions. Each
    computer shares its clipboard with the computers it chose; nothing waits
    for the other side. */
-import { APP_NAME } from '../platform'
 import { statusSentences } from '../window/deviceWords'
 import type { ClipNotice, Peer } from './types'
 
@@ -24,8 +23,10 @@ export const BROWSER_NOTE =
     sharing your clipboard" with every switch off, or until when it's paused. */
 export function clipStatus(paired: Peer[], paused: boolean, until?: number): { tone: 'on' | 'off' | 'waiting'; words: string } {
   if (paused) {
-    const t = until ? new Date(until) : undefined
-    return { tone: 'waiting', words: t ? `Paused until ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` : `Paused until ${APP_NAME} restarts` }
+    // The pause with no end is the switch turned off (Mission 10 §3.1)
+    if (!until) return { tone: 'off', words: 'Clipboard sync is off' }
+    const t = new Date(until)
+    return { tone: 'waiting', words: `Paused until ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` }
   }
   const sharing = paired.filter((p) => p.clip?.mine)
   if (!sharing.length) return { tone: 'off', words: 'Not sharing your clipboard' }
@@ -47,3 +48,17 @@ export function noticeWords(kind: ClipNotice['kind']): { text: string } {
       return { text: 'Couldn’t read that copy. Try Send clipboard.' }
   }
 }
+
+/** The switch at the right end of Send · Clipboard · Shelf (Mission 10 §3.1): the
+    master on/off, with who it goes to under its label. Off is the pause with no
+    end (`pausedAt` 0) and a timed pause is "Paused"; neither changes anyone's own
+    choice. On with nobody chosen says so, and turning it on opens the choice.
+    Hidden while nothing is paired. */
+export function syncSwitch(paired: Peer[], paused: boolean, pausedAt?: number): { show: boolean; on: boolean; sub: string } {
+  if (!paired.length) return { show: false, on: false, sub: '' }
+  if (paused) return { show: true, on: false, sub: pausedAt ? 'Paused' : 'Off' }
+  const chosen = paired.filter((p) => p.yours === true && p.clip?.mine)
+  const sub = !chosen.length ? 'Choose computers' : chosen.length === 1 ? `with ${chosen[0].name}` : `with ${chosen.length} computers`
+  return { show: true, on: true, sub }
+}
+

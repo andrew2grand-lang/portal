@@ -42,6 +42,9 @@ pub struct Settings {
     /// every paired device once, then this stays false.
     pub clipboard_sync: bool,
     pub clipboard_sync_at: u64,
+    /// The clipboard switch on every tab (Mission 10 §3.1) is off: sync is paused
+    /// with no end, nobody's own choice changed, and it stays off after a restart.
+    pub clipboard_off: bool,
     /// The Send clipboard shortcut, if changed from the default.
     pub clipboard_shortcut: Option<String>,
     /// Where files and the clipboard go: the devices ticked last time (the
@@ -90,6 +93,7 @@ impl Default for Settings {
             test_builds: false,
             clipboard_sync: false,
             clipboard_sync_at: 0,
+            clipboard_off: false,
             clipboard_shortcut: None,
             send_to: Vec::new(),
             appearance: Appearance::System,
