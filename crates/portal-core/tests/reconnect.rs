@@ -125,6 +125,47 @@ async fn a_sighting_connects_at_once_even_while_a_dial_is_still_under_way() {
     drop(tarpit);
 }
 
+/// The PC is gone for a while: the Mac has backed off to long gaps between
+/// dials. The PC then turns up at an address the Mac has never seen and
+/// announces itself: the Mac dials it at once, it doesn't wait for its turn.
+#[tokio::test]
+async fn a_sighting_during_a_long_backoff_connects_at_once() {
+    let (mac, pc) = paired_and_stopped("Backed-off Mac", "Returning PC").await;
+    let mac_udp = free_udp_port();
+    let mut mac = start_in("Backed-off Mac", mac.dir, |c| {
+        (c.port, c.broadcast, c.udp_port, c.reach_burst) = (free_tcp_port(), true, mac_udp, Duration::from_secs(1));
+    })
+    .await;
+    // Four dials in, the next is 8 s off.
+    let gap = |s: &portal_core::events::Snapshot| {
+        let r = s.peers.iter().find(|p| p.paired)?.reach.as_ref()?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+        Some((r.attempts, r.next_try_ms?.saturating_sub(now)))
+    };
+    mac.wait_for_within(Duration::from_secs(30), "a long gap", |s| {
+        gap(s).is_some_and(|(n, left)| n >= 4 && left > 5_000)
+    })
+    .await;
+
+    // Back at a new address, announcing itself (and finding the Mac nowhere else).
+    set_known_addrs(pc.dir.path(), &["127.0.0.1:9".to_string()]);
+    let announce_to = format!("127.0.0.1:{mac_udp}").parse().unwrap();
+    let started = Instant::now();
+    let mut pc = start_in("Returning PC", pc.dir, |c: &mut Config| {
+        c.port = free_tcp_port();
+        c.udp_port = free_udp_port();
+        c.broadcast = true;
+        c.extra_targets = vec![announce_to];
+        c.fault_blind = true;
+    })
+    .await;
+    mac.wait_for_within(Duration::from_secs(5), "connected", paired_online).await;
+    let took = started.elapsed();
+    eprintln!("sighted in a long backoff: connected in {took:?}");
+    assert!(took < Duration::from_secs(3), "{took:?}");
+    pc.wait_for("the PC too", paired_online).await;
+}
+
 // ---- §1.5: what was tried can be read -------------------------------------------
 
 #[tokio::test]
