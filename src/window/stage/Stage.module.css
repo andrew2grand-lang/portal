@@ -1727,20 +1727,88 @@
   align-items: center;
 }
 
-/* Help (Mission 05 §6): the only place with paragraphs */
-.helpTopic {
+/* Help (Mission 10 §6): seven topic cards, each a short list of questions that open to
+   a two- or three-line answer */
+.helpTopics {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
-.helpTopic + .helpTopic {
-  margin-top: var(--space-5);
+.helpCard {
+  padding: 4px 0 2px;
 }
-.helpTitle {
-  margin: 0;
+.helpHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 4px;
   color: var(--text-1);
   font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+.helpIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-tile-sm);
+  background: var(--surface-icon);
+  box-shadow: var(--icon-raised-ring);
+  color: var(--text-2);
+  font-size: 16px;
+}
+.helpQs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.helpQ {
+  border-top: 1px solid var(--hairline);
+}
+.helpCard .helpQ:first-child {
+  border-top: 0;
+}
+.helpQBtn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 9px 4px;
+  border: 0;
+  border-radius: var(--radius-focus);
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.helpQBtn:hover {
+  background: var(--row-hover);
+}
+.helpQBtn:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+.helpCaret {
+  flex: none;
+  margin-top: 3px;
+  color: var(--text-3);
+  font-size: 11px;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+.helpQBtn[aria-expanded='true'] .helpCaret {
+  transform: rotate(90deg);
+}
+.helpA {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 4px 12px 23px;
 }
 .helpPara {
   margin: 0;
@@ -1748,6 +1816,17 @@
   color: var(--text-2);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
+  text-wrap: pretty;
+}
+.helpAction {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: 2px;
+}
+.helpDone {
+  color: var(--text-3);
+  font-size: var(--text-sm);
 }
 
 /* ---- Smaller windows -------------------------------------------------------------- */
