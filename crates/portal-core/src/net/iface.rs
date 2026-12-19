@@ -73,7 +73,7 @@ const VPN_WORDS: &[&str] = &[
 /// Words in an adapter's description or name (lower case) that say it's not
 /// a network this computer is on: the host's own side of a virtual machine
 /// or container network, and the like (Mission 10 §1.6). On Windows WSL and
-/// Hyper-V make a "vEthernet" adapter with an address like 172.26.80.1 that
+/// Hyper-V make a "vEthernet" adapter with an address like 172.x.x.1 that
 /// comes and goes with the virtual machines, and used to be taken for a
 /// wired network (and a "network change") each time.
 const VIRTUAL_WORDS: &[&str] = &[
