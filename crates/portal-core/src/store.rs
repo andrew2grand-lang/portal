@@ -211,8 +211,8 @@ impl Store {
         let (settings_changed, peers_changed) = migrate_mission_01(settings.as_mut(), peers.as_mut());
         let mut store = Self {
             dir: dir.to_owned(),
-            settings: settings.and_then(|v| from_value(v, SETTINGS_FILE)).unwrap_or_default(),
-            peers: peers.and_then(|v| from_value(v, PEERS_FILE)).unwrap_or_default(),
+            settings: settings.and_then(|v| from_value(v, dir, SETTINGS_FILE)).unwrap_or_default(),
+            peers: peers.and_then(|v| from_value(v, dir, PEERS_FILE)).unwrap_or_default(),
         };
         // Mission 03 → 04: clipboard sync was one switch for the pair; it's
         // per pair of devices now (the other device still has to agree).
@@ -413,8 +413,22 @@ fn migrate_mission_01(settings: Option<&mut serde_json::Value>, peers: Option<&m
     (role.is_some(), peers_changed)
 }
 
-fn from_value<T: for<'de> Deserialize<'de>>(value: serde_json::Value, file: &str) -> Option<T> {
-    serde_json::from_value(value).map_err(|e| tracing::warn!("ignoring unreadable {file}: {e}")).ok()
+/// A file that can't be read is set aside as `<name>.unreadable` (Mission 10 §10b): the
+/// defaults are used so Ithmo starts, and the next save would write over it. One
+/// copy is kept; a later unreadable file replaces it.
+fn keep_unreadable(path: &Path) {
+    let mut kept = path.as_os_str().to_owned();
+    kept.push(".unreadable");
+    let _ = std::fs::copy(path, kept);
+}
+
+fn from_value<T: for<'de> Deserialize<'de>>(value: serde_json::Value, dir: &Path, file: &str) -> Option<T> {
+    serde_json::from_value(value)
+        .map_err(|e| {
+            tracing::warn!("ignoring unreadable {file}: {e}");
+            keep_unreadable(&dir.join(file));
+        })
+        .ok()
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
@@ -423,6 +437,7 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
         Ok(v) => Some(v),
         Err(e) => {
             tracing::warn!("ignoring unreadable {}: {e}", path.display());
+            keep_unreadable(path);
             None
         }
     }

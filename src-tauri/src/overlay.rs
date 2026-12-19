@@ -61,11 +61,16 @@ pub fn place(work: (i32, i32, u32, u32), scale: f64, mac: bool) -> (f64, f64) {
     (left, top)
 }
 
-/// Shows "Not shared" with the app's name when it is known. Safe from any
-/// thread; the newest notice replaces one still showing.
+/// Shows "Not shared" with the app's name when it is known, unless the main
+/// window is showing. Safe from any thread; the newest notice replaces one still showing.
 pub fn show_private(app: &AppHandle, who: Option<String>) {
     let handle = app.clone();
     let queued = app.run_on_main_thread(move || {
+        // With the window showing, the window says it (a small pop-up): nothing here. Asked on the
+        // window thread: a getter called from another thread waits on it (Mission 10 §10b).
+        if crate::shell::main_visible(&handle) {
+            return;
+        }
         if let Some(old) = handle.get_webview_window(LABEL) {
             let _ = old.destroy();
         }

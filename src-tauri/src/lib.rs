@@ -129,7 +129,14 @@ pub fn run() {
         // launch from File Explorer's "Send with Ithmo" hands its path over.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             let paths = send_with::paths_from_args(&args);
-            if paths.is_empty() { shell::open_for_attention(app) } else { send_with::add(app, paths) }
+            if paths.is_empty() {
+                // on the window thread: this callback may run on another one (macOS), and
+                // asking whether the window shows waits on it (Mission 10 §10b)
+                let app2 = app.clone();
+                let _ = app.run_on_main_thread(move || shell::open_for_attention(&app2));
+            } else {
+                send_with::add(app, paths)
+            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())

@@ -67,8 +67,8 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
                     && last_private != Some(n.id)
                 {
                     last_private = Some(n.id);
-                    let fresh = now_ms().saturating_sub(n.at_ms) < 5000;
-                    if fresh && !crate::shell::main_visible(&app) {
+                    if now_ms().saturating_sub(n.at_ms) < 5000 {
+                        // whether the window is showing is asked on the window thread, inside
                         crate::overlay::show_private(&app, n.app.clone());
                     }
                 }
