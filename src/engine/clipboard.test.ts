@@ -15,7 +15,12 @@ describe('clipboard status line', () => {
     expect(clipStatus([peer('MacBook Air', true), peer('Office PC', true, 'unreachable')], false).words).toBe('Sharing with MacBook Air')
   })
   it('says when none of them is connected, and when nothing is shared', () => {
-    expect(clipStatus([peer('MacBook Air', true, 'unreachable')], false)).toEqual({ tone: 'off', words: 'Not connected right now' })
+    // Mission 10 §1.3: the same words as the computer's tile, never a word of its own
+    expect(clipStatus([peer('MacBook Air', true, 'unreachable')], false)).toEqual({ tone: 'off', words: 'MacBook Air is asleep or off' })
+    expect(clipStatus([peer('MacBook Air', true, 'connecting')], false)).toEqual({ tone: 'off', words: 'Connecting to MacBook Air…' })
+    expect(clipStatus([peer('MacBook Air', true, 'disconnected')], false)).toEqual({ tone: 'off', words: 'MacBook Air is disconnected' })
+    expect(clipStatus([peer('MacBook Air', true, 'unreachable'), peer('Office PC', true, 'unreachable')], false).words).toBe('MacBook Air and Office PC are asleep or off')
+    expect(clipStatus([peer('MacBook Air', true, 'unreachable'), peer('Office PC', true, 'connecting')], false).words).toBe('Connecting to Office PC…')
     expect(clipStatus([peer('MacBook Air', false)], false)).toEqual({ tone: 'off', words: 'Not sharing your clipboard' })
   })
   it('a pause says until when', () => {

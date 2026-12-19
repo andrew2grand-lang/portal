@@ -18,7 +18,7 @@ import { WaitingCard } from './WaitingCard'
 /** Why nothing can receive, in one line, naming what to do (board 4):
     an update first (a person can act on it), then connecting, then away,
     then switched off here. */
-function nothingWhy(paired: Peer[]): string {
+export function nothingWhy(paired: Peer[]): string {
   // The owner's words, on each side: the one behind updates itself
   const newer = paired.filter((p) => p.status === 'incompatible' && p.outdated === 'self')
   if (newer.length) return versionAdvice(newer.map((p) => p.name), 'self')

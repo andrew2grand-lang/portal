@@ -104,14 +104,26 @@ export function device(id: string, name: string, os: CoreOs, kind?: CoreKind | n
 /** Before the core answers; only ever shown mid-sentence */
 const placeholderMe: Device = { id: '', name: 'This computer', os: '', short: 'computer', self: 'this computer', kind: 'other' }
 
-function statusOf(p: CorePeer): DeviceStatus {
+/** "Connecting…" for this long after a computer is lost: the first attempts run. */
+const CONNECTING_FOR_MS = 5_000
+
+function statusOf(p: CorePeer, now: number): DeviceStatus {
   if (p.incompatible) return 'incompatible'
   if (p.revoked) return 'revoked'
   if (!p.paired) return 'nearby'
   if (p.disconnected) return 'disconnected'
   if (p.online) return 'connected'
-  // Only the core says "isn't reachable" (after its grace period and real failed attempts)
-  return p.reach?.state === 'unreachable' ? 'unreachable' : 'connecting'
+  const r = p.reach
+  // Nothing from the core yet: still trying, never a guess of "isn't reachable"
+  if (!r) return 'connecting'
+  // Mission 10 §1.3: "Connecting…" is for a real attempt: the first few seconds
+  // after the computer was lost, and while an attempt follows a sighting (the
+  // core found it on the network just now). Waiting out the core's 20 s grace
+  // period isn't one: a computer nothing can find is "Asleep or off", the same
+  // word on its tile, on Clipboard, on the Send screen and in Settings.
+  if (r.step === 'trying_found') return 'connecting'
+  if (r.state === 'connecting' && now - r.sinceMs < CONNECTING_FOR_MS) return 'connecting'
+  return 'unreachable'
 }
 
 const reachSteps: Record<CoreReach['step'], string> = {
@@ -126,11 +138,11 @@ export function reachInfo(p: CorePeer): ReachInfo | undefined {
   return { doing: reachSteps[r.step], lastFailure: r.lastFailure ?? undefined, attempts: r.attempts }
 }
 
-function peerOf(p: CorePeer, myProto: number): Peer {
+function peerOf(p: CorePeer, myProto: number, now: number): Peer {
   return {
     ...device(p.id, p.name, p.os, p.kind),
     paired: p.paired,
-    status: statusOf(p),
+    status: statusOf(p, now),
     link: p.online && p.link ? p.link : undefined,
     reach: reachInfo(p),
     incoming: p.incoming,
@@ -206,7 +218,7 @@ export function toLogLines(runs: LogRun[]): LogLine[] {
  */
 export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi, now: number): World {
   const me = snap?.me
-  const peers = (snap?.peers ?? []).map((p) => peerOf(p, me?.proto ?? 0)).sort(order)
+  const peers = (snap?.peers ?? []).map((p) => peerOf(p, me?.proto ?? 0, now)).sort(order)
   const pairing = snap?.pairing ?? null
   const paired = peers.filter((p) => p.paired)
   const saved = ui.target ?? me?.sendTo ?? []

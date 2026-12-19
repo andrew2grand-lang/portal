@@ -38,6 +38,40 @@ export function statusWord(peer: Pick<Peer, 'status' | 'outdated'>): string {
   }
 }
 
+/** A computer's state as a sentence about it, from the same word the tile
+    shows (Mission 10 §1.3): Clipboard, the Send screen and the rest never
+    word it themselves. */
+export function statusSentence(peer: Pick<Peer, 'name' | 'status' | 'outdated'>): string {
+  switch (peer.status) {
+    case 'connected':
+      return `${peer.name} is connected`
+    case 'connecting':
+      return `Connecting to ${peer.name}…`
+    case 'unreachable':
+      return `${peer.name} is asleep or off`
+    case 'disconnected':
+      return `${peer.name} is disconnected`
+    case 'incompatible':
+      return peer.outdated === 'self' ? 'Update this computer' : peer.outdated === 'neither' ? `Not compatible with ${peer.name}` : `${peer.name} needs an update`
+    case 'nearby':
+      return `${peer.name} isn’t paired`
+    case 'revoked':
+      return `${peer.name} removed this computer`
+  }
+}
+
+/** The same for several computers that share one state: "A and B are asleep
+    or off". Anything connecting wins ("Connecting to B…"). */
+export function statusSentences(peers: Pick<Peer, 'name' | 'status' | 'outdated'>[]): string {
+  const trying = peers.filter((p) => p.status === 'connecting')
+  if (trying.length) return `Connecting to ${names(trying.map((p) => p.name))}…`
+  const first = peers[0]
+  const same = peers.filter((p) => p.status === first.status && p.outdated === first.outdated)
+  if (same.length === 1) return statusSentence(first)
+  const one = statusSentence({ ...first, name: '§' })
+  return one.replace('§ is', `${names(same.map((p) => p.name))} are`).replace('§', names(same.map((p) => p.name)))
+}
+
 /** What a computer is doing with this one right now, in a word or two:
     "Sending", "Receiving", "Paused", "Wants to send" */
 export function activity(w: World, id: string): string | undefined {

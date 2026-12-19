@@ -3,6 +3,7 @@
    computer shares its clipboard with the computers it chose; nothing waits
    for the other side. */
 import { APP_NAME } from '../platform'
+import { statusSentences } from '../window/deviceWords'
 import type { ClipNotice, Peer } from './types'
 
 /** Where copies go and what never does, said exactly (Mission 04 §4.4) */
@@ -18,7 +19,8 @@ export const BROWSER_NOTE =
 
 /** Clipboard's one status line (the owner's round, board 2): who the
     clipboard goes to by itself right now. "Sharing with Desk PC" (or "2
-    computers"), "Not connected right now" while none of them is, "Not
+    computers"), the computer's own state ("Desk PC is asleep or off") while
+    none of them is connected, "Not
     sharing your clipboard" with every switch off, or until when it's paused. */
 export function clipStatus(paired: Peer[], paused: boolean, until?: number): { tone: 'on' | 'off' | 'waiting'; words: string } {
   if (paused) {
@@ -28,7 +30,9 @@ export function clipStatus(paired: Peer[], paused: boolean, until?: number): { t
   const sharing = paired.filter((p) => p.clip?.mine)
   if (!sharing.length) return { tone: 'off', words: 'Not sharing your clipboard' }
   const now = sharing.filter((p) => p.status === 'connected')
-  if (!now.length) return { tone: 'off', words: 'Not connected right now' }
+  // Mission 10 §1.3: when none of them is connected, the words are the ones the
+  // computer's own tile shows ("Desk PC is asleep or off"), never a word of its own
+  if (!now.length) return { tone: 'off', words: statusSentences(sharing) }
   return { tone: 'on', words: `Sharing with ${now.length > 1 ? `${now.length} computers` : now[0].name}` }
 }
 

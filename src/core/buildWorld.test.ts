@@ -453,3 +453,35 @@ describe('a computer’s kind', () => {
     expect(w.settings.shownAs).toEqual({ form: 'desktop', choice: 'auto', reason: 'no_battery' })
   })
 })
+
+/* Mission 10 §1.3: one state per computer, and "Connecting…" only for a real
+   attempt after a sighting, for a few seconds. Otherwise a computer nothing can
+   find reads "Asleep or off", everywhere. (The core's grace period is 20 s: a
+   computer quit from Task Manager read "Connecting…" for all of it while the
+   others said "Asleep or off".) */
+describe('"Connecting…" is for a real attempt, not for waiting', () => {
+  const lostFor = (ms: number, step: 'looking' | 'trying_known' | 'trying_found', state: 'connecting' | 'unreachable' = 'connecting') => ({
+    ...reach(state),
+    sinceMs: 1_000_000 - ms,
+    step,
+  })
+  const of = (r: ReturnType<typeof lostFor>) => status(snap([peer({ paired: true, reach: r })]))
+
+  it('just lost: Connecting… for a few seconds, while the first attempts run', () => {
+    expect(of(lostFor(1_000, 'trying_known'))).toBe('connecting')
+    expect(of(lostFor(4_900, 'looking'))).toBe('connecting')
+  })
+  it('then Asleep or off, when nothing has found it', () => {
+    expect(of(lostFor(5_100, 'trying_known'))).toBe('unreachable')
+    expect(of(lostFor(12_000, 'looking'))).toBe('unreachable')
+    expect(of(lostFor(19_000, 'trying_known'))).toBe('unreachable')
+  })
+  it('and Connecting… again while an attempt follows a sighting', () => {
+    expect(of(lostFor(60_000, 'trying_found'))).toBe('connecting')
+    expect(of(lostFor(60_000, 'trying_found', 'unreachable'))).toBe('connecting')
+  })
+  it('with no word from the core yet it stays Connecting…, as before', () => {
+    expect(status(snap([peer({ paired: true })]))).toBe('connecting')
+  })
+})
+

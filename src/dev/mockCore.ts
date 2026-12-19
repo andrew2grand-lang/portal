@@ -68,7 +68,7 @@ function extraPeers(n: number): CorePeer[] {
       ? null
       : unreachable
         ? { state: 'unreachable', sinceMs: Date.now() - 60_000, attempts: 30, lastFailure: `No answer from 192.168.1.${40 + i}`, nextTryMs: null, step: 'trying_known' }
-        : { state: 'connecting', sinceMs: Date.now() - 3000, attempts: 3, lastFailure: null, nextTryMs: null, step: 'looking' },
+        : { state: 'connecting', sinceMs: Date.now() - 3000, attempts: 3, lastFailure: null, nextTryMs: null, step: 'trying_found' },
     clip: pairedClip,
   }))
 }
@@ -440,7 +440,7 @@ function peersFor(s: Scenario, os: Os): CorePeer[] {
       // The PC on Ethernet through the router, the Mac on its Wi-Fi
       return [p(connected({ link: os === 'win' ? 'ethernet' : 'wifi' }))]
     case 'connecting':
-      return [p({ paired: true, link: null, via: null, clip: pairedClip, reach: { state: 'connecting', sinceMs: Date.now() - 4000, attempts: 4, lastFailure: null, nextTryMs: null, step: 'trying_known' } })]
+      return [p({ paired: true, link: null, via: null, clip: pairedClip, reach: { state: 'connecting', sinceMs: Date.now() - 4000, attempts: 4, lastFailure: null, nextTryMs: null, step: 'trying_found' } })]
     case 'offline':
       return [
         p({
