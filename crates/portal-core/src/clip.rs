@@ -372,6 +372,58 @@ pub fn private_words(source: Option<&str>) -> String {
     }
 }
 
+/// The app's friendly name for the "Not shared" note, when we know it.
+pub fn app_label(source: Option<&str>) -> Option<String> {
+    source.and_then(app_name).map(str::to_owned)
+}
+
+/// A private copy is noted in the window once per app per this long (Mission 10 §3.2).
+pub const NOTE_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
+/// …and an app that marks this many copies private inside that time is
+/// background noise (a dictation app, Windows' clipboard history) and is
+/// never noted until it has been quiet for that long.
+const NOISY_HITS: usize = 4;
+/// Apps that mark nearly every copy private in the background, seen in the
+/// owner's Windows log: a dictation app's helper and Windows' own clipboard
+/// history (`svchost.exe`). Lower case, without `.exe`; a trailing `*` is a prefix.
+pub const BACKGROUND_APPS: &[&str] = &["wispr flow*", "svchost"];
+
+/// When a private copy that wasn't synced gets the "Not shared" note: never a
+/// system notification (Mission 10 §3.2), so a copy from a password manager says why
+/// nothing arrived, but is never nagging. At most once per app per 10 minutes,
+/// never for the background apps, never for an app that keeps marking copies.
+#[derive(Debug, Default)]
+pub struct PrivateNoteGate {
+    hits: std::collections::HashMap<String, Vec<std::time::Instant>>,
+    shown: std::collections::HashMap<String, std::time::Instant>,
+}
+
+impl PrivateNoteGate {
+    pub fn allow(&mut self, source: Option<&str>, now: std::time::Instant) -> bool {
+        let key = source.map_or_else(|| "(unknown)".to_owned(), |s| s.to_ascii_lowercase().trim_end_matches(".exe").to_owned());
+        let listed = BACKGROUND_APPS.iter().any(|a| match a.strip_suffix('*') {
+            Some(prefix) => key.starts_with(prefix),
+            None => key == *a,
+        });
+        if listed {
+            return false;
+        }
+        let hits = self.hits.entry(key.clone()).or_default();
+        hits.retain(|t| now.duration_since(*t) < NOTE_EVERY);
+        hits.push(now);
+        if hits.len() >= NOISY_HITS {
+            return false;
+        }
+        match self.shown.get(&key) {
+            Some(t) if now.duration_since(*t) < NOTE_EVERY => false,
+            _ => {
+                self.shown.insert(key, now);
+                true
+            }
+        }
+    }
+}
+
 /// Apps whose copies are private whether or not they mark them (Mission 08
 /// §1.1: Apple's Passwords app doesn't mark every way of copying). Bundle ids
 /// (macOS) and .exe names (Windows), lower case; a trailing `*` is a prefix.
@@ -681,5 +733,65 @@ mod repeat_tests {
             signature(&Read::Contents { contents: c.clone(), ours: true }),
             signature(&Read::Contents { contents: c, ours: false })
         );
+    }
+}
+
+#[cfg(test)]
+mod note_gate_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    const MIN: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn the_first_private_copy_from_an_app_is_noted_then_not_again_for_ten_minutes() {
+        let (mut gate, t0) = (PrivateNoteGate::default(), Instant::now());
+        assert!(gate.allow(Some("keepass.exe"), t0));
+        assert!(!gate.allow(Some("keepass.exe"), t0 + 2 * MIN), "once per app per 10 minutes");
+        assert!(!gate.allow(Some("KeePass.exe"), t0 + 9 * MIN), "however the name is cased");
+        assert!(gate.allow(Some("keepass.exe"), t0 + 11 * MIN));
+    }
+
+    #[test]
+    fn each_app_has_its_own_ten_minutes() {
+        let (mut gate, t0) = (PrivateNoteGate::default(), Instant::now());
+        assert!(gate.allow(Some("keepass.exe"), t0));
+        assert!(gate.allow(Some("org.torproject.torbrowser"), t0 + MIN));
+        assert!(gate.allow(None, t0 + 2 * MIN), "an app we can't name is one more key");
+        assert!(!gate.allow(None, t0 + 3 * MIN));
+    }
+
+    #[test]
+    fn apps_that_mark_copies_private_in_the_background_never_get_a_note() {
+        let (mut gate, t0) = (PrivateNoteGate::default(), Instant::now());
+        // seen in the owner's Windows log: a dictation app and Windows' clipboard history
+        for app in ["Wispr Flow Helper.exe", "wispr flow helper.exe", "svchost.exe", "SVCHOST.EXE"] {
+            assert!(!gate.allow(Some(app), t0), "{app}");
+        }
+    }
+
+    #[test]
+    fn an_app_that_marks_nearly_every_copy_stops_being_noted_until_it_goes_quiet() {
+        let (mut gate, t0) = (PrivateNoteGate::default(), Instant::now());
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        assert!(gate.allow(Some("mystery.exe"), at(0)), "the first is noted");
+        // it keeps going every few seconds: four in the ten minutes make it background noise
+        for s in [10, 20, 30, 40, 50] {
+            assert!(!gate.allow(Some("mystery.exe"), at(s)));
+        }
+        // even after the ten minutes since the first note, while it is still at it
+        for s in (60..=700).step_by(30) {
+            assert!(!gate.allow(Some("mystery.exe"), at(s)), "still at it at {s} s");
+        }
+        // gone quiet for ten minutes: a copy from it is news again
+        assert!(gate.allow(Some("mystery.exe"), at(700 + 11 * 60)));
+    }
+
+    #[test]
+    fn words_name_the_app_when_it_is_known() {
+        assert_eq!(app_label(Some("org.torproject.torbrowser")).as_deref(), Some("Tor Browser"));
+        assert_eq!(app_label(Some("keepassxc.exe")).as_deref(), Some("KeePassXC"));
+        assert_eq!(app_label(Some("who-knows.exe")), None);
+        assert_eq!(app_label(None), None);
     }
 }

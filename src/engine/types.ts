@@ -394,7 +394,9 @@ export interface ShelfItem {
 /** A copy that wasn't synced, said once (Mission 05 §3.1) */
 export interface ClipNotice {
   id: number
-  kind: 'tooBig' | 'unreadable'
+  kind: 'tooBig' | 'unreadable' | 'private'
+  /** For 'private': the app, when its name is known (Mission 10 §3.2) */
+  app?: string
   /** The clipboard change it's about (Put on Shelf reads only that one) */
   count: number
   at: number

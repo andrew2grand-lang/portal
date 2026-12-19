@@ -183,6 +183,17 @@ pub(crate) fn theme_of(appearance: portal_core::model::Appearance) -> Option<tau
     }
 }
 
+/// Is the app in a fixed dark or light appearance? None: it follows the computer,
+/// so a page that asks the computer (the overlay) gets the same answer.
+pub fn effective_dark(_app: &AppHandle) -> Option<bool> {
+    use portal_core::model::Appearance;
+    match APPEARANCE.current() {
+        Some(Appearance::Dark) => Some(true),
+        Some(Appearance::Light) => Some(false),
+        Some(Appearance::System) | None => None,
+    }
+}
+
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.unminimize();

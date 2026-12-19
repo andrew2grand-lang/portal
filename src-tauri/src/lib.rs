@@ -9,6 +9,7 @@ mod launch;
 #[cfg(target_os = "macos")]
 mod macos;
 mod notify;
+mod overlay;
 pub(crate) mod send_with;
 mod shell;
 mod tray;

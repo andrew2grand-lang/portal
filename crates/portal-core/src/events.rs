@@ -276,6 +276,10 @@ pub enum ClipNoticeKind {
     TooBig,
     /// "Couldn't read that copy. Try Send clipboard."
     Unreadable,
+    /// "Not shared": a private app's copy was kept here (Mission 10 §3.2). Said as
+    /// a small pop-up in the window (or Ithmo's own overlay when it's closed),
+    /// never as a system notification.
+    Private,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -288,6 +292,9 @@ pub struct ClipNotice {
     /// only while it's still this one.
     pub count: u64,
     pub at_ms: u64,
+    /// For `Private`: the app, when we know its name ("Tor Browser")
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 /// Files waiting for a busy device: "Next for Desk PC: 2 files".

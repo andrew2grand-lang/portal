@@ -369,9 +369,11 @@ export interface CoreShelfItem {
 /** A copy that wasn't synced, and why (Mission 05 §3.1) */
 export interface CoreClipNotice {
   id: number
-  kind: 'too_big' | 'unreadable'
+  kind: 'too_big' | 'unreadable' | 'private'
   count: number
   atMs: number
+  /** 'private': the app, when its name is known */
+  app?: string
 }
 
 /** The Send clipboard shortcut (src-tauri/src/clipboard.rs) */

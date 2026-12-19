@@ -249,7 +249,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
           })),
           last: ui.clipResult,
           notice: snap.clipNotice
-            ? { id: snap.clipNotice.id, kind: snap.clipNotice.kind === 'too_big' ? 'tooBig' : snap.clipNotice.kind, count: snap.clipNotice.count, at: snap.clipNotice.atMs }
+            ? { id: snap.clipNotice.id, kind: snap.clipNotice.kind === 'too_big' ? 'tooBig' : snap.clipNotice.kind, app: snap.clipNotice.app, count: snap.clipNotice.count, at: snap.clipNotice.atMs }
             : undefined,
         }
       : undefined,

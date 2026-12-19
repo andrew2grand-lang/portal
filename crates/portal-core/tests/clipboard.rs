@@ -454,21 +454,25 @@ async fn a_copy_held_by_another_app_for_a_moment_still_syncs() {
     panic!("a copy that couldn't be read was never mentioned");
 }
 
-/// A copy an app marked private is never synced. Mission 07 §4.1 changed
-/// how it's said: no notice in the window any more (it's expected; Help
-/// explains it), one line in Details, once per copy (not on every tick).
+/// A copy an app marked private is never synced. Mission 07 §4.1 said nothing
+/// about it in the window; Mission 10 §3.2 does (the owner copied from Tor Browser,
+/// nothing arrived, and "I thought, oh no, the app's broken again"): one small
+/// "Not shared" note in the window, never a system notification, and still one
+/// line in Details, once per copy (not on every tick).
 #[tokio::test]
-async fn a_private_copy_is_never_synced_and_raises_no_notice() {
+async fn a_private_copy_is_never_synced_and_says_so_once_in_the_window_only() {
     let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
     sync_both(&mut mac, &mut pc).await;
-    mac.drain_logs();
+    let _ = mac.drain_logs_keeping(|_| true);
 
     mac_clip.copy_private_text("hunter2-from-1password");
     tokio::time::sleep(Duration::from_millis(2500)).await;
-    assert!(mac.core.snapshot().await.unwrap().clip_notice.is_none(), "no notice for expected behaviour");
+    let note = mac.core.snapshot().await.unwrap().clip_notice;
+    assert!(matches!(&note, Some(n) if n.kind == portal_core::events::ClipNoticeKind::Private), "the Not shared note: {note:?}");
     assert_eq!(pc_clip.current(), Read::Empty, "not synced");
-    let said = mac.drain_logs().iter().filter(|l| l.contains("private")).count();
-    assert_eq!(said, 1, "one line in Details, once per copy");
+    let (lines, events) = mac.drain_logs_keeping(|e| matches!(e, Event::Notice(_)));
+    assert_eq!(lines.iter().filter(|l| l.contains("private")).count(), 1, "one line in Details, once per copy");
+    assert!(events.is_empty(), "never a system notification: {events:?}");
 }
 
 // ---- Mission 08 §1.1–1.2: privacy -------------------------------------------
@@ -727,4 +731,46 @@ async fn the_master_switch_off_survives_a_restart_and_changes_nobodys_choice() {
     pc.core.resume_clip_sync().await;
     let on = pc.wait_for("running", |s| s.me.clipboard_paused.is_none()).await;
     assert_eq!(chose(&on), Some(true));
+}
+
+/// Mission 10 §3.2: a private copy that wasn't synced says so in the window, once,
+/// naming the app when we know it, and never as a system notification; an app that
+/// marks copies private in the background (a dictation app) is never noted.
+#[tokio::test]
+async fn a_private_copy_gets_one_not_shared_note_naming_the_app_and_never_a_system_notice() {
+    use portal_core::events::ClipNoticeKind;
+    let (mut mac, mac_clip, pc, _pc_clip) = pair_up().await;
+    let idp = pc.id().await;
+    send_mine(&mut mac, &idp, true).await;
+    let _ = mac.drain_logs_keeping(|_| true);
+    let marker = "ExcludeClipboardContentFromMonitorProcessing";
+
+    mac_clip.copy_private_from(marker, Some("keepassxc.exe"));
+    let s = mac
+        .wait_for("the Not shared note", |s| matches!(&s.clip_notice, Some(n) if n.kind == ClipNoticeKind::Private))
+        .await;
+    let n = s.clip_notice.unwrap();
+    assert_eq!(n.app.as_deref(), Some("KeePassXC"));
+    let first_id = n.id;
+
+    // the same app a moment later: no second note
+    mac_clip.copy_private_from(marker, Some("keepassxc.exe"));
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let s = mac.core.snapshot().await.unwrap();
+    assert_eq!(s.clip_notice.as_ref().map(|n| n.id), Some(first_id), "still the first note");
+
+    // a dictation app marking its own copies: never
+    mac_clip.copy_private_from(marker, Some("Wispr Flow Helper.exe"));
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let s = mac.core.snapshot().await.unwrap();
+    assert_eq!(s.clip_notice.as_ref().map(|n| n.id), Some(first_id), "nothing new for a background app");
+
+    // never a system notification
+    let (_, events) = mac.drain_logs_keeping(|e| matches!(e, Event::Notice(_)));
+    assert!(events.is_empty(), "a system notification was asked for: {events:?}");
+
+    // an app we can't name: the note without a name (macOS says "app unknown")
+    mac_clip.copy_private_from(marker, None);
+    let s = mac.wait_for("an unnamed note", |s| matches!(&s.clip_notice, Some(n) if n.id != first_id)).await;
+    assert_eq!(s.clip_notice.unwrap().app, None);
 }

@@ -15,6 +15,10 @@ use tokio::sync::mpsc;
 pub const EVENT: &str = "portal:event";
 const LOG_HISTORY: usize = 500;
 
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
 pub struct Bridge {
     pub core: Core,
     logs: Mutex<VecDeque<LogLine>>,
@@ -43,6 +47,8 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
     use tauri::Manager;
 
     let mut last_tray_progress = std::time::Instant::now();
+    // The "Not shared" notice already handled (Mission 10 §3.2)
+    let mut last_private: Option<u64> = None;
     // Running transfers: id → (incoming, peer name), for tray percentages.
     let mut current: std::collections::HashMap<String, (bool, String)> = Default::default();
     while let Some(event) = events.recv().await {
@@ -53,6 +59,19 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
                 }
             }
             Event::Snapshot(s) => {
+                // A private app's copy stayed here: with the window open the window says so
+                // (a small pop-up); with it closed, Ithmo's own overlay does. Never a system
+                // notification. Only a fresh one: an old notice isn't news after a start.
+                if let Some(n) = &s.clip_notice
+                    && n.kind == portal_core::events::ClipNoticeKind::Private
+                    && last_private != Some(n.id)
+                {
+                    last_private = Some(n.id);
+                    let fresh = now_ms().saturating_sub(n.at_ms) < 5000;
+                    if fresh && !crate::shell::main_visible(&app) {
+                        crate::overlay::show_private(&app, n.app.clone());
+                    }
+                }
                 crate::updates::on_snapshot(&app, s);
                 crate::shell::apply_appearance(&app, s.me.appearance);
                 let offer =

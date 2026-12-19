@@ -3,7 +3,8 @@
    computer shares its clipboard with the computers it chose; nothing waits
    for the other side. */
 import { statusSentences } from '../window/deviceWords'
-import type { ClipNotice, Peer } from './types'
+import { APP_NAME } from '../platform'
+import type { ClipNotice, Peer, Side } from './types'
 
 /** Where copies go and what never does, said exactly (Mission 04 §4.4) */
 export const PRIVATE_RULE =
@@ -40,7 +41,7 @@ export function clipStatus(paired: Peer[], paused: boolean, until?: number): { t
 
 
 /** A copy that wasn't synced, in one sentence (Mission 05 §3.1) */
-export function noticeWords(kind: ClipNotice['kind']): { text: string } {
+export function noticeWords(kind: Exclude<ClipNotice['kind'], 'private'>): { text: string } {
   switch (kind) {
     case 'tooBig':
       return { text: 'Too big for the clipboard.' }
@@ -60,5 +61,16 @@ export function syncSwitch(paired: Peer[], paused: boolean, pausedAt?: number): 
   const chosen = paired.filter((p) => p.yours === true && p.clip?.mine)
   const sub = !chosen.length ? 'Choose computers' : chosen.length === 1 ? `with ${chosen[0].name}` : `with ${chosen.length} computers`
   return { show: true, on: true, sub }
+}
+
+/** "Not shared": a copy from a private app stayed on this computer (Mission 10 §3.2).
+    A small pop-up, never a system notification. The app's name when we know it;
+    macOS often can't say ("app unknown"). */
+export function privateNote(app: string | undefined, side: Side): { title: string; text: string } {
+  const here = side === 'mac' ? 'this Mac' : 'this PC'
+  return {
+    title: 'Not shared',
+    text: app ? `You copied from ${app}. ${APP_NAME} keeps copies from private apps on ${here}.` : `That copy was marked private, so ${APP_NAME} kept it on ${here}.`,
+  }
 }
 

@@ -57,6 +57,8 @@ pub(super) struct ClipState {
     /// The latest copy that wasn't synced, said once in the window (§3.1).
     pub(super) notice: Option<crate::events::ClipNotice>,
     notices: u64,
+    /// When a private copy gets its "Not shared" note (Mission 10 §3.2)
+    note_gate: clip::PrivateNoteGate,
     /// Paused here (local only: consent stays as it is).
     pub(super) pause: Option<Pause>,
     /// Fingerprints of what arrived lately and who sent it: never sent back
@@ -310,6 +312,20 @@ impl Node {
                     };
                     // Expected behaviour: a line in Details, no notice (Mission 07 §4.1)
                     self.say("clipboard", clip::private_words(source.as_deref()), Some(detail), tone);
+                    // Mission 10 §3.2: sync is on and this copy stayed here: a small note in the
+                    // window (Ithmo's own overlay when it's closed), never a system
+                    // notification, and never nagging (`PrivateNoteGate`)
+                    if auto && self.clip.note_gate.allow(source.as_deref(), Instant::now()) {
+                        self.clip.notices += 1;
+                        self.clip.notice = Some(crate::events::ClipNotice {
+                            id: self.clip.notices,
+                            kind: crate::events::ClipNoticeKind::Private,
+                            count: count.unwrap_or(0),
+                            at_ms: now_ms(),
+                            app: clip::app_label(source.as_deref()),
+                        });
+                        self.dirty = true;
+                    }
                 }
                 return answer(who, Err(clip::PRIVATE_SAID.into()));
             }
@@ -838,7 +854,7 @@ impl Node {
     fn not_synced(&mut self, kind: crate::events::ClipNoticeKind, count: u64, title: &str, body: &str) {
         self.clip.notices += 1;
         let id = self.clip.notices;
-        self.clip.notice = Some(crate::events::ClipNotice { id, kind, count, at_ms: now_ms() });
+        self.clip.notice = Some(crate::events::ClipNotice { id, kind, count, at_ms: now_ms(), app: None });
         self.notice(NoticeKind::Clipboard, title.into(), body.into());
         self.dirty = true;
     }

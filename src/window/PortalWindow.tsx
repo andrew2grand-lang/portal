@@ -17,6 +17,7 @@ import { NotesProvider, useNotes } from '../components/BottomNote/BottomNote'
 import { Key } from '../components/Key/Key'
 import { ModeSwitch } from '../components/ModeSwitch/ModeSwitch'
 import { usePortal } from '../engine/context'
+import { privateNote } from '../engine/clipboard'
 import { TIP_MS, loadSeen, markSeen, nextTip, tipScreen } from '../engine/tips'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
 import { arrivalFor, glowFor, viewFor } from '../engine/views'
@@ -69,6 +70,7 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
     <WindowContext value={side}>
       <NotesProvider>
       <Tips />
+      <PrivateCopyNote />
       <AppWindow
         side={side}
         native={native}
@@ -144,6 +146,26 @@ function Tips() {
     }, 700)
     return () => window.clearTimeout(timer)
   }, [screen, quiet, side]) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
+}
+
+/** "Not shared" (Mission 10 §3.2): a copy from a private app stayed here. The same
+    bottom pop-up as the tips, once per notice, about 6 s; with the window closed
+    the Rust side shows Ithmo's own small overlay instead. */
+function PrivateCopyNote() {
+  const { world } = usePortal()
+  const side = useSide()
+  const notes = useNotes()
+  const n = world.clipboard?.notice
+  const id = n?.kind === 'private' ? n.id : undefined
+  const app = n?.app
+  const at = n?.at ?? 0
+  useEffect(() => {
+    // an old notice the window meets when it opens isn't news
+    if (id === undefined || Date.now() - at > 8000) return
+    const { title, text } = privateNote(app, side)
+    notes.show({ key: `private-${id}`, kind: 'private', title, text, ms: 6000 })
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   return null
 }
 

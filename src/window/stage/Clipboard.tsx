@@ -45,7 +45,8 @@ export function SendErrors() {
 export function ClipNoticeCard() {
   const { world, dispatch } = usePortal()
   const n = world.clipboard?.notice
-  if (!n) return null
+  // "Not shared" is the bottom pop-up, not this card (Mission 10 §3.2)
+  if (!n || n.kind === 'private') return null
   const w = noticeWords(n.kind)
   return (
     <div className={s.clipNotice} role="status">
