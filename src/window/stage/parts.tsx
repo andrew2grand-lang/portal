@@ -26,6 +26,7 @@ import { orbSpeed } from '../../components/Orb/speed'
 import type { OrbState } from '../../components/Orb/Orb'
 import { Spinner } from '../../components/Spinner/Spinner'
 import { formatBytes, formatSpeed, ofTotal, plural } from '../../engine/format'
+import { SpeedInfo } from './SpeedInfo'
 import { isImageName, officeKind } from '../../engine/fileKinds'
 import { useLive, usePortal } from '../../engine/context'
 import type { CheckStatus, DoctorCheck, FileItem, Link } from '../../engine/types'
@@ -532,6 +533,8 @@ export function TransferMeter({
       {!paused && (
         <p className={s.statsLine}>
           <motion.span>{line}</motion.span>
+          {/* Mission 10 §4: what the speed depends on, and a way to report a bad one */}
+          {!waiting && <SpeedInfo link={link} />}
         </p>
       )}
     </div>
@@ -574,6 +577,7 @@ export function TransferStats({
           <dt>Speed</dt>
           <dd>
             <motion.span>{speed}</motion.span>
+            <SpeedInfo link={link} />
           </dd>
         </div>
       )}
