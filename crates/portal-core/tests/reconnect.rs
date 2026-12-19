@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use common::relay::{Relay, Shape, Tarpit};
 use common::{TestNode, free_tcp_port, free_udp_port, pair, pair_via, paired_online, set_known_addrs, start, start_in};
 use portal_core::Config;
+use portal_core::events::{Snapshot, TransferPhase};
 
 // ---- the technical log, captured ---------------------------------------------
 
@@ -243,4 +244,79 @@ async fn three_computers_that_lose_every_link_at_once_end_with_one_link_per_pair
             assert!(made <= 3, "node {i} dialled node {j} {made} times in the 4 s after everything dropped");
         }
     }
+}
+
+// ---- §1.8: no "0.0 MB/s" after a resume ---------------------------------------------
+
+fn write_file(path: &std::path::Path, len: usize, seed: u8) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut x = seed as u32 | 1;
+    let data: Vec<u8> = (0..len)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x as u8
+        })
+        .collect();
+    std::fs::write(path, data).unwrap();
+}
+
+fn phase(s: &Snapshot) -> Option<TransferPhase> {
+    s.transfers.last().map(|t| t.phase)
+}
+
+/// The speed lines are measured from bytes that moved since the transfer
+/// (re)started. The first resume line used to be measured from a mark left
+/// over from before the pause, and read "0.0 MB/s over the last 10 s".
+#[tokio::test]
+async fn a_resume_after_a_long_pause_logs_no_speed_until_bytes_move() {
+    capture_logs();
+    let mut mac = start("Resumed Mac", |_| {}).await;
+    let relay = Relay::start(mac.addr().parse().unwrap(), Shape { delay: Duration::ZERO, rate: 3_000_000 }).await;
+    let mut pc = start("Resumed PC", pc_only_dials).await;
+    pair_via(&mut mac, &mut pc, &relay.addr.to_string()).await;
+    pc.core.shutdown().await;
+    set_known_addrs(pc.dir.path(), &[relay.addr.to_string()]);
+    let mut pc = start_in("Resumed PC", pc.dir, pc_only_dials).await;
+    pc.wait_for("back through the relay", paired_online).await;
+
+    let file = pc.dir.path().join("src/long.bin");
+    write_file(&file, 60 * 1024 * 1024, 3);
+    pc.core.send(&mac.id().await, vec![file]).await.unwrap();
+    mac.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
+    mac.accept(false).await;
+    mac.wait_for_within(Duration::from_secs(20), "moving", |s| s.transfers.last().is_some_and(|t| t.bytes > 4_000_000))
+        .await;
+    // Past the link's grace, so it's judged strictly; then it goes quiet.
+    tokio::time::sleep(portal_core::net::link::GRACE + Duration::from_millis(500)).await;
+    relay.drop_out();
+    for n in [&mac, &pc] {
+        let paused = |s: &Snapshot| phase(s) == Some(TransferPhase::Paused);
+        let started = Instant::now();
+        while !paused(&n.core.snapshot().await.unwrap()) {
+            assert!(started.elapsed() < Duration::from_secs(15), "{} not paused", n.name);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    // Paused for longer than a speed line's window, then back.
+    tokio::time::sleep(Duration::from_secs(11)).await;
+    let speed_lines = || {
+        [lines_with(&["Resumed Mac", "MB/s over the last 10 s"]), lines_with(&["Resumed PC", "MB/s over the last 10 s"])]
+            .concat()
+    };
+    let before = speed_lines();
+    relay.come_back();
+    mac.wait_for_within(Duration::from_secs(20), "running again", |s| phase(s) == Some(TransferPhase::Running)).await;
+    // Well under the ten seconds a speed line needs bytes to move for.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let after = speed_lines();
+    eprintln!("{after:#?}");
+    assert!(after.iter().all(|l| !l.contains(": 0.0 MB/s")), "a zero speed after the resume: {after:#?}");
+    assert_eq!(
+        after.len(),
+        before.len(),
+        "a speed line within 6 s of the resume, measured from before the pause: {:#?}",
+        &after[before.len().min(after.len())..]
+    );
 }

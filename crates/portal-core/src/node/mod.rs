@@ -13,6 +13,7 @@ mod paths;
 mod reach;
 mod resume;
 mod shelf;
+mod speedline;
 mod trust;
 mod xfer;
 
