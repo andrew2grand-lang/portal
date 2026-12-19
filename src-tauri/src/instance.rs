@@ -77,17 +77,29 @@ pub enum Verdict {
     Start,
     /// A copy of this program is running and has stopped answering: end it first
     TakeOver { pid: u32, silent: u64 },
+    /// A running copy has gone quiet but isn't stuck yet (more than 3 s, not yet
+    /// the 8 s): look again in a moment rather than hand over to it
+    Hesitate { silent: u64 },
 }
+
+/// A running copy answers every second; quieter than this is worth a second look
+const QUIET_AFTER: u64 = 3;
 
 /// Decides from the heartbeat file. `running(pid)`: is there such a process;
 /// `ours(pid)`: does it run this very program (an id can be reused).
 pub fn verdict(beat: Option<&Beat>, now: u64, me: u32, running: impl Fn(u32) -> bool, ours: impl Fn(u32) -> bool) -> Verdict {
     let Some(beat) = beat else { return Verdict::Start };
     let silent = now.saturating_sub(beat.alive_at);
-    if beat.pid == me || silent <= beat.stale_after() || !running(beat.pid) || !ours(beat.pid) {
+    if beat.pid == me || !running(beat.pid) || !ours(beat.pid) {
         return Verdict::Start;
     }
-    Verdict::TakeOver { pid: beat.pid, silent }
+    if silent > beat.stale_after() {
+        return Verdict::TakeOver { pid: beat.pid, silent };
+    }
+    if beat.phase == Phase::Running && silent > QUIET_AFTER {
+        return Verdict::Hesitate { silent };
+    }
+    Verdict::Start
 }
 
 /// The heartbeat file: in the temporary folder (per user on both systems), named
@@ -103,22 +115,40 @@ fn runs_this_program(pid: u32) -> bool {
 }
 
 /// Before the single-instance plugin: ends a copy that has stopped answering.
+/// A running copy that has only just gone quiet (3 to 8 s) is looked at again every
+/// second for up to 12 s: handing over to it would be swallowed (macOS: the socket
+/// accepts for a frozen process) or wait forever (Windows), and ending it too early
+/// could end one that is only busy.
 pub fn before_start(identifier: &'static str) {
+    let _ = ID.set(identifier);
     watch_handover(identifier);
-    let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
-    let v = verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, runs_this_program);
-    if let Verdict::TakeOver { pid, silent } = v {
-        tracing::warn!(
-            target: "launch",
-            "the running Ithmo (process {pid}) has not answered for {silent} s: ending it and starting fresh"
-        );
-        let gone = portal_sys::process::terminate_tree(pid);
-        tracing::info!(target: "launch", "ended process {pid}: {}", if gone { "gone" } else { "still there" });
-        let _ = std::fs::remove_file(file(identifier));
-    } else {
-        tracing::info!(target: "launch", "single instance: nothing to end");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    loop {
+        let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
+        match verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, runs_this_program) {
+            Verdict::TakeOver { pid, silent } => {
+                tracing::warn!(
+                    target: "launch",
+                    "the running Ithmo (process {pid}) has not answered for {silent} s: ending it and starting fresh"
+                );
+                let gone = portal_sys::process::terminate_tree(pid);
+                tracing::info!(target: "launch", "ended process {pid}: {}", if gone { "gone" } else { "still there" });
+                let _ = std::fs::remove_file(file(identifier));
+                return;
+            }
+            Verdict::Hesitate { silent } if std::time::Instant::now() < deadline => {
+                tracing::info!(target: "launch", "the running Ithmo has been quiet for {silent} s: looking again");
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+            _ => {
+                tracing::info!(target: "launch", "single instance: nothing to end");
+                return;
+            }
+        }
     }
 }
+
+static ID: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
 /// This process got past the single-instance check and is the one that runs.
 static PRIMARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -168,9 +198,14 @@ pub fn watch_handover(identifier: &'static str) {
 
 static PHASE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The start is over: the window thread now answers every second.
+/// The start is over: the window thread now answers every second. The running
+/// beat is written at once, not at the next tick: a copy that froze a moment
+/// later must not look like one still starting (45 s) to the next launch.
 pub fn running() {
     PHASE.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Some(id) = ID.get() {
+        beat(id);
+    }
 }
 
 /// One heartbeat: written by the watchdog every second.
@@ -204,7 +239,6 @@ mod tests {
     #[test]
     fn a_copy_that_answers_gets_the_handover() {
         assert_eq!(decide(Some(beat(1000, Phase::Running)), 1003, true, true), Verdict::Start);
-        assert_eq!(decide(Some(beat(1000, Phase::Running)), 1008, true, true), Verdict::Start, "8 s is still fine");
     }
 
     #[test]
@@ -231,6 +265,21 @@ mod tests {
         assert_eq!(verdict(Some(&own), 9000, ME, |_| true, |_| true), Verdict::Start);
         // no file at all
         assert_eq!(decide(None, 9000, true, true), Verdict::Start);
+    }
+
+    #[test]
+    fn a_running_copy_gone_quiet_but_not_yet_stale_makes_a_new_launch_look_again() {
+        // quiet for 4 to 8 s: not yet "stuck", no longer "answering": wait and look again,
+        // so a launch a few seconds after a freeze is neither swallowed nor kills a busy copy
+        assert_eq!(decide(Some(beat(1000, Phase::Running)), 1004, true, true), Verdict::Hesitate { silent: 4 });
+        assert_eq!(decide(Some(beat(1000, Phase::Running)), 1008, true, true), Verdict::Hesitate { silent: 8 });
+        // answering (within 3 s): hand over as before
+        assert_eq!(decide(Some(beat(1000, Phase::Running)), 1003, true, true), Verdict::Start);
+        // a copy still starting is allowed to be slow: no waiting on it
+        assert_eq!(decide(Some(beat(1000, Phase::Starting)), 1010, true, true), Verdict::Start);
+        // and only for a copy that is really there and ours
+        assert_eq!(decide(Some(beat(1000, Phase::Running)), 1006, false, true), Verdict::Start);
+        assert_eq!(decide(Some(beat(1000, Phase::Running)), 1006, true, false), Verdict::Start);
     }
 
     #[test]

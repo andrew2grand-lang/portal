@@ -56,7 +56,9 @@ async function until(fn, ms, step = 300) {
   }
   return fn()
 }
-const ready = (offset, ms = 45000) => until(() => /launch: ready/.test(logFrom(offset)), ms)
+// a cold start of a debug build can take 30 s on a busy runner (WebKitGTK on a virtual display)
+const ready = (offset, ms = 90000) => until(() => /launch: ready/.test(logFrom(offset)), ms)
+const tail = (text, n = 14) => text.split('\n').slice(-n).join(' | ')
 
 function kill(pid) {
   try {
@@ -107,7 +109,9 @@ try {
     const { child, offset } = start()
     const ok = await ready(offset)
     const log = logFrom(offset)
-    check(`opens with "${a}" saved`, ok && !/has not answered|instead of the saved/.test(log), ok ? '' : `no "ready" in 45 s; last lines: ${log.split('\n').slice(-6).join(' | ')}`)
+    // a slow cold start logs "has not answered" (the watchdog doing its job): not a failure; the
+    // saved appearance being set aside, or never getting to "ready", is
+    check(`opens with "${a}" saved`, ok && !/instead of the saved/.test(log), ok ? tail(log, 4) : `no "ready" in 90 s; last lines: ${tail(log)}`)
     check(`  "${a}" is still what is saved`, saved() === a)
     killAll()
     child.kill()
@@ -122,10 +126,9 @@ try {
     const { offset } = start()
     const ok = await ready(offset)
     const log = logFrom(offset)
-    check('a marker left behind: opens, in System, saying so', ok && /opening in System appearance instead of the saved Light/.test(log), log.split('\n').slice(-6).join(' | '))
-    await sleep(2500)
-    check('  and the saved setting is System now', saved() === 'system', `saved: ${saved()}`)
-    check('  and the marker is gone', !existsSync(guard))
+    check('a marker left behind: opens, in System, saying so', ok && /opening in System appearance instead of the saved Light/.test(log), tail(log))
+    check('  and the saved setting is System now', !!(await until(() => saved() === 'system', 15000)), `saved: ${saved()}`)
+    check('  and the marker is gone', !!(await until(() => !existsSync(guard), 15000)), existsSync(guard) ? `still there: ${readFileSync(guard, 'utf8')}; log: ${tail(logFrom(offset))}` : '')
   }
 
   // 3. a copy that has frozen: a new launch ends it and opens (the heartbeat has gone stale)
@@ -139,13 +142,14 @@ try {
     freeze(frozenPid)
     await sleep(14000) // longer than the 8 s the heartbeat may be quiet
     const second = start()
-    const ok = await ready(second.offset, 60000)
+    const ok = await ready(second.offset, 90000)
     const log = logFrom(second.offset)
-    check('a frozen copy is ended and the new launch opens', ok && /ending it and starting fresh/.test(log), log.split('\n').slice(-6).join(' | '))
+    check('a frozen copy is ended and the new launch opens', ok && /ending it and starting fresh/.test(log), tail(log))
     check('  the frozen copy is gone', !alive(frozenPid))
   }
 
-  // 4. a launch made at once, while the heartbeat is still fresh: it waits on the frozen copy, then ends it and starts again
+  // 4. a launch made 5 s after the freeze, while the copy has only gone quiet (not yet the 8 s):
+  //    it looks again every second, then ends it and starts, instead of being swallowed
   killAll()
   await sleep(1500)
   {
@@ -153,12 +157,11 @@ try {
     check('another first copy opens', await ready(first.offset))
     const frozenPid = first.child.pid
     freeze(frozenPid)
-    await sleep(1000)
+    await sleep(5000)
     const second = start()
     const text = () => logFrom(second.offset)
-    // it waits behind the frozen copy, ends it once the heartbeat has gone stale, and starts itself again
-    const ok = await until(() => /starting again/.test(text()) && /launch: ready/.test(text()), 90000, 500)
-    check('a launch made right after the freeze still ends it and opens', !!ok && !alive(frozenPid), text().split('\n').slice(-8).join(' | '))
+    const ok = await until(() => /ending it and starting fresh/.test(text()) && /launch: ready/.test(text()), 90000, 500)
+    check('a launch made soon after the freeze waits, ends the stuck copy and opens', !!ok && /looking again/.test(text()) && !alive(frozenPid), tail(text()))
   }
 } finally {
   killAll()

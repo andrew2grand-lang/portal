@@ -129,7 +129,7 @@ jobs:
             runner: ubuntu-24.04
             app: target/debug/Ithmo
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
