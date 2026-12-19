@@ -113,13 +113,16 @@ export function SettingsView() {
 
 /* ---- General ------------------------------------------------------------- */
 
-/** Name, Open at login, Skip system files, Keep original dates, Get test
-    builds; clearing the Shelf; Help · About · Advanced */
+/** Updates and the version first, then this computer (name, appearance, Open at
+    login …); Help · About · Advanced */
 function General() {
   const { world, dispatch } = usePortal()
   const st = world.settings
   return (
     <>
+      {/* Mission 10 §8: Check for updates at the top, where the owner looks first (he couldn't
+          find it on the PC in beta.2) */}
+      {world.update && <Version update={world.update} />}
       <SetCard label="This computer">
         <ShowsAsRow />
         {/* Mission 09 §8.1: System follows the computer, default System */}
@@ -142,8 +145,6 @@ function General() {
         </Switch>
         {world.clipboard && <ShortcutRow clip={world.clipboard} />}
       </SetCard>
-      {/* The owner's round: updates and the version in plain sight */}
-      {world.update && <Version update={world.update} />}
       <div className={s.setFoot}>
         <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'help' })}>
           Help
@@ -583,9 +584,9 @@ function Version({ update: u }: { update: UpdateInfo }) {
           </Key>
         )}
       </div>
-      <Switch checked={u.testBuilds} onChange={(testBuilds) => dispatch({ type: 'saveSettings', patch: { testBuilds } })}>
-        Get test builds
-      </Switch>
+      {/* Mission 10 §8: no "Get test builds" switch while every release is a beta (the core
+          checks the beta feed in a beta build); docs/RELEASING.md says what happens at the
+          first stable release. */}
     </SetCard>
   )
 }

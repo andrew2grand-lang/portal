@@ -835,11 +835,11 @@ struct DoctorFacts {
 impl Node {
     async fn new(cfg: Config, events: mpsc::UnboundedSender<Event>) -> crate::Result<Self> {
         let identity = Identity::load_or_create(&cfg.data_dir)?;
-        let fresh = !cfg.data_dir.join(crate::store::SETTINGS_FILE).exists();
         let mut store = Store::open(&cfg.data_dir)?;
-        // Mission 07 §6.3 (our addition): a test build installed fresh gets
-        // the next test builds in the app; a stable build starts with it off
-        if fresh && cfg.app_version.contains("-beta") {
+        // A test build always gets the next test builds (Mission 10 §8: the switch is hidden
+        // while every release is a beta, so an install that had it off is turned on too);
+        // a stable build starts with it off and keeps what was chosen
+        if cfg.app_version.contains("-beta") && !store.settings().test_builds {
             store.update_settings(|s| s.test_builds = true)?;
         }
         if let Some(name) = &cfg.device_name {

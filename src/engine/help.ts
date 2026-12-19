@@ -34,7 +34,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
           q: 'Is it my computer or someone else’s?',
           a: [`Right after pairing, ${APP_NAME} asks. Your own computers get files, your clipboard (if you share it) and the Shelf. Someone else’s gets files only.`],
         },
-        { q: 'How do I update?', a: [`Open Settings → About and press Check for updates. When one is ready, press Restart ${APP_NAME}.`] },
+        { q: 'How do I update?', a: [`Open Settings: Check for updates is at the top. When one is ready, press Restart ${APP_NAME}.`] },
         { q: 'How do I see the tips again?', a: ['The small tips show once on each screen. This brings them back.'], action: 'showTips' },
       ],
     },
