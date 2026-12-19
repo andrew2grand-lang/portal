@@ -43,7 +43,7 @@ export interface CoreMe {
   clipboardShortcut: string | null
   /** Settings → Appearance (the tray has it too) */
   appearance: 'system' | 'light' | 'dark'
-  /** Mission 09: 'welcome' on a new install until the tour is finished or skipped */
+  /** Mission 09: 'welcome' on a new install until Get started or Skip is pressed */
   firstRun?: 'welcome' | 'done'
   /** "A folder for each device" */
   folderPerDevice: boolean
@@ -306,7 +306,7 @@ export interface SettingsPatch {
   /** Where files and the clipboard go (remembered) */
   sendTo?: string[]
   appearance?: 'system' | 'light' | 'dark'
-  /** The welcome and the tour (Mission 09): 'done' once finished or skipped */
+  /** The welcome (Mission 09): 'done' once Get started or Skip was pressed */
   firstRun?: 'welcome' | 'done'
   folderPerDevice?: boolean
   /** Mission 05 §4: how received files are put away, and their dates */
@@ -550,6 +550,4 @@ export const core = {
   continueNext: (peer: string) => invoke<void>('portal_continue_next', { peer }),
   shortcut: () => invoke<CoreShortcut>('portal_shortcut'),
   setShortcut: (shortcut: string) => invoke<CoreShortcut>('portal_set_shortcut', { shortcut }),
-  /** Mission 09 §3.4: the tour's last step makes the menu bar / tray icon pulse */
-  pulseTray: () => invoke<void>('portal_tray_pulse'),
 }

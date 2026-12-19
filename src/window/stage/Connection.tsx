@@ -118,7 +118,7 @@ export function SearchingView() {
 
 /** Looking for your computers (Mission 09 §3.1, ref 05): the Ithmo tile with
     its rings while looking, what's found with its kind, and the system's
-    permission note. The tour's step 1 strip sits above it. */
+    permission note.  */
 function LookingSheet() {
   const { world, dispatch } = usePortal()
   const side = useSide()

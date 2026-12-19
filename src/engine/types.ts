@@ -487,18 +487,9 @@ export interface World {
   logs: LogLine[]
   dev: DevState
   appearance: Appearance
-  /** The welcome and the tour, once (Mission 09 §2.1, §3): 'welcome' until
-      they're finished or skipped */
+  /** The welcome, once (Mission 09 §2.1): 'welcome' until it's finished or
+      skipped. There is no tour any more (Mission 10 §2): first-time tips. */
   firstRun: 'welcome' | 'done'
-  /** The tour, while it runs */
-  tour: TourState | null
-}
-
-/** Where the tour is (Mission 09 §3): the step, and whether it has stepped
-    aside for the pairing sheet (a strip at the sheet's top instead) */
-export interface TourState {
-  step: 1 | 2 | 3 | 4
-  aside: boolean
 }
 
 export type Action =
@@ -579,16 +570,12 @@ export type Action =
   | { type: 'openReceived' }
   | { type: 'setOpenAtLogin'; value: boolean }
   | { type: 'setAppearance'; value: Appearance }
-  /** The welcome's Get started: the tour over the real app */
-  | { type: 'startTour' }
-  /** The tour moves on (or steps aside for the pairing sheet) */
-  | { type: 'tourTo'; tour: TourState }
-  /** Skip (the welcome's link or the tour's), or Done on the last step */
-  | { type: 'endTour' }
-  /** Help → Show the tour again */
-  | { type: 'showTourAgain' }
-  /** The tour's last step: the real menu bar / tray icon pulses a few times */
-  | { type: 'pulseTrayIcon' }
+  /** The welcome's Get started or Skip: on to the normal pairing screen, or
+      straight to the app when a computer is already paired */
+  | { type: 'endWelcome' }
+  /** Settings → Advanced → Show the welcome again (support and the owner's
+      test rounds; it clears the tips too and starts from a clean window) */
+  | { type: 'showWelcomeAgain' }
   | { type: 'renamePeer'; id: string; name: string }
   | { type: 'removePeer'; id: string }
   | { type: 'setPeerIncoming'; id: string; value: Incoming }

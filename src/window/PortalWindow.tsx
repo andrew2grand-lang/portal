@@ -13,22 +13,22 @@ import {
   PlusIcon,
 } from '@phosphor-icons/react'
 import { EdgeGlow } from '../components/EdgeGlow/EdgeGlow'
+import { NotesProvider, useNotes } from '../components/BottomNote/BottomNote'
 import { Key } from '../components/Key/Key'
 import { ModeSwitch } from '../components/ModeSwitch/ModeSwitch'
 import { usePortal } from '../engine/context'
+import { TIP_MS, loadSeen, markSeen, nextTip, tipScreen } from '../engine/tips'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
 import { arrivalFor, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
 import { Welcome } from './Welcome'
-import { TourLayer } from './Tour'
-import { TourStrip } from '../components/Spotlight/Spotlight'
 import { Foot } from './Details'
 import { Stage } from './stage/Stage'
 import { ClipSyncAsk } from './ClipSyncAsk'
 import { UpdateNotice } from './UpdateNotice'
 import { ClipNoticeCard } from './stage/Clipboard'
 import { PairingLocked } from './stage/Connection'
-import { WindowContext } from './WindowContext'
+import { WindowContext, useSide } from './WindowContext'
 import { isLaptop, peerState } from './deviceWords'
 import type { Presence } from './deviceWords'
 import s from './PortalWindow.module.css'
@@ -55,7 +55,7 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
 
   // Mission 09 §2.1: the welcome, once, before the window's own content;
   // a pairing asked from the other computer meanwhile shows over it
-  if (world.firstRun === 'welcome' && !world.tour && !world.pairing)
+  if (world.firstRun === 'welcome' && !world.pairing)
     return (
       <WindowContext value={side}>
         <AppWindow side={side} native={native} bare>
@@ -66,6 +66,8 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
 
   return (
     <WindowContext value={side}>
+      <NotesProvider>
+      <Tips />
       <AppWindow
         side={side}
         native={native}
@@ -103,10 +105,6 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
         {!page && (
           <div className={s.top}>
             {/* Someone may be guessing codes: said where it's seen (Settings and Pair another show it themselves) */}
-            {/* The tour's step 1 stepped aside for the pairing sheet: a strip (ref 05) */}
-            {world.tour?.aside && (
-              <TourStrip step={world.tour.step} total={4} title="Pair your other computer" onSkip={() => dispatch({ type: 'endTour' })} />
-            )}
             {world.panel !== 'add' && <PairingLocked />}
             <UpdateNotice />
             <ClipSyncAsk />
@@ -116,10 +114,36 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
         )}
         <Stage />
         <Foot />
-        {world.tour && <TourLayer />}
       </AppWindow>
+      </NotesProvider>
     </WindowContext>
   )
+}
+
+/** First-time tips (Mission 10 §2): one small note the first time Send,
+    Clipboard or Shelf opens, a moment after it is up, when nothing else is going
+    on. It goes away when something takes the window (a transfer, a pairing). */
+function Tips() {
+  const { world } = usePortal()
+  const side = useSide()
+  const notes = useNotes()
+  const view = viewFor(world)
+  const screen = tipScreen(world, view)
+  const quiet = world.ready && world.firstRun !== 'welcome' && !world.pairing && world.sessions.length === 0
+  useEffect(() => {
+    if (!screen || !quiet) {
+      notes.dismissKind('tip')
+      return
+    }
+    const timer = window.setTimeout(() => {
+      const tip = nextTip(world, view, side, loadSeen())
+      if (!tip) return
+      notes.show({ key: `tip-${tip.id}`, kind: 'tip', title: 'Tip', text: tip.text, ms: TIP_MS })
+      markSeen(tip.id)
+    }, 700)
+    return () => window.clearTimeout(timer)
+  }, [screen, quiet, side]) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
 }
 
 /** "Settings" and Done; on its pages, the page's name and Back */
@@ -167,7 +191,7 @@ function Places({ side }: { side: Side }) {
         </button>
         {/* One job per place (Mission 05 §3): Clipboard needs a paired computer */}
         {paired.length > 0 && (
-          <button type="button" className={s.seg} data-tour="clipboard" aria-pressed={here === 'clipboard'} onClick={() => go('clipboard')}>
+          <button type="button" className={s.seg} aria-pressed={here === 'clipboard'} onClick={() => go('clipboard')}>
             <ClipboardIcon aria-hidden />
             Clipboard
           </button>
@@ -223,19 +247,6 @@ function DeviceHeader() {
   // Pairing: that computer's own panel, until it's paired; then, with others
   // paired too, the tiles with it "Just paired" (board 1)
   if (world.pairing && world.focus && !(world.pairing.step === 'paired' && paired.length > 1)) return <Header {...peerLook(world, world.focus)} />
-  // The tour's step 1 with nothing paired (Mission 09 §3.1, refs 04 and 05):
-  // this computer, and + to pair the other one
-  if (world.tour?.step === 1 && paired.length === 0) {
-    return (
-      <Header
-        icon={<DeviceIcon device={{ ...world.me, form: world.settings.shownAs.form }} />}
-        name={world.me.name}
-        meta={world.me.kind === 'mac' ? 'This Mac' : world.me.kind === 'pc' ? 'This PC' : 'This computer'}
-        presence="off"
-        add={() => dispatch({ type: 'tourTo', tour: { step: 1, aside: true } })}
-      />
-    )
-  }
   // Nothing paired: no computer singled out (Mission 05 §1.8), unless one
   // is being paired with or was removed
   if (paired.length < 2) return <Header {...peerLook(world, paired.length || world.focus?.status === 'revoked' ? world.focus : undefined)} />
@@ -272,7 +283,7 @@ function peerLook(world: World, peer?: Peer): Look {
 }
 
 /** The big panel: the tile, the name, its line with the dot */
-function Header({ icon, name, meta, presence, add }: Look & { add?: () => void }) {
+function Header({ icon, name, meta, presence }: Look) {
   return (
     <div className={s.headerWrap}>
       <div className={s.header}>
@@ -290,12 +301,6 @@ function Header({ icon, name, meta, presence, add }: Look & { add?: () => void }
         </div>
         {/* No Wi-Fi pill on the header (the owner's rule, review 08): how it's
             connected is in Details and the connection check */}
-        {/* The tour's step 1 (Mission 09 §3.1): + pairs the other computer */}
-        {add && (
-          <button type="button" className={`${s.pickAdd} ${s.headerAdd}`} data-tour="pair" aria-label="Pair your other computer" onClick={add}>
-            <PlusIcon aria-hidden />
-          </button>
-        )}
       </div>
     </div>
   )

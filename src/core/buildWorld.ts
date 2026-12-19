@@ -1,7 +1,7 @@
 /* Pure mapping from the core's snapshot to the World every view renders.
    Devices are keyed by id; this computer is one of them (Mission 04 §3). */
 import { genericDoctor } from '../engine/words'
-import type { DevState, Device, DeviceStatus, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, Session, TourState, UpdateInfo, World } from '../engine/types'
+import type { DevState, Device, DeviceStatus, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, Session, UpdateInfo, World } from '../engine/types'
 import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
@@ -13,10 +13,8 @@ export interface CoreUi {
   dev: DevState
   mode: Mode
   openAtLogin: boolean
-  /** The tour, while it runs (Mission 09 §3) */
-  tour: TourState | null
-  /** Skip or Done was pressed: the welcome stays away until the core has
-      stored it (no flash of the welcome in between) */
+  /** The welcome was ended: it stays away until the core has stored it
+      (no flash of the welcome in between) */
   welcomeDone: boolean
   dragOver: boolean
   /** Sends that didn't start, in plain words (shown until dismissed) */
@@ -64,7 +62,6 @@ export function defaultUi(dev?: DevState): CoreUi {
     dev: dev ?? { open: false, theme: 'light', reducedMotion: false, projectTab: false },
     mode: 'files',
     openAtLogin: false,
-    tour: null,
     welcomeDone: false,
     dragOver: false,
     sendErrors: [],
@@ -338,7 +335,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     appearance: snap?.me.appearance ?? 'system',
     // Older cores don't say: no welcome
     firstRun: ui.welcomeDone ? 'done' : (snap?.me.firstRun ?? 'done'),
-    tour: ui.tour,
   }
 }
 

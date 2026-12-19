@@ -431,8 +431,3 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The tour's + beside this computer (Mission 09 §3.1) */
-.headerAdd {
-  margin-left: auto;
-  height: var(--pick-tile);
-}

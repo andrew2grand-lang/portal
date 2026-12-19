@@ -10,6 +10,7 @@ import { PortalContext } from '../engine/context'
 import type { Live } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
+import { resetTips } from '../engine/tips'
 import type { Action, QueuedItem } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
@@ -107,11 +108,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   const [ui, setUi] = useState<CoreUi>(() => {
     // The app follows the system appearance; the dev panel can override it for this session
     const base = defaultUi()
-    // The mock's &tour=1..4 (&aside=1): a tour step to look at (dev builds only)
-    const q = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null
-    const step = Number(q?.get('tour'))
-    const tour = step >= 1 && step <= 4 ? { step: step as 1 | 2 | 3 | 4, aside: q?.get('aside') === '1' } : null
-    return { ...base, tour, dev: { ...base.dev, ...loadDev(), theme: systemTheme() } }
+    return { ...base, dev: { ...base.dev, ...loadDev(), theme: systemTheme() } }
   })
   const [mountedAt] = useState(() => Date.now())
   // The arrival moment, per transfer: a near-instant one still shows the
@@ -458,23 +455,16 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             .then((v) => patchUi({ openAtLogin: v }))
             .catch(report)
           return
-        // Mission 09 §3: the tour lives in the window; only "seen" is stored
-        case 'startTour':
-          patchUi({ tour: { step: latest.current.peers.some((p) => p.paired) ? 2 : 1, aside: false } })
-          return
-        case 'tourTo':
-          patchUi({ tour: a.tour })
-          return
-        case 'endTour':
-          patchUi({ tour: null, welcomeDone: true })
+        // Mission 10 §2: no tour. The welcome ends with Get started or Skip; only
+        // "seen" is stored. Pairing is the normal pairing screen: with nothing
+        // paired the window shows it by itself.
+        case 'endWelcome':
+          patchUi({ welcomeDone: true })
           core.saveSettings({ firstRun: 'done' }).catch(report)
           return
-        case 'pulseTrayIcon':
-          // Still with reduced motion (§11): nothing pulses
-          if (!reducedRef.current) core.pulseTray().catch(report)
-          return
-        case 'showTourAgain':
-          patchUi({ tour: null, panel: null, welcomeDone: false })
+        case 'showWelcomeAgain':
+          resetTips()
+          patchUi({ panel: null, welcomeDone: false })
           core.saveSettings({ firstRun: 'welcome' }).catch(report)
           return
         case 'setAppearance':

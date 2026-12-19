@@ -1,7 +1,7 @@
 // The welcome (Mission 09 §2.1, refs 01 and 02): once, on a new install, in
 // the computer's appearance. The Ithmo tile with its rings, one line, how the
-// other computers will see this one (with Change), Get started (the tour) and
-// a way to skip it. No name field and no "Welcome, <name>": Ithmo has no account.
+// other computers will see this one (with Change), Get started and
+// a way to skip it (Mission 10 §2: there is no tour). No name field and no "Welcome, <name>": Ithmo has no account.
 import { useState } from 'react'
 import { IthmoTile } from '../components/IthmoTile/IthmoTile'
 import { Key } from '../components/Key/Key'
@@ -42,10 +42,10 @@ export function Welcome() {
             Change
           </button>
         </div>
-        <Key variant="ink" lit size="lg" className={s.start} onClick={() => dispatch({ type: 'startTour' })}>
+        <Key variant="ink" lit size="lg" className={s.start} onClick={() => dispatch({ type: 'endWelcome' })}>
           Get started
         </Key>
-        <button type="button" className={s.skip} onClick={() => dispatch({ type: 'endTour' })}>
+        <button type="button" className={s.skip} onClick={() => dispatch({ type: 'endWelcome' })}>
           Skip, I’ll explore myself
         </button>
       </div>

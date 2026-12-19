@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
-import { Key } from '../../components/Key/Key'
 import { TextField } from '../../components/TextField/TextField'
 import { usePortal } from '../../engine/context'
 import { APP_NAME } from '../../platform'
@@ -127,14 +126,6 @@ export function HelpView() {
           </section>
         ))}
       </div>
-      {/* Mission 09 (our addition): the welcome and the four steps, again */}
-      {!words.length && (
-        <div className={s.helpFoot}>
-          <Key size="sm" onClick={() => dispatch({ type: 'showTourAgain' })}>
-            Show the tour again
-          </Key>
-        </div>
-      )}
     </Pane>
   )
 }

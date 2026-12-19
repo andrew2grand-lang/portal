@@ -3151,12 +3151,6 @@
   }
 }
 
-/* Help's "Show the tour again" (Mission 09) */
-.helpFoot {
-  display: flex;
-  padding-top: var(--space-2);
-}
-
 /* ---- Looking for your computers (Mission 09 §3.1, ref 05) ---------------- */
 .looking {
   display: flex;

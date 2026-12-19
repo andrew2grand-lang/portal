@@ -610,6 +610,15 @@ export function AdvancedView() {
             </Key>
           </div>
         </SetCard>
+        {/* Mission 10 §2 (our addition): the way back to the welcome for a fresh first run
+            (the owner's test rounds, support). It clears the tips too and starts from a clean window. */}
+        <SetCard title="First run">
+          <div className={s.setRow} data-keys="">
+            <Key size="sm" onClick={() => dispatch({ type: 'showWelcomeAgain' })}>
+              Show the welcome again
+            </Key>
+          </div>
+        </SetCard>
         {st.addresses.length > 0 && (
           <SetCard title="This computer’s addresses">
             <dl className={s.addresses}>

@@ -128,13 +128,13 @@ try {
   await until('the window rendered', async () => (await pageText()).length > 20, 30000)
   await until('the core answered', async () => (await snap())?.me?.id, 30000)
 
-  // ---- The welcome and the tour (Mission 09: a fresh install starts there) --
-  await check('The welcome: Get started, then Skip tour', async () => {
+  // ---- The welcome (Mission 10 §2: no tour; Get started goes to the normal pairing screen) --
+  await check('The welcome: Get started, no tour', async () => {
     await find(`//h2[normalize-space(.)="Welcome to Ithmo"]`, 15000)
     await click(button('Get started'))
-    await find(`//*[@role="dialog"]//*[normalize-space(.)="1 of 4"]`)
-    await click(button('Skip tour'))
-    await until('the core marks the tour seen', async () => (await me()).firstRun === 'done')
+    await until('the core marks the welcome seen', async () => (await me()).firstRun === 'done')
+    // nothing dims the window and no "1 of 4" steps appear
+    if (/\b1 of 4\b|Skip tour/.test(await pageText())) throw new Error('the tour is still there')
   })
 
   // ---- Settings ------------------------------------------------------------

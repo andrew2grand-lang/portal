@@ -78,6 +78,5 @@ export function worldFor(side: Side, lab: LabSettings): World {
     dev: { open: false, theme: lab.theme, reducedMotion: lab.reducedMotion, projectTab: true },
     appearance: 'system',
     firstRun: 'done',
-    tour: null,
   }
 }

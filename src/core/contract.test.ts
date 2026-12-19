@@ -126,7 +126,6 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   continueNext: [[ID]],
   shortcut: [[]],
   setShortcut: [['CommandOrControl+Alt+Shift+C']],
-  pulseTray: [[]],
 }
 
 const FIXTURE = 'src-tauri/tests/fixtures/ui-invokes.json'

@@ -80,7 +80,6 @@ export function IdleView() {
         type="button"
         className={s.drop}
         hidden={!!asleep}
-        data-tour="drop"
         disabled={none}
         data-over={world.dragOver && !none ? '' : undefined}
         onClick={() => dispatch({ type: 'pickFiles' })}

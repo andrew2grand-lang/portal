@@ -205,7 +205,6 @@ pub fn run() {
             bridge::portal_continue_next,
             bridge::portal_shortcut,
             bridge::portal_set_shortcut,
-            bridge::portal_tray_pulse,
         ])
         // Closing the main window hides it: the app keeps receiving from the
         // menu bar / system tray. "Quit" there is the only real exit.
