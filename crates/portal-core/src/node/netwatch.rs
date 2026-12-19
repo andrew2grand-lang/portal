@@ -105,7 +105,7 @@ impl Node {
     /// know it yet).
     pub(super) fn on_network_change(&mut self, what: &str, detail: Option<String>) {
         self.say("net", what, detail, Some(Tone::Dim));
-        self.reach.start_all(Instant::now());
+        self.reach.network_changed(Instant::now());
         self.upgrade_tried.clear();
         self.facts.known_silent = false;
         self.restart_sweeps();
