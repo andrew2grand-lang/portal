@@ -73,6 +73,9 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_continue" => {
             arg::<String>(cmd, args, "transferId")?;
         }
+        "portal_try_now" => {
+            arg::<String>(cmd, args, "peer")?;
+        }
         "portal_pause" => {
             arg::<String>(cmd, args, "transferId")?;
         }
@@ -214,6 +217,7 @@ const COMMANDS: &[&str] = &[
     "portal_decline",
     "portal_cancel",
     "portal_continue",
+    "portal_try_now",
     "portal_pause",
     "portal_resume",
     "portal_fix_firewall",

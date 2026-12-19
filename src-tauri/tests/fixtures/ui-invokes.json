@@ -18,6 +18,12 @@
   "args": {}
  },
  {
+  "cmd": "portal_try_now",
+  "args": {
+   "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+ },
+ {
   "cmd": "portal_pair",
   "args": {
    "peerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

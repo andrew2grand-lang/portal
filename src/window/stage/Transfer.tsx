@@ -163,7 +163,7 @@ function StoppedHere({ session }: { session: Session }) {
 }
 
 function PausedWaiting({ session }: { session: Session }) {
-  const { world } = usePortal()
+  const { world, dispatch } = usePortal()
   const { progress } = useLive(session.id)
   const other = usePeer(session.peer)
   const out = session.direction === 'out'
@@ -203,6 +203,16 @@ function PausedWaiting({ session }: { session: Session }) {
         {out
           ? `Your files are safe on ${world.me.self}. If it can’t finish within 24 hours, the part on ${other.name} is removed.`
           : 'What arrived is kept for 24 hours and checked again before it continues.'}
+        {/* Mission 10 §1.2: fast automatic reconnecting is the fix; this only asks it to look
+            now. Only while it's the computer that's missing (not "closed there", not back). */}
+        {!back && !session.waitingThere && (
+          <>
+            {' '}
+            <button type="button" className={s.inlineLink} onClick={() => dispatch({ type: 'tryNow', peer: session.peer })}>
+              Try now
+            </button>
+          </>
+        )}
       </p>
       <NextList peer={session.peer} />
       {cancel}

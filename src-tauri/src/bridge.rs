@@ -286,6 +286,15 @@ pub async fn portal_continue(bridge: State<'_, Bridge>, transfer_id: String) -> 
     Ok(())
 }
 
+/// "Try now" on a transfer that's paused waiting for a computer (Mission 10
+/// §1.2): dial it straight away instead of waiting out the gap.
+#[tauri::command]
+pub async fn portal_try_now(bridge: State<'_, Bridge>, peer: String) -> Result<(), String> {
+    let id = device_id(&peer)?;
+    bridge.core.try_now(&id).await;
+    Ok(())
+}
+
 /// Pause pressed on a transfer, on either side (Mission 07 §4.4.1).
 #[tauri::command]
 pub async fn portal_pause(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {

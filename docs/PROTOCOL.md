@@ -66,7 +66,7 @@ Everything else is RFC 9382: `pA = w·M + x·P`, `pB = w·N + y·P` with x, y un
 | `pair_check` | both | `mac`: 32-byte confirmation, hex |
 | `pair_wrong` | shower | `tries_left`: wrong codes still allowed (0: over) |
 | `pair_done` | asker | (the shower's confirmation checked out) |
-| `pair_stop` | either | (it's over; no reason given) |
+| `pair_stop` | either | (it's over). Optional `why`: `"expired"` (the code's time ran out) or `"cancelled"` (a person pressed Cancel); older versions ignore it and read a stop as before (Mission 10 §1.5) |
 
 ### 3.4 Flow
 

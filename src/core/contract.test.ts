@@ -58,6 +58,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   logs: [[]],
   connect: [['192.168.1.20']],
   retry: [[]],
+  tryNow: [[ID]],
   pair: [[ID]],
   pairing: [
     [{ type: 'showCode' }],
