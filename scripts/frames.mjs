@@ -58,6 +58,20 @@ const CASES = [
   ['details', 'sending', '&devices=2', async (p) => { await press(p, 'Details'); await settle(p) }],
   ['pairing', 'nearby', '', async (p) => { await press(p, 'Pair'); await settle(p, 2200) }],
   ['searching', 'searching', '', async (p) => { await settle(p, 1500) }],
+  // Mission 10 §10: Ready to send as a grid appears, its thumbnails arrive, items go
+  ['ready-grid', 'online', '&devices=2&pick=mixed', async (p) => { await press(p, 'Add files'); await settle(p, 3200) }],
+  ['ready-grid-remove', 'online', '&devices=2&pick=mixed', async (p) => {
+    await press(p, 'Add files')
+    await settle(p, 3000)
+    for (let i = 0; i < 3; i++) { await p.locator('button[aria-label^="Remove "]').first().click({ force: true }); await settle(p, 450) }
+  }],
+  ['ready-grid-many', 'online', '&devices=2&pick=many', async (p) => { await press(p, 'Add files'); await settle(p, 3600) }],
+  ['ready-grid-tabs', 'online', '&devices=2&pick=mixed', async (p) => {
+    await press(p, 'Add files')
+    await settle(p, 2600)
+    for (const t of ['Clipboard', 'Send', 'Shelf', 'Send']) { await tab(p, t); await settle(p) }
+  }],
+  ['ready-list', 'online', '&devices=2&pick=mixed&ready=list', async (p) => { await press(p, 'Add files'); await settle(p, 3200) }],
   ['launch', 'online', '&devices=2', async () => {}],
 ]
 

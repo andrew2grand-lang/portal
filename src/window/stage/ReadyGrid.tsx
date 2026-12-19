@@ -228,7 +228,8 @@ const Tile = memo(function Tile({ item, index, tabbable, animate, onFocusTile, o
       <div className={g.tileWrap} data-thumb={wantsPicture ? item.path : undefined}>
         {body}
       </div>
-      <span className={g.name} title={item.path}>
+      {/* A long name ends in "…" on purpose; the full path is its title */}
+      <span className={g.name} title={item.path} data-ellipsis="">
         {item.name}
       </span>
     </>
@@ -316,6 +317,13 @@ export function ReadyGrid() {
   const first = to[0] ?? busy[0]
   const Computer = first && isLaptop(first) ? LaptopIcon : DesktopIcon
   const animate = shownItems.length <= LAYOUT_ANIMATE_MAX
+  const notes = (
+    <div className={g.notes}>
+      {!asleep && <LeftOut busy={busy} away={away} />}
+      {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
+      <SendErrors />
+    </div>
+  )
   return (
     <div className={s.pane}>
       <div className={g.top}>
@@ -327,8 +335,8 @@ export function ReadyGrid() {
         </div>
         <p className={g.sub}>{readySub(state)}</p>
       </div>
-      <div className={g.body} data-short={asleep ? '' : undefined} data-over={world.dragOver ? '' : undefined}>
-        <div ref={scroller} className={g.scroller}>
+      <div className={g.body} data-over={world.dragOver ? '' : undefined}>
+        <div ref={scroller} className={g.scroller} data-short={asleep ? '' : undefined}>
           <ul ref={grid} className={g.grid} style={{ '--cols': cols } as React.CSSProperties} aria-label="Send list" aria-describedby="ready-keys-hint" onKeyDown={onKeyDown}>
             {shownItems.map((item, i) => (
               <Tile key={item.path} item={item} index={i} tabbable={i === at} animate={animate} onFocusTile={setCurrent} onRemove={remove} />
@@ -337,18 +345,16 @@ export function ReadyGrid() {
           <p id="ready-keys-hint" className="sr-only">
             Arrow keys move between items. Delete removes the one you are on.
           </p>
+          {/* Nobody can take it: the card has the room under the one row; in a short window it all scrolls together */}
+          {asleep && cut.more > 0 && <p className={g.more}>+{cut.more} more</p>}
+          {asleep && (
+            <div className={g.waitSlot}>
+              <WaitingCard asleep={asleep} />
+            </div>
+          )}
+          {asleep && notes}
         </div>
-        {asleep && cut.more > 0 && <p className={g.more}>+{cut.more} more</p>}
-        {asleep && (
-          <div className={g.waitSlot}>
-            <WaitingCard asleep={asleep} />
-          </div>
-        )}
-        <div className={g.notes}>
-          {!asleep && <LeftOut busy={busy} away={away} />}
-          {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
-          <SendErrors />
-        </div>
+        {!asleep && notes}
       </div>
       <div className={`${s.paneFooter} ${g.foot}`}>
         <Actions>

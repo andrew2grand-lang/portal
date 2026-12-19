@@ -54,6 +54,36 @@ Small changes are one line in `tokens.css`:
 | The ring's and the backlight's colours | `--brand-blue`, `--brand-violet`, `--brand-orange` |
 | The window's soft washes | `--window-ground` |
 
+## Ready to send: switching back to the list (Mission 10 §10)
+
+Ready to send (the files waiting to be sent) is a **grid of tiles** since Mission 10:
+the owner picked "version C, the grid" from three, "with Claude Code ready to switch
+it back to how it is now if I ever want". Today's list, a row per file, is still in
+the code, one setting away.
+
+**To go back to the list:** in `src/brand.ts` change
+
+```ts
+export const READY_LAYOUT: ReadyLayout = 'grid'
+```
+
+to `'list'`, then rebuild (`npm run tauri dev` picks it up live; a release build
+needs a rebuild). That is the only change. To see both side by side in a browser
+preview, add `?ready=list` or `?ready=grid` to the address (development only, like
+`?brand=`): `http://localhost:5180/?mock=online&pick=mixed&ready=list`, then press
+Add files.
+
+| | The grid (default) | The list |
+|---|---|---|
+| Screen | `src/window/stage/ReadyGrid.tsx` and `ReadyGrid.module.css` | `QueueView` in `src/window/stage/Idle.tsx`, its styles `.queueItems`, `.queueItem` … in `Stage.module.css` |
+| Logic and tests | `readyLogic.ts`, `thumbLoader.ts` (with `.test.ts`); `scripts/ready-grid.mjs` | the existing tests |
+| Pictures | `portal_thumbnail`: a thumbnail of at most 256 px, only for tiles in view | `portal_preview`: a 160 px picture of the first 50 images |
+| Sizes and colours | `--ready-*` in `tokens.css` (the tile is 124 × 96, light and dark) | `--queue-item-*` |
+| Layout checks | `overlap.mjs --only=ready-six,ready-nobody,…`, `frames.mjs --only=ready-grid,…` | `overlap.mjs --only=ready-six-list,ready-nobody-list`, `frames.mjs --only=ready-list`, and the older `queue` and `queue-mixed` |
+
+Both are kept working and checked; neither is to be deleted. The list's look is also
+saved at the git tag **`ready-list-0.6`** (never move it).
+
 ## The calm look (a record, not in use)
 
 The cream "ithmo calm" pass (Mission 06) is on the branch **`design-pass`** (on
