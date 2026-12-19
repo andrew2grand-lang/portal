@@ -11,7 +11,9 @@
 }
 
 .note {
-  pointer-events: auto;
+  /* Nothing is blocked (Mission 10 §0.3): a click meant for the key under a tip reaches it
+     (the tip closes on any action); only the × takes clicks itself */
+  pointer-events: none;
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
@@ -57,6 +59,7 @@
 }
 
 .close {
+  pointer-events: auto;
   display: grid;
   flex: none;
   place-items: center;

@@ -402,12 +402,13 @@ function measure() {
     // Under an open menu or dialog (the chooser, ⋯): not on show, so not an overlap
     const popover = (r) => {
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-      const over = hit?.closest('[role="menu"], [role="dialog"]')
+      // (the bottom note, Mission 10 §2: a tip or "Not shared" floats over the window's foot by design)
+      const over = hit?.closest('[role="menu"], [role="dialog"], [data-note-kind]')
       return !!over && !over.contains(el)
     }
     const shown = rects.filter((r) => !popover(r))
     // Inside an open menu or dialog: it floats over the page by design
-    const floats = el.closest('[role="menu"], [role="dialog"]')
+    const floats = el.closest('[role="menu"], [role="dialog"], [data-note-kind]')
     if (shown.length || offSide) runs.push({ el, rects: shown, label: label(el), offSide, floats })
   }
   const problems = []
