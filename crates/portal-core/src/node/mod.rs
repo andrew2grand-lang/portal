@@ -1899,7 +1899,7 @@ impl Node {
             | Msg::PairCheck { .. }
             | Msg::PairWrong { .. }
             | Msg::PairDone
-            | Msg::PairStop => self.on_pair_msg(&link, msg),
+            | Msg::PairStop { .. } => self.on_pair_msg(&link, msg),
             Msg::Error { code: ErrorCode::RateLimited, .. } => self.on_pair_msg(&link, msg),
             Msg::Error { code: ErrorCode::Disconnected, .. } if self.link_trusted(&link) => {
                 let name = self.store.peer(&peer_id).map(|p| p.name.clone()).unwrap_or(name);

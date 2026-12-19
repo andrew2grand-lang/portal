@@ -27,7 +27,7 @@ use crate::events::{NoticeKind, PairStep, PairingView, Tone};
 use crate::model::DeviceId;
 use crate::net::link::{Link, LinkId};
 use crate::pairing::{self, MAX_TRIES};
-use crate::proto::{B32, ErrorCode, Msg, Share};
+use crate::proto::{B32, ErrorCode, Msg, Share, StopWhy};
 use crate::spake2::{Keys, Role, Start};
 use crate::store::TrustedPeer;
 
@@ -106,6 +106,16 @@ impl PairSession {
         self.start = None;
         self.keys = None;
         self.confirmed = false;
+    }
+}
+
+/// What a pairing says when the code ran out of time, on either side and
+/// whichever side noticed first.
+fn expired_words(mine: bool, peer_name: &str) -> String {
+    if mine {
+        "The code expired after 2 minutes. Nothing was paired. Press Pair again for a new one.".into()
+    } else {
+        format!("The code expired after 2 minutes. Nothing was paired. To try again, press Pair on {peer_name}.")
     }
 }
 
@@ -233,7 +243,7 @@ impl Node {
             PairAction::Cancel if s.active() => {
                 let name = s.peer_name.clone();
                 if let Some(l) = &link {
-                    l.try_send(Msg::PairStop);
+                    l.try_send(Msg::PairStop { why: Some(StopWhy::Cancelled) });
                     if !s.mine {
                         self.limiter.cool_down(&l.info().peer_fp.to_hex(), Instant::now());
                         self.limiter.cool_down(&l.info().remote.ip().to_string(), Instant::now());
@@ -351,13 +361,21 @@ impl Node {
         let ctx = pairing::context(&info.exporter, client, server);
         let name = s.peer_name.clone();
         match (s.mine, msg) {
-            (_, Msg::PairStop) => {
+            (_, Msg::PairStop { why }) => {
+                // The code ran out there: the same words as when it runs out
+                // here, whichever side's timer fires first (Mission 10 §1.5).
+                let expired = why == Some(StopWhy::Expired);
                 s.failed = Some(match s.step {
                     PairStep::Asked => format!("{name} stopped asking to pair."),
+                    _ if expired => expired_words(s.mine, &name),
                     _ => format!("{name} cancelled pairing. Nothing was paired."),
                 });
                 s.forget_try();
-                self.say("pair", format!("{name} cancelled pairing"), None, None);
+                if expired {
+                    self.say("pair", format!("The code expired (said by {name})"), None, None);
+                } else {
+                    self.say("pair", format!("{name} cancelled pairing"), None, None);
+                }
                 self.dirty = true;
             }
             // Asker
@@ -444,7 +462,7 @@ impl Node {
                     );
                 } else {
                     let wrong = s.wrong;
-                    link.try_send(Msg::PairStop);
+                    link.try_send(Msg::PairStop { why: None });
                     s.failed = Some(if self.fail_cap.locked() {
                         "The code was typed wrong too many times. Nothing was paired, and pairing is locked until you allow it again in Settings."
                             .to_owned()
@@ -487,7 +505,7 @@ impl Node {
 
     /// Stops a pairing that went wrong in the exchange, telling the other side.
     fn end_pairing(&mut self, link: &Link, why: &str, detail: impl std::fmt::Display) {
-        link.try_send(Msg::PairStop);
+        link.try_send(Msg::PairStop { why: None });
         if let Some(s) = self.pairing.as_mut() {
             s.failed = Some(why.into());
             s.forget_try();
@@ -590,17 +608,11 @@ impl Node {
                     return;
                 }
                 // The code was shown and nobody typed it in time
-                (false, _) => format!(
-                    "The code expired after 2 minutes. Nothing was paired. To try again, press Pair on {}.",
-                    s.peer_name
-                ),
-                (true, _) => {
-                    "The code expired after 2 minutes. Nothing was paired. Press Pair again for a new one.".into()
-                }
+                (mine, _) => expired_words(mine, &s.peer_name),
             });
             s.forget_try();
             if let Some(l) = s.link.and_then(|id| self.links.get(&id)) {
-                l.try_send(Msg::PairStop);
+                l.try_send(Msg::PairStop { why: Some(StopWhy::Expired) });
             }
             self.dirty = true;
         }
