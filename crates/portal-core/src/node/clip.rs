@@ -67,6 +67,9 @@ pub(super) struct ClipState {
     /// private copy (Mission 08 §1.2).
     last_sent: Option<[u8; 16]>,
     private_at: Option<Instant>,
+    /// The copy last decided on, to tell it from one the system reports
+    /// again (Mission 10 §1.6). Shared with the reading task.
+    repeats: std::sync::Arc<std::sync::Mutex<clip::RepeatGuard>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -218,32 +221,48 @@ impl Node {
     /// node's task (a pasteboard call can be slow).
     fn read_clipboard(&mut self, who: Reader) {
         let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
+        let repeats = self.clip.repeats.clone();
         tokio::task::spawn_blocking(move || {
             let read = io.read();
             let app = if matches!(read, Read::Contents { .. }) { io.source_app() } else { None };
+            // What it was before the gate: which copies carry no private mark.
+            let found = matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. }).then(|| read_kind(&read));
+            let read = clip::gate(read, app.as_deref());
+            // The same copy reported again (some apps change the clipboard in
+            // steps): decided once, and logged once (Mission 10 §1.6).
+            let repeat = match &who {
+                Reader::Watch(count) => repeats
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .repeat(*count, clip::signature(&read), Instant::now()),
+                Reader::Button(..) => false,
+            };
             // The type names and the app, never the content: what the next
             // test round needs to see which copies carry no private mark.
-            if matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. }) {
+            if let Some(kind) = found.filter(|_| !repeat) {
                 tracing::info!(
                     target: "portal",
-                    "clipread {}; app {}; types {}",
-                    read_kind(&read),
+                    "clipread {kind}; app {}; types {}",
                     app.as_deref().unwrap_or("unknown"),
                     io.type_names().join(", ")
                 );
             }
-            let read = clip::gate(read, app.as_deref());
-            let _ = tx.blocking_send(Internal::ClipRead(who, read));
+            let _ = tx.blocking_send(Internal::ClipRead(who, read, repeat));
         });
     }
 
-    pub(super) fn on_clip_read(&mut self, who: Reader, read: Read) {
+    pub(super) fn on_clip_read(&mut self, who: Reader, read: Read, repeat: bool) {
         let (auto, wanted) = match &who {
             Reader::Watch(_) => (true, None),
             Reader::Button(to, _) => (false, to.clone()),
         };
         if auto {
             self.clip.reading = false;
+        }
+        // The copy this one repeats was decided on already.
+        if repeat && let Reader::Watch(count) = who {
+            self.clip.last_seen = count;
+            return;
         }
         if let Reader::Watch(count) = who {
             if read == Read::Busy {

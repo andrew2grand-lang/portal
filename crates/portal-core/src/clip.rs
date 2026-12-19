@@ -417,6 +417,70 @@ pub fn gate(read: Read, source_app: Option<&str>) -> Read {
     }
 }
 
+/// A copy the clipboard reported more than once (Mission 10 §1.6).
+///
+/// On Windows some apps (password managers, browsers) change the clipboard in
+/// steps, so its sequence number goes up twice for one copy, a watch tick
+/// apart: each change was read and decided on separately, and a private copy
+/// was noted in the log twice ("clipread private …", "marked it as private
+/// …"). What counts as the same copy: the same signature (`signature`: the
+/// same private marker and app, or the same content) and either the same
+/// change count (a read repeated for a busy clipboard) or a read within
+/// `SAME_COPY` of the first.
+pub const SAME_COPY: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// What a read found, by kind only (never the content), for telling one copy
+/// from another. None for a read that decided nothing (empty, busy).
+pub fn signature(read: &Read) -> Option<[u8; 16]> {
+    let mut h = blake3::Hasher::new();
+    match read {
+        Read::Empty | Read::Busy => return None,
+        Read::Files(paths) => {
+            h.update(b"files\0");
+            for p in paths {
+                h.update(p.to_string_lossy().as_bytes());
+                h.update(b"\0");
+            }
+        }
+        Read::Private { marker, source } => {
+            h.update(b"private\0");
+            h.update(marker.as_bytes());
+            h.update(b"\0");
+            h.update(source.as_deref().unwrap_or_default().as_bytes());
+        }
+        Read::Contents { contents, ours } => {
+            h.update(if *ours { b"ours\0" } else { b"copy\0" });
+            h.update(&fingerprint(contents)?);
+        }
+    }
+    Some(h.finalize().as_bytes()[..16].try_into().expect("16 bytes"))
+}
+
+/// Remembers the copy last decided on, to tell it from one reported again.
+#[derive(Debug, Default)]
+pub struct RepeatGuard {
+    last: Option<(u64, std::time::Instant, [u8; 16])>,
+}
+
+impl RepeatGuard {
+    /// A read at change `count`, found as `sig`, at `now`: is it the copy
+    /// already decided on? (A new one is remembered.)
+    pub fn repeat(&mut self, count: u64, sig: Option<[u8; 16]>, now: std::time::Instant) -> bool {
+        let Some(sig) = sig else { return false };
+        match &mut self.last {
+            Some((was, at, last)) if *last == sig && (*was == count || now.saturating_duration_since(*at) < SAME_COPY) => {
+                // The window counts from the first read of this copy.
+                *was = count;
+                true
+            }
+            _ => {
+                self.last = Some((count, now, sig));
+                false
+            }
+        }
+    }
+}
+
 /// What a copy says, as plain text with its spaces folded: the same words
 /// copied as plain text, rich text or HTML compare equal (Mission 08 §1.1:
 /// what arrived is never sent back out, in any form). Images by their bytes.
@@ -551,4 +615,69 @@ pub fn thumbnail(png_bytes: &[u8]) -> Option<String> {
         wr.write_image_data(&out).ok()?;
     }
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(encoded)))
+}
+
+#[cfg(test)]
+mod repeat_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn private(marker: &str, source: Option<&str>) -> Option<[u8; 16]> {
+        signature(&Read::Private { marker: marker.into(), source: source.map(Into::into) })
+    }
+
+    fn copy(text: &str) -> Option<[u8; 16]> {
+        signature(&Read::Contents { contents: Contents { text: Some(text.into()), ..Default::default() }, ours: false })
+    }
+
+    #[test]
+    fn a_private_copy_reported_twice_half_a_second_apart_is_one_copy() {
+        let (mut guard, t0) = (RepeatGuard::default(), Instant::now());
+        let sig = private("ExcludeClipboardContentFromMonitorProcessing", Some("keepass.exe"));
+        assert!(!guard.repeat(41, sig, t0), "the first read decides");
+        assert!(guard.repeat(42, sig, t0 + Duration::from_millis(500)), "the second bump is the same copy");
+        assert!(guard.repeat(43, sig, t0 + Duration::from_millis(1000)), "…and a third");
+    }
+
+    #[test]
+    fn the_same_change_read_again_is_never_a_new_decision() {
+        // A busy clipboard is read again on the next ticks, however long later.
+        let (mut guard, t0) = (RepeatGuard::default(), Instant::now());
+        let sig = copy("hello");
+        assert!(!guard.repeat(7, sig, t0));
+        assert!(guard.repeat(7, sig, t0 + Duration::from_secs(30)));
+    }
+
+    #[test]
+    fn a_different_copy_or_the_same_one_a_while_later_is_decided_afresh() {
+        let (mut guard, t0) = (RepeatGuard::default(), Instant::now());
+        assert!(!guard.repeat(1, copy("one"), t0));
+        assert!(!guard.repeat(2, copy("two"), t0 + Duration::from_millis(500)), "other content");
+        assert!(!guard.repeat(3, private("x", None), t0 + Duration::from_millis(600)), "private after plain");
+        assert!(!guard.repeat(4, private("x", Some("keepass.exe")), t0 + Duration::from_millis(700)), "another app");
+        let sig = private("x", Some("keepass.exe"));
+        assert!(guard.repeat(5, sig, t0 + Duration::from_millis(1200)));
+        // The window counts from the first read: a long run of bumps doesn't
+        // keep a later copy of the same thing from being seen.
+        assert!(!guard.repeat(6, sig, t0 + Duration::from_millis(700) + SAME_COPY), "a new copy of the same thing");
+    }
+
+    #[test]
+    fn reads_that_decide_nothing_are_never_repeats() {
+        let (mut guard, t0) = (RepeatGuard::default(), Instant::now());
+        assert!(!guard.repeat(1, signature(&Read::Busy), t0));
+        assert!(!guard.repeat(1, signature(&Read::Empty), t0));
+        assert!(!guard.repeat(2, copy("a"), t0));
+        assert!(!guard.repeat(2, signature(&Read::Busy), t0), "busy doesn't hide the copy behind it");
+        assert!(guard.repeat(2, copy("a"), t0 + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn what_arrived_and_what_was_copied_are_different_things() {
+        let c = Contents { text: Some("same words".into()), ..Default::default() };
+        assert_ne!(
+            signature(&Read::Contents { contents: c.clone(), ours: true }),
+            signature(&Read::Contents { contents: c, ours: false })
+        );
+    }
 }

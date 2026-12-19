@@ -681,7 +681,8 @@ enum Internal {
     Sent(crate::proto::TransferId, Result<crate::proto::Summary, crate::transfer::Failure>),
     Received(crate::proto::TransferId, Result<crate::transfer::recv::Received, crate::transfer::Failure>),
     Restored(crate::proto::TransferId, Box<Result<resume::Restored, String>>),
-    ClipRead(clip::Reader, crate::clip::Read),
+    /// A clipboard read, and whether it repeats the copy decided on before.
+    ClipRead(clip::Reader, crate::clip::Read, bool),
     ClipWritten {
         from: String,
         from_id: DeviceId,
@@ -1675,7 +1676,7 @@ impl Node {
             Internal::Sent(tid, outcome) => self.on_sent(tid, outcome),
             Internal::Received(tid, outcome) => self.on_received(tid, outcome),
             Internal::Restored(tid, restored) => self.on_restored(tid, *restored),
-            Internal::ClipRead(who, read) => self.on_clip_read(who, read),
+            Internal::ClipRead(who, read, repeat) => self.on_clip_read(who, read, repeat),
             Internal::ClipWritten { from, from_id, contents, auto, private, written } => {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
