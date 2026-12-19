@@ -25,8 +25,6 @@ use crate::util::random_bytes;
 /// Nothing moved for this long: the window says it's waiting (the estimator
 /// hides the speed at the same moment, `estimate::STOPPED`).
 const STALLED_AFTER: Duration = crate::transfer::estimate::STOPPED;
-/// A speed line per transfer this often while it moves (Mission 08 §1.4).
-const SPEED_LINE_EVERY: Duration = Duration::from_secs(10);
 
 pub(super) struct Transfer {
     pub tid: TransferId,
@@ -108,7 +106,7 @@ pub(super) struct Transfer {
     /// shown as receiving.
     pub setting_up: bool,
     /// The last per-transfer speed line (Mission 08 §1.4): when, at what bytes.
-    pub speed_mark: Option<(Instant, u64)>,
+    pub speed: super::speedline::SpeedLine,
     /// When the first byte moved (for the final speed line's phases).
     pub first_byte: Option<Instant>,
     /// Mission 08 §2.2: this side's pause (only this side lifts it), the
@@ -167,7 +165,7 @@ impl Transfer {
             tell_pause: false,
             wait_ask: None,
             setting_up: false,
-            speed_mark: None,
+            speed: Default::default(),
             first_byte: None,
             pause_here: false,
             pause_there: false,
@@ -207,6 +205,7 @@ impl Transfer {
         self.resuming = false;
         self.asked = None;
         self.moved = (Instant::now(), self.moved_bytes());
+        self.speed.restart(self.moved_bytes());
         let total = self.total();
         let mut estimate = crate::transfer::estimate::Estimator::new(total, self.created.elapsed(), self.moved_bytes());
         if resumed {
@@ -1629,16 +1628,11 @@ impl Node {
         if bytes > 0 && t.first_byte.is_none() {
             t.first_byte = Some(now);
         }
-        let mut speed_line = None;
-        match t.speed_mark {
-            None if bytes > 0 => t.speed_mark = Some((now, bytes)),
-            Some((at, b)) if now.duration_since(at) >= SPEED_LINE_EVERY => {
-                let rate = bytes.saturating_sub(b) as f64 / now.duration_since(at).as_secs_f64() / 1e6;
-                speed_line = Some(format!("{}: {rate:.1} MB/s over the last 10 s, at {} %", t.peer_name, t.percent()));
-                t.speed_mark = Some((now, bytes));
-            }
-            _ => {}
-        }
+        // Only bytes that moved since this run began count (Mission 10 §1.8).
+        let speed_line = t
+            .speed
+            .sample(now, bytes)
+            .map(|rate| format!("{}: {rate:.1} MB/s over the last 10 s, at {} %", t.peer_name, t.percent()));
         if total > 0 && t.marks.0.is_none() && bytes * 10 >= total {
             t.marks.0 = Some(now);
         }

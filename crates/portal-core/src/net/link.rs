@@ -36,6 +36,13 @@ pub const SILENCE: Duration = Duration::from_millis(2500);
 /// seconds, or a busy Wi-Fi, mustn't flap the status. A new connection from
 /// the other side replaces a link this quiet at once.
 pub const IDLE_SILENCE: Duration = Duration::from_secs(20);
+/// A new link gets this long before silence counts against it (Mission 10
+/// §1.7): the network under a fresh connection can still be settling (a
+/// neighbour entry not yet refreshed, Wi-Fi coming out of power save), and
+/// both sides were silent for 2.5 s right after a resume in the first test
+/// with the PC. Silence is then measured from the end of the grace; a dead
+/// peer in steady state is noticed as before.
+pub const GRACE: Duration = Duration::from_secs(4);
 /// Each side pings this often.
 pub const PING_EVERY: Duration = Duration::from_secs(1);
 /// How often the watchdog looks.
@@ -370,6 +377,14 @@ impl AsyncRead for Heard {
     }
 }
 
+/// Is a link dead? It's `age` old and nothing has been read from the peer
+/// for `quiet`: a busy link allows `SILENCE`, an idle one `IDLE_SILENCE`, and
+/// in its first `GRACE` no quiet counts (it's measured from the grace's end).
+pub fn is_silent(busy: bool, age: Duration, quiet: Duration) -> bool {
+    let limit = if busy { SILENCE } else { IDLE_SILENCE };
+    quiet.min(age.saturating_sub(GRACE)) >= limit
+}
+
 /// Pings every `PING_EVERY` and closes the link after `SILENCE` with
 /// nothing read (unless the reader is busy handing data on).
 ///
@@ -381,6 +396,7 @@ async fn keep_alive(inner: Arc<Inner>, mut closed: watch::Receiver<bool>) {
     let mut tick = tokio::time::interval(WATCH_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut pinged: Option<Instant> = None;
+    let born = Instant::now();
     let mut last_tick = Instant::now();
     let mut awake_since = now_us();
     loop {
@@ -402,8 +418,10 @@ async fn keep_alive(inner: Arc<Inner>, mut closed: watch::Receiver<bool>) {
             continue;
         }
         let since = inner.heard.load(Ordering::Relaxed).max(awake_since);
-        let limit = if inner.busy.load(Ordering::Relaxed) { SILENCE } else { IDLE_SILENCE };
-        if now_us().saturating_sub(since) >= limit.as_micros() as u64 {
+        let busy = inner.busy.load(Ordering::Relaxed);
+        let quiet = Duration::from_micros(now_us().saturating_sub(since));
+        if is_silent(busy, born.elapsed(), quiet) {
+            let limit = if busy { SILENCE } else { IDLE_SILENCE };
             inner.silent_for.store(limit.as_millis() as u64, Ordering::Relaxed);
             inner.silent.store(true, Ordering::Relaxed);
             inner.closed.send_replace(true);
@@ -525,5 +543,43 @@ fn close_reason(e: &crate::Error) -> String {
             _ => io.to_string(),
         },
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn in_steady_state_a_busy_link_is_dead_after_two_and_a_half_seconds_of_quiet() {
+        let age = Duration::from_secs(60);
+        assert!(!is_silent(true, age, ms(2400)));
+        assert!(is_silent(true, age, ms(2500)));
+        assert!(!is_silent(false, age, ms(19_000)), "an idle link allows far longer");
+        assert!(is_silent(false, age, IDLE_SILENCE));
+    }
+
+    #[test]
+    fn a_new_link_gets_a_grace_before_silence_counts() {
+        // 3 s of nothing right after connecting: not dead…
+        assert!(!is_silent(true, ms(500), ms(3000)));
+        assert!(!is_silent(true, GRACE, ms(30_000)), "…however long the quiet looks, until the grace is over");
+        // …and after the grace the usual limit counts from its end.
+        assert!(!is_silent(true, GRACE + ms(2400), ms(30_000)));
+        assert!(is_silent(true, GRACE + ms(2500), ms(30_000)));
+        // A peer that was heard from, then went quiet at 5 s, is dead 2.5 s on.
+        assert!(!is_silent(true, ms(7000), ms(2400)));
+        assert!(is_silent(true, ms(7600), ms(2600)));
+    }
+
+    #[test]
+    fn the_grace_is_short_enough_that_a_dead_peer_is_still_noticed_quickly() {
+        // Worst case, a peer that dies the moment a link comes up: found after
+        // the grace plus the silence limit.
+        assert!(GRACE + SILENCE <= Duration::from_millis(6500));
     }
 }

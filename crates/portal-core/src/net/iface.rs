@@ -47,6 +47,8 @@ pub struct RawIface<'a> {
     pub netdev_type: &'a str,
     pub has_ipv4: bool,
     pub is_default: bool,
+    /// The adapter has a router of its own (a gateway address).
+    pub has_gateway: bool,
     pub is_loopback: bool,
 }
 
@@ -68,6 +70,54 @@ const VPN_WORDS: &[&str] = &[
     "sonicwall",
 ];
 
+/// Words in an adapter's description or name (lower case) that say it's not
+/// a network this computer is on: the host's own side of a virtual machine
+/// or container network, and the like (Mission 10 §1.6). On Windows WSL and
+/// Hyper-V make a "vEthernet" adapter with an address like 172.26.80.1 that
+/// comes and goes with the virtual machines, and used to be taken for a
+/// wired network (and a "network change") each time.
+const VIRTUAL_WORDS: &[&str] = &[
+    "vethernet",
+    "hyper-v",
+    "wsl",
+    "virtual",
+    "vmware",
+    "virtualbox",
+    "vbox",
+    "host-only",
+    "docker",
+    "parallels",
+    "qemu",
+    "npcap",
+    "loopback adapter",
+    "bluetooth",
+    "wi-fi direct",
+];
+
+/// Interface names (lower case) of the same kind on macOS and Linux:
+/// Docker's and containers' (`docker0`, `veth…`, `br-…`), libvirt's
+/// (`virbr0`), VMware's and VirtualBox's (`vmnet1`, `vboxnet0`), Apple's
+/// virtual machine and fake Ethernet interfaces (`vmenet0`, `vnic0`,
+/// `feth0`), and the point-to-point and peer-to-peer ones.
+const VIRTUAL_NAME_PREFIXES: &[&str] =
+    &["docker", "veth", "br-", "virbr", "vmnet", "vboxnet", "vmenet", "vnic", "feth", "lxcbr", "awdl", "llw", "anpi"];
+
+/// `bridge100` and up are the bridges Internet Sharing and virtual machines
+/// make on macOS; `bridge0` is the Thunderbolt Bridge (a real cable).
+fn is_vm_bridge(name: &str) -> bool {
+    name.strip_prefix("bridge").and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n >= 100)
+}
+
+/// A virtual adapter: not a network this computer is on. One that carries
+/// the default route or has a router of its own is a real network after all
+/// (a Hyper-V external switch the physical adapter is bridged into).
+fn is_virtual(raw: &RawIface<'_>, name: &str, text: &str) -> bool {
+    let looks = VIRTUAL_WORDS.iter().any(|w| text.contains(w))
+        || VIRTUAL_NAME_PREFIXES.iter().any(|p| name.starts_with(p))
+        || is_vm_bridge(name);
+    looks && !(raw.is_default || raw.has_gateway)
+}
+
 /// Classifies an interface. On macOS a `utun`/`ipsec`/`ppp` interface only
 /// counts as a VPN when it has an IPv4 address or carries the default route:
 /// macOS always has several idle `utun`s (iCloud Private Relay, Continuity).
@@ -84,6 +134,9 @@ pub fn classify(raw: &RawIface<'_>) -> IfaceKind {
     }
     if tunnel_name || tunnel_type {
         return if raw.has_ipv4 || raw.is_default { IfaceKind::Vpn } else { IfaceKind::Other };
+    }
+    if is_virtual(raw, &name, &text) {
+        return IfaceKind::Other;
     }
     if text.contains("usb4")
         || text.contains("thunderbolt")
@@ -148,6 +201,7 @@ pub fn snapshot() -> Vec<Iface> {
                 netdev_type: &netdev_type,
                 has_ipv4: !i.ipv4.is_empty(),
                 is_default: i.default,
+                has_gateway: i.gateway.is_some(),
                 is_loopback: i.is_loopback(),
             });
             Iface {
@@ -264,6 +318,100 @@ mod tests {
         assert_eq!(classify(&raw("en0", "Ethernet")), IfaceKind::Ethernet);
         assert_eq!(classify(&raw("en7", "Ethernet")), IfaceKind::Ethernet);
         assert_eq!(classify(&raw("{4D36E972-...}", "GigabitEthernet")), IfaceKind::Ethernet);
+    }
+
+    fn windows(friendly: &'static str, description: &'static str) -> RawIface<'static> {
+        RawIface {
+            name: "{GUID}",
+            description,
+            friendly,
+            netdev_type: "Ethernet",
+            has_ipv4: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn windows_virtual_adapters_are_not_wired_networks() {
+        // The log of the PC: "Wi-Fi 192.168.1.216 → Ethernet 172.26.80.1".
+        for (friendly, description) in [
+            ("vEthernet (WSL (Hyper-V firewall))", "Hyper-V Virtual Ethernet Adapter"),
+            ("vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter #2"),
+            ("VMware Network Adapter VMnet8", "VMware Virtual Ethernet Adapter for VMnet8"),
+            ("VirtualBox Host-Only Network", "VirtualBox Host-Only Ethernet Adapter"),
+            ("Ethernet 3", "Parallels Virtual Adapter"),
+            ("Npcap Loopback Adapter", "Npcap Loopback Adapter"),
+            ("Ethernet 5", "Microsoft KM-TEST Loopback Adapter"),
+            ("Bluetooth Network Connection", "Bluetooth Device (Personal Area Network)"),
+        ] {
+            assert_eq!(classify(&windows(friendly, description)), IfaceKind::Other, "{friendly} / {description}");
+        }
+    }
+
+    #[test]
+    fn a_virtual_switch_the_real_adapter_is_bridged_into_is_still_a_network() {
+        // Hyper-V's external switch moves the real address onto a vEthernet
+        // adapter: it has the router and the default route.
+        let mut external = windows("vEthernet (External)", "Hyper-V Virtual Ethernet Adapter");
+        external.is_default = true;
+        assert_eq!(classify(&external), IfaceKind::Ethernet);
+        let mut routed = windows("vEthernet (LAN)", "Hyper-V Virtual Ethernet Adapter");
+        routed.has_gateway = true;
+        assert_eq!(classify(&routed), IfaceKind::Ethernet);
+    }
+
+    #[test]
+    fn real_adapters_are_not_taken_for_virtual_ones() {
+        for (friendly, description, kind) in [
+            ("Ethernet", "Intel(R) Ethernet Connection (7) I219-V", "Ethernet"),
+            ("Ethernet 2", "Realtek USB GbE Family Controller", "Ethernet"),
+            ("Wi-Fi", "Intel(R) Wi-Fi 6 AX201 160MHz", "Wireless80211"),
+            ("Wi-Fi 2", "TP-Link Wireless USB Adapter", "Wireless80211"),
+        ] {
+            let r = RawIface {
+                name: "{GUID}",
+                description,
+                friendly,
+                netdev_type: kind,
+                has_ipv4: true,
+                ..Default::default()
+            };
+            let want = if kind == "Ethernet" { IfaceKind::Ethernet } else { IfaceKind::Wifi };
+            assert_eq!(classify(&r), want, "{friendly}");
+        }
+    }
+
+    #[test]
+    fn mac_and_linux_virtual_interfaces_are_not_wired_networks() {
+        for name in [
+            "docker0",
+            "veth1a2b3c",
+            "br-4f5e6d",
+            "virbr0",
+            "vmnet1",
+            "vboxnet0",
+            "vmenet0",
+            "vnic0",
+            "feth0",
+            "bridge100",
+            "bridge102",
+        ] {
+            let mut r = raw(name, "Ethernet");
+            r.has_ipv4 = true;
+            assert_eq!(classify(&r), IfaceKind::Other, "{name}");
+        }
+        // Apple's peer-to-peer ones, if one ever got this far
+        for name in ["awdl0", "llw0", "anpi0"] {
+            assert_eq!(classify(&raw(name, "Ethernet")), IfaceKind::Other, "{name}");
+        }
+        // The cable and the Wi-Fi are what they were
+        assert_eq!(classify(&raw("bridge0", "Bridge")), IfaceKind::Bridge, "Thunderbolt Bridge");
+        assert_eq!(classify(&raw("en0", "Wireless80211")), IfaceKind::Wifi);
+        assert_eq!(classify(&raw("en5", "Ethernet")), IfaceKind::Ethernet);
+        // …and a virtual-looking name that carries the default route is real
+        let mut routed = raw("docker0", "Ethernet");
+        routed.is_default = true;
+        assert_eq!(classify(&routed), IfaceKind::Ethernet);
     }
 
     #[test]

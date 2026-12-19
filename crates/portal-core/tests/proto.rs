@@ -40,7 +40,9 @@ fn samples() -> Vec<Msg> {
         Msg::PairCheck { mac: B32([5; 32]) },
         Msg::PairWrong { tries_left: 2 },
         Msg::PairDone,
-        Msg::PairStop,
+        Msg::PairStop { why: None },
+        Msg::PairStop { why: Some(portal_core::proto::StopWhy::Expired) },
+        Msg::PairStop { why: Some(portal_core::proto::StopWhy::Cancelled) },
         Msg::Offer(Offer {
             tid,
             items: vec![
@@ -237,4 +239,40 @@ fn an_old_picture_message_is_ignored() {
     ] {
         assert_eq!(serde_json::from_str::<Msg>(old).unwrap(), Msg::Unknown, "{old}");
     }
+}
+
+/// Mission 10 §1.5: a stop says why (the code ran out, or a person
+/// cancelled). Nothing before it knows the field, and the wire protocol
+/// number stays: both ways of reading it are checked here.
+#[test]
+fn a_stop_with_a_reason_is_still_a_stop_to_an_older_version() {
+    use portal_core::proto::StopWhy;
+    // This version's stop, as an older version's `Msg` (a unit `PairStop`) reads it.
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    #[serde(tag = "t", rename_all = "snake_case")]
+    enum Older {
+        PairStop,
+        #[serde(other)]
+        Unknown,
+    }
+    for why in [None, Some(StopWhy::Expired), Some(StopWhy::Cancelled)] {
+        let wire = serde_json::to_string(&Msg::PairStop { why }).unwrap();
+        assert_eq!(serde_json::from_str::<Older>(&wire).unwrap(), Older::PairStop, "{wire}");
+    }
+    assert_eq!(
+        serde_json::to_string(&Msg::PairStop { why: None }).unwrap(),
+        r#"{"t":"pair_stop"}"#,
+        "unchanged on the wire"
+    );
+    assert_eq!(
+        serde_json::to_string(&Msg::PairStop { why: Some(StopWhy::Expired) }).unwrap(),
+        r#"{"t":"pair_stop","why":"expired"}"#
+    );
+    // An older version's stop, and a reason from a newer one, read here.
+    assert_eq!(serde_json::from_str::<Msg>(r#"{"t":"pair_stop"}"#).unwrap(), Msg::PairStop { why: None });
+    assert_eq!(
+        serde_json::from_str::<Msg>(r#"{"t":"pair_stop","why":"too_many_tries"}"#).unwrap(),
+        Msg::PairStop { why: Some(StopWhy::Other) },
+        "a reason this version doesn't know is still a stop"
+    );
 }

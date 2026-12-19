@@ -87,8 +87,8 @@ async fn control_messages_flow_both_ways() {
     let (server_link, mut srx, client_link, mut crx) = pair_of_links(&s, &c).await;
     client_link.send(Msg::PairAsk).await.unwrap();
     assert_eq!(next_msg(&mut srx).await, Msg::PairAsk);
-    server_link.send(Msg::PairStop).await.unwrap();
-    assert_eq!(next_msg(&mut crx).await, Msg::PairStop);
+    server_link.send(Msg::PairStop { why: None }).await.unwrap();
+    assert_eq!(next_msg(&mut crx).await, Msg::PairStop { why: None });
 }
 
 #[tokio::test]

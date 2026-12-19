@@ -236,6 +236,19 @@ pub struct RenameNote {
     pub reason: String,
 }
 
+/// Why a pairing was stopped, when the other side's words depend on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopWhy {
+    /// The code ran out of time here.
+    Expired,
+    /// A person here pressed Cancel.
+    Cancelled,
+    /// A reason a newer version sent: read as a plain cancel.
+    #[serde(other)]
+    Other,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Msg {
@@ -288,8 +301,14 @@ pub enum Msg {
     /// Asker → shower: the shower's confirmation checked out too
     PairDone,
     /// Either side: this pairing is over (cancelled, timed out, too many
-    /// tries). Says nothing more.
-    PairStop,
+    /// tries). `why` says whether the code ran out or a person cancelled, so
+    /// the other side can say so in the same words (Mission 10 §1.5); it's
+    /// left out when it's neither, and older versions, which don't know it,
+    /// ignore it and read every stop as a cancel as before.
+    PairStop {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<StopWhy>,
+    },
 
     Offer(Offer),
     Accept {

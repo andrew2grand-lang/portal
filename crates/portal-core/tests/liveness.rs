@@ -84,7 +84,8 @@ async fn a_computer_that_vanishes_is_paused_on_the_other_within_3_seconds() {
     let pc = pc_through(&mut mac, &relay, pc_only_dials).await;
 
     let file = pc.dir.path().join("src/big10g.bin");
-    let len = 96 * 1024 * 1024;
+    // Each round moves about 10 MB at 2 MB/s before the cut (see the wait below).
+    let len = (rounds() + 8) * 12 * 1024 * 1024;
     write_file(&file, len, 5);
     pc.core.send(&mac.id().await, vec![file.clone()]).await.unwrap();
     mac.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
@@ -99,6 +100,9 @@ async fn a_computer_that_vanishes_is_paused_on_the_other_within_3_seconds() {
         })
         .await;
 
+        // "In steady state": a link is only judged this strictly once it's past
+        // its grace (Mission 10 §1.7), and each round's link is a new one.
+        tokio::time::sleep(portal_core::net::link::GRACE + Duration::from_millis(500)).await;
         relay.drop_out();
         let cut = Instant::now();
         // Neither process closed anything: each must notice the silence.

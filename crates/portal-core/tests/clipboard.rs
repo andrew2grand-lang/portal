@@ -648,3 +648,52 @@ async fn copies_made_here_are_in_recent_up_to_seven_and_never_a_private_one() {
     let s = mac.core.snapshot().await.unwrap();
     assert!(s.clips.iter().all(|c| !c.preview.contains("hunter2") && !c.private), "no private copy in Recent");
 }
+
+/// Mission 10 §1.6: on Windows each private copy was noted twice, half a
+/// second apart: the system reported two changes for one copy. One copy, one
+/// decision, one line.
+#[tokio::test]
+async fn a_private_copy_the_system_reports_twice_is_decided_and_noted_once() {
+    let (mut mac, mac_clip, pc, _pc_clip) = pair_up().await;
+    let idp = pc.id().await;
+    send_mine(&mut mac, &idp, true).await;
+    mac.drain_lines();
+    let marker = "ExcludeClipboardContentFromMonitorProcessing";
+    mac_clip.copy_private_from(marker, Some("keepass.exe"));
+    // The next watch tick has read it; then the second change for the same copy.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    mac_clip.copy_private_from(marker, Some("keepass.exe"));
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    let noted = |lines: &[portal_core::events::LogLine]| {
+        lines.iter().filter(|l| l.text.contains("marked this copy as private")).count()
+    };
+    let lines = mac.drain_lines();
+    assert_eq!(noted(&lines), 1, "{lines:#?}");
+
+    // A copy made a moment later by another app, or the same one a while
+    // later, is a new copy and is noted.
+    mac_clip.copy_private_from(marker, Some("bitwarden.exe"));
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    mac_clip.copy_private_from(marker, Some("keepass.exe"));
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let lines = mac.drain_lines();
+    assert_eq!(noted(&lines), 2, "{lines:#?}");
+}
+
+/// The same for what is sent: a copy the system reports twice goes once.
+#[tokio::test]
+async fn a_copy_the_system_reports_twice_is_sent_once() {
+    let (mut mac, mac_clip, pc, pc_clip) = pair_up().await;
+    let idp = pc.id().await;
+    send_mine(&mut mac, &idp, true).await;
+    mac_clip.copy(text("quarterly numbers"));
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    mac_clip.copy(text("quarterly numbers"));
+    arrives(&pc_clip, holds(&text("quarterly numbers"))).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let lines = mac.drain_lines();
+    let sent = lines.iter().filter(|l| l.tag == "clipboard" && l.text.starts_with("Clipboard synced to")).count();
+    let s = pc.core.snapshot().await.unwrap();
+    assert_eq!(received(&s), 1, "{:#?}", s.clips);
+    assert_eq!(sent, 1, "{lines:#?}");
+}

@@ -232,6 +232,11 @@ async fn cancelling_on_either_side_pairs_nobody() {
 
 #[tokio::test]
 async fn a_code_nobody_types_times_out_on_both() {
+    // Both timers run out within a moment of each other. Whichever fires
+    // first sends its stop, and the other side hears it before its own timer
+    // fires: it used to read "<name> cancelled pairing" about one time in
+    // ten on a busy runner (Windows CI), and now says "expired" either way
+    // (Mission 10 §1.5): the stop says why.
     let short = |c: &mut portal_core::Config| c.pair_timeout = Duration::from_secs(2);
     let mut mac = start("MacBook Pro", short).await;
     let mut pc = start("Desk PC", short).await;
@@ -244,8 +249,50 @@ async fn a_code_nobody_types_times_out_on_both() {
     let s = mac.wait_for_within(Duration::from_secs(10), "mac timed out", |s| failed(s).is_some()).await;
     assert!(failed(&s).unwrap().contains("Nothing was paired"));
     assert!(failed(&s).unwrap().contains("The code expired"), "{:?}", failed(&s));
-    pc.wait_for_within(Duration::from_secs(10), "pc told", |s| failed(s).is_some()).await;
+    let s = pc.wait_for_within(Duration::from_secs(10), "pc told", |s| failed(s).is_some()).await;
+    assert!(failed(&s).unwrap().contains("The code expired"), "{:?}", failed(&s));
     assert!(!trusts_anyone(&pc.core.snapshot().await.unwrap()));
+}
+
+/// Deterministic: the two timeouts are a whole second apart, so the second
+/// computer always hears the first one's stop before its own timer fires.
+#[tokio::test]
+async fn the_computer_whose_timer_is_slower_also_says_the_code_expired() {
+    let mut mac = start("MacBook Pro", |c| c.pair_timeout = Duration::from_secs(1)).await;
+    let mut pc = start("Desk PC", |c| c.pair_timeout = Duration::from_secs(5)).await;
+    asked(&mut mac, &mut pc).await;
+    // The Mac shows the code and runs out first; the PC is still typing.
+    let s = pc.wait_for_within(Duration::from_secs(4), "pc told", |s| failed(s).is_some()).await;
+    let said = failed(&s).unwrap();
+    assert!(said.contains("The code expired") && !said.contains("cancelled"), "{said}");
+    assert!(said.contains("Press Pair again"), "the asker's words: {said}");
+    let s = mac.core.snapshot().await.unwrap();
+    assert!(failed(&s).unwrap().contains("The code expired"), "{:?}", failed(&s));
+    assert!(failed(&s).unwrap().contains("press Pair on Desk PC"), "the shower's words: {:?}", failed(&s));
+    let logs = pc.drain_logs();
+    assert!(logs.iter().all(|l| !l.contains("cancelled pairing")), "{logs:?}");
+}
+
+#[tokio::test]
+async fn the_computer_showing_the_code_says_it_expired_when_the_typing_side_runs_out_first() {
+    let mut mac = start("MacBook Pro", |c| c.pair_timeout = Duration::from_secs(5)).await;
+    let mut pc = start("Desk PC", |c| c.pair_timeout = Duration::from_secs(1)).await;
+    asked(&mut mac, &mut pc).await;
+    let s = mac.wait_for_within(Duration::from_secs(4), "mac told", |s| failed(s).is_some()).await;
+    let said = failed(&s).unwrap();
+    assert!(said.contains("The code expired") && !said.contains("cancelled"), "{said}");
+    assert!(said.contains("press Pair on Desk PC"), "{said}");
+}
+
+#[tokio::test]
+async fn a_person_pressing_cancel_still_reads_as_a_cancel_on_the_other_side() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    asked(&mut mac, &mut pc).await;
+    pc.core.pairing(PairAction::Cancel).await.unwrap();
+    let s = mac.wait_for("mac told", |s| failed(s).is_some()).await;
+    let said = failed(&s).unwrap();
+    assert!(said.contains("Desk PC cancelled pairing") && !said.contains("expired"), "{said}");
 }
 
 // ---- Attacks --------------------------------------------------------------
@@ -308,7 +355,7 @@ fn is_pairing(m: &Msg) -> bool {
             | Msg::PairCheck { .. }
             | Msg::PairWrong { .. }
             | Msg::PairDone
-            | Msg::PairStop
+            | Msg::PairStop { .. }
     )
 }
 
@@ -398,9 +445,9 @@ async fn a_confirmation_echoed_back_is_refused() {
         Some(Msg::PairCheck { mac }) => {
             // Echo the asker's confirmation as the shower's
             link.send(Msg::PairCheck { mac }).await.unwrap();
-            assert_eq!(next_pairing(&mut rx).await, Some(Msg::PairStop), "refused, and said so");
+            assert_eq!(next_pairing(&mut rx).await, Some(Msg::PairStop { why: None }), "refused, and said so");
         }
-        other => assert_eq!(other, Some(Msg::PairStop), "refused at once"),
+        other => assert_eq!(other, Some(Msg::PairStop { why: None }), "refused at once"),
     }
     let s = pc.wait_for("refused", |s| failed(s).is_some()).await;
     assert!(!trusts_anyone(&s));

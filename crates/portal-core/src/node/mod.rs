@@ -1,8 +1,11 @@
 //! The node: one actor task that owns the app's state (peers, links, trust,
 //! settings) and talks to the UI through commands and events.
 
+mod attempts;
+mod cands;
 mod clip;
 mod connect;
+mod flights;
 mod netwatch;
 mod next;
 mod pair;
@@ -10,6 +13,7 @@ mod paths;
 mod reach;
 mod resume;
 mod shelf;
+mod speedline;
 mod trust;
 mod xfer;
 
@@ -87,11 +91,18 @@ pub struct Config {
     /// Fault injection for tests: re-read a resumed file's first part at
     /// most this many bytes per second.
     pub fault_hash_rate: Option<u64>,
+    /// Fault injection for tests: the receiver's check of what already
+    /// arrived (before it continues a paused transfer) takes this much
+    /// longer, like a slow disk.
+    pub fault_restore_delay: Option<Duration>,
     /// A running transfer that hears nothing for this long pauses.
     pub stall: Duration,
     /// A paired device shows as "isn't reachable" no sooner than this after
     /// connecting to it started (and only once real attempts failed).
     pub reach_grace: Duration,
+    /// How long dials to a device come every second at the start of a
+    /// connecting period (`reach`; tests shorten it).
+    pub reach_burst: Duration,
     /// The clipboard to share (tests use one in memory).
     pub clipboard: Arc<dyn crate::clip::ClipboardIo>,
     /// Fault injection for tests: start listening this long after starting
@@ -138,8 +149,10 @@ impl Config {
             fault_cut_at: None,
             fault_rate: None,
             fault_hash_rate: None,
+            fault_restore_delay: None,
             stall: crate::transfer::STALL,
             reach_grace: reach::GRACE,
+            reach_burst: reach::BURST,
             clipboard: Arc::new(crate::clip::SystemClipboard),
             fault_listen_after: None,
             fault_proto: None,
@@ -169,6 +182,8 @@ enum Cmd {
     Snapshot(oneshot::Sender<Snapshot>),
     Connect(String, oneshot::Sender<Result<PeerView, String>>),
     RetryDiscovery,
+    /// "Try now" on one paired device that isn't connected.
+    TryNow(DeviceId),
     NetworkChanged,
     Pair(DeviceId, oneshot::Sender<Result<(), String>>),
     Pairing(pair::PairAction, oneshot::Sender<Result<(), String>>),
@@ -219,6 +234,18 @@ enum Cmd {
     SaveClipImage(u64, String, oneshot::Sender<Result<String, String>>),
     DismissClipNotice,
     ContinueNext(DeviceId),
+    /// Tests: close every link now, as a network flap would.
+    FaultDropLinks,
+    /// Tests: how many links and dial attempts there have been, per device.
+    LinkStats(oneshot::Sender<LinkStats>),
+}
+
+/// For tests (`Core::link_stats`): the links open right now to each device,
+/// and every dial attempt made to each device since the node started.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkStats {
+    pub links: BTreeMap<DeviceId, usize>,
+    pub dials: BTreeMap<DeviceId, u64>,
 }
 
 /// Handle to a running node. Cheap to clone.
@@ -256,6 +283,14 @@ impl Core {
     /// "Try again": announce, probe known addresses, restart the search clock.
     pub async fn retry_discovery(&self) {
         let _ = self.tx.send(Cmd::RetryDiscovery).await;
+    }
+
+    /// "Try now" on a paired computer that isn't connected: starts connecting
+    /// to it again from the beginning (its waits between tries start over)
+    /// and dials at once, even if an earlier try is still waiting. Harmless
+    /// if it's connected, or disconnected on purpose.
+    pub async fn try_now(&self, peer: &DeviceId) {
+        let _ = self.tx.send(Cmd::TryNow(peer.clone())).await;
     }
 
     /// The app noticed the network change (e.g. the computer woke up): check
@@ -543,6 +578,18 @@ impl Core {
     pub async fn continue_next(&self, peer: &DeviceId) {
         let _ = self.tx.send(Cmd::ContinueNext(peer.clone())).await;
     }
+
+    /// For tests: closes every link at once, as a network flap would.
+    #[doc(hidden)]
+    pub async fn fault_drop_links(&self) {
+        let _ = self.tx.send(Cmd::FaultDropLinks).await;
+    }
+
+    /// For tests: links open now and dial attempts made, per device.
+    #[doc(hidden)]
+    pub async fn link_stats(&self) -> LinkStats {
+        self.call(Cmd::LinkStats).await.unwrap_or_default()
+    }
 }
 
 fn stopped() -> crate::Error {
@@ -632,7 +679,8 @@ impl From<HandshakeError> for DialFailure {
 enum Purpose {
     Manual(oneshot::Sender<Result<PeerView, String>>),
     Pair(DeviceId),
-    Reconnect(DeviceId),
+    /// A paired device's dial, and its number in `flights`.
+    Reconnect(DeviceId, u64),
 }
 
 enum Internal {
@@ -642,7 +690,8 @@ enum Internal {
     Sent(crate::proto::TransferId, Result<crate::proto::Summary, crate::transfer::Failure>),
     Received(crate::proto::TransferId, Result<crate::transfer::recv::Received, crate::transfer::Failure>),
     Restored(crate::proto::TransferId, Box<Result<resume::Restored, String>>),
-    ClipRead(clip::Reader, crate::clip::Read),
+    /// A clipboard read, and whether it repeats the copy decided on before.
+    ClipRead(clip::Reader, crate::clip::Read, bool),
     ClipWritten {
         from: String,
         from_id: DeviceId,
@@ -670,6 +719,9 @@ enum Internal {
         addr: SocketAddr,
         purpose: Purpose,
         result: Result<Link, DialFailure>,
+        /// The addresses that failed before this result (all of them but the
+        /// last, when it failed too), for the technical log.
+        tried: Vec<(SocketAddr, DialFailure)>,
     },
     Ifaces(Vec<Iface>),
 }
@@ -711,7 +763,12 @@ struct Node {
     /// Read once at start (Send feedback)
     os_version: String,
     reach: reach::Reaches,
-    dialing: HashSet<DeviceId>,
+    /// Dials under way to each paired device, by address.
+    flights: flights::Flights,
+    /// What the technical log has said about dials (rate-limited).
+    attempt_log: attempts::AttemptLog,
+    /// Dial attempts started to each paired device (tests read it).
+    dial_counts: HashMap<DeviceId, u64>,
     upgrade_tried: HashMap<DeviceId, Instant>,
     /// Every transfer on screen: any number across devices, at most one
     /// active per device. Finished ones stay until dismissed.
@@ -858,7 +915,7 @@ impl Node {
             })
         };
 
-        let cfg_grace = cfg.reach_grace;
+        let (cfg_grace, cfg_burst) = (cfg.reach_grace, cfg.reach_burst);
         let pair_asks = cfg.pair_asks;
         let mut node = Self {
             cfg,
@@ -890,8 +947,10 @@ impl Node {
             fail_cap: Default::default(),
             last_wrong: None,
             os_version: portal_sys::host::os_version(),
-            reach: reach::Reaches::new(cfg_grace),
-            dialing: HashSet::new(),
+            reach: reach::Reaches::new(cfg_grace).with_burst(cfg_burst),
+            flights: Default::default(),
+            attempt_log: Default::default(),
+            dial_counts: HashMap::new(),
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
             journal,
@@ -1437,6 +1496,7 @@ impl Node {
             }
             Cmd::ClearClips => self.cmd_clear_clips(),
             Cmd::RemoveClip(id) => self.cmd_remove_clip(id),
+            Cmd::TryNow(id) => self.cmd_try_now(&id),
             Cmd::NetworkChanged => self.on_network_change("The network changed", Some("reported by the app".into())),
             Cmd::RetryDiscovery => {
                 self.search_started = Instant::now();
@@ -1534,6 +1594,21 @@ impl Node {
                 self.dirty = true;
             }
             Cmd::ContinueNext(peer) => self.cmd_continue_next(peer),
+            Cmd::FaultDropLinks => {
+                for link in self.links.values() {
+                    link.close();
+                }
+            }
+            Cmd::LinkStats(reply) => {
+                let mut stats = LinkStats {
+                    dials: self.dial_counts.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+                    ..Default::default()
+                };
+                for link in self.links.values().filter(|l| !l.is_closed()) {
+                    *stats.links.entry(link.info().hello.id.clone()).or_default() += 1;
+                }
+                let _ = reply.send(stats);
+            }
         }
     }
 
@@ -1576,9 +1651,12 @@ impl Node {
         let known_path = peer.paths.iter().any(|p| p.addr == s.addr);
         peer.saw(s.addr, s.via, s.if_index);
         // Seen just now: a paired device we're not connected to is dialled at
-        // once, known address or not (it may have just opened again).
+        // once, known address or not (it may have just opened again). Even
+        // with a dial under way: whatever it isn't trying yet gets a dial of
+        // its own (Mission 10 §1.1); `maintain_links` leaves out the
+        // addresses being dialled.
         let wanted = self.store.peer(&s.id).is_some_and(|t| t.trusted && !t.disconnected);
-        if wanted && self.link_for(&s.id).is_none() && !self.dialing.contains(&s.id) {
+        if wanted && self.link_for(&s.id).is_none() {
             self.reach.soon(&s.id, Instant::now());
             self.maintain_links();
         }
@@ -1610,7 +1688,7 @@ impl Node {
             Internal::Sent(tid, outcome) => self.on_sent(tid, outcome),
             Internal::Received(tid, outcome) => self.on_received(tid, outcome),
             Internal::Restored(tid, restored) => self.on_restored(tid, *restored),
-            Internal::ClipRead(who, read) => self.on_clip_read(who, read),
+            Internal::ClipRead(who, read, repeat) => self.on_clip_read(who, read, repeat),
             Internal::ClipWritten { from, from_id, contents, auto, private, written } => {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
@@ -1638,12 +1716,18 @@ impl Node {
             Internal::Accepted(Err(e), from) => {
                 self.tech("refuse", format!("incoming from {from}: {e}"));
             }
-            Internal::Dialed { addr, purpose, result } => self.on_dialed(addr, purpose, result),
+            Internal::Dialed { addr, purpose, result, tried } => self.on_dialed(addr, purpose, result, tried),
             Internal::Ifaces(list) => self.on_ifaces(list),
         }
     }
 
-    fn on_dialed(&mut self, addr: SocketAddr, purpose: Purpose, result: Result<Link, DialFailure>) {
+    fn on_dialed(
+        &mut self,
+        addr: SocketAddr,
+        purpose: Purpose,
+        result: Result<Link, DialFailure>,
+        tried: Vec<(SocketAddr, DialFailure)>,
+    ) {
         // Facts for the doctor: can we reach local addresses at all?
         if is_local(&addr.ip()) {
             match &result {
@@ -1654,7 +1738,7 @@ impl Node {
                 Err(_) => {}
             }
         }
-        if let Purpose::Reconnect(_) = &purpose {
+        if let Purpose::Reconnect(..) = &purpose {
             self.facts.known_silent = result.is_err();
         }
         match (purpose, result) {
@@ -1679,13 +1763,17 @@ impl Node {
                     ));
                 }
             }
-            (Purpose::Reconnect(id), Ok(link)) => {
+            (Purpose::Reconnect(id, dial), Ok(link)) => {
                 let ok = link.info().hello.id == id && self.adopt(link, Via::Known, Some(addr)).is_ok();
-                self.reconnect_done(&id, ok);
+                self.reconnect_done(&id, dial, ok);
+                if ok {
+                    self.log_dialled(&id, addr, &tried);
+                }
             }
-            (Purpose::Reconnect(id), Err(failure)) => {
+            (Purpose::Reconnect(id, dial), Err(failure)) => {
                 tracing::debug!("reconnect to {id:?} failed: {failure:?}");
-                self.reconnect_done(&id, false);
+                self.reconnect_done(&id, dial, false);
+                self.log_failed_dial(&id, addr, &failure, &tried);
                 if self.link_for(&id).is_none() {
                     self.reach.failed(&id, reach_failure(&addr, &failure));
                     self.dirty = true;
@@ -1824,7 +1912,7 @@ impl Node {
             | Msg::PairCheck { .. }
             | Msg::PairWrong { .. }
             | Msg::PairDone
-            | Msg::PairStop => self.on_pair_msg(&link, msg),
+            | Msg::PairStop { .. } => self.on_pair_msg(&link, msg),
             Msg::Error { code: ErrorCode::RateLimited, .. } => self.on_pair_msg(&link, msg),
             Msg::Error { code: ErrorCode::Disconnected, .. } if self.link_trusted(&link) => {
                 let name = self.store.peer(&peer_id).map(|p| p.name.clone()).unwrap_or(name);
@@ -1927,6 +2015,7 @@ impl Node {
             }
         };
         let hello = self.hello.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let first = candidates.first().copied();
         let targets: Vec<_> = candidates.into_iter().map(|a| (a, local_bind_for(&self.ifaces, &a))).collect();
         let link_tx = self.link_tx.clone();
         let internal = self.internal_tx.clone();
@@ -1937,7 +2026,7 @@ impl Node {
             };
             let mut queue = targets.into_iter();
             let mut running = tokio::task::JoinSet::new();
-            let mut last = None;
+            let mut failures: Vec<(SocketAddr, DialFailure)> = Vec::new();
             loop {
                 if running.is_empty() {
                     match queue.next() {
@@ -1956,10 +2045,10 @@ impl Node {
                                     extra.close();
                                 }
                             }
-                            let _ = internal.send(Internal::Dialed { addr, purpose, result: Ok(link) }).await;
+                            let _ = internal.send(Internal::Dialed { addr, purpose, result: Ok(link), tried: failures }).await;
                             return;
                         }
-                        Some(Ok((addr, Err(e)))) => last = Some((addr, e)),
+                        Some(Ok((addr, Err(e)))) => failures.push((addr, e)),
                         Some(Err(_)) | None => {}
                     },
                     _ = tokio::time::sleep(DIAL_STAGGER), if queue.len() > 0 => {
@@ -1969,9 +2058,13 @@ impl Node {
                     }
                 }
             }
-            if let Some((addr, e)) = last {
-                let _ = internal.send(Internal::Dialed { addr, purpose, result: Err(e) }).await;
-            }
+            // Always say how it went: a dial whose tasks all died would
+            // otherwise leave the device marked as being dialled.
+            let (addr, e) = failures.pop().unwrap_or_else(|| {
+                let addr = first.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)));
+                (addr, DialFailure::NoAnswer(std::io::ErrorKind::Other))
+            });
+            let _ = internal.send(Internal::Dialed { addr, purpose, result: Err(e), tried: failures }).await;
         });
     }
 
@@ -2177,6 +2270,22 @@ pub(crate) fn lan_addresses(ifaces: &[Iface]) -> Vec<(&'static str, std::net::Ip
         out.extend(i.v4.iter().filter(|(ip, _)| !ip.is_link_local()).map(|(ip, _)| (label, *ip)));
     }
     out
+}
+
+/// Why a dial failed, in a word or two for the technical log.
+fn why_failed(f: &DialFailure) -> String {
+    use std::io::ErrorKind::*;
+    match f {
+        DialFailure::NoAnswer(ConnectionRefused) => "refused".into(),
+        DialFailure::NoAnswer(TimedOut) => "no answer".into(),
+        DialFailure::NoAnswer(HostUnreachable | NetworkUnreachable) => "no route".into(),
+        DialFailure::NoAnswer(ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof) => "reset".into(),
+        DialFailure::NoAnswer(other) => format!("{other}").to_lowercase(),
+        DialFailure::Incompatible { .. } => "other version".into(),
+        DialFailure::Refused(code) => format!("turned down ({code:?})"),
+        DialFailure::NotPortal(why) if why.contains("timed out") => "handshake timed out".into(),
+        DialFailure::NotPortal(_) => "not Ithmo".into(),
+    }
 }
 
 /// Why a dial to a paired device failed, in plain words.
