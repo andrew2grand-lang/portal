@@ -139,6 +139,8 @@ function Tips() {
       return
     }
     const timer = window.setTimeout(() => {
+      // not over an open menu or dialog (a right-click menu, the clipboard choice)
+      if (document.querySelector('[role="menu"], [role="dialog"]')) return
       const tip = nextTip(world, view, side, loadSeen())
       if (!tip) return
       notes.show({ key: `tip-${tip.id}`, kind: 'tip', title: 'Tip', text: tip.text, ms: TIP_MS })

@@ -57,10 +57,9 @@
   font-size: 8px;
 }
 
-/* Narrow: the second line goes first, then the long label (the widths are
-   where each version stops fitting next to the tabs, which are 306 px wide).
-   Narrower than the shortest still, the row wraps and the switch takes its own
-   line, right-aligned: it never overlaps the tabs. */
+/* Narrow: the second line goes first, then the long label, then the label altogether
+   (the widths are where each version stops fitting next to the tabs: 306 px wide, 270 px
+   once they tighten below 445). It never wraps and never overlaps the tabs. */
 @container places (max-width: 490px) {
   .sub {
     display: none;
@@ -72,5 +71,15 @@
   }
   .labelShort {
     display: inline;
+  }
+}
+/* The minimum window: just the switch (it keeps its name for a screen reader; the choice of
+   computers is Clipboard → Change). The tabs have tightened too, so it fits their row. */
+@container places (max-width: 410px) {
+  .who {
+    display: none;
+  }
+  .sync {
+    padding: 4px;
   }
 }

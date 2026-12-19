@@ -226,23 +226,14 @@ try {
       await click(checkbox('Open at login'))
     })
   // The owner's round: the version and updates are in General
-  await check('Get test builds (Settings → General; the check that follows is not an error)', async () => {
+  // Mission 10 §8: no "Get test builds" switch; this is a debug build of a beta, so the core
+  // checks the beta feed by itself. Updates are the first card of General.
+  await check('No Get test builds switch; this beta checks the beta feed itself', async () => {
     await openSettings('General')
-    // A fresh test build starts with it on (Mission 07 §4.2): off first, so
-    // switching it on is what's checked
-    if ((await me()).testBuilds) {
-      await click(checkbox('Get test builds'))
-      await until('the core stopped getting test builds', async () => (await me()).testBuilds === false)
-    }
-    await click(checkbox('Get test builds'))
-    await until('the core gets test builds', async () => (await me()).testBuilds === true)
-    const u = await until('an update check finished', async () => {
-      const s = await invoke('portal_update_status')
-      return s && !['idle', 'checking'].includes(s.state) && s
-    }, 30000)
-    if (u.state === 'failed') throw new Error(`the update check failed: ${u.message}`)
+    if ((await pageText()).includes('Get test builds')) throw new Error('the switch is still on screen')
+    if (!(await me()).testBuilds) throw new Error('a beta build is not getting test builds')
   })
-  await check('Check for updates (Settings → General)', async () => {
+  await check('Check for updates (Settings → General, first card)', async () => {
     await openSettings('General')
     const before = (await invoke('portal_update_status'))?.checkedMs ?? 0
     await click(button('Check for updates'))

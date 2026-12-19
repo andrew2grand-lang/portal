@@ -409,7 +409,7 @@ function measure() {
     const shown = rects.filter((r) => !popover(r))
     // Inside an open menu or dialog: it floats over the page by design
     const floats = el.closest('[role="menu"], [role="dialog"], [data-note-kind]')
-    if (shown.length || offSide) runs.push({ el, rects: shown, label: label(el), offSide, floats })
+    if (shown.length || offSide) runs.push({ el, rects: shown, label: label(el), offSide, floats, note: !!el.closest('[data-note-kind]') })
   }
   const problems = []
   // Overlaps: line boxes of different text runs
@@ -417,6 +417,8 @@ function measure() {
     for (let j = i + 1; j < runs.length; j++) {
       // A menu over the page's text is on top of it, not overlapping it
       // (the centre check above misses text it covers only in part)
+      // a bottom note floats over anything by design (it closes on the next action)
+      if (runs[i].note || runs[j].note) continue
       if (runs[i].floats !== runs[j].floats && (!runs[i].floats || !runs[j].floats)) continue
       for (const a of runs[i].rects) {
         for (const b of runs[j].rects) {

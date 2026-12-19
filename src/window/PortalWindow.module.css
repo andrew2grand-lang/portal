@@ -312,6 +312,15 @@
   width: 16px;
   height: 16px;
 }
+/* A narrow row (Mission 10 §3.1): the tabs tighten so the clipboard switch stays on their row
+   all the way down to the 420 px minimum window (it wrapped to a second row and pushed the
+   foot out of a 560 px window) */
+@container places (max-width: 445px) {
+  .seg {
+    gap: 5px;
+    padding: 0 10px;
+  }
+}
 .seg:hover {
   color: var(--switch-text-on);
 }
