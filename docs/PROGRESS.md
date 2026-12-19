@@ -1,5 +1,85 @@
 # Progress
 
+# Mission 10: smooth, steady and sleek
+
+Plan: `docs/PLAN-10.md`. Brief, mockups, the owner's screenshots and the two computers' logs: `docs/design-refs-10/`
+(git-ignored: the logs hold home addresses, user names and file names; quotes here are times and messages only).
+Started 2026-12-19 on `main`. This Mac's rules (CLAUDE.md, "This Mac: what to avoid") apply throughout: nothing
+installed or downloaded, no Playwright upgrade (the installed Chrome is used), nothing that starts automatically,
+no builds into ~/Applications, no in-app update here, no probing the system, and a question to the owner before
+any release build.
+
+## Skills (Mission 10)
+
+Every skill in this session was listed against the brief. **To use, by phase:**
+- Process: `superpowers:writing-plans` (PLAN-10), `superpowers:test-driven-development` (every bug and every piece
+  with logic: a failing test first), `superpowers:systematic-debugging` (§1.0–§1.6: cause first, file and line, matched
+  to the logs), `superpowers:verification-before-completion`, `superpowers:dispatching-parallel-agents` (the core
+  reconnect work, and §13.7's three fresh-eyes reviewers), `engineering:code-review` and `engineering:debug` (§10b),
+  `engineering:testing-strategy` (loopback and frame tests), `engineering:system-design` (the launch guard and the
+  hung-instance takeover), `security-review` (the overlay window, thumbnails of files from another computer,
+  process ending in the installer), `engineering:deploy-checklist` (beta.4, when the owner says yes).
+- UI, motion and words: `impeccable`, `frontend-design`, `apple-design` (the switch, the bottom note, the grid's
+  motion and reduced motion), `design:design-critique`, `design:design-system` (dark B tokens),
+  `design:accessibility-review` (WCAG AA on the new ground, the switch as a real switch, grid keyboard),
+  `design:ux-copy` (tips, "Not shared", speed note, Help), `web-design-guidelines`, `playwright-cli` (the frame test,
+  screenshots and the overlap check, with the browser already installed).
+- Native: no Tauri, Rust, macOS or Windows skill is installed; the shell work follows the repo's patterns and the
+  dependency sources (`tauri-runtime-wry`, `tao`, the single-instance plugin) read where they matter.
+
+**Available but not relevant:** GSAP, Lenis, react-bits, image-generation and brand-kit skills, `design-md`, the
+taste and "high-end" skills, the marketing library, finance / legal / sales / PE / IB / small-business /
+financial-advisor plugins, Vercel / Wix / Shopify / Canva / Figma / Notion / Miro / VidIQ / Higgsfield connectors,
+docs/pptx/xlsx/pdf skills, widget builders, the schedule/loop skills.
+
+## Status (Mission 10)
+
+| # | Task | State |
+|---|---|---|
+| 0 | Pack in `docs/design-refs-10/` (ignored), plan, skills | done |
+| 1 | §1.0 the Windows freeze and won't-start | in progress |
+| 2 | §1.1 the load-in glitch | cause found and reproduced (see below); fix and frame test next |
+| 3 | §1.2 reconnect, §1.5, §1.6 (core) | in progress |
+
+## Causes found (with the log lines they match)
+
+**§1.1 load-in glitch: proven, reproduced.** Mission 09 (beta.3) added an inline `<style>` to `index.html` for the dark
+first paint; beta.2's page had none. At build time Tauri puts a nonce on every `<style>` and adds it to the CSP's
+`style-src` (`tauri-2.12.2/src/manager/mod.rs`, `replace_csp_nonce`: only when there is an inline style or hash), and
+a nonce makes browsers ignore `'unsafe-inline'`. The stage's `AnimatePresence mode="popLayout"` pins the leaving screen
+by creating a `<style>` rule at run time (`framer-motion` `PopChild.mjs`, guarded by `if (style.sheet)`); with that
+blocked, nothing pins it, and the old and new screens share the card's flex row for the length of the exit (0.4 s),
+each at half width. Same picture as the owner's two frames (Shelf ↔ a paused receive, and a paused receive →
+Clipboard). Reproduced in Chrome against the mock by adding that CSP to the page: two `static` views at 256 px each, 25
+frames of it per change; without the CSP the leaving view is `absolute` at full width.
+
+**§1.0 freeze and won't-start: partly proven, partly open** (no log from the freeze exists; beta.3 does keep one on
+disk, `%LOCALAPPDATA%\com.ithmo.desktop\logs\ithmo.log`).
+- Provable deadlock: `shell.rs` `apply_appearance` holds the appearance mutex across `set_theme` and, for System, the
+  blocking getter `w.theme()` (`getter!` in `tauri-runtime-wry` waits with no timeout), while the main thread's
+  `ThemeChanged` handler (`lib.rs`, `shell::system_theme_changed`) takes the same mutex. That is Light or Dark →
+  System with the effective theme changing. The owner's System → Light does not take that path by itself, so the exact
+  native call that hung on the PC is **not proven**; the fix removes the lock-across-call and the blocking getter,
+  moves the saved value into the window builder, adds a launch guard and breadcrumbs.
+- Provable at every launch: the single-instance plugin's Windows handover is `SendMessageW(WM_COPYDATA)` with no
+  timeout, and the macOS/Linux ones only need a socket to accept, so a new launch never gets past a hung first copy.
+  That matches "won't open even after ending it in Task Manager" (a stuck copy and its WebView2 children).
+
+**§1.2 reconnect: in progress.** `reach.rs` already schedules "every second for 20 s, then 2, 4, 8, 15 s" and
+`on_sighting` dials at once, yet the PC log shows 2 min 1 s from the mDNS sighting (19:52:47) to "Connected" (19:54:48)
+with no line between, and both computers failed in both directions for the same stretch. Candidates, to be proven or
+disproven by loopback tests: a sighting dropped while a dial is in flight (`node/mod.rs`, `!self.dialing.contains`),
+stale addresses ahead of the working one (`candidates.truncate(6)`, `PATH_TTL` 90 s), and no per-attempt log. Part of
+it may be the network, not the app; the owner's test round is the only real-Wi-Fi check.
+
+## Found while digging (§10b)
+
+*(filled in as the mission goes)*
+
+## Needs the owner (Mission 10)
+
+*(filled in as the mission goes; the PC's hand-install steps and the evidence to collect first come first)*
+
 # Mission 09: first run, dark mode and the polish
 
 Plan: `docs/PLAN-09.md`. Brief and mockups: `docs/design-refs-09/` (git-ignored). Started 2026-12-17 on `main`.
