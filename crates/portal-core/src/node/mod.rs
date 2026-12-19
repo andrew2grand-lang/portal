@@ -219,6 +219,18 @@ enum Cmd {
     SaveClipImage(u64, String, oneshot::Sender<Result<String, String>>),
     DismissClipNotice,
     ContinueNext(DeviceId),
+    /// Tests: close every link now, as a network flap would.
+    FaultDropLinks,
+    /// Tests: how many links and dial attempts there have been, per device.
+    LinkStats(oneshot::Sender<LinkStats>),
+}
+
+/// For tests (`Core::link_stats`): the links open right now to each device,
+/// and every dial attempt made to each device since the node started.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkStats {
+    pub links: BTreeMap<DeviceId, usize>,
+    pub dials: BTreeMap<DeviceId, u64>,
 }
 
 /// Handle to a running node. Cheap to clone.
@@ -543,6 +555,18 @@ impl Core {
     pub async fn continue_next(&self, peer: &DeviceId) {
         let _ = self.tx.send(Cmd::ContinueNext(peer.clone())).await;
     }
+
+    /// For tests: closes every link at once, as a network flap would.
+    #[doc(hidden)]
+    pub async fn fault_drop_links(&self) {
+        let _ = self.tx.send(Cmd::FaultDropLinks).await;
+    }
+
+    /// For tests: links open now and dial attempts made, per device.
+    #[doc(hidden)]
+    pub async fn link_stats(&self) -> LinkStats {
+        self.call(Cmd::LinkStats).await.unwrap_or_default()
+    }
 }
 
 fn stopped() -> crate::Error {
@@ -712,6 +736,8 @@ struct Node {
     os_version: String,
     reach: reach::Reaches,
     dialing: HashSet<DeviceId>,
+    /// Dial attempts started to each paired device (tests read it).
+    dial_counts: HashMap<DeviceId, u64>,
     upgrade_tried: HashMap<DeviceId, Instant>,
     /// Every transfer on screen: any number across devices, at most one
     /// active per device. Finished ones stay until dismissed.
@@ -892,6 +918,7 @@ impl Node {
             os_version: portal_sys::host::os_version(),
             reach: reach::Reaches::new(cfg_grace),
             dialing: HashSet::new(),
+            dial_counts: HashMap::new(),
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
             journal,
@@ -1534,6 +1561,18 @@ impl Node {
                 self.dirty = true;
             }
             Cmd::ContinueNext(peer) => self.cmd_continue_next(peer),
+            Cmd::FaultDropLinks => {
+                for link in self.links.values() {
+                    link.close();
+                }
+            }
+            Cmd::LinkStats(reply) => {
+                let mut stats = LinkStats { dials: self.dial_counts.iter().map(|(k, v)| (k.clone(), *v)).collect(), ..Default::default() };
+                for link in self.links.values().filter(|l| !l.is_closed()) {
+                    *stats.links.entry(link.info().hello.id.clone()).or_default() += 1;
+                }
+                let _ = reply.send(stats);
+            }
         }
     }
 

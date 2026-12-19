@@ -95,6 +95,7 @@ impl Node {
             }
             candidates.truncate(6);
             self.dialing.insert(t.id.clone());
+            *self.dial_counts.entry(t.id.clone()).or_default() += 1;
             self.reach.dialing(&t.id, now, step);
             self.spawn_dial(candidates, Some(t.fingerprint), Purpose::Reconnect(t.id.clone()));
         }
@@ -131,6 +132,7 @@ impl Node {
             self.upgrade_tried.insert(id.clone(), now);
             self.tech("link", format!("faster path {addr} ({kind:?}), connecting"));
             self.dialing.insert(id.clone());
+            *self.dial_counts.entry(id.clone()).or_default() += 1;
             self.spawn_dial(vec![addr], Some(fp), Purpose::Reconnect(id));
         }
     }
