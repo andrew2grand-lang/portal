@@ -42,11 +42,15 @@ docs/pptx/xlsx/pdf skills, widget builders, the schedule/loop skills.
 | 3 | §1.2 reconnect | schedule, sighting, grace, Try now and per-attempt logging done (loopback between processes); **the 2-minute gap in the owner's log is not explained and not claimed fixed** |
 | 4 | §1.3 one status, §1.4 Windows keys, §1.5 pairing message, §1.6 adapters and double read | done (§1.4's cause is the docked keys' missing maximum width) |
 | 5 | §2 no tour, tips; §3 clipboard switch and "Not shared"; §4 speed info; §5 Shelf; §6 Help; §7 dark B; §8 test builds | done; the corner overlay is untested on real hardware |
-| 6 | §10 Ready to send grid | see the section below |
+| 6 | §10 Ready to send grid | done, merged; `READY_LAYOUT` brings the list back (DECISIONS 561–563); thumbnails untested on Windows hardware |
 | 7 | §9 Windows tray | checked from the code (same lines as the Mac); recorded in DECISIONS 556 |
 | 8 | §10b dig | done: an independent code review, a stress run, the fixes below |
 | 9 | §13.7 fresh-eyes review | see below |
 | 10 | Final CI; ask before the release build | see below |
+
+## Ready to send as a grid (§10)
+
+Built on a separate branch by a helper and merged after I checked it. `src/brand.ts` has `READY_LAYOUT = 'grid' | 'list'`; the old list is untouched and tested to stay one setting away (`readyLayout.test.ts`); tag `ready-list-0.6` is today's list. Thumbnails are made in Rust off the UI thread, three at a time, cached (DECISIONS 562). What ran, **in the browser mock and unit tests on this Mac only**: 180 grid checks (tile size in every frame, nothing moves while pictures arrive, 2 columns at 420 px from the first frame, 500 photos scroll without a task over 100 ms), 11 Rust thumbnail tests (500 generated photos in 1.27 s, 7.5 MB), the layout checks across Mac and Windows skins, light and dark. **Not run:** the real Tauri window, the Windows decoder on Windows, a production (non-dev) build's timing. Found by looking at the pictures, fixed (DECISIONS 563): the first-time Send tip covered the main key on this screen.
 
 ## Found while digging (§10b)
 
