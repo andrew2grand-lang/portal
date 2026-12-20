@@ -97,11 +97,17 @@ jobs:
   # Mission 10 §1.1: a screen is in its final layout from its first frame, on
   # every animation frame of every screen change, with and without the CSP
   # nonce Tauri adds when index.html has an inline style (that was the glitch).
+  # One job per skin: both in one job outgrew 25 minutes once the Ready to send grid's cases
+  # were added (280 runs); each skin alone is about half.
   frames-chromium:
-    name: Screen changes keep their layout (Chromium, Linux)
+    name: Screen changes keep their layout (Chromium, Linux, ${{ matrix.skin }} skin)
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        skin: [mac, win]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -110,13 +116,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: node scripts/with-dev-server.mjs scripts/frames.mjs --os=mac,win --themes=light,dark
+      - run: node scripts/with-dev-server.mjs scripts/frames.mjs --os=${{ matrix.skin }} --themes=light,dark
 
   frames-edge:
     name: Screen changes keep their layout (Edge on Windows, the WebView2 engine)
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
