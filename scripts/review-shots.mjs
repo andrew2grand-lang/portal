@@ -17,6 +17,7 @@ mkdirSync(out, { recursive: true })
 const tab = (p, name) => p.getByRole('tab', { name, exact: true }).or(p.getByRole('button', { name, exact: true })).first().click()
 const press = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
 const settle = (p, ms = 1100) => p.waitForTimeout(ms)
+const addFiles = (p) => p.getByRole('button', { name: 'Add files', exact: true }).first().click()
 
 // [file name, scenario, extra query, what to do before the picture]
 const STATES = [
@@ -33,6 +34,10 @@ const STATES = [
   ['11-help-topics-with-two-questions-open', 'online', '&devices=2', async (p) => { await press(p, 'Settings'); await settle(p, 600); await press(p, 'Help'); await settle(p, 700); await p.getByRole('button', { name: 'How do I pair my other computer?' }).click(); await p.getByRole('button', { name: 'Why is it slow?' }).click(); await settle(p, 300) }],
   ['12-welcome-on-a-new-install', 'first-run', '', async (p) => settle(p, 1500)],
   ['13-send-screen-at-the-smallest-window', 'online', '&devices=2', async (p) => { await p.setViewportSize({ width: 420, height: 560 }); await settle(p, 1200) }],
+  ['14-ready-to-send-six-items-as-a-grid', 'online', '&devices=2&pick=mixed', async (p) => { await addFiles(p); await settle(p, 1800) }],
+  ['15-ready-to-send-at-the-smallest-window', 'online', '&devices=2&pick=mixed', async (p) => { await p.setViewportSize({ width: 420, height: 560 }); await addFiles(p); await settle(p, 1800) }],
+  ['16-ready-to-send-one-photo', 'online', '&devices=2&pick=one', async (p) => { await addFiles(p); await settle(p, 1800) }],
+  ['17-ready-to-send-nobody-reachable', 'offline', '&devices=2&pick=few', async (p) => { await addFiles(p); await settle(p, 1800) }],
 ]
 
 const launcher = engine === 'webkit' ? webkit : chromium

@@ -32,6 +32,23 @@ describe('which screen is open', () => {
   })
 })
 
+describe('not over the Send key', () => {
+  // the Ready to send screen is the Send screen with files picked: its main key sits at the
+  // foot, exactly where the pop-up floats, and "you can also drop files…" is no news to
+  // someone who just picked some (the fresh-eyes review, Mission 10 §13.7)
+  it('files picked: no Send tip', () => {
+    const picked = quiet({ queue: [{ path: '/a/b.jpg', name: 'b.jpg' }] as unknown as World['queue'] })
+    expect(tipScreen(picked, 'idle')).toBeNull()
+    expect(nextTip(picked, 'idle', 'mac', [])).toBeNull()
+    // …and it is still there for the empty Send screen, so it isn't lost: the next visit shows it
+    expect(nextTip(quiet(), 'idle', 'mac', [])?.id).toBe('send')
+  })
+  it('files picked do not hide the Clipboard or Shelf tip', () => {
+    const picked = quiet({ panel: 'clipboard', queue: [{ path: '/a/b.jpg', name: 'b.jpg' }] as unknown as World['queue'] })
+    expect(tipScreen(picked, 'idle')).toBe('clipboard')
+  })
+})
+
 describe('the words (the owner’s, Mission 10 §2)', () => {
   it('Send says how to send from outside the window, on each system', () => {
     expect(tipText('send', 'mac', quiet())).toBe('You can also drop files on the Ithmo icon in the menu bar.')

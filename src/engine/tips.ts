@@ -14,9 +14,10 @@ const SCREENS: TipScreen[] = ['send', 'clipboard', 'shelf']
 export const TIP_MS = 8000
 
 /** Which screen with a tip is open, if any */
-export function tipScreen(w: Pick<World, 'panel'>, view: ViewKind): TipScreen | null {
+export function tipScreen(w: Pick<World, 'panel' | 'queue'>, view: ViewKind): TipScreen | null {
   if (w.panel === 'clipboard' || w.panel === 'shelf') return w.panel
-  return !w.panel && view === 'idle' ? 'send' : null
+  // With files picked this is "Ready to send", whose main key sits where the pop-up floats
+  return !w.panel && view === 'idle' && w.queue.length === 0 ? 'send' : null
 }
 
 /** What the tip says, in the owner's words */
