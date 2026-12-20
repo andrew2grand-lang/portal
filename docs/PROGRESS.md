@@ -46,7 +46,7 @@ docs/pptx/xlsx/pdf skills, widget builders, the schedule/loop skills.
 | 7 | §9 Windows tray | checked from the code (same lines as the Mac); recorded in DECISIONS 556 |
 | 8 | §10b dig | done: an independent code review, a stress run, the fixes below |
 | 9 | §13.7 fresh-eyes review | done: three reviewers, pictures only; what changed and what is the owner's call is in the next section (DECISIONS 564–566) |
-| 10 | Final CI; ask before the release build | see below |
+| 10 | Final CI; ask before the release build | CI green on the final code (build, check, e2e with the frozen-copy checks on real Windows, macOS and Linux, phones, ui with the frame and overlap checks on Chromium, Edge and WebKit). **No release build made: it waits for the owner's yes** |
 
 ## Ready to send as a grid (§10)
 
