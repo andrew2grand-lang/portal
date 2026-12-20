@@ -15,6 +15,13 @@
   box-shadow: var(--tray-shadow);
 }
 
+.mark {
+  display: none;
+  flex: none;
+  color: var(--text-2);
+  font-size: 16px;
+}
+
 .who {
   display: flex;
   flex-direction: column;
@@ -79,7 +86,11 @@
   .who {
     display: none;
   }
+  .mark {
+    display: block;
+  }
   .sync {
-    padding: 4px;
+    gap: 6px;
+    padding: 4px 4px 4px 8px;
   }
 }

@@ -5,7 +5,7 @@
    per-computer choice as Clipboard → Change ("maybe someone wants it with just one
    device"). A real switch with a label for a keyboard and a screen reader, and
    the second line is a button. */
-import { CaretDownIcon } from '@phosphor-icons/react'
+import { CaretDownIcon, ClipboardIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { SyncToggle } from '../components/SyncToggle/SyncToggle'
 import { usePortal } from '../engine/context'
@@ -48,7 +48,9 @@ export function ClipSyncSwitch() {
           <CaretDownIcon weight="bold" aria-hidden />
         </span>
       </button>
-      <SyncToggle checked={st.on} onChange={toggle} label="Clipboard sync" />
+      {/* The minimum window has no room for the words: the clipboard mark says what the switch is */}
+      <ClipboardIcon className={s.mark} aria-hidden />
+      <SyncToggle checked={st.on} onChange={toggle} label="Clipboard sync" title="Clipboard sync" />
       {open && <ShareCard placement="right" onClose={() => setOpen(false)} />}
     </div>
   )
