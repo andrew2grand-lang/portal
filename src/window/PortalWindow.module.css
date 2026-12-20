@@ -153,9 +153,18 @@
   box-shadow: inset 0 0 0 var(--pick-ring-width) var(--pick-on-ring), var(--pick-on-shadow);
   color: var(--text-1);
 }
+/* Asleep, off or paused: the tile dims, its words don't (they keep AA: tokens.test.ts) */
 .pick[data-off] {
-  opacity: var(--pick-off-opacity);
   cursor: default;
+}
+.pick[data-off] .pickTile {
+  opacity: var(--pick-off-opacity);
+}
+.pick[data-off] .pickName {
+  color: var(--pick-off-name);
+}
+.pick[data-off] .pickMeta {
+  color: var(--pick-off-meta);
 }
 .pick:focus-visible {
   outline: none;

@@ -79,6 +79,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install webkit
       - run: node scripts/with-dev-server.mjs scripts/overlap.mjs --engine=webkit --os=mac --themes=light
+      # the clipboard switch (Mission 10 §3.1) and a dimmed computer's words (AA), in this engine
+      - run: node scripts/with-dev-server.mjs scripts/clip-switch.mjs --engine=webkit
+      - run: node scripts/with-dev-server.mjs scripts/dim-contrast.mjs --engine=webkit
 
   overlap-win:
     name: No overlaps (Windows chrome, Edge on Windows)
@@ -93,6 +96,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/with-dev-server.mjs scripts/overlap.mjs --engine=msedge --os=win --themes=light
+      - run: node scripts/with-dev-server.mjs scripts/clip-switch.mjs --engine=msedge
+      - run: node scripts/with-dev-server.mjs scripts/dim-contrast.mjs --engine=msedge
 
   # Mission 10 §1.1: a screen is in its final layout from its first frame, on
   # every animation frame of every screen change, with and without the CSP

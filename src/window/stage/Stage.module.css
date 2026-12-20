@@ -2960,9 +2960,12 @@
   width: 18px;
   height: 18px;
 }
-.shareRow[data-off] .shareTile,
-.shareRow[data-off] .shareWho {
+/* Someone else's computer: the tile dims, the words keep AA */
+.shareRow[data-off] .shareTile {
   opacity: var(--pick-off-opacity);
+}
+.shareRow[data-off] .shareTheirs {
+  color: var(--share-off-note);
 }
 .shareWho {
   display: flex;

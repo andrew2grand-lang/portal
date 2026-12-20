@@ -75,3 +75,30 @@ describe('the Ready to send grid’s tiles, contrast (WCAG AA)', () => {
     })
   }
 })
+
+/* Owner's call (20 Dec, before beta.4): a computer that is asleep, off or paused is dimmed
+   in its tile only. Its name and its status keep AA, wherever the row sits (the card, the
+   window's ground, or the tray behind the row). */
+describe('a dimmed computer’s words, contrast (WCAG AA)', () => {
+  /** A token as a colour over a ground: plain hex, or rgb(r g b / a) laid on the ground */
+  const flat = (b: string, name: string, ground: string): string => {
+    const v = b.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1].trim() ?? ''
+    const m = v.match(/^rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*\/\s*([\d.]+)\s*\)$/)
+    if (!m) {
+      const short = v.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i)
+      return short ? '#' + short[1] + short[1] + short[2] + short[2] + short[3] + short[3] : hex(b, name)
+    }
+    const a = Number(m[4])
+    const mix = [1, 3, 5].map((i, k) => Math.round(Number(m[k + 1]) * a + parseInt(ground.slice(i, i + 2), 16) * (1 - a)))
+    return '#' + mix.map((c) => c.toString(16).padStart(2, '0')).join('')
+  }
+  for (const [theme, b] of [['light', light], ['dark', dark]] as const) {
+    const grounds = [hex(b, 'surface-card'), hex(b, 'window-first-paint')]
+    grounds.push(...grounds.map((g) => flat(b, 'tray-bg', g)))
+    for (const t of ['pick-off-name', 'pick-off-meta', 'share-off-note']) {
+      it(`${theme}: --${t} on every ground it can sit on ≥ 4.5`, () => {
+        for (const g of grounds) expect(ratio(hex(b, t), g)).toBeGreaterThanOrEqual(4.5)
+      })
+    }
+  }
+})

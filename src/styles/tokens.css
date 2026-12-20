@@ -485,7 +485,10 @@
   --pick-on-ring: var(--ink-800);
   --pick-on-shadow: 0 1px 3px rgb(20 30 60 / 0.1);
   --pick-hover-bg: rgb(255 255 255 / 0.45);
-  --pick-off-opacity: 0.55; /* not connected: can't be chosen */
+  --pick-off-opacity: 0.65; /* not connected: can't be chosen. Dims the tile only: the words below keep AA */
+  --pick-off-name: var(--text-2);
+  --pick-off-meta: var(--text-2);
+  --share-off-note: var(--text-2);
   --pick-add-width: 46px;
   --pick-add-bg: rgb(255 255 255 / 0.4);
   --pick-add-ring: inset 0 0 0 1.5px rgb(20 30 60 / 0.1);
@@ -778,6 +781,9 @@
   --pick-on-ring: #ededed;
   --pick-on-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
   --pick-hover-bg: rgb(255 255 255 / 0.04);
+  --pick-off-name: var(--text-2);
+  --pick-off-meta: var(--text-2);
+  --share-off-note: var(--text-2);
   --pick-add-bg: transparent;
   --pick-add-ring: inset 0 0 0 1px rgb(255 255 255 / 0.12);
   --badge: #8ea8ff;
