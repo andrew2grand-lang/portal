@@ -207,11 +207,12 @@ fn updates_install_automatically_unless_turned_off() {
     assert!(!Store::open(dir.path()).unwrap().settings().auto_update, "kept");
 }
 
-/// Mission 07 §6.3: a fresh install of a test build gets test builds; a
-/// stable build, or an install that already has settings, keeps its choice.
+/// Mission 07 §6.3, changed by Mission 10 §8: a test build always gets test builds (the switch
+/// is hidden while every release is a beta, so an install that had it off is turned on too);
+/// a stable build keeps its choice (`tests/test_builds.rs` has the rest).
 #[tokio::test]
-async fn a_fresh_test_build_gets_test_builds() {
-    for (version, fresh, want) in [("0.6.0-beta.1", true, true), ("0.6.0", true, false), ("0.6.0-beta.2", false, false)]
+async fn a_test_build_gets_test_builds() {
+    for (version, fresh, want) in [("0.6.0-beta.1", true, true), ("0.6.0", true, false), ("0.6.0-beta.2", false, true)]
     {
         let dir = tempfile::tempdir().unwrap();
         if !fresh {
