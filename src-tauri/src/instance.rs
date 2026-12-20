@@ -138,7 +138,15 @@ pub fn copy_running(identifier: &str) -> bool {
 /// could end one that is only busy.
 pub fn before_start(identifier: &'static str) {
     let _ = ID.set(identifier);
+    decide(identifier);
+    // Only now: while `decide` is still looking at a quiet copy, a second decision-maker would
+    // race it (CI on real systems showed a watcher start a replacement while this was still
+    // confirming, and the replacement then handed over to the stuck copy). The watcher is for
+    // a launch that goes on to be blocked inside the plugin's handover.
     watch_handover(identifier);
+}
+
+fn decide(identifier: &'static str) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
     loop {
         let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
@@ -148,7 +156,8 @@ pub fn before_start(identifier: &'static str) {
                 std::thread::sleep(std::time::Duration::from_secs(2));
                 let again = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
                 if !beat.as_ref().is_some_and(|first| still_stuck(first, again.as_ref())) {
-                    tracing::info!(target: "launch", "it answered again: not ending it");
+                    // answered again, or its file is gone (it ended, or another launch ended it)
+                    tracing::info!(target: "launch", "it {}: not ending it", if again.is_some() { "answered again" } else { "is already gone" });
                     return;
                 }
                 tracing::warn!(target: "launch", "still nothing: ending it and starting fresh");
