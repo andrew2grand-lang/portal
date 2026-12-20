@@ -515,3 +515,23 @@ async fn after_a_network_change_dials_go_out_again_though_an_old_one_is_still_wa
     assert!(after - before >= 3, "dials at about 1, 2 and 4 s: {} in 4.6 s", after - before);
     assert!(after - before <= 4, "and not a dial a moment: {} in 4.6 s", after - before);
 }
+
+/// A button that gets mashed must not start a new round of dials (up to 8 addresses, a
+/// discovery announce and a log line) for every press: presses within a second of the last
+/// one that was acted on are one (independent review, Mission 10).
+#[tokio::test]
+async fn pressing_try_now_over_and_over_starts_one_round_not_thirty() {
+    let mut mac = start("Mashing Mac", |_| {}).await;
+    let mut pc = start("Mashed PC", |_| {}).await;
+    pair(&mut mac, &mut pc).await;
+    let pc_id = pc.id().await;
+    pc.core.shutdown().await;
+    mac.wait_for_within(Duration::from_secs(20), "the PC to be lost", |s| s.peers.iter().any(|p| p.paired && !p.online)).await;
+    let _ = mac.drain_logs();
+    for _ in 0..30 {
+        mac.core.try_now(&pc_id).await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let rounds = mac.drain_logs().iter().filter(|l| l.contains("Trying") && l.contains("now")).count();
+    assert!(rounds <= 1, "{rounds} rounds for 30 presses in half a second");
+}

@@ -965,8 +965,14 @@ impl Node {
     /// Pause here: `None` is the switch turned off, with no end (kept across
     /// restarts since Mission 10 §3.1; it used to end when Ithmo restarted).
     pub(super) fn pause_clip_sync(&mut self, wait: Option<Duration>) {
+        // a timed pause over a switch that is off would end by itself and leave it off in the
+        // file only: it stays off, as it is
+        if wait.is_some() && self.store.settings().clipboard_off {
+            return;
+        }
         if wait.is_none() && let Err(e) = self.store.update_settings(|s| s.clipboard_off = true) {
-            tracing::warn!("couldn't save the clipboard switch: {e}");
+            // privacy-relevant: said, not only logged (it would be on again after a restart)
+            self.say("clipboard", "Couldn’t save the clipboard switch", Some(format!("{e}; it will be on again after a restart")), Some(Tone::Warn));
         }
         self.clip.pause = Some(match wait {
             Some(d) => Pause::Until(Instant::now() + d, now_ms() + d.as_millis() as u64),
@@ -987,7 +993,7 @@ impl Node {
 
     pub(super) fn resume_clip_sync(&mut self) {
         if self.store.settings().clipboard_off && let Err(e) = self.store.update_settings(|s| s.clipboard_off = false) {
-            tracing::warn!("couldn't save the clipboard switch: {e}");
+            self.say("clipboard", "Couldn’t save the clipboard switch", Some(e.to_string()), Some(Tone::Warn));
         }
         if self.clip.pause.take().is_some() {
             self.clip.last_seen = self.cfg.clipboard.change_count();

@@ -191,6 +191,11 @@ impl Node {
             return;
         }
         let now = Instant::now();
+        // presses within a second of the last one acted on are the same press
+        if self.try_now_at.get(id).is_some_and(|t| now.duration_since(*t) < Duration::from_secs(1)) {
+            return;
+        }
+        self.try_now_at.insert(id.clone(), now);
         self.reach.try_now(id, now);
         self.attempt_log.forget(id);
         self.restart_sweeps();

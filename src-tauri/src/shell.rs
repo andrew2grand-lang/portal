@@ -144,16 +144,32 @@ pub fn launched_in(appearance: portal_core::model::Appearance) {
     }
 }
 
+/// The appearance the person last asked for, and whether a job to apply it is already on its way
+/// to the window thread: every snapshot repeats the setting, and a window thread that is slow or
+/// stuck must not collect a pile of jobs (and a quick Dark → Light → Dark must end on Dark).
+static WANTED: std::sync::Mutex<Option<portal_core::model::Appearance>> = std::sync::Mutex::new(None);
+static PENDING: AtomicBool = AtomicBool::new(false);
+
 /// Settings → Appearance changed. Every native call is made on the window
 /// thread, in one job, so nothing waits on it from another thread; the guard
 /// marker is there while the job runs, so if it ever stops inside, the next
 /// start sets the saved appearance aside (`launch::start_appearance`).
 pub fn apply_appearance(app: &AppHandle, appearance: portal_core::model::Appearance) {
-    if APPEARANCE.current() == Some(appearance) {
+    *WANTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(appearance);
+    if APPEARANCE.current() == Some(appearance) && !PENDING.load(Ordering::SeqCst) {
+        return;
+    }
+    // a job is already on its way and reads the newest value when it runs
+    if PENDING.swap(true, Ordering::SeqCst) {
         return;
     }
     let app2 = app.clone();
     let queued = app.run_on_main_thread(move || {
+        PENDING.store(false, Ordering::SeqCst);
+        let Some(appearance) = *WANTED.lock().unwrap_or_else(|e| e.into_inner()) else { return };
+        if APPEARANCE.current() == Some(appearance) {
+            return;
+        }
         let dir = GUARD_DIR.get();
         if let Some(dir) = dir {
             crate::launch::enter(dir, "switching the appearance");
@@ -166,6 +182,7 @@ pub fn apply_appearance(app: &AppHandle, appearance: portal_core::model::Appeara
         }
     });
     if let Err(e) = queued {
+        PENDING.store(false, Ordering::SeqCst);
         tracing::warn!(target: "launch", "couldn't queue the appearance change: {e}");
     }
 }

@@ -116,7 +116,7 @@ mod imp {
 mod imp {
     use std::path::PathBuf;
 
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_TIMEOUT};
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
     };
@@ -206,7 +206,7 @@ mod imp {
         // SAFETY: the handle allows terminating and waiting.
         unsafe {
             let _ = TerminateProcess(h.0, 1);
-            WaitForSingleObject(h.0, EXIT_WAIT_MS as u32) != WAIT_TIMEOUT
+            WaitForSingleObject(h.0, EXIT_WAIT_MS as u32) == WAIT_OBJECT_0
         }
     }
 }

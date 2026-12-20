@@ -61,7 +61,7 @@ fn main_window(app: &mut tauri::App, appearance: portal_core::model::Appearance)
 
 fn start_core(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(dir) = app.path().app_log_dir() {
-        init_logging(&dir); // already started by `run`, unless that folder couldn't be worked out
+        init_logging(&dir, false); // already started by `run`, unless that folder couldn't be worked out
     }
     tracing::info!("{} {} starting", app.package_info().name, app.package_info().version);
     let data_dir = app.path().app_data_dir()?;
@@ -85,7 +85,7 @@ pub(crate) const LOG_FILE: &str = "ithmo.log";
 /// (macOS ~/Library/Logs/com.ithmo.desktop, Windows
 /// %LOCALAPPDATA%\com.ithmo.desktop\logs), so a release build on
 /// Windows, which has no console, can still be diagnosed.
-fn init_logging(dir: &std::path::Path) {
+fn init_logging(dir: &std::path::Path, rotate: bool) {
     use tracing_subscriber::fmt::writer::MakeWriterExt;
     static STARTED: std::sync::Once = std::sync::Once::new();
     let mut first = false;
@@ -95,7 +95,9 @@ fn init_logging(dir: &std::path::Path) {
     }
     let _ = std::fs::create_dir_all(dir);
     let path = dir.join(LOG_FILE);
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
+    // Only when no other copy is running: a launch that hands over to a running one must not
+    // move the file that copy is writing to (its later lines would follow the rename)
+    if rotate && std::fs::metadata(&path).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
         let _ = std::fs::rename(&path, dir.join("ithmo.old.log"));
     }
     // The updater plugin logs a 404 as an ERROR before returning it; a feed
@@ -120,7 +122,7 @@ pub fn run() {
     // answering is ended here, before the single-instance plugin would hand
     // this launch over to it (Mission 10 §1.0)
     if let Some(dir) = launch::early_log_dir(IDENTIFIER) {
-        init_logging(&dir);
+        init_logging(&dir, !instance::copy_running(IDENTIFIER));
     }
     tracing::info!(target: "launch", "process {} starting", std::process::id());
     instance::before_start(IDENTIFIER);
@@ -251,6 +253,10 @@ pub fn run() {
             main_window(app, appearance)?;
             launch::step("window: built");
             shell::launched_in(appearance);
+            // The guard covers the native steps that apply the saved appearance (the window's
+            // build); the rest of the start has its breadcrumbs, but a failure there must not set
+            // the person's appearance aside
+            launch::leave(&data_dir);
             launch::step("core: starting");
             start_core(app)?;
             launch::step("core: started");
@@ -302,7 +308,6 @@ pub fn run() {
                 launch::step("window: showing");
                 shell::show_main(app.handle());
             }
-            launch::leave(&data_dir);
             instance::running();
             launch::step("ready");
             Ok(())

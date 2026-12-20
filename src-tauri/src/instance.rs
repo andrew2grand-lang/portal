@@ -85,6 +85,13 @@ pub enum Verdict {
 /// A running copy answers every second; quieter than this is worth a second look
 const QUIET_AFTER: u64 = 3;
 
+/// Is the copy still stuck? Looked at twice, a moment apart: a stuck copy's proof of life
+/// hasn't moved; a healthy copy whose watchdog was only paused (sleep and wake, a VM pause)
+/// has answered again, and ending it mid-transfer would be a bug.
+pub fn still_stuck(first: &Beat, again: Option<&Beat>) -> bool {
+    again.is_some_and(|b| b.pid == first.pid && b.alive_at <= first.alive_at)
+}
+
 /// Decides from the heartbeat file. `running(pid)`: is there such a process;
 /// `ours(pid)`: does it run this very program (an id can be reused).
 pub fn verdict(beat: Option<&Beat>, now: u64, me: u32, running: impl Fn(u32) -> bool, ours: impl Fn(u32) -> bool) -> Verdict {
@@ -114,6 +121,16 @@ fn runs_this_program(pid: u32) -> bool {
     canon(theirs) == canon(mine)
 }
 
+/// Is another copy of Ithmo running and answering? (The heartbeat names a live process of this
+/// program that is not us and has proved itself alive lately.)
+pub fn copy_running(identifier: &str) -> bool {
+    let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
+    matches!(
+        verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, runs_this_program),
+        Verdict::Start
+    ) && beat.is_some_and(|b| b.pid != std::process::id() && portal_sys::process::is_running(b.pid) && runs_this_program(b.pid))
+}
+
 /// Before the single-instance plugin: ends a copy that has stopped answering.
 /// A running copy that has only just gone quiet (3 to 8 s) is looked at again every
 /// second for up to 12 s: handing over to it would be swallowed (macOS: the socket
@@ -127,13 +144,22 @@ pub fn before_start(identifier: &'static str) {
         let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
         match verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, runs_this_program) {
             Verdict::TakeOver { pid, silent } => {
-                tracing::warn!(
-                    target: "launch",
-                    "the running Ithmo (process {pid}) has not answered for {silent} s: ending it and starting fresh"
-                );
+                tracing::warn!(target: "launch", "the running Ithmo (process {pid}) has not answered for {silent} s: checking again before ending it");
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                let again = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
+                if !beat.as_ref().is_some_and(|first| still_stuck(first, again.as_ref())) {
+                    tracing::info!(target: "launch", "it answered again: not ending it");
+                    return;
+                }
+                tracing::warn!(target: "launch", "still nothing: ending it and starting fresh");
                 let gone = portal_sys::process::terminate_tree(pid);
                 tracing::info!(target: "launch", "ended process {pid}: {}", if gone { "gone" } else { "still there" });
-                let _ = std::fs::remove_file(file(identifier));
+                // Only a copy that is really gone clears the file; one we couldn't end (another
+                // user's, elevated) stays judged by it
+                if gone {
+                    let _ = std::fs::remove_file(file(identifier));
+                    end_orphan_webviews();
+                }
                 return;
             }
             Verdict::Hesitate { silent } if std::time::Instant::now() < deadline => {
@@ -141,6 +167,15 @@ pub fn before_start(identifier: &'static str) {
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
             _ => {
+                // The last run left a heartbeat but its process is gone: it was ended, or crashed.
+                // Whatever WebView2 helpers it left behind are cleared before a window is built.
+                if let Some(b) = &beat
+                    && b.pid != std::process::id()
+                    && !portal_sys::process::is_running(b.pid)
+                {
+                    tracing::info!(target: "launch", "the last run didn't end cleanly (process {} is gone)", b.pid);
+                    end_orphan_webviews();
+                }
                 tracing::info!(target: "launch", "single instance: nothing to end");
                 return;
             }
@@ -177,15 +212,21 @@ pub fn watch_handover(identifier: &'static str) {
             let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
             let me = std::process::id();
             if let Verdict::TakeOver { pid, silent } = verdict(beat.as_ref(), now_secs(), me, portal_sys::process::is_running, runs_this_program) {
-                tracing::warn!(target: "launch", "this launch was waiting on process {pid}, silent for {silent} s: ending it");
-                let gone = portal_sys::process::terminate_tree(pid);
-                let _ = std::fs::remove_file(file(identifier));
-                if gone && std::env::var_os(RELAUNCHED).is_none() && let Ok(exe) = std::env::current_exe() {
+                tracing::warn!(target: "launch", "this launch was waiting on process {pid}, silent for {silent} s");
+                // The replacement is started FIRST and ends the stuck copy itself (its own check, above):
+                // the plugin exits this process the moment the stuck copy dies, which could cut a
+                // restart that came after the kill short, and this launch (a "Send with Ithmo"
+                // path, say) would vanish.
+                if std::env::var_os(RELAUNCHED).is_none() && let Ok(exe) = std::env::current_exe() {
                     tracing::info!(target: "launch", "starting again");
                     let started = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env(RELAUNCHED, "1").spawn();
                     if started.is_ok() {
                         std::process::exit(0);
                     }
+                }
+                // already a restart, or it couldn't start: end the copy here
+                if portal_sys::process::terminate_tree(pid) {
+                    let _ = std::fs::remove_file(file(identifier));
                 }
                 return;
             }
@@ -212,11 +253,52 @@ pub fn running() {
 pub fn beat(identifier: &str) {
     let phase = if PHASE.load(std::sync::atomic::Ordering::SeqCst) { Phase::Running } else { Phase::Starting };
     let beat = Beat { pid: std::process::id(), alive_at: crate::launch::alive_at(), phase };
-    let _ = std::fs::write(file(identifier), beat.render());
+    let path = file(identifier);
+    // written whole or not at all: a reader never sees an empty file (it would read as "no copy")
+    let tmp = path.with_extension("alive.tmp");
+    if std::fs::write(&tmp, beat.render()).and_then(|()| std::fs::rename(&tmp, &path)).is_err() {
+        let _ = std::fs::write(&path, beat.render());
+    }
+}
+
+/// A launch after a crash or an End task (the heartbeat names a process that's gone): the
+/// WebView2 helpers the dead copy left behind can keep holding Ithmo's data folder, and a
+/// new window that attaches to a hung one hangs too ("won't open, even after ending it in
+/// Task Manager", Mission 10 §1.0; plausible, not proven). Only helpers whose command line holds
+/// THIS user's Ithmo data folder, nothing else: other apps (Teams, Widgets) use WebView2 too.
+pub fn end_orphan_webviews() {
+    // Windows only; compiled everywhere so a mistake here shows on any machine
+    if !cfg!(windows) {
+        return;
+    }
+    let script = "$p = Join-Path $env:LOCALAPPDATA 'com.ithmo.desktop'; \
+        Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | \
+        Where-Object { $_.CommandLine -like \"*$p*\" } | \
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    if let Ok(mut child) = cmd.spawn() {
+        // bounded: a launch never waits on this for long
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::time::Instant::now() < until {
+            if child.try_wait().ok().flatten().is_some() {
+                tracing::info!(target: "launch", "looked for WebView2 helpers left behind");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = child.kill();
+    }
 }
 
 /// A clean exit leaves no file behind (a stale one for a dead process is
-/// ignored anyway).
+/// ignored anyway, but it also tells the next launch the last run ended cleanly).
 pub fn gone(identifier: &str) {
     let _ = std::fs::remove_file(file(identifier));
 }
@@ -280,6 +362,18 @@ mod tests {
         // and only for a copy that is really there and ours
         assert_eq!(decide(Some(beat(1000, Phase::Running)), 1006, false, true), Verdict::Start);
         assert_eq!(decide(Some(beat(1000, Phase::Running)), 1006, true, false), Verdict::Start);
+    }
+
+    #[test]
+    fn a_copy_is_ended_only_if_it_is_still_stuck_a_moment_later() {
+        // a healthy copy whose watchdog was paused (sleep and wake, a VM pause) answers again
+        // within seconds: its proof of life moves on, so it is never ended
+        let first = beat(1000, Phase::Running);
+        assert!(still_stuck(&first, Some(&beat(1000, Phase::Running))), "no sign of life: still stuck");
+        assert!(!still_stuck(&first, Some(&beat(1012, Phase::Running))), "it answered: leave it");
+        assert!(!still_stuck(&first, None), "the file is gone: it ended itself");
+        let other = Beat { pid: 999, alive_at: 1000, phase: Phase::Running };
+        assert!(!still_stuck(&first, Some(&other)), "another process now: not the one we judged");
     }
 
     #[test]

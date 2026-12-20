@@ -765,6 +765,8 @@ struct Node {
     reach: reach::Reaches,
     /// Dials under way to each paired device, by address.
     flights: flights::Flights,
+    /// When "Try now" last acted per computer: a mashed button is one press (Mission 10 review)
+    try_now_at: HashMap<DeviceId, Instant>,
     /// What the technical log has said about dials (rate-limited).
     attempt_log: attempts::AttemptLog,
     /// Dial attempts started to each paired device (tests read it).
@@ -949,6 +951,7 @@ impl Node {
             os_version: portal_sys::host::os_version(),
             reach: reach::Reaches::new(cfg_grace).with_burst(cfg_burst),
             flights: Default::default(),
+            try_now_at: HashMap::new(),
             attempt_log: Default::default(),
             dial_counts: HashMap::new(),
             upgrade_tried: HashMap::new(),
