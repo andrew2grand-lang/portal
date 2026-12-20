@@ -30,7 +30,10 @@ export function clipStatus(paired: Peer[], paused: boolean, until?: number): { t
     return { tone: 'waiting', words: `Paused until ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` }
   }
   const sharing = paired.filter((p) => p.clip?.mine)
-  if (!sharing.length) return { tone: 'off', words: 'Not sharing your clipboard' }
+  // The master switch is on (it isn't paused) but no computer is chosen: say that, because the
+  // green switch beside this line says "Choose computers" and "Not sharing" read as a contradiction.
+  // As short as the old sentence: the smallest window has room for about 26 characters before "Change".
+  if (!sharing.length) return { tone: 'off', words: 'No computer chosen yet' }
   const now = sharing.filter((p) => p.status === 'connected')
   // Mission 10 §1.3: when none of them is connected, the words are the ones the
   // computer's own tile shows ("Desk PC is asleep or off"), never a word of its own

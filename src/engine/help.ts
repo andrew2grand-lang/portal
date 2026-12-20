@@ -99,7 +99,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
         },
         {
           q: 'Why is it slow?',
-          a: [`It depends on your Wi-Fi: the router, how far away it is and what else is using the network. ${APP_NAME} sends as fast as your network allows.`, 'If it seems far too slow, report it below.'],
+          a: [`It depends on your Wi-Fi: the router, how far away it is and what else is using the network. ${APP_NAME} sends as fast as your network allows.`, 'If it seems far too slow, see “How do I report it?” under Report a problem.'],
         },
         { q: 'The Wi-Fi dropped during a send.', a: ['It continues by itself when both computers can see each other again. Nothing is sent twice.'] },
       ],

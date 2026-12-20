@@ -169,7 +169,7 @@ export function Pane({ children, onClose, align = 'start', closeKey = true }: Pa
         {more && <SendMore />}
       </div>
       {docked.length > 0 && (
-        <div ref={foot} className={s.paneFooter}>
+        <div ref={foot} className={s.paneFooter} data-main-keys="">
           {docked}
         </div>
       )}

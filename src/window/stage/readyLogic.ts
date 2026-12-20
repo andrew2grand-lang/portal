@@ -137,3 +137,13 @@ export function tileLook(name: string, kind: 'file' | 'folder' | null): TileLook
   const label = office ? OFFICE_LABEL[office] : ext && ext.length <= 4 ? ext.toUpperCase() : null
   return { shows: isImageName(lower) ? 'image' : 'page', label }
 }
+
+/** A name in two parts so a long one can end in "…" and still show what kind of file it is: the
+    ending is the last dot and what follows, if that is short and has no spaces (so a sentence
+    with a full stop in it, a version number or a dotfile is one whole name). */
+export function splitExtension(name: string): { base: string; ext: string } {
+  const dot = name.lastIndexOf('.')
+  const after = name.slice(dot + 1)
+  if (dot <= 0 || after.length === 0 || after.length > 8 || /\s/.test(after)) return { base: name, ext: '' }
+  return { base: name.slice(0, dot), ext: name.slice(dot) }
+}

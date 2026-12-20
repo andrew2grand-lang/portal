@@ -18,7 +18,7 @@ import { Key } from '../components/Key/Key'
 import { ModeSwitch } from '../components/ModeSwitch/ModeSwitch'
 import { usePortal } from '../engine/context'
 import { privateNote } from '../engine/clipboard'
-import { TIP_MS, loadSeen, markSeen, nextTip, tipScreen } from '../engine/tips'
+import { TIP_MS, keysUnderNote, loadSeen, markSeen, nextTip, tipScreen } from '../engine/tips'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
 import { arrivalFor, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
@@ -141,6 +141,9 @@ function Tips() {
     const timer = window.setTimeout(() => {
       // not over an open menu or dialog (a right-click menu, the clipboard choice)
       if (document.querySelector('[role="menu"], [role="dialog"]')) return
+      // …and never over the main keys (the smallest window has them where the pop-up floats)
+      const keys = [...document.querySelectorAll('[data-main-keys]')].map((el) => el.getBoundingClientRect())
+      if (keysUnderNote(keys, window.innerHeight)) return
       const tip = nextTip(world, view, side, loadSeen())
       if (!tip) return
       notes.show({ key: `tip-${tip.id}`, kind: 'tip', title: 'Tip', text: tip.text, ms: TIP_MS })

@@ -11,8 +11,29 @@ import {
   readySub,
   rowCut,
   sendWords,
+  splitExtension,
   tileLook,
 } from './readyLogic'
+
+describe('splitExtension: a long name keeps its ending', () => {
+  // "black-noisy-backgro…" told nobody what kind of file it was (the fresh-eyes review)
+  it('splits at the last dot, the dot going with the ending', () => {
+    expect(splitExtension('black-noisy-background.jpg')).toEqual({ base: 'black-noisy-background', ext: '.jpg' })
+    expect(splitExtension('archive.tar.gz')).toEqual({ base: 'archive.tar', ext: '.gz' })
+  })
+  it('leaves names with no real extension whole', () => {
+    expect(splitExtension('Makefile')).toEqual({ base: 'Makefile', ext: '' })
+    expect(splitExtension('.gitignore')).toEqual({ base: '.gitignore', ext: '' })
+    expect(splitExtension('Notes.')).toEqual({ base: 'Notes.', ext: '' })
+    expect(splitExtension('')).toEqual({ base: '', ext: '' })
+  })
+  it('does not treat a long run after a dot as an extension (a sentence in a name)', () => {
+    expect(splitExtension('Meeting. Notes from Monday')).toEqual({ base: 'Meeting. Notes from Monday', ext: '' })
+  })
+  it('a folder with a dot in it is just a name, the caller passes folders whole', () => {
+    expect(splitExtension('v2.1 release').ext).toBe('')
+  })
+})
 
 describe('columnsFor: how many tiles fit across', () => {
   // The card's inside: the window less the stage margin, the shell and the card's padding

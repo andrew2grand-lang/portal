@@ -157,7 +157,12 @@ for (const os of oses) {
             }
             if (name !== 'launch') await page.evaluate(`(${RECORDER.toString()})()`)
             await steps(page)
-            await page.waitForTimeout(name === 'launch' ? 1500 : 200)
+            // The recorder counts frames from the moment the card exists. At launch a slow computer
+            // (Edge on a CI runner, the dev server) can mount it well after the page's load event:
+            // wait for it, then record a fixed stretch, so what is judged is the first paint and
+            // not the runner's speed ("only 1 frames recorded" on Windows CI, 2026-12-20).
+            if (name === 'launch') await page.waitForSelector('[data-stage-card]', { timeout: 20000 })
+            await page.waitForTimeout(name === 'launch' ? 1200 : 200)
             await page.evaluate(() => { window.__stop = true })
             const frames = await page.evaluate(() => window.__frames.length)
             const violations = await page.evaluate(() => window.__violations)

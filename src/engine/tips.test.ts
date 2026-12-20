@@ -2,7 +2,7 @@
    while something else is going on, at most one per visit, each shown once
    (stored per computer), and "Show tips again" starts them over. */
 import { beforeEach, describe, expect, it } from 'vitest'
-import { loadSeen, markSeen, nextTip, resetTips, setTipStore, tipScreen, tipText } from './tips'
+import { keysUnderNote, loadSeen, markSeen, nextTip, resetTips, setTipStore, tipScreen, tipText } from './tips'
 import type { Peer, World } from './types'
 
 const peer = (name: string, status: Peer['status'] = 'connected'): Peer =>
@@ -46,6 +46,21 @@ describe('not over the Send key', () => {
   it('files picked do not hide the Clipboard or Shelf tip', () => {
     const picked = quiet({ panel: 'clipboard', queue: [{ path: '/a/b.jpg', name: 'b.jpg' }] as unknown as World['queue'] })
     expect(tipScreen(picked, 'idle')).toBe('clipboard')
+  })
+})
+
+describe('not over the main keys', () => {
+  // the pop-up floats 52 px above the window's foot and is at most about 100 px tall; in the
+  // smallest window (420 × 560) the Add files key sits right there (the fresh-eyes review)
+  it('a key row inside that band stops the tip; one above or in the foot does not', () => {
+    expect(keysUnderNote([{ top: 418, bottom: 458 }], 560)).toBe(true)
+    expect(keysUnderNote([{ top: 495, bottom: 540 }], 560)).toBe(true) // just reaching into it
+    expect(keysUnderNote([{ top: 300, bottom: 340 }], 560)).toBe(false)
+    expect(keysUnderNote([{ top: 515, bottom: 555 }], 560)).toBe(false) // below the pop-up
+    expect(keysUnderNote([], 560)).toBe(false)
+  })
+  it('the normal window has room: the keys are above the band', () => {
+    expect(keysUnderNote([{ top: 505, bottom: 560 }], 780)).toBe(false)
   })
 })
 

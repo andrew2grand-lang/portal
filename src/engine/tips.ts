@@ -20,6 +20,19 @@ export function tipScreen(w: Pick<World, 'panel' | 'queue'>, view: ViewKind): Ti
   return !w.panel && view === 'idle' && w.queue.length === 0 ? 'send' : null
 }
 
+/** Where the pop-up floats: this far above the window's foot (`BottomNote.module.css` says 52 px)
+    and at most this tall (a Windows tip wraps to three lines) */
+const NOTE_ABOVE_FOOT = 52
+const NOTE_MAX_HEIGHT = 100
+
+/** Would the pop-up sit on a row of main keys? `keys` are their vertical extents in the window;
+    a tip that would cover them waits for another visit instead (Mission 10 §13.7). */
+export function keysUnderNote(keys: readonly { top: number; bottom: number }[], windowHeight: number): boolean {
+  const bottom = windowHeight - NOTE_ABOVE_FOOT
+  const top = bottom - NOTE_MAX_HEIGHT
+  return keys.some((k) => k.bottom > top && k.top < bottom)
+}
+
 /** What the tip says, in the owner's words */
 export function tipText(screen: TipScreen, side: Side, w: World): string {
   switch (screen) {

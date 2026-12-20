@@ -14,10 +14,14 @@ export const easeOut = [0.16, 1, 0.3, 1] as const
 
 /* State-to-state: surfaces rise into place. Opacity and position only:
    never an animated blur (Mission 06 §3.9) */
+/* A screen change is a cross-fade with almost no overlap: the old screen leaves in about 0.12 s,
+   the new one starts 0.05 s in. (With one curve for both, two screens' words were both half
+   there for ~100 ms: the fresh-eyes review called it ghosting, Mission 10 §13.7.) The new screen
+   is mounted, at its final size, from the first frame; only its opacity waits. */
 export const materialize = {
   initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -6 },
+  animate: { opacity: 1, y: 0, transition: { delay: 0.05, duration: 0.4, ease: easeOut } },
+  exit: { opacity: 0, y: -6, transition: { duration: 0.12, ease: 'easeIn' as const } },
 }
 export const fadeOnly = {
   initial: { opacity: 0 },

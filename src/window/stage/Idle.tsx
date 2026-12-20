@@ -107,7 +107,7 @@ export function IdleView() {
       {/* Mission 07 §4.2: what waits for a busy computer, one line each */}
       <NextList />
       <SendErrors />
-      <div className={s.idleKeys}>
+      <div className={s.idleKeys} data-main-keys="">
         {/* Everyone asleep: files can still be lined up for when one wakes (Mission 09 §4) */}
         <Key size="lg" variant="ink" lit icon={<FileIcon />} disabled={none && !asleep} onClick={() => dispatch({ type: 'pickFiles' })}>
           Add files

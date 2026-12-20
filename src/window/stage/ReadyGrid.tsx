@@ -33,6 +33,7 @@ import {
   readySub,
   rowCut,
   sendWords,
+  splitExtension,
   tileLook,
 } from './readyLogic'
 import { thumbs, useThumb } from './useThumb'
@@ -223,14 +224,18 @@ const Tile = memo(function Tile({ item, index, tabbable, animate, onFocusTile, o
       </button>
     </>
   )
+  // a folder is a name, whole: a dot in it isn't an ending
+  const nameParts = item.kind === 'folder' ? { base: item.name, ext: '' } : splitExtension(item.name)
   const inner = (
     <>
       <div className={g.tileWrap} data-thumb={wantsPicture ? item.path : undefined}>
         {body}
       </div>
-      {/* A long name ends in "…" on purpose; the full path is its title */}
-      <span className={g.name} title={item.path} data-ellipsis="">
-        {item.name}
+      {/* A long name ends in "…" on purpose, before its ending (".jpg"); the full path is its title */}
+      <span className={g.name} title={item.path}>
+        {/* the part that gives way is the one marked as ending in "…" on purpose */}
+        <span className={g.nameBase} data-ellipsis="">{nameParts.base}</span>
+        {nameParts.ext && <span className={g.nameExt}>{nameParts.ext}</span>}
       </span>
     </>
   )
@@ -357,7 +362,7 @@ export function ReadyGrid() {
         </div>
         {!asleep && notes}
       </div>
-      <div className={`${s.paneFooter} ${g.foot}`}>
+      <div className={`${s.paneFooter} ${g.foot}`} data-main-keys="">
         <Actions>
           {paired.length ? (
             <Key variant="ink" lit disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>

@@ -21,7 +21,10 @@ describe('clipboard status line', () => {
     expect(clipStatus([peer('MacBook Air', true, 'disconnected')], false)).toEqual({ tone: 'off', words: 'MacBook Air is disconnected' })
     expect(clipStatus([peer('MacBook Air', true, 'unreachable'), peer('Office PC', true, 'unreachable')], false).words).toBe('MacBook Air and Office PC are asleep or off')
     expect(clipStatus([peer('MacBook Air', true, 'unreachable'), peer('Office PC', true, 'connecting')], false).words).toBe('Connecting to Office PC…')
-    expect(clipStatus([peer('MacBook Air', false)], false)).toEqual({ tone: 'off', words: 'Not sharing your clipboard' })
+    // the switch is on and nothing is chosen: it says that (the switch beside it reads "Choose
+    // computers"), not "not sharing", which the green switch contradicted (fresh-eyes review).
+    // Short on purpose: a longer sentence runs into "Change" in the smallest window.
+    expect(clipStatus([peer('MacBook Air', false)], false)).toEqual({ tone: 'off', words: 'No computer chosen yet' })
   })
   it('a pause says until when', () => {
     // the pause with no end is the switch turned off (Mission 10 §3.1)
@@ -92,5 +95,6 @@ describe('the overlay words (the window is closed)', () => {
     const { overlayWords } = await import('../window/Overlay')
     expect(overlayWords('Tor Browser', 'mac')).toEqual({ title: 'Not shared', line: 'From Tor Browser: kept on this Mac' })
     expect(overlayWords(null, 'win')).toEqual({ title: 'Not shared', line: 'Private copy: kept on this PC' })
-  })
+    // the first import loads the whole window's modules: a busy computer needs more than the default 5 s
+  }, 30_000)
 })
