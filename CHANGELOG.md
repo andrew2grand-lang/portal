@@ -2,6 +2,14 @@
 
 Each version's notes appear in the app's update notice ("What's new: …") and on its release page, so keep them short and in plain words. Ithmo was called SeamDrop up to 0.5 (and Portal before that); the older notes below keep the name they had.
 
+## 0.6.0-beta.4
+- Screens change cleanly again: no more squashed or doubled screens when you switch tabs or a send finishes.
+- One cause of the window locking up when you change Appearance is fixed, and if Ithmo is stuck when you open it, the new copy ends the stuck one and starts.
+- A paused transfer picks up again within seconds of the Wi-Fi coming back, and has a "Try now" link.
+- A Clipboard sync switch on every tab: share with one computer, some or all. A "Not shared" note tells you when a private copy stayed put.
+- Files you're about to send show as a grid of previews. Tips replace the tour, Help is seven short topics, and the speed has an ⓘ.
+- The Shelf's × asks once before removing, and the keys on Windows are the size they are on the Mac.
+
 ## 0.6.0-beta.3
 - A welcome and a short tour the first time you open Ithmo, and dark mode (Settings → Appearance).
 - Pairing asks whether the other computer is yours: someone else's never gets your Shelf, and gets your clipboard only when you send it.
