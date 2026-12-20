@@ -1,6 +1,6 @@
 # Ithmo 0.6.0-beta.4: the test round (Mission 10 §12)
 
-About 40 minutes, on **the PC and the MacBook Air**. The school Mac is only for looking at the app: it runs Ithmo from the build folder (`target/release/bundle/macos/Ithmo.app`) and never updates in the app. Each step says what to do, what you should see, and what to send back. If something looks wrong, a screenshot helps; the technical log (the last step) helps most. Every step marked **(new)** is something this beta changed; if a step can't be done, say why and carry on.
+About 40 minutes, on **the PC and the MacBook Air**. This Mac is only for looking at the app: it runs Ithmo from the build folder (`target/release/bundle/macos/Ithmo.app`) and never updates in the app. Each step says what to do, what you should see, and what to send back. If something looks wrong, a screenshot helps; the technical log (the last step) helps most. Every step marked **(new)** is something this beta changed; if a step can't be done, say why and carry on.
 
 1. **The PC first: put beta.4 on it by hand, with no restart (10 min).** The PC can't open Ithmo to update itself, so install over it.
    - *Before you install, save the evidence of the freeze.* Open `%LOCALAPPDATA%\com.ithmo.desktop\logs` (paste it in File Explorer's address bar) and copy `ithmo.log` somewhere safe. Open **Event Viewer → Windows Logs → Application** and look for entries from **Ithmo.exe** with the source **Application Hang** or **Application Error** around the time of the freeze; copy each one's text. Send these back.

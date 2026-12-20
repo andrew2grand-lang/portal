@@ -26,7 +26,7 @@ already installed (Chrome channel, no downloads), the repo's own scripts.
   Playwright upgrade, nothing that starts automatically ("Open at login" off), no builds into ~/Applications, no
   in-app update here, no sudo/xattr/keychain, don't look around the system, **ask before any release build**
   (0.6.0-beta.4), stop at the first reaction from the security software. A new dependency that runs an install script
-  or compiles native code: ask first. Never mention the school; the pack and its logs stay out of git (quote times
+  or compiles native code: ask first. Say "this Mac", never where it is; the pack and its logs stay out of git (quote times
   and messages only, no addresses, names or file names).
 - Keep working: device kinds, the welcome and Change sheet, light/dark following the system, Waiting for your
   computers, the 5-line Mac menu and menu-bar drops, clipboard both ways, direct sends, resume after a drop (nothing
