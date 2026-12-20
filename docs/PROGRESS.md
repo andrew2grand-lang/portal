@@ -37,48 +37,35 @@ docs/pptx/xlsx/pdf skills, widget builders, the schedule/loop skills.
 | # | Task | State |
 |---|---|---|
 | 0 | Pack in `docs/design-refs-10/` (ignored), plan, skills | done |
-| 1 | §1.0 the Windows freeze and won't-start | in progress |
-| 2 | §1.1 the load-in glitch | cause found and reproduced (see below); fix and frame test next |
-| 3 | §1.2 reconnect, §1.5, §1.6 (core) | in progress |
-
-## Causes found (with the log lines they match)
-
-**§1.1 load-in glitch: proven, reproduced.** Mission 09 (beta.3) added an inline `<style>` to `index.html` for the dark
-first paint; beta.2's page had none. At build time Tauri puts a nonce on every `<style>` and adds it to the CSP's
-`style-src` (`tauri-2.12.2/src/manager/mod.rs`, `replace_csp_nonce`: only when there is an inline style or hash), and
-a nonce makes browsers ignore `'unsafe-inline'`. The stage's `AnimatePresence mode="popLayout"` pins the leaving screen
-by creating a `<style>` rule at run time (`framer-motion` `PopChild.mjs`, guarded by `if (style.sheet)`); with that
-blocked, nothing pins it, and the old and new screens share the card's flex row for the length of the exit (0.4 s),
-each at half width. Same picture as the owner's two frames (Shelf ↔ a paused receive, and a paused receive →
-Clipboard). Reproduced in Chrome against the mock by adding that CSP to the page: two `static` views at 256 px each, 25
-frames of it per change; without the CSP the leaving view is `absolute` at full width.
-
-**§1.0 freeze and won't-start: partly proven, partly open** (no log from the freeze exists; beta.3 does keep one on
-disk, `%LOCALAPPDATA%\com.ithmo.desktop\logs\ithmo.log`).
-- Provable deadlock: `shell.rs` `apply_appearance` holds the appearance mutex across `set_theme` and, for System, the
-  blocking getter `w.theme()` (`getter!` in `tauri-runtime-wry` waits with no timeout), while the main thread's
-  `ThemeChanged` handler (`lib.rs`, `shell::system_theme_changed`) takes the same mutex. That is Light or Dark →
-  System with the effective theme changing. The owner's System → Light does not take that path by itself, so the exact
-  native call that hung on the PC is **not proven**; the fix removes the lock-across-call and the blocking getter,
-  moves the saved value into the window builder, adds a launch guard and breadcrumbs.
-- Provable at every launch: the single-instance plugin's Windows handover is `SendMessageW(WM_COPYDATA)` with no
-  timeout, and the macOS/Linux ones only need a socket to accept, so a new launch never gets past a hung first copy.
-  That matches "won't open even after ending it in Task Manager" (a stuck copy and its WebView2 children).
-
-**§1.2 reconnect: in progress.** `reach.rs` already schedules "every second for 20 s, then 2, 4, 8, 15 s" and
-`on_sighting` dials at once, yet the PC log shows 2 min 1 s from the mDNS sighting (19:52:47) to "Connected" (19:54:48)
-with no line between, and both computers failed in both directions for the same stretch. Candidates, to be proven or
-disproven by loopback tests: a sighting dropped while a dial is in flight (`node/mod.rs`, `!self.dialing.contains`),
-stale addresses ahead of the working one (`candidates.truncate(6)`, `PATH_TTL` 90 s), and no per-attempt log. Part of
-it may be the network, not the app; the owner's test round is the only real-Wi-Fi check.
+| 1 | §1.0 the Windows freeze and won't-start | fixed in code, **not reproducible on CI** (see below); a real frozen copy is ended and replaced on Windows CI (`e2e/launch.mjs`) |
+| 2 | §1.1 the load-in glitch | cause proven and reproduced; fixed; frame-by-frame test in CI |
+| 3 | §1.2 reconnect | schedule, sighting, grace, Try now and per-attempt logging done (loopback between processes); **the 2-minute gap in the owner's log is not explained and not claimed fixed** |
+| 4 | §1.3 one status, §1.4 Windows keys, §1.5 pairing message, §1.6 adapters and double read | done (§1.4's cause is the docked keys' missing maximum width) |
+| 5 | §2 no tour, tips; §3 clipboard switch and "Not shared"; §4 speed info; §5 Shelf; §6 Help; §7 dark B; §8 test builds | done; the corner overlay is untested on real hardware |
+| 6 | §10 Ready to send grid | see the section below |
+| 7 | §9 Windows tray | checked from the code (same lines as the Mac); recorded in DECISIONS 556 |
+| 8 | §10b dig | done: an independent code review, a stress run, the fixes below |
+| 9 | §13.7 fresh-eyes review | see below |
+| 10 | Final CI; ask before the release build | see below |
 
 ## Found while digging (§10b)
 
-*(filled in as the mission goes)*
+All fixed unless it says why not. (DECISIONS 557, 559.)
+- **A window getter asked from another thread**, twice (the Not shared overlay's "is the window showing" on the event forwarder; the macOS single-instance callback): the pattern that froze the PC. Both now ask on the window thread.
+- **A saved settings or peers file that can't be read** started Ithmo with defaults (fine) and was then written over by the next save; it is now kept beside as `<name>.unreadable`.
+- **The master clipboard switch had no persistence** (the pause "until Ithmo restarts" turned sync back on at the next start); a failed save of it was only logged (privacy-relevant: now said in Details).
+- **From the independent review:** a healthy copy whose watchdog was paused by sleep could be ended; the launch that waited behind a stuck copy could vanish with its "Send with Ithmo" path; a copy that couldn't be ended lost its heartbeat; a handover launch rotated the log under a running copy; the launch guard also covered unrelated start-up failures; "Try now" was mashable; the appearance job could pile up behind a stuck window thread; the overlay's second notice collided with the first; `WAIT_FAILED` read as "exited"; the installer's commands had no timeout.
+- **A plausible cause of "won't open even after End task", added late and unproven:** WebView2 helpers left behind by the ended copy, hung, and holding Ithmo's data folder, so the next window attaches to a hung browser. A launch after an unclean end now clears those helpers (Windows; this user's Ithmo data folder only), and the installer does too.
+- **Found on real CI (WebKit and Edge) in my own work:** the clipboard switch wrapped at the minimum window and pushed the foot out (fixed: tabs tighten, then the switch alone with a clipboard mark); a tip appeared under an open menu (fixed); the first-time tip floats over the window's foot by design, so the overlap check allows floating notes and the tip lets clicks through.
+- **Not fixed, recorded:** an address counts as "being tried" until its whole dial reports (a rebooted computer at the same address, sighted meanwhile, waits up to the dial's 10–24 s); a transfer waiting for a computer dials every 5 s without end (by design; a ceiling after about 10 minutes is worth considering); two reconnect timing assertions are tight on a slow Windows runner; `liveness.rs`'s "paused within 3 seconds" has flaked on Windows CI before (3.40 s once on a busy runner).
 
 ## Needs the owner (Mission 10)
 
-*(filled in as the mission goes; the PC's hand-install steps and the evidence to collect first come first)*
+1. **Say yes to the 0.6.0-beta.4 release build** (I don't build it before you do). Nothing is copied into `~/Applications`, and this Mac doesn't use the in-app update: it runs the build in the build folder.
+2. **Get the PC working again by hand, no restart.** Steps are item 1 of the test round at the top of `docs/MANUAL-TESTS.md`: save the evidence first (`%LOCALAPPDATA%\com.ithmo.desktop\logs\ithmo.log`, and Event Viewer → Windows Logs → Application, entries for Ithmo.exe: "Application Hang" or "Application Error"), end every Ithmo.exe in Task Manager's Details tab, run the beta.4 installer (it ends any stuck Ithmo and WebView2 helpers of Ithmo's own, nothing else), open Ithmo. If it still hangs, send the new `ithmo.log`: its breadcrumbs say how far the start got.
+3. **The test round** at the top of `docs/MANUAL-TESTS.md` (about 40 minutes, on the Air and the PC). The pieces I could not run on real hardware: the corner overlay, a real Wi-Fi drop, the PC's freeze, the Windows tray menu updating while open, display scaling.
+4. **Questions (our additions, he may change them):** (a) **Settings → Advanced → Show the welcome again** exists so the round can start from a fresh first run: keep it? (b) the corner overlay is style A (follows light and dark, shows the mark); B and C are described in DECISIONS 550; (c) at most one "Not shared" note per app per 10 minutes, and never for Wispr Flow or Windows' clipboard history; (d) at the 420 px minimum window the clipboard switch is the switch alone with a clipboard mark (the choice of computers is Clipboard → Change); (e) the Shelf's right-click Remove and the edit card's Remove stay single actions; (f) Help topic names; (g) after the round, clear `target/release`'s leftovers and keep only `Ithmo.app` (your note from 18 Dec; I haven't, `rm` is on the list I may not use unasked).
+5. **Decide later:** how beta testers get betas once the first stable release has no "Get test builds" switch (`docs/RELEASING.md`).
 
 # Mission 09: first run, dark mode and the polish
 
