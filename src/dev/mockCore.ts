@@ -95,6 +95,40 @@ function mockPreview(name: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 }
 
+function hashOf(text: string): number {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
+  return h >>> 0
+}
+
+/** A thumbnail as the core makes them: a picture of at most 256 px on its long side, here a
+    drawn landscape in a colour that depends on the name (portrait for IMG_2042, wide for the
+    wallpaper), so a grid of them reads as a grid of different photos */
+function mockThumbnail(name: string): string {
+  const h = hashOf(name)
+  // The two the boards use: a harbour at dusk, and the lilac one
+  if (/dusk|harbour/i.test(name) || /2041/.test(name)) {
+    const [top, bottom, land, sea] = /2041/.test(name) ? ['#a9b3f8', '#d7bff0', '#3b477f', '#222b57'] : ['#f6b48e', '#f4d2b8', '#2b3050', '#1b2033']
+    const svg =
+      `<svg xmlns='http://www.w3.org/2000/svg' width='256' height='192' viewBox='0 0 256 192'>` +
+      `<defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='${top}'/><stop offset='1' stop-color='${bottom}'/></linearGradient></defs>` +
+      `<rect width='256' height='192' fill='url(#s)'/><circle cx='168' cy='70' r='20' fill='#fdecc6'/>` +
+      `<path d='M0 138 Q64 96 128 130 T256 118 V192 H0Z' fill='${land}'/><path d='M0 160 Q80 140 160 160 T256 154 V192 H0Z' fill='${sea}'/></svg>`
+    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+  }
+  const hue = h % 360
+  const hue2 = (hue + 40 + ((h >> 8) % 60)) % 360
+  const [w, ht] = /2042/.test(name) ? [144, 192] : /wallpaper/.test(name) ? [256, 144] : [256, 192]
+  const sun = 20 + ((h >> 4) % 60)
+  const svg =
+    `<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${ht}' viewBox='0 0 ${w} ${ht}'>` +
+    `<defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='hsl(${hue} 85% 72%)'/><stop offset='1' stop-color='hsl(${hue2} 70% 80%)'/></linearGradient></defs>` +
+    `<rect width='${w}' height='${ht}' fill='url(#s)'/><circle cx='${w * (sun / 100)}' cy='${ht * 0.36}' r='${ht * 0.1}' fill='#fff7d6'/>` +
+    `<path d='M0 ${ht * 0.72} Q${w * 0.25} ${ht * 0.5} ${w * 0.5} ${ht * 0.68} T${w} ${ht * 0.62} V${ht} H0Z' fill='hsl(${hue2} 35% 26%)'/>` +
+    `<path d='M0 ${ht * 0.84} Q${w * 0.3} ${ht * 0.74} ${w * 0.6} ${ht * 0.84} T${w} ${ht * 0.8} V${ht} H0Z' fill='hsl(${hue2} 40% 16%)'/></svg>`
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+}
+
 const ITEMS = [
   { name: 'Site photos', folder: true, bytes: 611_400_000, files: 212 },
   { name: 'Floor plan.dwg', folder: false, bytes: 18_700_000, files: 1 },
@@ -1064,7 +1098,7 @@ export function installMockCore(scenario: string, os: Os) {
                   paths.map((p) => {
                     const name = p.split(/[\\/]/).pop() ?? p
                     if (name.startsWith('Shortcut')) return null
-                    const folder = !name.includes('.')
+                    const folder = !name.includes('.') && !/^(Makefile|LICENSE|README)$/.test(name)
                     return folder ? { name, folder, bytes: 611_400_000, files: 212 } : { name, folder, bytes: name.endsWith('.pdf') ? 2_400_000 : 18_700_000, files: 1 }
                   }),
                 ),
@@ -1205,6 +1239,33 @@ export function installMockCore(scenario: string, os: Os) {
           const dir = (a.options as { directory?: boolean } | undefined)?.directory
           const home = os === 'mac' ? '/Users/sam' : 'C:\\Users\\Sam'
           const sep = os === 'mac' ? '/' : '\\'
+          // Mission 10 §10, Ready to send: what the file picker hands back, by `&pick=`
+          //   few      two photos
+          //   one      one file with a long name (the owner's screenshot)
+          //   many     500 photos (no stutter, memory stays small)
+          //   names    long and odd names: a folder, no type, a shortcut, photos with no thumbnail
+          //   folders  four folders
+          const pickSet = params.get('pick')
+          if (!dir && pickSet === 'few') return [`${home}${sep}Pictures${sep}Harbour at dusk.jpg`, `${home}${sep}Pictures${sep}IMG_2042.jpg`]
+          if (!dir && pickSet === 'one')
+            return [`${home}${sep}Pictures${sep}black-noisy-background-grainy-gradient-dark-monochrome-wallpaper.png`]
+          if (!dir && pickSet === 'many')
+            return Array.from({ length: 500 }, (_, i) => `${home}${sep}Pictures${sep}Holiday${sep}IMG_${String(i + 1).padStart(4, '0')}.jpg`)
+          if (!dir && pickSet === 'names')
+            return [
+              `${home}${sep}Pictures${sep}A very long photo name that goes on and on 2027.jpg`,
+              `${home}${sep}Pictures${sep}IMG_2041.HEIC`,
+              `${home}${sep}Pictures${sep}DSC_0044.NEF`,
+              `${home}${sep}Pictures${sep}broken-photo.jpg`,
+              `${home}${sep}Documents${sep}Budget 2027 final FINAL v3.xlsx`,
+              `${home}${sep}Documents${sep}Makefile`,
+              `${home}${sep}Documents${sep}index.html`,
+              `${home}${sep}Documents${sep}Résumé Q3.pdf`,
+              `${home}${sep}Desktop${sep}Shortcut to Notes.lnk`,
+              `${home}${sep}Documents${sep}Site photos`,
+            ]
+          if (!dir && pickSet === 'folders')
+            return [`${home}${sep}Documents${sep}Site photos`, `${home}${sep}Documents${sep}Invoices`, `${home}${sep}Documents${sep}Plans`, `${home}${sep}Desktop${sep}Archive`]
           // `&pick=mixed`: photos and Office files (the owner's Send review)
           if (!dir && params.get('pick') === 'mixed')
             return [
@@ -1224,6 +1285,16 @@ export function installMockCore(scenario: string, os: Os) {
           const name = String(a.path ?? '').split(/[\\/]/).pop() ?? ''
           if (!/\.(jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif)$/i.test(name)) return null
           return new Promise((done) => window.setTimeout(() => done(mockPreview(name)), 400))
+        }
+        // Mission 10 §10: a thumbnail for the Ready to send grid. Late and out of order, as the
+        // real ones are (three at a time, each its own time), so the layout is tried against it.
+        // No thumbnail (null: the tile keeps its type icon): HEIC on Windows, a damaged photo.
+        case 'portal_thumbnail': {
+          const name = String(a.path ?? '').split(/[\\/]/).pop() ?? ''
+          if (!/\.(jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif)$/i.test(name)) return null
+          if (/\.(heic|heif)$/i.test(name) && os === 'win') return null
+          if (/broken/i.test(name)) return null
+          return new Promise((done) => window.setTimeout(() => done(mockThumbnail(name)), 60 + (hashOf(name) % 240)))
         }
         case 'plugin:autostart|is_enabled':
           return false

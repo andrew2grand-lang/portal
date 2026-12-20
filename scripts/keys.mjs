@@ -36,7 +36,13 @@ const WINDOWS = [
 // a lone key (Done) fills the docked row, which is 464 px in the default window and never more
 const MAX_KEY = 464
 // Screens whose keys are docked at the foot of the card
-const SCREENS = ['done-in', 'done-out', 'offer-in', 'offer-out', 'paused-here', 'failed', 'cancelled']
+const SCREENS = ['done-in', 'done-out', 'offer-in', 'offer-out', 'paused-here', 'failed', 'cancelled', 'online&pick=mixed', 'offline&pick=mixed']
+// Screens that need a step first: Ready to send (Mission 10 §10) is reached by adding files
+const READY = async (p) => {
+  await p.getByRole('button', { name: 'Add files', exact: true }).first().click()
+  await p.waitForTimeout(2600)
+}
+const STEPS = { 'online&pick=mixed': READY, 'offline&pick=mixed': READY }
 
 const launcher = engine === 'webkit' ? webkit : chromium
 const channel = engine === 'msedge' || engine === 'chrome' ? engine : undefined
@@ -61,8 +67,10 @@ for (const os of ['mac', 'win']) {
       await page.goto(`${base}?mock=${scenario}&os=${os}&devices=2`)
       await page.waitForSelector('[data-stage-card] button[data-size]', { timeout: 8000 }).catch(() => {})
       await page.waitForTimeout(1600)
+      if (STEPS[scenario]) await STEPS[scenario](page)
       boxes[label] = await measure(page)
       if (shots && scenario === 'done-in') await page.screenshot({ path: `${shots}/keys-${os}-${label.replace('%', '')}.png` })
+      if (shots && scenario === 'online&pick=mixed') await page.screenshot({ path: `${shots}/ready-${os}-${label.replace('%', '')}.png` })
       await ctx.close()
     }
     const base0 = boxes.default

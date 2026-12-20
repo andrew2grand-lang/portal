@@ -165,6 +165,7 @@ pub fn run() {
             bridge::portal_send,
             bridge::portal_describe,
             bridge::portal_preview,
+            bridge::portal_thumbnail,
             bridge::portal_accept,
             bridge::portal_decline,
             bridge::portal_cancel,

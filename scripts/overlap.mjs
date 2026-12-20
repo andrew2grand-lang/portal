@@ -139,6 +139,57 @@ const CASES = [
     await p.locator('button[class*="drop"]').first().click()
     await p.waitForTimeout(4200)
   }],
+  // Mission 10 §10: Ready to send as a grid (the default) and as today's list (&ready=list).
+  // The mock hands back what &pick= says; the tiles are counted at 1.5 s, their pictures a moment later.
+  ['ready-six', 'online&pick=mixed', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+  }],
+  ['ready-few', 'online&pick=few', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+  }],
+  ['ready-one-long-name', 'online&pick=one', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+  }],
+  ['ready-names', 'online&pick=names', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2800)
+  }],
+  ['ready-folders', 'online&pick=folders', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+  }],
+  ['ready-many', 'online&pick=many', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(3600)
+  }],
+  // Nobody reachable: one row, "+3 more", the Waiting card under it, Send greyed
+  ['ready-nobody', 'offline&pick=mixed', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+  }],
+  // Only some away: "Old Laptop is asleep or off, so it won't get these"
+  ['ready-some-away', 'online&devices=4&pick=mixed', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+  }],
+  // The + key's menu
+  ['ready-menu', 'online&pick=mixed', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+    await pick(p, 'Add more')
+    await p.waitForTimeout(300)
+  }],
+  ['ready-six-list', 'online&pick=mixed&ready=list', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+  }],
+  ['ready-nobody-list', 'offline&pick=mixed&ready=list', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+  }],
   ['update-ready', 'online&update=ready'],
   ['update-failed', 'online&update=failed'],
   // Mission 05 §3: Clipboard and Shelf are two places, each from its key
