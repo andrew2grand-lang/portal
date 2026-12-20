@@ -129,7 +129,7 @@ for (const os of oses) {
       const xs = after.map((f) => f.boxes.find((b) => b.i === 1)?.x).filter((x) => x !== undefined)
       const distinct = new Set(xs)
       check(`${tag} ${w}×${h}: the gap closes smoothly (a neighbour slides over several frames)`, distinct.size >= 4, `${distinct.size} different places on the way: ${[...distinct].slice(0, 6).join(', ')}`)
-      const names = await page.locator('[class*="cell"] [class*="name"]').allTextContents()
+      const names = await page.locator('[class*="cell"] [class*="_name_"]').allTextContents()
       check(`${tag} ${w}×${h}: the right one went`, !names.includes('IMG_2041.HEIC') && names.length === 5, names.join(', '))
       await page.evaluate(() => { window.__stop = true })
       await page.close()
