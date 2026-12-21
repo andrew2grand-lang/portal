@@ -82,6 +82,9 @@ jobs:
       # the clipboard switch (Mission 10 §3.1) and a dimmed computer's words (AA), in this engine
       - run: node scripts/with-dev-server.mjs scripts/clip-switch.mjs --engine=webkit
       - run: node scripts/with-dev-server.mjs scripts/dim-contrast.mjs --engine=webkit
+      # the switch stays on the tabs' row at every width; the tile and its rings are one rigid unit
+      - run: node scripts/with-dev-server.mjs scripts/clip-row.mjs --engine=webkit
+      - run: node scripts/with-dev-server.mjs scripts/tile-rings.mjs --engine=webkit
 
   overlap-win:
     name: No overlaps (Windows chrome, Edge on Windows)
@@ -98,6 +101,8 @@ jobs:
       - run: node scripts/with-dev-server.mjs scripts/overlap.mjs --engine=msedge --os=win --themes=light
       - run: node scripts/with-dev-server.mjs scripts/clip-switch.mjs --engine=msedge
       - run: node scripts/with-dev-server.mjs scripts/dim-contrast.mjs --engine=msedge
+      - run: node scripts/with-dev-server.mjs scripts/clip-row.mjs --engine=msedge
+      - run: node scripts/with-dev-server.mjs scripts/tile-rings.mjs --engine=msedge
 
   # Mission 10 §1.1: a screen is in its final layout from its first frame, on
   # every animation frame of every screen change, with and without the CSP

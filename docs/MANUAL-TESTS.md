@@ -1,3 +1,10 @@
+# On `main` since beta.4: two things to look at (5 min, this Mac's build)
+
+Two fixes that are not in the beta.4 installers. Look at them in the app in the build folder (`target/release/bundle/macos/Ithmo.app`); they go out in the next beta.
+
+1. **The clipboard switch stays beside the tabs (2 min).** Drag the window's right edge slowly from the narrowest to the widest on Send, then on Clipboard and Shelf. *You should see:* **Clipboard sync** always on the same row as **Send · Clipboard · Shelf**, at the right end, never under them, never touching them: its second line ("with Desk PC") shortens with "…" when the room is tight, then the label becomes "Clipboard", then just the mark and the switch. **Send back:** the window width (or a screenshot) if it ever drops down or looks cut off.
+2. **The logo stays inside its rings while the window moves (3 min).** Put every other computer to sleep (or quit Ithmo on them) so Send shows **Waiting for your computers**. Drag the window around the screen slowly and quickly, across to the edges and, if you have a second screen, onto it; also resize it taller and shorter so the card goes from three rings to one. *You should see:* the Ithmo tile always in the middle of its rings, never to one side. **Send back:** where on the screen it happened, and a screenshot. (I proved the geometry in a browser, not how this Mac paints it while a window moves: this check is yours.)
+
 # Ithmo 0.6.0-beta.4: the test round (Mission 10 §12)
 
 About 40 minutes, on **the PC and the MacBook Air**. This Mac is only for looking at the app: it runs Ithmo from the build folder (`target/release/bundle/macos/Ithmo.app`) and never updates in the app. Each step says what to do, what you should see, and what to send back. If something looks wrong, a screenshot helps; the technical log (the last step) helps most. Every step marked **(new)** is something this beta changed; if a step can't be done, say why and carry on.

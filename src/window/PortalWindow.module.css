@@ -281,7 +281,9 @@
   container: places / inline-size;
   display: flex;
   flex: none;
-  flex-wrap: wrap;
+  /* One row at every width, never wrapped: the tabs keep their size and the clipboard switch
+     beside them is what gives (its second line, then its label), so it can't drop under them */
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-3);
   padding: 12px var(--window-pad) 14px;
@@ -321,10 +323,11 @@
   width: 16px;
   height: 16px;
 }
-/* A narrow row (Mission 10 §3.1): the tabs tighten so the clipboard switch stays on their row
-   all the way down to the 420 px minimum window (it wrapped to a second row and pushed the
-   foot out of a 560 px window) */
-@container places (max-width: 445px) {
+/* A narrow row (Mission 10 §3.1): the tabs tighten (308 → 278 px) so the clipboard switch has the
+   room it needs beside them, down to the 420 px minimum window. The step sits 10 px above where the
+   switch's long label (161 px with the tabs tight) stops fitting, so a slightly different font
+   can't tip it under. scripts/clip-row.mjs walks every width to prove it. */
+@container places (max-width: 490px) {
   .seg {
     gap: 5px;
     padding: 0 10px;
@@ -372,9 +375,6 @@
 @media (max-width: 520px) {
   .pageTitle {
     font-size: var(--text-xl);
-  }
-  .seg {
-    padding: 0 12px;
   }
 }
 /* Narrow: a smaller name; the tiles get narrower so two still fit */

@@ -5,7 +5,7 @@
 import type { CSSProperties } from 'react'
 import markWhite from '../../../brand/02-mark/ithmo-mark-white.svg?raw'
 import s from './IthmoTile.module.css'
-import { ringSizes, TILE_PX } from './sizes'
+import { boxSize, ringSizes, TILE_PX, tileSize } from './sizes'
 import type { TileSize } from './sizes'
 
 
@@ -27,9 +27,9 @@ export function IthmoTile({
   label?: string
   className?: string
 }) {
-  const tile = px ?? TILE_PX[size]
+  const tile = tileSize(px ?? TILE_PX[size])
   const sizes = ringSizes(tile, rings)
-  const box = Math.max(tile, ...sizes)
+  const box = boxSize(tile, rings)
   const style = { '--tile': `${tile}px`, '--box': `${box}px` } as CSSProperties
   return (
     <span

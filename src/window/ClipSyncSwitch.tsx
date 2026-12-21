@@ -44,7 +44,7 @@ export function ClipSyncSwitch() {
           <span className={s.labelShort}>Clipboard</span>
         </span>
         <span className={s.sub}>
-          {st.sub}
+          <span className={s.subText}>{st.sub}</span>
           <CaretDownIcon weight="bold" aria-hidden />
         </span>
       </button>

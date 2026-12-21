@@ -3,15 +3,33 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { IthmoTile } from './IthmoTile'
-import { ringSizes, TILE_PX } from './sizes'
+import { boxSize, ringSizes, TILE_PX, tileSize } from './sizes'
 
 const rings = (html: string) => html.match(/data-ring="\d"/g) ?? []
 
 describe('the Ithmo tile', () => {
-  it('has the brief’s sizes: large 96 with rings 150 / 215 / 280, medium 72, small 44', () => {
+  it('has the brief’s sizes, each to the nearest even pixel: large 96 with rings 150 / 216 / 280, medium 72, small 44', () => {
     expect(TILE_PX).toEqual({ lg: 96, md: 72, sm: 44 })
-    expect(ringSizes(96, 3)).toEqual([150, 215, 280])
-    expect(ringSizes(72, 3).map(Math.round)).toEqual([113, 161, 210])
+    // the board's 215 is odd: 216 keeps every centre on a pixel boundary (see below)
+    expect(ringSizes(96, 3)).toEqual([150, 216, 280])
+    expect(ringSizes(72, 3)).toEqual([112, 162, 210])
+  })
+  it('keeps every size a whole, even number of pixels, whatever size a card asks for', () => {
+    // even sizes share one centre: an odd ring around an even tile would sit half a pixel off
+    for (const tile of [28, 40, 44, 72, 80, 96, 41, 43.5]) {
+      for (const d of ringSizes(tile, 3)) {
+        expect(Number.isInteger(d)).toBe(true)
+        expect(d % 2).toBe(0)
+      }
+      expect(tileSize(tile) % 2).toBe(0)
+    }
+    expect(tileSize(44)).toBe(44)
+    expect(tileSize(41)).toBe(42)
+  })
+  it('sizes the box to the outermost ring, so the cluster takes exactly its room', () => {
+    expect(boxSize(44, 3)).toBe(128)
+    expect(boxSize(40, 1)).toBe(62)
+    expect(boxSize(44, 0)).toBe(44)
   })
   it('draws as many rings as asked: 3, 1 or 0', () => {
     expect(rings(renderToStaticMarkup(<IthmoTile rings={3} />))).toHaveLength(3)

@@ -1,11 +1,13 @@
 /* The clipboard switch (Mission 10 §3.1). Sits at the right end of the places
-   row; its popover is anchored under it. When the row is narrow the second line
-   drops off first (the label block still opens the choice), then the label
-   shortens to "Clipboard": it never overlaps the tabs. */
+   row, on that row at every width (the row never wraps); its popover is anchored under
+   it. It takes what room the tabs leave: its second line shortens with "…" (a long
+   computer name can't push it under the tabs), then the label shortens to "Clipboard",
+   then it is just the mark and the switch. It never overlaps the tabs. */
 .sync {
   position: relative;
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   margin-left: auto;
@@ -28,6 +30,7 @@
   align-items: flex-start;
   gap: 1px;
   min-width: 0;
+  overflow: hidden;
   margin: 0;
   padding: 0;
   border: 0;
@@ -43,36 +46,42 @@
   outline: none;
 }
 .label {
+  max-width: 100%;
+  overflow: hidden;
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   line-height: 1.15;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .labelShort {
   display: none;
 }
 .sub {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 3px;
+  max-width: 100%;
   color: var(--text-2);
   font-size: 11px;
   line-height: 1.15;
   white-space: nowrap;
 }
+.subText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sub svg {
+  flex: none;
   font-size: 8px;
 }
 
-/* Narrow: the second line goes first, then the long label, then the label altogether
-   (the widths are where each version stops fitting next to the tabs: 306 px wide, 270 px
-   once they tighten below 445). It never wraps and never overlaps the tabs. */
-@container places (max-width: 490px) {
-  .sub {
-    display: none;
-  }
-}
-@container places (max-width: 445px) {
+/* Narrow: the long label gives way to "Clipboard", then to the mark alone. The steps sit
+   where each version stops fitting next to the tabs, with 10 px to spare: with the tabs
+   tight (278 px, below 490) the long label needs 451 px of row, "Clipboard" 417 px.
+   Between the steps the second line just shortens with "…". */
+@container places (max-width: 460px) {
   .labelLong {
     display: none;
   }
@@ -81,8 +90,8 @@
   }
 }
 /* The minimum window: just the switch (it keeps its name for a screen reader; the choice of
-   computers is Clipboard → Change). The tabs have tightened too, so it fits their row. */
-@container places (max-width: 410px) {
+   computers is Clipboard → Change). */
+@container places (max-width: 426px) {
   .who {
     display: none;
   }

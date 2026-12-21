@@ -1,5 +1,10 @@
 /* The Ithmo tile with rings (Mission 09 §1.1). Sizes follow --tile; the box is
-   the outermost ring (or the tile), so the rings take their room in a layout. */
+   the outermost ring (or the tile), so the rings take their room in a layout.
+
+   One rigid unit: the rings, the glow and the tile are all placed by the same grid cell (no
+   percentage offsets, which on an odd size land on half pixels), every size is a whole even
+   number of pixels (sizes.ts), and the breathing cluster is painted as one layer, so the animated
+   rings can't be rounded differently from the still tile while the window moves. */
 .root {
   position: relative;
   display: grid;
@@ -11,14 +16,16 @@
   /* The glow and the base sit behind the tile, inside this box */
   isolation: isolate;
 }
+.root > * {
+  grid-area: 1 / 1;
+}
+.root[data-pulse] {
+  will-change: transform;
+}
 
 .ring {
-  position: absolute;
-  top: 50%;
-  left: 50%;
   border: var(--ithmo-ring-width) solid var(--ithmo-ring-1);
   border-radius: 50%;
-  translate: -50% -50%;
 }
 .ring[data-ring='2'] {
   border-color: var(--ithmo-ring-2);
@@ -53,14 +60,12 @@
 
 /* The light under the tile: blue on the left, orange on the right, pre-blurred */
 .glow {
-  position: absolute;
-  top: 50%;
-  left: 50%;
   width: calc(var(--tile) * 1.5);
   height: calc(var(--tile) * 1.1);
   z-index: -2;
   background: var(--ithmo-tile-glow);
-  translate: -50% -32%;
+  /* a little below the tile's centre (the old -32% of its own height, from a centred start) */
+  translate: 0 calc(var(--tile) * 0.198);
 }
 
 .tile {
