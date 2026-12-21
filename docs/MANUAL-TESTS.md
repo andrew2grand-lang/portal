@@ -1,9 +1,11 @@
-# On `main` since beta.4: two things to look at (5 min, this Mac's build)
+# On `main` since beta.4: four things to look at (10 min)
 
-Two fixes that are not in the beta.4 installers. Look at them in the app in the build folder (`target/release/bundle/macos/Ithmo.app`); they go out in the next beta.
+Fixes that are not in the beta.4 installers. Items 1 and 2 are for the app in this Mac's build folder (`target/release/bundle/macos/Ithmo.app`, which needs rebuilding first: see PROGRESS, "Needs the owner" 7); items 3 and 4 work in any build. They go out in the next beta.
 
 1. **The clipboard switch stays beside the tabs (2 min).** Drag the window's right edge slowly from the narrowest to the widest on Send, then on Clipboard and Shelf. *You should see:* **Clipboard sync** always on the same row as **Send · Clipboard · Shelf**, at the right end, never under them, never touching them: its second line ("with Desk PC") shortens with "…" when the room is tight, then the label becomes "Clipboard", then just the mark and the switch. **Send back:** the window width (or a screenshot) if it ever drops down or looks cut off.
 2. **The logo stays inside its rings while the window moves (3 min).** Put every other computer to sleep (or quit Ithmo on them) so Send shows **Waiting for your computers**. Drag the window around the screen slowly and quickly, across to the edges and, if you have a second screen, onto it; also resize it taller and shorter so the card goes from three rings to one. *You should see:* the Ithmo tile always in the middle of its rings, never to one side. **Send back:** where on the screen it happened, and a screenshot. (I proved the geometry in a browser, not how this Mac paints it while a window moves: this check is yours.)
+3. **The × on a Recent row takes off only that row (2 min).** Send some files so **Recent** (under Add files) shows two transfers. Press **×** on the top one: *you should see* only that row go and the other stay, with no older transfer sliding up into its place. Press × on the other: **Recent** is gone. Right-click a row → **Remove** does the same. The transfers are still in **History**. **Send back:** a screenshot if more than the row you pressed goes.
+4. **Open at login (1 min).** On this Mac's own builds: **Settings → This computer → Open at login** is greyed out and says **Not available in this build**. On the installers from GitHub (the Air, the PC) it's a normal switch. **Send back:** a screenshot if this Mac's build lets you turn it on.
 
 # Ithmo 0.6.0-beta.4: the test round (Mission 10 §12)
 

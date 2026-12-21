@@ -56,14 +56,17 @@ function AgeOrRemove({ at, label, onRemove }: { at: number; label: string; onRem
 }
 
 /** Send's Recent (board 01): the newest two, and See all. × or right-click
-    takes one off the home screen only (it stays in History), and never
-    brings an older one back in its place. Nothing to show: no section. */
+    takes that one off the home screen only (the others stay, and it stays in
+    History), and never brings an older one back in its place. Nothing to
+    show: no section. */
 export function Recent() {
   const { world, dispatch } = usePortal()
   const { open, menu } = useContextMenu()
   const items = world.recent.slice(0, 2)
   if (!items.length) return null
-  const hide = (e: HistoryEntry) => dispatch({ type: 'recentRemove', at: e.at })
+  // Only this one goes; nothing older than the oldest row showing slides up into its place
+  const oldest = Math.min(...items.map((i) => i.at))
+  const hide = (e: HistoryEntry) => dispatch({ type: 'recentRemove', id: e.id, oldest })
   return (
     <section className={s.recent} aria-label="Recent">
       <div className={s.recentHead}>

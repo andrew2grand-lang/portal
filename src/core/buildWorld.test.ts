@@ -1,6 +1,6 @@
 import { listTitle, nearbyRows, sendListTitle, shownSessions, targets, viewFor } from '../engine/views'
-import { describe, expect, it } from 'vitest'
-import { appendLog, buildWorld, defaultUi, focusOf, toLogLines } from './buildWorld'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { appendLog, buildWorld, defaultUi, focusOf, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent, toLogLines } from './buildWorld'
 import type { CoreHistoryEntry, CoreLogLine, CorePairing, CorePeer, CoreSnapshot, CoreTransfer } from './bridge'
 
 const me = {
@@ -424,14 +424,84 @@ describe('Send’s Recent', () => {
   })
   const withHistory = (history: CoreHistoryEntry[]) => ({ ...snap([peer({ paired: true, online: true })]), history, historyCount: history.length })
 
+  // What the home screen shows: the newest two of what's left (Idle's Recent slices 2)
+  const shown = (ui: ReturnType<typeof defaultUi>, s: CoreSnapshot) => buildWorld(s, [], ui, 1_000_000).recent.slice(0, 2)
+  const ids = (list: { id: string }[]) => list.map((e) => e.id)
+  /** One ✕ press: the row's id, and the oldest row on screen when it was pressed */
+  const takeOff = (ui: ReturnType<typeof defaultUi>, s: CoreSnapshot, id: string) => {
+    const on = shown(ui, s)
+    return { ...ui, ...takeOffRecent(ui, id, Math.min(...on.map((e) => e.at))) }
+  }
+  const three = () => withHistory([entry('new', 3000), entry('middle', 2000), entry('old', 1000)])
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('takes off the one row and leaves the others (the owner: ✕ on one cleared them all)', () => {
+    const s = three()
+    expect(ids(shown(defaultUi(), s))).toEqual(['new', 'middle'])
+    // the ✕ on the top row: the row beside it stays
+    expect(ids(shown(takeOff(defaultUi(), s, 'new'), s))).toEqual(['middle'])
+    // the ✕ on the second row: the top one stays
+    expect(ids(shown(takeOff(defaultUi(), s, 'middle'), s))).toEqual(['new'])
+  })
+
   it('never brings back an older one in place of one taken off', () => {
-    const s = withHistory([entry('new', 3000), entry('middle', 2000), entry('old', 1000)])
-    expect(world(s).recent.map((e) => e.id)).toEqual(['new', 'middle', 'old'])
-    // "middle" taken off the home screen: only what's newer stays
-    const after = buildWorld(s, [], { ...defaultUi(), recentAfter: 2000 }, 1_000_000)
-    expect(after.recent.map((e) => e.id)).toEqual(['new'])
-    // "new" taken off too: nothing left, the section goes
-    expect(buildWorld(s, [], { ...defaultUi(), recentAfter: 3000 }, 1_000_000).recent).toEqual([])
+    const s = three()
+    // "old" is the third delivery: it must not slide up into the place "new" left
+    expect(ids(shown(takeOff(defaultUi(), s, 'new'), s))).not.toContain('old')
+    expect(ids(shown(takeOff(defaultUi(), s, 'middle'), s))).not.toContain('old')
+  })
+
+  it('shows nothing, and so no section, once every row on screen is taken off', () => {
+    const s = three()
+    const one = takeOff(defaultUi(), s, 'new')
+    const both = takeOff(one, s, 'middle')
+    expect(shown(both, s)).toEqual([])
+  })
+
+  it('a delivery newer than the ones taken off shows above what stayed', () => {
+    const s = three()
+    const ui = takeOff(defaultUi(), s, 'new')
+    const later = withHistory([entry('newest', 4000), entry('new', 3000), entry('middle', 2000), entry('old', 1000)])
+    expect(ids(shown(ui, later))).toEqual(['newest', 'middle'])
+  })
+
+  it('takes off by id, so two deliveries logged in the same millisecond are separate rows', () => {
+    const s = withHistory([entry('b', 2000), entry('a', 2000), entry('older', 1000)])
+    expect(ids(shown(defaultUi(), s))).toEqual(['b', 'a'])
+    expect(ids(shown(takeOff(defaultUi(), s, 'b'), s))).toEqual(['a'])
+  })
+
+  it('still honours a cutoff saved by an earlier version', () => {
+    const s = three()
+    const legacy = { ...defaultUi(), recentAfter: 2000 }
+    expect(ids(shown(legacy, s))).toEqual(['new'])
+  })
+
+  it('keeps what was taken off across a restart (this window’s storage)', () => {
+    const s = three()
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) })
+    const ui = takeOff(defaultUi(), s, 'new')
+    // what the provider saves when ✕ is pressed
+    store.set(RECENT_AFTER_KEY, String(ui.recentAfter))
+    store.set(RECENT_HIDDEN_KEY, JSON.stringify(ui.recentHidden))
+    // Ithmo starts again: the window's state is rebuilt from storage alone
+    expect(ids(shown(defaultUi(), s))).toEqual(['middle'])
+  })
+
+  it('starts with nothing taken off when storage is empty, refused or garbled', () => {
+    const s = three()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => (k === RECENT_HIDDEN_KEY ? '{not json' : null), setItem: () => {} })
+    expect(ids(shown(defaultUi(), s))).toEqual(['new', 'middle'])
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('refused') }, setItem: () => {} })
+    expect(ids(shown(defaultUi(), s))).toEqual(['new', 'middle'])
+  })
+
+  it('remembers a bounded number of ids, the newest', () => {
+    let ui = defaultUi()
+    for (let i = 0; i < 300; i++) ui = { ...ui, ...takeOffRecent(ui, `id${i}`, 1000 + i) }
+    expect(ui.recentHidden?.length).toBeLessThanOrEqual(200)
+    expect(ui.recentHidden?.[(ui.recentHidden?.length ?? 1) - 1]).toBe('id299')
   })
 })
 

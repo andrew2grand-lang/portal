@@ -2,7 +2,13 @@
    only the person turns it on, with the switch in Settings → General: nothing
    at startup, on first run or in the core may switch it on by itself (CLAUDE.md,
    "This Mac": nothing in dev or test builds may set itself to start
-   automatically). */
+   automatically).
+
+   And it exists only in a build made on GitHub's computers (21 Dec 2026: turned
+   on by hand in a build made on this Mac, which the security software flagged).
+   Any other build, `tauri dev` and a release built by hand included, never
+   registers the plugin, greys the switch out ("Not available in this build"), and
+   never asks the system for a login item. */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -38,5 +44,53 @@ describe('Open at login', () => {
     for (const f of files(join('src-tauri', 'src'), /\.rs$/)) {
       expect(source(f), f).not.toMatch(/autolaunch\(\)/)
     }
+  })
+
+  describe('in a build not made on GitHub’s computers (this Mac’s dev and release builds)', () => {
+    it('starts as unavailable until the shell says this build can have a login item', () => {
+      expect(defaultUi().openAtLoginAvailable).toBe(false)
+    })
+
+    it('never reads or sets the system’s login item without that answer', () => {
+      const provider = source(join('src', 'core', 'CoreProvider.tsx'))
+      // reading it: only after the shell's answer
+      const ask = provider.indexOf('core.loginItemAvailable()')
+      expect(ask).toBeGreaterThan(-1)
+      expect(provider.indexOf('isEnabled()')).toBeGreaterThan(ask)
+      expect(provider.slice(ask, provider.indexOf('isEnabled()'))).toContain('if (ok)')
+      // setting it: enable() and disable() are behind the answer, in the setOpenAtLogin action
+      const branch = provider.slice(provider.indexOf("case 'setOpenAtLogin':"))
+      const body = branch.slice(0, branch.indexOf('return'))
+      expect(body).toContain('openAtLoginAvailable')
+      expect(body.indexOf('openAtLoginAvailable')).toBeLessThan(body.indexOf('enable()'))
+      expect(body.indexOf('openAtLoginAvailable')).toBeLessThan(body.indexOf('disable()'))
+    })
+
+    it('greys the switch out in Settings, through the one row that knows how', () => {
+      const settings = source(join('src', 'window', 'stage', 'Settings.tsx'))
+      expect(settings).toMatch(/<OpenAtLoginRow on=\{st\.openAtLogin\} available=\{st\.openAtLoginAvailable\}/)
+      // no plain switch with those words that skips it
+      expect(settings).not.toMatch(/<Switch[^>]*>\s*Open at login/)
+    })
+
+    it('has no autostart plugin registered by the Rust side, but behind login_item::available()', () => {
+      const lib = source(join('src-tauri', 'src', 'lib.rs'))
+      expect(lib.match(/tauri_plugin_autostart::init\(/g)).toHaveLength(1)
+      const at = lib.indexOf('tauri_plugin_autostart::init(')
+      expect(lib.slice(lib.lastIndexOf('if ', at), at)).toContain('login_item::available()')
+      for (const f of files(join('src-tauri', 'src'), /\.rs$/).filter((f) => !f.endsWith('lib.rs'))) {
+        expect(source(f), f).not.toContain('tauri_plugin_autostart')
+      }
+    })
+
+    it('counts a build as made on GitHub’s computers only when GITHUB_ACTIONS is "true"', () => {
+      const build = source(join('src-tauri', 'build.rs'))
+      expect(build).toMatch(/std::env::var\("GITHUB_ACTIONS"\)\.is_ok_and\(\|v\| v == "true"\)/)
+      // "1" only for that; every other build is "0"
+      expect(build).toMatch(/ITHMO_CI_BUILD=\{\}", if ci \{ "1" \} else \{ "0" \}/)
+      expect(build.match(/ITHMO_CI_BUILD/g)).toHaveLength(1)
+      const module = source(join('src-tauri', 'src', 'login_item.rs'))
+      expect(module).toContain('option_env!("ITHMO_CI_BUILD") == Some("1")')
+    })
   })
 })

@@ -59,6 +59,7 @@ export function worldFor(side: Side, lab: LabSettings): World {
       appVersion: '0.4.0',
       osVersion: '',
       openAtLogin: false,
+      openAtLoginAvailable: true,
       addresses: [],
     },
     doctor: [],

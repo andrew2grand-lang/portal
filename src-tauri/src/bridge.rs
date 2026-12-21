@@ -780,6 +780,14 @@ pub async fn portal_set_shortcut(app: AppHandle, shortcut: String) -> Result<cra
     crate::clipboard::change(&app, shortcut).await
 }
 
+/// Whether this build can have an "Open at login" switch: only a build made on GitHub's
+/// computers can (login_item.rs). Anywhere else the window greys the switch out and never asks
+/// the system for a login item.
+#[tauri::command]
+pub fn portal_login_item_available() -> bool {
+    crate::login_item::available()
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, UNIX_EPOCH};

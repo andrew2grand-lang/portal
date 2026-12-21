@@ -814,5 +814,9 @@
   "args": {
    "shortcut": "CommandOrControl+Alt+Shift+C"
   }
+ },
+ {
+  "cmd": "portal_login_item_available",
+  "args": {}
  }
 ]

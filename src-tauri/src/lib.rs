@@ -6,6 +6,7 @@ pub mod bridge;
 mod clipboard;
 mod instance;
 mod launch;
+mod login_item;
 #[cfg(target_os = "macos")]
 mod macos;
 mod notify;
@@ -126,7 +127,7 @@ pub fn run() {
     }
     tracing::info!(target: "launch", "process {} starting", std::process::id());
     instance::before_start(IDENTIFIER);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Must be first: a second launch focuses this instance and exits. A
         // launch from File Explorer's "Send with Ithmo" hands its path over.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -144,11 +145,19 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_autostart::init(
+        .plugin(tauri_plugin_notification::init());
+    // "Open at login": the plugin exists only in a build made on GitHub's computers
+    // (login_item.rs, CLAUDE.md "This Mac"). In any other build there is nothing to register a
+    // login item with, whatever the window asks for.
+    let builder = if login_item::available() {
+        builder.plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![HIDDEN_ARG]),
         ))
+    } else {
+        builder
+    };
+    builder
         .invoke_handler(tauri::generate_handler![
             bridge::portal_take_staged,
             bridge::portal_snapshot,
@@ -217,6 +226,7 @@ pub fn run() {
             bridge::portal_continue_next,
             bridge::portal_shortcut,
             bridge::portal_set_shortcut,
+            bridge::portal_login_item_available,
         ])
         // Closing the main window hides it: the app keeps receiving from the
         // menu bar / system tray. "Quit" there is the only real exit.

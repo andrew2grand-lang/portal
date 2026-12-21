@@ -154,6 +154,8 @@ export interface SettingsState {
   appVersion: string
   osVersion: string
   openAtLogin: boolean
+  /** Only a build made on GitHub's computers can register a login item; in any other the switch is greyed out */
+  openAtLoginAvailable: boolean
   /** This machine's addresses, for typing into the other side */
   addresses: { label: string; address: string }[]
 }
@@ -510,9 +512,10 @@ export type Action =
   | { type: 'setYours'; id: string; yours: boolean }
   /** Left the question without an answer: asked again next time Ithmo opens */
   | { type: 'ownerSkip'; id: string }
-  /** Send's Recent: hide this delivery and everything older from the home
-      screen (it stays in History) */
-  | { type: 'recentRemove'; at: number }
+  /** Send's Recent: take this one delivery off the home screen (it stays in
+      History). `oldest` is the time of the oldest row that was showing: nothing
+      older slides up into the place it leaves. */
+  | { type: 'recentRemove'; id: string; oldest: number }
   /** "Copy the download link" */
   | { type: 'copyDownloadLink' }
   | { type: 'clearHistory' }

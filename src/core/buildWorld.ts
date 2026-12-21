@@ -13,6 +13,8 @@ export interface CoreUi {
   dev: DevState
   mode: Mode
   openAtLogin: boolean
+  /** The shell's answer: only a build made on GitHub's computers can register a login item (false until it says so) */
+  openAtLoginAvailable: boolean
   /** The welcome was ended: it stays away until the core has stored it
       (no flash of the welcome in between) */
   welcomeDone: boolean
@@ -43,8 +45,12 @@ export interface CoreUi {
   /** "Is this your computer?" left this session */
   ownerSkipped?: string[]
   /** Send's Recent shows only deliveries after this (epoch ms; kept on this
-      computer in the window's storage) */
+      computer in the window's storage): nothing older than the oldest row on
+      screen when one was taken off slides up into its place */
   recentAfter?: number
+  /** Deliveries taken off Send's Recent, by id (kept in the window's storage;
+      they stay in History) */
+  recentHidden?: string[]
   /** Pictures of finished transfers' images, by path, once the core has made them */
   previews?: Record<string, string>
   /** History's whole list, while it's open */
@@ -61,6 +67,7 @@ export function defaultUi(dev?: DevState): CoreUi {
     dev: dev ?? { open: false, theme: 'light', reducedMotion: false, projectTab: false },
     mode: 'files',
     openAtLogin: false,
+    openAtLoginAvailable: false,
     welcomeDone: false,
     dragOver: false,
     sendErrors: [],
@@ -69,6 +76,7 @@ export function defaultUi(dev?: DevState): CoreUi {
     update: null,
     shortcut: null,
     recentAfter: savedRecentAfter(),
+    recentHidden: savedRecentHidden(),
   }
 }
 
@@ -81,6 +89,36 @@ function savedRecentAfter(): number {
     return Number(globalThis.localStorage?.getItem(RECENT_AFTER_KEY) ?? 0) || 0
   } catch {
     return 0
+  }
+}
+
+/** Where the ids taken off Send's Recent are kept (the same storage, a JSON list) */
+export const RECENT_HIDDEN_KEY = 'ithmo.recent.hidden'
+/** How many are remembered: the newest. Anything older than the cutoff is gone from Recent anyway. */
+const RECENT_HIDDEN_MAX = 200
+
+function savedRecentHidden(): string[] {
+  try {
+    const list: unknown = JSON.parse(globalThis.localStorage?.getItem(RECENT_HIDDEN_KEY) ?? '[]')
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string').slice(-RECENT_HIDDEN_MAX) : []
+  } catch {
+    return []
+  }
+}
+
+/** Take one delivery off Send's Recent (it stays in History): only that one goes, the rows
+    beside it stay. Nothing older than the oldest row that was showing slides up into the place
+    it leaves, so the cutoff moves to just below that row (Recent shows what is later than it).
+    Owner's report on 0.6.0-beta.4: one cutoff at the clicked row's time took off every older
+    row too, the whole list when it was the top row (DECISIONS 578). */
+export function takeOffRecent(
+  ui: Pick<CoreUi, 'recentAfter' | 'recentHidden'>,
+  id: string,
+  oldestShownAt: number,
+): { recentAfter: number; recentHidden: string[] } {
+  return {
+    recentAfter: Math.max(ui.recentAfter ?? 0, oldestShownAt - 1),
+    recentHidden: [...(ui.recentHidden ?? []).filter((x) => x !== id), id].slice(-RECENT_HIDDEN_MAX),
   }
 }
 
@@ -263,8 +301,11 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       at: i.atMs,
       kept: i.kept ?? false,
     })),
-    // Only what's newer than the last one taken off the home screen (no backfill)
-    recent: (snap?.history ?? []).filter((e) => e.atMs > (ui.recentAfter ?? 0)).map(historyEntry),
+    // Not the ones taken off the home screen, and nothing older than the oldest row that was
+    // showing when one was (no backfill)
+    recent: (snap?.history ?? [])
+      .filter((e) => e.atMs > (ui.recentAfter ?? 0) && !(ui.recentHidden ?? []).includes(e.id))
+      .map(historyEntry),
     historyCount: snap?.historyCount ?? 0,
     history: ui.history,
     chooseAt: ui.chooseAt,
@@ -314,6 +355,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       appVersion: me?.appVersion ?? '',
       osVersion: me?.osVersion ?? '',
       openAtLogin: ui.openAtLogin,
+      openAtLoginAvailable: ui.openAtLoginAvailable,
       addresses: me?.addresses ?? [],
     },
     doctor: snap?.doctor.length

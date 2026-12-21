@@ -1298,6 +1298,10 @@ export function installMockCore(scenario: string, os: Os) {
         }
         case 'plugin:autostart|is_enabled':
           return false
+        // A build made on GitHub's computers has the switch; `&autostart=off` shows any other
+        // (this Mac's own builds): greyed out, "Not available in this build"
+        case 'portal_login_item_available':
+          return new URLSearchParams(window.location.search).get('autostart') !== 'off'
         case 'portal_update_status':
           return update
         case 'portal_shortcut':

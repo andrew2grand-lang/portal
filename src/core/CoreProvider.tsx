@@ -22,7 +22,7 @@ import { readyLayout } from '../brand'
 import { feedbackMail, LINKS } from '../links'
 import { core, EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreEvent, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
-import { appendLog, buildWorld, defaultUi, historyEntry, RECENT_AFTER_KEY } from './buildWorld'
+import { appendLog, buildWorld, defaultUi, historyEntry, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent } from './buildWorld'
 import type { CoreUi, LogRun } from './buildWorld'
 import { moment, startClock, MOMENT_MS } from './moment'
 import type { Shown } from './moment'
@@ -220,7 +220,15 @@ export function CoreProvider({ children }: { children: ReactNode }) {
       (history) => alive && setLogs((cur) => [...history.reduce((runs: LogRun[], l) => appendLog(runs, l, MAX_LOG), []), ...cur].slice(-MAX_LOG)),
       (e) => fail('Couldn’t read what happened so far.', 'logs', e),
     )
-    isEnabled().then((v) => alive && patchUi({ openAtLogin: v }), (e) => fail('Couldn’t read Open at login.', 'openAtLogin', e))
+    // Only a build made on GitHub's computers has a login item to read (CLAUDE.md, "This Mac")
+    core.loginItemAvailable().then(
+      (ok) => {
+        if (!alive) return
+        patchUi({ openAtLoginAvailable: ok })
+        if (ok) isEnabled().then((v) => alive && patchUi({ openAtLogin: v }), (e) => fail('Couldn’t read Open at login.', 'openAtLogin', e))
+      },
+      (e) => fail('Couldn’t read Open at login.', 'openAtLogin', e),
+    )
     return () => {
       alive = false
       void unlisten.then((f) => f())
@@ -455,10 +463,14 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             .catch(report)
           return
         case 'setOpenAtLogin':
-          void (a.value ? enable() : disable())
-            .then(() => isEnabled())
-            .then((v) => patchUi({ openAtLogin: v }))
-            .catch(report)
+          // Never asks the system for a login item unless this build can have one (the switch is
+          // greyed out otherwise; CLAUDE.md, "This Mac")
+          if (latest.current.settings.openAtLoginAvailable) {
+            void (a.value ? enable() : disable())
+              .then(() => isEnabled())
+              .then((v) => patchUi({ openAtLogin: v }))
+              .catch(report)
+          }
           return
         // Mission 10 §2: no tour. The welcome ends with Get started or Skip; only
         // "seen" is stored. Pairing is the normal pairing screen: with nothing
@@ -624,15 +636,16 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           setUi((u) => ((u.ownerSkipped ?? []).includes(a.id) ? u : { ...u, ownerSkipped: [...(u.ownerSkipped ?? []), a.id] }))
           return
         case 'recentRemove': {
-          // Never replaced by an older one: Recent shows only what's newer
+          // Only this delivery goes, and no older one slides up into its place (DECISIONS 578)
           setUi((u) => {
-            const after = Math.max(u.recentAfter ?? 0, a.at)
+            const next = takeOffRecent(u, a.id, a.oldest)
             try {
-              localStorage.setItem(RECENT_AFTER_KEY, String(after))
+              localStorage.setItem(RECENT_AFTER_KEY, String(next.recentAfter))
+              localStorage.setItem(RECENT_HIDDEN_KEY, JSON.stringify(next.recentHidden))
             } catch {
               // Storage refused: it holds until Ithmo quits
             }
-            return { ...u, recentAfter: after }
+            return { ...u, ...next }
           })
           return
         }

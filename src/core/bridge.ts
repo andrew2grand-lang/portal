@@ -557,4 +557,6 @@ export const core = {
   continueNext: (peer: string) => invoke<void>('portal_continue_next', { peer }),
   shortcut: () => invoke<CoreShortcut>('portal_shortcut'),
   setShortcut: (shortcut: string) => invoke<CoreShortcut>('portal_set_shortcut', { shortcut }),
+  /** Whether this build can have an Open at login switch: only a build made on GitHub's computers */
+  loginItemAvailable: () => invoke<boolean>('portal_login_item_available'),
 }

@@ -196,6 +196,7 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_set_shortcut" => {
             arg::<String>(cmd, args, "shortcut")?;
         }
+        "portal_login_item_available" => {}
         _ => return Err(format!("{cmd} isn't a command in bridge.rs")),
     }
     Ok(())
@@ -269,6 +270,7 @@ const COMMANDS: &[&str] = &[
     "portal_remove_clip",
     "portal_shortcut",
     "portal_set_shortcut",
+    "portal_login_item_available",
 ];
 
 fn calls() -> Vec<(String, Value)> {

@@ -85,6 +85,8 @@ jobs:
       # the switch stays on the tabs' row at every width; the tile and its rings are one rigid unit
       - run: node scripts/with-dev-server.mjs scripts/clip-row.mjs --engine=webkit
       - run: node scripts/with-dev-server.mjs scripts/tile-rings.mjs --engine=webkit
+      # the × on one Recent row takes off only that row; nothing older slides up
+      - run: node scripts/with-dev-server.mjs scripts/recent-remove.mjs --engine=webkit
 
   overlap-win:
     name: No overlaps (Windows chrome, Edge on Windows)
@@ -103,6 +105,7 @@ jobs:
       - run: node scripts/with-dev-server.mjs scripts/dim-contrast.mjs --engine=msedge
       - run: node scripts/with-dev-server.mjs scripts/clip-row.mjs --engine=msedge
       - run: node scripts/with-dev-server.mjs scripts/tile-rings.mjs --engine=msedge
+      - run: node scripts/with-dev-server.mjs scripts/recent-remove.mjs --engine=msedge
 
   # Mission 10 §1.1: a screen is in its final layout from its first frame, on
   # every animation frame of every screen change, with and without the CSP

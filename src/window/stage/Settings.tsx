@@ -19,6 +19,7 @@ import { shortFolder } from './where'
 import { PairingLocked } from './Connection'
 import { FeedbackKeys, LOG_HOLDS } from './Feedback'
 import { ClearShelf } from './Shelf'
+import { OpenAtLoginRow } from './OpenAtLoginRow'
 import { LINKS } from '../../links'
 
 /* Settings (board 11, Mission 07 §3.2): "Settings" and Done above a tab
@@ -137,9 +138,7 @@ function General() {
             onChange={(value) => dispatch({ type: 'setAppearance', value })}
           />
         </div>
-        <Switch checked={st.openAtLogin} onChange={(value) => dispatch({ type: 'setOpenAtLogin', value })}>
-          Open at login
-        </Switch>
+        <OpenAtLoginRow on={st.openAtLogin} available={st.openAtLoginAvailable} onChange={(value) => dispatch({ type: 'setOpenAtLogin', value })} />
         <Switch checked={st.bringForward} onChange={(bringForward) => dispatch({ type: 'saveSettings', patch: { bringForward } })}>
           Bring {APP_NAME} forward when something arrives
         </Switch>
