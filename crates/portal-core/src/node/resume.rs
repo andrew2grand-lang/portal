@@ -67,6 +67,7 @@ impl Node {
             hasher,
             write_limit: self.cfg.fault_write_limit,
             stall: self.cfg.stall,
+            finish_delay: self.cfg.fault_finish_delay,
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {

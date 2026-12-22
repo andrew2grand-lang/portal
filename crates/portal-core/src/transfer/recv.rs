@@ -36,6 +36,8 @@ pub struct RecvCtx {
     pub write_limit: Option<u64>,
     /// Hearing nothing from the sender for this long pauses the transfer.
     pub stall: std::time::Duration,
+    /// Fault injection for tests: the last check and the move into place take this much longer.
+    pub finish_delay: Option<std::time::Duration>,
 }
 
 #[derive(Debug, Default)]
@@ -183,7 +185,7 @@ async fn receive(
     wtx: mpsc::Sender<WriteCmd>,
     mut erx: mpsc::Receiver<WriteEvent>,
 ) -> Result<Received, Failure> {
-    let RecvCtx { link, mut inbound, mut cancel, progress, state, hasher, stall, .. } = ctx;
+    let RecvCtx { link, mut inbound, mut cancel, progress, state, hasher, stall, finish_delay, .. } = ctx;
     let tid = state.tid;
     let keep_dates = state.keep_dates;
     let (offer, staging, receive_dir, target) =
@@ -403,6 +405,9 @@ async fn receive(
                                 Some(WriteEvent::Failed(f)) => return fail(&link, f),
                                 None => return fail(&link, Failure::Io("writer stopped".into())),
                             }
+                        }
+                        if let Some(d) = finish_delay {
+                            tokio::time::sleep(d).await;
                         }
                         let out = tokio::task::spawn_blocking({
                             let (staging, receive_dir) = (staging.clone(), receive_dir.clone());

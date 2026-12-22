@@ -127,6 +127,27 @@ pub struct Config {
     /// Pairing requests allowed per device key and per address in 10 minutes
     /// (tests raise it: every test computer is 127.0.0.1).
     pub pair_asks: usize,
+    /// Tests: addresses that don't answer right now (a network that's gone).
+    pub fault_no_answer: Option<NoAnswer>,
+    /// Tests: the port to tell others to dial back at (the address in front
+    /// of this node on the test's network), instead of the one it listens on.
+    pub fault_told_port: Option<u16>,
+    /// Tests: the addresses to tell others this node has (likewise).
+    pub fault_told_addrs: Option<Vec<SocketAddr>>,
+    /// Fault injection for tests: checking and saving what arrived, at the
+    /// end of a transfer, takes this much longer.
+    pub fault_finish_delay: Option<Duration>,
+}
+
+/// Tests: does this address give no answer at all right now? A dial there
+/// waits its time out, as with the network gone.
+#[derive(Clone)]
+pub struct NoAnswer(pub Arc<dyn Fn(&SocketAddr) -> bool + Send + Sync>);
+
+impl std::fmt::Debug for NoAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NoAnswer")
+    }
 }
 
 impl Config {
@@ -161,6 +182,10 @@ impl Config {
             fault_setup_delay: None,
             pair_timeout: crate::pairing::TIMEOUT,
             pair_asks: crate::pairing::MAX_ATTEMPTS,
+            fault_no_answer: None,
+            fault_told_port: None,
+            fault_told_addrs: None,
+            fault_finish_delay: None,
         }
     }
 
@@ -867,7 +892,7 @@ impl Node {
             os: Os::current(),
             role: Role::Both,
             app: cfg.app_version.clone(),
-            port,
+            port: cfg.fault_told_port.unwrap_or(port),
         }));
         let (link_tx, link_rx) = mpsc::channel(256);
         let (internal_tx, internal_rx) = mpsc::channel(256);
@@ -2023,10 +2048,18 @@ impl Node {
         let targets: Vec<_> = candidates.into_iter().map(|a| (a, local_bind_for(&self.ifaces, &a))).collect();
         let link_tx = self.link_tx.clone();
         let internal = self.internal_tx.clone();
+        let no_answer = self.cfg.fault_no_answer.clone();
         tokio::spawn(async move {
             let attempt = |(addr, local): (SocketAddr, Option<dial::LocalBind>)| {
                 let (client, hello, link_tx) = (client.clone(), hello.clone(), link_tx.clone());
-                async move { (addr, dial_one(addr, local, client, hello, link_tx).await) }
+                let silent = no_answer.as_ref().is_some_and(|n| (n.0)(&addr));
+                async move {
+                    if silent {
+                        tokio::time::sleep(DIAL_TIMEOUT).await;
+                        return (addr, Err(DialFailure::NoAnswer(std::io::ErrorKind::TimedOut)));
+                    }
+                    (addr, dial_one(addr, local, client, hello, link_tx).await)
+                }
             };
             let mut queue = targets.into_iter();
             let mut running = tokio::task::JoinSet::new();

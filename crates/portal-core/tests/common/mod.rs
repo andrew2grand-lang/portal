@@ -1,6 +1,7 @@
 //! Helpers for tests that run two cores on one machine.
 #![allow(dead_code)]
 
+pub mod air;
 pub mod relay;
 
 use std::path::Path;

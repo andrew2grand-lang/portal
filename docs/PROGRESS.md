@@ -1,5 +1,72 @@
 # Progress
 
+# Mission 11: bulletproof
+
+Plan: `docs/PLAN-11.md`. Brief, refs, the owner's screenshots and the two computers' logs: `docs/design-refs-11/`
+(git-ignored; quotes here are times and messages only). Started 2026-12-22 on `main`, overnight, nobody watching: nothing
+waits for an answer (see "Needs the owner"), and **nothing is released**. This Mac's rules (CLAUDE.md, "This Mac: what
+to avoid") apply throughout. On 22 Dec the owner allowed `npm ci`, the tests, `npm run dev`, `cargo test` and the browser
+preview here again.
+
+**To carry on from here:** read the plan and the first row below that isn't "done"; re-read that item in the brief first.
+
+## Skills (Mission 11)
+
+- **Used so far:** `superpowers:using-superpowers`, `writing-plans` (PLAN-11), `test-driven-development` (the outage table
+  before any fix), `systematic-debugging` (causes with file and line in the plan), `workflow-authoring` (a read-only map of
+  the code for every item, by eight helpers).
+- **To use, by phase:** `verification-before-completion`, `using-git-worktrees` and `dispatching-parallel-agents` (Shelf, Help,
+  dark values), `engineering:system-design` (links, tries), `engineering:testing-strategy`, `engineering:code-review`,
+  `code-review`, `security-review` (the pop-up window, Report, §13); look and words: `impeccable`, `frontend-design`,
+  `apple-design`, `design:design-critique`, `design:design-system`, `design:accessibility-review`, `design:ux-copy`,
+  `web-design-guidelines`, `playwright-cli`; `engineering:deploy-checklist` for beta.5.
+- **No skill exists** for Tauri, Rust, networking, macOS or Windows: the repo's patterns and the dependencies' own sources.
+- **Not relevant:** the marketing, finance, legal, sales, office-document, image, video and web-hosting skills and connectors.
+
+## Status (Mission 11)
+
+| Item | State | Proof |
+|---|---|---|
+| §15.1 plan, pack ignored, checklist | done | `docs/PLAN-11.md`, `.gitignore` |
+| §1 checks (1.1–1.7) | not started | |
+| §2 connection (2.2–2.9) | the test bench is built; fixes next | `tests/outages.rs`, `tests/common/air.rs` |
+| §3 Sending screen (3.1–3.8) | not started | |
+| §4 Received (4.1–4.5) | not started | |
+| §5 grid (5.1–5.4) | not started | |
+| §6 Shelf | not started | |
+| §7 pop-up (7.1–7.3) | not started | |
+| §8 tips, where files land (8.1–8.2) | not started | |
+| §9 window sizes | not started | |
+| §10 dark | not started | |
+| §11 Help and Report (11.1–11.2) | not started | |
+| §12 a well-behaved app (12.1–12.7) | not started | |
+| §13 dig · §14 easy to miss | not started | |
+| §1.7 the full look, twice · fresh eyes | not started | |
+| The other chat's fixes (569–571, 575–578) checked again | at the end | |
+
+## What the new checks caught on `main` before any fix
+
+**The outage table** (`cargo test -p portal-core --test outages`, loopback, this Mac, 22 Dec, on `5bd03dc` plus test-only
+switches). Four of the twelve short cases passed (1 s away, three computers, a poor network, a person's pause); eight failed:
+
+| Case | What happened |
+|---|---|
+| 1, away 5 s | the screen changed 4 times: moving, stalled, paused, checking, moving |
+| 1, away 20 s | the screen changed 3 times |
+| 2, ten cuts in a minute | after the second cut (3 s) bytes came 4.85 s after the network was back (allowed: 2 s) |
+| 3, one direction, then the other | the screen changed 4 times |
+| 4, another address afterwards | 4.68 s |
+| 5, only IPv6 afterwards | never |
+| 11, away while the last file is saved | the sender heard "done" 4.3 s after the network was back |
+| 13, the first link goes quiet | 3.82 s after the quiet began (allowed: 1.5 s) |
+
+It also showed something the brief doesn't have: at 1 Mbit/s nothing seems to move for up to 14.5 s, because progress counts
+whole 1 MB pieces. "Waiting for…" would have been wrong there.
+
+## Needs the owner (Mission 11)
+
+Nothing yet.
+
 # Mission 10: smooth, steady and sleek
 
 Plan: `docs/PLAN-10.md`. Brief, mockups, the owner's screenshots and the two computers' logs: `docs/design-refs-10/`
