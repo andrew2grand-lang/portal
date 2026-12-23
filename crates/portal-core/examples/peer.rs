@@ -56,7 +56,7 @@
 //!   @ {"answer":"pause","n":4,"ok":false,"why":"Nothing is under way."}
 //!   @ {"direction":"in","event":"transfer","id":"…","phase":"running",…}
 //!
-//! Events: `ready`, `peer`, `pairing`, `transfer`, `clip`, `shelf` and `notice`, with what the
+//! Events: `ready`, `peer`, `pairing`, `transfer`, `clip`, `shelf` and `news`, with what the
 //! app's own window is told (`events.rs`), when it changed. What runs all the time (bytes,
 //! seconds) is only in `progress` and `status`. What an order changes is told after its answer.
 
@@ -441,7 +441,7 @@ impl Told {
         match event {
             Event::Log(_) => {}
             Event::Progress(p) => tell("progress", json!(p)),
-            Event::Notice(n) => tell("notice", json!(n)),
+            Event::News(n) => tell("news", json!(n.message())),
             Event::Snapshot(s) => self.snapshot(s),
         }
     }
