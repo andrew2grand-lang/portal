@@ -52,11 +52,12 @@
   min-height: 0;
 }
 .paneBody {
+  --pane-gap: var(--space-4);
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--space-4);
+  gap: var(--pane-gap);
   min-height: 0;
   padding: var(--stage-pad) var(--stage-pad) var(--space-5);
   overflow-y: auto;
@@ -103,13 +104,20 @@
   text-align: center;
   padding-block: var(--space-8);
 }
-/* (in the middle by its margins: they never go past the top edge, where nothing could be scrolled
-   back to. `safe center` does in WebKit before macOS 14.6.) */
-.pane[data-align='center'] .paneBody > :first-child {
-  margin-top: auto;
+/* In the middle by the margins of two things without a size, above it and below it: these never go
+   past the top edge, where nothing could be scrolled back to. (`safe center` does in WebKit before
+   macOS 14.6. And the margins of the first or the last thing in it go when that one is hidden, as the
+   tile is in a short window.) */
+.pane[data-align='center'] .paneBody::before,
+.pane[data-align='center'] .paneBody::after {
+  content: '';
+  flex: none;
 }
-.pane[data-align='center'] .paneBody > :last-child {
-  margin-bottom: auto;
+.pane[data-align='center'] .paneBody::before {
+  margin-block: auto calc(-1 * var(--pane-gap));
+}
+.pane[data-align='center'] .paneBody::after {
+  margin-block: calc(-1 * var(--pane-gap)) auto;
 }
 .pane[data-align='center'] .paneBody > :where(span, p) {
   align-self: center;
@@ -1559,6 +1567,11 @@
   .paneBody,
   .idle {
     padding-top: var(--space-5);
+  }
+  .paneBody {
+    --pane-gap: var(--space-3);
+  }
+  .idle {
     gap: var(--space-3);
   }
   .pane[data-align='center'] .paneBody {
@@ -2734,10 +2747,9 @@ button.success:focus-visible {
   width: 100%;
   margin-top: var(--space-2);
 }
-/* The question and No computers found sit near the top of the card, as on
-   boards 1 and 6, not in its middle */
+/* The question and No computers found (in the middle like the rest since Mission 11 §9: near the top
+   they left half of a tall window empty) */
 .pane[data-align='center'] .paneBody:has(.owner, .checks) {
-  justify-content: flex-start;
   padding-top: var(--space-7);
 }
 .ownerCards {
