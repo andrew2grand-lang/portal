@@ -56,13 +56,6 @@ export const KNOWN = [
   },
   {
     check: 'overlap',
-    case: 'pairing-paired',
-    what: 'hole',
-    why: '“Paired with …” stands at the top with the rest empty under it, while the pairing screens before it stand in the middle',
-    section: '§9',
-  },
-  {
-    check: 'overlap',
     case: '*',
     what: 'outside the column',
     why: 'in a wide window everything goes from one edge to the other: there’s no column of 720 px in the card’s middle yet',
