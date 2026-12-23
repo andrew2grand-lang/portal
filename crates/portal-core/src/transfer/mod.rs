@@ -54,6 +54,9 @@ pub enum Failure {
     /// The other side broke the protocol.
     Protocol(String),
     Io(String),
+    /// Everything had arrived, and nothing of it was there any more when it was
+    /// to be saved (Mission 11 §13).
+    Vanished,
     /// The receive folder isn't there any more (its drive was pulled out): what
     /// arrived stays, and it waits for this one (Mission 11 §13).
     Away(String),
@@ -71,6 +74,7 @@ impl Failure {
             Failure::ReadFailed(_) => "read_failed",
             Failure::Protocol(_) => "protocol",
             Failure::Io(_) => "io",
+            Failure::Vanished => "vanished",
             Failure::Away(_) => "away",
         }
     }

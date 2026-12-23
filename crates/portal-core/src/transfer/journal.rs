@@ -232,11 +232,15 @@ pub struct InState {
     /// Left out by the sender on the way.
     #[serde(default, skip_serializing_if = "LeftOut::is_empty")]
     pub late: LeftOut,
+    /// Arrived, and gone from the hidden folder before it could be saved, by the
+    /// path it was sent under (`finish`; Mission 11 §13).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<Vec<String>>,
 }
 
 /// What the sender couldn't read when its turn came (Mission 08 §1.3), named
 /// at the end. These files count as received in `done` and `bytes_done`, so the
-/// two still add up to the offer.
+/// two still add up to the offer. (So do those that are `missing`.)
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LeftOut {
     pub notes: Vec<SkipNote>,
@@ -246,7 +250,7 @@ pub struct LeftOut {
 
 impl LeftOut {
     fn is_empty(&self) -> bool {
-        self.notes.is_empty()
+        *self == Self::default()
     }
 }
 
@@ -740,6 +744,7 @@ mod tests {
             bundles: Vec::new(),
             began: None,
             late: LeftOut::default(),
+            missing: Vec::new(),
         })
     }
 

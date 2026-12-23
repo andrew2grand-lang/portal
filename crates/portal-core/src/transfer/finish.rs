@@ -12,7 +12,7 @@
 //! If the receive folder's drive goes away in the middle, everything stays as it
 //! is, and so does the note: the rest is done when it's back (Mission 11 §13).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,6 +34,9 @@ pub struct Placed {
     pub numbered: Vec<(String, String)>,
     /// Bundles kept as `.tar` (not on a Mac), by name (Mission 08 §1.5).
     pub archived: Vec<String>,
+    /// Top-level names that weren't there any more when their turn came. (What
+    /// was missing before the first one's turn is in `InState::missing`.)
+    pub gone: Vec<String>,
 }
 
 /// Why it stopped before it was done; everything is back in staging.
@@ -125,7 +128,8 @@ type Stopped<'a> = &'a dyn Fn() -> bool;
 
 /// Puts it all in place. Blocking. `stop`: somebody cancelled. `slow`: fault
 /// injection for tests, before each item it takes this long.
-pub fn place(state: &InState, note: &Path, stop: &AtomicBool, slow: Option<Duration>) -> Result<Placed, Undone> {
+pub fn place(state: &mut InState, note: &Path, stop: &AtomicBool, slow: Option<Duration>) -> Result<Placed, Undone> {
+    look_for_missing(state)?;
     let stopped = || {
         slow.into_iter().for_each(std::thread::sleep);
         stop.load(Ordering::SeqCst)
@@ -147,6 +151,59 @@ impl Left {
         }
         put(&self.state, Notes::go_on(note), &self.moves, &|| false, &rename)
     }
+}
+
+/// Is everything still there that has arrived? In a long transfer something, a
+/// virus scanner say, may have taken a file out of the hidden folder. It isn't
+/// called received then: it's counted and named, on both sides. (Before
+/// anything moves, so that the note knows it too.)
+fn look_for_missing(state: &mut InState) -> Result<(), Undone> {
+    let staging = &state.staging;
+    let mut seen: Option<(Vec<String>, HashSet<String>)> = None;
+    let missing = state.namer.missing(|dir, name| {
+        if seen.as_ref().is_none_or(|(of, _)| of != dir) {
+            let names = std::fs::read_dir(join(staging, dir)).into_iter().flatten().flatten();
+            let names = names.map(|e| fsafe::fold(&e.file_name().to_string_lossy())).collect();
+            seen = Some((dir.to_vec(), names));
+        }
+        // (a drive that writes some names another way still knows them by this one)
+        seen.as_ref().is_some_and(|(_, names)| names.contains(&fsafe::fold(name)))
+            || there(&join(staging, dir).join(name))
+    });
+    if missing.is_empty() {
+        return Ok(());
+    }
+    if let Some(name) = super::away(state.base()) {
+        return Err(Undone::Failed(Failure::Away(name)));
+    }
+    tracing::warn!("{} of what had arrived isn't there any more, {:?} first", missing.len(), missing.first());
+    // What's left counts; the rest of it doesn't
+    let had = state.done - state.late.files;
+    let (files, bytes) = whats_in(staging);
+    if files == 0 && had > 0 {
+        return Err(Undone::Failed(Failure::Vanished));
+    }
+    state.namer.top.retain(|(name, _)| there(&staging.join(name)));
+    state.late.files = state.done.saturating_sub(files);
+    state.late.bytes = state.bytes_done.saturating_sub(bytes);
+    state.missing = missing;
+    Ok(())
+}
+
+/// The files under it, and their bytes.
+fn whats_in(dir: &Path) -> (u64, u64) {
+    let (mut files, mut bytes) = (0, 0);
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        match e.metadata() {
+            Ok(m) if m.is_dir() => {
+                let (f, b) = whats_in(&e.path());
+                (files, bytes) = (files + f, bytes + b);
+            }
+            Ok(m) if m.is_file() => (files, bytes) = (files + 1, bytes + m.len()),
+            _ => {}
+        }
+    }
+    (files, bytes)
 }
 
 impl Left {
@@ -200,7 +257,7 @@ fn put(
         take_back(moved.into_iter().rev(), rename);
         Err(why)
     };
-    for (name, is_dir) in &top {
+    'each: for (name, is_dir) in &top {
         if stopped() {
             return undo(&mut notes, moved, Undone::Cancelled);
         }
@@ -221,6 +278,11 @@ fn put(
                 match rename(&src, &to) {
                     Ok(()) => break (to, candidate),
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 10_000 => n += 1,
+                    // Gone this very moment: the others are still to be saved
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound && !there(&src) => {
+                        placed.gone.push(name.clone());
+                        continue 'each;
+                    }
                     Err(e) => {
                         let why = Failure::from_io(&e, "moving into place").unless_away(state.base());
                         // (nothing can be taken back now, and its note says how far it got)
@@ -232,8 +294,14 @@ fn put(
                 }
             }
         } else {
-            // Moved before Ithmo went down (or it never came: left out)
-            let Some(to) = before.get(name).filter(|to| there(to)) else { continue };
+            // Moved before Ithmo went down, and perhaps by somebody since; or it's
+            // gone from here
+            let Some(to) = before.get(name).filter(|to| there(to)) else {
+                if !before.contains_key(name) {
+                    placed.gone.push(name.clone());
+                }
+                continue;
+            };
             (to.clone(), to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
         };
         if saved_as != *name {
@@ -244,6 +312,9 @@ fn put(
         }
         moved.push((to.clone(), src));
         placed.saved.push(to);
+    }
+    if placed.saved.is_empty() && !placed.gone.is_empty() {
+        return undo(&mut notes, moved, Undone::Failed(Failure::Vanished));
     }
     cleanup(staging);
     Ok(placed)
@@ -357,6 +428,7 @@ mod tests {
             bundles: Vec::new(),
             began: None,
             late: Default::default(),
+            missing: Vec::new(),
         };
         Case { root, state }
     }
@@ -414,9 +486,9 @@ mod tests {
 
     #[test]
     fn everything_goes_into_place_and_nothing_is_replaced() {
-        let c = arrived();
+        let mut c = arrived();
         std::fs::write(c.state.receive_dir.join("notes.txt"), "somebody else's").unwrap();
-        let placed = place(&c.state, &c.note(), &AtomicBool::new(false), None).unwrap();
+        let placed = place(&mut c.state, &c.note(), &AtomicBool::new(false), None).unwrap();
         assert_eq!(c.names(&placed), ["Photos", "notes (2).txt", "film.mov"]);
         assert_eq!(placed.numbered, [("notes.txt".to_owned(), "notes (2).txt".to_owned())]);
         assert_eq!(c.files(), ["Photos/a.jpg", "Photos/b.jpg", "film.mov", "notes (2).txt", "notes.txt"]);
@@ -427,7 +499,7 @@ mod tests {
 
     #[test]
     fn a_failed_move_takes_back_what_was_moved() {
-        let c = arrived();
+        let mut c = arrived();
         let calls = std::cell::Cell::new(0);
         let flaky = |from: &Path, to: &Path| {
             calls.set(calls.get() + 1);
@@ -446,7 +518,7 @@ mod tests {
     #[test]
     fn a_cancel_takes_back_what_was_moved_until_the_last_one_is() {
         for after in 0..=3 {
-            let c = arrived();
+            let mut c = arrived();
             let made = std::cell::Cell::new(0);
             let rename = |from: &Path, to: &Path| {
                 made.set(made.get() + 1);
@@ -467,7 +539,7 @@ mod tests {
     #[test]
     fn after_a_crash_in_the_middle_the_rest_goes_into_place_and_nothing_twice() {
         for moves in 0..3 {
-            let c = arrived();
+            let mut c = arrived();
             std::fs::write(c.state.receive_dir.join("film.mov"), "somebody else's").unwrap();
             c.goes_down_after(moves);
             let left = left(&c.note()).expect("it was being put in place");
@@ -480,8 +552,8 @@ mod tests {
 
     #[test]
     fn after_a_crash_at_the_very_end_it_only_says_where_everything_is() {
-        let c = arrived();
-        let placed = place(&c.state, &c.note(), &AtomicBool::new(false), None).unwrap();
+        let mut c = arrived();
+        let placed = place(&mut c.state, &c.note(), &AtomicBool::new(false), None).unwrap();
         assert_eq!(c.goes_on(), Ok(placed));
         assert_eq!(c.files(), ALL);
         // Moved elsewhere by a person since: it's no longer ours to name
@@ -491,7 +563,7 @@ mod tests {
 
     #[test]
     fn after_a_crash_while_it_was_taken_back_the_rest_is_taken_back() {
-        let c = arrived();
+        let mut c = arrived();
         c.goes_down_after(2);
         Notes::go_on(&c.note()).add(&Note::Back);
         assert_eq!(c.goes_on(), Err(Undone::Cancelled));
@@ -500,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_line_cut_short_is_no_line() {
-        let c = arrived();
+        let mut c = arrived();
         c.goes_down_after(1);
         let mut file = std::fs::OpenOptions::new().append(true).open(c.note()).unwrap();
         file.write_all(br#"{"move":["film.mov","/Rec"#).unwrap();

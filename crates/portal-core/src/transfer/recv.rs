@@ -26,7 +26,7 @@ use super::put_away::{self, Thing};
 use super::{CHECKPOINT_EVERY, Failure, LISTED, Progress, REPORT_EVERY};
 use crate::fsafe::{self, Rename, Target};
 use crate::net::link::{Inbound, Link};
-use crate::proto::{B32, CancelReason, DirEntry, Msg, Mtime, Offer, RenameNote, SkipNote, SkipReason, Summary};
+use crate::proto::{B32, CancelReason, DirEntry, Msg, Mtime, Named, Offer, RenameNote, SkipNote, SkipReason, Summary};
 
 pub struct RecvCtx {
     pub link: Link,
@@ -86,8 +86,10 @@ impl Received {
         let long = if state.target == Target::Windows { long_paths(&placed.saved) } else { Vec::new() };
         let (late, renames) = (&state.late, &state.namer.renames);
         let note = |r: &Rename| RenameNote { from: r.from.clone(), to: r.to.clone(), reason: r.reason.clone() };
+        let gone = placed.gone.iter().flat_map(|name| state.namer.files_of(name));
+        let missing: Vec<Vec<String>> = state.missing.iter().cloned().chain(gone).collect();
         let summary = Summary {
-            files: state.done - late.files,
+            files: (state.done - late.files).saturating_sub((missing.len() - state.missing.len()) as u64),
             bytes: state.bytes_done - late.bytes,
             renamed: renames.len() as u64,
             skipped: (state.offer.skipped.len() + late.notes.len()) as u64,
@@ -95,6 +97,7 @@ impl Received {
             saved_in: Some(state.receive_dir.display().to_string()),
             renames: renames.iter().take(LISTED).map(note).collect(),
             skips: late.notes.iter().take(LISTED).cloned().collect(),
+            missing: Named { count: missing.len() as u64, paths: missing.into_iter().take(LISTED).collect() },
         };
         let folder_name = put_away::folder_name(&state.peer_name, portal_sys::host::today());
         Received {
@@ -458,7 +461,7 @@ async fn receive(
                     belong(&mut state);
                 }
             }
-            let placed = finish::place(&state, &note, &stop, slow).map_err(|undone| match undone {
+            let placed = finish::place(&mut state, &note, &stop, slow).map_err(|undone| match undone {
                 Undone::Failed(f) => Undone::Failed(f.unless_away(state.base())),
                 cancelled => cancelled,
             });

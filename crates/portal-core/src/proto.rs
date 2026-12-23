@@ -273,6 +273,24 @@ pub struct Summary {
     /// Files left out while sending (couldn't be read, or gone), the first 50.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skips: Vec<SkipNote>,
+    /// Files that had arrived and weren't there any more when they were to be
+    /// saved (Mission 11 §13). Not among `files`.
+    #[serde(default, skip_serializing_if = "Named::is_empty")]
+    pub missing: Named,
+}
+
+/// Files there's something to say about: how many, and the first 50 of them, by
+/// the path they were sent under.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Named {
+    pub count: u64,
+    pub paths: Vec<Vec<String>>,
+}
+
+impl Named {
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
 }
 
 /// A name the receiver changed: the path as sent, as saved, and why.

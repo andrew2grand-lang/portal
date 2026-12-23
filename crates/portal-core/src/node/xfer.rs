@@ -17,7 +17,7 @@ use crate::events::{
 use crate::ids::HistoryId;
 use crate::model::{DeviceId, DeviceKind, Incoming, Os};
 use crate::news::News;
-use crate::proto::{CancelReason, DeclineReason, ItemKind, Msg, Offer, Summary, TransferId};
+use crate::proto::{CancelReason, DeclineReason, ItemKind, Msg, Named, Offer, Summary, TransferId};
 use crate::transfer::estimate::{Amount, Estimator, usual};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
@@ -77,6 +77,8 @@ pub(super) struct Transfer {
     pub save_to: Option<PathBuf>,
     /// Receiver, done: what it saved, by path (Copy, Mission 11 §4.2).
     pub things: Vec<crate::transfer::put_away::Thing>,
+    /// …and what of the offer it couldn't, by name: it was gone before that.
+    pub unsaved: Vec<String>,
     /// Its line in History.
     pub line: Option<HistoryId>,
     /// Many at once, straight into one folder of their own (Mission 11 §4.5).
@@ -235,6 +237,7 @@ impl Transfer {
             kept: None,
             save_to: None,
             things: Vec::new(),
+            unsaved: Vec::new(),
             line: None,
             own_folder: None,
             folder_name: String::new(),
@@ -981,6 +984,7 @@ impl Node {
             bundles: Vec::new(),
             began: None,
             late: Default::default(),
+            missing: Vec::new(),
         };
         let (journal, delay, internal) = (self.journal.clone(), self.cfg.fault_setup_delay, self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
@@ -1451,6 +1455,8 @@ impl Node {
                     let words = skip_words(&all_skips);
                     notes.push(format!("{} left out: {words}.", plural(skipped, "item", "items")));
                 }
+                let missing = missing_words(&summary.missing, Some(&name));
+                notes.extend(missing.clone());
                 let kept = t.kept.unwrap_or(0);
                 let renamed_list = renamed_items(&summary.renames);
                 t.result = Some(ResultView {
@@ -1482,7 +1488,9 @@ impl Node {
                     );
                 }
                 self.record_history(tid, None);
-                self.say("verify", format!("Every file checked on {name} ✓"), Some("BLAKE3".into()), None);
+                let every = every_file(missing.is_none());
+                self.say_missing(missing);
+                self.say("verify", format!("{every} checked on {name} ✓"), Some("BLAKE3".into()), None);
                 self.say(
                     "sent",
                     format!("Sent {} ({}) to {name}", plural(summary.files, "file", "files"), size(summary.bytes)),
@@ -1631,6 +1639,8 @@ impl Node {
                     let words = t.offer.as_ref().map(|o| skip_words(&o.skipped)).unwrap_or_default();
                     notes.push(format!("{} left out on {name}: {words}.", plural(s.skipped, "item", "items")));
                 }
+                let missing = missing_words(&s.missing, None);
+                notes.extend(missing.clone());
                 notes.extend(t.notes.iter().cloned());
                 if let Some(kept) = t.kept.filter(|k| *k > 0) {
                     notes.insert(
@@ -1679,6 +1689,10 @@ impl Node {
                 t.phase = TransferPhase::Done;
                 (t.things, t.own_folder, t.folder_name) =
                     (r.things.clone(), r.own_folder.clone(), r.folder_name.clone());
+                if !s.missing.is_empty() {
+                    let (places, items) = (r.places(), t.offer.iter().flat_map(|o| &o.items));
+                    t.unsaved = items.filter(|i| places.of(&i.name).is_none()).map(|i| i.name.clone()).collect();
+                }
                 let line = self.record_history(tid, Some(&r));
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 t.line = line;
@@ -1709,9 +1723,11 @@ impl Node {
                         Some(Tone::Dim),
                     );
                 }
+                let every = every_file(missing.is_none());
+                self.say_missing(missing);
                 self.say(
                     "verify",
-                    "Every file checked ✓",
+                    format!("{every} checked ✓"),
                     Some(format!("BLAKE3, {}", plural(files, "file", "files"))),
                     None,
                 );
@@ -1767,6 +1783,12 @@ impl Node {
         self.start_next();
     }
 
+    fn say_missing(&self, words: Option<String>) {
+        if let Some(words) = words {
+            self.say("missing", words, None, Some(Tone::Warn));
+        }
+    }
+
     /// What the screen says after Cancel was pressed here.
     pub(super) fn cancelled_text(&self, dir: Direction, name: &str) -> String {
         match dir {
@@ -1811,6 +1833,9 @@ impl Node {
                 "cancelled" => format!("{name} cancelled. {nothing}"),
                 "expired" => format!("It was paused for too long, so {name} removed what had arrived. Send it again."),
                 "unknown" => format!("{name} no longer has this transfer. {nothing} Send it again."),
+                "vanished" => {
+                    format!("What had arrived on {name} went missing before it could be saved. {nothing} Send it again.")
+                }
                 _ => format!("{name} stopped the transfer ({code}). {nothing}"),
             },
             Failure::Lost => {
@@ -1833,6 +1858,9 @@ impl Node {
             Failure::Corrupt(file) => format!("“{file}” arrived damaged and was discarded. {nothing} Try again."),
             Failure::ReadFailed(msg) => format!("Couldn’t read {msg}. Nothing was sent."),
             Failure::Protocol(msg) | Failure::Io(msg) => format!("The transfer stopped: {msg}. {nothing}"),
+            Failure::Vanished => {
+                format!("What had arrived from {name} went missing before it could be saved. {nothing} Send it again.")
+            }
             // (it waits for it, so nobody should ever read this: `folder_away`)
             Failure::Away(folder) => format!("“{folder}” isn’t there any more. {nothing}"),
         }
@@ -1862,6 +1890,7 @@ impl Node {
         let items = offer
             .items
             .iter()
+            .filter(|item| !t.unsaved.contains(&item.name))
             .map(|item| crate::history::Item {
                 name: item.name.clone(),
                 folder: item.kind == ItemKind::Folder,
@@ -1875,8 +1904,8 @@ impl Node {
             peer: t.peer.clone(),
             peer_name: t.peer_name.clone(),
             items,
-            files: offer.file_count,
-            bytes: offer.total_bytes,
+            files: t.result.as_ref().map_or(offer.file_count, |r| r.files),
+            bytes: t.result.as_ref().map_or(offer.total_bytes, |r| r.bytes),
         };
         let line = entry.id;
         if let Err(e) = self.history.add(entry) {
@@ -2167,6 +2196,34 @@ fn moved_words(bytes: u64, kept: u64, secs: f64) -> String {
     } else {
         format!("in {secs:.1} s, {rate}")
     }
+}
+
+/// "2 files went missing on Desk PC before they could be saved: “notes.txt” and
+/// “Trip/IMG_2.jpg”." (`on`: said on the computer they came from.)
+fn missing_words(missing: &Named, on: Option<&str>) -> Option<String> {
+    let place = on.map(|name| format!(" on {name}")).unwrap_or_default();
+    let (they, names) = (if missing.count == 1 { "it" } else { "they" }, named(missing)?);
+    Some(format!(
+        "{} went missing{place} before {they} could be saved: {names}.",
+        plural(missing.count, "file", "files")
+    ))
+}
+
+/// The first three by name: "“a.txt”, “b.txt”, “c.txt” and 4 more".
+fn named(files: &Named) -> Option<String> {
+    let mut names: Vec<String> = files.paths.iter().take(3).map(|p| format!("“{}”", p.join("/"))).collect();
+    let more = files.count.saturating_sub(names.len() as u64);
+    names.extend((more > 0).then(|| format!("{more} more")));
+    match names.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        [rest @ .., last] => Some(format!("{} and {last}", rest.join(", "))),
+    }
+}
+
+/// How the line about the check begins: it's never said of a file that isn't there.
+fn every_file(all: bool) -> &'static str {
+    if all { "Every file" } else { "Every other file" }
 }
 
 fn skip_reason(r: crate::proto::SkipReason) -> &'static str {

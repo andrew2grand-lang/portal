@@ -1,7 +1,7 @@
 //! Cross-OS file safety (brief §6.5): what may arrive on the wire, and what
 //! a received name becomes on this machine. One module, a test per rule.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -273,11 +273,51 @@ pub struct Namer {
     target: Target,
     #[serde(with = "pairs")]
     dirs: HashMap<Vec<String>, Vec<String>>,
+    /// Every name given out, by the folder it's in.
     #[serde(with = "pairs")]
-    used: HashMap<Vec<String>, HashSet<String>>,
+    used: HashMap<Vec<String>, Names>,
     /// Local top-level names, in arrival order.
     pub top: Vec<(String, bool)>,
     pub renames: Vec<Rename>,
+}
+
+/// The names in one folder, found by what the disk takes for the same name
+/// (`fold`). Saved as they are.
+#[derive(Clone, Debug, Default)]
+struct Names(HashMap<String, Option<Box<str>>>);
+
+impl Names {
+    fn has(&self, name: &str) -> bool {
+        self.0.contains_key(&fold(name))
+    }
+
+    fn take(&mut self, name: &str) {
+        let same = fold(name);
+        let own = (same != name).then(|| name.into());
+        self.0.insert(same, own);
+    }
+
+    fn give_back(&mut self, name: &str) {
+        self.0.remove(&fold(name));
+    }
+
+    fn all(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(|(same, own)| own.as_deref().unwrap_or(same))
+    }
+}
+
+impl serde::Serialize for Names {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(self.all())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Names {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let mut names = Names::default();
+        Vec::<String>::deserialize(d)?.iter().for_each(|n| names.take(n));
+        Ok(names)
+    }
 }
 
 impl Default for Namer {
@@ -320,7 +360,41 @@ impl Namer {
         if let [name] = local {
             self.top.retain(|(n, _)| n != name);
         }
+        if let Some((name, dir)) = local.split_last()
+            && let Some(names) = self.used.get_mut(dir)
+        {
+            names.give_back(name);
+        }
         self.renames.retain(|r| r.to != local);
+    }
+
+    /// What has a name here and isn't on the disk any more, by the path it was
+    /// sent under; of a folder, what was in it. `there`: is this one (by its path
+    /// here)? It's asked for the names of a folder one after the other.
+    pub fn missing(&self, mut there: impl FnMut(&[String], &str) -> bool) -> Vec<Vec<String>> {
+        let sent: HashMap<&[String], &[String]> = self.dirs.iter().map(|(wire, local)| (&**local, &**wire)).collect();
+        let changed: HashMap<&[String], &String> =
+            self.renames.iter().filter_map(|r| Some((&*r.to, r.from.last()?))).collect();
+        let mut missing = Vec::new();
+        for (dir, names) in &self.used {
+            for name in names.all().filter(|name| !there(dir, name)) {
+                let mut local = dir.clone();
+                local.push(name.to_owned());
+                if sent.contains_key(&*local) {
+                    continue;
+                }
+                let mut path = sent.get(&**dir).copied().unwrap_or(dir).to_vec();
+                path.push(changed.get(&*local).map_or_else(|| name.to_owned(), |n| n.to_string()));
+                missing.push(path);
+            }
+        }
+        missing.sort();
+        missing
+    }
+
+    /// The files that came as, or in, this top-level thing, by the path they were sent under.
+    pub fn files_of(&self, top: &str) -> Vec<Vec<String>> {
+        self.missing(|dir, name| dir.first().map_or(name, String::as_str) != top)
     }
 
     fn name_in(&mut self, parent: &[String], wire: &[String], is_dir: bool) -> String {
@@ -329,11 +403,11 @@ impl Namer {
         let used = self.used.entry(parent.to_vec()).or_default();
         let mut name = safe.name.clone();
         let mut n = 2;
-        while used.contains(&fold(&name)) {
+        while used.has(&name) {
             name = numbered_fitting(&safe.name, n, is_dir, self.target);
             n += 1;
         }
-        used.insert(fold(&name));
+        used.take(&name);
         let nfc: String = original.nfc().collect();
         if name != nfc {
             let mut reasons = safe.reasons;
