@@ -193,7 +193,7 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   listing now takes 3 s), and `stopped.rs`, a second crash that the drive hadn't been told of yet: with DECISIONS 606 it's
   written down before the run begins. **To be confirmed by the next run.**
 
-- `df973bd` (**`main`**, 24 Dec, after midnight): the pop-up, the note in the window, window sizes, the watchdog, the patient move. Before the merge, on
+- `df973bd` (**`main`**, 23 Dec, shortly before midnight): the pop-up, the note in the window, window sizes, the watchdog, the patient move. Before the merge, on
   this very commit: every core test, the app's own and a start past a frozen copy on a real Mac, on Windows and on Linux; the window in WebKit on a real Mac
   and in Edge on Windows; every frame; the real app's every key on Windows and Linux. From here on the Macs are started by hand, one branch at a time
   (DECISIONS 666).
