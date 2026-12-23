@@ -422,10 +422,14 @@ impl Node {
     /// would only flicker (Mission 11 §13.3).
     pub(super) fn online(&self, id: &DeviceId) -> bool {
         let lane = self.lanes.get(id);
-        match self.link_for(id) {
-            Some(_) => !lane.is_some_and(|l| l.off),
-            None => self.wants_link(id) && lane.is_some_and(|l| l.dropped.is_some_and(|t| t.elapsed() < DROPPED_FOR)),
+        let off = lane.is_some_and(|l| l.off);
+        if self.link_for(id).is_some() {
+            return !off;
         }
+        // (closed, and this core hasn't been told yet)
+        let just_now = self.peers.get(id).and_then(|p| p.link).is_some_and(|l| self.links.contains_key(&l)) && !off;
+        let dropped = lane.and_then(|l| l.dropped).is_some_and(|t| t.elapsed() < DROPPED_FOR);
+        self.wants_link(id) && (just_now || dropped)
     }
 
     /// Those that didn't come back in time are shown as they are from now on.

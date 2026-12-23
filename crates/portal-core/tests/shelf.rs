@@ -60,7 +60,8 @@ fn assert_no_plaintext(dir: &Path, secret: &str) {
             if p.is_dir() {
                 walk(&p, secret);
             } else {
-                let bytes = std::fs::read(&p).unwrap();
+                // (one that's being written has a name of its own until it's whole, and may be gone by now)
+                let Ok(bytes) = std::fs::read(&p) else { continue };
                 let hay = String::from_utf8_lossy(&bytes);
                 assert!(!hay.contains(secret), "plaintext of a private item in {}", p.display());
             }
