@@ -62,7 +62,7 @@ const keysOf = (p) =>
       .filter((k) => !k.disabled && k.getAttribute('aria-disabled') !== 'true' && !k.closest('[inert]') && k.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) && k.getBoundingClientRect().width > 4)
       // (the tab that's open and the choice that's made: nothing is to happen)
       .filter((k) => !(k.getAttribute('role') !== 'switch' && ['aria-pressed', 'aria-checked', 'aria-selected', 'aria-current'].some((a) => ['true', 'page'].includes(k.getAttribute(a)))))
-      .map((k) => (k.getAttribute('aria-label') || k.textContent.trim() || (k.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')).trim().replace(/\s+/g, ' '))
+      .map((k) => (k.getAttribute('aria-label') || k.textContent.trim() || k.labels?.[0]?.textContent || (k.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')).trim().replace(/\s+/g, ' '))
       .map((name) => ({ name, nth: (seen[name] = (seen[name] ?? -1) + 1) }))
       .filter(({ nth }) => nth < 2) // (two rows of a list are enough)
   })
@@ -116,7 +116,7 @@ await Promise.all(
         }, SLOW)
         const el = p.locator('button, [role="switch"], [role="radio"], a[href]').filter({ visible: true })
         const at = await el.evaluateAll((els, { name, nth }) => {
-          const same = els.map((k, i) => [i, (k.getAttribute('aria-label') || k.textContent.trim() || (k.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')).trim().replace(/\s+/g, ' ')]).filter(([, n]) => n === name)
+          const same = els.map((k, i) => [i, (k.getAttribute('aria-label') || k.textContent.trim() || k.labels?.[0]?.textContent || (k.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')).trim().replace(/\s+/g, ' ')]).filter(([, n]) => n === name)
           return same[nth]?.[0] ?? -1
         }, key)
         if (at < 0) continue
