@@ -150,7 +150,7 @@ async fn no_network_is_said_in_plain_words() {
 async fn offered(updaters: &[Updater], current: &str) -> Option<String> {
     match fetch(updaters, false, current, None, |_| {}).await {
         Ok(Found::Available(u)) => Some(u.version),
-        Ok(Found::UpToDate | Found::NothingYet) => None,
+        Ok(Found::UpToDate | Found::NothingYet | Found::NeedsNewerMac { .. }) => None,
         Ok(Found::Ready(..)) => panic!("nothing should download"),
         Err(e) => panic!("{e}"),
     }
