@@ -573,6 +573,8 @@ export const EVENT = 'portal:event'
 export const UPDATE_EVENT = 'portal:update'
 /** Paths from "Send with Ithmo" or a Dock drop are waiting (`takeStaged`) */
 export const STAGED_EVENT = 'portal:staged'
+/** Somebody can see the window (true), or nobody can any more: closed, or minimised (`tell_the_core` in src-tauri/src/window.rs) */
+export const SHOWING_EVENT = 'portal:showing'
 /** The pop-up over the desktop was pressed: go to this place in the window (`open_at` in src-tauri/src/window.rs) */
 export const OPEN_EVENT = 'portal:open'
 export type CorePlaceToOpen = 'send' | 'clipboard' | 'shelf' | 'devices'

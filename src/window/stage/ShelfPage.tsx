@@ -12,10 +12,12 @@ import { flushSync } from 'react-dom'
 import { motion } from 'motion/react'
 import { EyeIcon, EyeSlashIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
+import { composing } from '../../engine/composing'
 import { usePortal } from '../../engine/context'
 import { changeSaved, edits, noteKept, openChange, tooLong, writeChange, writeNote, writing } from '../../engine/shelfNote'
 import type { Note, PageOf } from '../../engine/shelfNote'
 import type { ShelfEdited } from '../../engine/types'
+import { onHidden } from '../../engine/showing'
 import { useSide } from '../WindowContext'
 import { Lock, RemoveKey } from './ShelfParts'
 import { useNarrow } from './useNarrow'
@@ -77,20 +79,17 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (e.key !== 'Escape' || e.defaultPrevented || composing(e)) return
       e.preventDefault()
       esc.current()
     }
     // A private text doesn't stay readable in a window that was closed. (At once:
     // a page nobody sees may be put to sleep before it's drawn again)
-    const onHidden = () => {
-      if (document.hidden) flushSync(() => setShown(false))
-    }
+    const stop = onHidden(() => flushSync(() => setShown(false)))
     document.addEventListener('keydown', onKey)
-    document.addEventListener('visibilitychange', onHidden)
     return () => {
       document.removeEventListener('keydown', onKey)
-      document.removeEventListener('visibilitychange', onHidden)
+      stop()
     }
   }, [])
   useEffect(() => {
@@ -186,7 +185,7 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
       exit={{ opacity: 0, y: 12 }}
       transition={{ duration: 0.2 }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !composing(e.nativeEvent)) {
           e.preventDefault()
           keep()
         }

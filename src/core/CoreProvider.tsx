@@ -9,6 +9,7 @@ import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
 import { PortalContext } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
+import { windowShows } from '../engine/showing'
 import { resetTips } from '../engine/tips'
 import type { Action, Panel, QueuedItem } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
@@ -22,7 +23,7 @@ import { looksForComputers, sending, targets } from '../engine/views'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
 import { feedbackMail, LINKS } from '../links'
-import { core, EVENT, OPEN_EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
+import { core, EVENT, OPEN_EVENT, SHOWING_EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreDoes, CoreEvent, CorePlaceToOpen, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 import { appendLog, buildWorld, defaultUi, earlierOf, historyEntry, keepItems, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent } from './buildWorld'
 import { errText, forPerson } from './errors'
@@ -896,6 +897,12 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     })
     return () => void off.then((f) => f())
   }, [dispatch])
+
+  // The window was closed or minimised: Windows' web view isn't told (engine/showing.ts)
+  useEffect(() => {
+    const off = listen<boolean>(SHOWING_EVENT, ({ payload }) => windowShows(payload))
+    return () => void off.then((f) => f())
+  }, [])
 
   // Native drag and drop: hover state for the drop zone; dropped paths join the send, or the send list
   useEffect(() => {

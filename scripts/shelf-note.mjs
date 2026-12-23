@@ -170,6 +170,21 @@ const windowIs = (page, hidden) =>
     document.dispatchEvent(new Event('visibilitychange'))
   }, hidden)
 
+/** …and on Windows, where the page isn't told: the app says it (src-tauri/src/window.rs) */
+const appSays = (page, on) => page.evaluate((on) => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'portal:showing', payload: on }), on)
+/** A key that the input method takes while something is being composed: as Chrome and WebKit send it, and as WebKit
+    sends the one that ends composing, a moment later (Playwright can't compose) */
+const composed = (page, key, over = {}) =>
+  page.evaluate(
+    ([key, over]) => {
+      for (const how of [{ isComposing: true, keyCode: 229 }, { isComposing: false, keyCode: 229 }]) {
+        const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...over, ...how })
+        document.activeElement.dispatchEvent(e)
+      }
+    },
+    [key, over],
+  )
+
 const toShelf = async (page) => {
   // (from another screen: the Shelf has left it)
   await page.locator('[data-stage-view="shelf"]').waitFor({ state: 'detached' })
@@ -366,6 +381,25 @@ const CASES = [
     const told = await page.evaluate(() => [...window.__calls.map((c) => `${c.cmd} ${c.args}`), JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })])
     for (const line of NOTE.split('\n')) for (const t of told) if (t.includes(line)) no(`a draft left the page: ${t.slice(0, 120)}`)
   }],
+  ['no key and no menu loads the page again while something is typed', async (page, no) => {
+    // (in the preview only then: whoever makes Ithmo reloads it. In a build: src/window/stayLoaded.test.ts)
+    await page.evaluate(() => {
+      window.__on = []
+      for (const type of ['keydown', 'contextmenu']) window.addEventListener(type, (e) => setTimeout(() => window.__on.push([e.key ?? 'the menu', e.defaultPrevented])))
+    })
+    const past = () => page.evaluate(() => new Promise((done) => setTimeout(() => done(window.__on.splice(0).filter(([what, stopped]) => !stopped && !/Control|Meta|Shift/.test(what)).map(([what]) => what)), 20)))
+    await newNote(page)
+    await type(page, NOTE)
+    await past()
+    for (const keys of ['F5', 'Control+r', 'Meta+r', 'Control+Shift+R']) await page.keyboard.press(keys)
+    await sheet(page).getByRole('heading').click({ button: 'right' })
+    const left = await past()
+    if (left.length) no(`nothing keeps it from ${left.join(', ')}`)
+    if (!(await text(page).count()) || (await text(page).inputValue()) !== NOTE) return no('the text is gone')
+    await text(page).click({ button: 'right' })
+    if (String(await past()) !== 'the menu') no('in the text itself there’s no menu to paste with')
+    await page.keyboard.press('Escape')
+  }],
   ['closing the window keeps the page as it was, a private text as dots', async (page, no) => {
     await key(page, 'Private').click()
     await newNote(page)
@@ -377,6 +411,12 @@ const CASES = [
     await windowIs(page, false)
     if ((await text(page).inputValue()) !== NOTE) no('the text is gone')
     if ((await dots()) !== 'disc') no('a private text is still readable when the window is opened again')
+    // On Windows, where only the app knows: closed, or minimised
+    await its(page, 'Reveal').click()
+    if ((await dots()) !== 'none') no('Reveal doesn’t show the text a second time')
+    await appSays(page, false)
+    await appSays(page, true)
+    if ((await dots()) !== 'disc') no('on Windows a private text is still readable when the window is opened again')
     await page.keyboard.press('Escape')
     await gone(page)
     if ((await small(page).inputValue()) !== NOTE) no('…or isn’t in the small box')
@@ -431,11 +471,25 @@ const CASES = [
     if ((await text(page).evaluate((el) => getComputedStyle(el).webkitTextSecurity)) !== 'none') no('one that was revealed in its row is dots on its page')
   }],
   ['…nor when it’s opened again after a look at another tab', async (page, no) => {
+    const hide = key(page, 'Hide this private item') // (still readable in its row from before)
+    if (await hide.count()) await hide.click()
     await openItem(page, 'Open this private item')
     await its(page, 'Reveal').click()
     await text(page).waitFor()
-    await key(page, 'Clipboard').click()
-    await toShelf(page)
+    const comeBack = async () => {
+      await key(page, 'Clipboard').click()
+      await toShelf(page)
+    }
+    await comeBack()
+    await openItem(page, 'Open this private item')
+    if (await text(page).count()) no('what was revealed before is there at once')
+    await its(page, 'Close').click()
+    await gone(page)
+    // …and it was changed on the other computer in between
+    await openItem(page, 'Open this private item')
+    await its(page, 'Reveal').click()
+    await text(page).waitFor()
+    await comeBack()
     await elsewhere(page, 1, { text: 'hunter3' })
     await openItem(page, 'Open this private item')
     if (await text(page).count()) no(`its text is there at once: “${await text(page).inputValue()}”`)
@@ -633,7 +687,7 @@ const CASES = [
     await newNote(page)
     await type(page, NOTE)
     await key(page, 'Keep on Shelf').click()
-    await page.locator('[data-message]').waitFor().catch(() => no('nobody says that it wasn’t kept'))
+    await page.locator('[data-note]').waitFor().catch(() => no('nobody says that it wasn’t kept'))
     if (!(await text(page).isVisible()) || (await text(page).inputValue()) !== NOTE) no('the page or its text is gone')
     await page.keyboard.press('Escape')
     await gone(page)
@@ -665,7 +719,11 @@ const CASES = [
     const beside = sheet(page).getByText('This was changed on another computer. Save keeps yours beside it.', { exact: true })
     // Only being read: it says what it says now, and nobody is moved
     await openItem(page)
-    const middle = await text(page).evaluate((el) => (el.scrollTop = 60))
+    const middle = await text(page).evaluate((el) => {
+      el.scrollTop = 40
+      return el.scrollTop
+    })
+    if (!middle) no('(the long note doesn’t scroll)')
     const theirs = `Harbour walk, Monday\n${'and a line\n'.repeat(60)}`
     await elsewhere(page, 0, { text: theirs })
     await page.waitForFunction((theirs) => document.querySelector('[role="dialog"] textarea')?.value === theirs, theirs).catch(() => no('a page that’s only read still shows the old text'))
@@ -732,6 +790,44 @@ const CASES = [
     if (await its(page, 'Copy').isDisabled()) no('put back, it still counts as changed: Copy is off')
     await page.keyboard.press('Escape')
     await gone(page).catch(() => no('put back, Esc asks “Leave without saving?”'))
+  }],
+  ['Esc and Return that belong to the input method do nothing here', async (page, no, os) => {
+    const send = os === 'mac' ? { metaKey: true } : { ctrlKey: true }
+    const rows = await page.locator('ul[aria-label="Shelf"] > li').count()
+    // In the small box: the Shelf stays, and nothing is added
+    await small(page).click()
+    await type(page, 'にほんご')
+    await composed(page, 'Escape')
+    await composed(page, 'Enter', send)
+    await page.waitForTimeout(150)
+    if (!(await small(page).count())) return no('Esc in the box, while composing, leaves the Shelf')
+    if ((await small(page).inputValue()) !== 'にほんご') no('⌘/Ctrl+Return in the box, while composing, adds it')
+    // On the page
+    await newNote(page)
+    await composed(page, 'Escape')
+    await composed(page, 'Enter', send)
+    await page.waitForTimeout(300)
+    if (!(await text(page).count())) no('on the page, while composing, one of them closes it')
+    await page.keyboard.press('Escape')
+    await gone(page).catch(() => no('Esc by itself doesn’t close the page any more'))
+    if ((await page.locator('ul[aria-label="Shelf"] > li').count()) !== rows) no('something was kept')
+    // A name in Settings, and the card it's changed on
+    await key(page, 'Settings').click()
+    const done = key(page, 'Done')
+    await done.waitFor()
+    await composed(page, 'Escape')
+    await page.waitForTimeout(150)
+    if (!(await done.count())) return no('Esc in Settings, while composing, closes them')
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    const name = page.locator('[data-sheet] input').first()
+    await name.waitFor()
+    await composed(page, 'Escape')
+    await composed(page, 'Enter')
+    await page.waitForTimeout(150)
+    if (!(await name.count())) no('a name’s card closes while the name is being composed')
+    else await page.keyboard.press('Escape')
+    await done.click()
+    await toShelf(page)
   }],
   ['Esc after a change asks, and nothing goes by accident', async (page, no) => {
     const question = page.getByText('Leave without saving?', { exact: true })
