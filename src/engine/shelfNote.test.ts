@@ -13,6 +13,7 @@ import {
   forgetRead,
   forgetWriting,
   isChanged,
+  isWriting,
   itemIsNow,
   leaveChange,
   noteKept,
@@ -172,6 +173,18 @@ describe('a kept item that’s being changed', () => {
     writeChange({ text: 'Flat 4' })
     forgetRead()
     expect(writing().change?.text).toBe('Flat 4')
+  })
+  it('there’s something that isn’t kept yet: a note with words in it, or a change', () => {
+    expect(isWriting()).toBe(false)
+    writeNote({ text: ' \n ', private: true })
+    expect(isWriting()).toBe(false)
+    writeNote({ text: 'a' })
+    expect(isWriting()).toBe(true)
+    writeNote({ text: '' })
+    openChange(A, was)
+    expect(isWriting()).toBe(false)
+    writeChange({ private: true })
+    expect(isWriting()).toBe(true)
   })
   it('nothing open: nothing to change', () => {
     writeChange({ text: 'into the void' })

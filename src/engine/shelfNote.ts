@@ -65,6 +65,9 @@ export function subscribeWriting(tell: () => void) {
 
 export const useWriting = (): Writing => useSyncExternalStore(subscribeWriting, writing, writing)
 
+/** Is there something typed that isn't kept yet? (What was only read doesn't count) */
+export const isWriting = (): boolean => !!now.note.text.trim() || isChanged(now.change)
+
 /* ---- The new note --------------------------------------------------------- */
 
 export function writeNote(patch: Partial<Note>) {
