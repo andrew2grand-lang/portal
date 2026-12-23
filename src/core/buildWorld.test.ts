@@ -2,9 +2,11 @@ import { listTitle, nearbyRows, sendListTitle, shownSessions, targets, viewFor }
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendLog, buildWorld, defaultUi, focusOf, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent, toLogLines } from './buildWorld'
 import type { CoreHistoryEntry, CoreLogLine, CorePairing, CorePeer, CoreSnapshot, CoreTransfer } from './bridge'
+import { deviceId, historyId, transferId } from '../engine/ids'
+import type { DeviceId, HistoryId } from '../engine/ids'
 
 const me = {
-  id: 'a'.repeat(32),
+  id: deviceId('a'.repeat(32)),
   name: 'Studio Mac',
   os: 'macos' as const,
   port: 47920,
@@ -15,7 +17,7 @@ const me = {
   testBuilds: false,
   clipboardSync: false,
   clipboardPaused: null as number | null,
-  sendTo: [] as string[],
+  sendTo: [] as DeviceId[],
   clipboardShortcut: null,
   appearance: 'system' as const,
   folderPerDevice: false, receiveMode: 'loose' as const, keepDates: false, receiveNote: null,
@@ -27,7 +29,7 @@ const me = {
 
 function peer(over: Partial<CorePeer> = {}): CorePeer {
   return {
-    id: 'b'.repeat(32),
+    id: deviceId('b'.repeat(32)),
     name: 'Desk PC',
     os: 'windows',
     paired: false,
@@ -107,7 +109,7 @@ describe('one device: the screens as before', () => {
 
 describe('devices are keyed by id; this computer is one of them', () => {
   it('two Macs can both be there', () => {
-    const w = world(snap([peer({ os: 'macos', name: 'Air', paired: true, online: true }), peer({ id: 'c'.repeat(32), os: 'macos', name: 'iMac', paired: true })]))
+    const w = world(snap([peer({ os: 'macos', name: 'Air', paired: true, online: true }), peer({ id: deviceId('c'.repeat(32)), os: 'macos', name: 'iMac', paired: true })]))
     expect(w.me.name).toBe('Studio Mac')
     expect(w.peers.map((p) => [p.name, p.short])).toEqual([
       ['Air', 'Mac'],
@@ -117,27 +119,27 @@ describe('devices are keyed by id; this computer is one of them', () => {
   it('lists paired first (connected first), then nearby', () => {
     const w = world(
       snap([
-        peer({ id: '1'.repeat(32), name: 'Stranger' }),
-        peer({ id: '2'.repeat(32), name: 'Zed', paired: true }),
-        peer({ id: '3'.repeat(32), name: 'Alpha', paired: true, online: true }),
+        peer({ id: deviceId('1'.repeat(32)), name: 'Stranger' }),
+        peer({ id: deviceId('2'.repeat(32)), name: 'Zed', paired: true }),
+        peer({ id: deviceId('3'.repeat(32)), name: 'Alpha', paired: true, online: true }),
       ]),
     )
     expect(w.peers.map((p) => p.name)).toEqual(['Alpha', 'Zed', 'Stranger'])
   })
   it('with several paired devices, the window is the drop zone with each device’s status', () => {
-    const w = world(snap([peer({ paired: true, online: true }), peer({ id: 'c'.repeat(32), name: 'Laptop', paired: true, reach: reach('unreachable') })]))
+    const w = world(snap([peer({ paired: true, online: true }), peer({ id: deviceId('c'.repeat(32)), name: 'Laptop', paired: true, reach: reach('unreachable') })]))
     expect(viewFor(w)).toBe('idle')
     expect(w.peers.map((p) => p.status)).toEqual(['connected', 'unreachable'])
   })
   it('remembers where things go, and falls back to every paired device', () => {
-    const two = [peer({ paired: true, online: true }), peer({ id: 'c'.repeat(32), name: 'Laptop', paired: true, online: true })]
+    const two = [peer({ paired: true, online: true }), peer({ id: deviceId('c'.repeat(32)), name: 'Laptop', paired: true, online: true })]
     expect(world(snap(two)).target).toEqual(['b'.repeat(32), 'c'.repeat(32)])
-    expect(world({ ...snap(two), me: { ...me, sendTo: ['c'.repeat(32)] } }).target).toEqual(['c'.repeat(32)])
+    expect(world({ ...snap(two), me: { ...me, sendTo: [deviceId('c'.repeat(32))] } }).target).toEqual(['c'.repeat(32)])
     // A device that's gone from the list isn't a target any more
-    expect(world({ ...snap(two), me: { ...me, sendTo: ['f'.repeat(32)] } }).target).toEqual(['b'.repeat(32), 'c'.repeat(32)])
+    expect(world({ ...snap(two), me: { ...me, sendTo: [deviceId('f'.repeat(32))] } }).target).toEqual(['b'.repeat(32), 'c'.repeat(32)])
   })
   it('focuses on the device being paired, else the only paired one', () => {
-    const peers = world(snap([peer({ id: '1'.repeat(32), name: 'Nearby' }), peer({ name: 'Mine', paired: true })])).peers
+    const peers = world(snap([peer({ id: deviceId('1'.repeat(32)), name: 'Nearby' }), peer({ name: 'Mine', paired: true })])).peers
     expect(focusOf(peers)?.name).toBe('Mine')
     expect(focusOf(peers, '1'.repeat(32))?.name).toBe('Nearby')
   })
@@ -153,16 +155,16 @@ describe('devices are keyed by id; this computer is one of them', () => {
 })
 
 describe('pairing by typed code', () => {
-  const pairing: CorePairing = { peerId: 'c'.repeat(32), peerName: 'Other', peerAddr: '192.168.1.20', mine: false, step: 'code', code: '048213', triesLeft: 3, failed: null, leftMs: 100_000 }
+  const pairing: CorePairing = { peerId: deviceId('c'.repeat(32)), peerName: 'Other', peerAddr: '192.168.1.20', mine: false, step: 'code', code: '048213', triesLeft: 3, failed: null, leftMs: 100_000 }
   it('shows the device being paired, where it asks from, and the code in two groups', () => {
-    const w = world({ ...snap([peer(), peer({ id: 'c'.repeat(32), name: 'Other' })]), pairing })
+    const w = world({ ...snap([peer(), peer({ id: deviceId('c'.repeat(32)), name: 'Other' })]), pairing })
     expect(viewFor(w)).toBe('pairing')
     expect(w.focus?.name).toBe('Other')
     // Review 04 (privacy): when the code stops working, as a clock time to count down to
     expect(w.pairing).toEqual({ peer: 'c'.repeat(32), peerAddr: '192.168.1.20', mine: false, step: 'code', code: '048 213', triesLeft: 3, failed: undefined, expiresAt: 1_100_000 })
   })
   it('has no digits where the code is typed', () => {
-    const w = world({ ...snap([peer()]), pairing: { ...pairing, peerId: 'b'.repeat(32), mine: true, code: null } })
+    const w = world({ ...snap([peer()]), pairing: { ...pairing, peerId: deviceId('b'.repeat(32)), mine: true, code: null } })
     expect(w.pairing?.code).toBe('')
   })
   it('says when pairing is locked', () => {
@@ -174,9 +176,9 @@ const transfer = (over: Partial<CoreTransfer> = {}): CoreTransfer => ({
   shown: 'moving',
   pausedBy: null,
   percentKnown: true,
-  id: '00000000000000ff',
+  id: transferId('00000000000000ff'),
   direction: 'out',
-  peerId: 'b'.repeat(32),
+  peerId: deviceId('b'.repeat(32)),
   peerName: 'Desk PC',
   phase: 'running',
   block: null,
@@ -206,16 +208,16 @@ describe('transfers', () => {
 
   it('one transfer has its own screen; several are one row each', () => {
     expect(viewFor(w(transfer()))).toBe('session')
-    expect(viewFor(w(transfer(), transfer({ id: '00000000000000fe', peerId: 'c'.repeat(32) })))).toBe('sessions')
+    expect(viewFor(w(transfer(), transfer({ id: transferId('00000000000000fe'), peerId: deviceId('c'.repeat(32)) })))).toBe('sessions')
   })
   // Review 04 (four computers, blocks use): more files while transfers run
   describe('sending more while transfers run', () => {
-    const two = [peer({ paired: true, online: true }), peer({ id: 'c'.repeat(32), name: 'Laptop', paired: true, online: true })]
+    const two = [peer({ paired: true, online: true }), peer({ id: deviceId('c'.repeat(32)), name: 'Laptop', paired: true, online: true })]
     const queued = { ...defaultUi(), queue: [{ path: '/u/plan.pdf', name: 'plan.pdf', kind: 'file' as const, bytes: 10 }] }
     const busy = (ui = queued, ...ts: CoreTransfer[]) => buildWorld({ ...snap(two), transfers: ts }, [], ui, 1_000_000)
     it('shows the send list instead of hiding it behind the transfers', () => {
       expect(viewFor(busy(queued, transfer()))).toBe('idle')
-      expect(viewFor(busy(queued, transfer(), transfer({ id: '00000000000000fe', peerId: 'c'.repeat(32) })))).toBe('idle')
+      expect(viewFor(busy(queued, transfer(), transfer({ id: transferId('00000000000000fe'), peerId: deviceId('c'.repeat(32)) })))).toBe('idle')
     })
     it('but an offer waiting for an answer comes first', () => {
       expect(viewFor(busy(queued, transfer({ direction: 'in', phase: 'offered' })))).toBe('session')
@@ -242,7 +244,7 @@ describe('transfers', () => {
   // screen. Mission 08 §4.1: only what's under way is on screen while
   // anything is; several going one way read as one ("Sending to 2 computers").
   it('the list’s heading says what each transfer is doing', () => {
-    const t = (over: Partial<CoreTransfer>, id: string) => transfer({ id, peerId: id.repeat(2).padEnd(32, '0'), ...over })
+    const t = (over: Partial<CoreTransfer>, id: string) => transfer({ id: transferId(id), peerId: deviceId(id.repeat(2).padEnd(32, '0')), ...over })
     const list = (...ts: CoreTransfer[]) => listTitle(shownSessions(w(...ts)))
     expect(list(t({}, 'a1'), t({ direction: 'in' }, 'a2'), t({ phase: 'paused' }, 'a3'), t({ phase: 'done' }, 'a4'))).toBe('2 moving · 1 paused')
     expect(list(t({ direction: 'in', phase: 'offered' }, 'b1'), t({ direction: 'in', phase: 'offered' }, 'b2'))).toBe('2 waiting for you')
@@ -253,7 +255,7 @@ describe('transfers', () => {
     expect(list(t({ phase: 'done' }, 'f1'), t({ phase: 'failed' }, 'f2'))).toBe('1 done · 1 stopped')
   })
   it('only what’s moving: a finished transfer leaves the screen when another starts', () => {
-    const t = (over: Partial<CoreTransfer>, id: string) => transfer({ id, peerId: id.repeat(2).padEnd(32, '0'), ...over })
+    const t = (over: Partial<CoreTransfer>, id: string) => transfer({ id: transferId(id), peerId: deviceId(id.repeat(2).padEnd(32, '0')), ...over })
     const shown = shownSessions(w(t({ direction: 'in', phase: 'done' }, 'g1'), t({ direction: 'in' }, 'g2')))
     expect(shown.map((x) => x.id)).toEqual(['g2'])
   })
@@ -371,9 +373,9 @@ describe('appearance (Mission 04 §1.7)', () => {
 // Mission 05 §1.8: Sam's Air saw only the PC ("Den_PC" sorts first)
 describe('the nearby list', () => {
   const three = [
-    peer({ id: 'a'.repeat(32), name: 'Den_PC', paired: false, online: false }),
-    peer({ id: 'b'.repeat(32), name: 'macbook one', os: 'macos', paired: false, online: false }),
-    peer({ id: 'c'.repeat(32), name: 'Kitchen Mac mini', os: 'macos', paired: false, online: false }),
+    peer({ id: deviceId('a'.repeat(32)), name: 'Den_PC', paired: false, online: false }),
+    peer({ id: deviceId('b'.repeat(32)), name: 'macbook one', os: 'macos', paired: false, online: false }),
+    peer({ id: deviceId('c'.repeat(32)), name: 'Kitchen Mac mini', os: 'macos', paired: false, online: false }),
   ]
   it('lists every nearby computer when nothing is paired, and picks none', () => {
     const w = world(snap(three))
@@ -400,7 +402,7 @@ describe('your computer or someone else’s', () => {
 
   it('asks again only next time Ithmo opens once it was left without an answer', () => {
     const unanswered = snap([peer({ paired: true, online: true, yours: null })])
-    const skipped = buildWorld(unanswered, [], { ...defaultUi(), ownerSkipped: ['b'.repeat(32)] }, 1_000_000)
+    const skipped = buildWorld(unanswered, [], { ...defaultUi(), ownerSkipped: [deviceId('b'.repeat(32))] }, 1_000_000)
     expect(viewFor(skipped)).toBe('idle')
     // A fresh start (a new window state) asks again
     expect(viewFor(world(unanswered))).toBe('owner')
@@ -409,10 +411,10 @@ describe('your computer or someone else’s', () => {
 
 describe('Send’s Recent', () => {
   const entry = (id: string, atMs: number): CoreHistoryEntry => ({
-    id,
+    id: historyId(id),
     atMs,
     direction: 'in',
-    peerId: 'b'.repeat(32),
+    peerId: deviceId('b'.repeat(32)),
     peerName: 'Desk PC',
     items: [{ name: `${id}.pdf`, folder: false }],
     files: 1,
@@ -425,11 +427,11 @@ describe('Send’s Recent', () => {
 
   // What the home screen shows: the newest two of what's left (Idle's Recent slices 2)
   const shown = (ui: ReturnType<typeof defaultUi>, s: CoreSnapshot) => buildWorld(s, [], ui, 1_000_000).recent.slice(0, 2)
-  const ids = (list: { id: string }[]) => list.map((e) => e.id)
+  const ids = (list: { id: HistoryId }[]) => list.map((e) => e.id)
   /** One ✕ press: the row's id, and the oldest row on screen when it was pressed */
   const takeOff = (ui: ReturnType<typeof defaultUi>, s: CoreSnapshot, id: string) => {
     const on = shown(ui, s)
-    return { ...ui, ...takeOffRecent(ui, id, Math.min(...on.map((e) => e.at))) }
+    return { ...ui, ...takeOffRecent(ui, historyId(id), Math.min(...on.map((e) => e.at))) }
   }
   const three = () => withHistory([entry('new', 3000), entry('middle', 2000), entry('old', 1000)])
   afterEach(() => vi.unstubAllGlobals())
@@ -498,7 +500,7 @@ describe('Send’s Recent', () => {
 
   it('remembers a bounded number of ids, the newest', () => {
     let ui = defaultUi()
-    for (let i = 0; i < 300; i++) ui = { ...ui, ...takeOffRecent(ui, `id${i}`, 1000 + i) }
+    for (let i = 0; i < 300; i++) ui = { ...ui, ...takeOffRecent(ui, historyId(`id${i}`), 1000 + i) }
     expect(ui.recentHidden?.length).toBeLessThanOrEqual(200)
     expect(ui.recentHidden?.[(ui.recentHidden?.length ?? 1) - 1]).toBe('id299')
   })

@@ -7,6 +7,7 @@
 //! folder is kept and the next run carries on: from memory while the app is
 //! open (`Carried`), from the saved state after a restart (`restore`).
 
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,6 +16,7 @@ use std::time::Instant;
 
 use portal_sys::fs::{self, Stamp};
 use tokio::sync::{mpsc, watch};
+use unicode_normalization::UnicodeNormalization;
 
 use super::journal::{self, InState, Partial, Saved};
 use super::{CHECKPOINT_EVERY, Failure, LISTED, Progress, REPORT_EVERY};
@@ -53,6 +55,39 @@ pub struct Received {
     pub long: Vec<PathBuf>,
     /// Bundles kept as `.tar` (not on a Mac), by name (Mission 08 §1.5).
     pub archived: Vec<String>,
+}
+
+impl Received {
+    /// Where each item was saved, by the name it was sent under: as that, or
+    /// changed because this system can't have it, kept as an archive, or
+    /// numbered because it was taken.
+    pub fn places(&self) -> Places<'_> {
+        Places {
+            changed: self.renames.iter().filter(|r| r.from.len() == 1).map(|r| (&*r.from[0], &*r.to[0])).collect(),
+            archived: self.archived.iter().map(String::as_str).collect(),
+            numbered: self.numbered.iter().map(|(wanted, got)| (&**wanted, &**got)).collect(),
+            saved: self.saved.iter().filter_map(|p| Some((p.file_name()?.to_str()?, p.as_path()))).collect(),
+        }
+    }
+}
+
+pub struct Places<'a> {
+    changed: HashMap<&'a str, &'a str>,
+    archived: HashSet<&'a str>,
+    numbered: HashMap<&'a str, &'a str>,
+    saved: HashMap<&'a str, &'a Path>,
+}
+
+impl Places<'_> {
+    pub fn of(&self, name: &str) -> Option<&Path> {
+        // (what's saved is in the short form: é, not e and an accent)
+        let mut here = self.changed.get(name).map_or_else(|| name.nfc().collect(), |n| n.to_string());
+        if self.archived.contains(&*here) {
+            here.push_str(".tar");
+        }
+        let here = self.numbered.get(&*here).copied().unwrap_or(&here);
+        self.saved.get(here).copied()
+    }
 }
 
 enum WriteCmd {

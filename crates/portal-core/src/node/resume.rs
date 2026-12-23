@@ -1111,7 +1111,7 @@ impl Node {
                 }
                 state.staging
             }
-            _ => self.store.settings().receive_dir.join(INCOMING_DIR).join(format!("{tid:016x}")),
+            _ => self.store.settings().receive_dir.join(INCOMING_DIR).join(tid.to_string()),
         };
         recv::cleanup(&staging);
     }
@@ -1121,7 +1121,7 @@ impl Node {
         self.transfers
             .iter()
             .filter(|t| t.dir == Direction::In && t.phase == TransferPhase::Paused)
-            .map(|t| format!("{:016x}", t.tid))
+            .map(|t| t.tid.to_string())
             .collect()
     }
 

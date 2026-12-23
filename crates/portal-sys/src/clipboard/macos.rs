@@ -21,7 +21,7 @@ pub fn read() -> Read {
     // might belong to an item whose private mark wasn't seen. Read again.
     for _ in 0..3 {
         let before = NSPasteboard::generalPasteboard().changeCount();
-        let read = read_once();
+        let read = read_from(&NSPasteboard::generalPasteboard());
         if NSPasteboard::generalPasteboard().changeCount() == before {
             return read;
         }
@@ -37,9 +37,8 @@ pub fn read_marked_text() -> Option<String> {
     })
 }
 
-fn read_once() -> Read {
+fn read_from(pb: &NSPasteboard) -> Read {
     autoreleasepool(|_| {
-        let pb = NSPasteboard::generalPasteboard();
         let types: Vec<String> = pb.types().map(|a| a.iter().map(|t| t.to_string()).collect()).unwrap_or_default();
         if let Some(marker) = types.iter().find(|t| MAC_PRIVATE_TYPES.contains(&t.as_str())) {
             // The source's bundle id is metadata, never the content
@@ -47,7 +46,7 @@ fn read_once() -> Read {
             return Read::Private { marker: marker.clone(), source };
         }
         if types.iter().any(|t| t == FILE_URL) {
-            return Read::Files(file_paths(&pb));
+            return Read::Files(file_paths(pb));
         }
         let ours = types.iter().any(|t| t == MAC_OURS);
         let data = |ty: &NSString| pb.dataForType(ty).map(|d| d.to_vec());
@@ -118,12 +117,19 @@ pub fn write(c: &Contents, private: bool) -> std::io::Result<u64> {
 
 /// Puts files on the pasteboard as file URLs, marked as ours, so they paste
 /// into Finder and apps (Mission 08 §6.1).
-pub fn write_files(paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
+pub fn write_files(paths: &[std::path::PathBuf], picture: Option<&super::Picture>) -> std::io::Result<u64> {
+    put_files(&NSPasteboard::generalPasteboard(), paths, picture)
+}
+
+fn put_files(
+    pb: &NSPasteboard,
+    paths: &[std::path::PathBuf],
+    picture: Option<&super::Picture>,
+) -> std::io::Result<u64> {
     use objc2::runtime::ProtocolObject;
     use objc2_app_kit::NSPasteboardWriting;
     use objc2_foundation::NSArray;
     autoreleasepool(|_| {
-        let pb = NSPasteboard::generalPasteboard();
         pb.clearContents();
         let urls: Vec<objc2::rc::Retained<NSURL>> =
             paths.iter().map(|p| NSURL::fileURLWithPath(&NSString::from_str(&p.display().to_string()))).collect();
@@ -131,6 +137,12 @@ pub fn write_files(paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
             urls.iter().map(|u| ProtocolObject::from_ref(&**u)).collect();
         if !pb.writeObjects(&NSArray::from_slice(&objects)) {
             return Err(std::io::Error::other("the pasteboard refused the files"));
+        }
+        // Beside the file, for apps that take no files (Mission 11 §4.2). The
+        // file's own bytes are enough: asked for a TIFF, macOS makes one then
+        // (measured: a 12 MP photo as a PNG would take over a second here).
+        for (kind, data) in picture.iter().flat_map(|p| &p.formats) {
+            pb.setData_forType(Some(&NSData::with_bytes(data)), &NSString::from_str(kind));
         }
         pb.setData_forType(Some(&NSData::new()), &NSString::from_str(MAC_OURS));
         Ok(pb.changeCount() as u64)
@@ -181,6 +193,83 @@ mod tests {
         let back = tiff_to_png(&png_to_tiff(&png).unwrap()).unwrap();
         assert_eq!(super::super::convert::png_size(&back), Some((4, 3)));
         assert_eq!(super::super::convert::rgba_of(&back), super::super::convert::rgba_of(&png));
+    }
+
+    /// A pasteboard of the test's own, not the one people copy and paste with.
+    struct Own(objc2::rc::Retained<NSPasteboard>);
+    impl Own {
+        fn new() -> Own {
+            Own(NSPasteboard::pasteboardWithUniqueName())
+        }
+        fn data(&self, kind: &NSString) -> Option<Vec<u8>> {
+            self.0.dataForType(kind).map(|d| d.to_vec())
+        }
+    }
+    impl Drop for Own {
+        fn drop(&mut self) {
+            // SAFETY: it's ours, and nothing uses it after this
+            let () = unsafe { objc2::msg_send![&*self.0, releaseGlobally] };
+        }
+    }
+
+    /// Mission 11 §4.2: one picture pastes into a folder as the file, and into
+    /// a chat or a document as the picture.
+    #[test]
+    fn a_picture_goes_on_it_beside_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Café 🎈 (2).png");
+        let rgba: Vec<u8> = (0..30 * 20 * 4).map(|i| if i % 4 == 3 { 255 } else { (i % 251) as u8 }).collect();
+        let png = super::super::convert::png_from_rgba(30, 20, &rgba).unwrap();
+        std::fs::write(&path, &png).unwrap();
+        assert_eq!(crate::image::kind(&path).as_deref(), Some("public.png"));
+
+        let own = Own::new();
+        let picture = super::super::Picture { formats: vec![("public.png".into(), png.clone())] };
+        put_files(&own.0, std::slice::from_ref(&path), Some(&picture)).unwrap();
+
+        let Read::Files(back) = read_from(&own.0) else { panic!("read back, it's files") };
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].canonicalize().unwrap(), path.canonicalize().unwrap());
+        // SAFETY: the AppKit type constants are always valid NSStrings.
+        let (as_png, as_tiff) = unsafe { (own.data(NSPasteboardTypePNG), own.data(NSPasteboardTypeTIFF)) };
+        assert_eq!(as_png, Some(png));
+        let tiff = tiff_to_png(&as_tiff.expect("made by the system when it's asked for")).unwrap();
+        assert_eq!(super::super::convert::png_size(&tiff), Some((30, 20)));
+        assert_eq!(own.0.pasteboardItems().unwrap().len(), 1, "one thing, twice: not two");
+    }
+
+    /// The system reads the picture's own bytes, whatever it's saved as.
+    #[test]
+    fn a_picture_of_any_kind_is_there_for_who_asks() {
+        let dir = tempfile::tempdir().unwrap();
+        let webp: &[u8] = b"RIFF\x22\x00\x00\x00WEBPVP8 \x16\x00\x00\x000\x01\x00\x9d\x01*\x01\x00\x01\x00\x0e\xc0\xfe%\xa4\x00\x03p\x00\x00\x00\x00";
+        let gif: &[u8] = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x01D\x00;";
+        for (name, bytes, is) in [("a.webp", webp, "org.webmproject.webp"), ("a.gif", gif, "com.compuserve.gif")] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(crate::image::kind(&path).as_deref(), Some(is));
+            let own = Own::new();
+            let picture = super::super::Picture { formats: vec![(is.into(), bytes.to_vec())] };
+            put_files(&own.0, &[path], Some(&picture)).unwrap();
+            // SAFETY: as above.
+            let tiff = unsafe { own.data(NSPasteboardTypeTIFF) }.unwrap_or_else(|| panic!("{name}: no TIFF"));
+            assert_eq!(super::super::convert::png_size(&tiff_to_png(&tiff).unwrap()), Some((1, 1)), "{name}");
+        }
+    }
+
+    #[test]
+    fn several_files_are_as_many_items_and_no_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["a.txt", "b c.txt", "Trip"].map(|n| dir.path().join(n)).to_vec();
+        std::fs::write(&paths[0], "a").unwrap();
+        std::fs::write(&paths[1], "b").unwrap();
+        std::fs::create_dir(&paths[2]).unwrap();
+        let own = Own::new();
+        put_files(&own.0, &paths, None).unwrap();
+        assert_eq!(read_from(&own.0), Read::Files(paths));
+        assert_eq!(own.0.pasteboardItems().unwrap().len(), 3);
+        // SAFETY: as above.
+        assert_eq!(unsafe { own.data(NSPasteboardTypeTIFF) }, None);
     }
 
     /// Mission 08 §1.1: a private marker on any item of the copy, not only

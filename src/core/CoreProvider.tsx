@@ -15,6 +15,7 @@ import type { Action, QueuedItem } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
 import { isImageName } from '../engine/fileKinds'
+import type { TransferId } from '../engine/ids'
 import { names } from '../engine/words'
 import { looksForComputers, targets } from '../engine/views'
 import { hostSide } from '../platform'
@@ -113,11 +114,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   const [mountedAt] = useState(() => Date.now())
   // The arrival moment, per transfer: a near-instant one still shows the
   // light and the landing
-  const [shown, setShown] = useState<Record<string, Shown>>({})
-  const lives = useRef(new Map<string, Live>())
+  const [shown, setShown] = useState<Record<TransferId, Shown>>({})
+  const lives = useRef(new Map<TransferId, Live>())
   const glides = useRef(new Map<Live, { stop: () => void }>())
   const reducedRef = useRef(false)
-  const live = useCallback((id: string) => {
+  const live = useCallback((id: TransferId) => {
     let l = lives.current.get(id)
     if (!l) {
       l = newLive()
@@ -741,9 +742,15 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           )
           return
         case 'copyReceived':
+          // Answered where it was pressed: the key says "Copied" for a moment,
+          // and what isn't there any more is said under the delivery's name
           core.copyReceived(a.id).then(
-            () => sayClip(true, hostSide === 'mac' ? 'Copied. Paste them in Finder or an app with ⌘V.' : 'Copied. Paste them in File Explorer or an app with Ctrl+V.'),
-            (e: unknown) => sayClip(false, String(e)),
+            (left) => {
+              const at = Date.now()
+              patchUi({ copied: { id: a.id, at, fresh: true, said: left ?? undefined } })
+              window.setTimeout(() => setUi((u) => (u.copied?.at === at ? { ...u, copied: { ...u.copied, fresh: false } } : u)), 1500)
+            },
+            (e: unknown) => patchUi({ copied: { id: a.id, at: Date.now(), fresh: false, said: String(e) } }),
           )
           return
         case 'clipNotNow':

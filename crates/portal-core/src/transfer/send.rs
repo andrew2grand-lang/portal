@@ -25,7 +25,7 @@ use super::plan::{Planned, PlannedFile};
 use super::{CHUNK, Failure, Progress};
 use crate::events::Asks;
 use crate::net::link::{Inbound, Link};
-use crate::proto::{B32, CancelReason, Msg, Mtime, Summary};
+use crate::proto::{B32, CancelReason, Msg, Mtime, Summary, TransferId};
 
 enum ReadItem {
     Start {
@@ -223,7 +223,7 @@ pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
 
 async fn pump(
     link: Link,
-    tid: u64,
+    tid: TransferId,
     dirs: Vec<crate::proto::DirEntry>,
     mut rx: mpsc::Receiver<ReadItem>,
     progress: Progress,

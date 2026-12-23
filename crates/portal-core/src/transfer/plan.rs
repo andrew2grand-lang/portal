@@ -1,6 +1,6 @@
 //! Sender side: walk what was dropped, once, into an offer and a file list.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
@@ -53,6 +53,20 @@ pub struct Planned {
 impl Planned {
     pub fn is_empty(&self) -> bool {
         self.files.is_empty() && self.dirs.is_empty()
+    }
+
+    /// Where each item is on this computer, by the name it goes under (one
+    /// whose name was taken goes as "name (2)"). An empty folder isn't here.
+    pub fn sources(&self) -> HashMap<&str, &Path> {
+        let mut from = HashMap::new();
+        for f in &self.files {
+            let Some(name) = f.rel.first() else { continue };
+            // As many folders up as the file is deep in its item
+            if let Some(top) = f.src.ancestors().nth(f.rel.len() - 1) {
+                from.entry(name.as_str()).or_insert(top);
+            }
+        }
+        from
     }
 }
 
@@ -144,7 +158,7 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
 /// size and file count, counted the way `plan` will. None if it can't be
 /// read, or it's a link or something else that isn't sent.
 pub fn describe(path: &Path, skip_junk: bool) -> Option<OfferItem> {
-    plan(0, &[path.to_path_buf()], skip_junk).ok()?.offer.items.into_iter().next()
+    plan(TransferId::from_number(0), &[path.to_path_buf()], skip_junk).ok()?.offer.items.into_iter().next()
 }
 
 fn walk(

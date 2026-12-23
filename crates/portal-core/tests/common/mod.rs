@@ -209,7 +209,7 @@ impl TestNode {
     /// The newest transfer that matches, by id (panics if none).
     pub async fn tid_where(&self, what: &str, f: impl Fn(&TransferView) -> bool) -> portal_core::proto::TransferId {
         let s = self.core.snapshot().await.expect("core running");
-        s.transfers.iter().rev().find(|t| f(t)).unwrap_or_else(|| panic!("{}: no {what} transfer", self.name)).tid
+        s.transfers.iter().rev().find(|t| f(t)).unwrap_or_else(|| panic!("{}: no {what} transfer", self.name)).id
     }
 
     /// Accepts the waiting offer.

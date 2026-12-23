@@ -10,7 +10,7 @@ use portal_core::identity::Identity;
 use portal_core::model::{Os, Role};
 use portal_core::net::dial;
 use portal_core::net::link::{self, Inbound};
-use portal_core::proto::{self, B32, CancelReason, Hello, ItemKind, Msg, Offer, OfferItem};
+use portal_core::proto::{self, B32, CancelReason, Hello, ItemKind, Msg, Offer, OfferItem, TransferId};
 use portal_core::store::{Store, TrustedPeer};
 use portal_core::tls;
 use tokio::sync::mpsc;
@@ -66,7 +66,7 @@ async fn attack(path: Vec<String>) -> (tempfile::TempDir, Option<Msg>) {
     let (sink_tx, mut sink) = mpsc::channel(64);
     link.set_sink(Some(sink_tx));
 
-    let tid = 7;
+    let tid = TransferId::from_number(7);
     link.send(Msg::Offer(Offer {
         tid,
         items: vec![OfferItem { name: "x".into(), kind: ItemKind::File, bytes: 5, files: 1 }],

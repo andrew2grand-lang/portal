@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { ArrowClockwiseIcon, CheckIcon, CopyIcon, FileIcon, FolderOpenIcon, FolderSimpleIcon, ImageIcon, InfoIcon, XIcon } from '@phosphor-icons/react'
+import { AnswerKey } from '../../components/Key/AnswerKey'
 import { Key } from '../../components/Key/Key'
 import { formatBytes, plural } from '../../engine/format'
 import { usePeer, usePortal } from '../../engine/context'
@@ -13,7 +14,7 @@ import { revealLabel, shortFolder } from './where'
 
 /** Plain notes from the core (renames, skipped links, long paths), then
     which items they mean, one click away */
-function Notes({ result }: { result?: TransferResult }) {
+function Notes({ result, said }: { result?: TransferResult; said?: string }) {
   if (!result) return null
   const lists = [
     { key: 'skipped', label: `Show the ${plural(result.skipped, 'item')} left out`, items: result.skippedItems, total: result.skipped },
@@ -27,11 +28,17 @@ function Notes({ result }: { result?: TransferResult }) {
       !(lists.some((l) => l.key === 'renamed') && /names? changed/.test(n)) &&
       !/^Continued after/.test(n),
   )
-  if (!notes.length && !lists.length) return null
+  if (!notes.length && !lists.length && !said) return null
   return (
     <>
-      {notes.length > 0 && (
+      {(notes.length > 0 || said) && (
         <ul className={s.notes}>
+          {said && (
+            <li role="status">
+              <InfoIcon aria-hidden />
+              {said}
+            </li>
+          )}
           {notes.map((n) => (
             <li key={n}>
               <InfoIcon aria-hidden />
@@ -168,26 +175,27 @@ function SuccessWords({ word, p, line }: { word: string; p: Session['payload']; 
     Explorer, Open (safe types only), Copy, Done. Items left out are said here. */
 export function DoneInView({ session }: { session: Session }) {
   const side = useSide()
-  const { dispatch } = usePortal()
+  const { world, dispatch } = usePortal()
   const from = usePeer(session.peer)
   const p = session.payload
   const r = session.result
   const where = shortFolder(r?.savedTo, side)
+  const copied = world.copied?.id === session.id ? world.copied : undefined
   return (
     <Pane>
       <div className={s.moment}>
         <SuccessHero p={p} r={r} />
         <SuccessWords word="Received" p={p} line={`${formatBytes(p.totalBytes)} from ${from.name} · saved in ${where}`} />
       </div>
-      <Notes result={r} />
+      <Notes result={r} said={copied?.said} />
       <Actions>
         <Key variant="ink" lit icon={<FolderOpenIcon />} onClick={() => dispatch({ type: 'reveal', path: r?.revealPath ?? r?.savedTo })}>
           {revealLabel[side]}
         </Key>
         {r?.openPath && <Key onClick={() => dispatch({ type: 'openFile', path: r.openPath! })}>Open</Key>}
-        <Key icon={<CopyIcon />} onClick={() => dispatch({ type: 'copyReceived', id: session.id })}>
+        <AnswerKey done={!!copied?.fresh} said="Copied" icon={<CopyIcon />} onClick={() => dispatch({ type: 'copyReceived', id: session.id })}>
           Copy
-        </Key>
+        </AnswerKey>
         <Key onClick={() => dispatch({ type: 'dismiss', id: session.id })}>Done</Key>
       </Actions>
     </Pane>

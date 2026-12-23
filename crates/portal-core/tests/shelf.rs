@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use common::{TestNode, pair, start, start_in};
 use portal_core::events::Snapshot;
+use portal_core::ids::ShelfId;
 
 async fn share(a: &TestNode, b: &TestNode) {
     a.core.set_shelf_share(&b.id().await, true).await;
@@ -29,7 +30,7 @@ fn named(s: &Snapshot, name: &str) -> bool {
     s.shelf.iter().any(|i| i.name == name)
 }
 
-async fn id_of(node: &TestNode, text: &str) -> String {
+async fn id_of(node: &TestNode, text: &str) -> ShelfId {
     let s = node.core.snapshot().await.unwrap();
     s.shelf.iter().find(|i| i.preview.as_deref() == Some(text)).map(|i| i.id.clone()).expect("on the shelf")
 }

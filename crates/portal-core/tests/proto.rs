@@ -3,7 +3,7 @@
 use portal_core::model::{DeviceId, Incoming, Os, Role};
 use portal_core::proto::{
     self, B32, CancelReason, DeclineReason, DirEntry, ErrorCode, Frame, Hello, ItemKind, Msg, Mtime, Offer, OfferItem,
-    Share, SkipNote, SkipReason, Summary,
+    Share, SkipNote, SkipReason, Summary, TransferId,
 };
 
 fn id() -> DeviceId {
@@ -11,7 +11,7 @@ fn id() -> DeviceId {
 }
 
 fn samples() -> Vec<Msg> {
-    let tid = 0x1234_5678_9abc_def0;
+    let tid = TransferId::from_number(0x1234_5678_9abc_def0);
     vec![
         Msg::Hello(Hello {
             proto: 1,
@@ -191,7 +191,9 @@ fn files_from_settings_travel_in_fields_mission_01_builds_understand() {
     })
     .unwrap();
     assert_eq!(new["role"], "send", "old builds read Never as a computer set to Send and block before offering");
-    let decline = serde_json::to_value(Msg::Decline { tid: 1, reason: DeclineReason::NotAccepting }).unwrap();
+    let decline =
+        serde_json::to_value(Msg::Decline { tid: TransferId::from_number(1), reason: DeclineReason::NotAccepting })
+            .unwrap();
     assert_eq!(decline["reason"]["why"], "role_send", "old builds show their own blocked screen");
 }
 
@@ -209,7 +211,7 @@ fn resume_prefix_and_saved_folder_are_optional_on_the_wire() {
         Msg::Complete { summary, .. } => assert_eq!(summary.saved_in, None),
         other => panic!("{other:?}"),
     }
-    let none = Msg::ResumeFrom { tid: 7, dirs: 0, file: 1, offset: 0, bytes: 0, prefix: None };
+    let none = Msg::ResumeFrom { tid: TransferId::from_number(7), dirs: 0, file: 1, offset: 0, bytes: 0, prefix: None };
     assert!(!serde_json::to_string(&none).unwrap().contains("prefix"), "left out when there's none");
 }
 

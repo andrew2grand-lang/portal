@@ -29,6 +29,7 @@ use ring::aead::{self, Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
+use crate::ids::ShelfId;
 use crate::model::DeviceId;
 
 /// Live items on one Shelf.
@@ -49,7 +50,7 @@ const AHEAD_MS: u64 = 24 * 60 * 60 * 1000;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShelfRecord {
     /// 32 hex digits, random.
-    pub id: String,
+    pub id: ShelfId,
     /// The device it was added on.
     pub origin: DeviceId,
     /// "Vercel key"; empty for none.
@@ -91,19 +92,13 @@ pub enum Refused {
     Full,
 }
 
-pub fn new_id() -> String {
-    let mut b = [0u8; 16];
-    SystemRandom::new().fill(&mut b).expect("system randomness");
-    crate::util::to_hex(&b)
-}
-
 fn valid_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
 /// Checks a record from another device before anything is kept.
 pub fn check(r: &ShelfRecord, now_ms: u64) -> Result<(), Refused> {
-    if !valid_id(&r.id) {
+    if !valid_id(r.id.as_str()) {
         return Err(Refused::Invalid("id"));
     }
     if r.text.len() > MAX_TEXT {
@@ -124,7 +119,7 @@ pub fn check(r: &ShelfRecord, now_ms: u64) -> Result<(), Refused> {
 /// Everything on this computer's Shelf, by id.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Shelf {
-    pub records: HashMap<String, ShelfRecord>,
+    pub records: HashMap<ShelfId, ShelfRecord>,
     /// The newest stamp seen from anyone (decision 156).
     pub last: u64,
 }
@@ -187,7 +182,7 @@ impl Shelf {
     /// Old removal markers go: older than `KEEP_REMOVED_MS`, and past `MAX_REMOVED`.
     pub fn prune(&mut self, now_ms: u64) {
         self.records.retain(|_, r| !r.removed || now_ms.saturating_sub(r.stamp) < KEEP_REMOVED_MS);
-        let mut removed: Vec<(u64, String)> =
+        let mut removed: Vec<(u64, ShelfId)> =
             self.records.values().filter(|r| r.removed).map(|r| (r.stamp, r.id.clone())).collect();
         if removed.len() > MAX_REMOVED {
             removed.sort();
@@ -272,7 +267,7 @@ mod tests {
 
     fn rec(origin: &DeviceId, id: &str, text: &str, stamp: u64) -> ShelfRecord {
         ShelfRecord {
-            id: id.into(),
+            id: ShelfId::received(id),
             origin: origin.clone(),
             name: String::new(),
             text: text.into(),
@@ -296,7 +291,7 @@ mod tests {
         let mut tie = rec(&a, ID, "tie from b", 10);
         tie.by = b.clone();
         assert!(s.apply(tie), "same stamp: the higher device id wins");
-        assert_eq!(s.records[ID].text, "tie from b");
+        assert_eq!(s.records[&ShelfId::received(ID)].text, "tie from b");
     }
 
     #[test]
@@ -353,7 +348,7 @@ mod tests {
         }
         s.prune(2_000_000);
         assert_eq!(s.records.len(), MAX_REMOVED);
-        assert!(!s.records.contains_key(&format!("{:032x}", 0)), "the oldest went first");
+        assert!(!s.records.contains_key(&ShelfId::received(&format!("{:032x}", 0))), "the oldest went first");
     }
 
     #[test]
@@ -370,7 +365,7 @@ mod tests {
         let hay = String::from_utf8_lossy(&raw);
         assert!(!hay.contains("SECRET") && !hay.contains("Stripe"), "no plaintext at rest");
         let back = files.load().unwrap();
-        assert_eq!(back.records[ID].text, "sk_live_SECRET_123");
+        assert_eq!(back.records[&ShelfId::received(ID)].text, "sk_live_SECRET_123");
         // Another key can't open it.
         std::fs::remove_file(&files.key).unwrap();
         assert!(files.load().is_err());

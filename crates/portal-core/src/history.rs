@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::events::Direction;
+use crate::ids::HistoryId;
 use crate::model::DeviceId;
 
 pub const MAX_ENTRIES: usize = 200;
@@ -25,7 +26,8 @@ pub struct Item {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
-    pub id: u64,
+    /// Its own, on this computer only: not the transfer's.
+    pub id: HistoryId,
     /// When it was delivered (unix ms).
     pub at_ms: u64,
     pub direction: Direction,
@@ -73,7 +75,7 @@ impl History {
         &self.entries
     }
 
-    pub fn get(&self, id: u64) -> Option<&Entry> {
+    pub fn get(&self, id: HistoryId) -> Option<&Entry> {
         self.entries.iter().find(|e| e.id == id)
     }
 
@@ -91,7 +93,7 @@ impl History {
 
     /// Takes entries off the list (the ones named, or all), returning them
     /// for Undo. Only the list changes: the files stay where they are.
-    pub fn remove(&mut self, ids: Option<&[u64]>) -> std::io::Result<Vec<Entry>> {
+    pub fn remove(&mut self, ids: Option<&[HistoryId]>) -> std::io::Result<Vec<Entry>> {
         let (gone, kept): (Vec<Entry>, Vec<Entry>) =
             std::mem::take(&mut self.entries).into_iter().partition(|e| ids.is_none_or(|ids| ids.contains(&e.id)));
         self.entries = kept;

@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 
+use crate::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId, as_text};
 use crate::model::{ClipTo, DeviceId, DeviceKind, Incoming, KindChoice, KindReason, Os};
 use crate::net::discovery::Via;
 
@@ -106,10 +107,8 @@ pub struct ResultView {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferView {
-    pub id: String,
-    /// The same id, for commands from Rust (tests, the shell).
-    #[serde(skip)]
-    pub tid: crate::proto::TransferId,
+    #[serde(serialize_with = "as_text")]
+    pub id: TransferId,
     pub direction: Direction,
     pub peer_id: DeviceId,
     pub peer_name: String,
@@ -184,7 +183,8 @@ pub enum PausedBy {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressView {
-    pub id: String,
+    #[serde(serialize_with = "as_text")]
+    pub id: TransferId,
     /// Bytes that arrived (on the sender: what the receiver says it has).
     pub bytes: u64,
     pub total: u64,
@@ -256,7 +256,8 @@ pub struct Snapshot {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryView {
-    pub id: String,
+    #[serde(serialize_with = "as_text")]
+    pub id: HistoryId,
     pub at_ms: u64,
     pub direction: Direction,
     pub peer_id: DeviceId,
@@ -315,7 +316,7 @@ pub struct ClipNotice {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NextView {
-    pub id: u64,
+    pub id: NextId,
     pub peer_id: DeviceId,
     pub peer_name: String,
     /// What was dropped, by name (files and folders).
@@ -330,7 +331,7 @@ pub struct NextView {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipView {
-    pub id: u64,
+    pub id: ClipId,
     pub from: String,
     /// The device it came from (None: typed here).
     pub from_id: Option<DeviceId>,
@@ -381,7 +382,7 @@ pub struct ShelfPeerView {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShelfView {
-    pub id: String,
+    pub id: ShelfId,
     /// "Vercel key", or empty.
     pub name: String,
     /// The first line (up to 80 characters); None for a private item.

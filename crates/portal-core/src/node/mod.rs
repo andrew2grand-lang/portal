@@ -37,6 +37,7 @@ pub use trust::SettingsPatch;
 use crate::consts::{APP_NAME, DEFAULT_PORT};
 use crate::events::{AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, Snapshot, Tone};
 use crate::identity::Identity;
+use crate::ids::{ClipId, HistoryId, NextId, ShelfId};
 use crate::model::{DeviceId, DeviceKind, Fingerprint, FormFactor, Incoming, Os, Role};
 use crate::net::discovery::{self, Discovery, DiscoveryConfig, Sighting, Via};
 use crate::net::iface::{self, Iface};
@@ -261,35 +262,35 @@ enum Cmd {
     SetClipSync(DeviceId, bool),
     ClipSyncOffAll,
     ClipNotNow(DeviceId),
-    CopyReceived(String, oneshot::Sender<Result<(), String>>),
+    CopyReceived(TransferId, oneshot::Sender<Result<Option<String>, String>>),
     PauseClipSync(Option<Duration>),
     ResumeClipSync,
     SetClipTo(DeviceId, crate::model::ClipTo),
     SendAgain(TransferId, oneshot::Sender<Result<(), String>>),
-    CopyClip(u64, oneshot::Sender<Result<(), String>>),
+    CopyClip(ClipId, oneshot::Sender<Result<(), String>>),
     CopyText(String, oneshot::Sender<Result<(), String>>),
     ClearClips,
-    RemoveClip(u64),
+    RemoveClip(ClipId),
     Shutdown(crate::transfer::journal::Stopped, oneshot::Sender<()>),
     Continue(TransferId, oneshot::Sender<Result<(), String>>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
-    HistorySendAgain(String, oneshot::Sender<Result<(), String>>),
-    HistoryRemove(Option<Vec<String>>),
+    HistorySendAgain(HistoryId, oneshot::Sender<Result<(), String>>),
+    HistoryRemove(Option<Vec<HistoryId>>),
     HistoryUndo(oneshot::Sender<Result<(), String>>),
     ClearHistory,
     Pause(TransferId),
     Resume(TransferId),
-    UnqueueNext(u64),
-    ShelfAdd(String, String, bool, oneshot::Sender<Result<String, String>>),
-    ShelfEdit(String, Option<String>, Option<String>, Option<bool>, oneshot::Sender<Result<(), String>>),
-    ShelfRemove(Option<Vec<String>>),
+    UnqueueNext(NextId),
+    ShelfAdd(String, String, bool, oneshot::Sender<Result<(), String>>),
+    ShelfEdit(ShelfId, Option<String>, Option<String>, Option<bool>, oneshot::Sender<Result<(), String>>),
+    ShelfRemove(Option<Vec<ShelfId>>),
     ShelfUndo(oneshot::Sender<Result<(), String>>),
-    ShelfCopy(String, oneshot::Sender<Result<(), String>>),
-    ShelfReveal(String, oneshot::Sender<Option<String>>),
+    ShelfCopy(ShelfId, oneshot::Sender<Result<(), String>>),
+    ShelfReveal(ShelfId, oneshot::Sender<Option<String>>),
     SetShelfShare(DeviceId, bool),
     SetYours(DeviceId, bool),
-    ShelfPutReceived(u64, oneshot::Sender<Result<(), String>>),
-    SaveClipImage(u64, String, oneshot::Sender<Result<String, String>>),
+    ShelfPutReceived(ClipId, oneshot::Sender<Result<(), String>>),
+    SaveClipImage(ClipId, String, oneshot::Sender<Result<String, String>>),
     DismissClipNotice,
     /// Tests: close every link now, as a network flap would.
     FaultDropLinks,
@@ -478,10 +479,11 @@ impl Core {
         let _ = self.tx.send(Cmd::ClipSyncOffAll).await;
     }
 
-    /// Pause sync here (local: consent stays). `None`: until Ithmo restarts.
-    /// Copy on a delivery (Mission 08 §6.1): its files on the clipboard, as files.
-    pub async fn copy_received(&self, id: &str) -> Result<(), String> {
-        self.call(|tx| Cmd::CopyReceived(id.into(), tx)).await.map_err(|e| e.to_string())?
+    /// Copy on a delivery that just arrived (Mission 11 §4.2): what it saved
+    /// goes on the clipboard, as files. A sentence comes back when some of it
+    /// isn't there any more; an error when none of it is.
+    pub async fn copy_received(&self, tid: TransferId) -> Result<Option<String>, String> {
+        self.call(|tx| Cmd::CopyReceived(tid, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// "Not now" to "Send your copies to <device>?" after pairing (Mission 08 §2.6).
@@ -489,6 +491,7 @@ impl Core {
         let _ = self.tx.send(Cmd::ClipNotNow(id.clone())).await;
     }
 
+    /// Pause sync here (local: consent stays). `None`: until Ithmo restarts.
     pub async fn pause_clip_sync(&self, wait: Option<Duration>) {
         let _ = self.tx.send(Cmd::PauseClipSync(wait)).await;
     }
@@ -508,7 +511,7 @@ impl Core {
     }
 
     /// Copy again: puts a received item back on the clipboard.
-    pub async fn copy_clip(&self, id: u64) -> Result<(), String> {
+    pub async fn copy_clip(&self, id: ClipId) -> Result<(), String> {
         self.call(|tx| Cmd::CopyClip(id, tx)).await.map_err(|e| e.to_string())?
     }
 
@@ -523,7 +526,7 @@ impl Core {
     }
 
     /// Takes one item off the Shelf (from memory; the clipboard stays as it is).
-    pub async fn remove_clip(&self, id: u64) {
+    pub async fn remove_clip(&self, id: ClipId) {
         let _ = self.tx.send(Cmd::RemoveClip(id)).await;
     }
 
@@ -546,14 +549,13 @@ impl Core {
 
     /// Send again: the same items to the same computer, only while every one
     /// is still where it was ("Moved or deleted" otherwise).
-    pub async fn history_send_again(&self, id: &str) -> Result<(), String> {
-        let id = id.to_owned();
+    pub async fn history_send_again(&self, id: HistoryId) -> Result<(), String> {
         self.call(|tx| Cmd::HistorySendAgain(id, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// History's ✕ (one entry) or Clear all (`None`): off the list, the
     /// files stay; Clear all can be undone for a few seconds.
-    pub async fn history_remove(&self, ids: Option<Vec<String>>) {
+    pub async fn history_remove(&self, ids: Option<Vec<HistoryId>>) {
         let _ = self.tx.send(Cmd::HistoryRemove(ids)).await;
     }
 
@@ -585,30 +587,27 @@ impl Core {
 
     /// Add to Shelf: kept here and on the devices it's shared with.
     pub async fn shelf_add(&self, name: &str, text: &str, private: bool) -> Result<(), String> {
-        self.call(|tx| Cmd::ShelfAdd(name.into(), text.into(), private, tx))
-            .await
-            .map_err(|e| e.to_string())?
-            .map(|_| ())
+        self.call(|tx| Cmd::ShelfAdd(name.into(), text.into(), private, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// Renames or edits a Shelf item.
-    pub async fn shelf_edit(&self, id: &str, name: Option<String>, text: Option<String>) -> Result<(), String> {
+    pub async fn shelf_edit(&self, id: &ShelfId, name: Option<String>, text: Option<String>) -> Result<(), String> {
         self.shelf_edit_card(id, name, text, None).await
     }
 
     /// The Shelf's edit card (Mission 08 §5.2): the text, and the lock.
     pub async fn shelf_edit_card(
         &self,
-        id: &str,
+        id: &ShelfId,
         name: Option<String>,
         text: Option<String>,
         private: Option<bool>,
     ) -> Result<(), String> {
-        self.call(|tx| Cmd::ShelfEdit(id.into(), name, text, private, tx)).await.map_err(|e| e.to_string())?
+        self.call(|tx| Cmd::ShelfEdit(id.clone(), name, text, private, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// ✕ on one item (Some) or Clear Shelf (None), on every device it's shared with.
-    pub async fn shelf_remove(&self, ids: Option<Vec<String>>) {
+    pub async fn shelf_remove(&self, ids: Option<Vec<ShelfId>>) {
         let _ = self.tx.send(Cmd::ShelfRemove(ids)).await;
     }
 
@@ -618,33 +617,33 @@ impl Core {
     }
 
     /// Copy: on the clipboard (with the private marks for a private item).
-    pub async fn shelf_copy(&self, id: &str) -> Result<(), String> {
-        self.call(|tx| Cmd::ShelfCopy(id.into(), tx)).await.map_err(|e| e.to_string())?
+    pub async fn shelf_copy(&self, id: &ShelfId) -> Result<(), String> {
+        self.call(|tx| Cmd::ShelfCopy(id.clone(), tx)).await.map_err(|e| e.to_string())?
     }
 
     /// Reveal: a private item's text, for a few seconds on screen.
-    pub async fn shelf_reveal(&self, id: &str) -> Option<String> {
-        self.call(|tx| Cmd::ShelfReveal(id.into(), tx)).await.ok().flatten()
+    pub async fn shelf_reveal(&self, id: &ShelfId) -> Option<String> {
+        self.call(|tx| Cmd::ShelfReveal(id.clone(), tx)).await.ok().flatten()
     }
 
-    /// This computer agrees (or not) to share the Shelf with `id`.
     /// "Is this your computer?": yours (files, the clipboard and the Shelf)
     /// or someone else's (files, and the clipboard only by hand).
     pub async fn set_yours(&self, id: &DeviceId, yours: bool) {
         let _ = self.tx.send(Cmd::SetYours(id.clone(), yours)).await;
     }
 
+    /// This computer agrees (or not) to share the Shelf with `id`.
     pub async fn set_shelf_share(&self, id: &DeviceId, on: bool) {
         let _ = self.tx.send(Cmd::SetShelfShare(id.clone(), on)).await;
     }
 
     /// Put on Shelf from Recently received (text).
-    pub async fn shelf_put_received(&self, id: u64) -> Result<(), String> {
+    pub async fn shelf_put_received(&self, id: ClipId) -> Result<(), String> {
         self.call(|tx| Cmd::ShelfPutReceived(id, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// Save as file, for a received image: its path in the received files folder.
-    pub async fn save_clip_image(&self, id: u64, name: &str) -> Result<String, String> {
+    pub async fn save_clip_image(&self, id: ClipId, name: &str) -> Result<String, String> {
         self.call(|tx| Cmd::SaveClipImage(id, name.into(), tx)).await.map_err(|e| e.to_string())?
     }
 
@@ -654,7 +653,7 @@ impl Core {
     }
 
     /// ✕ on something waiting to go next to a busy device.
-    pub async fn unqueue_next(&self, id: u64) {
+    pub async fn unqueue_next(&self, id: NextId) {
         let _ = self.tx.send(Cmd::UnqueueNext(id)).await;
     }
 
@@ -824,7 +823,7 @@ enum Internal {
         name: String,
         text: String,
         private: bool,
-        reply: oneshot::Sender<Result<String, String>>,
+        reply: oneshot::Sender<Result<(), String>>,
     },
     Accepted(Result<Link, HandshakeError>, SocketAddr),
     Dialed {
@@ -1622,7 +1621,7 @@ impl Node {
             Cmd::SetClipSync(id, on) => self.set_clip_sync(&id, on, crate::util::now_ms()),
             Cmd::ClipSyncOffAll => self.clip_sync_off_all(),
             Cmd::ClipNotNow(id) => self.clip_not_now(&id),
-            Cmd::CopyReceived(id, reply) => self.cmd_copy_received(&id, reply),
+            Cmd::CopyReceived(tid, reply) => self.cmd_copy_received(tid, reply),
             Cmd::PauseClipSync(wait) => self.pause_clip_sync(wait),
             Cmd::ResumeClipSync => self.resume_clip_sync(),
             Cmd::SetClipTo(id, to) => {
@@ -1672,12 +1671,10 @@ impl Node {
                 let _ = reply.send(self.history.entries().iter().map(|e| self.history_view(e)).collect());
             }
             Cmd::HistorySendAgain(id, reply) => {
-                let _ = reply.send(self.history_send_again(&id));
+                let _ = reply.send(self.history_send_again(id));
             }
             Cmd::HistoryRemove(ids) => {
-                // Ids the window had; one it doesn't know any more is simply not there
-                let ids: Option<Vec<u64>> =
-                    ids.map(|ids| ids.iter().filter_map(|i| u64::from_str_radix(i, 16).ok()).collect());
+                // Ids the window had; one that isn't there any more changes nothing
                 match self.history.remove(ids.as_deref()) {
                     Ok(gone) => self.history_undo = (!gone.is_empty()).then(|| (Instant::now(), gone)),
                     Err(e) => self.say("history", "Couldn’t change the history", Some(e.to_string()), Some(Tone::Warn)),
@@ -1705,7 +1702,7 @@ impl Node {
             Cmd::Resume(tid) => self.resume_here(tid),
             Cmd::UnqueueNext(id) => self.cmd_unqueue_next(id),
             Cmd::ShelfAdd(name, text, private, reply) if private => {
-                let _ = reply.send(self.shelf_add(name, text, private).map(|_| ()).map(|_| String::new()));
+                let _ = reply.send(self.shelf_add(name, text, private));
             }
             // Pasted while the clipboard holds a private copy of the same
             // text: kept locked (Mission 08 §1.9). The check reads the
@@ -1848,7 +1845,7 @@ impl Node {
             Internal::ClipCopied(count) => self.on_clip_copied(count),
             Internal::SetUp { tid, state, made, saved } => self.on_set_up(tid, *state, made, saved),
             Internal::ShelfAdd { name, text, private, reply } => {
-                let _ = reply.send(self.shelf_add(name, text, private).map(|_| String::new()));
+                let _ = reply.send(self.shelf_add(name, text, private));
             }
             Internal::Accepted(Ok(link), _) => {
                 let _ = self.adopt(link, Via::Inbound, None);

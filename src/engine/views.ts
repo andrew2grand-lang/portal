@@ -1,5 +1,6 @@
 import { linkLabel } from './format'
 import { names } from './words'
+import type { DeviceId } from './ids'
 import type { Peer, Session, World } from './types'
 
 /* What the window shows, derived from the world */
@@ -50,7 +51,7 @@ export function shownSessions(w: World): Session[] {
 }
 
 /** A device's one transfer slot is taken (one at a time per device) */
-export function busyWith(w: World, id: string): boolean {
+export function busyWith(w: World, id: DeviceId): boolean {
   return w.sessions.some((s) => s.peer === id && (s.phase === 'transfer' || s.phase === 'paused' || s.phase === 'offer'))
 }
 

@@ -13,7 +13,7 @@ use portal_core::identity::Identity;
 use portal_core::model::{Os, Role};
 use portal_core::net::dial;
 use portal_core::net::link::{self, LinkEvent};
-use portal_core::proto::{self, Hello, ItemKind, Msg, Offer, OfferItem};
+use portal_core::proto::{self, Hello, ItemKind, Msg, Offer, OfferItem, TransferId};
 use portal_core::tls;
 use tokio::sync::mpsc;
 
@@ -73,7 +73,7 @@ async fn a_ghost_link_opened_before_pairing_never_inherits_trust() {
     // ...nothing it sends is accepted...
     let _ = ghost
         .send(Msg::Offer(Offer {
-            tid: 9,
+            tid: TransferId::from_number(9),
             items: vec![OfferItem { name: "x".into(), kind: ItemKind::File, bytes: 1, files: 1 }],
             total_bytes: 1,
             file_count: 1,

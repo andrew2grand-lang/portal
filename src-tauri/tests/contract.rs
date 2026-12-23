@@ -9,6 +9,7 @@
 use portal_app_lib::bridge::*;
 use portal_core::Core;
 use portal_core::events::{Event, ItemView, LogLine, PeerView, Snapshot};
+use portal_core::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId};
 use portal_core::model::{DeviceId, Incoming};
 use portal_core::node::SettingsPatch;
 use serde_json::Value;
@@ -30,31 +31,31 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<bool>(cmd, args, "on")?;
         }
         "portal_pair" => {
-            arg::<String>(cmd, args, "peerId")?;
+            arg::<DeviceId>(cmd, args, "peerId")?;
         }
         "portal_pairing" => {
             arg::<PairingAction>(cmd, args, "action")?;
         }
         "portal_remove_peer" => {
-            arg::<String>(cmd, args, "peerId")?;
+            arg::<DeviceId>(cmd, args, "peerId")?;
         }
         "portal_rename_peer" => {
-            arg::<String>(cmd, args, "peerId")?;
+            arg::<DeviceId>(cmd, args, "peerId")?;
             arg::<String>(cmd, args, "name")?;
         }
         "portal_set_incoming" => {
-            arg::<String>(cmd, args, "peerId")?;
+            arg::<DeviceId>(cmd, args, "peerId")?;
             arg::<Incoming>(cmd, args, "value")?;
         }
         "portal_set_connected" => {
-            arg::<String>(cmd, args, "peerId")?;
+            arg::<DeviceId>(cmd, args, "peerId")?;
             arg::<bool>(cmd, args, "value")?;
         }
         "portal_save_settings" => {
             arg::<SettingsPatch>(cmd, args, "patch")?;
         }
         "portal_send" => {
-            arg::<Vec<String>>(cmd, args, "peerIds")?;
+            arg::<Vec<DeviceId>>(cmd, args, "peerIds")?;
             arg::<Vec<std::path::PathBuf>>(cmd, args, "paths")?;
         }
         "portal_describe" => {
@@ -67,61 +68,61 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<std::path::PathBuf>(cmd, args, "path")?;
         }
         "portal_accept" => {
-            arg::<String>(cmd, args, "transferId")?;
+            arg::<TransferId>(cmd, args, "transferId")?;
             arg::<bool>(cmd, args, "always")?;
         }
         "portal_decline" => {
-            arg::<String>(cmd, args, "transferId")?;
+            arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_cancel" => {
-            arg::<String>(cmd, args, "transferId")?;
+            arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_continue" => {
-            arg::<String>(cmd, args, "transferId")?;
+            arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_pause" => {
-            arg::<String>(cmd, args, "transferId")?;
+            arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_resume" => {
-            arg::<String>(cmd, args, "transferId")?;
+            arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_fix_firewall" => {}
         "portal_send_again" => {
-            arg::<String>(cmd, args, "transferId")?;
+            arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_take_staged" => {}
         "portal_history" => {}
         "portal_copy_received" => {
-            arg::<String>(cmd, args, "id")?;
+            arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_clip_not_now" => {
-            arg::<String>(cmd, args, "peerId")?;
+            arg::<DeviceId>(cmd, args, "peerId")?;
         }
         "portal_history_send_again" => {
-            arg::<String>(cmd, args, "id")?;
+            arg::<HistoryId>(cmd, args, "id")?;
         }
         "portal_history_remove" => {
-            arg::<Option<Vec<String>>>(cmd, args, "ids")?;
+            arg::<Option<Vec<HistoryId>>>(cmd, args, "ids")?;
         }
         "portal_history_undo" => {}
         "portal_clear_history" => {}
         "portal_dismiss" => {
-            arg::<String>(cmd, args, "transferId")?;
+            arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_update_status" => {}
         "portal_update_check" => {}
         "portal_update_restart" => {}
         "portal_update_later" => {}
         "portal_send_clipboard" => {
-            arg::<Option<Vec<String>>>(cmd, args, "peerIds")?;
+            arg::<Option<Vec<DeviceId>>>(cmd, args, "peerIds")?;
         }
         "portal_send_text" => {
-            arg::<Option<Vec<String>>>(cmd, args, "peerIds")?;
+            arg::<Option<Vec<DeviceId>>>(cmd, args, "peerIds")?;
             arg::<String>(cmd, args, "text")?;
             arg::<Option<bool>>(cmd, args, "private")?;
         }
         "portal_set_clip_sync" => {
-            arg::<String>(cmd, args, "peerId")?;
+            arg::<DeviceId>(cmd, args, "peerId")?;
             arg::<bool>(cmd, args, "on")?;
         }
         "portal_clip_sync_off" => {}
@@ -130,11 +131,11 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         }
         "portal_resume_clip_sync" => {}
         "portal_set_clip_to" => {
-            arg::<String>(cmd, args, "peerId")?;
+            arg::<DeviceId>(cmd, args, "peerId")?;
             arg::<portal_core::model::ClipTo>(cmd, args, "to")?;
         }
         "portal_copy_clip" => {
-            arg::<u64>(cmd, args, "id")?;
+            arg::<ClipId>(cmd, args, "id")?;
         }
         "portal_open_received" => {}
         "portal_open_file" => {
@@ -149,45 +150,45 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<bool>(cmd, args, "private")?;
         }
         "portal_shelf_edit" => {
-            arg::<String>(cmd, args, "id")?;
+            arg::<ShelfId>(cmd, args, "id")?;
             arg::<Option<String>>(cmd, args, "name")?;
             arg::<Option<String>>(cmd, args, "text")?;
             arg::<Option<bool>>(cmd, args, "private")?;
         }
         "portal_shelf_remove" => {
-            arg::<Option<Vec<String>>>(cmd, args, "ids")?;
+            arg::<Option<Vec<ShelfId>>>(cmd, args, "ids")?;
         }
         "portal_shelf_undo" => {}
         "portal_shelf_copy" => {
-            arg::<String>(cmd, args, "id")?;
+            arg::<ShelfId>(cmd, args, "id")?;
         }
         "portal_shelf_reveal" => {
-            arg::<String>(cmd, args, "id")?;
+            arg::<ShelfId>(cmd, args, "id")?;
         }
         "portal_set_yours" => {
-            arg::<String>(cmd, args, "peer")?;
+            arg::<DeviceId>(cmd, args, "peer")?;
             arg::<bool>(cmd, args, "yours")?;
         }
         "portal_copy_text" => {
             arg::<String>(cmd, args, "text")?;
         }
         "portal_set_shelf_share" => {
-            arg::<String>(cmd, args, "peer")?;
+            arg::<DeviceId>(cmd, args, "peer")?;
             arg::<bool>(cmd, args, "on")?;
         }
         "portal_shelf_put_received" => {
-            arg::<u64>(cmd, args, "id")?;
+            arg::<ClipId>(cmd, args, "id")?;
         }
         "portal_save_clip_image" => {
-            arg::<u64>(cmd, args, "id")?;
+            arg::<ClipId>(cmd, args, "id")?;
             arg::<String>(cmd, args, "name")?;
         }
         "portal_dismiss_clip_notice" => {}
         "portal_unqueue_next" => {
-            arg::<u64>(cmd, args, "id")?;
+            arg::<NextId>(cmd, args, "id")?;
         }
         "portal_remove_clip" => {
-            arg::<u64>(cmd, args, "id")?;
+            arg::<ClipId>(cmd, args, "id")?;
         }
         "portal_shortcut" => {}
         "portal_set_shortcut" => {

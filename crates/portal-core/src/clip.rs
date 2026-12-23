@@ -6,7 +6,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 
-pub use portal_sys::clipboard::{Contents, Read};
+pub use portal_sys::clipboard::{Contents, Picture, Read};
 
 use crate::proto::Msg;
 
@@ -55,6 +55,53 @@ pub fn size(bytes: u64) -> String {
         u += 1;
     }
     if u == 0 { format!("{bytes} bytes") } else { format!("{v:.1} {}", UNITS[u]) }
+}
+
+/// The picture in the file at `path`, for the clipboard beside the file itself
+/// (Mission 11 §4.2): as a file it pastes into a folder, as a picture into a
+/// chat or a document. None if it isn't a picture this system can read.
+///
+/// On a Mac that's the file's own bytes under their own type, and the system
+/// makes the rest when an app asks for it.
+#[cfg(target_os = "macos")]
+pub fn picture_of(path: &std::path::Path) -> Option<Picture> {
+    if !worth_a_picture(path) {
+        return None;
+    }
+    let kind = portal_sys::image::kind(path)?;
+    Some(Picture { formats: vec![(kind, std::fs::read(path).ok()?)] })
+}
+
+/// Windows makes nothing by itself: the bitmap every app there knows, and a
+/// PNG as it is, which keeps what's see-through.
+#[cfg(not(target_os = "macos"))]
+pub fn picture_of(path: &std::path::Path) -> Option<Picture> {
+    if !worth_a_picture(path) {
+        return None;
+    }
+    let dib = dib_of(path, PICTURE_PX)?;
+    let png = std::fs::read(path).ok().filter(|b| portal_sys::clipboard::convert::png_size(b).is_some());
+    let own = png.map(|b| ("PNG".to_owned(), b));
+    Some(Picture { formats: own.into_iter().chain([("CF_DIB".into(), dib)]).collect() })
+}
+
+fn worth_a_picture(path: &std::path::Path) -> bool {
+    path.file_name().is_some_and(|n| crate::preview::is_image_name(&n.to_string_lossy()))
+        && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= crate::thumbs::MAX_FILE_BYTES)
+}
+
+/// The longest side of such a bitmap: a 12-megapixel photo stays as it is, and
+/// a bigger one doesn't take hundreds of megabytes. The file is there in full.
+#[cfg(any(not(target_os = "macos"), test))]
+const PICTURE_PX: u32 = 4096;
+
+/// (On a Mac only the tests run it, so that the same code is tried on both.)
+#[cfg(any(not(target_os = "macos"), test))]
+fn dib_of(path: &std::path::Path, max_px: u32) -> Option<Vec<u8>> {
+    let img = crate::thumbs::decode(path, crate::thumbs::MAX_DECODE_BYTES)?;
+    let img = if img.width().max(img.height()) > max_px { img.thumbnail(max_px, max_px) } else { img };
+    let pixels = img.into_rgba8();
+    portal_sys::clipboard::convert::rgba_to_dib(pixels.width(), pixels.height(), pixels.as_raw())
 }
 
 /// "text", "rich text" or "image": what it is, for people.
@@ -213,8 +260,9 @@ pub trait ClipboardIo: Send + Sync + std::fmt::Debug {
     fn type_names(&self) -> Vec<String> {
         Vec::new()
     }
-    /// Files, as files (Copy on a delivery, Mission 08 §6.1); the change count after.
-    fn write_files(&self, paths: &[std::path::PathBuf]) -> std::io::Result<u64>;
+    /// Files, as files (Copy on a delivery, Mission 08 §6.1), and the one
+    /// picture as a picture too (Mission 11 §4.2); the change count after.
+    fn write_files(&self, paths: &[std::path::PathBuf], picture: Option<&Picture>) -> std::io::Result<u64>;
 }
 
 #[derive(Debug, Default)]
@@ -242,8 +290,8 @@ impl ClipboardIo for SystemClipboard {
     fn type_names(&self) -> Vec<String> {
         portal_sys::clipboard::formats().names
     }
-    fn write_files(&self, paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
-        portal_sys::clipboard::write_files(paths)
+    fn write_files(&self, paths: &[std::path::PathBuf], picture: Option<&Picture>) -> std::io::Result<u64> {
+        portal_sys::clipboard::write_files(paths, picture)
     }
 }
 
@@ -256,6 +304,8 @@ pub struct MemoryClipboard(
     std::sync::Mutex<Option<(String, u64)>>,
     /// The app in front (`set_source_app`).
     std::sync::Mutex<Option<String>>,
+    /// The picture beside the files (`write_files`), and its count.
+    std::sync::Mutex<Option<(Picture, u64)>>,
 );
 
 impl Default for MemoryClipboard {
@@ -263,6 +313,7 @@ impl Default for MemoryClipboard {
         Self(
             std::sync::Mutex::new((0, Read::Empty)),
             std::sync::atomic::AtomicU32::new(0),
+            std::sync::Mutex::new(None),
             std::sync::Mutex::new(None),
             std::sync::Mutex::new(None),
         )
@@ -304,6 +355,11 @@ impl MemoryClipboard {
     pub fn current(&self) -> Read {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
     }
+    /// The picture that's on it beside its file.
+    pub fn picture(&self) -> Option<Picture> {
+        let now = self.0.lock().unwrap_or_else(|e| e.into_inner()).0;
+        self.4.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(_, n)| *n == now).map(|(p, _)| p)
+    }
     /// Another app holds the clipboard for the next `reads` reads (a browser's
     /// copy button, say): until then a read finds it busy, as on Windows.
     pub fn busy_for(&self, reads: u32) {
@@ -342,8 +398,11 @@ impl ClipboardIo for MemoryClipboard {
     fn source_app(&self) -> Option<String> {
         self.3.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
-    fn write_files(&self, paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
-        Ok(self.set(Read::Files(paths.to_vec())))
+    /// Reads back as files, picture or not, as the real clipboards do
+    fn write_files(&self, paths: &[std::path::PathBuf], picture: Option<&Picture>) -> std::io::Result<u64> {
+        let n = self.set(Read::Files(paths.to_vec()));
+        *self.4.lock().unwrap_or_else(|e| e.into_inner()) = picture.cloned().map(|p| (p, n));
+        Ok(n)
     }
 }
 
@@ -793,5 +852,47 @@ mod note_gate_tests {
         assert_eq!(app_label(Some("keepassxc.exe")).as_deref(), Some("KeePassXC"));
         assert_eq!(app_label(Some("who-knows.exe")), None);
         assert_eq!(app_label(None), None);
+    }
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    fn size_of(dib: &[u8]) -> (i32, i32) {
+        let at = |i: usize| i32::from_le_bytes(dib[i..i + 4].try_into().unwrap());
+        (at(4), at(8))
+    }
+
+    /// Mission 11 §4.2: what other apps on Windows paste for a copied photo.
+    #[test]
+    fn a_photo_is_a_bitmap_the_right_way_up_and_not_too_big() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("IMG 1.jpg");
+        crate::thumbs::tests::upright_phone_photo(&photo);
+        assert_eq!(size_of(&dib_of(&photo, PICTURE_PX).unwrap()), (40, 80), "taken 80 by 40, held upright");
+        let small = dib_of(&photo, 20).unwrap();
+        assert_eq!(size_of(&small), (10, 20));
+        assert_eq!(small.len(), 40 + 10 * 20 * 4);
+    }
+
+    #[test]
+    fn only_a_picture_is_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str, bytes: &[u8]| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p
+        };
+        assert_eq!(picture_of(&at("Notes.txt", b"not one")), None);
+        assert_eq!(picture_of(&at("Called one.png", b"not one")), None);
+        assert_eq!(picture_of(&at("Empty.jpg", b"")), None);
+        assert_eq!(picture_of(&dir.path().join("Gone.png")), None);
+        std::fs::create_dir(dir.path().join("Folder.png")).unwrap();
+        assert_eq!(picture_of(&dir.path().join("Folder.png")), None);
+
+        let png = portal_sys::clipboard::convert::png_from_rgba(2, 1, &[1, 2, 3, 0, 4, 5, 6, 255]).unwrap();
+        let got = picture_of(&at("Logo.png", &png)).expect("a picture").formats;
+        assert_eq!(got[0], (if cfg!(target_os = "macos") { "public.png" } else { "PNG" }.to_owned(), png), "as it is");
     }
 }

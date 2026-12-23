@@ -265,7 +265,7 @@ impl Journal {
     }
 
     pub fn path(&self, tid: TransferId) -> PathBuf {
-        self.dir.join(format!("{tid:016x}.json"))
+        self.dir.join(format!("{tid}.json"))
     }
 
     pub fn save(&self, saved: &Saved) -> std::io::Result<()> {
@@ -285,11 +285,11 @@ impl Journal {
     /// isn't written again while it runs. (Not flushed to the drive: it only
     /// has to outlive Ithmo.)
     fn place(&self, tid: TransferId) -> PathBuf {
-        self.dir.join(format!("{tid:016x}.place"))
+        self.dir.join(format!("{tid}.place"))
     }
 
     pub fn note_place(&self, tid: TransferId, bytes: u64) {
-        let (path, tmp) = (self.place(tid), self.dir.join(format!("{tid:016x}.place.tmp")));
+        let (path, tmp) = (self.place(tid), self.dir.join(format!("{tid}.place.tmp")));
         let _ = std::fs::write(&tmp, bytes.to_string()).and_then(|()| std::fs::rename(&tmp, &path));
     }
 
@@ -302,7 +302,7 @@ impl Journal {
         let _ = std::fs::remove_file(self.place(tid));
         let ended = Saved::Ended(Ended { tid, peer: peer.clone(), ending, at: now_secs() });
         if let Err(e) = self.save(&ended) {
-            tracing::warn!("couldn't note how transfer {tid:016x} ended: {e}");
+            tracing::warn!("couldn't note how transfer {tid} ended: {e}");
         }
     }
 

@@ -44,7 +44,7 @@ const MAX_ENTRIES: usize = 8192;
 /// is a giant (a panorama, a scan) that keeps its icon. `image` crate only;
 /// ImageIO scales while it reads.
 #[cfg(any(not(target_os = "macos"), test))]
-const MAX_DECODE_BYTES: u64 = 192 * 1024 * 1024;
+pub(crate) const MAX_DECODE_BYTES: u64 = 192 * 1024 * 1024;
 
 /// How a thumbnail is saved
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +99,22 @@ fn render(path: &Path, format: Format) -> Option<Vec<u8>> {
 /// run it, so that the same code is tried on both systems)
 #[cfg(any(not(target_os = "macos"), test))]
 fn render_with_image_crate(path: &Path, format: Format, max_decode_bytes: u64) -> Option<Vec<u8>> {
+    let img = decode(path, max_decode_bytes)?;
+    let small = if img.width().max(img.height()) > THUMB_PX { img.thumbnail(THUMB_PX, THUMB_PX) } else { img };
+    let mut out = Vec::new();
+    match format {
+        Format::Jpeg => {
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY).encode_image(&small.to_rgb8()).ok()?;
+        }
+        Format::Png => small.to_rgba8().write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?,
+    }
+    Some(out)
+}
+
+/// The picture at `path`, the right way up. None if it isn't one, or needs
+/// more memory than `max_decode_bytes`.
+#[cfg(any(not(target_os = "macos"), test))]
+pub(crate) fn decode(path: &Path, max_decode_bytes: u64) -> Option<image::DynamicImage> {
     use image::ImageDecoder;
     let mut reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
@@ -115,15 +131,7 @@ fn render_with_image_crate(path: &Path, format: Format, max_decode_bytes: u64) -
     if let Some(o) = orientation {
         img.apply_orientation(o);
     }
-    let small = if img.width().max(img.height()) > THUMB_PX { img.thumbnail(THUMB_PX, THUMB_PX) } else { img };
-    let mut out = Vec::new();
-    match format {
-        Format::Jpeg => {
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY).encode_image(&small.to_rgb8()).ok()?;
-        }
-        Format::Png => small.to_rgba8().write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?,
-    }
-    Some(out)
+    Some(img)
 }
 
 /// What a cache entry is for: the same file, unchanged
@@ -214,7 +222,7 @@ impl ThumbCache {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A photo-like picture: smooth colour with a little texture, so that it
@@ -234,7 +242,7 @@ mod tests {
 
     /// A wide JPEG, as a phone held upright saves it: the pixels landscape, an
     /// EXIF orientation of 6 ("turn 90° clockwise to show")
-    fn upright_phone_photo(path: &Path) {
+    pub(crate) fn upright_phone_photo(path: &Path) {
         let mut jpeg = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85).encode_image(&photo(80, 40, 1)).unwrap();
         let mut exif = b"Exif\0\0MM\0\x2a\0\0\0\x08".to_vec();

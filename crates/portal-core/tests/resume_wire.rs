@@ -16,13 +16,13 @@ use portal_core::identity::Identity;
 use portal_core::model::{Os, Role};
 use portal_core::net::dial;
 use portal_core::net::link::{self, Inbound, Link, LinkEvent};
-use portal_core::proto::{self, B32, Hello, ItemKind, Msg, Offer, OfferItem};
+use portal_core::proto::{self, B32, Hello, ItemKind, Msg, Offer, OfferItem, TransferId};
 use portal_core::store::{Store, TrustedPeer};
 use portal_core::tls;
 use tokio::sync::mpsc;
 
 const MB: usize = 1024 * 1024;
-const TID: u64 = 0xabc;
+const TID: TransferId = TransferId::from_number(0xabc);
 
 struct Conn {
     link: Link,
@@ -305,7 +305,7 @@ async fn a_saved_state_from_a_moment_before_a_crash_still_resumes() {
     tokio::time::sleep(Duration::from_millis(1200)).await;
     finish(&c, 0, &content).await; // saved: 1 file done
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let journal = receiver.dir.path().join("transfers").join(format!("{TID:016x}.json"));
+    let journal = receiver.dir.path().join("transfers").join(format!("{TID}.json"));
     let saved = std::fs::read(&journal).unwrap();
 
     // Within the next second: file 1 arrives and file 2 starts.

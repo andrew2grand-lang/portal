@@ -309,6 +309,6 @@ async fn two_crashes_in_a_row_while_listing_and_the_third_try_is_the_persons() {
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(!got(&pc_r, "next.txt"), "it waits for the person");
     // …who sends it again
-    mac.core.send_again(t.tid).await.unwrap();
+    mac.core.send_again(t.id).await.unwrap();
     pc.wait_for_within(Duration::from_secs(30), "it arrived", |_| got(&pc_r, "next.txt")).await;
 }

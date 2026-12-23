@@ -28,7 +28,9 @@ preview here again.
 | Item | State | Proof |
 |---|---|---|
 | §15.1 plan, pack ignored, checklist | done | `docs/PLAN-11.md`, `.gitignore` |
-| §1 checks (1.1–1.7) | not started | |
+| §1.2 the preview answers like the core | done: one table asked of both | `src/dev/mockAnswers.test.ts`, `src-tauri/tests/answers.rs`; what it caught is below |
+| §1.3 an id per kind of thing | done, in the window and in the core; every command that takes an id looked at | `src/engine/ids.typetest.ts` (the old mix-up doesn't compile), `ids.rs` tests (what's written stays what it was) |
+| §1.1 every key in the real app · §1.4 frames · §1.5 greys · §1.6 old parts · §1.7 sizes and holes | being written by three helpers, each in a copy of its own | |
 | §2.3 quiet scanning | done: one planner decides everything that's sent (`node/effort.rs`); a sweep only while a person looks; no Try now anywhere | `effort.rs` tests, `tests/reconnect.rs` (counts the packets: four broadcasts in 16 s, no sweep), `tests/discovery.rs`; loopback |
 | §2.4 every address, on its own network | done: `net/networks.rs`, `addrs` message | `tests/addresses.rs` (seen to fail with the rule taken out), `tests/store.rs`, outage cases 4 and 5; loopback, **untested on a real change of network** |
 | §2.5 dead only when dead | done: `net/waits.rs`, `node/links.rs` | outage cases 1, 3, 9, 13, `tests/liveness.rs`; loopback |
@@ -39,7 +41,8 @@ preview here again.
 | §2.8 the log line per outage · staying awake | done: `node/outage.rs`; awake while reconnecting, ten minutes at most | `outage.rs` and `xfer.rs` tests, `tests/reconnect.rs` `an_outage_is_one_line_that_explains_it`; loopback |
 | §2.9 the outage table | every case passes (loopback, this Mac, 23 Dec): 1 (1, 5 and 20 s), 2–8, 9 (forty seconds of it), 10–15, and four more about an offer nobody has answered yet (16). Case 7 really ends a second process at 10, 50 and 99 %, on either side. Case 12 has the real beta.4 on the other side, its core built from the tag, four ways: it sends, it receives, this version is closed and opened again, beta.4 is. 1 with three minutes, 9 with five, 12 and 14b run on GitHub's Mac and PC (`long-outages`) | `tests/outages.rs` |
 | §3 Sending screen (3.1–3.8) | not started | |
-| §4 Received (4.1–4.5) | not started | |
+| §4.2 Copy | done: from the delivery's own files, a picture as file and as picture, answered on the key | `crates/portal-core/tests/copy.rs` (7), `clip.rs` and `portal-sys` clipboard tests (a private pasteboard here; the real clipboard on GitHub's Windows and Mac), `scripts/received.mjs`; pressing it in the real app comes with §1.1. **Nobody has pasted a delivery yet: it's in the owner's test round** |
+| §4 Received, the rest (4.1, 4.3–4.5) | not started | |
 | §5 grid (5.1–5.4) | not started | |
 | §6 Shelf | not started | |
 | §7 pop-up (7.1–7.3) | not started | |
@@ -71,6 +74,12 @@ switches). Four of the twelve short cases passed (1 s away, three computers, a p
 It also showed something the brief doesn't have: at 1 Mbit/s nothing seems to move for up to 14.5 s, because progress counts
 whole 1 MB pieces. "Waiting for…" would have been wrong there. (Now data leaves in 64 KB pieces and is confirmed as it's written.)
 
+**The answers table** (§1.2, on the code of `dc32db8`): Copy on a delivery failed for every file; Cancel on a transfer that had just
+finished took it off the screen without a word; "Pair with That device first." Looking at every command that takes an id
+(§1.3) found two more, both in History: a file whose name had to change here (a character Windows doesn't allow, an accent a Mac
+writes as two characters, a package kept as `.tar`) had no place in its line, so Show found nothing; and of two files with one name from
+two folders, the second had none, so Send again said "Moved or deleted".
+
 ## Causes found (Mission 11)
 
 Line numbers are those of `9fe3449`, the last commit before the fixes.
@@ -92,6 +101,9 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 - **After a quit it waited for Resume on purpose** (M05 §1.4: `node/resume.rs` `load_one` set `stopped_here`; `node/next.rs`
   held what waited). Replaced: DECISIONS 589–592. Found on the way: a file left out in the middle of a transfer wasn't counted
   on the sender's done screen; ending a pairing left its transfers trying for 24 hours.
+- **Copy never worked** (`src/window/stage/Done.tsx:188` sent the transfer's id; `cmd_copy_received` in `node/xfer.rs` looked for it
+  among History's lines, which get ids of their own). The core's own test used History's id, and the preview said yes to anything.
+- **History lost a renamed file's place** (`node/xfer.rs` `record_history` compared only the name that was sent, or its numbered form).
 - **Three faults behind one flaky case** (8a, one side sleeps in the middle of a transfer: 9 of 23 runs failed; DECISIONS 598–600).
   (1) A computer that had said "asleep" and could still be reached was connected to again every 9 ms: each lost connection
   started the count of tries at zero (`node/effort.rs`, `lost`). (2) A transfer put on a connection in the instant it had ended
@@ -115,6 +127,14 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   on Edge because the page itself took over 8 s to start there; that wait isn't what's measured, and is 20 s now like the launch
   case's. `mac-core`, WebKit, the Mac's build, `scan` and iOS found no Mac within 15 minutes (GitHub had one or two for the six
   jobs). From here on what a push doesn't need is cancelled, and a job that found no Mac is started again.
+
+- `dc32db8` (**milestone 1**, §2): `check` on real Windows green: every core test, the outage table 28 of 28, a real change of
+  address heard after 45 to 605 ms, and "refused" is said as such. The real beta.4 on the other side: 4 of 4. `e2e` green on
+  Windows and Linux. **Two long cases failed on Windows:** away for three minutes (the check allowed two changes on the screen where §2.8's own table
+  has three after a minute: the check was wrong), and the drop at 90 % of 10 GB (1.8 s to the first new byte instead of 0.3 s).
+  **Cause of the second:** the core writes a transfer's whole state on its own task at every pause, and a run hands over only after
+  its last state is flushed to the drive; both wait for a busy drive. Fixed next. The Mac jobs found no Mac, twice; the next
+  push runs them again.
 
 ## Needs the owner (Mission 11)
 

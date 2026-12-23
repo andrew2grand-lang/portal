@@ -20,7 +20,7 @@ pub const MAX_DATA_LEN: u32 = 1024 * 1024;
 const KIND_CONTROL: u8 = 1;
 const KIND_DATA: u8 = 2;
 
-pub type TransferId = u64;
+pub use crate::ids::TransferId;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Frame {

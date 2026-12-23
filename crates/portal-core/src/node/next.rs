@@ -29,13 +29,14 @@ use super::Node;
 use super::xfer::Transfer;
 use crate::consts::APP_NAME;
 use crate::events::{Direction, NextView, Tone, TransferPhase};
+use crate::ids::NextId;
 use crate::model::DeviceId;
 use crate::proto::{Msg, TransferId};
 use crate::transfer::journal::Stopped;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NextUp {
-    pub id: u64,
+    pub id: NextId,
     pub peer: DeviceId,
     pub paths: Vec<PathBuf>,
     /// When it was queued (unix ms): the earliest goes first.
@@ -92,7 +93,7 @@ impl Node {
         let Ok(bytes) = std::fs::read(self.next_path()) else { return };
         let Ok(saved) = serde_json::from_slice::<Saved>(&bytes) else { return };
         let mut again = Vec::new();
-        self.next_id = saved.items.iter().map(|n| n.id).max().unwrap_or(0);
+        self.next_id = saved.items.iter().map(|n| n.id.0).max().unwrap_or(0);
         for mut n in saved.items {
             // (saved as an offer already: it goes on as that)
             let went_on = n.tid.is_some_and(|tid| self.journal.load(tid).is_some());
@@ -100,9 +101,9 @@ impl Node {
                 continue;
             }
             n.crashes = if n.tid.take().is_some() && saved.stopped.is_none() { n.crashes + 1 } else { 0 };
-            if n.id == 0 {
+            if n.id == NextId(0) {
                 self.next_id += 1;
-                n.id = self.next_id;
+                n.id = NextId(self.next_id);
             }
             if n.crashes < 2 { self.next.items.push(n) } else { again.push(n) }
         }
@@ -115,7 +116,7 @@ impl Node {
     /// Twice in a row: not a third time by itself.
     fn crashed_listing(&mut self, n: NextUp) {
         let name = self.store.peer(&n.peer).map(|p| p.name.clone()).unwrap_or_default();
-        let mut t = Transfer::new(super::xfer::new_tid(), Direction::Out, n.peer, name.clone());
+        let mut t = Transfer::new(TransferId::random(), Direction::Out, n.peer, name.clone());
         t.phase = TransferPhase::Failed;
         t.failure = Some(format!(
             "{APP_NAME} closed unexpectedly twice while it was getting these files ready, so nothing was sent."
@@ -133,7 +134,7 @@ impl Node {
         let mut items = self.next.items.clone();
         for t in self.transfers.iter().filter(|t| t.dir == Direction::Out && t.phase == TransferPhase::Preparing) {
             let n = t.from_next.clone().unwrap_or_else(|| NextUp {
-                id: 0,
+                id: NextId(0),
                 peer: t.peer.clone(),
                 paths: t.paths.clone(),
                 at: now_ms().saturating_sub(t.age().as_millis() as u64),
@@ -153,13 +154,14 @@ impl Node {
         self.next_id += 1;
         let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
         let at = self.queue_clock();
-        self.next.items.push(NextUp { id: self.next_id, peer: peer.clone(), paths, at, tid: None, crashes: 0 });
+        let id = NextId(self.next_id);
+        self.next.items.push(NextUp { id, peer: peer.clone(), paths, at, tid: None, crashes: 0 });
         self.say("next", format!("Next for {name}: it starts when the current transfer finishes"), None, None);
         self.next_changed(&peer);
     }
 
     /// ✕ on one waiting item.
-    pub(super) fn cmd_unqueue_next(&mut self, id: u64) {
+    pub(super) fn cmd_unqueue_next(&mut self, id: NextId) {
         let Some(i) = self.next.items.iter().position(|n| n.id == id) else { return };
         let peer = self.next.items.remove(i).peer;
         self.next_changed(&peer);

@@ -1,3 +1,4 @@
+import type { DeviceId } from '../engine/ids'
 import type { Device, Peer, SettingsState, World } from '../engine/types'
 import { names } from '../engine/words'
 import { APP_NAME } from '../platform'
@@ -74,7 +75,7 @@ export function statusSentences(peers: Pick<Peer, 'name' | 'status' | 'outdated'
 
 /** What a computer is doing with this one right now, in a word or two:
     "Sending", "Receiving", "Paused", "Wants to send" */
-export function activity(w: World, id: string): string | undefined {
+export function activity(w: World, id: DeviceId): string | undefined {
   const x = w.sessions.find((s) => s.peer === id && (s.phase === 'transfer' || s.phase === 'paused' || s.phase === 'offer'))
   if (!x) return undefined
   if (x.phase === 'paused') return x.resuming ? 'Resuming…' : 'Paused'

@@ -133,7 +133,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     for t in s.transfers.iter().filter(|t| {
                         t.phase == TransferPhase::Offered && t.direction == portal_core::events::Direction::In
                     }) {
-                        core.accept(t.tid, false).await;
+                        core.accept(t.id, false).await;
                     }
                 }
                 if !sent

@@ -29,6 +29,7 @@ import { formatBytes, formatSpeed, ofTotal, plural } from '../../engine/format'
 import { SpeedInfo } from './SpeedInfo'
 import { isImageName, officeKind } from '../../engine/fileKinds'
 import { useLive, usePortal } from '../../engine/context'
+import type { DeviceId, TransferId } from '../../engine/ids'
 import type { CheckStatus, DoctorCheck, FileItem, Link } from '../../engine/types'
 import s from './Stage.module.css'
 import { useCurrentItem } from './useTransfer'
@@ -345,7 +346,7 @@ export function LiveItemList({
   moving,
   still,
 }: {
-  id: string
+  id: TransferId
   items: FileItem[]
   stack?: string
   moving?: 'Sending' | 'Receiving'
@@ -370,7 +371,7 @@ export function TransferRing({
   stalled = false,
   small = false,
 }: {
-  id: string
+  id: TransferId
   /** The orb's mood while files move */
   orb: OrbState
   /** Paused (the connection dropped, or the app closed): still */
@@ -457,7 +458,7 @@ export function TransferMeter({
   peerName,
   link,
 }: {
-  id: string
+  id: TransferId
   total: number
   out: boolean
   orb: OrbState
@@ -552,7 +553,7 @@ export function TransferStats({
   peerName,
   upNext,
 }: {
-  id: string
+  id: TransferId
   link: Link
   stalled?: boolean
   paused?: boolean
@@ -704,11 +705,11 @@ export function Section({ title, aside, children }: { title: string; aside?: Rea
 /* ---- What goes next to a busy device (Mission 05 §1.5) ------------------- */
 
 /** One line each (Mission 07 §4.2): "Next for Desk PC: 2 files" with ✕ */
-export function NextList({ peer }: { peer?: string }) {
+export function NextList({ peer }: { peer?: DeviceId }) {
   const { world, dispatch } = usePortal()
   const items = world.next.filter((n) => !peer || n.peer === peer)
   if (!items.length) return null
-  const nameOf = (id: string) => world.peers.find((p) => p.id === id)?.name ?? 'that computer'
+  const nameOf = (id: DeviceId) => world.peers.find((p) => p.id === id)?.name ?? 'that computer'
   return (
     <ul className={s.nextList} aria-label="Next">
       {items.map((n) => {

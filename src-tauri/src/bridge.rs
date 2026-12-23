@@ -6,6 +6,7 @@ use std::sync::Mutex;
 
 use portal_core::Core;
 use portal_core::events::{Event, ItemView, LogLine, PeerView, Snapshot};
+use portal_core::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId};
 use portal_core::model::{DeviceId, Incoming};
 use portal_core::node::SettingsPatch;
 use tauri::{AppHandle, Emitter, State};
@@ -50,7 +51,7 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
     // The "Not shared" notice already handled (Mission 10 §3.2)
     let mut last_private: Option<u64> = None;
     // Running transfers: id → (incoming, peer name), for tray percentages.
-    let mut current: std::collections::HashMap<String, (bool, String)> = Default::default();
+    let mut current: std::collections::HashMap<TransferId, (bool, String)> = Default::default();
     while let Some(event) = events.recv().await {
         match &event {
             Event::Log(line) => {
@@ -163,13 +164,9 @@ pub async fn portal_looking(bridge: State<'_, Bridge>, on: bool) -> Result<(), S
     Ok(())
 }
 
-fn device_id(id: &str) -> Result<DeviceId, String> {
-    DeviceId::parse(id).ok_or_else(|| "unknown device".to_owned())
-}
-
 #[tauri::command]
-pub async fn portal_pair(bridge: State<'_, Bridge>, peer_id: String) -> Result<(), String> {
-    bridge.core.pair(&device_id(&peer_id)?).await
+pub async fn portal_pair(bridge: State<'_, Bridge>, peer_id: DeviceId) -> Result<(), String> {
+    bridge.core.pair(&peer_id).await
 }
 
 /// What the person did about a pairing, from the window.
@@ -199,27 +196,27 @@ pub async fn portal_pairing(bridge: State<'_, Bridge>, action: PairingAction) ->
 }
 
 #[tauri::command]
-pub async fn portal_remove_peer(bridge: State<'_, Bridge>, peer_id: String) -> Result<(), String> {
-    bridge.core.remove_peer(&device_id(&peer_id)?).await;
+pub async fn portal_remove_peer(bridge: State<'_, Bridge>, peer_id: DeviceId) -> Result<(), String> {
+    bridge.core.remove_peer(&peer_id).await;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn portal_rename_peer(bridge: State<'_, Bridge>, peer_id: String, name: String) -> Result<(), String> {
-    bridge.core.rename_peer(&device_id(&peer_id)?, &name).await;
+pub async fn portal_rename_peer(bridge: State<'_, Bridge>, peer_id: DeviceId, name: String) -> Result<(), String> {
+    bridge.core.rename_peer(&peer_id, &name).await;
     Ok(())
 }
 
 /// "Files from <device>": ask, always or never.
 #[tauri::command]
-pub async fn portal_set_incoming(bridge: State<'_, Bridge>, peer_id: String, value: Incoming) -> Result<(), String> {
-    bridge.core.set_incoming(&device_id(&peer_id)?, value).await;
+pub async fn portal_set_incoming(bridge: State<'_, Bridge>, peer_id: DeviceId, value: Incoming) -> Result<(), String> {
+    bridge.core.set_incoming(&peer_id, value).await;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn portal_set_connected(bridge: State<'_, Bridge>, peer_id: String, value: bool) -> Result<(), String> {
-    bridge.core.set_connected(&device_id(&peer_id)?, value).await;
+pub async fn portal_set_connected(bridge: State<'_, Bridge>, peer_id: DeviceId, value: bool) -> Result<(), String> {
+    bridge.core.set_connected(&peer_id, value).await;
     Ok(())
 }
 
@@ -233,7 +230,7 @@ pub async fn portal_save_settings(bridge: State<'_, Bridge>, patch: SettingsPatc
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SendResult {
-    peer_id: String,
+    peer_id: DeviceId,
     error: Option<String>,
 }
 
@@ -241,16 +238,11 @@ pub struct SendResult {
 #[tauri::command]
 pub async fn portal_send(
     bridge: State<'_, Bridge>,
-    peer_ids: Vec<String>,
+    peer_ids: Vec<DeviceId>,
     paths: Vec<std::path::PathBuf>,
 ) -> Result<Vec<SendResult>, String> {
-    let peers = peer_ids.iter().map(|p| device_id(p)).collect::<Result<Vec<_>, _>>()?;
-    let results = bridge.core.send_many(peers, paths).await;
-    Ok(results.into_iter().map(|(id, r)| SendResult { peer_id: id.to_string(), error: r.err() }).collect())
-}
-
-fn transfer_id(id: &str) -> Result<u64, String> {
-    u64::from_str_radix(id, 16).map_err(|_| "unknown transfer".to_owned())
+    let results = bridge.core.send_many(peer_ids, paths).await;
+    Ok(results.into_iter().map(|(peer_id, r)| SendResult { peer_id, error: r.err() }).collect())
 }
 
 /// Name, kind, size and file count of each path, for the send list (None:
@@ -313,46 +305,42 @@ pub async fn portal_thumbnail(path: std::path::PathBuf) -> Result<Option<String>
 }
 
 #[tauri::command]
-pub async fn portal_accept(bridge: State<'_, Bridge>, transfer_id: String, always: bool) -> Result<(), String> {
-    bridge.core.accept(transfer_id_of(&transfer_id)?, always).await;
+pub async fn portal_accept(bridge: State<'_, Bridge>, transfer_id: TransferId, always: bool) -> Result<(), String> {
+    bridge.core.accept(transfer_id, always).await;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn portal_decline(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
-    bridge.core.decline(transfer_id_of(&transfer_id)?).await;
+pub async fn portal_decline(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
+    bridge.core.decline(transfer_id).await;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn portal_cancel(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
-    bridge.core.cancel(transfer_id_of(&transfer_id)?).await;
+pub async fn portal_cancel(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
+    bridge.core.cancel(transfer_id).await;
     Ok(())
 }
 
 /// Resume, or Send again, pressed on a transfer that asks (Mission 11 §2.7).
 /// An error is for the person: what's gone still is.
 #[tauri::command]
-pub async fn portal_continue(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
-    bridge.core.continue_transfer(transfer_id_of(&transfer_id)?).await
+pub async fn portal_continue(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
+    bridge.core.continue_transfer(transfer_id).await
 }
 
 /// Pause pressed on a transfer, on either side (Mission 07 §4.4.1).
 #[tauri::command]
-pub async fn portal_pause(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
-    bridge.core.pause(transfer_id_of(&transfer_id)?).await;
+pub async fn portal_pause(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
+    bridge.core.pause(transfer_id).await;
     Ok(())
 }
 
 /// Resume pressed on a paused transfer, whoever paused it.
 #[tauri::command]
-pub async fn portal_resume(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
-    bridge.core.resume(transfer_id_of(&transfer_id)?).await;
+pub async fn portal_resume(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
+    bridge.core.resume(transfer_id).await;
     Ok(())
-}
-
-fn transfer_id_of(id: &str) -> Result<u64, String> {
-    transfer_id(id)
 }
 
 /// The doctor's "Fix it" for Windows Firewall: removes Block rules for this
@@ -386,8 +374,8 @@ pub async fn portal_fix_firewall(app: AppHandle, bridge: State<'_, Bridge>) -> R
 
 /// "Send again" after a send that stopped or was cancelled: the same items.
 #[tauri::command]
-pub async fn portal_send_again(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
-    bridge.core.send_again(transfer_id_of(&transfer_id)?).await
+pub async fn portal_send_again(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
+    bridge.core.send_again(transfer_id).await
 }
 
 /// Files from "Send with Ithmo" or a Dock or menu-bar drop, waiting for the
@@ -403,30 +391,36 @@ pub async fn portal_history(bridge: State<'_, Bridge>) -> Result<Vec<portal_core
     Ok(bridge.core.history().await)
 }
 
-/// Send again from History: the same items to the same computer, if they're
-/// all still where they were.
-/// Mission 08 §6.1: a delivery's files on the clipboard, as files.
+/// Copy on a delivery: its files on the clipboard, as files (Mission 08
+/// §6.1), and a single picture as the picture too. By its transfer, so it
+/// works with History cleared (Mission 11 §4.2). The answer is what isn't
+/// there any more, if some of it isn't.
 #[tauri::command]
-pub async fn portal_copy_received(bridge: State<'_, Bridge>, id: String) -> Result<(), String> {
-    bridge.core.copy_received(&id).await
+pub async fn portal_copy_received(
+    bridge: State<'_, Bridge>,
+    transfer_id: TransferId,
+) -> Result<Option<String>, String> {
+    bridge.core.copy_received(transfer_id).await
 }
 
 /// Mission 08 §2.6: "Not now" to "Send your copies to <device>?".
 #[tauri::command]
-pub async fn portal_clip_not_now(bridge: State<'_, Bridge>, peer_id: String) -> Result<(), String> {
-    bridge.core.clip_not_now(&device_id(&peer_id)?).await;
+pub async fn portal_clip_not_now(bridge: State<'_, Bridge>, peer_id: DeviceId) -> Result<(), String> {
+    bridge.core.clip_not_now(&peer_id).await;
     Ok(())
 }
 
+/// Send again from History: the same items to the same computer, if they're
+/// all still where they were.
 #[tauri::command]
-pub async fn portal_history_send_again(bridge: State<'_, Bridge>, id: String) -> Result<(), String> {
-    bridge.core.history_send_again(&id).await
+pub async fn portal_history_send_again(bridge: State<'_, Bridge>, id: HistoryId) -> Result<(), String> {
+    bridge.core.history_send_again(id).await
 }
 
 /// History's ✕ (one entry) or Clear all (no ids): off the list; the files
 /// stay where they are.
 #[tauri::command]
-pub async fn portal_history_remove(bridge: State<'_, Bridge>, ids: Option<Vec<String>>) -> Result<(), String> {
+pub async fn portal_history_remove(bridge: State<'_, Bridge>, ids: Option<Vec<HistoryId>>) -> Result<(), String> {
     bridge.core.history_remove(ids).await;
     Ok(())
 }
@@ -445,8 +439,8 @@ pub async fn portal_clear_history(bridge: State<'_, Bridge>) -> Result<(), Strin
 }
 
 #[tauri::command]
-pub async fn portal_dismiss(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
-    bridge.core.dismiss(transfer_id_of(&transfer_id)?).await;
+pub async fn portal_dismiss(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
+    bridge.core.dismiss(transfer_id).await;
     Ok(())
 }
 
@@ -484,13 +478,9 @@ pub fn portal_update_later(app: AppHandle) {
 #[tauri::command]
 pub async fn portal_send_clipboard(
     bridge: State<'_, Bridge>,
-    peer_ids: Option<Vec<String>>,
+    peer_ids: Option<Vec<DeviceId>>,
 ) -> Result<portal_core::clip::ClipSent, String> {
-    let to = match peer_ids {
-        Some(ids) => Some(ids.iter().map(|p| device_id(p)).collect::<Result<Vec<_>, _>>()?),
-        None => None,
-    };
-    bridge.core.send_clipboard(to).await
+    bridge.core.send_clipboard(peer_ids).await
 }
 
 /// The Shelf's text box: typed or pasted text, sent like a copy (`private`:
@@ -498,21 +488,17 @@ pub async fn portal_send_clipboard(
 #[tauri::command]
 pub async fn portal_send_text(
     bridge: State<'_, Bridge>,
-    peer_ids: Option<Vec<String>>,
+    peer_ids: Option<Vec<DeviceId>>,
     text: String,
     private: Option<bool>,
 ) -> Result<String, String> {
-    let to = match peer_ids {
-        Some(ids) => Some(ids.iter().map(|p| device_id(p)).collect::<Result<Vec<_>, _>>()?),
-        None => None,
-    };
-    bridge.core.send_text(to, text, private.unwrap_or(false)).await
+    bridge.core.send_text(peer_ids, text, private.unwrap_or(false)).await
 }
 
 /// Agree (or stop agreeing) to sync the clipboard with one device.
 #[tauri::command]
-pub async fn portal_set_clip_sync(bridge: State<'_, Bridge>, peer_id: String, on: bool) -> Result<(), String> {
-    bridge.core.set_clip_sync(&device_id(&peer_id)?, on).await;
+pub async fn portal_set_clip_sync(bridge: State<'_, Bridge>, peer_id: DeviceId, on: bool) -> Result<(), String> {
+    bridge.core.set_clip_sync(&peer_id, on).await;
     Ok(())
 }
 
@@ -540,16 +526,16 @@ pub async fn portal_resume_clip_sync(bridge: State<'_, Bridge>) -> Result<(), St
 #[tauri::command]
 pub async fn portal_set_clip_to(
     bridge: State<'_, Bridge>,
-    peer_id: String,
+    peer_id: DeviceId,
     to: portal_core::model::ClipTo,
 ) -> Result<(), String> {
-    bridge.core.set_clip_to(&device_id(&peer_id)?, to).await;
+    bridge.core.set_clip_to(&peer_id, to).await;
     Ok(())
 }
 
 /// Copy again, from the received list.
 #[tauri::command]
-pub async fn portal_copy_clip(bridge: State<'_, Bridge>, id: u64) -> Result<(), String> {
+pub async fn portal_copy_clip(bridge: State<'_, Bridge>, id: ClipId) -> Result<(), String> {
     bridge.core.copy_clip(id).await
 }
 
@@ -676,7 +662,7 @@ pub async fn portal_shelf_add(
 #[tauri::command]
 pub async fn portal_shelf_edit(
     bridge: State<'_, Bridge>,
-    id: String,
+    id: ShelfId,
     name: Option<String>,
     text: Option<String>,
     private: Option<bool>,
@@ -686,7 +672,7 @@ pub async fn portal_shelf_edit(
 
 /// ✕ on items (or Clear Shelf: none named), on every device it's shared with.
 #[tauri::command]
-pub async fn portal_shelf_remove(bridge: State<'_, Bridge>, ids: Option<Vec<String>>) -> Result<(), String> {
+pub async fn portal_shelf_remove(bridge: State<'_, Bridge>, ids: Option<Vec<ShelfId>>) -> Result<(), String> {
     bridge.core.shelf_remove(ids).await;
     Ok(())
 }
@@ -698,21 +684,21 @@ pub async fn portal_shelf_undo(bridge: State<'_, Bridge>) -> Result<(), String> 
 
 /// Copy: on the clipboard (private items with the private marks).
 #[tauri::command]
-pub async fn portal_shelf_copy(bridge: State<'_, Bridge>, id: String) -> Result<(), String> {
+pub async fn portal_shelf_copy(bridge: State<'_, Bridge>, id: ShelfId) -> Result<(), String> {
     bridge.core.shelf_copy(&id).await
 }
 
 /// Reveal: a private item's text, for the window to show a few seconds.
 #[tauri::command]
-pub async fn portal_shelf_reveal(bridge: State<'_, Bridge>, id: String) -> Result<Option<String>, String> {
+pub async fn portal_shelf_reveal(bridge: State<'_, Bridge>, id: ShelfId) -> Result<Option<String>, String> {
     Ok(bridge.core.shelf_reveal(&id).await)
 }
 
 /// "Is this your computer?" (after pairing, and Settings → Devices):
 /// yours gets files, the clipboard and the Shelf; someone else's files only.
 #[tauri::command]
-pub async fn portal_set_yours(bridge: State<'_, Bridge>, peer: String, yours: bool) -> Result<(), String> {
-    bridge.core.set_yours(&device_id(&peer)?, yours).await;
+pub async fn portal_set_yours(bridge: State<'_, Bridge>, peer: DeviceId, yours: bool) -> Result<(), String> {
+    bridge.core.set_yours(&peer, yours).await;
     Ok(())
 }
 
@@ -724,19 +710,19 @@ pub async fn portal_copy_text(bridge: State<'_, Bridge>, text: String) -> Result
 }
 
 #[tauri::command]
-pub async fn portal_set_shelf_share(bridge: State<'_, Bridge>, peer: String, on: bool) -> Result<(), String> {
-    bridge.core.set_shelf_share(&device_id(&peer)?, on).await;
+pub async fn portal_set_shelf_share(bridge: State<'_, Bridge>, peer: DeviceId, on: bool) -> Result<(), String> {
+    bridge.core.set_shelf_share(&peer, on).await;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn portal_shelf_put_received(bridge: State<'_, Bridge>, id: u64) -> Result<(), String> {
+pub async fn portal_shelf_put_received(bridge: State<'_, Bridge>, id: ClipId) -> Result<(), String> {
     bridge.core.shelf_put_received(id).await
 }
 
 /// Save as file, for a received image: the path it was saved at.
 #[tauri::command]
-pub async fn portal_save_clip_image(bridge: State<'_, Bridge>, id: u64, name: String) -> Result<String, String> {
+pub async fn portal_save_clip_image(bridge: State<'_, Bridge>, id: ClipId, name: String) -> Result<String, String> {
     bridge.core.save_clip_image(id, &name).await
 }
 
@@ -748,14 +734,14 @@ pub async fn portal_dismiss_clip_notice(bridge: State<'_, Bridge>) -> Result<(),
 
 /// ✕ on files waiting for a busy device.
 #[tauri::command]
-pub async fn portal_unqueue_next(bridge: State<'_, Bridge>, id: u64) -> Result<(), String> {
+pub async fn portal_unqueue_next(bridge: State<'_, Bridge>, id: NextId) -> Result<(), String> {
     bridge.core.unqueue_next(id).await;
     Ok(())
 }
 
 /// Takes one item off the Shelf.
 #[tauri::command]
-pub async fn portal_remove_clip(bridge: State<'_, Bridge>, id: u64) -> Result<(), String> {
+pub async fn portal_remove_clip(bridge: State<'_, Bridge>, id: ClipId) -> Result<(), String> {
     bridge.core.remove_clip(id).await;
     Ok(())
 }

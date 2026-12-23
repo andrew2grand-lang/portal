@@ -1,7 +1,9 @@
 /* Pure mapping from the core's snapshot to the World every view renders.
    Devices are keyed by id; this computer is one of them (Mission 04 §3). */
+import { deviceId, historyId } from '../engine/ids'
+import type { DeviceId, HistoryId, ShelfId, TransferId } from '../engine/ids'
 import { genericDoctor } from '../engine/words'
-import type { DevState, Device, DeviceStatus, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, Session, UpdateInfo, World } from '../engine/types'
+import type { CopyAnswer, Device, DeviceStatus, DevState, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, Session, UpdateInfo, World } from '../engine/types'
 import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
@@ -22,7 +24,7 @@ export interface CoreUi {
   /** Sends that didn't start, in plain words (shown until dismissed) */
   sendErrors: string[]
   /** The file moving right now, per transfer */
-  currentFile: Record<string, string>
+  currentFile: Record<TransferId, string>
   /** The send list (lives here, not in the core, until Send is pressed) */
   queue: QueuedItem[]
   /** Updates, from the shell (null until it answers) */
@@ -32,27 +34,29 @@ export interface CoreUi {
   /** What the last Send clipboard said (with files: offered, not sent) */
   clipResult?: { ok: boolean; text: string; at: number; files?: string[] }
   /** Devices whose pairing request was ignored here (this session) */
-  ignored?: string[]
+  ignored?: DeviceId[]
   /** The firewall "Fix it": running, or what it said */
   fix?: { busy: boolean; ok?: boolean; text?: string }
   /** Where things go, as ticked here, until the core has saved it */
-  target?: string[]
+  target?: DeviceId[]
   /** A private Shelf item shown for a few seconds (never saved anywhere) */
-  revealed?: { id: string; text: string }
+  revealed?: { id: ShelfId; text: string }
   /** Undo after a removal from the Shelf, until then (epoch ms) */
   /** Undo after History's Clear all, until then (epoch ms) */
   historyUndoUntil?: number
   /** "Is this your computer?" left this session */
-  ownerSkipped?: string[]
+  ownerSkipped?: DeviceId[]
   /** Send's Recent shows only deliveries after this (epoch ms; kept on this
       computer in the window's storage): nothing older than the oldest row on
       screen when one was taken off slides up into its place */
   recentAfter?: number
   /** Deliveries taken off Send's Recent, by id (kept in the window's storage;
       they stay in History) */
-  recentHidden?: string[]
+  recentHidden?: HistoryId[]
   /** Pictures of finished transfers' images, by path, once the core has made them */
   previews?: Record<string, string>
+  /** What Copy did on a finished delivery, said on its own screen */
+  copied?: CopyAnswer
   /** History's whole list, while it's open */
   history?: HistoryEntry[]
   /** "Send with Ithmo" staged files and there's a choice of where: the
@@ -97,10 +101,10 @@ export const RECENT_HIDDEN_KEY = 'ithmo.recent.hidden'
 /** How many are remembered: the newest. Anything older than the cutoff is gone from Recent anyway. */
 const RECENT_HIDDEN_MAX = 200
 
-function savedRecentHidden(): string[] {
+function savedRecentHidden(): HistoryId[] {
   try {
     const list: unknown = JSON.parse(globalThis.localStorage?.getItem(RECENT_HIDDEN_KEY) ?? '[]')
-    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string').slice(-RECENT_HIDDEN_MAX) : []
+    return Array.isArray(list) ? list.filter((id) => typeof id === 'string').map(historyId).slice(-RECENT_HIDDEN_MAX) : []
   } catch {
     return []
   }
@@ -113,9 +117,9 @@ function savedRecentHidden(): string[] {
     row too, the whole list when it was the top row (DECISIONS 578). */
 export function takeOffRecent(
   ui: Pick<CoreUi, 'recentAfter' | 'recentHidden'>,
-  id: string,
+  id: HistoryId,
   oldestShownAt: number,
-): { recentAfter: number; recentHidden: string[] } {
+): { recentAfter: number; recentHidden: HistoryId[] } {
   return {
     recentAfter: Math.max(ui.recentAfter ?? 0, oldestShownAt - 1),
     recentHidden: [...(ui.recentHidden ?? []).filter((x) => x !== id), id].slice(-RECENT_HIDDEN_MAX),
@@ -129,14 +133,14 @@ const osNames: Record<CoreOs, { os: string; short: string; self: string; kind: D
   other: { os: 'Computer', short: 'computer', self: 'this computer', kind: 'other' },
 }
 
-export function device(id: string, name: string, os: CoreOs, kind?: CoreKind | null): Device {
+export function device(id: DeviceId, name: string, os: CoreOs, kind?: CoreKind | null): Device {
   // Laptop or desktop when it said (Mission 09 §2.3); phones and tablets later
   const form = kind === 'laptop' || kind === 'desktop' ? kind : undefined
   return { id, name, ...osNames[os], ...(form && { form }) }
 }
 
 /** Before the core answers; only ever shown mid-sentence */
-const placeholderMe: Device = { id: '', name: 'This computer', os: '', short: 'computer', self: 'this computer', kind: 'other' }
+const placeholderMe: Device = { id: deviceId(''), name: 'This computer', os: '', short: 'computer', self: 'this computer', kind: 'other' }
 
 /** "Connecting…" for this long after a computer is lost: the first attempts run. */
 const CONNECTING_FOR_MS = 5_000
@@ -313,6 +317,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     historyUndoUntil: ui.historyUndoUntil,
     ownerSkipped: ui.ownerSkipped ?? [],
     previews: ui.previews ?? {},
+    copied: ui.copied,
     next: (snap?.next ?? []).map((n) => ({
       id: n.id,
       peer: n.peerId,

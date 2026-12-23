@@ -295,6 +295,31 @@ async fn cancelling_on_the_sender_cleans_up_both_sides() {
     pc.wait_for("offered again", |s| phase(s) == Some(TransferPhase::Offered)).await;
 }
 
+/// Cancel pressed in the moment it finishes comes too late: the files are
+/// there, so the screen that says so stays (it used to go without a word).
+#[tokio::test]
+async fn cancel_pressed_as_it_finishes_leaves_the_result_on_the_screen() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    pair(&mut mac, &mut pc).await;
+    let file = mac.dir.path().join("plan.pdf");
+    std::fs::write(&file, "plan").unwrap();
+    mac.core.send(&pc.id().await, vec![file]).await.unwrap();
+    pc.wait_for("the offer", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Offered)).await;
+    pc.accept(false).await;
+    for node in [&mut mac, &mut pc] {
+        let done = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done);
+        let id = node.wait_for("done", done).await.transfer().unwrap().id;
+        node.core.cancel(id).await;
+        let s = node.core.snapshot().await.unwrap();
+        assert!(done(&s), "{}: {:?}", node.name, s.transfers);
+        // Done takes it off, as ever
+        node.core.dismiss(id).await;
+        node.wait_for("taken off the screen", |s| s.transfers.is_empty()).await;
+    }
+    assert!(pc.received().join("plan.pdf").exists());
+}
+
 #[tokio::test]
 async fn cancelling_on_the_receiver_cleans_up_both_sides() {
     let (mut mac, mut pc) = paired_pair().await;

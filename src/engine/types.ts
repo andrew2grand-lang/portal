@@ -1,3 +1,7 @@
+import type { ClipId, DeviceId, HistoryId, NextId, ShelfId, TransferId } from './ids'
+
+export type { ClipId, DeviceId, HistoryId, NextId, ShelfId, TransferId }
+
 /** The OS this window runs on: its chrome and wording (never "which device") */
 export type Side = 'mac' | 'win'
 /** What a computer does with files from another one (Settings → Devices) */
@@ -11,7 +15,7 @@ export type Appearance = 'system' | 'light' | 'dark'
 
 /** A computer: this one or another (Mission 04 §3: keyed by device id) */
 export interface Device {
-  id: string
+  id: DeviceId
   name: string
   os: string
   /** Short OS name: "Mac", "PC" */
@@ -106,7 +110,7 @@ export type PairStep = 'asking' | 'asked' | 'code' | 'checking' | 'wrong' | 'pai
 
 export interface PairingState {
   /** The device being paired */
-  peer: string
+  peer: DeviceId
   /** Its address, for "MacBook Pro (192.168.1.20) wants to pair" */
   peerAddr: string
   /** This side asked to pair: its person types the code */
@@ -180,8 +184,8 @@ export type LinkNote = 'stalled' | null
 
 /** Files waiting for a busy device: "Next for Desk PC: 2 files" */
 export interface NextItem {
-  id: number
-  peer: string
+  id: NextId
+  peer: DeviceId
   /** What was dropped, by name */
   names: string[]
   folders: number
@@ -191,10 +195,10 @@ export interface NextItem {
 
 /** One delivered transfer in History (Mission 07 §4.4.2) */
 export interface HistoryEntry {
-  id: string
+  id: HistoryId
   at: number
   direction: 'out' | 'in'
-  peer: string
+  peer: DeviceId
   peerName: string
   items: { name: string; folder: boolean }[]
   files: number
@@ -212,9 +216,9 @@ export type Asks = { why: 'twice' } | { why: 'gone'; name: string; more: number 
 /** One transfer with one device */
 export interface Session {
   /** The core's transfer id (hex) */
-  id: string
+  id: TransferId
   /** The other device */
-  peer: string
+  peer: DeviceId
   direction: 'out' | 'in'
   payload: Payload
   phase: Phase
@@ -362,10 +366,10 @@ export interface UpdateInfo {
 
 /** One clipboard item that arrived (the Shelf) */
 export interface ClipItem {
-  id: number
+  id: ClipId
   from: string
   /** The device it came from */
-  fromId?: string
+  fromId?: DeviceId
   at: number
   kind: string
   summary: string
@@ -381,7 +385,7 @@ export interface ClipItem {
 
 /** One item on the Shelf (Mission 05 §3.2) */
 export interface ShelfItem {
-  id: string
+  id: ShelfId
   /** "Vercel key", or empty */
   name: string
   /** The first line; undefined for a private item (its text stays in the core) */
@@ -426,6 +430,16 @@ export interface ClipboardInfo {
   notice?: ClipNotice
 }
 
+/** What Copy did on a finished delivery (Mission 11 §4.2) */
+export interface CopyAnswer {
+  id: TransferId
+  at: number
+  /** It worked, a moment ago: the key says so */
+  fresh: boolean
+  /** What isn't there any more: some of it, or (nothing was copied) all */
+  said?: string
+}
+
 export interface World {
   /** The core has answered (until then the stage stays empty: no flash of
       "Looking for your other computer" at start) */
@@ -435,7 +449,7 @@ export interface World {
   /** Every other device: paired first, then nearby */
   peers: Peer[]
   /** Where files and the clipboard go: the remembered choice (device ids) */
-  target: string[]
+  target: DeviceId[]
   /** The device single-device screens talk about: the one being paired, the
       only paired one, else the first that matters */
   focus?: Peer
@@ -457,7 +471,7 @@ export interface World {
   /** Files are being dragged over the window (native drag events) */
   dragOver: boolean
   /** The file moving right now, per transfer */
-  currentFile: Record<string, string>
+  currentFile: Record<TransferId, string>
   /** Files and folders collected for the next send */
   queue: QueuedItem[]
   /** What goes next to a busy device, earliest first (Mission 05 §1.5) */
@@ -474,7 +488,7 @@ export interface World {
       the chooser opens (when) */
   chooseAt?: number
   /** A private Shelf item revealed for a few seconds (memory only) */
-  revealed?: { id: string; text: string }
+  revealed?: { id: ShelfId; text: string }
   /** Undo after History's Clear all, until then (epoch ms) */
   historyUndoUntil?: number
   /** "Is this your computer?" left unanswered this session: asked again
@@ -482,6 +496,8 @@ export interface World {
   ownerSkipped: string[]
   /** Pictures of finished transfers' images, by path (the success screen) */
   previews: Record<string, string>
+  /** What Copy did on a finished delivery, until the next press */
+  copied?: CopyAnswer
   /** Devices whose pairing request was ignored here (this session) */
   ignored: string[]
   mode: Mode
@@ -498,61 +514,61 @@ export interface World {
 }
 
 export type Action =
-  | { type: 'accept'; id: string; always?: boolean }
-  | { type: 'decline'; id: string }
-  | { type: 'cancel'; id: string }
+  | { type: 'accept'; id: TransferId; always?: boolean }
+  | { type: 'decline'; id: TransferId }
+  | { type: 'cancel'; id: TransferId }
   /** Resume, or Send again, on a transfer that asks (`Asks`) */
-  | { type: 'continue'; id: string }
-  | { type: 'pause'; id: string }
-  | { type: 'historySendAgain'; id: string }
+  | { type: 'continue'; id: TransferId }
+  | { type: 'pause'; id: TransferId }
+  | { type: 'historySendAgain'; id: HistoryId }
   /** Mission 08 §6.1: Copy on a delivery (its id) */
-  | { type: 'copyReceived'; id: string }
+  | { type: 'copyReceived'; id: TransferId }
   /** Mission 08 §2.6: "Not now" to the question after pairing */
-  | { type: 'clipNotNow'; id: string }
+  | { type: 'clipNotNow'; id: DeviceId }
   /** "Is this your computer?" answered, or changed in Settings */
-  | { type: 'setYours'; id: string; yours: boolean }
+  | { type: 'setYours'; id: DeviceId; yours: boolean }
   /** Left the question without an answer: asked again next time Ithmo opens */
-  | { type: 'ownerSkip'; id: string }
+  | { type: 'ownerSkip'; id: DeviceId }
   /** Send's Recent: take this one delivery off the home screen (it stays in
       History). `oldest` is the time of the oldest row that was showing: nothing
       older slides up into the place it leaves. */
-  | { type: 'recentRemove'; id: string; oldest: number }
+  | { type: 'recentRemove'; id: HistoryId; oldest: number }
   /** "Copy the download link" */
   | { type: 'copyDownloadLink' }
   | { type: 'clearHistory' }
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
-  | { type: 'historyRemove'; ids: string[] | null }
+  | { type: 'historyRemove'; ids: HistoryId[] | null }
   | { type: 'historyUndo' }
   /** A picture of a finished transfer's image (the success screen), once */
   | { type: 'preview'; path: string }
   | { type: 'chooseTargetShown' }
   | { type: 'shelfHide' }
-  | { type: 'resume'; id: string }
+  | { type: 'resume'; id: TransferId }
   /** The Shelf (Mission 05 §3.2) */
   | { type: 'shelfAdd'; name: string; text: string; private: boolean }
-  | { type: 'shelfRename'; id: string; name: string }
+  | { type: 'shelfRename'; id: ShelfId; name: string }
   /** The Shelf's edit card (Mission 08 §5.2): the whole text, and the lock */
-  | { type: 'shelfEdit'; id: string; text: string; private: boolean }
-  | { type: 'shelfRemove'; ids: string[] | null }
-  | { type: 'shelfCopy'; id: string }
-  | { type: 'shelfReveal'; id: string }
-  | { type: 'setShelfShare'; id: string; on: boolean }
+  | { type: 'shelfEdit'; id: ShelfId; text: string; private: boolean }
+  | { type: 'shelfRemove'; ids: ShelfId[] | null }
+  | { type: 'shelfCopy'; id: ShelfId }
+  | { type: 'shelfReveal'; id: ShelfId }
+  | { type: 'setShelfShare'; id: DeviceId; on: boolean }
   /** Put on Shelf: from a not-synced private copy, or a received text */
-  | { type: 'shelfPutReceived'; id: number }
-  | { type: 'saveClipImage'; id: number }
+  | { type: 'shelfPutReceived'; id: ClipId }
+  | { type: 'saveClipImage'; id: ClipId }
   | { type: 'dismissClipNotice' }
   /** ✕ on files waiting for a busy device */
-  | { type: 'unqueueNext'; id: number }
+  | { type: 'unqueueNext'; id: NextId }
   /** The same items again, after a stop or a cancel */
-  | { type: 'sendAgain'; id: string }
-  | { type: 'dismiss'; id: string }
+  | { type: 'sendAgain'; id: TransferId }
+  | { type: 'dismiss'; id: TransferId }
   | { type: 'dismissErrors' }
   | { type: 'setMode'; mode: Mode }
   /** Where files and the clipboard go (remembered) */
-  | { type: 'setTarget'; ids: string[] }
+  | { type: 'setTarget'; ids: DeviceId[] }
   | { type: 'dev'; patch: Partial<DevState> }
   | { type: 'openPanel'; panel: Panel | null; topic?: string }
-  | { type: 'pair'; id: string }
+  | { type: 'pair'; id: DeviceId }
   /** Show code, Ignore, Cancel, OK, Allow pairing again */
   | { type: 'pairing'; action: 'showCode' | 'ignore' | 'cancel' | 'dismiss' | 'allowAgain' }
   /** The code as typed (the asker) */
@@ -579,11 +595,11 @@ export type Action =
   /** Settings → Advanced → Show the welcome again (support and the owner's
       test rounds; it clears the tips too and starts from a clean window) */
   | { type: 'showWelcomeAgain' }
-  | { type: 'renamePeer'; id: string; name: string }
-  | { type: 'removePeer'; id: string }
-  | { type: 'setPeerIncoming'; id: string; value: Incoming }
+  | { type: 'renamePeer'; id: DeviceId; name: string }
+  | { type: 'removePeer'; id: DeviceId }
+  | { type: 'setPeerIncoming'; id: DeviceId; value: Incoming }
   /** Disconnect (false) or Connect (true) */
-  | { type: 'setConnected'; id: string; value: boolean }
+  | { type: 'setConnected'; id: DeviceId; value: boolean }
   | { type: 'pickFiles'; folders?: boolean }
   /* The send list: collect, then send in one go */
   | { type: 'queuePaths'; paths: string[] }
@@ -597,13 +613,13 @@ export type Action =
   /** The doctor's "Fix it" for Windows Firewall (asks for an administrator) */
   | { type: 'fixFirewall' }
   /* Clipboard */
-  | { type: 'sendClipboard'; ids?: string[] }
+  | { type: 'sendClipboard'; ids?: DeviceId[] }
   /** The Shelf's text box */
-  | { type: 'sendText'; ids?: string[]; text: string; private?: boolean }
-  | { type: 'removeClip'; id: number }
+  | { type: 'sendText'; ids?: DeviceId[]; text: string; private?: boolean }
+  | { type: 'removeClip'; id: ClipId }
   /** Files from the clipboard, as a normal transfer to the ticked devices */
   | { type: 'sendPaths'; paths: string[] }
-  | { type: 'copyClip'; id: number }
+  | { type: 'copyClip'; id: ClipId }
   /* Details */
   | { type: 'copyTechnicalLog' }
   | { type: 'saveTechnicalLog' }
@@ -611,11 +627,11 @@ export type Action =
   | { type: 'sendFeedback'; withLog: boolean }
   | { type: 'clearClips' }
   | { type: 'setShortcut'; shortcut: string }
-  | { type: 'setClipSync'; id: string; on: boolean }
+  | { type: 'setClipSync'; id: DeviceId; on: boolean }
   | { type: 'clipSyncOff' }
   | { type: 'pauseClipSync'; minutes?: number }
   | { type: 'resumeClipSync' }
-  | { type: 'setClipTo'; id: string; to: 'clipboard' | 'shelf' }
+  | { type: 'setClipTo'; id: DeviceId; to: 'clipboard' | 'shelf' }
   /* Updates */
   | { type: 'checkUpdates' }
   | { type: 'restartToUpdate' }

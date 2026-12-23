@@ -1,6 +1,7 @@
 /* Types and calls for the Rust core (src-tauri/src/bridge.rs). The webview
    only ever sends paths and choices; file bytes never pass through it. */
 import { invoke } from '@tauri-apps/api/core'
+import type { ClipId, DeviceId, HistoryId, NextId, ShelfId, TransferId } from '../engine/ids'
 
 /** A computer's kind (Mission 09 §2.3); phones and tablets come later */
 export type CoreKind = 'laptop' | 'desktop' | 'phone' | 'tablet' | 'unknown'
@@ -21,7 +22,7 @@ export interface CoreAddress {
 }
 
 export interface CoreMe {
-  id: string
+  id: DeviceId
   name: string
   os: CoreOs
   port: number
@@ -38,7 +39,7 @@ export interface CoreMe {
   /** Sync is paused here until then (epoch ms; 0: until Ithmo restarts) */
   clipboardPaused: number | null
   /** Where files and the clipboard go: the remembered choice */
-  sendTo: string[]
+  sendTo: DeviceId[]
   /** The Send clipboard shortcut, if changed from the default */
   clipboardShortcut: string | null
   /** Settings → Appearance (the tray has it too) */
@@ -71,7 +72,7 @@ export interface CoreMe {
 }
 
 export interface CorePeer {
-  id: string
+  id: DeviceId
   name: string
   os: CoreOs
   paired: boolean
@@ -126,7 +127,7 @@ export interface CoreReach {
 export type CorePairStep = 'asking' | 'asked' | 'code' | 'checking' | 'wrong' | 'paired'
 
 export interface CorePairing {
-  peerId: string
+  peerId: DeviceId
   peerName: string
   /** Its address: "MacBook Pro (192.168.1.20) wants to pair" */
   peerAddr: string
@@ -191,9 +192,9 @@ export interface CoreResult {
 }
 
 export interface CoreTransfer {
-  id: string
+  id: TransferId
   direction: CoreDirection
-  peerId: string
+  peerId: DeviceId
   peerName: string
   phase: CorePhase
   /** Accepted here, getting the folder ready (still `offered` for a moment):
@@ -242,7 +243,7 @@ export interface CoreItem {
 }
 
 export interface CoreProgress {
-  id: string
+  id: TransferId
   /** Bytes that arrived (the sender: what the receiver confirmed) */
   bytes: number
   total: number
@@ -257,8 +258,8 @@ export interface CoreProgress {
 }
 
 export interface CoreNext {
-  id: number
-  peerId: string
+  id: NextId
+  peerId: DeviceId
   peerName: string
   names: string[]
   folders: number
@@ -319,7 +320,7 @@ export interface SettingsPatch {
   /** true: agree with every paired device; false: off with all */
   clipboardSync?: boolean
   /** Where files and the clipboard go (remembered) */
-  sendTo?: string[]
+  sendTo?: DeviceId[]
   appearance?: 'system' | 'light' | 'dark'
   /** The welcome (Mission 09): 'done' once Get started or Skip was pressed */
   firstRun?: 'welcome' | 'done'
@@ -334,17 +335,17 @@ export interface SettingsPatch {
 
 /** One device's answer to a send */
 export interface CoreSendResult {
-  peerId: string
+  peerId: DeviceId
   /** Why it didn't start, in plain words */
   error: string | null
 }
 
 /** One clipboard item received (its contents stay in the core) */
 export interface CoreClip {
-  id: number
+  id: ClipId
   from: string
   /** The device it came from */
-  fromId: string | null
+  fromId: DeviceId | null
   atMs: number
   kind: string
   /** "text, 1.2 KB" */
@@ -369,11 +370,11 @@ export interface CoreShelfPeer {
 
 /** One Shelf item (a private one's text stays in the core) */
 export interface CoreShelfItem {
-  id: string
+  id: ShelfId
   name: string
   preview: string | null
   private: boolean
-  fromId: string
+  fromId: DeviceId
   fromName: string
   mine: boolean
   atMs: number
@@ -450,10 +451,10 @@ export interface CoreSnapshot {
 
 /** One delivered transfer in History (Mission 07 §4.4.2) */
 export interface CoreHistoryEntry {
-  id: string
+  id: HistoryId
   atMs: number
   direction: 'out' | 'in'
-  peerId: string
+  peerId: DeviceId
   peerName: string
   items: { name: string; folder: boolean }[]
   files: number
@@ -493,58 +494,58 @@ export const core = {
   retry: () => invoke<void>('portal_retry'),
   /** Mission 11 §2.3: a screen that looks for computers is showing, or not any more */
   looking: (on: boolean) => invoke<void>('portal_looking', { on }),
-  pair: (peerId: string) => invoke<void>('portal_pair', { peerId }),
+  pair: (peerId: DeviceId) => invoke<void>('portal_pair', { peerId }),
   pairing: (action: CorePairAction) => invoke<void>('portal_pairing', { action }),
-  removePeer: (peerId: string) => invoke<void>('portal_remove_peer', { peerId }),
-  renamePeer: (peerId: string, name: string) => invoke<void>('portal_rename_peer', { peerId, name }),
-  setIncoming: (peerId: string, value: CoreIncoming) => invoke<void>('portal_set_incoming', { peerId, value }),
-  setConnected: (peerId: string, value: boolean) => invoke<void>('portal_set_connected', { peerId, value }),
+  removePeer: (peerId: DeviceId) => invoke<void>('portal_remove_peer', { peerId }),
+  renamePeer: (peerId: DeviceId, name: string) => invoke<void>('portal_rename_peer', { peerId, name }),
+  setIncoming: (peerId: DeviceId, value: CoreIncoming) => invoke<void>('portal_set_incoming', { peerId, value }),
+  setConnected: (peerId: DeviceId, value: boolean) => invoke<void>('portal_set_connected', { peerId, value }),
   saveSettings: (patch: SettingsPatch) => invoke<void>('portal_save_settings', { patch }),
   /** One transfer per device; says per device what didn't start */
-  send: (peerIds: string[], paths: string[]) => invoke<CoreSendResult[]>('portal_send', { peerIds, paths }),
+  send: (peerIds: DeviceId[], paths: string[]) => invoke<CoreSendResult[]>('portal_send', { peerIds, paths }),
   describe: (paths: string[]) => invoke<(CoreItem | null)[]>('portal_describe', { paths }),
   /** A small picture of an image on the send list, as a data: URL (null: not one this computer can read) */
   preview: (path: string) => invoke<string | null>('portal_preview', { path }),
   /** A thumbnail for the Ready to send grid (Mission 10 §10): a JPEG or PNG of at most 256 px as a data: URL,
       made off the UI thread, three at a time, and cached. null: none can be made (the tile keeps its type icon) */
   thumbnail: (path: string) => invoke<string | null>('portal_thumbnail', { path }),
-  accept: (transferId: string, always: boolean) => invoke<void>('portal_accept', { transferId, always }),
-  decline: (transferId: string) => invoke<void>('portal_decline', { transferId }),
-  cancel: (transferId: string) => invoke<void>('portal_cancel', { transferId }),
-  continueTransfer: (transferId: string) => invoke<void>('portal_continue', { transferId }),
-  pause: (transferId: string) => invoke<void>('portal_pause', { transferId }),
-  resume: (transferId: string) => invoke<void>('portal_resume', { transferId }),
+  accept: (transferId: TransferId, always: boolean) => invoke<void>('portal_accept', { transferId, always }),
+  decline: (transferId: TransferId) => invoke<void>('portal_decline', { transferId }),
+  cancel: (transferId: TransferId) => invoke<void>('portal_cancel', { transferId }),
+  continueTransfer: (transferId: TransferId) => invoke<void>('portal_continue', { transferId }),
+  pause: (transferId: TransferId) => invoke<void>('portal_pause', { transferId }),
+  resume: (transferId: TransferId) => invoke<void>('portal_resume', { transferId }),
   openFile: (path: string) => invoke<void>('portal_open_file', { path }),
-  sendAgain: (transferId: string) => invoke<void>('portal_send_again', { transferId }),
+  sendAgain: (transferId: TransferId) => invoke<void>('portal_send_again', { transferId }),
   history: () => invoke<CoreHistoryEntry[]>('portal_history'),
   takeStaged: () => invoke<string[]>('portal_take_staged'),
-  historySendAgain: (id: string) => invoke<void>('portal_history_send_again', { id }),
+  historySendAgain: (id: HistoryId) => invoke<void>('portal_history_send_again', { id }),
   /** Mission 08 §6.1: a delivery's files on the clipboard, as files */
-  copyReceived: (id: string) => invoke<void>('portal_copy_received', { id }),
+  copyReceived: (id: TransferId) => invoke<string | null>('portal_copy_received', { transferId: id }),
   /** Mission 08 §2.6: "Not now" to "Send your copies to <device>?" */
-  clipNotNow: (peerId: string) => invoke<void>('portal_clip_not_now', { peerId }),
+  clipNotNow: (peerId: DeviceId) => invoke<void>('portal_clip_not_now', { peerId }),
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
-  historyRemove: (ids: string[] | null) => invoke<void>('portal_history_remove', { ids }),
+  historyRemove: (ids: HistoryId[] | null) => invoke<void>('portal_history_remove', { ids }),
   historyUndo: () => invoke<void>('portal_history_undo'),
   clearHistory: () => invoke<void>('portal_clear_history'),
   fixFirewall: () => invoke<string>('portal_fix_firewall'),
-  dismiss: (transferId: string) => invoke<void>('portal_dismiss', { transferId }),
+  dismiss: (transferId: TransferId) => invoke<void>('portal_dismiss', { transferId }),
   updateStatus: () => invoke<CoreUpdate | null>('portal_update_status'),
   checkUpdates: () => invoke<void>('portal_update_check'),
   restartToUpdate: () => invoke<void>('portal_update_restart'),
   updateLater: () => invoke<void>('portal_update_later'),
   /** To these devices, or (none) the remembered choice */
   /** The Shelf's text box: typed text, sent like a copy */
-  sendText: (peerIds: string[] | undefined, text: string, isPrivate: boolean) =>
+  sendText: (peerIds: DeviceId[] | undefined, text: string, isPrivate: boolean) =>
     invoke<string>('portal_send_text', { peerIds: peerIds ?? null, text, private: isPrivate }),
   /** What was said, or the files on the clipboard to offer (not sent) */
-  sendClipboard: (peerIds?: string[]) => invoke<{ said: string; files: string[] }>('portal_send_clipboard', { peerIds: peerIds ?? null }),
-  setClipSync: (peerId: string, on: boolean) => invoke<void>('portal_set_clip_sync', { peerId, on }),
+  sendClipboard: (peerIds?: DeviceId[]) => invoke<{ said: string; files: string[] }>('portal_send_clipboard', { peerIds: peerIds ?? null }),
+  setClipSync: (peerId: DeviceId, on: boolean) => invoke<void>('portal_set_clip_sync', { peerId, on }),
   clipSyncOff: () => invoke<void>('portal_clip_sync_off'),
   pauseClipSync: (minutes?: number) => invoke<void>('portal_pause_clip_sync', { minutes: minutes ?? null }),
   resumeClipSync: () => invoke<void>('portal_resume_clip_sync'),
-  setClipTo: (peerId: string, to: 'clipboard' | 'shelf') => invoke<void>('portal_set_clip_to', { peerId, to }),
-  copyClip: (id: number) => invoke<void>('portal_copy_clip', { id }),
+  setClipTo: (peerId: DeviceId, to: 'clipboard' | 'shelf') => invoke<void>('portal_set_clip_to', { peerId, to }),
+  copyClip: (id: ClipId) => invoke<void>('portal_copy_clip', { id }),
   /** Details → Copy technical log (not synced to other computers) */
   copyTechnicalLog: () => invoke<void>('portal_copy_technical_log'),
   /** Opens the received-files folder */
@@ -552,23 +553,23 @@ export const core = {
   /** Saves the technical log in Downloads; its path */
   saveTechnicalLog: () => invoke<string>('portal_save_technical_log'),
   clearClips: () => invoke<void>('portal_clear_clips'),
-  removeClip: (id: number) => invoke<void>('portal_remove_clip', { id }),
+  removeClip: (id: ClipId) => invoke<void>('portal_remove_clip', { id }),
   shelfAdd: (name: string, text: string, isPrivate: boolean) => invoke<void>('portal_shelf_add', { name, text, private: isPrivate }),
-  shelfEdit: (id: string, name: string | null, text: string | null, isPrivate: boolean | null = null) =>
+  shelfEdit: (id: ShelfId, name: string | null, text: string | null, isPrivate: boolean | null = null) =>
     invoke<void>('portal_shelf_edit', { id, name, text, private: isPrivate }),
-  shelfRemove: (ids: string[] | null) => invoke<void>('portal_shelf_remove', { ids }),
+  shelfRemove: (ids: ShelfId[] | null) => invoke<void>('portal_shelf_remove', { ids }),
   shelfUndo: () => invoke<void>('portal_shelf_undo'),
-  shelfCopy: (id: string) => invoke<void>('portal_shelf_copy', { id }),
-  shelfReveal: (id: string) => invoke<string | null>('portal_shelf_reveal', { id }),
-  setShelfShare: (peer: string, on: boolean) => invoke<void>('portal_set_shelf_share', { peer, on }),
+  shelfCopy: (id: ShelfId) => invoke<void>('portal_shelf_copy', { id }),
+  shelfReveal: (id: ShelfId) => invoke<string | null>('portal_shelf_reveal', { id }),
+  setShelfShare: (peer: DeviceId, on: boolean) => invoke<void>('portal_set_shelf_share', { peer, on }),
   /** "Is this your computer?": yours (files, clipboard, Shelf) or someone else's (files) */
-  setYours: (peer: string, yours: boolean) => invoke<void>('portal_set_yours', { peer, yours }),
+  setYours: (peer: DeviceId, yours: boolean) => invoke<void>('portal_set_yours', { peer, yours }),
   /** Text of the app's own on the clipboard (the download link) */
   copyText: (text: string) => invoke<void>('portal_copy_text', { text }),
-  shelfPutReceived: (id: number) => invoke<void>('portal_shelf_put_received', { id }),
-  saveClipImage: (id: number, name: string) => invoke<string>('portal_save_clip_image', { id, name }),
+  shelfPutReceived: (id: ClipId) => invoke<void>('portal_shelf_put_received', { id }),
+  saveClipImage: (id: ClipId, name: string) => invoke<string>('portal_save_clip_image', { id, name }),
   dismissClipNotice: () => invoke<void>('portal_dismiss_clip_notice'),
-  unqueueNext: (id: number) => invoke<void>('portal_unqueue_next', { id }),
+  unqueueNext: (id: NextId) => invoke<void>('portal_unqueue_next', { id }),
   shortcut: () => invoke<CoreShortcut>('portal_shortcut'),
   setShortcut: (shortcut: string) => invoke<CoreShortcut>('portal_set_shortcut', { shortcut }),
   /** Whether this build can have an Open at login switch: only a build made on GitHub's computers */

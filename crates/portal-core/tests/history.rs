@@ -7,12 +7,13 @@
 
 mod common;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use common::{TestNode, Transfers, pair, start, start_in};
 use portal_core::events::{Direction, Snapshot, TransferPhase};
 use portal_core::history::{Entry, History, Item, MAX_ENTRIES};
+use portal_core::ids::HistoryId;
 
 fn phase(s: &Snapshot) -> Option<TransferPhase> {
     s.transfer().map(|t| t.phase)
@@ -23,7 +24,7 @@ fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-async fn deliver(mac: &mut TestNode, pc: &mut TestNode, paths: Vec<std::path::PathBuf>) {
+async fn deliver(mac: &mut TestNode, pc: &mut TestNode, paths: Vec<PathBuf>) {
     mac.core.send(&pc.id().await, paths).await.unwrap();
     pc.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
     pc.accept(false).await;
@@ -62,7 +63,7 @@ async fn both_sides_keep_an_entry_newest_first_and_send_again_works() {
     let id = s0.id.clone();
     mac.core.dismiss(mac.tid_where("done", |t| t.phase == TransferPhase::Done).await).await;
     pc.core.dismiss(pc.tid_where("done", |t| t.phase == TransferPhase::Done).await).await;
-    mac.core.history_send_again(&id).await.unwrap();
+    mac.core.history_send_again(id).await.unwrap();
     pc.wait_for("offered again", |s| phase(s) == Some(TransferPhase::Offered)).await;
     pc.accept(false).await;
     let done = |s: &Snapshot| phase(s) == Some(TransferPhase::Done);
@@ -89,7 +90,7 @@ async fn moved_or_deleted_items_cannot_be_sent_again() {
 
     let s = mac.wait_for("no longer available", |s| s.history.first().is_some_and(|e| !e.available)).await;
     assert!(!s.history[0].can_send_again);
-    let err = mac.core.history_send_again(&id).await.unwrap_err();
+    let err = mac.core.history_send_again(id).await.unwrap_err();
     assert_eq!(err, "Moved or deleted");
     let s = pc.wait_for("gone there too", |s| s.history.first().is_some_and(|e| !e.available)).await;
     assert_eq!(s.history[0].reveal, None);
@@ -125,7 +126,7 @@ fn at_most_200_entries_newest_first() {
     let mut h = History::open(dir.path());
     for n in 0..(MAX_ENTRIES as u64 + 25) {
         h.add(Entry {
-            id: n,
+            id: HistoryId::from_number(n),
             at_ms: 1_000 + n,
             direction: Direction::Out,
             peer: portal_core::model::DeviceId::random(),
@@ -137,7 +138,7 @@ fn at_most_200_entries_newest_first() {
         .unwrap();
     }
     assert_eq!(h.entries().len(), MAX_ENTRIES);
-    assert_eq!(h.entries()[0].id, MAX_ENTRIES as u64 + 24, "newest first");
+    assert_eq!(h.entries()[0].id, HistoryId::from_number(MAX_ENTRIES as u64 + 24), "newest first");
     let again = History::open(dir.path());
     assert_eq!(again.entries().len(), MAX_ENTRIES, "saved");
     // An unreadable file is an empty history, not a failure
@@ -145,28 +146,57 @@ fn at_most_200_entries_newest_first() {
     assert!(History::open(dir.path()).entries().is_empty());
 }
 
-/// Mission 08 §6.1: Copy on a delivery (its Received moment, or History)
-/// puts the received files on the clipboard as files, to paste in Finder,
-/// File Explorer or an app.
+/// A name that had to change here, and one a Mac wrote its own way (é as e
+/// and an accent): the entry still knows where the file is, so Show works.
 #[tokio::test]
-async fn copy_puts_received_files_on_the_clipboard() {
-    use portal_core::clip::{MemoryClipboard, Read};
-    let clip = std::sync::Arc::new(MemoryClipboard::default());
-    let c2 = clip.clone();
-    let mut mac = common::start("MacBook Pro", |_| {}).await;
-    let mut pc = common::start("Desk PC", move |c| c.clipboard = c2).await;
-    common::pair(&mut mac, &mut pc).await;
-    let src = mac.dir.path().join("out/report.pdf");
-    std::fs::create_dir_all(src.parent().unwrap()).unwrap();
-    std::fs::write(&src, b"%PDF").unwrap();
-    mac.core.send(&pc.id().await, vec![src]).await.unwrap();
-    pc.wait_for("offer", |s| s.transfers.iter().any(|t| t.phase == portal_core::events::TransferPhase::Offered)).await;
-    pc.accept(false).await;
-    let s = pc.wait_for("received", |s| s.history_count == 1).await;
-    let id = s.history[0].id.clone();
-    pc.core.copy_received(&id).await.unwrap();
-    assert_eq!(clip.current(), Read::Files(vec![pc.received().join("report.pdf")]));
-    assert!(pc.core.copy_received("ffffffffffffffff").await.is_err(), "an unknown delivery says so");
+async fn an_entry_knows_where_a_renamed_file_is() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut pc = start("Desk PC", |c| c.name_rules = Some(portal_core::fsafe::Target::Windows)).await;
+    pair(&mut mac, &mut pc).await;
+    let mut names = vec!["Cafe\u{301} menu.txt", "plain.txt", "taken.txt"];
+    if cfg!(unix) {
+        names.extend(["what? when?.txt", "aux.txt", "Photos: 2026/a.txt"]);
+    }
+    let paths: Vec<PathBuf> = names.iter().map(|n| mac.dir.path().join("out").join(n)).collect();
+    for p in &paths {
+        write(p, "x");
+    }
+    write(&pc.received().join("taken.txt"), "somebody else's");
+    // (a folder goes as itself, not as the file in it)
+    let sent = paths.iter().map(|p| if p.ends_with("a.txt") { p.parent().unwrap().into() } else { p.clone() });
+    deliver(&mut mac, &mut pc, sent.collect()).await;
+    pc.wait_for("in History", |s| s.history_count == 1).await;
+
+    let kept = History::open(pc.dir.path());
+    let items = &kept.entries()[0].items;
+    assert_eq!(items.len(), names.len());
+    for i in items {
+        assert!(i.path.exists(), "{}: {}", i.name, i.path.display());
+    }
+    let taken = items.iter().find(|i| i.name == "taken.txt").unwrap();
+    assert!(taken.path.ends_with("taken (2).txt"), "ours, not the one that was there");
+}
+
+/// Two files of one name from different folders, and a folder with nothing in
+/// it: each item's own place is known, so the send can be made again.
+#[tokio::test]
+async fn items_that_share_a_name_can_be_sent_again() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    pair(&mut mac, &mut pc).await;
+    let at = |p: &str| mac.dir.path().join("out").join(p);
+    let paths = [at("may/report.txt"), at("june/report.txt"), at("may/Trip"), at("june/Trip"), at("empty")];
+    for p in ["may/report.txt", "june/report.txt", "may/Trip/deep/a.txt", "june/Trip/b.txt"] {
+        write(&at(p), p);
+    }
+    std::fs::create_dir_all(at("empty")).unwrap();
+    deliver(&mut mac, &mut pc, paths.to_vec()).await;
+    let entry = mac.wait_for("in History", |s| s.history_count == 1).await.history[0].clone();
+
+    let kept = History::open(mac.dir.path());
+    let from: Vec<PathBuf> = kept.entries()[0].items.iter().map(|i| i.path.clone()).collect();
+    assert_eq!(from, paths);
+    assert!(entry.can_send_again);
 }
 
 /// The owner's History fix: a row's ✕ takes one entry off the list and its
@@ -184,7 +214,7 @@ async fn removing_an_entry_keeps_its_files_and_clear_all_can_be_undone() {
     deliver(&mut mac, &mut pc, vec![a.clone()]).await;
     deliver(&mut mac, &mut pc, vec![b.clone()]).await;
     let s = mac.wait_for("two entries", |s| s.history.len() == 2).await;
-    let first = s.history.iter().find(|e| e.items[0].name == "a.txt").unwrap().id.clone();
+    let first = s.history.iter().find(|e| e.items[0].name == "a.txt").unwrap().id;
 
     mac.core.history_remove(Some(vec![first])).await;
     let s = mac.wait_for("one removed", |s| s.history.len() == 1).await;

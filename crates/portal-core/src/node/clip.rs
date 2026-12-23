@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use super::{Internal, Node};
 use crate::clip::{self, Assembly, ClipSent, Contents, Read, TooBig};
 use crate::events::{ClipPeerView, ClipView, NoticeKind, Tone};
+use crate::ids::ClipId;
 use crate::model::DeviceId;
 use crate::net::link::{Link, LinkId};
 use crate::proto::Msg;
@@ -83,7 +84,7 @@ pub(super) enum Pause {
 
 #[derive(Debug)]
 struct Entry {
-    id: u64,
+    id: ClipId,
     from: String,
     from_id: Option<DeviceId>,
     at_ms: u64,
@@ -665,7 +666,7 @@ impl Node {
         let thumb = contents.png.as_deref().and_then(clip::thumbnail);
         let print = clip::fingerprint(&contents);
         let entry = Entry {
-            id: self.clip.next_id,
+            id: ClipId(self.clip.next_id),
             from,
             from_id,
             at_ms: now_ms(),
@@ -686,7 +687,7 @@ impl Node {
     fn remember_copy(&mut self, contents: &Contents, print: Option<[u8; 16]>) {
         self.clip.next_id += 1;
         let entry = Entry {
-            id: self.clip.next_id,
+            id: ClipId(self.clip.next_id),
             from: self.store.settings().device_name.clone(),
             from_id: Some(self.identity.device_id.clone()),
             at_ms: now_ms(),
@@ -723,7 +724,7 @@ impl Node {
     }
 
     /// Put on Shelf from Recently received (text only).
-    pub(super) fn shelf_put_received(&mut self, id: u64) -> Result<(), String> {
+    pub(super) fn shelf_put_received(&mut self, id: ClipId) -> Result<(), String> {
         let Some((text, private)) = self
             .clip
             .history
@@ -733,12 +734,12 @@ impl Node {
         else {
             return Err("Only text goes on the Shelf, and that item isn’t kept any more.".into());
         };
-        self.shelf_add_as(String::new(), text, private, true).map(|_| ())
+        self.shelf_add_as(String::new(), text, private, true)
     }
 
     /// Save as file, for an image in Recently received: into the received
     /// files folder, so nobody digs through screenshot folders.
-    pub(super) fn save_clip_image(&mut self, id: u64, name: &str) -> Result<String, String> {
+    pub(super) fn save_clip_image(&mut self, id: ClipId, name: &str) -> Result<String, String> {
         let Some(png) = self.clip.history.iter().find(|e| e.id == id).and_then(|e| e.contents.as_ref()?.png.clone())
         else {
             return Err("That image isn’t kept any more.".into());
@@ -763,7 +764,7 @@ impl Node {
     }
 
     /// Copy again (from the history).
-    pub(super) fn cmd_copy_clip(&mut self, id: u64, reply: tokio::sync::oneshot::Sender<Result<(), String>>) {
+    pub(super) fn cmd_copy_clip(&mut self, id: ClipId, reply: tokio::sync::oneshot::Sender<Result<(), String>>) {
         let Some((contents, private)) =
             self.clip.history.iter().find(|e| e.id == id).and_then(|e| e.contents.clone().map(|c| (c, e.private)))
         else {
@@ -798,7 +799,7 @@ impl Node {
         }
     }
 
-    pub(super) fn cmd_remove_clip(&mut self, id: u64) {
+    pub(super) fn cmd_remove_clip(&mut self, id: ClipId) {
         let before = self.clip.history.len();
         self.clip.history.retain(|e| e.id != id);
         if self.clip.history.len() < before {
@@ -1029,7 +1030,7 @@ mod recent_tests {
 
     fn entry(id: u64, at_ms: u64) -> Entry {
         Entry {
-            id,
+            id: ClipId(id),
             from: "Desk PC".into(),
             from_id: None,
             at_ms,
@@ -1050,7 +1051,7 @@ mod recent_tests {
         let mut h: VecDeque<Entry> = (0..9).map(|i| entry(i, now - i * 1000)).collect();
         assert!(keep_recent(&mut h, now), "the 8th and 9th go");
         assert_eq!(h.len(), clip::HISTORY);
-        assert_eq!(h.front().map(|e| e.id), Some(0), "newest first");
+        assert_eq!(h.front().map(|e| e.id), Some(ClipId(0)), "newest first");
         // A day later than the newest, everything has gone
         assert!(keep_recent(&mut h, now + clip::HISTORY_MS));
         assert!(h.is_empty());
