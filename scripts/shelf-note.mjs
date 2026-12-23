@@ -680,7 +680,7 @@ const CASES = [
     if ((await text(page).inputValue()) !== 'Harbour walk, mine') no('what was typed is gone')
     await its(page, 'Save').click()
     await gone(page).catch(() => no('Save doesn’t close it'))
-    await page.getByText('This was changed on another computer. Yours is kept beside it.').waitFor({ timeout: 2000 }).catch(() => no('nobody says that both are there'))
+    await page.locator('[data-note]').getByText('Yours is kept beside it.').waitFor({ timeout: 2000 }).catch(() => no('nobody says that both are there'))
     const now = await rows.allInnerTexts()
     if (now.length !== count + 1 || !now[0].startsWith('Harbour walk, mine') || !now[1].startsWith('Harbour walk, theirs')) no(`the Shelf has ${now.slice(0, 2).map((t) => `“${t.split('\n')[0]}”`).join(' and ')}, ${now.length} in all`)
     // The same when the news comes too late: the core knows

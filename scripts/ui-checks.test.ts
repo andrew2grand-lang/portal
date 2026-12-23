@@ -40,8 +40,8 @@ describe('the look checks run in CI', () => {
     expect(new Set(engines('overlap.mjs'))).toEqual(new Set(['msedge', 'webkit']))
   })
 
-  it('drawn edges, a picture’s arrival, the first paint, a very long list, writing on the Shelf: in the engines Ithmo runs in', () => {
-    for (const script of ['drawn-edges.mjs', 'picture-arrives.mjs', 'first-paint.mjs', 'long-list.mjs', 'grid-speed.mjs', 'shelf-note.mjs']) expect(new Set(engines(script)), script).toEqual(new Set(['msedge', 'webkit']))
+  it('drawn edges, a picture’s arrival, the first paint, a very long list, writing on the Shelf, the pop-up, the note: in the engines Ithmo runs in', () => {
+    for (const script of ['drawn-edges.mjs', 'picture-arrives.mjs', 'first-paint.mjs', 'long-list.mjs', 'grid-speed.mjs', 'shelf-note.mjs', 'popup.mjs', 'window-note.mjs']) expect(new Set(engines(script)), script).toEqual(new Set(['msedge', 'webkit']))
   })
 
   it('a check that’s split is run whole: every part is somebody’s', () => {

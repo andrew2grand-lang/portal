@@ -1,11 +1,29 @@
-# On `main` since beta.4: four things to look at (10 min)
+# Ithmo 0.6.0-beta.5: the test round (Mission 11 §18)
 
-Fixes that are not in the beta.4 installers. Items 1 and 2 are for the app in this Mac's build folder (`target/release/bundle/macos/Ithmo.app`, rebuilt on 22 Dec at 18:46 from `e7889ba`, so it has all four fixes: see PROGRESS, "Needs the owner" 7); items 3 and 4 work in any build. They go out in the next beta.
+A bit over an hour, on **the PC and the MacBook Air**. This Mac is only for looking: it never updates in the app. Most important first. Each step: what to do, what you should see, what to send back. If something looks wrong, a screenshot and the time are enough; both logs come at the end anyway.
 
-1. **The clipboard switch stays beside the tabs (2 min).** Drag the window's right edge slowly from the narrowest to the widest on Send, then on Clipboard and Shelf. *You should see:* **Clipboard sync** always on the same row as **Send · Clipboard · Shelf**, at the right end, never under them, never touching them: its second line ("with Desk PC") shortens with "…" when the room is tight, then the label becomes "Clipboard", then just the mark and the switch. **Send back:** the window width (or a screenshot) if it ever drops down or looks cut off.
-2. **The logo stays inside its rings while the window moves (3 min).** Put every other computer to sleep (or quit Ithmo on them) so Send shows **Waiting for your computers**. Drag the window around the screen slowly and quickly, across to the edges and, if you have a second screen, onto it; also resize it taller and shorter so the card goes from three rings to one. *You should see:* the Ithmo tile always in the middle of its rings, never to one side. **Send back:** where on the screen it happened, and a screenshot. (I proved the geometry in a browser, not how this Mac paints it while a window moves: this check is yours.)
-3. **The × on a Recent row takes off only that row (2 min).** Send some files so **Recent** (under Add files) shows two transfers. Press **×** on the top one: *you should see* only that row go and the other stay, with no older transfer sliding up into its place. Press × on the other: **Recent** is gone. Right-click a row → **Remove** does the same. The transfers are still in **History**. **Send back:** a screenshot if more than the row you pressed goes.
-4. **Open at login (1 min).** On this Mac's own builds: **Settings → This computer → Open at login** is greyed out and says **Not available in this build**. On the installers from GitHub (the Air, the PC) it's a normal switch. **Send back:** a screenshot if this Mac's build lets you turn it on.
+1. **Update both (5 min).** Settings → General → **Check for updates** → **Restart Ithmo to update**, on the PC and on the Air. *You should see:* 0.6.0-beta.5 afterwards, on both. **Send back:** if one of them needed the installer.
+2. **The Mac's Wi-Fi, three times (6 min).** Send a 3 GB file to the PC. Turn the Air's Wi-Fi off, wait a few seconds, turn it on. Count from the moment the Wi-Fi symbol is back until the bar moves. *You should see:* under 5 seconds, one calm **Reconnecting…**, no flicker. **Send back:** the three numbers. If one is over 10 seconds: open any website on that Mac and note whether it loads.
+3. **The same with the PC's Wi-Fi (5 min).**
+4. **Task Manager (4 min).** With Ithmo's window open on the PC: is it under **Apps**? If not, send a screenshot with both windows in it. Then end it there during a send and open Ithmo again. *You should see:* the send carries on by itself.
+5. **Add files during a send, then a folder (2 min).** *You should see:* nothing jumps; they go next.
+6. **Pause, Resume, Cancel (2 min).** *You should see:* after Cancel nothing is left in Downloads on the other computer.
+7. **400 photos and a few films (6 min).** *You should see:* the smallest first; **Show all** and **Hide** at once; a time left that never counts seconds. On the other computer Received offers to keep them together: try both pictures, and look in Downloads each time.
+8. **Copy on Received (3 min).** A picture, then a document. Paste each into a folder, then into a chat. *You should see:* the real thing both times.
+9. **Copy from Tor Browser with another app in front (3 min).** *You should see:* a small pill low in the middle, **Not shared**. Point at it: it opens, with the app's name. Press **Send anyway**: the other app stays in front. Then paste on the other computer.
+10. **The pop-up and its neighbours (4 min).** Set the Mac's Dock to hide itself (⌥⌘D, and the same again to bring it back), and copy from Tor Browser again. *You should see:* the pill sits lower, and rides up when the Dock comes out. Then with Wispr Flow's bar at the bottom: do the two ever touch, also while you dictate? **Send back:** a screenshot if they do. It's one number to change.
+11. **Dictate (3 min).** A few sentences with Wispr Flow on each computer, the first one right after opening Ithmo. *You should see:* nothing from Ithmo, and the other computer's clipboard as it was.
+12. **The Shelf (3 min).** A long text in the box, then as a page (the arrows). Go to another tab and back: it's still there. On the PC: open a private item, press **Reveal**, close the window with **×** and open it from the tray. *You should see:* dots.
+13. **The grid with the arrow keys (1 min).** On the Mac, add a few files and press an arrow without clicking first.
+14. **Window sizes (4 min).** A tall window, a tiny one, and full screen on the 1080p monitor. Drag the edge from narrow to wide: **Clipboard sync** stays in the tabs' row. Drag the window around: the logo stays in the middle of its rings. Quit and open Ithmo: it's where it was, as large as it was.
+15. **The welcome in dark (1 min).** Settings → Advanced → **Show the welcome again**.
+16. **Report a problem (2 min).** From the **ⓘ** beside the speed. Save it and read the file. *You should see:* no names in it.
+17. **× and − after an arrival (3 min).** On the PC, close Ithmo with ×, send it a file from the Mac, and when its window comes up press **×**. Do it again and press **−**. *You should see:* both do what they say.
+18. **Pop-ups instead of the window (3 min).** On the PC: Settings → General, turn off **Bring Ithmo forward**, and send a photo there. *You should see:* the pill **1 photo arrived**. Point at it: **Copy** and **Show**.
+19. **Tips, and the first question (4 min).** Settings → Help → **Show tips again**. Look at the tips on Send, Clipboard and Shelf, then receive one file. *You should see:* the choice with three pictures, and the real path under them. Then × on one of two rows in **Recent**: only that one goes.
+20. **An hour of nothing.** Leave both computers on for an hour with nothing happening. **Send back:** both logs (Details → **Copy technical log**). They hold addresses and file names, so they stay out of the repo.
+
+On this Mac's own builds, **Settings → This computer → Open at login** is greyed out ("Not available in this build"). Send a screenshot if it can ever be turned on there.
 
 # Ithmo 0.6.0-beta.4: the test round (Mission 10 §12)
 

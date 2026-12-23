@@ -1,67 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookmarkSimpleIcon, ClipboardIcon, FilesIcon, ImageIcon, TextAlignLeftIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
+import { BookmarkSimpleIcon, ClipboardIcon, FilesIcon, ImageIcon, TextAlignLeftIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { SyncToggle } from '../../components/SyncToggle/SyncToggle'
 import { usePortal } from '../../engine/context'
-import { clipStatus, noticeWords } from '../../engine/clipboard'
+import { clipStatus } from '../../engine/clipboard'
 import { More } from '../../components/More/More'
 import type { MoreItem } from '../../components/More/More'
 import type { DeviceId } from '../../engine/ids'
 import { DeviceIcon } from '../PortalWindow'
-import { names } from '../../engine/words'
 import { ago, targets } from './where'
 import s from './Stage.module.css'
 import { Head, Pane } from './parts'
 
-
-/** What the last Send clipboard said (the provider clears it after a few seconds) */
-export function ClipResult() {
-  const { world } = usePortal()
-  const last = world.clipboard?.last
-  if (!last) return null
-  return (
-    <p className={s.clipResult} data-tone={last.ok ? 'ok' : 'warn'} role="status">
-      {last.text}
-    </p>
-  )
-}
-
-/** Sends that didn't start, per device, until dismissed */
-export function SendErrors() {
-  const { world, dispatch } = usePortal()
-  if (!world.sendErrors.length) return null
-  return (
-    <div className={s.sendErrors} role="status">
-      <div>
-        {world.sendErrors.map((e) => (
-          <p key={e}>{e}</p>
-        ))}
-      </div>
-      <Key size="sm" icon={<XIcon />} aria-label="OK" title="OK" onClick={() => dispatch({ type: 'dismissErrors' })} />
-    </div>
-  )
-}
-
-/** A copy that wasn't synced, said once, with what to do (Mission 05 §3.1) */
-export function ClipNoticeCard() {
-  const { world, dispatch } = usePortal()
-  const n = world.clipboard?.notice
-  // "Not shared" is the bottom pop-up, not this card (Mission 10 §3.2)
-  if (!n || n.kind === 'private') return null
-  const w = noticeWords(n.kind)
-  return (
-    <div className={s.clipNotice} role="status">
-      <WarningIcon weight="fill" className={s.clipNoticeIcon} aria-hidden />
-      <p className={s.clipNoticeText}>{w.text}</p>
-      {n.kind === 'tooBig' && (
-        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'sendClipboard', ids: targets(world).to.map((p) => p.id) })}>
-          Send as file
-        </Key>
-      )}
-      <Key size="sm" icon={<XIcon />} aria-label="Dismiss" title="Dismiss" onClick={() => dispatch({ type: 'dismissClipNotice' })} />
-    </div>
-  )
-}
 
 /** Clipboard: right now (the owner's round, boards 2 and 3). It happens by
     itself between your own computers, with a short history. The headline
@@ -76,7 +26,6 @@ export function ClipboardView() {
   if (!c) return null
   const { to } = targets(world)
   const paused = c.paused !== undefined
-  const files = c.last?.files
   const more: MoreItem[] = paused
     ? [{ label: 'Turn clipboard sync on', onSelect: () => dispatch({ type: 'resumeClipSync' }) }]
     : // "until Ithmo restarts" is the switch's Off now (Mission 10 §3.1); a timed pause stays
@@ -88,22 +37,18 @@ export function ClipboardView() {
         <More label="More clipboard options" items={more} />
         {changing && <ShareCard onClose={() => setChanging(false)} />}
       </div>
-      <ClipNoticeCard />
       {/* Only while it can go somewhere: a connected computer it's sent to */}
       {to.length > 0 && (
         <Key size="lg" variant="ink" lit icon={<ClipboardIcon />} className={s.sendClipKey} onClick={() => dispatch({ type: 'sendClipboard', ids: to.map((p) => p.id) })}>
           Send clipboard
         </Key>
       )}
-      {/* Files copied in Finder or Explorer: a real button (Mission 05 §3.1) */}
-      {files && files.length > 0 && to.length > 0 && (
-        <Key icon={<FilesIcon />} onClick={() => dispatch({ type: 'sendPaths', paths: files })}>
-          Send {files.length === 1 ? '1 file' : `${files.length} files`} to {to.length > 2 ? `${to.length} computers` : names(to.map((p) => p.name))}
-        </Key>
-      )}
       {c.shortcutError && (
         <p className={s.clipResult} data-tone="warn">
-          The shortcut isn’t working. Change it in Settings.
+          The shortcut isn’t working.{' '}
+          <button type="button" className={s.syncChange} onClick={() => dispatch({ type: 'openPanel', panel: 'settings', topic: 'general' })}>
+            Change it
+          </button>
         </p>
       )}
       <ClipRecent />

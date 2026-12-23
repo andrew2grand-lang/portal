@@ -5,11 +5,15 @@ import { startTheme } from './window/startTheme'
 
 // First of all, before anything is waited for: the page is in its theme before anything is drawn,
 // so opening never flashes (scripts/first-paint.mjs). The app takes over from here (useThemeEffect).
-document.documentElement.dataset.theme = startTheme(window.location.search, window.matchMedia('(prefers-color-scheme: dark)').matches)
+document.documentElement.dataset.theme = startTheme(window.matchMedia('(prefers-color-scheme: dark)').matches)
+
+// Ithmo's pop-up over the desktop (Mission 11 §7.1): its page has no ground at all (base.css)
+const params = new URLSearchParams(window.location.search)
+const popup = params.get('view') === 'popup'
+if (popup) document.documentElement.dataset.view = 'popup'
 
 // Dev only: /?mock=<scenario>&os=mac|win runs the real app's UI against a fake core
-const params = new URLSearchParams(window.location.search)
-const mock = import.meta.env.DEV ? params.get('mock') : null
+const mock = import.meta.env.DEV && !popup ? params.get('mock') : null
 if (mock) {
   const { installMockCore } = await import('./dev/mockCore')
   installMockCore(mock, params.get('os') === 'win' ? 'win' : 'mac')
@@ -20,6 +24,16 @@ const glow = import.meta.env.DEV ? params.get('glow') : null
 if (glow === 'sending' || glow === 'receiving' || glow === 'working') {
   const { GlowBench } = await import('./dev/GlowBench')
   createRoot(document.getElementById('root')!).render(<GlowBench mode={glow} />)
+} else if (popup) {
+  // Without the app behind it, so that it's there sooner. In a browser: with a made-up app around it
+  const preview = import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)
+  if (preview) (await import('./dev/popupShell')).installPopupShell(params)
+  const Page = preview ? (await import('./dev/PopupPreview')).PopupPreview : (await import('./window/Popup')).Popup
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <Page />
+    </StrictMode>,
+  )
 } else {
   const { default: App } = await import('./App.tsx')
   createRoot(document.getElementById('root')!).render(

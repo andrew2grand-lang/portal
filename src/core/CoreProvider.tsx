@@ -10,20 +10,23 @@ import { PortalContext } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
 import { resetTips } from '../engine/tips'
-import type { Action, QueuedItem } from '../engine/types'
+import type { Action, Panel, QueuedItem } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
 import { isImageName } from '../engine/fileKinds'
-import type { TransferId } from '../engine/ids'
-import { names } from '../engine/words'
+import type { DeviceId, TransferId } from '../engine/ids'
+import { answerNote, askedStill, busyNote, closeKind, closeNote, putNote } from '../engine/notes'
+import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
+import type { NoteWords } from '../engine/noteWords'
 import { looksForComputers, sending, targets } from '../engine/views'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
 import { feedbackMail, LINKS } from '../links'
-import { core, EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
-import type { CoreEvent, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
+import { core, EVENT, OPEN_EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
+import type { CoreDoes, CoreEvent, CorePlaceToOpen, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 import { appendLog, buildWorld, defaultUi, earlierOf, historyEntry, keepItems, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent } from './buildWorld'
 import { errText, forPerson } from './errors'
+import { fromCore } from './messages'
 import type { CoreUi, LogRun } from './buildWorld'
 import { moments } from './moment'
 import type { Shown } from './moment'
@@ -34,51 +37,19 @@ const MAX_LOG = 300
 /** Images previewed per drop or pick: the first this many (the rest keep the image icon) */
 const PREVIEWS_AT_ONCE = 50
 
-/** What the window says when an action fails: short, plain, what to do */
-const SETTING = 'Couldn’t save that setting. Try again.'
-const failWords: Partial<Record<Action['type'], string>> = {
-  clearHistory: 'Couldn’t clear the history. Try again.',
-  saveSettings: SETTING,
-  setTarget: SETTING,
-  setAppearance: SETTING,
-  setOpenAtLogin: 'Couldn’t change Open at login. Try again.',
-  setPeerIncoming: SETTING,
-  setConnected: SETTING,
-  renamePeer: 'Couldn’t rename that computer. Try again.',
-  removePeer: 'Couldn’t remove that computer. Try again.',
-  setShortcut: SETTING,
-  setClipTo: SETTING,
-  setClipSync: SETTING,
-  clipSyncOff: SETTING,
-  pauseClipSync: SETTING,
-  resumeClipSync: SETTING,
-  setShelfShare: SETTING,
-  chooseReceiveDir: 'Couldn’t change the folder. Try again.',
-  openReceived: 'Couldn’t open the folder. Try again.',
-  openFile: 'Couldn’t open that file. Try again.',
-  reveal: 'Couldn’t show that in its folder. Try again.',
-  openUrl: 'Couldn’t open the link.',
-  pickFiles: 'Couldn’t open the file picker. Try again.',
-  historyRemove: 'Couldn’t change the history. Try again.',
-  historyUndo: 'Couldn’t bring the history back.',
-  checkUpdates: 'Couldn’t check for updates. Try again.',
-  restartToUpdate: 'Couldn’t start the update. Try again.',
-  updateLater: 'Couldn’t put the update off. Try again.',
-  pair: 'Couldn’t start pairing. Try again.',
-  pairing: 'Pairing didn’t go through. Try again.',
-  pairCode: 'Pairing didn’t go through. Try again.',
-  retrySearch: 'Couldn’t look again. Try again.',
-  shelfAdd: 'Couldn’t change the Shelf. Try again.',
-  shelfRead: 'Couldn’t open that item. Try again.',
-  shelfRemove: 'Couldn’t change the Shelf. Try again.',
-  clearClips: 'Couldn’t clear that. Try again.',
-  removeClip: 'Couldn’t remove that. Try again.',
-  dismissClipNotice: 'Couldn’t dismiss that. Try again.',
-  copyTechnicalLog: 'Couldn’t copy the technical log. Try again.',
-  saveTechnicalLog: 'Couldn’t save the technical log. Try again.',
-  sendFeedback: 'Couldn’t save the technical log. Try again.',
-  fixFirewall: 'Couldn’t fix the firewall rule. Try again.',
+/** Where the app can send the window */
+const PLACES: Record<CorePlaceToOpen, { panel: Panel | null; topic?: string }> = {
+  send: { panel: null },
+  clipboard: { panel: 'clipboard' },
+  shelf: { panel: 'shelf' },
+  devices: { panel: 'settings', topic: 'devices' },
 }
+
+/** How long good news stays in the foot (ms) */
+const SAID_FOR = 6000
+/** After "Copied", where there's room for it */
+const PASTE_IT = 'Paste it anywhere.'
+const KEPT_OUT = 'Clipboard history leaves it out.'
 
 function systemTheme(): 'light' | 'dark' {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
@@ -126,35 +97,35 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   }, [])
   const searchAnchor = useRef(0)
   const patchUi = useCallback((p: Partial<CoreUi>) => setUi((u) => ({ ...u, ...p })), [])
-  // What Send clipboard said, shown for a few seconds
-  const clipTimer = useRef(0)
-  /** A failure, said where it's seen: the window's foot line, a line in
-      Details (with the technical reason), and the console (beta.2: Settings
-      failed only in the console in beta.1) */
-  const fail = useCallback((text: string, what: string, e: unknown) => {
-    console.error(what, e)
+  /** What failed or needs a decision: a note over the foot, until it's dealt with (Mission 11 §7.2) */
+  const noteIds = useRef(0)
+  const note = useCallback((words: NoteWords, news = false) => {
+    const id = ++noteIds.current
+    setUi((u) => ({ ...u, notes: putNote(u.notes, { ...words, id }, news) }))
+  }, [])
+  /** Good news: one line in the foot, for a few seconds. `more` where there's room for it */
+  const saidTimer = useRef(0)
+  const say = useCallback((text: string, more?: string) => {
     const at = Date.now()
-    patchUi({ clipResult: { ok: false, text, at } })
-    window.clearTimeout(clipTimer.current)
-    clipTimer.current = window.setTimeout(() => setUi((u) => (u.clipResult?.at === at ? { ...u, clipResult: undefined } : u)), 8000)
-    setLogs((l) => appendLog(l, { atMs: at, tag: 'error', text, detail: `${what}: ${errText(e)}`, tone: 'err' }, MAX_LOG))
+    patchUi({ said: { text, more, at } })
+    window.clearTimeout(saidTimer.current)
+    saidTimer.current = window.setTimeout(() => setUi((u) => (u.said?.at === at ? { ...u, said: undefined } : u)), SAID_FOR)
   }, [patchUi])
-  const sayClip = useCallback(
-    (ok: boolean, text: string, files?: string[]) => {
-      const at = Date.now()
-      patchUi({ clipResult: { ok, text, at, files } })
-      window.clearTimeout(clipTimer.current)
-      // An offer stays longer than a message: it asks for a press
-      const shown = files?.length ? 20_000 : 6000
-      clipTimer.current = window.setTimeout(() => setUi((u) => (u.clipResult?.at === at ? { ...u, clipResult: undefined } : u)), shown)
-    },
-    [patchUi],
-  )
-
+  /** A line in Details with the technical reason, which is said nowhere else; and in the console (in beta.1
+      Settings failed only there) */
+  const log = useCallback((text: string, what: string, e: unknown) => {
+    console.error(what, e)
+    setLogs((l) => appendLog(l, { atMs: Date.now(), tag: 'error', text, detail: `${what}: ${errText(e)}`, tone: 'err' }, MAX_LOG))
+  }, [])
+  /** Something didn't work: the note says it, with a key that helps (engine/noteWords.ts) */
+  const fail = useCallback((words: NoteWords, what: string, e: unknown) => {
+    note(words)
+    log(words.title.words, what, e)
+  }, [note, log])
   // Snapshot + history first, then live events
   useEffect(() => {
     let alive = true
-    const seen = new Map<string, CoreTransfer['phase']>()
+    const phases = new Map<string, CoreTransfer['phase']>()
     /** What went before each in the same send, in bytes: its own numbers begin after them */
     const before = new Map<string, number>()
     let last: CoreSnapshot | null = null
@@ -165,7 +136,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
       setShown((prev) => moments(value.transfers, prev, now))
       for (const t of value.transfers) {
         const l = live(t.id)
-        const was = seen.get(t.id)
+        const was = phases.get(t.id)
         const first = earlierOf(t)?.bytes ?? 0
         before.set(t.id, first)
         // While it runs, its bytes come with its progress; a new one, and one that's held
@@ -177,23 +148,31 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         if (says) l.rate.set(0)
         // Done before (or without) a last progress report: nothing is left to wait for
         if (over) l.eta.set(etaWords({ kind: 'finishing' }))
-        seen.set(t.id, t.phase)
+        phases.set(t.id, t.phase)
       }
       for (const [id, l] of [...lives.current]) {
         if (!value.transfers.some((t) => t.id === id)) {
           lives.current.delete(id)
           wholes.current.delete(l)
-          seen.delete(id)
+          phases.delete(id)
           before.delete(id)
         }
       }
-      // A clipboard that just arrived: said briefly in the window (Mission 05
-      // §3.1). Not on the first snapshot (that's history, not news).
-      const newest = value.clips[0]
-      if (newest && lastClip.current !== null && newest.id > lastClip.current) {
-        sayClip(true, `${newest.private ? 'Private text' : 'Clipboard'} from ${newest.from}: ready to paste.`)
+      // A clipboard that just arrived from another computer is said briefly (Mission 05 §3.1). Not on the first
+      // snapshot (that's history, not news), and not a copy made here: Recent has those too
+      const seen = lastClip.current
+      const came = seen === null ? undefined : value.clips.find((c) => c.id > seen && c.fromId !== value.me.id)
+      if (came) say(`From ${came.from}, ready to paste`)
+      lastClip.current = value.clips[0]?.id ?? seen ?? 0
+      // A question that was answered elsewhere needs no note any more
+      const asking = {
+        wants_to_send: value.transfers.some((t) => t.direction === 'in' && t.phase === 'offered' && !t.accepting),
+        wants_to_pair: !!value.pairing && !value.pairing.mine && value.pairing.step === 'asked',
       }
-      lastClip.current = newest?.id ?? lastClip.current ?? 0
+      setUi((u) => {
+        const notes = askedStill(u.notes, asking)
+        return notes === u.notes ? u : { ...u, notes }
+      })
       // Keep the search clock steady across snapshots (it only moves on "Try again")
       const start = now - value.searchMs
       if (Math.abs(start - searchAnchor.current) > 1500) searchAnchor.current = start
@@ -210,35 +189,43 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         goTo(l, { bytes: first + payload.bytes, total: first + payload.total }, reducedRef.current, wholes.current)
         l.rate.set(payload.speed ?? 0)
         l.eta.set(etaWords(payload.eta))
-      } else if (payload.type === 'notice' && payload.kind === 'clipboard') {
-        // Also in the window: where it is, and how to paste it
-        const paste = hostSide === 'mac' ? '⌘V' : 'Ctrl+V'
-        sayClip(true, `${payload.title}: ${payload.body.replace(/ready to paste\.$/, `ready to paste with ${paste}.`)}`)
+      } else if (payload.type === 'note') {
+        const words = fromCore(payload.id, payload.message)
+        if ('note' in words) note(words.note, true)
+        else say(words.said.text)
       }
+      // (a 'notice' was for the system's notifications: what the window has to say comes as a 'note')
     })
     const unlistenUpdate = listen<CoreUpdate>(UPDATE_EVENT, ({ payload }) => alive && patchUi({ update: payload }))
-    core.updateStatus().then((u) => alive && u && patchUi({ update: u }), (e) => fail('Couldn’t read the update state.', 'updateStatus', e))
-    core.shortcut().then((k) => alive && patchUi({ shortcut: k }), (e) => fail('Couldn’t read the clipboard shortcut.', 'shortcut', e))
-    core.snapshot().then((s) => alive && accept(s), (e) => fail('Ithmo couldn’t start properly. Quit and open it again.', 'snapshot', e))
+    /** Something of how things are couldn't be read: one note for all of it, and Details says which */
+    const unread = (text: string, what: string) => (e: unknown) => {
+      const id = ++noteIds.current
+      const all = what === 'snapshot'
+      setUi((u) => (!all && u.notes.some((n) => n.kind === 'start') ? u : { ...u, notes: putNote(u.notes, { ...startNote(all), id }) }))
+      log(text, what, e)
+    }
+    core.updateStatus().then((u) => alive && u && patchUi({ update: u }), unread('Couldn’t read the update state', 'updateStatus'))
+    core.shortcut().then((k) => alive && patchUi({ shortcut: k }), unread('Couldn’t read the clipboard shortcut', 'shortcut'))
+    core.snapshot().then((s) => alive && accept(s), unread('Couldn’t read how things are', 'snapshot'))
     core.logs().then(
       (history) => alive && setLogs((cur) => [...history.reduce((runs: LogRun[], l) => appendLog(runs, l, MAX_LOG), []), ...cur].slice(-MAX_LOG)),
-      (e) => fail('Couldn’t read what happened so far.', 'logs', e),
+      unread('Couldn’t read what happened so far', 'logs'),
     )
     // Only a build made on GitHub's computers has a login item to read (CLAUDE.md, "This Mac")
     core.loginItemAvailable().then(
       (ok) => {
         if (!alive) return
         patchUi({ openAtLoginAvailable: ok })
-        if (ok) isEnabled().then((v) => alive && patchUi({ openAtLogin: v }), (e) => fail('Couldn’t read Open at login.', 'openAtLogin', e))
+        if (ok) isEnabled().then((v) => alive && patchUi({ openAtLogin: v }), unread('Couldn’t read Open at login', 'openAtLogin'))
       },
-      (e) => fail('Couldn’t read Open at login.', 'openAtLogin', e),
+      unread('Couldn’t read Open at login', 'openAtLogin'),
     )
     return () => {
       alive = false
       void unlisten.then((f) => f())
       void unlistenUpdate.then((f) => f())
     }
-  }, [patchUi, sayClip, live, fail])
+  }, [patchUi, say, note, log, live])
 
   // Follow the system appearance unless the dev panel picks one
   useEffect(() => {
@@ -295,41 +282,46 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     latest.current = world
   })
+  /** What was sent, in the core's words: good news, or not everywhere */
+  const answered = useCallback((answer: string) => {
+    const words = sentWords(answer, latest.current)
+    if ('note' in words) note(words.note)
+    else say(words.said.text, words.said.more)
+  }, [note, say])
+
   const looking = looksForComputers(world)
   useEffect(() => {
     core.looking(looking).catch((e: unknown) => console.error('looking', e))
   }, [looking])
 
-  /** Sends the paths to the chosen devices: one transfer each. Says per
-      device what didn't start; true if any did. */
+  /** Sends the paths to the chosen devices: one transfer each. Which didn't get them, and why, is a note;
+      true if any did. `only`: to these (the ones that didn't take them before); `listed`: they're on the
+      list, which is still there as long as none has started */
   const sendPaths = useCallback(
-    (paths: string[]) => {
+    (paths: string[], { only, listed = false }: { only?: DeviceId[]; listed?: boolean } = {}) => {
       // Ticked and connected; for a busy one they go with what's on its way, or after it (the core decides)
       const { to: ready, busy, away } = targets(latest.current)
-      const to = [...ready, ...busy].map((p) => p.id)
-      // Said on the screen that's made for it; a send that's under way has no room for that: the foot's line
-      const refused = (why: string[]) => (sending(latest.current) ? why.length > 0 && sayClip(false, why.join(' ')) : patchUi({ sendErrors: why }))
+      const to = only ?? [...ready, ...busy].map((p) => p.id)
       if (paths.length === 0) return Promise.resolve(false)
       if (!to.length) {
-        const why = away.length
-            ? `Not sent: ${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected right now.`
-            : 'Not sent: tick a computer to send to first.'
-        refused([why])
+        note(away.length ? notSent(away.map((p) => ({ id: p.id, why: `${p.name} isn’t connected right now.` })), paths, listed, latest.current) : nothingTicked)
         return Promise.resolve(false)
       }
       // The core decides whether sending is allowed (pairing, Files from, busy)
       return core.send(to, paths).then(
         (results) => {
-          refused(results.filter((r) => r.error).map((r) => r.error!))
-          return results.some((r) => !r.error)
+          const not = results.filter((r) => r.error)
+          const started = not.length < results.length
+          if (not.length) fail(notSent(not.map((r) => ({ id: r.peerId, why: forPerson(r.error) })), paths, listed && !started, latest.current), 'send', not.map((r) => r.error).join(' '))
+          return started
         },
         (e: unknown) => {
-          refused([String(e)])
+          fail(notSent(to.map((id) => ({ id, why: forPerson(e) })), paths, listed, latest.current), 'send', e)
           return false
         },
       )
     },
-    [patchUi, sayClip],
+    [note, fail],
   )
 
   /** Adds paths to the send list (once each), then asks the core what they hold */
@@ -370,7 +362,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           }
         })()
       },
-      (e: unknown) => fail('Couldn’t read what was added. Try again.', 'describe', e),
+      (e: unknown) => {
+        // Off the list again: there it would be counted for ever, and hold up the rest
+        setUi((u) => ({ ...u, queue: u.queue.filter((q) => !place.has(q.path)) }))
+        fail(refused({ type: 'addPaths', paths: fresh }, forPerson(e), latest.current, hostSide), 'describe', e)
+      },
     )
   }, [fail])
 
@@ -382,10 +378,71 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     void sendPaths([...new Set(paths)])
   }, [queuePaths, sendPaths])
 
+  /** Files from Finder's Services, Explorer's menu or a drop on the Dock icon. They're handed over once: what
+      was taken is always used */
+  const takeStaged = useCallback(
+    () =>
+      core.takeStaged().then(
+        (paths) => {
+          if (!paths.length) return
+          // The device panel opens the chooser if there's a choice of where
+          patchUi({ panel: null, chooseAt: Date.now() })
+          takePaths(paths)
+        },
+        (e: unknown) => fail(refused({ type: 'takeStaged' }, forPerson(e), latest.current, hostSide), 'takeStaged', e),
+      ),
+    [patchUi, takePaths, fail],
+  )
+
+  /** The dispatcher itself, for a note's key that does something of the window's own */
+  const again = useRef<(a: Action) => void>(() => {})
   const dispatch = useCallback(
     (a: Action) => {
-      const report = (e: unknown) => fail(forPerson(e) ?? failWords[a.type] ?? 'That didn’t work. Try again.', a.type, e)
+      const report = (e: unknown) => fail(refused(a, forPerson(e), latest.current, hostSide), a.type, e)
+      // Whatever a note said about the same thing is over: this is another go at it
+      const about = aboutKind(a)
+      if (about) setUi((u) => ({ ...u, notes: closeKind(u.notes, about) }))
       switch (a.type) {
+        case 'noteKey': {
+          const n = latest.current.notes.find((x) => x.id === a.id)
+          const does = n?.keys[a.key]?.does
+          if (!n || !does || n.busy) return
+          const close = () => setUi((u) => ({ ...u, notes: closeNote(u.notes, n.id) }))
+          const asked =
+            does.type === 'core' ? core.notePress(n.core ?? 0, does.does as CoreDoes) : does.type === 'sendPrivate' ? core.sendPrivate(does.count) : does.type === 'clipToShelf' ? core.clipToShelf(does.count) : null
+          if (!asked) {
+            close()
+            return again.current(does as Action)
+          }
+          setUi((u) => ({ ...u, notes: busyNote(u.notes, n.id) }))
+          asked.then(
+            (answer) => {
+              close()
+              if (does.type === 'clipToShelf') say(does.count === null ? 'Kept on the Shelf' : 'Kept on the Shelf, private')
+              else if (typeof answer === 'string') answered(answer)
+            },
+            // No: why is said in the note itself, and what can still be pressed stays
+            (e: unknown) => {
+              const why = forPerson(e)
+              if (!why) log(n.title.words, does.type, e)
+              setUi((u) => ({ ...u, notes: answerNote(u.notes, n, a.key, why ?? NOT_THIS_TIME) }))
+            },
+          )
+          return
+        }
+        case 'noteClose':
+          setUi((u) => ({ ...u, notes: closeNote(u.notes, a.id) }))
+          return
+        case 'saidInNote': {
+          const { said } = latest.current
+          if (!said) return
+          patchUi({ said: undefined })
+          note(saidNote(said))
+          return
+        }
+        case 'startAgain':
+          window.location.reload()
+          return
         case 'setMode':
           patchUi({ mode: a.mode })
           return
@@ -394,7 +451,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           void core.saveSettings({ sendTo: a.ids }).catch(report)
           return
         case 'openPanel':
-          patchUi({ panel: a.panel, helpTopic: a.topic, connect: { busy: false } })
+          patchUi({ panel: a.panel, helpTopic: a.topic, topicAt: a.topic ? performance.now() : undefined, connect: { busy: false } })
           // History: its whole list, from the core (Send shows the newest few)
           if (a.panel === 'history') core.history().then((list) => patchUi({ history: list.map(historyEntry) }), report)
           // Pair another computer: look again, so every computer nearby shows (Mission 05 §1.8)
@@ -408,14 +465,15 @@ export function CoreProvider({ children }: { children: ReactNode }) {
               if (found.paired) {
                 // Nothing to pair: say so, so nobody wonders whether pairing was lost
                 patchUi({ panel: null, connect: { busy: false } })
-                sayClip(true, `Reached ${found.name} at ${host}. It’s already paired.`)
+                say(`${found.name} is already paired`, `It’s at ${host}.`)
               } else {
                 // With other devices paired, the list of nearby computers has its Pair key
                 const others = latest.current.peers.some((p) => p.paired)
                 patchUi({ panel: others ? 'add' : null, connect: { busy: false } })
               }
             },
-            (e: unknown) => patchUi({ connect: { busy: false, error: String(e) } }),
+            // (said at the field: it's about what was typed)
+            (e: unknown) => patchUi({ connect: { busy: false, error: forPerson(e) ?? 'That didn’t work this time. Check the address, and try again.' } }),
           )
           return
         case 'retrySearch':
@@ -432,9 +490,9 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             if (a.action === 'ignore' && pr) {
               // Say what Ignore did, and remember it so the next screen doesn't push Pair
               setUi((u) => ({ ...u, ignored: [...(u.ignored ?? []), pr.peer] }))
-              sayClip(true, `Ignored ${who?.name ?? 'the request'} (${pr.peerAddr}). Nothing was paired.`)
+              say(`Ignored ${who?.name ?? 'the request'}`, 'Nothing was paired.')
             } else if (a.action === 'allowAgain') {
-              sayClip(true, 'Pairing requests are allowed again.')
+              say('Pairing is allowed again')
             }
           }, report)
           return
@@ -510,11 +568,14 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           const paths = latest.current.queue.filter((q) => !q.unusable).map((q) => q.path)
           // One transfer per chosen device; the list empties once any has
           // started, with what can't be sent (already said to be left out)
-          void sendPaths(paths).then((ok) => ok && setUi((u) => ({ ...u, queue: u.queue.filter((q) => !paths.includes(q.path) && !q.unusable) })))
+          void sendPaths(paths, { listed: true }).then((ok) => ok && setUi((u) => ({ ...u, queue: u.queue.filter((q) => !paths.includes(q.path) && !q.unusable) })))
           return
         }
-        case 'dismissErrors':
-          patchUi({ sendErrors: [] })
+        case 'addPaths':
+          takePaths(a.paths)
+          return
+        case 'takeStaged':
+          void takeStaged()
           return
         case 'openReceived':
           void core.openReceived().catch(report)
@@ -532,26 +593,20 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           void core.checkUpdates().catch(report)
           return
         case 'sendClipboard':
-          core.sendClipboard(a.ids).then(
-            (sent) => sayClip(true, sent.said, sent.files.length ? sent.files : undefined),
-            (text) => sayClip(false, String(text)),
-          )
+          core.sendClipboard(a.ids).then((sent) => {
+            if (sent.private) note(privateNote(sent.private.app, sent.private.count))
+            else if (sent.files.length) note(filesNote(sent.said, sent.files, latest.current))
+            else answered(sent.said)
+          }, report)
           return
         case 'sendText':
-          core.sendText(a.ids, a.text, a.private ?? false).then(
-            (said) => sayClip(true, said),
-            (e) => sayClip(false, String(e)),
-          )
+          core.sendText(a.ids, a.text, a.private ?? false).then(answered, report)
           return
         case 'sendPaths':
-          patchUi({ clipResult: undefined })
-          void sendPaths(a.paths)
+          void sendPaths(a.paths, { only: a.to })
           return
         case 'copyTechnicalLog':
-          core.copyTechnicalLog().then(
-            () => sayClip(true, 'Technical log copied. Paste it into a message for support.'),
-            (e) => sayClip(false, `The technical log wasn’t copied: ${String(e)}`),
-          )
+          core.copyTechnicalLog().then(() => say('Technical log copied', 'Paste it into a message for support.'), report)
           return
         case 'sendFeedback': {
           // The log as a file to attach (a mailto link can't attach it), shown
@@ -563,34 +618,26 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             (path) => {
               if (path) void revealItemInDir(path).catch(report)
               if (mail) void openUrl(mail).catch(report)
-              else sayClip(true, `Feedback by email isn’t set up yet. The technical log is saved in Downloads${path ? `: ${path.split(/[\\/]/).pop()}` : ''}.`)
+              else say('The technical log is in Downloads', 'Feedback by email isn’t set up yet.')
             },
-            (e) => sayClip(false, `The technical log wasn’t saved: ${String(e)}`),
+            report,
           )
           return
         }
         case 'saveTechnicalLog':
           core.saveTechnicalLog().then(
-            (path) => revealItemInDir(path).catch(() => sayClip(true, `Technical log saved: ${path}`)),
-            (e) => sayClip(false, `The technical log wasn’t saved: ${String(e)}`),
+            (path) => revealItemInDir(path).catch(() => say('The technical log is in Downloads')),
+            report,
           )
           return
         case 'copyClip': {
           const priv = latest.current.clipboard?.items.some((c) => c.id === a.id && c.private)
-          core.copyClip(a.id).then(
-            () => sayClip(true, priv ? 'On the clipboard again, kept out of clipboard history.' : 'On the clipboard again, ready to paste.'),
-            (text) => sayClip(false, String(text)),
-          )
+          core.copyClip(a.id).then(() => say('Copied', priv ? KEPT_OUT : PASTE_IT), report)
           return
         }
-        case 'clearClips': {
-          const n = latest.current.clipboard?.items.length ?? 0
-          core.clearClips().then(
-            () => sayClip(true, `Shelf cleared (${n === 1 ? '1 item' : `${n} items`}). Your clipboard is as it was.`),
-            report,
-          )
+        case 'clearClips':
+          core.clearClips().then(() => say('Recent is cleared', 'Your clipboard is as it was.'), report)
           return
-        }
         case 'removeClip':
           void core.removeClip(a.id).catch(report)
           return
@@ -599,30 +646,30 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           core.shelfAdd(a.name, a.text, a.private).then(
             () => {
               a.answered?.(true)
-              sayClip(true, a.private ? 'Kept on the Shelf, private.' : 'Kept on the Shelf.')
+              say(a.private ? 'Kept on the Shelf, private' : 'Kept on the Shelf')
             },
-            (e) => {
+            (e: unknown) => {
               a.answered?.(false)
-              sayClip(false, String(e))
+              report(e)
             },
           )
           return
         case 'shelfEdit':
           core.shelfEdit(a.id, null, a.text, a.private, a.seen).then(
-            (said) => {
-              a.answered?.(said)
-              if (said === 'saved') sayClip(true, 'Saved on the Shelf.')
-              else if (said === 'beside') sayClip(true, 'This was changed on another computer. Yours is kept beside it.')
+            (what) => {
+              a.answered?.(what)
+              if (what === 'saved') say('Saved on the Shelf')
+              else if (what === 'beside') note(keptBeside)
               // (gone: its page says so)
             },
             (e: unknown) => {
               a.answered?.(null)
-              sayClip(false, String(e))
+              report(e)
             },
           )
           return
         case 'shelfRead':
-          core.shelfReveal(a.id).then((text) => (text === null ? sayClip(false, 'That item isn’t on the Shelf any more.') : a.answered(text)), report)
+          core.shelfReveal(a.id).then((text) => (text === null ? report('That item isn’t on the Shelf any more.') : a.answered(text)), report)
           return
         // Mission 10 §5: no "Removed · Undo" row (it made the list jump); the Shelf's × is a
         // double press, Clear Shelf asks first
@@ -631,10 +678,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
         case 'shelfCopy': {
           const priv = latest.current.shelf.some((i) => i.id === a.id && i.private)
-          core.shelfCopy(a.id).then(
-            () => sayClip(true, priv ? 'Copied, kept out of clipboard history.' : 'Copied. Paste it anywhere.'),
-            (e) => sayClip(false, String(e)),
-          )
+          core.shelfCopy(a.id).then(() => say('Copied', priv ? KEPT_OUT : PASTE_IT), report)
           return
         }
         case 'shelfReveal':
@@ -669,32 +713,23 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
         }
         case 'copyDownloadLink':
-          core.copyText(LINKS.download).then(() => sayClip(true, 'Download link copied. Paste it in a message to the other computer.'), report)
+          core.copyText(LINKS.download).then(() => say('Download link copied', 'Paste it in a message to the other computer.'), report)
           return
         case 'shelfPutReceived': {
           const priv = latest.current.clipboard?.items.some((c) => c.id === a.id && c.private)
-          core.shelfPutReceived(a.id).then(
-            () => sayClip(true, priv ? 'Kept on the Shelf, private.' : 'Kept on the Shelf.'),
-            (e) => sayClip(false, String(e)),
-          )
+          core.shelfPutReceived(a.id).then(() => say(priv ? 'Kept on the Shelf, private' : 'Kept on the Shelf'), report)
           return
         }
         case 'saveClipImage': {
           const d = new Date()
           const p2 = (n: number) => String(n).padStart(2, '0')
           const name = `Clipboard image ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}.${p2(d.getMinutes())}.${p2(d.getSeconds())}`
-          core.saveClipImage(a.id, name).then(
-            (path) => {
-              sayClip(true, `Saved as ${path.split(/[\\/]/).pop()} in your received files folder.`)
-              void revealItemInDir(path).catch(report)
-            },
-            (e) => sayClip(false, String(e)),
-          )
+          core.saveClipImage(a.id, name).then((path) => {
+            say('The picture is with your received files')
+            void revealItemInDir(path).catch(() => {}) // (it's there; the folder just didn't open)
+          }, report)
           return
         }
-        case 'dismissClipNotice':
-          void core.dismissClipNotice().catch(report)
-          return
         case 'setClipSync':
           void core.setClipSync(a.id, a.on).catch(report)
           return
@@ -740,20 +775,17 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           patchUi({ fix: { busy: true } })
           core.fixFirewall().then(
             (text) => patchUi({ fix: { busy: false, ok: true, text } }),
-            (text) => patchUi({ fix: { busy: false, ok: false, text: String(text) } }),
+            (e: unknown) => patchUi({ fix: { busy: false, ok: false, text: forPerson(e) ?? 'The firewall’s rule wasn’t changed. Try again.' } }),
           )
           return
         case 'sendAgain':
-          core.sendAgain(a.id).catch((e: unknown) => patchUi({ sendErrors: [String(e)] }))
+          core.sendAgain(a.id).catch(report)
           return
         case 'cancel':
           void core.cancel(a.id).catch(report)
           return
         case 'historySendAgain':
-          core.historySendAgain(a.id).then(
-            () => patchUi({ panel: null }),
-            (e: unknown) => patchUi({ sendErrors: [String(e)] }),
-          )
+          core.historySendAgain(a.id).then(() => patchUi({ panel: null }), report)
           return
         case 'copyReceived':
           // Answered where it was pressed: the key says "Copied" for a moment,
@@ -764,7 +796,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
               patchUi({ copied: { id: a.id, at, fresh: true, said: left ?? undefined } })
               window.setTimeout(() => setUi((u) => (u.copied?.at === at ? { ...u, copied: { ...u.copied, fresh: false } } : u)), 1500)
             },
-            (e: unknown) => patchUi({ copied: { id: a.id, at: Date.now(), fresh: false, said: String(e) } }),
+            (e: unknown) => patchUi({ copied: { id: a.id, at: Date.now(), fresh: false, said: forPerson(e) ?? 'It wasn’t copied. Another app may be using the clipboard.' } }),
           )
           return
         case 'putAway':
@@ -839,8 +871,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
       }
     },
-    [patchUi, sendPaths, takePaths, sayClip, fail],
+    [patchUi, sendPaths, takePaths, takeStaged, note, say, log, answered, fail],
   )
+  useEffect(() => {
+    again.current = dispatch
+  }, [dispatch])
 
   // "Send with Ithmo" (Finder's Services, Explorer's context menu) and drops
   // on the Dock icon: the shell stages paths and says so; they join the send
@@ -848,19 +883,19 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   // choice of where, the chooser opens (Mission 07 §4.4.3). A new send never
   // starts before Send is pressed.
   useEffect(() => {
-    // Taken paths are handed over once: always used, even if this effect
-    // has been torn down meanwhile (React runs it twice in development)
-    const take = () =>
-      core.takeStaged().then((paths) => {
-        if (!paths.length) return
-        // The device panel opens the chooser if there's a choice of where
-        patchUi({ panel: null, chooseAt: Date.now() })
-        takePaths(paths)
-      }, (e: unknown) => fail('Couldn’t pick up the files to send. Try again.', 'takeStaged', e))
-    const off = listen(STAGED_EVENT, () => void take())
-    void take()
+    const off = listen(STAGED_EVENT, () => void takeStaged())
+    void takeStaged()
     return () => void off.then((f) => f())
-  }, [patchUi, takePaths, fail])
+  }, [takeStaged])
+
+  // The pop-up over the desktop was pressed: the window goes to what it was about. (One that's there already
+  // stays as it is, with what's being typed in it)
+  useEffect(() => {
+    const off = listen<CorePlaceToOpen>(OPEN_EVENT, ({ payload }) => {
+      if (Object.hasOwn(PLACES, payload)) dispatch({ type: 'openPanel', ...PLACES[payload] })
+    })
+    return () => void off.then((f) => f())
+  }, [dispatch])
 
   // Native drag and drop: hover state for the drop zone; dropped paths join the send, or the send list
   useEffect(() => {

@@ -1,5 +1,6 @@
 // Generates src-tauri/tests/contract.rs from the commands in
-// src-tauri/src/bridge.rs: for each command, the argument names (camelCase,
+// src-tauri/src/bridge.rs, and the one the window has in popup/mod.rs (a key
+// on the note): for each command, the argument names (camelCase,
 // as Tauri reads them) and the types it declares. The test puts every invoke
 // the window sends (tests/fixtures/ui-invokes.json, recorded by
 // src/core/contract.test.ts) through those types, with Tauri's rule for a
@@ -12,17 +13,19 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 const OUT = 'src-tauri/tests/contract.rs'
 const rs = readFileSync('src-tauri/src/bridge.rs', 'utf8')
+const popup = readFileSync('src-tauri/src/popup/mod.rs', 'utf8')
 
 // The module's own imports, so the declared types resolve as they do there
 const uses = [...rs.matchAll(/^use [^;]+;/gms)]
   .map((m) => m[0].replace(/\s+/g, ' ').replace(/\bcrate::/g, 'portal_app_lib::'))
   .filter((u) => !/\b(Mutex|VecDeque|mpsc|Emitter|AppHandle|State)\b/.test(u) || /portal_core/.test(u))
+uses.push('use portal_core::news::Does;')
 
 const camel = (s) => s.replace(/_([a-z])/g, (_, c) => c.toUpperCase())
 const injected = /^(tauri::)?(State|AppHandle|Window|WebviewWindow|Webview)\b/
 
 const commands = []
-for (const m of rs.matchAll(/#\[tauri::command\][^\n]*\n(?:\s*#\[[^\n]*\n)*\s*pub (?:async )?fn (portal_\w+)\s*(?:<[^>]*>)?\(([^)]*)\)/g)) {
+for (const m of `${rs}\n${popup}`.matchAll(/#\[tauri::command\][^\n]*\n(?:\s*#\[[^\n]*\n)*\s*pub (?:async )?fn (portal_\w+)\s*(?:<[^>]*>)?\(([^)]*)\)/g)) {
   const [, name, raw] = m
   // Drop State<'_, Bridge> first: its comma isn't an argument separator
   const params = raw

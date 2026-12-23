@@ -11,14 +11,14 @@ const transfer = (over: Partial<CoreTransfer> = {}) =>
 
 /** The handle on a made-up core: every snapshot it pushes, and no waiting */
 function setUp(start: Partial<CoreSnapshot> = {}) {
-  let snap = { me: { addresses: [{ label: 'Wi-Fi', address: '192.168.1.24' }] }, peers: [peer('b'), peer('c')], transfers: [transfer()], next: [], clipNotice: null, ...start } as unknown as CoreSnapshot
+  let snap = { me: { addresses: [{ label: 'Wi-Fi', address: '192.168.1.24' }] }, peers: [peer('b'), peer('c')], transfers: [transfer()], next: [], ...start } as unknown as CoreSnapshot
   const seen: CoreSnapshot[] = []
   const push = (next: CoreSnapshot) => {
     snap = next
     seen.push(next)
   }
   const holds = (name: string) => ({ name, folder: false, bytes: 10, files: 1 })
-  const handle = mockHandle({ snap: () => snap, push, holds, transfer: (over) => transfer({ bytes: 0, ...over }) }, async () => {})
+  const handle = mockHandle({ snap: () => snap, push, holds, transfer: (over) => transfer({ bytes: 0, ...over }), note: () => {}, copied: () => 1, refuse: () => {} }, async () => {})
   /** "paused reconnecting · connecting": the transfer's phase and what it shows, then how its computer is */
   const said = (id = 't1') =>
     seen.map((s) => {

@@ -102,6 +102,20 @@ describe('always in one place', () => {
     // what stands under it is pushed down by it, and that's right
     expect(comes(170, 'part')).toEqual([])
   })
+  it('a note stands on its lower edge: with more to say it grows upwards, and that’s no move; from there it doesn’t', () => {
+    const grows = (y: number, h: number, kind = 'note') =>
+      judge(
+        { times: [0, 10, 20], things: [{ id: 0, kind, name: 'clipboard', say: 'the note “clipboard”', groups: [], track: [[0, 61, 599, 430, 129, 1], [1, 61, y, 430, h, 1]] }] },
+        { say: 'x', from: 0, to: 2 },
+      )
+    expect(grows(564, 164)).toEqual([])
+    expect(grows(650, 78)).toEqual([])
+    // (where it was is 40 px lower than where it rests)
+    expect(grows(559, 129)).toMatchObject([{ what: 'note moved', text: expect.stringMatching(/40 px lower/) }])
+    expect(grows(599, 89)).toMatchObject([{ what: 'note moved' }])
+    // (a notice stands on its upper edge, under the tabs)
+    expect(grows(564, 164, 'notice')).toMatchObject([{ what: 'notice moved' }])
+  })
   it('where it is while nobody can see it doesn’t matter', () => {
     expect(film([part('title', [[0, 0, 0, 0], [100, 300, 200, 0.02], [200, 40, 400, 0.5]])])).toEqual([])
   })

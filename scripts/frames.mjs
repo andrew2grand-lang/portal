@@ -60,8 +60,6 @@ const MAY_MOVE = {
   writing: 'textarea[aria-label="Text to keep"], button[aria-label="Open as a page"]',
   /** §3.2, §2.8: the keys at the foot, when there are others: Cancel's question, somebody else's pause (Cancel alone) */
   keys: '[data-main-keys] button',
-  /** §7.1: the pop-up opens from its small form, and closes to it */
-  popup: '[data-popup], [data-popup] *',
 }
 
 /* ---- The cases ------------------------------------------------------------- */
@@ -91,6 +89,7 @@ const popover = (name) => ({ kind: 'popover', name })
 const sheet = { kind: 'sheet', name: 'shown-as' }
 /** The tip has come (or didn't, in a good while: then the step says so) */
 const tipComes = (t, name) => t.page.waitForSelector(`[data-note="${name}"]`, { timeout: 3000 }).catch(() => {})
+const noteComes = tipComes
 /** Puts a tip away before the next one is due. A press does it (case 'tip-put-away' says when it
     doesn't); here it's pressed until it's gone, because what follows is about something else */
 const putAway = async (t, name) => {
@@ -130,7 +129,12 @@ const CASES = [
   // Every screen change of the window
   ['tabs', 'online&devices=2', (t) => tabs(t, 'Clipboard', 'Shelf', 'Send', 'Shelf', 'Clipboard', 'Send')],
   ['tabs-quick', 'online&devices=2', async (t) => {
-    for (const name of ['Clipboard', 'Shelf', 'Send', 'Clipboard']) await t.change(name, () => key(t.page, name).click(), { quick: 120 })
+    // (so quickly that the screen asked for just before can still be on its way)
+    let before
+    for (const [name, screen] of [['Clipboard', 'clipboard'], ['Shelf', 'shelf'], ['Send', 'idle'], ['Clipboard', 'clipboard']]) {
+      await t.change(name, () => key(t.page, name).click(), { quick: 120, via: before })
+      before = screen
+    }
     await t.change('at rest', () => {})
   }],
   ['transfer-tabs', 'sending&long=1&devices=2', (t) => tabs(t, 'Clipboard', 'Send', 'Shelf', 'Send')],
@@ -213,8 +217,34 @@ const CASES = [
     await key(t.page, 'Shelf').click()
     await tipComes(t, 'tip-shelf')
     await t.still()
-    await t.change('“Not shared” takes its place', () => t.mock('copyPrivate').then(() => tipComes(t, 'private-1')), { expects: note('private-1'), gone: note('tip-shelf') })
+    await t.change('“Not shared” takes its place', () => t.mock('copyPrivate').then(() => noteComes(t, 'clipboard')), { expects: note('clipboard'), gone: note('tip-shelf') })
   }, { tips: true }],
+  // What failed or needs a decision (§7.2): it comes in its place, says more in it, and goes; the next comes when
+  // the one before has gone
+  ['note', 'online&devices=2&clip=private', async (t) => {
+    await key(t.page, 'Clipboard').click()
+    await t.still()
+    await t.change('it comes', () => key(t.page, 'Send clipboard').click().then(() => noteComes(t, 'clipboard')), { expects: note('clipboard') })
+    await t.mock('copyAgain')
+    await t.change('a key is refused: why is said in its line', () => key(t.page, 'Send anyway').click(), { expects: note('clipboard') })
+    await t.change('its × closes it', () => key(t.page, 'Dismiss').click(), { gone: note('clipboard') })
+  }],
+  ['note-next', 'online&devices=2', async (t) => {
+    await t.change('three at once: the first comes', () => t.mock('note', 'stopped').then(() => t.mock('note', 'shelf_full')).then(() => t.mock('note', 'arrived-one')).then(() => noteComes(t, 'stopped')), { expects: note('stopped') })
+    await t.change('the next, when it’s closed', () => key(t.page, 'Dismiss').click().then(() => noteComes(t, 'shelf')), { expects: note('shelf'), gone: note('stopped') })
+    await t.change('a newer one about the same takes its place', () => t.mock('note', 'shelf_full'), { expects: note('shelf') })
+  }],
+  // It stays while the screens change under it; where another screen has its keys there, it goes and comes again beside them
+  ['note-tabs', 'online&devices=2&clip=history&shelf=1', async (t) => {
+    await t.mock('copyPrivate')
+    await noteComes(t, 'clipboard')
+    await tabs(t, 'Clipboard', 'Shelf', 'Send', 'Settings', 'Done')
+  }],
+  ['note-over-send', 'sending&long=1&devices=2', async (t) => {
+    await t.change('it comes over a send', () => t.mock('copyPrivate').then(() => noteComes(t, 'clipboard')), { stays: true, expects: note('clipboard') })
+    await t.change('Cancel asks first', () => key(t.page, 'Cancel').click(), { stays: true, mayMove: ['keys'], expects: note('clipboard') })
+    await t.change('Keep sending', () => key(t.page, 'Keep sending').click(), { stays: true, mayMove: ['keys'], expects: note('clipboard') })
+  }],
   // …the questions above the stage: the next one when the first is answered
   ['asks-in-turn', 'online&devices=3', async (t) => {
     await t.change('the first question', () => t.mock('asks'))
@@ -226,7 +256,7 @@ const CASES = [
   ['messages', 'online&devices=2&clip=history', async (t) => {
     await key(t.page, 'Clipboard').click()
     await t.still()
-    const first = { kind: 'message', name: 'On the clipboard again, ready to paste.' }
+    const first = { kind: 'message', name: 'Copied' }
     await t.change('a message', () => key(t.page, 'Copy').click(), { expects: first })
     await t.change('the next one takes its place', () => key(t.page, 'Send clipboard').click(), { gone: first })
   }],
@@ -380,11 +410,8 @@ const CASES = [
   ['welcome-sheet', 'first-run', (t) => openClose(t, sheet, () => key(t.page, 'Change').click()), { ready: 'text=Get started' }],
 ]
 
-/** §7: the pop-up's cases go here, with it: it comes, opens, closes (`mayMove: ['popup']`) and goes;
-    a message is replaced by the next; one comes while the window is open. */
-const POPUP_CASES = []
-
-const ALL = [...CASES, ...POPUP_CASES]
+// (Ithmo's pop-up over the desktop is a page of its own, and so is its film: popup.mjs)
+const ALL = CASES
 
 /* ---- The recorder ------------------------------------------------------------ */
 

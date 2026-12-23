@@ -17,13 +17,15 @@ use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
 use super::next::NextUp;
-use super::xfer::{Transfer, describe, find, find_mut, plural, size};
+use super::put_away::PutAway;
+use super::xfer::{Transfer, find, find_mut, plural, size};
 use super::{Internal, Node};
-use crate::events::{Direction, EarlierView, NoticeKind, ResultView, Tone, TransferPhase};
+use crate::events::{Block, Direction, EarlierView, ResultView, Tone, TransferPhase};
 use crate::ids::{HistoryId, NextId};
 use crate::model::{DeviceId, Incoming};
 use crate::net::link::Link;
-use crate::proto::{Msg, Offer, TransferId};
+use crate::news::{Arrived, News};
+use crate::proto::{ItemKind, Msg, Offer, TransferId};
 use crate::transfer::estimate::Amount;
 use crate::transfer::journal::{Joined, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
@@ -277,25 +279,29 @@ impl Node {
             self.dirty = true;
         }
         for tid in over {
-            self.notice_received(tid);
             self.ask_where(tid);
+            self.say_arrived(tid);
         }
     }
 
-    /// Something arrived, all parts of it: said outside the window as well.
-    pub(super) fn notice_received(&self, tid: TransferId) {
-        let Some(t) = find(&self.transfers, tid).filter(|t| t.dir == Direction::In) else { return };
-        let all = t.with_earlier();
-        let what = match (&t.earlier, &t.offer) {
-            (None, Some(offer)) => describe(offer),
-            _ => plural(all.items, "item", "items"),
-        };
-        self.notice(NoticeKind::Received, format!("Received {what} from {}", t.peer_name), size(all.bytes));
+    /// It has arrived, all parts of it: said outside the window as well.
+    pub(super) fn say_arrived(&self, tid: TransferId) {
+        let done = |t: &&Transfer| t.dir == Direction::In && t.phase == TransferPhase::Done && !t.goes_on();
+        let Some(t) = find(&self.transfers, tid).filter(done) else { return };
+        let parts = t.parts();
+        let items = parts.iter().filter_map(|t| t.offer.as_ref()).flat_map(|o| &o.items);
+        let what = Arrived::of(items.map(|i| (&*i.name, i.kind == ItemKind::Folder)));
+        // The folder people know, not the one made for this delivery in it
+        let dir = &self.store.settings().receive_dir;
+        let place = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();
+        let asks = t.put_away.as_ref().is_some_and(PutAway::asks_about_many);
+        self.news(News::Arrived { transfer: tid, from: t.peer_name.clone(), what, place, asks });
     }
 
     /// A send that ended before its time takes along what waited to go with it:
     /// Cancel was for all of it, and Send again sends all of it.
     pub(super) fn gather_ended(&mut self) {
+        self.say_stopped();
         let ended: Vec<TransferId> = self
             .transfers
             .iter()
@@ -311,6 +317,27 @@ impl Node {
                 t.paths.extend(paths);
             }
         }
+    }
+
+    /// One that ended before its time, and not by this person's hand, is said once,
+    /// outside the window as well.
+    fn say_stopped(&mut self) {
+        let mut said = Vec::new();
+        for t in self.transfers.iter_mut().filter(|t| !t.active() && !t.told) {
+            t.told = true;
+            let name = &t.peer_name;
+            let why = match t.phase {
+                TransferPhase::Declined => Some(format!("{name} declined, so nothing was sent")),
+                TransferPhase::Blocked if t.block == Some(Block::NotAccepted) => {
+                    Some(format!("{name} doesn’t accept files from this computer"))
+                }
+                TransferPhase::Failed => t.failure.clone(),
+                TransferPhase::Cancelled if t.cancelled_by.is_some() => t.failure.clone(),
+                _ => None,
+            };
+            said.extend(why.map(|why| News::Stopped { transfer: t.tid, why }));
+        }
+        said.into_iter().for_each(|news| self.news(news));
     }
 
     /// Nothing waits for `peer` any more; what did.

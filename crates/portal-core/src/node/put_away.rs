@@ -131,6 +131,11 @@ impl PutAway {
         })
     }
 
+    /// More than fifty at once: loose, or together? Nobody has said yet.
+    pub fn asks_about_many(&self) -> bool {
+        self.asks == Some(Asks::Many) && !self.answered
+    }
+
     pub fn is_moving(&self) -> bool {
         self.moving.is_some()
     }

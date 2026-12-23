@@ -19,13 +19,14 @@ use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use super::before::{Before, There};
+use super::before::{Before, FromApp, There};
 use super::{Internal, Node};
-use crate::clip::{self, Assembly, ClipSent, Contents, Read, TooBig};
-use crate::events::{ClipPeerView, ClipView, NoticeKind, Tone};
+use crate::clip::{self, Assembly, ClipSent, Contents, PrivateCopy, Read, TooBig};
+use crate::events::{ClipPeerView, ClipView, Tone};
 use crate::ids::ClipId;
 use crate::model::DeviceId;
 use crate::net::link::{Link, LinkId};
+use crate::news::News;
 use crate::proto::Msg;
 use crate::util::now_ms;
 
@@ -39,6 +40,8 @@ const BUSY_TRIES: u32 = 8;
 const KEEP_BYTES: usize = 64 * 1024 * 1024;
 /// What arrived lately, remembered (as fingerprints) so it's never sent back.
 const ARRIVED_KEPT: usize = 32;
+/// Why a key about a private copy did nothing.
+const COPIED_SINCE: &str = "Something else has been copied since.";
 /// A write of Ithmo's own takes no longer than this.
 const OWN: Duration = Duration::from_secs(3);
 
@@ -63,11 +66,8 @@ pub(super) struct ClipState {
     next_id: u64,
     /// The change the watcher found the clipboard busy for, and how often.
     busy: (u64, u32),
-    /// The latest copy that wasn't synced, said once in the window (§3.1).
-    pub(super) notice: Option<crate::events::ClipNotice>,
-    notices: u64,
-    /// When a private copy gets its "Not shared" note (Mission 10 §3.2)
-    note_gate: clip::PrivateNoteGate,
+    /// When "Not shared" is said about a private copy (Mission 11 §7.1).
+    not_shared: clip::NotSharedGate,
     /// Paused here (local only: consent stays as it is).
     pub(super) pause: Option<Pause>,
     /// Fingerprints of what arrived lately and who sent it: never sent back
@@ -126,13 +126,27 @@ fn keep_recent(history: &mut VecDeque<Entry>, now: u64) -> bool {
     history.len() != before
 }
 
+/// What a key gets back: how it went, or a sentence that says why not.
+pub(super) type Answer<T> = tokio::sync::oneshot::Sender<Result<T, String>>;
+
 /// Who asked for a read.
 pub(super) enum Reader {
     /// Send clipboard, to these devices (None: the remembered choice). The
     /// reply is a sentence either way.
-    Button(Option<Vec<DeviceId>>, tokio::sync::oneshot::Sender<Result<ClipSent, String>>),
+    Button(Option<Vec<DeviceId>>, Answer<ClipSent>),
     /// Automatic sync saw a change (its count).
     Watch(u64),
+}
+
+/// What a read found.
+pub(super) struct Found {
+    read: Read,
+    /// It repeats the copy decided on before.
+    repeat: bool,
+    /// The clipboard's change count then.
+    count: u64,
+    /// Of a private copy: whose it is.
+    from: FromApp,
 }
 
 /// Paired devices a send goes to, and the chosen ones that aren't connected.
@@ -240,12 +254,20 @@ impl Node {
         let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
         let repeats = self.clip.repeats.clone();
         tokio::task::spawn_blocking(move || {
+            let count = io.change_count();
             let read = io.read();
             let app = if matches!(read, Read::Contents { .. }) { io.source_app() } else { None };
             // What it was before the gate: which copies carry no private mark.
             let found =
                 matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. }).then(|| read_kind(&read));
             let read = clip::gate(read, app.as_deref());
+            // Whose it is, for a note about it: asked now, while that app is still in front
+            let from = match &read {
+                Read::Private { source, .. } => {
+                    FromApp { front: io.source_app(), called: io.app_called(source.as_deref()) }
+                }
+                _ => FromApp::default(),
+            };
             // The same copy reported again (some apps change the clipboard in
             // steps): decided once, and logged once (Mission 10 §1.6).
             let repeat = match &who {
@@ -266,11 +288,12 @@ impl Node {
                     io.type_names().join(", ")
                 );
             }
-            let _ = tx.blocking_send(Internal::ClipRead(who, read, repeat));
+            let _ = tx.blocking_send(Internal::ClipRead(who, Found { read, repeat, count, from }));
         });
     }
 
-    pub(super) fn on_clip_read(&mut self, who: Reader, read: Read, repeat: bool) {
+    pub(super) fn on_clip_read(&mut self, who: Reader, found: Found) {
+        let Found { read, repeat, count: read_at, from } = found;
         let (auto, wanted) = match &who {
             Reader::Watch(_) => (true, None),
             Reader::Button(to, _) => (false, to.clone()),
@@ -300,11 +323,8 @@ impl Node {
                         Some(format!("busy for {tries} tries")),
                         Some(Tone::Warn),
                     );
-                    self.notice(
-                        NoticeKind::Clipboard,
-                        "Not synced".into(),
-                        "Couldn’t read that copy. Try Send clipboard.".into(),
-                    );
+                    let why = "Another app kept the clipboard busy".into();
+                    self.news(News::NotSynced { why, file: false });
                 }
                 return;
             }
@@ -323,22 +343,25 @@ impl Node {
                 return;
             }
             // Not a copy that anybody made (§7.3): nothing is sent, in Recent or said
-            if self.clip.before.went_back(&read, alone, Instant::now()) {
+            if self.clip.before.went_back(&read, from.clone(), alone, Instant::now()) {
                 return self.tech("clipboard", "back to what was there before a private copy: not a new copy");
             }
         }
-        let answer = |who: Reader, r: Result<String, String>| {
+        let answer = |who: Reader, r: Result<ClipSent, String>| {
             if let Reader::Button(_, reply) = who {
-                let _ = reply.send(r.map(|said| ClipSent { said, files: Vec::new() }));
+                let _ = reply.send(r);
             }
         };
         let contents = match read {
             Read::Private { marker, source } => {
                 // (automatic sync says so once it has stayed: `private_stayed`)
-                if !auto {
-                    self.say_private(&marker, source.as_deref(), None);
+                if auto {
+                    return;
                 }
-                return answer(who, Err(clip::PRIVATE_SAID.into()));
+                let app = from.name(source.as_deref());
+                self.say_private(&marker, source.as_deref(), app.as_deref(), None);
+                let private = Some(PrivateCopy { app, count: read_at });
+                return answer(who, Ok(ClipSent { said: clip::PRIVATE_SAID.into(), private, ..Default::default() }));
             }
             // Offered as a transfer; automatic sync leaves files alone
             Read::Files(files) => {
@@ -349,7 +372,8 @@ impl Node {
                         1 => "1 file on the clipboard".into(),
                         n => format!("{n} files on the clipboard"),
                     };
-                    let _ = reply.send(if files.is_empty() { Err(said) } else { Ok(ClipSent { said, files }) });
+                    let sent = ClipSent { said: said.clone(), files, ..Default::default() };
+                    let _ = reply.send(if sent.files.is_empty() { Err(said) } else { Ok(sent) });
                 }
                 return;
             }
@@ -406,13 +430,8 @@ impl Node {
                 Some(clip::summary(&contents)),
                 Some(Tone::Dim),
             );
-            if let Reader::Watch(c) = who {
-                self.not_synced(
-                    crate::events::ClipNoticeKind::TooBig,
-                    c,
-                    "Not synced",
-                    "Too big for the clipboard. Send it as a file.",
-                );
+            if matches!(who, Reader::Watch(_)) {
+                self.news(News::NotSynced { why: "Too big for the clipboard".into(), file: true });
             }
             return;
         }
@@ -421,33 +440,100 @@ impl Node {
 
     /// Details: a private copy that wasn't sent (its app and mark, never what
     /// it holds).
-    fn say_private(&mut self, marker: &str, source: Option<&str>, tone: Option<Tone>) {
+    fn say_private(&mut self, marker: &str, source: Option<&str>, app: Option<&str>, tone: Option<Tone>) {
         let detail = source.map_or_else(|| marker.to_owned(), |s| format!("{marker}, from {s}"));
-        self.say("clipboard", clip::private_words(source), Some(detail), tone);
+        self.say("clipboard", clip::private_words(app), Some(detail), tone);
     }
 
     /// A private copy that's still there was made by a person (§7.3). When
     /// copies go somewhere they're told that this one doesn't: a line in
-    /// Details (Mission 07 §4.1) and a small note, never a system
-    /// notification, and never nagging (Mission 10 §3.2, `PrivateNoteGate`).
+    /// Details (Mission 07 §4.1), and "Not shared" with the app's name and
+    /// "Send anyway" (Mission 11 §7.1; how often: `NotSharedGate`).
     fn private_stayed(&mut self) {
         let Some(copy) = self.clip.before.stayed(Instant::now()) else { return };
         if !self.clip_syncing() {
             return;
         }
         let source = copy.source.as_deref();
-        self.say_private(&copy.marker, source, Some(Tone::Dim));
-        if self.clip.note_gate.allow(source, Instant::now()) {
-            self.clip.notices += 1;
-            self.clip.notice = Some(crate::events::ClipNotice {
-                id: self.clip.notices,
-                kind: crate::events::ClipNoticeKind::Private,
-                count: self.clip.last_seen,
-                at_ms: now_ms(),
-                app: clip::app_label(source),
-            });
-            self.dirty = true;
+        let (app, key) = (copy.from.name(source), copy.from.key(source));
+        self.say_private(&copy.marker, source, app.as_deref(), Some(Tone::Dim));
+        let s = self.store.settings();
+        if !s.say_not_shared || !self.clip.not_shared.allow(key, &s.managers_told, Instant::now()) {
+            return;
         }
+        if let Some(manager) = key.and_then(clip::password_manager)
+            && let Err(e) = self.store.update_settings(|s| s.managers_told.push(manager))
+        {
+            self.tech("clipboard", format!("couldn't note that this was said once: {e}"));
+        }
+        let count = self.clip.last_seen;
+        self.news(News::NotShared { app, count });
+    }
+
+    /// This person's own computers that are there: a private copy goes to no others.
+    fn own_targets(&self) -> Result<Targets, String> {
+        let own: Vec<DeviceId> =
+            self.store.peers().iter().filter(|p| p.trusted && p.yours == Some(true)).map(|p| p.id.clone()).collect();
+        if own.is_empty() {
+            return Err("A private copy only goes to your own computers. Settings → Devices says which are yours.".into());
+        }
+        self.clip_targets(Some(own))
+    }
+
+    /// Send anyway (Mission 11 §7.2): the private copy with this change count, if
+    /// it's still the one that's there, to this person's own computers, marked
+    /// private there too. It's read now, at the press; Ithmo never keeps one.
+    pub(super) fn cmd_send_private(&mut self, count: u64, reply: Answer<ClipSent>) {
+        if let Err(e) = self.own_targets() {
+            let _ = reply.send(Err(e));
+            return;
+        }
+        let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
+        tokio::task::spawn_blocking(move || {
+            let refused = match io.read_marked().filter(|(_, at)| *at == count) {
+                Some((Read::Contents { contents, .. }, _)) if !contents.is_empty() => {
+                    let _ = tx.blocking_send(Internal::SendPrivate(contents, reply));
+                    return;
+                }
+                Some((Read::Files(_), _)) => "Files go another way: drop them on the window.",
+                Some(_) => "There’s nothing left on the clipboard to send.",
+                None => COPIED_SINCE,
+            };
+            let _ = reply.send(Err(refused.into()));
+        });
+    }
+
+    pub(super) fn send_private(&mut self, contents: &Contents) -> Result<ClipSent, String> {
+        let targets = self.own_targets()?;
+        self.send_contents(contents, &targets, false, true, "Private copy")
+    }
+
+    /// Put on Shelf, for what's on the clipboard now: with `count` only if it's
+    /// still that copy. One that was marked private is kept locked.
+    pub(super) fn cmd_clip_to_shelf(&mut self, count: Option<u64>, reply: Answer<()>) {
+        let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
+        tokio::task::spawn_blocking(move || {
+            let app = io.source_app();
+            let private = matches!(clip::gate(io.read(), app.as_deref()), Read::Private { .. });
+            let refused = match io.read_marked().filter(|(_, at)| count.is_none_or(|c| c == *at)) {
+                Some((Read::Contents { contents: Contents { text: Some(text), .. }, .. }, _)) if !text.is_empty() => {
+                    let _ = tx.blocking_send(Internal::ShelfAdd { name: String::new(), text, private, reply });
+                    return;
+                }
+                Some(_) => "Only text goes on the Shelf.",
+                None => COPIED_SINCE,
+            };
+            let _ = reply.send(Err(refused.into()));
+        });
+    }
+
+    /// Would Put on Shelf help? There's text on the clipboard, and a computer to share it with.
+    pub(super) fn cmd_can_go_on_shelf(&self, reply: tokio::sync::oneshot::Sender<bool>) {
+        let (io, paired) = (self.cfg.clipboard.clone(), self.store.peers().iter().any(|p| p.trusted));
+        tokio::task::spawn_blocking(move || {
+            let text = |r: Read| matches!(r, Read::Contents { contents, .. } if contents.text.as_deref().is_some_and(|t| !t.is_empty()));
+            let _ = reply.send(paired && text(io.read()));
+        });
     }
 
     /// Ithmo's own copy, found before it was marked as that? (The same words
@@ -477,7 +563,8 @@ impl Node {
         }
         let targets = self.clip_targets(to)?;
         let contents = Contents { text: Some(text), ..Default::default() };
-        self.send_contents(&contents, &targets, false, private, if private { "Private text" } else { "Text" })
+        let what = if private { "Private text" } else { "Text" };
+        self.send_contents(&contents, &targets, false, private, what).map(|sent| sent.said)
     }
 
     /// Sends contents to the targets (as a file when over the clipboard
@@ -489,10 +576,10 @@ impl Node {
         auto: bool,
         private: bool,
         what: &str,
-    ) -> Result<String, String> {
+    ) -> Result<ClipSent, String> {
         if private && clip::check(contents).is_err() {
-            // A file would arrive unmarked: never for private text
-            return Err("That’s too long to send as private text. Send it as a file instead.".into());
+            // A file would arrive unmarked: never for something private
+            return Err("That’s too long to send marked as private.".into());
         }
         if let Err(big) = clip::check(contents) {
             return self.send_clip_as_file(targets, contents, big);
@@ -532,11 +619,12 @@ impl Node {
             many => format!(" {} aren’t connected, so it didn’t go there.", names(many)),
         };
         let kept = if private { " It’s marked private there, so clipboard history leaves it." } else { "" };
-        Ok(format!("Sent to {} ({summary}). {paste}{kept}{away}", names(&to_names)))
+        let said = format!("Sent to {} ({summary}). {paste}{kept}{away}", names(&to_names));
+        Ok(ClipSent { said, to: to_names, ..Default::default() })
     }
 
     /// Over the clipboard limits: the same contents as a file transfer.
-    fn send_clip_as_file(&mut self, targets: &Targets, c: &Contents, big: TooBig) -> Result<String, String> {
+    fn send_clip_as_file(&mut self, targets: &Targets, c: &Contents, big: TooBig) -> Result<ClipSent, String> {
         let (file, bytes, what, size) = match big {
             TooBig::Image(n) => ("Clipboard image.png", c.png.clone().unwrap_or_default(), "image", n),
             TooBig::Text(n) => ("Clipboard text.txt", c.text.clone().unwrap_or_default().into_bytes(), "text", n),
@@ -562,11 +650,12 @@ impl Node {
             Some(clip::size(size)),
             None,
         );
-        Ok(format!(
+        let said = format!(
             "The {what} is {}, too big for a clipboard, so it’s being sent to {} as a file instead ({file}).",
             clip::size(size),
             names(&started)
-        ))
+        );
+        Ok(ClipSent { said, to: started, as_file: true, ..Default::default() })
     }
 
     /// A clipboard part from a trusted link.
@@ -897,16 +986,6 @@ impl Node {
     }
 
     /// Watching while sync runs with someone who's connected.
-    /// A copy that wasn't synced: said once, in the window (and as a
-    /// notification when it isn't in front), with what to do about it.
-    fn not_synced(&mut self, kind: crate::events::ClipNoticeKind, count: u64, title: &str, body: &str) {
-        self.clip.notices += 1;
-        let id = self.clip.notices;
-        self.clip.notice = Some(crate::events::ClipNotice { id, kind, count, at_ms: now_ms(), app: None });
-        self.notice(NoticeKind::Clipboard, title.into(), body.into());
-        self.dirty = true;
-    }
-
     /// From now on: what's on the clipboard at this moment isn't sent. It's
     /// looked at once all the same: a dictation may go back to it.
     fn clip_from_now_on(&mut self) {

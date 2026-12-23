@@ -139,7 +139,8 @@ export function Pane({ children, onClose, align = 'start', closeKey = true }: Pa
       ) : (
         showClose && <Key className={s.close} size="sm" icon={<XIcon />} aria-label="Close" title="Close (Esc)" onClick={onClose} />
       )}
-      <div ref={bodyRef} className={s.paneBody}>
+      {/* (a panel's list can be scrolled out from under a note: window/useFreeSpot.ts) */}
+      <div ref={bodyRef} className={s.paneBody} data-note-room={onClose && align === 'start' ? '' : undefined}>
         {body}
       </div>
       {docked.length > 0 && (

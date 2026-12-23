@@ -86,6 +86,13 @@ pub struct Settings {
     pub receive_note: Option<String>,
     /// "Bring Ithmo forward when something arrives" (Mission 08 §2.4, on by default).
     pub bring_forward: bool,
+    /// Ithmo's own pop-ups, for what happens while its window isn't in front
+    /// (Mission 11 §7.1; off, only the two questions still show)…
+    pub show_popups: bool,
+    /// …and the one that says when a copy marked private stayed here.
+    pub say_not_shared: bool,
+    /// The password managers it has said that about: once each, ever.
+    pub managers_told: Vec<String>,
     /// The window-edge light while files move (Mission 08 §2.5, on by default).
     pub edge_light: bool,
     /// "Show it as": Ithmo's choice (the default), Laptop or Desktop (Mission 09 §2.3)
@@ -122,6 +129,9 @@ impl Default for Settings {
             keep_dates: true,
             receive_note: None,
             bring_forward: true,
+            show_popups: true,
+            say_not_shared: true,
+            managers_told: Vec::new(),
             edge_light: true,
             device_kind: KindChoice::Auto,
             first_run: FirstRun::Welcome,

@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::shell::MAIN;
 
@@ -122,7 +122,29 @@ pub fn visible(app: &AppHandle) -> bool {
 }
 
 pub fn focused(app: &AppHandle) -> bool {
-    main_window(app).and_then(|w| w.is_focused().ok()).unwrap_or(false)
+    main_window(app).is_some_and(|w| is_front(&w))
+}
+
+/// Somebody is working in Ithmo's window right now: what there is to say stands
+/// in it, and nowhere else (`popup`).
+pub fn in_front(app: &AppHandle) -> bool {
+    visible(app) && focused(app)
+}
+
+/// Windows is asked itself: the framework thinks its window has lost the focus
+/// as soon as the keyboard is in the page, which is where it always is.
+fn is_front(w: &WebviewWindow) -> bool {
+    #[cfg(windows)]
+    return w.hwnd().is_ok_and(|h| portal_sys::desktop::in_front(h.0 as isize));
+    #[cfg(not(windows))]
+    w.is_focused().unwrap_or(false)
+}
+
+/// The window's page goes to this place ("send", "clipboard", "shelf", "devices").
+pub fn open_at(app: &AppHandle, place: &'static str) {
+    if let Err(e) = app.emit_to(MAIN, "portal:open", place) {
+        tracing::warn!("the window didn't hear where to go: {e}");
+    }
 }
 
 // ---- What the log says about it ----------------------------------------------
@@ -142,7 +164,7 @@ impl Look {
             shown: w.is_visible().unwrap_or(true),
             minimised: w.is_minimized().unwrap_or(false),
             large: w.is_maximized().unwrap_or(false) || w.is_fullscreen().unwrap_or(false),
-            front: w.is_focused().unwrap_or(false),
+            front: is_front(w),
         }
     }
 
@@ -231,6 +253,11 @@ pub fn event(app: &AppHandle, lost_the_keyboard: bool) {
 /// Could the main window be seen when the core was last told?
 static SHOWING: AtomicBool = AtomicBool::new(true);
 
+/// Can somebody see it right now, as far as is known? From any thread.
+pub fn can_be_seen() -> bool {
+    SHOWING.load(Ordering::SeqCst)
+}
+
 fn tell_the_core(app: &AppHandle, on: bool) {
     if SHOWING.swap(on, Ordering::SeqCst) == on {
         return;
@@ -298,8 +325,8 @@ mod tests {
             "raise_without_focus",
             "order_front_without_focus",
         ];
-        // Windows of their own: the small accept window, the pop-up, a system notification
-        let others = ["shell.rs", "overlay.rs", "notify.rs"];
+        // A window of its own: the small accept window. (The pop-up has a folder of its own.)
+        let others = ["shell.rs"];
         let mut found = Vec::new();
         for entry in std::fs::read_dir(src).unwrap() {
             let path = entry.unwrap().path();

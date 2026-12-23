@@ -9,7 +9,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::clip::{Contents, Read, fingerprint};
+use crate::clip::{Contents, Read, app_label, fingerprint};
 
 /// After a private copy, going back to what was there before it within this
 /// long is no new copy (the owner's PC: 0.49 to 1.01 s, 35 times).
@@ -53,6 +53,27 @@ pub(super) struct Fresh {
     alone: bool,
     pub marker: String,
     pub source: Option<String>,
+    pub from: FromApp,
+}
+
+/// The app in front when a private copy was found, for one whose mark doesn't
+/// say (most don't): its id, and what people call the one that made the copy.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct FromApp {
+    pub front: Option<String>,
+    pub called: Option<String>,
+}
+
+impl FromApp {
+    /// "Tor Browser". `source`: what its mark says.
+    pub(super) fn name(&self, source: Option<&str>) -> Option<String> {
+        self.called.clone().or_else(|| app_label(source.or(self.front.as_deref())))
+    }
+
+    /// What tells it from other apps.
+    pub(super) fn key<'a>(&'a self, source: Option<&'a str>) -> Option<&'a str> {
+        source.or(self.front.as_deref()).or(self.called.as_deref())
+    }
 }
 
 #[derive(Debug, Default)]
@@ -77,7 +98,7 @@ impl Before {
 
     /// A change, and what's there now; `alone`: the only one since the last
     /// look. True: it only went back to what was there before a private copy.
-    pub(super) fn went_back(&mut self, read: &Read, alone: bool, now: Instant) -> bool {
+    pub(super) fn went_back(&mut self, read: &Read, from: FromApp, alone: bool, now: Instant) -> bool {
         let there = There::found(read);
         let fresh = self.fresh.take();
         let was = std::mem::replace(&mut self.there, there);
@@ -95,7 +116,7 @@ impl Before {
                 };
                 self.before = Some((before, now));
                 let (marker, source) = (marker.clone(), source.clone());
-                self.fresh = Some(Fresh { at: now, over_private, alone, marker, source });
+                self.fresh = Some(Fresh { at: now, over_private, alone, marker, source, from });
                 false
             }
             Read::Contents { .. } => {
@@ -141,7 +162,7 @@ mod tests {
     /// Plays what's found, each this long after the start and each the only
     /// change since the last look; which of them only went back?
     fn play(b: &mut Before, t0: Instant, found: &[(u32, Read)]) -> Vec<bool> {
-        found.iter().map(|(at, read)| b.went_back(read, true, t0 + *at * MS)).collect()
+        found.iter().map(|(at, read)| b.went_back(read, FromApp::default(), true, t0 + *at * MS)).collect()
     }
 
     #[test]
@@ -176,7 +197,7 @@ mod tests {
         assert_eq!(stayed.source.as_deref(), Some("keepassxc.exe"));
         assert_eq!(b.stayed(t0 + 7_000 * MS), None, "once");
         // (a slow program puts it back only now)
-        assert!(b.went_back(&copy("one"), true, t0 + 7_900 * MS));
+        assert!(b.went_back(&copy("one"), FromApp::default(), true, t0 + 7_900 * MS));
     }
 
     #[test]
@@ -192,7 +213,7 @@ mod tests {
         assert_eq!(play(&mut b, t0, &[(40_000, private(None)), (41_000, private(None))]), [false, true]);
         assert_eq!(b.stayed(t0 + 50_000 * MS), None);
         // both between two looks: all that's found is the password, from nobody knows where
-        assert!(!b.went_back(&private(None), false, t0 + 50_000 * MS));
+        assert!(!b.went_back(&private(None), FromApp::default(), false, t0 + 50_000 * MS));
         assert_eq!(b.stayed(t0 + 51_500 * MS), None);
         // another password, a while later, is noted
         play(&mut b, t0, &[(60_000, private(Some("bitwarden.exe")))]);
@@ -216,7 +237,7 @@ mod tests {
         let arrived = Contents { text: Some("from the Mac".into()), ..Default::default() };
         b.wrote(There::of(&arrived, false));
         assert_eq!(b.stayed(t0 + 9_000 * MS), None, "the private copy isn't there any more");
-        assert!(b.went_back(&copy("one"), true, t0 + 5_600 * MS), "the program puts back what it had found");
+        assert!(b.went_back(&copy("one"), FromApp::default(), true, t0 + 5_600 * MS), "the program puts back what it had found");
         // From then on it's what arrived that is put back
         b.wrote(There::of(&arrived, false));
         let found = [(20_000, private(None)), (20_600, copy("from the Mac"))];

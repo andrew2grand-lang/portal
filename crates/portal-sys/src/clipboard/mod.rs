@@ -24,11 +24,11 @@ mod imp {
     pub fn change_count() -> u64 {
         0
     }
-    pub fn read() -> super::Read {
+    pub fn read(_: bool) -> super::Read {
         super::Read::Empty
     }
-    pub fn read_marked_text() -> Option<String> {
-        None
+    pub fn is_marked() -> bool {
+        false
     }
     pub fn write(_: &super::Contents, _: bool) -> std::io::Result<u64> {
         Err(std::io::Error::other("no clipboard support on this system"))
@@ -37,6 +37,9 @@ mod imp {
         super::Formats::default()
     }
     pub fn source_app() -> Option<String> {
+        None
+    }
+    pub fn app_called(_: Option<&str>) -> Option<String> {
         None
     }
     pub fn write_files(_: &[std::path::PathBuf], _: Option<&super::Picture>) -> std::io::Result<u64> {
@@ -130,7 +133,7 @@ pub fn read() -> Read {
     let mut last = Read::Empty;
     for _ in 0..3 {
         let before = imp::change_count();
-        last = imp::read();
+        last = imp::read(false);
         if imp::change_count() == before {
             return last;
         }
@@ -154,14 +157,21 @@ pub fn formats() -> Formats {
     imp::formats()
 }
 
-/// The text on the clipboard *even if an app marked it private*, and the
-/// change count it was read at. Only for "Put on Shelf" on a private copy,
-/// when the person clicks it (Mission 05 §3.1, amending decision 146):
-/// nothing else ever reads marked content.
-pub fn read_marked_text() -> Option<(String, u64)> {
+/// What's on the clipboard *even if an app marked it private*, and the change
+/// count it was read at (None: it changed meanwhile). Only when the person
+/// presses a key for a private copy: Put on Shelf (Mission 05 §3.1, amending
+/// decision 146) and Send anyway (Mission 11 §7.2). Nothing else ever reads
+/// marked content.
+pub fn read_marked() -> Option<(Read, u64)> {
     let before = imp::change_count();
-    let text = imp::read_marked_text()?;
-    (imp::change_count() == before).then_some((text, before))
+    let read = imp::read(true);
+    (imp::change_count() == before).then_some((read, before))
+}
+
+/// Did the app that put it there mark it private? Only the marks are looked at:
+/// what's on it can be a large picture, and stays unread.
+pub fn is_marked() -> bool {
+    imp::is_marked()
 }
 
 /// The app a copy most likely came from: macOS, the frontmost app (copies are
@@ -171,6 +181,14 @@ pub fn read_marked_text() -> Option<(String, u64)> {
 /// private mark at all.
 pub fn source_app() -> Option<String> {
     imp::source_app()
+}
+
+/// What people call the app a copy came from ("Tor Browser", where Windows
+/// only has a firefox.exe): the one with this id if it's running (macOS),
+/// else the one that owns the clipboard or is in front. For a note about a
+/// copy that was just made.
+pub fn app_called(id: Option<&str>) -> Option<String> {
+    imp::app_called(id).map(|n| n.trim().to_owned()).filter(|n| !n.is_empty())
 }
 
 /// Puts files on the clipboard as files (Copy on a delivery, Mission 08

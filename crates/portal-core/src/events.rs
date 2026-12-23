@@ -15,8 +15,11 @@ pub enum Event {
     Log(LogLine),
     /// Transfer progress, at most ~10 per second.
     Progress(ProgressView),
-    /// Something the app may show as a native notification.
-    Notice(Notice),
+    /// Something worth saying to somebody who isn't looking at Ithmo (Mission 11
+    /// §7.1). For the app itself, which decides where: never sent to a window as
+    /// it is.
+    #[serde(skip)]
+    News(Box<crate::news::News>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -291,31 +294,6 @@ pub struct ProgressView {
     pub file: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NoticeKind {
-    Offer,
-    Received,
-    Failed,
-    Paused,
-    /// Clipboard contents arrived (sent on purpose, not by automatic sync).
-    Clipboard,
-    /// Automatic clipboard sync was turned on or off from the other computer.
-    ClipboardSync,
-    /// A device asks to pair (Show code / Ignore in the window).
-    Pairing,
-    /// Paired with a device.
-    Paired,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Notice {
-    pub kind: NoticeKind,
-    pub title: String,
-    pub body: String,
-}
-
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -336,8 +314,6 @@ pub struct Snapshot {
     pub next: Vec<NextView>,
     /// The Shelf, newest first (Mission 05 §3.2).
     pub shelf: Vec<ShelfView>,
-    /// The latest copy that wasn't synced, and why (Mission 05 §3.1).
-    pub clip_notice: Option<ClipNotice>,
     /// The newest few delivered transfers (Mission 07 §4.4.2: Send's Recent);
     /// the whole list comes from `Core::history`.
     pub history: Vec<HistoryView>,
@@ -372,37 +348,6 @@ pub struct HistoryView {
 pub struct HistoryItemView {
     pub name: String,
     pub folder: bool,
-}
-
-/// Why a copy wasn't synced (Mission 05 §3.1), said once in the window.
-/// Only what has a fix: a copy another app marked private is never synced
-/// and says nothing (Mission 07 §4.1; Help explains, Details has a line).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ClipNoticeKind {
-    /// "Too big for the clipboard." [Send as file]
-    TooBig,
-    /// "Couldn't read that copy. Try Send clipboard."
-    Unreadable,
-    /// "Not shared": a private app's copy was kept here (Mission 10 §3.2). Said as
-    /// a small pop-up in the window (or Ithmo's own overlay when it's closed),
-    /// never as a system notification.
-    Private,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClipNotice {
-    /// New for each copy (the window shows each once).
-    pub id: u64,
-    pub kind: ClipNoticeKind,
-    /// The clipboard's change count it's about: Put on Shelf reads the copy
-    /// only while it's still this one.
-    pub count: u64,
-    pub at_ms: u64,
-    /// For `Private`: the app, when we know its name ("Tor Browser")
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub app: Option<String>,
 }
 
 /// Files waiting for a busy device: "Next for Desk PC: 2 files".
@@ -532,6 +477,8 @@ pub struct Me {
     pub receive_note: Option<String>,
     /// "Bring Ithmo forward when something arrives" (Mission 08 §2.4).
     pub bring_forward: bool,
+    pub show_popups: bool,
+    pub say_not_shared: bool,
     /// The window-edge light (Mission 08 §2.5).
     pub edge_light: bool,
     /// Too many wrong pairing codes: requests are turned down until the

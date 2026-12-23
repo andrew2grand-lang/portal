@@ -9,7 +9,6 @@ import type { Peer, QueuedItem } from '../../engine/types'
 import { names } from '../../engine/words'
 import { allAsleep, versionAdvice } from '../deviceWords'
 import { Actions, Head, ItemTile, NextList, Pane, StateTile } from './parts'
-import { SendErrors } from './Clipboard'
 import { Recent } from './History'
 import { targets } from './where'
 import { sendListTitle, underWay } from '../../engine/views'
@@ -18,6 +17,7 @@ import { WaitingCard } from './WaitingCard'
 import { LeftOut } from './LeftOut'
 import { ReadyGrid } from './ReadyGrid'
 import { readyLayout } from '../../brand'
+import { useRecentRows } from './useRecentRows'
 
 /** Why nothing can receive, in one line, naming what to do (board 4):
     an update first (a person can act on it), then connecting, then away,
@@ -46,6 +46,7 @@ export function nothingWhy(paired: Peer[]): string {
     first, then the line under the headline, then shrinks the drop area. */
 export function IdleView() {
   const { world, dispatch } = usePortal()
+  const [rows, screen] = useRecentRows()
   const project = world.mode === 'project'
   if (project) return <ComingSoonView />
   // Mission 10 §10: a grid of tiles, or today's list (src/brand.ts READY_LAYOUT)
@@ -78,12 +79,13 @@ export function IdleView() {
   const line = asleep ? null : why ?? (chosen.length > 1 ? names(chosen.map((p) => p.name)) : chosen.length ? 'Drop files or folders anywhere in this window.' : null)
 
   return (
-    <div className={s.idle}>
+    <div ref={screen} className={s.idle}>
       <Head title={title} sub={line ? <span data-why={why ? '' : undefined}>{line}</span> : undefined} />
       {asleep && <WaitingCard asleep={asleep} />}
       <button
         type="button"
         className={s.drop}
+        data-drop=""
         hidden={!!asleep}
         disabled={none}
         data-over={world.dragOver && !none ? '' : undefined}
@@ -107,7 +109,6 @@ export function IdleView() {
       </button>
       {/* Mission 07 §4.2: what waits for a busy computer, one line each */}
       <NextList />
-      <SendErrors />
       <div className={s.idleKeys} data-main-keys="">
         {/* Everyone asleep: files can still be lined up for when one wakes (Mission 09 §4) */}
         <Key size="lg" variant="ink" lit icon={<FileIcon />} disabled={none && !asleep} onClick={() => dispatch({ type: 'pickFiles' })}>
@@ -121,7 +122,7 @@ export function IdleView() {
           The first thing a short window lets go of. */}
       {world.recent.length > 0 && (
         <div className={s.idleRecent}>
-          <Recent />
+          <Recent rows={rows} />
         </div>
       )}
     </div>
@@ -209,7 +210,6 @@ function QueueView() {
       {/* Mission 09 §4: everyone asleep or off: the card says it (and fills the room) */}
       {asleepNow ? <WaitingCard asleep={asleepNow} /> : <LeftOut busy={busy} away={away} />}
       {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
-      <SendErrors />
       <Actions>
         {paired.length ? (
           <Key variant="ink" lit icon={<ArrowUpRightIcon />} disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
