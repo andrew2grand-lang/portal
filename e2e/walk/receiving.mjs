@@ -59,6 +59,8 @@ export async function receiving(t) {
     }
     const on = (name) => ({ name, place: 'Received' })
     await check(`Received, ${what}: ${SHOW}`, () => shows(t, on(SHOW), saved[0]))
+    // (the first one since Ithmo started, and one more)
+    if (what === 'one file') await check(`Received, ${what}: ${SHOW} once more`, () => shows(t, on(SHOW), saved[0]))
     if (paths.length === 1 && what !== 'a folder')
       await check(`Received, ${what}: Open`, async () => {
         const running = async () => (system.picker ? (await system.ask('programs')).names : [])

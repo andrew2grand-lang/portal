@@ -154,16 +154,24 @@ export class Page {
     if (typeof what !== 'string' || typeof happened !== 'function') throw new Error(`nothing says what ${JSON.stringify(want)} should do`)
     const key = await this.find(want, ms)
     await this.look()
-    // (looking at all the keys gave them new numbers)
-    const now = await this.find(want, 2000)
-    const at = await this.#aim(want, now)
-    if (now.faint && this.#driver.hovers) {
-      await this.#driver.hover(at.x, at.y)
-      await until(`“${this.#ledger.id(key)}” shows once the mouse is there`, async () => !(await this.#ask('aim', now.n))?.faint, 3000)
+    let missed
+    for (let i = 0; i < 3; i++) {
+      // (looking at all the keys gave them new numbers)
+      const now = await this.find(want, 2000)
+      const at = await this.#aim(want, now)
+      if (now.faint && this.#driver.hovers) {
+        await this.#driver.hover(at.x, at.y)
+        await until(`“${this.#ledger.id(key)}” shows once the mouse is there`, async () => !(await this.#ask('aim', now.n))?.faint, 3000)
+      }
+      await this.#ask('forget')
+      this.#ledger.tried(key)
+      await this.#driver.press(at.x, at.y, button)
+      // What stands behind words that change (the ⓘ behind a speed) moves with them, now and then
+      // just as the mouse gets there: a person presses again, too
+      missed = await this.#ask('missed', now.n).catch(() => null)
+      if (!missed) break
     }
-    await this.#ask('forget')
-    this.#ledger.tried(key)
-    await this.#driver.press(at.x, at.y, button)
+    if (missed) throw new Error(`“${this.#ledger.id(key)}” moves away from under the mouse: ${missed} got the press`)
     await this.#comesTo(`pressing “${this.#ledger.id(key)}”: ${what}`, happened, ms)
     this.#ledger.checked(key, what)
     await this.look().catch(() => {}) // (the window may be gone: that can be what the key does)

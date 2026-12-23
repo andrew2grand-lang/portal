@@ -113,6 +113,17 @@ export async function sending(t) {
     await studio.order('resume')
     await until('it goes on', () => page.on(under))
   })
+  const stops = async (place) => {
+    await page.press({ name: 'Cancel', place }, 'it asks first', () => page.has({ name: 'Stop sending', place }))
+    await page.press({ name: 'Stop sending', place }, 'it’s cancelled here and there, and the part there is gone', async () => (await page.on('Cancelled')) && (await there((x) => x.id === id && x.phase === 'cancelled')) && nothingLeft(studio.receive), { ms: 15_000 })
+  }
+  await check('Paused on the other computer: Stop sending', async () => {
+    await start()
+    await studio.order('pause')
+    const paused = `Paused by ${studio.name}`
+    await until('it says who paused', () => page.on(paused))
+    await stops(paused)
+  })
   await check('Paused on both: Resume here waits for the other one', async () => {
     await start()
     await page.press({ name: 'Pause', place: under }, 'nothing moves', () => page.on('Paused'))
@@ -125,13 +136,20 @@ export async function sending(t) {
     await studio.order('resume')
     await until('it goes on', async () => (await page.on(under)) && moves(), 15_000)
   })
+  await check('Paused on both: Stop sending', async () => {
+    await start()
+    await page.press({ name: 'Pause', place: under }, 'nothing moves', () => page.on('Paused'))
+    await studio.order('pause')
+    const both = `Paused here and on ${studio.name}`
+    await until('it says so', () => page.on(both))
+    await stops(both)
+  })
   await check('Paused: Cancel asks first', async () => {
     await start()
     await page.press({ name: 'Pause', place: under }, 'nothing moves', () => page.on('Paused'))
     await page.press({ name: 'Cancel', place: 'Paused' }, 'it asks first', () => page.has('Keep it paused'))
     await page.press({ name: 'Keep it paused', place: 'Paused' }, 'it stays paused', async () => (await page.has('Resume')) && (await phase()) === 'paused')
-    await page.press({ name: 'Cancel', place: 'Paused' }, 'it asks first', () => page.has('Stop sending'))
-    await page.press({ name: 'Stop sending', place: 'Paused' }, 'it’s cancelled here and there, and the part there is gone', async () => (await page.on('Cancelled')) && (await there((x) => x.id === id && x.phase === 'cancelled')) && nothingLeft(studio.receive), { ms: 15_000 })
+    await stops('Paused')
   })
   await check('Cancelled: OK', () => page.press({ name: 'OK', place: 'Cancelled' }, 'back to the Send screen', async () => (await idle()) && !(await t.transfer(studio))))
   await back()
@@ -140,8 +158,7 @@ export async function sending(t) {
     await start()
     await page.press({ name: 'Cancel', place: under }, 'it asks first', () => page.has('Stop sending'))
     await page.press({ name: 'Keep sending', place: under }, 'it goes on', async () => (await page.has('Pause')) && moves(), { ms: 15_000 })
-    await page.press({ name: 'Cancel', place: under }, 'it asks first', () => page.has('Stop sending'))
-    await page.press({ name: 'Stop sending', place: under }, 'it’s cancelled here and there, and the part there is gone', async () => (await page.on('Cancelled')) && (await there((x) => x.id === id && x.phase === 'cancelled')) && nothingLeft(studio.receive), { ms: 15_000 })
+    await stops(under)
   })
   await check('Cancelled: Send again sends the same once more', async () => {
     let again
@@ -183,7 +200,7 @@ export async function turnedDown(t) {
   await check('Not allowed there (Never): it says where to change that, and Cancel takes it back', async () => {
     await studio.order('incoming never')
     await list(t, files.file('blocked.txt'))
-    const blocked = new RegExp(`^${studio.name} doesn’t accept files from this (PC|Mac)$`)
+    const blocked = new RegExp(`^${studio.name} doesn’t accept files from this (PC|Mac|computer)$`)
     await page.press({ name: `Send to ${studio.name}` }, 'it says that the other computer takes nothing', () => page.on(blocked))
     await page.press({ name: 'Cancel', place: blocked }, 'back to the Send screen', async () => (await idle()) && !(await t.transfer(studio)))
   })

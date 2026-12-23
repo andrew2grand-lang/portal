@@ -62,6 +62,12 @@ export async function away(t) {
     const none = 'No computer to send to'
     line.cut()
     await until('it says so', async () => (await page.on(none)) && page.says(`${studio.name} looks asleep or off.`), 60_000)
+    // (Recent is there as ever)
+    await page.press({ name: 'See all', place: none }, 'History opens', () => page.on('History'))
+    await page.press({ name: 'Close', place: 'History' }, 'it closes', () => page.on(none))
+    const rows = async () => (await page.keys()).filter((k) => /^Remove .+ from Recent$/.test(k.name)).length
+    const before = await rows()
+    await page.press({ name: /^Remove .+ from Recent$/, place: none, nth: 0 }, 'this row is gone', async () => (await rows()) === before - 1)
     await picks(t, { name: 'Add files', place: none }, false)
     await picks(t, { name: 'Add folder', place: none }, true)
     await list(t, files.file('for later.txt'))
@@ -78,20 +84,46 @@ export async function away(t) {
   })
   await afterwards()
 
-  await check('What was offered is gone when it should begin: it says what, waits, and goes on once it’s back', async () => {
-    const path = files.file('moved away.txt', 4000)
-    const elsewhere = `${path} (elsewhere)`
-    const { id } = await offer(t, studio, path)
+  await check('Send again, and the other computer is away by then: it says so; OK', async () => {
+    const none = 'No computer to send to'
+    const by = `Cancelled by ${studio.name}`
+    await moving(t, studio, long)
+    await studio.order('cancel')
+    await until('it says by whom', () => page.on(by))
+    studio.now()
+    await page.press({ name: 'Send again', place: by }, 'the other computer is asked once more', async () => (await page.on(`Waiting for ${studio.name} to accept`)) && studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000))
+    await studio.order('accept')
+    await until('it’s on its way', async () => (await page.on(`Sending to ${studio.name}`)) && (await phase()) === 'running', 15_000)
+    await studio.order('cancel')
+    await until('it says by whom', () => page.on(by))
+    await studio.order('sleep')
+    await until('Ithmo knows that nobody’s there', async () => !(await t.peer(studio)).online, 60_000)
+    await page.press({ name: 'Send again', place: by }, 'it says why it can’t', () => page.says(`${studio.name} isn’t connected right now.`))
+    await page.press({ name: 'OK', place: none }, 'the words are gone', async () => !(await page.says('isn’t connected right now')) && !(await page.has({ name: 'OK' })))
+  })
+  await studio.order('wake')
+  await afterwards()
+
+  const path = files.file('moved away.txt', 4000)
+  const elsewhere = `${path} (elsewhere)`
+  const on = `Sending to ${studio.name}`
+  const again = { name: 'Send again', place: on }
+  let id
+  const waits = await check('What was offered is gone when it should begin: it says what, and waits', async () => {
+    ;({ id } = await offer(t, studio, path))
     renameSync(path, elsewhere)
     await studio.order('accept')
-    const on = `Sending to ${studio.name}`
     await until('it says which file', async () => (await page.on(on)) && page.says(/“moved away\.txt” isn’t on this (PC|Mac|computer) any more\./), 15_000)
     await page.press({ name: 'Cancel', place: on }, 'it asks first', () => page.has({ name: 'Keep it', place: on }))
-    await page.press({ name: 'Keep it', place: on }, 'it waits on', () => page.has({ name: 'Send again', place: on }))
-    await page.press({ name: 'Send again', place: on }, 'it looks once more, and says that it still isn’t there', () => page.says('still isn’t there'))
-    renameSync(elsewhere, path)
-    await arrived(studio, id, [path])
-    await until('it says Sent', () => page.on('Sent'))
+    await page.press({ name: 'Keep it', place: on }, 'it waits on', () => page.has(again))
   })
+  if (waits) {
+    await check('What was offered is gone, and Send again is pressed: it says that it still isn’t there', () => page.press(again, 'it looks once more, and says that it still isn’t there', () => page.says('still isn’t there')))
+    await check('What was offered is back: it goes on', async () => {
+      renameSync(elsewhere, path)
+      await arrived(studio, id, [path])
+      await until('it says Sent', () => page.on('Sent'))
+    })
+  }
   await afterwards()
 }

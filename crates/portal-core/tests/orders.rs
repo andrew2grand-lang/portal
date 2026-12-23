@@ -220,6 +220,17 @@ fn it_pairs_sends_answers_pauses_and_cancels_as_told() {
     }));
     pc.does("resume");
     pc.event("transfer", |v| v["phase"] == "running");
+    // Both hold it: Pause pressed there while the other computer's was on its way
+    let tid = rt.block_on(mac.core.snapshot()).unwrap().transfers.last().unwrap().tid;
+    rt.block_on(mac.core.pause(tid));
+    pc.event("transfer", |v| v["phase"] == "paused" && v["pausedBy"] == "there");
+    pc.does("pause");
+    let held = |who| move |s: &Snapshot| s.transfers.last().is_some_and(|t| t.paused_by == Some(who));
+    rt.block_on(mac.wait_for("held by both", held(PausedBy::Both)));
+    rt.block_on(mac.core.resume(tid));
+    rt.block_on(mac.wait_for("held there only", held(PausedBy::There)));
+    pc.does("resume");
+    pc.event("transfer", |v| v["phase"] == "running");
     pc.does("cancel");
     pc.event("transfer", |v| v["phase"] == "cancelled");
     let s = rt.block_on(mac.wait_for("cancelled", |s| last(s) == Some((Direction::In, TransferPhase::Cancelled))));

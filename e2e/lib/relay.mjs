@@ -20,11 +20,17 @@ export async function relay() {
     free = Math.max(free, now) + (bytes / line.rate) * 1000
     if (free - now > 2) await sleep(free - now)
   }
+  /** There's room again on that side (or nobody there any more) */
+  const room = async (to) => {
+    const settled = new AbortController()
+    const { signal } = settled
+    await Promise.race([once(to, 'drain', { signal }), once(to, 'close', { signal })]).finally(() => settled.abort())
+  }
   const carry = async (from, to) => {
     for await (const chunk of from) {
       await allowed(chunk.length)
       if (to.destroyed) return
-      if (!to.write(chunk)) await Promise.race([once(to, 'drain'), once(to, 'close')])
+      if (!to.write(chunk)) await room(to)
     }
     to.end()
   }

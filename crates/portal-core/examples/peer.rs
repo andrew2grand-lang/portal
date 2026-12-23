@@ -62,7 +62,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use portal_core::clip::{Contents, MemoryClipboard, Read};
-use portal_core::events::{Direction, Event, PairStep, PeerView, Snapshot, TransferPhase, TransferView};
+use portal_core::events::{Direction, Event, PairStep, PausedBy, PeerView, Snapshot, TransferPhase, TransferView};
 use portal_core::model::Incoming;
 use portal_core::node::{NoAnswer, PairAction, SettingsPatch};
 use portal_core::{Config, Core};
@@ -321,7 +321,8 @@ async fn carry_out(core: &Core, clipboard: Option<&MemoryClipboard>, line: &str)
         }
         "pause" | "resume" | "cancel" => {
             let mine = |t: &&TransferView| match word {
-                "pause" => t.phase == TransferPhase::Running,
+                // (or one the other computer has paused already: both can press at the same moment)
+                "pause" => t.phase == TransferPhase::Running || t.paused_by == Some(PausedBy::There),
                 "resume" => t.phase == TransferPhase::Paused,
                 // (an offer made here is taken back)
                 _ => under_way(t) || (t.phase == TransferPhase::Offered && t.direction == Direction::Out),

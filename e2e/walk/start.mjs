@@ -50,7 +50,8 @@ export async function welcome(t) {
   })
   // Mission 10 §2: no tour. Get started goes to the normal pairing screen
   await check('The welcome: Get started, no tour', async () => {
-    await page.press('Get started', 'the welcome is over, and Ithmo looks for computers', async () => (await page.me()).firstRun === 'done' && page.on(LOOKING))
+    // (it has been looking since it started: after 15 seconds it says that there are none)
+    await page.press('Get started', 'the welcome is over, and Ithmo looks for computers', async () => (await page.me()).firstRun === 'done' && ((await page.heading()) === NONE || page.on(LOOKING)))
     if (await page.says(/\b1 of 4\b|Skip tour/)) throw new Error('the tour is still there')
   })
 }
@@ -62,7 +63,6 @@ export async function looking(t) {
   const address = { name: 'The other computer’s IP address', role: 'field' }
 
   await check('Looking for computers: Connect by IP, and back', async () => {
-    // (it says so after 15 seconds, and a slow computer needs that long for the welcome)
     if ((await page.heading()) === NONE) await page.press('Look again', 'it looks once more', () => page.on(LOOKING))
     await page.press({ name: 'Connect by IP', place: LOOKING }, 'it asks for the address', connecting)
     await page.press({ name: 'Cancel', place: 'Connect by IP' }, 'back to looking', () => page.on(/^(Looking for|No computers)/))

@@ -2,6 +2,7 @@
    core, and where that's cheap in what it's for: the other computer's list, a file that arrives. */
 import { existsSync, readFileSync, statSync, utimesSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { win } from '../lib/app.mjs'
 import { until } from '../lib/wait.mjs'
 import { list, picks } from './common.mjs'
 
@@ -299,13 +300,12 @@ export async function settings(t) {
       await flips(t, advanced('Light around the window while files move', 'switch'), 'edgeLight', `the light is ${is}`)
     }
   })
-  await check('Advanced: Connection check, and its keys', async () => {
+  const doctor = (name) => ({ name, place: 'Connection check' })
+  const open = async () => {
     await t.settings('Advanced')
-    const doctor = (name) => ({ name, place: 'Connection check' })
-    const open = async () => {
-      await t.settings('Advanced')
-      await page.press(advanced('Connection check'), 'it says what Ithmo sees from here', async () => (await page.on('Connection check')) && (await page.snap()).doctor.length > 0)
-    }
+    await page.press(advanced('Connection check'), 'it says what Ithmo sees from here', async () => (await page.on('Connection check')) && (await page.snap()).doctor.length > 0)
+  }
+  await check('Advanced: Connection check, and its keys', async () => {
     await open()
     await page.press(doctor('Try again'), 'it looks once more', async () => (await page.asked('portal_retry')).length === 1 && (await page.on('Connection check')) && (await page.snap()).doctor.length > 0)
     await page.press(doctor('Connect by IP'), 'it asks for the address', () => page.on('Connect by IP'))
@@ -313,6 +313,21 @@ export async function settings(t) {
     await open()
     await page.press(doctor('Close'), 'it closes', () => page.on(`Send to ${studio.name}`))
   })
+  // A build that no installer put there has no rule in Windows Firewall, so both of its rows are here
+  if (win)
+    await check('Connection check: Open network settings, and Fix it for Windows Firewall', async () => {
+      await open()
+      await page.press(doctor('Open network settings'), 'Windows is asked for its settings, at the network, and they open', async () => {
+        const [asked] = await page.asked('plugin:opener|open_url')
+        if (asked?.url !== 'ms-settings:network-status') throw new Error(`it asked for ${JSON.stringify(asked)}`)
+        return (await system.ask('programs')).names.includes('SystemSettings')
+      }, { ms: 20_000 })
+      await page.press(doctor('Fix it'), 'Windows Firewall lets Ithmo through, and it says so', async () => {
+        if (!(await page.says('Fixed. Windows Firewall allows Ithmo again.'))) return false
+        return (await page.snap()).doctor.some((c) => c.id === 'firewall' && c.status === 'pass') && !(await page.has(doctor('Fix it')))
+      }, { ms: 60_000 })
+      await page.press(doctor('Close'), 'it closes', () => page.on(`Send to ${studio.name}`))
+    })
   await check('Advanced: Connect by IP: nobody there, and one that’s paired already', async () => {
     await t.settings('Advanced')
     await page.press(advanced('Connect by IP'), 'it asks for the address', () => page.on('Connect by IP'))

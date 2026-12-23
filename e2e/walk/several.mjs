@@ -22,6 +22,10 @@ const lookAgain = async (t) => {
   if ((await t.page.heading()) === NONE) await t.page.press({ name: 'Look again', place: NONE }, 'it looks once more', () => t.page.on(ADD))
 }
 
+/** On a real network computers find each other by themselves; this one doesn't call out, so
+    Ithmo looks for it at its address (it lets go of a computer that isn't paired after a while) */
+const near = (t, who) => t.page.invoke('portal_connect', { address: who.address })
+
 /** A minute after Ignore or Cancel the same computer may ask again */
 let asked = 0
 const refused = () => (asked = Date.now())
@@ -93,6 +97,7 @@ export async function knocking(t) {
   await aMinuteLater()
   await check('It asks again, with the window closed: the menu beside the clock says who; Show code, then Cancel', async () => {
     const asks = `${attic.name} wants to pair`
+    await near(t, attic)
     if (system.tray) await closeWindow(t)
     await attic.order('pair')
     if (system.tray) {
@@ -116,6 +121,7 @@ export async function stranger(t) {
   await aMinuteLater()
   await t.home()
   const paired = await check('It asks once more: the code typed there pairs them; it’s someone else’s', async () => {
+    await near(t, attic)
     await attic.order('pair')
     const asks = `${attic.name} wants to pair`
     await until('it says who asks', () => page.on(asks))
@@ -336,6 +342,7 @@ export async function goodbye(t) {
     const gone = `${studio.name} removed this pairing`
     await studio.order('forget')
     await until('it says so', () => page.on(gone))
+    await near(t, studio)
     studio.now()
     await page.press({ name: 'Pair again', place: gone }, 'the other computer is asked', async () => (await page.on(`Asking ${studio.name} to pair`)) && studio.event('pairing', (p) => p.step === 'asked', 5000))
     await page.tidy(await page.find({ name: 'Cancel', place: `Asking ${studio.name} to pair` }))

@@ -91,7 +91,8 @@ pub fn show_private(app: &AppHandle, who: Option<String>) {
             .or_else(|| handle.primary_monitor().ok().flatten());
         let closer = handle.clone();
         let own = label.clone();
-        let built = WebviewWindowBuilder::new(&handle, &label, WebviewUrl::App(url(who.as_deref(), dark).into()))
+        let window = WebviewWindowBuilder::new(&handle, &label, WebviewUrl::App(url(who.as_deref(), dark).into()));
+        let built = crate::driveable(window)
             .title("Ithmo")
             .inner_size(W, H)
             .decorations(false)

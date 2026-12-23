@@ -1,5 +1,6 @@
 /* Windows and Linux: the window through tauri-driver, in plain HTTP, no library. The driver
    starts the app itself, and moves a real mouse in the page. */
+import { win } from './app.mjs'
 import { sleep } from './wait.mjs'
 
 const EL = 'element-6066-11e4-a23d-4f5a6e4b5b33'
@@ -40,8 +41,10 @@ export async function webdriver(app, args = []) {
     async press(x, y, button = 0) {
       await pointer(move(x, y), { type: 'pointerDown', button }, { type: 'pause', duration: 40 }, { type: 'pointerUp', button })
     },
-    /** Types into the field that has the keyboard */
+    /** Types into the field that has the keyboard. (WebKit's driver loses the Shift that “:” and
+        capitals need: there it all goes in at once, as on a Mac.) */
     async type(text) {
+      if (!win) return driver.exec('return window.__e2e.type(arguments[0])', [text])
       const el = await call('GET', on('/element/active'))
       await call('POST', on(`/element/${el[EL] ?? Object.values(el)[0]}/value`), { text })
     },

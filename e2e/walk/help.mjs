@@ -42,6 +42,7 @@ export async function help(t) {
     await page.press(on(question), 'its answer opens', () => open(question))
     await savesLog(t, on('Save technical log'))
   })
+  // Report a problem (Mission 11 §11.2), from here and from the other places it opens from, comes here
   await check('Help: Show tips again: the tip on Send, and its ×', async () => {
     // (it never lies over Add files: at this size there's only room for it under Recent)
     await t.home()

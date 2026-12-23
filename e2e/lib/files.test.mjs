@@ -1,12 +1,13 @@
-import { appendFileSync, cpSync, mkdtempSync, statSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 import { Files, holds, same } from './files.mjs'
 import { Ledger } from './keys.mjs'
 
 const made = () => {
   const root = mkdtempSync(join(tmpdir(), 'files-'))
+  onTestFinished(() => rmSync(root, { recursive: true }))
   const ledger = new Ledger()
   return { root, ledger, files: new Files(root, ledger) }
 }

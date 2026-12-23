@@ -2,8 +2,9 @@
    what's really on the clipboard, what File Explorer or Finder has selected.
    Linux (nobody's Ithmo runs there, it only drives the page): next to nothing. */
 import { execFile, spawn } from 'node:child_process'
-import { realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -50,21 +51,37 @@ async function windows() {
     main ??= some[0]?.Handle
     return some.find((w) => w.Handle === main)
   }
-  // (the very first folder that Windows opens after its start comes without the selection it was
-  // told: File Explorer is still waking up. On someone's own computer it has been awake for long)
-  await ask('open folder', { path: homedir() })
-  await until('File Explorer is awake', async () => (await ask('folders')).folders.length, 30_000).catch(() => {})
+  const openFolder = async () => {
+    if ((await ask('folders')).folders.length) return
+    await ask('open folder', { path: homedir() })
+    await until('a folder is open in File Explorer', async () => (await ask('folders')).folders.length, 30_000)
+  }
+  // The very first folder that File Explorer shows after Windows has started comes without the
+  // selection it was asked for. On somebody's own computer it has been awake for long: so this
+  // program asks first, before Ithmo does
+  const first = join(realpathSync.native(mkdtempSync(join(tmpdir(), 'ithmo-e2e-'))), 'wake up.txt')
+  writeFileSync(first, '')
+  await ask('reveal', { path: first })
+  await until('File Explorer is awake', async () => (await ask('folders')).folders.length, 30_000)
   await sleep(2000)
+  console.log(`File Explorer’s first folder: ${JSON.stringify((await ask('folders')).folders)}`)
   await ask('close folders')
   return {
     name: 'File Explorer',
     ask,
     all,
-    /** The window as a person sees it; null when there's none */
+    /** The window as a person sees it; null when there's none. `front`: it has the keyboard;
+        `under`: another program's window that lies above it */
     async window(title = MAIN) {
       const w = await named(title)
       if (!w) return null
-      return { handle: w.Handle, shown: w.Visible && !w.Cloaked && !w.Minimised, minimised: w.Minimised, large: w.Maximised, front: w.Front, onTaskbar: w.Visible && !w.Cloaked && !w.Owned, x: w.X, y: w.Y, w: w.W, h: w.H }
+      return { handle: w.Handle, shown: w.Visible && !w.Cloaked && !w.Minimised, minimised: w.Minimised, large: w.Maximised, front: w.Front, under: w.Under, onTaskbar: w.Visible && !w.Cloaked && !w.Owned, x: w.X, y: w.Y, w: w.W, h: w.H }
+    },
+    /** Somebody works in another program now: its window is in front and has the keyboard */
+    async elsewhere() {
+      await openFolder()
+      await sleep(500)
+      await ask('work in folder')
     },
     /** Its key on the taskbar */
     async restore(title = MAIN) {
@@ -83,18 +100,27 @@ async function windows() {
     },
     /** Ithmo's icon beside the clock: a click on it, or a line of its menu (or one in a line's own menu) */
     async tray(...path) {
-      const icon = await until('Ithmo’s icon is beside the clock', async () => {
-        const { icons } = await ask('tray')
-        // (its key on the taskbar has its name, too)
-        const it = icons.find((i) => i.name.startsWith(MAIN) && !/TaskList/i.test(i.class) && !i.offscreen && i.x > 0)
-        if (it) return it
-        // (in the drawer behind the arrow)
-        const drawer = icons.find((i) => /hidden icons/i.test(i.name) && !i.offscreen)
-        if (drawer) await ask('click', { x: drawer.x, y: drawer.y })
-        await sleep(1000)
-        throw new Error(`these are there: ${icons.map((i) => `${i.name} (${i.class})`).join(', ')}`)
-      }, 10_000)
-      await ask('click', { x: icon.x, y: icon.y, right: path.length > 0 })
+      const click = async () => {
+        const icon = await until('Ithmo’s icon is beside the clock', async () => {
+          const { icons } = await ask('tray')
+          // (its key on the taskbar has its name, too)
+          const it = icons.find((i) => i.name.startsWith(MAIN) && !/TaskList/i.test(i.class) && i.free)
+          if (it) return it
+          // (in the drawer behind the arrow)
+          const drawer = icons.find((i) => /hidden icons/i.test(i.name) && i.free)
+          if (drawer) await ask('click', { x: drawer.x, y: drawer.y })
+          await sleep(1000)
+          throw new Error(`these are there: ${icons.map((i) => `${i.name} (${i.class})`).join(', ')}`)
+        }, 10_000)
+        await ask('click', { x: icon.x, y: icon.y, right: path.length > 0 })
+      }
+      await click()
+      // (the drawer closes by itself, now and then just as the mouse gets there)
+      for (let i = 0; path.length && i < 2; i++) {
+        if (await until('its menu opens', async () => (await ask('menu')).items.some((line) => line.name === path[0]), 2500).catch(() => false)) break
+        await ask('keys', { codes: [0x1b] })
+        await click()
+      }
       for (const line of path) {
         const at = await until(`“${line}” is in the menu`, async () => {
           const { items } = await ask('menu')
@@ -138,8 +164,11 @@ async function macos(pid) {
     async window(title = MAIN) {
       const w = await named(title)
       if (!w) return { shown: false, minimised: false, large: false, front: false }
-      return { shown: !w.minimised, minimised: w.minimised === true, large: w.full === true, front: w.front, x: w.x, y: w.y, w: w.w, h: w.h }
+      return { shown: !w.minimised, minimised: w.minimised === true, large: w.full === true, front: w.front, under: w.under, x: w.x, y: w.y, w: w.w, h: w.h }
     },
+    elsewhere: () => ask('work in finder'),
+    /** GitHub's screen is so low that Ithmo, which stays above the Dock, leaves Recent out */
+    tall: (title = MAIN) => ask('tall', { title }),
     /** Its picture in the Dock */
     restore: (title = MAIN) => ask('restore', { title }),
     light: (which, title = MAIN) => ask('light', { title, which }),
@@ -154,7 +183,7 @@ async function macos(pid) {
     selected: async () => real((await ask('folders')).selected),
     closeFolders: () => ask('close folders'),
     picker: async () => (await ask('panels')).panels[0] ?? null,
-    closePicker: () => ask('escape'),
+    closePicker: () => ask('close panels'),
     async tray(...path) {
       const { lines, picked } = await ask('tray', { path })
       if (path.length && !picked) throw new Error(`“${path.join(' ▸ ')}” isn’t in the menu: ${lines.join(', ')}`)

@@ -28,6 +28,7 @@ public class Win {
   public bool Owned { get; set; }
   public bool Tool { get; set; }
   public bool Front { get; set; }
+  public string Under { get; set; }
   public int X { get; set; }
   public int Y { get; set; }
   public int W { get; set; }
@@ -37,6 +38,7 @@ public class Win {
 public static class Desk {
   delegate bool Each(IntPtr h, IntPtr p);
   [StructLayout(LayoutKind.Sequential)] struct Box { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] struct Spot { public int X, Y; }
   [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr p);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -50,32 +52,45 @@ public static class Desk {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box r);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
   [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Spot p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint how);
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern IntPtr ILCreateFromPathW(string path);
+  [DllImport("shell32.dll")] static extern void ILFree(IntPtr id);
+  [DllImport("shell32.dll")] static extern int SHOpenFolderAndSelectItems(IntPtr folder, uint n, IntPtr[] items, uint flags);
 
   static Desk() { SetProcessDPIAware(); }
 
   public static List<Win> Of(HashSet<uint> pids) {
     var all = new List<Win>();
     var front = GetForegroundWindow();
+    // (Windows lists them from the top one down. What's always on top, like the taskbar, is
+    // nobody's window that somebody works in)
+    string above = null;
     EnumWindows((h, p) => {
       uint pid;
       GetWindowThreadProcessId(h, out pid);
-      if (!pids.Contains(pid)) return true;
       var title = new StringBuilder(256);
-      var kind = new StringBuilder(256);
       GetWindowText(h, title, 256);
-      GetClassName(h, kind, 256);
       Box r;
       GetWindowRect(h, out r);
       int cloaked;
       DwmGetWindowAttribute(h, 14, out cloaked, 4);
+      int how = GetWindowLong(h, -20);
+      if (!pids.Contains(pid)) {
+        if (above == null && title.Length > 0 && IsWindowVisible(h) && !IsIconic(h) && cloaked == 0 && (how & 0x88) == 0 && r.R - r.L > 100) above = title.ToString();
+        return true;
+      }
+      var kind = new StringBuilder(256);
+      GetClassName(h, kind, 256);
       all.Add(new Win {
         Handle = h.ToInt64(), Title = title.ToString(), Class = kind.ToString(),
         Visible = IsWindowVisible(h), Minimised = IsIconic(h), Maximised = IsZoomed(h), Cloaked = cloaked != 0,
-        Owned = GetWindow(h, 4) != IntPtr.Zero, Tool = (GetWindowLong(h, -20) & 0x80) != 0, Front = h == front,
+        Owned = GetWindow(h, 4) != IntPtr.Zero, Tool = (how & 0x80) != 0, Front = h == front, Under = above,
         X = r.L, Y = r.T, W = r.R - r.L, H = r.B - r.T
       });
       return true;
@@ -86,6 +101,31 @@ public static class Desk {
   // What the taskbar and a dialog's own frame send
   public static void Restore(long h) { PostMessage(new IntPtr(h), 0x0112, new IntPtr(0xF120), IntPtr.Zero); }
   public static void Close(long h) { PostMessage(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
+
+  // How any program has File Explorer show a file
+  public static void Reveal(string path) {
+    IntPtr folder = ILCreateFromPathW(System.IO.Path.GetDirectoryName(path)), item = ILCreateFromPathW(path);
+    int failed = SHOpenFolderAndSelectItems(folder, 1, new[] { item }, 0);
+    ILFree(item);
+    ILFree(folder);
+    if (failed != 0) Marshal.ThrowExceptionForHR(failed);
+  }
+
+  // Which kind of window a click there would reach
+  public static string At(int x, int y) {
+    var kind = new StringBuilder(256);
+    GetClassName(GetAncestor(WindowFromPoint(new Spot { X = x, Y = y }), 2), kind, 256);
+    return kind.ToString();
+  }
+
+  // On top of the others, then a click on its frame: somebody works there now
+  public static void WorkIn(long window) {
+    var h = new IntPtr(window);
+    foreach (int after in new[] { -1, -2 }) SetWindowPos(h, new IntPtr(after), 0, 0, 0, 0, 0x0013);
+    Box r;
+    GetWindowRect(h, out r);
+    Click((r.L + r.R) / 2, r.T + 12, false);
+  }
 
   // Pressed together, wherever the keyboard is: what a global shortcut listens to
   public static void Keys(int[] codes) {
@@ -155,12 +195,21 @@ function Answer($ask) {
       return @{ folders = $open }
     }
     'open folder' { (New-Object -ComObject Shell.Application).Explore([string]$ask.path); return @{} }
+    'reveal' { [Desk]::Reveal([string]$ask.path); return @{} }
+    'work in folder' {
+      $open = @((New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.FullName -like '*explorer.exe' })
+      [Desk]::WorkIn([long]$open[0].HWND)
+      return @{}
+    }
     'close folders' {
       @((New-Object -ComObject Shell.Application).Windows()) | Where-Object { $_.FullName -like '*explorer.exe' } | ForEach-Object { $_.Quit() }
       return @{}
     }
     'tray' {
-      $icons = @(TrayIcon | ForEach-Object { @{ bar = $_.bar; name = $_.name; class = $_.class; x = [int]($_.at.X + $_.at.Width / 2); y = [int]($_.at.Y + $_.at.Height / 2); offscreen = $_.it.Current.IsOffscreen } })
+      $icons = @(TrayIcon | ForEach-Object {
+          $x = [int]($_.at.X + $_.at.Width / 2); $y = [int]($_.at.Y + $_.at.Height / 2)
+          @{ bar = $_.bar; name = $_.name; class = $_.class; x = $x; y = $y; free = -not $_.it.Current.IsOffscreen -and [Desk]::At($x, $y) -eq $_.bar }
+        })
       return @{ icons = $icons }
     }
     'menu' {

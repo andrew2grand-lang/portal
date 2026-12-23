@@ -285,7 +285,8 @@ pub fn open_accept(app: &AppHandle) {
         return;
     }
     let title = app.package_info().name.clone();
-    let built = WebviewWindowBuilder::new(app, ACCEPT, WebviewUrl::App("index.html?view=accept".into()))
+    let window = WebviewWindowBuilder::new(app, ACCEPT, WebviewUrl::App("index.html?view=accept".into()));
+    let built = crate::driveable(window)
         .title(title)
         .inner_size(440.0, 560.0)
         .resizable(false)

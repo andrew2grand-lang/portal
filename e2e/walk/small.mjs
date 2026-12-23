@@ -21,8 +21,7 @@ export async function small(t) {
 
   /** Files are offered while the big window is closed (and may not come forward by itself), then `how` */
   const asked = async (how, name) => {
-    await t.clear()
-    if (!(await t.shown())) await t.again()
+    await t.show()
     await closeWindow(t)
     await studio.send(files.file(name))
     await until('they’re offered', async () => (await t.transfer(studio))?.phase === 'offered')
@@ -80,6 +79,9 @@ export async function small(t) {
   await page.invoke('portal_save_settings', { patch: { bringForward: true } })
   await t.home()
 }
+
+// Ithmo's own pop-up (Mission 11 §7) comes here, with another program in front. Its page is one more
+// of Ithmo's windows: `page.inside(<its label>, …)`, as above.
 
 /** The menu beside the clock: what isn't about the window. (A pairing request's line: several.mjs) */
 export async function menu(t) {

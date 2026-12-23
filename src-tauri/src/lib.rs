@@ -38,30 +38,36 @@ const HIDDEN_ARG: &str = "--hidden";
 /// (support and the end-to-end update test; the same as pressing Restart).
 const UPDATE_NOW_ARG: &str = "--update-now";
 
+/// A window as automation can reach it on Windows: Edge's WebDriver asks for a debugging port
+/// through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, and wry's own browser arguments would otherwise
+/// win (e2e, beta.2). Every window goes through here: WebView2 refuses a second one whose
+/// arguments aren't the first one's (0x8007139F). Without that variable nothing changes.
+pub(crate) fn driveable(
+    window: tauri::WebviewWindowBuilder<'_, tauri::Wry, tauri::AppHandle>,
+) -> tauri::WebviewWindowBuilder<'_, tauri::Wry, tauri::AppHandle> {
+    #[cfg(windows)]
+    if let Ok(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+        // wry's defaults, then what the driver asked for
+        return window.additional_browser_args(&format!(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {extra}"
+        ));
+    }
+    window
+}
+
 /// The main window, from its entry in tauri.conf.json ("create": false), built
-/// here so automation can reach its WebView2 on Windows: Edge's WebDriver asks
-/// for a debugging port through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, and
-/// wry's own browser arguments would otherwise win (e2e, beta.2). Without
-/// that variable the window is exactly the configured one.
+/// here so automation can reach it (`driveable`).
 fn main_window(app: &mut tauri::App, appearance: portal_core::model::Appearance) -> tauri::Result<()> {
     let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else {
         return Ok(());
     };
-    #[allow(unused_mut)]
-    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+    let mut builder = driveable(tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?);
     // The saved appearance is part of building the window, not a change made
     // to it while the app opens (Mission 10 §1.0: that change, made from the
     // wrong thread, is what froze the PC and then kept it from opening).
     if let Some(theme) = shell::theme_of(appearance) {
         let (r, g, b) = shell::first_paint(theme);
         builder = builder.theme(Some(theme)).background_color(tauri::window::Color(r, g, b, 255));
-    }
-    #[cfg(windows)]
-    if let Ok(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
-        // wry's defaults, then what the driver asked for
-        builder = builder.additional_browser_args(&format!(
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {extra}"
-        ));
     }
     builder.build()?;
     Ok(())

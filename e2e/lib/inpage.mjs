@@ -143,6 +143,10 @@ export function inPage() {
 
   const last = (selector) => [...document.querySelectorAll(selector)].filter(shown).at(-1)
 
+  /** What the last press landed on */
+  let hit = null
+  window.addEventListener('pointerdown', (e) => void (hit = e.target), true)
+
   /* What the page asks of Ithmo and of the system, as it goes out: which file was Finder told to
      show? (Tauri sends every command with `fetch`, looked up when it's called.) */
   const asked = []
@@ -167,7 +171,7 @@ export function inPage() {
 
     /** Every call of this command since `forget` */
     asked: (cmd) => asked.filter((a) => a.cmd === cmd).map((a) => a.args),
-    forget: () => void (asked.length = 0),
+    forget: () => void ([asked.length, hit] = [0, null]),
 
     /** Every key on screen now. Under an open dialog nothing counts but the dialog; with a menu or
         a small card open (they go with the next press beside them), only what's still free. */
@@ -208,6 +212,12 @@ export function inPage() {
       const el = e2e.found[n]
       if (!el?.isConnected || !shown(bodyOf(el))) return null
       return { ...reach(el), off: el.disabled === true || el.getAttribute('aria-disabled') === 'true', faint: bodyOf(el) === el && faint(el) }
+    },
+
+    /** What the last press landed on, if that wasn't key `n`: it had moved on meanwhile */
+    missed(n) {
+      const el = e2e.found[n]
+      return !el || !hit || bodyOf(el).contains(hit) || el.contains(hit) ? null : describe(hit)
     },
 
     /** What looks like a key (the pointing hand) and is none */

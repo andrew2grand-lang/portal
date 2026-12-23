@@ -8,7 +8,8 @@
 //
 // Windows and Linux: with tauri-driver running. macOS: the app built with the feature e2e-remote.
 //
-//   walk/         what's done, screen by screen
+//   walk/         what's done, screen by screen (what later parts of the mission bring has its place
+//                 there already: look for "comes here")
 //   lib/          how: the page, the other computers, the system, the books
 //   expected.mjs  faults that are known, and keys that aren't pressed, with the reasons
 //

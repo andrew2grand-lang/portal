@@ -11,6 +11,12 @@ const BOTH = ['win32', 'darwin']
 /** Faults that are known and not mended yet. The check has to fail, for the reason in `says`; once
     it passes, the run fails until the line is gone from here. */
 export const expected = [
+  {
+    check: 'What was offered is gone, and Send again is pressed: it says that it still isn’t there',
+    section: '§2.7',
+    says: /the window says: “That didn’t work\. Try again\.”/,
+    why: 'the core says which file still isn’t there, and the window keeps that to itself (the words are only in Details)',
+  },
   ...['one file', 'several files', 'a folder'].map((what) => ({
     check: `Received, ${what}: Copy`,
     section: '§4.2',

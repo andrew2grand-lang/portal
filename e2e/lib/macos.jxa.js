@@ -6,6 +6,7 @@
    GitHub's Macs let osascript drive other programs ("Accessibility"); a Mac of one's own asks. */
 /* global Application, ObjC, $ */
 ObjC.import('AppKit')
+ObjC.import('CoreGraphics')
 
 const program = (pid) => Application('System Events').processes.whose({ unixId: pid })[0]
 const attribute = (w, name) => {
@@ -19,14 +20,42 @@ const pasteboard = () => $.NSPasteboard.generalPasteboard
 /** What a password manager puts beside a password: keep it out of histories */
 const SECRET = 'org.nspasteboard.ConcealedType'
 
+/** Whose window lies above Ithmo's, if somebody's does: everything on screen from the front to the
+    back, without the menu bar, the Dock and what else floats */
+const above = (pid) => {
+  const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1 | 16, 0))).filter((w) => w.kCGWindowLayer === 0 && w.kCGWindowBounds.Width > 100)
+  const own = all.findIndex((w) => w.kCGWindowOwnerPID === pid)
+  return own > 0 ? all[0].kCGWindowOwnerName : null
+}
+
+/** A real click there, as with the mouse */
+const click = (x, y) => {
+  const [moved, down, up] = [5, 1, 2]
+  for (const kind of [moved, down, up]) {
+    $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, kind, $.CGPointMake(x, y), $.kCGMouseButtonLeft))
+    delay(0.05)
+  }
+}
+/** This button of a dialog, which has it in a group of its own or not */
+const button = (part, name, deep = 3) => {
+  const it = part.buttons().find((b) => b.name() === name)
+  if (it || !deep) return it
+  for (const group of [...part.splitterGroups(), ...part.groups()]) {
+    const inside = button(group, name, deep - 1)
+    if (inside) return inside
+  }
+}
+const panels = (p) => p.windows().flatMap((w) => [...(w.subrole() === 'AXDialog' ? [w] : []), ...w.sheets()])
+
 const can = {
   windows({ pid }) {
     const p = program(pid)
+    const under = above(pid)
     return {
       front: p.frontmost(),
       windows: p.windows().map((w) => {
         const [[x, y], [width, height]] = [w.position(), w.size()]
-        return { title: w.name(), kind: w.subrole(), minimised: attribute(w, 'AXMinimized'), full: attribute(w, 'AXFullScreen'), x, y, w: width, h: height }
+        return { title: w.name(), kind: w.subrole(), minimised: attribute(w, 'AXMinimized'), full: attribute(w, 'AXFullScreen'), under, x, y, w: width, h: height }
       }),
     }
   },
@@ -42,6 +71,12 @@ const can = {
     program(pid).windows.whose({ name: title })[0].attributes.byName('AXMinimized').value = false
     return {}
   },
+  /** Its lower edge dragged down to the end of the screen */
+  tall({ pid, title }) {
+    const w = program(pid).windows.whose({ name: title })[0]
+    w.size = [w.size()[0], $.NSScreen.mainScreen.frame.size.height - w.position()[1]]
+    return { size: w.size() }
+  },
   'leave full screen'({ pid, title }) {
     program(pid).windows.whose({ name: title })[0].attributes.byName('AXFullScreen').value = false
     return {}
@@ -49,10 +84,14 @@ const can = {
   /** The menu bar's icon: opens its menu, and picks a line of it (`path`: one, or one with a line of
       its own menu) */
   tray({ pid, path }) {
-    const p = program(pid)
-    const item = p.menuBars().at(-1).menuBarItems[0]
-    item.click()
-    delay(0.4)
+    const item = program(pid).menuBars().at(-1).menuBarItems[0]
+    // (the icon hears the mouse and nothing else)
+    const [[x, y], [w, h]] = [item.position(), item.size()]
+    click(x + w / 2, y + h / 2)
+    for (let i = 0; !item.menus.length; i++) {
+      if (i === 20) throw new Error(`its menu doesn’t open: the icon is ${w} × ${h} at ${x}, ${y}`)
+      delay(0.1)
+    }
     let menu = item.menus[0]
     let names = []
     for (const [i, name] of path.entries()) {
@@ -90,17 +129,26 @@ const can = {
     const path = (item) => decodeURIComponent(item.url().replace(/^file:\/\//, '')).replace(/\/$/, '')
     return { folders: finder.finderWindows().map((w) => ({ path: path(w.target()), selected: [] })), selected: finder.selection().map(path) }
   },
+  'work in finder'() {
+    const finder = Application('Finder')
+    if (!finder.finderWindows().length) finder.make({ new: 'Finder window' })
+    finder.activate()
+    return {}
+  },
   'close folders'() {
     Application('Finder').finderWindows().forEach((w) => w.close())
     return {}
   },
   /** An open or save panel: a window of its own, or a sheet */
   panels({ pid }) {
-    const p = program(pid)
-    return { panels: p.windows().flatMap((w) => [...(w.subrole() === 'AXDialog' ? [w.name()] : []), ...w.sheets().map(() => `a sheet of ${w.name()}`)]) }
+    return { panels: panels(program(pid)).map((it) => `${it.role()} ${it.name() ?? ''}`.trim()) }
   },
-  escape() {
-    Application('System Events').keyCode(53)
+  'close panels'({ pid }) {
+    for (const panel of panels(program(pid))) {
+      const cancel = button(panel, 'Cancel')
+      if (!cancel) throw new Error(`it has no Cancel: ${panel.buttons().map((b) => b.name())}`)
+      cancel.click()
+    }
     return {}
   },
   /** Pressed wherever the keyboard is: what a global shortcut listens to */

@@ -15,12 +15,15 @@ async function press(t, name, what, happened) {
   t.ledger.checked(key, what)
 }
 
+const minimise = (t) =>
+  press(t, 'Minimise', 'the window goes to the taskbar or the Dock', async () => {
+    const w = await t.system.window()
+    return w.minimised && (mac || w.onTaskbar)
+  })
+
 const does = {
   async Minimise(t) {
-    await press(t, 'Minimise', 'the window goes to the taskbar or the Dock', async () => {
-      const w = await t.system.window()
-      return w.minimised && (mac || w.onTaskbar)
-    })
+    await minimise(t)
     await t.system.restore()
     await until('it’s back from there', () => t.shown())
   },
@@ -48,8 +51,26 @@ const does = {
   },
 }
 
-/** `appears`: the way it comes on screen, from a closed window. None: it's there already. */
-export async function ownButtons(t, how, appears) {
+/** Where it is before it comes on screen */
+const away = {
+  closed: does.Close,
+  minimised: minimise,
+  behind: async () => {},
+}
+
+/** Somebody is at work in another program */
+async function elsewhere(t) {
+  await t.system.elsewhere()
+  await until('another program is in front', async () => {
+    const w = await t.system.window()
+    return !w.front && (!w.shown || !!w.under)
+  })
+}
+
+/** Each button, after the window came on screen this way. `appears`: how (none: it's there already);
+    `from`: where it was before; `byItself`: nobody asked for it, so it comes in front of the
+    others, and the keyboard stays where it is. */
+export async function ownButtons(t, how, appears, { from = 'closed', byItself = false } = {}) {
   if (!win && !mac) return
   for (const [name, test] of Object.entries(does)) {
     await t.check(`${name}, ${how}`, async () => {
@@ -58,34 +79,49 @@ export async function ownButtons(t, how, appears) {
         await t.clear()
         await t.again()
         await until('the window is on screen', () => t.shown())
-        await does.Close(t)
+        await away[from](t)
+        if (byItself) await elsewhere(t)
         await appears()
-        await until(`the window comes on screen ${how}`, () => t.shown(), 15_000)
+        await until(
+          `the window comes on screen ${how}`,
+          async () => {
+            const w = await t.system.window()
+            if (byItself && w.shown && w.under) throw new Error(`it’s there, behind “${w.under}”`)
+            return w.shown && (mac || w.onTaskbar)
+          },
+          15_000,
+        )
+        if (byItself && (await t.system.window()).front) throw new Error('it took the keyboard away from the program in front')
       }
       await test(t)
     })
   }
+  if (byItself) await t.system.closeFolders()
   await t.clear()
   await t.again()
   await until('the window is on screen', () => t.shown())
 }
 
-/** Every other way a closed window comes on screen */
+/** Every other way it comes on screen (§12.4) */
 export async function appearing(t) {
   const { page, studio, files } = t
   const from = () => studio.send(files.file('somebody knocks.txt'))
   const taken = (value) => page.invoke('portal_set_incoming', { peerId: studio.id, value })
-  await ownButtons(t, 'after files were offered while it was closed', from)
+  await ownButtons(t, 'after files were offered while it was closed', from, { byItself: true })
+  await ownButtons(t, 'after files were offered while it was minimised', from, { from: 'minimised', byItself: true })
+  await ownButtons(t, 'after files were offered while another program was in front', from, { from: 'behind', byItself: true })
   await taken('always')
-  await ownButtons(t, 'after files arrived while it was closed', from)
+  await ownButtons(t, 'after files arrived while it was closed', from, { byItself: true })
   await taken('ask')
   await ownButtons(t, 'after “Send with Ithmo” while it was closed', () => t.handOver(files.file('handed over.txt')))
   await ownButtons(t, 'after Ithmo was started again while it was closed', () => t.again())
   await t.home()
 }
 
-/** Closed, as with its own button */
-export const closeWindow = (t) => does.Close(t)
+/** Closed with its own button, if it isn't already */
+export async function closeWindow(t) {
+  if (await t.shown()) await does.Close(t)
+}
 
 /** The icon beside the clock (Windows) or in the menu bar (macOS), with the window closed */
 export async function tray(t) {

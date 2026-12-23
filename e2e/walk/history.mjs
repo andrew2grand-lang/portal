@@ -31,13 +31,12 @@ export async function recent(t) {
     await page.press('See all', 'History opens, with this one', async () => (await page.on('History')) && page.says('seventh.txt'))
   })
   await t.home()
-  await check('A send that can’t start says why; OK puts the words away', async () => {
+  await check('A file on the send list that’s gone: it says so; OK', async () => {
     const path = files.file('vanished.txt')
     await list(t, path)
     unlinkSync(path)
-    const ok = { name: 'OK', place: '1 item' }
-    await page.press({ name: `Send to ${studio.name}` }, 'it says that this file isn’t there', () => page.has(ok))
-    await page.press(ok, 'the words are gone', async () => !(await page.has(ok)))
+    await page.press({ name: `Send to ${studio.name}` }, 'it says that it can’t be read', async () => (await page.on('Transfer stopped')) && page.says('Couldn’t read what you dropped'))
+    await page.press({ name: 'OK', place: 'Transfer stopped' }, 'back to the Send screen', () => page.on(`Send to ${studio.name}`))
   })
   await t.home()
 }

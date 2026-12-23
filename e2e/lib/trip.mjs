@@ -1,7 +1,7 @@
 /* Everything the walk works with, made once: Ithmo's window, the other computers (each with a
    network of its own in front of it, to slow down and to cut), the system, the files, the books. */
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mac, startAgain, startWithWayIn, win } from './app.mjs'
 import { Checks } from './checks.mjs'
@@ -10,7 +10,7 @@ import { Ledger } from './keys.mjs'
 import { Page } from './page.mjs'
 import { Peer } from './peer.mjs'
 import { relay } from './relay.mjs'
-import { remote } from './remote.mjs'
+import { knock, remote } from './remote.mjs'
 import { system } from './system.mjs'
 import { until } from './wait.mjs'
 import { webdriver } from './webdriver.mjs'
@@ -30,7 +30,7 @@ export class Trip {
     this.received = join(this.root, 'Received')
     for (const dir of [this.received, pictures]) mkdirSync(dir, { recursive: true })
     this.ledger = new Ledger()
-    this.ledger.calls('<this computer>', ['this PC', 'this Mac'])
+    this.ledger.calls('<this computer>', ['this PC', 'this Mac', 'this computer'])
     this.ledger.calls('<file manager>', ['File Explorer', 'Finder'])
     this.files = new Files(join(this.root, 'files'), this.ledger)
     this.checks = new Checks({ expected, failed: (title) => this.picture(title) })
@@ -41,11 +41,23 @@ export class Trip {
   async begin() {
     let pid
     let driver
+    if (!win && !mac) {
+      // (what every desktop there has and GitHub's bare computer doesn't: a Downloads folder)
+      const [config, downloads] = [process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), join(homedir(), 'Downloads')]
+      for (const dir of [config, downloads]) mkdirSync(dir, { recursive: true })
+      writeFileSync(join(config, 'user-dirs.dirs'), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n')
+    }
     if (mac) {
       const { child, way } = await startWithWayIn(this.app)
       this.#end.push(() => child.kill('SIGKILL'))
-      this.way = way
       pid = child.pid
+      await this.check('The test’s own way in turns away whoever doesn’t know the token', async () => {
+        const order = JSON.stringify({ id: 1, window: 'main', script: '"in"' })
+        for (const said of [`${'0'.repeat(64)}\n${order}\n`, `${way.token.slice(0, 63)}\n${order}\n`, `${order}\n`, 'GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n']) {
+          const heard = await knock(way.port, said)
+          if (heard) throw new Error(`it answered: ${heard.slice(0, 200)}`)
+        }
+      })
       driver = await remote(way)
     } else driver = await webdriver(this.app)
     this.#end.push(() => driver.close())
@@ -54,11 +66,15 @@ export class Trip {
     this.#end.push(() => this.system.close())
     await until('the page is there', async () => (await this.page.text()).length > 20, 60_000)
     await until('the core answers', async () => (await this.page.me())?.id, 60_000)
+    if (this.system.tall) {
+      await until('its window is on screen', () => this.shown(), 30_000)
+      const { size } = await this.system.tall()
+      console.log(`(the window is ${size.join(' × ')} now)`)
+    }
   }
 
   /** Has this build a clipboard? (Not on Linux, where nobody's Ithmo runs.) */
   clipboard = win || mac
-  self = win ? 'this PC' : 'this Mac'
 
   /** One more computer on this one's loopback, with its own line to it */
   async computer(name, more) {
@@ -111,7 +127,11 @@ export class Trip {
     await until(`Settings is up, at ${at}`, async () => {
       const now = await page.heading()
       if (now === at) return true
-      const step = async (want) => page.tidy((await page.has(want)) ?? {})
+      // (what's in the way is a dialog that a check left open)
+      const step = async (want) => {
+        const key = await page.has(want)
+        return key ? page.tidy(key) : page.key('Escape')
+      }
       if (now === 'Advanced') await step('Back')
       else if (now !== 'Settings') await step({ name: 'Settings', place: 'Title bar' })
       else {
@@ -137,12 +157,20 @@ export class Trip {
     }, 20_000)
   }
 
+  /** The big window is on screen, and nothing under way. (In that order: while files wait for an
+      answer, Ithmo started once more shows the small window) */
+  async show() {
+    await this.clear()
+    if (await this.shown()) return
+    await this.again()
+    await until('the window is on screen', () => this.shown())
+  }
+
   /** Back to where everything starts: the Send screen, nothing open, nothing under way. After a
       check that failed halfway, the next one still finds its way. */
   async home(screen = /^Send to /) {
     const { page } = this
-    if (!(await this.shown())) await this.again()
-    await this.clear()
+    await this.show()
     await until(
       'the Send screen is up',
       async () => {
