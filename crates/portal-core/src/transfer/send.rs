@@ -974,7 +974,8 @@ mod tests {
     use super::*;
     use crate::transfer::bundle;
 
-    /// Everything the reader sent, from `start`: the bytes of each file, and its hash.
+    /// Everything the reader sent, from `start`: the bytes of each file, and its hash. (To a receiver
+    /// that takes no file twice: here it's about what's read.)
     fn sent(
         files: &[PlannedFile],
         start: Start,
@@ -985,7 +986,7 @@ mod tests {
         let (files, trail, notes) = (files.to_vec(), trail.clone(), Progress::default());
         let said = notes.clone();
         let reader = std::thread::spawn(move || {
-            let (here, keepalive, knows) = ("this Mac", Duration::from_secs(9), Knows { left_out: true, again: true });
+            let (here, keepalive, knows) = ("this Mac", Duration::from_secs(9), Knows { left_out: true, again: false });
             let reader =
                 Reader { knows, here, keepalive, hash_rate: rate, cloud: None, notes: &notes, trail: &trail, tx };
             reader.all(&files, start)

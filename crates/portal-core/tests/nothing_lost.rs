@@ -56,17 +56,18 @@ fn on_a_stick(c: &mut Config) {
     c.receive_dir = Some(c.data_dir.join("Volumes/Stick/Received"));
 }
 
-/// Every file under it, by path, but nothing hidden.
+/// Every file under it, by path, but nothing in the hidden folder.
 fn files_in(root: &Path) -> Vec<String> {
     fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            if e.file_name().to_string_lossy().starts_with('.') {
+            if e.file_name() == ".ithmo-incoming" {
                 continue;
             }
             if e.path().is_dir() {
                 walk(&e.path(), root, out);
             } else {
-                out.push(e.path().strip_prefix(root).unwrap().display().to_string().replace('\\', "/"));
+                let path = e.path().strip_prefix(root).unwrap().display().to_string();
+                out.push(if cfg!(windows) { path.replace('\\', "/") } else { path });
             }
         }
     }
@@ -274,7 +275,7 @@ async fn a_file_that_vanished_before_it_was_saved_is_counted_and_said() {
     let (s, g) = (sent.result.clone().unwrap(), got.result.clone().unwrap());
     assert_eq!(((s.files, s.bytes), (g.files, g.bytes)), ((2, 7000), (2, 7000)));
     let missing = |place: &str| {
-        format!("2 files went missing{place} before they could be saved: “notes.txt” and “Trip/IMG_2.jpg”.")
+        format!("2 files went missing{place} before they could be saved: “Trip/IMG_2.jpg” and “notes.txt”.")
     };
     assert!(notes(&got).contains(&missing("")), "{:?}", notes(&got));
     assert!(notes(&sent).contains(&missing(" on Desk PC")), "{:?}", notes(&sent));
@@ -400,11 +401,12 @@ const STILL: &str = "“Screen recording.mov” was still changing while it was 
 #[tokio::test]
 async fn a_file_that_changed_on_the_way_is_sent_again() {
     let mut two = Two::with(slow, |_| {}).await;
-    let src = two.file("Screen recording.mov", &noise(12 * MB, 3));
+    // (long enough that it's still being read: what's read is up to 9 MB ahead of what has arrived)
+    let src = two.file("Screen recording.mov", &noise(24 * MB, 3));
     two.send(vec![src.clone()]).await;
     two.arrived(4).await;
     // (longer, and different from its first byte on; never shorter in between)
-    let better = noise(13 * MB, 4);
+    let better = noise(25 * MB, 4);
     let mut file = std::fs::OpenOptions::new().write(true).open(&src).unwrap();
     std::io::Write::write_all(&mut file, &better).unwrap();
     drop(file);
@@ -412,7 +414,7 @@ async fn a_file_that_changed_on_the_way_is_sent_again() {
     assert!(std::fs::read(two.pc.received().join("Screen recording.mov")).unwrap() == better, "it isn't the last one");
     for t in [&sent, &got] {
         assert!(!notes(t).iter().any(|n| n.contains("changing")), "{:?}", notes(t));
-        assert_eq!(t.result.as_ref().unwrap().bytes, 13 * MB as u64);
+        assert_eq!(t.result.as_ref().unwrap().bytes, 25 * MB as u64);
     }
 }
 
@@ -450,7 +452,7 @@ impl Drop for Recording {
 
 async fn a_recording(to_an_older_version: bool) {
     let mut two = Two::with(slow, |c| c.fault_cannot_move = to_an_older_version).await;
-    let src = two.file("Screen recording.mov", &noise(4 * MB, 3));
+    let src = two.file("Screen recording.mov", &noise(20 * MB, 3));
     let after = two.file("zz last.txt", b"it goes on after it");
     let running = Recording::into(&src);
     // (smallest first, so it's the last one; and one that joins comes after it)
@@ -465,7 +467,7 @@ async fn a_recording(to_an_older_version: bool) {
     }
     // What arrived stays: the beginning of it
     let there = std::fs::read(two.pc.received().join("Screen recording.mov")).unwrap();
-    assert!(there.len() >= 4 * MB && std::fs::read(&src).unwrap().starts_with(&there), "{} bytes", there.len());
+    assert!(there.len() >= 20 * MB && std::fs::read(&src).unwrap().starts_with(&there), "{} bytes", there.len());
 }
 
 #[tokio::test]
@@ -575,13 +577,13 @@ fn far_too_many(dir: &Path) -> Vec<PathBuf> {
 async fn too_many_separate_things_are_said_before_anything_is_offered() {
     let mut two = Two::with(|_| {}, |_| {}).await;
     let many = far_too_many(&two.out().join("many"));
-    let links = two.mac.core.link_stats().await.outages;
     two.send(many).await;
     let s = two.mac.wait_for_within(LONG, "it says so", over).await;
     assert_eq!((view(&s).phase, view(&s).failure.as_deref()), (TransferPhase::Failed, Some(TOO_MANY)));
     tokio::time::sleep(1500 * MS).await;
     assert!(two.pc.core.snapshot().await.unwrap().transfers.is_empty(), "it was offered");
-    assert_eq!(two.mac.core.link_stats().await.outages, links, "the connection closed over it");
+    let outages: u64 = two.mac.core.link_stats().await.outages.values().sum();
+    assert_eq!(outages, 0, "the connection closed over it");
     // In a folder they go
     two.mac.dismiss().await;
     two.send(vec![two.out().join("many")]).await;
