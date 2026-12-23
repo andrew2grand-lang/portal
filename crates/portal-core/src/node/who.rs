@@ -8,8 +8,9 @@
 use std::time::Duration;
 
 use super::{Cmd, Core, Node};
-use crate::model::{DeviceId, ItemKind};
+use crate::model::DeviceId;
 use crate::net::link::Link;
+use crate::proto::ItemKind;
 use crate::report::{Machine, Reach, Report, Told, Who};
 
 /// A core that takes longer than this to answer is stuck: the report is

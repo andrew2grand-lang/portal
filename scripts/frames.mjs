@@ -453,15 +453,15 @@ const CASES = [
     await t.change('the same drop without it', () => addFiles(t).then(() => added(t)), { stays: true })
   }],
   // A long log takes a moment: the key says so. Closed meanwhile, the window's foot says where it is
+  // (a note takes over what it has no room for)
   ['report-slow', 'sending&long=1&devices=2&report=slow', async (t) => {
     await key(t.page, 'About this speed').click()
     await key(t.page, 'Seems far too slow? Report it').click()
     await t.still()
     await t.change('Save report', () => key(t.page, 'Save report').click(), { expects: report, stays: true })
-    same('the key says', await focused(t), engine === 'webkit' ? 'What happened?' : 'Saving…')
-    if (!(await key(t.page, 'Saving…').count())) throw new Error('nothing says that it saves')
+    same('the key says', await focused(t), 'Saving…')
     await t.change('Esc', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
-    await t.page.getByText(/^“Ithmo report .+\.txt” is in Downloads$/).waitFor({ timeout: 4000 })
+    await t.page.getByText(/^“Ithmo report .+\.txt” is in Downloads$/).first().waitFor({ timeout: 4000 })
   }],
   // The other ways in: the screen under it is still the one it was
   ['report-elsewhere', 'failed&devices=2', async (t) => {
