@@ -56,6 +56,7 @@ export const scenarioList = [
   'asks-changed',
   'asks-twice',
   'asks-twice-in',
+  'asks-away',
   'waiting-there',
   /** Pause pressed (Mission 07 §4.4.1): here, and on the other computer */
   'paused-here',

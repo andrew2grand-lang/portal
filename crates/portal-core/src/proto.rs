@@ -273,6 +273,31 @@ pub struct Summary {
     /// Files left out while sending (couldn't be read, or gone), the first 50.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skips: Vec<SkipNote>,
+    /// Files that had arrived and weren't there any more when they were to be
+    /// saved (Mission 11 §13). Not among `files`.
+    #[serde(default, skip_serializing_if = "Named::is_empty")]
+    pub missing: Named,
+    /// Files that were still being changed while they were sent (`FileEnd`).
+    #[serde(default, skip_serializing_if = "Named::is_empty")]
+    pub changing: Named,
+}
+
+/// Files there's something to say about: how many, and the first 50 of them, by
+/// the path they were sent under.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Named {
+    pub count: u64,
+    pub paths: Vec<Vec<String>>,
+}
+
+impl Named {
+    pub fn of(all: &[Vec<String>]) -> Self {
+        Self { count: all.len() as u64, paths: all.iter().take(crate::transfer::LISTED).cloned().collect() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
 }
 
 /// A name the receiver changed: the path as sent, as saved, and why.
@@ -424,10 +449,18 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         bundle: bool,
     },
+    /// (`changing`, Mission 11 §13: it had changed when it was read to its end,
+    /// also the second time. What's here is what was sent, but not what's there.)
+    ///
+    /// A file that has changed comes once more, before its end: the same `File`
+    /// again, from byte 0. Only a version that says `CAN_GROW` hears that, or a
+    /// `Skip` for the file that was coming.
     FileEnd {
         tid: TransferId,
         idx: u64,
         blake3: B32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        changing: bool,
     },
     /// A file the sender couldn't read when its turn came (Mission 08
     /// §1.3): left out, in order, instead of ending the transfer.
@@ -601,6 +634,11 @@ pub fn check_version(theirs: u32) -> std::result::Result<(), ErrorCode> {
 /// Against the protocol this side speaks (tests can make a node speak another).
 pub fn check_versions(theirs: u32, mine: u32) -> std::result::Result<(), ErrorCode> {
     if theirs == mine { Ok(()) } else { Err(ErrorCode::IncompatibleVersion) }
+}
+
+/// Is this short enough to be sent? (One that isn't closes the connection.)
+pub fn fits(msg: &Msg) -> bool {
+    serde_json::to_vec(msg).is_ok_and(|m| m.len() <= MAX_CONTROL_LEN as usize)
 }
 
 /// Serialises a frame into one buffer (header + payload).

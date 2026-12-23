@@ -111,6 +111,16 @@ jobs:
         run: |
           cargo test -p portal-sys --test netevents --locked -- --ignored --nocapture
           cargo test -p portal-core --test system --locked -- --ignored --nocapture
+      # Mission 11 §13: a receive folder on a stick, and the stick pulled out. (It makes
+      # and mounts disk images: only ever on GitHub's computers)
+      - name: Receiving onto exFAT and FAT
+        if: ${{ !cancelled() }}
+        run: |
+          hdiutil create -size 300m -fs ExFAT -volname STICKEX -layout MBRSPUD "$RUNNER_TEMP/exfat.dmg"
+          hdiutil create -size 300m -fs "MS-DOS FAT32" -volname STICKFAT -layout MBRSPUD "$RUNNER_TEMP/fat.dmg"
+          cargo test -p portal-core --test other_drives --locked -- --ignored --nocapture --test-threads=1
+        env:
+          ITHMO_OTHER_DRIVES: ${{ runner.temp }}/exfat.dmg:${{ runner.temp }}/fat.dmg
       - name: The real macOS clipboard (what's written comes back, private marks)
         if: ${{ !cancelled() }}
         # One at a time: they share the one system clipboard

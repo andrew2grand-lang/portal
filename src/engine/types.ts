@@ -217,7 +217,11 @@ export interface HistoryEntry {
 /** What a transfer that can't go on by itself asks: Ithmo closed unexpectedly
     twice at the same place; what's left to send is gone; or the file that was
     on its way changed while Ithmo was closed */
-export type Asks = { why: 'twice' } | { why: 'gone'; name: string; more: number } | { why: 'changed'; name: string }
+export type Asks =
+  | { why: 'twice' }
+  | { why: 'gone'; name: string; more: number }
+  | { why: 'changed'; name: string }
+  | { why: 'away'; name: string }
 
 /** One transfer with one device */
 export interface Session {

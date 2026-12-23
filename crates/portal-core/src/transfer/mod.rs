@@ -14,9 +14,12 @@ pub mod recv;
 pub mod send;
 pub mod shown;
 
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+use crate::proto::Named;
 
 /// Bytes per data frame.
 pub const CHUNK: usize = 1024 * 1024;
@@ -53,6 +56,12 @@ pub enum Failure {
     /// The other side broke the protocol.
     Protocol(String),
     Io(String),
+    /// Everything had arrived, and nothing of it was there any more when it was
+    /// to be saved (Mission 11 §13).
+    Vanished,
+    /// The receive folder isn't there any more (its drive was pulled out): what
+    /// arrived stays, and it waits for this one (Mission 11 §13).
+    Away(String),
 }
 
 impl Failure {
@@ -67,6 +76,8 @@ impl Failure {
             Failure::ReadFailed(_) => "read_failed",
             Failure::Protocol(_) => "protocol",
             Failure::Io(_) => "io",
+            Failure::Vanished => "vanished",
+            Failure::Away(_) => "away",
         }
     }
 
@@ -76,7 +87,8 @@ impl Failure {
             | Failure::Corrupt(s)
             | Failure::ReadFailed(s)
             | Failure::Protocol(s)
-            | Failure::Io(s) => s.clone(),
+            | Failure::Io(s)
+            | Failure::Away(s) => s.clone(),
             Failure::CancelledThere { msg, .. } => msg.clone(),
             _ => String::new(),
         }
@@ -90,6 +102,12 @@ impl Failure {
         }
     }
 
+    /// Something went wrong in the folder files are received in, `base`:
+    /// because that isn't there any more?
+    pub(crate) fn unless_away(self, base: &Path) -> Failure {
+        away(base).map_or(self, Failure::Away)
+    }
+
     pub(crate) fn from_io(e: &std::io::Error, what: &str) -> Failure {
         if is_disk_full(e) {
             return Failure::DiskFull;
@@ -99,6 +117,16 @@ impl Failure {
         }
         Failure::Io(format!("{what}: {e}"))
     }
+}
+
+/// This folder can't be reached: it's on a drive that isn't there, or somebody
+/// has moved it away. What of it is missing, by name: "Stick", of
+/// `/Volumes/Stick/Received`. (Asks the drive.)
+pub fn away(dir: &Path) -> Option<String> {
+    // (not allowed to look isn't gone, and a file in its place isn't either)
+    let gone = |p: &Path| std::fs::metadata(p).is_err_and(|e| e.kind() != std::io::ErrorKind::PermissionDenied);
+    let top = dir.ancestors().take_while(|p| gone(p)).last()?;
+    Some(top.file_name().map_or_else(|| top.display().to_string(), |n| n.to_string_lossy().into_owned()))
 }
 
 pub fn is_disk_full(e: &std::io::Error) -> bool {
@@ -127,6 +155,9 @@ pub struct ProgressState {
     /// Sentences for Details and the done screen (a file that changed while
     /// paused, say), collected by the node.
     notes: Mutex<Vec<String>>,
+    /// Sender: files that were still being changed when they had been read to
+    /// their end. (The receiver says so in its report; an older version doesn't.)
+    changing: Mutex<Vec<Vec<String>>>,
 }
 
 impl ProgressState {
@@ -144,6 +175,14 @@ impl ProgressState {
 
     pub fn take_notes(&self) -> Vec<String> {
         std::mem::take(&mut *self.notes.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    pub fn note_changing(&self, path: &[String]) {
+        self.changing.lock().unwrap_or_else(|e| e.into_inner()).push(path.to_vec());
+    }
+
+    pub fn changing(&self) -> Named {
+        Named::of(&self.changing.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn bytes(&self) -> u64 {
@@ -181,7 +220,51 @@ impl ProgressState {
 
 pub type Progress = Arc<ProgressState>;
 
-/// Resolves once `cancel` turns true (holds no lock across awaits).
+/// The first three by name: "“a.txt”, “b.txt”, “c.txt” and 4 more".
+pub(crate) fn named(files: &Named) -> Option<String> {
+    let mut names: Vec<String> = files.paths.iter().take(3).map(|p| format!("“{}”", p.join("/"))).collect();
+    let more = files.count.saturating_sub(names.len() as u64);
+    names.extend((more > 0).then(|| format!("{more} more")));
+    match names.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        [rest @ .., last] => Some(format!("{} and {last}", rest.join(", "))),
+    }
+}
+
+/// Of files that were still being written, a screen recording say: what
+/// arrived is how they were read, and that may be neither the old nor the new.
+pub(crate) fn changing_words(files: &Named) -> Option<String> {
+    let names = named(files)?;
+    Some(if files.count == 1 {
+        format!("{names} was still changing while it was sent. Send it again when it’s finished.")
+    } else {
+        format!("{names} were still changing while they were sent. Send them again when they’re finished.")
+    })
+}
+
+/// Resolves once `cancel` turns true (holds no lock across awaits). A switch
+/// that's gone isn't a press on it: the core has ended because Ithmo is being
+/// closed, and what was under way goes on at the next start.
 pub(crate) async fn cancelled(cancel: &mut tokio::sync::watch::Receiver<bool>) {
-    let _ = cancel.wait_for(|c| *c).await;
+    if cancel.wait_for(|c| *c).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_a_press_on_cancel_is_one() {
+        let soon = Duration::from_millis(50);
+        let (switch, mut pressed) = tokio::sync::watch::channel(false);
+        switch.send_replace(true);
+        assert!(tokio::time::timeout(soon, cancelled(&mut pressed)).await.is_ok());
+        // The core has ended (Ithmo is being closed), and nobody has pressed it
+        let (switch, mut pressed) = tokio::sync::watch::channel(false);
+        drop(switch);
+        assert!(tokio::time::timeout(soon, cancelled(&mut pressed)).await.is_err());
+    }
 }
