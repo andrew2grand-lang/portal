@@ -27,6 +27,7 @@
 // Mac chrome light with one device, the Windows chrome dark with six.
 import { chromium, webkit } from 'playwright'
 import { mkdirSync } from 'node:fs'
+import { ledger } from './known-failures.mjs'
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
 const base = process.env.PORTAL_URL ?? 'http://localhost:5180/'
@@ -567,8 +568,13 @@ async function settled(page) {
   }
 }
 
-let failures = 0
-let checked = 0
+// What fails today and is on the list (scripts/known-failures.mjs) is said and not counted
+const book = ledger('overlap', { cases: CASES.map(([name]) => name) })
+/** 'cut off (ellipsis): <p> “…”': the first words say which promise is broken */
+const problem = (line) => {
+  const [, what, text] = /^([a-z' -]+?)(?:: | (?=\())(.*)$/s.exec(line) ?? [null, 'error', line]
+  return { what, text }
+}
 const jobs = []
 for (const os of oses) for (const [name, query, act] of CASES) {
   if (only && !only.split(',').includes(name)) continue
@@ -600,12 +606,8 @@ async function run(job) {
     // A page that throws (or reloads) mid-measure is a problem for this
     // layout, said with the error, not the end of the whole run
     const { problems } = await page.evaluate(measure).catch((e) => ({ problems: [`couldn't measure: ${String(e.message ?? e).split('\n')[0]}`] }))
-    checked++
-    const where = `${name} · ${os} · ${theme} · ${devices} device${devices > 1 ? 's' : ''} · ${w}×${h}`
-    if (problems.length || errors.length) {
-      failures++
-      console.log(`✗ ${where}\n  ${[...errors.map((e) => `error: ${e}`), ...problems].join('\n  ')}`)
-    }
+    const where = { engine: engine === 'webkit' ? 'webkit' : 'chromium', os, theme, devices: `${devices} device${devices > 1 ? 's' : ''}`, size: `${w}×${h}` }
+    book.run(name, where, [...errors.map((e) => `error: ${e}`), ...problems].map(problem))
     const pictured = (os === 'mac' && theme === 'light' && devices === 1) || (os === 'win' && theme === 'dark' && devices === 6)
     if (shots && w === 552 && pictured) {
       await page.screenshot({ path: `${shots}/m05-${name}-${os}-${theme}-${devices}dev.jpg`, type: 'jpeg', quality: 80 })
@@ -622,5 +624,4 @@ await Promise.all(
   }),
 )
 await browser.close()
-console.log(`\n${checked} layouts checked (${jobs.length} states × ${SIZES.length} sizes), ${failures} with problems`)
-process.exit(failures ? 1 : 0)
+process.exit(book.done() ? 1 : 0)

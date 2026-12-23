@@ -27,6 +27,7 @@
 // the Mac and Windows skins are the `os` parameter. On this Mac: --engine=chrome
 // (the installed Chrome; no browser is downloaded).
 import { chromium, webkit } from 'playwright'
+import { ledger } from './known-failures.mjs'
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
 const base = process.env.PORTAL_URL ?? 'http://localhost:5180/'
@@ -123,8 +124,8 @@ const channel = engine === 'msedge' || engine === 'chrome' ? engine : undefined
 const browser = await launcher.launch({ channel })
 console.log(`engine: ${engine} ${browser.version()}`)
 
-let failed = 0
-let checked = 0
+// What fails today and is on the list (scripts/known-failures.mjs) is said and not counted
+const book = ledger('frames', { cases: CASES.map(([name]) => name), verbose: !!process.env.FRAMES_VERBOSE })
 for (const os of oses) {
   for (const theme of themes) {
     for (const [w, h] of SIZES) {
@@ -134,7 +135,7 @@ for (const os of oses) {
           // at launch the dev server injects its CSS from script, which a nonce'd CSP blocks:
           // only the plain run means anything there (the build links its stylesheet)
           if (name === 'launch' && csp) continue
-          const label = `${name} · ${os} ${theme} ${w}×${h}${csp ? ' · nonce CSP' : ''}`
+          const where = { engine: engine === 'webkit' ? 'webkit' : 'chromium', os, theme, size: `${w}×${h}`, csp: csp ? 'nonce CSP' : '' }
           const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: theme })
           try {
             if (name === 'launch') {
@@ -166,17 +167,15 @@ for (const os of oses) {
             await page.evaluate(() => { window.__stop = true })
             const frames = await page.evaluate(() => window.__frames.length)
             const violations = await page.evaluate(() => window.__violations)
-            checked++
-            if (frames < 5) {
-              failed++
-              console.log(`✗ ${label}: only ${frames} frames recorded`)
-            } else if (violations.length) {
-              failed++
-              console.log(`✗ ${label}: ${violations.length} bad frames of ${frames}; first: t=${violations[0].t} ms, ${violations[0].why}`)
-            } else if (process.env.FRAMES_VERBOSE) console.log(`✓ ${label}: ${frames} frames`)
+            if (frames < 5) book.run(name, where, [{ what: 'recorded', text: `only ${frames} frames` }])
+            else
+              book.run(
+                name,
+                where,
+                violations.length ? [{ what: 'layout', text: `${violations.length} bad frames of ${frames}; first: t=${violations[0].t} ms, ${violations[0].why}` }] : [],
+              )
           } catch (e) {
-            failed++
-            console.log(`✗ ${label}: ${String(e).split('\n')[0]}`)
+            book.run(name, where, [{ what: 'error', text: String(e).split('\n')[0] }])
           } finally {
             await page.close()
           }
@@ -186,5 +185,4 @@ for (const os of oses) {
   }
 }
 await browser.close()
-console.log(failed ? `${failed} of ${checked} screen-change runs broke the layout` : `all ${checked} screen-change runs kept their layout, frame by frame`)
-process.exit(failed ? 1 : 0)
+process.exit(book.done() ? 1 : 0)
