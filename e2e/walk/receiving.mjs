@@ -2,9 +2,10 @@
    stopped, paused, and too big for this computer. */
 import { basename, join } from 'node:path'
 import { symlinkSync } from 'node:fs'
-import { same } from '../lib/files.mjs'
+import { mac } from '../lib/app.mjs'
+import { holds, same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
-import { coming, incoming, MB, nothingLeft, received, SHOW, shows, twins } from './common.mjs'
+import { CHANGED, coming, incoming, MB, nothingLeft, received, SHOW, shows, twins } from './common.mjs'
 
 /** Copy: what's on the system's clipboard then are these files, where they were saved */
 export async function copies(t, want, paths) {
@@ -87,12 +88,14 @@ export async function receiving(t) {
     await page.press({ name: /^Show the \d+ items? left out$/, place: 'Received' }, 'it says which, and why', () => page.says('shortcut.txt'))
   })
   await t.home()
-  await check('Received: a name that was changed is named', async () => {
-    const pair = twins(t)
-    const { savedTo } = await received(t, studio, ...pair)
-    await page.press({ name: /^Show the \d+ changed names?$/, place: 'Received' }, 'it says which, and why', () => page.says('saved as “plan (2).txt”: another item in this transfer had the same name'))
-    for (const [i, name] of ['plan.txt', 'plan (2).txt'].entries()) if (!same(pair[i], join(savedTo, name))) throw new Error(`${name} isn’t the same in ${savedTo}`)
-  })
+  if (!mac)
+    await check('Received: a name that was changed is named, and both files are there', async () => {
+      const both = twins(t)
+      const { savedTo } = await received(t, studio, both)
+      await page.press({ name: /^Show the \d+ changed names?$/, place: 'Received' }, 'it says which, and why', () => page.says(CHANGED))
+      const inside = (folder) => Object.values(holds(folder)).sort().join()
+      if (inside(both) !== inside(join(savedTo, basename(both)))) throw new Error(`they aren’t the same in ${savedTo}`)
+    })
   await t.home()
 
   // ---- Under way ---------------------------------------------------------

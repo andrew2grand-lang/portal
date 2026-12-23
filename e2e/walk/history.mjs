@@ -66,7 +66,10 @@ export async function history(t) {
       const now = await kept()
       return now.length === before.length - 2 && !now.some((e) => names(e) === 'sixth.txt')
     })
-    for (const what of ['2 files', '2 items']) await page.press({ ...off(what), nth: 0 }, 'only this one is gone', async () => !(await page.has({ ...off(what), nth: 0 })))
+    for (const what of ['2 files', '2 items']) {
+      const { length } = await kept()
+      await page.press({ ...off(what), nth: 0 }, 'only this one is gone', async () => (await kept()).length === length - 1)
+    }
     if (!existsSync(files.root) || !existsSync(received)) throw new Error('files went with it')
   })
   await check('History: Clear all, and Undo', async () => {

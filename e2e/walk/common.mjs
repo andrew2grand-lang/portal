@@ -46,8 +46,12 @@ export async function arrived(who, id, paths, ms = 60_000) {
   return result
 }
 
-/** Two with the same name: one of them has to be called something else where they arrive */
-export const twins = ({ files }) => [files.file('here/plan.txt', 100), files.file('there/plan.txt', 200)]
+/** A folder with two files that only the disk tells apart: an é in one piece, and an e with its
+    accent behind it. Where they arrive that's the same name, so one is called something else. (A
+    Mac's disk takes them for the same, too, so there this can't come up between two folders of
+    one computer.) */
+export const twins = ({ files }) => files.folder('Twins', { 'caf\u00e9.txt': 100, 'cafe\u0301.txt': 200 })
+export const CHANGED = /saved as “caf\u00e9 \(2\)\.txt”: another item in this transfer had the same name/
 
 /** What came before it was stopped is gone */
 export const nothingLeft = (folder) => {

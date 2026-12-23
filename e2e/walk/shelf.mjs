@@ -33,6 +33,13 @@ export async function shelf(t) {
     await page.fill(box, 'Door code for Saturday', 'what’s typed is there', () => page.exec('return document.activeElement.value === "Door code for Saturday"'))
     await page.press(on('Add'), 'it’s on the Shelf here and there, and the box is free again', async () => (await only((a, b) => a.preview === 'Door code for Saturday' && b.preview === a.preview && !b.private)) && page.exec('return document.querySelector("textarea").value === ""'))
   })
+  await check('Kept on the Shelf, and off to another screen: the words at the foot have the way back', async () => {
+    await with_()
+    await page.fill(box, 'Umbrella', 'what’s typed is there', () => page.exec('return document.activeElement.value === "Umbrella"'))
+    await page.press(on('Add'), 'it says that it’s kept', () => page.says('Kept on the Shelf.'))
+    await t.go('Send', `Send to ${studio.name}`)
+    await page.press({ name: 'Open the Shelf', place: 'Window' }, 'the Shelf opens', () => page.on('Shelf'))
+  })
   await check('The Shelf: Private hides it; Ctrl or ⌘ with Enter adds it', async () => {
     await with_()
     const dots = async () => ({ on: (await page.find(on('Private'))).on, drawn: await page.exec('return "secret" in document.querySelector("textarea").dataset') })

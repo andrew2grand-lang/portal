@@ -2,7 +2,8 @@
 import { statSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
-import { arrived, list, MB, moving, nothingLeft, offer, picks, twins } from './common.mjs'
+import { mac } from '../lib/app.mjs'
+import { arrived, CHANGED, list, MB, moving, nothingLeft, offer, picks, twins } from './common.mjs'
 
 export async function sendList(t) {
   const { page, check, studio, files } = t
@@ -66,13 +67,14 @@ export async function sending(t) {
     await done()
   })
   await back()
-  await check('Sent: a name that was changed there is named', async () => {
-    await offer(t, studio, ...twins(t))
-    await studio.order('accept')
-    await until('it says Sent', () => page.on('Sent'), 20_000)
-    await page.press({ name: /^Show the \d+ changed names?$/ }, 'it says which, and why', () => page.says('saved as “plan (2).txt”: another item in this transfer had the same name'))
-    await done()
-  })
+  if (!mac)
+    await check('Sent: a name that was changed there is named', async () => {
+      await offer(t, studio, twins(t))
+      await studio.order('accept')
+      await until('it says Sent', () => page.on('Sent'), 20_000)
+      await page.press({ name: /^Show the \d+ changed names?$/ }, 'it says which, and why', () => page.says(CHANGED))
+      await done()
+    })
   await back()
 
   // ---- Under way ---------------------------------------------------------
