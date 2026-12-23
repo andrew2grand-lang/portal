@@ -7,7 +7,9 @@
 //   node e2e/smoke.mjs <path to the built app>
 //
 // Exits 1 when a covered control fails. Writes e2e-results.json.
-import { writeFileSync } from 'node:fs'
+import { readdirSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 
 const DRIVER = process.env.TAURI_DRIVER ?? 'http://127.0.0.1:4444'
 // Switching Open at login on registers a login item: only on GitHub's
@@ -102,6 +104,16 @@ const radio = (name) => `//*[@role="radio"][normalize-space(.)="${name}" or @ari
 const checkbox = (text) => `//label[.//span[normalize-space(.)="${text}"]]//input[@type="checkbox"]`
 const tab = (name) => `//*[@role="tab"][normalize-space(.)="${name}"]`
 const field = (label) => `//input[@id=(//label[normalize-space(.)="${label}"]/@for)]`
+
+/** What's in Downloads that Ithmo writes itself, by the start of its name */
+const DOWNLOADS = join(homedir(), 'Downloads')
+const inDownloads = (start) => {
+  try {
+    return readdirSync(DOWNLOADS).filter((n) => n.startsWith(start) && statSync(join(DOWNLOADS, n)).size > 0)
+  } catch {
+    return []
+  }
+}
 
 const results = []
 async function check(name, fn) {
@@ -271,7 +283,8 @@ try {
     await openSettings()
     await click(button('Advanced'))
     await click(button('Save technical log'))
-    await until('the window said where it went', async () => /technical log/i.test(await pageText()))
+    // (the key itself says "technical log": what counts is the file)
+    await until('the log is in Downloads', () => inDownloads('Ithmo technical log ').length > 0)
     // Back to Settings' tabs (Advanced has Back, not the gear)
     await click(button('Back'))
     await find(`//h2[normalize-space(.)="Settings"]`)
@@ -283,7 +296,14 @@ try {
     // (over the page, not instead of it)
     await find(`//*[@data-sheet="report"]//h2[normalize-space(.)="Report a problem"]`)
     await click(button('Save report'))
-    await find(`//*[@data-sheet="report"]//h2[normalize-space(.)="Report saved"]`)
+    const sheet = () => exec(`return ${inPage('//*[@data-sheet="report"]')}?.innerText ?? 'no sheet'`)
+    // (if it can't be saved, the sheet says why)
+    await until('it says “Report saved”', async () => {
+      const words = await sheet()
+      if (!words.includes('Report saved')) throw new Error(words.slice(-160))
+      return true
+    }, 15000)
+    if (!inDownloads('Ithmo report ').length) throw new Error('it isn’t in Downloads')
     if (!/“Ithmo report \d+ \w+( \(\d+\))?\.txt” is in Downloads/.test(await pageText())) throw new Error('it doesn’t say what the file is called')
     await click(button('Done'))
     await click(button('Back'))
