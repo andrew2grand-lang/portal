@@ -5,9 +5,10 @@ Settings → About) saves "Ithmo report 22 Dec.txt" in Downloads and says "Send 
 nothing by itself, and there's no email address anywhere in the app: it would only bring spam.
 
 It holds what the person wrote, both computers' versions and how they're connected, and the last 15 minutes of the
-technical log. Names, addresses and file names in the log are hidden ("Computer B", "address 1", "file 1.jpg"): only
-sentences in `crates/portal-core/src/report/says.txt` are shown as they are. **A new log line needs its sentence there**;
-a test says which one is missing.
+technical log, or its last 200 lines if that's more: a transfer can stop while nobody is there. Names, addresses and file
+names are hidden ("Computer B", "address 1", "file 1.jpg"), also in the words Ithmo filled in; what somebody typed stays
+as it is. Only sentences in `crates/portal-core/src/report/says.txt` are shown as they are. **A new log line needs its
+sentence there**; a test says which one is missing.
 
 **At the launch** a form on Ithmo's website takes them. All the app needs is its address: `reportForm` in `src/links.ts`,
 empty until then. With it set, **Save report** becomes **Send report**: the file is saved as today, and the form opens in

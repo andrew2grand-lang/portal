@@ -621,9 +621,6 @@ pub struct PeerView {
     pub outdated: Option<Outdated>,
     /// Its app version ("0.6.0-beta.3"), when it sent one.
     pub their_app: Option<String>,
-    /// The system it runs ("Windows 11 24H2 (build 26100)"), when it said (a
-    /// paired one, since 0.6.0-beta.5): a report of a problem has both.
-    pub their_system: Option<String>,
     /// Laptop or desktop, when it said (Mission 09 §2.3); None from older
     /// versions, which keep today's icon.
     pub kind: Option<DeviceKind>,

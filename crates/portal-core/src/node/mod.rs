@@ -22,6 +22,7 @@ mod shelf;
 mod speedline;
 mod system;
 mod trust;
+mod who;
 mod xfer;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -252,6 +253,8 @@ impl Config {
 
 enum Cmd {
     Snapshot(oneshot::Sender<Snapshot>),
+    /// For a report of a problem: answered from memory.
+    Who(oneshot::Sender<crate::report::Who>),
     Connect(String, oneshot::Sender<Result<PeerView, String>>),
     RetryDiscovery,
     NetworkChanged,
@@ -1410,7 +1413,6 @@ impl Node {
                     incompatible: None,
                     outdated: None,
                     their_app: None,
-                    their_system: None,
                     kind: t.kind,
                     revoked: !t.trusted,
                     disconnected: t.trusted && t.disconnected,
@@ -1459,7 +1461,6 @@ impl Node {
                 Behind::Neither => Outdated::Neither,
             }),
             their_app: p.their_app.clone(),
-            their_system: p.system.clone(),
             kind: p.kind.or(trusted.and_then(|t| t.kind)),
             revoked: trusted.is_some_and(|t| !t.trusted),
             disconnected: trusted.is_some_and(|t| t.trusted && t.disconnected),
@@ -1683,6 +1684,7 @@ impl Node {
             Cmd::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
             }
+            Cmd::Who(reply) => drop(reply.send(self.who())),
             Cmd::Connect(input, reply) => match parse_target(&input, &self.ifaces) {
                 Err(msg) => {
                     let _ = reply.send(Err(msg));
@@ -2173,9 +2175,10 @@ impl Node {
                         p.kind = kind;
                     }
                     if system.is_some() {
-                        p.system = system;
+                        p.system = system.clone();
                     }
                 }
+                self.remember_versions(&link, None, system);
                 // Kept, so a paired computer that's asleep keeps its icon
                 if self.link_trusted(&link)
                     && let Some(k) = kind
@@ -2458,6 +2461,7 @@ impl Node {
         let name = hello.name.clone();
         let id = hello.id.clone();
         let trusted = self.link_trusted(&link);
+        self.remember_versions(&link, Some(hello.app.clone()), None);
         // Two links to one computer, and both sides can have two: which one
         // stays is settled between them (Mission 11 §2.5, `links`).
         if old.is_some() && trusted && info.can_move {

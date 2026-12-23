@@ -65,6 +65,8 @@ impl Script {
             paired_at: 0,
             renamed: false,
             kind: None,
+            app: None,
+            system: None,
             disconnected: false,
             clip_sync: false,
             clip_sync_at: 0,

@@ -198,8 +198,8 @@ stop Ithmo closed unexpectedly twice while getting files for {computer} ready; i
 stop Ithmo couldn’t write to {place}: {words}
 stop {computer} ran out of space. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
 stop {words} ran out of space. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Free up space or choose another folder in Settings.
-stop {computer} couldn’t save the files ({path}). <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (cancelled {path})
-stop Ithmo isn’t allowed to write to the receive folder ({path}). <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (access_denied {path})
+stop {computer} couldn’t save the files ({words}). <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (cancelled {words})
+stop Ithmo isn’t allowed to write to the receive folder ({words}). <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (access_denied {words})
 stop “{file}” arrived damaged and was discarded. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Try again. (corrupt {file})
 stop A file arrived damaged on {computer} and was discarded ({file}). Try again. (cancelled {file})
 stop Couldn’t read {file} changed while sending. Nothing was sent. (read_failed {file} changed while sending)
@@ -214,8 +214,7 @@ stop The connection to {computer} dropped at {n}%. <Your files are still on {wor
 stop {computer} stopped the transfer ({words}). <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
 stop {computer} no longer has this transfer. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Send it again.
 stop It was paused for too long, so {computer} removed what had arrived. Send it again.
-stop The transfer stopped: {file}: {words}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (io {file}: {words})
-stop The transfer stopped: {words}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (protocol {words})
+stop The transfer stopped: {words}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (<protocol|io> {words})
 
 # ---- The clipboard and the Shelf
 clipboard <Clipboard|Text|Private text> <synced to|sent to> {computers}
@@ -332,6 +331,7 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + there is not enough space on the disk no space left on device input output error bad data tls protocol certificate
 + address in use not available entity already exists deadlock directory not empty file too large operation interrupted would block
 + invalid data input parameter not a directory connected other error out of memory quota exceeded read-only filesystem or storage medium
++ creating making writing unpacking into finishing writer close slow enough
 + no storage space unexpected end of file unsupported uncategorized error
 + update endpoint did not respond with a successful status code
 + it can’t be reached from here isn’t answering at runs another version turned the connection down something else answered at

@@ -197,9 +197,12 @@ pub(super) struct Hider {
 
 impl Hider {
     pub fn new(known: &Known) -> Hider {
-        let mut computers = Numbers::default();
-        for c in &known.computers {
-            computers.of(c);
+        // By their place in the list, which is the letter they have at the top of a report. Of two
+        // with one name the first keeps it: the log can't tell them apart
+        let places = known.computers.iter().enumerate().map(|(i, c)| (c, i));
+        let mut computers = Numbers { given: known.computers.len(), ..Numbers::default() };
+        for (name, place) in places.chain(known.also.iter().map(|(c, i)| (c, *i))) {
+            computers.of.entry(name.nfc().collect()).or_insert(place);
         }
         let mut hider = Hider {
             computers,
@@ -213,7 +216,7 @@ impl Hider {
             names: Names::default(),
         };
         // (what's a computer's name too is a computer's)
-        for name in known.computers.iter().chain(&known.others) {
+        for name in known.computers.iter().chain(known.also.iter().map(|(n, _)| n)).chain(&known.others) {
             hider.names.add(name, Name::Computer);
         }
         if let Some(user) = &known.user {
@@ -409,7 +412,12 @@ impl Hider {
     fn names_in(&self, text: &str, ours: bool) -> Vec<(usize, usize, Name)> {
         let own_words = |name: &str| name.split_whitespace().all(|w| SAYS.is_word(says::core(w)));
         let mut all = self.names.all_in(text);
+        // A folder called "12" is no name to look for: every size and speed has one
+        all.retain(|(_, _, _, name)| name.chars().any(char::is_alphabetic));
         all.retain(|(_, _, kind, name)| !own_words(name) || !(ours || *kind != Name::Computer));
+        // …and one called "cafe" none in the middle of an address
+        let whole = in_one_piece(text);
+        all.retain(|(from, to, ..)| !whole.iter().any(|(f, t)| f <= from && to <= t && (f, t) != (from, to)));
         // The longest first: "Desk PC (old)" before "Desk PC"
         all.sort_by_key(|(from, to, ..)| (std::cmp::Reverse(to - from), *from));
         let mut found: Vec<(usize, usize, Name)> = Vec::new();
@@ -449,7 +457,7 @@ impl Hider {
 
     /// One word, with the punctuation around it
     fn token(&mut self, token: &str, next: Option<&str>, ours: bool, out: &mut Out) {
-        let bare = token.trim_matches(|c| [',', ';', '(', ')', '“', '”', '"', '.', ':'].contains(&c));
+        let bare = token.trim_matches(AROUND_ADDRESS);
         if let Some(address) = self.address(bare) {
             let at = token.find(bare).unwrap_or(0);
             out.keep(&token[..at]);
@@ -491,6 +499,32 @@ impl Hider {
     }
 }
 
+/// Where addresses and versions stand in a text: names aren't looked for inside
+/// them (one that's a whole address, "studio.local", still is a name)
+fn in_one_piece(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for word in text.split_whitespace() {
+        let start = at + text[at..].find(word).unwrap_or(0);
+        at = start + word.len();
+        let is_whole = |part: &str| says::address(part).is_some() || says::is_version(part);
+        let bare = word.trim_matches(AROUND_ADDRESS);
+        let from = start + word.find(bare).unwrap_or(0);
+        if is_whole(bare) {
+            out.push((from, from + bare.len()));
+            continue;
+        }
+        let mut begins = start;
+        for part in word.split(says::SPLITS) {
+            if is_whole(part) {
+                out.push((begins, begins + part.len()));
+            }
+            begins += part.len() + text[begins + part.len()..].chars().next().map_or(0, char::len_utf8);
+        }
+    }
+    out
+}
+
 /// "3 items", "1 file": a count, not a name
 fn is_count(text: &str) -> bool {
     text.split_once(' ').is_some_and(|(n, what)| {
@@ -522,6 +556,8 @@ fn is_interface(word: &str) -> bool {
 }
 
 const OS_ERROR: &str = "(os error ";
+/// What can stand around an address in a sentence
+const AROUND_ADDRESS: &[char] = &[',', ';', '(', ')', '“', '”', '"', '.', ':'];
 /// Signs that Ithmo's own sentences have
 const SIGNS: &str = "→–—-+=·✓&/|*%×";
 

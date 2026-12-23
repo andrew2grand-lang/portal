@@ -537,6 +537,8 @@ impl Node {
             renamed: before.as_ref().is_some_and(|p| p.renamed),
             // What it said it is so far; its Status after pairing confirms it
             kind: self.peers.get(&info.hello.id).and_then(|p| p.kind).or(before.as_ref().and_then(|p| p.kind)),
+            app: before.as_ref().and_then(|p| p.app.clone()),
+            system: before.as_ref().and_then(|p| p.system.clone()),
             disconnected: false,
             clip_sync: false,
             clip_sync_at: 0,

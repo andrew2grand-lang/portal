@@ -24,6 +24,7 @@ const QUARTER: u64 = 15 * 60 * 1000;
 fn known() -> Known {
     Known {
         computers: ["Sam’s MacBook Pro", "Desk PC", "Files", "sam"].map(String::from).to_vec(),
+        also: Vec::new(),
         others: Vec::new(),
         folders: vec!["Weaver family".into()],
         user: Some("sam".into()),
@@ -188,12 +189,17 @@ fn no_name_comes_through_in_any_place_of_any_sentence() {
         "07700 900123",
         "900123 Zebedee 07700.900123",
         "Zebedee 20261222.pdf",
+        "1",
+        "12",
+        "-",
     ];
+    /// What Ithmo itself puts in brackets: none of it is a name, and no name cuts it in two
+    const AMOUNTS: &str = "1.8 GB in 22.4 s, 10.0 MB/s, from 203.0.113.12:47920";
     let sentences = report::sentences();
     assert!(sentences.len() > 250, "only {} sentences", sentences.len());
     for sentence in &sentences {
         for name in NAMES {
-            for in_words in ["no answer", *name] {
+            for in_words in ["no answer", AMOUNTS, *name] {
                 let mut message = sentence.replace("{Address}", "203.0.113.77:50001");
                 for private in ["Computer", "Computers", "File", "What", "Place", "Path", "App", "Types", "Mark"] {
                     message = message.replace(&format!("{{{private}}}"), name);
@@ -211,6 +217,9 @@ fn no_name_comes_through_in_any_place_of_any_sentence() {
                     let text = report::hide(&log, &known, 0, 0).to_lowercase();
                     assert!(!text.contains("zebedee") && !text.contains("203.0"), "{log}\n  became\n{text}");
                     assert!(!text.contains(".example") && !text.contains("🦓") && !text.contains('\u{202e}'), "{text}");
+                    if in_words == AMOUNTS && sentence.contains("{Words}") && !name.contains(['/', '\\', '\n']) {
+                        assert!(text.contains("1.8 gb in 22.4 s, 10.0 mb/s, from address "), "{log}\n  became\n{text}");
+                    }
                     // (a name can be a number)
                     for digits in ["07700", "900123", "20261222"] {
                         assert!(!text.contains(digits), "{log}\n  became\n{text}");
@@ -283,6 +292,91 @@ fn a_file_with_a_computers_name_in_its_own_is_one_file() {
         said("saved Saved made in May.txt in sam/Downloads (1.0 KB, /Users/sam/Downloads)", &known),
         "Saved file 1.txt in folder 1/Downloads (1.0 KB, ~/Downloads)"
     );
+}
+
+/// A folder can be called "12", as cameras and photo apps do, and one "cafe":
+/// that's nothing to look for in an address, a size, a speed or a version.
+#[test]
+fn a_name_never_cuts_an_address_or_a_number_in_two() {
+    let log = [
+        "skip Left out Weaver/12/.DS_Store (system file, skipped)",
+        "skip Left out 1/22/.DS_Store (system file, skipped)",
+        "skip Left out cafe/-/beta/.DS_Store (system file, skipped)",
+        "link Connected to studio.local over Wi-Fi (10.0.1.12:47920, dialled)",
+        "link Connected to studio.local over Wi-Fi ([2001:db8:cafe:77:aa01:bb02:cc03:dd04]:47920, dialled)",
+        "sent Sent 2 files (1.8 GB) to studio.local (in 22.4 s, 10.0 MB/s)",
+        "refuse studio.local needs an update to work with this one. (from 203.0.113.12:50111, protocol 5, version 0.6.0-beta.5)",
+        "error studio.local reported a problem (Protocol: studio.local says cafe from 10.0.1.12)",
+    ]
+    .map(|m| line("portal", m))
+    .join("\n");
+    let text = report::hide(&log, &Known::default(), 0, 0);
+    let said: Vec<&str> = text.lines().map(|l| l[25..].trim()).collect();
+    assert_eq!(
+        said,
+        [
+            "Left out folder 1/folder 2/.DS_Store (system file, skipped)",
+            "Left out folder 3/folder 4/.DS_Store (system file, skipped)",
+            "Left out folder 5/folder 6/folder 7/.DS_Store (system file, skipped)",
+            "Connected to Computer A over Wi-Fi (address 1:47920, dialled)",
+            "Connected to Computer A over Wi-Fi (address 2:47920, dialled)",
+            "Sent 2 files (1.8 GB) to Computer A (in 22.4 s, 10.0 MB/s)",
+            "Computer A needs an update to work with this one. (from address 3:50111, protocol 5, version 0.6.0-beta.5)",
+            // (a name that is an address is a name all the same)
+            "Computer A reported a problem (Protocol: Computer A says folder 5 from address 1)",
+        ]
+    );
+}
+
+/// Why it stopped is what a report is for. It's Ithmo's own words for what it
+/// was doing: "writing" is no file's name, here or in a later line.
+#[test]
+fn why_a_transfer_stopped_is_said_in_words() {
+    for doing in [
+        "creating a folder",
+        "creating a file",
+        "making a link",
+        "opening a file",
+        "writing",
+        "moving into place",
+        "unpacking",
+        "saving",
+        "finishing",
+        "writer stopped",
+        "close without a file",
+    ] {
+        let why = format!("{doing}: Input/output error (os error 5)");
+        for (tagged, computer) in [
+            (format!("stop The transfer stopped: {why}. Nothing was saved. (io {why})"), ""),
+            (
+                format!(
+                    "stop Ithmo isn’t allowed to write to the receive folder ({doing}). Nothing was saved. (access_denied {doing})"
+                ),
+                "",
+            ),
+            (
+                format!(
+                    "stop Desk PC couldn’t save the files ({doing}). Your files are still on this Mac; nothing was saved on Desk PC. (cancelled {doing})"
+                ),
+                "Desk PC",
+            ),
+            (
+                format!(
+                    "stop Desk PC stopped the transfer (io). Your files are still on this Mac; nothing was saved on Desk PC. (cancelled {why})"
+                ),
+                "Desk PC",
+            ),
+        ] {
+            let wanted = tagged
+                .strip_prefix("stop ")
+                .unwrap()
+                .replace(if computer.is_empty() { "\0" } else { computer }, "Computer A");
+            assert_eq!(said(&tagged, &Known::default()), wanted);
+        }
+    }
+    let there = "/Volumes/Weaver/Zebedee: No space left on device (os error 28)";
+    let text = said(&format!("stop The transfer stopped: {there}. Nothing was saved. (io {there})"), &Known::default());
+    assert!(!text.contains("Weaver") && !text.contains("Volumes") && text.ends_with("(os error 28))"), "{text}");
 }
 
 #[test]
@@ -983,24 +1077,44 @@ async fn a_report_of_a_real_session_tells_everything_but_names() {
     assert!(unknown.is_empty(), "these aren’t in src/report/says.txt:\n  {}", unknown.join("\n  "));
     assert!(log.lines().count() > 25, "{log}");
 
-    let words = "Files wouldn’t take Weaver’s letter.\nTwice.";
+    // What Ithmo filled in has names (they’re on the screen anyway), and the file hasn’t. What
+    // somebody typed after it stays as they typed it, also where it says "Files"
+    let slow = "Sending to Files was slow: 64 MB/s over Wi-Fi.";
+    let typed = "Files take an hour.\nTwice.";
+    let stopped = "Sending to Files stopped. Couldn’t read Weaver to Weaver (2026)/Zebedee.jpg: Permission denied (os error 13). Nothing was sent.";
     // (after a lost connection both dial, and one of the two links goes again)
     let mut text = String::new();
     for _ in 0..100 {
-        text = mac.core.report(words, Some(Ok(log.clone())), 0).await.unwrap();
+        text = mac.core.report(&format!("{slow} {typed}"), slow, Some(Ok(log.clone())), 0).await.unwrap();
         if text.contains(", connected over ") {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     let (head, lines) = text.split_once("THE TECHNICAL LOG, THE LAST 15 MINUTES\n").unwrap();
-    // What somebody wrote stays; and nothing else has a name
-    assert!(head.contains(&format!("WHAT HAPPENED\n{words}\n\nTHE COMPUTERS\n")), "{head}");
-    let head = head.replace(words, "").to_lowercase();
-    for private in ["weaver", "zebedee", "files", "attic", "imac", "vault", "07700"] {
-        assert!(!head.contains(private), "{private}: {head}");
-        assert!(private == "files" || !lines.to_lowercase().contains(private), "{private}: {lines}");
+    let hidden = "Sending to Computer B was slow: 64 MB/s over Wi-Fi.";
+    assert!(head.contains(&format!("WHAT HAPPENED\n{hidden} {typed}\n\nTHE COMPUTERS\n")), "{head}");
+    assert!(!head.replace(typed, "").contains("Files"), "{head}");
+    let nobody = |text: &str| {
+        for private in ["weaver", "zebedee", "attic", "imac", "vault", "07700"] {
+            assert!(!text.to_lowercase().contains(private), "{private}: {text}");
+        }
+    };
+    nobody(&text);
+    // …also with the log left out, and where somebody changed the end of what was filled in
+    for log in [Some(Ok(log.clone())), None] {
+        let text = mac.core.report(stopped, stopped, log.clone(), 0).await.unwrap();
+        nobody(&text);
+        let said =
+            "Sending to Computer B stopped. Couldn’t read … to …: Permission denied (os error 13). Nothing was sent.\n";
+        assert!(text.contains(&format!("WHAT HAPPENED\n{said}")), "{text}");
+        let text = mac.core.report("Sending to Files was so slow!", slow, log, 0).await.unwrap();
+        assert!(text.contains("WHAT HAPPENED\nSending to Computer B was so slow!\n"), "{text}");
     }
+    let text = mac.core.report("Files is what I called it.", "", None, 0).await.unwrap();
+    assert!(text.contains("WHAT HAPPENED\nFiles is what I called it.\n"), "{text}");
+    let text = mac.core.report(slow, slow, Some(Ok(log.clone())), 0).await.unwrap();
+    let lines = text.split_once("THE TECHNICAL LOG, THE LAST 15 MINUTES\n").map_or("", |(_, lines)| lines);
     let home = dirs_of(&log);
     assert!(home.iter().all(|h| !lines.contains(h.as_str())), "{home:?}: {lines}");
     // Both computers’ versions, and how they’re connected
@@ -1022,11 +1136,11 @@ async fn a_report_of_a_real_session_tells_everything_but_names() {
     }
 
     // Without the log there’s none of it, and one that can’t be read is said
-    let without = mac.core.report("", None, 0).await.unwrap();
+    let without = mac.core.report("", "", None, 0).await.unwrap();
     assert!(without.contains("WHAT HAPPENED\n(nothing was written)\n"), "{without}");
     assert!(without.ends_with("THE TECHNICAL LOG\n(it wasn’t added)\n"), "{without}");
     let unread =
-        mac.core.report("", Some(Err("No such file: /Users/weaver/Library (os error 2)".into())), 0).await.unwrap();
+        mac.core.report("", "", Some(Err("No such file: /Users/weaver/Library (os error 2)".into())), 0).await.unwrap();
     assert!(unread.ends_with("THE TECHNICAL LOG\n(it couldn’t be read: No such file: … (os error 2))\n"), "{unread}");
 }
 
@@ -1047,25 +1161,210 @@ fn dirs_of(log: &str) -> Vec<String> {
 #[tokio::test]
 async fn a_report_is_never_larger_than_the_form_will_take() {
     let mac = start("Mac", |_| {}).await;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    let day = now / 86_400;
-    let (h, m, s) = (now % 86_400 / 3600, now % 3600 / 60, now % 60);
-    // (the date from the number of days, as the log writes it)
-    let (y, mo, d) = civil(day as i64);
-    let log: Vec<String> = (0..12_000)
-        .map(|i| format!("{y}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}.{:06}Z  INFO portal: skip Left out Weaver {i} (link (shortcut), skipped)", i * 10))
+    let log: Vec<String> = (1..=12_000)
+        .map(|i| format!("{}  INFO portal: skip Left out Weaver {i} (link (shortcut), skipped)", ago(MINUTE)))
         .collect();
-    let long = "word ".repeat(5000);
-    let text = mac.core.report(&long, Some(Ok(log.join("\n"))), 0).await.unwrap();
-    assert!(text.len() <= report::MOST, "{}", text.len());
-    assert!(text.len() > report::MOST - 1000, "{}", text.len());
-    assert!(text.contains("(the lines before these didn’t fit)"));
-    assert!(
-        text.trim_end().ends_with("Left out file 12000 (link (shortcut), skipped)"),
-        "{}",
-        &text[text.len() - 300..]
-    );
+    let log = log.join("\n");
+    // (each line is a little longer than what says that some are missing: of two reports whose
+    // words are that much apart, one would be over)
+    for long in [report::MOST_WORDS, report::MOST_WORDS - 36, 0, 17] {
+        let words = "word ".repeat(1000);
+        let text = mac.core.report(&words[..long], "", Some(Ok(log.clone())), 0).await.unwrap();
+        assert!(text.len() <= report::MOST, "{} with {long} letters", text.len());
+        assert!(text.len() > report::MOST - 200, "{} with {long} letters", text.len());
+        assert!(text.contains("(the lines before these didn’t fit)"));
+        assert!(
+            text.trim_end().ends_with("Left out file 12000 (link (shortcut), skipped)"),
+            "{}",
+            &text[text.len() - 300..]
+        );
+    }
+    let text = mac.core.report(&"word ".repeat(5000), "", None, 0).await.unwrap();
     assert!(text.matches("word").count() <= report::MOST_WORDS / 5 + 1);
+}
+
+const MINUTE: u64 = 60_000;
+
+/// When that was, as the log writes it
+fn ago(ms: u64) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    let at = now - ms;
+    let (y, mo, d) = civil((at / 86_400_000) as i64);
+    let (s, part) = (at / 1000 % 86_400, at % 1000);
+    format!("{y}-{mo:02}-{d:02}T{:02}:{:02}:{:02}.{part:03}000Z", s / 3600, s / 60 % 60, s % 60)
+}
+
+/// Lines of the log, so long ago
+fn log_of(ms: u64, said: &[&str]) -> String {
+    said.iter().map(|m| format!("{}  INFO portal: {m}\n", ago(ms))).collect()
+}
+
+/// "22 December 2026", on a line of its own
+fn is_day(line: &str) -> bool {
+    line.split(' ').count() == 3 && line.split(' ').nth(2).is_some_and(|y| y.len() == 4 && y.parse::<u32>().is_ok())
+}
+
+/// The log's part of a report, without times, tags and days
+fn what_it_says(text: &str) -> Vec<&str> {
+    let (_, log) = text.split_once("something that was left out.\n\n").unwrap_or_else(|| panic!("{text}"));
+    log.lines().filter(|l| !is_day(l)).map(|l| l.get(25..).unwrap_or(l).trim()).collect()
+}
+
+/// Somebody calls the other computer "Study PC" here; it calls itself
+/// something else, and the log has both names. It's still one computer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renamed_computer_is_still_one_computer() {
+    let mut mac = start("Weaver’s iMac", |_| {}).await;
+    let mut pc = start("DESKTOP-7Q2", |_| {}).await;
+    pair(&mut mac, &mut pc).await;
+    let (idm, idp) = (mac.id().await, pc.id().await);
+    // (something for History, which keeps the name it had then)
+    let letter = mac.dir.path().join("letter.pdf");
+    std::fs::write(&letter, "Dear Zebedee").unwrap();
+    send(&mut mac, &mut pc, vec![letter]).await;
+    pc.accept(false).await;
+    mac.wait_for("sent", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)).await;
+    mac.core.rename_peer(&idp, "Study PC").await;
+    mac.wait_for("renamed here", |s| s.peers.iter().any(|p| p.id == idp && p.name == "Study PC")).await;
+    // …and then it gets another name of its own
+    pc.core.update_settings(SettingsPatch { device_name: Some("Attic".into()), ..SettingsPatch::default() }).await;
+    pc.wait_for("renamed there", |s| s.me.name == "Attic").await;
+    pc.core.fault_drop_links().await;
+    mac.wait_for("connected again", paired_online).await;
+    pc.wait_for("connected again", |s| s.peers.iter().any(|p| p.id == idm && p.online)).await;
+
+    let log = log_of(
+        MINUTE,
+        &[
+            "link Connected to DESKTOP-7Q2 over Wi-Fi (192.0.2.7:47920, dialled)",
+            "offer Offered 3 items to Study PC (1.0 GB)",
+            "accept DESKTOP-7Q2 accepted; sending (1 MiB chunks)",
+            "pause Lost the connection to Study PC at 13 %; reconnecting by itself",
+            "link The connection to Attic closed (the other side closed the connection)",
+            "outage Attic: 0.7 s without a connection; 1 try to 1 address; nothing heard from it; ended: a connection made there, from 192.0.2.7:51563",
+        ],
+    );
+    let text = mac.core.report("", "", Some(Ok(log)), 0).await.unwrap();
+    assert!(text.contains("\nComputer B: "), "{text}");
+    assert!(
+        !text.contains("Computer C") && !text.contains("DESKTOP") && !text.contains("Study") && !text.contains("Attic"),
+        "{text}"
+    );
+    let says = what_it_says(&text);
+    assert_eq!(says[0], "Connected to Computer B over Wi-Fi (address 1:47920, dialled)", "{text}");
+    assert_eq!(says.iter().filter(|l| l.contains("Computer B")).count(), 6, "{text}");
+}
+
+/// Nothing keeps two computers from having one name. They can't be told apart
+/// in the log then, but all the others have the letter they have on top.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_two_computers_of_one_name_the_others_keep_their_letters() {
+    let mut mac = start("MacBook Air", |_| {}).await;
+    let mut others = Vec::new();
+    for name in ["MacBook Air", "Desk PC", "Studio"] {
+        let mut other = start(name, |_| {}).await;
+        pair(&mut mac, &mut other).await;
+        others.push(other);
+    }
+    // (who's off is told apart on top without a name)
+    let desk = others[1].id().await;
+    mac.core.set_connected(&desk, false).await;
+    let all = mac.wait_for("off", |s| s.peers.iter().any(|p| p.id == desk && p.disconnected)).await;
+    let log = log_of(
+        MINUTE,
+        &[
+            "offer Offered 1 file to Desk PC (1.0 GB)",
+            "offer Offered 1 file to Studio (1.0 GB)",
+            "offer Offered 1 file to MacBook Air (1.0 GB)",
+            "offer Offered 1 file to Somebody (1.0 GB)",
+        ],
+    );
+    let text = mac.core.report("", "", Some(Ok(log)), 0).await.unwrap();
+    assert_eq!(all.peers.iter().filter(|p| p.paired).count(), 3);
+    let on_top: Vec<&str> = text.lines().filter(|l| l.starts_with("Computer ")).collect();
+    assert!(on_top[0].starts_with("Computer A, this one: "), "{text}");
+    let letters: Vec<&str> = on_top.iter().map(|l| &l[..10]).collect();
+    assert_eq!(letters, ["Computer A", "Computer B", "Computer C", "Computer D", "Computer E"], "{text}");
+    let off = on_top.iter().find(|l| l.contains("disconnected here")).unwrap_or_else(|| panic!("{text}"));
+    let says = what_it_says(&text);
+    assert_eq!(says[0], format!("Offered 1 file to {} (1.0 GB)", &off[..10]), "{text}");
+    assert_eq!(says[2], "Offered 1 file to Computer A (1.0 GB)", "{text}");
+    assert_eq!(says[3], "Offered 1 file to Computer E (1.0 GB)", "{text}");
+    assert!(on_top[4].contains("no paired computer is called that now"), "{text}");
+}
+
+/// When the core is stuck a report is needed most. It has what somebody wrote
+/// and the log then, and says that it doesn't know about the computers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_comes_also_while_the_core_is_stuck() {
+    let mac = start("Weaver’s iMac", |_| {}).await;
+    mac.core.fault_busy(std::time::Duration::from_secs(9)).await;
+    let began = std::time::Instant::now();
+    let log = log_of(MINUTE, &["link Connected to Desk PC over Wi-Fi (192.0.2.7:47920, dialled)"]);
+    let text = mac.core.report("It’s stuck.", "", Some(Ok(log)), 0).await.unwrap();
+    assert!(began.elapsed() < std::time::Duration::from_secs(8), "{:?}", began.elapsed());
+    assert!(text.contains("WHAT HAPPENED\nIt’s stuck.\n"), "{text}");
+    assert!(text.contains("THE COMPUTERS\n(Ithmo didn’t answer, so they aren’t listed)\n"), "{text}");
+    assert!(!text.contains("this one"), "{text}");
+    assert_eq!(what_it_says(&text), ["Connected to Computer A over Wi-Fi (address 1:47920, dialled)"]);
+}
+
+/// A transfer stopped while nobody was there, or the clock was put right: the
+/// lines that tell about it are older than 15 minutes, and are there anyway.
+#[tokio::test]
+async fn the_last_lines_are_there_however_old_they_are() {
+    let mac = start("Weaver’s iMac", |_| {}).await;
+    let hour = 60 * MINUTE;
+    let one = |i: u64| format!("skip Left out Zebedee {i} (link (shortcut), skipped)");
+    let old = |n: std::ops::Range<u64>, ms: u64| n.map(|i| log_of(ms, &[&one(i)])).collect::<String>();
+    // (one line from another time altogether doesn't bring in all that came after it)
+    let odd = "1999-01-01T00:00:00.000000Z  INFO portal: search Looking again\n";
+    let log = old(0..250, 2 * hour) + odd + &old(250..300, hour);
+    let text = mac.core.report("", "", Some(Ok(log)), 0).await.unwrap();
+    assert!(text.contains("THE TECHNICAL LOG, THE LAST 200 LINES\n"), "{text}");
+    assert!(!text.contains("Zebedee"), "{text}");
+    let says = what_it_says(&text);
+    let lines = says.iter().filter(|l| l.contains("Left out") || l.contains("Looking again")).count();
+    assert_eq!(lines, 200, "{text}");
+    // A busy quarter of an hour has more, and needs no older ones
+    let log = old(0..50, hour) + &old(50..350, MINUTE);
+    let text = mac.core.report("", "", Some(Ok(log)), 0).await.unwrap();
+    assert!(text.contains("THE TECHNICAL LOG, THE LAST 15 MINUTES\n"), "{text}");
+    assert_eq!(what_it_says(&text).len(), 300, "{text}");
+    // Yesterday’s lines say that they are
+    let log = log_of(26 * hour, &["search Looking again"]) + &log_of(MINUTE, &["search Looking again"]);
+    let text = mac.core.report("", "", Some(Ok(log)), 0).await.unwrap();
+    assert!(text.contains("THE TECHNICAL LOG, THE LAST 2 LINES\n"), "{text}");
+    let days: Vec<usize> = text.lines().enumerate().filter(|(_, l)| is_day(l)).map(|(i, _)| i).collect();
+    assert_eq!(days.len(), 2, "{text}");
+    assert_eq!(days[1], days[0] + 2, "one line of that day, then today: {text}");
+    assert_eq!(what_it_says(&text).len(), 2, "{text}");
+}
+
+/// The first thing people try is to quit and open it again. What the other
+/// computer runs is still known then, though it can't be reached.
+#[tokio::test(flavor = "multi_thread")]
+async fn versions_are_known_also_after_opening_it_again() {
+    let mut mac = start("Weaver’s iMac", |_| {}).await;
+    let mut pc = start("Desk PC", |c| c.app_version = "0.6.0-beta.7".into()).await;
+    pair(&mut mac, &mut pc).await;
+    let system = portal_sys::host::os_version();
+    let versions = format!("Computer B: Ithmo 0.6.0-beta.7, {system}");
+    let mut text = String::new();
+    for _ in 0..50 {
+        text = mac.core.report("", "", None, 0).await.unwrap();
+        if text.contains(&versions) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(text.contains(&versions) && !text.contains("when last connected"), "{text}");
+    pc.core.shutdown().await;
+    mac.core.shutdown().await;
+    let mac = common::start_in("Weaver’s iMac", mac.dir, |_| {}).await;
+    let text = mac.core.report("", "", None, 0).await.unwrap();
+    let wanted = format!("Computer B: Ithmo 0.6.0-beta.7 and {system} when last connected, ");
+    assert!(text.contains(&wanted) && text.contains("not connected right now"), "{text}");
 }
 
 /// Year, month and day of a number of days since 1970 (H. Hinnant's algorithm)

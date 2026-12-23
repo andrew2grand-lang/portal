@@ -1,7 +1,7 @@
 //! "Report a problem" (Mission 11 §11.2): a text file that a person can read,
 //! and send to whoever gave them Ithmo. What they wrote; Ithmo's and the
-//! systems' versions on both computers, and how they're connected; and the last
-//! quarter of an hour of the technical log.
+//! systems' versions on both computers, and how they're connected; and the end
+//! of the technical log.
 //!
 //! **Hidden means hidden.** The log is full of names, addresses and paths, and
 //! not all of them can be recognised: a file can be called anything. So this
@@ -15,7 +15,8 @@
 //!     and "…" for the rest.
 //!
 //! The same thing has the same stand-in all the way through. What the person
-//! wrote stays as they wrote it.
+//! wrote stays as they wrote it; what Ithmo had filled in before it is no word
+//! of theirs, and is hidden like a line of the log.
 
 mod hide;
 mod says;
@@ -28,12 +29,14 @@ use hide::{Hider, computer_word};
 use says::{Piece, SAYS};
 
 use crate::consts::APP_NAME;
-use crate::events::{LinkKind, PeerView, Snapshot};
+use crate::events::LinkKind;
 use crate::model::{DeviceKind, Os};
-use crate::node::Core;
 
 /// How much of the log goes in
 pub const LAST: Duration = Duration::from_secs(15 * 60);
+/// …and never fewer of its lines than these, however old they are: a transfer
+/// can stop while nobody is there, and a clock can be put right by an hour
+pub const LINES: usize = 200;
 /// A report is never larger than this (docs/REPORTS.md: the form that takes
 /// them one day turns away what is); the oldest lines go first
 pub const MOST: usize = 400 * 1024;
@@ -56,6 +59,45 @@ pub struct Known {
     pub folders: Vec<String>,
     /// What the person's own folder on this computer is called
     pub user: Option<String>,
+}
+
+/// Who's who, as the core knows it (`node/who.rs`).
+#[derive(Clone, Debug, Default)]
+pub struct Who {
+    /// This computer first, then the ones it's paired with
+    pub computers: Vec<Machine>,
+    /// Names of others it has met
+    pub others: Vec<String>,
+    /// Names of folders in what it sent and received
+    pub folders: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Machine {
+    /// What it's called here; then everything else it's called
+    pub names: Vec<String>,
+    pub os: Os,
+    pub kind: Option<DeviceKind>,
+    pub app: Option<Told>,
+    pub system: Option<Told>,
+    pub reach: Reach,
+}
+
+/// A version, as a computer said it
+#[derive(Clone, Debug)]
+pub struct Told {
+    pub version: String,
+    /// It hasn't been heard since Ithmo was opened: this is from before
+    pub earlier: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Reach {
+    This,
+    Over(LinkKind),
+    /// Disconnect was pressed here
+    LetGo,
+    Away,
 }
 
 // ---- The log -----------------------------------------------------------------
@@ -115,20 +157,50 @@ impl<'t> Line<'t> {
     }
 }
 
+/// Which lines of the log are shown, and how.
+struct Show {
+    since_ms: u64,
+    /// …and so many of the last ones at least. Counted by their place in the
+    /// log: a clock that was wrong for a while says nothing about it.
+    at_least: usize,
+    /// When it's read: a line from another day says so. None: only where the
+    /// day changes.
+    now_ms: Option<u64>,
+    utc_offset_min: i32,
+}
+
+struct Shown {
+    lines: Vec<String>,
+    /// How many of them are the log's
+    count: usize,
+    /// Some are from before `since_ms`
+    older: bool,
+}
+
 /// The log from `since_ms` on, a line for each of its lines, with everything
 /// private hidden. Its times are shown `utc_offset_min` from UTC.
 pub fn hide(log: &str, known: &Known, since_ms: u64, utc_offset_min: i32) -> String {
-    hidden(log, &mut Hider::new(known), since_ms, utc_offset_min).join("\n") + "\n"
+    let show = Show { since_ms, at_least: 0, now_ms: None, utc_offset_min };
+    hidden(log, &mut Hider::new(known), &show).lines.join("\n") + "\n"
 }
 
-fn hidden(log: &str, hider: &mut Hider, since_ms: u64, utc_offset_min: i32) -> Vec<String> {
-    let mut lines: Vec<Option<Line>> = Vec::new();
-    let mut before = true;
+fn hidden(log: &str, hider: &mut Hider, show: &Show) -> Shown {
+    let mut all: Vec<Option<Line>> = Vec::new();
     for l in log.lines() {
         let line = Line::read(l);
-        before = line.as_ref().map_or(before, |l| l.at_ms < since_ms);
-        // (the rest of a line goes where its beginning goes; one mark says it all)
-        if !before && (line.is_some() || !matches!(lines.last(), Some(None))) {
+        // (the rest of a line that goes on; one mark says it all)
+        if line.is_some() || matches!(all.last(), Some(Some(_))) {
+            all.push(line);
+        }
+    }
+    let last_ones = all.len().saturating_sub(show.at_least);
+    let (mut recent, mut older) = (false, false);
+    let mut lines: Vec<Option<Line>> = Vec::new();
+    for (i, line) in all.into_iter().enumerate() {
+        // (the rest of a line goes where its beginning goes)
+        recent = line.as_ref().map_or(recent, |l| l.at_ms >= show.since_ms);
+        if recent || i >= last_ones {
+            older |= !recent;
             lines.push(line);
         }
     }
@@ -142,25 +214,35 @@ fn hidden(log: &str, hider: &mut Hider, since_ms: u64, utc_offset_min: i32) -> V
             Some(read)
         })
         .collect();
-    lines
-        .iter()
-        .zip(read)
-        .map(|(line, read)| {
-            let Some(l) = line else { return "…".to_owned() };
-            // (read again with what's known by now: "Desk to Desk PC" was a guess the first time)
-            let read = read.and_then(|_| SAYS.read(l.tag, l.text, &|name| hider.is_computer(name)));
-            let said = match read {
-                Some(read) => hider.line(&read),
-                None => hider.words(l.text, false),
-            };
-            let level = match l.level {
-                "ERROR" => "error: ",
-                "WARN" => "warning: ",
-                _ => "",
-            };
-            format!("{}  {:<9}  {level}{said}", clock(l.at_ms, utc_offset_min), l.label()).trim_end().to_owned()
-        })
-        .collect()
+    let day_of = |at_ms: u64| date(local(at_ms, show.utc_offset_min));
+    let mut day = show.now_ms.map(day_of);
+    let count = lines.len();
+    let mut out = Vec::with_capacity(count);
+    for (line, read) in lines.iter().zip(read) {
+        let Some(l) = line else {
+            out.push("…".to_owned());
+            continue;
+        };
+        let today = day_of(l.at_ms);
+        if day.is_some_and(|d| d != today) {
+            out.push(day_words(today));
+        }
+        day = Some(today);
+        // (read again with what's known by now: "Desk to Desk PC" was a guess the first time)
+        let read = read.and_then(|_| SAYS.read(l.tag, l.text, &|name| hider.is_computer(name)));
+        let said = match read {
+            Some(read) => hider.line(&read),
+            None => hider.words(l.text, false),
+        };
+        let level = match l.level {
+            "ERROR" => "error: ",
+            "WARN" => "warning: ",
+            _ => "",
+        };
+        let clock = clock(l.at_ms, show.utc_offset_min);
+        out.push(format!("{clock}  {:<9}  {level}{said}", l.label()).trim_end().to_owned());
+    }
+    Shown { lines: out, count, older }
 }
 
 /// Is there a sentence for this line of the log? (For the tests.)
@@ -213,13 +295,16 @@ pub fn read_log(dir: &Path, files: &[&str]) -> std::io::Result<String> {
 
 // ---- The report --------------------------------------------------------------
 
-/// What a report is made of.
-pub struct Report<'t> {
-    /// What the person wrote
-    pub what: &'t str,
-    /// Both computers, as the window shows them
-    pub now: &'t Snapshot,
-    pub known: Known,
+/// What a report is made of (`Core::report`).
+pub(crate) struct Report {
+    /// What's in the box
+    pub what: String,
+    /// What Ithmo had filled in there
+    pub about: String,
+    /// None: the core didn't answer
+    pub who: Option<Who>,
+    /// What the person's own folder on this computer is called
+    pub user: Option<String>,
     /// The technical log, as it is; None when it isn't to go in
     pub log: Option<Result<String, String>>,
     pub at_ms: u64,
@@ -227,17 +312,36 @@ pub struct Report<'t> {
     pub utc_offset_min: i32,
 }
 
-impl Report<'_> {
-    pub fn text(&self) -> String {
-        let mut hider = Hider::new(&self.known);
-        let since = self.at_ms.saturating_sub(LAST.as_millis() as u64);
-        let mut lines = match &self.log {
-            Some(Ok(log)) => hidden(log, &mut hider, since, self.utc_offset_min),
-            _ => Vec::new(),
-        };
+/// What stands where the oldest lines didn't fit
+const NOT_ALL: &str = "(the lines before these didn’t fit)\n";
 
-        let what: String =
-            self.what.trim().chars().filter(|c| !c.is_control() || *c == '\n').take(MOST_WORDS).collect();
+impl Report {
+    fn known(&self) -> Known {
+        let who = self.who.clone().unwrap_or_default();
+        let first = |m: &Machine| m.names.first().cloned().unwrap_or_default();
+        let also =
+            who.computers.iter().enumerate().flat_map(|(i, m)| m.names.iter().skip(1).map(move |n| (n.clone(), i)));
+        Known {
+            computers: who.computers.iter().map(first).collect(),
+            also: also.collect(),
+            others: who.others,
+            folders: who.folders,
+            user: self.user.clone(),
+        }
+    }
+
+    pub fn text(&self) -> String {
+        let mut hider = Hider::new(&self.known());
+        let show = Show {
+            since_ms: self.at_ms.saturating_sub(LAST.as_millis() as u64),
+            at_least: LINES,
+            now_ms: Some(self.at_ms),
+            utc_offset_min: self.utc_offset_min,
+        };
+        let log = self.log.as_ref().map(|log| log.as_ref().map(|log| hidden(log, &mut hider, &show)));
+
+        // (after the log: the same names have the same letters, and a new one is listed below)
+        let what = self.words(&mut hider);
         let mut out = format!("{FIRST_LINE}\n{}\n\nWHAT HAPPENED\n", when(self.at_ms, self.utc_offset_min));
         out += if what.is_empty() { "(nothing was written)" } else { &what };
         out += "\n\nTHE COMPUTERS\n";
@@ -246,72 +350,107 @@ impl Report<'_> {
             out.push('\n');
         }
         out += "\nTHE TECHNICAL LOG";
-        match &self.log {
+        match log {
             None => out += "\n(it wasn’t added)\n",
             Some(Err(why)) => {
                 out += "\n(it couldn’t be read: ";
                 out += &hider.words(why, false);
                 out += ")\n";
             }
-            Some(Ok(_)) => {
-                out += &format!(", THE LAST {} MINUTES\n", LAST.as_secs() / 60);
+            Some(Ok(mut shown)) => {
+                out += &if shown.older {
+                    format!(", THE LAST {} LINES\n", shown.count)
+                } else {
+                    format!(", THE LAST {} MINUTES\n", LAST.as_secs() / 60)
+                };
                 out += "Names, addresses and file names are hidden. “Computer B”, “address 1” or “file 1.jpg” is the same one\n";
                 out += "all the way through, and “…” is something that was left out.\n\n";
-                let mut room = MOST.saturating_sub(out.len());
-                let fit = lines.iter().rev().take_while(|l| {
+                let mut room = MOST.saturating_sub(out.len() + NOT_ALL.len());
+                let fit = shown.lines.iter().rev().take_while(|l| {
                     let fits = l.len() < room;
                     room = room.saturating_sub(l.len() + 1);
                     fits
                 });
-                let from = lines.len() - fit.count();
+                let from = shown.lines.len() - fit.count();
                 if from > 0 {
-                    out += "(the lines before these didn’t fit)\n";
+                    out += NOT_ALL;
                 }
-                if lines.is_empty() {
-                    lines.push("(nothing in this time)".into());
+                if shown.lines.is_empty() {
+                    shown.lines.push("(there’s nothing in it)".into());
                 }
-                out += &lines.split_off(from).join("\n");
+                out += &shown.lines.split_off(from).join("\n");
                 out.push('\n');
             }
         }
         out
     }
 
+    /// What's in the box: Ithmo's own part of it with the names hidden, and what
+    /// somebody typed as they typed it.
+    fn words(&self, hider: &mut Hider) -> String {
+        let tidy = |text: &str| text.trim().chars().filter(|c| !c.is_control() || *c == '\n').collect::<String>();
+        let (what, about) = (tidy(&self.what), tidy(&self.about));
+        let (filled_in, typed) = what.split_at(filled_in(&what, &about));
+        let end = filled_in.trim_end().len();
+        let said = hider.words(&filled_in[..end], false) + &filled_in[end..] + typed;
+        said.chars().take(MOST_WORDS).collect()
+    }
+
     fn computers(&self, hider: &Hider) -> Vec<String> {
-        let me = &self.now.me;
-        let mut out = vec![format!(
-            "{}, this one: {}",
-            computer_word(0),
-            [Some(app(Some(&me.app_version))), Some(system(Some(&me.os_version), me.os)), form(me.kind)]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(", ")
-        )];
-        let paired: Vec<&PeerView> = self.now.peers.iter().filter(|p| p.paired).collect();
-        for p in &paired {
-            let over = match p.link.filter(|_| p.online) {
-                Some(LinkKind::Wifi) => "connected over Wi-Fi",
-                Some(LinkKind::Ethernet | LinkKind::Cable) => "connected over Ethernet",
-                Some(LinkKind::Other) => "connected over the network",
-                None if p.online => "connected",
-                None if p.disconnected => "disconnected here",
-                None => "not connected right now",
+        let Some(who) = &self.who else {
+            // (without it nobody knows either which letter is this computer)
+            return vec!["(Ithmo didn’t answer, so they aren’t listed)".into()];
+        };
+        let mut out = Vec::new();
+        for (i, m) in who.computers.iter().enumerate() {
+            let reach = match m.reach {
+                Reach::This => None,
+                Reach::Over(LinkKind::Wifi) => Some("connected over Wi-Fi"),
+                Reach::Over(LinkKind::Ethernet | LinkKind::Cable) => Some("connected over Ethernet"),
+                Reach::Over(LinkKind::Other) => Some("connected over the network"),
+                Reach::LetGo => Some("disconnected here"),
+                Reach::Away => Some("not connected right now"),
             };
-            let n = self.known.computers.iter().position(|n| *n == p.name).unwrap_or(0);
-            let what = [
-                Some(app(p.their_app.as_deref())),
-                Some(system(p.their_system.as_deref(), p.os)),
-                p.kind.and_then(form),
-                Some(over.into()),
-            ];
-            out.push(format!("{}: {}", computer_word(n), what.into_iter().flatten().collect::<Vec<_>>().join(", ")));
+            // (two of one name are one in the log)
+            let twin = who.computers[..i].iter().position(|o| o.names.first() == m.names.first());
+            let twin =
+                twin.map(|t| format!("called the same as {}, so the log can’t tell them apart", computer_word(t)));
+            let what = [Some(versions(m)), m.kind.and_then(form), reach.map(str::to_owned), twin];
+            let this = if matches!(m.reach, Reach::This) { ", this one" } else { "" };
+            out.push(format!(
+                "{}{this}: {}",
+                computer_word(i),
+                what.into_iter().flatten().collect::<Vec<_>>().join(", ")
+            ));
         }
-        let more = hider.more_computers(self.known.computers.len());
+        let more = hider.more_computers(who.computers.len());
         if !more.is_empty() {
-            out.push(format!("{}: not paired with this one now", crate::util::and_list(&more)));
+            out.push(format!("{}: no paired computer is called that now", crate::util::and_list(&more)));
         }
         out
+    }
+}
+
+/// How much of `what` is still what Ithmo had filled in: all of it, or the
+/// words up to where somebody changed it.
+fn filled_in(what: &str, about: &str) -> usize {
+    if what.starts_with(about) {
+        return about.len();
+    }
+    let same = what.char_indices().zip(about.chars()).take_while(|((_, w), a)| w == a);
+    same.filter(|((_, w), _)| w.is_whitespace()).last().map_or(0, |((i, w), _)| i + w.len_utf8())
+}
+
+/// "Ithmo 0.6.0, macOS 15.1 (24B83)", or from when it was last connected
+fn versions(m: &Machine) -> String {
+    let earlier = |t: &Option<Told>| t.as_ref().is_some_and(|t| t.earlier);
+    let version = |t: &Option<Told>| t.as_ref().map(|t| t.version.clone());
+    let (app, system) = (app(version(&m.app).as_deref()), system(version(&m.system).as_deref(), m.os));
+    match (earlier(&m.app), earlier(&m.system)) {
+        (true, true) => format!("{app} and {system} when last connected"),
+        (true, false) => format!("{app} when last connected, {system}"),
+        (false, true) => format!("{app}, {system} when last connected"),
+        (false, false) => format!("{app}, {system}"),
     }
 }
 
@@ -352,48 +491,6 @@ fn form(kind: DeviceKind) -> Option<String> {
     }
 }
 
-impl Core {
-    /// The text of a report, made now. `log`: the technical log as it is (or
-    /// why it can't be read); None when the person left it out.
-    pub async fn report(
-        &self,
-        what: &str,
-        about: &str,
-        log: Option<Result<String, String>>,
-        utc_offset_min: i32,
-    ) -> crate::Result<String> {
-        let now = self.snapshot().await?;
-        let history = self.history().await;
-        let paired = now.peers.iter().filter(|p| p.paired).map(|p| p.name.clone());
-        let folders = |name: &str, folder: bool| folder.then(|| name.to_owned());
-        let known = Known {
-            computers: std::iter::once(now.me.name.clone()).chain(paired).collect(),
-            also: Vec::new(),
-            others: now
-                .peers
-                .iter()
-                .map(|p| p.name.clone())
-                .chain(history.iter().map(|h| h.peer_name.clone()))
-                .chain(portal_sys::host::computer_name())
-                .collect(),
-            folders: now
-                .transfers
-                .iter()
-                .flat_map(|t| &t.items)
-                .filter_map(|i| folders(&i.name, i.folder))
-                .chain(history.iter().flat_map(|h| &h.items).filter_map(|i| folders(&i.name, i.folder)))
-                .collect(),
-            user: dirs::home_dir().and_then(|h| Some(h.file_name()?.to_string_lossy().into_owned())),
-        };
-        let _ = about;
-        let (what, at_ms) = (what.to_owned(), crate::util::now_ms());
-        // (a second of work for a long log: not where the transfers run)
-        tokio::task::spawn_blocking(move || Report { what: &what, now: &now, known, log, at_ms, utc_offset_min }.text())
-            .await
-            .map_err(|e| crate::Error::Io(std::io::Error::other(e)))
-    }
-}
-
 /// "Ithmo report 22 Dec": what the file is called
 pub fn name(at_ms: u64, utc_offset_min: i32) -> String {
     let (_, month, day) = date(local(at_ms, utc_offset_min));
@@ -403,16 +500,30 @@ pub fn name(at_ms: u64, utc_offset_min: i32) -> String {
 /// Writes `text` to a new file in `dir`: "<name>.txt", or "<name> (2).txt" if
 /// there's one already.
 pub fn save(dir: &Path, name: &str, text: &str) -> std::io::Result<PathBuf> {
+    save_with(dir, name, |f| f.write_all(text.as_bytes()))
+}
+
+fn save_with(
+    dir: &Path,
+    name: &str,
+    write: impl Fn(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<PathBuf> {
     for n in 1..1000 {
         let path = dir.join(if n == 1 { format!("{name}.txt") } else { format!("{name} ({n}).txt") });
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut f) => {
-                f.write_all(text.as_bytes())?;
-                return Ok(path);
-            }
+        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
-        }
+        };
+        return match write(&mut f) {
+            Ok(()) => Ok(path),
+            Err(e) => {
+                // Half a report under the plain name is the one people would send
+                drop(f);
+                let _ = std::fs::remove_file(&path);
+                Err(e)
+            }
+        };
     }
     Err(std::io::Error::other("there are too many reports in that folder"))
 }
@@ -424,6 +535,7 @@ pub fn why_not(e: &std::io::Error) -> &'static str {
     }
     match e.kind() {
         std::io::ErrorKind::PermissionDenied => "Ithmo isn’t allowed to put files in Downloads.",
+        std::io::ErrorKind::ReadOnlyFilesystem => "Downloads is on a disk that can only be read.",
         std::io::ErrorKind::NotFound => "There’s no Downloads folder.",
         _ => "Try again.",
     }
@@ -489,14 +601,18 @@ fn clock(at_ms: u64, utc_offset_min: i32) -> String {
     format!("{:02}:{:02}:{:02}.{:03}", s / 3600, s / 60 % 60, s % 60, ms % 1000)
 }
 
+/// "22 December 2026"
+fn day_words((year, month, day): (i64, usize, i64)) -> String {
+    format!("{day} {} {year}", MONTHS[month - 1])
+}
+
 /// "22 December 2026, 20:16, UTC+1": two computers' reports can be laid side by side
 fn when(at_ms: u64, utc_offset_min: i32) -> String {
-    let at = local(at_ms, utc_offset_min);
-    let (year, month, day) = date(at);
+    let day = day_words(date(local(at_ms, utc_offset_min)));
     let (sign, off) = (if utc_offset_min < 0 { '−' } else { '+' }, utc_offset_min.unsigned_abs());
     let half = if off % 60 == 0 { String::new() } else { format!(":{:02}", off % 60) };
     let zone = if off == 0 { "UTC".to_owned() } else { format!("UTC{sign}{}{half}", off / 60) };
-    format!("{day} {} {year}, {}, {zone}", MONTHS[month - 1], &clock(at_ms, utc_offset_min)[..5])
+    format!("{day}, {}, {zone}", &clock(at_ms, utc_offset_min)[..5])
 }
 
 #[cfg(test)]
@@ -548,6 +664,36 @@ mod tests {
         assert_eq!(label("portal_core::Zebedee"), "app");
         assert!(Line::read("thread 'main' panicked at x").is_none());
         assert!(Line::read("2026-12-22T19:16:40Z HELLO portal: x").is_none());
+    }
+
+    /// A full disk, or a drive that's pulled out: what was begun goes again,
+    /// and the next one has the plain name.
+    #[test]
+    fn half_a_report_is_never_left_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let full = save_with(dir.path(), "Ithmo report 22 Dec", |f| {
+            f.write_all(b"Ithmo rep")?;
+            Err(std::io::ErrorKind::StorageFull.into())
+        });
+        assert_eq!(why_not(&full.unwrap_err()), "There’s no room left on this disk.");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        let path = save(dir.path(), "Ithmo report 22 Dec", "all of it").unwrap();
+        assert_eq!(path.file_name().unwrap(), "Ithmo report 22 Dec.txt");
+        // (one that's there already is nobody's to take away)
+        let taken = save_with(dir.path(), "Ithmo report 22 Dec", |_| Err(std::io::ErrorKind::StorageFull.into()));
+        assert!(taken.is_err() && std::fs::read_to_string(&path).unwrap() == "all of it");
+        let read_only = why_not(&std::io::ErrorKind::ReadOnlyFilesystem.into());
+        assert_eq!(read_only, "Downloads is on a disk that can only be read.");
+    }
+
+    #[test]
+    fn what_was_filled_in_ends_where_somebody_changed_it() {
+        let about = "Sending to Desk PC was slow: 12 MB/s.";
+        let part = |what: &'static str| &what[..filled_in(what, about)];
+        assert_eq!(part("Sending to Desk PC was slow: 12 MB/s. Since today."), about);
+        assert_eq!(part("Sending to Desk PC was very slow"), "Sending to Desk PC was ");
+        assert_eq!(part("Slow. Sending to Desk PC"), "");
+        assert_eq!(filled_in("Anything", ""), 0);
     }
 
     #[test]
