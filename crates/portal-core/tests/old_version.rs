@@ -200,7 +200,7 @@ async fn this_version_opens_what_beta_4_left_and_goes_on() {
     let done = |s: &Snapshot| s.transfers.iter().any(|t| t.phase == TransferPhase::Done);
     if !done(&s) {
         // Whoever closed beta.4 is asked, or it goes on by itself: either way one key at most
-        let paused = s.transfers.iter().find(|t| t.phase == TransferPhase::Paused).map(|t| t.tid);
+        let paused = s.transfers.iter().find(|t| t.phase == TransferPhase::Paused).map(|t| t.id);
         if let Some(tid) = paused {
             new.core.continue_transfer(tid).await;
         }

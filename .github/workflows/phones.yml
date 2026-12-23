@@ -12,14 +12,26 @@ on:
       - "Cargo.lock"
       - ".github/workflows/phones.yml"
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Only the jobs that need a Mac (one branch at a time)
+        type: boolean
+        default: false
+  # (mac.yml: all of a branch's Mac jobs in one run)
+  workflow_call:
+    inputs:
+      mac:
+        type: boolean
+        default: false
 
 concurrency:
-  group: phones-${{ github.ref }}
+  group: phones-${{ inputs.mac && 'mac' || 'all' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   android:
     name: portal-core for Android (aarch64-linux-android)
+    if: ${{ !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -42,6 +54,7 @@ jobs:
 
   ios:
     name: portal-core for iOS (aarch64-apple-ios)
+    if: ${{ inputs.mac }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
