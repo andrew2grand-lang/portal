@@ -147,9 +147,14 @@ async fn last_words_arrive_behind_file_data_while_the_other_side_keeps_talking()
     let (server_link, _srx, client_link, mut crx) = pair_of_links(&s, &c).await;
     let (sink_tx, mut sink) = mpsc::channel(1);
     client_link.set_sink(Some(sink_tx));
-    // As much as is taken while nobody reads
+    // As much as is taken while nobody reads, up to a megabyte (Linux takes many: more than leaves
+    // in the second that last words get)
     let ms = Duration::from_millis;
-    while tokio::time::timeout(ms(200), server_link.send_data(vec![7; 256 * 1024])).await.is_ok() {}
+    for _ in 0..4 {
+        if tokio::time::timeout(ms(200), server_link.send_data(vec![7; 256 * 1024])).await.is_err() {
+            break;
+        }
+    }
     let talks = client_link.clone();
     let talking = tokio::spawn(async move {
         loop {

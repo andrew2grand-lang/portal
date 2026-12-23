@@ -202,7 +202,7 @@ async fn this_version_opens_what_beta_4_left_and_goes_on() {
         // Whoever closed beta.4 is asked, or it goes on by itself: either way one key at most
         let paused = s.transfers.iter().find(|t| t.phase == TransferPhase::Paused).map(|t| t.id);
         if let Some(tid) = paused {
-            new.core.continue_transfer(tid).await;
+            new.core.continue_transfer(tid).await.unwrap();
         }
         mac.wait_for_within(LONG * 2, "the rest of it", done).await;
     }

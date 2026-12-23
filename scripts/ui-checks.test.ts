@@ -58,7 +58,23 @@ describe('the look checks run in CI', () => {
   })
 
   it('a push cancels an older push of its branch, never a run somebody started by hand', () => {
-    expect(yml).toMatch(/^ {2}group: ui-\$\{\{ github\.event_name == 'workflow_dispatch' && github\.run_id \|\| github\.ref \}\}$/m)
+    expect(yml).toMatch(/^ {2}group: ui-\$\{\{ inputs\.mac && 'mac' \|\| 'all' \}\}-\$\{\{ github\.event_name == 'workflow_dispatch' && github\.run_id \|\| github\.ref \}\}$/m)
+  })
+
+  // GitHub has few Macs, and every branch that asked for them on each push kept the others waiting (DECISIONS 666)
+  it('a push never asks for a Mac, in any workflow; mac.yml starts all of them', () => {
+    const files = ['check', 'ui', 'e2e', 'build', 'scan', 'phones']
+    const all = readFileSync('.github/workflows/mac.yml', 'utf8')
+    for (const f of files) {
+      const text = readFileSync(`.github/workflows/${f}.yml`, 'utf8')
+      const jobs = text.slice(text.indexOf('\njobs:')).split(/\n(?= {2}[\w-]+:\n)/)
+      for (const job of jobs.filter((j) => j.includes('macos-'))) {
+        const byHand = /^ {4}if: .*(?<!!)inputs\.mac\b/m.test(job)
+        const lines = job.split('\n').filter((l) => l.includes('macos-') && !l.trim().startsWith('#'))
+        expect(byHand || lines.every((l) => l.includes('inputs.mac && ')), `${f}: ${job.split(':')[0].trim()}`).toBe(true)
+      }
+      expect(all, f).toContain(`uses: ./.github/workflows/${f}.yml\n    with:\n      mac: true`)
+    }
   })
 
   it('every script it runs is there', () => {

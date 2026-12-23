@@ -115,7 +115,9 @@ impl Duo {
         self.pc.wait_for_within(5 * S, "the sender to hear so", done).await;
         assert!(same(&s.file, &self.mac.received().join("video.mov")), "the file isn't right");
         let carried = self.carried_to_mac() - s.before;
-        let most = s.size + s.size / 20 + MB;
+        // (what a cut swallows is what was under way: on Linux several megabytes fit between two programs)
+        let under_way = if cfg!(target_os = "linux") { 8 * MB } else { MB };
+        let most = s.size + s.size / 20 + under_way;
         eprintln!("carried {:.1} MB for a file of {:.1} MB", carried as f64 / 1e6, s.size as f64 / 1e6);
         assert!(carried <= most, "{carried} bytes carried for a file of {}: more than 5 % twice", s.size);
     }

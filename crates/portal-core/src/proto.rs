@@ -110,7 +110,7 @@ pub struct Hello {
 pub fn clock_words(ahead_ms: i64) -> String {
     let secs = ahead_ms.unsigned_abs() as f64 / 1000.0;
     match ahead_ms {
-        -500..=500 => "clocks agree".into(),
+        -500..=500 => "same clock".into(),
         501.. => format!("its clock is {secs:.1} s ahead"),
         _ => format!("its clock is {secs:.1} s behind"),
     }
