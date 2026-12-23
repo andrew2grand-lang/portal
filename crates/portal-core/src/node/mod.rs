@@ -1768,8 +1768,8 @@ impl Node {
                 let _ = reply.send(self.cmd_send_again(tid));
             }
             Cmd::CopyClip(id, reply) => self.cmd_copy_clip(id, reply),
-            Cmd::CopyText(text, _private, reply) => {
-                self.copy_own(crate::clip::Contents { text: Some(text), ..Default::default() }, false, reply)
+            Cmd::CopyText(text, private, reply) => {
+                self.copy_own(crate::clip::Contents { text: Some(text), ..Default::default() }, private, reply)
             }
             Cmd::ClearClips => self.cmd_clear_clips(),
             Cmd::RemoveClip(id) => self.cmd_remove_clip(id),

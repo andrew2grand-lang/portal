@@ -98,15 +98,24 @@ struct Inner {
 impl Inner {
     fn writing(&mut self, on: bool) {
         self.writing = on;
+        // (it was said of the note that was there, not of the next one)
+        if !on {
+            self.anyway = false;
+        }
     }
 
     /// Would a restart lose a note that nobody has let go of?
     fn would_lose_a_note(&self) -> bool {
-        false
+        self.writing && !self.anyway
     }
 
     /// Not now: what was downloaded stays, and the offer is there again.
-    fn offer_again(&mut self, _bytes: Vec<u8>) {}
+    fn offer_again(&mut self, bytes: Vec<u8>) {
+        self.installing = false;
+        self.bytes = Some(bytes);
+        self.view.requested = false;
+        self.view.state = State::Ready;
+    }
 }
 
 pub struct Updates(Mutex<Inner>);
