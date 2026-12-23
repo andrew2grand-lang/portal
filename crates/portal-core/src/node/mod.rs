@@ -274,6 +274,10 @@ enum Cmd {
     Dismiss(TransferId),
     SendClipboard(Option<Vec<DeviceId>>, oneshot::Sender<Result<crate::clip::ClipSent, String>>),
     SendText(Option<Vec<DeviceId>>, String, bool, oneshot::Sender<Result<String, String>>),
+    /// About what's on the clipboard, by its change count (Mission 11 §7.2).
+    SendPrivate(u64, clip::Answer<crate::clip::ClipSent>),
+    ClipToShelf(Option<u64>, clip::Answer<()>),
+    CanGoOnShelf(oneshot::Sender<bool>),
     SetClipSync(DeviceId, bool),
     ClipSyncOffAll,
     ClipNotNow(DeviceId),
@@ -307,7 +311,6 @@ enum Cmd {
     SetYours(DeviceId, bool),
     ShelfPutReceived(ClipId, oneshot::Sender<Result<(), String>>),
     SaveClipImage(ClipId, String, oneshot::Sender<Result<String, String>>),
-    DismissClipNotice,
     /// Tests: close every link now, as a network flap would.
     FaultDropLinks,
     /// Tests: how many links and dial attempts there have been, per device.
@@ -483,6 +486,24 @@ impl Core {
     /// marks it private and shows no preview. The answer is a sentence.
     pub async fn send_text(&self, to: Option<Vec<DeviceId>>, text: String, private: bool) -> Result<String, String> {
         self.call(|tx| Cmd::SendText(to, text, private, tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// "Send anyway": the private copy with this change count, if it's still the
+    /// one on the clipboard, to this person's own computers, marked private
+    /// there too. A refusal is a sentence (Mission 11 §7.2).
+    pub async fn send_private(&self, count: u64) -> Result<crate::clip::ClipSent, String> {
+        self.call(|tx| Cmd::SendPrivate(count, tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// "Put on Shelf": the text that's on the clipboard now (with `count`: only
+    /// if it's still that copy). One marked private is kept locked.
+    pub async fn clip_to_shelf(&self, count: Option<u64>) -> Result<(), String> {
+        self.call(|tx| Cmd::ClipToShelf(count, tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// Is there text on the clipboard that could wait on the Shelf?
+    pub async fn can_go_on_shelf(&self) -> bool {
+        self.call(Cmd::CanGoOnShelf).await.unwrap_or(false)
     }
 
     /// Agree (or stop agreeing) to sync the clipboard with one device. It
@@ -672,11 +693,6 @@ impl Core {
         self.call(|tx| Cmd::SaveClipImage(id, name.into(), tx)).await.map_err(|e| e.to_string())?
     }
 
-    /// The not-synced notice was seen.
-    pub async fn dismiss_clip_notice(&self) {
-        let _ = self.tx.send(Cmd::DismissClipNotice).await;
-    }
-
     /// ✕ on something waiting to go next to a busy device.
     pub async fn unqueue_next(&self, id: NextId) {
         let _ = self.tx.send(Cmd::UnqueueNext(id)).await;
@@ -845,8 +861,9 @@ enum Internal {
     MoveFinished(PathBuf, crate::transfer::put_away::Finished),
     /// What's left of a send was looked at: something to ask the person?
     Looked(crate::proto::TransferId, resume::Look, Option<crate::events::Asks>),
-    /// A clipboard read, and whether it repeats the copy decided on before.
-    ClipRead(clip::Reader, crate::clip::Read, bool),
+    ClipRead(clip::Reader, clip::Found),
+    /// A private copy, read because a key was pressed for it.
+    SendPrivate(crate::clip::Contents, clip::Answer<crate::clip::ClipSent>),
     ClipWritten {
         from: String,
         from_id: DeviceId,
@@ -937,6 +954,8 @@ struct Node {
     lanes: HashMap<DeviceId, links::Lane>,
     /// Offers turned down here lately (`xfer`).
     declined: std::collections::VecDeque<TransferId>,
+    /// …and those that wait for the transfer before them to be over.
+    held: Vec<xfer::HeldOffer>,
     /// What to send to find computers that are away, and when.
     effort: effort::Effort,
     sent: Sent,
@@ -1146,6 +1165,7 @@ impl Node {
             tries: Default::default(),
             lanes: HashMap::new(),
             declined: Default::default(),
+            held: Vec::new(),
             attempt_log: Default::default(),
             dial_counts: HashMap::new(),
             upgrade_tried: HashMap::new(),
@@ -1372,7 +1392,6 @@ impl Node {
             clips: self.clip_views(),
             next: self.next_views(),
             shelf: self.shelf_views(),
-            clip_notice: self.clip.notice.clone(),
             history: self.history.entries().iter().take(RECENT).map(|e| self.history_view(e)).collect(),
             history_count: self.history.entries().len(),
         }
@@ -1708,6 +1727,9 @@ impl Node {
             Cmd::Cancel(tid) => self.cmd_cancel(tid),
             Cmd::Dismiss(tid) => self.cmd_dismiss(tid),
             Cmd::SendClipboard(to, reply) => self.cmd_send_clipboard(to, reply),
+            Cmd::SendPrivate(count, reply) => self.cmd_send_private(count, reply),
+            Cmd::ClipToShelf(count, reply) => self.cmd_clip_to_shelf(count, reply),
+            Cmd::CanGoOnShelf(reply) => self.cmd_can_go_on_shelf(reply),
             Cmd::SendText(to, text, private, reply) => {
                 let _ = reply.send(self.cmd_send_text(to, text, private));
             }
@@ -1801,14 +1823,15 @@ impl Node {
                 let _ = reply.send(self.shelf_add(name, text, private));
             }
             // Pasted while the clipboard holds a private copy of the same
-            // text: kept locked (Mission 08 §1.9). The check reads the
-            // clipboard, so not on this task.
+            // text: kept locked (Mission 08 §1.9). The check asks the
+            // clipboard, so not on this task; and it reads only a marked
+            // one: a large picture there would keep the note waiting.
             Cmd::ShelfAdd(name, text, _, reply) => {
                 let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
                 tokio::task::spawn_blocking(move || {
                     let same = |t: &str| t.split_whitespace().eq(text.split_whitespace());
-                    let private = matches!(io.read(), crate::clip::Read::Private { .. })
-                        && io.read_marked_text().is_some_and(|(t, _)| same(&t));
+                    let private = io.is_marked()
+                        && matches!(io.read_marked(), Some((crate::clip::Read::Contents { contents, .. }, _)) if contents.text.as_deref().is_some_and(same));
                     let _ = tx.blocking_send(Internal::ShelfAdd { name, text, private, reply });
                 });
             }
@@ -1830,10 +1853,6 @@ impl Node {
             }
             Cmd::SaveClipImage(id, name, reply) => {
                 let _ = reply.send(self.save_clip_image(id, &name));
-            }
-            Cmd::DismissClipNotice => {
-                self.clip.notice = None;
-                self.dirty = true;
             }
             Cmd::FaultDropLinks => {
                 for link in self.links.values() {
@@ -1939,7 +1958,10 @@ impl Node {
             Internal::PutAway(tid, outcome) => self.on_put_away(tid, *outcome),
             Internal::MoveFinished(note, done) => self.on_move_finished(note, done),
             Internal::Looked(tid, look, asks) => self.on_looked(tid, look, asks),
-            Internal::ClipRead(who, read, repeat) => self.on_clip_read(who, read, repeat),
+            Internal::ClipRead(who, found) => self.on_clip_read(who, found),
+            Internal::SendPrivate(contents, reply) => {
+                let _ = reply.send(self.send_private(&contents));
+            }
             Internal::ClipWritten { from, from_id, contents, auto, private, written } => {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }

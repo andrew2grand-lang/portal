@@ -2,7 +2,7 @@
    Columns for a width, the header's words, the one-row cut with "+3 more",
    the arrow keys, what gets focus after a removal, and what a tile shows. */
 import { describe, expect, it } from 'vitest'
-import { columnsFor, focusAfterRemove, itemsTitle, moveFocus, placeOf, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView } from './readyLogic'
+import { columnsFor, columnsWanted, focusAfterRemove, itemsTitle, moveFocus, placeOf, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView } from './readyLogic'
 
 describe('splitExtension: a long name keeps its ending', () => {
   // "black-noisy-backgro…" told nobody what kind of file it was (the fresh-eyes review)
@@ -212,6 +212,19 @@ describe('tilesInView: only the rows in view exist, and two more on each side (M
       expect(end - first).toBeLessThanOrEqual(8 * 3)
       expect(first % 3).toBe(0)
     }
+  })
+})
+
+describe('columnsWanted: how wide the tiles go in a wide window (§9)', () => {
+  it('stay in the column while they all fit there', () => {
+    expect([1, 5, 20].map((n) => columnsWanted(n, 12, 4, 5))).toEqual([5, 5, 5])
+  })
+  it('then widen as far as it takes to see them all, and no further than there is room', () => {
+    expect([21, 24, 25, 40, 427].map((n) => columnsWanted(n, 12, 4, 5))).toEqual([6, 6, 7, 10, 12])
+  })
+  it('a window that is no wider than the column changes nothing', () => {
+    expect(columnsWanted(427, 3, 4, 5)).toBe(5)
+    expect(columnsWanted(9, 12, 0, 5)).toBe(9)
   })
 })
 

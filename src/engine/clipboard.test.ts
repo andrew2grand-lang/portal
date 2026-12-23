@@ -73,12 +73,3 @@ describe('the clipboard switch', () => {
     expect(clipStatus([mine('Desk PC', true)], true, Date.UTC(2026, 11, 5, 15, 30)).tone).toBe('waiting')
   })
 })
-
-describe('the overlay words (the window is closed)', () => {
-  it('say what, from whom and where, in a few words that fit 300 px', async () => {
-    const { overlayWords } = await import('../window/Overlay')
-    expect(overlayWords('Tor Browser', 'mac')).toEqual({ title: 'Not shared', line: 'From Tor Browser: kept on this Mac' })
-    expect(overlayWords(null, 'win')).toEqual({ title: 'Not shared', line: 'Private copy: kept on this PC' })
-    // the first import loads the whole window's modules: a busy computer needs more than the default 5 s
-  }, 30_000)
-})

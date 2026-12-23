@@ -7,7 +7,7 @@
    counted folder's size does. Only the tiles in view exist, so 5,000 items open as fast as five. The
    keyboard is useTileKeys.ts's. */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { ArrowUpRightIcon, DesktopIcon, FileIcon, ImageIcon, LaptopIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { FileArt } from '../../components/FileArt/FileArt'
 import { FolderArt } from '../../components/FolderArt/FolderArt'
@@ -23,7 +23,7 @@ import { LeftOut } from './LeftOut'
 import { WaitingCard } from './WaitingCard'
 import { AddMenu, AddTile } from './AddMenu'
 import { targets } from './where'
-import { CELL_MIN_FALLBACK, columnsFor, itemsTitle, placeOf, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView } from './readyLogic'
+import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, placeOf, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView } from './readyLogic'
 import { useArrival } from './useArrival'
 import { useMore } from './useMore'
 import { thumbs, useThumb } from './useThumb'
@@ -36,6 +36,9 @@ import g from './ReadyGrid.module.css'
 interface View {
   cols: number
   width: number
+  /** As many as would fit from one edge of the card to the other, and in the column of a wide window */
+  most: number
+  column: number
   height: number
   /** The first row in view, or partly */
   row: number
@@ -44,7 +47,7 @@ interface View {
   cell: number
 }
 /** The default window's, until it's measured */
-const FIRST: View = { cols: 3, width: 504, height: 400, row: 0, pitch: 134, cell: 120 }
+const FIRST: View = { cols: 3, width: 504, most: 3, column: 5, height: 400, row: 0, pitch: 134, cell: 120 }
 
 function useView() {
   const scroller = useRef<HTMLDivElement>(null)
@@ -57,9 +60,12 @@ function useView() {
     const px = (name: string, or: number) => parseFloat(cs.getPropertyValue(name)) || or
     const cell = px('--ready-cell-h', FIRST.cell)
     const pitch = cell + px('--ready-row-gap', FIRST.pitch - FIRST.cell)
+    const least = px('--ready-cell-min', CELL_MIN_FALLBACK)
     const now: View = {
-      cols: columnsFor(ul.clientWidth, px('--ready-cell-min', CELL_MIN_FALLBACK)),
+      cols: columnsFor(ul.clientWidth, least),
       width: ul.clientWidth,
+      most: columnsFor(el.clientWidth - 2 * px('--stage-pad', 24), least),
+      column: columnsFor(px('--column', 720), least),
       height: el.clientHeight,
       row: Math.max(0, Math.floor((el.scrollTop - ul.offsetTop) / pitch)),
       pitch,
@@ -211,10 +217,16 @@ function Tiles({ items, one, children }: { items: QueuedItem[]; /** Only the fir
   const { dispatch } = usePortal()
   const reduced = useReducedMotionPref()
   const { scroller, grid, view, look } = useView()
-  const { cols, width, height, row, pitch, cell } = view
+  const { cols, width, height, row, pitch, cell, most, column } = view
   const cut = one ? rowCut(items.length, cols) : { shown: items.length, more: 0 }
   const count = cut.shown
   const cells = count + (one ? 0 : 1)
+  // In a wide window the tiles may take more than the column; once they do they keep it, so that taking
+  // one off never moves all the others to another place
+  const wanted = one ? column : columnsWanted(cells, most, Math.floor((height - 40) / pitch), column)
+  const [widest, setWidest] = useState(0)
+  if (wanted > widest) setWidest(wanted)
+  const across = Math.max(wanted, Math.min(widest, most))
   const [said, setSaid] = useState('')
 
   const bring = useCallback(
@@ -283,7 +295,13 @@ function Tiles({ items, one, children }: { items: QueuedItem[]; /** Only the fir
 
   const add = placeOf(count, cols, width, pitch)
   return (
-    <div ref={scroller} className={g.scroller} data-short={one ? '' : undefined} onScroll={look}>
+    <div
+      ref={scroller}
+      className={g.scroller}
+      data-short={one ? '' : undefined}
+      style={across > column ? { '--ready-w': across === most ? '100%' : `calc(${across} * var(--ready-cell-min))` } as CSSProperties : undefined}
+      onScroll={look}
+    >
       <ul
         ref={grid}
         className={g.grid}

@@ -273,7 +273,7 @@ async fn several_parts_of_one_send_are_counted_and_moved_together() {
     let got = two.both_parts().await;
     let offered = got.put_away.expect("sixty in all");
     two.choose(got.id, Place::Together).await;
-    assert_eq!(two.there(), [offered.folder.clone()]);
+    assert_eq!(two.there(), std::slice::from_ref(&offered.folder));
     assert_eq!(names(&two.pc.received().join(&offered.folder)).len(), 60);
     // Both have a line in History, and both follow
     let history = two.pc.core.history().await;

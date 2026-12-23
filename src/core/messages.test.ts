@@ -34,11 +34,11 @@ describe('the core’s messages in the window', () => {
     for (const name of ['not_shared', 'clipboard_not_sent', 'not_synced'] as const) expect(note(name).kind, name).toBe(clipboard)
     expect(note('shelf_full').kind).toBe(aboutKind({ type: 'shelfAdd', name: '', text: '', private: false }))
     // …and nothing else of the core's shares a kind
-    const kinds = (['arrived', 'wants_to_send', 'wants_to_pair', 'stopped', 'pairing_locked', 'while_away', 'shelf_full', 'not_shared'] as const).map((name) => note(name).kind)
+    const kinds = (['arrived', 'wants_to_send', 'wants_to_pair', 'stopped', 'pairing_locked', 'shelf_full', 'not_shared'] as const).map((name) => note(name).kind)
     expect(new Set(kinds).size).toBe(kinds.length)
   })
   it('only what went wrong is said at once to a screen reader', () => {
     const wrong = Object.entries(samples).filter(([name, m]) => m.kind !== 'clipboard_sent' && note(name as keyof typeof samples).failed).map(([, m]) => m.kind)
-    expect(new Set(wrong)).toEqual(new Set(['clipboard_not_sent', 'stopped', 'not_synced', 'shelf_full', 'pairing_locked']))
+    expect(new Set(wrong)).toEqual(new Set(['clipboard_not_sent', 'stopped', 'not_synced', 'shelf_full', 'pairing_locked', 'not_done']))
   })
 })

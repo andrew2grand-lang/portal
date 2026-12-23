@@ -11,11 +11,12 @@ use tokio::sync::watch;
 use super::{Internal, Node};
 use crate::consts::{APP_NAME, INCOMING_DIR};
 use crate::events::{
-    AddedView, Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, PausedBy,
-    ProgressView, ResultView, TakenName, Tone, TransferPhase, TransferView,
+    AddedView, Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, PausedBy, ProgressView, ResultView,
+    TakenName, Tone, TransferPhase, TransferView,
 };
 use crate::ids::HistoryId;
-use crate::model::{DeviceId, Incoming, Os};
+use crate::model::{DeviceId, DeviceKind, Incoming, Os};
+use crate::news::News;
 use crate::proto::{CancelReason, DeclineReason, ItemKind, Msg, Offer, Summary, TransferId};
 use crate::transfer::estimate::{Amount, Estimator, usual};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
@@ -133,6 +134,8 @@ pub(super) struct Transfer {
     pub rev_there: u64,
     /// Cancelled by a person there: their name (Mission 08 §2.3).
     pub cancelled_by: Option<String>,
+    /// The other side ended it while the run here was stopping for something else.
+    pub ended_there: Option<CancelReason>,
     /// Receiver, unanswered offer: the connection changed since it came. The
     /// sender makes its open offers again, so one that isn't was withdrawn
     /// (Mission 11 §2.5).
@@ -152,6 +155,8 @@ pub(super) struct Transfer {
     pub asks_there: bool,
     pub asked_more: Option<super::join::AsksForMore>,
     pub gathered: bool,
+    /// That it ended before its time has been said (`say_stopped`).
+    pub told: bool,
     /// What couldn't join follows it as a transfer of its own: it's one send
     /// all the same. So the first says nothing at its end (`followed`: since
     /// when), and the last counts them all.
@@ -256,6 +261,7 @@ impl Transfer {
             pause_there: false,
             rev_there: 0,
             cancelled_by: None,
+            ended_there: None,
             unsure: None,
             showing: Default::default(),
             carried: None,
@@ -265,6 +271,7 @@ impl Transfer {
             asks_there: false,
             asked_more: None,
             gathered: false,
+            told: false,
             followed: None,
             earlier: None,
             offered: None,
@@ -475,6 +482,16 @@ pub(super) fn find_mut(list: &mut [Transfer], tid: TransferId) -> Option<&mut Tr
 const KEEP_FINISHED: usize = 12;
 /// Offers turned down here, remembered in case the answer didn't arrive.
 const DECLINED_KEPT: usize = 32;
+/// An offer that came while another transfer from there was still under way here
+/// is answered within this at the latest.
+const HELD_FOR: Duration = Duration::from_secs(5);
+
+/// …until then.
+pub(super) struct HeldOffer {
+    since: Instant,
+    link: crate::net::link::LinkId,
+    offer: Offer,
+}
 /// On a new connection the sender makes its open offers again within this.
 const OFFER_AGAIN: Duration = Duration::from_secs(3);
 
@@ -755,6 +772,14 @@ impl Node {
         for tid in paused {
             self.cancel_paused(tid);
         }
+        // …and one that's still under way here has ended over there too (a computer
+        // sends another one thing at a time): word of it comes behind the data.
+        // This one is answered once that's over (`answer_held`).
+        let still = |t: &Transfer| t.dir == Direction::In && t.phase == TransferPhase::Running;
+        if self.active_with(&peer).is_some_and(still) && !self.held.iter().any(|h| h.offer.tid == offer.tid) {
+            self.held.push(HeldOffer { since: Instant::now(), link: link.id(), offer });
+            return;
+        }
         // One transfer at a time per device (any number across devices).
         if self.active_with(&peer).is_some() {
             decline(DeclineReason::Busy);
@@ -806,11 +831,9 @@ impl Node {
             self.say("accept", format!("Accepted: files from {name} are always accepted"), None, None);
             self.accept_offer(tid, true);
         } else {
-            self.notice(
-                NoticeKind::Offer,
-                format!("{name} wants to send"),
-                format!("{what}, {}", size(offer.total_bytes)),
-            );
+            let laptop = self.is_laptop(&peer);
+            let what = format!("{what}, {}", size(offer.total_bytes));
+            self.news(News::WantsToSend { transfer: tid, from: name.clone(), laptop, what });
         }
     }
 
@@ -1114,6 +1137,13 @@ impl Node {
                 self.remove_transfer(tid);
                 self.forget_waiting(&peer);
             }
+            // It waits until that computer takes files from here: they're taken back
+            TransferPhase::Blocked => {
+                let peer = t.peer.clone();
+                self.say("cancel", "Took back what was waiting", None, None);
+                self.remove_transfer(tid);
+                self.forget_waiting(&peer);
+            }
             // It ended just before: how is on the screen, and stays there
             _ => return,
         }
@@ -1127,12 +1157,33 @@ impl Node {
         }
     }
 
+    /// Offers that came while another transfer from there was still under way
+    /// here: it's over now, or it isn't and they've waited long enough.
+    pub(super) fn answer_held(&mut self) {
+        let mut at = 0;
+        while let Some(h) = self.held.get(at) {
+            let link = self.links.get(&h.link).filter(|l| !l.is_closed()).cloned();
+            let under_way = |link: &crate::net::link::Link| self.active_with(&link.info().hello.id).is_some();
+            if h.since.elapsed() < HELD_FOR && link.as_ref().is_some_and(under_way) {
+                at += 1;
+                continue;
+            }
+            // (still among them while it's looked at: a second time it isn't held)
+            let offer = h.offer.clone();
+            if let Some(link) = link {
+                self.on_offer(&link, offer);
+            }
+            self.held.remove(at);
+        }
+    }
+
     /// accept / decline / cancel-before-start from the other side.
     pub(super) fn on_transfer_msg(&mut self, link: &crate::net::link::Link, msg: Msg) {
         let tid = match &msg {
             Msg::Accept { tid } | Msg::Decline { tid, .. } | Msg::Cancel { tid, .. } => *tid,
             _ => return,
         };
+        self.held.retain(|h| h.offer.tid != tid);
         // Only that computer may answer it, on whichever link it's using.
         let peer = link.info().hello.id.clone();
         let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| t.peer == peer && t.active()) else {
@@ -1241,6 +1292,9 @@ impl Node {
                 }
                 self.dirty = true;
             }
+            // Its run is stopping already (paused, or its link has gone), so it can't
+            // hear this: `pause` does, when it has stopped
+            Msg::Cancel { reason, .. } if t.phase == TransferPhase::Running => t.ended_there = Some(reason),
             _ => {}
         }
     }
@@ -1449,7 +1503,6 @@ impl Node {
                 self.journal.remove(tid);
                 let msg = self.failure_text(&f, Direction::Out, &name, percent);
                 self.say("stop", msg.clone(), Some(format!("{} {}", f.code(), f.detail())), Some(Tone::Err));
-                self.notice(NoticeKind::Failed, "Transfer stopped".into(), msg.clone());
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 t.phase = TransferPhase::Failed;
                 t.failure = Some(msg);
@@ -1654,9 +1707,6 @@ impl Node {
                     Some(format!("{}, {receive_dir}", size(bytes))),
                     None,
                 );
-                if find(&self.transfers, tid).is_some_and(|t| t.more.items == 0) {
-                    self.notice_received(tid);
-                }
             }
             Err(_) if t.cancelled_here => {
                 // The connection may have dropped just before Cancel took
@@ -1686,7 +1736,6 @@ impl Node {
                 self.facts.write_denied = matches!(f, Failure::AccessDenied(_));
                 let msg = self.failure_text(&f, Direction::In, &name, percent);
                 self.say("stop", msg.clone(), Some(format!("{} {}", f.code(), f.detail())), Some(Tone::Err));
-                self.notice(NoticeKind::Failed, "Transfer stopped".into(), msg.clone());
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 t.phase = TransferPhase::Failed;
                 t.failure = Some(msg);
@@ -1694,10 +1743,13 @@ impl Node {
         }
         self.log_middle_speed(tid);
         self.dirty = true;
-        // The device's slot is free: a transfer paused with it goes next.
+        // The device's slot is free: what it has offered meanwhile, or a transfer
+        // paused with it, goes next.
+        self.answer_held();
         self.peer_back(&peer_id);
         self.note_followed(tid);
         self.ask_where(tid);
+        self.say_arrived(tid);
         self.start_next();
     }
 
@@ -1928,8 +1980,14 @@ impl Node {
         self.cfg.name_rules.unwrap_or_else(crate::fsafe::Target::current)
     }
 
-    pub(super) fn notice(&self, kind: NoticeKind, title: String, body: String) {
-        let _ = self.events.send(Event::Notice(Notice { kind, title, body }));
+    /// Said outside the window, or in it when it's in front (Mission 11 §7).
+    pub(super) fn news(&self, news: News) {
+        let _ = self.events.send(Event::News(Box::new(news)));
+    }
+
+    pub(super) fn is_laptop(&self, id: &DeviceId) -> bool {
+        let here = self.peers.get(id).and_then(|p| p.kind);
+        here.or_else(|| self.store.peer(id)?.kind) == Some(DeviceKind::Laptop)
     }
 
     /// Called every 100 ms while a transfer runs: progress events. (That nothing

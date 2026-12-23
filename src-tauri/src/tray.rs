@@ -115,7 +115,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         _ if id.starts_with(SEND_CLIP_TO) => {
             let Some(to) = portal_core::model::DeviceId::parse(&id[SEND_CLIP_TO.len()..]) else { return };
             let app = app.clone();
-            tauri::async_runtime::spawn(async move { crate::clipboard::send(&app, Some(vec![to])).await });
+            tauri::async_runtime::spawn(async move { crate::clipboard::send_and_say(&app, Some(vec![to])).await });
         }
         "clip_pause_hour" => spawn(|app| {
             Box::pin(async move {

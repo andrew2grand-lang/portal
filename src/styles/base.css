@@ -35,6 +35,11 @@ html {
   }
 }
 
+/* The pop-up stands on the desktop itself: its window is see-through, and so is its page */
+html[data-view='popup'] {
+  background: none !important;
+}
+
 html,
 body {
   margin: 0;

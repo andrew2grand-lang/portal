@@ -17,17 +17,22 @@ const stopped = { id: 't2', peer: 'b', direction: 'out', phase: 'failed' } as un
 const arrived = { id: 't3', peer: 'b', direction: 'in', phase: 'done' } as unknown as Session
 
 describe('one at a time', () => {
-  it('another kind waits behind what’s there', () => {
-    const list = putNote(putNote([], note(1, 'clipboard')), note(2, 'setting'))
+  it('what came of a press shows at once: what was there waits behind it', () => {
+    const list = putNote([note(1, 'log', { keys: [PUT] }), note(2, 'shelf')], note(3, 'clipboard'))
+    expect(ids(list)).toEqual([3, 1, 2])
+    expect(ids(putNote(list, note(4, 'shelf')))).toEqual([4, 3, 1])
+  })
+  it('news of another kind waits behind what’s there', () => {
+    const list = putNote(putNote([], note(1, 'clipboard')), note(2, 'arrived'), true)
     expect(ids(list)).toEqual([1, 2])
     expect(noteShown(list, world())?.id).toBe(1)
     expect(waiting(list, world())).toBe(1)
     expect(noteShown(closeNote(list, 1), world())?.id).toBe(2)
   })
-  it('a newer one of the same kind takes the older one’s place, showing or waiting', () => {
+  it('newer news of the same kind takes the older one’s place, showing or waiting', () => {
     const list = [note(1, 'clipboard'), note(2, 'setting'), note(3, 'send')]
-    expect(ids(putNote(list, note(4, 'clipboard')))).toEqual([4, 2, 3])
-    expect(ids(putNote(list, note(4, 'setting')))).toEqual([1, 4, 3])
+    expect(ids(putNote(list, note(4, 'clipboard'), true))).toEqual([4, 2, 3])
+    expect(ids(putNote(list, note(4, 'setting'), true))).toEqual([1, 4, 3])
   })
   it('what it was about is done again: it goes', () => {
     expect(ids(closeKind([note(1, 'clipboard'), note(2, 'setting')], 'clipboard'))).toEqual([2])

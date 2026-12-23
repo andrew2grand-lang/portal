@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use super::Node;
-use crate::events::{NoticeKind, ShelfPeerView, ShelfView, Tone};
+use crate::events::{ShelfPeerView, ShelfView, Tone};
+use crate::news::News;
 use crate::ids::ShelfId;
 use crate::model::DeviceId;
 use crate::net::link::Link;
@@ -289,11 +290,7 @@ impl Node {
         if full && self.shelf.full_noted.get(&from).is_none_or(|t| t.elapsed() > Duration::from_secs(3600)) {
             self.shelf.full_noted.insert(from.clone(), Instant::now());
             self.say("shelf", format!("The Shelf is full, so items from {name} weren’t kept"), None, Some(Tone::Warn));
-            self.notice(
-                NoticeKind::Clipboard,
-                "Shelf full".into(),
-                format!("Items from {name} weren’t kept. Remove some to make room."),
-            );
+            self.news(News::ShelfFull { why: format!("Items from {name} weren’t kept") });
         }
         if changed {
             self.save_shelf();

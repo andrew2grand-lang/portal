@@ -75,6 +75,8 @@ const HOLE = 1 / 3
 /** A card wider than this holds one column in its middle, this wide (§9) */
 const WIDE = 800
 const COLUMN = 720
+/** The light under a row of a list reaches this far past its words, on either side */
+const ROW_LIGHT = 8
 
 const pick = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
 // [name, query, optional interaction]: every state the window can be in
@@ -495,6 +497,13 @@ const NOTES = [
   }],
 ]
 
+/** Ithmo's pop-up over the desktop (Mission 11 §7.1): every message, small and open, and the longest ones,
+    as wide as they get. A page of its own, as large as they need it; no card, no window: [name, query, size] */
+const POPUPS = [
+  ['popup', 'popup&view=popup&msg=all', [820, 1820]],
+  ['popup-long', 'popup&view=popup&msg=long', [820, 880]],
+]
+
 /** Screens that may have a large empty area, and why: they have nothing that could fill it. The others
     have (§9): the send screen its drop area, a send its open list, and what's one picture and its words
     can stand in the middle. `screen` is the stage's own name for it (data-stage-view). Never when there's
@@ -720,7 +729,7 @@ function seenInCard(HOLE) {
     const add = (r, solid) => {
       const [x, y] = [Math.max(r.left, view.left), Math.max(r.top, view.top)]
       const [w, h] = [Math.min(r.right, view.right) - x, Math.min(r.bottom, view.bottom) - y]
-      if (w > 1 && h > 1) things.push({ x, y, w, h, solid: solid && !el.closest('ul[class*="_grid_"]'), say: `<${el.tagName.toLowerCase()}> “${words(el)}”` })
+      if (w > 1 && h > 1) things.push({ x, y, w, h, solid: solid && !el.closest('ul[class*="_grid_"], [role="menu"]'), say: `<${el.tagName.toLowerCase()}> “${words(el)}”` })
     }
     const r = el.getBoundingClientRect()
     // What's as large as a hole is no thing but the ground others stand on; except the drop area (a key),
@@ -775,7 +784,7 @@ const settled = (page) =>
   }).catch(() => {}) // (it reloaded, or broke: what's measured next says so)
 
 // What fails today and is on the list (scripts/known-failures.mjs) is said and not counted
-const names = [...CASES, ...NOTES].map(([name]) => name)
+const names = [...CASES, ...NOTES, ...POPUPS].map(([name]) => name)
 const book = ledger('overlap', { cases: names, picked: !!only || !!arg('sizes', '') })
 const mine = partOf(names, arg('part', '')).filter((name) => !only || only.split(',').includes(name))
 const sizesWanted = arg('sizes', '').split(',').filter(Boolean)
@@ -797,7 +806,8 @@ const at = (os, theme, devices, [w, h]) => ({ engine: ENGINE, os, theme, devices
 async function open(context, { os, query, act, devices, tip }, [width, height], errors) {
   const page = await context.newPage()
   await page.setViewportSize({ width, height })
-  page.on('pageerror', (e) => errors.push(e.message))
+  // (WebKit says this whenever what's measured on a change of size changes a size: it's told again a frame later)
+  page.on('pageerror', (e) => !e.message.startsWith('ResizeObserver loop') && errors.push(e.message))
   await page.addInitScript(`window.__measure = ${measure.toString()}`)
   await page.addInitScript((seen) => {
     localStorage.clear()
@@ -840,7 +850,7 @@ async function roomIn(page, name) {
   if (wide) {
     const out = (t) => Math.max(area.x - t.x, t.x + t.w - area.x - area.w)
     const furthest = things.filter((t) => t.solid).reduce((a, b) => (!a || out(b) > out(a) ? b : a), null)
-    if (furthest && out(furthest) > 2)
+    if (furthest && out(furthest) > ROW_LIGHT)
       problems.push({ what: 'outside the column', text: `${furthest.say} goes from x ${Math.round(furthest.x)} to ${Math.round(furthest.x + furthest.w)}, the column in the card's middle from ${Math.round(area.x)} to ${Math.round(area.x + area.w)}` })
   }
   return problems
@@ -881,7 +891,18 @@ async function runNote(context, [name, query, tip, act], os, size) {
   if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${THEMES[0]}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
 }
 
+/** The pop-up's messages, in each theme */
+async function runPopup(context, [name, query, size], os, theme) {
+  const errors = []
+  const page = await open(context, { os, query: `${query}&theme=${theme}`, devices: 1 }, size, errors)
+  await page.waitForSelector('[data-popup]')
+  await settled(page)
+  const wrong = book.run(name, at(os, theme, 1, size), [...errors.map((e) => `error: ${e}`), ...(await measured(page))].map(problem))
+  if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${theme}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
+}
+
 const jobs = oses.flatMap((os) => [
+  ...POPUPS.filter(([name]) => mine.includes(name)).flatMap((c) => THEMES.map((theme) => [c[0], at(os, theme, 1, c[2]), (context) => runPopup(context, c, os, theme)])),
   ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => DEVICES.map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
   ...NOTES.filter(([name]) => mine.includes(name)).flatMap((c) => SIZES.filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runNote(context, c, os, size)])),
 ])

@@ -33,7 +33,7 @@ export const KNOWN = [
   },
   {
     check: 'frames',
-    case: ['tip-replaced', 'note-over-tip'],
+    case: 'tip-replaced',
     what: 'note moved',
     why: 'the old note and the new one stand side by side in one row for a moment: both slide and stretch (BottomNote)',
     section: '§8.1',
@@ -47,27 +47,6 @@ export const KNOWN = [
   },
 
   /* ---- overlap.mjs ---- */
-  {
-    check: 'overlap',
-    case: 'online-nothing-yet',
-    what: 'hole',
-    why: 'the drop area stops at 320 px (Stage.module.css), and with nothing sent or received yet there’s no Recent under it to take the rest of a tall window',
-    section: '§9',
-  },
-  {
-    check: 'overlap',
-    case: 'pairing-paired',
-    what: 'hole',
-    why: '“Paired with …” stands at the top with the rest empty under it, while the pairing screens before it stand in the middle',
-    section: '§9',
-  },
-  {
-    check: 'overlap',
-    case: '*',
-    what: 'outside the column',
-    why: 'in a wide window everything goes from one edge to the other: there’s no column of 720 px in the card’s middle yet',
-    section: '§9',
-  },
 ]
 
 /** One line per case and per place: what the lists in an entry are short for */

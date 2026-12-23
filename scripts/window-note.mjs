@@ -6,7 +6,7 @@
 //   - with keys on it, it stays: for a minute, through a click beside it and an Esc that isn't for it;
 //     without any it goes after 8 seconds;
 //   - it takes no focus; it's in the Tab order before the foot; Esc closes it when the focus is in it;
-//   - one at a time: a newer one of its kind takes its place, the next waits and is counted;
+//   - one at a time: what came of a press shows at once, what was there waits behind it and is counted;
 //   - every message of the core has its words and its keys, and each key asks the core for that;
 //   - what the window couldn't do is said with a key that does it: a setting, a send, a file;
 //   - the foot says good news only, on one line: nothing for a copy made here, no tick on "Not synced";
@@ -223,14 +223,14 @@ const CASES = [
     await p.waitForTimeout(600)
     equal((await p.evaluate(() => window.__seen)).join(', '), 'there, away, there', 'when it has closed')
   }],
-  ['the next one waits, and is counted', 'online&clip=private&fail=portal_save_settings', async (p) => {
+  ['what came of a press shows at once, and what was there waits, counted', 'online&clip=private&fail=portal_save_settings', async (p) => {
     await sendClipboard(p)
     await until(p, { title: PRIVATE, more: '' })
     await press(p, 'Settings')
     await p.getByRole('switch', { name: 'Show pop-ups' }).click({ force: true })
-    await until(p, { title: PRIVATE, more: '1 more' })
+    await until(p, { title: 'That setting wasn’t saved', more: '1 more' })
     await p.locator(NOTE).getByRole('button', { name: 'Dismiss' }).click()
-    await until(p, { title: 'That setting wasn’t saved', more: '' })
+    await until(p, { title: PRIVATE, more: '' })
   }],
   ['a newer one of its kind takes its place', 'online&clip=private', async (p) => {
     await sendClipboard(p)
@@ -269,7 +269,7 @@ const CASES = [
   }],
 
   // The core's own messages
-  ...['not_shared', 'clipboard_not_sent', 'arrived', 'arrived-many', 'wants_to_send', 'wants_to_pair', 'stopped', 'not_synced', 'not_synced-busy', 'shelf_full', 'pairing_locked', 'while_away'].map((name) => [
+  ...['not_shared', 'clipboard_not_sent', 'arrived', 'arrived-many', 'wants_to_send', 'wants_to_pair', 'stopped', 'not_synced', 'not_synced-busy', 'shelf_full', 'pairing_locked'].map((name) => [
     `the core’s ${name}: its words, and each of its keys`,
     'online',
     async (p) => {

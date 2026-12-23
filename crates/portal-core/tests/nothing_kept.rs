@@ -186,7 +186,8 @@ impl Two {
 async fn closed(node: TestNode, tweak: &Tweak, crash: bool, meanwhile: impl Future<Output = ()>) -> TestNode {
     let saved = |dir: &Path| -> Vec<(PathBuf, Vec<u8>)> {
         let files = std::fs::read_dir(dir.join("transfers")).unwrap().map(|e| e.unwrap().path());
-        files.map(|p| (p.clone(), std::fs::read(p).unwrap())).collect()
+        // (one that's being written has a name of its own until it's whole, and may be gone by now)
+        files.filter_map(|p| Some((p.clone(), std::fs::read(p).ok()?))).collect()
     };
     let before = saved(node.dir.path());
     node.core.shutdown_for(Stopped::Quit).await;

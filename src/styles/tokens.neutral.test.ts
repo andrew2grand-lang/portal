@@ -73,6 +73,7 @@ const BRAND_AND_STATUS = [
   'ithmo-ring-1', 'ithmo-ring-2', 'ithmo-ring-3',
   'status-on', 'status-active', 'status-waiting', 'dot-on', 'badge', 'badge-bg',
   'focus-ring', 'focus-inset', 'selection', 'log-ok', 'log-warn',
+  'pop-light', 'pop-ok', 'pop-warn',
 ]
 /** … and the glows and the progress of a transfer, the same in both themes */
 const GLOW_AND_PROGRESS = ['glow-*', 'key-lit-*', 'ithmo-tile-glow', 'progress-fill', 'gradient-outline', 'float-light']

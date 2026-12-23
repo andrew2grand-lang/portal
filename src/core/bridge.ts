@@ -347,7 +347,7 @@ export type CoreNewsKind =
   | 'not_synced'
   | 'shelf_full'
   | 'pairing_locked'
-  | 'while_away'
+  | 'not_done'
 export type CoreNewsIcon = 'lock' | 'ok' | 'warn' | 'photo' | 'file' | 'folder' | 'laptop' | 'desktop'
 /** What one of its keys does */
 export type CoreDoes =

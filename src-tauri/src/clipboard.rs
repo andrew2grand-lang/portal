@@ -1,10 +1,13 @@
 //! Send clipboard from anywhere (Mission 03 §4): a global shortcut and the
 //! tray. The work is the core's; this registers the shortcut, lets Settings
-//! change it, and says what happened when the window isn't in front.
+//! change it, and says what came of it (`popup`).
 
 use std::str::FromStr;
 use std::sync::Mutex;
 
+use portal_core::clip::{ClipSent, PrivateCopy};
+use portal_core::model::DeviceId;
+use portal_core::news::{Help, News};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -72,7 +75,7 @@ pub fn register(app: &AppHandle, wanted: &str) -> Result<(), String> {
     let result = gs.on_shortcut(shortcut, |app, _shortcut, event| {
         if event.state == ShortcutState::Pressed {
             let app = app.clone();
-            tauri::async_runtime::spawn(async move { send(&app, None).await });
+            tauri::async_runtime::spawn(async move { send_and_say(&app, None).await });
         }
     });
     match result {
@@ -104,49 +107,58 @@ pub async fn change(app: &AppHandle, wanted: String) -> Result<ShortcutView, Str
     Ok(view(app))
 }
 
-/// The shortcut or the tray: send, and say what happened if the window
-/// isn't in front (it shows nothing for this). Files copied in Finder or
-/// Explorer go as a transfer straight away: pressing the shortcut was the
-/// one step (Mission 04 §4.2).
-pub async fn send(app: &AppHandle, to: Option<Vec<portal_core::model::DeviceId>>) {
-    let Some(bridge) = app.try_state::<crate::bridge::Bridge>() else { return };
-    // To these computers (the menu's Send clipboard to), else the remembered choice
-    let said = match bridge.core.send_clipboard(to.clone()).await {
-        Ok(sent) if !sent.files.is_empty() => send_files(&bridge.core, sent.files, to.as_deref()).await,
-        Ok(sent) => sent.said,
-        Err(s) => s,
+/// The shortcut or the menu: send, and say what came of it (`popup`).
+pub async fn send_and_say(app: &AppHandle, to: Option<Vec<DeviceId>>) {
+    let news = send(app, to).await;
+    crate::popup::tell(app, news);
+}
+
+/// Sends what's on the clipboard: to these computers (the menu's Send clipboard
+/// to), else the remembered choice. Files copied in Finder or Explorer go as a
+/// transfer straight away: pressing the shortcut was the one step (Mission 04
+/// §4.2). What's to be said about it, with the key that helps if it didn't go.
+pub async fn send(app: &AppHandle, to: Option<Vec<DeviceId>>) -> News {
+    let Some(bridge) = app.try_state::<crate::bridge::Bridge>() else {
+        return News::ClipboardNotSent { why: "Ithmo isn’t ready yet".into(), help: Help::Open };
     };
-    let app2 = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if !(crate::window::visible(&app2) && crate::window::focused(&app2)) {
-            crate::notify::show(&app2, &app2.package_info().name.clone(), &said);
+    let core = &bridge.core;
+    match core.send_clipboard(to.clone()).await {
+        Ok(sent) if !sent.files.is_empty() => send_files(core, sent.files, to.as_deref()).await,
+        Ok(ClipSent { private: Some(PrivateCopy { app, count }), .. }) => {
+            let who = app.unwrap_or_else(|| "That app".into());
+            News::ClipboardNotSent {
+                why: format!("{who} marks copies as private"),
+                help: Help::SendAnyway { count },
+            }
         }
-    });
+        // (too big for a clipboard, it goes as a file)
+        Ok(sent) => News::ClipboardSent { to: sent.to, files: sent.as_file.then_some(1) },
+        Err(why) => {
+            let help = if core.can_go_on_shelf().await { Help::PutOnShelf } else { Help::Open };
+            News::ClipboardNotSent { why, help }
+        }
+    }
 }
 
 /// Files from the clipboard to these (else the remembered), connected devices; what to say.
-async fn send_files(
-    core: &portal_core::Core,
-    files: Vec<std::path::PathBuf>,
-    to: Option<&[portal_core::model::DeviceId]>,
-) -> String {
-    let Ok(s) = core.snapshot().await else { return "Ithmo isn’t ready yet.".into() };
-    let wanted = |id: &portal_core::model::DeviceId| to.map_or_else(|| s.me.send_to.contains(id), |to| to.contains(id));
+async fn send_files(core: &portal_core::Core, files: Vec<std::path::PathBuf>, to: Option<&[DeviceId]>) -> News {
+    let not_sent = |why: String| News::ClipboardNotSent { why, help: Help::Open };
+    let Ok(s) = core.snapshot().await else { return not_sent("Ithmo isn’t ready yet".into()) };
+    let wanted = |id: &DeviceId| to.map_or_else(|| s.me.send_to.contains(id), |to| to.contains(id));
     let online: Vec<_> = s.peers.iter().filter(|p| p.paired && p.online && wanted(&p.id)).collect();
     if online.is_empty() {
-        return "Nothing ticked is connected right now.".into();
+        return not_sent("Nothing ticked is connected right now".into());
     }
-    let count = files.len();
+    let count = files.len() as u64;
     let results = core.send_many(online.iter().map(|p| p.id.clone()).collect(), files).await;
     let started: Vec<String> = results
         .iter()
         .filter(|(_, r)| r.is_ok())
         .filter_map(|(id, _)| online.iter().find(|p| &p.id == id).map(|p| p.name.clone()))
         .collect();
-    let what = if count == 1 { "1 file".to_owned() } else { format!("{count} files") };
-    match (started.is_empty(), results.iter().find_map(|(_, r)| r.as_ref().err())) {
-        (false, _) => format!("Sending {what} from the clipboard to {}.", crate::updates::names(&started)),
-        (true, Some(e)) => e.clone(),
-        (true, None) => "Nothing was sent.".into(),
+    match results.into_iter().find_map(|(_, r)| r.err()) {
+        _ if !started.is_empty() => News::ClipboardSent { to: started, files: Some(count) },
+        Some(why) => not_sent(why),
+        None => not_sent("Nothing was sent".into()),
     }
 }

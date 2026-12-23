@@ -67,10 +67,12 @@ pub enum News {
     PairingLocked {
         why: String,
     },
-    /// What came while nobody was there, or while a film was on: once, together.
-    WhileAway {
-        files: u64,
-        stopped: u64,
+    /// "Put on Shelf" was pressed, and it's there.
+    OnShelf,
+    /// A key was pressed and it didn't work: "Not copied", and why.
+    NotDone {
+        what: String,
+        why: String,
     },
 }
 
@@ -113,6 +115,14 @@ impl Arrived {
             _ => Several::Files,
         };
         Arrived::Several { count: items.len() as u64, kind }
+    }
+
+    /// How many things.
+    pub fn count(&self) -> u64 {
+        match self {
+            Arrived::One { .. } => 1,
+            Arrived::Several { count, .. } => *count,
+        }
     }
 
     fn title(&self) -> Title {
@@ -170,7 +180,7 @@ pub enum Kind {
     NotSynced,
     ShelfFull,
     PairingLocked,
-    WhileAway,
+    NotDone,
 }
 
 impl Kind {
@@ -287,7 +297,8 @@ impl News {
     pub fn kind(&self) -> Kind {
         match self {
             News::NotShared { .. } => Kind::NotShared,
-            News::ClipboardSent { .. } => Kind::ClipboardSent,
+            // (good news about what's on the clipboard, both: one takes the other's place)
+            News::ClipboardSent { .. } | News::OnShelf => Kind::ClipboardSent,
             News::ClipboardNotSent { .. } => Kind::ClipboardNotSent,
             News::Arrived { .. } => Kind::Arrived,
             News::WantsToSend { .. } => Kind::WantsToSend,
@@ -296,7 +307,7 @@ impl News {
             News::NotSynced { .. } => Kind::NotSynced,
             News::ShelfFull { .. } => Kind::ShelfFull,
             News::PairingLocked { .. } => Kind::PairingLocked,
-            News::WhileAway { .. } => Kind::WhileAway,
+            News::NotDone { .. } => Kind::NotDone,
         }
     }
 
@@ -356,16 +367,12 @@ impl News {
             News::PairingLocked { why } => {
                 (Icon::Warn, Title::of("Pairing is locked"), one_line(why), vec![key(Does::Open)], true, Some(8000))
             }
-            News::WhileAway { files, stopped } => {
-                let away = "While you were away";
-                let arrived = |n: u64| format!("{n} {} arrived", if n == 1 { "file" } else { "files" });
-                let ended = |n: u64| format!("{n} {} stopped", if n == 1 { "transfer" } else { "transfers" });
-                let (icon, title, line) = match (*files, *stopped) {
-                    (0, n) => (Icon::Warn, ended(n), away.to_owned()),
-                    (n, 0) => (Icon::File, arrived(n), away.to_owned()),
-                    (n, m) => (Icon::File, arrived(n), format!("{away} · {}", ended(m))),
-                };
-                (icon, Title::of(title), line, vec![main_key(Does::Open)], false, Some(8000))
+            News::OnShelf => {
+                let line = "Your other computers have it there too".into();
+                (Icon::Ok, Title::of("On the Shelf"), line, vec![], false, Some(2500))
+            }
+            News::NotDone { what, why } => {
+                (Icon::Warn, Title::of(what.clone()), one_line(why), vec![key(Does::Open)], true, Some(8000))
             }
         };
         Message { kind: self.kind(), icon, title, line, keys, close, stays }
@@ -444,14 +451,12 @@ mod tests {
             (News::NotSynced { why: "Busy".into(), file: false }, ("Not synced", "Busy", "Send it now", Some(8000))),
             (News::ShelfFull { why: "Full".into() }, ("Shelf full", "Full", "Open", Some(8000))),
             (News::PairingLocked { why: "Why".into() }, ("Pairing is locked", "Why", "Open", Some(8000))),
-            (News::WhileAway { files: 5, stopped: 0 }, ("5 files arrived", "While you were away", "Open", Some(8000))),
+            (News::OnShelf, ("On the Shelf", "Your other computers have it there too", "", Some(2500))),
             (
-                News::WhileAway { files: 1, stopped: 2 },
-                ("1 file arrived", "While you were away · 2 transfers stopped", "Open", Some(8000)),
-            ),
-            (
-                News::WhileAway { files: 0, stopped: 1 },
-                ("1 transfer stopped", "While you were away", "Open", Some(8000)),
+                News::NotDone {
+                    what: "Not copied".into(), why: "It isn’t in Downloads any more. It may have…".into()
+                },
+                ("Not copied", "It isn’t in Downloads any more", "Open", Some(8000)),
             ),
         ];
         for (news, (title, line, keys, stays)) in table {

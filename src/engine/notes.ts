@@ -9,8 +9,10 @@ export const COPIED_SINCE = 'Something else has been copied since.'
 /** …and when what's there can't go on the Shelf, however often it's asked */
 const NEVER_ON_SHELF = /^(Only text goes on the Shelf|Too long for the Shelf)/
 
-/** A newer one about the same thing takes the older one's place; another waits behind what's there */
-export function putNote(list: Note[], note: Note): Note[] {
+/** What came of a press shows at once, and what was there waits behind it: a key that seems to do nothing is
+    pressed again and again. News (`news`) waits its turn. One about the same thing takes the older one's place */
+export function putNote(list: Note[], note: Note, news = false): Note[] {
+  if (!news) return [note, ...list.filter((n) => n.kind !== note.kind)]
   return list.some((n) => n.kind === note.kind) ? list.map((n) => (n.kind === note.kind ? note : n)) : [...list, note]
 }
 

@@ -99,9 +99,9 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   const patchUi = useCallback((p: Partial<CoreUi>) => setUi((u) => ({ ...u, ...p })), [])
   /** What failed or needs a decision: a note over the foot, until it's dealt with (Mission 11 §7.2) */
   const noteIds = useRef(0)
-  const note = useCallback((words: NoteWords) => {
+  const note = useCallback((words: NoteWords, news = false) => {
     const id = ++noteIds.current
-    setUi((u) => ({ ...u, notes: putNote(u.notes, { ...words, id }) }))
+    setUi((u) => ({ ...u, notes: putNote(u.notes, { ...words, id }, news) }))
   }, [])
   /** Good news: one line in the foot, for a few seconds. `more` where there's room for it */
   const saidTimer = useRef(0)
@@ -191,7 +191,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         l.eta.set(etaWords(payload.eta))
       } else if (payload.type === 'note') {
         const words = fromCore(payload.id, payload.message)
-        if ('note' in words) note(words.note)
+        if ('note' in words) note(words.note, true)
         else say(words.said.text)
       }
       // (a 'notice' was for the system's notifications: what the window has to say comes as a 'note')

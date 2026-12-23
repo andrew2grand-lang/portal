@@ -58,8 +58,6 @@ const MAY_MOVE = {
   meter: '[role="progressbar"] *',
   /** §3.2, §2.8: the keys at the foot, when there are others: Cancel's question, somebody else's pause (Cancel alone) */
   keys: '[data-main-keys] button',
-  /** §7.1: the pop-up opens from its small form, and closes to it */
-  popup: '[data-popup], [data-popup] *',
 }
 
 /* ---- The cases ------------------------------------------------------------- */
@@ -129,7 +127,12 @@ const CASES = [
   // Every screen change of the window
   ['tabs', 'online&devices=2', (t) => tabs(t, 'Clipboard', 'Shelf', 'Send', 'Shelf', 'Clipboard', 'Send')],
   ['tabs-quick', 'online&devices=2', async (t) => {
-    for (const name of ['Clipboard', 'Shelf', 'Send', 'Clipboard']) await t.change(name, () => key(t.page, name).click(), { quick: 120 })
+    // (so quickly that the screen asked for just before can still be on its way)
+    let before
+    for (const [name, screen] of [['Clipboard', 'clipboard'], ['Shelf', 'shelf'], ['Send', 'idle'], ['Clipboard', 'clipboard']]) {
+      await t.change(name, () => key(t.page, name).click(), { quick: 120, via: before })
+      before = screen
+    }
     await t.change('at rest', () => {})
   }],
   ['transfer-tabs', 'sending&long=1&devices=2', (t) => tabs(t, 'Clipboard', 'Send', 'Shelf', 'Send')],
@@ -363,11 +366,8 @@ const CASES = [
   ['welcome-sheet', 'first-run', (t) => openClose(t, sheet, () => key(t.page, 'Change').click()), { ready: 'text=Get started' }],
 ]
 
-/** §7: the pop-up's cases go here, with it: it comes, opens, closes (`mayMove: ['popup']`) and goes;
-    a message is replaced by the next; one comes while the window is open. */
-const POPUP_CASES = []
-
-const ALL = [...CASES, ...POPUP_CASES]
+// (Ithmo's pop-up over the desktop is a page of its own, and so is its film: popup.mjs)
+const ALL = CASES
 
 /* ---- The recorder ------------------------------------------------------------ */
 

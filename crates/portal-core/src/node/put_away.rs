@@ -131,6 +131,11 @@ impl PutAway {
         })
     }
 
+    /// More than fifty at once: loose, or together? Nobody has said yet.
+    pub fn asks_about_many(&self) -> bool {
+        self.asks == Some(Asks::Many) && !self.answered
+    }
+
     pub fn is_moving(&self) -> bool {
         self.moving.is_some()
     }
@@ -494,9 +499,9 @@ mod tests {
     #[test]
     fn where_things_lie_loose_and_where_the_ithmo_folder_is() {
         use ReceiveMode::{AppFolder, Loose, Numbered};
-        let (downloads, ithmo) = (default_dir(Loose), default_dir(AppFolder));
-        for (mode, now) in [(Loose, &downloads), (AppFolder, &ithmo), (Numbered, &downloads)] {
-            assert_eq!(loose_and_app(mode, now), (downloads.clone(), ithmo.clone()), "{mode:?}");
+        let (downloads, apart) = (default_dir(Loose), default_dir(AppFolder));
+        for (mode, now) in [(Loose, &downloads), (AppFolder, &apart), (Numbered, &downloads)] {
+            assert_eq!(loose_and_app(mode, now), (downloads.clone(), apart.clone()), "{mode:?}");
         }
         // One of the person's own
         let own = Path::new("/Users/sam/Desktop/From the PC").to_owned();
