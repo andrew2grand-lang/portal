@@ -3,7 +3,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mac, running, startAgain, startWithWayIn, win } from './app.mjs'
+import { endAtOnce, mac, running, startAgain, startWithWayIn, win } from './app.mjs'
 import { Checks } from './checks.mjs'
 import { Files } from './files.mjs'
 import { Ledger } from './keys.mjs'
@@ -20,6 +20,9 @@ const OVER = ['done', 'failed', 'declined', 'cancelled']
 export class Trip {
   #end = []
   #pictures = 0
+  /** macOS: the process of Ithmo's that the test started. (Elsewhere its driver does.) */
+  #child
+  #driver
 
   constructor({ app, peerProgram, pictures, expected }) {
     this.app = app
@@ -39,40 +42,58 @@ export class Trip {
 
   /** Starts Ithmo, the way in to its page, and what asks the system */
   async begin() {
-    let pid
-    let driver
     if (!win && !mac) {
       // (what every desktop there has and GitHub's bare computer doesn't: a Downloads folder)
       const [config, downloads] = [process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), join(homedir(), 'Downloads')]
       for (const dir of [config, downloads]) mkdirSync(dir, { recursive: true })
       writeFileSync(join(config, 'user-dirs.dirs'), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n')
     }
-    if (mac) {
-      const { child, way } = await startWithWayIn(this.app)
-      this.#end.push(() => child.kill('SIGKILL'))
-      pid = child.pid
-      await this.check('The test’s own way in turns away whoever doesn’t know the token', async () => {
+    this.#end.push(() => this.#child?.kill('SIGKILL'))
+    this.#end.push(() => this.#driver?.close())
+    await this.#start((way) =>
+      this.check('The test’s own way in turns away whoever doesn’t know the token', async () => {
         const order = JSON.stringify({ id: 1, window: 'main', script: '"in"' })
         for (const said of [`${'0'.repeat(64)}\n${order}\n`, `${way.token.slice(0, 63)}\n${order}\n`, `${order}\n`, 'GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n']) {
           const heard = await knock(way.port, said)
           if (heard) throw new Error(`it answered: ${heard.slice(0, 200)}`)
         }
-      })
-      driver = await remote(way)
-    } else driver = await webdriver(this.app)
-    this.#end.push(() => driver.close())
-    this.page = new Page(driver, this.ledger)
-    this.system = await system(pid)
+      }),
+    )
+    this.page = new Page(this.#driver, this.ledger)
+    this.system = await system(this.#child?.pid)
     this.#end.push(() => this.system.close())
     const { tray } = this.system
     if (tray) this.system.tray = async (...path) => this.ledger.menu('Beside the clock', await tray.apply(this.system, path), path, this.checks.now)
-    await until('the page is there', async () => (await this.page.text()).length > 20, 60_000)
-    await until('the core answers', async () => (await this.page.me())?.id, 60_000)
+    await this.#ready()
     if (this.system.window) {
-      await until('its window is on screen', () => this.shown(), 30_000)
       const { w, h } = await this.system.window()
       console.log(`(the window is ${w} × ${h})`)
     }
+  }
+
+  /** `before`: macOS, with the way in, before anybody uses it */
+  async #start(before = async () => {}) {
+    if (!mac) return (this.#driver = await webdriver(this.app))
+    const { child, way } = await startWithWayIn(this.app)
+    this.#child = child
+    await before(way)
+    this.#driver = await remote(way)
+  }
+  async #ready() {
+    await until('the page is there', async () => (await this.page.text()).length > 20, 60_000)
+    await until('the core answers', async () => (await this.page.me())?.id, 60_000)
+    if (this.system.window) await until('its window is on screen', () => this.shown(), 30_000)
+  }
+
+  /** It ends from one moment to the next, and somebody starts it again */
+  async crash() {
+    endAtOnce(this.app)
+    await until('it isn’t running any more', () => !this.running())
+    await this.#driver.close()
+    await this.#start()
+    this.page.through(this.#driver)
+    this.system.anew?.(this.#child?.pid)
+    await this.#ready()
   }
 
   /** Has this build a clipboard? (Not on Linux, where nobody's Ithmo runs.) */

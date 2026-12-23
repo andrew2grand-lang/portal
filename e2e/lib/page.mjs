@@ -18,6 +18,10 @@ export class Page {
   get driver() {
     return this.#driver
   }
+  /** Ithmo was started anew: this is the way in to its page now */
+  through(driver) {
+    this.#driver = driver
+  }
 
   /** One of the page's own helpers (inpage.mjs); they're put there when a page has none yet */
   async #ask(what, ...args) {

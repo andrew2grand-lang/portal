@@ -21,7 +21,7 @@ import { writeFileSync } from 'node:fs'
 import { exceptions, expected } from './expected.mjs'
 import { Trip } from './lib/trip.mjs'
 import { sleep } from './lib/wait.mjs'
-import { away } from './walk/away.mjs'
+import { away, crashing } from './walk/away.mjs'
 import { clipboard } from './walk/clipboard.mjs'
 import { details, help } from './walk/help.mjs'
 import { history, recent } from './walk/history.mjs'
@@ -52,7 +52,7 @@ const parts = {
   ...{ recent, history, shelf, clipboard },
   ...{ tray, appearing, small, menu },
   ...{ meeting, help, details, knocking, settings, stranger, several },
-  ...{ parting, versions, goodbye, quitting },
+  ...{ parting, crashing, versions, goodbye, quitting },
 }
 
 async function walk(t) {

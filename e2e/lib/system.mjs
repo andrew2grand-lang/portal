@@ -74,6 +74,8 @@ async function windows() {
     name: 'File Explorer',
     ask,
     all,
+    /** Ithmo was started anew: it has another window now */
+    anew: () => (main = undefined),
     /** The window as a person sees it; null when there's none. `front`: it has the keyboard;
         `under`: another program's window that lies above it */
     async window(title = MAIN) {
@@ -155,7 +157,8 @@ async function windows() {
   }
 }
 
-async function macos(pid) {
+async function macos(first) {
+  let pid = first
   const ask = async (what, given = {}) => {
     const { stdout } = await run('osascript', ['-l', 'JavaScript', beside('macos.jxa.js'), JSON.stringify({ pid, ...given, do: what })], { timeout: 30_000 })
     return JSON.parse(stdout)
@@ -176,6 +179,7 @@ async function macos(pid) {
   return {
     name: 'Finder',
     ask,
+    anew: (now) => (pid = now),
     all: async () => (await ask('windows')).windows,
     /** (a window that's hidden isn't in the list at all) */
     async window(title = MAIN) {

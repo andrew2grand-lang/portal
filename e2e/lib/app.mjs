@@ -30,6 +30,12 @@ export async function startWithWayIn(app, args = []) {
   return { child, way: await invited }
 }
 
+/** It's gone from one moment to the next, as in a crash or with End task: no goodbye, nothing saved */
+export function endAtOnce(app) {
+  if (win) execFileSync('taskkill', ['/F', '/T', '/IM', basename(app)], { stdio: 'ignore' })
+  else execFileSync('pkill', ['-9', '-x', basename(app)])
+}
+
 /** Is there a process of this program? */
 export function running(app) {
   const name = basename(app)

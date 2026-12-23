@@ -1,7 +1,7 @@
-/* The connection breaks, or nobody's there: what Ithmo says meanwhile, which keys there are, and
-   that it goes on by itself. (What breaks is the relay between the two computers.) */
+/* The connection breaks, nobody's there, or Ithmo itself crashes: what it says then, which keys
+   there are, and that it goes on by itself. (What breaks is the relay between the two computers.) */
 import { renameSync } from 'node:fs'
-import { until } from '../lib/wait.mjs'
+import { sleep, until } from '../lib/wait.mjs'
 import { arrived, coming, list, MB, moving, nothingLeft, offer, picks } from './common.mjs'
 
 export async function away(t) {
@@ -126,4 +126,44 @@ export async function away(t) {
     })
   }
   await afterwards()
+}
+
+/** Ithmo ends in the middle of a transfer (a crash, End task, the power). Started again, it goes on
+    by itself; when that happens twice at the same place, it asks before the third time. */
+export async function crashing(t) {
+  const { page, check, studio, files } = t
+  const long = files.file('long evening.mov', 60 * MB)
+  for (const [doing, way, begin, all] of [
+    ['sending', `Sending to ${studio.name}`, () => moving(t, studio, long), (id) => arrived(studio, id, [long])],
+    ['receiving', `Receiving from ${studio.name}`, () => coming(t, studio, long), () => until('it all arrives', () => page.on('Received'), 60_000)],
+  ]) {
+    const goesOn = (after) =>
+      until('it goes on', async () => {
+        const now = await t.transfer(studio)
+        return now?.phase === 'running' && now.bytes > after && page.on(way)
+      }, 60_000)
+    let id
+    const once = await check(`Ithmo crashes while ${doing}: started again, it goes on by itself`, async () => {
+      id = await begin()
+      await sleep(1500)
+      const { bytes } = await t.transfer(studio)
+      await t.crash()
+      await goesOn(bytes)
+    })
+    if (once)
+      await check(`It crashes once more at the same place while ${doing}: now it asks first; Resume`, async () => {
+        await t.crash()
+        await until('it says why it waits', async () => (await page.on(way)) && page.says('Ithmo closed unexpectedly twice at this point, so it waits for you.'), 30_000)
+        await page.press({ name: 'Cancel', place: way }, 'it asks first', () => page.has({ name: 'Keep it', place: way }))
+        await page.press({ name: 'Keep it', place: way }, 'it waits on', () => page.has({ name: 'Resume', place: way }))
+        const { bytes } = await t.transfer(studio)
+        studio.now()
+        await page.press({ name: 'Resume', place: way }, 'it goes on', () => goesOn(bytes), { ms: 60_000 })
+        studio.line.rate = Infinity
+        await all(id)
+      })
+    studio.line.rate = Infinity
+    await until('they’re connected again', async () => (await t.peer(studio)).online, 60_000)
+    await t.home()
+  }
 }
