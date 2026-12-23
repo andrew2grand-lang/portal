@@ -251,9 +251,17 @@ fn put(
 ) -> Result<Placed, Undone> {
     let (staging, receive_dir) = (&state.staging, &state.receive_dir);
     let mut top = state.namer.top.clone();
-    let archived = open_bundles(state, &mut top, before, stopped, opens).map_err(|why| match why {
-        Undone::Failed(f) => Undone::Failed(f.unless_away(state.base())),
-        cancelled => cancelled,
+    let archived = open_bundles(state, &mut top, before, stopped, opens).map_err(|why| {
+        let why = match why {
+            Undone::Failed(f) => Undone::Failed(f.unless_away(state.base())),
+            cancelled => cancelled,
+        };
+        // Written down before the hidden folder is deleted: if Ithmo goes down in
+        // the middle of that, the next start mustn't save what's left of it
+        if !matches!(why, Undone::Failed(Failure::Away(_))) {
+            notes.add(&Note::Back);
+        }
+        why
     })?;
     let mut placed = Placed { archived, ..Default::default() };
     // A device's own folder may not be there yet (or was removed meanwhile)
@@ -644,6 +652,20 @@ mod tests {
         let mut c = arrived();
         c.goes_down_after(2);
         Notes::go_on(&c.note()).add(&Note::Back);
+        assert_eq!(c.goes_on(), Err(Undone::Cancelled));
+        assert!(c.files().iter().all(|f| f.starts_with(".ithmo-incoming")), "{:?}", c.files());
+    }
+
+    #[test]
+    fn a_cancel_while_bundles_are_opened_is_written_down() {
+        let c = with_an_app();
+        let notes = Notes::begin(&c.note(), &c.state);
+        let rename = portal_sys::fs::rename_noreplace;
+        let r = put(&c.state, notes, &HashMap::new(), &|| true, &rename, true);
+        assert_eq!(r, Err(Undone::Cancelled));
+        // Ithmo goes down while the hidden folder is being deleted
+        std::fs::remove_file(c.state.staging.join("notes.txt")).unwrap();
+        assert!(left(&c.note()).unwrap().back);
         assert_eq!(c.goes_on(), Err(Undone::Cancelled));
         assert!(c.files().iter().all(|f| f.starts_with(".ithmo-incoming")), "{:?}", c.files());
     }
