@@ -14,13 +14,30 @@
 //! and still choose differently (one direction of a connection can die on its
 //! own), so the other one only reports:
 //!
-//! - `link_heard {ms, spare}`, on the link it would rather use: how long the
-//!   one in use has been quiet *there* (none: it has no other).
-//! - `link_use`, the answer: "we talk here from now on". Both close the others,
-//!   and what was under way moves over the way it continues after any drop,
-//!   so a transfer never runs over two links.
+//! - `link_heard {about, ms, spare}`, on a link it can talk on: which one is in
+//!   use *there*, and how long that one has been quiet there.
+//! - `link_use`, the answer: "we talk here from now on". What was under way
+//!   moves over the way it continues after any drop, so a transfer never runs
+//!   over two links.
 //! - `link_quiet {ms}`, from either side on the link in use: "I hear nothing
 //!   from you", for the side that still hears everything.
+//!
+//! # What crosses on the way
+//! Links have no order between them. A report can be about a link that has
+//! just been replaced, and "we talk here" can be read after the link it was
+//! said on has closed. When both sides closed links, each could close the one
+//! that the other had just chosen, and there was none left. So:
+//!
+//! - **Only the side that decides closes a link that works**, and never the one
+//!   in use. The other side closes nothing but what has gone silent.
+//! - A report about another link than the one in use says nothing about the one
+//!   in use; but if it still comes after a while, that one was never heard of
+//!   over there.
+//! - Nothing said on a link that's closed here decides anything, and a question
+//!   about a transfer is answered only on the link in use (`talks_on`): it's
+//!   asked again there.
+//! - While there are two, the report is repeated every second, so one that came
+//!   too early, or got lost, is made good.
 //!
 //! Older versions know neither message and close a second link themselves;
 //! with them the old rules stay (`adopt_link`), only that a silent link never
@@ -33,7 +50,7 @@ use crate::consts::APP_NAME;
 use crate::events::{Tone, TransferPhase};
 use crate::model::DeviceId;
 use crate::net::link::{Link, LinkId};
-use crate::proto::Msg;
+use crate::proto::{LinkName, Msg};
 use crate::transfer::shown::{Facts, Shown};
 
 /// One that's to take over must have spoken this recently.
@@ -44,8 +61,10 @@ const SETTLING: Duration = Duration::from_secs(10);
 const BESIDE_EVERY: Duration = Duration::from_secs(1);
 /// …and beside an idle one when it has been quiet for this long.
 const BESIDE_IDLE: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(4), Duration::from_secs(8)];
-/// The same report about the same link isn't repeated faster than this.
+/// The same report about the same link isn't repeated faster than this…
 const TELL_EVERY: Duration = Duration::from_millis(250);
+/// …and while all is well with it, but there are two, this often.
+const SAY_EVERY: Duration = Duration::from_secs(1);
 /// "I hear nothing from you" counts for this long.
 const DEAF_FOR: Duration = Duration::from_secs(1);
 /// A spare that couldn't be made is tried again after this long.
@@ -69,7 +88,7 @@ pub(super) struct Lane {
     /// The last round of tries beside a quiet link, and how many there were for this quiet.
     beside: Option<Instant>,
     besides: usize,
-    /// When the other side was last told its link in use is quiet here.
+    /// When the other side was last told how the link in use does here.
     told: Option<Instant>,
     /// It hears nothing from this side: since when, and when it last said so.
     deaf: Option<(Duration, Instant)>,
@@ -95,6 +114,8 @@ pub(super) enum Keep {
     Old,
     /// For now: the new one is the spare.
     Both,
+    /// Too early to say: a report about the one in use is on its way.
+    Wait,
 }
 
 /// The one in use, and another one that works.
@@ -102,8 +123,10 @@ pub(super) enum Keep {
 pub(super) struct Two {
     /// How long the one in use has been quiet here…
     pub here: Duration,
-    /// …and there. None: over there it's gone.
+    /// …and there. None: over there another one is in use still…
     pub there: Option<Duration>,
+    /// …though this one has been in use here for so long.
+    pub since: Duration,
     /// Quiet for longer than this isn't alive.
     pub alive: Duration,
     pub settling: bool,
@@ -117,13 +140,21 @@ pub(super) struct Two {
 /// good as each other (both sides dialled at once) the first. Nothing that
 /// carries a transfer is dropped for a better one.
 pub(super) fn keep(t: Two) -> Keep {
+    // It says so at once when it hears that this one is in use; if it still
+    // hasn't, it hears nothing on this one
+    let there = t.there.unwrap_or(t.since);
     match t.there {
-        None => Keep::New,
-        Some(there) if t.here.max(there) >= t.alive => Keep::New,
+        _ if t.here.max(there) >= t.alive => Keep::New,
+        None => Keep::Wait,
         _ if t.settling => Keep::Both,
         _ if t.better && !t.busy => Keep::New,
         _ => Keep::Old,
     }
+}
+
+/// Nothing heard on it for so long that it isn't alive.
+fn silent(link: &Link) -> bool {
+    link.quiet_for() >= link.alive_within()
 }
 
 /// Is another round of tries due beside a link that's been quiet for `quiet`?
@@ -177,43 +208,69 @@ impl Node {
     /// doesn't decide says how the one in use is doing there.
     pub(super) fn on_second_link(&mut self, id: &DeviceId, link: &Link) {
         self.tech("link", format!("a second connection to {} ({})", link.info().hello.name, link.info().remote));
+        if let Some(used) = self.link_for(id)
+            && !self.leads(id)
+        {
+            self.say_how(id, &used, link, used.quiet_for());
+        }
+    }
+
+    /// Says on `on` that `used` is in use here, and how long it has been quiet.
+    fn say_how(&self, id: &DeviceId, used: &Link, on: &Link, quiet: Duration) {
+        let spare = self.lanes.get(id).is_some_and(|l| l.settling.is_some());
+        on.try_send(Msg::LinkHeard { about: used.info().name, ms: quiet.as_millis() as u64, spare });
+    }
+
+    /// The same on every link that answers: this side has taken one into use,
+    /// or there are still two. (The side that decides has nothing to report.)
+    pub(super) fn say_in_use(&mut self, id: &DeviceId) {
+        let Some(used) = self.link_for(id).filter(|l| l.info().can_move && self.link_trusted(l)) else { return };
         if self.leads(id) {
             return;
         }
-        let Some(used) = self.link_for(id).filter(|l| l.id() != link.id()) else { return };
-        let spare = self.lanes.get(id).is_some_and(|l| l.settling.is_some());
-        link.try_send(Msg::LinkHeard { ms: Some(used.quiet_for().as_millis() as u64), spare });
+        for on in self.other_links(id, used.id()).iter().chain([&used]).filter(|l| !silent(l)) {
+            self.say_how(id, &used, on, used.quiet_for());
+        }
+        self.lanes.entry(id.clone()).or_default().told = Some(Instant::now());
     }
 
-    /// `link_heard` on `link`: the other side has it too, and says how the one
-    /// in use is doing there.
-    pub(super) fn on_link_heard(&mut self, link: &Link, ms: Option<u64>, spare: bool) {
+    /// Is this the link the two computers talk on, as far as this side knows?
+    /// (With an older version any open one will do.)
+    pub(super) fn talks_on(&self, link: &Link) -> bool {
+        let in_use = || self.link_for(&link.info().hello.id).is_some_and(|l| l.id() == link.id());
+        !link.is_closed() && (!link.info().can_move || in_use())
+    }
+
+    /// `link_heard` on `link`: the other side has it too, and says which one
+    /// is in use there, and how long that one has been quiet there.
+    pub(super) fn on_link_heard(&mut self, link: &Link, about: LinkName, quiet: Duration, spare: bool) {
         let id = link.info().hello.id.clone();
-        if !self.leads(&id) || !link.info().can_move {
+        // (one that's closed here: said before that, and decided since)
+        if !self.leads(&id) || !link.info().can_move || link.is_closed() {
             return;
         }
         let Some(used) = self.link_for(&id).filter(|l| l.id() != link.id()) else {
-            // It's the one in use here already; there an old one is still
-            // open, which here broke (or never was: both dialled at once)
-            if self.peers.get(&id).is_some_and(|p| p.link == Some(link.id())) {
+            if self.peers.get(&id).is_none_or(|p| p.link != Some(link.id())) {
+                self.use_link(&id, link, "the other one is gone", false);
+            } else if about != link.info().name {
+                // It's the one in use here already; there an old one still
+                // is, which here broke (or never was: both dialled at once)
                 let quiet = self.lanes.get(&id).is_some_and(|l| l.ended == Some(link.id()));
                 link.try_send(Msg::LinkUse { quiet });
-            } else {
-                self.use_link(&id, link, "the other one is gone", false);
             }
             return;
         };
         let busy = self.transfers.iter().any(|t| t.active() && t.link == Some(used.id()));
         // One spare is enough
-        let another =
-            self.other_links(&id, used.id()).iter().any(|l| l.id() != link.id() && l.quiet_for() < l.alive_within());
+        let another = self.other_links(&id, used.id()).iter().any(|l| l.id() != link.id() && !silent(l));
         let settling = self.lanes.get(&id).is_some_and(|l| l.settling.is_some());
         if spare && !settling && !another && self.under_way_with(&id) {
             self.lanes.entry(id.clone()).or_default().settling = Some(Instant::now() + SETTLING);
         }
         let two = Two {
             here: used.quiet_for(),
-            there: ms.map(Duration::from_millis),
+            there: (about == used.info().name).then_some(quiet),
+            since: self.lanes.get(&id).and_then(|l| l.since).map_or(Duration::MAX, |s| s.elapsed()),
             alive: used.alive_within(),
             settling: (settling || spare) && !another,
             busy,
@@ -222,19 +279,21 @@ impl Node {
         match keep(two) {
             Keep::New => {
                 let quiet = two.here.max(two.there.unwrap_or_default());
-                let silent = two.there.is_none() || quiet >= two.alive;
-                let why = if silent {
+                let why = if quiet >= two.alive {
                     format!("the other one was quiet for {:.1} s", quiet.as_secs_f32())
+                } else if two.there.is_none() {
+                    "over there it's this one".into()
                 } else {
                     "it's the better path".into()
                 };
-                self.use_link(&id, link, &why, silent);
+                self.use_link(&id, link, &why, quiet >= two.alive || two.there.is_none());
             }
             Keep::Old => {
                 link.try_send(Msg::Superseded);
                 link.close();
             }
             Keep::Both => link.watch_closely(true),
+            Keep::Wait => {}
         }
     }
 
@@ -242,35 +301,45 @@ impl Node {
     /// had gone quiet).
     pub(super) fn on_link_use(&mut self, link: &Link, quiet: bool) {
         let id = link.info().hello.id.clone();
-        if self.leads(&id) || !self.link_trusted(link) {
+        // (one that's closed here: another one has been chosen since)
+        if self.leads(&id) || !self.link_trusted(link) || link.is_closed() {
             return;
         }
         if self.peers.get(&id).is_some_and(|p| p.link == Some(link.id())) {
-            for old in self.other_links(&id, link.id()) {
-                old.close();
-            }
-            return;
+            self.say_in_use(&id);
+        } else {
+            self.use_link(&id, link, "decided there", quiet);
         }
-        self.use_link(&id, link, "decided there", quiet);
     }
 
-    /// From now on, this link. The others close, and what was under way on
-    /// them continues here. `quiet`: because the other one had gone quiet (or
-    /// broke: then `outage` says so already).
+    /// From now on, this link. What was under way on the others continues
+    /// here, and the side that decides closes them. `quiet`: because the other
+    /// one had gone quiet (or broke: then `outage` says so already).
     pub(super) fn use_link(&mut self, id: &DeviceId, link: &Link, why: &str, quiet: bool) {
+        let leads = self.leads(id);
         let Some(peer) = self.peers.get_mut(id) else { return };
         peer.link = Some(link.id());
         self.dirty = true;
         let quiet = quiet || self.lanes.get(id).is_some_and(|l| l.outage);
-        if self.leads(id) {
+        // Said before anything else on it: what's asked there is answered
+        // only by one that knows it's in use
+        if leads {
             link.try_send(Msg::LinkUse { quiet });
+        } else {
+            self.say_in_use(id);
         }
         self.tech(
             "link",
             format!("using the connection to {} at {} from here on: {why}", link.info().hello.name, link.info().remote),
         );
-        for old in self.other_links(id, link.id()) {
-            old.close();
+        for other in self.other_links(id, link.id()) {
+            if leads || silent(&other) {
+                other.close();
+            } else {
+                // It may be the very one that's being chosen over there: only
+                // what runs on it ends, as if it had closed
+                other.set_sink(None);
+            }
         }
         if quiet {
             self.note_outage(id);
@@ -490,11 +559,20 @@ impl Node {
                     let lane = self.lanes.entry(id.clone()).or_default();
                     if lane.told.is_none_or(|t| now.duration_since(t) >= TELL_EVERY) {
                         lane.told = Some(now);
-                        let spare = lane.settling.is_some();
-                        better.try_send(Msg::LinkHeard { ms: Some(quiet.as_millis() as u64), spare });
+                        self.say_how(id, &used, better, quiet);
                     }
                 }
                 return;
+            }
+        }
+
+        // Two, and the one in use is fine. One that has gone silent is no
+        // spare; about the others the side that decides hears again.
+        if can_move && quiet < used.alive_within() && !others.is_empty() {
+            others.iter().filter(|l| silent(l)).for_each(Link::close);
+            let told = self.lanes.get(id).and_then(|l| l.told);
+            if !leads && told.is_none_or(|t| now.duration_since(t) >= SAY_EVERY) {
+                self.say_in_use(id);
             }
         }
 
@@ -546,7 +624,7 @@ impl Node {
             return;
         }
         // The side that made the one in use knows an address that works
-        if others.is_empty() && can_move && used.info().dialer {
+        if others.iter().all(silent) && can_move && used.info().dialer {
             let lane = self.lanes.entry(id.clone()).or_default();
             if lane.spare.is_none_or(|t| now.duration_since(t) >= SPARE_EVERY)
                 && let Some(t) = self.store.peer(id).map(|t| t.fingerprint)
@@ -581,8 +659,15 @@ mod tests {
     }
 
     /// Both alive, nothing special.
-    const TWO: Two =
-        Two { here: ms(100), there: Some(ms(100)), alive: ms(1000), settling: false, busy: false, better: true };
+    const TWO: Two = Two {
+        here: ms(100),
+        there: Some(ms(100)),
+        since: ms(60_000),
+        alive: ms(1000),
+        settling: false,
+        busy: false,
+        better: true,
+    };
 
     #[test]
     fn a_silent_link_never_turns_away_the_one_that_works() {
@@ -591,8 +676,20 @@ mod tests {
         assert_eq!(keep(Two { busy: true, better: false, here: ms(2100), ..TWO }), Keep::New);
         // …also when only the other side hears nothing (one direction is dead)
         assert_eq!(keep(Two { busy: true, there: Some(ms(2100)), ..TWO }), Keep::New);
-        // …or has already given it up
+        // …or has given it up, or never got to know of it
         assert_eq!(keep(Two { busy: true, there: None, ..TWO }), Keep::New);
+    }
+
+    #[test]
+    fn a_report_about_another_link_decides_nothing_while_the_one_in_use_is_new() {
+        // It was said before "we talk here" was heard over there
+        let new = Two { there: None, since: ms(40), ..TWO };
+        assert_eq!(keep(new), Keep::Wait);
+        assert_eq!(keep(Two { settling: true, busy: true, better: false, ..new }), Keep::Wait);
+        // One that has gone silent here too gives way at once
+        assert_eq!(keep(Two { here: ms(1000), ..new }), Keep::New);
+        // …and a second later "hasn't heard yet" is "doesn't hear it"
+        assert_eq!(keep(Two { since: ms(1000), ..new }), Keep::New);
     }
 
     #[test]

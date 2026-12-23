@@ -31,7 +31,7 @@ use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
 use super::waits::{self, Waits};
 use crate::consts::ALPN;
 use crate::model::Fingerprint;
-use crate::proto::{self, ByeWhy, CAN_MOVE, ErrorCode, Frame, Hello, Msg};
+use crate::proto::{self, ByeWhy, CAN_MOVE, ErrorCode, Frame, Hello, LinkName, Msg};
 
 pub type LinkId = u64;
 
@@ -103,6 +103,8 @@ pub struct LinkInfo {
     pub local: SocketAddr,
     /// TLS exporter secret bound to this session (pairing code input).
     pub exporter: [u8; 32],
+    /// What the peer calls this link too.
+    pub name: LinkName,
     /// Both sides can keep a second link and move a transfer to it (Mission 11 §2.5).
     pub can_move: bool,
 }
@@ -426,6 +428,12 @@ fn session_facts(stream: &TlsStream<TcpStream>) -> crate::Result<(Fingerprint, [
     Ok((peer_fp, exporter, tcp.peer_addr()?, tcp.local_addr()?))
 }
 
+/// The same on both ends, and different for every link.
+fn link_name(exporter: &[u8; 32]) -> LinkName {
+    let [a, b, c, d, ..] = blake3::derive_key("Ithmo 2026-12 a link's name", exporter);
+    LinkName(u32::from_le_bytes([a, b, c, d]))
+}
+
 /// The key the peer presented in this TLS session.
 pub fn peer_fingerprint(stream: &TlsStream<TcpStream>) -> Option<Fingerprint> {
     let common: &rustls::CommonState = match stream {
@@ -487,6 +495,7 @@ pub async fn handshake(
         dialer,
         remote,
         local,
+        name: link_name(&exporter),
         exporter,
     };
     let (ctrl_tx, ctrl_rx) = mpsc::channel(256);

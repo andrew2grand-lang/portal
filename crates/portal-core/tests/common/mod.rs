@@ -75,6 +75,13 @@ impl Drop for Events {
     }
 }
 
+/// A limit that is exact on a person's computer. GitHub's shared computers
+/// stand still for half a second now and then, and what waits for a silence
+/// waits longer for one that answers late: there it gets a little more.
+pub fn within(limit: Duration) -> Duration {
+    if std::env::var_os("CI").is_some() { limit + limit / 2 } else { limit }
+}
+
 pub fn free_udp_port() -> u16 {
     std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }

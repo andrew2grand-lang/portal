@@ -82,7 +82,8 @@ impl Node {
             inbound: sink_rx,
             cancel: cancel_rx,
             progress: t.progress.clone(),
-            journal: self.journal.path(tid),
+            journal: self.journal.clone(),
+            first: std::mem::take(&mut t.fresh),
             from,
             write_limit: self.cfg.fault_write_limit,
             stall: self.cfg.stall,
@@ -108,6 +109,7 @@ impl Node {
         t.began = Some(began);
         t.noted = None;
         self.journal.set_running(t.tid, t.began);
+        let first = std::mem::take(&mut t.fresh).then(|| self.journal.clone());
         let (sink_tx, sink_rx) = mpsc::channel(64);
         link.set_sink(Some(sink_tx));
         let (cancel_tx, cancel_rx) = watch::channel(false);
@@ -130,6 +132,9 @@ impl Node {
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
+            if let Some(journal) = first {
+                let _ = tokio::task::spawn_blocking(move || journal.written(tid)).await;
+            }
             let outcome = send::run(ctx).await;
             let _ = internal.send(Internal::Sent(tid, outcome)).await;
         });
@@ -187,7 +192,7 @@ impl Node {
         let pending = find_mut(&mut self.transfers, tid).and_then(|t| t.pending.take());
         if let Some((link_id, start, have)) = pending
             && dir == Direction::Out
-            && self.links.get(&link_id).is_some_and(|l| !l.is_closed())
+            && self.links.get(&link_id).is_some_and(|l| self.talks_on(l))
         {
             self.look_at_source(tid, Look::GoOn { link: link_id, start, have });
         } else if self.link_for(&peer).is_some() {
@@ -552,7 +557,7 @@ impl Node {
                 if t.asks.is_some() || (paused && !begins) {
                     return;
                 }
-                let link = self.links.get(&link).cloned().filter(|l| !l.is_closed());
+                let link = self.links.get(&link).cloned().filter(|l| self.talks_on(l));
                 if begins && (asks.is_some() || paused) {
                     self.begin_paused(tid, asks.clone());
                 }
@@ -633,14 +638,27 @@ impl Node {
     /// The receiver goes on on another link than the one a run is on: that
     /// run ends, and the next begins there (`pause`).
     fn answered_elsewhere(&mut self, tid: TransferId, link: LinkId, start: Start, have: u64) {
+        if !self.links.get(&link).is_some_and(|l| self.talks_on(l)) {
+            return; // it's asked again on the one that is
+        }
         let Some(t) = find_mut(&mut self.transfers, tid)
             .filter(|t| t.dir == Direction::Out && t.phase == TransferPhase::Running && t.link != Some(link))
         else {
             return;
         };
         t.pending = Some((link, start, have));
-        if let Some(old) = t.link.and_then(|id| self.links.get(&id)) {
-            old.close();
+        let run = t.link;
+        self.end_run_on(run);
+    }
+
+    /// Ends a run on a link that isn't in use any more. The link itself is
+    /// the business of the side that decides (`links`); with an older version
+    /// closing it is how the other side hears.
+    fn end_run_on(&self, link: Option<LinkId>) {
+        match link.and_then(|id| self.links.get(&id)) {
+            Some(link) if link.info().can_move => link.set_sink(None),
+            Some(link) => link.close(),
+            None => {}
         }
     }
 
@@ -786,6 +804,11 @@ impl Node {
             }
             _ => return,
         };
+        // Asked on another link than the one the two talk on (or on one that
+        // has closed since): it's asked again there
+        if !self.talks_on(link) {
+            return;
+        }
         // Only a transfer that's still under way answers; one that ended here
         // (cancelled, failed, done) answers from its note in the journal.
         let ours =
@@ -822,10 +845,8 @@ impl Node {
                 self.peer_back(&peer)
             }
             (Some((Direction::In, TransferPhase::Running, Some(old))), None) if old != link.id() => {
-                // Its old link is dead: pausing restarts from here.
-                if let Some(old) = self.links.get(&old) {
-                    old.close();
-                }
+                // It has left the old link: pausing restarts from here.
+                self.end_run_on(Some(old));
             }
             // Asked again on the same link. Nothing heard since: our answer
             // went missing, so repeat it. Otherwise it's out of date and the
@@ -1101,19 +1122,24 @@ impl Node {
     }
 
     /// Removes an incoming transfer's partial files (where its saved state
-    /// says they are, else where they'd be now).
+    /// says they are, else where they'd be now), beside the core: there can
+    /// be thousands, and one may be on its way to the drive. If Ithmo closes
+    /// before they're gone, the next start removes them (`clean_staging`).
     pub(super) fn drop_partial(&self, tid: TransferId) {
-        let staging = match self.journal.load(tid) {
-            Some(Saved::In(state)) => {
-                // A numbered folder made for this delivery, still empty (§1.3).
-                if state.made_dir {
-                    let _ = std::fs::remove_dir(&state.receive_dir);
-                }
-                state.staging
-            }
-            _ => self.store.settings().receive_dir.join(INCOMING_DIR).join(tid.to_string()),
+        let (staging, made) = match self.journal.load(tid) {
+            // (`made`: a numbered folder made for this delivery, still empty, §1.3)
+            Some(Saved::In(s)) => (s.staging, s.made_dir.then_some(s.receive_dir)),
+            _ => (self.store.settings().receive_dir.join(INCOMING_DIR).join(tid.to_string()), None),
         };
-        recv::cleanup(&staging);
+        self.journal.take_back(tid);
+        let journal = self.journal.clone();
+        tokio::task::spawn_blocking(move || {
+            journal.idle(tid);
+            recv::cleanup(&staging);
+            if let Some(dir) = made {
+                let _ = std::fs::remove_dir(dir);
+            }
+        });
     }
 
     /// The staging folders paused incoming transfers still need.

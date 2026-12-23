@@ -243,8 +243,8 @@ impl ShelfFiles {
         serde_json::from_slice(plain).map_err(std::io::Error::other)
     }
 
-    /// Writes the Shelf, sealed, replacing the file atomically.
-    pub fn save(&self, shelf: &Shelf) -> std::io::Result<()> {
+    /// The Shelf as it's kept in `data`: sealed with this computer's key.
+    pub fn seal(&self, shelf: &Shelf) -> std::io::Result<Vec<u8>> {
         let mut body = serde_json::to_vec(shelf).map_err(std::io::Error::other)?;
         let mut nonce = [0u8; aead::NONCE_LEN];
         SystemRandom::new().fill(&mut nonce).map_err(|_| std::io::Error::other("no randomness"))?;
@@ -253,7 +253,7 @@ impl ShelfFiles {
             .map_err(|_| std::io::Error::other("couldn't seal the Shelf"))?;
         let mut out = nonce.to_vec();
         out.extend_from_slice(&body);
-        portal_sys::fs::write_private_file(&self.data, &out)
+        Ok(out)
     }
 }
 
@@ -360,7 +360,7 @@ mod tests {
         r.private = true;
         r.name = "Stripe key".into();
         s.apply(r);
-        files.save(&s).unwrap();
+        std::fs::write(&files.data, files.seal(&s).unwrap()).unwrap();
         let raw = std::fs::read(&files.data).unwrap();
         let hay = String::from_utf8_lossy(&raw);
         assert!(!hay.contains("SECRET") && !hay.contains("Stripe"), "no plaintext at rest");

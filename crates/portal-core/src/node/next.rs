@@ -84,7 +84,7 @@ pub(super) fn now_ms() -> u64 {
 }
 
 impl Node {
-    fn next_path(&self) -> PathBuf {
+    pub(super) fn next_path(&self) -> PathBuf {
         self.cfg.data_dir.join("next.json")
     }
 
@@ -143,9 +143,11 @@ impl Node {
             });
             items.push(NextUp { tid: Some(t.tid), ..n });
         }
-        let saved = Saved { items, stopped };
-        if let Err(e) = crate::store::write_json(&self.next_path(), &saved) {
-            tracing::warn!("couldn't save what's next: {e}");
+        match serde_json::to_vec(&Saved { items, stopped }) {
+            Ok(bytes) => {
+                let _ = self.saves.write("what goes next", &self.next_path(), bytes); // (it says so itself)
+            }
+            Err(e) => tracing::warn!("couldn't save what goes next: {e}"),
         }
     }
 
@@ -261,16 +263,13 @@ impl Node {
             }
             self.next.items.retain(|n| n.id != ours.id);
             let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
-            match self.cmd_send(peer.clone(), ours.paths.clone()) {
-                Ok(()) => {
-                    self.say("next", format!("Starting what was next for {name}"), None, None);
-                    if let Some(t) = self.transfers.iter_mut().rev().find(|t| t.peer == peer && t.active()) {
-                        t.from_next = Some(ours);
-                    }
+            match self.start_send(peer.clone(), ours.paths.clone(), Some(ours)) {
+                Ok(()) => self.say("next", format!("Starting what was next for {name}"), None, None),
+                Err(e) => {
+                    self.say("next", format!("What was next for {name} couldn’t start"), Some(e), None);
+                    self.save_next(None);
                 }
-                Err(e) => self.say("next", format!("What was next for {name} couldn’t start"), Some(e), None),
             }
-            self.save_next(None);
             // Told once its offer is out (`on_planned`, or the next tick).
             self.tell_next(&peer);
             self.dirty = true;

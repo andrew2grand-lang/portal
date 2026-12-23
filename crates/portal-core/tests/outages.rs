@@ -255,6 +255,13 @@ impl Watch {
         seen
     }
 
+    /// The longest the core took to answer since `from` (it's asked every 20 ms).
+    fn longest_silence_since(&self, from: Instant) -> Duration {
+        let all = self.samples.lock().unwrap();
+        let at: Vec<Instant> = all.iter().map(|s| s.at).filter(|at| *at >= from).collect();
+        at.windows(2).map(|w| w[1] - w[0]).max().unwrap_or_default()
+    }
+
     /// The longest time without a new byte since `from`.
     fn longest_wait_since(&self, from: Instant) -> Duration {
         let all = self.samples.lock().unwrap();
@@ -320,7 +327,9 @@ async fn a_cut_of(away: Duration, within: Duration) {
     let what = format!("away for {away:?}");
     s.flows_again(healed, within, &what).await;
     duo.finished(&s, 30 * S).await;
-    s.calm_since(from, 2, &what);
+    // (after a minute "Reconnecting" becomes "Still looking": §2.8's own table)
+    let most = if away > 60 * S { 3 } else { 2 };
+    s.calm_since(from, most, &what);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -357,6 +366,10 @@ async fn case_02_ten_cuts_in_a_minute() {
         let what = format!("cut {} of ten, {away} s", n + 1);
         s.flows_again(healed, SOON, &what).await;
         tokio::time::sleep_until((healed + 3 * S).into()).await;
+        // (the next one is counted from a screen that has settled)
+        for w in [&s.receiver, &s.sender] {
+            w.until("moving on the screen", 5 * S, |x| x.shown == "moving" || x.shown == "done").await;
+        }
         s.calm_since(from, 2, &what);
     }
     duo.finished(&s, 60 * S).await;
@@ -1015,7 +1028,8 @@ async fn case_13_the_first_connection_afterwards_goes_quiet() {
         sleep(Duration::from_millis(5)).await;
     };
     // Something already on its way may still land in the first moment
-    s.flows_again(quiet + Duration::from_millis(200), Duration::from_millis(1300), "the connection went quiet").await;
+    let soon = common::within(Duration::from_millis(1300));
+    s.flows_again(quiet + Duration::from_millis(200), soon, "the connection went quiet").await;
     duo.finished(&s, 40 * S).await;
     s.calm_since(from, 2, "away for 20 s, then a quiet connection");
 }
@@ -1169,6 +1183,29 @@ async fn case_14b_at_90_percent_of_ten_gigabytes() {
     duo.finished(&s, 300 * S).await;
 }
 
+/// A big file coming in keeps the drive busy, and everything saved then takes
+/// a second. Nothing waits for that: not the core, not the transfer.
+fn busy_drive(c: &mut Config) {
+    c.fault_slow_saves = Some(S);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_14c_on_a_drive_thats_busy() {
+    let mut duo = Duo::start(40_000_000, busy_drive).await;
+    let s = duo.send(200 * MB).await;
+    let from = Instant::now();
+    for at in [60, 130] {
+        s.receiver.until("that much", 30 * S, |x| x.bytes > at * MB).await;
+        goes_on_at_once(&duo, &s, 3 * S).await;
+    }
+    duo.finished(&s, 30 * S).await;
+    for (who, w) in [("receiver", &s.receiver), ("sender", &s.sender)] {
+        let longest = w.longest_silence_since(from);
+        eprintln!("the {who}'s core took {longest:?} at most to answer");
+        assert!(longest < Duration::from_millis(300), "the {who}'s core stood still for {longest:?}");
+    }
+}
+
 /// A file of this size with something in it at the start, in the middle, at 90 % and at the end.
 fn sparse_file(path: &Path, size: u64) {
     use std::io::{Seek, SeekFrom, Write};
@@ -1223,4 +1260,49 @@ async fn case_15_a_file_changed_during_the_gap_is_noticed() {
         duo.pc.wait_for_within(5 * S, "the sender to hear so", done).await;
         assert!(same(&s.file, &duo.mac.received().join("video.mov")), "the file isn't right");
     }
+}
+
+/// Both computers find each other again at the same moment, so there are two
+/// new connections beside the old one, and one computer is busy just then:
+/// what the other says about them waits, and is read together. One is kept,
+/// always. (As it was, each side could close the one the other had just
+/// chosen: in 18 rounds more than 30 times "The connection to … closed".)
+#[tokio::test(flavor = "multi_thread")]
+async fn case_17_both_come_back_at_once_while_one_is_busy() {
+    let duos = tokio::join!(back_at_once(0, false), back_at_once(1, false), back_at_once(2, true));
+    let lost = [duos.0, duos.1, duos.2].concat();
+    assert!(lost.is_empty(), "every connection was closed: {lost:#?}");
+}
+
+/// Six rounds of it. With `sending`, a file is under way and arrives in the end.
+async fn back_at_once(n: u64, sending: bool) -> Vec<String> {
+    let mut duo = Duo::start(if sending { 12_000_000 } else { 0 }, |_| {}).await;
+    let s = if sending { Some(duo.send(60 * MB).await) } else { None };
+    let (to_mac, to_pc) = (duo.to_mac.addr.to_string(), duo.to_pc.addr.to_string());
+    let mut lost = Vec::new();
+    for round in 0..6u64 {
+        duo.away_for(Duration::from_millis(1700)).await;
+        duo.mac.drain_logs();
+        duo.pc.drain_logs();
+        let (mac, pc) = (duo.mac.core.clone(), duo.pc.core.clone());
+        let busy = if (round + n).is_multiple_of(2) { mac.clone() } else { pc.clone() };
+        // (whether a try gets through doesn't matter: one of the two does)
+        let _ = tokio::join!(mac.connect(&to_pc), pc.connect(&to_mac), async {
+            sleep(Duration::from_millis(1)).await;
+            busy.fault_busy(Duration::from_millis(200)).await;
+        });
+        sleep(Duration::from_millis(800)).await;
+        for node in [&mut duo.mac, &mut duo.pc] {
+            let name = node.name.clone();
+            let closed = node.drain_logs().into_iter().filter(|l| l.contains("The connection to"));
+            lost.extend(closed.map(|l| format!("{n}.{round} {name}: {l}")));
+            // (a second one is the spare, while something is under way)
+            let links = node.core.link_stats().await.links.values().sum::<usize>();
+            assert!(links == 1 || (sending && links == 2), "{n}.{round} {name}: {links} connections");
+        }
+    }
+    if let Some(s) = s {
+        duo.finished(&s, 40 * S).await;
+    }
+    lost
 }

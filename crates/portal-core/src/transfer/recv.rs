@@ -2,23 +2,24 @@
 //! folder on the same volume, verify BLAKE3 per file, and only when the whole
 //! transfer checks out move each item into place without replacing anything.
 //!
-//! What has arrived is saved every second by the writer thread (so it never
-//! records bytes that aren't on disk). When the connection drops, the staging
-//! folder is kept and the next run carries on: from memory while the app is
-//! open (`Carried`), from the saved state after a restart (`restore`).
+//! What has arrived is saved every second: the writer thread says what it is
+//! (it knows which bytes are in the files), and the journal writes it in its
+//! own time. When the connection drops, the staging folder is kept and the
+//! next run carries on: from memory while the app is open (`Carried`), from
+//! the saved state after a restart (`restore`).
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use portal_sys::fs::{self, Stamp};
 use tokio::sync::{mpsc, watch};
 use unicode_normalization::UnicodeNormalization;
 
-use super::journal::{self, InState, Partial, Saved};
+use super::journal::{InState, Journal, Partial};
 use super::{CHECKPOINT_EVERY, Failure, LISTED, Progress, REPORT_EVERY};
 use crate::fsafe::{self, Rename, Target};
 use crate::net::link::{Inbound, Link};
@@ -29,8 +30,10 @@ pub struct RecvCtx {
     pub inbound: mpsc::Receiver<Inbound>,
     pub cancel: watch::Receiver<bool>,
     pub progress: Progress,
-    /// Where the state is saved (`<app data>/transfers/<tid>.json`).
-    pub journal: PathBuf,
+    /// Where the state is saved.
+    pub journal: Journal,
+    /// The first run since Ithmo was opened (see `Began`).
+    pub first: bool,
     /// The transfer so far: fresh, left by the last run, or read back by `restore`.
     pub from: Carried,
     /// Fault injection for tests: writing beyond this many bytes fails as "disk full".
@@ -139,18 +142,19 @@ enum WriteEvent {
 /// it also returns what the next run needs to carry on without reading
 /// anything back.
 pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried>>) {
-    let staging = ctx.from.state.staging.clone();
+    let (tid, staging, journal) = (ctx.from.state.tid, ctx.from.state.staging.clone(), ctx.journal.clone());
     let mut carried = None;
     let abort = Arc::new(AtomicBool::new(false));
     let (wtx, wrx) = mpsc::channel::<WriteCmd>(16);
     let (etx, erx) = mpsc::channel::<WriteEvent>(64);
     let writer = {
-        let (abort, limit, journal) = (abort.clone(), ctx.write_limit, ctx.journal.clone());
+        let (abort, limit, journal) = (abort.clone(), ctx.write_limit, journal.clone());
         std::thread::spawn(move || writer(wrx, etx, limit, &journal, &abort))
     };
     let result = receive(ctx, wtx, erx).await;
     match &result {
-        // The writer finishes what's queued and saves the state.
+        // The writer finishes what's queued and says where it got to. (That
+        // reaches the drive in its own time: the next run doesn't need it.)
         Err(Failure::Lost) => {
             carried = tokio::task::spawn_blocking(move || writer.join()).await.ok().and_then(|w| w.ok()).flatten();
         }
@@ -158,8 +162,12 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
             // Stop the writer before deleting anything, or a queued command
             // could recreate the staging folder after it's gone.
             abort.store(true, Ordering::SeqCst);
-            let _ = tokio::task::spawn_blocking(move || writer.join()).await;
-            cleanup(&staging);
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = writer.join();
+                journal.let_go(tid);
+                cleanup(&staging);
+            })
+            .await;
         }
         Ok(_) => {}
     }
@@ -266,7 +274,7 @@ async fn receive(
     wtx: mpsc::Sender<WriteCmd>,
     mut erx: mpsc::Receiver<WriteEvent>,
 ) -> Result<Received, Failure> {
-    let RecvCtx { link, mut inbound, mut cancel, progress, from, stall, finish_delay, .. } = ctx;
+    let RecvCtx { link, mut inbound, mut cancel, progress, journal, first, from, stall, finish_delay, .. } = ctx;
     let Carried { state, hasher, stamp } = from;
     let tid = state.tid;
     let keep_dates = state.keep_dates;
@@ -332,11 +340,26 @@ async fn receive(
         };
         Box::new(s)
     };
-    // It goes on: that it runs again, and from where, is written down before
-    // anything can bring it down (`journal::Began`)
+    // It goes on: that it runs again, and from where, is written down. After
+    // a launch that's on the drive before anything can bring it down
+    // (`journal::Began`); after a drop nothing waits for that.
     if state.began.is_some() {
-        let state = checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles);
-        let _ = wtx.send(WriteCmd::Checkpoint(state)).await;
+        journal.checkpoint(
+            checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles),
+            Vec::new(),
+        );
+        let written = tokio::task::spawn_blocking({
+            let journal = journal.clone();
+            move || {
+                if first {
+                    journal.written(tid)
+                }
+            }
+        });
+        tokio::select! {
+            _ = super::cancelled(&mut cancel) => return fail(&link, Failure::CancelledHere),
+            _ = written => {}
+        }
     }
 
     loop {
@@ -511,10 +534,11 @@ async fn receive(
                             tokio::time::sleep(d).await;
                         }
                         let out = tokio::task::spawn_blocking({
-                            let (staging, receive_dir) = (staging.clone(), receive_dir.clone());
+                            let (staging, receive_dir, journal) = (staging.clone(), receive_dir.clone(), journal.clone());
                             let mut top = namer.top.clone();
                             let bundles = bundles.clone();
                             move || {
+                                journal.let_go(tid);
                                 let archived = open_bundles(&staging, &bundles, &mut top)?;
                                 finalize(&staging, &receive_dir, &top, &mut dir_times, target).map(|f| (f, archived))
                             }
@@ -632,100 +656,22 @@ impl OpenFile {
     }
 }
 
-/// Saves checkpoints on a thread of its own (Mission 08 §3). Each save ends
-/// in a full flush of the drive, which on a Mac waits for everything written
-/// since the last one; on the writer's own thread that stalled receiving for
-/// about a third of the time (measured: 1,096 of 3,063 samples). A newer
-/// checkpoint replaces one not yet saved; dropping the saver waits until the
-/// last one is on disk, so the writer still returns after its final save.
-struct Saver {
-    slot: Arc<(Mutex<SaverSlot>, Condvar)>,
-    thread: Option<std::thread::JoinHandle<()>>,
-    journal: PathBuf,
-}
-
-#[derive(Default)]
-struct SaverSlot {
-    next: Option<Saved>,
-    done: bool,
-}
-
-fn save_now(journal: &Path, saved: &Saved) {
-    if let Err(e) = journal::write_atomic(journal, saved) {
-        tracing::warn!("couldn't save the transfer's progress: {e}");
-    }
-}
-
-impl Saver {
-    fn start(journal: &Path) -> Self {
-        let slot: Arc<(Mutex<SaverSlot>, Condvar)> = Arc::default();
-        let (shared, path) = (slot.clone(), journal.to_path_buf());
-        let thread = std::thread::Builder::new()
-            .name("checkpoints".into())
-            .spawn(move || {
-                let (lock, ready) = &*shared;
-                loop {
-                    let job = {
-                        let mut s = lock.lock().unwrap_or_else(|e| e.into_inner());
-                        loop {
-                            // What's waiting is saved even after `done`
-                            if let Some(saved) = s.next.take() {
-                                break Some(saved);
-                            }
-                            if s.done {
-                                break None;
-                            }
-                            s = ready.wait(s).unwrap_or_else(|e| e.into_inner());
-                        }
-                    };
-                    match job {
-                        Some(saved) => save_now(&path, &saved),
-                        None => return,
-                    }
-                }
-            })
-            .ok();
-        Self { slot, thread, journal: journal.to_path_buf() }
-    }
-
-    fn save(&self, saved: Saved) {
-        if self.thread.is_none() {
-            // No thread to spare: saved here, as before
-            return save_now(&self.journal, &saved);
-        }
-        let (lock, ready) = &*self.slot;
-        lock.lock().unwrap_or_else(|e| e.into_inner()).next = Some(saved);
-        ready.notify_one();
-    }
-}
-
-impl Drop for Saver {
-    fn drop(&mut self) {
-        let (lock, ready) = &*self.slot;
-        lock.lock().unwrap_or_else(|e| e.into_inner()).done = true;
-        ready.notify_one();
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
-    }
-}
-
-/// Blocking: writes and hashes, one file at a time, and saves checkpoints.
+/// Blocking: writes and hashes, one file at a time, and says where it is for
+/// the checkpoints.
 /// Stops at once when `abort` is set.
 fn writer(
     mut rx: mpsc::Receiver<WriteCmd>,
     tx: mpsc::Sender<WriteEvent>,
     limit: Option<u64>,
-    journal: &Path,
+    journal: &Journal,
     abort: &AtomicBool,
 ) -> Option<Carried> {
     let mut written = 0u64;
     let mut open: Option<OpenFile> = None;
     // Small files closed since the last checkpoint and not yet flushed: the
-    // checkpoint flushes them before it counts them as done (a power cut
-    // could otherwise leave a "done" file empty, and it's never checked again).
+    // journal flushes them before it counts them as done (a power cut could
+    // otherwise leave a "done" file empty, and it's never checked again).
     let mut unsynced: Vec<PathBuf> = Vec::new();
-    let saver = Saver::start(journal);
     while let Some(cmd) = rx.blocking_recv() {
         if abort.load(Ordering::SeqCst) {
             return None;
@@ -817,27 +763,13 @@ fn writer(
                 Ok(Some(WriteEvent::Closed))
             }
             WriteCmd::Checkpoint(mut state) => {
-                // Each small file handed to the drive, then one full flush
-                // for them all: the saved state's own (`write_atomic` syncs
-                // fully), written after them (Mission 08 §1.6: a full flush
-                // per file stalled Excel.app's 37,821 files for seconds).
-                unsynced.retain(|p| {
-                    std::fs::OpenOptions::new()
-                        .write(true)
-                        .open(p)
-                        .and_then(|f| portal_sys::fs::flush_data(&f))
-                        .is_err()
-                });
-                if !unsynced.is_empty() {
-                    tracing::warn!("couldn't flush received files to disk; keeping the previous checkpoint");
-                    return Ok(None);
-                }
                 if let (Some(p), Some(f)) = (state.partial.as_mut(), open.as_ref()) {
                     p.written = f.written;
                     p.hash = B32(*f.hasher.clone().finalize().as_bytes());
                 }
-                // Off this thread: the drive's full flush mustn't hold up receiving
-                saver.save(Saved::In(state));
+                // Off this thread: the drive's flush mustn't hold up receiving
+                // (measured in Mission 08: a third of the time)
+                journal.checkpoint(state, std::mem::take(&mut unsynced));
                 Ok(None)
             }
             WriteCmd::Leave { .. } => Ok(None),

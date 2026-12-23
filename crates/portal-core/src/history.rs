@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::desk::Saves;
 use crate::events::Direction;
 use crate::ids::HistoryId;
 use crate::model::DeviceId;
@@ -60,6 +61,7 @@ impl Entry {
 pub struct History {
     path: PathBuf,
     entries: Vec<Entry>,
+    saves: Saves,
 }
 
 impl History {
@@ -67,7 +69,12 @@ impl History {
         let path = data_dir.join(FILE);
         let entries =
             std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Vec<Entry>>(&b).ok()).unwrap_or_default();
-        History { path, entries }
+        History { path, entries, saves: Saves::default() }
+    }
+
+    /// From here on it's written this way (the running core: later).
+    pub(crate) fn save_with(&mut self, saves: Saves) {
+        self.saves = saves;
     }
 
     /// Newest first.
@@ -116,6 +123,6 @@ impl History {
 
     fn save(&self) -> std::io::Result<()> {
         let bytes = serde_json::to_vec_pretty(&self.entries).map_err(std::io::Error::other)?;
-        portal_sys::fs::write_private_file(&self.path, &bytes)
+        self.saves.write("History", &self.path, bytes)
     }
 }

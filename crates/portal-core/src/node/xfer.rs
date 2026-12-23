@@ -93,6 +93,9 @@ pub(super) struct Transfer {
     /// Loaded at the start and not run since; its last run ended in a crash.
     pub from_before: bool,
     pub crashed: bool,
+    /// It hasn't run yet since Ithmo was opened: that it does is on the drive
+    /// before it begins (`journal::Began`).
+    pub fresh: bool,
     /// Where the last run began, and when this send's place was last noted.
     pub began: Option<Began>,
     pub noted: Option<(Instant, u64)>,
@@ -216,6 +219,7 @@ impl Transfer {
             waiting_there: false,
             from_before: false,
             crashed: false,
+            fresh: true,
             began: None,
             noted: None,
             percent_known: true,
@@ -485,6 +489,16 @@ impl Node {
 
     /// Drop on the window / "Choose a folder": start a send to one device.
     pub(super) fn cmd_send(&mut self, peer: DeviceId, paths: Vec<PathBuf>) -> Result<(), String> {
+        self.start_send(peer, paths, None)
+    }
+
+    /// The same; `next`: it was what's next for that device.
+    pub(super) fn start_send(
+        &mut self,
+        peer: DeviceId,
+        paths: Vec<PathBuf>,
+        next: Option<super::next::NextUp>,
+    ) -> Result<(), String> {
         if paths.is_empty() {
             return Err("Nothing to send.".into());
         }
@@ -506,10 +520,19 @@ impl Node {
         let (tid, skip_junk) = (t.tid, self.store.settings().skip_junk);
         // Links inside folders mean the same only Mac to Mac (Mission 08 §1.5).
         let links = cfg!(target_os = "macos") && self.store.peer(&peer).is_some_and(|p| p.os == Os::Macos);
+        // (that it's being listed is on the drive first: `Saved` in `next`)
+        let noted = next.is_some().then(|| (self.saves.clone(), self.next_path()));
+        t.from_next = next;
         self.add_transfer(t);
+        if noted.is_some() {
+            self.save_next(None);
+        }
         self.dirty = true;
         let (journal, delay, internal) = (self.journal.clone(), self.cfg.fault_plan_delay, self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
+            if let Some((saves, next)) = noted {
+                saves.written(&next);
+            }
             if let Some(d) = delay {
                 std::thread::sleep(d);
             }
@@ -519,7 +542,7 @@ impl Node {
             let saved = match &result {
                 Ok(p) if !p.is_empty() => {
                     let state = OutState::offered(p, peer, name, paths);
-                    journal.save(&Saved::Out(state)).err().map(|e| e.to_string())
+                    journal.save(Saved::Out(state)).err().map(|e| e.to_string())
                 }
                 _ => None,
             };
@@ -848,7 +871,7 @@ impl Node {
             bundles: Vec::new(),
             began: None,
         };
-        let (journal, delay, internal) = (self.journal.path(tid), self.cfg.fault_setup_delay, self.internal_tx.clone());
+        let (journal, delay, internal) = (self.journal.clone(), self.cfg.fault_setup_delay, self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
             if let Some(d) = delay {
                 std::thread::sleep(d);
@@ -868,9 +891,7 @@ impl Node {
             }
             // Saved before anything arrives, so even a crash in the first second resumes.
             let saved = match &made {
-                Ok(()) => crate::transfer::journal::write_atomic(&journal, &Saved::In(Box::new(state.clone())))
-                    .err()
-                    .map(|e| e.to_string()),
+                Ok(()) => journal.save(Saved::In(Box::new(state.clone()))).err().map(|e| e.to_string()),
                 Err(_) => None,
             };
             let _ = internal.blocking_send(super::Internal::SetUp { tid, state: Box::new(state), made, saved });

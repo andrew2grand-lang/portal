@@ -105,6 +105,13 @@ pub struct Hello {
 /// transfer moves from one to the other (`LinkHeard`, `LinkUse`).
 pub const CAN_MOVE: &str = "move";
 
+/// What both ends call one link between them, so that one can speak of another
+/// (each numbers its own for itself). Made from the TLS session, never sent
+/// but in `LinkHeard`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LinkName(pub u32);
+
 /// Why a computer said goodbye (Mission 11 §2.8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -288,12 +295,13 @@ pub enum Msg {
     },
     /// "Keep the other link to me; this one is closing."
     Superseded,
-    /// Mission 11 §2.5, on the newer of two links: how long this computer has
-    /// heard nothing on its other link to you (nothing: it has no other).
-    /// The computer with the smaller id decides from both sides' answers.
+    /// Mission 11 §2.5, from the computer with the larger id, on a link it can
+    /// talk on: which link is in use here (`LinkInfo::name`: the one this comes
+    /// on, or another), and how long nothing has been heard on that one.
+    /// The computer with the smaller id decides from what both sides hear.
     LinkHeard {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        ms: Option<u64>,
+        about: LinkName,
+        ms: u64,
         /// The network is settling after an outage there: keep this one as the spare.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         spare: bool,
@@ -305,8 +313,8 @@ pub enum Msg {
         ms: u64,
     },
     /// Mission 11 §2.5, from the computer with the smaller id: "from now on we
-    /// talk here; close your other link to me."
-    /// (`quiet`: that one had gone quiet.)
+    /// talk here." It closes the others itself.
+    /// (`quiet`: the one before had gone quiet.)
     LinkUse {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         quiet: bool,

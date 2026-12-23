@@ -202,7 +202,9 @@ async fn a_large_file_streams_through() {
     println!("{mb} MiB in {secs:.2} s = {:.0} MB/s (loopback)", (mb as f64 * 1.048_576) / secs);
     let dest = pc.received().join("big.bin");
     assert_eq!(std::fs::metadata(&dest).unwrap().len(), (mb * 1024 * 1024) as u64);
-    let logs = mac.drain_logs();
+    // (by the side that saw it move: on a busy computer one of them may hear
+    // of all of it at once)
+    let logs = [mac.drain_logs(), pc.drain_logs()].concat();
     let speed = logs.iter().find(|l| l.starts_with("speed")).expect("speed over the middle 80 % is logged");
     println!("{speed}");
     assert_eq!(blake3::hash(&std::fs::read(&dest).unwrap()), blake3::hash(&std::fs::read(&src).unwrap()));

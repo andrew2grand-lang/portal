@@ -74,7 +74,9 @@ impl Node {
 
     fn save_shelf(&mut self) {
         self.shelf.shelf.prune(now_ms());
-        if let Err(e) = self.shelf_files().save(&self.shelf.shelf) {
+        let files = self.shelf_files();
+        let sealed = files.seal(&self.shelf.shelf);
+        if let Err(e) = sealed.and_then(|bytes| self.saves.write("the Shelf", &files.data, bytes)) {
             self.say("shelf", "Couldn’t save the Shelf", Some(e.to_string()), Some(Tone::Err));
         }
         self.dirty = true;

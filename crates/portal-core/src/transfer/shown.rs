@@ -191,8 +191,10 @@ impl Showing {
         } else {
             Shown::Moving
         };
-        // The Wi-Fi is back: what follows is usually Moving, a second later
-        let patience = if self.shown == Shown::Offline && want == Shown::Reconnecting { HOLD } else { Duration::ZERO };
+        // The Wi-Fi is back, or the other computer is: what follows is
+        // usually Moving, a second later
+        let back = matches!(self.shown, Shown::Offline | Shown::Asleep) && want == Shown::Reconnecting;
+        let patience = if back { HOLD } else { Duration::ZERO };
         if want != self.shown && since(self.since) >= HOLD && since(self.lost) >= patience {
             self.set(want, now);
         }
@@ -343,6 +345,24 @@ mod tests {
         f.f.goodbye = false;
         f.run(3000, false);
         assert_eq!(f.seen, [(0, Moving), (3100, Asleep), (603_600, Moving)]);
+    }
+
+    /// It's back, but the connection takes another second.
+    #[test]
+    fn back_from_a_goodbye_it_isnt_lost_while_it_connects() {
+        let mut f = Film::new();
+        f.run(3000, false);
+        f.f.goodbye = true;
+        f.run(20_000, true);
+        f.f.goodbye = false;
+        f.run(1200, true).run(3000, false);
+        assert_eq!(f.states(), [Moving, Asleep, Moving]);
+        // …or much longer
+        f.f.goodbye = true;
+        f.run(20_000, true);
+        f.f.goodbye = false;
+        f.run(10_000, true).run(3000, false);
+        assert_eq!(f.states()[3..], [Asleep, Reconnecting, Moving]);
     }
 
     #[test]

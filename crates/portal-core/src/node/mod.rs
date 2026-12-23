@@ -52,6 +52,8 @@ use crate::util::now_ms;
 const EARLY_MAX: usize = 256;
 const EARLY_KEEP: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_secs(1);
+/// Closing takes at most this long (the app waits 4 s: `shell::quit`).
+const QUIT_WITHIN: Duration = Duration::from_millis(3500);
 /// While something is under way with a computer, its links get a look this often.
 const LINK_TICK: Duration = Duration::from_millis(100);
 /// History entries in every snapshot (Send's Recent, Mission 07 §4.4.2).
@@ -160,6 +162,9 @@ pub struct Config {
     pub fault_slept: Option<Arc<std::sync::atomic::AtomicU64>>,
     /// Tests: this network's router.
     pub fault_router: Option<SocketAddr>,
+    /// Fault injection for tests: whatever is saved takes this much longer to
+    /// reach the drive, as while it's busy with a big file.
+    pub fault_slow_saves: Option<Duration>,
 }
 
 /// Tests: where this computer is, instead of what the system says.
@@ -218,6 +223,7 @@ impl Config {
             fault_place: None,
             fault_slept: None,
             fault_router: None,
+            fault_slow_saves: None,
         }
     }
 
@@ -296,6 +302,7 @@ enum Cmd {
     FaultDropLinks,
     /// Tests: how many links and dial attempts there have been, per device.
     LinkStats(oneshot::Sender<LinkStats>),
+    FaultBusy(Duration),
     Power(portal_sys::sleep::Power, oneshot::Sender<()>),
 }
 
@@ -663,6 +670,13 @@ impl Core {
         let _ = self.tx.send(Cmd::FaultDropLinks).await;
     }
 
+    /// For tests: stands still for this long, as on a busy computer. What
+    /// comes in meanwhile waits together and is looked at in one go.
+    #[doc(hidden)]
+    pub async fn fault_busy(&self, d: Duration) {
+        let _ = self.tx.send(Cmd::FaultBusy(d)).await;
+    }
+
     /// For tests: links open now and dial attempts made, per device.
     #[doc(hidden)]
     pub async fn link_stats(&self) -> LinkStats {
@@ -837,6 +851,8 @@ enum Internal {
     Power(portal_sys::sleep::Power, system::Told),
     /// The router was asked: is it there?
     Router(bool),
+    /// This couldn't be saved, and why.
+    NotSaved(&'static str, String),
 }
 
 struct Node {
@@ -902,6 +918,8 @@ struct Node {
     transfers: Vec<xfer::Transfer>,
     /// Saved state of transfers, so a paused one survives a restart.
     journal: crate::transfer::journal::Journal,
+    /// How everything else is saved: beside the core, which never waits.
+    saves: crate::desk::Saves,
     /// Delivered transfers (Mission 07 §4.4.2)
     history: crate::history::History,
     /// What History's last ✕ or Clear all took off, for Undo
@@ -1014,8 +1032,19 @@ impl Node {
             None
         };
 
-        let journal = crate::transfer::journal::Journal::new(&cfg.data_dir);
-        let history = crate::history::History::open(&cfg.data_dir);
+        // From here on nothing the core does waits for the drive (`desk`)
+        let journal = crate::transfer::journal::Journal::new(&cfg.data_dir, cfg.fault_slow_saves);
+        let saves = {
+            let internal = internal_tx.clone();
+            let failed = move |what, why: String| {
+                tracing::warn!("couldn't save {what}: {why}");
+                let _ = internal.try_send(Internal::NotSaved(what, why));
+            };
+            crate::desk::Saves::later(failed, cfg.fault_slow_saves)
+        };
+        let mut history = crate::history::History::open(&cfg.data_dir);
+        history.save_with(saves.clone());
+        store.save_with(saves.clone());
         let cut = cfg.fault_cut_at.map(|at| (at, Arc::default()));
         let turned_away: Arc<RwLock<HashSet<Fingerprint>>> = Default::default();
         let shut: Arc<AtomicBool> = Default::default();
@@ -1084,6 +1113,7 @@ impl Node {
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
             journal,
+            saves,
             history,
             history_undo: None,
             cut,
@@ -1135,18 +1165,23 @@ impl Node {
             tokio::select! {
                 cmd = cmd_rx.recv() => match cmd {
                     Some(Cmd::Shutdown(why, done)) => {
+                        let by = Instant::now() + QUIT_WITHIN;
                         self.stopping = Some(why);
                         self.save_next(Some(why));
                         let links: Vec<Link> = self.links.values().cloned().collect();
                         let accept = self.stop();
-                        self.wait_for_pause(&mut internal_rx).await;
-                        sockets_closed(accept, links).await;
+                        self.wait_for_pause(&mut internal_rx, by).await;
+                        let (_, saved) = tokio::join!(sockets_closed(accept, links, by), self.save_all(by));
+                        if !saved.unwrap_or(false) {
+                            self.tech("stop", "the drive was busy: not everything was saved before it closed");
+                        }
                         let _ = done.send(());
                         return;
                     }
                     Some(cmd) => self.on_cmd(cmd),
                     None => {
                         self.stop();
+                        let _ = self.save_all(Instant::now() + QUIT_WITHIN).await;
                         return;
                     }
                 },
@@ -1176,15 +1211,28 @@ impl Node {
     }
 
     /// Quitting mid-transfer: the links are closed, so the transfer pauses;
-    /// wait (briefly) until it has saved where it got to.
-    async fn wait_for_pause(&mut self, internal_rx: &mut mpsc::Receiver<Internal>) {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    /// wait (briefly) until it says where it got to.
+    async fn wait_for_pause(&mut self, internal_rx: &mut mpsc::Receiver<Internal>, by: Instant) {
+        let deadline = tokio::time::Instant::from_std(by - Duration::from_millis(500));
         while self.transfer_running() {
             match tokio::time::timeout_at(deadline, internal_rx.recv()).await {
                 Ok(Some(i)) => self.on_internal(i),
                 _ => break,
             }
         }
+    }
+
+    /// Quitting: what's still to be written is (true: all of it), and after
+    /// that nothing more.
+    fn save_all(&self, by: Instant) -> tokio::task::JoinHandle<bool> {
+        let (journal, saves) = (self.journal.clone(), self.saves.clone());
+        tokio::task::spawn_blocking(move || {
+            let left = || by.saturating_duration_since(Instant::now());
+            let all = [journal.settle(left()), saves.settle(left())] == [true, true];
+            journal.close(left());
+            saves.close(left());
+            all
+        })
     }
 
     /// Closes every link and stops listening. Returns the listening task,
@@ -1496,7 +1544,8 @@ impl Node {
             !l.is_closed() && &l.info().hello.id == id && pinned.is_none_or(|fp| l.info().peer_fp.ct_eq(&fp))
         };
         let preferred = self.peers.get(id)?.link.and_then(|l| self.links.get(&l)).filter(|l| usable(l));
-        preferred.or_else(|| self.links.values().find(|l| usable(l))).cloned()
+        let spoke_last = || self.links.values().filter(|l| usable(l)).min_by_key(|l| l.quiet_for());
+        preferred.or_else(spoke_last).cloned()
     }
 
     fn trusts(&self, id: &DeviceId) -> bool {
@@ -1752,6 +1801,7 @@ impl Node {
                 });
                 self.on_power(what, told);
             }
+            Cmd::FaultBusy(d) => std::thread::sleep(d),
             Cmd::LinkStats(reply) => {
                 let mut stats = LinkStats {
                     dials: self.dial_counts.iter().map(|(k, v)| (k.clone(), *v)).collect(),
@@ -1870,6 +1920,9 @@ impl Node {
             Internal::Ifaces(began, list) => self.on_look(began, list),
             Internal::Power(what, told) => self.on_power(what, told),
             Internal::Router(there) => self.on_router(there),
+            Internal::NotSaved(what, why) => {
+                self.say("error", format!("Couldn’t save {what}"), Some(why), Some(Tone::Err));
+            }
         }
     }
 
@@ -2094,9 +2147,13 @@ impl Node {
                 );
             }
             Msg::Superseded => {}
-            Msg::LinkHeard { ms, spare } if self.link_trusted(&link) => self.on_link_heard(&link, ms, spare),
+            Msg::LinkHeard { about, ms, spare } if self.link_trusted(&link) => {
+                self.on_link_heard(&link, about, Duration::from_millis(ms), spare)
+            }
             Msg::LinkUse { quiet } if self.link_trusted(&link) => self.on_link_use(&link, quiet),
             Msg::LinkQuiet { ms } if self.link_trusted(&link) => self.on_link_quiet(&link, ms),
+            // (from one that hasn't heard yet that it isn't trusted any more)
+            Msg::LinkHeard { .. } | Msg::LinkUse { .. } | Msg::LinkQuiet { .. } => {}
             other if !self.link_trusted(&link) => {
                 if let Msg::Offer(o) = &other {
                     link.try_send(Msg::Decline { tid: o.tid, reason: crate::proto::DeclineReason::NotPaired });
@@ -2381,6 +2438,7 @@ impl Node {
             if self.store.peer(&id).is_some_and(|t| !t.renamed && t.name != name) {
                 let _ = self.store.update_peer(&id, |t| t.name = name.clone());
             }
+            self.say_in_use(&id);
             self.taken_up(&id, &link);
         }
         let kind = self.link_kind(&info.remote, Some(info.local.ip()), if_index);
@@ -2570,7 +2628,7 @@ fn local_bind_for(ifaces: &[Iface], addr: &SocketAddr) -> Option<dial::LocalBind
 /// the next app at once (Mission 08 §7.2: the launch test's first app found
 /// it still listening on Windows CI). At most 2 s: a peer that stopped
 /// reading mustn't hold up quitting.
-async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<Link>) {
+async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<Link>, by: Instant) {
     let all = async {
         if let Some(t) = accept {
             let _ = t.await;
@@ -2579,7 +2637,8 @@ async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<
             link.socket_closed().await;
         }
     };
-    let _ = tokio::time::timeout(Duration::from_secs(2), all).await;
+    let within = by.saturating_duration_since(Instant::now()).min(Duration::from_secs(2));
+    let _ = tokio::time::timeout(within, all).await;
 }
 
 /// Who the accept loop lets in.

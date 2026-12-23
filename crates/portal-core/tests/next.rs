@@ -277,7 +277,7 @@ async fn closed_while_listing_the_files_they_go_once_its_open_again() {
 /// Something in there may be what brings it down: not a third time by itself.
 #[tokio::test]
 async fn two_crashes_in_a_row_while_listing_and_the_third_try_is_the_persons() {
-    let takes = Duration::from_millis(1500);
+    let takes = Duration::from_secs(3);
     let mut mac = start("MacBook Pro", |_| {}).await;
     let mut pc = start("Desk PC", |_| {}).await;
     pair(&mut mac, &mut pc).await;
@@ -292,11 +292,22 @@ async fn two_crashes_in_a_row_while_listing_and_the_third_try_is_the_persons() {
     running_to(&mut mac, &pc_id).await;
     mac.core.send_many(vec![pc_id.clone()], vec![file(&mac, "next.txt", 3000, 9)]).await;
     mac.wait_for("waiting", |s| s.next.len() == 1).await;
-    for _ in 0..2 {
+    for crashes in 0..2 {
         mac.wait_for_within(Duration::from_secs(30), "listing it", |s| s.next.is_empty() && listing(s)).await;
-        // A crash: what's saved stays as it is at this moment
+        // A crash: what's saved stays as it is at this moment. (That it's
+        // being listed is there before the first file is looked at.)
         let saved = mac.dir.path().join("next.json");
-        let now = std::fs::read(&saved).unwrap();
+        let count = format!("\"crashes\":{crashes}");
+        let being_listed = |s: &str| s.contains("\"tid\"") && (crashes == 0 || s.contains(&count));
+        let asked = std::time::Instant::now();
+        let now = loop {
+            let now = std::fs::read_to_string(&saved).unwrap();
+            if being_listed(&now) {
+                break now;
+            }
+            assert!(asked.elapsed() < takes, "not saved before the listing is over: {now}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
         mac.core.shutdown().await;
         std::fs::write(&saved, now).unwrap();
         mac = reopen_listing(mac, takes).await;

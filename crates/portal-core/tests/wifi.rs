@@ -187,8 +187,13 @@ async fn after_a_network_change_a_dead_link_is_replaced_within_seconds() {
     eprintln!("dead link after a network change: replaced in {:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(9), "took {:?}", started.elapsed());
     // The dead one went when the new one was there (Mission 11 §2.5), so the
-    // window never said the PC was gone.
-    assert_eq!(mac.core.link_stats().await.links.values().sum::<usize>(), 1, "one link is left");
+    // window never said the PC was gone. (It counts until its socket is
+    // closed: a moment later.)
+    let new = Instant::now();
+    while mac.core.link_stats().await.links.values().sum::<usize>() != 1 {
+        assert!(new.elapsed() < Duration::from_secs(3), "the dead link is still open");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let logs = mac.drain_logs();
     assert!(!logs.iter().any(|l| l.contains("The connection to Desk PC closed")), "{logs:#?}");
 

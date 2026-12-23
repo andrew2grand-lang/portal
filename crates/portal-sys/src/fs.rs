@@ -102,12 +102,29 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&tmp, path)
+        put_in_place(&tmp, path)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     result
+}
+
+/// Renames `tmp` over `path`. Windows refuses that while another program (a
+/// virus scanner, a backup) has the old file open, usually for a moment: it's
+/// asked again for up to a third of a second.
+fn put_in_place(tmp: &Path, path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    for wait in [10, 20, 40, 80, 160] {
+        match std::fs::rename(tmp, path) {
+            // (5: access denied; 32: in use by another program)
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+            }
+            done => return done,
+        }
+    }
+    std::fs::rename(tmp, path)
 }
 
 /// What a file looks like from outside. Two equal stamps: nobody has touched

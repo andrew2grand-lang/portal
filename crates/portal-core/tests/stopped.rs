@@ -195,6 +195,77 @@ async fn quitting_the_receiver_carries_on_by_itself() {
     finishes_by_itself(&mut mac, &mut pc, &src).await;
 }
 
+/// Everything the core saves takes this long, as while a big file comes in.
+fn busy_drive(c: &mut Config) {
+    c.fault_slow_saves = Some(Duration::from_millis(700));
+}
+
+/// On the drive, of its only transfer: when it last began to run, and since
+/// when it's paused.
+fn saved_run(node: &TestNode) -> (serde_json::Value, serde_json::Value) {
+    let dir = node.dir.path().join("transfers");
+    let file =
+        std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|x| x == "json"));
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(file.unwrap()).unwrap()).unwrap();
+    (saved["began"].clone(), saved["paused_at"].clone())
+}
+
+/// Nothing waits for the drive while it runs, but a quit does: what had
+/// arrived stays arrived, and that it was a quit is known too.
+#[tokio::test]
+async fn quitting_while_the_drive_is_busy_keeps_the_place() {
+    let (mut mac, mut pc) = pair_with(slow, busy_drive).await;
+    let src = start_sending(&mut mac, &mut pc).await;
+    let before = view(&pc.core.snapshot().await.unwrap()).bytes;
+    pc.core.shutdown_for(Stopped::Quit).await;
+    assert!(!saved_run(&pc).1.is_null(), "saved as paused, not as something that broke off");
+    let mut pc = reopen(pc, |_| {}).await;
+    let s = pc.core.snapshot().await.unwrap();
+    assert!(view(&s).bytes >= before, "it knows how far it got: {} of {before}", view(&s).bytes);
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
+}
+
+/// That it runs again after a launch, and from where, is on the drive before
+/// it does anything: what brings Ithmo down in its first moment would
+/// otherwise do so at every launch, unnoticed.
+#[tokio::test]
+async fn a_run_after_a_launch_is_written_down_before_it_begins() {
+    let (mut mac, mut pc) = pair_up().await;
+    let src = start_sending(&mut mac, &mut pc).await;
+    let slow_and_busy = |c: &mut Config| {
+        slow(c);
+        busy_drive(c);
+    };
+    let mut mac = stop(mac, Stopped::Quit, slow_and_busy).await;
+    let mut pc = stop(pc, Stopped::Quit, slow_and_busy).await;
+    assert!(saved_run(&mac).0.is_null() || !saved_run(&mac).1.is_null(), "it's saved as paused");
+    let had = view(&pc.core.snapshot().await.unwrap()).bytes;
+    pc.wait_for("the first new byte", |s| s.transfer().is_some_and(|t| t.bytes > had)).await;
+    for node in [&mac, &pc] {
+        let (began, paused) = saved_run(node);
+        assert!(!began.is_null() && paused.is_null(), "{}: it runs and nothing says so: {began} {paused}", node.name);
+    }
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
+}
+
+#[tokio::test]
+async fn cancelling_right_after_a_drop_on_a_busy_drive_leaves_nothing() {
+    let (mut mac, mut pc) = pair_with(slow_and_gone, |c| {
+        gone(c);
+        busy_drive(c);
+    })
+    .await;
+    start_sending(&mut mac, &mut pc).await;
+    let id = view(&pc.core.snapshot().await.unwrap()).id;
+    mac.core.shutdown().await;
+    pc.wait_for("paused", |s| phase(s) == Some(TransferPhase::Paused)).await;
+    let asked = std::time::Instant::now();
+    pc.core.cancel(id).await;
+    pc.core.snapshot().await.unwrap();
+    assert!(asked.elapsed() < Duration::from_millis(200), "the core stood still for {:?}", asked.elapsed());
+    common::assert_nothing_partial(&pc.received()).await;
+}
+
 #[tokio::test]
 async fn a_crash_of_the_sender_carries_on_too_and_it_knows_how_far_it_got() {
     let (mut mac, mut pc) = pair_that_crashes().await;

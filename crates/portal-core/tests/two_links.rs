@@ -1,0 +1,239 @@
+//! Two or three connections between two computers at once, message by message
+//! (Mission 11 §2.5): the other computer is scripted, so what crosses on the
+//! way crosses every time. `outages.rs` has the same with two real ones.
+
+mod common;
+
+use std::time::Duration;
+
+use common::{TestNode, start_in};
+use portal_core::identity::Identity;
+use portal_core::model::{Incoming, Os, Role};
+use portal_core::net::dial;
+use portal_core::net::link::{self, Inbound, Link, LinkEvent};
+use portal_core::proto::{self, CAN_MOVE, Hello, ItemKind, Msg, Offer, OfferItem, TransferId};
+use portal_core::store::{Store, TrustedPeer};
+use portal_core::tls;
+use tokio::sync::mpsc;
+use tokio::time::sleep;
+
+const fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+/// Long enough for anything said to have been acted on.
+const A_MOMENT: Duration = ms(300);
+/// A connection that spoke within this is alive (`Link::alive_within`, at most).
+const ALIVE: Duration = ms(1700);
+
+/// The scripted computer, and a real one that knows it as its own.
+struct Script {
+    me: Identity,
+    node: TestNode,
+}
+
+struct Conn {
+    link: Link,
+    events: mpsc::Receiver<LinkEvent>,
+    sink: mpsc::Receiver<Inbound>,
+}
+
+impl Script {
+    /// `decides`: the real one has the smaller id, so it's the one that decides.
+    async fn new(decides: bool) -> Script {
+        let dir = tempfile::tempdir().unwrap();
+        let node = Identity::load_or_create(dir.path()).unwrap();
+        let me = loop {
+            let mine = tempfile::tempdir().unwrap();
+            let me = Identity::load_or_create(mine.path()).unwrap();
+            if (node.device_id < me.device_id) == decides {
+                break me;
+            }
+        };
+        let trusted = TrustedPeer {
+            id: me.device_id.clone(),
+            name: "Script".into(),
+            os: Os::Macos,
+            fingerprint: me.fingerprint,
+            addrs: vec![],
+            known: vec![],
+            trusted: true,
+            incoming: Incoming::Always,
+            paired_at: 0,
+            renamed: false,
+            kind: None,
+            disconnected: false,
+            clip_sync: false,
+            clip_sync_at: 0,
+            clip_asked: true,
+            shelf_share: false,
+            shelf_share_at: 0,
+            shelf_answered: false,
+            clip_to: Default::default(),
+            yours: None,
+            folder: None,
+        };
+        Store::open(dir.path()).unwrap().upsert_peer(trusted).unwrap();
+        Script { me, node: start_in("Desk PC", dir, |_| {}).await }
+    }
+
+    async fn connect(&self) -> Conn {
+        let theirs = Identity::load_or_create(self.node.dir.path()).unwrap();
+        let tcp = dial::dial(self.node.addr().parse().unwrap(), None, Duration::from_secs(3)).await.unwrap();
+        let tls = tls::client_config(&self.me, Some(theirs.fingerprint)).unwrap();
+        let tls = link::connect_tls(tcp, tls).await.unwrap();
+        let hello = Hello {
+            proto: proto::PROTOCOL_VERSION,
+            id: self.me.device_id.clone(),
+            name: "Script".into(),
+            os: Os::Macos,
+            role: Role::Both,
+            app: "test".into(),
+            port: 1,
+            can: vec![CAN_MOVE.into()],
+        };
+        let (events_tx, events) = mpsc::channel(64);
+        let link = link::handshake(tls, true, hello, events_tx).await.unwrap();
+        let (sink_tx, sink) = mpsc::channel(64);
+        link.set_sink(Some(sink_tx));
+        let mut conn = Conn { link, events, sink };
+        assert!(conn.hears(|m| matches!(m, Msg::Welcome { paired: true })).await, "taken in");
+        conn
+    }
+
+    /// Open connections, as the real one counts them.
+    async fn open(&self) -> usize {
+        self.node.core.link_stats().await.links.values().sum()
+    }
+}
+
+impl Conn {
+    /// Such a message comes within two seconds.
+    async fn hears(&mut self, what: impl Fn(&Msg) -> bool) -> bool {
+        self.hears_within(ms(2000), what).await
+    }
+
+    async fn hears_within(&mut self, within: Duration, what: impl Fn(&Msg) -> bool) -> bool {
+        tokio::time::timeout(within, async {
+            loop {
+                let msg = tokio::select! {
+                    ev = self.events.recv() => match ev {
+                        Some(LinkEvent::Msg(_, m)) => m,
+                        Some(LinkEvent::Closed(..)) | None => return false,
+                    },
+                    m = self.sink.recv() => match m {
+                        Some(Inbound::Msg(m)) => m,
+                        Some(Inbound::Data(_)) => continue,
+                        None => return false,
+                    },
+                };
+                if what(&msg) {
+                    return true;
+                }
+            }
+        })
+        .await
+        .unwrap_or(false)
+    }
+
+    /// "The connection I use has been quiet here for so long."
+    fn says_quiet(&self, about: &Conn, quiet: Duration) {
+        let (about, ms) = (about.link.info().name, quiet.as_millis() as u64);
+        self.link.try_send(Msg::LinkHeard { about, ms, spare: false });
+    }
+
+    fn is_open(&self) -> bool {
+        !self.link.is_closed()
+    }
+}
+
+fn is_use(m: &Msg) -> bool {
+    matches!(m, Msg::LinkUse { .. })
+}
+
+/// Three connections, and the report about the first one, on the third, comes
+/// when the second has already replaced it. (As it was: taken for a report
+/// about the second, which then closed.)
+#[tokio::test]
+async fn a_word_about_the_old_connection_says_nothing_about_the_new_one() {
+    let s = Script::new(true).await;
+    let old = s.connect().await;
+    let mut second = s.connect().await;
+    second.says_quiet(&old, ms(3000));
+    assert!(second.hears(is_use).await, "it moves over to the second");
+    // Made at the same moment, and said before "it moves over" was heard there
+    let mut third = s.connect().await;
+    third.says_quiet(&old, ms(3000));
+    assert!(!third.hears_within(A_MOMENT, is_use).await, "not to the third");
+    assert!(second.is_open(), "and the second stays open");
+    // Now it has been heard, and this is how the new one does over there
+    third.says_quiet(&second, ms(10));
+    sleep(A_MOMENT).await;
+    assert!(second.is_open() && !third.is_open(), "one stays: the one in use");
+    assert_eq!(s.open().await, 1);
+}
+
+/// What was said on a connection before it closed can still wait to be read.
+/// (As it was: it could be chosen again, and the one that works was closed.)
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_said_on_a_closed_connection_decides_anything() {
+    let s = Script::new(true).await;
+    let old = s.connect().await;
+    let mut second = s.connect().await;
+    s.node.core.fault_busy(ms(400)).await;
+    sleep(ms(100)).await;
+    second.says_quiet(&old, ms(3000));
+    sleep(ms(100)).await;
+    old.says_quiet(&second, ms(3000));
+    assert!(second.hears(is_use).await, "it moves over to the second");
+    sleep(A_MOMENT).await;
+    assert!(second.is_open(), "and stays there");
+    assert_eq!(s.open().await, 1);
+}
+
+/// The one that decides may be choosing just the one that the other side
+/// would close. (As it was: "we talk on the second one" closed the third.)
+#[tokio::test]
+async fn the_side_that_doesnt_decide_closes_nothing_that_works() {
+    let s = Script::new(false).await;
+    let old = s.connect().await;
+    let (second, mut third) = (s.connect().await, s.connect().await);
+    second.link.try_send(Msg::LinkUse { quiet: true });
+    sleep(A_MOMENT).await;
+    assert!(third.is_open(), "the third is still there to be chosen");
+    assert!(old.is_open(), "closing is for the side that decides");
+    // …which has changed its mind: the second went quiet over there
+    third.link.try_send(Msg::LinkUse { quiet: true });
+    second.link.close();
+    old.link.close();
+    sleep(A_MOMENT).await;
+    assert_eq!(s.open().await, 1);
+    assert!(third.hears_within(ALIVE, |m| matches!(m, Msg::Ping)).await || third.is_open(), "the third is in use");
+}
+
+/// The other side asks about a transfer on a connection that isn't in use
+/// here. (As it was: the one in use closed for it, transfer and all.)
+#[tokio::test]
+async fn a_question_on_another_connection_doesnt_close_the_one_in_use() {
+    let s = Script::new(true).await;
+    let mut used = s.connect().await;
+    let tid = TransferId::from_number(0xabc);
+    let len = 4 * 1024 * 1024u64;
+    let item = OfferItem { name: "big.bin".into(), kind: ItemKind::File, bytes: len, files: 1 };
+    let offer = Offer {
+        tid,
+        items: vec![item],
+        total_bytes: len,
+        file_count: 1,
+        dir_count: 0,
+        skipped: vec![],
+        sender_role: Role::Both,
+    };
+    used.link.send(Msg::Offer(offer)).await.unwrap();
+    assert!(used.hears(|m| matches!(m, Msg::Accept { .. })).await, "accepted");
+    let other = s.connect().await;
+    other.link.try_send(Msg::ResumeAsk { tid });
+    sleep(A_MOMENT).await;
+    assert!(used.is_open(), "the one in use stays");
+    assert_eq!(s.open().await, 2);
+}

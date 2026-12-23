@@ -24,6 +24,19 @@ fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+/// What's on the drive, once so many entries are: they're saved beside
+/// everything else, a moment after the window shows them.
+async fn saved(data_dir: &Path, entries: usize) -> History {
+    for _ in 0..200 {
+        let kept = History::open(data_dir);
+        if kept.entries().len() == entries {
+            return kept;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("not saved after 5 s");
+}
+
 async fn deliver(mac: &mut TestNode, pc: &mut TestNode, paths: Vec<PathBuf>) {
     mac.core.send(&pc.id().await, paths).await.unwrap();
     pc.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
@@ -60,7 +73,7 @@ async fn both_sides_keep_an_entry_newest_first_and_send_again_works() {
     assert!(g0.available && g0.reveal.as_deref().is_some_and(|p| p.ends_with("plan.pdf")), "{:?}", g0.reveal);
 
     // Send again: the same items, to the same computer
-    let id = s0.id.clone();
+    let id = s0.id;
     mac.core.dismiss(mac.tid_where("done", |t| t.phase == TransferPhase::Done).await).await;
     pc.core.dismiss(pc.tid_where("done", |t| t.phase == TransferPhase::Done).await).await;
     mac.core.history_send_again(id).await.unwrap();
@@ -81,7 +94,7 @@ async fn moved_or_deleted_items_cannot_be_sent_again() {
     let a = mac.dir.path().join("out/notes.txt");
     write(&a, "notes");
     deliver(&mut mac, &mut pc, vec![a.clone()]).await;
-    let id = mac.wait_for("history", |s| !s.history.is_empty()).await.history[0].id.clone();
+    let id = mac.wait_for("history", |s| !s.history.is_empty()).await.history[0].id;
 
     std::fs::rename(&a, a.with_file_name("moved.txt")).unwrap();
     // Received copies deleted on the other side
@@ -167,7 +180,7 @@ async fn an_entry_knows_where_a_renamed_file_is() {
     deliver(&mut mac, &mut pc, sent.collect()).await;
     pc.wait_for("in History", |s| s.history_count == 1).await;
 
-    let kept = History::open(pc.dir.path());
+    let kept = saved(pc.dir.path(), 1).await;
     let items = &kept.entries()[0].items;
     assert_eq!(items.len(), names.len());
     for i in items {
@@ -193,7 +206,7 @@ async fn items_that_share_a_name_can_be_sent_again() {
     deliver(&mut mac, &mut pc, paths.to_vec()).await;
     let entry = mac.wait_for("in History", |s| s.history_count == 1).await.history[0].clone();
 
-    let kept = History::open(mac.dir.path());
+    let kept = saved(mac.dir.path(), 1).await;
     let from: Vec<PathBuf> = kept.entries()[0].items.iter().map(|i| i.path.clone()).collect();
     assert_eq!(from, paths);
     assert!(entry.can_send_again);

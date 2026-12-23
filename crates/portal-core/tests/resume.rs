@@ -264,10 +264,11 @@ async fn both_restarting_resumes() {
     let mut pc = restart(pc, |_| {}).await;
     let mut mac = restart(mac, |_| {}).await;
     let s = mac.wait_for("paused with its progress", paused).await;
-    // The sender shows what the receiver confirmed (reported every 250 ms,
-    // so at 8 MB/s up to 2 MB behind what had arrived), never bytes merely queued.
+    // The sender shows what the receiver confirmed, never bytes merely queued.
+    // (It reports every 250 ms, so at 8 MB/s it's up to 2 MB behind what had
+    // arrived; and the last report can go with the closing connection.)
     let shown = s.transfer().cloned().unwrap().bytes;
-    assert!(shown >= 4 * MB as u64, "shows what's done so far: {shown}");
+    assert!(shown >= 2 * MB as u64, "shows what's done so far: {shown}");
     both_done(&mut mac, &mut pc).await;
     assert_eq!(std::fs::read(pc.received().join("big.bin")).unwrap(), std::fs::read(&src).unwrap());
 }
