@@ -324,10 +324,8 @@ async fn a_saved_state_from_a_moment_before_a_crash_still_resumes() {
     let TestNode { dir, port, name, .. } = receiver;
     let mut receiver = start_in(&name, dir, |cfg| cfg.port = port).await;
 
+    // It carries on by itself after a crash (Mission 11 §2.7).
     let mut c = connect(&sender, &receiver).await;
-    // A crash asks first (Mission 05 §1.4): Continue, then it resumes.
-    let tid = receiver.tid_where("asks after the crash", |t| t.stopped_here).await;
-    receiver.core.continue_transfer(tid).await;
     let rf = next_msg(&mut c, 10, is_resume_from).await.expect("resume_from");
     let Msg::ResumeFrom { file: f, offset, .. } = rf else { unreachable!() };
     for i in f..3 {

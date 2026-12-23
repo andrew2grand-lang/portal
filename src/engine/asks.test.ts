@@ -1,0 +1,20 @@
+import { describe, expect, it } from 'vitest'
+import { askWords } from './asks'
+
+describe('what a transfer asks', () => {
+  it('names the file that is gone, and says it goes on by itself', () => {
+    expect(askWords({ why: 'gone', name: 'holiday.mov', more: 0 }, 'this Mac')).toEqual({
+      line: '“holiday.mov” isn’t on this Mac any more.',
+      next: 'It carries on by itself when it’s back.',
+      key: 'Send again',
+    })
+    expect(askWords({ why: 'gone', name: 'IMG_1.HEIC', more: 3 }, 'this PC').line).toBe('“IMG_1.HEIC” and 3 more aren’t on this PC any more.')
+  })
+  it('says what Send again does with a file that changed', () => {
+    const a = askWords({ why: 'changed', name: 'plan.key' }, 'this Mac')
+    expect(`${a.line} ${a.next}`).toBe('“plan.key” changed while Ithmo was closed. Send again sends it as it is now.')
+  })
+  it('asks before a third try', () => {
+    expect(askWords({ why: 'twice' }, 'this Mac').key).toBe('Resume')
+  })
+})

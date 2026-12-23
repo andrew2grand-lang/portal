@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { motion, useTransform } from 'motion/react'
 import { ArrowClockwiseIcon, FolderOpenIcon, PauseIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
+import { askWords } from '../../engine/asks'
 import { formatBytes } from '../../engine/format'
 import { useLive, usePeer, usePortal } from '../../engine/context'
 import type { Session } from '../../engine/types'
@@ -38,8 +39,8 @@ function titleOf(x: Session, name: string): string {
     case 'transfer':
       return out ? `Sending to ${name}` : `Receiving from ${name}`
     case 'paused':
-      if (x.stoppedHere) return out ? `Stopped partway: sending to ${name}` : `Stopped partway: receiving from ${name}`
-      if (x.waitingThere) return `Paused: waiting for ${name} to continue`
+      if (x.asks) return out ? `Sending to ${name}: waiting for you` : `Receiving from ${name}: waiting for you`
+      if (x.waitingThere) return `Paused: waiting for ${name}`
       return x.resuming ? `${name} is back, checking` : `Paused: waiting for ${name}`
     case 'done':
       return out ? `Sent to ${name}` : `Received from ${name}`
@@ -86,14 +87,14 @@ function TransferRow({ session: x }: { session: Session }) {
         </Key>
       </>
     )
-  } else if (x.phase === 'paused' && x.stoppedHere) {
+  } else if (x.phase === 'paused' && x.asks) {
     keys = (
       <>
         <Key size="sm" onClick={() => setAsking(true)}>
           Cancel
         </Key>
         <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'continue', id: x.id })}>
-          Resume
+          {askWords(x.asks, world.me.self).key}
         </Key>
       </>
     )

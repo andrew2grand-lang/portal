@@ -71,6 +71,10 @@ enum WriteCmd {
         keep: u64,
         hasher: Box<blake3::Hasher>,
     },
+    /// A partial file that won't be continued: it's gone on the other computer.
+    Drop {
+        path: PathBuf,
+    },
     Data(Vec<u8>),
     Close {
         expect: [u8; 32],
@@ -293,6 +297,12 @@ async fn receive(
         };
         Box::new(s)
     };
+    // It goes on: that it runs again, and from where, is written down before
+    // anything can bring it down (`journal::Began`)
+    if state.began.is_some() {
+        let state = checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles);
+        let _ = wtx.send(WriteCmd::Checkpoint(state)).await;
+    }
 
     loop {
         tokio::select! {
@@ -435,6 +445,12 @@ async fn receive(
                             return fail(&link, protocol("skip out of order"));
                         }
                         next_idx += 1;
+                        // Part of it was here already: gone there meanwhile (Mission 11 §2.7)
+                        if let Some((p, _)) = resumed.take_if(|(p, _)| p.idx == idx) {
+                            progress.set(progress.bytes().saturating_sub(p.written));
+                            namer.forget(&p.local);
+                            let _ = wtx.send(WriteCmd::Drop { path: join(&staging, &p.local) }).await;
+                        }
                         // Counted as moved, so the bar still ends at 100 %.
                         progress.add(size);
                         late.push(crate::proto::SkipNote { path, reason });
@@ -728,6 +744,10 @@ fn writer(
                 file.set_len(keep).map_err(|e| Failure::from_io(&e, "opening a file"))?;
                 file.seek(SeekFrom::Start(keep)).map_err(|e| Failure::from_io(&e, "opening a file"))?;
                 open = Some(OpenFile::new(file, *hasher, path, keep));
+                Ok(None)
+            }
+            WriteCmd::Drop { path } => {
+                let _ = std::fs::remove_file(path);
                 Ok(None)
             }
             WriteCmd::Data(chunk) => {

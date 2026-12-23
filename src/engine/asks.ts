@@ -1,0 +1,33 @@
+/* What a transfer that can't go on by itself asks (Mission 11 §2.7), in words.
+   Everything else goes on by itself, so these are rare: what's left to send is
+   gone, it changed while Ithmo was closed, or Ithmo closed unexpectedly twice
+   in a row at the same place. */
+import { APP_NAME } from '../platform'
+import type { Asks } from './types'
+
+export interface AskWords {
+  /** What happened, in one sentence */
+  line: string
+  /** What happens next (empty: the key says it) */
+  next: string
+  /** The key that answers it, beside Cancel */
+  key: 'Resume' | 'Send again'
+}
+
+/** `self`: "this Mac" or "this PC" */
+export function askWords(asks: Asks, self: string): AskWords {
+  switch (asks.why) {
+    case 'twice':
+      return { line: `${APP_NAME} closed unexpectedly twice at this point, so it waits for you.`, next: '', key: 'Resume' }
+    case 'gone': {
+      const many = asks.more > 0
+      return {
+        line: `“${asks.name}”${many ? ` and ${asks.more} more aren’t` : ' isn’t'} on ${self} any more.`,
+        next: `It carries on by itself when ${many ? 'they’re' : 'it’s'} back.`,
+        key: 'Send again',
+      }
+    }
+    case 'changed':
+      return { line: `“${asks.name}” changed while ${APP_NAME} was closed.`, next: 'Send again sends it as it is now.', key: 'Send again' }
+  }
+}

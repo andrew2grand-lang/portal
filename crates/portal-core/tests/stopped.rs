@@ -1,7 +1,10 @@
-//! Why a transfer stopped decides what happens next (Mission 05 §1.4):
-//! quitting or a crash asks on that computer ("stopped partway: Continue or
-//! Cancel") while the other waits for it; a dropped network and a restart to
-//! update continue by themselves.
+//! Ithmo closing in the middle of a transfer (Mission 11 §2.7, which replaces
+//! Mission 05 §1.4's "stopped partway: Continue or Cancel"): quit, crashed,
+//! "End task" or a restart of the computer, on either side. It goes on by
+//! itself once Ithmo is open again; only a person's pause waits for a person.
+//!
+//! It asks in two cases: what's left to send is gone (or changed), and Ithmo
+//! closed unexpectedly twice in a row at the same place.
 
 mod common;
 
@@ -11,9 +14,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use common::{TestNode, pair, start, start_in};
-use portal_core::events::{Snapshot, TransferPhase, TransferView};
+use portal_core::events::{Asks, Snapshot, TransferPhase, TransferView};
 use portal_core::node::Config;
 use portal_core::transfer::journal::Stopped;
+use portal_core::transfer::shown::Shown;
 
 const MB: usize = 1024 * 1024;
 
@@ -23,6 +27,10 @@ fn phase(s: &Snapshot) -> Option<TransferPhase> {
 
 fn view(s: &Snapshot) -> TransferView {
     s.transfer().cloned().expect("a transfer")
+}
+
+fn asks(s: &Snapshot) -> Option<Asks> {
+    s.transfer().and_then(|t| t.asks.clone())
 }
 
 fn write_file(path: &Path, len: usize, seed: u8) {
@@ -43,27 +51,52 @@ fn slow(c: &mut Config) {
 }
 
 async fn pair_up() -> (TestNode, TestNode) {
-    let mut mac = start("MacBook Pro", slow).await;
-    let mut pc = start("Desk PC", |_| {}).await;
+    pair_with(slow, |_| {}).await
+}
+
+/// A pair where neither says goodbye when it stops, as in a crash.
+async fn pair_that_crashes() -> (TestNode, TestNode) {
+    pair_with(slow_and_gone, gone).await
+}
+
+fn gone(c: &mut Config) {
+    c.fault_no_goodbye = true;
+}
+
+fn slow_and_gone(c: &mut Config) {
+    slow(c);
+    gone(c);
+}
+
+async fn pair_with(on_mac: impl FnOnce(&mut Config), on_pc: impl FnOnce(&mut Config)) -> (TestNode, TestNode) {
+    let mut mac = start("MacBook Pro", on_mac).await;
+    let mut pc = start("Desk PC", on_pc).await;
     pair(&mut mac, &mut pc).await;
     (mac, pc)
+}
+
+/// The Mac sends these to the PC; returns once 6 MB are there.
+async fn start_sending_all(mac: &mut TestNode, pc: &mut TestNode, files: Vec<PathBuf>) {
+    mac.core.send(&pc.id().await, files).await.unwrap();
+    pc.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
+    pc.accept(false).await;
+    arrived(pc, 6).await;
 }
 
 /// The Mac sends 24 MB to the PC; returns once 6 MB are there.
 async fn start_sending(mac: &mut TestNode, pc: &mut TestNode) -> PathBuf {
     let src = mac.dir.path().join("out/big10g.bin");
     write_file(&src, 24 * MB, 7);
-    mac.core.send(&pc.id().await, vec![src.clone()]).await.unwrap();
-    pc.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
-    pc.accept(false).await;
-    pc.wait_for("bytes moving", |s| s.transfer().is_some_and(|t| t.bytes >= 6 * MB as u64)).await;
+    start_sending_all(mac, pc, vec![src.clone()]).await;
     src
 }
 
-async fn stop(node: TestNode, why: Stopped, tweak: impl FnOnce(&mut Config)) -> TestNode {
-    let (name, port) = (node.name.clone(), node.port);
-    node.core.shutdown_for(why).await;
-    let TestNode { dir, .. } = node;
+async fn arrived(pc: &mut TestNode, mb: usize) {
+    pc.wait_for("bytes moving", |s| s.transfer().is_some_and(|t| t.bytes >= (mb * MB) as u64)).await;
+}
+
+async fn reopen(node: TestNode, tweak: impl FnOnce(&mut Config)) -> TestNode {
+    let TestNode { dir, name, port, .. } = node;
     start_in(&name, dir, |c| {
         c.port = port;
         tweak(c);
@@ -71,24 +104,31 @@ async fn stop(node: TestNode, why: Stopped, tweak: impl FnOnce(&mut Config)) -> 
     .await
 }
 
-/// A crash: the saved state stays as it was mid-run (no clean stop).
+async fn stop(node: TestNode, why: Stopped, tweak: impl FnOnce(&mut Config)) -> TestNode {
+    node.core.shutdown_for(why).await;
+    reopen(node, tweak).await
+}
+
+/// A crash: what's saved stays as it was mid-run, and it says no goodbye.
 async fn crash(node: TestNode, tweak: impl FnOnce(&mut Config)) -> TestNode {
+    let node = crashed(node).await;
+    reopen(node, tweak).await
+}
+
+/// The first half of it: Ithmo isn't open.
+async fn crashed(node: TestNode) -> TestNode {
     let dir = node.dir.path().join("transfers");
-    let path = std::fs::read_dir(&dir)
+    let saved: Vec<(PathBuf, Vec<u8>)> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .find(|p| p.extension().is_some_and(|x| x == "json"))
-        .expect("saved state");
-    let running = std::fs::read(&path).unwrap();
-    let (name, port) = (node.name.clone(), node.port);
+        .map(|p| (p.clone(), std::fs::read(p).unwrap()))
+        .collect();
+    assert!(!saved.is_empty(), "a saved state");
     node.core.shutdown().await;
-    std::fs::write(&path, running).unwrap();
-    let TestNode { dir, .. } = node;
-    start_in(&name, dir, |c| {
-        c.port = port;
-        tweak(c);
-    })
-    .await
+    for (path, bytes) in saved {
+        std::fs::write(path, bytes).unwrap();
+    }
+    node
 }
 
 async fn both_done(a: &mut TestNode, b: &mut TestNode) {
@@ -100,81 +140,215 @@ async fn both_done(a: &mut TestNode, b: &mut TestNode) {
     assert_eq!(phase(&sb), Some(TransferPhase::Done), "{:?}", view(&sb).failure);
 }
 
-/// The asking side and the waiting side, and nothing moving for 3 s.
-async fn asks_and_waits(asking: &mut TestNode, waiting: &mut TestNode) {
-    let a = asking.wait_for("asks", |s| s.transfer().is_some_and(|t| t.stopped_here)).await;
-    assert_eq!(phase(&a), Some(TransferPhase::Paused));
-    let w =
-        waiting.wait_for("waits for the other to continue", |s| s.transfer().is_some_and(|t| t.waiting_there)).await;
-    assert_eq!(phase(&w), Some(TransferPhase::Paused));
+/// Both finish without anybody pressing anything, nothing is asked meanwhile,
+/// what was there isn't sent again, and the file is right.
+async fn finishes_by_itself(mac: &mut TestNode, pc: &mut TestNode, src: &Path) {
+    let quiet = std::cell::Cell::new(true);
+    let finished = |s: &Snapshot| {
+        quiet.set(quiet.get() && asks(s).is_none());
+        matches!(phase(s), Some(TransferPhase::Done | TransferPhase::Failed))
+    };
+    let got = pc.wait_for_within(Duration::from_secs(25), "done", finished).await;
+    assert_eq!(phase(&got), Some(TransferPhase::Done), "{:?}", view(&got).failure);
+    let sent = mac.wait_for_within(Duration::from_secs(10), "sent", finished).await;
+    assert_eq!(phase(&sent), Some(TransferPhase::Done), "{:?}", view(&sent).failure);
+    assert!(quiet.get(), "nobody was asked anything");
+    let kept = view(&sent).result.expect("a result").kept_bytes;
+    assert!(kept >= 5 * MB as u64, "what was there stayed: only {kept} bytes did");
+    let name = src.file_name().unwrap();
+    assert!(std::fs::read(pc.received().join(name)).unwrap() == std::fs::read(src).unwrap(), "the file isn't right");
+}
+
+/// Nothing moves for 3 s: it waits for the person at `asking`, and the other
+/// computer says that it waits for that one.
+async fn asks_and_waits(asking: &mut TestNode, waiting: &mut TestNode, why: &Asks) {
+    let a = asking.wait_for("asks", |s| asks(s).is_some()).await;
+    assert_eq!(asks(&a).as_ref(), Some(why));
+    assert_eq!(view(&a).shown, Some(Shown::Asks));
+    let w = waiting.wait_for("waits for that computer", |s| view(s).shown == Some(Shown::Waiting)).await;
     let before = view(&w).bytes;
     tokio::time::sleep(Duration::from_secs(3)).await;
     let w = waiting.core.snapshot().await.unwrap();
-    assert_eq!(phase(&w), Some(TransferPhase::Paused), "nothing continues by itself");
-    assert_eq!(view(&w).bytes, before);
-    let a = asking.core.snapshot().await.unwrap();
-    assert!(view(&a).stopped_here && view(&a).percent_known, "the asking side knows how far it got");
+    assert_eq!(view(&w).bytes, before, "nothing goes on by itself");
+    assert_eq!(asks(&asking.core.snapshot().await.unwrap()).as_ref(), Some(why));
 }
 
 #[tokio::test]
-async fn quitting_the_sender_asks_there_and_the_receiver_waits() {
+async fn quitting_the_sender_carries_on_by_itself() {
     let (mut mac, mut pc) = pair_up().await;
     let src = start_sending(&mut mac, &mut pc).await;
-    let mut mac = stop(mac, Stopped::Quit, slow).await;
-    asks_and_waits(&mut mac, &mut pc).await;
-    let tid = mac.tid_where("held", |t| t.stopped_here).await;
-    mac.core.continue_transfer(tid).await;
-    both_done(&mut mac, &mut pc).await;
-    assert_eq!(std::fs::read(pc.received().join("big10g.bin")).unwrap(), std::fs::read(&src).unwrap());
+    let s = mac.wait_for("5 MB confirmed", |s| view(s).bytes >= 5 * MB as u64).await;
+    let before = view(&s).bytes;
+    mac.core.shutdown_for(Stopped::Quit).await;
+    pc.wait_for("knows Ithmo was closed there", |s| view(s).shown == Some(Shown::Asleep)).await;
+    let mut mac = reopen(mac, slow).await;
+    let s = mac.core.snapshot().await.unwrap();
+    assert!(view(&s).bytes >= before, "it knows how far it got: {} of {before}", view(&s).bytes);
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
 }
 
 #[tokio::test]
-async fn quitting_the_receiver_asks_there_and_the_sender_waits() {
+async fn quitting_the_receiver_carries_on_by_itself() {
     let (mut mac, mut pc) = pair_up().await;
     let src = start_sending(&mut mac, &mut pc).await;
     let mut pc = stop(pc, Stopped::Quit, |_| {}).await;
-    asks_and_waits(&mut pc, &mut mac).await;
-    let tid = pc.tid_where("held", |t| t.stopped_here).await;
-    pc.core.continue_transfer(tid).await;
-    both_done(&mut mac, &mut pc).await;
-    assert_eq!(std::fs::read(pc.received().join("big10g.bin")).unwrap(), std::fs::read(&src).unwrap());
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
 }
 
 #[tokio::test]
-async fn a_crash_asks_too() {
-    let (mut mac, mut pc) = pair_up().await;
-    start_sending(&mut mac, &mut pc).await;
+async fn a_crash_of_the_sender_carries_on_too_and_it_knows_how_far_it_got() {
+    let (mut mac, mut pc) = pair_that_crashes().await;
+    let src = start_sending(&mut mac, &mut pc).await;
+    // (its place is noted every two seconds)
+    arrived(&mut pc, 18).await;
+    pc.core.shutdown().await;
     let mut mac = crash(mac, slow).await;
-    asks_and_waits(&mut mac, &mut pc).await;
-    let (mut pc, mut mac) = (pc, mac);
-    let tid = mac.tid_where("held", |t| t.stopped_here).await;
-    mac.core.continue_transfer(tid).await;
-    both_done(&mut mac, &mut pc).await;
+    // The other computer isn't even there yet
+    let s = mac.core.snapshot().await.unwrap();
+    let (bytes, known) = (view(&s).bytes, view(&s).percent_known);
+    assert!(bytes >= 2 * MB as u64 && known, "it knows how far it got: {bytes}");
+    assert_eq!(view(&s).shown, Some(Shown::Reconnecting), "from the first moment");
+    let mut pc = reopen(pc, |_| {}).await;
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
 }
 
 #[tokio::test]
-async fn a_crashed_receiver_asks_too() {
-    let (mut mac, mut pc) = pair_up().await;
-    start_sending(&mut mac, &mut pc).await;
+async fn a_crash_of_the_receiver_carries_on_too() {
+    let (mut mac, mut pc) = pair_that_crashes().await;
+    let src = start_sending(&mut mac, &mut pc).await;
+    arrived(&mut pc, 16).await; // (its place is saved every second)
     let mut pc = crash(pc, |_| {}).await;
-    asks_and_waits(&mut pc, &mut mac).await;
-    let tid = pc.tid_where("held", |t| t.stopped_here).await;
-    pc.core.continue_transfer(tid).await;
-    both_done(&mut mac, &mut pc).await;
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
 }
 
 #[tokio::test]
-async fn restarting_to_update_continues_by_itself() {
+async fn both_closed_as_in_a_power_cut() {
+    let (mut mac, mut pc) = pair_that_crashes().await;
+    let src = start_sending(&mut mac, &mut pc).await;
+    arrived(&mut pc, 16).await;
+    let (mac, pc) = (crashed(mac).await, crashed(pc).await);
+    let mut pc = reopen(pc, |_| {}).await;
+    let mut mac = reopen(mac, slow).await;
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
+}
+
+#[tokio::test]
+async fn restarting_to_update_carries_on_by_itself() {
     let (mut mac, mut pc) = pair_up().await;
     let src = start_sending(&mut mac, &mut pc).await;
     let mut mac = stop(mac, Stopped::Update, slow).await;
     let mut pc = stop(pc, Stopped::Update, |_| {}).await;
-    both_done(&mut mac, &mut pc).await;
-    assert_eq!(std::fs::read(pc.received().join("big10g.bin")).unwrap(), std::fs::read(&src).unwrap());
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
 }
 
 #[tokio::test]
-async fn a_network_drop_continues_by_itself() {
+async fn the_sender_closed_unexpectedly_twice_at_the_same_place_asks_before_a_third_try() {
+    let (mut mac, mut pc) = pair_that_crashes().await;
+    let src = start_sending(&mut mac, &mut pc).await;
+    // (all of it is less than what counts as the same place)
+    let mut mac = crash(mac, slow_and_gone).await;
+    arrived(&mut pc, 10).await;
+    mac = crash(mac, slow_and_gone).await;
+    asks_and_waits(&mut mac, &mut pc, &Asks::Twice).await;
+    // It stays that way through a quit
+    mac = stop(mac, Stopped::Quit, slow_and_gone).await;
+    asks_and_waits(&mut mac, &mut pc, &Asks::Twice).await;
+    let tid = mac.tid_where("asks", |t| t.asks.is_some()).await;
+    mac.core.continue_transfer(tid).await.unwrap();
+    // The person's Resume counts as a new start: the next crash is the first
+    arrived(&mut pc, 14).await;
+    mac = crash(mac, slow_and_gone).await;
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
+}
+
+#[tokio::test]
+async fn the_receiver_closed_unexpectedly_twice_at_the_same_place_asks_before_a_third_try() {
+    let (mut mac, mut pc) = pair_that_crashes().await;
+    let src = start_sending(&mut mac, &mut pc).await;
+    let mut pc = crash(pc, gone).await;
+    arrived(&mut pc, 10).await;
+    pc = crash(pc, gone).await;
+    asks_and_waits(&mut pc, &mut mac, &Asks::Twice).await;
+    let tid = pc.tid_where("asks", |t| t.asks.is_some()).await;
+    pc.core.continue_transfer(tid).await.unwrap();
+    arrived(&mut pc, 14).await;
+    pc = crash(pc, gone).await;
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
+}
+
+#[tokio::test]
+async fn a_clean_stop_in_between_is_no_second_crash() {
+    let (mut mac, mut pc) = pair_that_crashes().await;
+    let src = start_sending(&mut mac, &mut pc).await;
+    let mut mac = crash(mac, slow_and_gone).await;
+    arrived(&mut pc, 10).await;
+    mac = stop(mac, Stopped::Quit, slow_and_gone).await;
+    arrived(&mut pc, 14).await;
+    mac = crash(mac, slow_and_gone).await;
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
+}
+
+#[tokio::test]
+async fn a_source_that_is_gone_asks_by_name_and_goes_on_by_itself_once_its_back() {
+    let (mut mac, mut pc) = pair_up().await;
+    let src = start_sending(&mut mac, &mut pc).await;
+    let away = src.with_extension("elsewhere");
+    mac.core.shutdown().await;
+    std::fs::rename(&src, &away).unwrap();
+    let mut mac = reopen(mac, slow).await;
+    let gone = Asks::Gone { name: "big10g.bin".into(), more: 0 };
+    asks_and_waits(&mut mac, &mut pc, &gone).await;
+    // "Send again" while it still isn't there: it says so, and nothing is lost
+    let tid = mac.tid_where("asks", |t| t.asks.is_some()).await;
+    let said = mac.core.continue_transfer(tid).await.unwrap_err();
+    assert!(said.contains("big10g.bin"), "{said}");
+    asks_and_waits(&mut mac, &mut pc, &gone).await;
+    // The drive is plugged in again, say
+    std::fs::rename(&away, &src).unwrap();
+    let finished = |s: &Snapshot| phase(s) == Some(TransferPhase::Done);
+    pc.wait_for_within(Duration::from_secs(25), "done", finished).await;
+    assert!(std::fs::read(pc.received().join("big10g.bin")).unwrap() == std::fs::read(&src).unwrap());
+}
+
+#[tokio::test]
+async fn a_source_that_changed_asks_by_name_and_send_again_sends_it_as_it_is_now() {
+    let (mut mac, mut pc) = pair_up().await;
+    let src = start_sending(&mut mac, &mut pc).await;
+    mac.core.shutdown().await;
+    write_file(&src, 20 * MB, 99);
+    let mut mac = reopen(mac, slow).await;
+    asks_and_waits(&mut mac, &mut pc, &Asks::Changed { name: "big10g.bin".into() }).await;
+    let tid = mac.tid_where("asks", |t| t.asks.is_some()).await;
+    mac.core.continue_transfer(tid).await.unwrap();
+    both_done(&mut mac, &mut pc).await;
+    assert!(std::fs::read(pc.received().join("big10g.bin")).unwrap() == std::fs::read(&src).unwrap());
+}
+
+#[tokio::test]
+async fn one_of_several_that_is_gone_is_left_out_by_name_and_the_rest_goes_on() {
+    let (mut mac, mut pc) = pair_up().await;
+    let out = mac.dir.path().join("out");
+    let files: Vec<PathBuf> = ["one.bin", "two.bin", "three.bin"].iter().map(|n| out.join(n)).collect();
+    for (i, f) in files.iter().enumerate() {
+        write_file(f, 12 * MB, i as u8 + 1);
+    }
+    start_sending_all(&mut mac, &mut pc, files.clone()).await;
+    mac.core.shutdown().await;
+    std::fs::rename(&files[0], out.join("elsewhere")).unwrap(); // the one it was in the middle of
+    let mut mac = reopen(mac, slow).await;
+    both_done(&mut mac, &mut pc).await;
+    let sent = view(&mac.core.snapshot().await.unwrap()).result.unwrap();
+    assert_eq!(sent.skipped, 1);
+    assert_eq!(sent.skipped_items[0].path, "one.bin");
+    assert!(!pc.received().join("one.bin").exists(), "no half a file");
+    for (n, f) in [("two.bin", &files[1]), ("three.bin", &files[2])] {
+        assert!(std::fs::read(pc.received().join(n)).unwrap() == std::fs::read(f).unwrap(), "{n}");
+    }
+    common::assert_tidied_up(&pc.received()).await;
+}
+
+#[tokio::test]
+async fn a_network_drop_never_asks() {
     let mut mac = start("MacBook Pro", |c| {
         slow(c);
         c.fault_cut_at = Some(8 * MB as u64);
@@ -182,40 +356,106 @@ async fn a_network_drop_continues_by_itself() {
     .await;
     let mut pc = start("Desk PC", |_| {}).await;
     pair(&mut mac, &mut pc).await;
-    start_sending(&mut mac, &mut pc).await;
-    let seen_held = std::cell::Cell::new(false);
-    let finished = |s: &Snapshot| {
-        seen_held.set(seen_held.get() || s.transfer().is_some_and(|t| t.stopped_here || t.waiting_there));
-        matches!(phase(s), Some(TransferPhase::Done | TransferPhase::Failed))
-    };
-    let got = pc.wait_for_within(Duration::from_secs(60), "done", finished).await;
-    assert_eq!(phase(&got), Some(TransferPhase::Done));
-    assert!(!seen_held.get(), "a drop never asks");
+    let src = start_sending(&mut mac, &mut pc).await;
+    finishes_by_itself(&mut mac, &mut pc, &src).await;
     assert!(pc.core.link_stats().await.outages.values().sum::<u64>() > 0, "it did drop");
 }
 
+/// Cancel where it asks, and where it waits: nothing is left on either.
 #[tokio::test]
-async fn cancel_on_the_asking_side_cleans_up_both() {
-    let (mut mac, mut pc) = pair_up().await;
-    start_sending(&mut mac, &mut pc).await;
-    let mut pc = stop(pc, Stopped::Quit, |_| {}).await;
-    asks_and_waits(&mut pc, &mut mac).await;
-    pc.cancel().await;
-    let ended = |s: &Snapshot| matches!(phase(s), Some(TransferPhase::Cancelled | TransferPhase::Failed));
-    mac.wait_for("the sender hears", ended).await;
-    pc.wait_for("ended here", ended).await;
-    common::assert_nothing_partial(&pc.received()).await;
+async fn cancel_while_it_asks_cleans_up_both() {
+    for on_the_asking_side in [true, false] {
+        let (mut mac, mut pc) = pair_up().await;
+        let src = start_sending(&mut mac, &mut pc).await;
+        mac.core.shutdown().await;
+        std::fs::remove_file(&src).unwrap();
+        let mut mac = reopen(mac, slow).await;
+        asks_and_waits(&mut mac, &mut pc, &Asks::Gone { name: "big10g.bin".into(), more: 0 }).await;
+        if on_the_asking_side {
+            mac.cancel().await
+        } else {
+            pc.cancel().await
+        };
+        let ended = |s: &Snapshot| matches!(phase(s), Some(TransferPhase::Cancelled | TransferPhase::Failed));
+        mac.wait_for("ended on the sender", ended).await;
+        pc.wait_for("ended on the receiver", ended).await;
+        common::assert_nothing_partial(&pc.received()).await;
+        assert!(asks(&mac.core.snapshot().await.unwrap()).is_none());
+    }
 }
 
+/// Files nobody has said yes to yet are offered again once Ithmo is open. The
+/// other side may have said yes meanwhile, or says it then; it's one question.
 #[tokio::test]
-async fn cancel_on_the_waiting_side_cleans_up_both() {
+async fn an_offer_nobody_has_answered_is_made_again() {
+    for while_closed in [true, false] {
+        let (mac, mut pc) = pair_up().await;
+        let src = mac.dir.path().join("out/hello.bin");
+        write_file(&src, 3 * MB, 5);
+        mac.core.send(&pc.id().await, vec![src.clone()]).await.unwrap();
+        pc.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
+        let asked = view(&pc.core.snapshot().await.unwrap()).id;
+        mac.core.shutdown_for(Stopped::Quit).await;
+        pc.wait_for("closed there", |s| s.peers.iter().all(|p| !p.online)).await;
+        if while_closed {
+            pc.accept(false).await;
+            pc.wait_for("waits for it", |s| view(s).shown == Some(Shown::Asleep)).await;
+        }
+        let mut mac = reopen(mac, slow).await;
+        if !while_closed {
+            pc.wait_for("back", |s| s.peers.iter().any(|p| p.online)).await;
+            tokio::time::sleep(Duration::from_secs(4)).await; // (withdrawn ones are gone by then)
+            let s = pc.core.snapshot().await.unwrap();
+            assert_eq!((phase(&s), view(&s).id), (Some(TransferPhase::Offered), asked), "the same question");
+            pc.accept(false).await;
+        }
+        both_done(&mut mac, &mut pc).await;
+        assert!(std::fs::read(pc.received().join("hello.bin")).unwrap() == std::fs::read(&src).unwrap());
+        assert_eq!(mac.core.snapshot().await.unwrap().transfers.len(), 1, "once");
+        common::assert_tidied_up(&pc.received()).await;
+    }
+}
+
+/// An offer whose files are gone when it's answered doesn't end as "Done"
+/// with nothing in it: it asks, by name, like one that was under way.
+#[tokio::test]
+async fn an_offer_whose_file_is_gone_by_the_time_its_accepted_asks() {
     let (mut mac, mut pc) = pair_up().await;
-    start_sending(&mut mac, &mut pc).await;
-    let mut mac = stop(mac, Stopped::Quit, slow).await;
-    asks_and_waits(&mut mac, &mut pc).await;
-    pc.cancel().await;
-    let ended = |s: &Snapshot| matches!(phase(s), Some(TransferPhase::Cancelled | TransferPhase::Failed));
-    mac.wait_for("the asking side hears", ended).await;
-    pc.wait_for("ended here", ended).await;
-    common::assert_nothing_partial(&pc.received()).await;
+    let src = mac.dir.path().join("out/hello.bin");
+    write_file(&src, 3 * MB, 5);
+    mac.core.send(&pc.id().await, vec![src.clone()]).await.unwrap();
+    pc.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
+    let away = src.with_extension("elsewhere");
+    std::fs::rename(&src, &away).unwrap();
+    pc.accept(false).await;
+    asks_and_waits(&mut mac, &mut pc, &Asks::Gone { name: "hello.bin".into(), more: 0 }).await;
+    std::fs::rename(&away, &src).unwrap();
+    both_done(&mut mac, &mut pc).await;
+    assert!(std::fs::read(pc.received().join("hello.bin")).unwrap() == std::fs::read(&src).unwrap());
+}
+
+/// Nothing stays open with a computer that isn't paired any more, on either
+/// side: not a question, not an offer.
+#[tokio::test]
+async fn removing_a_computer_ends_what_was_offered() {
+    for by_the_sender in [true, false] {
+        let (mut mac, mut pc) = pair_up().await;
+        let src = mac.dir.path().join("out/hello.bin");
+        write_file(&src, 3 * MB, 5);
+        let (mac_id, pc_id) = (mac.id().await, pc.id().await);
+        mac.core.send(&pc_id, vec![src]).await.unwrap();
+        pc.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
+        if by_the_sender {
+            mac.core.remove_peer(&pc_id).await
+        } else {
+            pc.core.remove_peer(&mac_id).await
+        };
+        let over =
+            |s: &Snapshot| phase(s).is_none_or(|p| !matches!(p, TransferPhase::Offered | TransferPhase::Preparing));
+        mac.wait_for("no offer", over).await;
+        pc.wait_for("no question", over).await;
+        let saved = std::fs::read_dir(mac.dir.path().join("transfers")).unwrap().count();
+        let mac = stop(mac, Stopped::Quit, slow).await;
+        assert!(phase(&mac.core.snapshot().await.unwrap()).is_none(), "{saved} saved");
+    }
 }

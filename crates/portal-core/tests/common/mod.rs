@@ -74,12 +74,14 @@ impl TestNode {
         what: &str,
         pred: impl Fn(&Snapshot) -> bool,
     ) -> Snapshot {
-        tokio::time::timeout(deadline, async {
+        let mut last = None;
+        let met = tokio::time::timeout(deadline, async {
             loop {
                 let current = self.core.snapshot().await.expect("core running");
                 if pred(&current) {
                     return current;
                 }
+                last = Some(current);
                 match tokio::time::timeout(Duration::from_millis(100), self.events.recv()).await {
                     Ok(None) => panic!("core stopped while waiting for {what}"),
                     Ok(Some(Event::Log(l))) => self.seen.push(l),
@@ -87,8 +89,17 @@ impl TestNode {
                 }
             }
         })
-        .await
-        .unwrap_or_else(|_| panic!("{}: timed out waiting for {what}", self.name))
+        .await;
+        met.unwrap_or_else(|_| {
+            let shown: Vec<String> = last.iter().flat_map(|s| &s.transfers).map(at_a_glance).collect();
+            let logs = self.drain_logs();
+            let tail = &logs[logs.len().saturating_sub(30)..];
+            panic!(
+                "{}: timed out waiting for {what}; it shows {shown:?}; its last lines:\n{}",
+                self.name,
+                tail.join("\n")
+            )
+        })
     }
 
     /// Like `drain_logs`, also returning the other events `keep` picks.
@@ -121,6 +132,11 @@ impl TestNode {
         }
         out
     }
+}
+
+fn at_a_glance(t: &TransferView) -> String {
+    let (dir, of) = (format!("{:?}", t.direction), t.total_bytes);
+    format!("{dir} {:?} {:?} {:?} {} of {of} {:?}", t.phase, t.shown, t.asks, t.bytes, t.failure)
 }
 
 /// "tag text (detail)", as the technical log writes it
@@ -291,4 +307,18 @@ pub async fn assert_nothing_partial(receive: &Path) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("partial files left behind: {:?} / {:?}", names_in(receive), names_in(&staging));
+}
+
+/// The same after a transfer that finished: what arrived is there, and
+/// nothing of it is left in the staging folder.
+#[allow(dead_code)]
+pub async fn assert_tidied_up(receive: &Path) {
+    let staging = receive.join(".ithmo-incoming");
+    for _ in 0..50 {
+        if names_in(&staging).is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("left behind: {:?}", names_in(&staging));
 }

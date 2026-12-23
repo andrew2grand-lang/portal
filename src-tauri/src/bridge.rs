@@ -330,11 +330,11 @@ pub async fn portal_cancel(bridge: State<'_, Bridge>, transfer_id: String) -> Re
     Ok(())
 }
 
-/// Continue pressed on a transfer that stopped partway when the app quit.
+/// Resume, or Send again, pressed on a transfer that asks (Mission 11 §2.7).
+/// An error is for the person: what's gone still is.
 #[tauri::command]
 pub async fn portal_continue(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
-    bridge.core.continue_transfer(transfer_id_of(&transfer_id)?).await;
-    Ok(())
+    bridge.core.continue_transfer(transfer_id_of(&transfer_id)?).await
 }
 
 /// Pause pressed on a transfer, on either side (Mission 07 §4.4.1).
@@ -750,13 +750,6 @@ pub async fn portal_dismiss_clip_notice(bridge: State<'_, Bridge>) -> Result<(),
 #[tauri::command]
 pub async fn portal_unqueue_next(bridge: State<'_, Bridge>, id: u64) -> Result<(), String> {
     bridge.core.unqueue_next(id).await;
-    Ok(())
-}
-
-/// Continue on what waited for a device through a quit.
-#[tauri::command]
-pub async fn portal_continue_next(bridge: State<'_, Bridge>, peer: String) -> Result<(), String> {
-    bridge.core.continue_next(&device_id(&peer)?).await;
     Ok(())
 }
 

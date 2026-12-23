@@ -37,9 +37,11 @@ export const scenarioList = [
   /** The connection dropped mid-transfer: both sides wait (Mission 03) */
   'paused-out',
   'paused-in',
-  /** The app was quit partway (Mission 05 §1.4): asks here, waits there */
-  'stopped-out',
-  'stopped-in',
+  /** It can't go on by itself (Mission 11 §2.7): asks here, waits there */
+  'asks-gone',
+  'asks-changed',
+  'asks-twice',
+  'asks-twice-in',
   'waiting-there',
   /** Pause pressed (Mission 07 §4.4.1): here, and on the other computer */
   'paused-here',

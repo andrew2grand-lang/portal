@@ -381,9 +381,11 @@ const CASES = [
     await p.waitForTimeout(500)
     await pick(p, 'Clear Shelf…')
   }],
-  // Mission 05 §1.4, §1.5, §1.8
-  ['stopped-out', 'stopped-out'],
-  ['stopped-in', 'stopped-in'],
+  // Mission 11 §2.7
+  ['asks-gone', 'asks-gone'],
+  ['asks-changed', 'asks-changed'],
+  ['asks-twice', 'asks-twice'],
+  ['asks-twice-in', 'asks-twice-in'],
   ['waiting-there', 'waiting-there'],
   ['next', 'next'],
   ['nearby-three', 'nearby&devices=3'],

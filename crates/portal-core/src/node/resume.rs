@@ -8,17 +8,24 @@
 //! survive restarts (every one is loaded from the journal at start) and
 //! expire after `Config::resume_for`. With one device, paused transfers
 //! continue one after another (one transfer at a time per device).
+//!
+//! It goes on by itself whatever stopped it: a drop, a quit, a crash, a
+//! restart of the computer (Mission 11 §2.7). Only a pause that a person
+//! pressed waits for a person, and what it can't decide itself, it asks
+//! ([`Asks`]): what's left to send is gone, or changed while Ithmo was closed;
+//! Ithmo closed unexpectedly twice in a row at the same place. Meanwhile the
+//! other side hears `hold`, and shows that it waits for this computer.
 
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::xfer::{Transfer, describe, find, find_mut, size};
 use super::{Internal, Node};
 use crate::consts::{APP_NAME, INCOMING_DIR};
-use crate::events::{Direction, PausedBy, Tone, TransferPhase};
+use crate::events::{Asks, Direction, PausedBy, Tone, TransferPhase};
 use crate::model::DeviceId;
-use crate::net::link::Link;
+use crate::net::link::{Link, LinkId};
 use crate::proto::{CancelReason, Msg, TransferId};
-use crate::transfer::journal::{Ending, OutState, Saved, Stopped, now_secs};
+use crate::transfer::journal::{Began, Ending, OutState, Saved, Stopped, now_secs};
 use crate::transfer::plan::Planned;
 use crate::transfer::recv::Carried;
 use crate::transfer::send::Start;
@@ -26,6 +33,18 @@ use crate::transfer::{Failure, recv, send};
 
 /// A question about a paused transfer with no answer is asked again after this long.
 const ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
+/// How far a send got is noted this often, for after a crash.
+const NOTE_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Why the source of a send is looked at (off the node's task: it may be on
+/// a drive that takes its time).
+pub(super) enum Look {
+    /// The receiver has said how far it got: go on from there, on this link.
+    GoOn { link: LinkId, start: Start, have: u64 },
+    /// It was gone. Is it back? (`pressed`: a person pressed Send again, and
+    /// `heard` is told.)
+    Back { pressed: bool, heard: Option<oneshot::Sender<Result<(), String>>> },
+}
 
 /// What the receiver found when it checked its partial data.
 pub(super) struct Restored {
@@ -41,7 +60,12 @@ impl Node {
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         // Running again: the checkpoints it saves aren't paused, and know the
         // presses made since the last run began.
+        let bytes = from.state.bytes();
         let state = &mut from.state;
+        // (a new one is saved as running already: `accept_offer`)
+        let new = state.paused_at.is_none() && state.stopped.is_none() && state.began.is_none();
+        state.began = (!new).then_some(Began { bytes, after_crash: t.crashed });
+        t.began = state.began;
         (state.paused_at, state.stopped) = (None, None);
         (state.pause_rev, state.pauses) = (t.manual_rev, Some(t.pauses()));
         let (sink_tx, sink_rx) = mpsc::channel(64);
@@ -80,7 +104,10 @@ impl Node {
         let stall = self.cfg.stall;
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         let Some(planned) = t.planned.clone() else { return };
-        self.journal.set_running(t.tid);
+        let began = Began { bytes, after_crash: t.crashed };
+        t.began = Some(began);
+        t.noted = None;
+        self.journal.set_running(t.tid, t.began);
         let (sink_tx, sink_rx) = mpsc::channel(64);
         link.set_sink(Some(sink_tx));
         let (cancel_tx, cancel_rx) = watch::channel(false);
@@ -111,28 +138,6 @@ impl Node {
             t.link_kind = Some(kind);
         }
         self.dirty = true;
-    }
-
-    /// The sender's saved state, written when the receiver accepts.
-    pub(super) fn save_out(&self, t: &Transfer, planned: &Planned) {
-        let state = OutState {
-            tid: t.tid,
-            peer: t.peer.clone(),
-            peer_name: t.peer_name.clone(),
-            paths: t.paths.clone(),
-            offer: planned.offer.clone(),
-            dirs: planned.dirs.clone(),
-            files: planned.files.clone(),
-            skipped: planned.skipped.clone(),
-            bytes: 0,
-            paused_at: None,
-            stopped: None,
-            pause_rev: t.manual_rev,
-            pauses: Some(t.pauses()),
-        };
-        if let Err(e) = self.journal.save(&Saved::Out(state)) {
-            self.say("pause", super::xfer::SAVE_FAILED, Some(e.to_string()), Some(Tone::Warn));
-        }
     }
 
     // ---- pausing -------------------------------------------------------------
@@ -182,9 +187,9 @@ impl Node {
         let pending = find_mut(&mut self.transfers, tid).and_then(|t| t.pending.take());
         if let Some((link_id, start, have)) = pending
             && dir == Direction::Out
-            && let Some(link) = self.links.get(&link_id).cloned().filter(|l| !l.is_closed())
+            && self.links.get(&link_id).is_some_and(|l| !l.is_closed())
         {
-            self.continue_sending(tid, &link, start, have);
+            self.look_at_source(tid, Look::GoOn { link: link_id, start, have });
         } else if self.link_for(&peer).is_some() {
             self.peer_back(&peer);
         }
@@ -207,7 +212,7 @@ impl Node {
         let Some(t) = self.transfers.iter_mut().find(|t| {
             &t.peer == peer
                 && t.phase == TransferPhase::Paused
-                && !t.stopped_here
+                && t.asks.is_none()
                 && !t.waiting_there
                 && t.manual.is_none()
         }) else {
@@ -230,7 +235,7 @@ impl Node {
         }
     }
 
-    /// Tells `peer` about transfers held here (quit or crashed mid-way):
+    /// Tells `peer` about transfers held here (a pause, or something asked):
     /// "waiting for the person here", with what the receiver kept.
     fn announce_holds(&mut self, peer: &DeviceId, link: &Link) {
         for t in self.transfers.iter_mut().filter(|t| &t.peer == peer && t.phase == TransferPhase::Paused) {
@@ -243,7 +248,7 @@ impl Node {
                 }
                 link.try_send(Msg::Pause { tid: t.tid, on: t.pause_here, rev: t.manual_rev });
             }
-            if !t.stopped_here || t.asked.is_some_and(|a| a.elapsed() < ASK_AGAIN) {
+            if t.asks.is_none() || t.asked.is_some_and(|a| a.elapsed() < ASK_AGAIN) {
                 continue;
             }
             t.asked = Some(std::time::Instant::now());
@@ -275,12 +280,7 @@ impl Node {
             }
             t.waiting_there = true;
             self.dirty = true;
-            self.say(
-                "resume",
-                format!("{name} stopped partway there; waiting for someone there to continue"),
-                None,
-                None,
-            );
+            self.say("resume", format!("Waiting for {name}: somebody has to look at it there"), None, None);
             // A receiver that already started again on this link stops
             // quietly (no cancel): dropping its queue pauses it.
             if dir == Direction::In && phase == TransferPhase::Running {
@@ -362,14 +362,10 @@ impl Node {
     /// question, which comes after everything the old run sent.
     pub(super) fn resume_here(&mut self, tid: TransferId) {
         let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| t.phase == TransferPhase::Paused) else { return };
-        if t.stopped_here {
-            // Quit or crashed here mid-run: that's Continue
-            t.pause_here = false;
-            t.sync_manual();
-            return self.continue_held(tid);
-        }
         if !t.pause_here {
-            return; // the other side's pause, or the network's: not this side's to lift
+            // Nothing of this side's to lift (the other side's pause, or a
+            // drop), except what it asks
+            return self.answer_asks(tid, None);
         }
         t.pause_here = false;
         t.sync_manual();
@@ -455,18 +451,197 @@ impl Node {
         }
     }
 
-    /// Continue pressed on a transfer held here.
-    pub(super) fn continue_held(&mut self, tid: TransferId) {
-        let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| t.stopped_here) else { return };
-        t.stopped_here = false;
+    // ---- what it asks (Mission 11 §2.7) ----------------------------------------
+
+    /// It can't go on by itself: says why here, and the other side waits.
+    fn ask_person(&mut self, tid: TransferId, asks: Asks) {
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        t.asks = Some(asks.clone());
         t.asked = None;
         let (peer, name) = (t.peer.clone(), t.peer_name.clone());
-        self.say("resume", format!("Continuing the transfer with {name}"), None, None);
+        self.dirty = true;
+        let here = self.this_computer();
+        let text = match &asks {
+            Asks::Twice => format!(
+                "{APP_NAME} closed unexpectedly twice at the same place in the transfer with {name}; it waits for Resume"
+            ),
+            Asks::Gone { name: file, more: 0 } => {
+                format!("“{file}” isn’t on {here} any more; the transfer with {name} waits for it")
+            }
+            Asks::Gone { name: file, more } => format!(
+                "“{file}” and {} aren’t on {here} any more; the transfer with {name} waits for them",
+                super::xfer::plural(*more, "other item", "other items")
+            ),
+            Asks::Changed { name: file } => {
+                format!("“{file}” changed while {APP_NAME} was closed; it waits for Send again")
+            }
+        };
+        self.say("pause", text, None, Some(Tone::Warn));
+        if let Some(link) = self.link_for(&peer) {
+            self.announce_holds(&peer, &link);
+        }
+    }
+
+    /// Resume, or Send again, pressed on a transfer that asks (`heard`: what
+    /// came of it, for the window).
+    pub(super) fn answer_asks(&mut self, tid: TransferId, heard: Option<oneshot::Sender<Result<(), String>>>) {
+        let gone = find(&self.transfers, tid).is_some_and(|t| matches!(t.asks, Some(Asks::Gone { .. })));
+        if gone {
+            return self.look_at_source(tid, Look::Back { pressed: true, heard });
+        }
+        self.asked_enough(tid);
+        if let Some(heard) = heard {
+            let _ = heard.send(Ok(()));
+        }
+    }
+
+    /// Nothing is asked any more: it goes on.
+    fn asked_enough(&mut self, tid: TransferId) {
+        let Some(t) =
+            find_mut(&mut self.transfers, tid).filter(|t| t.phase == TransferPhase::Paused && t.asks.is_some())
+        else {
+            return;
+        };
+        // The person has seen it: what follows counts from here
+        (t.asks, t.gone_from, t.asked) = (None, None, None);
+        (t.from_before, t.crashed) = (false, false);
+        let (peer, name) = (t.peer.clone(), t.peer_name.clone());
+        self.say("resume", format!("Going on with the transfer with {name}"), None, None);
         self.dirty = true;
         if let Some(link) = self.link_for(&peer) {
             link.try_send(Msg::Hold { tid, on: false });
         }
         self.peer_back(&peer);
+    }
+
+    /// Looks whether what's left to send is still there: before it begins,
+    /// goes on, or (gone) can go on again.
+    pub(super) fn look_at_source(&mut self, tid: TransferId, look: Look) {
+        let Some(t) =
+            find(&self.transfers, tid).filter(|t| matches!(t.phase, TransferPhase::Offered | TransferPhase::Paused))
+        else {
+            return;
+        };
+        let Some(planned) = t.planned.clone() else { return };
+        let start = match &look {
+            Look::GoOn { start, .. } => *start,
+            Look::Back { .. } => t.gone_from.unwrap_or_default(),
+        };
+        // (an older version can't be told that the file it has a part of won't come)
+        let leaves_out = self.link_for(&t.peer).is_none_or(|l| l.info().can_move);
+        let internal = self.internal_tx.clone();
+        tokio::task::spawn_blocking(move || {
+            let asks = send::look(&planned.files, &start, leaves_out);
+            let _ = internal.blocking_send(Internal::Looked(tid, look, asks));
+        });
+    }
+
+    pub(super) fn on_looked(&mut self, tid: TransferId, look: Look, asks: Option<Asks>) {
+        let waits =
+            find(&self.transfers, tid).filter(|t| matches!(t.phase, TransferPhase::Offered | TransferPhase::Paused));
+        // (changed while Ithmo stayed open: it's sent as it is now, and says so)
+        let asks = asks.filter(|a| !matches!(a, Asks::Changed { .. }) || waits.is_some_and(|t| t.from_before));
+        match look {
+            Look::GoOn { link, start, have } => {
+                let Some(t) = waits else {
+                    // It answered again on another link meanwhile, and that's
+                    // where it listens now
+                    return self.answered_elsewhere(tid, link, start, have);
+                };
+                let (begins, paused) = (t.phase == TransferPhase::Offered, t.manual.is_some());
+                if t.asks.is_some() || (paused && !begins) {
+                    return;
+                }
+                let link = self.links.get(&link).cloned().filter(|l| !l.is_closed());
+                if begins && (asks.is_some() || paused) {
+                    self.begin_paused(tid, asks.clone());
+                }
+                if let Some(asks) = asks {
+                    if let Some(t) = find_mut(&mut self.transfers, tid) {
+                        t.gone_from = Some(start);
+                        t.progress.set(have);
+                        t.progress.set_acked(have);
+                        t.percent_known = true;
+                    }
+                    return self.ask_person(tid, asks);
+                }
+                match link {
+                    Some(link) if begins && !paused && have == 0 => self.spawn_send(tid, &link, start, 0),
+                    Some(link) if !paused => self.continue_sending(tid, &link, start, have),
+                    // (gone again meanwhile: it's offered again, or asks again)
+                    _ => {}
+                }
+            }
+            Look::Back { pressed, heard } => {
+                let said = match asks.filter(|_| waits.is_some()) {
+                    Some(Asks::Gone { name, .. }) => Err(format!("“{name}” still isn’t there.")),
+                    // Back, but not as it was
+                    Some(asks) if !pressed => {
+                        self.ask_person(tid, asks);
+                        Ok(())
+                    }
+                    _ => {
+                        self.asked_enough(tid);
+                        Ok(())
+                    }
+                };
+                if let Some(heard) = heard {
+                    let _ = heard.send(said);
+                }
+            }
+        }
+    }
+
+    /// It has its yes but can't begin yet: from here on it's like any other
+    /// that's paused, and saved so.
+    fn begin_paused(&mut self, tid: TransferId, asks: Option<Asks>) {
+        self.journal.set_running(tid, None);
+        if let Some(t) = find_mut(&mut self.transfers, tid) {
+            t.run();
+            t.asks = asks;
+        }
+        self.pause(tid);
+    }
+
+    /// Every second: how far each send got, for after a crash; and whether
+    /// what was gone is back (a drive plugged in again).
+    pub(super) fn note_places(&mut self) {
+        let mut look = Vec::new();
+        for t in self.transfers.iter_mut().filter(|t| t.dir == Direction::Out) {
+            let bytes = t.moved_bytes();
+            match t.phase {
+                TransferPhase::Running if t.noted.is_none_or(|(at, b)| at.elapsed() >= NOTE_EVERY && b != bytes) => {
+                    t.noted = Some((std::time::Instant::now(), bytes));
+                    let (journal, tid) = (self.journal.clone(), t.tid);
+                    tokio::task::spawn_blocking(move || journal.note_place(tid, bytes));
+                }
+                TransferPhase::Paused
+                    if matches!(t.asks, Some(Asks::Gone { .. }))
+                        && t.noted.is_none_or(|(at, _)| at.elapsed() >= ASK_AGAIN) =>
+                {
+                    t.noted = Some((std::time::Instant::now(), bytes));
+                    look.push(t.tid);
+                }
+                _ => {}
+            }
+        }
+        for tid in look {
+            self.look_at_source(tid, Look::Back { pressed: false, heard: None });
+        }
+    }
+
+    /// The receiver goes on on another link than the one a run is on: that
+    /// run ends, and the next begins there (`pause`).
+    fn answered_elsewhere(&mut self, tid: TransferId, link: LinkId, start: Start, have: u64) {
+        let Some(t) = find_mut(&mut self.transfers, tid)
+            .filter(|t| t.dir == Direction::Out && t.phase == TransferPhase::Running && t.link != Some(link))
+        else {
+            return;
+        };
+        t.pending = Some((link, start, have));
+        if let Some(old) = t.link.and_then(|id| self.links.get(&id)) {
+            old.close();
+        }
     }
 
     /// Every second: expiry, and asking again when a question about a
@@ -543,7 +718,7 @@ impl Node {
         let link = self.link_for(&peer);
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         // Gone again, or held or paused by a person, here or there: next time
-        let Some(link) = link.filter(|_| !t.waiting_there && !t.stopped_here && t.manual.is_none()) else {
+        let Some(link) = link.filter(|_| !t.waiting_there && t.asks.is_none() && t.manual.is_none()) else {
             t.carried = Some(r.from);
             self.dirty = true;
             return;
@@ -623,29 +798,26 @@ impl Node {
             return;
         }
         match (ours, from) {
-            // Sender, held by its person: not yet.
+            // Sender, and it asks its person something: not yet.
             (Some((Direction::Out, TransferPhase::Paused, _)), Some(_))
-                if find(&self.transfers, tid).is_some_and(|t| t.stopped_here) =>
+                if find(&self.transfers, tid).is_some_and(|t| t.asks.is_some()) =>
             {
                 link.try_send(Msg::Hold { tid, on: true });
             }
             // Sender: the receiver is ready.
             (Some((Direction::Out, TransferPhase::Paused, _)), Some((start, have))) => {
-                self.continue_sending(tid, link, start, have)
+                self.look_at_source(tid, Look::GoOn { link: link.id(), start, have })
             }
             // Sender, still winding down a run on a link the receiver has left.
             (Some((Direction::Out, TransferPhase::Running, Some(old))), Some((start, have))) if old != link.id() => {
-                if let Some(t) = find_mut(&mut self.transfers, tid) {
-                    t.pending = Some((link.id(), start, have));
-                }
-                if let Some(old) = self.links.get(&old) {
-                    old.close();
-                }
+                self.answered_elsewhere(tid, link.id(), start, have)
             }
             // Receiver: the sender is back and asking.
             (Some((Direction::In, TransferPhase::Paused, _)), None) => {
                 if let Some(t) = find_mut(&mut self.transfers, tid) {
                     t.wait_ask = None;
+                    // (whatever its person there was asked, it goes on now)
+                    t.waiting_there = false;
                 }
                 self.peer_back(&peer)
             }
@@ -677,9 +849,6 @@ impl Node {
             // Sender that never heard the accept (the link dropped as it came,
             // Mission 08 §1.3, 12:52): the receiver's resume is that accept.
             (Some((Direction::Out, TransferPhase::Offered, _)), Some((start, have))) => {
-                let Some(t) = find(&self.transfers, tid) else { return };
-                let Some(planned) = t.planned.clone() else { return };
-                self.save_out(t, &planned);
                 let name = link.info().hello.name.clone();
                 self.say(
                     "accept",
@@ -687,7 +856,7 @@ impl Node {
                     Some("its answer was lost with the connection".into()),
                     None,
                 );
-                self.continue_sending(tid, link, start, have);
+                self.look_at_source(tid, Look::GoOn { link: link.id(), start, have });
             }
             (Some(_), _) => {}
             // Not (or no longer) here: say how it ended.
@@ -835,31 +1004,55 @@ impl Node {
         self.dirty = true;
     }
 
+    /// Nobody had said yes to it yet: it's offered again once that computer
+    /// is there (the same offer: it may have said yes meanwhile). For as long
+    /// as anything waits; then it's forgotten.
+    fn load_offer(&mut self, s: OutState, made: u64) {
+        if !self.trusts(&s.peer) || now_secs().saturating_sub(made) >= self.cfg.resume_for.as_secs() {
+            return self.journal.remove(s.tid);
+        }
+        let name = self.store.peer(&s.peer).map_or(s.peer_name, |p| p.name.clone());
+        let mut t = Transfer::new(s.tid, Direction::Out, s.peer, name.clone());
+        let what = describe(&s.offer);
+        (t.phase, t.from_before, t.paths) = (TransferPhase::Offered, true, s.paths);
+        t.offer = Some(s.offer.clone());
+        t.planned =
+            Some(std::sync::Arc::new(Planned { offer: s.offer, dirs: s.dirs, files: s.files, skipped: s.skipped }));
+        t.showing = crate::transfer::shown::Showing::from_before(std::time::Instant::now());
+        self.transfers.push(t);
+        self.say("offer", format!("{name} is offered {what} again as soon as it’s there"), None, None);
+    }
+
     fn load_one(&mut self, saved: Saved, modified: u64) {
         let mut t = match saved {
+            Saved::Out(s) if s.offered => return self.load_offer(s, modified),
             Saved::Out(s) => {
                 let mut t = Transfer::new(s.tid, Direction::Out, s.peer.clone(), s.peer_name.clone());
                 let why = Stopped::of(s.stopped, s.paused_at);
-                t.stopped_here = why.asks();
                 restore_pauses(&mut t, why, s.pauses, s.pause_rev);
-                // After a crash the bytes saved are from when it started:
-                // the receiver says what it kept once it's connected.
-                t.percent_known = why != Stopped::Crash;
+                // After a crash the bytes saved are from when it started, but
+                // how far it got was noted beside them (or it's told once the
+                // receiver is there).
+                let noted = self.journal.noted_place(s.tid);
+                let bytes = if why == Stopped::Crash { noted.unwrap_or(s.bytes) } else { s.bytes };
+                t.percent_known = why != Stopped::Crash || noted.is_some();
+                (t.crashed, t.began) = (why == Stopped::Crash, s.began);
                 t.paths = s.paths.clone();
-                t.progress.set(s.bytes);
-                t.progress.set_acked(s.bytes);
+                t.progress.set(bytes);
+                t.progress.set_acked(bytes);
                 // Running when the app stopped: its saved state is from when
                 // it started, so the pause counts from now.
                 t.paused_at = Some(s.paused_at.unwrap_or_else(now_secs));
                 t.offer = Some(s.offer.clone());
-                t.planned = Some(Planned { offer: s.offer, dirs: s.dirs, files: s.files, skipped: s.skipped });
+                let planned = Planned { offer: s.offer, dirs: s.dirs, files: s.files, skipped: s.skipped };
+                t.planned = Some(std::sync::Arc::new(planned));
                 t
             }
             Saved::In(s) => {
                 let mut t = Transfer::new(s.tid, Direction::In, s.peer.clone(), s.peer_name.clone());
                 let why = Stopped::of(s.stopped, s.paused_at);
-                t.stopped_here = why.asks();
                 restore_pauses(&mut t, why, s.pauses, s.pause_rev);
+                (t.crashed, t.began) = (why == Stopped::Crash, s.began);
                 t.progress.set(s.bytes());
                 // Running when the app stopped: saved every second, so the
                 // last save is when it stopped.
@@ -883,12 +1076,26 @@ impl Node {
             t.peer_name = p.name.clone();
         }
         t.phase = TransferPhase::Paused;
-        let (name, pct, held) = (t.peer_name.clone(), t.percent(), t.stopped_here);
+        t.from_before = true;
+        t.showing = crate::transfer::shown::Showing::from_before(std::time::Instant::now());
+        // A crash that isn't written down as one yet: from now on it is, so
+        // the day it may wait counts from here
+        if t.crashed
+            && let Some(at) = t.paused_at
+        {
+            self.journal.set_paused(t.tid, at, t.moved_bytes(), Stopped::Crash);
+        }
+        let (tid, name, pct) = (t.tid, t.peer_name.clone(), t.percent());
+        let twice = t.crashed && t.began.is_some_and(|b| b.twice(t.moved_bytes()));
+        let paused = t.manual.is_some();
         self.transfers.push(t);
-        let text = if held {
-            format!("A transfer with {name} stopped partway when {APP_NAME} last closed; it waits for Resume")
+        if twice {
+            return self.ask_person(tid, Asks::Twice);
+        }
+        let text = if paused {
+            format!("The transfer with {name} is still paused at {pct} %")
         } else {
-            format!("A transfer with {name} is paused at {pct} %; it continues when {name} is back")
+            format!("The transfer with {name} goes on from {pct} % as soon as {name} is there")
         };
         self.say("pause", text, None, None);
     }

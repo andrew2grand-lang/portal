@@ -50,6 +50,12 @@ pub struct Planned {
     pub skipped: Vec<SkipNote>,
 }
 
+impl Planned {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.dirs.is_empty()
+    }
+}
+
 pub fn mtime_of(meta: &Metadata) -> Option<Mtime> {
     let t = filetime::FileTime::from_last_modification_time(meta);
     Some(Mtime { s: t.unix_seconds(), ns: t.nanoseconds() })

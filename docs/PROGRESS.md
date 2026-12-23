@@ -35,7 +35,7 @@ preview here again.
 | §2.6 carry on from memory | done in code; the 10 GB proof is to run on CI | outage cases 14 and 15 (first new byte 38–190 ms after the connection), `portal-sys/tests/stamp.rs`; loopback |
 | §2.8 one table for what's shown | done in the core (`transfer/shown.rs`); the screens follow with §3 | `shown.rs` tests, every outage case counts the changes |
 | §2.2 network events · sleep goodbye | the listeners are written and tested (`portal-sys/src/netevents.rs`, `sleep.rs`), not wired in yet | |
-| §2.7 after a quit, crash or restart | not started | |
+| §2.7 after a quit, crash or restart | done: it carries on by itself on either side, with what waits to go next and offers nobody had answered; it asks only when the file is gone or changed, or Ithmo closed unexpectedly twice at the same place | `tests/stopped.rs` (17), `tests/next.rs` (8), `asks.test.ts`; loopback, this Mac |
 | §2.8 the log line per outage · staying awake | not started | |
 | §2.9 the outage table | cases 1 (1, 5 and 20 s), 2–6, 9 (forty seconds of it), 10, 11 and 13 pass (loopback, this Mac, 23 Dec); 1 with three minutes and 9 with five run apart, being long; 7, 8 and 12 to be written | `tests/outages.rs` |
 | §3 Sending screen (3.1–3.8) | not started | |
@@ -89,6 +89,9 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 - **Known addresses had no network** (`store.rs:357`): eight addresses, tried everywhere, a café included; and only ones that had
   worked, so a computer that came back on IPv6 only was never found (case 5).
 - **What goes next compared the two computers' clocks** (`node/next.rs`), which were 68.7 s apart.
+- **After a quit it waited for Resume on purpose** (M05 §1.4: `node/resume.rs` `load_one` set `stopped_here`; `node/next.rs`
+  held what waited). Replaced: DECISIONS 589–592. Found on the way: a file left out in the middle of a transfer wasn't counted
+  on the sender's done screen; ending a pairing left its transfers trying for 24 hours.
 
 ## CI (Mission 11)
 
@@ -96,10 +99,15 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   in the next commit). The macOS jobs of `ui`, `e2e` and `phones` were **cancelled without a single step**: GitHub had no
   Mac free within 15 minutes; that says nothing about the code.
 - From the next push the core's tests and the outage table also run on real macOS (`check.yml`, `mac-core`), not only on Windows.
+- `b3cbe21`: `ui` green (WebKit on real macOS and Edge on real Windows included), `build` green, `e2e` green on Windows and Linux.
+  Its macOS jobs and those of `check` and `phones` were cancelled again without a step (no Mac free). `check` failed on
+  Windows in one test: the log said "no answer" where it should say "refused". **Cause:** Windows asks again for 2 s before it
+  passes a refusal on, and a try is replaced by a newer one after 2 s (`node/flights.rs`).
 
 ## Needs the owner (Mission 11)
 
-Nothing yet.
+- **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
+  mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.
 
 # Mission 10: smooth, steady and sleek
 

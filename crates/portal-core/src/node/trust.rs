@@ -357,6 +357,7 @@ impl Node {
         if trusted_here && !paired {
             let _ = self.store.update_peer(id, |p| p.trusted = false);
             self.say("trust", format!("{name} removed this computer. Pair again to send"), None, Some(Tone::Warn));
+            self.end_all_with(id);
             self.forget_clips_from(id, name);
             self.forget_next_for(id);
             self.forget_shelf_from(id);
@@ -367,6 +368,7 @@ impl Node {
     pub(super) fn cmd_remove_peer(&mut self, id: &DeviceId) {
         let name = self.store.peer(id).map(|p| p.name.clone()).unwrap_or_default();
         self.drop_paused_with(id, None, "removed from paired devices");
+        self.end_all_with(id);
         if let Ok(true) = self.store.remove_peer(id) {
             self.reach.forget(id);
             self.lanes.remove(id);
@@ -405,10 +407,7 @@ impl Node {
         } else {
             self.reach.forget(id);
             self.lanes.remove(id);
-            let active: Vec<_> = self.transfers.iter().filter(|t| t.active() && &t.peer == id).map(|t| t.tid).collect();
-            for tid in active {
-                self.cmd_cancel(tid);
-            }
+            self.end_all_with(id);
             let links: Vec<_> = self.links.values().filter(|l| &l.info().hello.id == id).cloned().collect();
             for link in links {
                 link.try_send(Msg::Error {
@@ -420,6 +419,15 @@ impl Node {
             self.say("link", format!("Disconnected from {}; still paired", peer.name), None, None);
         }
         self.dirty = true;
+    }
+
+    /// Nothing goes on with it any more (disconnected, or not paired now):
+    /// what's under way is cancelled, and what's offered isn't.
+    fn end_all_with(&mut self, id: &DeviceId) {
+        let active: Vec<_> = self.transfers.iter().filter(|t| t.active() && &t.peer == id).map(|t| t.tid).collect();
+        for tid in active {
+            self.cmd_cancel(tid);
+        }
     }
 
     /// The keys the accept loop turns away: paired devices disconnected here.

@@ -14,9 +14,11 @@
 //! can be a minute apart (Mission 11 §2.5). An offer that crosses anyway and
 //! is refused as busy goes back to the front.
 //!
-//! Kept in `<app data>/next.json`, so it survives a restart. Like a
-//! transfer (§1.4), after a quit or a crash it waits for Continue; after an
-//! update restart it goes on by itself.
+//! Kept in `<app data>/next.json`, so it survives a restart, whatever that
+//! was, and then goes on by itself like a transfer does (Mission 11 §2.7). One
+//! whose files are being listed stays in it until its offer is saved
+//! (`journal::OutState::offered`). If Ithmo closes unexpectedly twice while it
+//! lists the same files, the third try is the person's.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,9 +26,11 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::Node;
-use crate::events::{NextView, TransferPhase};
+use super::xfer::Transfer;
+use crate::consts::APP_NAME;
+use crate::events::{Direction, NextView, Tone, TransferPhase};
 use crate::model::DeviceId;
-use crate::proto::Msg;
+use crate::proto::{Msg, TransferId};
 use crate::transfer::journal::Stopped;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,9 +40,16 @@ pub struct NextUp {
     pub paths: Vec<PathBuf>,
     /// When it was queued (unix ms): the earliest goes first.
     pub at: u64,
-    /// Kept through a quit or a crash: waits for Continue.
-    #[serde(default)]
-    pub held: bool,
+    /// Its files were being listed, as this transfer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tid: Option<TransferId>,
+    /// Crashes in a row while they were.
+    #[serde(default, skip_serializing_if = "none")]
+    pub crashes: u8,
+}
+
+fn none(n: &u8) -> bool {
+    *n == 0
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -76,26 +87,62 @@ impl Node {
         self.cfg.data_dir.join("next.json")
     }
 
-    /// At start: what was waiting, held if the app was quit or crashed.
+    /// At start (after the transfers): what was waiting, or being listed.
     pub(super) fn load_next(&mut self) {
         let Ok(bytes) = std::fs::read(self.next_path()) else { return };
         let Ok(saved) = serde_json::from_slice::<Saved>(&bytes) else { return };
-        let asks = saved.stopped.is_none_or(Stopped::asks);
-        self.next.items = saved
-            .items
-            .into_iter()
-            .filter(|n| self.trusts(&n.peer))
-            .map(|mut n| {
-                n.held |= asks;
-                n
-            })
-            .collect();
-        self.next_id = self.next.items.iter().map(|n| n.id).max().unwrap_or(0);
+        let mut again = Vec::new();
+        self.next_id = saved.items.iter().map(|n| n.id).max().unwrap_or(0);
+        for mut n in saved.items {
+            // (saved as an offer already: it goes on as that)
+            let went_on = n.tid.is_some_and(|tid| self.journal.load(tid).is_some());
+            if went_on || !self.trusts(&n.peer) {
+                continue;
+            }
+            n.crashes = if n.tid.take().is_some() && saved.stopped.is_none() { n.crashes + 1 } else { 0 };
+            if n.id == 0 {
+                self.next_id += 1;
+                n.id = self.next_id;
+            }
+            if n.crashes < 2 { self.next.items.push(n) } else { again.push(n) }
+        }
+        for n in again {
+            self.crashed_listing(n);
+        }
+        self.save_next(None);
+    }
+
+    /// Twice in a row: not a third time by itself.
+    fn crashed_listing(&mut self, n: NextUp) {
+        let name = self.store.peer(&n.peer).map(|p| p.name.clone()).unwrap_or_default();
+        let mut t = Transfer::new(super::xfer::new_tid(), Direction::Out, n.peer, name.clone());
+        t.phase = TransferPhase::Failed;
+        t.failure = Some(format!(
+            "{APP_NAME} closed unexpectedly twice while it was getting these files ready, so nothing was sent."
+        ));
+        t.paths = n.paths;
+        self.transfers.push(t);
+        let text = format!(
+            "{APP_NAME} closed unexpectedly twice while getting files for {name} ready; it doesn’t try again by itself"
+        );
+        self.say("stop", text, None, Some(Tone::Warn));
     }
 
     /// Writes the queue; `stopped` only when the app stops cleanly.
     pub(super) fn save_next(&self, stopped: Option<Stopped>) {
-        let saved = Saved { items: self.next.items.clone(), stopped };
+        let mut items = self.next.items.clone();
+        for t in self.transfers.iter().filter(|t| t.dir == Direction::Out && t.phase == TransferPhase::Preparing) {
+            let n = t.from_next.clone().unwrap_or_else(|| NextUp {
+                id: 0,
+                peer: t.peer.clone(),
+                paths: t.paths.clone(),
+                at: now_ms().saturating_sub(t.age().as_millis() as u64),
+                tid: None,
+                crashes: 0,
+            });
+            items.push(NextUp { tid: Some(t.tid), ..n });
+        }
+        let saved = Saved { items, stopped };
         if let Err(e) = crate::store::write_json(&self.next_path(), &saved) {
             tracing::warn!("couldn't save what's next: {e}");
         }
@@ -106,7 +153,7 @@ impl Node {
         self.next_id += 1;
         let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
         let at = self.queue_clock();
-        self.next.items.push(NextUp { id: self.next_id, peer: peer.clone(), paths, at, held: false });
+        self.next.items.push(NextUp { id: self.next_id, peer: peer.clone(), paths, at, tid: None, crashes: 0 });
         self.say("next", format!("Next for {name}: it starts when the current transfer finishes"), None, None);
         self.next_changed(&peer);
     }
@@ -115,14 +162,6 @@ impl Node {
     pub(super) fn cmd_unqueue_next(&mut self, id: u64) {
         let Some(i) = self.next.items.iter().position(|n| n.id == id) else { return };
         let peer = self.next.items.remove(i).peer;
-        self.next_changed(&peer);
-    }
-
-    /// Continue on items kept through a quit (all for that device).
-    pub(super) fn cmd_continue_next(&mut self, peer: DeviceId) {
-        for n in self.next.items.iter_mut().filter(|n| n.peer == peer) {
-            n.held = false;
-        }
         self.next_changed(&peer);
     }
 
@@ -149,9 +188,9 @@ impl Node {
         self.start_next();
     }
 
-    /// Our earliest for `peer` that isn't held.
+    /// Our earliest for `peer`.
     fn our_head(&self, peer: &DeviceId) -> Option<&NextUp> {
-        self.next.items.iter().filter(|n| &n.peer == peer && !n.held).min_by_key(|n| (n.at, n.id))
+        self.next.items.iter().filter(|n| &n.peer == peer).min_by_key(|n| (n.at, n.id))
     }
 
     /// Tells `peer` when our earliest for it was queued, if that changed
@@ -219,7 +258,6 @@ impl Node {
                 continue;
             }
             self.next.items.retain(|n| n.id != ours.id);
-            self.save_next(None);
             let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
             match self.cmd_send(peer.clone(), ours.paths.clone()) {
                 Ok(()) => {
@@ -230,6 +268,7 @@ impl Node {
                 }
                 Err(e) => self.say("next", format!("What was next for {name} couldn’t start"), Some(e), None),
             }
+            self.save_next(None);
             // Told once its offer is out (`on_planned`, or the next tick).
             self.tell_next(&peer);
             self.dirty = true;
@@ -285,7 +324,6 @@ impl Node {
                         .map(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())
                         .collect(),
                     folders: n.paths.iter().filter(|p| p.is_dir()).count() as u64,
-                    held: n.held,
                     waiting_for_paused: busy.is_some_and(|t| t.phase == TransferPhase::Paused),
                 }
             })

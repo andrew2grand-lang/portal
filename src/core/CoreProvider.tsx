@@ -802,9 +802,6 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         case 'unqueueNext':
           void core.unqueueNext(a.id).catch(report)
           return
-        case 'continueNext':
-          void core.continueNext(a.peer).catch(report)
-          return
         case 'dismiss':
           void core.dismiss(a.id).catch(report)
           return

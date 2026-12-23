@@ -185,8 +185,6 @@ export interface NextItem {
   /** What was dropped, by name */
   names: string[]
   folders: number
-  /** Kept through a quit: waits for Continue */
-  held: boolean
   /** The device's slot is taken by a paused transfer, not a moving one */
   afterPaused: boolean
 }
@@ -205,6 +203,11 @@ export interface HistoryEntry {
   canSendAgain: boolean
   reveal?: string
 }
+
+/** What a transfer that can't go on by itself asks: Ithmo closed unexpectedly
+    twice at the same place; what's left to send is gone; or the file that was
+    on its way changed while Ithmo was closed */
+export type Asks = { why: 'twice' } | { why: 'gone'; name: string; more: number } | { why: 'changed'; name: string }
 
 /** One transfer with one device */
 export interface Session {
@@ -234,9 +237,9 @@ export interface Session {
   pausedSince?: number
   /** Paused, connected again, checking what arrived */
   resuming?: boolean
-  /** Quit or crashed here partway: the window asks Continue or Cancel */
-  stoppedHere?: boolean
-  /** The other computer was quit or crashed partway: waiting for it */
+  /** It can't go on by itself: what it asks the person here (Mission 11 §2.7) */
+  asks?: Asks
+  /** The other computer asks the person there */
   waitingThere?: boolean
   /** Paused by a person: here, or on the other computer (Mission 07 §4.4.1) */
   pausedBy?: 'here' | 'there' | 'both'
@@ -498,7 +501,7 @@ export type Action =
   | { type: 'accept'; id: string; always?: boolean }
   | { type: 'decline'; id: string }
   | { type: 'cancel'; id: string }
-  /** A transfer that stopped partway here (the app was quit) goes on */
+  /** Resume, or Send again, on a transfer that asks (`Asks`) */
   | { type: 'continue'; id: string }
   | { type: 'pause'; id: string }
   | { type: 'historySendAgain'; id: string }
@@ -540,8 +543,6 @@ export type Action =
   | { type: 'dismissClipNotice' }
   /** ✕ on files waiting for a busy device */
   | { type: 'unqueueNext'; id: number }
-  /** Continue on what waited through a quit */
-  | { type: 'continueNext'; peer: string }
   /** The same items again, after a stop or a cancel */
   | { type: 'sendAgain'; id: string }
   | { type: 'dismiss'; id: string }

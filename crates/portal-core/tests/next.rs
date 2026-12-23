@@ -195,8 +195,10 @@ async fn three_computers_each_get_what_waits_for_them() {
     air.wait_for("nothing left on the Air", |s| s.next.is_empty()).await;
 }
 
+/// However it was closed, what waits goes on by itself (Mission 11 §2.7; it
+/// waited for Continue after a quit before that).
 #[tokio::test]
-async fn what_waits_survives_a_restart_and_after_a_quit_waits_for_continue() {
+async fn what_waits_survives_a_restart_and_goes_on_by_itself() {
     let mut mac = start("MacBook Pro", slow).await;
     let mut pc = start("Desk PC", |_| {}).await;
     pair(&mut mac, &mut pc).await;
@@ -208,7 +210,7 @@ async fn what_waits_survives_a_restart_and_after_a_quit_waits_for_continue() {
     mac.core.send_many(vec![pc_id.clone()], vec![file(&mac, "next.txt", 2000, 8)]).await;
     mac.wait_for("waiting", |s| s.next.len() == 1).await;
 
-    // Quit: both the transfer and what's next wait for the person.
+    // Quit: both the transfer and what's next go on once it's open again.
     let (name, port) = (mac.name.clone(), mac.port);
     mac.core.shutdown_for(Stopped::Quit).await;
     let TestNode { dir, .. } = mac;
@@ -217,15 +219,13 @@ async fn what_waits_survives_a_restart_and_after_a_quit_waits_for_continue() {
         slow(c);
     })
     .await;
-    let s = mac.wait_for("kept, held", |s| s.next.len() == 1 && s.next[0].held).await;
+    let s = mac.wait_for("kept", |s| s.next.len() == 1).await;
     assert_eq!(s.next[0].names, vec!["next.txt"]);
-    let tid = mac.tid_where("asks", |t| t.stopped_here).await;
-    mac.core.continue_transfer(tid).await;
-    mac.core.continue_next(&pc_id).await;
     let long = Duration::from_secs(60);
     pc.wait_for_within(long, "both arrived", |_| got(&pc_r, "big10g.bin") && got(&pc_r, "next.txt")).await;
+    mac.wait_for("the Mac knows", |s| done_with(s, "next.txt")).await;
 
-    // After an update restart it isn't held.
+    // And after an update.
     let big2 = file(&mac, "big2.bin", 32 * MB, 9);
     mac.core.send(&pc_id, vec![big2]).await.unwrap();
     running_to(&mut mac, &pc_id).await;
@@ -239,7 +239,76 @@ async fn what_waits_survives_a_restart_and_after_a_quit_waits_for_continue() {
         slow(c);
     })
     .await;
-    let s = mac.core.snapshot().await.unwrap();
-    assert!(s.next.iter().all(|n| !n.held), "an update doesn't hold it");
     pc.wait_for_within(long, "it went by itself", |_| got(&pc_r, "after.txt")).await;
+    drop(mac);
+}
+
+/// The Mac with a slow drive: listing files takes this long.
+async fn reopen_listing(mac: TestNode, takes: Duration) -> TestNode {
+    let TestNode { dir, name, port, .. } = mac;
+    start_in(&name, dir, |c| {
+        c.port = port;
+        slow(c);
+        c.fault_plan_delay = Some(takes);
+    })
+    .await
+}
+
+fn listing(s: &Snapshot) -> bool {
+    s.transfers.iter().any(|t| t.phase == TransferPhase::Preparing)
+}
+
+/// Closed while the files were still being listed: they aren't forgotten.
+#[tokio::test]
+async fn closed_while_listing_the_files_they_go_once_its_open_again() {
+    let mut mac = start("MacBook Pro", |c| c.fault_plan_delay = Some(Duration::from_secs(20))).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    pair(&mut mac, &mut pc).await;
+    always_between(&mac, &pc).await;
+    let pc_r = pc.received();
+    mac.core.send(&pc.id().await, vec![file(&mac, "hello.txt", 3000, 8)]).await.unwrap();
+    mac.wait_for("listing", listing).await;
+    mac.core.shutdown_for(Stopped::Quit).await;
+    let mut mac = reopen_listing(mac, Duration::ZERO).await;
+    pc.wait_for_within(Duration::from_secs(30), "it arrived", |_| got(&pc_r, "hello.txt")).await;
+    mac.wait_for("sent once", |s| s.next.is_empty() && s.transfers.len() == 1 && done_with(s, "hello.txt")).await;
+}
+
+/// Something in there may be what brings it down: not a third time by itself.
+#[tokio::test]
+async fn two_crashes_in_a_row_while_listing_and_the_third_try_is_the_persons() {
+    let takes = Duration::from_millis(1500);
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    pair(&mut mac, &mut pc).await;
+    always_between(&mac, &pc).await;
+    let (pc_id, pc_r) = (pc.id().await, pc.received());
+    let mut mac = {
+        mac.core.shutdown().await;
+        reopen_listing(mac, takes).await
+    };
+    mac.wait_for("connected", |s| s.peers.iter().any(|p| p.online)).await;
+    mac.core.send(&pc_id, vec![file(&mac, "big10g.bin", 32 * MB, 1)]).await.unwrap();
+    running_to(&mut mac, &pc_id).await;
+    mac.core.send_many(vec![pc_id.clone()], vec![file(&mac, "next.txt", 3000, 9)]).await;
+    mac.wait_for("waiting", |s| s.next.len() == 1).await;
+    for _ in 0..2 {
+        mac.wait_for_within(Duration::from_secs(30), "listing it", |s| s.next.is_empty() && listing(s)).await;
+        // A crash: what's saved stays as it is at this moment
+        let saved = mac.dir.path().join("next.json");
+        let now = std::fs::read(&saved).unwrap();
+        mac.core.shutdown().await;
+        std::fs::write(&saved, now).unwrap();
+        mac = reopen_listing(mac, takes).await;
+    }
+    let s = mac.core.snapshot().await.unwrap();
+    assert!(s.next.is_empty() && s.transfers.len() == 1, "{:?}", s.transfers);
+    let t = &s.transfers[0];
+    assert_eq!((t.phase, t.can_send_again), (TransferPhase::Failed, true));
+    assert!(t.failure.as_ref().unwrap().contains("closed unexpectedly twice"), "{:?}", t.failure);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!got(&pc_r, "next.txt"), "it waits for the person");
+    // …who sends it again
+    mac.core.send_again(t.tid).await.unwrap();
+    pc.wait_for_within(Duration::from_secs(30), "it arrived", |_| got(&pc_r, "next.txt")).await;
 }

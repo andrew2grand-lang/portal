@@ -171,8 +171,7 @@ describe('pairing by typed code', () => {
 })
 
 const transfer = (over: Partial<CoreTransfer> = {}): CoreTransfer => ({
-  stoppedHere: false,
-  waitingThere: false,
+  shown: 'moving',
   pausedBy: null,
   percentKnown: true,
   id: '00000000000000ff',

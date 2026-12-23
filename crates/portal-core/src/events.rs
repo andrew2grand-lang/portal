@@ -146,18 +146,29 @@ pub struct TransferView {
     pub resuming: bool,
     /// Sender, stopped or cancelled: "Send again" sends the same items.
     pub can_send_again: bool,
-    /// Paused because this app was quit or crashed mid-transfer: the window
-    /// asks Continue or Cancel (Mission 05 §1.4).
-    pub stopped_here: bool,
-    /// Paused because the other computer was quit or crashed: waiting for
-    /// someone there to continue.
-    pub waiting_there: bool,
+    /// It can't go on by itself: what it asks the person here (Mission 11 §2.7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asks: Option<Asks>,
     /// The percentage is known for sure (a sender after a crash only knows
     /// once the receiver says what it kept).
     pub percent_known: bool,
     /// Paused by a person (Mission 07 §4.4.1): here, or on the other
     /// computer. Either side's Resume continues it; nothing else does.
     pub paused_by: Option<PausedBy>,
+}
+
+/// What a transfer that can't go on by itself asks (Mission 11 §2.7).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub enum Asks {
+    /// Ithmo closed unexpectedly twice in a row at this place: Resume all the same?
+    Twice,
+    /// Nothing that's left to send is there any more: the first one by name,
+    /// and how many more. It goes on by itself once it's back.
+    Gone { name: String, more: u64 },
+    /// The file that was on its way changed while Ithmo was closed: Send again
+    /// sends it as it is now.
+    Changed { name: String },
 }
 
 /// Who pressed Pause.
@@ -311,8 +322,6 @@ pub struct NextView {
     pub names: Vec<String>,
     /// How many of them are folders.
     pub folders: u64,
-    /// Kept through a quit or a crash: waits for Continue.
-    pub held: bool,
     /// The device's slot is taken by a paused transfer (not a moving one).
     pub waiting_for_paused: bool,
 }

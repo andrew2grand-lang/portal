@@ -315,6 +315,14 @@ impl Namer {
         local
     }
 
+    /// This file won't come after all: it isn't put in place at the end.
+    pub fn forget(&mut self, local: &[String]) {
+        if let [name] = local {
+            self.top.retain(|(n, _)| n != name);
+        }
+        self.renames.retain(|r| r.to != local);
+    }
+
     fn name_in(&mut self, parent: &[String], wire: &[String], is_dir: bool) -> String {
         let original = wire.last().expect("validated path");
         let safe = sanitize(original, self.target);

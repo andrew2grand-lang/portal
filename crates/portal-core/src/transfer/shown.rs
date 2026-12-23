@@ -5,12 +5,14 @@
 //! | state        | when                                                       |
 //! |--------------|------------------------------------------------------------|
 //! | Moving       | it answers, and bytes are being confirmed                  |
-//! | Waiting      | it answers, but nothing has moved for 5 s                  |
+//! | Waiting      | it answers, but nothing has moved for 5 s (or it asks the  |
+//! |              | person there something, §2.7)                              |
 //! | Reconnecting | nothing heard from it for 2 s (longer on a slow network)   |
 //! | Looking      | the same, after 60 s                                       |
 //! | Asleep       | it said goodbye: asleep, or Ithmo closed there             |
 //! | Offline      | this computer has no network                               |
 //! | Paused…      | a person pressed Pause, here or there                      |
+//! | Asks         | it can't go on by itself and asks the person here (§2.7)   |
 //!
 //! And it's **steady**: a shorter silence shows nothing; one change of state
 //! in a second and a half at most; back to Moving only once bytes have been
@@ -47,6 +49,7 @@ pub enum Shown {
     PausedHere,
     PausedThere,
     PausedBoth,
+    Asks,
 }
 
 impl Shown {
@@ -75,6 +78,9 @@ impl From<PausedBy> for Shown {
 #[derive(Clone, Copy, Debug)]
 pub struct Facts {
     pub paused_by: Option<PausedBy>,
+    /// It asks the person here something (`events::Asks`), or the one there.
+    pub asks: bool,
+    pub asks_there: bool,
     /// Nothing heard from the other computer for this long, on any link.
     pub silent: Duration,
     /// Its answers never take longer than this (2 s; more on a slow network).
@@ -108,6 +114,12 @@ pub struct Showing {
 }
 
 impl Showing {
+    /// A transfer from before Ithmo was closed: it looks for the other
+    /// computer from the first moment.
+    pub fn from_before(now: Instant) -> Self {
+        Self { shown: Shown::Reconnecting, since: Some(now), lost: Some(now), ..Self::default() }
+    }
+
     pub fn shown(&self) -> Shown {
         self.shown
     }
@@ -131,8 +143,12 @@ impl Showing {
             self.lost = None;
             return self.set(who.into(), now);
         }
-        if self.shown.paused() {
-            // Resumed: it counts from here
+        if f.asks {
+            self.lost = None;
+            return self.set(Shown::Asks, now);
+        }
+        if self.shown.paused() || self.shown == Shown::Asks {
+            // Resumed, or answered: it counts from here
             self.moved = Some(now);
             self.answers = None;
             self.set(Shown::Moving, now);
@@ -160,6 +176,8 @@ impl Showing {
         } else if gone {
             let lost = *self.lost.get_or_insert(now);
             if now.duration_since(lost) >= STILL { Shown::Looking } else { Shown::Reconnecting }
+        } else if f.asks_there {
+            Shown::Waiting
         } else if self.shown.away() {
             if flowing || f.settled {
                 Shown::Moving
@@ -212,6 +230,8 @@ mod tests {
         fn new() -> Self {
             let f = Facts {
                 paused_by: None,
+                asks: false,
+                asks_there: false,
                 silent: Duration::ZERO,
                 limit: Duration::from_secs(2),
                 goodbye: false,
@@ -360,6 +380,43 @@ mod tests {
         f.speed = 1;
         f.run(3000, false);
         assert_eq!(f.seen[4..], [(33_400, Moving)]);
+    }
+
+    #[test]
+    fn what_it_asks_shows_at_once_and_the_other_side_waits_for_it() {
+        let mut f = Film::new();
+        f.run(3000, false);
+        f.speed = 0;
+        f.f.asks = true;
+        f.run(60_000, true);
+        f.f.asks = false;
+        f.speed = 1;
+        f.run(3000, false);
+        assert_eq!(f.seen, [(0, Moving), (3100, Asks), (63_100, Moving)]);
+        // On the other computer: "Waiting for…", without the usual five seconds
+        let mut f = Film::new();
+        f.run(3000, false);
+        f.speed = 0;
+        f.f.asks_there = true;
+        f.run(10_000, false);
+        assert_eq!(f.seen, [(0, Moving), (3100, Waiting)]);
+        // …and not when it isn't there at all
+        f.run(5000, true);
+        assert_eq!(f.states(), [Moving, Waiting, Reconnecting]);
+    }
+
+    #[test]
+    fn after_a_restart_it_reconnects_from_the_first_moment() {
+        let mut f = Film::new();
+        (f.s, f.seen) = (Showing::from_before(f.now), vec![(0, Reconnecting)]);
+        f.f.silent = Duration::from_secs(3600);
+        f.run(3000, true).run(3000, false);
+        assert_eq!(f.seen, [(0, Reconnecting), (3600, Moving)]);
+        let mut f = Film::new();
+        (f.s, f.seen) = (Showing::from_before(f.now), vec![(0, Reconnecting)]);
+        f.f.silent = Duration::from_secs(3600);
+        f.run(70_000, true);
+        assert_eq!(f.states(), [Reconnecting, Looking]);
     }
 
     #[test]

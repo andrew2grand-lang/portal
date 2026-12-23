@@ -125,7 +125,6 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   saveClipImage: [[1, 'Clipboard image 2026-11-24 10.00.00']],
   dismissClipNotice: [[]],
   unqueueNext: [[1]],
-  continueNext: [[ID]],
   shortcut: [[]],
   setShortcut: [['CommandOrControl+Alt+Shift+C']],
   loginItemAvailable: [[]],

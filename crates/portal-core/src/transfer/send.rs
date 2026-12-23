@@ -23,6 +23,7 @@ use tokio::sync::{mpsc, watch};
 
 use super::plan::{Planned, PlannedFile};
 use super::{CHUNK, Failure, Progress};
+use crate::events::Asks;
 use crate::net::link::{Inbound, Link};
 use crate::proto::{B32, CancelReason, Msg, Mtime, Summary};
 
@@ -134,7 +135,7 @@ pub struct Faults {
 
 pub struct SendCtx {
     pub link: Link,
-    pub planned: Planned,
+    pub planned: Arc<Planned>,
     pub start: Start,
     pub inbound: mpsc::Receiver<Inbound>,
     pub cancel: watch::Receiver<bool>,
@@ -155,11 +156,14 @@ pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
     let (tx, rx) = mpsc::channel::<ReadItem>(8);
     let notes = progress.clone();
     let (hash_rate, keepalive) = (faults.hash_rate, stall / 4);
-    std::thread::spawn(move || read_all(planned.files, start, here, keepalive, hash_rate, &notes, &trail, tx));
+    let (list, leaves_out) = (planned.clone(), link.info().can_move);
+    std::thread::spawn(move || {
+        read_all(&list.files, start, leaves_out, here, keepalive, hash_rate, &notes, &trail, tx)
+    });
 
     let pump_link = link.clone();
     let pump_progress = progress.clone();
-    let dirs: Vec<_> = planned.dirs.into_iter().skip(start.dirs as usize).collect();
+    let dirs: Vec<_> = planned.dirs.iter().skip(start.dirs as usize).cloned().collect();
     let mut pump = tokio::spawn(async move { pump(pump_link, tid, dirs, rx, pump_progress, faults).await });
     let mut pumped = false;
 
@@ -278,11 +282,37 @@ fn mtime_now(src: &std::path::Path) -> Option<(u64, Option<Mtime>)> {
     Some((meta.len(), super::plan::mtime_of(&meta)))
 }
 
+/// Before a run: is what's left to send still there (Mission 11 §2.7)? Asks
+/// the drive only until it finds something that is. One of many that's gone
+/// is left out by name while the rest goes on; one of many that changed is
+/// sent as it is now. When it's all there was, the person is asked.
+/// (`leaves_out`: the receiver understands that the file it holds a part of
+/// won't be continued; before Mission 11 it doesn't.)
+pub fn look(files: &[PlannedFile], start: &Start, leaves_out: bool) -> Option<Asks> {
+    let mut gone: Option<(String, u64)> = None;
+    for (idx, f) in files.iter().enumerate().skip(start.file as usize) {
+        let name = || f.rel.join("/");
+        let half_there = idx as u64 == start.file && start.offset > 0;
+        let Ok(meta) = std::fs::metadata(&f.src) else {
+            if half_there && !leaves_out {
+                return Some(Asks::Gone { name: name(), more: 0 });
+            }
+            gone = Some(gone.map_or_else(|| (name(), 0), |(first, more)| (first, more + 1)));
+            continue;
+        };
+        let changed = f.bundle.is_none() && (meta.len(), super::plan::mtime_of(&meta)) != (f.size, f.mtime);
+        let only = gone.is_none() && idx + 1 == files.len();
+        return (half_there && changed && only).then(|| Asks::Changed { name: name() });
+    }
+    gone.map(|(name, more)| Asks::Gone { name, more })
+}
+
 /// Blocking: reads and hashes each file once, in 1 MiB chunks, from `start`.
 #[allow(clippy::too_many_arguments)]
 fn read_all(
-    files: Vec<PlannedFile>,
+    files: &[PlannedFile],
     start: Start,
+    leaves_out: bool,
     here: &str,
     keepalive: Duration,
     hash_rate: Option<u64>,
@@ -290,13 +320,28 @@ fn read_all(
     trail: &Trail,
     tx: mpsc::Sender<ReadItem>,
 ) {
-    for (idx, f) in files.into_iter().enumerate().skip(start.file as usize) {
+    for (idx, f) in files.iter().enumerate().skip(start.file as usize) {
         let idx = idx as u64;
         let shown = f.rel.join("/");
+        // The receiver holds a part of this one, and an older version can't
+        // be told that the rest won't come
+        let must = idx == start.file && start.offset > 0 && !leaves_out;
+        let skip = |reason| ReadItem::Skip { idx, rel: f.rel.clone(), size: f.size, reason };
+        // Gone since it was chosen: left out, and the rest go on.
+        let Some((size, mtime)) = mtime_now(&f.src) else {
+            if must {
+                let _ = tx.blocking_send(ReadItem::Failed(Failure::ReadFailed(shown)));
+                return;
+            }
+            if tx.blocking_send(skip(crate::proto::SkipReason::Gone)).is_err() {
+                return;
+            }
+            continue;
+        };
         // A bundle: one stream, made as it goes (Mission 08 §1.5).
         if let Some(layout) = f.bundle.as_deref() {
             let from = if idx == start.file { start.offset } else { 0 };
-            let item = match bundle_stream(idx, &f, layout, from, start.prefix, &tx, notes, here, keepalive, trail) {
+            let item = match bundle_stream(idx, f, layout, from, start.prefix, &tx, notes, here, keepalive, trail) {
                 Ok(hash) => ReadItem::End { idx, hash },
                 Err(Failure::CancelledHere) => return,
                 Err(e) => ReadItem::Failed(e),
@@ -308,31 +353,10 @@ fn read_all(
             continue;
         }
         // Send the file as it is now; say so if it changed since it was chosen.
-        // Gone since it was chosen: left out, and the rest go on.
-        let (size, mtime) = match mtime_now(&f.src) {
-            Some(now) => now,
-            None if idx == start.file && start.offset > 0 => {
-                let _ = tx.blocking_send(ReadItem::Failed(Failure::ReadFailed(shown)));
-                return;
-            }
-            None => {
-                let skip =
-                    ReadItem::Skip { idx, rel: f.rel.clone(), size: f.size, reason: crate::proto::SkipReason::Gone };
-                if tx.blocking_send(skip).is_err() {
-                    return;
-                }
-                continue;
-            }
-        };
-        // Can't be opened (no permission, locked): the same (not for the file
-        // a resume continues: the receiver holds part of it).
-        if !(idx == start.file && start.offset > 0)
-            && let Err(e) = std::fs::File::open(&f.src)
-        {
+        // Can't be opened (no permission, locked): the same.
+        if !must && let Err(e) = std::fs::File::open(&f.src) {
             tracing::debug!("{shown}: {e}");
-            let skip =
-                ReadItem::Skip { idx, rel: f.rel.clone(), size: f.size, reason: crate::proto::SkipReason::Unreadable };
-            if tx.blocking_send(skip).is_err() {
+            if tx.blocking_send(skip(crate::proto::SkipReason::Unreadable)).is_err() {
                 return;
             }
             continue;
@@ -667,7 +691,7 @@ mod tests {
         let (files, trail, notes) = (files.to_vec(), trail.clone(), Progress::default());
         let said = notes.clone();
         let reader = std::thread::spawn(move || {
-            read_all(files, start, "this Mac", Duration::from_secs(9), rate, &notes, &trail, tx)
+            read_all(&files, start, true, "this Mac", Duration::from_secs(9), rate, &notes, &trail, tx)
         });
         let (mut bytes, mut hashes) = (Vec::new(), Vec::new());
         while let Some(item) = rx.blocking_recv() {

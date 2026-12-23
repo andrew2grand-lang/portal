@@ -11,12 +11,12 @@ use tokio::sync::watch;
 use super::{Internal, Node};
 use crate::consts::{APP_NAME, INCOMING_DIR};
 use crate::events::{
-    Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, PausedBy, ProgressView, ResultView,
-    Tone, TransferPhase, TransferView,
+    Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, PausedBy, ProgressView,
+    ResultView, Tone, TransferPhase, TransferView,
 };
 use crate::model::{DeviceId, Incoming, Os};
 use crate::proto::{CancelReason, DeclineReason, ItemKind, Msg, Offer, Summary, TransferId};
-use crate::transfer::journal::{Ending, InState, Saved};
+use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
 use crate::transfer::{Failure, LISTED, Progress, ProgressState, SPACE_MARGIN, recv};
 use crate::util::random_bytes;
@@ -33,7 +33,7 @@ pub(super) struct Transfer {
     pub peer_name: String,
     pub link: Option<crate::net::link::LinkId>,
     pub offer: Option<Offer>,
-    pub planned: Option<Planned>,
+    pub planned: Option<Arc<Planned>>,
     /// Sender: what was dropped, so a blocked send can start again.
     pub paths: Vec<PathBuf>,
     pub phase: TransferPhase,
@@ -79,10 +79,19 @@ pub(super) struct Transfer {
     pub kept: Option<u64>,
     /// Receiver: the folder its files are saved in (said before they arrive)
     pub save_to: Option<PathBuf>,
-    /// Quit or crashed here mid-transfer: waits for Continue or Cancel.
-    pub stopped_here: bool,
-    /// The other computer was quit or crashed: waits for it to continue.
+    /// It can't go on by itself: what it asks the person here (Mission 11
+    /// §2.7). When what's left to send is gone: where to look again.
+    pub asks: Option<Asks>,
+    pub gone_from: Option<crate::transfer::send::Start>,
+    /// The other computer asks the person there (an older version: it was quit
+    /// or crashed, and waits for its Continue).
     pub waiting_there: bool,
+    /// Loaded at the start and not run since; its last run ended in a crash.
+    pub from_before: bool,
+    pub crashed: bool,
+    /// Where the last run began, and when this send's place was last noted.
+    pub began: Option<Began>,
+    pub noted: Option<(Instant, u64)>,
     /// False while the bytes kept are a guess (a sender after a crash).
     pub percent_known: bool,
     /// Started from what was next for this device: refused as busy, it
@@ -165,8 +174,13 @@ impl Transfer {
             notes: Vec::new(),
             kept: None,
             save_to: None,
-            stopped_here: false,
+            asks: None,
+            gone_from: None,
             waiting_there: false,
+            from_before: false,
+            crashed: false,
+            began: None,
+            noted: None,
             percent_known: true,
             from_next: None,
             manual: None,
@@ -218,6 +232,8 @@ impl Transfer {
         self.paused_at = None;
         self.resuming = false;
         self.asked = None;
+        (self.asks, self.gone_from) = (None, None);
+        (self.from_before, self.crashed) = (false, false);
         self.moved = (Instant::now(), self.moved_bytes());
         self.speed.restart(self.moved_bytes());
         let total = self.total();
@@ -248,6 +264,11 @@ impl Transfer {
 
     pub(super) fn total(&self) -> u64 {
         self.offer.as_ref().map(|o| o.total_bytes).unwrap_or(0)
+    }
+
+    /// How long ago it was begun here.
+    pub(super) fn age(&self) -> Duration {
+        self.created.elapsed()
     }
 
     /// Holds the one transfer slot (a paused transfer does too).
@@ -289,7 +310,11 @@ impl Transfer {
             bytes: self.moved_bytes(),
             elapsed_ms: self.elapsed.map(|d| d.as_millis() as u64),
             link: self.link_kind.map(LinkKind::shown),
-            shown: self.active().then(|| self.manual.map_or(self.showing.shown(), Into::into)),
+            shown: self.active().then(|| match self.manual {
+                Some(who) => who.into(),
+                None if self.asks.is_some() => crate::transfer::shown::Shown::Asks,
+                None => self.showing.shown(),
+            }),
             stalled: self.stalled && self.phase == TransferPhase::Running,
             result: self.result.clone(),
             failure: self.failure.clone(),
@@ -298,8 +323,7 @@ impl Transfer {
                 None => self.save_to.as_ref().map(|p| p.display().to_string()),
             },
             paused_since_ms: self.paused_at.filter(|_| self.phase == TransferPhase::Paused).map(|s| s * 1000),
-            stopped_here: self.stopped_here && self.phase == TransferPhase::Paused,
-            waiting_there: self.waiting_there && self.phase == TransferPhase::Paused,
+            asks: self.asks.clone().filter(|_| self.phase == TransferPhase::Paused),
             percent_known: self.percent_known,
             paused_by: self.manual.filter(|_| self.phase == TransferPhase::Paused),
             resuming: self.resuming,
@@ -310,7 +334,7 @@ impl Transfer {
     }
 }
 
-fn new_tid() -> TransferId {
+pub(super) fn new_tid() -> TransferId {
     u64::from_be_bytes(random_bytes::<8>())
 }
 
@@ -452,17 +476,30 @@ impl Node {
         let links = cfg!(target_os = "macos") && self.store.peer(&peer).is_some_and(|p| p.os == Os::Macos);
         self.add_transfer(t);
         self.dirty = true;
-        let internal = self.internal_tx.clone();
+        let (journal, delay, internal) = (self.journal.clone(), self.cfg.fault_plan_delay, self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
+            if let Some(d) = delay {
+                std::thread::sleep(d);
+            }
             let result = plan::plan_with(tid, &paths, skip_junk, links).map_err(|e| e.to_string());
-            let _ = internal.blocking_send(Internal::Planned(tid, result));
+            // Saved before it's offered: the other side may say yes while this
+            // app is closed, and it's offered again when it opens (Mission 11 §2.7)
+            let saved = match &result {
+                Ok(p) if !p.is_empty() => {
+                    let state = OutState::offered(p, peer, name, paths);
+                    journal.save(&Saved::Out(state)).err().map(|e| e.to_string())
+                }
+                _ => None,
+            };
+            let _ = internal.blocking_send(Internal::Planned(tid, result, saved));
         });
         Ok(())
     }
 
-    pub(super) fn on_planned(&mut self, tid: TransferId, result: Result<Planned, String>) {
+    pub(super) fn on_planned(&mut self, tid: TransferId, result: Result<Planned, String>, saved: Option<String>) {
         let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| t.phase == TransferPhase::Preparing) else {
-            return;
+            // Cancelled meanwhile
+            return self.journal.remove(tid);
         };
         let planned = match result {
             Ok(p) => p,
@@ -473,7 +510,7 @@ impl Node {
                 return;
             }
         };
-        if planned.files.is_empty() && planned.dirs.is_empty() {
+        if planned.is_empty() {
             t.phase = TransferPhase::Failed;
             t.failure = Some("Nothing to send: links and system files are skipped.".into());
             self.dirty = true;
@@ -488,6 +525,7 @@ impl Node {
             t.phase = TransferPhase::Blocked;
             t.block = Some(Block::NotAccepted);
             let name = t.peer_name.clone();
+            self.journal.remove(tid);
             self.say(
                 "block",
                 format!("{name} doesn’t accept files from this computer, so nothing was sent"),
@@ -505,15 +543,21 @@ impl Node {
         let t = find_mut(&mut self.transfers, tid).expect("transfer");
         t.link = link.as_ref().map(|l| l.id());
         t.offer = Some(offer.clone());
-        t.planned = Some(planned);
+        t.planned = Some(Arc::new(planned));
         t.phase = TransferPhase::Offered;
         let what = describe(&offer);
         let name = t.peer_name.clone();
         if let Some(link) = link {
             link.try_send(Msg::Offer(offer.clone()));
         }
-        // From the queue: now that the offer is out, say what's next after it.
-        if t.from_next.is_some() {
+        let from_next = t.from_next.is_some();
+        if let Some(e) = saved {
+            self.say("pause", SAVE_FAILED, Some(e), Some(Tone::Warn));
+        }
+        // From the queue: now that the offer is out (and saved), say what's
+        // next after it.
+        if from_next {
+            self.save_next(None);
             self.tell_next(&peer);
         }
         self.say("offer", format!("Offered {what} to {name}"), Some(size(offer.total_bytes)), None);
@@ -770,6 +814,7 @@ impl Node {
             keep_dates,
             made_dir: false,
             bundles: Vec::new(),
+            began: None,
         };
         let (journal, delay, internal) = (self.journal.path(tid), self.cfg.fault_setup_delay, self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
@@ -956,17 +1001,14 @@ impl Node {
         };
         match msg {
             Msg::Accept { tid } if tid == t.tid && t.dir == Direction::Out && t.phase == TransferPhase::Offered => {
-                let Some(planned) = t.planned.clone() else { return };
-                let t = find(&self.transfers, tid).expect("transfer");
-                self.save_out(t, &planned);
-                self.spawn_send(tid, link, crate::transfer::send::Start::default(), 0);
                 self.say(
                     "accept",
                     format!("{} accepted; sending", link.info().hello.name),
                     Some("1 MiB chunks".into()),
                     None,
                 );
-                self.dirty = true;
+                let look = super::resume::Look::GoOn { link: link.id(), start: Default::default(), have: 0 };
+                self.look_at_source(tid, look);
             }
             // Ours, from what was next, crossed theirs: back to the front,
             // quietly (theirs goes first).
@@ -974,9 +1016,11 @@ impl Node {
                 let n = t.from_next.take().expect("from next");
                 self.remove_transfer(tid);
                 self.requeue_next(n);
+                self.journal.remove(tid);
             }
             Msg::Decline { tid, reason } if tid == t.tid && t.dir == Direction::Out => {
                 let name = t.peer_name.clone();
+                self.journal.remove(tid);
                 match reason {
                     DeclineReason::User => {
                         t.phase = TransferPhase::Declined;
@@ -1029,6 +1073,7 @@ impl Node {
                 t.failure = Some(text);
                 t.planned = None;
                 t.cancelled_by = Some(name.clone());
+                self.journal.remove(tid);
                 self.say("cancel", format!("{name} cancelled the transfer"), None, None);
                 self.dirty = true;
             }
@@ -1101,6 +1146,20 @@ impl Node {
             self.remove_transfer(tid);
             self.dirty = true;
         }
+        // Its computer has been away for as long as anything waits for one:
+        // it asks again if it comes back.
+        let limit = self.cfg.resume_for;
+        let old: Vec<TransferId> = self
+            .transfers
+            .iter()
+            .filter(|t| t.dir == Direction::In && t.phase == TransferPhase::Offered && !t.setting_up)
+            .filter(|t| self.link_for(&t.peer).is_none() && self.silent_for(&t.peer).is_some_and(|s| s >= limit))
+            .map(|t| t.tid)
+            .collect();
+        for tid in old {
+            self.remove_transfer(tid);
+            self.dirty = true;
+        }
     }
 
     /// `cancel` / `complete` about a paused transfer (no run is listening).
@@ -1159,7 +1218,8 @@ impl Node {
                 }
                 let Some(t) = find_mut(&mut self.transfers, tid) else { return };
                 self.journal.remove(tid);
-                let skipped = t.offer.as_ref().map(|o| o.skipped.len() as u64).unwrap_or(0);
+                // (what was left out before the offer, and while it was sent)
+                let skipped = t.offer.as_ref().map_or(0, |o| o.skipped.len() as u64).max(summary.skipped);
                 let mut notes = t.notes.clone();
                 if let Some(kept) = t.kept.filter(|k| *k > 0) {
                     notes.insert(

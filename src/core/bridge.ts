@@ -218,10 +218,10 @@ export interface CoreTransfer {
   pausedSinceMs: number | null
   /** Paused, connected again, checking what arrived before continuing */
   resuming: boolean
-  /** Quit or crashed here mid-transfer: asks Continue or Cancel */
-  stoppedHere: boolean
-  /** The other computer was quit or crashed: waiting for it to continue */
-  waitingThere: boolean
+  /** How it's going, as shown (Mission 11 §2.8); null once it's over */
+  shown: CoreShown | null
+  /** It can't go on by itself: what it asks the person here (§2.7) */
+  asks?: CoreAsks | null
   /** Paused by a person, here or on the other computer (Mission 07 §4.4.1) */
   /** Mission 08 §2.2: each side owns its pause; both can hold one */
   pausedBy: 'here' | 'there' | 'both' | null
@@ -262,11 +262,26 @@ export interface CoreNext {
   peerName: string
   names: string[]
   folders: number
-  /** Kept through a quit: waits for Continue */
-  held: boolean
   /** The device's slot is taken by a paused transfer */
   waitingForPaused: boolean
 }
+
+/** The state of a transfer under way (the core's `transfer/shown.rs`) */
+export type CoreShown =
+  | 'moving'
+  | 'waiting'
+  | 'reconnecting'
+  | 'looking'
+  | 'asleep'
+  | 'offline'
+  | 'paused_here'
+  | 'paused_there'
+  | 'paused_both'
+  | 'asks'
+
+/** Closed unexpectedly twice at the same place; what's left to send is gone;
+    or the file that was on its way changed while Ithmo was closed */
+export type CoreAsks = { why: 'twice' } | { why: 'gone'; name: string; more: number } | { why: 'changed'; name: string }
 
 export type CoreEta =
   | { kind: 'working_out' }
@@ -554,7 +569,6 @@ export const core = {
   saveClipImage: (id: number, name: string) => invoke<string>('portal_save_clip_image', { id, name }),
   dismissClipNotice: () => invoke<void>('portal_dismiss_clip_notice'),
   unqueueNext: (id: number) => invoke<void>('portal_unqueue_next', { id }),
-  continueNext: (peer: string) => invoke<void>('portal_continue_next', { peer }),
   shortcut: () => invoke<CoreShortcut>('portal_shortcut'),
   setShortcut: (shortcut: string) => invoke<CoreShortcut>('portal_set_shortcut', { shortcut }),
   /** Whether this build can have an Open at login switch: only a build made on GitHub's computers */

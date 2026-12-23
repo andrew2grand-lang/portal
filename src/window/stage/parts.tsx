@@ -703,8 +703,7 @@ export function Section({ title, aside, children }: { title: string; aside?: Rea
 
 /* ---- What goes next to a busy device (Mission 05 §1.5) ------------------- */
 
-/** One line each (Mission 07 §4.2): "Next for Desk PC: 2 files" with ✕;
-    kept through a quit, it waits for Continue */
+/** One line each (Mission 07 §4.2): "Next for Desk PC: 2 files" with ✕ */
 export function NextList({ peer }: { peer?: string }) {
   const { world, dispatch } = usePortal()
   const items = world.next.filter((n) => !peer || n.peer === peer)
@@ -718,13 +717,7 @@ export function NextList({ peer }: { peer?: string }) {
           <li key={n.id} className={s.nextRow}>
             <p className={s.nextText}>
               <strong>Next for {nameOf(n.peer)}:</strong> {what}
-              {n.held && ' · waiting for you'}
             </p>
-            {n.held && (
-              <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'continueNext', peer: n.peer })}>
-                Resume
-              </Key>
-            )}
             <Key size="sm" icon={<XIcon />} aria-label={`Don’t send ${what}`} title="Don’t send" onClick={() => dispatch({ type: 'unqueueNext', id: n.id })} />
           </li>
         )

@@ -402,9 +402,7 @@ async fn a_crash_long_after_a_resume_does_not_count_the_old_pause() {
         c.resume_for = limit;
     })
     .await;
-    // A crash asks before continuing (Mission 05 §1.4).
-    let tid = pc.tid_where("asks after the crash", |t| t.stopped_here).await;
-    pc.core.continue_transfer(tid).await;
+    // It carries on by itself after a crash too (Mission 11 §2.7).
     both_done(&mut mac, &mut pc).await;
     assert_eq!(std::fs::read(pc.received().join("big.bin")).unwrap(), std::fs::read(&src).unwrap());
 }

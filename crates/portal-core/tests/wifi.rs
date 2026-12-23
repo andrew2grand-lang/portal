@@ -202,10 +202,21 @@ async fn after_a_network_change_a_dead_link_is_replaced_within_seconds() {
 
 #[tokio::test]
 async fn a_wifi_drop_mid_transfer_says_so_and_continues_when_the_network_is_back() {
-    let mut mac = start("MacBook Pro", |_| {}).await;
-    // (It doesn't listen, or the Mac would find its way past the relay)
-    let mut pc = start("Desk PC", |c| c.fault_listen_after = Some(Duration::from_secs(3600))).await;
-    let relay = Relay::start(mac.addr().parse().unwrap(), Shape { delay: Duration::ZERO, rate: 8_000_000 }).await;
+    // Neither finds a way past the relay: the Mac says it's to be reached
+    // there, and the PC doesn't listen
+    let port = free_tcp_port();
+    let to_mac = ([127, 0, 0, 1], port).into();
+    let relay = Relay::start(to_mac, Shape { delay: Duration::ZERO, rate: 8_000_000 }).await;
+    let mut mac = start("MacBook Pro", |c| {
+        c.port = port;
+        c.fault_told_port = Some(relay.addr.port());
+    })
+    .await;
+    let mut pc = start("Desk PC", |c| {
+        c.port = free_tcp_port();
+        c.fault_listen_after = Some(Duration::from_secs(3600));
+    })
+    .await;
     pair_via(&mut mac, &mut pc, &relay.addr.to_string()).await;
 
     let file = pc.dir.path().join("src/big.bin");

@@ -125,6 +125,9 @@ pub struct Config {
     /// staging area, the first saved state) takes this long, like a slow
     /// disk flush (Mission 08 §1.3).
     pub fault_setup_delay: Option<Duration>,
+    /// Fault injection for tests: listing the files of a send takes this long,
+    /// like a big folder on a slow drive.
+    pub fault_plan_delay: Option<Duration>,
     /// A pairing that isn't finished in this time is abandoned (tests shorten it).
     pub pair_timeout: Duration,
     /// Pairing requests allowed per device key and per address in 10 minutes
@@ -194,6 +197,7 @@ impl Config {
             form_factor: None,
             fault_blind: false,
             fault_setup_delay: None,
+            fault_plan_delay: None,
             pair_timeout: crate::pairing::TIMEOUT,
             pair_asks: crate::pairing::MAX_ATTEMPTS,
             fault_no_answer: None,
@@ -258,7 +262,7 @@ enum Cmd {
     ClearClips,
     RemoveClip(u64),
     Shutdown(crate::transfer::journal::Stopped, oneshot::Sender<()>),
-    Continue(TransferId),
+    Continue(TransferId, oneshot::Sender<Result<(), String>>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
     HistorySendAgain(String, oneshot::Sender<Result<(), String>>),
     HistoryRemove(Option<Vec<String>>),
@@ -278,7 +282,6 @@ enum Cmd {
     ShelfPutReceived(u64, oneshot::Sender<Result<(), String>>),
     SaveClipImage(u64, String, oneshot::Sender<Result<String, String>>),
     DismissClipNotice,
-    ContinueNext(DeviceId),
     /// Tests: close every link now, as a network flap would.
     FaultDropLinks,
     /// Tests: how many links and dial attempts there have been, per device.
@@ -517,8 +520,8 @@ impl Core {
         self.shutdown_for(crate::transfer::journal::Stopped::Quit).await;
     }
 
-    /// Stopping for `why` (Quit asks at the next launch; Update continues by
-    /// itself, like a dropped network).
+    /// Stopping for `why` (what was under way goes on by itself at the next
+    /// launch, whatever it is).
     pub async fn shutdown_for(&self, why: crate::transfer::journal::Stopped) {
         let _ = self.call(|done| Cmd::Shutdown(why, done)).await;
     }
@@ -552,9 +555,10 @@ impl Core {
         let _ = self.tx.send(Cmd::ClearHistory).await;
     }
 
-    /// Continue pressed on a transfer that stopped partway here.
-    pub async fn continue_transfer(&self, tid: TransferId) {
-        let _ = self.tx.send(Cmd::Continue(tid)).await;
+    /// Resume, or Send again, pressed on a transfer that asks (`events::Asks`).
+    /// An error is for the person: what's gone still is.
+    pub async fn continue_transfer(&self, tid: TransferId) -> Result<(), String> {
+        self.call(|tx| Cmd::Continue(tid, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// Pause pressed on a transfer (either side; Mission 07 §4.4.1).
@@ -640,11 +644,6 @@ impl Core {
     /// ✕ on something waiting to go next to a busy device.
     pub async fn unqueue_next(&self, id: u64) {
         let _ = self.tx.send(Cmd::UnqueueNext(id)).await;
-    }
-
-    /// Continue on what was waiting for a device when the app was quit.
-    pub async fn continue_next(&self, peer: &DeviceId) {
-        let _ = self.tx.send(Cmd::ContinueNext(peer.clone())).await;
     }
 
     /// For tests: closes every link at once, as a network flap would.
@@ -768,7 +767,8 @@ enum Purpose {
 enum Internal {
     #[cfg_attr(not(windows), allow(dead_code, reason = "Windows probes only"))]
     WindowsFacts(crate::doctor::WindowsFacts),
-    Planned(crate::proto::TransferId, Result<crate::transfer::plan::Planned, String>),
+    /// The files of a send, listed (and saved: else why not).
+    Planned(crate::proto::TransferId, Result<crate::transfer::plan::Planned, String>, Option<String>),
     Sent(crate::proto::TransferId, Result<crate::proto::Summary, crate::transfer::Failure>),
     /// (and, when the connection went, what the next run carries on from)
     Received(
@@ -777,6 +777,8 @@ enum Internal {
         Option<Box<crate::transfer::recv::Carried>>,
     ),
     Restored(crate::proto::TransferId, Box<Result<resume::Restored, String>>),
+    /// What's left of a send was looked at: something to ask the person?
+    Looked(crate::proto::TransferId, resume::Look, Option<crate::events::Asks>),
     /// A clipboard read, and whether it repeats the copy decided on before.
     ClipRead(clip::Reader, crate::clip::Read, bool),
     ClipWritten {
@@ -1623,7 +1625,7 @@ impl Node {
                 self.dirty = true;
             }
             Cmd::Shutdown(..) => unreachable!("handled in run"),
-            Cmd::Continue(tid) => self.continue_held(tid),
+            Cmd::Continue(tid, heard) => self.answer_asks(tid, Some(heard)),
             Cmd::History(reply) => {
                 let _ = reply.send(self.history.entries().iter().map(|e| self.history_view(e)).collect());
             }
@@ -1700,7 +1702,6 @@ impl Node {
                 self.clip.notice = None;
                 self.dirty = true;
             }
-            Cmd::ContinueNext(peer) => self.cmd_continue_next(peer),
             Cmd::FaultDropLinks => {
                 for link in self.links.values() {
                     link.close();
@@ -1786,10 +1787,11 @@ impl Node {
                 self.facts.windows = Some(w);
                 self.refresh_doctor();
             }
-            Internal::Planned(tid, result) => self.on_planned(tid, result),
+            Internal::Planned(tid, result, saved) => self.on_planned(tid, result, saved),
             Internal::Sent(tid, outcome) => self.on_sent(tid, outcome),
             Internal::Received(tid, outcome, carried) => self.on_received(tid, outcome, carried),
             Internal::Restored(tid, restored) => self.on_restored(tid, *restored),
+            Internal::Looked(tid, look, asks) => self.on_looked(tid, look, asks),
             Internal::ClipRead(who, read, repeat) => self.on_clip_read(who, read, repeat),
             Internal::ClipWritten { from, from_id, contents, auto, private, written } => {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
@@ -2104,6 +2106,7 @@ impl Node {
         self.pairing_tick();
         self.close_idle_untrusted();
         self.resume_tick();
+        self.note_places();
         self.look_at_shown();
         self.clip_tick();
         if self.last_doctor.elapsed() >= Duration::from_secs(2) {

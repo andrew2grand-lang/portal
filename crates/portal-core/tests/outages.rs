@@ -176,7 +176,6 @@ struct Sample {
 fn shown(t: &TransferView) -> String {
     let word = match (t.phase, t.shown) {
         (TransferPhase::Done, _) => "done",
-        (TransferPhase::Paused, _) if t.stopped_here => "asks to resume",
         (_, Some(Shown::PausedHere | Shown::PausedBoth)) => "paused here",
         (_, Some(Shown::PausedThere)) => "paused there",
         (_, Some(s)) => return format!("{s:?}").to_lowercase(),

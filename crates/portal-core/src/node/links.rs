@@ -375,6 +375,8 @@ impl Node {
                 let silent = self.silent_for(&t.peer).unwrap_or(Duration::MAX);
                 let facts = Facts {
                     paused_by: t.manual,
+                    asks: t.asks.is_some(),
+                    asks_there: t.waiting_there,
                     silent,
                     // By the other side's own word it's silence there
                     limit: if self.quiet_there(&t.peer).is_some() { limit.min(silent) } else { limit },

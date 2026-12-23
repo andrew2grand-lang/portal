@@ -223,7 +223,6 @@ pub fn run() {
             bridge::portal_shelf_put_received,
             bridge::portal_save_clip_image,
             bridge::portal_dismiss_clip_notice,
-            bridge::portal_continue_next,
             bridge::portal_shortcut,
             bridge::portal_set_shortcut,
             bridge::portal_login_item_available,

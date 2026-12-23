@@ -186,9 +186,6 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_unqueue_next" => {
             arg::<u64>(cmd, args, "id")?;
         }
-        "portal_continue_next" => {
-            arg::<String>(cmd, args, "peer")?;
-        }
         "portal_remove_clip" => {
             arg::<u64>(cmd, args, "id")?;
         }
@@ -266,7 +263,6 @@ const COMMANDS: &[&str] = &[
     "portal_save_clip_image",
     "portal_dismiss_clip_notice",
     "portal_unqueue_next",
-    "portal_continue_next",
     "portal_remove_clip",
     "portal_shortcut",
     "portal_set_shortcut",

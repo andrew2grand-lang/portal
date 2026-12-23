@@ -806,12 +806,6 @@
   }
  },
  {
-  "cmd": "portal_continue_next",
-  "args": {
-   "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  }
- },
- {
   "cmd": "portal_shortcut",
   "args": {}
  },

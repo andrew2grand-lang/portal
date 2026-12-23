@@ -156,8 +156,7 @@ function baseTransfer(os: Os, over: Partial<CoreTransfer> = {}): CoreTransfer {
     saveTo: null,
     pausedSinceMs: null,
     resuming: false,
-    stoppedHere: false,
-    waitingThere: false,
+    shown: 'moving',
     pausedBy: null,
     percentKnown: true,
     canSendAgain: false,
@@ -268,14 +267,18 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
       return [{ ...base, bytes: 280_000_000, stalled: true }]
     case 'paused-out':
       return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000 }]
-    // Mission 05 §1.4: the app was quit partway here, so it asks
-    case 'stopped-out':
-      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, stoppedHere: true }]
-    case 'stopped-in':
-      return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, stoppedHere: true }]
+    // Mission 11 §2.7: it can't go on by itself, and asks
+    case 'asks-gone':
+      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, shown: 'asks', asks: { why: 'gone', name: 'Holiday in the mountains.mov', more: 0 } }]
+    case 'asks-changed':
+      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, shown: 'asks', asks: { why: 'changed', name: 'Holiday in the mountains.mov' } }]
+    case 'asks-twice':
+      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, shown: 'asks', asks: { why: 'twice' } }]
+    case 'asks-twice-in':
+      return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, shown: 'asks', asks: { why: 'twice' } }]
     // …and the other computer waits for it
     case 'waiting-there':
-      return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, waitingThere: true }]
+      return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, shown: 'waiting' }]
     case 'paused-in':
       return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000 }]
     // Mission 07 §4.4.1: Pause pressed here, or on the other computer
@@ -386,7 +389,7 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
     detail,
     tone,
   })
-  const out = !['receiving', 'offer-in', 'instant', 'paused-in', 'stopped-in', 'waiting-there', 'resuming', 'done-in', 'cancelled-in'].includes(s)
+  const out = !['receiving', 'offer-in', 'instant', 'paused-in', 'asks-twice-in', 'waiting-there', 'resuming', 'done-in', 'cancelled-in'].includes(s)
   const offer = out ? line(9000, 'offer', `Offered 3 items to ${peerName}`, '632.5 MB') : line(9000, 'offer', `${peerName} offers 3 items`, '632.5 MB')
   const accepted = out ? line(8000, 'accept', `${peerName} accepted; sending`, '1 MiB chunks') : line(8000, 'accept', 'Accepted here')
   const pause = line(6000, 'pause', `Lost the connection to ${peerName} at 44 %; it continues when ${peerName} is back`, '280 MB of 632.5 MB', 'warn')
@@ -600,7 +603,7 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
   // Mission 05 §1.5: files waiting for a busy device
   const next: CoreSnapshot['next'] =
     s === 'next'
-      ? [{ id: 1, peerId: peers[0]?.id ?? '', peerName: peers[0]?.name ?? '', names: ['notes.txt', 'plan.pdf'], folders: 0, held: false, waitingForPaused: false }]
+      ? [{ id: 1, peerId: peers[0]?.id ?? '', peerName: peers[0]?.name ?? '', names: ['notes.txt', 'plan.pdf'], folders: 0, waitingForPaused: false }]
       : []
   const history = historyFor(s, os, peers)
   return { doctor, me, peers, pairing, transfers: transfersFor(s === 'next' ? 'sending' : s, os), searchMs: s === 'searching-long' || new URLSearchParams(window.location.search).get('looked') === '1' ? 16_000 : 0, clips: [], next, shelf: [], clipNotice: null, history: history.slice(0, 3), historyCount: history.length }
@@ -850,7 +853,7 @@ export function installMockCore(scenario: string, os: Os) {
   let nextIds = 100
   const shelfTexts = new Map<string, string>()
   window.setInterval(() => {
-    const ready = snap.next.find((n) => !n.held && !snap.transfers.some((t) => t.peerId === n.peerId && ACTIVE.includes(t.phase)))
+    const ready = snap.next.find((n) => !snap.transfers.some((t) => t.peerId === n.peerId && ACTIVE.includes(t.phase)))
     if (!ready) return
     const fresh = baseTransfer(os, { id: `0000000000e${String(ready.id).padStart(5, '0')}`, peerId: ready.peerId, peerName: ready.peerName, phase: 'offered' })
     push({ ...snap, next: snap.next.filter((n) => n.id !== ready.id), transfers: [...snap.transfers.filter((t) => t.peerId !== ready.peerId || ACTIVE.includes(t.phase)), fresh] })
@@ -1079,7 +1082,7 @@ export function installMockCore(scenario: string, os: Os) {
             if (busy) {
               const paths = (a.paths as string[]) ?? []
               const names = paths.map((x) => x.split(/[\\/]/).pop() ?? x)
-              const entry = { id: ++nextIds, peerId: id, peerName: p.name, names, folders: names.filter((n) => !n.includes('.')).length, held: false, waitingForPaused: busy.phase === 'paused' }
+              const entry = { id: ++nextIds, peerId: id, peerName: p.name, names, folders: names.filter((n) => !n.includes('.')).length, waitingForPaused: busy.phase === 'paused' }
               push({ ...snap, next: [...snap.next, entry] })
               return { peerId: id, error: null }
             }
@@ -1223,18 +1226,19 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_unqueue_next':
           push({ ...snap, next: snap.next.filter((n) => n.id !== Number(a.id)) })
           return null
-        case 'portal_continue_next':
-          push({ ...snap, next: snap.next.map((n) => (n.peerId === a.peer ? { ...n, held: false } : n)) })
-          return null
         case 'portal_pause':
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'paused' as const, pausedBy: 'here' as const, pausedSinceMs: Date.now() } : t)))
           return null
         case 'portal_resume':
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, pausedBy: null, pausedSinceMs: null } : t)))
           return null
-        case 'portal_continue':
-          setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, stoppedHere: false, pausedSinceMs: null } : t)))
+        case 'portal_continue': {
+          // What's gone still is: the core says so, and it goes on asking
+          const asks = snap.transfers.find((t) => t.id === tid)?.asks
+          if (asks?.why === 'gone') throw `“${asks.name}” still isn’t there.`
+          setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null, pausedSinceMs: null } : t)))
           return null
+        }
         case 'plugin:dialog|open': {
           const dir = (a.options as { directory?: boolean } | undefined)?.directory
           const home = os === 'mac' ? '/Users/sam' : 'C:\\Users\\Sam'

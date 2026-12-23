@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { PauseIcon, PlayIcon } from '@phosphor-icons/react'
+import { ArrowClockwiseIcon, PauseIcon, PlayIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
-import { APP_NAME } from '../../platform'
+import { askWords } from '../../engine/asks'
 import { formatBytes, plural } from '../../engine/format'
 import { payloadTitle } from '../../engine/words'
 import { useLive, usePeer, usePortal } from '../../engine/context'
-import type { Session } from '../../engine/types'
+import type { Asks, Session } from '../../engine/types'
 import s from './Stage.module.css'
 import { Actions, Head, LiveItemList, NextList, Pane, TransferMeter } from './parts'
 
@@ -85,7 +85,7 @@ export function TransferView({ session }: { session: Session }) {
     other (Mission 03 §2). It continues by itself; Cancel removes what's kept. */
 export function PausedView({ session }: { session: Session }) {
   if (session.pausedBy) return <PausedByPerson session={session} />
-  if (session.stoppedHere) return <StoppedHere session={session} />
+  if (session.asks) return <Asking session={session} asks={session.asks} />
   return <PausedWaiting session={session} />
 }
 
@@ -124,40 +124,29 @@ function PausedByPerson({ session }: { session: Session }) {
   )
 }
 
-/** The app was quit (or crashed) partway: Continue or Cancel (Mission 05 §1.4) */
-function StoppedHere({ session }: { session: Session }) {
-  const { dispatch } = usePortal()
+/** It can't go on by itself (Mission 11 §2.7): what happened, by name, and the
+    key that answers it */
+function Asking({ session, asks }: { session: Session; asks: Asks }) {
+  const { world, dispatch } = usePortal()
   const other = usePeer(session.peer)
   const out = session.direction === 'out'
-  const p = session.payload
-  const what = payloadTitle(p)
-  const named = p.items.length === 1 ? `‘${what}’` : what
-  const [asking, setAsking] = useState(false)
+  const { line, next, key } = askWords(asks, world.me.self)
+  const cancel = useCancelActions(
+    session,
+    'Keep it',
+    <Key variant="ink" lit icon={key === 'Resume' ? <PlayIcon weight="fill" /> : <ArrowClockwiseIcon />} onClick={() => dispatch({ type: 'continue', id: session.id })}>
+      {key}
+    </Key>,
+  )
   return (
     <Pane>
-      <Head
-        title={`${out ? 'Sending to' : 'Receiving from'} ${other.name}: stopped partway`}
-        sub={`${named.charAt(0).toUpperCase() + named.slice(1)}. ${APP_NAME} closed before it finished; what’s done is kept for 24 hours.`}
-      />
+      <Head title={`${out ? 'Sending to' : 'Receiving from'} ${other.name}`} sub={next ? `${line} ${next}` : line} />
       {/* One progress style, moving or still (review 08: a ring here read as another app) */}
       {session.percentKnown !== false && (
-        <TransferMeter id={session.id} total={p.totalBytes} out={out} orb={out ? 'working' : 'connecting'} paused peerName={other.name} link={session.linkAtEnd ?? other.link ?? 'wifi'} />
+        <TransferMeter id={session.id} total={session.payload.totalBytes} out={out} orb={out ? 'working' : 'connecting'} paused peerName={other.name} link={session.linkAtEnd ?? other.link ?? 'wifi'} />
       )}
-      {asking ? (
-        <Actions leading={<p className={s.ask}>{out ? `Your files here stay; the part on ${other.name} is removed.` : `What arrived is removed; it stays on ${other.name}.`}</p>}>
-          <Key variant="ink" lit onClick={() => setAsking(false)}>
-            Keep
-          </Key>
-          <Key onClick={() => dispatch({ type: 'cancel', id: session.id })}>Cancel transfer</Key>
-        </Actions>
-      ) : (
-        <Actions>
-          <Key variant="ink" lit icon={<PlayIcon weight="fill" />} onClick={() => dispatch({ type: 'continue', id: session.id })}>
-            Resume
-          </Key>
-          <Key onClick={() => setAsking(true)}>Cancel</Key>
-        </Actions>
-      )}
+      <NextList peer={session.peer} />
+      {cancel}
     </Pane>
   )
 }
@@ -180,7 +169,7 @@ function PausedWaiting({ session }: { session: Session }) {
         title={title}
         sub={
           session.waitingThere
-            ? `${APP_NAME} closed on ${other.name} before it finished. Press Resume there.`
+            ? `Somebody has to look at it on ${other.name} first.`
             : session.resuming
               ? `Checking the ${arrived} already ${out ? 'there' : 'here'}, then ${out ? 'sending' : 'receiving'} carries on.`
               : back

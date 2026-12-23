@@ -27,7 +27,7 @@ const STATES = [
   ['Clipboard', 'online&clip=history', (p) => pick(p, 'Clipboard')],
   ['Shelf', 'online&shelf=1', (p) => pick(p, 'Shelf')],
   ['Settings', 'online', (p) => pick(p, 'Settings')],
-  ['Stopped partway', 'stopped-out'],
+  ['File gone', 'asks-gone'],
 ]
 
 const browser = await chromium.launch({ channel: 'chrome' })
