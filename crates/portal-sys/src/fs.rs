@@ -19,11 +19,8 @@ use std::time::{Duration, Instant};
 /// it's `rename_if_free`.
 pub fn rename_noreplace(from: &Path, to: &Path, patience: Duration) -> io::Result<()> {
     patiently(patience, || match imp::rename_noreplace(from, to) {
-        // (what a drive says that doesn't know the wish: it differs)
         #[cfg(unix)]
-        Err(e) if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EINVAL | libc::ENOSYS)) => {
-            rename_if_free(from, to)
-        }
+        Err(e) if cannot(&e) => rename_if_free(from, to),
         done => done,
     })
 }
@@ -49,6 +46,13 @@ pub fn held(e: &io::Error) -> bool {
     cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33 | 303))
 }
 
+/// What a drive answers that can't do what it's asked. (Which of these differs.)
+#[cfg(unix)]
+fn cannot(e: &io::Error) -> bool {
+    let codes = [libc::ENOTSUP, libc::EOPNOTSUPP, libc::EINVAL, libc::ENOSYS];
+    e.raw_os_error().is_some_and(|code| codes.contains(&code))
+}
+
 /// Looks whether the name is free, and then renames. In between there's a moment
 /// in which another program could put something there under the very same name,
 /// and that would be replaced. It's as small as it can be: Ithmo asks for names it
@@ -71,12 +75,7 @@ pub fn keeps_links(dir: &Path) -> bool {
         let made = std::os::unix::fs::symlink("nowhere", &link);
         let _ = std::fs::remove_file(&link);
         // (a full or a missing drive says so when it's written to)
-        !made.is_err_and(|e| {
-            matches!(
-                e.raw_os_error(),
-                Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EPERM | libc::EINVAL | libc::ENOSYS)
-            )
-        })
+        !made.is_err_and(|e| cannot(&e) || e.raw_os_error() == Some(libc::EPERM))
     }
     #[cfg(not(unix))]
     {
