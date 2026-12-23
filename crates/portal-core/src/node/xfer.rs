@@ -11,21 +11,17 @@ use tokio::sync::watch;
 use super::{Internal, Node};
 use crate::consts::{APP_NAME, INCOMING_DIR};
 use crate::events::{
-    Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, PausedBy, ProgressView,
-    ResultView, Tone, TransferPhase, TransferView,
+    AddedView, Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, PausedBy,
+    ProgressView, ResultView, Tone, TransferPhase, TransferView,
 };
+use crate::ids::HistoryId;
 use crate::model::{DeviceId, Incoming, Os};
 use crate::proto::{CancelReason, DeclineReason, ItemKind, Msg, Offer, Summary, TransferId};
+use crate::transfer::estimate::{Amount, Estimator, usual};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
 use crate::transfer::shown::Shown;
 use crate::transfer::{Failure, LISTED, Progress, ProgressState, SPACE_MARGIN, recv};
-use crate::util::random_bytes;
-
-/// Nothing moved for this long while running: show that we're waiting.
-/// Nothing moved for this long: the window says it's waiting (the estimator
-/// hides the speed at the same moment, `estimate::STOPPED`).
-const STALLED_AFTER: Duration = crate::transfer::estimate::STOPPED;
 
 pub(super) struct Transfer {
     pub tid: TransferId,
@@ -45,20 +41,17 @@ pub(super) struct Transfer {
     pub cancel: Option<watch::Sender<bool>>,
     cancelled_here: bool,
     pub progress: Progress,
-    result: Option<ResultView>,
+    pub(super) result: Option<ResultView>,
     pub failure: Option<String>,
     pub link_kind: Option<LinkKind>,
-    /// Speed and time left (restarted every time it runs, so a resume's jump
-    /// never counts as speed).
-    estimate: Option<crate::transfer::estimate::Estimator>,
+    /// Speed and time left. It starts measuring again with every run, so a
+    /// resume's jump never counts as speed.
+    estimate: Option<Estimator>,
     /// The time base for `estimate`.
     created: Instant,
     /// When 10 % and 90 % of the bytes had moved (speed over the middle 80 %,
     /// the way the brief measures it).
     marks: (Option<Instant>, Option<Instant>),
-    /// When the byte count last changed, and to what.
-    moved: (Instant, u64),
-    pub stalled: bool,
     /// Keeps the computer from idle sleep while it runs, and for a while when
     /// its connection has gone (`let_sleep`).
     pub awake: Option<portal_sys::power::KeepAwake>,
@@ -81,6 +74,8 @@ pub(super) struct Transfer {
     pub kept: Option<u64>,
     /// Receiver: the folder its files are saved in (said before they arrive)
     pub save_to: Option<PathBuf>,
+    /// Receiver, done: what it saved, by path (Copy, Mission 11 §4.2).
+    pub saved: Vec<PathBuf>,
     /// It can't go on by itself: what it asks the person here (Mission 11
     /// §2.7). When what's left to send is gone: where to look again.
     pub asks: Option<Asks>,
@@ -91,6 +86,9 @@ pub(super) struct Transfer {
     /// Loaded at the start and not run since; its last run ended in a crash.
     pub from_before: bool,
     pub crashed: bool,
+    /// It hasn't run yet since Ithmo was opened: that it does is on the drive
+    /// before it begins (`journal::Began`).
+    pub fresh: bool,
     /// Where the last run began, and when this send's place was last noted.
     pub began: Option<Began>,
     pub noted: Option<(Instant, u64)>,
@@ -137,6 +135,23 @@ pub(super) struct Transfer {
     /// nothing back (Mission 11 §2.6): on the receiver, and on the sender.
     pub carried: Option<Box<recv::Carried>>,
     pub trail: crate::transfer::send::Trail,
+    /// Mission 11 §3.2 (`join`): the files that joined it last; what waits to
+    /// join it or to follow it, and whether the person there is asked first;
+    /// its run, waiting to hear whether there's more; and, when it has ended
+    /// before its time, that what waited is in `paths`.
+    pub joined: Option<crate::transfer::journal::Joined>,
+    pub more: super::join::More,
+    pub asks_there: bool,
+    pub asked_more: Option<super::join::AsksForMore>,
+    pub gathered: bool,
+    /// What couldn't join follows it as a transfer of its own: it's one send
+    /// all the same. So the first says nothing at its end (`followed`: since
+    /// when), and the last counts them all.
+    pub followed: Option<Instant>,
+    pub earlier: Option<Box<Transfer>>,
+    /// Sender: since when it's offered, and that nobody has answered by now.
+    pub offered: Option<Instant>,
+    pub unanswered: bool,
 }
 
 /// A connection that has gone keeps the computer awake for this long at most.
@@ -196,8 +211,6 @@ impl Transfer {
             estimate: None,
             created: Instant::now(),
             marks: (None, None),
-            moved: (Instant::now(), 0),
-            stalled: false,
             awake: None,
             paused_at: None,
             paused_for: Duration::ZERO,
@@ -208,11 +221,13 @@ impl Transfer {
             notes: Vec::new(),
             kept: None,
             save_to: None,
+            saved: Vec::new(),
             asks: None,
             gone_from: None,
             waiting_there: false,
             from_before: false,
             crashed: false,
+            fresh: true,
             began: None,
             noted: None,
             percent_known: true,
@@ -233,6 +248,15 @@ impl Transfer {
             showing: Default::default(),
             carried: None,
             trail: Default::default(),
+            joined: None,
+            more: Default::default(),
+            asks_there: false,
+            asked_more: None,
+            gathered: false,
+            followed: None,
+            earlier: None,
+            offered: None,
+            unanswered: false,
         }
     }
 
@@ -252,34 +276,31 @@ impl Transfer {
 
     /// Running from now on: keep the computer awake until it ends.
     pub(super) fn run(&mut self) {
-        let resumed = match self.paused_at {
+        match self.paused_at {
             Some(at) if self.phase == TransferPhase::Paused => {
                 self.paused_for += Duration::from_secs(crate::transfer::journal::now_secs().saturating_sub(at));
-                true
             }
-            _ => {
-                self.started = Instant::now();
-                false
-            }
-        };
+            _ => self.started = Instant::now(),
+        }
         self.phase = TransferPhase::Running;
         self.paused_at = None;
         self.resuming = false;
         self.asked = None;
         (self.asks, self.gone_from) = (None, None);
         (self.from_before, self.crashed) = (false, false);
-        self.moved = (Instant::now(), self.moved_bytes());
         self.speed.restart(self.moved_bytes());
-        let total = self.total();
-        let mut estimate = crate::transfer::estimate::Estimator::new(total, self.created.elapsed(), self.moved_bytes());
-        if resumed {
-            // "Checking what already arrived…" until bytes move again.
-            estimate.restart(self.created.elapsed(), self.moved_bytes());
+        let (at, there) = (self.created.elapsed(), self.there());
+        match &mut self.estimate {
+            Some(e) => e.again(at, there),
+            None => self.estimate = Some(Estimator::new(self.whole(), at, there, usual(self.link_kind))),
         }
-        self.estimate = Some(estimate);
         let verb = if self.dir == Direction::Out { "Sending files to" } else { "Receiving files from" };
         self.awake =
             portal_sys::power::KeepAwake::new(&format!("{}: {verb} {}", crate::consts::APP_NAME, self.peer_name));
+    }
+
+    pub(super) fn cancelled_here(&mut self) {
+        self.cancelled_here = true;
     }
 
     /// Whole percent moved so far ("dropped at 42%").
@@ -297,7 +318,35 @@ impl Transfer {
     }
 
     pub(super) fn total(&self) -> u64 {
-        self.offer.as_ref().map(|o| o.total_bytes).unwrap_or(0)
+        self.whole().bytes
+    }
+
+    /// All there is to move, with what waits to join it, and what of it has
+    /// arrived: whole files count as well, for the time left.
+    fn whole(&self) -> Amount {
+        let more = if self.active() { self.more.amount } else { Amount::default() };
+        let offered =
+            self.offer.as_ref().map_or(Amount::default(), |o| Amount { bytes: o.total_bytes, files: o.file_count });
+        Amount { bytes: offered.bytes + more.bytes, files: offered.files + more.files }
+    }
+
+    pub(super) fn set_more(&mut self, more: super::join::More) {
+        self.more = more;
+        let (at, whole) = (self.created.elapsed(), self.whole());
+        if let Some(e) = &mut self.estimate
+            && e.total() != whole
+        {
+            e.set_total(at, whole);
+        }
+    }
+
+    fn there(&self) -> Amount {
+        let bytes = self.moved_bytes();
+        let files = match self.dir {
+            Direction::Out => self.planned.as_ref().map_or(0, |p| p.files_within(bytes)),
+            Direction::In => self.progress.files(),
+        };
+        Amount { bytes, files }
     }
 
     /// How long ago it was begun here.
@@ -315,14 +364,16 @@ impl Transfer {
 
     pub fn view(&self) -> TransferView {
         let offer = self.offer.as_ref();
+        // (over, but the rest of the same send is about to begin)
+        let goes_on = self.goes_on();
         TransferView {
-            id: format!("{:016x}", self.tid),
-            tid: self.tid,
+            id: self.tid,
             direction: self.dir,
             peer_id: self.peer.clone(),
             peer_name: self.peer_name.clone(),
-            phase: self.phase,
+            phase: if goes_on { TransferPhase::Running } else { self.phase },
             accepting: self.setting_up,
+            unanswered: self.unanswered && self.phase == TransferPhase::Offered,
             cancelled_by: self.cancelled_by.clone(),
             block: self.block,
             items: offer
@@ -338,19 +389,26 @@ impl Transfer {
                         .collect()
                 })
                 .unwrap_or_default(),
-            total_bytes: offer.map(|o| o.total_bytes).unwrap_or(0),
-            file_count: offer.map(|o| o.file_count).unwrap_or(0),
+            total_bytes: self.whole().bytes,
+            file_count: self.whole().files,
+            added: Some(self.more).filter(|m| self.active() && m.items > 0).map(|m| AddedView {
+                items: m.items,
+                files: m.amount.files,
+                bytes: m.amount.bytes,
+                asks: self.asks_there,
+            }),
+            earlier: self.earlier.as_ref().map(|e| e.with_earlier()),
             auto_accepted: self.auto_accepted,
             bytes: self.moved_bytes(),
             elapsed_ms: self.elapsed.map(|d| d.as_millis() as u64),
             link: self.link_kind.map(LinkKind::shown),
-            shown: self.active().then(|| match self.manual {
+            shown: (self.active() || goes_on).then(|| match self.manual {
+                _ if goes_on => Shown::Moving,
                 Some(who) => who.into(),
                 None if self.asks.is_some() => crate::transfer::shown::Shown::Asks,
                 None => self.showing.shown(),
             }),
-            stalled: self.stalled && self.phase == TransferPhase::Running,
-            result: self.result.clone(),
+            result: self.result.clone().filter(|_| !goes_on),
             failure: self.failure.clone(),
             save_to: match &self.result {
                 Some(r) => r.saved_to.clone(),
@@ -360,16 +418,11 @@ impl Transfer {
             asks: self.asks.clone().filter(|_| self.phase == TransferPhase::Paused),
             percent_known: self.percent_known,
             paused_by: self.manual.filter(|_| self.phase == TransferPhase::Paused),
-            resuming: self.resuming,
             can_send_again: self.dir == Direction::Out
                 && matches!(self.phase, TransferPhase::Failed | TransferPhase::Cancelled)
                 && !self.paths.is_empty(),
         }
     }
-}
-
-pub(super) fn new_tid() -> TransferId {
-    u64::from_be_bytes(random_bytes::<8>())
 }
 
 fn os_word(os: Os) -> &'static str {
@@ -434,8 +487,11 @@ impl Node {
 
     /// Adds a transfer, clearing finished ones with the same device (a new
     /// transfer replaces their done screen) and keeping the list short.
-    fn add_transfer(&mut self, t: Transfer) {
+    fn add_transfer(&mut self, mut t: Transfer) {
         let peer = t.peer.clone();
+        if let Some(i) = self.transfers.iter().position(|x| x.peer == peer && x.dir == t.dir && x.goes_on()) {
+            t.earlier = Some(Box::new(self.transfers.remove(i)));
+        }
         self.transfers.retain(|x| x.active() || x.peer != peer);
         while self.transfers.iter().filter(|x| !x.active()).count() >= KEEP_FINISHED {
             let Some(i) = self.transfers.iter().position(|x| !x.active()) else { break };
@@ -445,7 +501,15 @@ impl Node {
     }
 
     pub(super) fn remove_transfer(&mut self, tid: TransferId) {
-        self.transfers.retain(|t| t.tid != tid);
+        let Some(i) = self.transfers.iter().position(|t| t.tid == tid) else { return };
+        let gone = self.transfers.remove(i);
+        // It came to nothing: what went before it has its say after all
+        if gone.active()
+            && let Some(mut first) = gone.earlier
+        {
+            first.followed = None;
+            self.transfers.push(*first);
+        }
     }
 
     /// What the window says when a device's one transfer slot is taken.
@@ -485,12 +549,27 @@ impl Node {
             .collect()
     }
 
+    /// Links inside folders mean the same only Mac to Mac (Mission 08 §1.5).
+    pub(super) fn links_mean_the_same(&self, peer: &DeviceId) -> bool {
+        cfg!(target_os = "macos") && self.store.peer(peer).is_some_and(|p| p.os == Os::Macos)
+    }
+
     /// Drop on the window / "Choose a folder": start a send to one device.
     pub(super) fn cmd_send(&mut self, peer: DeviceId, paths: Vec<PathBuf>) -> Result<(), String> {
+        self.start_send(peer, paths, None)
+    }
+
+    /// The same; `next`: it was what's next for that device.
+    pub(super) fn start_send(
+        &mut self,
+        peer: DeviceId,
+        paths: Vec<PathBuf>,
+        next: Option<super::next::NextUp>,
+    ) -> Result<(), String> {
         if paths.is_empty() {
             return Err("Nothing to send.".into());
         }
-        let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_else(|| "That device".into());
+        let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_else(|| "that computer".into());
         if !self.trusts(&peer) {
             return Err(format!("Pair with {name} first. Unpaired devices can’t receive files."));
         }
@@ -500,18 +579,26 @@ impl Node {
         if let Some(t) = self.active_with(&peer) {
             return Err(self.busy_text(&name, t));
         }
-        let mut t = Transfer::new(new_tid(), Direction::Out, peer.clone(), name.clone());
+        let mut t = Transfer::new(TransferId::random(), Direction::Out, peer.clone(), name.clone());
         t.paths = paths.clone();
         if self.link_for(&peer).is_none() {
             return Err(format!("{name} isn’t connected right now."));
         }
         let (tid, skip_junk) = (t.tid, self.store.settings().skip_junk);
-        // Links inside folders mean the same only Mac to Mac (Mission 08 §1.5).
-        let links = cfg!(target_os = "macos") && self.store.peer(&peer).is_some_and(|p| p.os == Os::Macos);
+        let links = self.links_mean_the_same(&peer);
+        // (that it's being listed is on the drive first: `Saved` in `next`)
+        let noted = next.is_some().then(|| (self.saves.clone(), self.next_path()));
+        t.from_next = next;
         self.add_transfer(t);
+        if noted.is_some() {
+            self.save_next(None);
+        }
         self.dirty = true;
         let (journal, delay, internal) = (self.journal.clone(), self.cfg.fault_plan_delay, self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
+            if let Some((saves, next)) = noted {
+                saves.written(&next);
+            }
             if let Some(d) = delay {
                 std::thread::sleep(d);
             }
@@ -521,7 +608,7 @@ impl Node {
             let saved = match &result {
                 Ok(p) if !p.is_empty() => {
                     let state = OutState::offered(p, peer, name, paths);
-                    journal.save(&Saved::Out(state)).err().map(|e| e.to_string())
+                    journal.save(Saved::Out(Box::new(state))).err().map(|e| e.to_string())
                 }
                 _ => None,
             };
@@ -578,7 +665,7 @@ impl Node {
         t.link = link.as_ref().map(|l| l.id());
         t.offer = Some(offer.clone());
         t.planned = Some(Arc::new(planned));
-        t.phase = TransferPhase::Offered;
+        (t.phase, t.offered) = (TransferPhase::Offered, Some(Instant::now()));
         let what = describe(&offer);
         let name = t.peer_name.clone();
         if let Some(link) = link {
@@ -766,15 +853,16 @@ impl Node {
     }
 
     /// What incoming transfers (offered, running, paused) still need.
-    fn reserved_incoming(&self) -> u64 {
+    pub(super) fn reserved_incoming(&self) -> u64 {
         self.transfers
             .iter()
             .filter(|t| t.dir == Direction::In && t.active())
-            .map(|t| t.total().saturating_sub(t.moved_bytes()) + SPACE_MARGIN)
+            .filter_map(|t| Some((t, t.offer.as_ref()?.total_bytes)))
+            .map(|(t, offered)| offered.saturating_sub(t.moved_bytes()) + SPACE_MARGIN)
             .sum()
     }
 
-    fn free_space(&self) -> Option<u64> {
+    pub(super) fn free_space(&self) -> Option<u64> {
         if let Some(v) = self.cfg.fault_free_space {
             return Some(v);
         }
@@ -821,7 +909,7 @@ impl Node {
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         // Unfinished files wait in the one folder's hidden staging area,
         // wherever they're saved in the end (one place to tidy up).
-        let staging = base.join(INCOMING_DIR).join(format!("{:016x}", t.tid));
+        let staging = base.join(INCOMING_DIR).join(t.tid.to_string());
         t.save_to = Some(fixed.clone());
         t.auto_accepted = auto;
         t.link_kind = kind;
@@ -849,8 +937,9 @@ impl Node {
             made_dir: false,
             bundles: Vec::new(),
             began: None,
+            late: Default::default(),
         };
-        let (journal, delay, internal) = (self.journal.path(tid), self.cfg.fault_setup_delay, self.internal_tx.clone());
+        let (journal, delay, internal) = (self.journal.clone(), self.cfg.fault_setup_delay, self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
             if let Some(d) = delay {
                 std::thread::sleep(d);
@@ -870,9 +959,7 @@ impl Node {
             }
             // Saved before anything arrives, so even a crash in the first second resumes.
             let saved = match &made {
-                Ok(()) => crate::transfer::journal::write_atomic(&journal, &Saved::In(Box::new(state.clone())))
-                    .err()
-                    .map(|e| e.to_string()),
+                Ok(()) => journal.save(Saved::In(Box::new(state.clone()))).err().map(|e| e.to_string()),
                 Err(_) => None,
             };
             let _ = internal.blocking_send(super::Internal::SetUp { tid, state: Box::new(state), made, saved });
@@ -1005,8 +1092,10 @@ impl Node {
                 self.journal.end(tid, &peer, Ending::Cancelled);
                 self.say("cancel", "Withdrew the offer", None, None);
                 self.remove_transfer(tid);
+                self.forget_waiting(&peer);
             }
-            _ => self.remove_transfer(tid),
+            // It ended just before: how is on the screen, and stays there
+            _ => return,
         }
         self.dirty = true;
     }
@@ -1308,7 +1397,7 @@ impl Node {
                         None,
                     );
                 }
-                self.record_history(tid, None, &[]);
+                self.record_history(tid, None);
                 self.say("verify", format!("Every file checked on {name} ✓"), Some("BLAKE3".into()), None);
                 self.say(
                     "sent",
@@ -1347,8 +1436,11 @@ impl Node {
         }
         self.log_middle_speed(tid);
         self.dirty = true;
-        // The device's slot is free: a transfer paused with it goes next.
+        // The device's slot is free: a transfer paused with it goes next, or
+        // what couldn't join this one.
         self.peer_back(&peer_id);
+        self.note_followed(tid);
+        self.start_next();
     }
 
     /// "middle 80 %: 112.4 MB/s" in Details, for transfers long enough to
@@ -1504,8 +1596,8 @@ impl Node {
                     first_arrival,
                 });
                 t.phase = TransferPhase::Done;
-                let (saved, numbered) = (r.saved.clone(), r.numbered.clone());
-                self.record_history(tid, Some(&saved), &numbered);
+                t.saved = r.saved.clone();
+                self.record_history(tid, Some(&r));
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 if first_arrival && let Err(e) = self.store.update_settings(|s| s.received_before = true) {
                     tracing::warn!("saving settings: {e}");
@@ -1549,7 +1641,9 @@ impl Node {
                     Some(format!("{}, {receive_dir}", size(bytes))),
                     None,
                 );
-                self.notice(NoticeKind::Received, format!("Received {what} from {name}"), size(bytes));
+                if find(&self.transfers, tid).is_some_and(|t| t.more.items == 0) {
+                    self.notice_received(tid);
+                }
             }
             Err(_) if t.cancelled_here => {
                 // The connection may have dropped just before Cancel took
@@ -1589,6 +1683,8 @@ impl Node {
         self.dirty = true;
         // The device's slot is free: a transfer paused with it goes next.
         self.peer_back(&peer_id);
+        self.note_followed(tid);
+        self.start_next();
     }
 
     /// What the screen says after Cancel was pressed here.
@@ -1664,33 +1760,33 @@ impl Node {
 
     /// A delivered transfer goes into History: its top-level items with where
     /// they are (sent: where they were sent from; received: where they were
-    /// saved, `saved`), the computer, the size. Names and paths only.
-    pub(super) fn record_history(&mut self, tid: TransferId, saved: Option<&[PathBuf]>, numbered: &[(String, String)]) {
+    /// saved, as `got` says), the computer, the size. Names and paths only.
+    pub(super) fn record_history(&mut self, tid: TransferId, got: Option<&recv::Received>) {
         let Some(t) = find(&self.transfers, tid) else { return };
         let Some(offer) = t.offer.as_ref() else { return };
-        let named = |paths: &[PathBuf], name: &str| {
-            paths.iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy() == name)).cloned()
+        let places = got.map(recv::Received::places);
+        let sources = t.planned.as_ref().map(|p| p.sources()).unwrap_or_default();
+        let place = |name: &str| match &places {
+            Some(saved) => saved.of(name),
+            // (an empty folder has no file to say where it is)
+            None => sources.get(name).copied().or_else(|| {
+                t.paths
+                    .iter()
+                    .map(PathBuf::as_path)
+                    .find(|p| p.file_name().is_some_and(|n| n.to_string_lossy() == name))
+            }),
         };
         let items = offer
             .items
             .iter()
-            .map(|item| {
-                let path = match saved {
-                    // Saved under its own name, or numbered because it existed
-                    Some(saved) => named(saved, &item.name).or_else(|| {
-                        numbered.iter().find(|(wanted, _)| wanted == &item.name).and_then(|(_, got)| named(saved, got))
-                    }),
-                    None => named(&t.paths, &item.name),
-                };
-                crate::history::Item {
-                    name: item.name.clone(),
-                    folder: item.kind == ItemKind::Folder,
-                    path: path.unwrap_or_default(),
-                }
+            .map(|item| crate::history::Item {
+                name: item.name.clone(),
+                folder: item.kind == ItemKind::Folder,
+                path: place(&item.name).map(PathBuf::from).unwrap_or_default(),
             })
             .collect();
         let entry = crate::history::Entry {
-            id: u64::from_be_bytes(random_bytes::<8>()),
+            id: HistoryId::random(),
             at_ms: crate::util::now_ms(),
             direction: t.dir,
             peer: t.peer.clone(),
@@ -1707,7 +1803,7 @@ impl Node {
     pub(super) fn history_view(&self, e: &crate::history::Entry) -> crate::events::HistoryView {
         let available = e.available();
         crate::events::HistoryView {
-            id: format!("{:016x}", e.id),
+            id: e.id,
             at_ms: e.at_ms,
             direction: e.direction,
             peer_id: e.peer.clone(),
@@ -1726,30 +1822,40 @@ impl Node {
         }
     }
 
-    /// Copy on a delivery (Mission 08 §6.1): the received items still where
-    /// they were saved go on the clipboard as files. Its own paths only, by id.
-    pub(super) fn cmd_copy_received(&mut self, id: &str, reply: tokio::sync::oneshot::Sender<Result<(), String>>) {
-        let entry = u64::from_str_radix(id, 16).ok().and_then(|id| self.history.get(id).cloned());
-        let Some(e) = entry.filter(|e| e.direction == Direction::In) else {
-            let _ = reply.send(Err("That isn’t in History any more.".into()));
+    /// Copy on a delivery (Mission 11 §4.2): what it saved goes on the
+    /// clipboard as files. From the transfer itself, by its own paths:
+    /// History may be cleared, and has ids of its own.
+    pub(super) fn cmd_copy_received(
+        &mut self,
+        tid: TransferId,
+        reply: tokio::sync::oneshot::Sender<Result<Option<String>, String>>,
+    ) {
+        let saved = find(&self.transfers, tid).map(|t| t.saved_in_all()).filter(|s| !s.is_empty());
+        let Some(saved) = saved else {
+            let _ = reply.send(Err("That isn’t here to copy any more.".into()));
             return;
         };
-        let paths: Vec<PathBuf> = e.items.iter().map(|i| i.path.clone()).filter(|p| p.exists()).collect();
-        if paths.is_empty() {
-            let _ = reply.send(Err("Moved or deleted since it arrived.".into()));
-            return;
-        }
         let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
+        // Off the node's task: the disk is asked, and the clipboard may be busy
         tokio::task::spawn_blocking(move || {
-            let written = io.write_files(&paths).map_err(|e| e.to_string());
-            let _ = tx.blocking_send(Internal::ClipCopied(written.as_ref().ok().copied()));
-            let _ = reply.send(written.map(|_| ()).map_err(|e| format!("Couldn’t copy them: {e}")));
+            let (there, gone): (Vec<PathBuf>, Vec<PathBuf>) = saved.into_iter().partition(|p| p.exists());
+            if there.is_empty() {
+                let _ = reply.send(Err(not_there_words(&gone)));
+                return;
+            }
+            // One picture, and nothing missing: as the picture too
+            let picture = (there.len() == 1 && gone.is_empty()).then(|| crate::clip::picture_of(&there[0])).flatten();
+            let written = io.write_files(&there, picture.as_ref()).map_err(|e| format!("Couldn’t copy: {e}"));
+            // Ours: it isn't sent on to the other computers
+            let _ =
+                tx.blocking_send(Internal::ClipCopied(written.as_ref().ok().copied(), super::before::There::Unknown));
+            let note = (!gone.is_empty()).then(|| left_out_words(&gone));
+            let _ = reply.send(written.map(|_| note));
         });
     }
 
     /// Send again from History: the same items to the same computer.
-    pub(super) fn history_send_again(&mut self, id: &str) -> Result<(), String> {
-        let id = u64::from_str_radix(id, 16).map_err(|_| "That isn’t in History any more.".to_owned())?;
+    pub(super) fn history_send_again(&mut self, id: HistoryId) -> Result<(), String> {
         let Some(e) = self.history.get(id).cloned() else { return Err("That isn’t in History any more.".into()) };
         if e.direction != Direction::Out {
             return Err("Only what was sent from here can be sent again.".into());
@@ -1771,8 +1877,8 @@ impl Node {
         let _ = self.events.send(Event::Notice(Notice { kind, title, body }));
     }
 
-    /// Called every 100 ms while a transfer runs: progress events, and
-    /// noticing when nothing has moved for a while.
+    /// Called every 100 ms while a transfer runs: progress events. (That nothing
+    /// moves, and why, is `look_at_shown`'s.)
     pub(super) fn emit_progress(&mut self) {
         let running: Vec<TransferId> =
             self.transfers.iter().filter(|t| t.phase == TransferPhase::Running).map(|t| t.tid).collect();
@@ -1790,30 +1896,7 @@ impl Node {
         t.notes.extend(notes);
         let bytes = t.moved_bytes();
         let now = Instant::now();
-        if bytes != t.moved.1 {
-            t.moved = (now, bytes);
-        }
         let total = t.total();
-        // At 100 % the receiver may still be verifying and saving: not a stall.
-        // A pause in the bytes while the other computer still answers (a disk
-        // catching up, thousands of small files) isn't one either: "waiting"
-        // only when the link itself has gone quiet (Mission 08 §1.6).
-        let quiet = match t.link.and_then(|id| self.links.get(&id)) {
-            Some(l) => !l.heard_since(now - STALLED_AFTER),
-            None => true,
-        };
-        let stalled = bytes < total && quiet && now.duration_since(t.moved.0) >= STALLED_AFTER;
-        let mut said = None;
-        if stalled != t.stalled {
-            t.stalled = stalled;
-            self.dirty = true;
-            let (pct, name) = (t.percent(), t.peer_name.clone());
-            said = Some(if stalled {
-                format!("Nothing has moved with {name} for 2 seconds, at {pct} %; waiting")
-            } else {
-                format!("Moving again with {name}")
-            });
-        }
         // One short line per transfer every 10 s while it moves (§1.4): what
         // each receiver really got, for the next test round.
         if bytes > 0 && t.first_byte.is_none() {
@@ -1831,24 +1914,14 @@ impl Node {
             t.marks.1 = Some(now);
         }
         let at = t.created.elapsed();
-        let shown = t.estimate.as_mut().map(|e| e.sample(at, bytes));
+        let there = t.there();
+        let shown = t.estimate.as_mut().map(|e| e.sample(at, there));
         let file = t.progress.current();
-        if let Some(text) = said {
-            self.say("net", text, None, None);
-        }
         if let Some(line) = speed_line {
             self.tech("speed", line);
         }
         let Some(shown) = shown else { return };
-        let view = ProgressView {
-            id: format!("{tid:016x}"),
-            bytes,
-            total,
-            rate: shown.rate,
-            speed: shown.speed,
-            eta: shown.eta,
-            file,
-        };
+        let view = ProgressView { id: tid, bytes, total, rate: shown.rate, speed: shown.speed, eta: shown.eta, file };
         let _ = self.events.send(Event::Progress(view));
     }
 
@@ -1909,6 +1982,30 @@ fn renamed_words(n: u64) -> String {
 pub(super) const SAVE_FAILED: &str = "Couldn’t save this transfer’s progress, so it can’t continue after a restart";
 
 /// "Downloads/Ithmo": the last two parts of a folder, for a story line
+/// The folder something was saved in, by its own name: "Downloads".
+fn folder_of(paths: &[PathBuf]) -> String {
+    let dir = paths.first().and_then(|p| p.parent()?.file_name());
+    dir.map_or_else(|| "its folder".into(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Nothing of a delivery is where it was saved.
+fn not_there_words(gone: &[PathBuf]) -> String {
+    let dir = folder_of(gone);
+    match gone.len() {
+        1 => format!("It isn’t in {dir} any more. It may have been moved or deleted."),
+        _ => format!("They aren’t in {dir} any more. They may have been moved or deleted."),
+    }
+}
+
+/// Some of it isn't: the rest was copied.
+fn left_out_words(gone: &[PathBuf]) -> String {
+    let dir = folder_of(gone);
+    match gone.len() {
+        1 => format!("1 of them isn’t in {dir} any more, so it wasn’t copied."),
+        n => format!("{n} of them aren’t in {dir} any more, so they weren’t copied."),
+    }
+}
+
 fn short_dir(p: &std::path::Path) -> String {
     let parts: Vec<_> = p.components().rev().take(2).map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
     parts.into_iter().rev().collect::<Vec<_>>().join("/")
@@ -2030,6 +2127,44 @@ pub(super) fn numbered_folder(base: &std::path::Path, from: &str) -> Option<Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whole files count as well as bytes: on the sender those the other side
+    /// has confirmed to the end, on the receiver those that are here.
+    #[test]
+    fn whole_files_that_arrived_are_counted_on_both_sides() {
+        let file = |name: &str, size| plan::PlannedFile {
+            src: name.into(),
+            rel: vec![name.into()],
+            size,
+            mtime: None,
+            bundle: None,
+        };
+        let tid = TransferId::from_number(1);
+        let files = vec![file("empty", 0), file("a", 10), file("b", 10), file("film", 1000)];
+        let offer = Offer {
+            tid,
+            items: Vec::new(),
+            total_bytes: 1020,
+            file_count: 4,
+            dir_count: 0,
+            skipped: Vec::new(),
+            sender_role: crate::model::Role::Both,
+        };
+        let there = |t: &Transfer| (t.there().bytes, t.there().files);
+        let mut out = Transfer::new(tid, Direction::Out, DeviceId::random(), "Desk PC".into());
+        out.planned = Some(Arc::new(Planned::new(offer.clone(), Vec::new(), files, Vec::new())));
+        for (acked, whole) in [(9, 1), (10, 2), (19, 2), (20, 3), (1019, 3), (1020, 4)] {
+            out.progress.set_acked(acked);
+            assert_eq!(there(&out), (acked, whole));
+        }
+        let mut inn = Transfer::new(tid, Direction::In, DeviceId::random(), "Desk PC".into());
+        inn.offer = Some(offer);
+        inn.progress.set(15);
+        inn.progress.set_files(1);
+        inn.progress.add_file();
+        assert_eq!(there(&inn), (15, 2));
+        assert_eq!(inn.whole(), Amount { bytes: 1020, files: 4 });
+    }
 
     #[test]
     fn the_computer_stays_awake_for_ten_minutes_of_looking_and_not_for_a_pause() {

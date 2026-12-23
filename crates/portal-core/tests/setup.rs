@@ -1,5 +1,5 @@
-//! Mission 08 §1.3: the moments between an offer and the first bytes. School
-//! Mac, 5 Dec 12:52: a 949-byte .ics was accepted at 12:52:06.518, but
+//! Mission 08 §1.3: the moments between an offer and the first bytes. The
+//! owner’s Mac, 5 Dec 12:52: a 949-byte .ics was accepted at 12:52:06.518, but
 //! "stream receiving" came only at 12:52:09.046, and the sender closed the
 //! link at 12:52:08.932 ("nothing heard for 2.5 s"). Then the two looped:
 //! the receiver held a resume record, the sender only an offer.

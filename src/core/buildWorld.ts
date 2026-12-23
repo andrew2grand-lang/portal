@@ -1,7 +1,9 @@
 /* Pure mapping from the core's snapshot to the World every view renders.
    Devices are keyed by id; this computer is one of them (Mission 04 §3). */
+import { deviceId, historyId } from '../engine/ids'
+import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
 import { genericDoctor } from '../engine/words'
-import type { DevState, Device, DeviceStatus, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, Session, UpdateInfo, World } from '../engine/types'
+import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, Session, UpdateInfo, World } from '../engine/types'
 import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
@@ -21,8 +23,6 @@ export interface CoreUi {
   dragOver: boolean
   /** Sends that didn't start, in plain words (shown until dismissed) */
   sendErrors: string[]
-  /** The file moving right now, per transfer */
-  currentFile: Record<string, string>
   /** The send list (lives here, not in the core, until Send is pressed) */
   queue: QueuedItem[]
   /** Updates, from the shell (null until it answers) */
@@ -32,27 +32,29 @@ export interface CoreUi {
   /** What the last Send clipboard said (with files: offered, not sent) */
   clipResult?: { ok: boolean; text: string; at: number; files?: string[] }
   /** Devices whose pairing request was ignored here (this session) */
-  ignored?: string[]
+  ignored?: DeviceId[]
   /** The firewall "Fix it": running, or what it said */
   fix?: { busy: boolean; ok?: boolean; text?: string }
   /** Where things go, as ticked here, until the core has saved it */
-  target?: string[]
+  target?: DeviceId[]
   /** A private Shelf item shown for a few seconds (never saved anywhere) */
-  revealed?: { id: string; text: string }
+  revealed?: { id: ShelfId; text: string }
   /** Undo after a removal from the Shelf, until then (epoch ms) */
   /** Undo after History's Clear all, until then (epoch ms) */
   historyUndoUntil?: number
   /** "Is this your computer?" left this session */
-  ownerSkipped?: string[]
+  ownerSkipped?: DeviceId[]
   /** Send's Recent shows only deliveries after this (epoch ms; kept on this
       computer in the window's storage): nothing older than the oldest row on
       screen when one was taken off slides up into its place */
   recentAfter?: number
   /** Deliveries taken off Send's Recent, by id (kept in the window's storage;
       they stay in History) */
-  recentHidden?: string[]
+  recentHidden?: HistoryId[]
   /** Pictures of finished transfers' images, by path, once the core has made them */
   previews?: Record<string, string>
+  /** What Copy did on a finished delivery, said on its own screen */
+  copied?: CopyAnswer
   /** History's whole list, while it's open */
   history?: HistoryEntry[]
   /** "Send with Ithmo" staged files and there's a choice of where: the
@@ -71,7 +73,6 @@ export function defaultUi(dev?: DevState): CoreUi {
     welcomeDone: false,
     dragOver: false,
     sendErrors: [],
-    currentFile: {},
     queue: [],
     update: null,
     shortcut: null,
@@ -97,10 +98,10 @@ export const RECENT_HIDDEN_KEY = 'ithmo.recent.hidden'
 /** How many are remembered: the newest. Anything older than the cutoff is gone from Recent anyway. */
 const RECENT_HIDDEN_MAX = 200
 
-function savedRecentHidden(): string[] {
+function savedRecentHidden(): HistoryId[] {
   try {
     const list: unknown = JSON.parse(globalThis.localStorage?.getItem(RECENT_HIDDEN_KEY) ?? '[]')
-    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string').slice(-RECENT_HIDDEN_MAX) : []
+    return Array.isArray(list) ? list.filter((id) => typeof id === 'string').map(historyId).slice(-RECENT_HIDDEN_MAX) : []
   } catch {
     return []
   }
@@ -113,9 +114,9 @@ function savedRecentHidden(): string[] {
     row too, the whole list when it was the top row (DECISIONS 578). */
 export function takeOffRecent(
   ui: Pick<CoreUi, 'recentAfter' | 'recentHidden'>,
-  id: string,
+  id: HistoryId,
   oldestShownAt: number,
-): { recentAfter: number; recentHidden: string[] } {
+): { recentAfter: number; recentHidden: HistoryId[] } {
   return {
     recentAfter: Math.max(ui.recentAfter ?? 0, oldestShownAt - 1),
     recentHidden: [...(ui.recentHidden ?? []).filter((x) => x !== id), id].slice(-RECENT_HIDDEN_MAX),
@@ -129,14 +130,14 @@ const osNames: Record<CoreOs, { os: string; short: string; self: string; kind: D
   other: { os: 'Computer', short: 'computer', self: 'this computer', kind: 'other' },
 }
 
-export function device(id: string, name: string, os: CoreOs, kind?: CoreKind | null): Device {
+export function device(id: DeviceId, name: string, os: CoreOs, kind?: CoreKind | null): Device {
   // Laptop or desktop when it said (Mission 09 §2.3); phones and tablets later
   const form = kind === 'laptop' || kind === 'desktop' ? kind : undefined
   return { id, name, ...osNames[os], ...(form && { form }) }
 }
 
 /** Before the core answers; only ever shown mid-sentence */
-const placeholderMe: Device = { id: '', name: 'This computer', os: '', short: 'computer', self: 'this computer', kind: 'other' }
+const placeholderMe: Device = { id: deviceId(''), name: 'This computer', os: '', short: 'computer', self: 'this computer', kind: 'other' }
 
 /** "Connecting…" for this long after a computer is lost: the first attempts run. */
 const CONNECTING_FOR_MS = 5_000
@@ -191,10 +192,12 @@ function peerOf(p: CorePeer, myProto: number, now: number): Peer {
   }
 }
 
-/** Paired first (connected first), then nearby; stable by name within each */
-function order(a: Peer, b: Peer): number {
-  const rank = (p: Peer) => (p.paired ? (p.status === 'connected' ? 0 : 1) : 2)
-  return rank(a) - rank(b) || a.name.localeCompare(b.name)
+/** Paired first (connected first), then nearby; stable by name within each.
+    One with a transfer under way counts as connected: when it drops out and
+    is back, the tiles at the top don't trade places (Mission 11 §2.8). */
+function order(busy: Set<DeviceId>) {
+  const rank = (p: Peer) => (p.paired ? (p.status === 'connected' || busy.has(p.id) ? 0 : 1) : 2)
+  return (a: Peer, b: Peer) => rank(a) - rank(b) || a.name.localeCompare(b.name)
 }
 
 /** The device single-device screens talk about */
@@ -252,7 +255,8 @@ export function toLogLines(runs: LogRun[]): LogLine[] {
  */
 export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi, now: number): World {
   const me = snap?.me
-  const peers = (snap?.peers ?? []).map((p) => peerOf(p, me?.proto ?? 0, now)).sort(order)
+  const busy = new Set((snap?.transfers ?? []).filter((t) => ACTIVE.includes(t.phase)).map((t) => t.peerId))
+  const peers = (snap?.peers ?? []).map((p) => peerOf(p, me?.proto ?? 0, now)).sort(order(busy))
   const pairing = snap?.pairing ?? null
   const paired = peers.filter((p) => p.paired)
   const saved = ui.target ?? me?.sendTo ?? []
@@ -313,6 +317,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     historyUndoUntil: ui.historyUndoUntil,
     ownerSkipped: ui.ownerSkipped ?? [],
     previews: ui.previews ?? {},
+    copied: ui.copied,
     next: (snap?.next ?? []).map((n) => ({
       id: n.id,
       peer: n.peerId,
@@ -363,7 +368,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     connect: ui.connect,
     fix: ui.fix,
     dragOver: ui.dragOver,
-    currentFile: ui.currentFile,
     queue: ui.queue,
     ignored: ui.ignored ?? [],
     mode: ui.dev.projectTab ? ui.mode : 'files',
@@ -389,21 +393,56 @@ const phases: Record<CorePhase, Phase> = {
   blocked: 'blocked',
 }
 
+const ACTIVE: CorePhase[] = ['preparing', 'offered', 'running', 'paused']
+
+/** A transfer's items as the views render them, made once per list */
+const made = new WeakMap<CoreTransfer['items'], FileItem[]>()
+function itemsOf(items: CoreTransfer['items']): FileItem[] {
+  let list = made.get(items)
+  if (!list) {
+    list = items.map((i) => ({ name: i.name, kind: i.folder ? 'folder' : 'file', bytes: i.bytes, count: i.folder ? i.files : undefined }))
+    made.set(items, list)
+  }
+  return list
+}
+
+/** The core says every item again with each snapshot: a list that's still the
+    same is the same list for the window too, however long it is */
+export function keepItems(before: CoreSnapshot | null, now: CoreSnapshot): CoreSnapshot {
+  if (!before) return now
+  const same = (a: CoreTransfer['items'], b: CoreTransfer['items']) =>
+    a.length === b.length && a.every((x, i) => x.name === b[i].name && x.bytes === b[i].bytes && x.files === b[i].files && x.folder === b[i].folder)
+  return {
+    ...now,
+    transfers: now.transfers.map((t) => {
+      const was = before.transfers.find((x) => x.id === t.id)
+      return was && same(was.items, t.items) ? { ...t, items: was.items } : t
+    }),
+  }
+}
+
+/** What went before it in the same send counts with it: but somebody who's
+    asked is asked about the new part only */
+export const earlierOf = (t: CoreTransfer) => (t.phase === 'offered' && t.direction === 'in' && !t.accepting ? undefined : (t.earlier ?? undefined))
+
 /** A core transfer in the shape the stage views render */
 export function sessionOf(t: CoreTransfer): Session {
+  const earlier = earlierOf(t)
   return {
     id: t.id,
     peer: t.peerId,
     direction: t.direction,
     payload: {
-      items: t.items.map((i) => ({ name: i.name, kind: i.folder ? 'folder' : 'file', bytes: i.bytes, count: i.folder ? i.files : undefined })),
-      totalBytes: t.totalBytes,
+      items: itemsOf(t.items),
+      totalBytes: t.totalBytes + (earlier?.bytes ?? 0),
+      before: earlier && { items: earlier.items, bytes: earlier.bytes },
     },
     phase: t.accepting && t.phase === 'offered' ? 'transfer' : phases[t.phase],
     block: t.block === 'not_accepted' ? 'not-accepted' : undefined,
     autoAccepted: t.autoAccepted,
-    linkNote: t.stalled ? 'stalled' : null,
-    startProgress: t.totalBytes ? t.bytes / t.totalBytes : 0,
+    shown: t.shown ?? undefined,
+    unanswered: t.unanswered,
+    added: t.added ? { items: t.added.items, asks: t.added.asks } : undefined,
     elapsed: t.elapsedMs === null ? undefined : t.elapsedMs / 1000,
     linkAtEnd: t.link ?? undefined,
     result: t.result
@@ -422,11 +461,8 @@ export function sessionOf(t: CoreTransfer): Session {
         }
       : undefined,
     failure: t.failure ?? undefined,
-    pausedSince: t.pausedSinceMs ?? undefined,
-    resuming: t.resuming,
     asks: t.asks ?? undefined,
     waitingThere: (t.phase === 'paused' && t.shown === 'waiting') || undefined,
-    pausedBy: t.pausedBy ?? undefined,
     cancelledBy: t.cancelledBy ?? undefined,
     percentKnown: t.percentKnown,
     cancelled: t.phase === 'cancelled',

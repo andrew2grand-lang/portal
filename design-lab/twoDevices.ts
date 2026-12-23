@@ -4,12 +4,13 @@
 import { createContext, use } from 'react'
 import type { MotionValue } from 'motion/react'
 import type { Device, LogLine, Peer, Side, Theme, World } from '../src/engine/types'
+import { deviceId } from '../src/engine/ids'
 
 export const other = (side: Side): Side => (side === 'mac' ? 'win' : 'mac')
 
 export const labDevices: Record<Side, Device> = {
-  mac: { id: 'lab-mac', name: 'MacBook Pro', os: 'macOS', short: 'Mac', self: 'this Mac', kind: 'mac' },
-  win: { id: 'lab-win', name: 'Desk PC', os: 'Windows 11', short: 'PC', self: 'this PC', kind: 'pc' },
+  mac: { id: deviceId('lab-mac'), name: 'MacBook Pro', os: 'macOS', short: 'Mac', self: 'this Mac', kind: 'mac' },
+  win: { id: deviceId('lab-win'), name: 'Desk PC', os: 'Windows 11', short: 'PC', self: 'this PC', kind: 'pc' },
 }
 
 /** The lab's two computers, by window */
@@ -65,7 +66,6 @@ export function worldFor(side: Side, lab: LabSettings): World {
     doctor: [],
     connect: { busy: false },
     dragOver: false,
-    currentFile: {},
     queue: [],
     ignored: [],
     recent: [],

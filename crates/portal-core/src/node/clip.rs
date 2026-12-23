@@ -19,9 +19,11 @@ use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use super::before::{Before, There};
 use super::{Internal, Node};
 use crate::clip::{self, Assembly, ClipSent, Contents, Read, TooBig};
 use crate::events::{ClipPeerView, ClipView, NoticeKind, Tone};
+use crate::ids::ClipId;
 use crate::model::DeviceId;
 use crate::net::link::{Link, LinkId};
 use crate::proto::Msg;
@@ -37,9 +39,18 @@ const BUSY_TRIES: u32 = 8;
 const KEEP_BYTES: usize = 64 * 1024 * 1024;
 /// What arrived lately, remembered (as fingerprints) so it's never sent back.
 const ARRIVED_KEPT: usize = 32;
-/// After a private copy, the clipboard going back to the copy sent last
-/// within this long isn't a new copy (Mission 08 §1.2).
-const WENT_BACK: Duration = Duration::from_secs(3);
+/// A write of Ithmo's own takes no longer than this.
+const OWN: Duration = Duration::from_secs(3);
+
+/// What Ithmo puts on the clipboard itself. It's known by its contents until
+/// it's marked: a look in the middle finds it before that.
+#[derive(Clone, Copy, Debug)]
+struct Own {
+    print: [u8; 16],
+    since: Instant,
+    /// The change it was, once it's there and marked.
+    marked: Option<u64>,
+}
 
 #[derive(Debug, Default)]
 pub(super) struct ClipState {
@@ -50,8 +61,6 @@ pub(super) struct ClipState {
     ignore: Option<u64>,
     reading: bool,
     next_id: u64,
-    /// A private copy was already noted (once per copy, not twice a second).
-    private_noted: Option<u64>,
     /// The change the watcher found the clipboard busy for, and how often.
     busy: (u64, u32),
     /// The latest copy that wasn't synced, said once in the window (§3.1).
@@ -64,10 +73,14 @@ pub(super) struct ClipState {
     /// Fingerprints of what arrived lately and who sent it: never sent back
     /// out, in any form (Mission 08 §1.1).
     arrived: VecDeque<([u8; 16], String)>,
-    /// What this computer sent last, and when automatic sync last skipped a
-    /// private copy (Mission 08 §1.2).
-    last_sent: Option<[u8; 16]>,
-    private_at: Option<Instant>,
+    /// What was there before a private copy, and whether that one stays
+    /// (Mission 11 §7.3).
+    before: Before,
+    /// The change that was there already when Ithmo began to look, at the start
+    /// (true: it's in Recent) or after a pause: never sent by itself.
+    found: Option<(u64, bool)>,
+    /// What Ithmo itself put there last.
+    own: Option<Own>,
     /// The copy last decided on, to tell it from one the system reports
     /// again (Mission 10 §1.6). Shared with the reading task.
     repeats: std::sync::Arc<std::sync::Mutex<clip::RepeatGuard>>,
@@ -83,7 +96,7 @@ pub(super) enum Pause {
 
 #[derive(Debug)]
 struct Entry {
-    id: u64,
+    id: ClipId,
     from: String,
     from_id: Option<DeviceId>,
     at_ms: u64,
@@ -265,9 +278,11 @@ impl Node {
         // The copy this one repeats was decided on already.
         if repeat && let Reader::Watch(count) = who {
             self.clip.last_seen = count;
+            self.clip.before.again();
             return;
         }
         if let Reader::Watch(count) = who {
+            let found = self.clip.found.filter(|(was, _)| *was == count).map(|(_, recent)| recent);
             if read == Read::Busy {
                 let tries = if self.clip.busy.0 == count { self.clip.busy.1 + 1 } else { 1 };
                 self.clip.busy = (count, tries);
@@ -275,7 +290,7 @@ impl Node {
                     return; // still unseen: read again on the next tick
                 }
                 self.clip.last_seen = count;
-                if self.clip_syncing() {
+                if self.clip_syncing() && found.is_none() {
                     self.say(
                         "clipboard",
                         "Couldn’t read that copy: another app kept the clipboard busy. Try Send clipboard",
@@ -291,6 +306,23 @@ impl Node {
                 return;
             }
             self.clip.last_seen = count;
+            if self.is_own(&read, count) {
+                return;
+            }
+            if let Some(recent) = found {
+                self.clip.before.found(&read);
+                if let Read::Contents { contents, ours: false } = &read
+                    && recent
+                    && !contents.is_empty()
+                {
+                    self.remember_copy(contents, clip::fingerprint(contents));
+                }
+                return;
+            }
+            // Not a copy that anybody made (§7.3): nothing is sent, in Recent or said
+            if self.clip.before.went_back(&read, Instant::now()) {
+                return self.tech("clipboard", "back to what was there before a private copy: not a new copy");
+            }
         }
         let answer = |who: Reader, r: Result<String, String>| {
             if let Reader::Button(_, reply) = who {
@@ -299,33 +331,9 @@ impl Node {
         };
         let contents = match read {
             Read::Private { marker, source } => {
-                let count = if let Reader::Watch(c) = who { Some(c) } else { None };
-                if auto {
-                    self.clip.private_at = Some(Instant::now());
-                }
-                if !auto || (self.clip.private_noted != count && self.clip_syncing()) {
-                    self.clip.private_noted = count;
-                    let tone = if auto { Some(Tone::Dim) } else { None };
-                    let detail = match &source {
-                        Some(s) => format!("{marker}, from {s}"),
-                        None => marker.clone(),
-                    };
-                    // Expected behaviour: a line in Details, no notice (Mission 07 §4.1)
-                    self.say("clipboard", clip::private_words(source.as_deref()), Some(detail), tone);
-                    // Mission 10 §3.2: sync is on and this copy stayed here: a small note in the
-                    // window (Ithmo's own overlay when it's closed), never a system
-                    // notification, and never nagging (`PrivateNoteGate`)
-                    if auto && self.clip.note_gate.allow(source.as_deref(), Instant::now()) {
-                        self.clip.notices += 1;
-                        self.clip.notice = Some(crate::events::ClipNotice {
-                            id: self.clip.notices,
-                            kind: crate::events::ClipNoticeKind::Private,
-                            count: count.unwrap_or(0),
-                            at_ms: now_ms(),
-                            app: clip::app_label(source.as_deref()),
-                        });
-                        self.dirty = true;
-                    }
+                // (automatic sync says so once it has stayed: `private_stayed`)
+                if !auto {
+                    self.say_private(&marker, source.as_deref(), None);
                 }
                 return answer(who, Err(clip::PRIVATE_SAID.into()));
             }
@@ -360,17 +368,6 @@ impl Node {
                 self.say(
                     "clipboard",
                     format!("Not sent back: it came from {from}"),
-                    Some(clip::summary(&contents)),
-                    Some(Tone::Dim),
-                );
-                return;
-            }
-            // Back to the copy sent just before a private one: not a new copy (§1.2).
-            let went_back = self.clip.private_at.take().is_some_and(|t| t.elapsed() < WENT_BACK);
-            if went_back && self.clip.last_sent == Some(print) {
-                self.say(
-                    "clipboard",
-                    "Not sent again: the clipboard went back to the copy before the private one",
                     Some(clip::summary(&contents)),
                     Some(Tone::Dim),
                 );
@@ -416,11 +413,51 @@ impl Node {
             }
             return;
         }
-        let said = self.send_contents(&contents, &targets, auto, false, "Clipboard");
-        if said.is_ok() {
-            self.clip.last_sent = print;
+        answer(who, self.send_contents(&contents, &targets, auto, false, "Clipboard"))
+    }
+
+    /// Details: a private copy that wasn't sent (its app and mark, never what
+    /// it holds).
+    fn say_private(&mut self, marker: &str, source: Option<&str>, tone: Option<Tone>) {
+        let detail = source.map_or_else(|| marker.to_owned(), |s| format!("{marker}, from {s}"));
+        self.say("clipboard", clip::private_words(source), Some(detail), tone);
+    }
+
+    /// A private copy that's still there was made by a person (§7.3). When
+    /// copies go somewhere they're told that this one doesn't: a line in
+    /// Details (Mission 07 §4.1) and a small note, never a system
+    /// notification, and never nagging (Mission 10 §3.2, `PrivateNoteGate`).
+    fn private_stayed(&mut self) {
+        let Some(copy) = self.clip.before.stayed(Instant::now()) else { return };
+        if !self.clip_syncing() {
+            return;
         }
-        answer(who, said)
+        let source = copy.source.as_deref();
+        self.say_private(&copy.marker, source, Some(Tone::Dim));
+        if self.clip.note_gate.allow(source, Instant::now()) {
+            self.clip.notices += 1;
+            self.clip.notice = Some(crate::events::ClipNotice {
+                id: self.clip.notices,
+                kind: crate::events::ClipNoticeKind::Private,
+                count: self.clip.last_seen,
+                at_ms: now_ms(),
+                app: clip::app_label(source),
+            });
+            self.dirty = true;
+        }
+    }
+
+    /// Ithmo's own copy, found before it was marked as that? (The same words
+    /// copied after that are somebody's copy.)
+    fn is_own(&self, read: &Read, count: u64) -> bool {
+        let (Read::Contents { contents, .. }, Some(own)) = (read, self.clip.own) else { return false };
+        let unmarked = own.marked.map_or(own.since.elapsed() < OWN, |marked| count <= marked);
+        unmarked && clip::fingerprint(contents) == Some(own.print)
+    }
+
+    /// About to put this on the clipboard.
+    fn putting(&mut self, contents: &Contents) {
+        self.clip.own = clip::fingerprint(contents).map(|print| Own { print, since: Instant::now(), marked: None });
     }
 
     /// The Shelf's text box (Mission 04 §4.1): typed or pasted text, sent like
@@ -581,6 +618,7 @@ impl Node {
                 // Incoming always goes to the clipboard (Mission 05 §3.1: the
                 // old "Shelf only" choice is gone; the Shelf is only what you
                 // put there).
+                self.putting(&contents);
                 let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
                 tokio::task::spawn_blocking(move || {
                     let written = if private { io.write_private(&contents) } else { io.write(&contents) };
@@ -614,6 +652,7 @@ impl Node {
         let count = match written {
             Ok(c) => c,
             Err(e) => {
+                self.on_clip_copied(None, There::Unknown);
                 self.say(
                     "clipboard",
                     format!("Couldn’t put what {from} sent on the clipboard. Send it again"),
@@ -625,8 +664,7 @@ impl Node {
         };
         // Our own write: automatic sync must not send it back, and neither
         // anything with the same words copied from it later (§1.1).
-        self.clip.ignore = Some(count);
-        self.clip.last_seen = count;
+        self.on_clip_copied(Some(count), There::of(&contents, private));
         if let Some(print) = clip::fingerprint(&contents) {
             self.clip.arrived.retain(|(p, _)| *p != print);
             self.clip.arrived.push_front((print, from.clone()));
@@ -665,7 +703,7 @@ impl Node {
         let thumb = contents.png.as_deref().and_then(clip::thumbnail);
         let print = clip::fingerprint(&contents);
         let entry = Entry {
-            id: self.clip.next_id,
+            id: ClipId(self.clip.next_id),
             from,
             from_id,
             at_ms: now_ms(),
@@ -686,7 +724,7 @@ impl Node {
     fn remember_copy(&mut self, contents: &Contents, print: Option<[u8; 16]>) {
         self.clip.next_id += 1;
         let entry = Entry {
-            id: self.clip.next_id,
+            id: ClipId(self.clip.next_id),
             from: self.store.settings().device_name.clone(),
             from_id: Some(self.identity.device_id.clone()),
             at_ms: now_ms(),
@@ -723,7 +761,7 @@ impl Node {
     }
 
     /// Put on Shelf from Recently received (text only).
-    pub(super) fn shelf_put_received(&mut self, id: u64) -> Result<(), String> {
+    pub(super) fn shelf_put_received(&mut self, id: ClipId) -> Result<(), String> {
         let Some((text, private)) = self
             .clip
             .history
@@ -733,12 +771,12 @@ impl Node {
         else {
             return Err("Only text goes on the Shelf, and that item isn’t kept any more.".into());
         };
-        self.shelf_add_as(String::new(), text, private, true).map(|_| ())
+        self.shelf_add_as(String::new(), text, private, true)
     }
 
     /// Save as file, for an image in Recently received: into the received
     /// files folder, so nobody digs through screenshot folders.
-    pub(super) fn save_clip_image(&mut self, id: u64, name: &str) -> Result<String, String> {
+    pub(super) fn save_clip_image(&mut self, id: ClipId, name: &str) -> Result<String, String> {
         let Some(png) = self.clip.history.iter().find(|e| e.id == id).and_then(|e| e.contents.as_ref()?.png.clone())
         else {
             return Err("That image isn’t kept any more.".into());
@@ -763,7 +801,7 @@ impl Node {
     }
 
     /// Copy again (from the history).
-    pub(super) fn cmd_copy_clip(&mut self, id: u64, reply: tokio::sync::oneshot::Sender<Result<(), String>>) {
+    pub(super) fn cmd_copy_clip(&mut self, id: ClipId, reply: tokio::sync::oneshot::Sender<Result<(), String>>) {
         let Some((contents, private)) =
             self.clip.history.iter().find(|e| e.id == id).and_then(|e| e.contents.clone().map(|c| (c, e.private)))
         else {
@@ -781,24 +819,31 @@ impl Node {
         private: bool,
         reply: tokio::sync::oneshot::Sender<Result<(), String>>,
     ) {
+        self.putting(&contents);
         let io = self.cfg.clipboard.clone();
         let tx = self.internal_tx.clone();
         tokio::task::spawn_blocking(move || {
             let written = if private { io.write_private(&contents) } else { io.write(&contents) };
-            let written = written.map_err(|e| e.to_string());
-            let _ = tx.blocking_send(Internal::ClipCopied(written.as_ref().ok().copied()));
+            let written = written.map_err(|e| format!("Couldn’t put it on the clipboard: {e}"));
+            let there = There::of(&contents, private);
+            let _ = tx.blocking_send(Internal::ClipCopied(written.as_ref().ok().copied(), there));
             let _ = reply.send(written.map(|_| ()));
         });
     }
 
-    pub(super) fn on_clip_copied(&mut self, count: Option<u64>) {
-        if let Some(c) = count {
-            self.clip.ignore = Some(c);
-            self.clip.last_seen = c;
+    /// Ithmo's own write is there and marked (or it failed): automatic sync
+    /// doesn't send it on.
+    pub(super) fn on_clip_copied(&mut self, count: Option<u64>, there: There) {
+        let Some(c) = count else { return self.clip.own = None };
+        self.clip.ignore = Some(c);
+        self.clip.last_seen = c;
+        self.clip.before.wrote(there);
+        if let Some(own) = &mut self.clip.own {
+            own.marked = Some(c);
         }
     }
 
-    pub(super) fn cmd_remove_clip(&mut self, id: u64) {
+    pub(super) fn cmd_remove_clip(&mut self, id: ClipId) {
         let before = self.clip.history.len();
         self.clip.history.retain(|e| e.id != id);
         if self.clip.history.len() < before {
@@ -859,11 +904,11 @@ impl Node {
         self.dirty = true;
     }
 
-    /// A clipboard write of our own (Copy from the Shelf): automatic sync
-    /// doesn't send it on.
-    pub(super) fn clip_ignore(&mut self, count: u64) {
-        self.clip.ignore = Some(count);
-        self.clip.last_seen = count;
+    /// From now on: what's on the clipboard at this moment isn't sent. It's
+    /// looked at once all the same: a dictation may go back to it.
+    fn clip_from_now_on(&mut self) {
+        self.clip.found = Some((self.cfg.clipboard.change_count(), false));
+        self.clip.last_seen = u64::MAX;
     }
 
     /// The clipboard is looked at whenever it isn't paused here: Recent
@@ -889,7 +934,7 @@ impl Node {
             && Instant::now() >= until
         {
             self.clip.pause = None;
-            self.clip.last_seen = self.cfg.clipboard.change_count();
+            self.clip_from_now_on();
             self.say("clipboard", "Clipboard sync is running again after the pause", None, None);
             self.dirty = true;
         }
@@ -901,7 +946,7 @@ impl Node {
         }
         let count = self.cfg.clipboard.change_count();
         if count == self.clip.last_seen {
-            return;
+            return self.private_stayed();
         }
         if self.clip.ignore == Some(count) {
             self.clip.last_seen = count;
@@ -925,8 +970,7 @@ impl Node {
             return;
         }
         if on {
-            // From now on: what's already on the clipboard isn't sent.
-            self.clip.last_seen = self.cfg.clipboard.change_count();
+            self.clip_from_now_on();
         }
         let state = if on {
             format!("Sharing your clipboard with {}", p.name)
@@ -956,7 +1000,9 @@ impl Node {
     }
 
     /// At start: the switch was left off (Mission 10 §3.1), so it still is.
+    /// What's on the clipboard was copied before Ithmo was opened.
     pub(super) fn restore_clip_switch(&mut self) {
+        self.clip.found = Some((self.cfg.clipboard.change_count(), true));
         if self.store.settings().clipboard_off {
             self.clip.pause = Some(Pause::Restart);
         }
@@ -996,7 +1042,7 @@ impl Node {
             self.say("clipboard", "Couldn’t save the clipboard switch", Some(e.to_string()), Some(Tone::Warn));
         }
         if self.clip.pause.take().is_some() {
-            self.clip.last_seen = self.cfg.clipboard.change_count();
+            self.clip_from_now_on();
             self.say("clipboard", "Clipboard sync is running again", None, None);
             self.dirty = true;
         }
@@ -1029,7 +1075,7 @@ mod recent_tests {
 
     fn entry(id: u64, at_ms: u64) -> Entry {
         Entry {
-            id,
+            id: ClipId(id),
             from: "Desk PC".into(),
             from_id: None,
             at_ms,
@@ -1050,7 +1096,7 @@ mod recent_tests {
         let mut h: VecDeque<Entry> = (0..9).map(|i| entry(i, now - i * 1000)).collect();
         assert!(keep_recent(&mut h, now), "the 8th and 9th go");
         assert_eq!(h.len(), clip::HISTORY);
-        assert_eq!(h.front().map(|e| e.id), Some(0), "newest first");
+        assert_eq!(h.front().map(|e| e.id), Some(ClipId(0)), "newest first");
         // A day later than the newest, everything has gone
         assert!(keep_recent(&mut h, now + clip::HISTORY_MS));
         assert!(h.is_empty());

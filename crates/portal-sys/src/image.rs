@@ -33,6 +33,13 @@ pub fn preview_jpeg(_path: &Path, _max_px: u32, _quality: u8) -> Option<Vec<u8>>
     None
 }
 
+/// What the picture at `path` is, by its contents ("public.jpeg"). None if
+/// the system can't read it as a picture.
+#[cfg(target_os = "macos")]
+pub fn kind(path: &Path) -> Option<String> {
+    mac::kind(path)
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use std::ffi::{c_char, c_void};
@@ -88,6 +95,7 @@ mod mac {
         fn CFDataGetLength(data: CFTypeRef) -> CFIndex;
         fn CFDataGetBytePtr(data: CFTypeRef) -> *const u8;
         fn CFStringCreateWithCString(alloc: CFTypeRef, s: *const c_char, encoding: u32) -> CFTypeRef;
+        fn CFStringGetCString(s: CFTypeRef, buffer: *mut c_char, size: CFIndex, encoding: u32) -> u8;
         fn CFRelease(cf: CFTypeRef);
     }
 
@@ -99,6 +107,7 @@ mod mac {
         static kCGImageDestinationLossyCompressionQuality: CFTypeRef;
         fn CGImageSourceCreateWithURL(url: CFTypeRef, options: CFTypeRef) -> CFTypeRef;
         fn CGImageSourceGetCount(source: CFTypeRef) -> usize;
+        fn CGImageSourceGetType(source: CFTypeRef) -> CFTypeRef;
         fn CGImageSourceCreateThumbnailAtIndex(source: CFTypeRef, index: usize, options: CFTypeRef) -> CFTypeRef;
         fn CGImageDestinationCreateWithData(
             data: CFTypeRef,
@@ -132,13 +141,11 @@ mod mac {
         Jpeg(u8),
     }
 
-    pub(super) fn preview(path: &Path, max_px: u32, format: Format) -> Option<Vec<u8>> {
+    /// The picture at `path`, not decoded yet. None if it isn't one.
+    fn open(path: &Path) -> Option<Owned> {
         let bytes = path.as_os_str().as_bytes();
-        let max = i32::try_from(max_px).ok()?;
-        // SAFETY: every pointer passed is either null (the default allocator,
-        // no options) or an object created above and still alive; the statics
-        // are the frameworks' own constants. Created objects are released by
-        // `Owned`; the PNG bytes are copied out before the data is released.
+        // SAFETY: the bytes outlive the call, the allocator and the options may
+        // be null, and the created objects are released by `Owned`.
         unsafe {
             let url = Owned::new(CFURLCreateFromFileSystemRepresentation(
                 std::ptr::null(),
@@ -146,10 +153,31 @@ mod mac {
                 bytes.len() as CFIndex,
                 0,
             ))?;
-            let source = Owned::new(CGImageSourceCreateWithURL(url.0, std::ptr::null()))?;
-            if CGImageSourceGetCount(source.0) == 0 {
-                return None;
-            }
+            Owned::new(CGImageSourceCreateWithURL(url.0, std::ptr::null())).filter(|s| CGImageSourceGetCount(s.0) > 0)
+        }
+    }
+
+    pub(super) fn kind(path: &Path) -> Option<String> {
+        let source = open(path)?;
+        let mut name = [0u8; 128];
+        // SAFETY: the type is the source's own (Get rule: not released here)
+        // and is read before the source goes; the buffer is as long as said.
+        let ok = unsafe {
+            let kind = CGImageSourceGetType(source.0);
+            !kind.is_null()
+                && CFStringGetCString(kind, name.as_mut_ptr().cast(), name.len() as CFIndex, K_CF_STRING_ENCODING_UTF8) != 0
+        };
+        ok.then(|| std::ffi::CStr::from_bytes_until_nul(&name).ok()?.to_str().ok().map(str::to_owned)).flatten()
+    }
+
+    pub(super) fn preview(path: &Path, max_px: u32, format: Format) -> Option<Vec<u8>> {
+        let max = i32::try_from(max_px).ok()?;
+        let source = open(path)?;
+        // SAFETY: every pointer passed is either null (the default allocator,
+        // no options) or an object created above and still alive; the statics
+        // are the frameworks' own constants. Created objects are released by
+        // `Owned`; the PNG bytes are copied out before the data is released.
+        unsafe {
             let size = Owned::new(CFNumberCreate(std::ptr::null(), K_CF_NUMBER_SINT32, (&max as *const i32).cast()))?;
             let keys = [
                 kCGImageSourceCreateThumbnailFromImageAlways,

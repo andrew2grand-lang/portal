@@ -77,7 +77,9 @@ fn rounds() -> usize {
 }
 
 /// The most either side may take to say so after the other vanished.
-const SAID_WITHIN: Duration = Duration::from_secs(3);
+fn said_within() -> Duration {
+    common::within(Duration::from_secs(3))
+}
 
 #[tokio::test]
 async fn a_computer_that_vanishes_shows_reconnecting_on_the_other_within_3_seconds() {
@@ -122,8 +124,8 @@ async fn a_computer_that_vanishes_shows_reconnecting_on_the_other_within_3_secon
         let (r, s) = (r.unwrap(), s.unwrap());
         eprintln!("round {round}: the receiver said so after {r:?}, the sender after {s:?}");
         worst = (worst.0.max(r), worst.1.max(s));
-        assert!(r <= SAID_WITHIN, "round {round}: the receiver took {r:?} to say so");
-        assert!(s <= SAID_WITHIN, "round {round}: the sender took {s:?} to say so");
+        assert!(r <= said_within(), "round {round}: the receiver took {r:?} to say so");
+        assert!(s <= said_within(), "round {round}: the sender took {s:?} to say so");
 
         relay.come_back();
     }

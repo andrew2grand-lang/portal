@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light" style="background: #f7f6fa">
+<html lang="en" style="background: #f7f6fa">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -7,7 +7,8 @@
     <meta name="theme-color" content="#f7f6fa" />
     <!-- No inline style or script elements in this file (src/window/indexHtml.test.ts): Tauri would put
          a nonce in the CSP and browsers would then ignore 'unsafe-inline' (Mission 10 §1.1). The
-         dark first paint lives in src/styles/base.css. -->
+         dark first paint lives in src/styles/base.css, for as long as the root has no data-theme:
+         it isn't given one here, main.tsx does that first. -->
     <title>Ithmo</title>
   </head>
   <body>

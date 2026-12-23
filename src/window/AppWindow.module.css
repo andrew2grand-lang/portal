@@ -71,7 +71,7 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 0.5px var(--traffic-ring);
+  box-shadow: inset 0 0 0 1px var(--traffic-ring);
 }
 .traffic [data-light='close'] {
   background: var(--traffic-close);

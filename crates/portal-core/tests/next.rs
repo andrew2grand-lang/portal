@@ -1,7 +1,9 @@
 //! What goes next to a busy device (Mission 05 §1.5): files sent to a device
 //! that's busy wait ("Next for Desk PC"), and start by themselves when its
 //! transfer ends; with both computers waiting for each other, the one
-//! queued earliest goes first. Cores in one process over loopback.
+//! queued earliest goes first. (Files for a device that's being sent to
+//! already join that send, if it takes them without asking: `join.rs`.)
+//! Cores in one process over loopback.
 
 mod common;
 
@@ -107,7 +109,8 @@ async fn an_item_waiting_can_be_taken_off() {
     assert!(!got(&pc_r, "a.txt"), "taken off, so never sent");
 }
 
-/// The PC queues first, then the Mac, with their clocks this far ahead.
+/// The PC queues first, then the Mac, with their clocks this far ahead. (Each
+/// asks its person first, so nothing joins the send that's under way.)
 async fn earliest_goes_first(mac_ahead: Duration, pc_ahead: Duration) {
     let ahead = |by: Duration| {
         move |c: &mut Config| {
@@ -118,11 +121,15 @@ async fn earliest_goes_first(mac_ahead: Duration, pc_ahead: Duration) {
     let mut mac = start("MacBook Pro", ahead(mac_ahead)).await;
     let mut pc = start("Desk PC", ahead(pc_ahead)).await;
     pair(&mut mac, &mut pc).await;
-    always_between(&mac, &pc).await;
     let (mac_r, pc_r) = (mac.received(), pc.received());
     let (mac_id, pc_id) = (mac.id().await, pc.id().await);
+    let asked = |s: &Snapshot| {
+        s.transfers.iter().any(|t| t.direction == Direction::In && t.phase == TransferPhase::Offered && !t.accepting)
+    };
 
     mac.core.send(&pc_id, vec![file(&mac, "big10g.bin", 32 * MB, 1)]).await.unwrap();
+    pc.wait_for("asked", asked).await;
+    pc.accept(false).await;
     running_to(&mut mac, &pc_id).await;
     pc.core.send_many(vec![mac_id.clone()], vec![file(&pc, "from-pc.txt", 5000, 4)]).await;
     pc.wait_for("queued on the PC", |s| s.next.len() == 1).await;
@@ -133,11 +140,15 @@ async fn earliest_goes_first(mac_ahead: Duration, pc_ahead: Duration) {
     // When the big one ends, the PC's (queued earlier) goes first: the Mac's
     // is still waiting when the PC's arrives.
     let long = Duration::from_secs(60);
+    mac.wait_for_within(long, "the PC's is offered", asked).await;
+    assert!(!asked(&pc.core.snapshot().await.unwrap()), "the Mac's (queued later) went first");
+    mac.accept(false).await;
     mac.wait_for_within(long, "the PC's arrived", |_| got(&mac_r, "from-pc.txt")).await;
-    assert!(!got(&pc_r, "from-mac.txt"), "the Mac's (queued later) went first");
     let order_ok = mac.core.snapshot().await.unwrap().transfers.iter().all(|t| t.phase != TransferPhase::Failed);
     assert!(order_ok, "nothing failed as busy");
-    pc.wait_for_within(long, "then the Mac's", |_| got(&pc_r, "from-mac.txt")).await;
+    pc.wait_for_within(long, "then the Mac's", asked).await;
+    pc.accept(false).await;
+    pc.wait_for_within(long, "it arrived", |_| got(&pc_r, "from-mac.txt")).await;
     let logs = [mac.drain_logs(), pc.drain_logs()].concat();
     assert!(!logs.iter().any(|l| l.contains("busy")), "no refusals: {logs:#?}");
 }
@@ -277,9 +288,9 @@ async fn closed_while_listing_the_files_they_go_once_its_open_again() {
 /// Something in there may be what brings it down: not a third time by itself.
 #[tokio::test]
 async fn two_crashes_in_a_row_while_listing_and_the_third_try_is_the_persons() {
-    let takes = Duration::from_millis(1500);
+    let takes = Duration::from_secs(3);
     let mut mac = start("MacBook Pro", |_| {}).await;
-    let mut pc = start("Desk PC", |_| {}).await;
+    let mut pc = start("Desk PC", slow).await;
     pair(&mut mac, &mut pc).await;
     always_between(&mac, &pc).await;
     let (pc_id, pc_r) = (pc.id().await, pc.received());
@@ -288,15 +299,27 @@ async fn two_crashes_in_a_row_while_listing_and_the_third_try_is_the_persons() {
         reopen_listing(mac, takes).await
     };
     mac.wait_for("connected", |s| s.peers.iter().any(|p| p.online)).await;
-    mac.core.send(&pc_id, vec![file(&mac, "big10g.bin", 32 * MB, 1)]).await.unwrap();
-    running_to(&mut mac, &pc_id).await;
+    let mac_id = mac.id().await;
+    pc.core.send(&mac_id, vec![file(&pc, "big10g.bin", 32 * MB, 1)]).await.unwrap();
+    running_to(&mut pc, &mac_id).await;
     mac.core.send_many(vec![pc_id.clone()], vec![file(&mac, "next.txt", 3000, 9)]).await;
     mac.wait_for("waiting", |s| s.next.len() == 1).await;
-    for _ in 0..2 {
+    for crashes in 0..2 {
         mac.wait_for_within(Duration::from_secs(30), "listing it", |s| s.next.is_empty() && listing(s)).await;
-        // A crash: what's saved stays as it is at this moment
+        // A crash: what's saved stays as it is at this moment. (That it's
+        // being listed is there before the first file is looked at.)
         let saved = mac.dir.path().join("next.json");
-        let now = std::fs::read(&saved).unwrap();
+        let count = format!("\"crashes\":{crashes}");
+        let being_listed = |s: &str| s.contains("\"tid\"") && (crashes == 0 || s.contains(&count));
+        let asked = std::time::Instant::now();
+        let now = loop {
+            let now = std::fs::read_to_string(&saved).unwrap();
+            if being_listed(&now) {
+                break now;
+            }
+            assert!(asked.elapsed() < takes, "not saved before the listing is over: {now}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
         mac.core.shutdown().await;
         std::fs::write(&saved, now).unwrap();
         mac = reopen_listing(mac, takes).await;
@@ -309,6 +332,6 @@ async fn two_crashes_in_a_row_while_listing_and_the_third_try_is_the_persons() {
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(!got(&pc_r, "next.txt"), "it waits for the person");
     // …who sends it again
-    mac.core.send_again(t.tid).await.unwrap();
+    mac.core.send_again(t.id).await.unwrap();
     pc.wait_for_within(Duration::from_secs(30), "it arrived", |_| got(&pc_r, "next.txt")).await;
 }

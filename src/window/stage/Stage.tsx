@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useReducedMotionPref, usePortal } from '../../engine/context'
 import type { Session } from '../../engine/types'
-import { askYours, shownSessions, viewFor } from '../../engine/views'
+import { askYours, shownSessions, stageKey, viewFor } from '../../engine/views'
 import type { ViewKind } from '../../engine/views'
 import { easeOut, fadeOnly, materialize } from '../../styles/motion'
 import { BlockedPeerView } from './Blocked'
@@ -19,11 +19,10 @@ import {
 } from './Connection'
 import { DeclinedView, DoneInView, DoneOutView, FailedView } from './Done'
 import { IdleView } from './Idle'
-import { OfferInView, OfferOutView } from './Offer'
+import { OfferInView } from './Offer'
 import { AboutView, AdvancedView, SettingsView } from './Settings'
-import { PausedView, TransferView } from './Transfer'
+import { TransferView } from './Transfer'
 import { TransferList } from './TransferList'
-import { SendMoreContext } from './sendMore'
 import { ClipboardView } from './Clipboard'
 import { HelpView } from './Help'
 import { HistoryView } from './History'
@@ -32,7 +31,8 @@ import { OwnerAsk } from './Owner'
 import { DetailsView } from '../Details'
 import s from './Stage.module.css'
 
-/** One transfer's own screen, by phase and direction */
+/** One transfer's own screen. Everything under way is one and the same (Mission 11
+    §3.1); what somebody here has to answer, and how it ended, have their own */
 export function SessionView({ session }: { session: Session }) {
   const out = session.direction === 'out'
   switch (session.phase) {
@@ -43,11 +43,10 @@ export function SessionView({ session }: { session: Session }) {
     case 'declined':
       return <DeclinedView session={session} />
     case 'offer':
-      return out ? <OfferOutView session={session} /> : <OfferInView session={session} />
+      return out ? <TransferView session={session} /> : <OfferInView session={session} />
     case 'transfer':
-      return <TransferView session={session} />
     case 'paused':
-      return <PausedView session={session} />
+      return <TransferView session={session} />
     case 'done':
       return out ? <DoneOutView session={session} /> : <DoneInView session={session} />
   }
@@ -55,7 +54,7 @@ export function SessionView({ session }: { session: Session }) {
 
 /* The session is passed as a prop so an exiting view keeps the data it was
    rendered with while it animates out. */
-function renderView(view: ViewKind, sessions: Session[], searchStartedAt: number, more: boolean) {
+function renderView(view: ViewKind, sessions: Session[], searchStartedAt: number) {
   switch (view) {
     case 'searching':
       return <SearchingView key={searchStartedAt} />
@@ -94,15 +93,9 @@ function renderView(view: ViewKind, sessions: Session[], searchStartedAt: number
     case 'history':
       return <HistoryView />
     case 'session':
-      if (!sessions[0]) return <IdleView />
-      // With other devices to send to, a transfer's screen offers that too
-      return (
-        <SendMoreContext.Provider value={more && ['transfer', 'paused', 'offer'].includes(sessions[0].phase) && !(sessions[0].phase === 'offer' && sessions[0].direction === 'in')}>
-          <SessionView session={sessions[0]} />
-        </SendMoreContext.Provider>
-      )
+      return sessions[0] ? <SessionView session={sessions[0]} /> : <IdleView />
     case 'sessions':
-      return <TransferList sessions={sessions} more={more} />
+      return <TransferList sessions={sessions} />
     case 'idle':
       return <IdleView />
     case 'owner':
@@ -121,21 +114,21 @@ export function Stage() {
   const reduced = useReducedMotionPref()
   const view = viewFor(world)
   const sessions = shownSessions(world)
-  const key = view === 'session' ? `session-${sessions[0]?.id}-${sessions[0]?.phase}-${sessions[0]?.direction}` : view
+  const key = stageKey(world)
   const t = reduced ? fadeOnly : materialize
 
   const views = (
     <AnimatePresence mode="sync" initial={false}>
       <motion.div
         key={key}
-        data-stage-view
+        data-stage-view={key}
         className={s.view}
         initial={t.initial}
         animate={t.animate}
         exit={t.exit}
         transition={{ duration: reduced ? 0.2 : 0.4, ease: easeOut }}
       >
-        {renderView(view, sessions, world.searchStartedAt, world.peers.filter((p) => p.paired).length > 1)}
+        {renderView(view, sessions, world.searchStartedAt)}
       </motion.div>
     </AnimatePresence>
   )

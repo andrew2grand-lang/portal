@@ -289,20 +289,10 @@ pub fn write(c: &Contents, private: bool) -> std::io::Result<u64> {
 }
 
 /// Puts files on the clipboard as files (`CF_HDROP`), marked as ours, so they
-/// paste into File Explorer and apps (Mission 08 §6.1).
-pub fn write_files(paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
-    // DROPFILES: where the names start (20), a point and "non-client" (unused),
-    // wide names: then each path, NUL-terminated, and one more NUL.
-    let mut bytes: Vec<u8> = Vec::new();
-    for v in [20u32, 0, 0, 0, 1] {
-        bytes.extend_from_slice(&v.to_le_bytes());
-    }
-    for p in paths {
-        for u in p.as_os_str().to_string_lossy().encode_utf16().chain([0]) {
-            bytes.extend_from_slice(&u.to_le_bytes());
-        }
-    }
-    bytes.extend_from_slice(&[0, 0]);
+/// paste into File Explorer and apps (Mission 08 §6.1); a picture beside them
+/// for the apps that take no files (Mission 11 §4.2).
+pub fn write_files(paths: &[std::path::PathBuf], picture: Option<&super::Picture>) -> std::io::Result<u64> {
+    let files = convert::dropfiles_of(paths);
     // SAFETY: a message-only STATIC window, destroyed below on this thread.
     let owner = unsafe {
         CreateWindowExW(
@@ -325,7 +315,11 @@ pub fn write_files(paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
         let _open = Open::new(Some(owner))?;
         // SAFETY: open, with an owner.
         unsafe { EmptyClipboard() }.map_err(std::io::Error::other)?;
-        put(u32::from(CF_HDROP.0), &bytes)?;
+        put(u32::from(CF_HDROP.0), &files)?;
+        for (name, data) in picture.iter().flat_map(|p| &p.formats) {
+            // The files are what matters: they're there already
+            let _ = put(if name == "CF_DIB" { u32::from(CF_DIB.0) } else { format(name) }, data);
+        }
         put(format(WINDOWS_OURS), &[1])?;
         Ok(())
     })();
@@ -421,6 +415,46 @@ mod tests {
             Read::Contents { contents, .. } => assert_eq!(contents.text.as_deref(), Some("copied in a browser")),
             other => panic!("once free it reads: {other:?}"),
         }
+    }
+
+    /// Mission 11 §4.2: one picture pastes into a folder as the file, and into
+    /// a chat or a document as the picture. Uses the real clipboard (see below).
+    #[test]
+    #[ignore = "uses the real clipboard"]
+    fn real_clipboard_a_file_and_its_picture() {
+        use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
+        use windows::Win32::System::Ole::CF_BITMAP;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Café (2).png");
+        let png = convert::png_from_rgba(2, 1, &[1, 2, 3, 255, 4, 5, 6, 255]).unwrap();
+        std::fs::write(&path, &png).unwrap();
+        let formats = vec![("PNG".to_owned(), png.clone()), ("CF_DIB".to_owned(), convert::png_to_dib(&png).unwrap())];
+        super::super::write_files(std::slice::from_ref(&path), Some(&super::super::Picture { formats })).unwrap();
+
+        assert_eq!(super::super::read(), Read::Files(vec![path.clone()]), "read back, it's a file");
+        let names = super::super::formats().names;
+        for f in ["CF_HDROP", "PNG", "CF_DIB", WINDOWS_OURS] {
+            assert!(names.iter().any(|n| n == f), "{f} in {names:?}");
+        }
+        // SAFETY: only asks. (Windows makes this one of the bitmap: what Paint takes)
+        assert!(unsafe { IsClipboardFormatAvailable(u32::from(CF_BITMAP.0)) }.is_ok());
+        {
+            let _open = Open::new(None).unwrap();
+            assert_eq!(bytes(format("PNG")), Some(png.clone()));
+            let dib = bytes(u32::from(CF_DIB.0)).unwrap();
+            assert_eq!(convert::rgba_of(&convert::dib_to_png(&dib).unwrap()), convert::rgba_of(&png));
+        }
+
+        // A 12-megapixel photo: Copy says "Copied" once this is done
+        let dib = convert::rgba_to_dib(4032, 3024, &vec![90; 4032 * 3024 * 4]).unwrap();
+        let picture = super::super::Picture { formats: vec![("CF_DIB".to_owned(), dib)] };
+        let from = std::time::Instant::now();
+        super::super::write_files(std::slice::from_ref(&path), Some(&picture)).unwrap();
+        eprintln!("a 12 MP picture beside its file: on the clipboard in {:?}", from.elapsed());
+
+        super::super::write_files(std::slice::from_ref(&path), None).unwrap();
+        let names = super::super::formats().names;
+        assert!(!names.iter().any(|n| n == "CF_DIB"), "the last one's picture is gone: {names:?}");
     }
 
     /// Uses the real clipboard: `cargo test -p portal-sys -- --ignored real_clipboard`.

@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 
+use crate::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId, as_text};
 use crate::model::{ClipTo, DeviceId, DeviceKind, Incoming, KindChoice, KindReason, Os};
 use crate::net::discovery::Via;
 
@@ -40,7 +41,7 @@ pub enum TransferPhase {
     /// The receiver doesn't accept files from us (see `block`).
     Blocked,
     /// The connection dropped: it continues by itself when the device is
-    /// back (see `paused_since_ms`, `resuming`).
+    /// back (see `paused_since_ms`).
     Paused,
     /// Cancel was pressed on this computer (`failure` says what happened to
     /// the files).
@@ -106,10 +107,8 @@ pub struct ResultView {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferView {
-    pub id: String,
-    /// The same id, for commands from Rust (tests, the shell).
-    #[serde(skip)]
-    pub tid: crate::proto::TransferId,
+    #[serde(serialize_with = "as_text")]
+    pub id: TransferId,
     pub direction: Direction,
     pub peer_id: DeviceId,
     pub peer_name: String,
@@ -118,13 +117,24 @@ pub struct TransferView {
     /// moment): the window says "Receiving…" (Mission 08 §1.3, §4.2).
     #[serde(default)]
     pub accepting: bool,
+    /// Sender: offered a second ago, and a person there has to answer. (One
+    /// that takes files by itself answers sooner, or is busy.)
+    pub unanswered: bool,
     /// Cancelled by a person on the other computer (Mission 08 §2.3): its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled_by: Option<String>,
     pub block: Option<Block>,
     pub items: Vec<ItemView>,
+    /// (with what's `added`)
     pub total_bytes: u64,
     pub file_count: u64,
+    /// Files added while it's under way, which wait to join it (Mission 11 §3.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added: Option<AddedView>,
+    /// What went before it in the same send (or came), as transfers of their
+    /// own: "Sent" and "Received" at the end count them all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub earlier: Option<EarlierView>,
     pub auto_accepted: bool,
     /// Bytes moved so far.
     pub bytes: u64,
@@ -133,17 +143,12 @@ pub struct TransferView {
     /// While it's under way: how it's going (Mission 11 §2.8). Everything
     /// that says something about a transfer says it from this.
     pub shown: Option<crate::transfer::shown::Shown>,
-    /// Running, but nothing has moved for a few seconds (the network
-    /// dropped out; it either comes back or the transfer stops).
-    pub stalled: bool,
     pub result: Option<ResultView>,
     pub failure: Option<String>,
     /// Receiver: the folder its files are (or will be) saved in.
     pub save_to: Option<String>,
     /// Paused since (unix ms).
     pub paused_since_ms: Option<u64>,
-    /// Paused, connected again, checking what arrived before continuing.
-    pub resuming: bool,
     /// Sender, stopped or cancelled: "Send again" sends the same items.
     pub can_send_again: bool,
     /// It can't go on by itself: what it asks the person here (Mission 11 §2.7).
@@ -155,6 +160,25 @@ pub struct TransferView {
     /// Paused by a person (Mission 07 §4.4.1): here, or on the other
     /// computer. Either side's Resume continues it; nothing else does.
     pub paused_by: Option<PausedBy>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EarlierView {
+    pub items: u64,
+    pub files: u64,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddedView {
+    /// Things picked; the rest is known once they're listed.
+    pub items: u64,
+    pub files: u64,
+    pub bytes: u64,
+    /// The other computer asks its person first.
+    pub asks: bool,
 }
 
 /// What a transfer that can't go on by itself asks (Mission 11 §2.7).
@@ -184,16 +208,17 @@ pub enum PausedBy {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressView {
-    pub id: String,
+    #[serde(serialize_with = "as_text")]
+    pub id: TransferId,
     /// Bytes that arrived (on the sender: what the receiver says it has).
     pub bytes: u64,
     pub total: u64,
-    /// Bytes per second over the last 10 s (for Details).
+    /// Bytes per second over the last 6 s (for Details).
     pub rate: f64,
-    /// The speed to show: changes at most every 2 s, 2 significant figures;
-    /// None for the first 2 s of a run.
+    /// The speed to show, in steps a person can read; it changes at most once
+    /// a second. None for the first 2 s of a run, and while nothing moves.
     pub speed: Option<f64>,
-    /// Time left, in words the UI spells out (`Eta::words`).
+    /// Time left, in words the window spells out (`Eta::words`).
     pub eta: crate::transfer::estimate::Eta,
     pub file: String,
 }
@@ -256,7 +281,8 @@ pub struct Snapshot {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryView {
-    pub id: String,
+    #[serde(serialize_with = "as_text")]
+    pub id: HistoryId,
     pub at_ms: u64,
     pub direction: Direction,
     pub peer_id: DeviceId,
@@ -315,7 +341,7 @@ pub struct ClipNotice {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NextView {
-    pub id: u64,
+    pub id: NextId,
     pub peer_id: DeviceId,
     pub peer_name: String,
     /// What was dropped, by name (files and folders).
@@ -330,7 +356,7 @@ pub struct NextView {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipView {
-    pub id: u64,
+    pub id: ClipId,
     pub from: String,
     /// The device it came from (None: typed here).
     pub from_id: Option<DeviceId>,
@@ -381,7 +407,7 @@ pub struct ShelfPeerView {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShelfView {
-    pub id: String,
+    pub id: ShelfId,
     /// "Vercel key", or empty.
     pub name: String,
     /// The first line (up to 80 characters); None for a private item.

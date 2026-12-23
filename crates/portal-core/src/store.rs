@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
+use crate::desk::Saves;
 use crate::model::{Appearance, ClipTo, DeviceId, DeviceKind, Fingerprint, FirstRun, Incoming, KindChoice, Os};
 use crate::net::networks::NetId;
 use crate::util::now_ms;
@@ -276,6 +277,7 @@ pub struct Store {
     dir: PathBuf,
     settings: Settings,
     peers: Vec<TrustedPeer>,
+    saves: Saves,
 }
 
 impl Store {
@@ -298,6 +300,7 @@ impl Store {
             dir: dir.to_owned(),
             settings: settings.and_then(|v| from_value(v, dir, SETTINGS_FILE)).unwrap_or_default(),
             peers: peers.and_then(|v| from_value(v, dir, PEERS_FILE)).unwrap_or_default(),
+            saves: Saves::default(),
         };
         for p in store.peers.iter_mut().filter(|p| p.known.is_empty() && !p.addrs.is_empty()) {
             p.known = known_from_before(&p.addrs, now_ms());
@@ -343,7 +346,7 @@ impl Store {
             settings_changed
         };
         // Saving the migration is best effort: the app starts with it either way
-        if settings_changed && let Err(e) = write_json(&dir.join(SETTINGS_FILE), &store.settings) {
+        if settings_changed && let Err(e) = store.save_settings() {
             tracing::warn!("couldn't save migrated settings: {e}");
         }
         if peers_changed && let Err(e) = store.save_peers() {
@@ -352,13 +355,23 @@ impl Store {
         Ok(store)
     }
 
+    /// From here on it's written this way (the running core: later).
+    pub(crate) fn save_with(&mut self, saves: Saves) {
+        self.saves = saves;
+    }
+
     pub fn settings(&self) -> &Settings {
         &self.settings
     }
 
     pub fn update_settings(&mut self, f: impl FnOnce(&mut Settings)) -> Result<()> {
         f(&mut self.settings);
-        write_json(&self.dir.join(SETTINGS_FILE), &self.settings)
+        self.save_settings()
+    }
+
+    fn save_settings(&self) -> Result<()> {
+        let bytes = serde_json::to_vec_pretty(&self.settings)?;
+        Ok(self.saves.write("the settings", &self.dir.join(SETTINGS_FILE), bytes)?)
     }
 
     pub fn peers(&self) -> &[TrustedPeer] {
@@ -369,12 +382,14 @@ impl Store {
         self.peers.iter().find(|p| &p.id == id)
     }
 
+    /// A pairing: once this returns it's saved, or there is none.
     pub fn upsert_peer(&mut self, peer: TrustedPeer) -> Result<()> {
+        let before = self.peers.clone();
         match self.peers.iter_mut().find(|p| p.id == peer.id) {
             Some(existing) => *existing = peer,
             None => self.peers.push(peer),
         }
-        self.save_peers()
+        self.save_trust().inspect_err(|_| self.peers = before)
     }
 
     /// Applies `f` to a known peer and saves. Returns false if it's unknown.
@@ -469,21 +484,30 @@ impl Store {
         self.peers.retain(|p| &p.id != id);
         let removed = self.peers.len() != before;
         if removed {
-            self.save_peers()?;
+            self.save_trust()?;
         }
         Ok(removed)
     }
 
-    /// Also writes `always_accept` (Always accept or not) for each device:
-    /// Mission 01 builds need the field, so going back keeps the pairings.
     fn save_peers(&self) -> Result<()> {
+        Ok(self.saves.write("your computers", &self.dir.join(PEERS_FILE), self.peers_saved()?)?)
+    }
+
+    /// The same, and waits for it: who may send files here.
+    fn save_trust(&self) -> Result<()> {
+        Ok(self.saves.write_now("your computers", &self.dir.join(PEERS_FILE), self.peers_saved()?)?)
+    }
+
+    /// Also has `always_accept` (Always accept or not) for each device:
+    /// Mission 01 builds need the field, so going back keeps the pairings.
+    fn peers_saved(&self) -> Result<Vec<u8>> {
         let mut value = serde_json::to_value(&self.peers)?;
         for (v, p) in value.as_array_mut().into_iter().flatten().zip(&self.peers) {
             if let Some(obj) = v.as_object_mut() {
                 obj.insert("always_accept".into(), (p.incoming == Incoming::Always).into());
             }
         }
-        write_json(&self.dir.join(PEERS_FILE), &value)
+        Ok(serde_json::to_vec_pretty(&value)?)
     }
 }
 
@@ -539,11 +563,6 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
             None
         }
     }
-}
-
-pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
-    portal_sys::fs::write_private_file(path, &serde_json::to_vec_pretty(value)?)?;
-    Ok(())
 }
 
 /// The saved Settings → Appearance, read straight from the settings file

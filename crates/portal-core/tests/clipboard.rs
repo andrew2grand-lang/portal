@@ -459,7 +459,9 @@ async fn a_copy_held_by_another_app_for_a_moment_still_syncs() {
 /// about it in the window; Mission 10 §3.2 does (the owner copied from Tor Browser,
 /// nothing arrived, and "I thought, oh no, the app's broken again"): one small
 /// "Not shared" note in the window, never a system notification, and still one
-/// line in Details, once per copy (not on every tick).
+/// line in Details, once per copy (not on every tick). Both come once the copy
+/// has stayed for a second and a half: before that a program may have made it
+/// (Mission 11 §7.3, `dictation.rs`).
 #[tokio::test]
 async fn a_private_copy_is_never_synced_and_says_so_once_in_the_window_only() {
     let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
@@ -467,9 +469,9 @@ async fn a_private_copy_is_never_synced_and_says_so_once_in_the_window_only() {
     let _ = mac.drain_logs_keeping(|_| true);
 
     mac_clip.copy_private_text("hunter2-from-1password");
-    tokio::time::sleep(Duration::from_millis(2500)).await;
-    let note = mac.core.snapshot().await.unwrap().clip_notice;
-    assert!(matches!(&note, Some(n) if n.kind == portal_core::events::ClipNoticeKind::Private), "the Not shared note: {note:?}");
+    let note = mac.wait_for("the Not shared note", |s| s.clip_notice.is_some()).await.clip_notice;
+    assert!(matches!(&note, Some(n) if n.kind == portal_core::events::ClipNoticeKind::Private), "{note:?}");
+    tokio::time::sleep(Duration::from_millis(1200)).await;
     assert_eq!(pc_clip.current(), Read::Empty, "not synced");
     let (lines, events) = mac.drain_logs_keeping(|e| matches!(e, Event::Notice(_)));
     assert_eq!(lines.iter().filter(|l| l.contains("private")).count(), 1, "one line in Details, once per copy");
@@ -525,7 +527,7 @@ async fn after_a_private_copy_the_previous_copy_is_not_sent_again() {
     assert_eq!(s.clips.len(), 2, "B sent once: {:?}", s.clips.iter().map(|c| &c.summary).collect::<Vec<_>>());
 }
 
-/// §1.1 (school Mac 12:35:44): what arrived from another computer went back
+/// §1.1 (the owner’s Mac 12:35:44): what arrived from another computer went back
 /// to it 17 s later as rich text. Whatever arrived is never sent back out,
 /// in any form: compared on its plain text, not on one format's bytes.
 #[tokio::test]
@@ -675,12 +677,12 @@ async fn a_private_copy_the_system_reports_twice_is_decided_and_noted_once() {
     let lines = mac.drain_lines();
     assert_eq!(noted(&lines), 1, "{lines:#?}");
 
-    // A copy made a moment later by another app, or the same one a while
-    // later, is a new copy and is noted.
+    // A copy made later by another app, or the same one a while later, is a
+    // new copy and is noted, as long as it stays (Mission 11 §7.3).
     mac_clip.copy_private_from(marker, Some("bitwarden.exe"));
-    tokio::time::sleep(Duration::from_millis(900)).await;
+    tokio::time::sleep(Duration::from_millis(2300)).await;
     mac_clip.copy_private_from(marker, Some("keepass.exe"));
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    tokio::time::sleep(Duration::from_millis(2300)).await;
     let lines = mac.drain_lines();
     assert_eq!(noted(&lines), 2, "{lines:#?}");
 }
@@ -756,13 +758,13 @@ async fn a_private_copy_gets_one_not_shared_note_naming_the_app_and_never_a_syst
 
     // the same app a moment later: no second note
     mac_clip.copy_private_from(marker, Some("keepassxc.exe"));
-    tokio::time::sleep(Duration::from_millis(1200)).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
     let s = mac.core.snapshot().await.unwrap();
     assert_eq!(s.clip_notice.as_ref().map(|n| n.id), Some(first_id), "still the first note");
 
     // a dictation app marking its own copies: never
     mac_clip.copy_private_from(marker, Some("Wispr Flow Helper.exe"));
-    tokio::time::sleep(Duration::from_millis(1200)).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
     let s = mac.core.snapshot().await.unwrap();
     assert_eq!(s.clip_notice.as_ref().map(|n| n.id), Some(first_id), "nothing new for a background app");
 

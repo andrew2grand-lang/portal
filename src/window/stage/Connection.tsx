@@ -76,7 +76,7 @@ function NoneFound({ onClose }: { onClose?: () => void }) {
 /** The device these screens talk about */
 function useFocus() {
   const { world } = usePortal()
-  return { peer: world.focus ?? unknownPeer(''), me: world.me }
+  return { peer: world.focus ?? unknownPeer(), me: world.me }
 }
 
 /** Try again · Connect by IP (· Stop trying, for a paired device). Returns the
@@ -280,7 +280,7 @@ export function PairingLocked() {
 export function PairingView() {
   const { world, dispatch } = usePortal()
   const p = world.pairing
-  const peer = world.peers.find((x) => x.id === p?.peer) ?? unknownPeer(p?.peer ?? '')
+  const peer = world.peers.find((x) => x.id === p?.peer) ?? unknownPeer(p?.peer)
   if (!p) return null
   const act = (action: 'showCode' | 'ignore' | 'cancel' | 'dismiss') => dispatch({ type: 'pairing', action })
   const cancel = <Key onClick={() => act('cancel')}>Cancel</Key>

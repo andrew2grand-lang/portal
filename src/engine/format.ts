@@ -13,51 +13,28 @@ export function formatRate(bytesPerSecond: number): string {
   return `${Math.max(0, Math.round(bytesPerSecond / 1e6))} MB/s`
 }
 
-/** A speed the core already rounded to 2 significant figures: "4.5 MB/s", "120 MB/s", "980 KB/s" */
+/** A speed as the core rounded it, always in MB/s: "0.9 MB/s", "8.2 MB/s", "120 MB/s" */
 export function formatSpeed(bytesPerSecond: number): string {
-  const units: [number, string][] = [
-    [1e9, 'GB/s'],
-    [1e6, 'MB/s'],
-    [1e3, 'KB/s'],
-  ]
-  for (const [size, unit] of units) {
-    if (bytesPerSecond >= size) {
-      const v = bytesPerSecond / size
-      return `${v >= 10 ? Math.round(v) : Number(v.toPrecision(2))} ${unit}`
-    }
-  }
-  return `${Math.round(bytesPerSecond)} B/s`
+  const mb = bytesPerSecond / 1e6
+  return `${mb < 9.95 ? mb.toFixed(1) : Math.round(mb)} MB/s`
 }
 
-/** The core's time left, in words */
+/** The core's time left, in words (Mission 11 §3.5's table; `Eta::words` says the same) */
 export function etaWords(eta: CoreEta): string {
   switch (eta.kind) {
-    case 'working_out':
-      return 'Working out time left…'
-    case 'checking':
-      return 'Checking what already arrived…'
-    case 'hidden':
+    case 'unknown':
       return ''
+    case 'half_hours':
+      return `About ${Math.floor(eta.n / 2)}${eta.n % 2 ? '½' : ''} h left`
     case 'minutes':
-      return `About ${eta.n} minutes`
-    case 'minutes_and_a_half':
-      return `About ${eta.n}½ minutes`
-    case 'minute_and_a_half':
-      return 'About a minute and a half'
-    case 'about_a_minute':
-      return 'About a minute'
-    case 'seconds':
-      return `About ${eta.n} seconds`
+      return `About ${eta.n} min left`
+    case 'under_a_minute':
+      return 'Less than a minute left'
     case 'few_seconds':
-      return 'A few seconds'
+      return 'A few seconds left'
+    case 'finishing':
+      return 'Finishing…'
   }
-}
-
-export function formatEta(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return 'Finishing'
-  if (seconds < 1.5) return 'About a second left'
-  if (seconds < 60) return `About ${Math.round(seconds)} s left`
-  return `About ${Math.round(seconds / 60)} min left`
 }
 
 export function formatSeconds(seconds: number): string {
@@ -98,9 +75,12 @@ export const overLink: Record<Link, string> = {
   other: 'over the network',
 }
 
-/** "5.9 of 10 GB" (one unit when both use it), else "800 MB of 1.2 GB" (Mission 08 §4.1) */
+/** "368 of 633 MB", "1.2 of 3.2 GB": in the unit of the whole from start to
+    end (Mission 11 §3.5) */
 export function ofTotal(done: number, total: number): string {
-  const [d, t] = [formatBytes(done), formatBytes(total)]
-  const unit = (x: string) => x.split(' ').at(-1)
-  return unit(d) === unit(t) ? `${d.split(' ')[0]} of ${t}` : `${d} of ${t}`
+  const [size, unit] = total >= 1e9 ? [1e9, 'GB'] : total >= 1e6 ? [1e6, 'MB'] : total >= 1e3 ? [1e3, 'KB'] : [1, 'B']
+  // A decimal where a whole number would say too little, the same for both
+  const decimals = size >= 1e6 && total / size < 10 ? 1 : 0
+  const say = (n: number) => (n > 0 ? (n / size).toFixed(decimals) : '0')
+  return `${say(Math.min(done, total))} of ${say(total)} ${unit}`
 }

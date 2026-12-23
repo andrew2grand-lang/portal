@@ -2,11 +2,13 @@
 //! settings) and talks to the UI through commands and events.
 
 mod attempts;
+mod before;
 mod cands;
 mod clip;
 mod connect;
 mod effort;
 mod flights;
+mod join;
 mod links;
 mod netwatch;
 mod next;
@@ -37,6 +39,7 @@ pub use trust::SettingsPatch;
 use crate::consts::{APP_NAME, DEFAULT_PORT};
 use crate::events::{AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, Snapshot, Tone};
 use crate::identity::Identity;
+use crate::ids::{ClipId, HistoryId, NextId, ShelfId};
 use crate::model::{DeviceId, DeviceKind, Fingerprint, FormFactor, Incoming, Os, Role};
 use crate::net::discovery::{self, Discovery, DiscoveryConfig, Sighting, Via};
 use crate::net::iface::{self, Iface};
@@ -45,12 +48,15 @@ use crate::net::networks::{NetId, Networks, Place};
 use crate::net::{dial, listen};
 use crate::proto::{ByeWhy, ErrorCode, Hello, Msg, PROTOCOL_VERSION, TransferId};
 use crate::store::Store;
+use crate::transfer::estimate::Amount;
 use crate::util::now_ms;
 
 /// At most this many messages wait for a link to be adopted, for this long.
 const EARLY_MAX: usize = 256;
 const EARLY_KEEP: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_secs(1);
+/// Closing takes at most this long (the app waits 4 s: `shell::quit`).
+const QUIT_WITHIN: Duration = Duration::from_millis(3500);
 /// While something is under way with a computer, its links get a look this often.
 const LINK_TICK: Duration = Duration::from_millis(100);
 /// History entries in every snapshot (Send's Recent, Mission 07 §4.4.2).
@@ -143,8 +149,9 @@ pub struct Config {
     /// Tests: the addresses to tell others this node has (likewise).
     pub fault_told_addrs: Option<Vec<SocketAddr>>,
     /// Fault injection for tests: checking and saving what arrived, at the
-    /// end of a transfer, takes this much longer.
+    /// end of a transfer, takes this much longer; and moving each item into place.
     pub fault_finish_delay: Option<Duration>,
+    pub fault_move_delay: Option<Duration>,
     /// Tests: it ends like a crash or End task, without a goodbye.
     pub fault_no_goodbye: bool,
     /// Tests: this computer's clock is this far ahead (for what goes next).
@@ -159,6 +166,9 @@ pub struct Config {
     pub fault_slept: Option<Arc<std::sync::atomic::AtomicU64>>,
     /// Tests: this network's router.
     pub fault_router: Option<SocketAddr>,
+    /// Fault injection for tests: whatever is saved takes this much longer to
+    /// reach the drive, as while it's busy with a big file.
+    pub fault_slow_saves: Option<Duration>,
 }
 
 /// Tests: where this computer is, instead of what the system says.
@@ -211,12 +221,14 @@ impl Config {
             fault_told_port: None,
             fault_told_addrs: None,
             fault_finish_delay: None,
+            fault_move_delay: None,
             fault_no_goodbye: false,
             fault_clock_ahead: None,
             fault_cannot_move: false,
             fault_place: None,
             fault_slept: None,
             fault_router: None,
+            fault_slow_saves: None,
         }
     }
 
@@ -261,40 +273,41 @@ enum Cmd {
     SetClipSync(DeviceId, bool),
     ClipSyncOffAll,
     ClipNotNow(DeviceId),
-    CopyReceived(String, oneshot::Sender<Result<(), String>>),
+    CopyReceived(TransferId, oneshot::Sender<Result<Option<String>, String>>),
     PauseClipSync(Option<Duration>),
     ResumeClipSync,
     SetClipTo(DeviceId, crate::model::ClipTo),
     SendAgain(TransferId, oneshot::Sender<Result<(), String>>),
-    CopyClip(u64, oneshot::Sender<Result<(), String>>),
+    CopyClip(ClipId, oneshot::Sender<Result<(), String>>),
     CopyText(String, oneshot::Sender<Result<(), String>>),
     ClearClips,
-    RemoveClip(u64),
+    RemoveClip(ClipId),
     Shutdown(crate::transfer::journal::Stopped, oneshot::Sender<()>),
     Continue(TransferId, oneshot::Sender<Result<(), String>>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
-    HistorySendAgain(String, oneshot::Sender<Result<(), String>>),
-    HistoryRemove(Option<Vec<String>>),
+    HistorySendAgain(HistoryId, oneshot::Sender<Result<(), String>>),
+    HistoryRemove(Option<Vec<HistoryId>>),
     HistoryUndo(oneshot::Sender<Result<(), String>>),
     ClearHistory,
     Pause(TransferId),
     Resume(TransferId),
-    UnqueueNext(u64),
-    ShelfAdd(String, String, bool, oneshot::Sender<Result<String, String>>),
-    ShelfEdit(String, Option<String>, Option<String>, Option<bool>, oneshot::Sender<Result<(), String>>),
-    ShelfRemove(Option<Vec<String>>),
+    UnqueueNext(NextId),
+    ShelfAdd(String, String, bool, oneshot::Sender<Result<(), String>>),
+    ShelfEdit(ShelfId, Option<String>, Option<String>, Option<bool>, oneshot::Sender<Result<(), String>>),
+    ShelfRemove(Option<Vec<ShelfId>>),
     ShelfUndo(oneshot::Sender<Result<(), String>>),
-    ShelfCopy(String, oneshot::Sender<Result<(), String>>),
-    ShelfReveal(String, oneshot::Sender<Option<String>>),
+    ShelfCopy(ShelfId, oneshot::Sender<Result<(), String>>),
+    ShelfReveal(ShelfId, oneshot::Sender<Option<String>>),
     SetShelfShare(DeviceId, bool),
     SetYours(DeviceId, bool),
-    ShelfPutReceived(u64, oneshot::Sender<Result<(), String>>),
-    SaveClipImage(u64, String, oneshot::Sender<Result<String, String>>),
+    ShelfPutReceived(ClipId, oneshot::Sender<Result<(), String>>),
+    SaveClipImage(ClipId, String, oneshot::Sender<Result<String, String>>),
     DismissClipNotice,
     /// Tests: close every link now, as a network flap would.
     FaultDropLinks,
     /// Tests: how many links and dial attempts there have been, per device.
     LinkStats(oneshot::Sender<LinkStats>),
+    FaultBusy(Duration),
     Power(portal_sys::sleep::Power, oneshot::Sender<()>),
 }
 
@@ -478,10 +491,11 @@ impl Core {
         let _ = self.tx.send(Cmd::ClipSyncOffAll).await;
     }
 
-    /// Pause sync here (local: consent stays). `None`: until Ithmo restarts.
-    /// Copy on a delivery (Mission 08 §6.1): its files on the clipboard, as files.
-    pub async fn copy_received(&self, id: &str) -> Result<(), String> {
-        self.call(|tx| Cmd::CopyReceived(id.into(), tx)).await.map_err(|e| e.to_string())?
+    /// Copy on a delivery that just arrived (Mission 11 §4.2): what it saved
+    /// goes on the clipboard, as files. A sentence comes back when some of it
+    /// isn't there any more; an error when none of it is.
+    pub async fn copy_received(&self, tid: TransferId) -> Result<Option<String>, String> {
+        self.call(|tx| Cmd::CopyReceived(tid, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// "Not now" to "Send your copies to <device>?" after pairing (Mission 08 §2.6).
@@ -489,6 +503,7 @@ impl Core {
         let _ = self.tx.send(Cmd::ClipNotNow(id.clone())).await;
     }
 
+    /// Pause sync here (local: consent stays). `None`: until Ithmo restarts.
     pub async fn pause_clip_sync(&self, wait: Option<Duration>) {
         let _ = self.tx.send(Cmd::PauseClipSync(wait)).await;
     }
@@ -508,7 +523,7 @@ impl Core {
     }
 
     /// Copy again: puts a received item back on the clipboard.
-    pub async fn copy_clip(&self, id: u64) -> Result<(), String> {
+    pub async fn copy_clip(&self, id: ClipId) -> Result<(), String> {
         self.call(|tx| Cmd::CopyClip(id, tx)).await.map_err(|e| e.to_string())?
     }
 
@@ -523,7 +538,7 @@ impl Core {
     }
 
     /// Takes one item off the Shelf (from memory; the clipboard stays as it is).
-    pub async fn remove_clip(&self, id: u64) {
+    pub async fn remove_clip(&self, id: ClipId) {
         let _ = self.tx.send(Cmd::RemoveClip(id)).await;
     }
 
@@ -546,14 +561,13 @@ impl Core {
 
     /// Send again: the same items to the same computer, only while every one
     /// is still where it was ("Moved or deleted" otherwise).
-    pub async fn history_send_again(&self, id: &str) -> Result<(), String> {
-        let id = id.to_owned();
+    pub async fn history_send_again(&self, id: HistoryId) -> Result<(), String> {
         self.call(|tx| Cmd::HistorySendAgain(id, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// History's ✕ (one entry) or Clear all (`None`): off the list, the
     /// files stay; Clear all can be undone for a few seconds.
-    pub async fn history_remove(&self, ids: Option<Vec<String>>) {
+    pub async fn history_remove(&self, ids: Option<Vec<HistoryId>>) {
         let _ = self.tx.send(Cmd::HistoryRemove(ids)).await;
     }
 
@@ -585,30 +599,27 @@ impl Core {
 
     /// Add to Shelf: kept here and on the devices it's shared with.
     pub async fn shelf_add(&self, name: &str, text: &str, private: bool) -> Result<(), String> {
-        self.call(|tx| Cmd::ShelfAdd(name.into(), text.into(), private, tx))
-            .await
-            .map_err(|e| e.to_string())?
-            .map(|_| ())
+        self.call(|tx| Cmd::ShelfAdd(name.into(), text.into(), private, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// Renames or edits a Shelf item.
-    pub async fn shelf_edit(&self, id: &str, name: Option<String>, text: Option<String>) -> Result<(), String> {
+    pub async fn shelf_edit(&self, id: &ShelfId, name: Option<String>, text: Option<String>) -> Result<(), String> {
         self.shelf_edit_card(id, name, text, None).await
     }
 
     /// The Shelf's edit card (Mission 08 §5.2): the text, and the lock.
     pub async fn shelf_edit_card(
         &self,
-        id: &str,
+        id: &ShelfId,
         name: Option<String>,
         text: Option<String>,
         private: Option<bool>,
     ) -> Result<(), String> {
-        self.call(|tx| Cmd::ShelfEdit(id.into(), name, text, private, tx)).await.map_err(|e| e.to_string())?
+        self.call(|tx| Cmd::ShelfEdit(id.clone(), name, text, private, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// ✕ on one item (Some) or Clear Shelf (None), on every device it's shared with.
-    pub async fn shelf_remove(&self, ids: Option<Vec<String>>) {
+    pub async fn shelf_remove(&self, ids: Option<Vec<ShelfId>>) {
         let _ = self.tx.send(Cmd::ShelfRemove(ids)).await;
     }
 
@@ -618,33 +629,33 @@ impl Core {
     }
 
     /// Copy: on the clipboard (with the private marks for a private item).
-    pub async fn shelf_copy(&self, id: &str) -> Result<(), String> {
-        self.call(|tx| Cmd::ShelfCopy(id.into(), tx)).await.map_err(|e| e.to_string())?
+    pub async fn shelf_copy(&self, id: &ShelfId) -> Result<(), String> {
+        self.call(|tx| Cmd::ShelfCopy(id.clone(), tx)).await.map_err(|e| e.to_string())?
     }
 
     /// Reveal: a private item's text, for a few seconds on screen.
-    pub async fn shelf_reveal(&self, id: &str) -> Option<String> {
-        self.call(|tx| Cmd::ShelfReveal(id.into(), tx)).await.ok().flatten()
+    pub async fn shelf_reveal(&self, id: &ShelfId) -> Option<String> {
+        self.call(|tx| Cmd::ShelfReveal(id.clone(), tx)).await.ok().flatten()
     }
 
-    /// This computer agrees (or not) to share the Shelf with `id`.
     /// "Is this your computer?": yours (files, the clipboard and the Shelf)
     /// or someone else's (files, and the clipboard only by hand).
     pub async fn set_yours(&self, id: &DeviceId, yours: bool) {
         let _ = self.tx.send(Cmd::SetYours(id.clone(), yours)).await;
     }
 
+    /// This computer agrees (or not) to share the Shelf with `id`.
     pub async fn set_shelf_share(&self, id: &DeviceId, on: bool) {
         let _ = self.tx.send(Cmd::SetShelfShare(id.clone(), on)).await;
     }
 
     /// Put on Shelf from Recently received (text).
-    pub async fn shelf_put_received(&self, id: u64) -> Result<(), String> {
+    pub async fn shelf_put_received(&self, id: ClipId) -> Result<(), String> {
         self.call(|tx| Cmd::ShelfPutReceived(id, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// Save as file, for a received image: its path in the received files folder.
-    pub async fn save_clip_image(&self, id: u64, name: &str) -> Result<String, String> {
+    pub async fn save_clip_image(&self, id: ClipId, name: &str) -> Result<String, String> {
         self.call(|tx| Cmd::SaveClipImage(id, name.into(), tx)).await.map_err(|e| e.to_string())?
     }
 
@@ -654,7 +665,7 @@ impl Core {
     }
 
     /// ✕ on something waiting to go next to a busy device.
-    pub async fn unqueue_next(&self, id: u64) {
+    pub async fn unqueue_next(&self, id: NextId) {
         let _ = self.tx.send(Cmd::UnqueueNext(id)).await;
     }
 
@@ -662,6 +673,13 @@ impl Core {
     #[doc(hidden)]
     pub async fn fault_drop_links(&self) {
         let _ = self.tx.send(Cmd::FaultDropLinks).await;
+    }
+
+    /// For tests: stands still for this long, as on a busy computer. What
+    /// comes in meanwhile waits together and is looked at in one go.
+    #[doc(hidden)]
+    pub async fn fault_busy(&self, d: Duration) {
+        let _ = self.tx.send(Cmd::FaultBusy(d)).await;
     }
 
     /// For tests: links open now and dial attempts made, per device.
@@ -793,6 +811,14 @@ enum Internal {
     /// The files of a send, listed (and saved: else why not).
     Planned(crate::proto::TransferId, Result<crate::transfer::plan::Planned, String>, Option<String>),
     Sent(crate::proto::TransferId, Result<crate::proto::Summary, crate::transfer::Failure>),
+    /// What was added for a device with a send under way, listed (`join`).
+    Listed(DeviceId, Vec<NextId>, Result<crate::transfer::plan::Planned, String>),
+    /// A send has put out everything it had.
+    Ask(TransferId, crate::transfer::send::Ask),
+    /// What joined it is saved with it (or why not).
+    JoinedSaved(Vec<NextId>, Option<String>),
+    /// The sender's offer grew: may it?
+    MayGrow(TransferId, crate::proto::Offer, oneshot::Sender<bool>),
     /// (and, when the connection went, what the next run carries on from)
     Received(
         crate::proto::TransferId,
@@ -812,7 +838,7 @@ enum Internal {
         private: bool,
         written: Result<u64, String>,
     },
-    ClipCopied(Option<u64>),
+    ClipCopied(Option<u64>, before::There),
     /// The receiver's folder and first saved state (Mission 08 §1.3).
     SetUp {
         tid: crate::proto::TransferId,
@@ -824,7 +850,7 @@ enum Internal {
         name: String,
         text: String,
         private: bool,
-        reply: oneshot::Sender<Result<String, String>>,
+        reply: oneshot::Sender<Result<(), String>>,
     },
     Accepted(Result<Link, HandshakeError>, SocketAddr),
     Dialed {
@@ -838,6 +864,8 @@ enum Internal {
     Power(portal_sys::sleep::Power, system::Told),
     /// The router was asked: is it there?
     Router(bool),
+    /// This couldn't be saved, and why.
+    NotSaved(&'static str, String),
 }
 
 struct Node {
@@ -903,6 +931,8 @@ struct Node {
     transfers: Vec<xfer::Transfer>,
     /// Saved state of transfers, so a paused one survives a restart.
     journal: crate::transfer::journal::Journal,
+    /// How everything else is saved: beside the core, which never waits.
+    saves: crate::desk::Saves,
     /// Delivered transfers (Mission 07 §4.4.2)
     history: crate::history::History,
     /// What History's last ✕ or Clear all took off, for Undo
@@ -978,7 +1008,11 @@ impl Node {
             role: Role::Both,
             app: cfg.app_version.clone(),
             port: cfg.fault_told_port.unwrap_or(port),
-            can: if cfg.fault_cannot_move { Vec::new() } else { vec![crate::proto::CAN_MOVE.to_owned()] },
+            can: if cfg.fault_cannot_move {
+                Vec::new()
+            } else {
+                [crate::proto::CAN_MOVE, crate::proto::CAN_GROW].map(str::to_owned).to_vec()
+            },
         }));
         let (link_tx, link_rx) = mpsc::channel(256);
         let (internal_tx, internal_rx) = mpsc::channel(256);
@@ -1015,8 +1049,19 @@ impl Node {
             None
         };
 
-        let journal = crate::transfer::journal::Journal::new(&cfg.data_dir);
-        let history = crate::history::History::open(&cfg.data_dir);
+        // From here on nothing the core does waits for the drive (`desk`)
+        let journal = crate::transfer::journal::Journal::new(&cfg.data_dir, cfg.fault_slow_saves);
+        let saves = {
+            let internal = internal_tx.clone();
+            let failed = move |what, why: String| {
+                tracing::warn!("couldn't save {what}: {why}");
+                let _ = internal.try_send(Internal::NotSaved(what, why));
+            };
+            crate::desk::Saves::later(failed, cfg.fault_slow_saves)
+        };
+        let mut history = crate::history::History::open(&cfg.data_dir);
+        history.save_with(saves.clone());
+        store.save_with(saves.clone());
         let cut = cfg.fault_cut_at.map(|at| (at, Arc::default()));
         let turned_away: Arc<RwLock<HashSet<Fingerprint>>> = Default::default();
         let shut: Arc<AtomicBool> = Default::default();
@@ -1085,6 +1130,7 @@ impl Node {
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
             journal,
+            saves,
             history,
             history_undo: None,
             cut,
@@ -1136,18 +1182,23 @@ impl Node {
             tokio::select! {
                 cmd = cmd_rx.recv() => match cmd {
                     Some(Cmd::Shutdown(why, done)) => {
+                        let by = Instant::now() + QUIT_WITHIN;
                         self.stopping = Some(why);
                         self.save_next(Some(why));
                         let links: Vec<Link> = self.links.values().cloned().collect();
                         let accept = self.stop();
-                        self.wait_for_pause(&mut internal_rx).await;
-                        sockets_closed(accept, links).await;
+                        self.wait_for_pause(&mut internal_rx, by).await;
+                        let (_, saved) = tokio::join!(sockets_closed(accept, links, by), self.save_all(by));
+                        if !saved.unwrap_or(false) {
+                            self.tech("stop", "the drive was busy: not everything was saved before it closed");
+                        }
                         let _ = done.send(());
                         return;
                     }
                     Some(cmd) => self.on_cmd(cmd),
                     None => {
                         self.stop();
+                        let _ = self.save_all(Instant::now() + QUIT_WITHIN).await;
                         return;
                     }
                 },
@@ -1168,6 +1219,7 @@ impl Node {
                 _ = clip_tick.tick(), if self.clip_watching() => self.clip_watch(),
             }
             if self.dirty {
+                self.gather_ended();
                 self.dirty = false;
                 self.mark_busy_links();
                 let snapshot = self.snapshot();
@@ -1177,15 +1229,28 @@ impl Node {
     }
 
     /// Quitting mid-transfer: the links are closed, so the transfer pauses;
-    /// wait (briefly) until it has saved where it got to.
-    async fn wait_for_pause(&mut self, internal_rx: &mut mpsc::Receiver<Internal>) {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    /// wait (briefly) until it says where it got to.
+    async fn wait_for_pause(&mut self, internal_rx: &mut mpsc::Receiver<Internal>, by: Instant) {
+        let deadline = tokio::time::Instant::from_std(by - Duration::from_millis(500));
         while self.transfer_running() {
             match tokio::time::timeout_at(deadline, internal_rx.recv()).await {
                 Ok(Some(i)) => self.on_internal(i),
                 _ => break,
             }
         }
+    }
+
+    /// Quitting: what's still to be written is (true: all of it), and after
+    /// that nothing more.
+    fn save_all(&self, by: Instant) -> tokio::task::JoinHandle<bool> {
+        let (journal, saves) = (self.journal.clone(), self.saves.clone());
+        tokio::task::spawn_blocking(move || {
+            let left = || by.saturating_duration_since(Instant::now());
+            let all = [journal.settle(left()), saves.settle(left())] == [true, true];
+            journal.close(left());
+            saves.close(left());
+            all
+        })
     }
 
     /// Closes every link and stops listening. Returns the listening task,
@@ -1497,7 +1562,8 @@ impl Node {
             !l.is_closed() && &l.info().hello.id == id && pinned.is_none_or(|fp| l.info().peer_fp.ct_eq(&fp))
         };
         let preferred = self.peers.get(id)?.link.and_then(|l| self.links.get(&l)).filter(|l| usable(l));
-        preferred.or_else(|| self.links.values().find(|l| usable(l))).cloned()
+        let spoke_last = || self.links.values().filter(|l| usable(l)).min_by_key(|l| l.quiet_for());
+        preferred.or_else(spoke_last).cloned()
     }
 
     fn trusts(&self, id: &DeviceId) -> bool {
@@ -1622,7 +1688,7 @@ impl Node {
             Cmd::SetClipSync(id, on) => self.set_clip_sync(&id, on, crate::util::now_ms()),
             Cmd::ClipSyncOffAll => self.clip_sync_off_all(),
             Cmd::ClipNotNow(id) => self.clip_not_now(&id),
-            Cmd::CopyReceived(id, reply) => self.cmd_copy_received(&id, reply),
+            Cmd::CopyReceived(tid, reply) => self.cmd_copy_received(tid, reply),
             Cmd::PauseClipSync(wait) => self.pause_clip_sync(wait),
             Cmd::ResumeClipSync => self.resume_clip_sync(),
             Cmd::SetClipTo(id, to) => {
@@ -1672,12 +1738,10 @@ impl Node {
                 let _ = reply.send(self.history.entries().iter().map(|e| self.history_view(e)).collect());
             }
             Cmd::HistorySendAgain(id, reply) => {
-                let _ = reply.send(self.history_send_again(&id));
+                let _ = reply.send(self.history_send_again(id));
             }
             Cmd::HistoryRemove(ids) => {
-                // Ids the window had; one it doesn't know any more is simply not there
-                let ids: Option<Vec<u64>> =
-                    ids.map(|ids| ids.iter().filter_map(|i| u64::from_str_radix(i, 16).ok()).collect());
+                // Ids the window had; one that isn't there any more changes nothing
                 match self.history.remove(ids.as_deref()) {
                     Ok(gone) => self.history_undo = (!gone.is_empty()).then(|| (Instant::now(), gone)),
                     Err(e) => self.say("history", "Couldn’t change the history", Some(e.to_string()), Some(Tone::Warn)),
@@ -1705,7 +1769,7 @@ impl Node {
             Cmd::Resume(tid) => self.resume_here(tid),
             Cmd::UnqueueNext(id) => self.cmd_unqueue_next(id),
             Cmd::ShelfAdd(name, text, private, reply) if private => {
-                let _ = reply.send(self.shelf_add(name, text, private).map(|_| ()).map(|_| String::new()));
+                let _ = reply.send(self.shelf_add(name, text, private));
             }
             // Pasted while the clipboard holds a private copy of the same
             // text: kept locked (Mission 08 §1.9). The check reads the
@@ -1726,9 +1790,7 @@ impl Node {
             Cmd::ShelfUndo(reply) => {
                 let _ = reply.send(self.shelf_undo());
             }
-            Cmd::ShelfCopy(id, reply) => {
-                let _ = reply.send(self.shelf_copy(&id));
-            }
+            Cmd::ShelfCopy(id, reply) => self.shelf_copy(&id, reply),
             Cmd::ShelfReveal(id, reply) => {
                 let _ = reply.send(self.shelf_text(&id).map(|(t, _)| t));
             }
@@ -1755,6 +1817,7 @@ impl Node {
                 });
                 self.on_power(what, told);
             }
+            Cmd::FaultBusy(d) => std::thread::sleep(d),
             Cmd::LinkStats(reply) => {
                 let mut stats = LinkStats {
                     dials: self.dial_counts.iter().map(|(k, v)| (k.clone(), *v)).collect(),
@@ -1838,6 +1901,10 @@ impl Node {
             }
             Internal::Planned(tid, result, saved) => self.on_planned(tid, result, saved),
             Internal::Sent(tid, outcome) => self.on_sent(tid, outcome),
+            Internal::Listed(peer, ids, plan) => self.on_listed(peer, ids, plan),
+            Internal::Ask(tid, ask) => self.on_ask(tid, ask),
+            Internal::JoinedSaved(ids, failed) => self.on_joined_saved(ids, failed),
+            Internal::MayGrow(tid, offer, reply) => self.on_may_grow(tid, offer, reply),
             Internal::Received(tid, outcome, carried) => self.on_received(tid, outcome, carried),
             Internal::Restored(tid, restored) => self.on_restored(tid, *restored),
             Internal::Looked(tid, look, asks) => self.on_looked(tid, look, asks),
@@ -1845,10 +1912,10 @@ impl Node {
             Internal::ClipWritten { from, from_id, contents, auto, private, written } => {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
-            Internal::ClipCopied(count) => self.on_clip_copied(count),
+            Internal::ClipCopied(count, there) => self.on_clip_copied(count, there),
             Internal::SetUp { tid, state, made, saved } => self.on_set_up(tid, *state, made, saved),
             Internal::ShelfAdd { name, text, private, reply } => {
-                let _ = reply.send(self.shelf_add(name, text, private).map(|_| String::new()));
+                let _ = reply.send(self.shelf_add(name, text, private));
             }
             Internal::Accepted(Ok(link), _) => {
                 let _ = self.adopt(link, Via::Inbound, None);
@@ -1873,6 +1940,9 @@ impl Node {
             Internal::Ifaces(began, list) => self.on_look(began, list),
             Internal::Power(what, told) => self.on_power(what, told),
             Internal::Router(there) => self.on_router(there),
+            Internal::NotSaved(what, why) => {
+                self.say("error", format!("Couldn’t save {what}"), Some(why), Some(Tone::Err));
+            }
         }
     }
 
@@ -2097,9 +2167,13 @@ impl Node {
                 );
             }
             Msg::Superseded => {}
-            Msg::LinkHeard { ms, spare } if self.link_trusted(&link) => self.on_link_heard(&link, ms, spare),
+            Msg::LinkHeard { about, ms, spare } if self.link_trusted(&link) => {
+                self.on_link_heard(&link, about, Duration::from_millis(ms), spare)
+            }
             Msg::LinkUse { quiet } if self.link_trusted(&link) => self.on_link_use(&link, quiet),
             Msg::LinkQuiet { ms } if self.link_trusted(&link) => self.on_link_quiet(&link, ms),
+            // (from one that hasn't heard yet that it isn't trusted any more)
+            Msg::LinkHeard { .. } | Msg::LinkUse { .. } | Msg::LinkQuiet { .. } => {}
             other if !self.link_trusted(&link) => {
                 if let Msg::Offer(o) = &other {
                     link.try_send(Msg::Decline { tid: o.tid, reason: crate::proto::DeclineReason::NotPaired });
@@ -2117,6 +2191,9 @@ impl Node {
             Msg::ShelfShare { on, .. } => self.on_shelf_share(&link, on),
             Msg::Shelf { items } => self.on_shelf(&link, items),
             Msg::Kept { tid, bytes } => self.on_kept(&link, tid, bytes),
+            Msg::More { tid, items, files, bytes } => {
+                self.on_more(&link, tid, join::More { items, amount: Amount { bytes, files } })
+            }
             msg @ (Msg::Cancel { tid, .. } | Msg::Complete { tid, .. })
                 if xfer::find(&self.transfers, tid)
                     .is_some_and(|t| t.phase == crate::events::TransferPhase::Paused) =>
@@ -2152,6 +2229,7 @@ impl Node {
         self.pairing_tick();
         self.close_idle_untrusted();
         self.resume_tick();
+        self.nothing_followed();
         self.note_places();
         self.look_at_shown();
         self.let_sleep();
@@ -2384,6 +2462,7 @@ impl Node {
             if self.store.peer(&id).is_some_and(|t| !t.renamed && t.name != name) {
                 let _ = self.store.update_peer(&id, |t| t.name = name.clone());
             }
+            self.say_in_use(&id);
             self.taken_up(&id, &link);
         }
         let kind = self.link_kind(&info.remote, Some(info.local.ip()), if_index);
@@ -2573,7 +2652,7 @@ fn local_bind_for(ifaces: &[Iface], addr: &SocketAddr) -> Option<dial::LocalBind
 /// the next app at once (Mission 08 §7.2: the launch test's first app found
 /// it still listening on Windows CI). At most 2 s: a peer that stopped
 /// reading mustn't hold up quitting.
-async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<Link>) {
+async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<Link>, by: Instant) {
     let all = async {
         if let Some(t) = accept {
             let _ = t.await;
@@ -2582,7 +2661,8 @@ async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<
             link.socket_closed().await;
         }
     };
-    let _ = tokio::time::timeout(Duration::from_secs(2), all).await;
+    let within = by.saturating_duration_since(Instant::now()).min(Duration::from_secs(2));
+    let _ = tokio::time::timeout(within, all).await;
 }
 
 /// Who the accept loop lets in.

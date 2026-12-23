@@ -16,13 +16,13 @@ use portal_core::identity::Identity;
 use portal_core::model::{Os, Role};
 use portal_core::net::dial;
 use portal_core::net::link::{self, Inbound, Link, LinkEvent};
-use portal_core::proto::{self, B32, Hello, ItemKind, Msg, Offer, OfferItem};
+use portal_core::proto::{self, B32, Hello, ItemKind, Msg, Offer, OfferItem, TransferId};
 use portal_core::store::{Store, TrustedPeer};
 use portal_core::tls;
 use tokio::sync::mpsc;
 
 const MB: usize = 1024 * 1024;
-const TID: u64 = 0xabc;
+const TID: TransferId = TransferId::from_number(0xabc);
 
 struct Conn {
     link: Link,
@@ -224,6 +224,25 @@ async fn a_drop_before_the_resumed_file_continues_keeps_what_arrived() {
     assert_eq!(files_in(&receiver.received()), vec![("big.bin".to_owned(), content)]);
 }
 
+/// The two speak of one transfer at a time, but of others too: one that's
+/// paused is cancelled, or the echo of an earlier cancel comes late.
+#[tokio::test]
+async fn a_cancel_of_another_transfer_leaves_this_one_alone() {
+    let (sender, receiver) = setup().await;
+    let content = data(2 * MB);
+    let mut c = connect(&sender, &receiver).await;
+    offer_one(&mut c, content.len()).await;
+    c.link.send_ordered(big(0, content.len())).await.unwrap();
+    send_bytes(&c, &content[..MB]).await;
+    let another = TransferId::from_number(0xdef);
+    c.link.send_ordered(Msg::Cancel { tid: another, reason: proto::CancelReason::User }).await.unwrap();
+    send_bytes(&c, &content[MB..]).await;
+    finish(&c, 0, &content).await;
+    c.link.send_ordered(Msg::Done { tid: TID }).await.unwrap();
+    let end = next_msg(&mut c, 10, is_end).await;
+    assert!(matches!(end, Some(Msg::Complete { .. })), "{end:?}");
+}
+
 #[tokio::test]
 async fn a_repeated_question_mid_run_is_never_answered_with_an_old_place() {
     let (sender, mut receiver) = setup().await;
@@ -305,7 +324,7 @@ async fn a_saved_state_from_a_moment_before_a_crash_still_resumes() {
     tokio::time::sleep(Duration::from_millis(1200)).await;
     finish(&c, 0, &content).await; // saved: 1 file done
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let journal = receiver.dir.path().join("transfers").join(format!("{TID:016x}.json"));
+    let journal = receiver.dir.path().join("transfers").join(format!("{TID}.json"));
     let saved = std::fs::read(&journal).unwrap();
 
     // Within the next second: file 1 arrives and file 2 starts.

@@ -19,6 +19,7 @@ export function UpdateNotice() {
       {notice && (
         <motion.div
           key="update"
+          data-notice="update"
           className={s.notice}
           role="status"
           initial={t.initial}

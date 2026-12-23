@@ -7,9 +7,13 @@ use portal_core::identity::Identity;
 use portal_core::model::{Os, Role};
 use portal_core::net::link::{self, HandshakeError, Inbound, Link, LinkEvent};
 use portal_core::net::{dial, listen};
-use portal_core::proto::{self, ByeWhy, Frame, Hello, Msg};
+use portal_core::proto::{self, ByeWhy, Frame, Hello, Msg, TransferId};
 use portal_core::tls;
 use tokio::sync::mpsc;
+
+fn tid(n: u64) -> TransferId {
+    TransferId::from_number(n)
+}
 
 struct End {
     _dir: tempfile::TempDir,
@@ -101,7 +105,7 @@ async fn transfer_messages_and_data_reach_the_sink_in_order() {
 
     client_link
         .send_ordered(Msg::File {
-            tid: 1,
+            tid: tid(1),
             idx: 0,
             path: vec!["a".into()],
             size: 3,
@@ -112,12 +116,12 @@ async fn transfer_messages_and_data_reach_the_sink_in_order() {
         .await
         .unwrap();
     client_link.send_data(vec![1, 2, 3]).await.unwrap();
-    client_link.send_ordered(Msg::Done { tid: 1 }).await.unwrap();
+    client_link.send_ordered(Msg::Done { tid: tid(1) }).await.unwrap();
 
     let got = [sink.recv().await.unwrap(), sink.recv().await.unwrap(), sink.recv().await.unwrap()];
     assert!(matches!(&got[0], Inbound::Msg(Msg::File { idx: 0, .. })));
     assert!(matches!(&got[1], Inbound::Data(d) if d == &vec![1, 2, 3]));
-    assert!(matches!(&got[2], Inbound::Msg(Msg::Done { tid: 1 })));
+    assert!(matches!(&got[2], Inbound::Msg(Msg::Done { tid: t }) if *t == tid(1)));
 }
 
 /// Case 8a of the outage table, 23 Dec: a transfer was taken up again on a connection in the
@@ -240,7 +244,7 @@ async fn data_queued_when_a_transfer_is_cancelled_is_never_sent_after_the_cancel
         assert!(queued < 1000, "the queue never filled");
     }
     client.discard_queued();
-    let cancel = Msg::Cancel { tid: 9, reason: proto::CancelReason::User };
+    let cancel = Msg::Cancel { tid: tid(9), reason: proto::CancelReason::User };
     client.send(cancel).await.unwrap();
 
     let mut seen = Vec::new();
@@ -263,8 +267,8 @@ async fn stray_file_data_outside_a_transfer_keeps_the_connection() {
     let (server, mut srx, client, _crx) = pair_of_links(&s, &c).await;
     client.send_data(vec![1u8; 4096]).await.unwrap();
     client.send(Msg::Ping).await.unwrap();
-    client.send(Msg::Accept { tid: 3 }).await.unwrap();
-    assert!(matches!(next_msg(&mut srx).await, Msg::Accept { tid: 3 }));
+    client.send(Msg::Accept { tid: tid(3) }).await.unwrap();
+    assert!(matches!(next_msg(&mut srx).await, Msg::Accept { tid: t } if t == tid(3)));
     assert!(!server.is_closed());
 }
 

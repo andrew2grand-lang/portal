@@ -28,26 +28,44 @@ preview here again.
 | Item | State | Proof |
 |---|---|---|
 | §15.1 plan, pack ignored, checklist | done | `docs/PLAN-11.md`, `.gitignore` |
-| §1 checks (1.1–1.7) | not started | |
+| §1.2 the preview answers like the core | done: one table asked of both | `src/dev/mockAnswers.test.ts`, `src-tauri/tests/answers.rs`; what it caught is below |
+| §1.3 an id per kind of thing | done, in the window and in the core; every command that takes an id looked at | `src/engine/ids.typetest.ts` (the old mix-up doesn't compile), `ids.rs` tests (what's written stays what it was) |
+| §1.1 every key in the real app | being written by a helper on the branch `mission-11-e2e`; runs on GitHub's Windows, Linux and Mac | |
+| §1.4 frames | the check is done; five of its 50 cases are still on the list, all about the notes (§8.1); the eleven about sending came off it with §3 (DECISIONS 618, 619) | `scripts/frames.mjs`, `frame-judge.test.ts` (28); Chrome and WebKit on this Mac, all three engines in CI |
+| §1.7 sizes and holes | the check is done (`overlap.mjs`, `hole.test.ts`), and so are the contact sheets (`gh workflow run ui.yml -f run=sheets`); the first full look comes after §10 | 3,563 layouts in Chrome, 2,993 in WebKit on this Mac; 21 states with a hole and the wide window are listed under §9 |
+| §1.5 greys and edges | done (DECISIONS 614) | `tokens.neutral.test.ts` (53; 30 of 42 failed first) |
+| §1.6 old parts | done: what's still to go is on its list `NOT_YET` (DECISIONS 617) | `scripts/old-parts.test.ts` (20) |
 | §2.3 quiet scanning | done: one planner decides everything that's sent (`node/effort.rs`); a sweep only while a person looks; no Try now anywhere | `effort.rs` tests, `tests/reconnect.rs` (counts the packets: four broadcasts in 16 s, no sweep), `tests/discovery.rs`; loopback |
 | §2.4 every address, on its own network | done: `net/networks.rs`, `addrs` message | `tests/addresses.rs` (seen to fail with the rule taken out), `tests/store.rs`, outage cases 4 and 5; loopback, **untested on a real change of network** |
-| §2.5 dead only when dead | done: `net/waits.rs`, `node/links.rs` | outage cases 1, 3, 9, 13, `tests/liveness.rs`; loopback |
-| §2.6 carry on from memory | done | outage cases 14 and 15 (first new byte 38–190 ms after the connection), `portal-sys/tests/stamp.rs`; 14b with a file of 2 GB at 90 %: 43 ms, and 3 MB more than the file went over the network (this Mac); with 10 GB it runs on GitHub's Mac and PC (`check.yml`, `long-outages`); loopback |
-| §2.8 one table for what's shown | done in the core (`transfer/shown.rs`); the screens follow with §3 | `shown.rs` tests, every outage case counts the changes |
+| §2.5 dead only when dead | done: `net/waits.rs`, `node/links.rs`. Two connections at once now always leave one (DECISIONS 608) | outage cases 1, 3, 9, 13, `tests/liveness.rs`, `tests/two_links.rs` (4, seen to fail first), case 17 (three pairs that come back at the same instant, one busy: 8 runs of 18 rounds); loopback |
+| §2.6 carry on from memory | done, on a busy drive too: nothing in the core waits for a save (`desk.rs`, DECISIONS 606) | outage cases 14 and 15 (first new byte 22–77 ms after the connection), 14c with a slow drive (118 and 129 ms; 2.06 s before), `portal-sys/tests/stamp.rs`; 14b with a file of 2 GB at 90 %: 43 ms, and 3 MB more than the file went over the network (this Mac); with 10 GB it runs on GitHub's Mac and PC (`check.yml`, `long-outages`); loopback |
+| §2.8 one table for what's shown | done: the core decides (`transfer/shown.rs`), and the title, its line, the orb, the keys, the tiles, the list of several, the edge light and the menu read one table (DECISIONS 624) | `shown.rs` tests, every outage case counts the changes; `transferState.test.ts` (22), `tray.rs` `a_transfer_is_said_in_the_windows_words`: both read `src-tauri/tests/fixtures/states.json` |
 | §2.2 network events · sleep goodbye | done: `node/system.rs` listens to both; a goodbye before sleep, nothing sent while asleep | `system.rs` tests, outage case 8 (four ways), loopback; a real change of address on GitHub's Macs and PCs (`portal-sys/tests/netevents.rs`, `portal-core/tests/system.rs`, never on this Mac: it takes an administrator). **Real sleep is untested on real hardware**, Modern Standby included |
-| §2.7 after a quit, crash or restart | done: it carries on by itself on either side, with what waits to go next and offers nobody had answered; it asks only when the file is gone or changed, or Ithmo closed unexpectedly twice at the same place | `tests/stopped.rs` (17), `tests/next.rs` (8), `asks.test.ts`; loopback, this Mac |
+| §2.7 after a quit, crash or restart | done: it carries on by itself on either side, with what waits to go next and offers nobody had answered; it asks only when the file is gone or changed, or Ithmo closed unexpectedly twice at the same place | `tests/stopped.rs` (20), `tests/next.rs` (8), `asks.test.ts`; loopback, this Mac |
 | §2.8 the log line per outage · staying awake | done: `node/outage.rs`; awake while reconnecting, ten minutes at most | `outage.rs` and `xfer.rs` tests, `tests/reconnect.rs` `an_outage_is_one_line_that_explains_it`; loopback |
-| §2.9 the outage table | every case passes (loopback, this Mac, 23 Dec): 1 (1, 5 and 20 s), 2–8, 9 (forty seconds of it), 10–15, and four more about an offer nobody has answered yet (16). Case 7 really ends a second process at 10, 50 and 99 %, on either side. Case 12 has the real beta.4 on the other side, its core built from the tag, four ways: it sends, it receives, this version is closed and opened again, beta.4 is. 1 with three minutes, 9 with five, 12 and 14b run on GitHub's Mac and PC (`long-outages`) | `tests/outages.rs` |
-| §3 Sending screen (3.1–3.8) | not started | |
-| §4 Received (4.1–4.5) | not started | |
+| §2.9 the outage table | every case passes (loopback, this Mac, 23 Dec): 1 (1, 5 and 20 s), 2–8, 9 (forty seconds of it), 10–15, four more about an offer nobody has answered yet (16), and both back at the same instant (17). Case 7 really ends a second process at 10, 50 and 99 %, on either side. Case 12 has the real beta.4 on the other side, its core built from the tag, four ways: it sends, it receives, this version is closed and opened again, beta.4 is. 1 with three minutes, 9 with five, 12 and 14b run on GitHub's Mac and PC (`long-outages`) | `tests/outages.rs` |
+| §3.4 smallest first | done: one order for the list and for what happens, saved with the send (DECISIONS 612) | `transfer/plan.rs` tests (3, seen to fail first); that a transfer begun on beta.4 keeps its order is still to be shown with a real beta.4 (§13.10) |
+| §3.5 speed and time left | done in the core and in the window's words (DECISIONS 613); the numbers' place on the screen comes with 3.1 | `transfer/estimate.rs` (12 tests: the owner's 3.2 GB and 427 items at the log's speeds, 400 photos and 3 films, 5,000 tiny files and a film), `tests/speed.rs` (an outage, both sides), `format.test.ts`. Weakest: 5,000 tiny files before a film at 60 MB/s, right 62 % of the time (never hours, and it goes up once at most) |
+| §3.1 one steady screen | done (DECISIONS 625, 626) | `frames.mjs`: 26 cases about sending, every frame, both skins, both sizes, light and dark: no other screen, no third one, nothing moves; `buildWorld.test.ts`, `Transfer.test.tsx`; looked at beside refs 02, 03 and 08b |
+| §3.2 added files join the send | done, core and window (DECISIONS 621, 623) | `tests/join.rs` (17: joined, again and again, taken back, paused, a drop, closed and opened again on either side, somebody who's asked each time, a no, no room, an older version, cancelled, at the very end), `join` in the outage table; loopback |
+| §3.3 a list that opens and closes | done (DECISIONS 627, 629) | `scripts/long-list.mjs` with 5,000 items: open in 26–44 ms (allowed 100), 2.2 ms of a frame for news of how far it got (allowed 4), at most 10 rows in the page, no hole while scrolling (Chrome, this Mac, a development build beside other work; WebKit and Edge in CI) |
+| §3.6 the pause mark | done: two bars of 5 × 24 in the orb's place | `Meter.tsx`; ref 02 |
+| §3.7 several at once | done: Pause or Resume and × on every row, numbers on one line | `Transfer.test.tsx`; ref 03 |
+| §3.8 cancelled means nothing is kept | done on every path of the brief's list (DECISIONS 622) | `tests/nothing_kept.rs`: each of six moments cancelled by either side, a crash while things go into place, a full disk, the 24 hours; nothing in the folder, no hidden folder, nothing in History, and the next send works; loopback |
+| §4.2 Copy | done: from the delivery's own files, a picture as file and as picture, answered on the key | `crates/portal-core/tests/copy.rs` (7), `clip.rs` and `portal-sys` clipboard tests (a private pasteboard here; the real clipboard on GitHub's Windows and Mac), `scripts/received.mjs`; pressing it in the real app comes with §1.1. **Nobody has pasted a delivery yet: it's in the owner's test round** |
+| §4.3 the file stands out | done: one page and one folder on Received, Sent and in the grid (DECISIONS 615) | `FileArt.test.tsx` (8), `drawn-edges.mjs` (148 edges were too weak), `picture-arrives.mjs` (43 cases), Chrome and WebKit on this Mac; looked at beside refs 01, 07 and 10 |
+| §4 Received, the rest (4.1, 4.4, 4.5) | not started | |
+| §5.3 the grid's keys | the check is done and finds eight things wrong; the fix comes with §5 | `scripts/ready-grid.mjs` |
 | §5 grid (5.1–5.4) | not started | |
 | §6 Shelf | not started | |
-| §7 pop-up (7.1–7.3) | not started | |
+| §7.3 dictation and the old copy | done: what was there before a private copy is no new copy, and "Not shared" waits until the copy has stayed (DECISIONS 610, 611) | `tests/dictation.rs` (6, all seen to fail first), `node/before.rs` tests (7), `tests/clipboard.rs` (29); made-up clipboards on this Mac, **untested with a real dictation app** |
+| §7 pop-up and warnings (7.1, 7.2) | not started | |
 | §8 tips, where files land (8.1–8.2) | not started | |
 | §9 window sizes | not started | |
-| §10 dark | not started | |
+| §10 dark | done in the window (DECISIONS 614–616): every value of the pack, our own Wi-Fi symbol in Help, tick boxes that can be seen, the tile in the middle, no flash | `tokens.neutral.test.ts`, `tile-rings.mjs`, `first-paint.mjs`, `windowConfig.test.ts`; the grounds of the real windows are compiled and tested, **not yet looked at in the real app** |
 | §11 Help and Report (11.1–11.2) | not started | |
-| §12 a well-behaved app (12.1–12.7) | not started | |
+| §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log | `window.rs` tests (nothing else may show or hide it); pressing ×, − and □ in the real app on Windows and macOS comes with §1.1 |
+| §12 a well-behaved app, the rest (12.1–12.3, 12.5–12.7) | not started | |
 | §13 dig · §14 easy to miss | not started | |
 | §1.7 the full look, twice · fresh eyes | not started | |
 | The other chat's fixes (569–571, 575–578) checked again | at the end | |
@@ -71,6 +89,21 @@ switches). Four of the twelve short cases passed (1 s away, three computers, a p
 It also showed something the brief doesn't have: at 1 Mbit/s nothing seems to move for up to 14.5 s, because progress counts
 whole 1 MB pieces. "Waiting for…" would have been wrong there. (Now data leaves in 64 KB pieces and is confirmed as it's written.)
 
+**The answers table** (§1.2, on the code of `dc32db8`): Copy on a delivery failed for every file; Cancel on a transfer that had just
+finished took it off the screen without a word; "Pair with That device first." Looking at every command that takes an id
+(§1.3) found two more, both in History: a file whose name had to change here (a character Windows doesn't allow, an accent a Mac
+writes as two characters, a package kept as `.tar`) had no place in its line, so Show found nothing; and of two files with one name from
+two folders, the second had none, so Send again said "Moved or deleted".
+
+**The look checks** (§1.4, §5.3, §1.7; on `dc32db8`, Chrome and WebKit, this Mac), what the owner saw, now on record:
+23 of 44 changes of screen go wrong (files added during a send bring another screen, sometimes a third; every drop puts another screen
+up and the return does it again; the computers' tiles trade places; the orb jumps with each digit; two tips stand side by side; the first
+tip never comes). In the grid no ring shows until a tile has been clicked, and Page Up and Down do nothing. 21 states leave more than a
+third of the card empty in a tall window. A private copy's note lies over the main keys. The full list: `scripts/known-failures.mjs`.
+
+**The dark values and drawings** (§1.5, §4.3, §10): 30 of 42 checks of greys and edges failed; 148 edges were too weak to be seen (1.00–1.49 : 1); the
+window flashed in 5 of 7 ways to open it.
+
 ## Causes found (Mission 11)
 
 Line numbers are those of `9fe3449`, the last commit before the fixes.
@@ -92,6 +125,9 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 - **After a quit it waited for Resume on purpose** (M05 §1.4: `node/resume.rs` `load_one` set `stopped_here`; `node/next.rs`
   held what waited). Replaced: DECISIONS 589–592. Found on the way: a file left out in the middle of a transfer wasn't counted
   on the sender's done screen; ending a pairing left its transfers trying for 24 hours.
+- **Copy never worked** (`src/window/stage/Done.tsx:188` sent the transfer's id; `cmd_copy_received` in `node/xfer.rs` looked for it
+  among History's lines, which get ids of their own). The core's own test used History's id, and the preview said yes to anything.
+- **History lost a renamed file's place** (`node/xfer.rs` `record_history` compared only the name that was sent, or its numbered form).
 - **Three faults behind one flaky case** (8a, one side sleeps in the middle of a transfer: 9 of 23 runs failed; DECISIONS 598–600).
   (1) A computer that had said "asleep" and could still be reached was connected to again every 9 ms: each lost connection
   started the count of tries at zero (`node/effort.rs`, `lost`). (2) A transfer put on a connection in the instant it had ended
@@ -99,6 +135,25 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   `read_loop`). (3) The goodbye was lost behind file data: a socket closed while the other side still sends answers with a reset,
   which throws away everything not yet delivered (`net/link.rs`, `write_loop`). 1 is this mission's own; 2 and 3 were in every
   version since links began, and 3 also hid "closed there" and "not now". Each has its test, 2 and 3 seen to fail first.
+
+- **Both computers could close the connection the other had just chosen** (`node/links.rs`; one Wi-Fi test failed once in 30 runs
+  under load). Three mistakes: a report about the *old* connection was taken as one about the new; a message still waiting from a
+  connection already closed here could choose that one again; and both sides closed connections. Made to happen on purpose
+  (`tests/two_links.rs`, outage case 17), it was over 30 times in 18 rounds; now none in 144. DECISIONS 608.
+- **Every save made the whole core wait for the drive** (`transfer/journal.rs`, `store.rs`, `history.rs`, `shelf.rs`, `node/next.rs`): each asks the
+  drive to finish everything it was given before, and ran on the core's own task; a run also handed over only after its last save.
+  That's the 1.8 s of GitHub's Windows at milestone 1. With a slow drive here: 2.06 s to the first new byte, the core standing still
+  for 0.72 s; now 0.12–0.13 s, and 0.21 s at most. DECISIONS 606.
+- **The window that ignored ×** (`src-tauri/src/shell.rs` `bring_forward`, `portal-sys/src/windows.rs` `show_without_focus`): when something arrived
+  with the window hidden, it was shown with a direct call to Windows, and the window library (tao) never heard of it. In its own
+  notes the window was still hidden, so × ("hide it") had nothing to do, and − and □ ended in hiding it. DECISIONS 609. **Not
+  explained by this:** what the owner saw besides, Ithmo under "Background processes" with its window open. If it shows again
+  in beta.5, one screenshot with both windows in it would tell (it's in the test round).
+- **An old copy went out again when somebody dictated a sentence** (`node/clip.rs` `on_clip_read`): the clipboard went back to what was there
+  before the dictation, and that was compared with the copy *sent last*. Nothing had been: Ithmo had just been opened. The same
+  after a pause, with sharing just switched on, and with a copy made while the other computer was away. "Not shared" was said at
+  once, for copies that were gone half a second later. DECISIONS 610, 611. Found on the way: a look at the clipboard in the middle
+  of Ithmo's own write took what had just arrived for a copy made here (18:59 in the Mac's log).
 
 ## CI (Mission 11)
 
@@ -115,6 +170,23 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   on Edge because the page itself took over 8 s to start there; that wait isn't what's measured, and is 20 s now like the launch
   case's. `mac-core`, WebKit, the Mac's build, `scan` and iOS found no Mac within 15 minutes (GitHub had one or two for the six
   jobs). From here on what a push doesn't need is cancelled, and a job that found no Mac is started again.
+
+- `dc32db8` (**milestone 1**, §2): `check` on real Windows green: every core test, the outage table 28 of 28, a real change of
+  address heard after 45 to 605 ms, and "refused" is said as such. The real beta.4 on the other side: 4 of 4. `e2e` green on
+  Windows and Linux. **Two long cases failed on Windows:** away for three minutes (the check allowed two changes on the screen where §2.8's own table
+  has three after a minute: the check was wrong), and the drop at 90 % of 10 GB (1.8 s to the first new byte instead of 0.3 s).
+  **Cause of the second:** the core writes a transfer's whole state on its own task at every pause, and a run hands over only after
+  its last state is flushed to the drive; both wait for a busy drive. Fixed in the next commit but one (DECISIONS 606). The Mac jobs
+  found no Mac, twice; the next push runs them again.
+- Two core tests failed on Windows in that run's first tries and were changed: `wifi.rs` waits up to 3 s for one connection to be left,
+  `transfer.rs` takes the speed line from either computer (a send of 0.3 s can end before one of them has measured).
+- `5f2c255` (a helper's branch with the core of `dc32db8`): the core's tests ran on a real Mac for the first time in this mission. One
+  failed there: a vanished computer was noticed after 3.76 s, allowed were 3 s (Windows 1.9–2.1 s, this Mac 1.7–2 s). GitHub's
+  computers stand still for half a second now and then, so limits in seconds are half as wide again there and nowhere else
+  (`tests/common/mod.rs` `within`; used by `liveness.rs` and outage case 13, which took 0.88, 0.91 and 1.51 s of 1.5 s on
+  three Windows runs). Two more on Windows: `next.rs` ended a program "while it lists" that had already finished listing (the
+  listing now takes 3 s), and `stopped.rs`, a second crash that the drive hadn't been told of yet: with DECISIONS 606 it's
+  written down before the run begins. **To be confirmed by the next run.**
 
 ## Needs the owner (Mission 11)
 
@@ -353,7 +425,7 @@ documentation (clipboard formats, taskbar overlay icons, `FlashWindowEx`), and t
 (text, 10 bytes)", no "Not sent" before it) carried **no private type at all**: `macos.rs` `read_once` checks
 `pb.types()`, and a test on the real pasteboard shows `types` is already the union of every item's types, so a
 mark on another item wasn't the gap. Fixed by `clip::gate` also treating copies made in a password app as private
-(decision 419). (2) This Mac's 12:35:44 "synced to Katie's MacBook Air (rich text, 344 bytes)" was the
+(decision 419). (2) This Mac's 12:35:44 "synced to Robin's MacBook Air (rich text, 344 bytes)" was the
 password coming back: `node/clip.rs` `on_clip_read` only refused copies still carrying Ithmo's own pasteboard
 marker, so the same words copied again from wherever it was pasted went out. Fixed by the plain-text echo guard
 (decision 420). Tests: `a_copy_made_in_a_password_app_is_private`, `a_received_item_copied_again_as_rich_text_is_not_sent_back`,
@@ -1019,8 +1091,8 @@ The reviewer found path validation, the pairing state machine, constant-time pin
 
 ## Needs the owner
 
-1. **Run the manual checklist** in `docs/MANUAL-TESTS.md` at home, PC on Ethernet and Mac on the router's Wi-Fi (not on school Wi-Fi): install, finding each other in 5 s, the Local Network-off fallback (Connect by IP from the PC), pairing, 10 GB + 5,000 files both ways, sleep / new network / router restart, a Wi-Fi drop mid-transfer, roles, Public network, notifications with the window closed, `Résumé: Q3?.pdf`, and speed against LocalSend. It says exactly what you should see and what to send back if not.
-2. **Installing needs you once per machine.** Mac (no administrator): copy Portal into the Applications folder in your home folder, run one Terminal command (`xattr -dr com.apple.quarantine ~/Applications/Portal.app`), then click Allow when macOS asks about your local network. PC: SmartScreen "More info → Run anyway" and the administrator prompt (it adds the firewall rules). Steps are in `README.md` → Install a test build. If the school has blocked Terminal on the Mac, tell me: there's no other way to open an unsigned app without an administrator.
+1. **Run the manual checklist** in `docs/MANUAL-TESTS.md` at home, PC on Ethernet and Mac on the router's Wi-Fi (not on a managed network's Wi-Fi): install, finding each other in 5 s, the Local Network-off fallback (Connect by IP from the PC), pairing, 10 GB + 5,000 files both ways, sleep / new network / router restart, a Wi-Fi drop mid-transfer, roles, Public network, notifications with the window closed, `Résumé: Q3?.pdf`, and speed against LocalSend. It says exactly what you should see and what to send back if not.
+2. **Installing needs you once per machine.** Mac (no administrator): copy Portal into the Applications folder in your home folder, run one Terminal command (`xattr -dr com.apple.quarantine ~/Applications/Portal.app`), then click Allow when macOS asks about your local network. PC: SmartScreen "More info → Run anyway" and the administrator prompt (it adds the firewall rules). Steps are in `README.md` → Install a test build. If Terminal is blocked on the Mac, tell me: there's no other way to open an unsigned app without an administrator.
 3. **GitHub Actions minutes.** The repo is private: macOS minutes count 10×. One `main` build costs roughly 150–250 of the free 2,000 minutes a month. If builds stop, either run them only on demand (Actions → build → Run workflow) or make the repo public. Your call.
 4. **Allow notifications** when macOS first asks (needed for test 10).
 

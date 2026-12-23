@@ -65,6 +65,7 @@ use std::sync::Arc;
 
 use portal_core::clip::{Contents, MemoryClipboard, Read};
 use portal_core::events::{Direction, Event, PairStep, PausedBy, PeerView, Snapshot, TransferPhase, TransferView};
+use portal_core::ids::ClipId;
 use portal_core::model::Incoming;
 use portal_core::node::{NoAnswer, PairAction, SettingsPatch};
 use portal_core::{Config, Core};
@@ -216,7 +217,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     for t in s.transfers.iter().filter(|t| {
                         t.phase == TransferPhase::Offered && t.direction == portal_core::events::Direction::In
                     }) {
-                        core.accept(t.tid, false).await;
+                        core.accept(t.id, false).await;
                     }
                 }
                 if !sent
@@ -323,7 +324,7 @@ async fn carry_out(core: &Core, clipboard: Option<&MemoryClipboard>, line: &str)
         }
         "accept" | "decline" => {
             let waits = |t: &&TransferView| t.phase == TransferPhase::Offered && t.direction == Direction::In;
-            let tid = now.transfers.iter().rev().find(waits).ok_or("No offer waits here.")?.tid;
+            let tid = now.transfers.iter().rev().find(waits).ok_or("No offer waits here.")?.id;
             if word == "accept" { core.accept(tid, false).await } else { core.decline(tid).await }
         }
         "pause" | "resume" | "cancel" => {
@@ -334,7 +335,7 @@ async fn carry_out(core: &Core, clipboard: Option<&MemoryClipboard>, line: &str)
                 // (an offer made here is taken back)
                 _ => under_way(t) || (t.phase == TransferPhase::Offered && t.direction == Direction::Out),
             };
-            let tid = now.transfers.iter().rev().find(mine).ok_or("Nothing is under way.")?.tid;
+            let tid = now.transfers.iter().rev().find(mine).ok_or("Nothing is under way.")?.id;
             match word {
                 "pause" => core.pause(tid).await,
                 "resume" => core.resume(tid).await,
@@ -343,7 +344,7 @@ async fn carry_out(core: &Core, clipboard: Option<&MemoryClipboard>, line: &str)
         }
         "dismiss" => {
             for t in &now.transfers {
-                core.dismiss(t.tid).await; // (only one that has ended goes)
+                core.dismiss(t.id).await; // (only one that has ended goes)
             }
         }
         "clip" => {
@@ -421,7 +422,7 @@ struct Told {
     peers: BTreeMap<String, Value>,
     transfers: BTreeMap<String, Value>,
     pairing: Value,
-    clips: HashSet<u64>,
+    clips: HashSet<ClipId>,
     shelf: Value,
 }
 
@@ -438,7 +439,7 @@ impl Told {
     fn snapshot(&mut self, s: &Snapshot) {
         let peers = s.peers.iter().map(|p| (p.id.to_string(), without(json!(p), &["reach"])));
         changed("peer", &mut self.peers, peers.collect());
-        let transfers = s.transfers.iter().map(|t| (t.id.clone(), without(json!(t), &["bytes", "elapsedMs"])));
+        let transfers = s.transfers.iter().map(|t| (t.id.to_string(), without(json!(t), &["bytes", "elapsedMs"])));
         changed("transfer", &mut self.transfers, transfers.collect());
         let pairing = s.pairing.as_ref().map_or(json!({ "step": null }), |p| without(json!(p), &["leftMs"]));
         if self.pairing != pairing && !(self.pairing.is_null() && s.pairing.is_none()) {

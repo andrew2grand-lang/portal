@@ -8,7 +8,7 @@
 //! every 100 ms from the offer being accepted to the end, where bytes is what
 //! the window's numbers are made from on that side (confirmed by the receiver
 //! on the sender; landed on the receiver) and phase is `r` (running), `p`
-//! (paused) or `d` (done). The app restarts its estimator at each `p` → `r`.
+//! (paused) or `d` (done). The app's estimator goes on at each `p` → `r`.
 mod common;
 
 use std::path::{Path, PathBuf};

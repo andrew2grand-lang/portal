@@ -39,7 +39,7 @@ export function SpeedInfo({ link }: { link: Link }) {
       </button>
       {open && (
         // spans: this sits inside a paragraph (the stats line)
-        <span className={s.speedPop} role="dialog" aria-label={SPEED_TITLE}>
+        <span className={s.speedPop} role="dialog" aria-label={SPEED_TITLE} data-popover="speed">
           <span className={s.speedPopTitle}>{SPEED_TITLE}</span>
           <span className={s.speedPopText}>{speedNote(link)}</span>
           <button
@@ -54,6 +54,17 @@ export function SpeedInfo({ link }: { link: Link }) {
           </button>
         </span>
       )}
+    </span>
+  )
+}
+
+/** Its place and its look, where the same line isn't the one that's seen (Meter.tsx) */
+export function SpeedInfoPicture() {
+  return (
+    <span className={s.speedInfo} aria-hidden>
+      <span className={s.speedInfoBtn}>
+        <InfoIcon weight="regular" />
+      </span>
     </span>
   )
 }

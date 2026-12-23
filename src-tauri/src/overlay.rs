@@ -73,7 +73,7 @@ pub fn show_private(app: &AppHandle, who: Option<String>) {
     let queued = app.run_on_main_thread(move || {
         // With the window showing, the window says it (a small pop-up): nothing here. Asked on the
         // window thread: a getter called from another thread waits on it (Mission 10 §10b).
-        if crate::shell::main_visible(&handle) {
+        if crate::window::visible(&handle) {
             return;
         }
         // the newest replaces one still showing

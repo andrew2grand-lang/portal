@@ -1,9 +1,12 @@
-//! Windows of the app: the main window (hides on close) and the compact
-//! accept window that notifications and the tray open.
+//! Windows of the app: how they look (Appearance), and the compact accept
+//! window that notifications and the tray open. The main window is shown,
+//! brought forward and hidden by `window.rs`, and nowhere else.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+use crate::window;
 
 pub const MAIN: &str = "main";
 pub const ACCEPT: &str = "accept";
@@ -43,6 +46,17 @@ pub const FIRST_PAINT_DARK: (u8, u8, u8) = (0x05, 0x05, 0x05);
 
 pub(crate) fn first_paint(theme: tauri::Theme) -> (u8, u8, u8) {
     if theme == tauri::Theme::Dark { FIRST_PAINT_DARK } else { FIRST_PAINT_LIGHT }
+}
+
+/// What a new window shows until its page has painted: the ground of the appearance that's set, or
+/// under System the one the computer shows now (`computer`; None when no window could say).
+pub(crate) fn opening_ground(
+    appearance: portal_core::model::Appearance,
+    computer: Option<tauri::Theme>,
+) -> tauri::window::Color {
+    let theme = theme_of(appearance).or(computer).unwrap_or(tauri::Theme::Light);
+    let (r, g, b) = first_paint(theme);
+    tauri::window::Color(r, g, b, 255)
 }
 
 impl AppearanceState {
@@ -211,71 +225,9 @@ pub fn effective_dark(_app: &AppHandle) -> Option<bool> {
     }
 }
 
-/// Was the main window open when the core was last told?
-static SHOWING: AtomicBool = AtomicBool::new(true);
-
-/// Tells the core whether the main window can be seen. While it can't, a
-/// computer that's away is looked for far less often (`portal-core`'s
-/// `effort`). Call it whenever that may have changed.
-pub fn note_showing(app: &AppHandle) {
-    let on = app
-        .get_webview_window(MAIN)
-        .is_some_and(|w| w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false));
-    if SHOWING.swap(on, Ordering::SeqCst) == on {
-        return;
-    }
-    if let Some(bridge) = app.try_state::<crate::bridge::Bridge>() {
-        let core = bridge.core.clone();
-        // (Whatever is true when it gets there: two of these may overtake each other)
-        tauri::async_runtime::spawn(async move { core.set_showing(SHOWING.load(Ordering::SeqCst)).await });
-    }
-}
-
-pub fn show_main(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window(MAIN) {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-        note_showing(app);
-    }
-}
-
 /// "Bring Ithmo forward when something arrives" (Settings → General, kept
 /// current by the bridge from the snapshot).
 pub static BRING_FORWARD: AtomicBool = AtomicBool::new(true);
-
-/// Mission 08 §2.4: an offer that needs an answer, or a delivery that just
-/// finished, brings the main window in front of the others, without taking
-/// the keyboard from the app being typed in; the Dock icon bounces once (the
-/// taskbar button flashes on Windows) for when the system keeps it behind.
-/// Main thread only.
-pub fn bring_forward(app: &AppHandle) {
-    let Some(w) = app.get_webview_window(MAIN) else { return };
-    let _ = w.unminimize();
-    #[cfg(target_os = "macos")]
-    crate::macos::order_front_without_focus(&w);
-    #[cfg(windows)]
-    match w.hwnd() {
-        Ok(h) => portal_sys::windows::show_without_focus(h.0 as isize),
-        Err(_) => {
-            let _ = w.show();
-        }
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let _ = w.show();
-    note_showing(app);
-    if !main_focused(app) {
-        let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
-    }
-}
-
-pub fn main_visible(app: &AppHandle) -> bool {
-    app.get_webview_window(MAIN).and_then(|w| w.is_visible().ok()).unwrap_or(false)
-}
-
-pub fn main_focused(app: &AppHandle) -> bool {
-    app.get_webview_window(MAIN).and_then(|w| w.is_focused().ok()).unwrap_or(false)
-}
 
 /// The compact accept / decline window (created on demand, one at a time).
 pub fn open_accept(app: &AppHandle) {
@@ -285,6 +237,11 @@ pub fn open_accept(app: &AppHandle) {
         return;
     }
     let title = app.package_info().name.clone();
+    // It shows at once, so it needs its ground from the start: without one the web view is white
+    // until the page has painted, on a dark computer too (Mission 11 §10). The main window is always
+    // there to say what the computer shows (hidden or not), and this is the window thread.
+    let appearance = APPEARANCE.current().unwrap_or_default();
+    let computer = app.get_webview_window(MAIN).and_then(|w| w.theme().ok());
     let window = WebviewWindowBuilder::new(app, ACCEPT, WebviewUrl::App("index.html?view=accept".into()));
     let built = crate::driveable(window)
         .title(title)
@@ -295,20 +252,22 @@ pub fn open_accept(app: &AppHandle) {
         .always_on_top(true)
         .center()
         .focused(true)
-        .theme(APPEARANCE.current().and_then(theme_of))
+        .theme(theme_of(appearance))
+        .background_color(opening_ground(appearance, computer))
         .build();
     if let Err(e) = built {
         tracing::warn!("couldn't open the accept window: {e}");
-        show_main(app);
+        window::show(app, "the small window didn’t open");
     }
 }
 
-/// Opens what the person most likely wants: the offer if one waits, else the app.
-pub fn open_for_attention(app: &AppHandle) {
-    if OFFER_PENDING.load(Ordering::SeqCst) && !main_visible(app) {
+/// Opens what the person most likely wants: the offer if one waits, else the
+/// app. `why` is for the log.
+pub fn open_for_attention(app: &AppHandle, why: &'static str) {
+    if OFFER_PENDING.load(Ordering::SeqCst) && !window::visible(app) {
         open_accept(app);
     } else {
-        show_main(app);
+        window::show(app, why);
     }
 }
 
@@ -520,5 +479,16 @@ mod tests {
         });
         h.settle();
         assert_eq!(h.fake.painted.lock().unwrap().len(), 1);
+    }
+
+    /// Mission 11 §10: a window that shows before its page has painted shows this
+    #[test]
+    fn a_new_window_opens_in_the_appearance_that_is_set_else_in_the_computers() {
+        let solid = |(r, g, b): (u8, u8, u8)| tauri::window::Color(r, g, b, 255);
+        assert_eq!(opening_ground(Appearance::System, Some(Theme::Dark)), solid(FIRST_PAINT_DARK));
+        assert_eq!(opening_ground(Appearance::System, Some(Theme::Light)), solid(FIRST_PAINT_LIGHT));
+        assert_eq!(opening_ground(Appearance::Dark, Some(Theme::Light)), solid(FIRST_PAINT_DARK));
+        assert_eq!(opening_ground(Appearance::Light, Some(Theme::Dark)), solid(FIRST_PAINT_LIGHT));
+        assert_eq!(opening_ground(Appearance::System, None), solid(FIRST_PAINT_LIGHT), "nobody could say");
     }
 }

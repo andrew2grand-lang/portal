@@ -1,0 +1,22 @@
+[
+  { "shown": "moving", "direction": "out", "tile": "Sending", "menu": "Sending to Desk PC · 52%" },
+  { "shown": "moving", "direction": "in", "tile": "Receiving", "menu": "Receiving from Desk PC · 52%" },
+  { "shown": "waiting", "direction": "out", "tile": "Sending", "menu": "Sending to Desk PC · 52%" },
+  { "shown": "waiting", "direction": "in", "tile": "Receiving", "menu": "Receiving from Desk PC · 52%" },
+  { "shown": "reconnecting", "direction": "out", "tile": "Reconnecting", "menu": "Reconnecting to Desk PC · 52%" },
+  { "shown": "reconnecting", "direction": "in", "tile": "Reconnecting", "menu": "Reconnecting to Desk PC · 52%" },
+  { "shown": "looking", "direction": "out", "tile": "Reconnecting", "menu": "Reconnecting to Desk PC · 52%" },
+  { "shown": "looking", "direction": "in", "tile": "Reconnecting", "menu": "Reconnecting to Desk PC · 52%" },
+  { "shown": "asleep", "direction": "out", "tile": "Asleep or off", "menu": "Desk PC is asleep or off · 52%" },
+  { "shown": "asleep", "direction": "in", "tile": "Asleep or off", "menu": "Desk PC is asleep or off · 52%" },
+  { "shown": "offline", "direction": "out", "tile": "Offline", "menu": "This computer is offline · 52%" },
+  { "shown": "offline", "direction": "in", "tile": "Offline", "menu": "This computer is offline · 52%" },
+  { "shown": "paused_here", "direction": "out", "tile": "Paused", "menu": "Paused: sending to Desk PC · 52%" },
+  { "shown": "paused_here", "direction": "in", "tile": "Paused", "menu": "Paused: receiving from Desk PC · 52%" },
+  { "shown": "paused_there", "direction": "out", "tile": "Paused", "menu": "Paused by Desk PC · 52%" },
+  { "shown": "paused_there", "direction": "in", "tile": "Paused", "menu": "Paused by Desk PC · 52%" },
+  { "shown": "paused_both", "direction": "out", "tile": "Paused", "menu": "Paused: sending to Desk PC · 52%" },
+  { "shown": "paused_both", "direction": "in", "tile": "Paused", "menu": "Paused: receiving from Desk PC · 52%" },
+  { "shown": "asks", "direction": "out", "tile": "Waiting for you", "menu": "Sending to Desk PC: waiting for you" },
+  { "shown": "asks", "direction": "in", "tile": "Waiting for you", "menu": "Receiving from Desk PC: waiting for you" }
+]

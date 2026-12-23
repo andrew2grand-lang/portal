@@ -34,7 +34,7 @@ export function LabWindow({ side, viewKey, glow = 'off', arrival = null, setting
   const lab = useLab()
   const world = useMemo(() => worldFor(side, lab), [side, lab])
   const portal = useMemo(
-    () => ({ world, dispatch: () => {}, live: () => ({ progress: lab.progress, rate: lab.rate, eta: lab.eta }) }),
+    () => ({ world, dispatch: () => {}, live: () => ({ bytes: lab.progress, progress: lab.progress, rate: lab.rate, eta: lab.eta }) }),
     [world, lab],
   )
   const reduced = lab.reducedMotion || (typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)

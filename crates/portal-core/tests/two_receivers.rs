@@ -1,4 +1,4 @@
-//! Mission 08 §1.4: the school Mac sent one 3.2 GB file to the PC and the Air
+//! Mission 08 §1.4: a Mac sent one 3.2 GB file to the PC and the Air
 //! at once; the Air got ~2.8 MB/s while the PC was receiving and didn't
 //! recover after. Each receiver has its own reader, encryption and send loop:
 //! a slow one never holds back a fast one, and speeds up as soon as its own
@@ -47,8 +47,8 @@ async fn through(neo: &mut TestNode, name: &str, rate: u64) -> (TestNode, Relay)
 async fn a_slow_receiver_never_holds_back_a_fast_one_and_speeds_up_when_it_can() {
     const SIZE: u64 = 48 * 1024 * 1024;
     let mut neo = start("MacBook Neo", |_| {}).await;
-    let (mut pc, _pc_link) = through(&mut neo, "Andrey_ROG_PC", 20_000_000).await;
-    let (mut air, air_link) = through(&mut neo, "Katie’s MacBook Air", 4_000_000).await;
+    let (mut pc, _pc_link) = through(&mut neo, "Robin1_ROG_PC", 20_000_000).await;
+    let (mut air, air_link) = through(&mut neo, "Robin’s MacBook Air", 4_000_000).await;
 
     let file = neo.dir.path().join("3gb.bin");
     std::fs::write(&file, vec![7u8; SIZE as usize]).unwrap();

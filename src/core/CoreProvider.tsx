@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { animate, motionValue, MotionConfig } from 'motion/react'
+import { animate, MotionConfig } from 'motion/react'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
 import { PortalContext } from '../engine/context'
-import type { Live } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
 import { resetTips } from '../engine/tips'
@@ -15,17 +14,20 @@ import type { Action, QueuedItem } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
 import { isImageName } from '../engine/fileKinds'
+import type { TransferId } from '../engine/ids'
 import { names } from '../engine/words'
-import { looksForComputers, targets } from '../engine/views'
+import { looksForComputers, sending, targets } from '../engine/views'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
 import { feedbackMail, LINKS } from '../links'
 import { core, EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreEvent, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
-import { appendLog, buildWorld, defaultUi, historyEntry, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent } from './buildWorld'
+import { appendLog, buildWorld, defaultUi, earlierOf, historyEntry, keepItems, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent } from './buildWorld'
 import type { CoreUi, LogRun } from './buildWorld'
-import { moment, startClock, MOMENT_MS } from './moment'
+import { moments } from './moment'
 import type { Shown } from './moment'
+import { glideFor, newNumbers } from './numbers'
+import type { Amounts, Numbers } from './numbers'
 
 const MAX_LOG = 300
 /** Images previewed per drop or pick: the first this many (the rest keep the image icon) */
@@ -77,26 +79,23 @@ const failWords: Partial<Record<Action['type'], string>> = {
   fixFirewall: 'Couldn’t fix the firewall rule. Try again.',
 }
 const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e))
-const WORKING_OUT = etaWords({ kind: 'working_out' })
 
 function systemTheme(): 'light' | 'dark' {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-const newLive = (): Live => ({ progress: motionValue(0), rate: motionValue(0), eta: motionValue(WORKING_OUT) })
-
-/** Mission 08 §4.2: the bar and the % glide toward what the core says, never
-    jump, and take at least `MOMENT_MS` from 0 to 100 % (only the animation:
-    the file is saved at once). Backwards (a resume) and reduced motion: at once. */
-function glide(l: Live, target: number, reduced: boolean, running: Map<Live, { stop: () => void }>) {
-  running.get(l)?.stop()
-  const from = l.progress.get()
-  if (reduced || target <= from) {
-    l.progress.set(target)
-    return
-  }
-  const duration = Math.max(0.35, ((target - from) * MOMENT_MS) / 1000)
-  running.set(l, animate(l.progress, target, { duration, ease: [0.25, 0.1, 0.25, 1] }))
+/** Brings a transfer's numbers to where they are now, each in its time (`glideFor`).
+    What was seen of the whole before is where it was going to, not how far it had got:
+    news in the middle of its way doesn't start it again. */
+function goTo(l: Numbers, now: Amounts, still: boolean, seen: Map<Numbers, number>) {
+  const was = { bytes: l.bytes.get(), total: seen.get(l) ?? 0 }
+  const takes = glideFor(was, now, still)
+  if (takes.bytes) void animate(l.bytes, now.bytes, { duration: takes.bytes, ease: [0.25, 0.1, 0.25, 1] })
+  else if (now.bytes !== was.bytes) l.bytes.jump(now.bytes)
+  if (now.total === was.total) return
+  seen.set(l, now.total)
+  if (takes.total) void animate(l.total, now.total, { duration: takes.total, ease: [0.4, 0, 0.2, 1] })
+  else l.total.jump(now.total)
 }
 
 /** The real app: the world comes from the Rust core; actions become commands. */
@@ -111,16 +110,16 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     return { ...base, dev: { ...base.dev, ...loadDev(), theme: systemTheme() } }
   })
   const [mountedAt] = useState(() => Date.now())
-  // The arrival moment, per transfer: a near-instant one still shows the
-  // light and the landing
-  const [shown, setShown] = useState<Record<string, Shown>>({})
-  const lives = useRef(new Map<string, Live>())
-  const glides = useRef(new Map<Live, { stop: () => void }>())
+  // The arrival moment, per transfer: a near-instant one is still seen
+  const [shown, setShown] = useState<Record<TransferId, Shown>>({})
+  const lives = useRef(new Map<TransferId, Numbers>())
+  /** How large the whole of each was when its numbers last set out for it */
+  const wholes = useRef(new Map<Numbers, number>())
   const reducedRef = useRef(false)
-  const live = useCallback((id: string) => {
+  const live = useCallback((id: TransferId) => {
     let l = lives.current.get(id)
     if (!l) {
-      l = newLive()
+      l = newNumbers()
       lives.current.set(id, l)
     }
     return l
@@ -156,31 +155,36 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let alive = true
     const seen = new Map<string, CoreTransfer['phase']>()
-    const accept = (value: CoreSnapshot) => {
+    /** What went before each in the same send, in bytes: its own numbers begin after them */
+    const before = new Map<string, number>()
+    let last: CoreSnapshot | null = null
+    const accept = (news: CoreSnapshot) => {
       const now = Date.now()
-      setShown((prev) => {
-        const next: Record<string, Shown> = {}
-        for (const t of value.transfers) next[t.id] = moment({ id: t.id, phase: t.phase }, prev[t.id]?.clock ?? startClock(), now)
-        return next
-      })
+      const value = keepItems(last, news)
+      last = value
+      setShown((prev) => moments(value.transfers, prev, now))
       for (const t of value.transfers) {
         const l = live(t.id)
-        // A new transfer starts the bar where the core says it is; a paused
-        // or resumed one shows what's kept, and works time left out again
         const was = seen.get(t.id)
-        if (was === undefined || t.phase === 'paused' || (was !== 'running' && t.phase === 'running')) {
-          l.progress.set(t.totalBytes ? t.bytes / t.totalBytes : 0)
-          l.rate.set(0)
-          l.eta.set(WORKING_OUT)
-        }
-        // Done before (or without) a last progress report: glide to the end
-        if (t.phase === 'done' && was !== 'done' && was !== undefined) glide(l, 1, reducedRef.current, glides.current)
+        const first = earlierOf(t)?.bytes ?? 0
+        before.set(t.id, first)
+        // While it runs, its bytes come with its progress; a new one, and one that's held
+        // up or goes on again, shows what the core says is there (its time left holds: §3.5)
+        const says = was === undefined || t.phase === 'paused' || (was !== 'running' && t.phase === 'running')
+        const over = t.phase === 'done' && was !== 'done'
+        const bytes = over ? first + t.totalBytes : says ? first + t.bytes : l.bytes.get()
+        goTo(l, { bytes, total: first + t.totalBytes }, reducedRef.current || (over && was === undefined), wholes.current)
+        if (says) l.rate.set(0)
+        // Done before (or without) a last progress report: nothing is left to wait for
+        if (over) l.eta.set(etaWords({ kind: 'finishing' }))
         seen.set(t.id, t.phase)
       }
-      for (const id of [...lives.current.keys()]) {
+      for (const [id, l] of [...lives.current]) {
         if (!value.transfers.some((t) => t.id === id)) {
           lives.current.delete(id)
+          wholes.current.delete(l)
           seen.delete(id)
+          before.delete(id)
         }
       }
       // A clipboard that just arrived: said briefly in the window (Mission 05
@@ -200,12 +204,12 @@ export function CoreProvider({ children }: { children: ReactNode }) {
       if (payload.type === 'snapshot') accept(payload)
       else if (payload.type === 'log') setLogs((l) => appendLog(l, payload, MAX_LOG))
       else if (payload.type === 'progress') {
+        // Nothing here draws the window again: it comes many times a second
         const l = live(payload.id)
-        glide(l, payload.total ? payload.bytes / payload.total : 0, reducedRef.current, glides.current)
+        const first = before.get(payload.id) ?? 0
+        goTo(l, { bytes: first + payload.bytes, total: first + payload.total }, reducedRef.current, wholes.current)
         l.rate.set(payload.speed ?? 0)
-        // Everything has crossed: the other side is checking and saving the last of it
-        l.eta.set(payload.total && payload.bytes >= payload.total ? 'Finishing…' : etaWords(payload.eta))
-        setUi((u) => (u.currentFile[payload.id] === payload.file ? u : { ...u, currentFile: { ...u.currentFile, [payload.id]: payload.file } }))
+        l.eta.set(etaWords(payload.eta))
       } else if (payload.type === 'notice' && payload.kind === 'clipboard') {
         // Also in the window: where it is, and how to paste it
         const paste = hostSide === 'mac' ? '⌘V' : 'Ctrl+V'
@@ -259,30 +263,14 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     // Never earlier than the deadline: the wall clock can step back, or a timer fire a little early
     const id = window.setTimeout(() => {
       const now = Math.max(Date.now(), until)
-      setShown((prev) => {
-        const next: Record<string, Shown> = {}
-        for (const t of transfers) next[t.id] = moment({ id: t.id, phase: t.phase }, prev[t.id]?.clock ?? startClock(), now)
-        return next
-      })
+      setShown((prev) => moments(transfers, prev, now))
     }, Math.max(0, until - Date.now()))
     return () => window.clearTimeout(id)
   }, [shown, transfers])
-  // Landing without a bar: the receiving edge fills quickly, then the flash
-  const landing = transfers?.find((t) => t.phase === 'done' && shown[t.id]?.phase === 'running' && !shown[t.id]?.bar)?.id ?? null
   const reducedMotion = ui.dev.reducedMotion
   useEffect(() => {
     reducedRef.current = reducedMotion || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   }, [reducedMotion])
-  useEffect(() => {
-    if (!landing) return
-    const progress = live(landing).progress
-    if (reducedMotion || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      progress.set(1)
-      return
-    }
-    const controls = animate(progress, [0, 1], { duration: 0.6, ease: [0.16, 1, 0.3, 1] })
-    return () => controls.stop()
-  }, [landing, reducedMotion, live])
 
   const world = useMemo(() => {
     const value = snap?.value ?? null
@@ -298,8 +286,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         const t = value?.transfers.find((x) => x.id === s.id)
         const sh = shown[s.id]
         const isHeld = !!t && !!sh?.phase && sh.phase !== t.phase
-        const brief = !!sh && sh.phase === 'running' && !sh.bar
-        return isHeld || brief ? { ...s, brief, held: isHeld } : s
+        const late = !!sh?.clock.late
+        return isHeld || late ? { ...s, held: isHeld, late } : s
       }),
     }
   }, [snap, logs, ui, mountedAt, shown])
@@ -316,31 +304,32 @@ export function CoreProvider({ children }: { children: ReactNode }) {
       device what didn't start; true if any did. */
   const sendPaths = useCallback(
     (paths: string[]) => {
-      // Ticked and connected; a busy one gets them next (the core queues it)
+      // Ticked and connected; for a busy one they go with what's on its way, or after it (the core decides)
       const { to: ready, busy, away } = targets(latest.current)
       const to = [...ready, ...busy].map((p) => p.id)
+      // Said on the screen that's made for it; a send that's under way has no room for that: the foot's line
+      const refused = (why: string[]) => (sending(latest.current) ? why.length > 0 && sayClip(false, why.join(' ')) : patchUi({ sendErrors: why }))
       if (paths.length === 0) return Promise.resolve(false)
       if (!to.length) {
         const why = away.length
             ? `Not sent: ${names(away.map((p) => p.name))} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected right now.`
             : 'Not sent: tick a computer to send to first.'
-        patchUi({ sendErrors: [why] })
+        refused([why])
         return Promise.resolve(false)
       }
       // The core decides whether sending is allowed (pairing, Files from, busy)
       return core.send(to, paths).then(
         (results) => {
-          const errors = results.filter((r) => r.error).map((r) => r.error!)
-          patchUi({ sendErrors: errors })
+          refused(results.filter((r) => r.error).map((r) => r.error!))
           return results.some((r) => !r.error)
         },
         (e: unknown) => {
-          patchUi({ sendErrors: [String(e)] })
+          refused([String(e)])
           return false
         },
       )
     },
-    [patchUi],
+    [patchUi, sayClip],
   )
 
   /** Adds paths to the send list (once each), then asks the core what they hold */
@@ -381,6 +370,14 @@ export function CoreProvider({ children }: { children: ReactNode }) {
       (e: unknown) => fail('Couldn’t read what was added. Try again.', 'describe', e),
     )
   }, [fail])
+
+  /** Files somebody dropped, picked, or handed over from Finder, Explorer or the menu bar.
+      While a send is under way they join it at once, no list and no other Send
+      (Mission 11 §3.2); else they're collected in the list. */
+  const takePaths = useCallback((paths: string[]) => {
+    if (!sending(latest.current)) return queuePaths(paths)
+    void sendPaths([...new Set(paths)])
+  }, [queuePaths, sendPaths])
 
   const dispatch = useCallback(
     (a: Action) => {
@@ -493,11 +490,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
         case 'pickFiles':
           void open({ multiple: true, directory: !!a.folders })
-            .then((picked) => queuePaths(picked === null ? [] : Array.isArray(picked) ? picked : [picked]))
+            .then((picked) => takePaths(picked === null ? [] : Array.isArray(picked) ? picked : [picked]))
             .catch(report)
-          return
-        case 'queuePaths':
-          queuePaths(a.paths)
           return
         case 'unqueue':
           setUi((u) => ({ ...u, queue: u.queue.filter((q) => q.path !== a.path) }))
@@ -741,9 +735,15 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           )
           return
         case 'copyReceived':
+          // Answered where it was pressed: the key says "Copied" for a moment,
+          // and what isn't there any more is said under the delivery's name
           core.copyReceived(a.id).then(
-            () => sayClip(true, hostSide === 'mac' ? 'Copied. Paste them in Finder or an app with ⌘V.' : 'Copied. Paste them in File Explorer or an app with Ctrl+V.'),
-            (e: unknown) => sayClip(false, String(e)),
+            (left) => {
+              const at = Date.now()
+              patchUi({ copied: { id: a.id, at, fresh: true, said: left ?? undefined } })
+              window.setTimeout(() => setUi((u) => (u.copied?.at === at ? { ...u, copied: { ...u.copied, fresh: false } } : u)), 1500)
+            },
+            (e: unknown) => patchUi({ copied: { id: a.id, at: Date.now(), fresh: false, said: String(e) } }),
           )
           return
         case 'clipNotNow':
@@ -814,13 +814,14 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
       }
     },
-    [patchUi, sendPaths, queuePaths, sayClip, fail],
+    [patchUi, sendPaths, takePaths, sayClip, fail],
   )
 
   // "Send with Ithmo" (Finder's Services, Explorer's context menu) and drops
   // on the Dock icon: the shell stages paths and says so; they join the send
-  // list for the current target, and with a choice of where, the chooser
-  // opens (Mission 07 §4.4.3). Nothing is sent until Send is pressed.
+  // that's under way, else the send list for the current target, and with a
+  // choice of where, the chooser opens (Mission 07 §4.4.3). A new send never
+  // starts before Send is pressed.
   useEffect(() => {
     // Taken paths are handed over once: always used, even if this effect
     // has been torn down meanwhile (React runs it twice in development)
@@ -829,14 +830,14 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         if (!paths.length) return
         // The device panel opens the chooser if there's a choice of where
         patchUi({ panel: null, chooseAt: Date.now() })
-        queuePaths(paths)
+        takePaths(paths)
       }, (e: unknown) => fail('Couldn’t pick up the files to send. Try again.', 'takeStaged', e))
     const off = listen(STAGED_EVENT, () => void take())
     void take()
     return () => void off.then((f) => f())
-  }, [patchUi, queuePaths, fail])
+  }, [patchUi, takePaths, fail])
 
-  // Native drag and drop: hover state for the drop zone; dropped paths join the send list
+  // Native drag and drop: hover state for the drop zone; dropped paths join the send, or the send list
   useEffect(() => {
     const off = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === 'enter' || payload.type === 'over') {
@@ -847,11 +848,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         patchUi({ dragOver: false })
         // Mission 08 §6.3: kept even with nothing paired or connected; the
         // send list says what's needed ("Pair a computer to send these")
-        queuePaths(payload.paths)
+        takePaths(payload.paths)
       }
     })
     return () => void off.then((f) => f())
-  }, [patchUi, queuePaths])
+  }, [patchUi, takePaths])
 
   return (
     <PortalContext value={{ world, dispatch, live }}>

@@ -1,24 +1,38 @@
 import { describe, expect, it } from 'vitest'
 import { dropLine } from './views'
-import { doneTiming, etaWords, formatSpeed } from './format'
+import { doneTiming, etaWords, formatSpeed, ofTotal } from './format'
 
 describe('speed and time left (the core decides; these only word them)', () => {
-  it('speeds keep their 2 significant figures', () => {
+  it('speeds are always in MB/s, with a decimal under 10 (Mission 11 §3.5)', () => {
     expect(formatSpeed(4_500_000)).toBe('4.5 MB/s')
+    expect(formatSpeed(8_000_000)).toBe('8.0 MB/s')
+    expect(formatSpeed(10_000_000)).toBe('10 MB/s')
     expect(formatSpeed(45_000_000)).toBe('45 MB/s')
     expect(formatSpeed(120_000_000)).toBe('120 MB/s')
-    expect(formatSpeed(980_000)).toBe('980 KB/s')
-    expect(formatSpeed(1_100_000_000)).toBe('1.1 GB/s')
+    expect(formatSpeed(900_000)).toBe('0.9 MB/s')
+    expect(formatSpeed(1_100_000_000)).toBe('1100 MB/s')
   })
-  it('time left in plain words', () => {
-    expect(etaWords({ kind: 'working_out' })).toBe('Working out time left…')
-    expect(etaWords({ kind: 'minutes', n: 6 })).toBe('About 6 minutes')
-    expect(etaWords({ kind: 'minutes_and_a_half', n: 2 })).toBe('About 2½ minutes')
-    expect(etaWords({ kind: 'minute_and_a_half' })).toBe('About a minute and a half')
-    expect(etaWords({ kind: 'checking' })).toBe('Checking what already arrived…')
-    expect(etaWords({ kind: 'hidden' })).toBe('')
-    expect(etaWords({ kind: 'seconds', n: 40 })).toBe('About 40 seconds')
-    expect(etaWords({ kind: 'few_seconds' })).toBe('A few seconds')
+  it('time left as in the brief’s table: never a number of seconds, never half a minute', () => {
+    expect(etaWords({ kind: 'unknown' })).toBe('')
+    expect(etaWords({ kind: 'half_hours', n: 4 })).toBe('About 2 h left')
+    expect(etaWords({ kind: 'half_hours', n: 5 })).toBe('About 2½ h left')
+    expect(etaWords({ kind: 'minutes', n: 35 })).toBe('About 35 min left')
+    expect(etaWords({ kind: 'minutes', n: 1 })).toBe('About 1 min left')
+    expect(etaWords({ kind: 'under_a_minute' })).toBe('Less than a minute left')
+    expect(etaWords({ kind: 'few_seconds' })).toBe('A few seconds left')
+    expect(etaWords({ kind: 'finishing' })).toBe('Finishing…')
+  })
+  it('how much has arrived keeps the unit of the whole', () => {
+    expect(ofTotal(368e6, 633e6)).toBe('368 of 633 MB')
+    expect(ofTotal(1.2e9, 3.2e9)).toBe('1.2 of 3.2 GB')
+    expect(ofTotal(331e6, 1.2e9)).toBe('0.3 of 1.2 GB')
+    expect(ofTotal(0, 12e9)).toBe('0 of 12 GB')
+    expect(ofTotal(1.25e6, 4.5e6)).toBe('1.3 of 4.5 MB')
+    expect(ofTotal(999.7e6, 1e9)).toBe('1.0 of 1.0 GB')
+    expect(ofTotal(12e3, 40e3)).toBe('12 of 40 KB')
+    expect(ofTotal(5, 90)).toBe('5 of 90 B')
+    // A file that grew since it was chosen: never more than all of it
+    expect(ofTotal(640e6, 633e6)).toBe('633 of 633 MB')
   })
 })
 

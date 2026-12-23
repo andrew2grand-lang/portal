@@ -1,6 +1,7 @@
 //! Sender side: walk what was dropped, once, into an offer and a file list.
 
-use std::collections::HashSet;
+use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
@@ -48,11 +49,40 @@ pub struct Planned {
     pub dirs: Vec<DirEntry>,
     pub files: Vec<PlannedFile>,
     pub skipped: Vec<SkipNote>,
+    /// Where each file ends, counted in bytes from the start.
+    ends: Vec<u64>,
 }
 
 impl Planned {
+    pub fn new(offer: Offer, dirs: Vec<DirEntry>, files: Vec<PlannedFile>, skipped: Vec<SkipNote>) -> Self {
+        let ends = files.iter().scan(0, |end, f| {
+            *end += f.size;
+            Some(*end)
+        });
+        Self { ends: ends.collect(), offer, dirs, files, skipped }
+    }
+
+    /// How many files are whole within the first `bytes`.
+    pub fn files_within(&self, bytes: u64) -> u64 {
+        self.ends.partition_point(|end| *end <= bytes) as u64
+    }
+
     pub fn is_empty(&self) -> bool {
         self.files.is_empty() && self.dirs.is_empty()
+    }
+
+    /// Where each item is on this computer, by the name it goes under (one
+    /// whose name was taken goes as "name (2)"). An empty folder isn't here.
+    pub fn sources(&self) -> HashMap<&str, &Path> {
+        let mut from = HashMap::new();
+        for f in &self.files {
+            let Some(name) = f.rel.first() else { continue };
+            // As many folders up as the file is deep in its item
+            if let Some(top) = f.src.ancestors().nth(f.rel.len() - 1) {
+                from.entry(name.as_str()).or_insert(top);
+            }
+        }
+        from
     }
 }
 
@@ -77,6 +107,65 @@ fn unique_top_name(name: String, is_dir: bool, taken: &mut HashSet<String>) -> S
     candidate
 }
 
+/// How much of a plan there was before the last files joined it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Before {
+    pub items: usize,
+    pub dirs: usize,
+    pub files: usize,
+    pub skipped: usize,
+}
+
+/// Files that join a send that's under way (Mission 11 §3.2).
+impl Planned {
+    pub fn size(&self) -> Before {
+        let (items, skipped) = (self.offer.items.len(), self.skipped.len());
+        Before { items, dirs: self.dirs.len(), files: self.files.len(), skipped }
+    }
+
+    /// This one with `more` at its end. A name that's taken gets a number.
+    pub fn with(&self, more: &Planned) -> Planned {
+        let mut taken: HashSet<String> = self.offer.items.iter().map(|i| fsafe::fold(&i.name)).collect();
+        let mut named = HashMap::new();
+        for i in &more.offer.items {
+            let name = unique_top_name(i.name.clone(), i.kind == ItemKind::Folder, &mut taken);
+            named.insert(i.name.as_str(), name);
+        }
+        let in_place = |path: &[String]| -> Vec<String> {
+            let top = path.first().map(|p| named.get(p.as_str()).unwrap_or(p).clone());
+            top.into_iter().chain(path.iter().skip(1).cloned()).collect()
+        };
+        let mut all = self.clone();
+        all.offer.items.extend(more.offer.items.iter().map(|i| {
+            let name = named[i.name.as_str()].clone();
+            OfferItem { name, ..i.clone() }
+        }));
+        all.dirs.extend(more.dirs.iter().map(|d| DirEntry { path: in_place(&d.path), ..d.clone() }));
+        all.files.extend(more.files.iter().map(|f| PlannedFile { rel: in_place(&f.rel), ..f.clone() }));
+        all.skipped.extend(more.skipped.iter().map(|n| SkipNote { path: in_place(&n.path), ..n.clone() }));
+        all.counted()
+    }
+
+    /// As it was before the last ones joined.
+    pub fn without_the_last(&self, before: Before) -> Planned {
+        let mut p = self.clone();
+        p.offer.items.truncate(before.items);
+        p.dirs.truncate(before.dirs);
+        p.files.truncate(before.files);
+        p.skipped.truncate(before.skipped);
+        p.counted()
+    }
+
+    /// The offer's sums, made to fit what's in the plan.
+    fn counted(self) -> Planned {
+        let Planned { mut offer, dirs, files, skipped, .. } = self;
+        offer.total_bytes = files.iter().map(|f| f.size).sum();
+        (offer.file_count, offer.dir_count) = (files.len() as u64, dirs.len() as u64);
+        offer.skipped = skipped.iter().take(MAX_SKIP_NOTES).cloned().collect();
+        Planned::new(offer, dirs, files, skipped)
+    }
+}
+
 /// Never follows symlinks; skips junk when asked; folders keep their structure.
 /// Items picked from different places may share a name: later ones are numbered.
 pub fn plan(tid: TransferId, inputs: &[PathBuf], skip_junk: bool) -> std::io::Result<Planned> {
@@ -86,14 +175,21 @@ pub fn plan(tid: TransferId, inputs: &[PathBuf], skip_junk: bool) -> std::io::Re
 /// The same; `links`: relative links that stay inside the folder sent go too,
 /// as links (Mission 08 §1.5: only Mac to Mac, where they mean the same).
 pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bool) -> std::io::Result<Planned> {
-    let mut dirs = Vec::new();
-    let mut files = Vec::new();
     let mut skipped = Vec::new();
-    let mut items = Vec::new();
+    let mut found = Vec::new();
     let mut taken = HashSet::new();
 
+    let mut gone = None;
     for input in inputs {
-        let meta = std::fs::symlink_metadata(input)?;
+        let meta = match std::fs::symlink_metadata(input) {
+            Ok(meta) => meta,
+            // One of several that's gone by now: the rest go all the same
+            Err(e) => {
+                skipped.push(SkipNote { path: vec![name_of(input)], reason: SkipReason::Gone });
+                gone = Some(e);
+                continue;
+            }
+        };
         let ft = meta.file_type();
         let name = if ft.is_file() || ft.is_dir() {
             unique_top_name(name_of(input), ft.is_dir(), &mut taken)
@@ -103,66 +199,138 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
         if ft.is_symlink() {
             skipped.push(SkipNote { path: vec![name], reason: SkipReason::Symlink });
         } else if ft.is_file() {
-            files.push(PlannedFile {
+            let file = PlannedFile {
                 src: input.clone(),
                 rel: vec![name.clone()],
                 size: meta.len(),
                 mtime: mtime_of(&meta),
                 bundle: None,
-            });
-            items.push(OfferItem { name, kind: ItemKind::File, bytes: meta.len(), files: 1 });
+            };
+            found.push(Found { name, bytes: file.size, what: What::File(file) });
         } else if ft.is_dir() && super::bundle::is_bundle(input) {
-            if let Some(f) = bundle_file(input, vec![name.clone()], &meta, &mut skipped) {
-                let (bytes, count) = (f.size, f.bundle.as_ref().map_or(1, |b| b.files));
-                files.push(f);
-                items.push(OfferItem { name, kind: ItemKind::Folder, bytes, files: count });
+            if let Some(file) = bundle_file(input, vec![name.clone()], &meta, &mut skipped) {
+                found.push(Found { name, bytes: file.size, what: What::File(file) });
             }
         } else if ft.is_dir() {
-            let (before_files, before_bytes) = (files.len(), files.iter().map(|f| f.size).sum::<u64>());
-            dirs.push(DirEntry { path: vec![name.clone()], mtime: mtime_of(&meta), link: None });
-            walk(input, std::slice::from_ref(&name), skip_junk, links, &mut dirs, &mut files, &mut skipped);
-            let bytes = files.iter().map(|f| f.size).sum::<u64>() - before_bytes;
-            items.push(OfferItem { name, kind: ItemKind::Folder, bytes, files: (files.len() - before_files) as u64 });
+            let entry = DirEntry { path: vec![name.clone()], mtime: mtime_of(&meta), link: None };
+            let inside = walk(input, std::slice::from_ref(&name), skip_junk, links, &mut skipped);
+            found.push(Found::folder(name, entry, inside));
         } else {
             skipped.push(SkipNote { path: vec![name], reason: SkipReason::Special });
         }
     }
 
-    let offer = Offer {
-        tid,
-        total_bytes: files.iter().map(|f| f.size).sum(),
-        file_count: files.len() as u64,
-        dir_count: dirs.len() as u64,
-        skipped: skipped.iter().take(MAX_SKIP_NOTES).cloned().collect(),
-        items,
-        sender_role: Role::Both,
-    };
-    Ok(Planned { offer, dirs, files, skipped })
+    if let Some(e) = gone.filter(|_| skipped.len() == inputs.len()) {
+        return Err(e);
+    }
+
+    // Smallest first (Mission 11 §3.4), and one after another: the list and
+    // what happens always agree. From here on the order stays: it's saved
+    // with the transfer, and what's added later follows it.
+    let (mut items, mut dirs, mut files) = (Vec::new(), Vec::new(), Vec::new());
+    found.sort_by(smallest_first);
+    for one in found {
+        let (name, bytes, before) = (one.name.clone(), one.bytes, files.len());
+        let kind = match &one.what {
+            What::File(f) if f.bundle.is_none() => ItemKind::File,
+            _ => ItemKind::Folder,
+        };
+        let inside = match &one.what {
+            What::File(f) => Some(f.bundle.as_ref().map_or(1, |b| b.files)),
+            _ => None,
+        };
+        one.put(&mut dirs, &mut files);
+        items.push(OfferItem { name, kind, bytes, files: inside.unwrap_or((files.len() - before) as u64) });
+    }
+
+    let (total_bytes, file_count, dir_count) = (0, 0, 0); // (`counted`)
+    let offer = Offer { tid, items, total_bytes, file_count, dir_count, skipped: Vec::new(), sender_role: Role::Both };
+    Ok(Planned { offer, dirs, files, skipped, ends: Vec::new() }.counted())
 }
 
 /// What one path would send, for the list before sending: its name, kind,
 /// size and file count, counted the way `plan` will. None if it can't be
 /// read, or it's a link or something else that isn't sent.
 pub fn describe(path: &Path, skip_junk: bool) -> Option<OfferItem> {
-    plan(0, &[path.to_path_buf()], skip_junk).ok()?.offer.items.into_iter().next()
+    plan(TransferId::from_number(0), &[path.to_path_buf()], skip_junk).ok()?.offer.items.into_iter().next()
 }
 
-fn walk(
-    dir: &Path,
-    rel: &[String],
-    skip_junk: bool,
-    links: bool,
-    dirs: &mut Vec<DirEntry>,
-    files: &mut Vec<PlannedFile>,
-    skipped: &mut Vec<SkipNote>,
-) {
+/// One thing that goes, with all that's in it.
+struct Found {
+    name: String,
+    bytes: u64,
+    what: What,
+}
+
+enum What {
+    File(PlannedFile),
+    Link(DirEntry),
+    Folder(DirEntry, Vec<Found>),
+}
+
+impl Found {
+    fn folder(name: String, entry: DirEntry, mut inside: Vec<Found>) -> Self {
+        inside.sort_by(smallest_first);
+        Found { name, bytes: inside.iter().map(|f| f.bytes).sum(), what: What::Folder(entry, inside) }
+    }
+
+    /// Onto the lists that are sent, a folder before what's in it.
+    fn put(self, dirs: &mut Vec<DirEntry>, files: &mut Vec<PlannedFile>) {
+        match self.what {
+            What::File(file) => files.push(file),
+            What::Link(entry) => dirs.push(entry),
+            What::Folder(entry, inside) => {
+                dirs.push(entry);
+                inside.into_iter().for_each(|f| f.put(dirs, files));
+            }
+        }
+    }
+}
+
+fn smallest_first(a: &Found, b: &Found) -> Ordering {
+    a.bytes.cmp(&b.bytes).then_with(|| by_name(&a.name, &b.name))
+}
+
+/// Names the way a person orders them: IMG_2 before IMG_10, and capitals make
+/// no difference (only between names that are the same otherwise).
+fn by_name(a: &str, b: &str) -> Ordering {
+    let digits = |s: &str| s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let (mut x, mut y) = (a, b);
+    loop {
+        let (n, m) = (digits(x), digits(y));
+        if n > 0 && m > 0 {
+            let ((p, rest), (q, other)) = (x.split_at(n), y.split_at(m));
+            let (p, q) = (p.trim_start_matches('0'), q.trim_start_matches('0'));
+            match p.len().cmp(&q.len()).then_with(|| p.cmp(q)) {
+                Ordering::Equal => (x, y) = (rest, other),
+                other => return other,
+            }
+            continue;
+        }
+        let (mut p, mut q) = (x.chars(), y.chars());
+        match (p.next(), q.next()) {
+            (None, None) => return a.cmp(b),
+            (None, _) => return Ordering::Less,
+            (_, None) => return Ordering::Greater,
+            (Some(c), Some(d)) => match c.to_lowercase().cmp(d.to_lowercase()) {
+                Ordering::Equal => (x, y) = (p.as_str(), q.as_str()),
+                other => return other,
+            },
+        }
+    }
+}
+
+/// What's in a folder, in no order yet.
+fn walk(dir: &Path, rel: &[String], skip_junk: bool, links: bool, skipped: &mut Vec<SkipNote>) -> Vec<Found> {
     let mut entries: Vec<_> = match std::fs::read_dir(dir) {
         Ok(rd) => rd.filter_map(Result::ok).collect(),
         Err(_) => {
             skipped.push(SkipNote { path: rel.to_vec(), reason: SkipReason::Unreadable });
-            return;
+            return Vec::new();
         }
     };
+    let mut found = Vec::new();
+    // (by name, so what's left out is always told in the same order)
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -183,28 +351,29 @@ fn walk(
             // Inside the folder sent (never above its top), Mac to Mac: kept.
             let target = std::fs::read_link(entry.path()).ok().map(|t| t.to_string_lossy().into_owned());
             match target.filter(|t| links && super::bundle::link_stays_inside(&path[1..], t)) {
-                Some(t) => dirs.push(DirEntry { path, mtime: None, link: Some(t) }),
+                Some(t) => {
+                    let entry = DirEntry { path, mtime: None, link: Some(t) };
+                    found.push(Found { name, bytes: 0, what: What::Link(entry) });
+                }
                 None => skipped.push(SkipNote { path, reason: SkipReason::Symlink }),
             }
         } else if ft.is_dir() && super::bundle::is_bundle(&entry.path()) {
-            if let Some(f) = bundle_file(&entry.path(), path, &meta, skipped) {
-                files.push(f);
+            if let Some(file) = bundle_file(&entry.path(), path, &meta, skipped) {
+                found.push(Found { name, bytes: file.size, what: What::File(file) });
             }
         } else if ft.is_dir() {
-            dirs.push(DirEntry { path: path.clone(), mtime: mtime_of(&meta), link: None });
-            walk(&entry.path(), &path, skip_junk, links, dirs, files, skipped);
+            let inside = walk(&entry.path(), &path, skip_junk, links, skipped);
+            let entry = DirEntry { path, mtime: mtime_of(&meta), link: None };
+            found.push(Found::folder(name, entry, inside));
         } else if ft.is_file() {
-            files.push(PlannedFile {
-                src: entry.path(),
-                rel: path,
-                size: meta.len(),
-                mtime: mtime_of(&meta),
-                bundle: None,
-            });
+            let (src, bundle) = (entry.path(), None);
+            let file = PlannedFile { src, rel: path, size: meta.len(), mtime: mtime_of(&meta), bundle };
+            found.push(Found { name, bytes: file.size, what: What::File(file) });
         } else {
             skipped.push(SkipNote { path, reason: SkipReason::Special });
         }
     }
+    found
 }
 
 #[cfg(test)]
@@ -228,6 +397,82 @@ mod tests {
         let file = describe(&photos.join("a.jpg"), true).unwrap();
         assert_eq!((file.kind, file.bytes, file.files), (ItemKind::File, 300, 1));
         assert!(describe(&dir.path().join("gone.txt"), true).is_none());
+    }
+
+    /// Files of these sizes, by path; a path that ends in "/" is an empty folder.
+    fn made(files: &[(&str, usize)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, size) in files {
+            let at = dir.path().join(path);
+            if path.ends_with('/') {
+                std::fs::create_dir_all(at).unwrap();
+            } else {
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(at, vec![0u8; *size]).unwrap();
+            }
+        }
+        dir
+    }
+
+    fn planned(dir: &tempfile::TempDir, names: &[&str]) -> (Vec<String>, Vec<String>, Vec<String>) {
+        let paths: Vec<PathBuf> = names.iter().map(|n| dir.path().join(n)).collect();
+        let p = plan(TransferId::from_number(1), &paths, true).unwrap();
+        assert_eq!(p.offer.total_bytes, p.files.iter().map(|f| f.size).sum::<u64>());
+        assert_eq!((p.offer.file_count, p.offer.dir_count), (p.files.len() as u64, p.dirs.len() as u64));
+        (
+            p.offer.items.into_iter().map(|i| i.name).collect(),
+            p.files.iter().map(|f| f.rel.join("/")).collect(),
+            p.dirs.iter().map(|d| d.path.join("/")).collect(),
+        )
+    }
+
+    /// Mission 11 §3.4: the owner's "doing all the smaller files first,
+    /// leaving the big ones for the end".
+    #[test]
+    fn the_smallest_items_go_first_and_equals_by_name_as_a_person_counts() {
+        let dir = made(&[
+            ("film.mov", 9000),
+            ("IMG_10.jpg", 20),
+            ("IMG_2.jpg", 20),
+            ("img_3.jpg", 20),
+            ("Trip/a.jpg", 500),
+            ("Trip/b.jpg", 300),
+            ("note.txt", 5),
+            ("empty/", 0),
+        ]);
+        let picked = ["film.mov", "IMG_10.jpg", "Trip", "IMG_2.jpg", "note.txt", "img_3.jpg", "empty"];
+        let (items, files, _) = planned(&dir, &picked);
+        assert_eq!(items, ["empty", "note.txt", "IMG_2.jpg", "img_3.jpg", "IMG_10.jpg", "Trip", "film.mov"]);
+        // An item is finished before the next one starts: list and files agree
+        let tops: Vec<&str> = files.iter().map(|f| f.split('/').next().unwrap()).collect();
+        let mut seen = tops.clone();
+        seen.dedup();
+        assert_eq!(seen, ["note.txt", "IMG_2.jpg", "img_3.jpg", "IMG_10.jpg", "Trip", "film.mov"]);
+    }
+
+    #[test]
+    fn inside_a_folder_too_and_a_folder_counts_as_what_is_in_it() {
+        let dir = made(&[
+            ("T/z.raw", 700),
+            ("T/deep/one/x.bin", 400),
+            ("T/deep/2.txt", 90),
+            ("T/deep/10.txt", 90),
+            ("T/a.txt", 100),
+            ("T/none/", 0),
+        ]);
+        let (_, files, dirs) = planned(&dir, &["T"]);
+        assert_eq!(files, ["T/a.txt", "T/deep/2.txt", "T/deep/10.txt", "T/deep/one/x.bin", "T/z.raw"]);
+        // (a folder is made before what's in it)
+        assert_eq!(dirs, ["T", "T/none", "T/deep", "T/deep/one"]);
+    }
+
+    /// Which of two with one name becomes "(2)" is decided by how they were
+    /// picked, as before, not by their size.
+    #[test]
+    fn names_are_given_in_the_order_they_were_picked() {
+        let dir = made(&[("may/report.txt", 50), ("june/report.txt", 5)]);
+        let (items, ..) = planned(&dir, &["may/report.txt", "june/report.txt"]);
+        assert_eq!(items, ["report (2).txt", "report.txt"]);
     }
 
     #[cfg(unix)]

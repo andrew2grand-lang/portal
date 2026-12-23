@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest'
+import states from '../../src-tauri/tests/fixtures/states.json'
+import { transferState } from './transferState'
+import type { Shown } from './transferState'
+
+const SHOWN: Shown[] = ['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'offline', 'paused_here', 'paused_there', 'paused_both', 'asks']
+type T = Parameters<typeof transferState>[0]
+const t = (over: Partial<T>): T => ({ direction: 'out', phase: 'transfer', shown: 'moving', linkAtEnd: 'wifi', ...over }) as T
+const to = (over: Partial<T>) => transferState(t(over), 'Desk PC', 'this Mac')
+const words = (over: Partial<T>) => {
+  const s = to(over)
+  return [s.title, s.line ?? '', s.numbers, s.tile.word, s.row.title, s.row.numbers, s.group].join(' | ')
+}
+
+// Mission 11 §2.8, the brief's own table
+describe('what a transfer shows', () => {
+  it.each([
+    [t({}), 'Sending to Desk PC', undefined, 'moving', 'pause', 'Sending', 'active'],
+    [t({ direction: 'in' }), 'Receiving from Desk PC', undefined, 'moving', 'pause', 'Receiving', 'active'],
+    [t({ shown: 'waiting' }), 'Sending to Desk PC', 'Waiting for Desk PC…', 'slow', 'pause', 'Sending', 'active'],
+    [t({ shown: 'reconnecting' }), 'Sending to Desk PC', 'Connection lost. Reconnecting…', 'slow', 'pause', 'Reconnecting', 'warn'],
+    [t({ shown: 'looking' }), 'Sending to Desk PC', 'Still looking for Desk PC. Is it awake and on the same Wi-Fi?', 'slow', 'pause', 'Reconnecting', 'warn'],
+    [t({ shown: 'asleep' }), 'Sending to Desk PC', 'Desk PC is asleep, or Ithmo is closed there. It carries on when it’s back.', 'still', 'pause', 'Asleep or off', 'off'],
+    [t({ shown: 'offline' }), 'Sending to Desk PC', 'This Mac is offline. It carries on when the Wi-Fi is back.', 'still', 'pause', 'Offline', 'off'],
+    [t({ shown: 'paused_here' }), 'Paused', 'Sending to Desk PC. What’s done is kept for 24 hours.', 'paused', 'resume', 'Paused', 'warn'],
+    [t({ shown: 'paused_here', direction: 'in' }), 'Paused', 'Receiving from Desk PC. What’s done is kept for 24 hours.', 'paused', 'resume', 'Paused', 'warn'],
+    [t({ shown: 'paused_there' }), 'Paused by Desk PC', 'Only Desk PC can resume it. What’s done is kept for 24 hours.', 'paused', undefined, 'Paused', 'warn'],
+    [t({ shown: 'paused_both' }), 'Paused here and on Desk PC', 'It goes on once both resume. What’s done is kept for 24 hours.', 'paused', 'resume', 'Paused', 'warn'],
+    [t({ shown: 'asks', asks: { why: 'twice' } }), 'Sending to Desk PC', 'Ithmo closed unexpectedly twice at this point, so it waits for you.', 'still', 'continue', 'Waiting for you', 'warn'],
+  ] as const)('%#: %o', (facts, title, line, orb, key, word, presence) => {
+    const s = transferState(facts, 'Desk PC', 'this Mac')
+    expect([s.title, s.line, s.orb, s.key, s.tile.word, s.tile.presence]).toEqual([title, line, orb, key, word, presence])
+  })
+
+  it('speaks of a network where the two are on a cable, not of Wi-Fi', () => {
+    expect(to({ shown: 'offline', linkAtEnd: 'ethernet' }).line).toBe('This Mac is offline. It carries on when the network is back.')
+    expect(to({ shown: 'looking', linkAtEnd: 'cable' }).line).toBe('Still looking for Desk PC. Is it awake and on the same network?')
+  })
+
+  it('says “paused” only when a person pressed Pause, and always then', () => {
+    for (const direction of ['out', 'in'] as const) {
+      for (const shown of SHOWN) {
+        const said = words({ shown, direction, asks: { why: 'twice' } })
+        expect(/paused/i.test(said), `${shown}: ${said}`).toBe(shown.startsWith('paused'))
+      }
+    }
+  })
+
+  it('has Pause whenever nobody has paused it: a drop never takes a key away', () => {
+    for (const shown of ['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'offline'] as const) expect(to({ shown }).key, shown).toBe('pause')
+  })
+
+  it('keeps the title through every state but a person’s pause: only the line under it changes', () => {
+    for (const shown of ['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'offline', 'asks'] as const) {
+      expect(to({ shown, asks: { why: 'twice' } }).title, shown).toBe('Sending to Desk PC')
+    }
+  })
+
+  it('lets the edge light travel only while something moves', () => {
+    expect(SHOWN.filter((shown) => to({ shown }).light)).toEqual(['moving'])
+  })
+
+  // The other computer asks the person there (§2.7)
+  it('says that somebody has to look at it there', () => {
+    expect(to({ shown: 'waiting', waitingThere: true }).line).toBe('Waiting for Desk PC: somebody has to look at it there.')
+  })
+
+  // Mission 11 §3.1
+  it('is the same screen while it’s offered; that it waits for an answer comes after a second', () => {
+    const asked = to({ phase: 'offer', shown: undefined })
+    expect([asked.title, asked.line, asked.tile.word]).toEqual(['Sending to Desk PC', undefined, 'Sending'])
+    const waits = to({ phase: 'offer', shown: undefined, unanswered: true })
+    expect([waits.title, waits.line, waits.tile.word, waits.key]).toEqual(['Sending to Desk PC', 'Waiting for Desk PC to accept', 'Asked to accept', undefined])
+    expect(waits.row.title).toBe('Waiting for Desk PC to accept')
+  })
+})
+
+/* The menu says the same (`tray.rs` reads this file in its own test): its
+   line for a state, beside the word on the computer's tile. */
+describe('the menu’s words', () => {
+  it('stand beside the tile’s for every state, both ways', () => {
+    expect(states.map((r) => `${r.shown} ${r.direction}`)).toEqual(SHOWN.flatMap((x) => [`${x} out`, `${x} in`]))
+    for (const row of states) {
+      const s = to({ shown: row.shown as Shown, direction: row.direction as 'in' | 'out', asks: { why: 'twice' } })
+      expect(s.tile.word, `${row.shown} ${row.direction}`).toBe(row.tile)
+      expect(/paused/i.test(row.menu), row.menu).toBe(row.shown.startsWith('paused'))
+    }
+  })
+})

@@ -15,15 +15,22 @@ html {
   text-size-adjust: 100%;
 }
 
-/* Before the page paints: the dark ground when the window is dark (Mission 09
-   §8.3; the same colour as tokens.css --window-first-paint in dark and
-   shell.rs FIRST_PAINT_DARK, windowConfig.test.ts keeps them in step). It
-   lives here and not in index.html: an inline <style> there makes Tauri add a
-   nonce to the CSP, and then 'unsafe-inline' no longer applies (Mission 10 §1.1,
-   indexHtml.test.ts). A linked stylesheet in the head blocks the first paint,
-   so it still applies before anything shows. */
+/* One ground from the first moment to the app: the root's, in its theme's own colour, and nothing
+   paints over it until the window is there. (`body` had a colour of its own until Mission 11 §10,
+   the light one until the app had loaded: a dark computer saw it flash, then fade.) `!important`
+   because index.html gives the root the light colour inline, for the moment before this file is
+   there. scripts/first-paint.mjs looks at the pixels. */
+html {
+  background: var(--window-first-paint) !important;
+}
+/* Nobody has said the theme yet (main.tsx does, first thing): a dark window is dark (Mission 09
+   §8.3; the same colour as tokens.css --window-first-paint in dark and shell.rs FIRST_PAINT_DARK,
+   windowConfig.test.ts keeps them in step). It lives here and not in index.html: an inline <style>
+   there makes Tauri add a nonce to the CSP, and then 'unsafe-inline' no longer applies (Mission 10
+   §1.1, indexHtml.test.ts). A linked stylesheet in the head blocks the first paint, so it still
+   applies before anything shows. */
 @media (prefers-color-scheme: dark) {
-  html[data-theme='light'] {
+  html:not([data-theme]) {
     background: #050505 !important;
   }
 }
@@ -36,7 +43,6 @@ body {
 
 body {
   min-height: 100dvh;
-  background: var(--canvas);
   color: var(--text-1);
   font-family: var(--font-sans);
   font-size: var(--text-base);
@@ -47,7 +53,6 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   font-optical-sizing: auto;
-  transition: background-color var(--dur-glow) var(--ease-out);
 }
 
 h1,

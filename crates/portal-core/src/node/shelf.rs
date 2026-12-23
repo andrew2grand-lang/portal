@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::Node;
 use crate::events::{NoticeKind, ShelfPeerView, ShelfView, Tone};
+use crate::ids::ShelfId;
 use crate::model::DeviceId;
 use crate::net::link::Link;
 use crate::proto::Msg;
@@ -73,7 +74,9 @@ impl Node {
 
     fn save_shelf(&mut self) {
         self.shelf.shelf.prune(now_ms());
-        if let Err(e) = self.shelf_files().save(&self.shelf.shelf) {
+        let files = self.shelf_files();
+        let sealed = files.seal(&self.shelf.shelf);
+        if let Err(e) = sealed.and_then(|bytes| self.saves.write("the Shelf", &files.data, bytes)) {
             self.say("shelf", "Couldn’t save the Shelf", Some(e.to_string()), Some(Tone::Err));
         }
         self.dirty = true;
@@ -304,19 +307,13 @@ impl Node {
     // ---- the window's commands ----------------------------------------------
 
     /// Add to Shelf (typed or pasted).
-    pub(super) fn shelf_add(&mut self, name: String, text: String, private: bool) -> Result<String, String> {
+    pub(super) fn shelf_add(&mut self, name: String, text: String, private: bool) -> Result<(), String> {
         self.shelf_add_as(name, text, private, false)
     }
 
     /// Add, or Keep on Shelf from Clipboard's Recent (`kept`: its row says
     /// "Kept from Clipboard").
-    pub(super) fn shelf_add_as(
-        &mut self,
-        name: String,
-        text: String,
-        private: bool,
-        kept: bool,
-    ) -> Result<String, String> {
+    pub(super) fn shelf_add_as(&mut self, name: String, text: String, private: bool, kept: bool) -> Result<(), String> {
         let name = name.trim().chars().take(shelf::MAX_NAME).collect::<String>().replace(['\n', '\r'], " ");
         if text.trim().is_empty() {
             return Err("Nothing to keep: the text is empty.".into());
@@ -330,7 +327,7 @@ impl Node {
         let me = self.identity.device_id.clone();
         let stamp = self.shelf.shelf.stamp(now_ms());
         let r = ShelfRecord {
-            id: shelf::new_id(),
+            id: ShelfId::random(),
             origin: me.clone(),
             name,
             text,
@@ -341,7 +338,6 @@ impl Node {
             removed: false,
             kept,
         };
-        let id = r.id.clone();
         self.shelf.shelf.apply(r.clone());
         self.save_shelf();
         self.send_shelf_change(&r);
@@ -351,13 +347,13 @@ impl Node {
             None,
             None,
         );
-        Ok(id)
+        Ok(())
     }
 
     /// Renames (or edits) an item, wherever it was added.
     pub(super) fn shelf_edit(
         &mut self,
-        id: &str,
+        id: &ShelfId,
         name: Option<String>,
         text: Option<String>,
         private: Option<bool>,
@@ -387,7 +383,7 @@ impl Node {
     }
 
     /// ✕ (one id) or Clear Shelf (all): removal markers everywhere, and Undo.
-    pub(super) fn shelf_remove(&mut self, ids: Option<Vec<String>>) {
+    pub(super) fn shelf_remove(&mut self, ids: Option<Vec<ShelfId>>) {
         let targets: Vec<ShelfRecord> = match ids {
             Some(ids) => {
                 ids.iter().filter_map(|id| self.shelf.shelf.records.get(id)).filter(|r| !r.removed).cloned().collect()
@@ -442,25 +438,17 @@ impl Node {
     }
 
     /// The text of an item, for Copy and Reveal (never logged).
-    pub(super) fn shelf_text(&self, id: &str) -> Option<(String, bool)> {
+    pub(super) fn shelf_text(&self, id: &ShelfId) -> Option<(String, bool)> {
         self.shelf.shelf.records.get(id).filter(|r| !r.removed).map(|r| (r.text.clone(), r.private))
     }
 
     /// Copy: on the clipboard, with the private marks for a private item.
-    pub(super) fn shelf_copy(&mut self, id: &str) -> Result<(), String> {
+    pub(super) fn shelf_copy(&mut self, id: &ShelfId, reply: tokio::sync::oneshot::Sender<Result<(), String>>) {
         let Some((text, private)) = self.shelf_text(id) else {
-            return Err("That item isn’t on the Shelf any more.".into());
+            let _ = reply.send(Err("That item isn’t on the Shelf any more.".into()));
+            return;
         };
-        let c = crate::clip::Contents { text: Some(text), ..Default::default() };
-        let written = if private { self.cfg.clipboard.write_private(&c) } else { self.cfg.clipboard.write(&c) };
-        match written {
-            Ok(count) => {
-                // Our own write: automatic sync doesn't send it on.
-                self.clip_ignore(count);
-                Ok(())
-            }
-            Err(e) => Err(format!("Couldn’t put it on the clipboard: {e}")),
-        }
+        self.copy_own(crate::clip::Contents { text: Some(text), ..Default::default() }, private, reply);
     }
 
     /// A device unpaired: its items leave.

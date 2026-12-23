@@ -118,7 +118,7 @@ pub async fn send(app: &AppHandle, to: Option<Vec<portal_core::model::DeviceId>>
     };
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if !(crate::shell::main_visible(&app2) && crate::shell::main_focused(&app2)) {
+        if !(crate::window::visible(&app2) && crate::window::focused(&app2)) {
             crate::notify::show(&app2, &app2.package_info().name.clone(), &said);
         }
     });

@@ -96,11 +96,19 @@ pub fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
     png_from_rgba(width as u32, height as u32, &rgba)
 }
 
-/// A PNG as a 32-bit CF_DIB: a 40-byte header, then bottom-up BGRA rows.
+/// A PNG as a 32-bit CF_DIB.
 pub fn png_to_dib(png_bytes: &[u8]) -> Option<Vec<u8>> {
     let (w, h) = png_size(png_bytes)?;
-    let rgba = rgba_of(png_bytes)?;
+    rgba_to_dib(w, h, &rgba_of(png_bytes)?)
+}
+
+/// RGBA pixels (top row first) as a 32-bit CF_DIB: a 40-byte header, then
+/// bottom-up BGRA rows. None if they aren't `w` by `h`.
+pub fn rgba_to_dib(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let (width, height) = (w as usize, h as usize);
+    if rgba.len() != width.checked_mul(height)?.checked_mul(4)? {
+        return None;
+    }
     let mut dib = Vec::with_capacity(40 + rgba.len());
     dib.extend_from_slice(&40u32.to_le_bytes());
     dib.extend_from_slice(&(w as i32).to_le_bytes());
@@ -145,6 +153,31 @@ pub fn cf_html_fragment(data: &[u8]) -> Option<String> {
     let (sf, ef) = (field("StartFragment")?, field("EndFragment")?);
     let frag = data.get(sf..ef)?;
     Some(String::from_utf8_lossy(frag).into_owned())
+}
+
+/// Files as a DROPFILES block (CF_HDROP), as Explorer writes it: where the
+/// names start (20), a point and "non-client" (unused), wide names; then each
+/// path, NUL-terminated, and one more NUL.
+pub fn dropfiles_of(paths: &[std::path::PathBuf]) -> Vec<u8> {
+    let mut out: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
+    for p in paths {
+        let name = p.to_string_lossy();
+        out.extend(plain_path(&name).encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+    }
+    out.extend_from_slice(&[0, 0]);
+    out
+}
+
+/// A Windows path without the `\\?\` that programs may put before it:
+/// Explorer and most apps don't take files under such a name.
+fn plain_path(p: &str) -> std::borrow::Cow<'_, str> {
+    match p.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => format!(r"\\{share}").into(),
+            None => rest.into(),
+        },
+        None => p.into(),
+    }
 }
 
 /// The paths in a DROPFILES block (CF_HDROP: files copied in Explorer).

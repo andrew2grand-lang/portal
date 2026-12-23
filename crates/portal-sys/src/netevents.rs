@@ -33,6 +33,9 @@ mod imp {
 
     use super::Changed;
 
+    /// RTM_NEWADDR, RTM_DELADDR and RTM_IFINFO (`net/route.h`; `libc` has them
+    /// for the Mac, not for the phones, where the core has to compile as well).
+    const ADDRESS_CHANGES: [i32; 3] = [0xc, 0xd, 0xe];
     // <net/route.h>: a route was added, deleted or changed; it goes through a
     // router; it's for a single computer (one of the many the kernel keeps)
     const ROUTE_CHANGES: [i32; 3] = [0x1, 0x2, 0x3];
@@ -105,7 +108,7 @@ mod imp {
     pub(super) fn is_change(msg: &[u8]) -> bool {
         // struct rt_msghdr: length u16, version u8, type u8, index u16, (2), flags i32
         let Some(kind) = msg.get(3).map(|k| *k as i32) else { return false };
-        if [libc::RTM_NEWADDR, libc::RTM_DELADDR, libc::RTM_IFINFO].contains(&kind) {
+        if ADDRESS_CHANGES.contains(&kind) {
             return true;
         }
         let flags = msg.get(8..12).map_or(0, |f| i32::from_ne_bytes(f.try_into().expect("four bytes")));
@@ -230,7 +233,7 @@ mod tests {
             m[8..12].copy_from_slice(&flags.to_ne_bytes());
             m
         };
-        for kind in [libc::RTM_NEWADDR, libc::RTM_DELADDR, libc::RTM_IFINFO] {
+        for kind in [0xc, 0xd, 0xe] {
             assert!(imp::is_change(&msg(kind, 0)));
         }
         assert!(imp::is_change(&msg(0x1, 0x3)), "the router's route came");

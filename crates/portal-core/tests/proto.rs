@@ -2,8 +2,8 @@
 
 use portal_core::model::{DeviceId, Incoming, Os, Role};
 use portal_core::proto::{
-    self, B32, CancelReason, DeclineReason, DirEntry, ErrorCode, Frame, Hello, ItemKind, Msg, Mtime, Offer, OfferItem,
-    Share, SkipNote, SkipReason, Summary,
+    self, B32, CancelReason, DeclineReason, DirEntry, ErrorCode, Frame, Hello, ItemKind, LinkName, Msg, Mtime, Offer,
+    OfferItem, Share, SkipNote, SkipReason, Summary, TransferId,
 };
 
 fn id() -> DeviceId {
@@ -11,7 +11,7 @@ fn id() -> DeviceId {
 }
 
 fn samples() -> Vec<Msg> {
-    let tid = 0x1234_5678_9abc_def0;
+    let tid = TransferId::from_number(0x1234_5678_9abc_def0);
     vec![
         Msg::Hello(Hello {
             proto: 1,
@@ -29,9 +29,9 @@ fn samples() -> Vec<Msg> {
         Msg::Bye { why: None },
         Msg::Bye { why: Some(portal_core::proto::ByeWhy::Asleep) },
         Msg::Superseded,
-        Msg::LinkHeard { ms: Some(2100), spare: false },
+        Msg::LinkHeard { about: LinkName(7), ms: 2100, spare: false },
         Msg::LinkQuiet { ms: 2100 },
-        Msg::LinkHeard { ms: None, spare: true },
+        Msg::LinkHeard { about: LinkName(u32::MAX), ms: 0, spare: true },
         Msg::LinkUse { quiet: false },
         Msg::LinkUse { quiet: true },
         Msg::Addrs { addrs: vec!["192.0.2.7:47920".into(), "[fe80::7]:47920".into()], uport: Some(47920) },
@@ -191,7 +191,9 @@ fn files_from_settings_travel_in_fields_mission_01_builds_understand() {
     })
     .unwrap();
     assert_eq!(new["role"], "send", "old builds read Never as a computer set to Send and block before offering");
-    let decline = serde_json::to_value(Msg::Decline { tid: 1, reason: DeclineReason::NotAccepting }).unwrap();
+    let decline =
+        serde_json::to_value(Msg::Decline { tid: TransferId::from_number(1), reason: DeclineReason::NotAccepting })
+            .unwrap();
     assert_eq!(decline["reason"]["why"], "role_send", "old builds show their own blocked screen");
 }
 
@@ -209,7 +211,7 @@ fn resume_prefix_and_saved_folder_are_optional_on_the_wire() {
         Msg::Complete { summary, .. } => assert_eq!(summary.saved_in, None),
         other => panic!("{other:?}"),
     }
-    let none = Msg::ResumeFrom { tid: 7, dirs: 0, file: 1, offset: 0, bytes: 0, prefix: None };
+    let none = Msg::ResumeFrom { tid: TransferId::from_number(7), dirs: 0, file: 1, offset: 0, bytes: 0, prefix: None };
     assert!(!serde_json::to_string(&none).unwrap().contains("prefix"), "left out when there's none");
 }
 
@@ -351,7 +353,7 @@ fn beta_4_reads_a_hello_and_a_goodbye_from_this_version_as_before() {
         "a reason this version doesn't know is still a goodbye"
     );
     let addrs = Msg::Addrs { addrs: vec!["192.0.2.7:47920".into()], uport: None };
-    for new in [Msg::LinkHeard { ms: Some(2000), spare: true }, Msg::LinkUse { quiet: true }, addrs] {
+    for new in [Msg::LinkHeard { about: LinkName(7), ms: 2000, spare: true }, Msg::LinkUse { quiet: true }, addrs] {
         let wire = serde_json::to_string(&new).unwrap();
         assert_eq!(serde_json::from_str::<Older>(&wire).unwrap(), Older::Unknown, "{wire}");
     }

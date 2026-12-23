@@ -48,8 +48,9 @@ and hides windows and one pop-up window. No new subsystem beyond that, no new de
    transfer (beta.4) keeps the old rules (2.5 s, grace 4 s).
 2. **Beside it.** After 2 s of quiet (longer when answers usually take longer: 4 × the usual gap, at most 8 s) the node dials
    beside the old link. One computer decides, always the same one (the leader: the smaller device id). On a second link
-   the follower says how long its old link has been quiet (`link_heard`); the leader moves to the new link when either
-   side heard nothing on the old one for 1 s (`link_use` on the new one), else keeps the old and closes the new.
+   the follower says which one it uses and how long that one has been quiet (`link_heard`); the leader moves to the new link
+   when either side heard nothing on the old one for 1 s (`link_use` on the new one), else keeps the old and closes the new.
+   Only the leader closes a link that works (DECISIONS 608).
 3. **A spare** for the first 10 s after an outage or network return, when both can: the side that dialled the first link
    dials a second. Both ping every 250 ms meanwhile. First quiet for 1 s while the spare answers: move.
 4. **Moving a transfer** is the existing drop-and-resume on the new link, made fast (5) and invisible (7).

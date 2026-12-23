@@ -27,6 +27,25 @@ fn a_png_survives_the_trip_through_a_windows_bitmap() {
 }
 
 #[test]
+fn files_written_as_explorer_does_read_back() {
+    let paths: Vec<std::path::PathBuf> =
+        [r"C:\Users\me\Downloads\plan (2).pdf", r"D:\Fotos\Café 🎈.jpg"].map(Into::into).to_vec();
+    assert_eq!(dropfiles_paths(&dropfiles_of(&paths)), paths);
+    assert!(dropfiles_paths(&dropfiles_of(&[])).is_empty());
+    // Explorer doesn't know a file by its long form
+    let long = [r"\\?\C:\Received\a.txt", r"\\?\UNC\nas\share\b.txt"].map(Into::into);
+    let plain = [r"C:\Received\a.txt", r"\\nas\share\b.txt"].map(std::path::PathBuf::from);
+    assert_eq!(dropfiles_paths(&dropfiles_of(&long)), plain);
+}
+
+#[test]
+fn pixels_that_dont_fit_the_size_make_no_bitmap() {
+    assert_eq!(rgba_to_dib(2, 2, &[0; 15]), None);
+    assert_eq!(rgba_to_dib(u32::MAX, u32::MAX, &[0; 16]), None);
+    assert_eq!(rgba_to_dib(1, 1, &[1, 2, 3, 4]).map(|d| d[40..].to_vec()), Some(vec![3, 2, 1, 4]));
+}
+
+#[test]
 fn a_24_bit_bottom_up_bitmap_with_padded_rows_reads_right() {
     // 3×2, BGR, rows padded to 4 bytes, bottom row first.
     let mut dib = header(40, 3, 2, 24, 0);

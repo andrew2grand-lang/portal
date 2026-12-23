@@ -131,6 +131,18 @@
   width: var(--icon);
   height: var(--icon);
 }
+/* A key that answers in place: its words and what they become share one cell,
+   so the key is as wide as the longer of the two, always */
+.words {
+  display: inline-grid;
+  justify-items: center;
+}
+.words > span {
+  grid-area: 1 / 1;
+}
+.words > [aria-hidden] {
+  visibility: hidden;
+}
 
 .key:hover .face {
   filter: var(--key-hover);

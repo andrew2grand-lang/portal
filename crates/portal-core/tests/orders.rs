@@ -221,7 +221,7 @@ fn it_pairs_sends_answers_pauses_and_cancels_as_told() {
     pc.does("resume");
     pc.event("transfer", |v| v["phase"] == "running");
     // Both hold it: Pause pressed there while the other computer's was on its way
-    let tid = rt.block_on(mac.core.snapshot()).unwrap().transfers.last().unwrap().tid;
+    let tid = rt.block_on(mac.core.snapshot()).unwrap().transfers.last().unwrap().id;
     rt.block_on(mac.core.pause(tid));
     pc.event("transfer", |v| v["phase"] == "paused" && v["pausedBy"] == "there");
     pc.does("pause");

@@ -31,7 +31,7 @@ use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
 use super::waits::{self, Waits};
 use crate::consts::ALPN;
 use crate::model::Fingerprint;
-use crate::proto::{self, ByeWhy, CAN_MOVE, ErrorCode, Frame, Hello, Msg};
+use crate::proto::{self, ByeWhy, CAN_GROW, CAN_MOVE, ErrorCode, Frame, Hello, LinkName, Msg, TransferId};
 
 pub type LinkId = u64;
 
@@ -103,8 +103,12 @@ pub struct LinkInfo {
     pub local: SocketAddr,
     /// TLS exporter secret bound to this session (pairing code input).
     pub exporter: [u8; 32],
+    /// What the peer calls this link too.
+    pub name: LinkName,
     /// Both sides can keep a second link and move a transfer to it (Mission 11 §2.5).
     pub can_move: bool,
+    /// Files can join a transfer that's under way (Mission 11 §3.2).
+    pub can_grow: bool,
 }
 
 #[derive(Debug)]
@@ -147,6 +151,8 @@ pub struct Link {
 #[derive(Default)]
 struct Sink {
     to: Option<mpsc::Sender<Inbound>>,
+    /// Only what's about this transfer (None: about any).
+    of: Option<TransferId>,
     ended: bool,
 }
 
@@ -246,7 +252,14 @@ impl Link {
     /// On a link that has ended it's let go at once: the transfer hears so.
     pub fn set_sink(&self, sink: Option<mpsc::Sender<Inbound>>) {
         let mut s = self.inner.sink.lock().unwrap_or_else(|e| e.into_inner());
-        s.to = sink.filter(|_| !s.ended);
+        (s.to, s.of) = (sink.filter(|_| !s.ended), None);
+    }
+
+    /// The same for one transfer: what's said about another one, late or
+    /// paused, goes to the node.
+    pub fn set_sink_of(&self, tid: TransferId, sink: mpsc::Sender<Inbound>) {
+        let mut s = self.inner.sink.lock().unwrap_or_else(|e| e.into_inner());
+        (s.to, s.of) = ((!s.ended).then_some(sink), Some(tid));
     }
 
     /// Closes the connection on purpose (another one takes over, a disconnect).
@@ -426,6 +439,12 @@ fn session_facts(stream: &TlsStream<TcpStream>) -> crate::Result<(Fingerprint, [
     Ok((peer_fp, exporter, tcp.peer_addr()?, tcp.local_addr()?))
 }
 
+/// The same on both ends, and different for every link.
+fn link_name(exporter: &[u8; 32]) -> LinkName {
+    let [a, b, c, d, ..] = blake3::derive_key("Ithmo 2026-12 a link's name", exporter);
+    LinkName(u32::from_le_bytes([a, b, c, d]))
+}
+
 /// The key the peer presented in this TLS session.
 pub fn peer_fingerprint(stream: &TlsStream<TcpStream>) -> Option<Fingerprint> {
     let common: &rustls::CommonState = match stream {
@@ -444,6 +463,10 @@ pub async fn refuse(stream: TlsStream<TcpStream>, code: ErrorCode, msg: &str) {
     let _ = wr.shutdown().await;
 }
 
+fn both_can(mine: &[String], theirs: &[String], what: &str) -> bool {
+    [mine, theirs].iter().all(|can| can.iter().any(|c| c == what))
+}
+
 /// Exchanges hellos and starts the link's reader and writer tasks.
 pub async fn handshake(
     stream: TlsStream<TcpStream>,
@@ -453,7 +476,7 @@ pub async fn handshake(
 ) -> Result<Link, HandshakeError> {
     let (peer_fp, exporter, remote, local) = session_facts(&stream)?;
     let my_proto = mine.proto;
-    let i_can_move = mine.can.iter().any(|c| c == CAN_MOVE);
+    let my_can = mine.can.clone();
     let (mut rd, wr) = tokio::io::split(stream);
     let mut wr = BufWriter::with_capacity(256 * 1024, wr);
 
@@ -481,12 +504,14 @@ pub async fn handshake(
 
     let info = LinkInfo {
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-        can_move: i_can_move && theirs.can.iter().any(|c| c == CAN_MOVE),
+        can_move: both_can(&my_can, &theirs.can, CAN_MOVE),
+        can_grow: both_can(&my_can, &theirs.can, CAN_GROW),
         hello: theirs,
         peer_fp,
         dialer,
         remote,
         local,
+        name: link_name(&exporter),
         exporter,
     };
     let (ctrl_tx, ctrl_rx) = mpsc::channel(256);
@@ -696,7 +721,10 @@ async fn read_loop(
                 Ok(frame) => frame,
             },
         };
-        let sink = inner.sink.lock().unwrap_or_else(|e| e.into_inner()).to.clone();
+        let (sink, of) = {
+            let s = inner.sink.lock().unwrap_or_else(|e| e.into_inner());
+            (s.to.clone(), s.of)
+        };
         match frame {
             Frame::Data(bytes) => match sink {
                 Some(sink) => {
@@ -716,7 +744,7 @@ async fn read_loop(
                 break "the other side closed the connection".to_owned();
             }
             Frame::Control(msg) => match sink {
-                Some(sink) if msg.transfer_id().is_some() => {
+                Some(sink) if msg.transfer_id().is_some_and(|tid| of.is_none_or(|of| of == tid)) => {
                     deliver(&inner, &sink, Inbound::Msg(msg)).await;
                 }
                 _ => {
@@ -729,7 +757,7 @@ async fn read_loop(
     };
     inner.closed.send_replace(true);
     // Wake a transfer waiting on this link, and any that comes later.
-    *inner.sink.lock().unwrap_or_else(|e| e.into_inner()) = Sink { to: None, ended: true };
+    *inner.sink.lock().unwrap_or_else(|e| e.into_inner()) = Sink { ended: true, ..Default::default() };
     // What was said last is still on its way, perhaps behind file data. The
     // other side goes on sending until it has heard, and a socket that's
     // closed answers that with a reset: everything not delivered yet is lost.

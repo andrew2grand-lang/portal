@@ -17,6 +17,7 @@ pub(crate) mod send_with;
 mod shell;
 mod tray;
 pub mod updates;
+mod window;
 
 // The end-to-end test's way into the page (e2e_remote.rs) can do all the window can: no Ithmo
 // that anybody downloads may have it
@@ -69,7 +70,14 @@ fn main_window(app: &mut tauri::App, appearance: portal_core::model::Appearance)
         let (r, g, b) = shell::first_paint(theme);
         builder = builder.theme(Some(theme)).background_color(tauri::window::Color(r, g, b, 255));
     }
-    builder.build()?;
+    let window = builder.build()?;
+    // Under System nobody knows before the window is there whether the computer is dark, so it was
+    // built with the light ground of tauri.conf.json. It answers at once (this is its own thread) and
+    // isn't showing yet: on a dark computer its ground is dark before anyone sees it, not only once
+    // the first snapshot has come (Mission 11 §10). A question and a colour, never `set_theme`.
+    if shell::theme_of(appearance).is_none() && window.theme().is_ok_and(|t| t == tauri::Theme::Dark) {
+        let _ = window.set_background_color(Some(shell::opening_ground(appearance, Some(tauri::Theme::Dark))));
+    }
     Ok(())
 }
 
@@ -149,7 +157,7 @@ pub fn run() {
                 // on the window thread: this callback may run on another one (macOS), and
                 // asking whether the window shows waits on it (Mission 10 §10b)
                 let app2 = app.clone();
-                let _ = app.run_on_main_thread(move || shell::open_for_attention(&app2));
+                let _ = app.run_on_main_thread(move || shell::open_for_attention(&app2, "Ithmo was started again"));
             } else {
                 send_with::add(app, paths)
             }
@@ -251,12 +259,12 @@ pub fn run() {
                 && !shell::QUITTING.load(Ordering::SeqCst)
             {
                 api.prevent_close();
-                let _ = window.hide();
+                window::hide(window.app_handle(), "closed; Ithmo goes on without it");
             }
             if window.label() == shell::MAIN
-                && let WindowEvent::CloseRequested { .. } | WindowEvent::Focused(_) | WindowEvent::Resized(_) = event
+                && let WindowEvent::Focused(_) | WindowEvent::Resized(_) = event
             {
-                shell::note_showing(window.app_handle());
+                window::event(window.app_handle(), matches!(event, WindowEvent::Focused(false)));
             }
         })
         .setup(|app| {
@@ -313,12 +321,12 @@ pub fn run() {
                 // A clicked notification activates the app: show the waiting offer.
                 let handle = app.handle().clone();
                 macos::on_activate(move || {
-                    if shell::OFFER_PENDING.load(Ordering::SeqCst) && !shell::main_visible(&handle) {
+                    if shell::OFFER_PENDING.load(Ordering::SeqCst) && !window::visible(&handle) {
                         shell::open_accept(&handle);
                     } else if shell::DELIVERY_PENDING.swap(false, Ordering::SeqCst) {
                         // A click on "Received …" (macOS reports only that the app
                         // became active): the window, showing the latest delivery.
-                        shell::show_main(&handle);
+                        window::show(&handle, "a notification was clicked");
                     }
                 });
                 portal_core::net::trigger_local_network_prompt();
@@ -334,9 +342,9 @@ pub fn run() {
             }
             if !std::env::args().any(|a| a == HIDDEN_ARG) {
                 launch::step("window: showing");
-                shell::show_main(app.handle());
+                window::show(app.handle(), "Ithmo started");
             }
-            shell::note_showing(app.handle());
+            window::changed(app.handle());
             instance::running();
             #[cfg(all(feature = "e2e-remote", target_os = "macos"))]
             e2e_remote::start(app.handle());
@@ -352,7 +360,7 @@ pub fn run() {
                 api.prevent_exit()
             }
             #[cfg(target_os = "macos")]
-            RunEvent::Reopen { .. } => shell::show_main(app),
+            RunEvent::Reopen { .. } => window::show(app, "its icon in the Dock"),
             // Files dropped on the Dock icon, or opened with Ithmo
             #[cfg(target_os = "macos")]
             RunEvent::Opened { urls } => {

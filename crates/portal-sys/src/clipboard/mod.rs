@@ -39,7 +39,7 @@ mod imp {
     pub fn source_app() -> Option<String> {
         None
     }
-    pub fn write_files(_: &[std::path::PathBuf]) -> std::io::Result<u64> {
+    pub fn write_files(_: &[std::path::PathBuf], _: Option<&super::Picture>) -> std::io::Result<u64> {
         Err(std::io::Error::other("no clipboard support on this system"))
     }
 }
@@ -62,6 +62,13 @@ impl Contents {
             && self.html.is_none()
             && self.png.is_none()
     }
+}
+
+/// A picture in the forms this system's apps ask for, by the system's own
+/// names ("public.jpeg" on a Mac; "PNG", "CF_DIB" on Windows).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Picture {
+    pub formats: Vec<(String, Vec<u8>)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,8 +175,10 @@ pub fn source_app() -> Option<String> {
 
 /// Puts files on the clipboard as files (Copy on a delivery, Mission 08
 /// §6.1): they paste into Finder or File Explorer and apps. Marked as ours.
-pub fn write_files(paths: &[std::path::PathBuf]) -> std::io::Result<u64> {
-    imp::write_files(paths)
+/// `picture`: the one file, as a picture too, for a chat or a document
+/// (Mission 11 §4.2). Read back, it's files: automatic sync leaves it alone.
+pub fn write_files(paths: &[std::path::PathBuf], picture: Option<&Picture>) -> std::io::Result<u64> {
+    imp::write_files(paths, picture)
 }
 
 /// Replaces the clipboard with `contents`, marked as ours. Returns the change

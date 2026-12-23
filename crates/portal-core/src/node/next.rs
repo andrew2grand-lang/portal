@@ -29,13 +29,14 @@ use super::Node;
 use super::xfer::Transfer;
 use crate::consts::APP_NAME;
 use crate::events::{Direction, NextView, Tone, TransferPhase};
+use crate::ids::NextId;
 use crate::model::DeviceId;
 use crate::proto::{Msg, TransferId};
 use crate::transfer::journal::Stopped;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NextUp {
-    pub id: u64,
+    pub id: NextId,
     pub peer: DeviceId,
     pub paths: Vec<PathBuf>,
     /// When it was queued (unix ms): the earliest goes first.
@@ -46,6 +47,15 @@ pub struct NextUp {
     /// Crashes in a row while they were.
     #[serde(default, skip_serializing_if = "none")]
     pub crashes: u8,
+    /// It couldn't join a send that was under way: it goes on its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alone: bool,
+}
+
+impl NextUp {
+    pub fn new(id: NextId, peer: DeviceId, paths: Vec<PathBuf>, at: u64) -> Self {
+        Self { id, peer, paths, at, tid: None, crashes: 0, alone: false }
+    }
 }
 
 fn none(n: &u8) -> bool {
@@ -62,6 +72,10 @@ struct Saved {
 #[derive(Default)]
 pub(super) struct Queue {
     pub items: Vec<NextUp>,
+    /// What waits for a device with a send under way (`join`).
+    pub listed: HashMap<DeviceId, super::join::Listed>,
+    /// Joined one, which isn't saved with it yet.
+    pub joining: Vec<NextUp>,
     /// What each device said it has waiting for us (its earliest).
     pub theirs: HashMap<DeviceId, Theirs>,
     /// What we last told each device: our earliest, and which of theirs goes before it.
@@ -83,7 +97,7 @@ pub(super) fn now_ms() -> u64 {
 }
 
 impl Node {
-    fn next_path(&self) -> PathBuf {
+    pub(super) fn next_path(&self) -> PathBuf {
         self.cfg.data_dir.join("next.json")
     }
 
@@ -92,17 +106,20 @@ impl Node {
         let Ok(bytes) = std::fs::read(self.next_path()) else { return };
         let Ok(saved) = serde_json::from_slice::<Saved>(&bytes) else { return };
         let mut again = Vec::new();
-        self.next_id = saved.items.iter().map(|n| n.id).max().unwrap_or(0);
+        let joined: Vec<NextId> =
+            self.transfers.iter().filter_map(|t| t.joined.as_ref()).flat_map(|j| j.ids.iter().copied()).collect();
+        self.next_id = saved.items.iter().map(|n| n.id.0).chain(joined.iter().map(|id| id.0)).max().unwrap_or(0);
         for mut n in saved.items {
-            // (saved as an offer already: it goes on as that)
-            let went_on = n.tid.is_some_and(|tid| self.journal.load(tid).is_some());
+            // (saved as an offer already, or with a send it joined: it goes on as that)
+            let went_on = n.tid.is_some_and(|tid| self.journal.load(tid).is_some())
+                || (n.id != NextId(0) && !n.alone && joined.contains(&n.id));
             if went_on || !self.trusts(&n.peer) {
                 continue;
             }
             n.crashes = if n.tid.take().is_some() && saved.stopped.is_none() { n.crashes + 1 } else { 0 };
-            if n.id == 0 {
+            if n.id == NextId(0) {
                 self.next_id += 1;
-                n.id = self.next_id;
+                n.id = NextId(self.next_id);
             }
             if n.crashes < 2 { self.next.items.push(n) } else { again.push(n) }
         }
@@ -115,12 +132,12 @@ impl Node {
     /// Twice in a row: not a third time by itself.
     fn crashed_listing(&mut self, n: NextUp) {
         let name = self.store.peer(&n.peer).map(|p| p.name.clone()).unwrap_or_default();
-        let mut t = Transfer::new(super::xfer::new_tid(), Direction::Out, n.peer, name.clone());
+        let mut t = Transfer::new(TransferId::random(), Direction::Out, n.peer, name.clone());
         t.phase = TransferPhase::Failed;
         t.failure = Some(format!(
             "{APP_NAME} closed unexpectedly twice while it was getting these files ready, so nothing was sent."
         ));
-        t.paths = n.paths;
+        (t.paths, t.gathered) = (n.paths, true);
         self.transfers.push(t);
         let text = format!(
             "{APP_NAME} closed unexpectedly twice while getting files for {name} ready; it doesn’t try again by itself"
@@ -130,36 +147,37 @@ impl Node {
 
     /// Writes the queue; `stopped` only when the app stops cleanly.
     pub(super) fn save_next(&self, stopped: Option<Stopped>) {
-        let mut items = self.next.items.clone();
+        let mut items = [self.next.items.clone(), self.next.joining.clone()].concat();
         for t in self.transfers.iter().filter(|t| t.dir == Direction::Out && t.phase == TransferPhase::Preparing) {
-            let n = t.from_next.clone().unwrap_or_else(|| NextUp {
-                id: 0,
-                peer: t.peer.clone(),
-                paths: t.paths.clone(),
-                at: now_ms().saturating_sub(t.age().as_millis() as u64),
-                tid: None,
-                crashes: 0,
-            });
+            let at = now_ms().saturating_sub(t.age().as_millis() as u64);
+            let new = || NextUp::new(NextId(0), t.peer.clone(), t.paths.clone(), at);
+            let n = t.from_next.clone().unwrap_or_else(new);
             items.push(NextUp { tid: Some(t.tid), ..n });
         }
-        let saved = Saved { items, stopped };
-        if let Err(e) = crate::store::write_json(&self.next_path(), &saved) {
-            tracing::warn!("couldn't save what's next: {e}");
+        match serde_json::to_vec(&Saved { items, stopped }) {
+            Ok(bytes) => {
+                let _ = self.saves.write("what goes next", &self.next_path(), bytes); // (it says so itself)
+            }
+            Err(e) => tracing::warn!("couldn't save what goes next: {e}"),
         }
     }
 
-    /// Files for a busy device: they go next.
+    /// Files for a busy device: they go next, or join what goes there already.
     pub(super) fn queue_next(&mut self, peer: DeviceId, paths: Vec<PathBuf>) {
         self.next_id += 1;
         let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
-        let at = self.queue_clock();
-        self.next.items.push(NextUp { id: self.next_id, peer: peer.clone(), paths, at, tid: None, crashes: 0 });
-        self.say("next", format!("Next for {name}: it starts when the current transfer finishes"), None, None);
+        let text = match self.active_with(&peer) {
+            Some(t) if t.dir == Direction::Out => format!("Added to what goes to {name}"),
+            _ => format!("Next for {name}: it starts when the current transfer finishes"),
+        };
+        let n = NextUp::new(NextId(self.next_id), peer.clone(), paths, self.queue_clock());
+        self.next.items.push(n);
+        self.say("next", text, None, None);
         self.next_changed(&peer);
     }
 
     /// ✕ on one waiting item.
-    pub(super) fn cmd_unqueue_next(&mut self, id: u64) {
+    pub(super) fn cmd_unqueue_next(&mut self, id: NextId) {
         let Some(i) = self.next.items.iter().position(|n| n.id == id) else { return };
         let peer = self.next.items.remove(i).peer;
         self.next_changed(&peer);
@@ -181,10 +199,11 @@ impl Node {
         if self.leads(peer) { theirs.heard < ours.at } else { theirs.after != Some(ours.at) }
     }
 
-    fn next_changed(&mut self, peer: &DeviceId) {
+    pub(super) fn next_changed(&mut self, peer: &DeviceId) {
         self.save_next(None);
         self.tell_next(peer);
         self.dirty = true;
+        self.waiting_changed(peer);
         self.start_next();
     }
 
@@ -201,6 +220,8 @@ impl Node {
 
     pub(super) fn tell_next_on_link(&mut self, peer: &DeviceId) {
         self.tell_next_inner(peer, true);
+        self.waiting_changed(peer);
+        self.tell_more(peer);
     }
 
     fn tell_next_inner(&mut self, peer: &DeviceId, force: bool) {
@@ -243,6 +264,7 @@ impl Node {
 
     /// Starts what's next wherever a slot is free and it's our turn.
     pub(super) fn start_next(&mut self) {
+        self.gather_ended();
         let peers: Vec<DeviceId> = {
             let mut p: Vec<DeviceId> = self.next.items.iter().map(|n| n.peer.clone()).collect();
             p.sort();
@@ -259,16 +281,13 @@ impl Node {
             }
             self.next.items.retain(|n| n.id != ours.id);
             let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
-            match self.cmd_send(peer.clone(), ours.paths.clone()) {
-                Ok(()) => {
-                    self.say("next", format!("Starting what was next for {name}"), None, None);
-                    if let Some(t) = self.transfers.iter_mut().rev().find(|t| t.peer == peer && t.active()) {
-                        t.from_next = Some(ours);
-                    }
+            match self.start_send(peer.clone(), ours.paths.clone(), Some(ours)) {
+                Ok(()) => self.say("next", format!("Starting what was next for {name}"), None, None),
+                Err(e) => {
+                    self.say("next", format!("What was next for {name} couldn’t start"), Some(e), None);
+                    self.save_next(None);
                 }
-                Err(e) => self.say("next", format!("What was next for {name} couldn’t start"), Some(e), None),
             }
-            self.save_next(None);
             // Told once its offer is out (`on_planned`, or the next tick).
             self.tell_next(&peer);
             self.dirty = true;

@@ -52,7 +52,7 @@ export function KindSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <div className={s.scrim} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={sheet} className={s.sheet} role="dialog" aria-modal="true" aria-labelledby={`${id}-t`} aria-describedby={`${id}-d`}>
+      <div ref={sheet} className={s.sheet} data-sheet="shown-as" role="dialog" aria-modal="true" aria-labelledby={`${id}-t`} aria-describedby={`${id}-d`}>
         <h2 id={`${id}-t`} className={s.sheetTitle}>
           How others see {self}
         </h2>

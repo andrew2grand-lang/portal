@@ -6,6 +6,7 @@ import { usePortal } from '../../engine/context'
 import { clipStatus, noticeWords } from '../../engine/clipboard'
 import { More } from '../../components/More/More'
 import type { MoreItem } from '../../components/More/More'
+import type { DeviceId } from '../../engine/ids'
 import { DeviceIcon } from '../PortalWindow'
 import { names } from '../../engine/words'
 import { ago, targets } from './where'
@@ -159,7 +160,7 @@ export function ShareCard({ onClose, placement }: { onClose: () => void; placeme
     }
   }, [onClose])
   return (
-    <div ref={card} className={s.shareCard} data-placement={placement} role="dialog" aria-label="Share your clipboard with">
+    <div ref={card} className={s.shareCard} data-placement={placement} role="dialog" aria-label="Share your clipboard with" data-popover="share-clipboard">
       <p className={s.shareCardTitle}>Share your clipboard with</p>
       <ul className={s.shareRows}>
         {paired.map((p) => {
@@ -200,7 +201,7 @@ function ClipRecent() {
   const { world, dispatch } = usePortal()
   const items = world.clipboard?.items ?? []
   if (!items.length) return null
-  const fromWord = (fromId: string | undefined, from: string) => (fromId === world.me.id ? world.me.self : from)
+  const fromWord = (fromId: DeviceId | undefined, from: string) => (fromId === world.me.id ? world.me.self : from)
   return (
     <section className={s.clipRecent} aria-label="Recent">
       <h3 className={s.recentLabel}>Recent</h3>

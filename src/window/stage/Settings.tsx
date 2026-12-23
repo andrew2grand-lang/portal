@@ -397,7 +397,7 @@ function MoreMenu({ label, items }: { label: string; items: { label: string; not
         onClick={() => setOpen((o) => !o)}
       />
       {open && (
-        <div ref={menu} className={s.moreMenu} role="menu" aria-label={label} onKeyDown={onKey}>
+        <div ref={menu} className={s.moreMenu} role="menu" aria-label={label} data-menu={label} onKeyDown={onKey}>
           {items.map((i) => (
             <button
               key={i.label}

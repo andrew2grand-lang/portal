@@ -27,7 +27,7 @@ const STATES = [
   ['04-shelf-with-items', 'online', '&devices=2&shelf=1', async (p) => { await tab(p, 'Shelf'); await settle(p, 1900) }],
   ['05-shelf-first-press-turns-the-x-into-remove', 'online', '&devices=2&shelf=1', async (p) => { await tab(p, 'Shelf'); await settle(p, 1500); await p.getByRole('button', { name: /^Remove this item$/ }).nth(1).click(); await settle(p, 400) }],
   ['06-sending-a-file-with-the-speed-note', 'sending', '&devices=2', async (p) => { await settle(p, 1500); await p.getByRole('button', { name: 'About this speed' }).first().click(); await settle(p, 400) }],
-  ['07-paused-because-the-other-computer-dropped', 'paused-in', '&devices=2', async (p) => settle(p, 1500)],
+  ['07-connection-lost', 'reconnecting-in', '&devices=2', async (p) => settle(p, 1500)],
   ['08-received-files-done-screen', 'done-in', '&devices=2', async (p) => settle(p, 1800)],
   ['09-searching-no-computer-found-yet', 'unreachable', '&devices=2', async (p) => settle(p, 1500)],
   ['10-settings-general-updates-first', 'online', '&devices=2', async (p) => { await press(p, 'Settings'); await settle(p, 1200) }],
@@ -60,7 +60,7 @@ for (const os of ['mac', 'win']) {
 // A screen change in six frames (Send → Clipboard), light and dark: what the owner's frames showed
 for (const [os, theme] of [['mac', 'light'], ['win', 'dark']]) {
   const page = await browser.newPage({ viewport: { width: 552, height: 780 }, colorScheme: theme })
-  await page.goto(`${base}?mock=paused-in&os=${os}&devices=2`)
+  await page.goto(`${base}?mock=reconnecting-in&os=${os}&devices=2`)
   await page.waitForTimeout(1500)
   await page.evaluate(() => { document.documentElement.dataset.frameTest = '1' })
   const click = tab(page, 'Clipboard')

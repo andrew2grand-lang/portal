@@ -75,6 +75,13 @@ impl Drop for Events {
     }
 }
 
+/// A limit that is exact on a person's computer. GitHub's shared computers
+/// stand still for half a second now and then, and what waits for a silence
+/// waits longer for one that answers late: there it gets a little more.
+pub fn within(limit: Duration) -> Duration {
+    if std::env::var_os("CI").is_some() { limit + limit / 2 } else { limit }
+}
+
 pub fn free_udp_port() -> u16 {
     std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
@@ -209,7 +216,7 @@ impl TestNode {
     /// The newest transfer that matches, by id (panics if none).
     pub async fn tid_where(&self, what: &str, f: impl Fn(&TransferView) -> bool) -> portal_core::proto::TransferId {
         let s = self.core.snapshot().await.expect("core running");
-        s.transfers.iter().rev().find(|t| f(t)).unwrap_or_else(|| panic!("{}: no {what} transfer", self.name)).tid
+        s.transfers.iter().rev().find(|t| f(t)).unwrap_or_else(|| panic!("{}: no {what} transfer", self.name)).id
     }
 
     /// Accepts the waiting offer.

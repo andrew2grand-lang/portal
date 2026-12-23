@@ -10,6 +10,7 @@
    npx vitest run src/core/contract.test.ts` rewrites the fixture. */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
+import { clipId, deviceId, historyId, nextId, shelfId, transferId } from '../engine/ids'
 
 const calls: { cmd: string; args: unknown }[] = []
 vi.mock('@tauri-apps/api/core', () => ({
@@ -23,8 +24,9 @@ const { core } = await import('./bridge')
 type Core = typeof core
 type SettingsPatch = Parameters<Core['saveSettings']>[0]
 
-const ID = 'a'.repeat(32)
-const TID = '0000000000a1b2c3'
+const ID = deviceId('a'.repeat(32))
+const TID = transferId('0000000000a1b2c3')
+const SHELF = shelfId('a'.repeat(32))
 
 /** One partial patch per field, as Settings, the tray and the menus send them */
 const oneField: { [K in keyof Required<SettingsPatch>]: SettingsPatch[K][] } = {
@@ -87,10 +89,10 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   sendAgain: [[TID]],
   history: [[]],
   takeStaged: [[]],
-  historySendAgain: [['00000000000000ab']],
-  copyReceived: [['00000000000000ab']],
-  clipNotNow: [['0123456789abcdef0123456789abcdef']],
-  historyRemove: [[['00000000000000ab']], [null]],
+  historySendAgain: [[historyId('00000000000000ab')]],
+  copyReceived: [[TID]],
+  clipNotNow: [[ID]],
+  historyRemove: [[[historyId('00000000000000ab')]], [null]],
   historyUndo: [[]],
   clearHistory: [[]],
   fixFirewall: [[]],
@@ -106,25 +108,25 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   pauseClipSync: [[60], []],
   resumeClipSync: [[]],
   setClipTo: [[ID, 'clipboard'], [ID, 'shelf']],
-  copyClip: [[1]],
+  copyClip: [[clipId(1)]],
   copyTechnicalLog: [[]],
   openReceived: [[]],
   saveTechnicalLog: [[]],
   clearClips: [[]],
-  removeClip: [[1]],
+  removeClip: [[clipId(1)]],
   shelfAdd: [['Wi-Fi password', 'correct horse', true], ['', 'text', false]],
-  shelfEdit: [[ID, 'New name', null], [ID, null, 'new text'], [ID, null, 'new text', true]],
-  shelfRemove: [[[ID]], [null]],
+  shelfEdit: [[SHELF, 'New name', null], [SHELF, null, 'new text'], [SHELF, null, 'new text', true]],
+  shelfRemove: [[[SHELF]], [null]],
   shelfUndo: [[]],
-  shelfCopy: [[ID]],
-  shelfReveal: [[ID]],
+  shelfCopy: [[SHELF]],
+  shelfReveal: [[SHELF]],
   setShelfShare: [[ID, true], [ID, false]],
   setYours: [[ID, true], [ID, false]],
   copyText: [['https://github.com/andrew2grand-lang/ithmo-releases/releases/latest']],
-  shelfPutReceived: [[1]],
-  saveClipImage: [[1, 'Clipboard image 2026-11-24 10.00.00']],
+  shelfPutReceived: [[clipId(1)]],
+  saveClipImage: [[clipId(1), 'Clipboard image 2026-11-24 10.00.00']],
   dismissClipNotice: [[]],
-  unqueueNext: [[1]],
+  unqueueNext: [[nextId(1)]],
   shortcut: [[]],
   setShortcut: [['CommandOrControl+Alt+Shift+C']],
   loginItemAvailable: [[]],

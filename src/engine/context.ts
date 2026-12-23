@@ -2,11 +2,16 @@ import { createContext, use } from 'react'
 import type { Dispatch } from 'react'
 import { useReducedMotion } from 'motion/react'
 import type { MotionValue } from 'motion/react'
+import { deviceId } from './ids'
+import type { DeviceId, TransferId } from './ids'
 import type { Action, Peer, World } from './types'
 
 /** One transfer's live numbers: they change without re-rendering React */
 export interface Live {
-  /** 0..1 of the bytes that arrived */
+  /** Bytes that arrived, with what went before in the same send */
+  bytes: MotionValue<number>
+  /** 0..1 of all there is: the bar and the percentage. It glides back to its
+      new place when files are added (Mission 11 §3.2) */
   progress: MotionValue<number>
   /** The speed to show, bytes per second (0: not known yet). The core
       already made it calm (Mission 04 §1.2) */
@@ -21,7 +26,7 @@ export interface Portal {
   world: World
   dispatch: Dispatch<Action>
   /** A transfer's live numbers, by its id */
-  live: (id: string) => Live
+  live: (id: TransferId) => Live
 }
 
 export const PortalContext = createContext<Portal | null>(null)
@@ -32,17 +37,17 @@ export function usePortal(): Portal {
   return portal
 }
 
-export function useLive(id: string): Live {
+export function useLive(id: TransferId): Live {
   return usePortal().live(id)
 }
 
 /** A device the window knows, by id (a stand-in if it's gone, never a crash) */
-export function usePeer(id: string | undefined): Peer {
+export function usePeer(id: DeviceId | undefined): Peer {
   const { world } = usePortal()
-  return world.peers.find((p) => p.id === id) ?? unknownPeer(id ?? '')
+  return world.peers.find((p) => p.id === id) ?? unknownPeer(id)
 }
 
-export function unknownPeer(id: string): Peer {
+export function unknownPeer(id: DeviceId = deviceId('')): Peer {
   return {
     id,
     name: 'your other computer',

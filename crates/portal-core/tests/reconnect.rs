@@ -235,7 +235,7 @@ async fn an_outage_is_one_line_that_explains_it() {
     {
         assert!(lines[0].contains(words), "“{words}” is missing: {}", lines[0]);
     }
-    let tid = mac.core.snapshot().await.unwrap().transfers[0].tid;
+    let tid = mac.core.snapshot().await.unwrap().transfers[0].id;
     mac.core.cancel(tid).await;
     mac.wait_for("the end", |s| s.transfers.iter().all(|t| t.phase == TransferPhase::Cancelled)).await;
     assert!(!mac.core.link_stats().await.awake, "it's over: it may sleep again");

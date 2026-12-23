@@ -78,6 +78,7 @@ function BottomNote({ note, onClose }: { note: NoteSpec | null; onClose: () => v
             role="status"
             aria-live="polite"
             data-note-kind={note.kind}
+            data-note={note.key}
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}

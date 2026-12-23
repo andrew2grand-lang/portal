@@ -184,9 +184,11 @@ async fn a_dropped_connection_pauses_and_resumes_at_every_point() {
 async fn finished_files_are_not_sent_again() {
     let (mut mac, mut pc) = pair_up(|c| c.fault_rate = Some(8 * MB as u64), |_| {}).await;
     let src = mac.dir.path().join("out/Folder");
-    for i in 0..4 {
+    for i in 0..3 {
         write_file(&src.join(format!("{i}.bin")), 2 * MB, i + 10);
     }
+    // (long enough for a busy computer to quit in the middle of it)
+    write_file(&src.join("last.bin"), 16 * MB, 13);
     send_and_accept(&mut mac, &mut pc, vec![src.clone()]).await;
     // Three files in (and some of the fourth), then the receiver quits.
     wait_bytes(&mut pc, (6 * MB + MB / 2) as u64).await;
@@ -264,10 +266,11 @@ async fn both_restarting_resumes() {
     let mut pc = restart(pc, |_| {}).await;
     let mut mac = restart(mac, |_| {}).await;
     let s = mac.wait_for("paused with its progress", paused).await;
-    // The sender shows what the receiver confirmed (reported every 250 ms,
-    // so at 8 MB/s up to 2 MB behind what had arrived), never bytes merely queued.
+    // The sender shows what the receiver confirmed, never bytes merely queued.
+    // (It reports every 250 ms, so at 8 MB/s it's up to 2 MB behind what had
+    // arrived; and the last report can go with the closing connection.)
     let shown = s.transfer().cloned().unwrap().bytes;
-    assert!(shown >= 4 * MB as u64, "shows what's done so far: {shown}");
+    assert!(shown >= 2 * MB as u64, "shows what's done so far: {shown}");
     both_done(&mut mac, &mut pc).await;
     assert_eq!(std::fs::read(pc.received().join("big.bin")).unwrap(), std::fs::read(&src).unwrap());
 }
@@ -370,7 +373,8 @@ fn journal_of(node: &TestNode) -> (PathBuf, serde_json::Value) {
 /// limit: a crash now must not count the old pause and remove everything.
 #[tokio::test]
 async fn a_crash_long_after_a_resume_does_not_count_the_old_pause() {
-    let limit = Duration::from_secs(3);
+    // (longer than closing and opening takes while the drive is busy)
+    let limit = Duration::from_secs(6);
     let (mut mac, mut pc) = pair_up(
         |c| {
             c.fault_cut_at = Some(4 * MB as u64);

@@ -87,7 +87,12 @@ jobs:
         run: |
           cargo test -p portal-sys --test netevents --locked -- --ignored --nocapture
           cargo test -p portal-core --test system --locked -- --ignored --nocapture
+      - name: The real macOS clipboard (what's written comes back, private marks)
+        if: ${{ !cancelled() }}
+        # One at a time: they share the one system clipboard
+        run: cargo test -p portal-sys --lib --locked -- --ignored clipboard::macos --nocapture --test-threads=1
       - name: The app's own tests (incl. the updater's, which a Windows test program can't run)
+        if: ${{ !cancelled() }}
         run: cargo test -p portal-app --locked
 
   # Mission 11 §2.9, the long cases: minutes without a network, the version

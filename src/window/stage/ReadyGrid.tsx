@@ -9,7 +9,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { motion, useReducedMotionConfig } from 'motion/react'
-import { ArrowUpRightIcon, DesktopIcon, FileIcon, FolderSimpleIcon, ImageIcon, LaptopIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowUpRightIcon, DesktopIcon, FileIcon, ImageIcon, LaptopIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
+import { FileArt } from '../../components/FileArt/FileArt'
+import { FolderArt } from '../../components/FolderArt/FolderArt'
 import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
@@ -36,6 +38,8 @@ import {
   splitExtension,
   tileLook,
 } from './readyLogic'
+import { useArrival } from './useArrival'
+import { useMore } from './useMore'
 import { thumbs, useThumb } from './useThumb'
 import s from './Stage.module.css'
 import g from './ReadyGrid.module.css'
@@ -57,25 +61,6 @@ function useColumns(ref: React.RefObject<HTMLElement | null>): number {
     return () => ro.disconnect()
   }, [ref])
   return cols
-}
-
-/** `data-more` on the scroller while there is more below (a longer fade, and a hairline over the keys) */
-function useMore(ref: React.RefObject<HTMLElement | null>, deps: unknown[]) {
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const run = () => el.toggleAttribute('data-more', el.scrollTop + el.clientHeight < el.scrollHeight - 2)
-    run()
-    const ro = new ResizeObserver(run)
-    ro.observe(el)
-    for (const k of el.children) ro.observe(k)
-    el.addEventListener('scroll', run, { passive: true })
-    return () => {
-      ro.disconnect()
-      el.removeEventListener('scroll', run)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
 }
 
 /** The grid asks for a thumbnail only for tiles in (or just below) the view, and lets go when they leave */
@@ -168,6 +153,7 @@ const Tile = memo(function Tile({ item, index, tabbable, animate, onFocusTile, o
   const wantsPicture = wantsThumb(item)
   const url = useThumb(item.path)
   const picture = wantsPicture && typeof url === 'string' ? url : null
+  const { shows, ...arrival } = useArrival(picture)
   const counting = item.kind === null
   const body = (
     <>
@@ -177,16 +163,15 @@ const Tile = memo(function Tile({ item, index, tabbable, animate, onFocusTile, o
         tabIndex={tabbable ? 0 : -1}
         data-index={index}
         data-shows={look.shows}
-        data-picture={picture ? '' : undefined}
+        data-picture={picture ? shows : undefined}
         data-unusable={item.unusable ? '' : undefined}
         aria-label={`${item.name}, ${spoken(item)}`}
         onFocus={() => onFocusTile(index)}
       >
-        {picture ? (
-          <img className={g.photo} src={picture} alt="" decoding="async" draggable={false} />
-        ) : look.shows === 'folder' ? (
-          <span className={g.glyph} aria-hidden>
-            <FolderSimpleIcon weight="light" />
+        {/* A photo's page stands there until its picture covers it */}
+        {shows === 'picture' ? null : look.shows === 'folder' ? (
+          <span className={g.holder} aria-hidden>
+            <FolderArt className={g.folder} />
             <span className={g.count} data-busy={counting ? '' : undefined}>
               {counting ? (
                 <>
@@ -198,20 +183,23 @@ const Tile = memo(function Tile({ item, index, tabbable, animate, onFocusTile, o
               )}
             </span>
           </span>
-        ) : look.shows === 'image' ? (
-          <span className={g.glyph} aria-hidden>
-            <ImageIcon weight="light" />
-            {look.label && <span className={g.type}>{look.label}</span>}
-          </span>
         ) : (
           <span className={g.page} aria-hidden>
+            <FileArt className={g.pageArt} />
             <span className={g.sheet}>
-              <i className={g.line} />
-              <i className={g.line} />
-              {look.label ? <b className={g.type}>{look.label}</b> : <FileIcon weight="light" className={g.pageIcon} />}
+              {look.shows === 'image' ? (
+                <ImageIcon weight="light" className={g.pagePicture} />
+              ) : (
+                <>
+                  <i className={g.line} />
+                  <i className={g.line} />
+                </>
+              )}
+              {look.label ? <b className={g.type}>{look.label}</b> : look.shows === 'page' && <FileIcon weight="light" className={g.pageIcon} />}
             </span>
           </span>
         )}
+        {picture && <img className={g.photo} src={picture} alt="" decoding="async" draggable={false} {...arrival} />}
         {item.unusable && (
           <span className={g.unusable} aria-hidden>
             <WarningIcon weight="fill" />
