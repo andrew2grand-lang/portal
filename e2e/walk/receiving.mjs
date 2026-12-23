@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { symlinkSync } from 'node:fs'
 import { same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
-import { incoming, MB, nothingLeft, received, SHOW, shows, SLOW } from './common.mjs'
+import { coming, incoming, MB, nothingLeft, received, SHOW, shows } from './common.mjs'
 
 /** Copy: what's on the system's clipboard then are these files, where they were saved */
 export async function copies(t, want, paths) {
@@ -99,13 +99,16 @@ export async function receiving(t) {
   const big = files.file('concert.mov', 70 * MB)
   const start = async () => {
     if ((await phase()) === 'running' && (await page.on(under).catch(() => false))) return
-    await t.home()
-    studio.line.rate = SLOW
-    await incoming(t, studio, big)
-    await page.press({ name: 'Accept', place: asks }, 'they start to arrive', async () => (await page.on(under)) && (await bytes()) > 0, { ms: 15_000 })
+    await coming(t, studio, big)
   }
   const cancelled = async () => (await page.on('Cancelled')) && (await there((x) => x.phase === 'cancelled')) && nothingLeft(t.received)
 
+  await check('Receiving: about this speed', async () => {
+    await start()
+    await page.press({ name: 'About this speed', place: under }, 'a small card says what it depends on', () => page.has(/^Seems far too slow/))
+    await page.key('Escape')
+    await until('Esc closes it', async () => !(await page.has(/^Seems far too slow/)))
+  })
   await check('Receiving: Pause, then Resume', async () => {
     await start()
     await page.press({ name: 'Pause', place: under }, 'nothing moves, and the other computer knows who paused', async () => {

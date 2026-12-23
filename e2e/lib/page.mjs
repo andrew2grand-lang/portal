@@ -77,7 +77,7 @@ export class Page {
 
   /** Presses it without a word about it: only to get back to a known screen (`Trip.home`) */
   async tidy(key) {
-    const at = await this.#ask('aim', key.n)
+    const at = key.n !== undefined && (await this.#ask('aim', key.n))
     if (at && !at.by && !at.off) await this.#driver.press(at.x, at.y)
   }
 
@@ -162,11 +162,20 @@ export class Page {
       await until(`“${this.#ledger.id(key)}” shows once the mouse is there`, async () => !(await this.#ask('aim', now.n))?.faint, 3000)
     }
     await this.#ask('forget')
+    this.#ledger.tried(key)
     await this.#driver.press(at.x, at.y, button)
     await this.#comesTo(`pressing “${this.#ledger.id(key)}”: ${what}`, happened, ms)
     this.#ledger.checked(key, what)
     await this.look().catch(() => {}) // (the window may be gone: that can be what the key does)
     return key
+  }
+
+  /** It's there and can't be pressed, as it should be now (`why`) */
+  async greyed(want, why) {
+    const key = await this.find(want)
+    if (!key.off) throw new Error(`“${this.#ledger.id(key)}” can be pressed, although ${why}`)
+    await this.look()
+    this.#ledger.checked(key, `greyed out: ${why}`)
   }
 
   /** The right mouse button, on what's written there (a row): its menu opens */

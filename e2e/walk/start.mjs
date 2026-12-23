@@ -124,6 +124,7 @@ export async function pairing(t) {
     await studio.event('pairing', (p) => p.step === 'paired')
   })
   if (!paired) throw new Error('without a paired computer there’s nothing more to walk through')
+  t.paired = true
 
   const owner = `Paired with ${studio.name}`
   await check('Is this your computer? It’s mine', async () => {

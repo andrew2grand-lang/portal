@@ -10,6 +10,8 @@ export class Files {
   constructor(root, ledger) {
     this.root = root
     this.ledger = ledger
+    // (what Ithmo itself calls a text that's too big for the clipboard)
+    ledger.calls('<item>', ['Clipboard text.txt'])
     mkdirSync(root, { recursive: true })
   }
 

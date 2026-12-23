@@ -20,13 +20,18 @@ import { writeFileSync } from 'node:fs'
 import { exceptions, expected } from './expected.mjs'
 import { Trip } from './lib/trip.mjs'
 import { sleep } from './lib/wait.mjs'
+import { away } from './walk/away.mjs'
 import { clipboard } from './walk/clipboard.mjs'
+import { details, help } from './walk/help.mjs'
 import { history, recent } from './walk/history.mjs'
 import { receiving } from './walk/receiving.mjs'
 import { next, sending, sendList, turnedDown } from './walk/sending.mjs'
+import { settings } from './walk/settings.mjs'
+import { goodbye, knocking, meeting, several, stranger } from './walk/several.mjs'
 import { shelf } from './walk/shelf.mjs'
+import { menu, small } from './walk/small.mjs'
 import { looking, pairing, tips, welcome } from './walk/start.mjs'
-import { tray } from './walk/window.mjs'
+import { appearing, tray } from './walk/window.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true') {
   console.error('e2e/smoke.mjs runs only on GitHub Actions (it changes Ithmo’s settings, the clipboard and Open at login)')
@@ -38,8 +43,15 @@ if (!app || !peerProgram) {
   process.exit(2)
 }
 
-/** The walk, in the order a person would come by */
-const parts = { welcome, looking, pairing, tips, sendList, sending, turnedDown, next, receiving, recent, history, shelf, clipboard, tray }
+/** The walk, in the order a person would come by. (Between `meeting`, `knocking` and `stranger`
+    a minute has to pass.) */
+const parts = {
+  ...{ welcome, looking, pairing, tips },
+  ...{ sendList, sending, turnedDown, next, receiving, away },
+  ...{ recent, history, shelf, clipboard },
+  ...{ tray, appearing, small, menu },
+  ...{ meeting, help, details, knocking, settings, stranger, several, goodbye },
+}
 
 async function walk(t) {
   await t.begin()
@@ -47,15 +59,23 @@ async function walk(t) {
   t.studio = await t.computer('Studio')
   for (const [name, part] of Object.entries(parts)) {
     console.log(`\n— ${name}`)
-    await part(t)
+    try {
+      await part(t)
+    } catch (e) {
+      // (a part that can't go on doesn't take the others with it, once there's a paired computer)
+      if (!t.paired) throw e
+      broken.push(`“${name}” ended early: ${e.stack}`)
+      console.log(`✗ ended early: ${e.message}`)
+      await t.picture(`${name} ended early`)
+    }
   }
 }
 
 /** Where it hangs, the results still get written */
 const LONGEST = 40 * 60_000
 const began = Date.now()
-const t = new Trip({ app, peerProgram, pictures: 'e2e-shots', expected })
 const broken = []
+const t = new Trip({ app, peerProgram, pictures: 'e2e-shots', expected })
 try {
   await Promise.race([walk(t), sleep(LONGEST).then(() => Promise.reject(new Error(`it wasn’t through after ${LONGEST / 60_000} minutes`)))])
 } catch (e) {
@@ -80,6 +100,7 @@ writeFileSync('e2e-results.json', JSON.stringify({ system: process.platform, pro
 
 console.log(`\nKeys pressed, and what was looked at (${Object.keys(books.keys).length}):`)
 for (const [key, what] of Object.entries(books.keys)) console.log(`  ${key}: ${what.join('; ')}`)
+if (books.vain.length) console.log(`\nPressed, and what it should do didn’t happen (see the checks that failed):\n${books.vain.map((key) => `  ${key}`).join('\n')}`)
 console.log(`\nKeys not pressed, and why (${books.exceptions.length}):`)
 for (const e of books.exceptions) console.log(`  ${e.key}: ${e.why}`)
 console.log(`\n${count('ok')} checks passed, ${count('expected')} failed as expected, ${count('failed') + count('works now')} need a look. ${Math.round((Date.now() - began) / 1000)} s.`)

@@ -52,6 +52,7 @@ public static class Desk {
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+  [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
   static Desk() { SetProcessDPIAware(); }
@@ -85,6 +86,13 @@ public static class Desk {
   // What the taskbar and a dialog's own frame send
   public static void Restore(long h) { PostMessage(new IntPtr(h), 0x0112, new IntPtr(0xF120), IntPtr.Zero); }
   public static void Close(long h) { PostMessage(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
+
+  // Pressed together, wherever the keyboard is: what a global shortcut listens to
+  public static void Keys(int[] codes) {
+    foreach (int c in codes) { keybd_event((byte)c, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40); }
+    Array.Reverse(codes);
+    foreach (int c in codes) keybd_event((byte)c, 0, 2, UIntPtr.Zero);
+  }
 
   public static void Click(int x, int y, bool right) {
     SetCursorPos(x, y);
@@ -121,6 +129,7 @@ function Answer($ask) {
     'restore' { [Desk]::Restore([long]$ask.handle); return @{} }
     'close' { [Desk]::Close([long]$ask.handle); return @{} }
     'click' { [Desk]::Click([int]$ask.x, [int]$ask.y, [bool]$ask.right); return @{} }
+    'keys' { [Desk]::Keys([int[]]$ask.codes); return @{} }
     'clipboard' {
       $files = @([System.Windows.Forms.Clipboard]::GetFileDropList() | ForEach-Object { [string]$_ })
       $text = if ([System.Windows.Forms.Clipboard]::ContainsText()) { [System.Windows.Forms.Clipboard]::GetText() } else { $null }
@@ -145,6 +154,7 @@ function Answer($ask) {
         })
       return @{ folders = $open }
     }
+    'open folder' { (New-Object -ComObject Shell.Application).Explore([string]$ask.path); return @{} }
     'close folders' {
       @((New-Object -ComObject Shell.Application).Windows()) | Where-Object { $_.FullName -like '*explorer.exe' } | ForEach-Object { $_.Quit() }
       return @{}

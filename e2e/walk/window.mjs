@@ -55,6 +55,7 @@ export async function ownButtons(t, how, appears) {
     await t.check(`${name}, ${how}`, async () => {
       if (appears) {
         // Started once more it's shown the plain way, whatever became of it before
+        await t.clear()
         await t.again()
         await until('the window is on screen', () => t.shown())
         await does.Close(t)
@@ -64,9 +65,27 @@ export async function ownButtons(t, how, appears) {
       await test(t)
     })
   }
+  await t.clear()
   await t.again()
   await until('the window is on screen', () => t.shown())
 }
+
+/** Every other way a closed window comes on screen */
+export async function appearing(t) {
+  const { page, studio, files } = t
+  const from = () => studio.send(files.file('somebody knocks.txt'))
+  const taken = (value) => page.invoke('portal_set_incoming', { peerId: studio.id, value })
+  await ownButtons(t, 'after files were offered while it was closed', from)
+  await taken('always')
+  await ownButtons(t, 'after files arrived while it was closed', from)
+  await taken('ask')
+  await ownButtons(t, 'after “Send with Ithmo” while it was closed', () => t.handOver(files.file('handed over.txt')))
+  await ownButtons(t, 'after Ithmo was started again while it was closed', () => t.again())
+  await t.home()
+}
+
+/** Closed, as with its own button */
+export const closeWindow = (t) => does.Close(t)
 
 /** The icon beside the clock (Windows) or in the menu bar (macOS), with the window closed */
 export async function tray(t) {

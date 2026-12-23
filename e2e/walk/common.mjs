@@ -59,6 +59,14 @@ export async function incoming(t, who, ...paths) {
   await until('it asks whether to take them', () => t.page.on(new RegExp(`^${who.name} wants to send you `)), 15_000)
 }
 
+/** The same, answered with Accept: it's under way, at the pace the line allows */
+export async function coming(t, who, ...paths) {
+  await t.home()
+  who.line.rate = SLOW
+  await incoming(t, who, ...paths)
+  await t.page.press({ name: 'Accept' }, 'they start to arrive', async () => (await t.page.on(`Receiving from ${who.name}`)) && (await t.transfer(who)).bytes > 0, { ms: 15_000 })
+}
+
 /** The same, answered with Accept, and all there */
 export async function received(t, who, ...paths) {
   await incoming(t, who, ...paths)
@@ -110,10 +118,13 @@ export async function picks(t, want, folders) {
 export async function quickly(t, who, ...paths) {
   const { page } = t
   await who.order('incoming always')
-  await list(t, ...paths)
-  who.now()
-  await page.press({ name: `Send to ${who.name}` }, 'they go, and arrive', async () => who.event('transfer', (x) => x.direction === 'in' && x.phase === 'done', 20_000))
-  await until('it says Sent', () => page.on('Sent'))
-  await t.home()
-  await who.order('incoming ask')
+  try {
+    await list(t, ...paths)
+    who.now()
+    await page.press({ name: `Send to ${who.name}` }, 'they go, and arrive', async () => who.event('transfer', (x) => x.direction === 'in' && x.phase === 'done', 20_000))
+    await until('it says Sent', () => page.on('Sent'))
+    await t.home()
+  } finally {
+    await who.order('incoming ask')
+  }
 }

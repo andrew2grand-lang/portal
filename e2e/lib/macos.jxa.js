@@ -46,19 +46,32 @@ const can = {
     program(pid).windows.whose({ name: title })[0].attributes.byName('AXFullScreen').value = false
     return {}
   },
-  /** The menu bar's icon: opens its menu, and picks a line of it */
-  tray({ pid, pick }) {
+  /** The menu bar's icon: opens its menu, and picks a line of it (`path`: one, or one with a line of
+      its own menu) */
+  tray({ pid, path }) {
     const p = program(pid)
-    const bar = p.menuBars().at(-1)
-    const item = bar.menuBarItems[0]
+    const item = p.menuBars().at(-1).menuBarItems[0]
     item.click()
     delay(0.4)
-    const lines = item.menus[0].menuItems()
-    const names = lines.map((l) => l.name())
-    const line = pick && lines[names.indexOf(pick)]
-    if (line) line.click()
-    else Application('System Events').keyCode(53)
-    return { bars: p.menuBars.length, lines: names, picked: !!line }
+    let menu = item.menus[0]
+    let names = []
+    for (const [i, name] of path.entries()) {
+      const lines = menu.menuItems()
+      names = lines.map((l) => l.name())
+      const line = lines[names.indexOf(name)]
+      if (!line) {
+        for (let n = 0; n <= i; n++) Application('System Events').keyCode(53)
+        return { lines: names, picked: false }
+      }
+      line.click()
+      delay(0.3)
+      if (i < path.length - 1) menu = line.menus[0]
+    }
+    if (!path.length) {
+      names = menu.menuItems().map((l) => l.name())
+      Application('System Events').keyCode(53)
+    }
+    return { lines: names, picked: path.length > 0 }
   },
   clipboard() {
     const files = ObjC.deepUnwrap(pasteboard().propertyListForType('NSFilenamesPboardType'))
@@ -88,6 +101,11 @@ const can = {
   },
   escape() {
     Application('System Events').keyCode(53)
+    return {}
+  },
+  /** Pressed wherever the keyboard is: what a global shortcut listens to */
+  keys({ key, held }) {
+    Application('System Events').keystroke(key, { using: held })
     return {}
   },
   programs() {

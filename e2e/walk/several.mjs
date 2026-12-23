@@ -1,0 +1,349 @@
+/* A second other computer, Attic: what goes wrong while pairing, pairing asked for from there, more
+   than one computer to send to, several transfers at a time, and the end of a pairing.
+
+   A computer takes three requests to pair in ten minutes, and none for a minute after Ignore or
+   Cancel (Mission 04 §2): Attic's three are spread over the walk, with other parts between them. */
+import { join } from 'node:path'
+import { sleep, until } from '../lib/wait.mjs'
+import { arrived, list, MB, picks, SHOW, shows, SLOW } from './common.mjs'
+import { closeWindow } from './window.mjs'
+
+const ADD = 'Pair another computer'
+const NONE = 'No computers found'
+
+/** The list of computers nearby, from Settings; `looking`: also while it says that there are none */
+async function nearby(t) {
+  const { page } = t
+  await t.settings('Devices')
+  await page.tidy(await page.find({ name: ADD, place: 'Settings, Devices' }))
+  await until('it looks for more', () => page.on(/^(Pair another computer|No computers found)$/))
+}
+const lookAgain = async (t) => {
+  if ((await t.page.heading()) === NONE) await t.page.press({ name: 'Look again', place: NONE }, 'it looks once more', () => t.page.on(ADD))
+}
+
+/** A minute after Ignore or Cancel the same computer may ask again */
+let asked = 0
+const refused = () => (asked = Date.now())
+const aMinuteLater = () => sleep(Math.max(0, asked + 61_000 - Date.now()))
+
+export async function meeting(t) {
+  const { page, check, studio } = t
+  const idle = () => page.on(`Send to ${studio.name}`)
+  await check('Pair another computer, and there’s none: Close; Look again, and Done', async () => {
+    await nearby(t)
+    await until('after 15 seconds it says that there are none', () => page.on(NONE), 25_000)
+    await page.press({ name: 'Close', place: NONE }, 'it closes', idle)
+    await nearby(t)
+    await lookAgain(t)
+    await page.press({ name: 'Done', place: ADD }, 'it closes', idle)
+  })
+
+  const attic = (t.attic = await t.computer('Attic'))
+  const asking = `Asking ${attic.name} to pair`
+  const isAsked = async () => (await page.on(asking)) && attic.event('pairing', (p) => p.step === 'asked', 5000)
+  const showsCode = async () => {
+    await attic.order('show-code')
+    const { code } = await attic.event('pairing', (p) => p.code)
+    await until('it asks for the code', () => page.on(`Type the code shown on ${attic.name}`))
+    return code
+  }
+  await check('Pair another computer: Connect by IP finds it', async () => {
+    await nearby(t)
+    await lookAgain(t)
+    await page.press({ name: 'Connect by IP', place: ADD }, 'it asks for the address', () => page.on('Connect by IP'))
+    await page.fill({ name: 'The other computer’s IP address', role: 'field' }, attic.address, 'Enter connects: the computer is on the list', () => page.has({ name: 'Pair', place: ADD }), { enter: true, ms: 20_000 })
+  })
+  await check('Three wrong codes: nobody is paired; Pair again asks once more', async () => {
+    await page.press({ name: 'Pair', place: ADD }, 'the other computer is asked', isAsked)
+    const right = Number(await showsCode())
+    const field = { name: `Code shown on ${attic.name}`, role: 'field' }
+    for (const [n, left] of [
+      [1, '2 tries left'],
+      [2, '1 try left'],
+      [3, null],
+    ]) {
+      const wrong = String((right + n) % 1_000_000).padStart(6, '0')
+      await page.fill(field, wrong, left ? 'Enter: it’s wrong, and it says how many tries are left' : 'the third wrong one ends it', () => (left ? page.says(left) : page.on('Not paired')), { enter: true, ms: 15_000 })
+    }
+    if (!(await page.says(`That wasn’t the code shown on ${attic.name}, 3 times.`))) throw new Error('it doesn’t say why')
+    if ((await t.peer(attic)).paired) throw new Error('it’s paired')
+    await page.press({ name: 'Pair again', place: 'Not paired' }, 'the other computer is asked once more', isAsked)
+  })
+  await check('The other computer stops pairing: it says so; OK', async () => {
+    await showsCode()
+    await attic.order('stop-pairing')
+    await until('it says so', async () => (await page.on('Not paired')) && page.says(`${attic.name} cancelled pairing.`))
+    await page.press({ name: 'OK', place: 'Not paired' }, 'back to the Send screen', idle)
+  })
+  await t.home()
+
+  await check('Another computer asks to pair: Ignore', async () => {
+    await attic.order('pair')
+    await until('it says who asks', () => page.on(`${attic.name} wants to pair`))
+    await page.press({ name: 'Ignore', place: `${attic.name} wants to pair` }, 'nobody is paired, and it says who was ignored', async () => !(await page.snap()).pairing && (await page.says(`Ignored ${attic.name}`)) && idle())
+  })
+  refused()
+  await attic.order('stop-pairing').catch(() => {}) // (nobody told it: it would go on waiting)
+}
+
+/** The same computer once more, and nobody looks at the window */
+export async function knocking(t) {
+  const { page, check, studio, attic, system } = t
+  await aMinuteLater()
+  await check('It asks again, with the window closed: the menu beside the clock says who; Show code, then Cancel', async () => {
+    const asks = `${attic.name} wants to pair`
+    if (system.tray) await closeWindow(t)
+    await attic.order('pair')
+    if (system.tray) {
+      await until('it’s asked', async () => (await page.snap()).pairing?.step === 'asked')
+      await sleep(1000)
+      await system.tray(`${asks}…`)
+      await until('the window is on screen', () => t.shown())
+    }
+    await until('it says who asks', () => page.on(asks))
+    const type = `Type this code on ${attic.name}`
+    await page.press({ name: 'Show code', place: asks }, 'the code to type there is on screen', async () => (await page.on(type)) && (await page.text()).replace(/\D/g, '').includes((await page.snap()).pairing.code))
+    attic.now()
+    await page.press({ name: 'Cancel', place: type }, 'nobody is paired, and the other computer is told', async () => (await page.on(`Send to ${studio.name}`)) && attic.event('pairing', (p) => p.failed, 5000))
+  })
+  refused()
+}
+
+/** And this time it's paired: somebody else's computer */
+export async function stranger(t) {
+  const { page, check, attic } = t
+  await aMinuteLater()
+  await t.home()
+  const paired = await check('It asks once more: the code typed there pairs them; it’s someone else’s', async () => {
+    await attic.order('pair')
+    const asks = `${attic.name} wants to pair`
+    await until('it says who asks', () => page.on(asks))
+    await page.press({ name: 'Show code', place: asks }, 'the code to type there is on screen', () => page.on(`Type this code on ${attic.name}`))
+    const { code } = (await page.snap()).pairing
+    await attic.order(`code ${String((Number(code) + 1) % 1_000_000).padStart(6, '0')}`)
+    await until('it says that a wrong one was typed there', () => page.says(`Wrong code typed on ${attic.name}: 2 tries left.`), 15_000)
+    await attic.order(`code ${code}`)
+    const owner = `Paired with ${attic.name}`
+    await until('they’re paired', () => page.on(owner), 15_000)
+    await page.press({ name: 'Someone else’s', place: owner }, 'it’s chosen, and Done lights up', async () => (await page.find({ name: 'Done', place: owner })).off === false)
+    await page.press({ name: 'Done', place: owner }, 'only files go there', async () => {
+      const p = await t.peer(attic)
+      return p.paired && p.yours === false && !p.clip.mine && !p.shelf.mine && page.on(/^Send to /)
+    })
+  })
+  if (!paired) throw new Error('without Attic there’s nothing to do with several computers')
+}
+
+export async function several(t) {
+  const { page, check, studio, attic, files, system } = t
+  const both = [studio, attic]
+  const tile = (who) => ({ name: who.name, role: 'checkbox', place: 'Computers' })
+  const chosen = async (who) => (await page.find(tile(who))).on
+  const choose = async (who, is) => {
+    if ((await chosen(who)) !== is) await page.press(tile(who), `the next files ${is ? '' : 'don’t '}go there`, async () => (await chosen(who)) === is)
+  }
+  const row = (title) => (name) => ({ name, place: `Several transfers, ${title}` })
+  const afterwards = async () => {
+    for (const who of both) who.line.rate = Infinity
+    await t.home()
+  }
+
+  await check('Two computers: a press adds one, another takes it away; one always stays', async () => {
+    for (const who of both) await choose(who, true)
+    await until('both get the next files', () => page.on('Send to 2 computers'))
+    await choose(attic, false)
+    await until('only one gets them', () => page.on(`Send to ${studio.name}`))
+    await page.press(tile(studio), 'the last one stays chosen', async () => (await chosen(studio)) && page.on(`Send to ${studio.name}`))
+  })
+
+  /** Both are asked to take these: the transfers' numbers there */
+  const askBoth = async (...paths) => {
+    await t.home()
+    for (const who of both) await choose(who, true)
+    await list(t, ...paths)
+    for (const who of both) who.now()
+    const ids = {}
+    await page.press({ name: 'Send to 2 computers' }, 'both computers are asked', async () => {
+      for (const who of both) ids[who.name] ??= (await who.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)).id
+      return page.on('2 waiting to be accepted')
+    }, { ms: 15_000 })
+    return ids
+  }
+  const big = files.file('two of them.mov', 60 * MB)
+  const sendBoth = async () => {
+    const ids = await askBoth(big)
+    for (const who of both) {
+      who.line.rate = SLOW
+      await who.order('accept')
+    }
+    await until('both are on their way', () => page.on('Sending to 2 computers'), 15_000)
+    return ids
+  }
+
+  await check('Two are asked: Cancel in one row takes it back there', async () => {
+    const ids = await askBoth(files.file('for both.txt'))
+    await page.press(row(`Waiting for ${attic.name} to accept`)('Cancel'), 'nothing is offered there any more; the other one is still asked', async () => (await page.on(`Waiting for ${studio.name} to accept`)) && attic.event('transfer', (x) => x.id === ids.Attic && (x.gone || x.phase === 'cancelled'), 5000))
+  })
+  await afterwards()
+  for (const first of both)
+    await check(`One accepts and one declines: Clear in the row of ${first.name}`, async () => {
+      const path = files.file(`for both, ${first.name} first.txt`)
+      const ids = await askBoth(path)
+      await studio.order('accept')
+      await arrived(studio, ids.Studio, [path])
+      await attic.order('decline')
+      await until('it says what became of each', () => page.on('1 done · 1 declined'))
+      const title = first === studio ? `Sent to ${studio.name}` : `${attic.name} declined`
+      await page.press(row(title)('Clear'), 'its row goes', async () => !(await t.transfer(first)))
+      await afterwards()
+    })
+  await afterwards()
+  await check('One takes nothing from here (Never): its row says so; Cancel', async () => {
+    await attic.order('incoming never')
+    await choose(studio, true)
+    await choose(attic, true)
+    const path = files.file('not for everybody.txt')
+    await list(t, path)
+    studio.now()
+    await page.press({ name: 'Send to 2 computers' }, 'the one that takes files is asked', () => studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000))
+    await studio.order('accept')
+    const blocked = new RegExp(`^Several transfers, ${attic.name} doesn’t accept files from this computer$`)
+    await page.press({ name: 'Cancel', place: blocked }, 'its row goes', async () => !(await t.transfer(attic)), { ms: 20_000 })
+  })
+  await attic.order('incoming ask')
+  await afterwards()
+
+  await check('Two at a time: Cancel asks first in its row; Keep, Stop; the other one goes on', async () => {
+    const ids = await sendBoth()
+    const its = row(`Sending to ${attic.name}`)
+    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')))
+    await page.press(its('Keep'), 'it goes on', async () => (await page.has(its('Cancel'))) && (await t.transfer(attic)).phase === 'running')
+    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')))
+    await page.press(its('Stop'), 'it’s cancelled there, and the other one goes on', async () => (await page.on(`Sending to ${studio.name}`)) && attic.event('transfer', (x) => x.id === ids.Attic && x.phase === 'cancelled', 5000), { ms: 15_000 })
+  })
+  await check('While one is going: Send something else', async () => {
+    await picks(t, { name: 'Add files', place: 'Send something else' }, false)
+    await picks(t, { name: 'Add folder', place: 'Send something else' }, true)
+  })
+  await check('Both stopped: Send again in one row, Clear in the other', async () => {
+    await studio.order('cancel')
+    await until('both rows are there', () => page.on('2 stopped'))
+    attic.line.rate = Infinity
+    attic.now()
+    let again
+    await page.press(row(`Cancelled: ${attic.name}`)('Send again'), 'this computer is asked once more', async () => {
+      again ??= await attic.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
+      return page.on(`Waiting for ${attic.name} to accept`)
+    })
+    await attic.order('accept')
+    await arrived(attic, again.id, [big])
+    await until('it says so', () => page.on('1 done · 1 stopped'))
+    await page.press(row(`Cancelled: ${studio.name}`)('Clear'), 'its row goes', async () => !(await t.transfer(studio)) && page.on('Sent'))
+  })
+  await afterwards()
+
+  await check('Two at a time, and the next files: they wait for both, and can be taken back', async () => {
+    await sendBoth()
+    await list(t, files.file('for both, later.txt'))
+    await page.press({ name: 'Send next to 2 computers' }, 'they wait behind what’s going', async () => (await page.snap()).next.length === 2)
+    await until('both are going on', () => page.on('Sending to 2 computers'))
+    for (const left of [1, 0]) await page.press({ name: 'Don’t send for both, later.txt', place: 'Several transfers', nth: 0 }, 'they’re off again for this computer', async () => (await page.snap()).next.length === left)
+  })
+  await check('Two at a time, and one loses its connection: its row says so; Keep, Stop', async () => {
+    if (!(await page.on('Sending to 2 computers').catch(() => false))) await sendBoth()
+    attic.line.cut()
+    const its = row(`Paused: waiting for ${attic.name}`)
+    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')), { ms: 20_000 })
+    await page.press(its('Keep'), 'it waits on', async () => (await page.has(its('Cancel'))) && (await t.transfer(attic)).phase === 'paused')
+    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')))
+    await page.press(its('Stop'), 'it’s cancelled, and the other one goes on', () => page.on(`Sending to ${studio.name}`))
+  })
+  attic.line.heal()
+  await afterwards()
+  await until('Attic is connected again', async () => (await t.peer(attic)).online, 60_000)
+
+  const offers = (who) => row(`${who.name} wants to send`)
+  const bothSend = async (...paths) => {
+    await t.home()
+    for (const [i, who] of both.entries()) await who.send(paths[i])
+    await until('it says that two are waiting', () => page.on('2 waiting for you'), 15_000)
+  }
+  await check('Both send at a time: Decline in one row', async () => {
+    await bothSend(files.file('from Studio.txt'), files.file('from Attic.txt'))
+    attic.now()
+    await page.press(offers(attic)('Decline'), 'that computer is told, and the other one still waits', async () => (await page.on(new RegExp(`^${studio.name} wants to send you `))) && attic.event('transfer', (x) => x.phase === 'declined', 5000))
+  })
+  await afterwards()
+  await check(`Both send at a time: Accept in one row; ${SHOW} and Clear in the rows of what came`, async () => {
+    await bothSend(files.file('one from there.txt'), files.file('one from elsewhere.txt'))
+    await page.press(offers(studio)('Accept'), 'it arrives, and the other one still waits', async () => (await page.on(new RegExp(`^${attic.name} wants to send you `))) && (await t.transfer(studio)).phase === 'done', { ms: 15_000 })
+    await page.press({ name: 'Accept' }, 'it arrives, too', () => page.on('2 done'), { ms: 15_000 })
+    const its = row(`Received from ${studio.name}`)
+    await shows(t, its(SHOW), join((await t.transfer(studio)).result.savedTo, 'one from there.txt'))
+    await page.press(its('Clear'), 'its row goes', async () => !(await t.transfer(studio)) && page.on('Received'))
+  })
+  await afterwards()
+  await check('Both send at a time, slowly: Cancel in one row; Keep, Stop', async () => {
+    for (const who of both) who.line.rate = SLOW
+    const second = files.file('two of them, too.mov', 60 * MB)
+    await bothSend(big, second)
+    await page.press(offers(studio)('Accept'), 'it starts to arrive', async () => (await t.transfer(studio)).phase === 'running')
+    // (one that's moving and one that asks: the question is a row, too)
+    await page.press(offers(attic)('Accept'), 'both arrive at a time', () => page.on('Receiving from 2 computers'), { ms: 15_000 })
+    const its = row(`Receiving from ${attic.name}`)
+    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')))
+    await page.press(its('Keep'), 'it goes on', async () => (await page.has(its('Cancel'))) && (await t.transfer(attic)).phase === 'running')
+    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')))
+    await page.press(its('Stop'), 'it’s cancelled there, and the other one goes on', async () => (await page.on(`Receiving from ${studio.name}`)) && attic.event('transfer', (x) => x.phase === 'cancelled', 5000), { ms: 15_000 })
+  })
+  await afterwards()
+
+  if (t.clipboard)
+    await check('Someone else’s computer gets the clipboard only by hand', async () => {
+      const has = async (who) => (await who.status()).clipboard?.text
+      await system.copy({ text: 'Not for everybody' })
+      await until('it’s on this person’s other computer', async () => (await has(studio)) === 'Not for everybody')
+      await sleep(1500)
+      if ((await has(attic)) === 'Not for everybody') throw new Error('it went to someone else’s computer')
+      const SCREEN = 'Copy here, paste there'
+      await t.go('Clipboard', SCREEN)
+      await page.press({ name: 'Send clipboard', place: SCREEN }, 'it’s on both computers’ clipboards', async () => (await has(attic)) === 'Not for everybody')
+      await page.press({ name: 'Change', place: SCREEN }, 'the small card with every computer opens', () => page.says('Someone else’s: send by hand only'))
+      const theirs = { name: `Share your clipboard with ${attic.name}`, role: 'switch' }
+      await page.greyed(theirs, 'it’s someone else’s computer')
+      await page.key('Escape')
+      await system.copy({ text: 'By the menu' })
+      await system.tray('Send clipboard to', attic.name)
+      await until('the menu beside the clock sends it there, too', async () => (await has(attic)) === 'By the menu')
+    })
+  await t.home()
+}
+
+/** The end of a pairing, from here and from there; and files on the list with nobody paired */
+export async function goodbye(t) {
+  const { page, check, studio, attic, files } = t
+  if (attic)
+    await check('Devices: Remove, really', async () => {
+      await t.settings('Devices')
+      const on = (name) => ({ name, place: 'Settings, Devices' })
+      await page.press(on(`More for ${attic.name}`), 'its small menu opens', () => page.has({ name: 'Remove…', role: 'menuitem' }))
+      await page.press({ name: 'Remove…', role: 'menuitem' }, 'it asks first', () => page.has(on('Remove')))
+      await page.press(on('Remove'), 'neither knows the other as paired', async () => !(await t.peer(attic))?.paired && !(await attic.status()).peers.some((p) => p.paired) && !(await page.has(on(`More for ${attic.name}`))))
+    })
+  await t.home()
+  await check('The other computer removes the pairing: it says so; Pair again, and OK', async () => {
+    const gone = `${studio.name} removed this pairing`
+    await studio.order('forget')
+    await until('it says so', () => page.on(gone))
+    studio.now()
+    await page.press({ name: 'Pair again', place: gone }, 'the other computer is asked', async () => (await page.on(`Asking ${studio.name} to pair`)) && studio.event('pairing', (p) => p.step === 'asked', 5000))
+    await page.tidy(await page.find({ name: 'Cancel', place: `Asking ${studio.name} to pair` }))
+    await until('it says so again', () => page.on(gone))
+    await page.press({ name: 'OK', place: gone }, 'it’s one of the computers nearby', async () => !(await t.peer(studio))?.revoked && page.on(/^(Looking for your computers…|No computers found)$/))
+  })
+  await check('Files on the list, and nobody’s paired: Pair', async () => {
+    await list(t, files.file('for whom.txt'))
+    await page.press({ name: 'Pair', place: '1 item' }, 'it looks for computers', () => page.on(/^(Pair another computer|No computers found)$/))
+  })
+}

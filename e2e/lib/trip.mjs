@@ -104,21 +104,50 @@ export class Trip {
     })
   }
 
+  /** Settings, at this tab (or at Advanced), without a word about it either */
+  async settings(at = 'General') {
+    const { page } = this
+    const advanced = at === 'Advanced'
+    await until(`Settings is up, at ${at}`, async () => {
+      const now = await page.heading()
+      if (now === at) return true
+      const step = async (want) => page.tidy((await page.has(want)) ?? {})
+      if (now === 'Advanced') await step('Back')
+      else if (now !== 'Settings') await step({ name: 'Settings', place: 'Title bar' })
+      else {
+        const tab = { name: advanced ? 'General' : at, role: 'tab' }
+        if ((await page.has(tab))?.on) {
+          if (!advanced) return true
+          await step({ name: 'Advanced', role: 'button' })
+        } else await step(tab)
+      }
+      return false
+    })
+  }
+
+  /** Nothing under way any more, and nobody waits for an answer */
+  clear() {
+    return until('nothing is under way', async () => {
+      const { transfers } = await this.page.snap()
+      for (const { id, phase, direction } of transfers) {
+        const how = OVER.includes(phase) ? 'dismiss' : phase === 'offered' && direction === 'in' ? 'decline' : 'cancel'
+        await this.page.invoke(`portal_${how}`, { transferId: id })
+      }
+      return !transfers.length
+    }, 20_000)
+  }
+
   /** Back to where everything starts: the Send screen, nothing open, nothing under way. After a
       check that failed halfway, the next one still finds its way. */
   async home(screen = /^Send to /) {
     const { page } = this
     if (!(await this.shown())) await this.again()
+    await this.clear()
     await until(
-      'the Send screen is up, with nothing under way',
+      'the Send screen is up',
       async () => {
-        for (const x of (await page.snap()).transfers) {
-          if (!OVER.includes(x.phase)) await page.invoke('portal_cancel', { transferId: x.id })
-          else await page.invoke('portal_dismiss', { transferId: x.id })
-        }
-        if ((await page.snap()).transfers.length) return false
         if (screen.test(await page.heading())) return true
-        const way = (await page.has({ name: 'Clear' })) ?? (await page.has({ name: 'Send', place: 'Places' }))
+        const way = (await page.has({ name: 'Clear' })) ?? (await page.has({ name: 'Send', place: 'Places' })) ?? (await page.has({ name: /^(Done|Back)$/, place: /^(Settings|Advanced)$/ }))
         if (way) await page.tidy(way)
         else await page.key('Escape')
         return false

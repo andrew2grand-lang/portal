@@ -18,6 +18,16 @@ describe('names', () => {
     )
   })
 
+  it('one or many, files or items: the same key', () => {
+    const l = book()
+    l.calls('<item>', ['a note.txt'])
+    const ids = (...keys) => new Set(keys.map((k) => l.id(k))).size
+    expect(ids(...['1 file', '3 files', '1 item'].map((what) => key('Decline', { place: `Desk PC wants to send you ${what}` })))).toBe(1)
+    expect(ids(key('Clear', { place: '1 item' }), key('Clear', { place: '12 items' }))).toBe(1)
+    expect(ids(key('Remove a note.txt from history'), key('Remove 3 files from history'))).toBe(1)
+    expect(ids(key('Send to 2 computers'), key('Send to a note.txt'))).toBe(2)
+  })
+
   it('tells a switch and a key with the same words apart, and has a word for a key without any', () => {
     expect(book().id(key('Clipboard sync'))).not.toBe(book().id(key('Clipboard sync', { role: 'switch' })))
     expect(book().id(key(''))).toBe('Received · (no name)')
@@ -33,6 +43,16 @@ describe('at the end', () => {
     l.checked(key('Copy'), 'the clipboard holds the files')
     expect(l.verdict([]).unchecked).toEqual([])
     expect(l.verdict([]).keys).toEqual({ 'Received · Copy': ['the clipboard holds the files'], 'Received · Done': ['the screen goes'] })
+  })
+
+  it('a key that was pressed in vain isn’t called unpressed: the check that failed has the word', () => {
+    const l = book()
+    l.saw([key('Copy'), key('Done')], 'Received')
+    l.tried(key('Copy'))
+    l.tried(key('Done'))
+    l.checked(key('Done'), 'the screen goes')
+    expect(l.verdict([]).unchecked).toEqual([])
+    expect(l.verdict([]).vain).toEqual(['Received · Copy'])
   })
 
   it('a key that was greyed out all along counts too: nobody saw it work', () => {

@@ -27,7 +27,7 @@ export function inPage() {
     const walk = (n) => {
       if (n.nodeType === Node.TEXT_NODE) text += n.data.replace(/\s+/g, ' ')
       if (n.nodeType !== Node.ELEMENT_NODE) return
-      if (n.getAttribute('aria-hidden') === 'true' || n.getAttribute('role') === 'status') return
+      if (n.getAttribute('aria-hidden') === 'true' || n.getAttribute('role') === 'status') return void (text += ' ')
       const line = !getComputedStyle(n).display.startsWith('inline')
       if (line) text += '\n'
       n.childNodes.forEach(walk)
@@ -59,6 +59,8 @@ export function inPage() {
   }
 
   const heading = (within) => tidy([...within.querySelectorAll('h1, h2, h3')].find(shown)?.textContent)
+  /** A page's own title above the screen, beside its Done or Back ("Settings", "Advanced") */
+  const pageTitle = () => tidy([...document.querySelectorAll('h2')].find((h) => shown(h) && !h.closest('[data-stage-view], [role="dialog"]'))?.textContent)
 
   /** The part of the window it's in: the same key in another place is another key */
   const placeOf = (el) => {
@@ -80,8 +82,11 @@ export function inPage() {
     // is the window's. The welcome has no stage; Settings has its heading above it, beside Done
     const staged = document.querySelector('[data-stage-view]')
     if (!view && staged && !el.parentElement.querySelector(':scope > h2')) return 'Window'
-    const title = [...document.querySelectorAll('h2')].find((h) => shown(h) && !h.closest('[data-stage-view], [role="dialog"]'))
-    const place = tidy(title?.textContent) || heading(view) || 'Window'
+    if (tidy(el.parentElement.textContent).startsWith('Send something else')) return 'Send something else'
+    // Several transfers at a time: a key belongs to its row, whatever the others do meanwhile
+    const rows = view?.querySelector('ul[aria-label="Transfers"]')
+    if (rows) return `Several transfers${rows.contains(el) ? `, ${tidy(el.closest('li').querySelector('p')?.textContent)}` : ''}`
+    const place = pageTitle() || heading(view ?? document.body) || 'Window'
     const tab = el.getAttribute('role') === 'tab' ? null : view?.querySelector('[role="tab"][aria-selected="true"]')
     return tab ? `${place}, ${nameOf(tab)}` : place
   }
@@ -232,7 +237,7 @@ export function inPage() {
     warning: () => tidy([...document.querySelectorAll('[role="status"] [data-tone="warn"], [role="status"][data-tone="warn"]')].find(shown)?.textContent) || null,
 
     /** The screen in words, for the report */
-    heading: () => heading([...document.querySelectorAll('[data-stage-view]')].at(-1) ?? document.body) || heading(document.body),
+    heading: () => pageTitle() || heading([...document.querySelectorAll('[data-stage-view]')].at(-1) ?? document.body) || heading(document.body),
     text: () => document.body.innerText,
 
     /** Presses with script events (macOS: no driver there moves a real mouse in the page). The

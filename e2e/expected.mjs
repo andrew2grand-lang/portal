@@ -18,6 +18,15 @@ export const expected = [
     why: 'the screen asks for the transfer’s own number, and the core looks for that of its line in History',
     on: BOTH,
   })),
+  ...['after files were offered while it was closed', 'after files arrived while it was closed'].flatMap((how) =>
+    ['Minimise', 'Maximise', 'Close'].map((key) => ({
+      check: `${key}, ${how}`,
+      section: '§12.4',
+      says: /pressing “Title bar · (Minimise|Maximise|Close)”/,
+      why: 'what arrives brings the window forward behind the back of the window library, which goes on believing that it’s hidden: the next × does nothing, and the other two make it vanish',
+      on: WINDOWS,
+    })),
+  ),
 ]
 
 /** Keys that are on screen in the walk and aren't pressed, each with the reason. `rare`: not on

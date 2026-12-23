@@ -3,6 +3,7 @@
    Linux (nobody's Ithmo runs there, it only drives the page): next to nothing. */
 import { execFile, spawn } from 'node:child_process'
 import { realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -49,6 +50,12 @@ async function windows() {
     main ??= some[0]?.Handle
     return some.find((w) => w.Handle === main)
   }
+  // (the very first folder that Windows opens after its start comes without the selection it was
+  // told: File Explorer is still waking up. On someone's own computer it has been awake for long)
+  await ask('open folder', { path: homedir() })
+  await until('File Explorer is awake', async () => (await ask('folders')).folders.length, 30_000).catch(() => {})
+  await sleep(2000)
+  await ask('close folders')
   return {
     name: 'File Explorer',
     ask,
@@ -74,29 +81,32 @@ async function windows() {
     async closePicker() {
       for (const w of (await all()).filter((d) => d.Class === '#32770' && d.Visible)) await ask('close', { handle: w.Handle })
     },
-    /** Ithmo's icon beside the clock: a click on it, or a line of its menu */
-    async tray(line) {
+    /** Ithmo's icon beside the clock: a click on it, or a line of its menu (or one in a line's own menu) */
+    async tray(...path) {
       const icon = await until('Ithmo’s icon is beside the clock', async () => {
         const { icons } = await ask('tray')
-        const it = icons.find((i) => i.name.startsWith(MAIN) && !i.offscreen && i.x > 0)
+        // (its key on the taskbar has its name, too)
+        const it = icons.find((i) => i.name.startsWith(MAIN) && !/TaskList/i.test(i.class) && !i.offscreen && i.x > 0)
         if (it) return it
         // (in the drawer behind the arrow)
         const drawer = icons.find((i) => /hidden icons/i.test(i.name) && !i.offscreen)
         if (drawer) await ask('click', { x: drawer.x, y: drawer.y })
         await sleep(1000)
-        throw new Error(`these are there: ${icons.map((i) => `${i.name} (${i.bar})`).join(', ')}`)
+        throw new Error(`these are there: ${icons.map((i) => `${i.name} (${i.class})`).join(', ')}`)
       }, 10_000)
-      await ask('click', { x: icon.x, y: icon.y, right: !!line })
-      if (!line) return []
-      const items = await until('its menu is open', async () => {
-        const { items: open } = await ask('menu')
-        return open.length ? open : null
-      }, 5000)
-      const at = items.find((i) => i.name === line)
-      if (!at) throw new Error(`“${line}” isn’t in the menu: ${items.map((i) => i.name).join(', ')}`)
-      await ask('click', { x: at.x, y: at.y })
-      return items.map((i) => i.name)
+      await ask('click', { x: icon.x, y: icon.y, right: path.length > 0 })
+      for (const line of path) {
+        const at = await until(`“${line}” is in the menu`, async () => {
+          const { items } = await ask('menu')
+          const it = items.find((i) => i.name === line)
+          if (!it) throw new Error(`these are: ${items.map((i) => i.name).join(', ')}`)
+          return it
+        }, 5000)
+        await ask('click', { x: at.x, y: at.y })
+      }
     },
+    /** Ithmo's shortcut for Send clipboard, Ctrl+Alt+Shift+C, pressed while another program is in front */
+    shortcut: () => ask('keys', { codes: [0x11, 0x12, 0x10, 0x43] }),
     picture: (file) => ask('picture', { file }),
     close: () => child.kill(),
   }
@@ -107,9 +117,10 @@ async function macos(pid) {
     const { stdout } = await run('osascript', ['-l', 'JavaScript', beside('macos.jxa.js'), JSON.stringify({ pid, ...given, do: what })], { timeout: 30_000 })
     return JSON.parse(stdout)
   }
+  // (the small window that asks has the big one's title; it's 440 wide, always)
   const named = async (title) => {
     const { front, windows: all } = await ask('windows')
-    const w = all.find((x) => x.title === title)
+    const w = all.find((x) => x.title === title && (title !== MAIN || x.w !== 440))
     return w && { ...w, front }
   }
   const real = (paths) => paths.map((p) => {
@@ -144,11 +155,12 @@ async function macos(pid) {
     closeFolders: () => ask('close folders'),
     picker: async () => (await ask('panels')).panels[0] ?? null,
     closePicker: () => ask('escape'),
-    async tray(line) {
-      const { lines, picked } = await ask('tray', { pick: line })
-      if (line && !picked) throw new Error(`“${line}” isn’t in the menu: ${lines.join(', ')}`)
-      return lines
+    async tray(...path) {
+      const { lines, picked } = await ask('tray', { path })
+      if (path.length && !picked) throw new Error(`“${path.join(' ▸ ')}” isn’t in the menu: ${lines.join(', ')}`)
     },
+    /** Ithmo's shortcut for Send clipboard, ⌃⌥⌘C, wherever the keyboard is */
+    shortcut: () => ask('keys', { key: 'c', held: ['control down', 'option down', 'command down'] }),
     picture: (file) => run('screencapture', ['-x', file]),
     close() {},
   }

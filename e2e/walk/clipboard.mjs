@@ -4,6 +4,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
+import { closeWindow } from './window.mjs'
 
 const SCREEN = 'Copy here, paste there'
 const HOUR = 3_600_000
@@ -149,12 +150,18 @@ export async function clipboard(t) {
     await page.press({ name: 'Open the Shelf', place: 'Window' }, 'the Shelf opens', () => page.on('Shelf'))
   })
   await t.home()
-  if (system.tray)
-    await check(`Beside the clock: Send clipboard to ${studio.name}`, async () => {
+  // With the window closed, and nothing going by itself
+  for (const [how, send] of [
+    [`Beside the clock: Send clipboard to ${studio.name}`, () => system.tray(`Send clipboard to ${studio.name}`)],
+    ['The shortcut sends the clipboard from anywhere', () => system.shortcut()],
+  ])
+    await check(how, async () => {
+      await closeWindow(t)
       await page.invoke('portal_pause_clip_sync', { minutes: null })
       const text = await copy()
-      await system.tray(`Send clipboard to ${studio.name}`)
+      await send()
       await until('it’s on the other computer’s clipboard', async () => (await theirs())?.text === text)
-      await page.invoke('portal_resume_clip_sync')
     })
+  await page.invoke('portal_resume_clip_sync')
+  await t.home()
 }

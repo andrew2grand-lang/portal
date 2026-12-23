@@ -5,6 +5,7 @@
 export class Ledger {
   #seen = new Map()
   #checked = new Map()
+  #tried = new Set()
   #covered = new Map()
   #pretenders = new Map()
   #names = []
@@ -19,9 +20,14 @@ export class Ledger {
     this.#names.sort(([a], [b]) => b.length - a.length)
   }
 
+  /** The same words for the same key, whatever it's about this time: one file or many (what came
+      together is one row, "Remove 3 files from history") */
   plain(text) {
     for (const [word, stand] of this.#names) text = text.replaceAll(word, stand)
-    return text.replace(/\d+/g, 'N')
+    return text
+      .replace(/\d+/g, 'N')
+      .replace(/\bN (file|item|folder)s?\b/g, 'N items')
+      .replace('Remove N items', 'Remove <item>')
   }
 
   /** "Received · Copy": where it is and what it's called; what it is, when it isn't a button */
@@ -42,6 +48,12 @@ export class Ledger {
     for (const what of all.map((w) => this.plain(w))) if (!this.#pretenders.has(what)) this.#pretenders.set(what, where)
   }
 
+  /** Pressed. Unless `checked` follows, what it should do didn't happen, and the check it was
+      pressed for has failed and says so. */
+  tried(key) {
+    this.#tried.add(this.id(key))
+  }
+
   checked(key, what) {
     const id = this.id(key)
     if (!this.#checked.has(id)) this.#checked.set(id, new Set())
@@ -59,7 +71,8 @@ export class Ledger {
     })
     return {
       keys: Object.fromEntries(sorted(this.#checked, ([id, what]) => [id, [...what]])),
-      unchecked: sorted(this.#seen, ([key, where]) => ({ key, where })).filter(({ key }) => !this.#checked.has(key) && !excepted.has(key)),
+      vain: [...this.#tried].filter((id) => !this.#checked.has(id)).sort(),
+      unchecked: sorted(this.#seen, ([key, where]) => ({ key, where })).filter(({ key }) => !this.#checked.has(key) && !this.#tried.has(key) && !excepted.has(key)),
       covered: sorted(this.#covered, ([key, how]) => ({ key, ...how })),
       pretenders: sorted(this.#pretenders, ([what, where]) => ({ what, where })),
       idle,
