@@ -19,9 +19,20 @@ on:
       - "Cargo.lock"
       - ".github/workflows/e2e.yml"
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Only the jobs that need a Mac (one branch at a time)
+        type: boolean
+        default: false
+  # (mac.yml: all of a branch's Mac jobs in one run)
+  workflow_call:
+    inputs:
+      mac:
+        type: boolean
+        default: false
 
 concurrency:
-  group: e2e-${{ github.ref }}
+  group: e2e-${{ inputs.mac && 'mac' || 'all' }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -30,6 +41,7 @@ permissions:
 jobs:
   smoke:
     name: Real app, every control (${{ matrix.name }})
+    if: ${{ !inputs.mac }}
     strategy:
       fail-fast: false
       matrix:
@@ -112,28 +124,16 @@ jobs:
   # aside a saved one the last run stopped inside, and a copy of Ithmo that
   # has frozen (SIGSTOP; NtSuspendProcess on Windows) never keeps a new launch
   # from opening (e2e/launch.mjs). On Windows also, Mission 11 §12.1: its WebView2
-  # ends with it, what an older one left goes, and it writes its own firewall rules. No WebDriver; the app's own launch log is the
+  # ends with it, what an older one left goes, and it writes its own firewall rules.
+  # macOS 15 is the oldest GitHub has (§12.6; check.yml says why not 14): there the
+  # window is drawn by that system's own WebKit. No WebDriver; the app's own launch log is the
   # evidence. GitHub's computers only (it ends Ithmo processes).
   launch:
     name: Opens whatever was saved, and past a frozen copy (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Windows
-            runner: windows-latest
-            app: target/debug/Ithmo.exe
-          - name: macOS
-            runner: macos-latest
-            app: target/debug/Ithmo
-          # Mission 11 §12.6: the oldest GitHub has (check.yml says why not 14); the window is
-          # drawn by that system's own WebKit
-          - name: macOS 15
-            runner: macos-15
-            app: target/debug/Ithmo
-          - name: Linux
-            runner: ubuntu-24.04
-            app: target/debug/Ithmo
+        include: ${{ fromJSON(inputs.mac && '[{"name":"macOS","runner":"macos-latest","app":"target/debug/Ithmo"},{"name":"macOS 15","runner":"macos-15","app":"target/debug/Ithmo"}]' || '[{"name":"Windows","runner":"windows-latest","app":"target/debug/Ithmo.exe"},{"name":"Linux","runner":"ubuntu-24.04","app":"target/debug/Ithmo"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:

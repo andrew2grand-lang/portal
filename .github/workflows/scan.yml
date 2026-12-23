@@ -12,9 +12,20 @@ on:
       - "Cargo.lock"
       - ".github/workflows/scan.yml"
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Only the jobs that need a Mac (one branch at a time)
+        type: boolean
+        default: false
+  # (mac.yml: all of a branch's Mac jobs in one run)
+  workflow_call:
+    inputs:
+      mac:
+        type: boolean
+        default: false
 
 concurrency:
-  group: scan-${{ github.ref }}
+  group: scan-${{ inputs.mac && 'mac' || 'all' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -23,13 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: macOS
-            runner: macos-latest
-            exe: portal-scan
-          - name: Windows
-            runner: windows-latest
-            exe: portal-scan.exe
+        include: ${{ fromJSON(inputs.mac && '[{"name":"macOS","runner":"macos-latest","exe":"portal-scan"}]' || '[{"name":"Windows","runner":"windows-latest","exe":"portal-scan.exe"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:

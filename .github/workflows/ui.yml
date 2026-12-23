@@ -5,8 +5,6 @@
 # By hand: gh workflow run ui.yml                 every check
 #          gh workflow run ui.yml -f run=sheets   the contact sheets, to look at (§1.7);
 #                                                 gh run download <id> fetches them
-#          gh workflow run ui.yml -f mac=macos-15 every check, the Mac's on the oldest macOS
-#                                                 GitHub has (Mission 11 §12.6: Ithmo needs 14)
 name: ui
 
 on:
@@ -19,21 +17,29 @@ on:
         options: [checks, sheets]
         default: checks
       mac:
-        description: The Mac to look on
-        type: choice
-        options: [macos-latest, macos-15]
-        default: macos-latest
+        description: Only the jobs that need a Mac (one branch at a time)
+        type: boolean
+        default: false
+  # (mac.yml: all of a branch's Mac jobs in one run)
+  workflow_call:
+    inputs:
+      run:
+        type: string
+        default: checks
+      mac:
+        type: boolean
+        default: false
 
 # A newer push takes the place of an older one of the same branch. A run
 # somebody started by hand is a group of its own: no push cancels it.
 concurrency:
-  group: ui-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: ui-${{ inputs.mac && 'mac' || 'all' }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
   ui:
     name: Types, lint, unit tests
-    if: inputs.run != 'sheets'
+    if: ${{ (inputs.run != 'sheets') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -55,7 +61,7 @@ jobs:
   # Heavy suites: main and manual runs only (Mission 04 §0, CI budget)
   glow-chromium:
     name: Glow on the compositor (Chromium, Linux)
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -70,7 +76,7 @@ jobs:
 
   glow-edge:
     name: Glow on the compositor (Edge on Windows, the WebView2 engine)
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -89,9 +95,9 @@ jobs:
   # one run says everything. What's still known to be wrong is listed, with the
   # section that fixes it, in scripts/known-failures.mjs.
   look-mac:
-    name: The window on a Mac (WebKit)
+    name: The window in WebKit (${{ inputs.mac && 'on a Mac' || 'Linux' }})
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
-    runs-on: ${{ inputs.mac || 'macos-latest' }}
+    runs-on: ${{ inputs.mac && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -100,7 +106,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install webkit
+      - run: npx playwright install --with-deps webkit
         id: ready
       # Mission 11 §1.4: one thing on screen at a time, always in one place, on every frame
       - run: node scripts/with-dev-server.mjs scripts/frames.mjs --engine=webkit --os=mac
@@ -151,7 +157,7 @@ jobs:
   # The same for the Windows window, in Edge (the WebView2 engine) on Windows
   look-win:
     name: The window on Windows (Edge)
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -194,7 +200,7 @@ jobs:
 
   overlap-win:
     name: No overlaps, no holes (Edge on Windows, ${{ matrix.part }})
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
@@ -216,7 +222,7 @@ jobs:
   # glitch), one thing is there at a time, and nothing jumps sideways.
   frames-chromium:
     name: Every frame of every change (Chromium, Linux, ${{ matrix.part }})
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -235,7 +241,7 @@ jobs:
 
   frames-edge:
     name: Every frame of every change (Edge on Windows, ${{ matrix.part }})
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
@@ -253,7 +259,7 @@ jobs:
 
   grid-chromium:
     name: Ready to send, its tiles and its keys (Chromium, Linux)
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -271,7 +277,7 @@ jobs:
   # And Copy on the Received screen: what it does and says (Mission 11 §4).
   browser-markers:
     name: Clipboard markers browsers set, and Copy on Received (Windows)
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -307,13 +313,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: mac
-            runner: macos-latest
-            how: --os=mac --engine=webkit --scale=2
-          - name: win
-            runner: windows-latest
-            how: --os=win --engine=msedge
+        include: ${{ fromJSON(inputs.mac && '[{"name":"mac","runner":"macos-latest","how":"--os=mac --engine=webkit --scale=2"}]' || '[{"name":"mac","runner":"ubuntu-latest","how":"--os=mac --engine=webkit --scale=2"},{"name":"win","runner":"windows-latest","how":"--os=win --engine=msedge"}]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -321,7 +321,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install webkit
+      - run: npx playwright install --with-deps webkit
         if: matrix.name == 'mac'
       - run: node scripts/with-dev-server.mjs scripts/shots.mjs --look --out=look ${{ matrix.how }}
       # (also when a page said something was wrong: the sheets are what one looks at then)
