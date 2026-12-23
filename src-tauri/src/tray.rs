@@ -16,7 +16,7 @@ use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 
-use crate::shell;
+use crate::{shell, window};
 
 /// One line of the menu, as data (so a rebuild happens only when it changes).
 #[derive(Clone, Debug, PartialEq)]
@@ -85,7 +85,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event
                 && !cfg!(target_os = "macos")
             {
-                shell::open_for_attention(tray.app_handle());
+                shell::open_for_attention(tray.app_handle(), "its icon beside the clock");
             }
         })
         .build(app)?;
@@ -107,7 +107,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         tauri::async_runtime::spawn(f(app));
     };
     match id {
-        "open" => shell::show_main(app),
+        "open" => window::show(app, "“Open” in its menu"),
         "review" => shell::open_accept(app),
         // Send clipboard to one computer (Mission 09 §6)
         _ if id.starts_with(SEND_CLIP_TO) => {

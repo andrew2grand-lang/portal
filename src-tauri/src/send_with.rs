@@ -88,7 +88,7 @@ pub fn add(app: &AppHandle, paths: Vec<PathBuf>) {
             // Asked for from Finder or Explorer: Ithmo comes to the front (§4.11)
             #[cfg(target_os = "macos")]
             crate::macos::activate_app();
-            crate::shell::show_main(&handle)
+            crate::window::show(&handle, "Send with Ithmo")
         });
         let _ = app.emit(EVENT, ());
     });

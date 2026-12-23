@@ -33,13 +33,13 @@ preview here again.
 | §1.1 every key in the real app · §1.4 frames · §1.5 greys · §1.6 old parts · §1.7 sizes and holes | being written by three helpers, each in a copy of its own | |
 | §2.3 quiet scanning | done: one planner decides everything that's sent (`node/effort.rs`); a sweep only while a person looks; no Try now anywhere | `effort.rs` tests, `tests/reconnect.rs` (counts the packets: four broadcasts in 16 s, no sweep), `tests/discovery.rs`; loopback |
 | §2.4 every address, on its own network | done: `net/networks.rs`, `addrs` message | `tests/addresses.rs` (seen to fail with the rule taken out), `tests/store.rs`, outage cases 4 and 5; loopback, **untested on a real change of network** |
-| §2.5 dead only when dead | done: `net/waits.rs`, `node/links.rs` | outage cases 1, 3, 9, 13, `tests/liveness.rs`; loopback |
-| §2.6 carry on from memory | done | outage cases 14 and 15 (first new byte 38–190 ms after the connection), `portal-sys/tests/stamp.rs`; 14b with a file of 2 GB at 90 %: 43 ms, and 3 MB more than the file went over the network (this Mac); with 10 GB it runs on GitHub's Mac and PC (`check.yml`, `long-outages`); loopback |
+| §2.5 dead only when dead | done: `net/waits.rs`, `node/links.rs`. Two connections at once now always leave one (DECISIONS 608) | outage cases 1, 3, 9, 13, `tests/liveness.rs`, `tests/two_links.rs` (4, seen to fail first), case 17 (three pairs that come back at the same instant, one busy: 8 runs of 18 rounds); loopback |
+| §2.6 carry on from memory | done, on a busy drive too: nothing in the core waits for a save (`desk.rs`, DECISIONS 606) | outage cases 14 and 15 (first new byte 22–77 ms after the connection), 14c with a slow drive (118 and 129 ms; 2.06 s before), `portal-sys/tests/stamp.rs`; 14b with a file of 2 GB at 90 %: 43 ms, and 3 MB more than the file went over the network (this Mac); with 10 GB it runs on GitHub's Mac and PC (`check.yml`, `long-outages`); loopback |
 | §2.8 one table for what's shown | done in the core (`transfer/shown.rs`); the screens follow with §3 | `shown.rs` tests, every outage case counts the changes |
 | §2.2 network events · sleep goodbye | done: `node/system.rs` listens to both; a goodbye before sleep, nothing sent while asleep | `system.rs` tests, outage case 8 (four ways), loopback; a real change of address on GitHub's Macs and PCs (`portal-sys/tests/netevents.rs`, `portal-core/tests/system.rs`, never on this Mac: it takes an administrator). **Real sleep is untested on real hardware**, Modern Standby included |
-| §2.7 after a quit, crash or restart | done: it carries on by itself on either side, with what waits to go next and offers nobody had answered; it asks only when the file is gone or changed, or Ithmo closed unexpectedly twice at the same place | `tests/stopped.rs` (17), `tests/next.rs` (8), `asks.test.ts`; loopback, this Mac |
+| §2.7 after a quit, crash or restart | done: it carries on by itself on either side, with what waits to go next and offers nobody had answered; it asks only when the file is gone or changed, or Ithmo closed unexpectedly twice at the same place | `tests/stopped.rs` (20), `tests/next.rs` (8), `asks.test.ts`; loopback, this Mac |
 | §2.8 the log line per outage · staying awake | done: `node/outage.rs`; awake while reconnecting, ten minutes at most | `outage.rs` and `xfer.rs` tests, `tests/reconnect.rs` `an_outage_is_one_line_that_explains_it`; loopback |
-| §2.9 the outage table | every case passes (loopback, this Mac, 23 Dec): 1 (1, 5 and 20 s), 2–8, 9 (forty seconds of it), 10–15, and four more about an offer nobody has answered yet (16). Case 7 really ends a second process at 10, 50 and 99 %, on either side. Case 12 has the real beta.4 on the other side, its core built from the tag, four ways: it sends, it receives, this version is closed and opened again, beta.4 is. 1 with three minutes, 9 with five, 12 and 14b run on GitHub's Mac and PC (`long-outages`) | `tests/outages.rs` |
+| §2.9 the outage table | every case passes (loopback, this Mac, 23 Dec): 1 (1, 5 and 20 s), 2–8, 9 (forty seconds of it), 10–15, four more about an offer nobody has answered yet (16), and both back at the same instant (17). Case 7 really ends a second process at 10, 50 and 99 %, on either side. Case 12 has the real beta.4 on the other side, its core built from the tag, four ways: it sends, it receives, this version is closed and opened again, beta.4 is. 1 with three minutes, 9 with five, 12 and 14b run on GitHub's Mac and PC (`long-outages`) | `tests/outages.rs` |
 | §3 Sending screen (3.1–3.8) | not started | |
 | §4.2 Copy | done: from the delivery's own files, a picture as file and as picture, answered on the key | `crates/portal-core/tests/copy.rs` (7), `clip.rs` and `portal-sys` clipboard tests (a private pasteboard here; the real clipboard on GitHub's Windows and Mac), `scripts/received.mjs`; pressing it in the real app comes with §1.1. **Nobody has pasted a delivery yet: it's in the owner's test round** |
 | §4 Received, the rest (4.1, 4.3–4.5) | not started | |
@@ -50,7 +50,8 @@ preview here again.
 | §9 window sizes | not started | |
 | §10 dark | not started | |
 | §11 Help and Report (11.1–11.2) | not started | |
-| §12 a well-behaved app (12.1–12.7) | not started | |
+| §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log | `window.rs` tests (nothing else may show or hide it); pressing ×, − and □ in the real app on Windows and macOS comes with §1.1 |
+| §12 a well-behaved app, the rest (12.1–12.3, 12.5–12.7) | not started | |
 | §13 dig · §14 easy to miss | not started | |
 | §1.7 the full look, twice · fresh eyes | not started | |
 | The other chat's fixes (569–571, 575–578) checked again | at the end | |
@@ -112,6 +113,20 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   which throws away everything not yet delivered (`net/link.rs`, `write_loop`). 1 is this mission's own; 2 and 3 were in every
   version since links began, and 3 also hid "closed there" and "not now". Each has its test, 2 and 3 seen to fail first.
 
+- **Both computers could close the connection the other had just chosen** (`node/links.rs`; one Wi-Fi test failed once in 30 runs
+  under load). Three mistakes: a report about the *old* connection was taken as one about the new; a message still waiting from a
+  connection already closed here could choose that one again; and both sides closed connections. Made to happen on purpose
+  (`tests/two_links.rs`, outage case 17), it was over 30 times in 18 rounds; now none in 144. DECISIONS 608.
+- **Every save made the whole core wait for the drive** (`transfer/journal.rs`, `store.rs`, `history.rs`, `shelf.rs`, `node/next.rs`): each asks the
+  drive to finish everything it was given before, and ran on the core's own task; a run also handed over only after its last save.
+  That's the 1.8 s of GitHub's Windows at milestone 1. With a slow drive here: 2.06 s to the first new byte, the core standing still
+  for 0.72 s; now 0.12–0.13 s, and 0.21 s at most. DECISIONS 606.
+- **The window that ignored ×** (`src-tauri/src/shell.rs` `bring_forward`, `portal-sys/src/windows.rs` `show_without_focus`): when something arrived
+  with the window hidden, it was shown with a direct call to Windows, and the window library (tao) never heard of it. In its own
+  notes the window was still hidden, so × ("hide it") had nothing to do, and − and □ ended in hiding it. DECISIONS 609. **Not
+  explained by this:** what the owner saw besides, Ithmo under "Background processes" with its window open. If it shows again
+  in beta.5, one screenshot with both windows in it would tell (it's in the test round).
+
 ## CI (Mission 11)
 
 - `9fe3449`: `build` green. `check` failed on Windows: `liveness.rs` allowed 3 s and round 5 took 3.32 s (an old rule, replaced
@@ -133,8 +148,17 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   Windows and Linux. **Two long cases failed on Windows:** away for three minutes (the check allowed two changes on the screen where §2.8's own table
   has three after a minute: the check was wrong), and the drop at 90 % of 10 GB (1.8 s to the first new byte instead of 0.3 s).
   **Cause of the second:** the core writes a transfer's whole state on its own task at every pause, and a run hands over only after
-  its last state is flushed to the drive; both wait for a busy drive. Fixed next. The Mac jobs found no Mac, twice; the next
-  push runs them again.
+  its last state is flushed to the drive; both wait for a busy drive. Fixed in the next commit but one (DECISIONS 606). The Mac jobs
+  found no Mac, twice; the next push runs them again.
+- Two core tests failed on Windows in that run's first tries and were changed: `wifi.rs` waits up to 3 s for one connection to be left,
+  `transfer.rs` takes the speed line from either computer (a send of 0.3 s can end before one of them has measured).
+- `5f2c255` (a helper's branch with the core of `dc32db8`): the core's tests ran on a real Mac for the first time in this mission. One
+  failed there: a vanished computer was noticed after 3.76 s, allowed were 3 s (Windows 1.9–2.1 s, this Mac 1.7–2 s). GitHub's
+  computers stand still for half a second now and then, so limits in seconds are half as wide again there and nowhere else
+  (`tests/common/mod.rs` `within`; used by `liveness.rs` and outage case 13, which took 0.88, 0.91 and 1.51 s of 1.5 s on
+  three Windows runs). Two more on Windows: `next.rs` ended a program "while it lists" that had already finished listing (the
+  listing now takes 3 s), and `stopped.rs`, a second crash that the drive hadn't been told of yet: with DECISIONS 606 it's
+  written down before the run begins. **To be confirmed by the next run.**
 
 ## Needs the owner (Mission 11)
 

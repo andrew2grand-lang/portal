@@ -10,7 +10,6 @@
 #![cfg(target_os = "macos")]
 
 #[path = "../../crates/portal-core/tests/common/mod.rs"]
-#[allow(dead_code)]
 mod common;
 
 use std::collections::HashMap;

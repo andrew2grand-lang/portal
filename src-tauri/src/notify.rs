@@ -34,7 +34,8 @@ mod imp {
         let handle = app.clone();
         let toast = Toast::new(&app_id).title(title).text1(body).on_activated(move |_| {
             let h = handle.clone();
-            let _ = handle.run_on_main_thread(move || crate::shell::open_for_attention(&h));
+            let _ =
+                handle.run_on_main_thread(move || crate::shell::open_for_attention(&h, "a notification was clicked"));
             Ok(())
         });
         if let Err(e) = toast.show() {

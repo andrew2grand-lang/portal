@@ -241,19 +241,23 @@ pub fn fix_firewall(exe: &Path, name: &str) -> FirewallFix {
     }
 }
 
-/// Shows a window over the others without activating it (Mission 08 §2.4):
-/// whatever the person is typing in keeps the keyboard.
-pub fn show_without_focus(hwnd: isize) {
+/// Brings a window that's shown already in front of the others without
+/// activating it (Mission 08 §2.4): whatever the person is typing in keeps the
+/// keyboard. A hidden one is shown by the window's owner (`tao`), never here:
+/// it keeps a note of its own of what's shown, and one that it knows nothing of
+/// ignored ×, while − and □ hid it (Mission 11 §12.4).
+pub fn raise_without_focus(hwnd: isize) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        HWND_TOP, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow,
+        HWND_TOP, IsIconic, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow,
     };
     let hwnd = HWND(hwnd as *mut core::ffi::c_void);
     // SAFETY: plain Win32 calls on a window handle Tauri gave us.
     unsafe {
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        let _ =
-            SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
 

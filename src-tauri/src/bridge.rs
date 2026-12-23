@@ -83,7 +83,7 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
                     .transfers
                     .iter()
                     .filter(|t| t.phase == TransferPhase::Running)
-                    .map(|t| (t.id.clone(), (t.direction == Direction::In, t.peer_name.clone())))
+                    .map(|t| (t.id, (t.direction == Direction::In, t.peer_name.clone())))
                     .collect();
                 let (app2, snap) = (app.clone(), s.clone());
                 let waiting = crate::badge::waiting(s);
@@ -114,10 +114,10 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
                     // Mission 08 §2.4: the window itself comes forward (no
                     // focus taken), so no system notification on top of it.
                     if (delivery || offer) && crate::shell::BRING_FORWARD.load(Ordering::SeqCst) {
-                        crate::shell::bring_forward(&app2);
+                        crate::window::bring_forward(&app2, if offer { "somebody asks" } else { "something arrived" });
                         return;
                     }
-                    if !(crate::shell::main_visible(&app2) && crate::shell::main_focused(&app2)) {
+                    if !(crate::window::visible(&app2) && crate::window::focused(&app2)) {
                         // On the Mac a click on the notification only activates
                         // the app (decision 50), so activation shows the latest
                         // delivery (`lib.rs` `on_activate`).
