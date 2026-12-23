@@ -1,0 +1,162 @@
+2026-12-22T18:40:01.100000Z  INFO portal: start Ithmo started as Sam’s MacBook Pro (port 47920, protocol 6, version 0.6.0-beta.5)
+2026-12-22T18:41:01.100000Z  INFO portal: offer Offered An hour ago.mov to Desk PC (5.0 GB)
+2026-12-22T19:02:00.250000Z  INFO launch: process 4100 starting
+2026-12-22T19:02:04.375000Z  INFO launch: single instance: nothing to end
+2026-12-22T19:02:08.500000Z  INFO launch: the last run didn't end cleanly (process 4099 is gone)
+2026-12-22T19:02:12.625000Z  INFO launch: looked for WebView2 helpers left behind
+2026-12-22T19:02:16.750000Z  INFO launch: setup: begin
+2026-12-22T19:02:20.875000Z  INFO launch: window: building
+2026-12-22T19:02:25.000000Z  INFO launch: window: built
+2026-12-22T19:02:29.125000Z  INFO launch: core: starting
+2026-12-22T19:02:33.250000Z  INFO portal_app_lib: Ithmo 0.6.0-beta.5 starting
+2026-12-22T19:02:37.375000Z  INFO portal: kind Some(FormFactor { kind: Laptop, reason: Battery })
+2026-12-22T19:02:41.500000Z  INFO portal: start Ithmo started as Sam’s MacBook Pro (port 47920, protocol 6, version 0.6.0-beta.5)
+2026-12-22T19:02:45.625000Z  INFO launch: core: started
+2026-12-22T19:02:49.750000Z  INFO launch: tray: building
+2026-12-22T19:02:53.875000Z  INFO launch: tray: built
+2026-12-22T19:02:58.000000Z  INFO launch: window: showing
+2026-12-22T19:03:02.125000Z  INFO window: the window is in front: Ithmo started
+2026-12-22T19:03:06.250000Z  INFO launch: ready
+2026-12-22T19:03:10.375000Z  INFO launch: appearance: switching
+2026-12-22T19:03:14.500000Z  INFO launch: appearance: switched
+2026-12-22T19:03:18.625000Z  WARN launch: the window thread has not answered for 41 s (last step: appearance: switched)
+2026-12-22T19:03:22.750000Z  INFO launch: the window thread answered again
+2026-12-22T19:03:26.875000Z  INFO window: the window is hidden: closed; Ithmo goes on without it
+2026-12-22T19:03:31.000000Z  INFO window: the window is on screen without the keyboard: something arrived
+2026-12-22T19:03:35.125000Z  INFO window: the window is minimised
+2026-12-22T19:03:39.250000Z  INFO portal_app_lib::updates: update check: UpToDate None
+2026-12-22T19:03:43.375000Z  INFO portal_app_lib::updates: update check: a feed has nothing published yet (only test builds so far)
+2026-12-22T19:03:47.500000Z  INFO portal_app_lib::updates: update check: Ready Some("0.6.0-beta.6")
+2026-12-22T19:03:51.625000Z  INFO portal_app_lib::updates: update waits for the transfer with Desk PC
+2026-12-22T19:03:55.750000Z  INFO portal_app_lib::send_with: send with: 1 item staged
+2026-12-22T19:03:59.875000Z ERROR tauri_plugin_updater::updater: update endpoint did not respond with a successful status code
+2026-12-22T19:04:04.000000Z  WARN mdns_sd::service_daemon: Failed to send on interface sams-macbook-pro.local (en0) 192.168.7.20: No route to host (os error 65)
+2026-12-22T19:04:08.125000Z  INFO portal: found Found Desk PC on this network (192.168.7.31:47920 via broadcast)
+2026-12-22T19:04:12.250000Z  INFO portal: found Desk PC also at [fe80::1c2d:3e4f:5a6b:7c8d%5]:47920 via mDNS
+2026-12-22T19:04:16.375000Z  INFO portal: found Desk PC also at [2001:db8:5:77:aa01:bb02:cc03:dd04]:47920 via mDNS
+2026-12-22T19:04:20.500000Z  INFO portal: found Found Stranger’s laptop (2nd floor) on this network (192.168.7.77:47920 via mDNS)
+2026-12-22T19:04:24.625000Z  INFO portal: link Stranger’s laptop (2nd floor) can be reached over Wi-Fi; not paired (192.168.7.77:47920, dialled)
+2026-12-22T19:04:28.750000Z  INFO portal: pair Asking Stranger’s laptop (2nd floor) to pair
+2026-12-22T19:04:32.875000Z  INFO portal: pair Stranger’s laptop (2nd floor) wants to pair (192.168.7.77)
+2026-12-22T19:04:37.000000Z  INFO portal: pair Wrong code for Stranger’s laptop (2nd floor) (2 tries left)
+2026-12-22T19:04:41.125000Z  INFO portal: pair Pairing is locked: too many wrong codes (the last from Stranger’s laptop (2nd floor) (192.168.7.77); locked until allowed again in Settings)
+2026-12-22T19:04:45.250000Z  INFO portal: pair Paired with Lab.PC [new] (key 1f2e3d4c5b6a)
+2026-12-22T19:04:49.375000Z  INFO portal: pair Lab.PC [new] is someone else’s computer: files, and the clipboard only by hand
+2026-12-22T19:04:53.500000Z  INFO portal: pair Desk PC is one of your computers: the Shelf is shared
+2026-12-22T19:04:57.625000Z  INFO portal: refuse Lab.PC [new] needs an update to work with this one. (from 192.168.7.40:50111, protocol 5, version 0.6.0-beta.1)
+2026-12-22T19:05:01.750000Z  INFO portal: versions this computer 0.6.0-beta.5 protocol 6, Lab.PC [new] 0.6.0-beta.1 protocol 5
+2026-12-22T19:05:05.875000Z  INFO portal: refuse incoming from 192.168.7.40:52222: protocol: TLS handshake timed out
+2026-12-22T19:05:10.000000Z  INFO portal: link Connected to Desk PC over Wi-Fi (192.168.7.31:47920, dialled)
+2026-12-22T19:05:14.125000Z  INFO portal: link Connected to Files over the network (192.168.7.32:60001, incoming)
+2026-12-22T19:05:18.250000Z  INFO portal: link Connected to sam over Ethernet ([fe80::1c2d:3e4f:5a6b:7c8e%5]:47920, dialled)
+2026-12-22T19:05:22.375000Z  INFO portal: link a second connection to Desk PC (192.168.7.31:50001)
+2026-12-22T19:05:26.500000Z  INFO portal: link using the connection to Desk PC at 192.168.7.31:50001 from here on: it answers, the other one is quiet
+2026-12-22T19:05:30.625000Z  INFO portal: link A second connection to Desk PC closed (connection reset)
+2026-12-22T19:05:34.750000Z  INFO portal: link The connection to Desk PC closed (nothing heard for 2.5 s)
+2026-12-22T19:05:38.875000Z  INFO portal: link The connection to Files closed (the other side closed the connection)
+2026-12-22T19:05:43.000000Z  INFO portal: link Desk PC isn’t reachable; trying again by itself (No answer from 192.168.7.31)
+2026-12-22T19:05:47.125000Z  INFO portal: link Desk PC isn’t reachable; trying again by itself (192.168.7.31 can’t be reached from here)
+2026-12-22T19:05:51.250000Z  INFO portal: link dial Desk PC: no link (192.168.7.31:47920 no answer, [2001:db8:5:77:aa01:bb02:cc03:dd04]:47920 no route (65), [fe80::1c2d:3e4f:5a6b:7c8d%5]:47920 host is down (64), 192.168.7.99:47920 refused (61), +1 more)
+2026-12-22T19:05:55.375000Z  INFO portal: net The network changed (Wi-Fi 192.168.7.20 → no network)
+2026-12-22T19:05:59.500000Z  INFO portal: net The network changed (Wi-Fi 192.168.7.20 → Ethernet 172.20.0.1, Wi-Fi 192.168.7.20)
+2026-12-22T19:06:03.625000Z  INFO portal: net Woke from sleep (after about 1 min)
+2026-12-22T19:06:07.750000Z  INFO portal: net going to sleep
+2026-12-22T19:06:11.875000Z  INFO portal: outage Desk PC: 2 min 45 s without a connection; 140 tries to 2 addresses (no answer 70×, no route (65) 70×); the network here changed 2 times, last 2 min 26 s before the end; the router answered 9 of 10 times; first heard from it after 2 min 43 s; ended: a connection made there, from 192.168.7.31:51234
+2026-12-22T19:06:16.000000Z  INFO portal: search Asking every address on this network directly
+2026-12-22T19:06:20.125000Z  INFO portal: search Looking again
+2026-12-22T19:06:24.250000Z  INFO portal: trust Files from Files: always accept
+2026-12-22T19:06:28.375000Z  INFO portal: trust Removed Lab.PC [new] (no longer trusted)
+2026-12-22T19:06:32.500000Z  INFO portal: name This computer is now called Sam’s work Mac
+2026-12-22T19:06:36.625000Z  INFO portal: offer Desk PC offers 12 items (88.8 MB)
+2026-12-22T19:06:40.750000Z  INFO portal: offer Desk PC offers Dr Weaver – results (signed by Priya).pdf (2.6 MB)
+2026-12-22T19:06:44.875000Z  INFO portal: accept Accepted: files from Desk PC are always accepted
+2026-12-22T19:06:49.000000Z  INFO portal: stream receiving, 1 MiB chunks, BLAKE3 per file
+2026-12-22T19:06:53.125000Z  INFO portal: skip Desk PC left out Weaver family/2026/Passport scans/.DS_Store (system file, skipped)
+2026-12-22T19:06:57.250000Z  INFO portal: skip Left out Weaver family/2026/latest.jpg (link (shortcut), skipped)
+2026-12-22T19:07:01.375000Z  INFO portal: rename Renamed Weaver: will?.docx to Weaver_ will_.docx (‘:’ and ‘?’ aren’t allowed in Windows names)
+2026-12-22T19:07:05.500000Z  INFO portal: verify Every file checked ✓ (BLAKE3, 1 file)
+2026-12-22T19:07:09.625000Z  INFO portal: saved Saved Dr Weaver – results (signed by Priya).pdf in sam/Downloads (2.6 MB, /Users/sam/Downloads)
+2026-12-22T19:07:13.750000Z  INFO portal: saved Saved Weaver family in Downloads/Ithmo 001 – from Desk PC (61.0 MB, C:\Users\sam\Downloads\Ithmo 001 – from Desk PC)
+2026-12-22T19:07:17.875000Z  INFO portal: saved Saved made in May.txt in in/Weaver (1.0 KB, \\NAS\Weaver\in)
+2026-12-22T19:07:22.000000Z  INFO portal: long /Volumes/Weaver SSD/a very long name indeed.txt is longer than Windows allows by default (over 260 characters)
+2026-12-22T19:07:26.125000Z  INFO portal: offer Offered letter to Files.docx to Desk PC (20.2 KB)
+2026-12-22T19:07:30.250000Z  INFO portal: offer Offered Big one (2).bin to Files (5.0 GB)
+2026-12-22T19:07:34.375000Z  INFO portal: offer Offered 8 items to sam (4.1 GB)
+2026-12-22T19:07:38.500000Z  INFO portal: accept Desk PC accepted; sending (1 MiB chunks)
+2026-12-22T19:07:42.625000Z  INFO portal: next Added to what goes to Desk PC
+2026-12-22T19:07:46.750000Z  INFO portal: next 3 more items joined what goes to Desk PC (1.0 MB)
+2026-12-22T19:07:50.875000Z  INFO portal: offer Desk PC added 3 more items (1.0 MB)
+2026-12-22T19:07:55.000000Z  INFO portal_core::transfer::send: Weaver family/notes.weaver changed since it was chosen; sending it as it is now
+2026-12-22T19:07:59.125000Z  INFO portal: speed Desk PC: 21.5 MB/s over the last 10 s, at 8 %
+2026-12-22T19:08:03.250000Z  INFO portal: pause Desk PC paused the transfer at 59 % (52.4 MB of 88.8 MB)
+2026-12-22T19:08:07.375000Z  INFO portal: pause Paused at 58 % (51.5 MB of 88.8 MB)
+2026-12-22T19:08:11.500000Z  INFO portal: pause Lost the connection to Desk PC at 13 %; reconnecting by itself
+2026-12-22T19:08:15.625000Z  INFO portal: pause Desk PC is asleep, or Ithmo was closed there; it carries on when it’s back (at 13 %)
+2026-12-22T19:08:19.750000Z  INFO portal: pause This Mac is offline; it carries on when the network is back (at 13 %)
+2026-12-22T19:08:23.875000Z  INFO portal: stream its link to Desk PC is gone at 13 % (650.0 MB of 5.0 GB)
+2026-12-22T19:08:28.000000Z  INFO portal: stream Desk PC answers, but nothing has moved for 5 s (13 %)
+2026-12-22T19:08:32.125000Z  INFO portal: resume asking Desk PC what already arrived
+2026-12-22T19:08:36.250000Z  INFO portal: resume 1.8 GB of 5.0 GB are here; asking Desk PC to continue from file 7 of 12
+2026-12-22T19:08:40.375000Z  INFO portal: resume Desk PC has 1.8 GB of 5.0 GB: continuing from 36 % (file 1 of 1)
+2026-12-22T19:08:44.500000Z  INFO portal: resume Connected to Desk PC again; carrying on from 36 %
+2026-12-22T19:08:48.625000Z  INFO portal: resume Desk PC resumed the transfer
+2026-12-22T19:08:52.750000Z  INFO portal: resume Resuming the transfer with Desk PC
+2026-12-22T19:08:56.875000Z  INFO portal: resume “letter to Files.docx” changed on this Mac while the transfer was paused, so it was sent again from the start.
+2026-12-22T19:09:01.000000Z  INFO portal: pause “Holiday in the mountains.mov” isn’t on this Mac any more; the transfer with Desk PC waits for it
+2026-12-22T19:09:05.125000Z  INFO portal: verify Every file checked on Desk PC ✓ (BLAKE3)
+2026-12-22T19:09:09.250000Z  INFO portal: sent Sent 1 file (5.0 GB) to Desk PC (3.2 GB in 160.0 s, 20.0 MB/s; 1.8 GB was already there)
+2026-12-22T19:09:13.375000Z  INFO portal: speed done with Desk PC: 5.0 GB in 250.25 s; first byte 120 ms after it started, then 250130 ms until done; over Wi-Fi (en0, IPv4)
+2026-12-22T19:09:17.500000Z  INFO portal: speed done with Files: 12.0 KB in 0.03 s; first byte none after it started, then none until done; over Wi-Fi ({0A1B2C3D-1111-2222-3333-AABBCCDDEEFF}, IPv4)
+2026-12-22T19:09:21.625000Z  INFO portal: speed Average speed 20.5 MB/s (middle 80 %, over 200.0 s)
+2026-12-22T19:09:25.750000Z  INFO portal: cancel Cancelled by Desk PC; the partial files were removed
+2026-12-22T19:09:29.875000Z  INFO portal: cancel Cancelled; the partial files on Desk PC were removed
+2026-12-22T19:09:34.000000Z  INFO portal: stop Desk PC ran out of space. Your files are still on this Mac; nothing was saved on Desk PC. (cancelled )
+2026-12-22T19:09:38.125000Z  INFO portal: stop Couldn’t read Weaver family/notes.weaver: Permission denied (os error 13). Nothing was sent. (read_failed Weaver family/notes.weaver: Permission denied (os error 13))
+2026-12-22T19:09:42.250000Z  INFO portal: stop “Dr Weaver – results (signed by Priya).pdf” arrived damaged and was discarded. Nothing was saved. Try again. (corrupt Dr Weaver – results (signed by Priya).pdf)
+2026-12-22T19:09:46.375000Z  INFO portal: error Couldn’t save History (Zugriff verweigert: C:\Users\sam\AppData\Weaver (os error 5))
+2026-12-22T19:09:50.500000Z  INFO portal: error Desk PC reported a problem (Protocol: sam says hello from 192.168.7.31)
+2026-12-22T19:09:54.625000Z  INFO portal: clipboard Clipboard from Desk PC, ready to paste (image, 70.5 KB)
+2026-12-22T19:09:58.750000Z  INFO portal: clipboard Clipboard synced to Desk PC (rich text, 40 bytes)
+2026-12-22T19:10:02.875000Z  INFO portal: clipboard Clipboard synced to Desk PC and Files (text, 120 bytes)
+2026-12-22T19:10:07.000000Z  INFO portal: clipboard Clipboard sent to Desk PC, Files and sam (text, 120 bytes)
+2026-12-22T19:10:11.125000Z  INFO portal: clipboard Not sent back: it came from Desk PC (image, 70.5 KB)
+2026-12-22T19:10:15.250000Z  INFO portal: clipboard Not sharing your clipboard with Desk PC
+2026-12-22T19:10:19.375000Z  INFO portal: clipboard Sharing your clipboard with Files
+2026-12-22T19:10:23.500000Z  INFO portal: clipboard Clipboard sync paused (switched off) (only on this computer; nobody’s choice changes)
+2026-12-22T19:10:27.625000Z  INFO portal: clipboard Clipboard sync is running again
+2026-12-22T19:10:31.750000Z  INFO portal: clipboard back to what was there before a private copy: not a new copy
+2026-12-22T19:10:35.875000Z  INFO portal: clipread html+png; app com.example.WeaverNotes; types public.png, Apple PNG pasteboard type, public.html, com.example.weavernotes.note, dyn.ah00aa11bb22cc33dd44
+2026-12-22T19:10:40.000000Z  INFO portal: clipread private (org.nspasteboard.ConcealedType); app unknown; types org.nspasteboard.ConcealedType, public.utf8-plain-text, NSStringPboardType
+2026-12-22T19:10:44.125000Z  INFO portal: clipread text+html; app KeePassXC.exe; types HTML Format, CF_UNICODETEXT, Chromium internal source URL, CF_LOCALE, CF_TEXT, CF_OEMTEXT
+2026-12-22T19:10:48.250000Z  INFO portal: clipread text; app com.ithmo.desktop; types CF_UNICODETEXT
+2026-12-22T19:10:52.375000Z  INFO portal: clipboard The app you copied this from marked it as private (for example a password), so it wasn’t sent (org.nspasteboard.ConcealedType)
+2026-12-22T19:10:56.500000Z  INFO portal: clipboard The app you copied this from marked it as private (for example a password), so it wasn’t sent (ExcludeClipboardContentFromMonitorProcessing, from Weaver Helper.exe)
+2026-12-22T19:11:00.625000Z  INFO portal: clipboard Tor Browser marked this copy as private (for example a password), so it wasn’t sent (CanIncludeInClipboardHistory = 0, from firefox.exe)
+2026-12-22T19:11:04.750000Z  INFO portal: clipboard KeePassXC marked this copy as private (for example a password), so it wasn’t sent (copied in KeePassXC.exe, from KeePassXC.exe)
+2026-12-22T19:11:08.875000Z  INFO portal: clipboard Saved a clipboard image as a file (/Users/sam/Downloads/Clipboard image 2026-12-22.png)
+2026-12-22T19:11:13.000000Z  INFO portal: shelf Kept a private item on the Shelf
+2026-12-22T19:11:17.125000Z  INFO portal: shelf Removed 1 item from the Shelf
+2026-12-22T19:11:21.250000Z  INFO portal: shelf The Shelf is shared with Desk PC
+2026-12-22T19:11:25.375000Z  INFO portal: link Trying Desk PC now
+2026-12-22T19:11:29.500000Z  INFO portal: link dial Desk PC: also trying 192.168.7.31:47920, [fe80::1c2d:3e4f:5a6b:7c8d%5]:47920; another dial is still waiting
+2026-12-22T19:11:33.625000Z  INFO portal: net Nothing has moved with Desk PC for 2 seconds, at 13 %; waiting
+2026-12-22T19:11:37.750000Z  INFO portal: net Moving again with Desk PC
+2026-12-22T19:11:41.875000Z  INFO portal: pause Lost the connection to Desk PC at 36 %; it continues when Desk PC is back (1.8 GB of 5.0 GB)
+2026-12-22T19:11:46.000000Z  INFO portal: pause A transfer with Desk PC stopped partway when Ithmo last closed; it waits for Resume
+2026-12-22T19:11:50.125000Z  INFO portal: resume Desk PC is back; asking what already arrived
+2026-12-22T19:11:54.250000Z  INFO portal: resume Desk PC stopped partway there; waiting for someone there to continue
+2026-12-22T19:11:58.375000Z  INFO portal: resume Desk PC continues the transfer
+2026-12-22T19:12:02.500000Z  INFO portal: resume Continuing the transfer with Desk PC
+2026-12-22T19:12:06.625000Z  INFO portal: resume Resumed at 1.8 GB (nothing sent twice) (Desk PC has 1.8 GB of 5.0 GB, continuing from 36 % (file 1 of 1))
+2026-12-22T19:12:10.750000Z  INFO portal: resume Resuming at 52.4 MB (nothing sent twice) (52.4 MB of 88.8 MB here, asking Desk PC to continue from file 7 of 12)
+2026-12-22T19:12:14.875000Z  INFO portal: refuse Lab.PC [new] runs another version of Ithmo, so they can’t connect (from 192.168.7.40:50111, protocol 5)
+2026-12-22T19:12:19.000000Z  INFO portal: clipboard Clipboard sync with Desk PC is on: both agreed
+2026-12-22T19:12:23.125000Z  INFO portal: clipboard Clipboard sync with Desk PC is on here; waiting for Desk PC to agree
+2026-12-22T19:12:27.250000Z  INFO portal: clipboard Clipboard sync is off on Desk PC
+2026-12-22T19:12:31.375000Z  INFO portal: clipboard Desk PC asks to sync the clipboard; it stays off unless you agree
+2026-12-22T19:12:35.500000Z  INFO portal: clipboard Not sent again: the clipboard went back to the copy before the private one (text, 1.1 KB)
+2026-12-22T19:12:39.625000Z  INFO portal: clipboard Not sent: Brave marked this copy as private, as it does in private windows (Tor Browser always does) (CanIncludeInClipboardHistory = 0, from brave.exe)
+2026-12-22T19:12:43.750000Z  INFO portal: newer a kind of line that this version doesn’t know, about Desk PC, Zebedee’s iMac and “Holiday in the mountains.mov” at 192.168.7.31:47920 in /Users/sam/Weaver family/2026
+2026-12-22T19:12:47.875000Z  WARN portal_core::net::discovery: mDNS: failed to send to sams-macbook-pro.local. from 3c:22:fb:01:02:03
+thread 'main' panicked at /Users/sam/Code/weaver/src/lib.rs:12:5:
+Weaver family/Passport scans

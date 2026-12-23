@@ -1,0 +1,931 @@
+//! "Report a problem" (Mission 11 §11.2): what's hidden is hidden.
+//!
+//! The made-up log (`fixtures/report/log.txt`) has every kind of line the
+//! technical log can hold, with names chosen to be difficult: with spaces, dots
+//! and brackets, ordinary words ("Files"), one that's a person's folder too
+//! ("sam"), files with a computer's name in theirs. Nothing in it is anybody's.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use common::{TestNode, Transfers, pair, paired_online, start};
+use portal_core::clip::MemoryClipboard;
+use portal_core::events::TransferPhase;
+use portal_core::node::SettingsPatch;
+use portal_core::report::{self, Known};
+
+const LOG: &str = include_str!("fixtures/report/log.txt");
+/// 2026-12-22 19:16:40 UTC, when the report is made
+const NOW: u64 = 1_797_967_000_000;
+const QUARTER: u64 = 15 * 60 * 1000;
+
+fn known() -> Known {
+    Known {
+        computers: ["Sam’s MacBook Pro", "Desk PC", "Files", "sam"].map(String::from).to_vec(),
+        others: Vec::new(),
+        folders: vec!["Weaver family".into()],
+        user: Some("sam".into()),
+    }
+}
+
+/// What must not be in a report, in any case: every name in the made-up log
+/// that isn't an ordinary word, and every address, path, app and id
+const PRIVATE: &[&str] = &[
+    "sam’s",
+    "macbook",
+    "work mac",
+    "desk pc",
+    "desk",
+    "stranger",
+    "laptop (2nd",
+    "2nd floor",
+    "lab.pc",
+    "[new]",
+    "zebedee",
+    "imac",
+    "holiday",
+    "mountains",
+    "weaver",
+    "priya",
+    "signed",
+    "passport",
+    "scan",
+    "results",
+    "letter",
+    "docx’",
+    "made in may",
+    "big one",
+    "latest",
+    "very long",
+    "an hour ago",
+    "will?",
+    "will_",
+    "192.",
+    "172.",
+    "168",
+    "fe80",
+    "2001",
+    "db8",
+    "::",
+    "3c:22",
+    ".local",
+    "%5",
+    "users",
+    "c:\\",
+    "\\",
+    "/sam",
+    "sam/",
+    "volumes",
+    "ssd",
+    "nas",
+    "appdata",
+    "001 –",
+    ".rs",
+    "code/",
+    "keepass",
+    "firefox",
+    "tor browser",
+    "brave",
+    "com.example",
+    "weavernotes",
+    "helper.exe",
+    ".exe",
+    "chromium",
+    "dyn.",
+    "0a1b2c3d",
+    "aabbcc",
+    "1f2e3d",
+    "zugriff",
+    "verweigert",
+    "hello",
+];
+
+fn leaks(text: &str) -> Vec<String> {
+    let low = text.to_lowercase();
+    PRIVATE
+        .iter()
+        .filter(|p| low.contains(&p.to_lowercase()))
+        .map(|p| {
+            let at = low.lines().find(|l| l.contains(&p.to_lowercase())).unwrap_or_default();
+            format!("{p:?} in: {at}")
+        })
+        .collect()
+}
+
+#[test]
+fn nothing_private_is_left_of_a_log_with_every_kind_of_line() {
+    let text = report::hide(LOG, &known(), NOW - QUARTER, 0);
+    // All of it is there but the two lines that are too old (and a panic's two lines share one mark)
+    assert_eq!(text.lines().count(), LOG.lines().count() - 3);
+    let left = leaks(&text);
+    assert!(left.is_empty(), "{} private things are left:\n  {}", left.len(), left.join("\n  "));
+    // The computers are only known by the lines about them: one that was removed, renamed or never paired
+    let stranger = report::hide(LOG, &Known::default(), NOW - QUARTER, 0);
+    let left = leaks(&stranger);
+    assert!(left.is_empty(), "with nothing known, {} are left:\n  {}", left.len(), left.join("\n  "));
+}
+
+/// What the made-up log looks like in a report, all of it, to be read. After a
+/// change on purpose: `UPDATE_REPORT=1 cargo test -p portal-core --test report`.
+#[test]
+fn a_report_reads_like_this() {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/report/hidden.txt");
+    let text = report::hide(LOG, &known(), NOW - QUARTER, 60);
+    if std::env::var_os("UPDATE_REPORT").is_some() {
+        std::fs::write(&at, &text).unwrap();
+    }
+    let wanted = std::fs::read_to_string(&at).unwrap_or_default().replace("\r\n", "\n");
+    for (i, (is, should)) in text.lines().zip(wanted.lines()).enumerate() {
+        assert_eq!(is, should, "line {}", i + 1);
+    }
+    assert_eq!(text.lines().count(), wanted.lines().count());
+}
+
+/// One line, a second before the report is made
+fn line(target: &str, message: &str) -> String {
+    format!("2026-12-22T19:16:39.000000Z  INFO {target}: {message}")
+}
+
+/// What it says in a report, without its time and its tag
+fn said(message: &str, known: &Known) -> String {
+    let text = report::hide(&line("portal", message), known, 0, 0);
+    let (_, rest) = text.trim_end().split_once("  ").expect("a time");
+    rest.trim_start().split_once("  ").map_or(rest, |(_, said)| said).trim_start().to_owned()
+}
+
+// ---- Names that are hard to tell from what's around them ---------------------
+
+/// Whatever a name is like, nothing of it comes through, in any place of any
+/// sentence: also where the names aren't known, and where one breaks the line.
+#[test]
+fn no_name_comes_through_in_any_place_of_any_sentence() {
+    const NAMES: &[&str] = &[
+        "Zebedee",
+        "Zebedee’s iMac",
+        "the Zebedee and the files from Zebedee",
+        "Zebedee to Zebedee (Zebedee), Zebedee",
+        "(Zebedee)",
+        "[Zebedee].zebedee",
+        "Zebedee: Zebedee; 3 items",
+        "3 items for Zebedee",
+        "“Zebedee” isn’t on this Mac any more",
+        "Zebedee.pdf",
+        "Zebedee/a/Zebedee.zebedee",
+        "/Users/zebedee/My Zebedee files/a.zebedee",
+        "C:\\Users\\zebedee\\Zebedee",
+        "\\\\ZEBEDEE\\zebedee",
+        "zebedee.local",
+        "zebedee@zebedee.example https://zebedee.example/zebedee",
+        "{Zebedee-0000-ZEBEDEE}",
+        "Zebedee 🦓 Zebedee",
+        "Zebedee\u{301}\u{202e}Zebedee",
+        "Zebedee\nZebedee\n2026-12-22T19:16:39.000000Z  INFO zebedee: Zebedee Zebedee",
+        "Zebedee\n2026-12-22T19:16:39.000000Z  INFO portal: zebedee Zebedee",
+        "Zebedee\r\n2026-12-22T19:16:39.000000Z  WARN portal_core::zebedee_zebedee_zebedee: Zebedee",
+        "Zebedee, from 203.0.113.77:50001",
+        "07700 900123",
+        "900123 Zebedee 07700.900123",
+        "Zebedee 20261222.pdf",
+    ];
+    let sentences = report::sentences();
+    assert!(sentences.len() > 250, "only {} sentences", sentences.len());
+    for sentence in &sentences {
+        for name in NAMES {
+            for in_words in ["no answer", *name] {
+                let mut message = sentence.replace("{Address}", "203.0.113.77:50001");
+                for private in ["Computer", "Computers", "File", "What", "Place", "Path", "App", "Types", "Mark"] {
+                    message = message.replace(&format!("{{{private}}}"), name);
+                }
+                for (shown, like) in [("Size", "3.2 GB"), ("Number", "7"), ("Version", "0.6.0"), ("Words", in_words)] {
+                    message = message.replace(&format!("{{{shown}}}"), like);
+                }
+                let log = match message.split_once(' ') {
+                    Some(("log", text)) => line("portal_core::node", text),
+                    Some((target @ ("launch" | "window"), text)) => line(target, text),
+                    _ => line("portal", &message),
+                };
+                let own = Known { computers: vec!["This one".into(), (*name).to_owned()], ..Known::default() };
+                for known in [Known::default(), own] {
+                    let text = report::hide(&log, &known, 0, 0).to_lowercase();
+                    assert!(!text.contains("zebedee") && !text.contains("203.0"), "{log}\n  became\n{text}");
+                    assert!(!text.contains(".example") && !text.contains("🦓") && !text.contains('\u{202e}'), "{text}");
+                    // (a name can be a number)
+                    for digits in ["07700", "900123", "20261222"] {
+                        assert!(!text.contains(digits), "{log}\n  became\n{text}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A computer called "Files" isn't told from the word by its looks, only by its place.
+#[test]
+fn names_that_are_ordinary_words_are_hidden_where_they_are_names() {
+    let known =
+        Known { computers: ["Mac", "Files", "Sent", "the network"].map(String::from).to_vec(), ..Known::default() };
+    for (line, wanted) in [
+        ("trust Files from Files: always accept", "Files from Computer B: always accept"),
+        (
+            "sent Sent 2 files (1.0 KB) to Sent (in 0.1 s, 9.0 KB/s)",
+            "Sent 2 files (1.0 KB) to Computer C (in 0.1 s, 9.0 KB/s)",
+        ),
+        (
+            "link Connected to the network over the network (192.0.2.7:1, dialled)",
+            "Connected to Computer D over the network (address 1:1, dialled)",
+        ),
+        (
+            "pause Files is asleep, or Ithmo was closed there; it carries on when it’s back (at 3 %)",
+            "Computer B is asleep, or Ithmo was closed there; it carries on when it’s back (at 3 %)",
+        ),
+        (
+            "clipboard Clipboard synced to Files, Sent and the network (text, 9 bytes)",
+            "Clipboard synced to Computer B, Computer C and Computer D (text, 9 bytes)",
+        ),
+        (
+            "resume Files has 1.0 GB of 2.0 GB: continuing from 50 % (file 1 of 2)",
+            "Computer B has 1.0 GB of 2.0 GB: continuing from 50 % (file 1 of 2)",
+        ),
+        (
+            "stop Files ran out of space. Your files are still on this Mac; nothing was saved on Files. (cancelled )",
+            "Computer B ran out of space. Your files are still on this Mac; nothing was saved on Computer B. (cancelled )",
+        ),
+        ("send Files isn’t connected right now.", "Computer B isn’t connected right now."),
+        // …and in a line that nobody knows
+        ("offer Files wobbles, says Sent", "Computer B …, says Computer C"),
+    ] {
+        assert_eq!(said(line, &known), wanted);
+    }
+}
+
+#[test]
+fn a_file_with_a_computers_name_in_its_own_is_one_file() {
+    let known = Known { computers: ["Mac", "Desk PC", "Bob"].map(String::from).to_vec(), ..Known::default() };
+    assert_eq!(
+        said("offer Offered letter to Bob to Desk PC (1.0 KB)", &known),
+        "Offered file 1 to Computer B (1.0 KB)"
+    );
+    assert_eq!(
+        said("offer Offered letter to Bob.pdf to Desk PC (1.0 KB)", &known),
+        "Offered file 1.pdf to Computer B (1.0 KB)"
+    );
+    assert_eq!(
+        said("offer Desk PC offers Desk PC offers.txt (1.0 KB)", &known),
+        "Computer B offers file 1.txt (1.0 KB)"
+    );
+    assert_eq!(
+        said("skip Left out a (b) (link (shortcut), skipped)", &known),
+        "Left out file 1 (link (shortcut), skipped)"
+    );
+    assert_eq!(
+        said("saved Saved made in May.txt in sam/Downloads (1.0 KB, /Users/sam/Downloads)", &known),
+        "Saved file 1.txt in folder 1/Downloads (1.0 KB, ~/Downloads)"
+    );
+}
+
+#[test]
+fn a_file_keeps_its_type_only_if_everybody_knows_it() {
+    let shows = |name: &str| said(&format!("skip Left out {name} (system file, skipped)"), &Known::default());
+    for (name, shown) in [
+        ("Holiday.MOV", "file 1.MOV"),
+        ("archive.tar.gz", "file 1.gz"),
+        ("minutes.Weaver", "file 1"),
+        ("Dr. Weaver", "file 1"),
+        (".weaver", "file 1"),
+        ("README", "file 1"),
+        ("a/b/Thumbs.db", "folder 1/folder 2/Thumbs.db"),
+    ] {
+        assert_eq!(shows(name), format!("Left out {shown} (system file, skipped)"), "{name}");
+    }
+}
+
+/// …also when a Mac and a PC write its "é" differently, and when one line only has its folder
+/// A send of many thousands of files names every one of them, and each name is
+/// looked for in each line: that mustn't take minutes, with a send going on.
+#[test]
+fn a_log_with_very_many_names_takes_no_time() {
+    // (as a camera calls them: they all begin alike)
+    let log: Vec<String> = (0..20_000)
+        .map(|i| match i % 3 {
+            0 => line("portal", &format!("skip Left out Weaver {i}/IMG_{i}.mov (link (shortcut), skipped)")),
+            1 => line("portal", &format!("newer wobbly Weaver {} and IMG_{}.mov is not in the list", i - 1, i - 1)),
+            _ => line("portal", &format!("error Couldn’t save History (IMG_{}.mov was wobbly)", i - 2)),
+        })
+        .collect();
+    let began = std::time::Instant::now();
+    let text = report::hide(&log.join("\n"), &Known::default(), 0, 0);
+    assert!(!text.contains("Weaver") && !text.contains("IMG"), "{}", &text[..2000]);
+    assert_eq!(text.lines().count(), log.len());
+    assert!(text.contains("… folder 6667 and file 6667.mov is not in the …"), "{}", &text[text.len() - 600..]);
+    // (well under a second here; looked for one by one it takes minutes)
+    assert!(began.elapsed() < std::time::Duration::from_secs(20), "{:?}", began.elapsed());
+}
+
+#[test]
+fn the_same_thing_has_the_same_stand_in_all_the_way_through() {
+    let log = [
+        "offer Offered Re\u{301}sume\u{301}s to Desk PC (1.0 KB)",
+        "skip Left out R\u{e9}sum\u{e9}s/old/a.pdf (link (shortcut), skipped)",
+        "offer Desk PC offers a.pdf (1.0 KB)",
+        "link Connected to Desk PC over Wi-Fi ([fe80::1%5]:47920, dialled)",
+        "found Desk PC also at [fe80:0::1%9]:47920 via mDNS",
+        "newer wobbly thing about a.pdf and Desk PC at fe80::1",
+    ]
+    .map(|m| line("portal", m))
+    .join("\n");
+    let text = report::hide(&log, &Known::default(), 0, 0);
+    let said: Vec<&str> = text.lines().map(|l| l[25..].trim()).collect();
+    assert_eq!(
+        said,
+        [
+            "Offered folder 1 to Computer A (1.0 KB)",
+            "Left out folder 1/folder 2/file 1.pdf (link (shortcut), skipped)",
+            "Computer A offers file 1.pdf (1.0 KB)",
+            "Connected to Computer A over Wi-Fi (address 1:47920, dialled)",
+            "Computer A also at address 1:47920 via mDNS",
+            "… about file 1.pdf and Computer A at address 1",
+        ]
+    );
+}
+
+/// Of a line that nobody knows: Ithmo's own words, and numbers only where they say how much.
+#[test]
+fn a_line_nobody_knows_shows_only_ithmos_own_words() {
+    let says = |text: &str| said(text, &Known::default());
+    assert_eq!(says("newer flat 12, 7 Mill Lane, 07700 900123"), "…");
+    assert_eq!(
+        says("pause the wobbly pause was 12 min for 3.2 GB at 44 % (os error 13)"),
+        "the … pause was 12 min for 3.2 GB at 44 % (os error 13)"
+    );
+    assert_eq!(says("link closed: “the files for the other computer” wobbled on it"), "closed: “…” … on it");
+    assert_eq!(
+        says("error it can’t be opened: /Users/sam/the files for the other computer (os error 2)"),
+        "it can’t be opened: … (os error 2)"
+    );
+    assert_eq!(says("Weaver Weaver"), "…");
+    // Other people's code writes to the log too
+    let other = report::hide(&line("weaver::weaver", "Weaver is connected to the network"), &Known::default(), 0, 0);
+    assert!(other.trim_end().ends_with("other      … is connected to the network"), "{other}");
+}
+
+/// What the system calls something that went wrong is what helps most, and
+/// says nothing about anybody.
+#[test]
+fn the_systems_words_for_what_went_wrong_are_shown() {
+    use std::io::ErrorKind::*;
+    for kind in [
+        AddrInUse,
+        AddrNotAvailable,
+        AlreadyExists,
+        BrokenPipe,
+        ConnectionAborted,
+        ConnectionRefused,
+        ConnectionReset,
+        Deadlock,
+        DirectoryNotEmpty,
+        FileTooLarge,
+        HostUnreachable,
+        Interrupted,
+        InvalidData,
+        InvalidInput,
+        IsADirectory,
+        NetworkDown,
+        NetworkUnreachable,
+        NotADirectory,
+        NotConnected,
+        NotFound,
+        Other,
+        OutOfMemory,
+        PermissionDenied,
+        QuotaExceeded,
+        ReadOnlyFilesystem,
+        ResourceBusy,
+        StorageFull,
+        TimedOut,
+        UnexpectedEof,
+        Unsupported,
+        WouldBlock,
+    ] {
+        let says = kind.to_string();
+        assert!(says.split_whitespace().all(report::is_word), "{says}");
+    }
+    // (macOS and Windows have more of them than Rust has kinds for)
+    let line = said("link dial Desk PC: no link (192.0.2.7:47920 uncategorized error)", &Known::default());
+    assert_eq!(line, "dial Computer A: no link (address 1:47920 uncategorized error)");
+}
+
+// ---- Nothing is written that a report wouldn't know ----------------------------
+
+/// Every place in the source that writes to the log has its sentence in
+/// `says.txt`. Without it a report hides nearly all of such a line: nothing
+/// leaks, but it's no help either. (A new line? Add its sentence there, and
+/// mark what's private in it.)
+#[test]
+fn every_line_ithmo_writes_has_its_sentence() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let sentences = report::sentences();
+    let (mut missing, mut looked_at) = (Vec::new(), 0);
+    for dir in ["src", "../portal-sys/src", "../../src-tauri/src"] {
+        for file in rust_files(&here.join(dir)) {
+            let source = std::fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
+            let source = source.split("\n#[cfg(test)]\n").next().unwrap();
+            let name = file.strip_prefix(here).unwrap().display().to_string();
+            for call in calls(source) {
+                looked_at += 1;
+                if let Some(why) = call.unknown(&sentences) {
+                    missing.push(format!("{name}:{}: {why}", call.at));
+                }
+            }
+        }
+    }
+    assert!(looked_at > 200, "only {looked_at} places found: has the way Ithmo writes to its log changed?");
+    assert!(
+        missing.is_empty(),
+        "a report can’t show these; add them to src/report/says.txt, with what’s private in them marked:\n  {}",
+        missing.join("\n  ")
+    );
+}
+
+/// (The comparison itself: it has to tell a new sentence from one that's there.)
+#[test]
+fn a_sentence_is_the_same_only_if_nothing_else_is_written_in_it() {
+    let known = "link {Computer} can be reached over Wi-Fi; not paired ({Words})";
+    for yes in [
+        "link {name} can be reached over {over}; not paired ({} of {})",
+        "link {} can be reached over Wi-Fi; not paired ({:?})",
+        "link {name} can be reached over {over}; not paired (no answer from {addr})",
+    ] {
+        assert!(same(yes, known), "{yes}");
+    }
+    for no in [
+        "link {name} can be reached over {over}; not paired",
+        "link {name} can’t be reached over {over}; not paired ({})",
+        "link the {name} can be reached over {over}; not paired ({})",
+        "net {name} can be reached over {over}; not paired ({})",
+    ] {
+        assert!(!same(no, known), "{no}");
+    }
+}
+
+fn rust_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let path = e.unwrap().path();
+        if path.is_dir() {
+            out.extend(rust_files(&path));
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// One place that writes to the log: `self.say("link", format!("Connected to {name}"), …)`
+struct Call {
+    at: usize,
+    tag: String,
+    /// The sentence as it's written there, if it's written there: "link Connected to {name}"
+    sentences: Vec<String>,
+    /// Words that stand beside it: its technical part, "file" and "files"
+    words: Vec<String>,
+}
+
+impl Call {
+    fn unknown(&self, sentences: &[String]) -> Option<String> {
+        for s in &self.sentences {
+            let own = s.strip_prefix(&self.tag).unwrap_or(s);
+            // (what's only put together there was written somewhere else)
+            // (its technical part is only written out in the table where something in it is private)
+            let detailed = format!("{s} ({{}})");
+            let known = || sentences.iter().any(|k| same(s, k) || same(&detailed, k));
+            if fixed(own).chars().any(char::is_alphabetic) && !known() {
+                return Some(format!("{s:?}"));
+            }
+        }
+        let unknown: Vec<String> = self
+            .words
+            .iter()
+            .flat_map(|w| {
+                fixed(w)
+                    .split(|c: char| c.is_whitespace() || "()[],;:/".contains(c))
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|w| w.chars().any(char::is_alphabetic) && !report::is_word(w))
+            .collect();
+        (!unknown.is_empty()).then(|| format!("the words {unknown:?} (for a line that begins with +)"))
+    }
+}
+
+/// What's written out in a format string: "Sent {what} to {name}" is "Sent  to "
+fn fixed(format: &str) -> String {
+    let mut out = String::new();
+    let mut rest = format;
+    while let Some((before, after)) = rest.split_once('{') {
+        out += before;
+        out.push(' ');
+        rest = after.split_once('}').map_or("", |(_, r)| r);
+    }
+    out + rest
+}
+
+/// Can the format string `written` come out as the sentence `known`? What it
+/// puts in is one of the things there, or some words ("Wi-Fi"); what a sentence
+/// only has as {Words} can be written out in it. The last one can be all the
+/// rest (a technical part that was put together before). Everything else has to be the same.
+fn same(written: &str, known: &str) -> bool {
+    #[derive(Clone, Copy, PartialEq)]
+    enum P {
+        Is(char),
+        Any,
+        Words,
+    }
+    let read = |s: &str, known: bool| -> Vec<P> {
+        let mut out = Vec::new();
+        let mut rest = s;
+        while let Some((before, after)) = rest.split_once('{') {
+            let (name, r) = after.split_once('}').unwrap_or((after, ""));
+            out.extend(before.chars().map(P::Is));
+            out.push(if known && name == "Words" { P::Words } else { P::Any });
+            rest = r;
+        }
+        out.extend(rest.chars().map(P::Is));
+        out
+    };
+    let (w, k) = (read(written, false), read(known, true));
+    if w.iter()
+        .zip(&k)
+        .find(|(a, b)| !matches!((a, b), (P::Is(x), P::Is(y)) if x == y))
+        .is_some_and(|(a, b)| matches!((a, b), (P::Is(_), P::Is(_))))
+    {
+        return false; // (nearly all of them: another tag, another first word)
+    }
+    let last = w.iter().rposition(|p| *p == P::Any);
+    // can[i][j]: what's left of `written` from i on can be what's left of `known` from j on
+    let mut can = vec![vec![false; k.len() + 2]; w.len() + 2];
+    // …where what's put in at i stands for the words from j on
+    let mut words = can.clone();
+    for i in (0..=w.len()).rev() {
+        for j in (0..=k.len()).rev() {
+            words[i][j] = matches!(k.get(j), Some(P::Is(_))) && (can[i + 1][j + 1] || words[i][j + 1]);
+            can[i][j] = match (w.get(i), k.get(j)) {
+                (None, None) => true,
+                (_, Some(P::Words)) => can[i][j + 1] || (i < w.len() && can[i + 1][j]),
+                (Some(P::Any), Some(_)) if Some(i) == last => can[i + 1][j + 1] || can[i][j + 1],
+                (Some(P::Any), Some(P::Is(_))) => words[i][j],
+                (Some(P::Any), Some(P::Any)) => can[i + 1][j + 1],
+                (Some(P::Is(a)), Some(P::Is(b))) => a == b && can[i + 1][j + 1],
+                _ => false,
+            };
+        }
+    }
+    can[0][0]
+}
+
+fn calls(source: &str) -> Vec<Call> {
+    let mut out = Vec::new();
+    for (start, how) in [
+        (".say(", "say"),
+        (".tech(", "say"),
+        ("tracing::info!(", "log"),
+        ("tracing::warn!(", "log"),
+        ("tracing::error!(", "log"),
+        ("launch::step(", "launch"),
+        ("window::show(", "window"),
+        ("window::hide(", "window"),
+        ("window::bring_forward(", "window"),
+        ("open_for_attention(", "window"),
+    ] {
+        for (i, _) in source.match_indices(start) {
+            let args = arguments(&source[i + start.len()..]);
+            let at = source[..i].matches('\n').count() + 1;
+            let literal = |arg: &str| strings(arg).into_iter().next().unwrap_or_default();
+            let call = match how {
+                "say" => {
+                    let tag = literal(args.first().map_or("", String::as_str));
+                    let Some(text) = args.get(1).filter(|_| !tag.is_empty()) else { continue };
+                    let all = strings(text);
+                    let written = ["\"", "format!(", "if "].iter().any(|w| text.starts_with(w));
+                    let sentences = match all.split_first() {
+                        Some(_) if text.starts_with("if ") => all.clone(),
+                        Some((first, _)) if written => vec![first.clone()],
+                        _ => Vec::new(),
+                    };
+                    let words = if text.starts_with("format!(") { all[1..].to_vec() } else { Vec::new() };
+                    let detail = args.get(2).filter(|_| start == ".say(").map(|d| strings(d)).unwrap_or_default();
+                    Call {
+                        at,
+                        sentences: sentences.iter().map(|s| format!("{tag} {s}")).collect(),
+                        tag,
+                        words: [words, detail].concat(),
+                    }
+                }
+                "log" => {
+                    let target = args.first().and_then(|a| a.strip_prefix("target: ")).map(|t| literal(t));
+                    let text = literal(&args[usize::from(target.is_some())]);
+                    let words = args[1 + usize::from(target.is_some())..].iter().flat_map(|a| strings(a)).collect();
+                    // (what goes to "portal" begins with its tag)
+                    let tag = target.unwrap_or_else(|| "log".into());
+                    let sentence = if tag == "portal" { text } else { format!("{tag} {text}") };
+                    Call { at, sentences: vec![sentence], tag, words }
+                }
+                "launch" => Call {
+                    at,
+                    tag: "launch".into(),
+                    sentences: vec![format!("launch {}", literal(&args[0]))],
+                    words: Vec::new(),
+                },
+                _ => Call {
+                    at,
+                    tag: "window".into(),
+                    sentences: Vec::new(),
+                    words: args.iter().flat_map(|a| strings(a)).collect(),
+                },
+            };
+            out.push(call);
+        }
+    }
+    out
+}
+
+/// The arguments of a call, from just after its bracket
+fn arguments(source: &str) -> Vec<String> {
+    let (mut depth, mut args, mut now) = (0, Vec::new(), String::new());
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                now.push(c);
+                while let Some(c) = chars.next() {
+                    now.push(c);
+                    match c {
+                        '\\' => now.extend(chars.next()),
+                        '"' => break,
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' if depth == 0 => break,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                args.push(std::mem::take(&mut now).trim().to_owned());
+                continue;
+            }
+            _ => {}
+        }
+        now.push(c);
+    }
+    if !now.trim().is_empty() {
+        args.push(now.trim().to_owned());
+    }
+    args
+}
+
+/// The strings written in a piece of source, as they come out in the log
+fn strings(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = source;
+    while let Some(from) = rest.find('"') {
+        let mut end = from + 1;
+        while rest.as_bytes().get(end).is_some_and(|c| *c != b'"') {
+            end += if rest.as_bytes()[end] == b'\\' { 2 } else { 1 };
+        }
+        let text = rest[from + 1..end.min(rest.len())].replace("\\\"", "\"").replace("{APP_NAME}", "Ithmo");
+        // (a string that goes on in the next line of the source)
+        let mut lines = text.split("\\\n");
+        let mut joined = lines.next().unwrap_or_default().to_owned();
+        for l in lines {
+            joined += l.trim_start();
+        }
+        out.push(joined);
+        rest = &rest[(end + 1).min(rest.len())..];
+    }
+    out
+}
+
+// ---- The whole report ------------------------------------------------------------
+
+/// The technical log of this test program, as the app writes it to its file
+static WRITTEN: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct ToLog;
+impl std::io::Write for ToLog {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        WRITTEN.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+async fn send(from: &mut TestNode, to: &mut TestNode, paths: Vec<PathBuf>) {
+    from.core.send(&to.id().await, paths).await.unwrap();
+    to.wait_for("the offer", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Offered)).await;
+}
+
+/// Two computers do what people do with them, one called with an ordinary word
+/// and one with a hard name, and then a report is made on one of them: each
+/// line its core wrote is one that a report can show, and no name comes through.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_of_a_real_session_tells_everything_but_names() {
+    let _ = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::INFO)
+        .with_writer(|| ToLog)
+        .try_init();
+    let clip = Arc::new(MemoryClipboard::default());
+    let on_mac = clip.clone();
+    let mut mac = start("Weaver’s iMac – attic (old)", move |c| {
+        c.clipboard = on_mac;
+        c.app_version = "0.6.0-beta.5".into();
+    })
+    .await;
+    let mut pc = start("Files", |c| c.app_version = "0.6.0-beta.5".into()).await;
+    pair(&mut mac, &mut pc).await;
+
+    let home = tempfile::tempdir().unwrap();
+    let there = |name: &str, bytes: usize| {
+        let path = home.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, vec![7u8; bytes]).unwrap();
+        path
+    };
+    // Sent and received, in both directions
+    there("Weaver to Weaver (2026)/Zebedee.jpg", 3000);
+    there("Weaver to Weaver (2026)/.DS_Store", 10);
+    let folder = home.path().join("Weaver to Weaver (2026)");
+    let letter = there("letter from Weaver to Files.pdf", 40_000);
+    send(&mut mac, &mut pc, vec![folder, letter.clone()]).await;
+    pc.accept(false).await;
+    for n in [&mut mac, &mut pc] {
+        n.wait_for("arrived", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)).await;
+        n.dismiss().await;
+    }
+    send(&mut pc, &mut mac, vec![there("Weaver offers Zebedee.weaver", 2000)]).await;
+    mac.decline().await;
+    pc.wait_for("declined", |s| s.transfer().is_some_and(|t| t.phase != TransferPhase::Offered)).await;
+    // A clipboard, a private copy, the Shelf
+    mac.core.set_clip_sync(&pc.id().await, true).await;
+    mac.wait_for("shared", |s| s.peers.iter().any(|p| p.clip.as_ref().is_some_and(|c| c.mine))).await;
+    clip.copy_private_from("org.nspasteboard.ConcealedType", Some("Weaver Vault"));
+    mac.wait_for("the private copy", |s| s.clip_notice.is_some()).await;
+    mac.core.shelf_add("Zebedee’s number", "Weaver 07700 900123", true).await.unwrap();
+    // Another name, and the connection lost and found
+    mac.core.update_settings(SettingsPatch { device_name: Some("Zebedee".into()), ..SettingsPatch::default() }).await;
+    pc.core.fault_drop_links().await;
+    mac.wait_for("connected again", paired_online).await;
+    pc.wait_for("the new name", |s| s.peers.iter().any(|p| p.name == "Zebedee")).await;
+
+    let log = String::from_utf8(WRITTEN.lock().unwrap().clone()).unwrap();
+    let unknown: Vec<&str> = log.lines().filter(|l| l.contains(" portal") && !report::knows(l)).collect();
+    assert!(unknown.is_empty(), "these aren’t in src/report/says.txt:\n  {}", unknown.join("\n  "));
+    assert!(log.lines().count() > 25, "{log}");
+
+    let words = "Files wouldn’t take Weaver’s letter.\nTwice.";
+    // (after a lost connection both dial, and one of the two links goes again)
+    let mut text = String::new();
+    for _ in 0..100 {
+        text = mac.core.report(words, Some(Ok(log.clone())), 0).await.unwrap();
+        if text.contains(", connected over ") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let (head, lines) = text.split_once("THE TECHNICAL LOG, THE LAST 15 MINUTES\n").unwrap();
+    // What somebody wrote stays; and nothing else has a name
+    assert!(head.contains(&format!("WHAT HAPPENED\n{words}\n\nTHE COMPUTERS\n")), "{head}");
+    let head = head.replace(words, "").to_lowercase();
+    for private in ["weaver", "zebedee", "files", "attic", "imac", "vault", "07700"] {
+        assert!(!head.contains(private), "{private}: {head}");
+        assert!(private == "files" || !lines.to_lowercase().contains(private), "{private}: {lines}");
+    }
+    let home = dirs_of(&log);
+    assert!(home.iter().all(|h| !lines.contains(h.as_str())), "{home:?}: {lines}");
+    // Both computers’ versions, and how they’re connected
+    let system = portal_sys::host::os_version();
+    let mine = format!("Computer A, this one: Ithmo 0.6.0-beta.5, {system}");
+    let theirs = format!("Computer B: Ithmo 0.6.0-beta.5, {system}");
+    let told = |start: &str| text.lines().find(|l| l.starts_with(start)).unwrap_or_else(|| panic!("{start}: {text}"));
+    told(&mine);
+    assert!(told(&theirs).contains(", connected over "), "{text}");
+    for wanted in [
+        "Paired with Computer ",
+        "Offered 2 items to Computer B (",
+        "Declined file 1 from Computer B",
+        "marked it as private (for example a password), so it wasn’t sent (org.nspasteboard.ConcealedType, from app 1)",
+        "private (org.nspasteboard.ConcealedType); app unknown; types none",
+        "is now called Computer A",
+    ] {
+        assert!(lines.contains(wanted), "{wanted}: {lines}");
+    }
+
+    // Without the log there’s none of it, and one that can’t be read is said
+    let without = mac.core.report("", None, 0).await.unwrap();
+    assert!(without.contains("WHAT HAPPENED\n(nothing was written)\n"), "{without}");
+    assert!(without.ends_with("THE TECHNICAL LOG\n(it wasn’t added)\n"), "{without}");
+    let unread =
+        mac.core.report("", Some(Err("No such file: /Users/weaver/Library (os error 2)".into())), 0).await.unwrap();
+    assert!(unread.ends_with("THE TECHNICAL LOG\n(it couldn’t be read: No such file: … (os error 2))\n"), "{unread}");
+}
+
+/// Every folder's name in the paths of a log (this computer's own: the test's
+/// folder is somewhere under it)
+fn dirs_of(log: &str) -> Vec<String> {
+    let mut out: Vec<String> = log
+        .split(|c: char| c.is_whitespace() || "(),".contains(c))
+        .filter(|w| w.starts_with('/') || w.get(1..3) == Some(":\\"))
+        .flat_map(|w| w.split(['/', '\\']).filter(|p| p.len() > 5).map(str::to_owned).collect::<Vec<_>>())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// A very long one keeps its end: what happened last
+#[tokio::test]
+async fn a_report_is_never_larger_than_the_form_will_take() {
+    let mac = start("Mac", |_| {}).await;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let day = now / 86_400;
+    let (h, m, s) = (now % 86_400 / 3600, now % 3600 / 60, now % 60);
+    // (the date from the number of days, as the log writes it)
+    let (y, mo, d) = civil(day as i64);
+    let log: Vec<String> = (0..12_000)
+        .map(|i| format!("{y}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}.{:06}Z  INFO portal: skip Left out Weaver {i} (link (shortcut), skipped)", i * 10))
+        .collect();
+    let long = "word ".repeat(5000);
+    let text = mac.core.report(&long, Some(Ok(log.join("\n"))), 0).await.unwrap();
+    assert!(text.len() <= report::MOST, "{}", text.len());
+    assert!(text.len() > report::MOST - 1000, "{}", text.len());
+    assert!(text.contains("(the lines before these didn’t fit)"));
+    assert!(
+        text.trim_end().ends_with("Left out file 12000 (link (shortcut), skipped)"),
+        "{}",
+        &text[text.len() - 300..]
+    );
+    assert!(text.matches("word").count() <= report::MOST_WORDS / 5 + 1);
+}
+
+/// Year, month and day of a number of days since 1970 (H. Hinnant's algorithm)
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + z.div_euclid(146_097) * 400 + i64::from(month <= 2), month, doy - (153 * mp + 2) / 5 + 1)
+}
+
+#[test]
+fn a_report_never_takes_another_ones_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = |p: std::io::Result<PathBuf>| p.unwrap().file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(name(report::save(dir.path(), "Ithmo report 22 Dec", "one")), "Ithmo report 22 Dec.txt");
+    assert_eq!(name(report::save(dir.path(), "Ithmo report 22 Dec", "two")), "Ithmo report 22 Dec (2).txt");
+    assert_eq!(name(report::save(dir.path(), "Ithmo report 22 Dec", "three")), "Ithmo report 22 Dec (3).txt");
+    assert_eq!(std::fs::read_to_string(dir.path().join("Ithmo report 22 Dec.txt")).unwrap(), "one");
+    let missing = report::save(&dir.path().join("not there"), "Ithmo report 22 Dec", "x").unwrap_err();
+    assert_eq!(report::why_not(&missing), "There’s no Downloads folder.");
+}
+
+#[test]
+fn the_log_is_read_from_its_end_and_over_a_new_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = ["ithmo.old.log", "ithmo.log"];
+    assert!(report::read_log(dir.path(), &files).is_err(), "there’s none");
+    std::fs::write(dir.path().join("ithmo.log"), "new\n").unwrap();
+    assert_eq!(report::read_log(dir.path(), &files).unwrap(), "new\n");
+    // (a file that ends in the middle of a line, and one that isn’t text all the way)
+    std::fs::write(dir.path().join("ithmo.old.log"), b"old \xff").unwrap();
+    assert_eq!(report::read_log(dir.path(), &files).unwrap(), "old \u{fffd}\nnew\n");
+    let long = format!("{}\nlast\n", "x".repeat(3 * 1024 * 1024));
+    std::fs::write(dir.path().join("ithmo.log"), &long).unwrap();
+    let read = report::read_log(dir.path(), &["ithmo.log"]).unwrap();
+    assert!(read.len() < long.len() && read.ends_with("x\nlast\n"));
+}
+
+/// For a person: a report from a log of your own, whole, to read before anybody
+/// else does (`cargo test -p portal-core --test report from_a_log -- --ignored`,
+/// with REPORT_LOG=<the log> and REPORT_OUT=<a file for it>). `REPORT_KNOWN`:
+/// names Ithmo would know already, with a | between them, this computer's first.
+#[test]
+#[ignore = "it needs a log"]
+fn from_a_log_of_your_own() {
+    let var = |name: &str| std::env::var(name).unwrap_or_default();
+    let log = std::fs::read_to_string(var("REPORT_LOG")).expect("REPORT_LOG");
+    let computers = var("REPORT_KNOWN").split('|').filter(|n| !n.is_empty()).map(str::to_owned).collect();
+    let text = report::hide(&log, &Known { computers, ..Known::default() }, 0, 0);
+    let unknown: Vec<&str> = log.lines().filter(|l| l.contains("Z ") && !report::knows(l)).collect();
+    std::fs::write(
+        var("REPORT_OUT"),
+        format!("{text}\n---- no sentence for ({})\n{}\n", unknown.len(), unknown.join("\n")),
+    )
+    .unwrap();
+}

@@ -726,6 +726,8 @@ struct Peer {
     their_app: Option<String>,
     /// Laptop or desktop, as it last said (Mission 09 §2.3).
     kind: Option<DeviceKind>,
+    /// The system it runs, as it last said (for a report of a problem).
+    system: Option<String>,
     /// Where it answers UDP questions, when it said.
     uport: Option<u16>,
 }
@@ -742,6 +744,7 @@ impl Peer {
             incompatible: None,
             their_app: None,
             kind: None,
+            system: None,
             uport: None,
         }
     }
@@ -909,7 +912,7 @@ struct Node {
     fail_cap: crate::pairing::FailCap,
     /// The last wrong pairing code: who typed it ("Desk PC (192.168.1.31)") and when
     last_wrong: Option<(String, u64)>,
-    /// Read once at start (Send feedback)
+    /// Read once at start (for a report, and told to paired computers)
     os_version: String,
     reach: reach::Reaches,
     /// Tries under way to each paired device, by address.
@@ -1380,6 +1383,7 @@ impl Node {
                     incompatible: None,
                     outdated: None,
                     their_app: None,
+                    their_system: None,
                     kind: t.kind,
                     revoked: !t.trusted,
                     disconnected: t.trusted && t.disconnected,
@@ -1428,6 +1432,7 @@ impl Node {
                 Behind::Neither => Outdated::Neither,
             }),
             their_app: p.their_app.clone(),
+            their_system: p.system.clone(),
             kind: p.kind.or(trusted.and_then(|t| t.kind)),
             revoked: trusted.is_some_and(|t| !t.trusted),
             disconnected: trusted.is_some_and(|t| t.trusted && t.disconnected),
@@ -2118,7 +2123,7 @@ impl Node {
         let name = link.info().hello.name.clone();
         match msg {
             Msg::Addrs { addrs, uport } => self.on_addrs(&peer_id, &link, addrs, uport),
-            Msg::Status { role, name, accepts, kind } => {
+            Msg::Status { role, name, accepts, kind, system } => {
                 if self.trusts(&peer_id) && !self.link_trusted(&link) {
                     return; // not the paired device's key: ignore its claims
                 }
@@ -2129,6 +2134,9 @@ impl Node {
                     p.name = name.clone();
                     if kind.is_some() {
                         p.kind = kind;
+                    }
+                    if system.is_some() {
+                        p.system = system;
                     }
                 }
                 // Kept, so a paired computer that's asleep keeps its icon

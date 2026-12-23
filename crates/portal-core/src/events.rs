@@ -468,8 +468,8 @@ pub struct Me {
     pub pairing_locked_by: Option<String>,
     /// When (epoch ms)
     pub pairing_locked_at_ms: Option<u64>,
-    /// The app's version and the OS's, for Send feedback ("Ithmo 0.4.0 ·
-    /// macOS 15.1 (24B83)")
+    /// The app's version and the OS's, for a report of a problem ("Ithmo
+    /// 0.4.0", "macOS 15.1 (24B83)")
     pub app_version: String,
     /// The welcome and the tour, until they're finished or skipped (Mission 09)
     pub first_run: crate::model::FirstRun,
@@ -551,6 +551,9 @@ pub struct PeerView {
     pub outdated: Option<Outdated>,
     /// Its app version ("0.6.0-beta.3"), when it sent one.
     pub their_app: Option<String>,
+    /// The system it runs ("Windows 11 24H2 (build 26100)"), when it said (a
+    /// paired one, since 0.6.0-beta.5): a report of a problem has both.
+    pub their_system: Option<String>,
     /// Laptop or desktop, when it said (Mission 09 §2.3); None from older
     /// versions, which keep today's icon.
     pub kind: Option<DeviceKind>,

@@ -342,6 +342,11 @@ pub enum Msg {
         /// Laptop or desktop (Mission 09 §2.3). Absent before 0.6.0-beta.3.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kind: Option<DeviceKind>,
+        /// The system it runs, "macOS 15.1 (24B83)": a report of a problem says
+        /// both computers' (Mission 11 §11.2). Only ever told to a paired
+        /// computer, like all of this. Absent before 0.6.0-beta.5.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        system: Option<String>,
     },
     /// Sent once after the hello exchange: do I trust you (are we paired)?
     Welcome {
