@@ -80,9 +80,6 @@ export async function small(t) {
   await t.home()
 }
 
-// Ithmo's own pop-up (Mission 11 §7) comes here, with another program in front. Its page is one more
-// of Ithmo's windows: `page.inside(<its label>, …)`, as above.
-
 /** The menu beside the clock: what isn't about the window. (A pairing request's line: several.mjs) */
 export async function menu(t) {
   const { page, check, system } = t

@@ -32,7 +32,7 @@ export class Peer {
         const told = JSON.parse(line.slice(2))
         // (the answer remembers how far the events were: what comes right behind it is news)
         if (told.answer) this.#answers.set(told.n, { ...told, at: this.events.length })
-        else this.events.push(told)
+        else this.events.push({ ...told, heard: Date.now() })
       })
       child.stdin.on('error', () => {})
     }

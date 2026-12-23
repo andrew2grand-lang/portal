@@ -98,6 +98,12 @@ async function windows() {
       const { Handle: handle, W: w, H: h } = await named(MAIN)
       await ask('size', { handle, w, h: h - px })
     },
+    /** It's moved to there, and made as large as that */
+    place: async (at) => ask('place', { ...at, handle: (await named(MAIN)).Handle }),
+    /** "Automatically hide the taskbar", on or off */
+    hides: (on) => ask('taskbar', { hides: on }),
+    /** The upper edge of the taskbar at this moment */
+    bar: async () => (await ask('taskbar')).top,
     /** Its key on the taskbar, when it's minimised */
     async restore(title = MAIN) {
       await ask('restore', { handle: (await named(title)).Handle })
@@ -161,7 +167,8 @@ async function windows() {
     },
     /** Ithmo's shortcut for Send clipboard, Ctrl+Alt+Shift+C, pressed while another program is in front */
     shortcut: () => ask('keys', { codes: [0x11, 0x12, 0x10, 0x43] }),
-    picture: (file) => ask('picture', { file }),
+    /** (of the whole screen, or of a piece of it) */
+    picture: (file, piece) => ask('picture', { file, ...piece }),
     close: () => child.kill(),
   }
 }
@@ -208,6 +215,14 @@ async function macos(first) {
       const { w, h } = await named(MAIN)
       await ask('size', { title: MAIN, w, h: h - px })
     },
+    place: (at) => ask('place', { title: MAIN, ...at }),
+    /** "Automatically hide and show the Dock", on or off (the Dock starts anew with it) */
+    async hides(on) {
+      await run('defaults', ['write', 'com.apple.dock', 'autohide', '-bool', String(on)])
+      await run('killall', ['Dock'])
+      await sleep(4000)
+    },
+    bar: async () => (await ask('dock')).top,
     /** Its picture in the Dock */
     restore: (title = MAIN) => ask('restore', { title }),
     light: (which, title = MAIN) => ask('light', { title, which }),
@@ -230,7 +245,7 @@ async function macos(first) {
     },
     /** Ithmo's shortcut for Send clipboard, ⌃⌥⌘C, wherever the keyboard is */
     shortcut: () => ask('keys', { key: 'c', held: ['control down', 'option down', 'command down'] }),
-    picture: (file) => run('screencapture', ['-x', file]),
+    picture: (file, piece) => run('screencapture', ['-x', ...(piece ? ['-R', [piece.x, piece.y, piece.w, piece.h].map(Math.round).join(',')] : []), file]),
     close() {},
   }
 }

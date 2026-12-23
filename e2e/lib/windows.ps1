@@ -63,7 +63,25 @@ public static class Desk {
   [DllImport("shell32.dll")] static extern void ILFree(IntPtr id);
   [DllImport("shell32.dll")] static extern int SHOpenFolderAndSelectItems(IntPtr folder, uint n, IntPtr[] items, uint flags);
 
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string title);
+  [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint what, ref Bar bar);
+  [StructLayout(LayoutKind.Sequential)] struct Bar { public int Size; public IntPtr Window; public uint Callback, Edge; public Box Area; public IntPtr Value; }
+
   static Desk() { SetProcessDPIAware(); }
+
+  // The taskbar's upper edge at this moment, also while it slides
+  public static int BarTop() {
+    Box r;
+    GetWindowRect(FindWindow("Shell_TrayWnd", null), out r);
+    return r.T;
+  }
+  // "Automatically hide the taskbar", as in Windows' settings
+  public static void BarHides(bool on) {
+    var bar = new Bar { Window = FindWindow("Shell_TrayWnd", null), Value = new IntPtr(on ? 1 : 2) };
+    bar.Size = Marshal.SizeOf(bar);
+    SHAppBarMessage(0x0A, ref bar);
+  }
+  public static void Move(int x, int y) { SetCursorPos(x, y); }
 
   public static List<Win> Of(HashSet<uint> pids) {
     var all = new List<Win>();
@@ -100,6 +118,7 @@ public static class Desk {
 
   // What the taskbar and a dialog's own frame send
   public static void Restore(long h) { PostMessage(new IntPtr(h), 0x0112, new IntPtr(0xF120), IntPtr.Zero); }
+  public static void Place(long h, int x, int y, int w, int t) { SetWindowPos(new IntPtr(h), IntPtr.Zero, x, y, w, t, 0x0014); }
   // (where it is and what's in front stays as it is)
   public static void Size(long h, int w, int t) { SetWindowPos(new IntPtr(h), IntPtr.Zero, 0, 0, w, t, 0x0016); }
   public static void Close(long h) { PostMessage(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
@@ -170,7 +189,20 @@ function Answer($ask) {
     'windows' { return @{ windows = (Windows) } }
     'restore' { [Desk]::Restore([long]$ask.handle); return @{} }
     'size' { [Desk]::Size([long]$ask.handle, [int]$ask.w, [int]$ask.h); return @{} }
+    'place' { [Desk]::Place([long]$ask.handle, [int]$ask.x, [int]$ask.y, [int]$ask.w, [int]$ask.h); return @{} }
     'close' { [Desk]::Close([long]$ask.handle); return @{} }
+    'move' { [Desk]::Move([int]$ask.x, [int]$ask.y); return @{} }
+    'work in' { [Desk]::WorkIn([long]$ask.handle); return @{} }
+    'taskbar' {
+      if ($null -ne $ask.hides) { [Desk]::BarHides([bool]$ask.hides) }
+      return @{ top = [Desk]::BarTop() }
+    }
+    'screen' {
+      # Its size; with `w` and `h` it gets another one first
+      if ($ask.w) { Set-DisplayResolution -Width $ask.w -Height $ask.h -Force | Out-Null; Start-Sleep -Milliseconds 1500 }
+      $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+      return @{ x = $b.X; y = $b.Y; w = $b.Width; h = $b.Height }
+    }
     'click' { [Desk]::Click([int]$ask.x, [int]$ask.y, [bool]$ask.right); return @{} }
     'keys' { [Desk]::Keys([int[]]$ask.codes); return @{} }
     'clipboard' {
@@ -229,7 +261,8 @@ function Answer($ask) {
       return @{ items = $items }
     }
     'picture' {
-      $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+      # (all of the screen, or a piece of it)
+      $b = if ($ask.w) { New-Object System.Drawing.Rectangle ([int]$ask.x), ([int]$ask.y), ([int]$ask.w), ([int]$ask.h) } else { [System.Windows.Forms.SystemInformation]::VirtualScreen }
       $bitmap = New-Object System.Drawing.Bitmap $b.Width, $b.Height
       $g = [System.Drawing.Graphics]::FromImage($bitmap)
       $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)

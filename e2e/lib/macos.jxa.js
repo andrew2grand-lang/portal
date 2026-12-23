@@ -112,6 +112,28 @@ const can = {
     const [all, free] = [$.NSScreen.mainScreen.frame, $.NSScreen.mainScreen.visibleFrame]
     return { x: free.origin.x, y: all.size.height - free.origin.y - free.size.height, w: free.size.width, h: free.size.height }
   },
+  /** The whole screen, measured the same way */
+  screen() {
+    const { width: w, height: h } = $.NSScreen.mainScreen.frame.size
+    return { all: { x: 0, y: 0, w, h } }
+  },
+  /** Somebody works in this program now */
+  front({ of }) {
+    program(of).frontmost = true
+    return {}
+  },
+  place({ pid, title, x, y, w, h }) {
+    const it = program(pid).windows.whose({ name: title })[0]
+    it.position = [x, y]
+    it.size = [w, h]
+    it.position = [x, y]
+    return {}
+  },
+  /** The Dock's upper edge at this moment, also while it hides (it's below the screen's then) */
+  dock() {
+    const icons = Application('System Events').processes.byName('Dock').lists[0]
+    return { top: icons.position()[1], high: icons.size()[1] }
+  },
   clipboard() {
     const files = ObjC.deepUnwrap(pasteboard().propertyListForType('NSFilenamesPboardType'))
     const kinds = ObjC.deepUnwrap(pasteboard().pasteboardItems.valueForKey('types')) ?? []

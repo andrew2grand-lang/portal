@@ -185,6 +185,52 @@ export async function tray(t) {
     })
 }
 
+/** It opens where it was, as large as it was (§9), and never larger than the screen has room for */
+export async function remembered(t) {
+  const { system, check } = t
+  if (!system.place) return
+  const where = async () => {
+    const { x, y, w, h } = await system.window()
+    return { x, y, w, h }
+  }
+  const same = (is, was) => {
+    const off = Object.keys(was).filter((k) => Math.abs(is[k] - was[k]) > 1)
+    if (off.length) throw new Error(`it’s at ${JSON.stringify(is)} now, and was at ${JSON.stringify(was)}`)
+  }
+  const first = await where()
+  await check('Moved and made another size, then quit: started again, it’s where it was, as large as it was', async () => {
+    await system.place({ x: first.x - 60, y: first.y + 20, w: first.w + 90, h: first.h - 70 })
+    await sleep(500)
+    const was = await where()
+    if (was.w === first.w || was.x === first.x) throw new Error(`it wasn’t moved: ${JSON.stringify(was)}`)
+    await t.quitAndStart()
+    same(await where(), was)
+  })
+  await check('Moved once more, and ended from one moment to the next: it’s where it was two seconds before that', async () => {
+    await system.place(first)
+    await sleep(3500)
+    const was = await where()
+    await t.crash()
+    same(await where(), was)
+  })
+  // On Windows the screen can be made another size (GitHub's Mac has a small one as it is)
+  if (win)
+    await check('On a screen of 1366 × 768 it opens no larger than there’s room for, above the taskbar', async () => {
+      const { w, h } = await system.ask('screen')
+      try {
+        await t.quitAndStart(() => system.ask('screen', { w: 1366, h: 768 }))
+        const [is, room] = [await system.window(), await system.room()]
+        if (is.y + is.h - system.unseen > room.y + room.h || is.y < room.y - 1) throw new Error(`it’s from ${is.y} to ${is.y + is.h - system.unseen}, and there’s room from ${room.y} to ${room.y + room.h}`)
+      } finally {
+        await system.ask('screen', { w, h })
+        await system.place(first)
+        await sleep(1000)
+      }
+    })
+  await until('they’re connected again', async () => (await t.peer(t.studio)).online, 60_000)
+  await t.home()
+}
+
 /** The last thing of all: only this ends it (after × it goes on beside the clock) */
 export async function quitting(t) {
   if (!t.system.tray) return

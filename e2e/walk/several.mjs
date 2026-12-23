@@ -8,6 +8,7 @@
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
 import { arrived, list, MB, picks, SHOW, shows, SLOW, waits } from './common.mjs'
+import { over } from './popup.mjs'
 import { closeWindow } from './window.mjs'
 
 const ADD = 'Pair another computer'
@@ -149,23 +150,35 @@ export async function knocking(t) {
   const { page, check, studio, attic, system } = t
   await aMinuteLater()
   let code
-  await check('It asks again, with the window closed: the menu beside the clock says who; Show code', async () => {
+  const o = system.tray && (await over(t))
+  if (o) await closeWindow(t)
+  await check('It asks again, with the window closed: the pop-up and the menu beside the clock say who; Show code', async () => {
     await near(t, attic)
-    if (system.tray) await closeWindow(t)
-    await attic.order('pair')
-    if (system.tray) {
-      await until('it’s asked', async () => (await page.snap()).pairing?.step === 'asked')
-      await sleep(1000)
+    if (!o) await attic.order('pair')
+    else {
+      await o.d.works()
+      await o.opens(await o.comes(`${attic.name} wants to pair`, () => void attic.order('pair')), 'Open Ithmo to show the code', ['Ignore', 'Open'])
+      await o.d.undisturbed()
+      await o.d.rests()
       await system.tray(`${attic.name} wants to pair…`)
       await until('the window is on screen', () => t.shown())
+      await o.gone()
     }
     code = await showCode(t, attic)
   })
   await check('The tenth wrong code in all locks pairing: it says so; Allow pairing again', async () => {
     const locked = async () => (await page.me()).pairingLocked
-    for (const n of [1, 2]) {
+    const guess = async (n) => {
       if (await locked()) throw new Error('it was locked before the tenth')
       await misses(attic, code, n)
+    }
+    await guess(1)
+    if (!o) await guess(2)
+    else {
+      await o.d.works()
+      const pop = await o.opens(await o.comes('Pairing is locked', () => guess(2)), `Too many wrong codes, the last from ${attic.name}`, ['Open', 'Close'])
+      await o.forward(pop, 'Open', 'Settings, Devices', async () => (await page.has({ name: 'Devices', role: 'tab', place: 'Settings' }))?.on)
+      await page.tidy(await page.find({ name: 'Done', place: 'Settings' }))
     }
     await until('it says so', async () => (await page.on('Not paired')) && (await page.says('Pairing is locked: too many wrong codes were typed.')) && page.says(`Last from ${attic.name}`))
     await page.tidy(await page.find({ name: 'OK', place: 'Not paired' }))
@@ -175,16 +188,23 @@ export async function knocking(t) {
     await attic.order('stop-pairing').catch(() => {})
     await page.press('Allow pairing again', 'it’s open again, and the words are gone', async () => !(await locked()) && !(await page.says('Pairing is locked')) && page.on(`Send to ${studio.name}`))
   })
+  await o?.end()
 }
 
 /** And this time it's paired: somebody else's computer */
 export async function stranger(t) {
-  const { page, check, attic } = t
+  const { page, check, attic, system } = t
   await aMinuteLater()
   await t.home()
-  const paired = await check('It asks once more: the code typed there pairs them; it’s someone else’s', async () => {
+  const o = system.tray && (await over(t))
+  const paired = await check(`It asks once more${o ? ', and Open on the pop-up leads there' : ''}: the code typed there pairs them; it’s someone else’s`, async () => {
     await near(t, attic)
-    await attic.order('pair')
+    if (!o) await attic.order('pair')
+    else {
+      await o.d.works()
+      const pop = await o.opens(await o.comes(`${attic.name} wants to pair`, () => void attic.order('pair')), 'Open Ithmo to show the code', ['Ignore', 'Open'])
+      await o.forward(pop, 'Open', 'the question', () => page.on(`${attic.name} wants to pair`))
+    }
     const code = await showCode(t, attic)
     await misses(attic, code)
     await until('it says that a wrong one was typed there', () => page.says(`Wrong code typed on ${attic.name}: 2 tries left.`))
@@ -197,6 +217,7 @@ export async function stranger(t) {
       return p.paired && p.yours === false && !p.clip.mine && !p.shelf.mine && page.on(/^Send to /)
     })
   })
+  await o?.end()
   if (!paired) throw new Error('without Attic there’s nothing to do with several computers')
 }
 
@@ -447,6 +468,22 @@ export async function several(t) {
       await until('the menu beside the clock sends it there, too', async () => (await has(attic)) === 'By the menu')
     })
   await t.home()
+}
+
+/** (Ithmo was started anew since it was asked three times, so it hears of it again) */
+export async function ignoring(t) {
+  const { page, check, attic, system } = t
+  if (!system.tray || !attic) return
+  const o = await over(t)
+  await check('Another computer asks to pair: Ignore on the pop-up', async () => {
+    await near(t, attic)
+    await o.d.works()
+    const pop = await o.opens(await o.comes(`${attic.name} wants to pair`, () => void attic.order('pair')), 'Open Ithmo to show the code', ['Ignore', 'Open'])
+    await o.presses(pop, 'Ignore', 'nobody is paired', async () => !(await page.snap()).pairing)
+    await o.d.undisturbed()
+  })
+  await attic.order('stop-pairing').catch(() => {})
+  await o.end()
 }
 
 /** The other computer has a version of Ithmo that can't talk to this one */

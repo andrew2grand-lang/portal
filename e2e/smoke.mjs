@@ -28,12 +28,13 @@ import { history, recent } from './walk/history.mjs'
 import { receiving } from './walk/receiving.mjs'
 import { adding, finishing, listed, sending, sendList, turnedDown } from './walk/sending.mjs'
 import { settings } from './walk/settings.mjs'
-import { goodbye, guessing, knocking, meeting, parting, several, stranger, versions } from './walk/several.mjs'
+import { popup } from './walk/popup.mjs'
+import { goodbye, guessing, ignoring, knocking, meeting, parting, several, stranger, versions } from './walk/several.mjs'
 import { shelf } from './walk/shelf.mjs'
 import { menu, small } from './walk/small.mjs'
 import { looking, pairing, tips, welcome } from './walk/start.mjs'
 import { firstDelivery, many, takenAndGone } from './walk/where.mjs'
-import { appearing, quitting, tray } from './walk/window.mjs'
+import { appearing, quitting, remembered, tray } from './walk/window.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true') {
   console.error('e2e/smoke.mjs runs only on GitHub Actions (it changes Ithmo’s settings, the clipboard and Open at login)')
@@ -53,9 +54,9 @@ const parts = {
   // (nothing may have arrived before `firstDelivery`)
   ...{ firstDelivery, receiving, many, takenAndGone, away },
   ...{ recent, history, shelf, clipboard },
-  ...{ tray, appearing, small, menu },
+  ...{ tray, appearing, small, menu, popup },
   ...{ meeting, help, details, knocking, settings, stranger, several },
-  ...{ parting, crashing, versions, goodbye, quitting },
+  ...{ parting, crashing, ignoring, remembered, versions, goodbye, quitting },
 }
 
 async function walk(t) {
@@ -77,7 +78,7 @@ async function walk(t) {
 }
 
 /** Where it hangs, the results still get written */
-const LONGEST = 40 * 60_000
+const LONGEST = 50 * 60_000
 const began = Date.now()
 const broken = []
 const t = new Trip({ app, peerProgram, pictures: 'e2e-shots', expected })

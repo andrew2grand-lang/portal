@@ -86,10 +86,19 @@ export class Trip {
     if (this.system.window) await until('its window is on screen', () => this.shown(), 30_000)
   }
 
+  /** macOS: the process that the test started */
+  get pid() {
+    return this.#child?.pid
+  }
+
   /** It ends from one moment to the next, and somebody starts it again */
-  async crash() {
-    endAtOnce(this.app)
-    await until('it isn’t running any more', () => !this.running())
+  crash = () => this.#anew(() => endAtOnce(this.app))
+  /** Somebody quits it, and starts it again later. (`meanwhile`: what happens until then) */
+  quitAndStart = (meanwhile) => this.#anew(() => this.system.tray('Quit Ithmo'), meanwhile)
+  async #anew(end, meanwhile = async () => {}) {
+    await end()
+    await until('it isn’t running any more', () => !this.running(), 15_000)
+    await meanwhile()
     await this.#driver.close()
     await this.#start()
     this.page.through(this.#driver)
