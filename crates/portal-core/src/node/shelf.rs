@@ -443,20 +443,12 @@ impl Node {
     }
 
     /// Copy: on the clipboard, with the private marks for a private item.
-    pub(super) fn shelf_copy(&mut self, id: &ShelfId) -> Result<(), String> {
+    pub(super) fn shelf_copy(&mut self, id: &ShelfId, reply: tokio::sync::oneshot::Sender<Result<(), String>>) {
         let Some((text, private)) = self.shelf_text(id) else {
-            return Err("That item isn’t on the Shelf any more.".into());
+            let _ = reply.send(Err("That item isn’t on the Shelf any more.".into()));
+            return;
         };
-        let c = crate::clip::Contents { text: Some(text), ..Default::default() };
-        let written = if private { self.cfg.clipboard.write_private(&c) } else { self.cfg.clipboard.write(&c) };
-        match written {
-            Ok(count) => {
-                // Our own write: automatic sync doesn't send it on.
-                self.clip_ignore(count);
-                Ok(())
-            }
-            Err(e) => Err(format!("Couldn’t put it on the clipboard: {e}")),
-        }
+        self.copy_own(crate::clip::Contents { text: Some(text), ..Default::default() }, private, reply);
     }
 
     /// A device unpaired: its items leave.

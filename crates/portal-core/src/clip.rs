@@ -306,6 +306,8 @@ pub struct MemoryClipboard(
     std::sync::Mutex<Option<String>>,
     /// The picture beside the files (`write_files`), and its count.
     std::sync::Mutex<Option<(Picture, u64)>>,
+    /// `mark_late`, in milliseconds.
+    std::sync::atomic::AtomicU64,
 );
 
 impl Default for MemoryClipboard {
@@ -316,6 +318,7 @@ impl Default for MemoryClipboard {
             std::sync::Mutex::new(None),
             std::sync::Mutex::new(None),
             std::sync::Mutex::new(None),
+            std::sync::atomic::AtomicU64::new(0),
         )
     }
 }
@@ -365,6 +368,11 @@ impl MemoryClipboard {
     pub fn busy_for(&self, reads: u32) {
         self.1.store(reads, std::sync::atomic::Ordering::SeqCst);
     }
+    /// What's written here is there this long before it's marked as Ithmo's
+    /// own: the real clipboards take their contents and marks one by one.
+    pub fn mark_late(&self, by: std::time::Duration) {
+        self.5.store(by.as_millis() as u64, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl ClipboardIo for MemoryClipboard {
@@ -383,6 +391,11 @@ impl ClipboardIo for MemoryClipboard {
         self.current()
     }
     fn write(&self, c: &Contents) -> std::io::Result<u64> {
+        let late = self.5.load(std::sync::atomic::Ordering::SeqCst);
+        if late > 0 {
+            self.set(Read::Contents { contents: c.clone(), ours: false });
+            std::thread::sleep(std::time::Duration::from_millis(late));
+        }
         Ok(self.set(Read::Contents { contents: c.clone(), ours: true }))
     }
     /// Reads back as private, as the real clipboards do

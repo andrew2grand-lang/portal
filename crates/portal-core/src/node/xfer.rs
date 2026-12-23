@@ -1771,7 +1771,8 @@ impl Node {
             let picture = (there.len() == 1 && gone.is_empty()).then(|| crate::clip::picture_of(&there[0])).flatten();
             let written = io.write_files(&there, picture.as_ref()).map_err(|e| format!("Couldn’t copy: {e}"));
             // Ours: it isn't sent on to the other computers
-            let _ = tx.blocking_send(Internal::ClipCopied(written.as_ref().ok().copied()));
+            let _ =
+                tx.blocking_send(Internal::ClipCopied(written.as_ref().ok().copied(), super::before::There::Unknown));
             let note = (!gone.is_empty()).then(|| left_out_words(&gone));
             let _ = reply.send(written.map(|_| note));
         });

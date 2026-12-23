@@ -2,6 +2,7 @@
 //! settings) and talks to the UI through commands and events.
 
 mod attempts;
+mod before;
 mod cands;
 mod clip;
 mod connect;
@@ -825,7 +826,7 @@ enum Internal {
         private: bool,
         written: Result<u64, String>,
     },
-    ClipCopied(Option<u64>),
+    ClipCopied(Option<u64>, before::There),
     /// The receiver's folder and first saved state (Mission 08 §1.3).
     SetUp {
         tid: crate::proto::TransferId,
@@ -1772,9 +1773,7 @@ impl Node {
             Cmd::ShelfUndo(reply) => {
                 let _ = reply.send(self.shelf_undo());
             }
-            Cmd::ShelfCopy(id, reply) => {
-                let _ = reply.send(self.shelf_copy(&id));
-            }
+            Cmd::ShelfCopy(id, reply) => self.shelf_copy(&id, reply),
             Cmd::ShelfReveal(id, reply) => {
                 let _ = reply.send(self.shelf_text(&id).map(|(t, _)| t));
             }
@@ -1892,7 +1891,7 @@ impl Node {
             Internal::ClipWritten { from, from_id, contents, auto, private, written } => {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
-            Internal::ClipCopied(count) => self.on_clip_copied(count),
+            Internal::ClipCopied(count, there) => self.on_clip_copied(count, there),
             Internal::SetUp { tid, state, made, saved } => self.on_set_up(tid, *state, made, saved),
             Internal::ShelfAdd { name, text, private, reply } => {
                 let _ = reply.send(self.shelf_add(name, text, private));

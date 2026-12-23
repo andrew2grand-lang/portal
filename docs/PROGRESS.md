@@ -45,7 +45,8 @@ preview here again.
 | §4 Received, the rest (4.1, 4.3–4.5) | not started | |
 | §5 grid (5.1–5.4) | not started | |
 | §6 Shelf | not started | |
-| §7 pop-up (7.1–7.3) | not started | |
+| §7.3 dictation and the old copy | done: what was there before a private copy is no new copy, and "Not shared" waits until the copy has stayed (DECISIONS 610, 611) | `tests/dictation.rs` (6, all seen to fail first), `node/before.rs` tests (7), `tests/clipboard.rs` (29); made-up clipboards on this Mac, **untested with a real dictation app** |
+| §7 pop-up and warnings (7.1, 7.2) | not started | |
 | §8 tips, where files land (8.1–8.2) | not started | |
 | §9 window sizes | not started | |
 | §10 dark | not started | |
@@ -126,6 +127,11 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   notes the window was still hidden, so × ("hide it") had nothing to do, and − and □ ended in hiding it. DECISIONS 609. **Not
   explained by this:** what the owner saw besides, Ithmo under "Background processes" with its window open. If it shows again
   in beta.5, one screenshot with both windows in it would tell (it's in the test round).
+- **An old copy went out again when somebody dictated a sentence** (`node/clip.rs` `on_clip_read`): the clipboard went back to what was there
+  before the dictation, and that was compared with the copy *sent last*. Nothing had been: Ithmo had just been opened. The same
+  after a pause, with sharing just switched on, and with a copy made while the other computer was away. "Not shared" was said at
+  once, for copies that were gone half a second later. DECISIONS 610, 611. Found on the way: a look at the clipboard in the middle
+  of Ithmo's own write took what had just arrived for a copy made here (18:59 in the Mac's log).
 
 ## CI (Mission 11)
 
