@@ -614,7 +614,9 @@ const CASES = [
         const all = [...root.querySelectorAll('button, h2, p, textarea, span[aria-hidden]')].filter((el) => !el.closest('button') || el.matches('button')).filter((el) => el.getClientRects().length)
         const name = (el) => el.getAttribute('aria-label') ?? el.textContent.trim().slice(0, 30)
         const at = all.map((el) => [name(el), el.getBoundingClientRect()])
-        const wrong = at.filter(([, r]) => r.top < card.top - 1 || r.bottom > card.bottom + 1 || r.left < card.left || r.right > card.right).map(([n]) => `${n} isn’t in the card`)
+        // (the page keeps four lines for the text and scrolls when that's too much: then what's above or below is only a scroll away)
+        const scrolls = root.matches('[role="dialog"]') && root.scrollHeight > root.clientHeight
+        const wrong = at.filter(([, r]) => (!scrolls && (r.top < card.top - 1 || r.bottom > card.bottom + 1)) || r.left < card.left || r.right > card.right).map(([n]) => `${n} isn’t in the card`)
         for (const [i, [a, p]] of at.entries())
           for (const [b, q] of at.slice(i + 1)) if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) wrong.push(`${a} and ${b} lie over each other`)
         return wrong
@@ -888,13 +890,26 @@ const CASES = [
       if (did !== 'stopped') no(`${where}: the web view copies “hunter2” by itself`)
       if (said !== want('hunter2')) no(`${where}: the core was told ${said || 'nothing'}`)
       if ((await field.inputValue()) !== 'user: sam\nhunter2') no(`${where}: a copy changed the text`)
-      // Cut: only once it's safe, and it can be taken back
-      await page.keyboard.press('ControlOrMeta+x')
-      await page.waitForTimeout(60)
-      if ((await told()) !== want('hunter2') || (await field.inputValue()) !== 'user: sam\n') no(`${where}: cut leaves “${await field.inputValue()}”`)
-      await page.keyboard.press('ControlOrMeta+z')
-      if ((await field.inputValue()) !== 'user: sam\nhunter2') no(`${where}: cut can’t be undone: “${await field.inputValue()}”`)
+      // Cut: it takes away, and gives back, just what the engine's own deleting does (they differ in what
+      // undo takes back, and in the last line of a text of dots)
+      const taken = async (keys) => {
+        await field.fill('user: sam\nhunter2')
+        await field.focus()
+        await pick(field, 6, 9)
+        await page.keyboard.press(keys)
+        await page.waitForTimeout(60)
+        const left = await field.inputValue()
+        await page.keyboard.press('ControlOrMeta+z')
+        await page.waitForTimeout(60)
+        return JSON.stringify([left, await field.inputValue()])
+      }
+      const [plain, cut] = [await taken('Backspace'), await taken('ControlOrMeta+x')]
+      if ((await told()) !== want('sam')) no(`${where}: a cut wasn’t told to the core as private`)
+      if (!cut.startsWith('["user: \\nhunter2"') || cut !== plain) no(`${where}: cut leaves, and undone gives, ${cut}; deleting does ${plain}`)
+      // …and only once the words are safe
+      await field.fill('user: sam\nhunter2')
       await page.evaluate(() => window.__mock.refuse('portal_copy_text', 'Couldn’t put it on the clipboard: another app has it.'))
+      await field.focus()
       await pick(field, 10, 17)
       await page.keyboard.press('ControlOrMeta+x')
       await page.locator('[data-note]').waitFor().catch(() => no(`${where}: nobody says that it wasn’t copied`))

@@ -592,9 +592,11 @@ export function IncompatibleView() {
             {world.update.state === 'checking' ? 'Checking…' : 'Check for updates'}
           </Key>
         ) : null}
-        <Key variant={here && world.update ? 'plain' : 'ink'} lit={!(here && world.update)} onClick={() => dispatch({ type: 'retrySearch' })}>
-          Try again
-        </Key>
+        {!asks && (
+          <Key variant={here && world.update ? 'plain' : 'ink'} lit={!(here && world.update)} onClick={() => dispatch({ type: 'retrySearch' })}>
+            Try again
+          </Key>
+        )}
       </Actions>
     </Pane>
   )
