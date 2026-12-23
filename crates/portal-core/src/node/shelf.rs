@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 
 use super::Node;
 use crate::events::{ShelfPeerView, ShelfView, Tone};
-use crate::news::News;
 use crate::ids::ShelfId;
 use crate::model::DeviceId;
 use crate::net::link::Link;
+use crate::news::News;
 use crate::proto::Msg;
 use crate::shelf::{self, Edited, Judged, Refused, Seen, Shelf, ShelfFiles, ShelfRecord};
 
