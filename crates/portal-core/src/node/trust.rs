@@ -66,6 +66,8 @@ pub struct SettingsPatch {
     pub keep_dates: Option<bool>,
     /// Mission 08 §2.4 and §2.5.
     pub bring_forward: Option<bool>,
+    pub show_popups: Option<bool>,
+    pub say_not_shared: Option<bool>,
     pub edge_light: Option<bool>,
     /// The one-time note about received files was read.
     pub clear_receive_note: bool,
@@ -557,6 +559,12 @@ impl Node {
             if let Some(b) = patch.bring_forward {
                 s.bring_forward = b;
             }
+            if let Some(show) = patch.show_popups {
+                s.show_popups = show;
+            }
+            if let Some(say) = patch.say_not_shared {
+                s.say_not_shared = say;
+            }
             if let Some(e) = patch.edge_light {
                 s.edge_light = e;
             }
@@ -573,6 +581,9 @@ impl Node {
         if let Err(e) = result {
             self.say("error", "Couldn’t save the settings", Some(e.to_string()), Some(Tone::Err));
             return;
+        }
+        if patch.receive_mode.is_some() || patch.receive_dir.is_some() {
+            self.answered_in_settings();
         }
         match patch.clipboard_sync {
             Some(true) => {

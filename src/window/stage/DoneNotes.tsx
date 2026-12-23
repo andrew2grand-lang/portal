@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { InfoIcon } from '@phosphor-icons/react'
 import { shortName } from '../../components/FileName/splitName'
 import { Key } from '../../components/Key/Key'
+import { opensSheet } from '../../components/Sheet/opensSheet'
 import { Sheet } from '../../components/Sheet/Sheet'
 import { plural } from '../../engine/format'
 import type { ListedItem, TransferResult } from '../../engine/types'
@@ -70,7 +71,7 @@ export function DoneNotes({ result, said }: { result?: TransferResult; said?: st
       {taken > 1 && (
         <Pill>
           {names.title}{' '}
-          <button type="button" className={s.pillKey} aria-haspopup="dialog" aria-label="Show the names that were taken" onClick={() => setOpen(names)}>
+          <button type="button" className={s.pillKey} aria-haspopup="dialog" aria-label="Show the names that were taken" onClick={opensSheet(() => setOpen(names))}>
             {names.label}
           </button>
         </Pill>
@@ -82,7 +83,7 @@ export function DoneNotes({ result, said }: { result?: TransferResult; said?: st
       {lists.length > 0 && (
         <div className={s.pillKeys}>
           {lists.map((l) => (
-            <button key={l.name} type="button" className={s.pillKey} aria-haspopup="dialog" onClick={() => setOpen(l)}>
+            <button key={l.name} type="button" className={s.pillKey} aria-haspopup="dialog" onClick={opensSheet(() => setOpen(l))}>
               {l.label}
             </button>
           ))}
@@ -99,9 +100,9 @@ export function DoneNotes({ result, said }: { result?: TransferResult; said?: st
             </Key>
           }
         >
-          <ul className={s.listed}>
-            {open.items.map((i) => (
-              <li key={i.path}>
+          <ul className={s.listed} tabIndex={0} aria-label={open.title}>
+            {open.items.map((i, n) => (
+              <li key={n}>
                 <span className={s.listedPath}>{i.path}</span>
                 <span className={s.listedWhy}>{i.why}</span>
               </li>

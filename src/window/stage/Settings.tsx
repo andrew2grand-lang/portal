@@ -4,6 +4,7 @@ import { DotsThreeIcon, DownloadSimpleIcon, FolderOpenIcon, PlusIcon } from '@ph
 import { Choice } from '../../components/Choice/Choice'
 import { Key } from '../../components/Key/Key'
 import { Places } from '../../components/Places/Places'
+import { opensSheet } from '../../components/Sheet/opensSheet'
 import { Switch } from '../../components/Switch/Switch'
 import { TextField } from '../../components/TextField/TextField'
 import { usePortal } from '../../engine/context'
@@ -208,7 +209,7 @@ function ShowsAsRow() {
           {world.settings.deviceName} · {form === 'laptop' ? 'Laptop' : 'Desktop'}
         </span>
       </span>
-      <Key size="sm" onClick={() => setOpen(true)}>
+      <Key size="sm" onClick={opensSheet(() => setOpen(true))}>
         Change
       </Key>
       {open && <KindSheet onClose={() => setOpen(false)} />}

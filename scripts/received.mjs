@@ -1,15 +1,19 @@
 // What the Received screen's keys do and say, pressed in the browser preview (Mission 11 §4, §8.2):
-//   - three keys on one line, in the smallest window too, and the picture opens the file;
+//   - three keys on one line, in the smallest window too, and the picture opens the file, and so
+//     does its name, also where there's no room for the picture;
 //   - Copy answers on the key itself: "Copied" with a tick for a moment, and the key doesn't
 //     change its width; then it's "Copy" again;
 //   - what isn't there any more is said on this screen, near the key, not in the window's foot;
 //   - the same with some of it gone: the rest is copied, and it says so;
 //   - which names were taken is one press away, in a card that Esc closes;
 //   - more than fifty at once: loose or together, there and back, and every time from now on;
-//   - the first delivery ever: where files go, with the path of what's chosen.
-// On both skins, light and dark. The core's own side is tested in crates/portal-core/tests/copy.rs.
+//   - the first delivery ever: where files go, with the path of what's chosen; Done is an answer
+//     too, and Help's key brings the question back;
+//   - whatever is chosen, only the words change: the cards stay where they are;
+//   - Settings has the same three pictures, and each saves what it says.
+// The core's own side is tested in crates/portal-core/tests/{copy,put_away}.rs.
 //
-// Usage: node scripts/with-dev-server.mjs scripts/received.mjs [--engine=chrome|webkit|msedge]
+// Usage: node scripts/with-dev-server.mjs scripts/received.mjs [--engine=chrome|webkit|msedge] [--only=words of a case]
 import { chromium, webkit } from 'playwright'
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
@@ -23,12 +27,14 @@ console.log(`engine: ${engine} ${browser.version()}`)
 const problems = []
 let checked = 0
 
-/** The Received screen, with `query` added to the preview's address */
+/** The Received screen (or another), with `query` added to the preview's address */
 async function received(os, theme, { query, mock = 'done-in', size = { width: 552, height: 780 } }) {
   const ctx = await browser.newContext({ viewport: size, colorScheme: theme })
+  ctx.setDefaultTimeout(10_000) // (a key that isn't there is one line at the end, not half a minute)
   const page = await ctx.newPage()
   await page.goto(`${base}?mock=${mock}&os=${os}&theme=${theme}${query}`)
-  await page.getByRole('heading', { name: 'Received' }).waitFor({ timeout: 60_000 })
+  const there = mock.startsWith('done') ? page.getByRole('heading', { name: 'Received' }) : page.getByRole('button', { name: 'Settings', exact: true })
+  await there.waitFor({ timeout: 30_000 })
   await page.waitForTimeout(700) // the screen's own entrance
   return { ctx, page }
 }
@@ -50,6 +56,7 @@ const threeKeys = async (page, no) => {
   if (new Set(boxes.map((b) => Math.round(b.y))).size !== 1) no('they don’t stand on one line')
 }
 /** Is this picture the chosen one? */
+const settingsSaved = async (page) => (await asked(page)).filter(([cmd]) => cmd === 'portal_save_settings').map(([, args]) => JSON.parse(args).patch)
 const chosen = (page, name) => page.getByRole('radio', { name, exact: true, checked: true }).waitFor({ timeout: 1500 })
 const says = (page, text) => page.getByText(text).first().waitFor({ timeout: 1500 })
 /** The person's words, not the browser's */
@@ -61,25 +68,73 @@ const attempt = async (no, steps) => {
   }
 }
 
+/** The two that open the file: its picture and its name */
+const openers = async (page) => {
+  const both = page.locator('button[aria-label^="Open "]')
+  return [both.first(), both.nth(1)]
+}
+/** By the mouse and by Enter it asks for that file, once */
+const opens = async (page, key, what, no) => {
+  for (const how of ['click', 'Enter']) {
+    await asked(page)
+    await (how === 'click' ? key.click() : key.press('Enter'))
+    await page.waitForTimeout(80)
+    const opened = (await asked(page)).filter(([cmd]) => cmd === 'portal_open_file')
+    if (opened.length !== 1) no(`${what}, ${how}: it asked for ${opened.length} files`)
+    else if (!opened[0][1].includes('The_Big_Kitchen')) no(`${what}, ${how}: it opened ${opened[0][1]}`)
+  }
+}
+/** Each of the cards in turn: none of them moves, and neither does the picture over them */
+const standStill = (names) => async (page, no) =>
+  attempt(no, async () => {
+    const where = () =>
+      page.evaluate(() => [...document.querySelectorAll('[role="radio"], [data-hero], h2')].map((x) => [x.getAttribute('aria-label') ?? (x.textContent || 'the picture'), Math.round(x.getBoundingClientRect().y * 2) / 2, Math.round(x.getBoundingClientRect().height)]))
+    const before = await where()
+    for (const name of [...names, names[0]]) {
+      await page.getByRole('radio', { name, exact: true }).click()
+      await chosen(page, name)
+      await page.waitForTimeout(260) // (there, and everything says so)
+      const now = await where()
+      const moved = before.filter(([, y, h], i) => now[i]?.[1] !== y || now[i]?.[2] !== h).map(([what, y], i) => `${what} from ${y} to ${now[i]?.[1]} px`)
+      if (moved.length) return no(`“${name}” moves ${moved.join(', ')}`)
+    }
+  })
+const TWO = ['Keep them together', 'Leave them loose']
+const THREE = ['Ithmo folder', 'New folder each time', 'Downloads']
+
+const wanted = arg('only', '')
 const CASES = [
-  { name: 'three keys of one size on one line', query: '', run: threeKeys },
-  { name: 'three keys of one size on one line, in the smallest window', query: '&got=pdf', size: SMALLEST, run: threeKeys },
-  { name: 'three keys of one size on one line, in the smallest window with a question', mock: 'done-many', query: '', size: SMALLEST, run: threeKeys },
+  { name: 'three keys of one size on one line', query: '', everywhere: true, run: threeKeys },
+  { name: 'three keys of one size on one line, in the smallest window', query: '&got=pdf', size: SMALLEST, everywhere: true, run: threeKeys },
+  { name: 'three keys of one size on one line, in the smallest window with a question', mock: 'done-many', query: '', size: SMALLEST, everywhere: true, run: threeKeys },
   {
-    name: 'the picture opens the file, by the mouse and by Enter',
+    name: 'the picture opens the file and so does its name, by the mouse and by Enter',
     query: '&got=pdf',
     run: async (page, no) => {
-      const picture = page.getByRole('button', { name: /^Open The_Big_Kitchen/ })
+      const [picture, name] = await openers(page)
       if ((await picture.getAttribute('title')) !== 'Open') no('it doesn’t say “Open” under the pointer')
-      for (const how of ['click', 'Enter']) {
-        await asked(page)
-        await (how === 'click' ? picture.click() : picture.press('Enter'))
-        await page.waitForTimeout(80)
-        const opened = (await asked(page)).filter(([cmd]) => cmd === 'portal_open_file')
-        if (opened.length !== 1) no(`${how}: it asked for ${opened.length} files`)
-        else if (!opened[0][1].includes('The_Big_Kitchen')) no(`${how}: it opened ${opened[0][1]}`)
-      }
+      for (const [what, key] of [['the picture', picture], ['its name', name]]) await opens(page, key, what, no)
     },
+  },
+  {
+    name: 'where the picture has no room, the name opens it',
+    mock: 'done-first',
+    query: '&got=pdf',
+    size: SMALLEST,
+    run: async (page, no) => {
+      const [picture, name] = await openers(page)
+      if (await picture.isVisible()) no('the picture is there: this case shows nothing')
+      await opens(page, name, 'its name', no)
+    },
+  },
+  {
+    name: 'it isn’t there any more: opening it says so',
+    query: '&got=pdf&moved=1',
+    run: (page, no) =>
+      attempt(no, async () => {
+        await (await openers(page))[0].click()
+        await says(page, 'It isn’t in Downloads any more. It may have been moved or deleted.')
+      }),
   },
   {
     name: 'a folder’s picture is only a picture',
@@ -105,6 +160,45 @@ const CASES = [
       }),
   },
   {
+    name: 'sixty names: the list scrolls in its card, and the title and Done stay',
+    query: '&got=three&taken=60',
+    run: (page, no) =>
+      attempt(no, async () => {
+        await page.getByRole('button', { name: 'Show the names that were taken' }).click()
+        const card = page.getByRole('dialog', { name: '60 names were taken' })
+        await card.getByText('…and 10 more').waitFor({ timeout: 1000 })
+        await page.waitForTimeout(250)
+        for (const x of [card.getByRole('heading'), card.getByRole('button', { name: 'Done' })]) {
+          const b = await x.boundingBox()
+          if (b.y < 0 || b.y + b.height > 780) no(`${await x.innerText()} is out of sight`)
+        }
+        const scrolls = await card.locator('ul').evaluate((ul) => ul.scrollHeight > ul.clientHeight && ul.tabIndex === 0)
+        if (!scrolls) no('the keyboard can’t scroll the list')
+      }),
+  },
+  ...[
+    ['done-many', TWO],
+    ['done-first', THREE],
+  ].flatMap(([mock, names]) =>
+    [
+      ['', '&got=photo'],
+      [', from a computer with a long name', '&got=photo&peer=DESKTOP-4F7K2Q'],
+      [', in the smallest window', '&got=photo&peer=DESKTOP-4F7K2Q', SMALLEST],
+    ].map(([when, query, size]) => ({ name: `${mock}: nothing moves whatever is chosen${when}`, mock, query, size, everywhere: true, run: standStill(names) })),
+  ),
+  {
+    name: 'on their way there: the sign on the card turns',
+    mock: 'done-many',
+    query: '&moving=1',
+    run: (page, no) =>
+      attempt(no, async () => {
+        await page.getByRole('radio', { name: 'Keep them together' }).click()
+        await page.waitForTimeout(500)
+        const turns = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('[role="radio"]')).some((a) => a.effect.getComputedTiming().iterations === Infinity))
+        if (!turns) no('it stands still')
+      }),
+  },
+  {
     name: 'more than fifty: together and back again, and everything says where they are',
     mock: 'done-many',
     query: '',
@@ -114,7 +208,7 @@ const CASES = [
         for (let twice = 0; twice < 2; twice++) {
           await page.getByRole('radio', { name: 'Keep them together' }).click()
           await chosen(page, 'Keep them together')
-          await says(page, /saved in [Ss]am[\\/]Downloads[\\/]From .+, 22 Dec/)
+          await says(page, /saved in Downloads[\\/]From .+, 22 Dec/)
           await page.getByRole('radio', { name: 'Leave them loose' }).click()
           await chosen(page, 'Leave them loose')
           await says(page, /saved in [Ss]am[\\/]Downloads$/)
@@ -131,10 +225,11 @@ const CASES = [
     run: (page, no) =>
       attempt(no, async () => {
         const tick = async (on) => {
-          await page.getByRole('checkbox', { name: 'Do this whenever more than 50 arrive' }).click()
+          // (its input lies under the drawn box, which WebKit won't press without `force`)
+          await page.getByRole('checkbox', { name: 'Do this whenever more than 50 arrive' }).click({ force: true })
           await page.getByRole('checkbox', { name: 'Do this whenever more than 50 arrive', checked: on }).waitFor({ timeout: 1500 })
         }
-        const saved = async () => (await asked(page)).filter(([cmd]) => cmd === 'portal_save_settings').map(([, args]) => JSON.parse(args).patch.many)
+        const saved = async () => (await settingsSaved(page)).map((patch) => patch.many)
         await page.getByRole('radio', { name: 'Keep them together' }).click()
         await chosen(page, 'Keep them together')
         if ((await saved()).length) no('it’s remembered without being asked')
@@ -165,9 +260,64 @@ const CASES = [
         // Its picture still opens it, where it is now
         await page.waitForTimeout(200)
         await asked(page)
-        await page.getByRole('button', { name: 'Open Proposal.docx' }).click()
+        await page.getByRole('button', { name: 'Open Proposal.docx' }).first().click()
         await page.waitForTimeout(80)
         if (!(await asked(page)).some(([cmd, args]) => cmd === 'portal_open_file' && /Downloads.{1,2}Proposal\.docx/.test(args))) no('the picture opens another file, or none')
+      }),
+  },
+  ...[
+    ['Done without choosing is an answer too', async () => {}, true],
+    ['Done after choosing says nothing more', (page) => page.getByRole('radio', { name: 'Ithmo folder' }).click(), false],
+  ].map(([name, before, says]) => ({
+    name: `the first delivery: ${name}`,
+    mock: 'done-first',
+    query: '',
+    run: async (page, no) => {
+      await before(page)
+      await page.waitForTimeout(300)
+      await asked(page)
+      await page.getByRole('button', { name: 'Done', exact: true }).click()
+      await page.waitForTimeout(100)
+      const saved = JSON.stringify(await settingsSaved(page))
+      if (saved !== (says ? '[{"placeAsked":true}]' : '[]')) no(`it saved ${saved}`)
+    },
+  })),
+  {
+    name: 'Help → Show tips again brings the first delivery’s question back',
+    mock: 'online',
+    query: '',
+    run: (page, no) =>
+      attempt(no, async () => {
+        await page.getByRole('button', { name: 'Settings', exact: true }).click()
+        await page.getByRole('button', { name: 'Help', exact: true }).click()
+        const question = page.getByRole('button', { name: 'How do I see the tips again?' })
+        await question.click()
+        await asked(page)
+        await page.getByRole('button', { name: 'Show tips again' }).click()
+        await page.waitForTimeout(100)
+        const saved = await settingsSaved(page)
+        if (!saved.some((patch) => patch.placeAsked === false)) no(`it saved ${JSON.stringify(saved)}`)
+      }),
+  },
+  {
+    name: 'Settings has the same pictures: each saves what it says, and so does the row for many at once',
+    mock: 'online',
+    query: '',
+    run: (page, no) =>
+      attempt(no, async () => {
+        await page.getByRole('button', { name: 'Settings', exact: true }).click()
+        await page.getByRole('tab', { name: 'Received files' }).click()
+        await asked(page)
+        for (const name of ['Ithmo folder', 'New folder each time', 'Straight in']) {
+          await page.getByRole('radio', { name, exact: true }).click()
+          await chosen(page, name)
+        }
+        for (const name of ['One folder', 'Loose', 'Ask me']) {
+          await page.getByRole('radio', { name, exact: true }).click()
+          await chosen(page, name)
+        }
+        const saved = (await settingsSaved(page)).map((patch) => patch.receiveMode ?? patch.many).join(', ')
+        if (saved !== 'app_folder, numbered, loose, folder, loose, ask') no(`they saved: ${saved}`)
       }),
   },
   {
@@ -231,18 +381,21 @@ const CASES = [
   },
 ]
 
-// (the four looks side by side: each has its own pages)
+// What stands where is looked at on both skins, light and dark; what a key does, once light and once dark
+const LOOKS = [['mac', 'light'], ['win', 'dark'], ['mac', 'dark'], ['win', 'light']]
+const queue = CASES.filter((c) => c.name.includes(wanted)).flatMap((c) => LOOKS.slice(0, c.everywhere ? 4 : 2).map((look) => ({ c, look })))
+// (four pages side by side)
 await Promise.all(
-  ['mac', 'win'].flatMap((os) =>
-    ['light', 'dark'].map(async (theme) => {
-      for (const c of CASES) {
-        const { ctx, page } = await received(os, theme, c)
-        checked++
-        await c.run(page, (why) => problems.push(`${os} ${theme}: ${c.name}: ${why}`))
-        await ctx.close()
-      }
-    }),
-  ),
+  Array.from({ length: 4 }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const { c, look } = next
+      const { ctx, page } = await received(...look, c)
+      checked++
+      const no = (why) => problems.push(`${look.join(' ')}: ${c.name}: ${why}`)
+      await attempt(no, () => c.run(page, no))
+      await ctx.close()
+    }
+  }),
 )
 
 await browser.close()

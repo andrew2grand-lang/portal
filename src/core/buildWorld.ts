@@ -352,6 +352,8 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       many: me?.many ?? 'ask',
       keepDates: me?.keepDates ?? false,
       bringForward: me?.bringForward ?? true,
+      showPopups: me?.showPopups ?? true,
+      sayNotShared: me?.sayNotShared ?? true,
       edgeLight: me?.edgeLight ?? true,
       receiveNote: me?.receiveNote ?? undefined,
       pairingLocked: me?.pairingLocked ?? false,

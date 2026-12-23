@@ -98,7 +98,7 @@ async function until(what, pred, timeout = 8000) {
 const pageText = () => exec('return document.body.innerText')
 
 const button = (name) => `//button[normalize-space(.)="${name}" or @aria-label="${name}"]`
-const radio = (name) => `//*[@role="radio"][normalize-space(.)="${name}"]`
+const radio = (name) => `//*[@role="radio"][normalize-space(.)="${name}" or @aria-label="${name}"]`
 const checkbox = (text) => `//label[.//span[normalize-space(.)="${text}"]]//input[@type="checkbox"]`
 const tab = (name) => `//*[@role="tab"][normalize-space(.)="${name}"]`
 const field = (label) => `//input[@id=(//label[normalize-space(.)="${label}"]/@for)]`

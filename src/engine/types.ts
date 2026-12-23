@@ -148,6 +148,9 @@ export interface SettingsState {
   keepDates: boolean
   /** "Bring Ithmo forward when something arrives" (Mission 08 §2.4) */
   bringForward: boolean
+  /** Ithmo's own pop-ups while its window isn't in front, and the one for a private copy (Mission 11 §7.1) */
+  showPopups: boolean
+  sayNotShared: boolean
   /** The window-edge light (Mission 08 §2.5) */
   edgeLight: boolean
   /** What changed about received files with the update, said once */
@@ -297,6 +300,8 @@ export interface PutAway {
   many: boolean
   /** What was pressed last; while it's `moving`, they're on their way there */
   chosen: Place
+  /** Somebody has pressed one of them here */
+  answered: boolean
   /** The folder they'd be together in, or are in: "From Desk PC, 22 Dec" */
   folder: string
   /** The folder they're loose in, by its name: "Downloads" */
@@ -589,7 +594,8 @@ export type Action =
   | { type: 'unqueueNext'; id: NextId }
   /** The same items again, after a stop or a cancel */
   | { type: 'sendAgain'; id: TransferId }
-  | { type: 'dismiss'; id: TransferId }
+  /** `asked`: where files go from now on was asked there, and nothing else was chosen */
+  | { type: 'dismiss'; id: TransferId; asked?: boolean }
   | { type: 'dismissErrors' }
   | { type: 'setMode'; mode: Mode }
   /** Where files and the clipboard go (remembered) */
@@ -605,7 +611,7 @@ export type Action =
   | { type: 'retrySearch' }
   | {
       type: 'saveSettings'
-      patch: Partial<Pick<SettingsState, 'deviceName' | 'skipJunk' | 'folderPerDevice' | 'receiveMode' | 'many' | 'keepDates' | 'bringForward' | 'edgeLight'>> & {
+      patch: Partial<Pick<SettingsState, 'deviceName' | 'skipJunk' | 'folderPerDevice' | 'receiveMode' | 'many' | 'keepDates' | 'bringForward' | 'showPopups' | 'sayNotShared' | 'edgeLight'>> & {
         autoUpdate?: boolean
         testBuilds?: boolean
         clipboardSync?: boolean

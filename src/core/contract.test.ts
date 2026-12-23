@@ -43,10 +43,12 @@ const oneField: { [K in keyof Required<SettingsPatch>]: SettingsPatch[K][] } = {
   folderPerDevice: [true, false],
   receiveMode: ['loose', 'app_folder', 'numbered'],
   many: ['ask', 'folder', 'loose'],
-  placeAsked: [false],
+  placeAsked: [false, true],
   keepDates: [true, false],
   clearReceiveNote: [true],
   bringForward: [true, false],
+  showPopups: [true, false],
+  sayNotShared: [true, false],
   edgeLight: [true, false],
 }
 const patches: SettingsPatch[] = [

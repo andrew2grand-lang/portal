@@ -86,6 +86,11 @@ pub struct Settings {
     pub receive_note: Option<String>,
     /// "Bring Ithmo forward when something arrives" (Mission 08 §2.4, on by default).
     pub bring_forward: bool,
+    /// Ithmo's own pop-ups, for what happens while its window isn't in front
+    /// (Mission 11 §7.1; off, only the two questions still show)…
+    pub show_popups: bool,
+    /// …and the one that says when a copy marked private stayed here.
+    pub say_not_shared: bool,
     /// The window-edge light while files move (Mission 08 §2.5, on by default).
     pub edge_light: bool,
     /// "Show it as": Ithmo's choice (the default), Laptop or Desktop (Mission 09 §2.3)
@@ -122,6 +127,8 @@ impl Default for Settings {
             keep_dates: true,
             receive_note: None,
             bring_forward: true,
+            show_popups: true,
+            say_not_shared: true,
             edge_light: true,
             device_kind: KindChoice::Auto,
             first_run: FirstRun::Welcome,
@@ -310,7 +317,6 @@ impl Store {
             Some(v) => v.get("first_run").is_none(),
             None => dir.join(SETTINGS_FILE).exists(),
         };
-        let before_11 = settings.as_ref().is_some_and(|v| v.get("place_asked").is_none());
         let (settings_changed, peers_changed) = migrate_mission_01(settings.as_mut(), peers.as_mut());
         let mut store = Self {
             dir: dir.to_owned(),
@@ -351,13 +357,6 @@ impl Store {
             } else {
                 s.receive_mode = Some(ReceiveMode::Loose);
             }
-            true
-        } else {
-            settings_changed
-        };
-        // Mission 11 §8.2: whoever has chosen a way in Settings knows about it
-        let settings_changed = if before_11 && store.settings.receive_mode != Some(ReceiveMode::Loose) {
-            store.settings.place_asked = true;
             true
         } else {
             settings_changed

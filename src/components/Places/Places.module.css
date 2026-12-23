@@ -67,6 +67,7 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   line-height: 1.35;
+  overflow-wrap: anywhere;
   text-wrap: balance;
 }
 .sub {
@@ -74,6 +75,7 @@
   color: var(--text-2);
   font-size: var(--text-xs);
   line-height: 1.4;
+  overflow-wrap: anywhere;
   text-wrap: balance;
 }
 .tick {
@@ -100,11 +102,9 @@
 .tick[data-busy] svg {
   animation: tick-out var(--dur-fast) var(--ease-out) 300ms both;
 }
-.tick[data-busy] > :last-child {
+.working {
+  display: grid;
   animation: tick-late var(--dur-fast) linear 300ms both;
-}
-.tick[data-busy] > :last-child::before {
-  content: none;
 }
 @keyframes tick-in {
   from {
@@ -124,36 +124,39 @@
 }
 
 /* Short of room: two have the picture beside the name, three above it; no second line */
-.places[data-small] .place {
+[data-room='tight'] .places .place {
   gap: 3px;
   padding: 6px 6px 7px;
   border-radius: var(--radius-field);
 }
-.places[data-small] .art {
+[data-room='tight'] .places .art {
   width: 50px;
   height: 28px;
 }
-.places[data-small] .lines {
+[data-room='tight'] .places .lines {
   display: none;
 }
-.places[data-small] .title {
+[data-room='tight'] .places .title {
   font-size: var(--text-xs);
   line-height: 1.25;
 }
-.places[data-small][data-n='2'] .place {
+[data-room='tight'] .places[data-n='2'] .place {
   flex-direction: row;
   gap: 10px;
   min-height: 48px;
   padding: 6px 10px;
   text-align: left;
 }
-.places[data-small][data-n='2'] .art {
+[data-room='tight'] .places[data-n='2'] .art {
   flex: none;
 }
-.places[data-small][data-n='2'] .title {
+[data-room='tight'] .places[data-n='2'] .title {
   font-size: var(--text-sm);
 }
-.places[data-small] .tick {
+[data-room='tight'] .places .tick {
   top: -6px;
   right: -6px;
+}
+[data-room='tight'] .sub {
+  display: none;
 }

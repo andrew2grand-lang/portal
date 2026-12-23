@@ -6,17 +6,20 @@
 //! since, or won't let itself be moved (open in another program), stays where it
 //! is.
 //!
-//! What goes where is written down before the first one moves. If Ithmo or the
-//! computer goes down in the middle, the next start does the rest: never half.
+//! What goes where, and how each of them was, is written down before the first
+//! one moves. If Ithmo or the computer goes down in the middle, the next start
+//! does the rest: never half, and never with another file that has the name by
+//! then.
 
 use std::collections::{HashMap, HashSet};
-use std::io::{ErrorKind, Result};
+use std::io::{ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::fsafe::{self, Target};
+use crate::ids::HistoryId;
 
 /// More than this many at once are offered a folder.
 pub const MANY: usize = 50;
@@ -32,19 +35,29 @@ pub struct Thing {
 }
 
 /// How it was when it landed: enough to see that it still is.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 struct Was {
     folder: bool,
-    /// Of a file. (What's in a folder is the person's to change: it's still the one that came.)
-    file: Option<(u64, Option<SystemTime>)>,
-    made: Option<SystemTime>,
+    /// Of a file: its size, and when it was changed. (What's in a folder is the
+    /// person's to change: it's still the one that came.)
+    file: Option<(u64, Option<i64>)>,
+    made: Option<i64>,
 }
 
 impl Was {
     fn of(path: &Path) -> Option<Self> {
         let m = std::fs::symlink_metadata(path).ok()?;
-        let file = m.is_file().then(|| (m.len(), m.modified().ok()));
-        Some(Self { folder: m.is_dir(), file, made: m.created().ok() })
+        let file = m.is_file().then(|| (m.len(), m.modified().ok().map(nanos)));
+        Some(Self { folder: m.is_dir(), file, made: m.created().ok().map(nanos) })
+    }
+}
+
+/// From 1970 on, or before it: files keep the dates they came with, and serde
+/// can't write a `SystemTime` that's older.
+fn nanos(t: SystemTime) -> i64 {
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_nanos()).unwrap_or(i64::MAX),
+        Err(before) => i64::try_from(before.duration().as_nanos()).map_or(i64::MIN, |n| -n),
     }
 }
 
@@ -53,6 +66,12 @@ impl Thing {
     pub fn landed(path: &Path) -> Self {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         Self { at: path.to_owned(), name, was: Was::of(path) }
+    }
+
+    /// (its name when it landed, its name now), if it had to get a number since.
+    pub fn numbered(&self) -> Option<(String, String)> {
+        let now = self.at.file_name()?.to_string_lossy();
+        (now != self.name).then(|| (self.name.clone(), now.into_owned()))
     }
 
     pub fn is_folder(&self) -> bool {
@@ -99,10 +118,49 @@ pub fn make_folder(base: &Path, name: &str) -> Result<PathBuf> {
 
 /// What's about to move, as it's written down.
 #[derive(Debug, Serialize, Deserialize)]
-struct Plan {
+pub struct Plan {
     /// Folders made for this delivery: each goes when nothing is in it at the end.
     made: Vec<PathBuf>,
-    moves: Vec<(PathBuf, PathBuf)>,
+    moves: Vec<Step>,
+    /// Its own lines in History, which follow.
+    lines: Vec<HistoryId>,
+    at_ms: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Step {
+    from: PathBuf,
+    to: PathBuf,
+    was: Was,
+}
+
+/// A note that something is still open in after this long is given up: the
+/// drive it's about isn't coming back.
+const GIVEN_UP: Duration = Duration::from_secs(30 * 24 * 3600);
+
+/// What the systems' own file windows leave in a folder that somebody looked
+/// into. In one that's only there for the delivery, that's nothing. (Not
+/// `desktop.ini`: a folder somebody gave a picture of its own has one.)
+const LEFT_BY_A_LOOK: [&str; 2] = [".DS_Store", "Thumbs.db"];
+
+/// A folder made for the delivery goes again, if nothing is in it.
+fn tidy(folder: &Path) {
+    let Ok(left) = std::fs::read_dir(folder) else { return };
+    let left: Vec<PathBuf> = left.flatten().map(|e| e.path()).collect();
+    let looked = |p: &PathBuf| p.file_name().is_some_and(|n| LEFT_BY_A_LOOK.iter().any(|x| n.eq_ignore_ascii_case(x)));
+    if left.iter().all(looked) {
+        left.iter().for_each(|p| drop(std::fs::remove_file(p)));
+        let _ = std::fs::remove_dir(folder); // (only an empty one goes)
+    }
+}
+
+fn there(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok()
+}
+
+/// The folder it's in can't be reached: its drive isn't there, say.
+fn away(p: &Path) -> bool {
+    p.parent().is_none_or(|dir| !dir.is_dir())
 }
 
 impl Plan {
@@ -111,26 +169,55 @@ impl Plan {
         if let Some(dir) = note.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let file = std::fs::File::create(note)?;
-        serde_json::to_writer(&file, self).map_err(std::io::Error::other)?;
+        let words = serde_json::to_vec(self).map_err(std::io::Error::other)?;
+        let mut file = std::fs::File::create(note)?;
+        file.write_all(&words)?;
         file.sync_data()
     }
 
-    /// The moves that are made now, or were already; the others stay.
-    fn carry_out(&self, slow: Option<Duration>) -> Vec<(PathBuf, PathBuf)> {
-        let made = |(from, to): &&(PathBuf, PathBuf)| {
+    /// (from, to) of what moves now, or had already; and what may still move
+    /// another time. Everything else has settled: it stays where it is.
+    fn carry_out(&self, slow: Option<Duration>) -> (Vec<(PathBuf, PathBuf)>, Vec<Step>) {
+        let (mut moved, mut left) = (Vec::new(), Vec::new());
+        for s in &self.moves {
             slow.into_iter().for_each(std::thread::sleep);
-            match portal_sys::fs::rename_noreplace(from, to) {
-                Ok(()) => true,
-                // (before Ithmo went down)
-                Err(_) => std::fs::symlink_metadata(from).is_err() && std::fs::symlink_metadata(to).is_ok(),
+            // Still the one that came? (Nobody asked for another one with its name)
+            if Was::of(&s.from) != Some(s.was) {
+                if !there(&s.from) && Was::of(&s.to) == Some(s.was) {
+                    moved.push((s.from.clone(), s.to.clone())); // (before Ithmo went down)
+                } else if away(&s.from) && away(&s.to) {
+                    left.push(s.clone());
+                }
+                continue;
             }
-        };
-        let done = self.moves.iter().filter(made).cloned().collect();
-        for folder in &self.made {
-            let _ = std::fs::remove_dir(folder); // (only an empty one goes)
+            match s.make() {
+                Ok(to) => moved.push((s.from.clone(), to)),
+                Err(_) if away(&s.to) => {} // (the folder has gone: nobody wants it there any more)
+                Err(_) => left.push(s.clone()),
+            }
         }
-        done
+        self.made.iter().for_each(|f| tidy(f));
+        (moved, left)
+    }
+}
+
+impl Step {
+    /// Where it went: if somebody was faster with that name, with the next number.
+    fn make(&self) -> Result<PathBuf> {
+        let mut to = self.to.clone();
+        for _ in 0..100 {
+            match portal_sys::fs::rename_noreplace(&self.from, &to) {
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                    let (dir, name) = (self.to.parent(), self.to.file_name());
+                    let next = dir
+                        .zip(name)
+                        .and_then(|(d, n)| free(d, &n.to_string_lossy(), self.was.folder, &HashSet::new()));
+                    to = next.ok_or(e)?;
+                }
+                made => return made.map(|()| to),
+            }
+        }
+        Err(ErrorKind::AlreadyExists.into())
     }
 }
 
@@ -141,47 +228,75 @@ pub struct Moved {
     pub moved: Vec<(PathBuf, PathBuf)>,
     /// Still where it was: it has been worked on, or something has it open.
     pub stayed: Vec<PathBuf>,
+    /// So many are neither there nor here: somebody moved or deleted them.
+    pub gone: usize,
 }
 
 /// Everything goes into `dir`, which is there already, by the name it landed
 /// with; one that's taken there gets a number. Folders that were `made` for this
 /// delivery go once they're empty. Blocking. The note stays until `forget`: where
-/// everything is now is still to be saved elsewhere.
+/// everything is now is still to be saved elsewhere (`lines`: in History).
 /// `slow`: fault injection for tests, before each it takes this long.
-pub fn bring(things: &mut [Thing], dir: &Path, made: &[PathBuf], note: &Path, slow: Option<Duration>) -> Result<Moved> {
+pub fn bring(
+    things: &mut [Thing],
+    dir: &Path,
+    made: &[PathBuf],
+    lines: &[HistoryId],
+    note: &Path,
+    slow: Option<Duration>,
+) -> Result<Moved> {
     let mut taken = HashSet::new();
     let outside = things.iter().filter(|t| t.at.parent() != Some(dir) && t.still_is());
     let moves = outside
         .filter_map(|t| {
             let to = free(dir, &t.name, t.is_folder(), &taken)?;
             taken.insert(to.clone());
-            Some((t.at.clone(), to))
+            Some(Step { from: t.at.clone(), to, was: t.was? })
         })
         .collect();
-    let plan = Plan { made: made.to_vec(), moves };
-    plan.write(note)?;
-    let moved = plan.carry_out(slow);
+    let plan = Plan { made: made.to_vec(), moves, lines: lines.to_vec(), at_ms: crate::util::now_ms() };
+    if let Err(e) = plan.write(note) {
+        made.iter().for_each(|f| tidy(f));
+        return Err(e);
+    }
+    let (moved, _) = plan.carry_out(slow);
     let to: HashMap<&PathBuf, &PathBuf> = moved.iter().map(|(from, to)| (from, to)).collect();
     for t in things.iter_mut() {
         if let Some(to) = to.get(&t.at) {
             t.at = (*to).clone();
         }
     }
-    let left = things.iter().map(|t| &t.at).filter(|at| at.parent() != Some(dir));
-    let stayed = left.filter(|at| std::fs::symlink_metadata(at).is_ok()).cloned().collect();
-    Ok(Moved { moved, stayed })
+    let outside = things.iter().map(|t| t.at.clone()).filter(|at| at.parent() != Some(dir));
+    let (stayed, gone): (Vec<_>, Vec<_>) = outside.partition(|at| there(at) || away(at));
+    Ok(Moved { moved, stayed, gone: gone.len() })
 }
 
-/// Ithmo went down in the middle: the rest of it, at the next start. All that
-/// has moved, now or before. Blocking.
-pub fn finish(note: &Path) -> Vec<(PathBuf, PathBuf)> {
-    let plan = std::fs::read(note).ok().and_then(|b| serde_json::from_slice::<Plan>(&b).ok());
-    plan.map(|p| p.carry_out(None)).unwrap_or_default()
+/// What a start did about a move that Ithmo went down in.
+#[derive(Debug, Default)]
+pub struct Finished {
+    /// All that has moved, now or before.
+    pub moved: Vec<(PathBuf, PathBuf)>,
+    pub lines: Vec<HistoryId>,
+    /// What couldn't be done yet, for the next start (`settle`).
+    pub left: Option<Plan>,
 }
 
-/// Where everything is now is saved: nothing is left to finish.
-pub fn forget(note: &Path) {
-    let _ = std::fs::remove_file(note);
+/// Ithmo went down in the middle: the rest of it, at the next start. Blocking.
+pub fn finish(note: &Path) -> Finished {
+    let Some(plan) = std::fs::read(note).ok().and_then(|b| serde_json::from_slice::<Plan>(&b).ok()) else {
+        return Finished::default();
+    };
+    let (moved, moves) = plan.carry_out(None);
+    let old = Duration::from_millis(crate::util::now_ms().saturating_sub(plan.at_ms)) > GIVEN_UP;
+    let left = (!old && !moves.is_empty()).then(|| Plan { made: plan.made, moves, lines: plan.lines.clone(), ..plan });
+    Finished { moved, lines: plan.lines, left }
+}
+
+/// Where everything is now is saved: the note goes, or says only what's left.
+pub fn settle(note: &Path, left: Option<&Plan>) {
+    if left.is_none_or(|plan| plan.write(note).is_err()) {
+        let _ = std::fs::remove_file(note);
+    }
 }
 
 #[cfg(test)]
@@ -224,12 +339,12 @@ mod tests {
         /// Into the folder made for them…
         fn keep(&mut self, folder: &Path) -> Result<Moved> {
             let note = self.note();
-            bring(&mut self.things, folder, &[folder.to_owned()], &note, None)
+            bring(&mut self.things, folder, &[folder.to_owned()], &[HistoryId::from_number(7)], &note, None)
         }
         /// …and out of it again.
         fn loosen(&mut self, folder: &Path) -> Result<Moved> {
             let (downloads, note) = (self.downloads(), self.note());
-            bring(&mut self.things, &downloads, &[folder.to_owned()], &note, None)
+            bring(&mut self.things, &downloads, &[folder.to_owned()], &[], &note, None)
         }
     }
 
@@ -292,7 +407,7 @@ mod tests {
         std::fs::write(c.downloads().join("Plans/new.txt"), "in the folder that came").unwrap();
         let folder = c.folder();
         let kept = c.keep(&folder).unwrap();
-        assert_eq!((kept.moved.len(), kept.stayed), (3, vec![c.at(1)]), "one that's gone hasn't stayed");
+        assert_eq!((kept.moved.len(), kept.stayed, kept.gone), (3, vec![c.at(1)], 2), "one that's gone hasn't stayed");
         assert_eq!(names(&folder), ["IMG_0003.jpg", "IMG_0004.jpg", "Plans"]);
         assert_eq!(names(&c.downloads()), ["From Desk PC, 22 Dec", "IMG_0001.jpg", "holiday.jpg", "mine.txt"]);
         // Back: something else has taken a name meanwhile, and keeps it; one was worked on in the folder
@@ -315,7 +430,7 @@ mod tests {
         std::fs::create_dir_all(shared.join("Plans")).unwrap();
         std::fs::write(shared.join("IMG_0001.jpg"), "an older one").unwrap();
         let note = c.note();
-        let there = bring(&mut c.things, &shared, &[], &note, None).unwrap();
+        let there = bring(&mut c.things, &shared, &[], &[], &note, None).unwrap();
         assert_eq!((there.moved.len(), there.stayed.len()), (4, 0));
         assert_eq!(
             names(&shared),
@@ -324,7 +439,7 @@ mod tests {
         assert_eq!(std::fs::read(shared.join("IMG_0001.jpg")).unwrap(), b"an older one");
         // On to another place: by the names they came with
         let next = make_folder(&c.downloads(), "Ithmo 001").unwrap();
-        bring(&mut c.things, &next, std::slice::from_ref(&next), &note, None).unwrap();
+        bring(&mut c.things, &next, std::slice::from_ref(&next), &[], &note, None).unwrap();
         assert_eq!(names(&next), ["IMG_0000.jpg", "IMG_0001.jpg", "IMG_0002.jpg", "Plans"]);
         assert_eq!(names(&shared), ["IMG_0001.jpg", "Plans"]);
     }
@@ -337,7 +452,7 @@ mod tests {
             let _ = std::fs::remove_file(&t.at).or_else(|_| std::fs::remove_dir_all(&t.at));
         }
         let folder = c.folder();
-        assert_eq!(c.keep(&folder).unwrap(), Moved::default());
+        assert_eq!(c.keep(&folder).unwrap(), Moved { gone: 3, ..Default::default() });
         assert_eq!(names(&c.downloads()), ["mine.txt"]);
     }
 
@@ -355,7 +470,7 @@ mod tests {
         drop(held);
         // Asked again, it goes with the others
         let moved = vec![(open.clone(), folder.join("IMG_0001.jpg"))];
-        assert_eq!(c.keep(&folder).unwrap(), Moved { moved, stayed: vec![] });
+        assert_eq!(c.keep(&folder).unwrap(), Moved { moved, ..Default::default() });
     }
 
     #[test]
@@ -368,20 +483,151 @@ mod tests {
         for (from, to) in &kept.moved[..3] {
             std::fs::rename(to, from).unwrap();
         }
-        assert_eq!(finish(&note), kept.moved, "all that has moved, whenever");
-        assert_eq!(names(&c.downloads()), ["From Desk PC, 22 Dec", "mine.txt"]);
-        // Once more, with nothing left to do: the same answer
-        assert_eq!(finish(&note), kept.moved);
+        for _ in 0..2 {
+            // (the second time there's nothing left to do: the same answer)
+            let done = finish(&note);
+            assert_eq!(done.moved, kept.moved, "all that has moved, whenever");
+            assert_eq!((done.lines, done.left.is_none()), (vec![HistoryId::from_number(7)], true));
+            assert_eq!(names(&c.downloads()), ["From Desk PC, 22 Dec", "mine.txt"]);
+        }
         // The other way round
         let back = c.loosen(&folder).unwrap();
         std::fs::create_dir(&folder).unwrap();
         for (from, to) in &back.moved[..2] {
             std::fs::rename(to, from).unwrap();
         }
-        assert_eq!(finish(&note), back.moved);
+        assert_eq!(finish(&note).moved, back.moved);
         assert_eq!(names(&c.downloads()), before);
-        forget(&note);
-        assert_eq!(finish(&note), []);
+        settle(&note, None);
+        assert!(!note.exists() && finish(&note).moved.is_empty());
+    }
+
+    /// Between the crash and the next start the person went on working: a file
+    /// that has the name of one of the delivery's by then is theirs.
+    #[test]
+    fn the_next_start_only_moves_what_came_with_the_delivery() {
+        let mut c = landed(3);
+        let (folder, note) = (c.folder(), c.note());
+        let kept = c.keep(&folder).unwrap();
+        for (from, to) in &kept.moved {
+            std::fs::rename(to, from).unwrap();
+        }
+        std::fs::remove_file(c.at(0)).unwrap();
+        std::fs::write(c.at(0), "a newer one of theirs, with the same name").unwrap();
+        std::fs::write(c.at(1), "worked on").unwrap();
+        let done = finish(&note);
+        assert_eq!((done.moved.len(), done.left.is_none()), (2, true), "the folder and the third picture");
+        assert_eq!(names(&c.downloads()), ["From Desk PC, 22 Dec", "IMG_0000.jpg", "IMG_0001.jpg", "mine.txt"]);
+        assert_eq!(std::fs::read(c.at(0)).unwrap(), b"a newer one of theirs, with the same name");
+    }
+
+    /// The drive isn't there yet at the next start: the note waits for it.
+    #[test]
+    fn a_note_about_a_drive_thats_away_waits_for_it() {
+        let mut c = landed(3);
+        let (folder, note) = (c.folder(), c.note());
+        let kept = c.keep(&folder).unwrap();
+        for (from, to) in &kept.moved[1..] {
+            std::fs::rename(to, from).unwrap();
+        }
+        let away = c.root.path().join("another drive");
+        std::fs::rename(c.downloads(), &away).unwrap();
+        let done = finish(&note);
+        assert_eq!(done.moved, []);
+        settle(&note, done.left.as_ref());
+        std::fs::rename(&away, c.downloads()).unwrap();
+        let done = finish(&note);
+        assert_eq!((done.moved, done.left.is_none()), (kept.moved, true));
+    }
+
+    /// What has moved isn't in the note any more: somebody may put it back by hand.
+    #[test]
+    fn a_note_thats_kept_says_only_whats_left() {
+        let mut c = landed(3);
+        let (folder, note) = (c.folder(), c.note());
+        let kept = c.keep(&folder).unwrap();
+        // One of them is on a drive that isn't there
+        let mut plan: Plan = serde_json::from_slice(&std::fs::read(&note).unwrap()).unwrap();
+        plan.moves[1].from = c.root.path().join("away/IMG_0000.jpg");
+        plan.moves[1].to = c.root.path().join("away/folder/IMG_0000.jpg");
+        plan.write(&note).unwrap();
+        let done = finish(&note);
+        assert_eq!(done.moved.len(), 3);
+        settle(&note, done.left.as_ref());
+        for (from, to) in &kept.moved {
+            std::fs::rename(to, from).unwrap();
+        }
+        assert_eq!(finish(&note).moved, []);
+        assert!(c.at(2).exists(), "where the person put it");
+        // For a month at most
+        plan = serde_json::from_slice(&std::fs::read(&note).unwrap()).unwrap();
+        plan.at_ms -= GIVEN_UP.as_millis() as u64 + 60_000;
+        plan.write(&note).unwrap();
+        assert!(finish(&note).left.is_none());
+    }
+
+    /// The name was free when it was written down, and isn't any more.
+    #[test]
+    fn a_name_somebody_was_faster_with_gets_the_next_number() {
+        let mut c = landed(2);
+        let (folder, note) = (c.folder(), c.note());
+        let kept = c.keep(&folder).unwrap();
+        for (from, to) in &kept.moved {
+            std::fs::rename(to, from).unwrap();
+        }
+        std::fs::write(folder.join("IMG_0000.jpg"), "somebody else's").unwrap();
+        let done = finish(&note);
+        assert_eq!(done.moved[1], (c.at(0), folder.join("IMG_0000 (2).jpg")));
+        assert!(done.left.is_none());
+        assert_eq!(std::fs::read(folder.join("IMG_0000.jpg")).unwrap(), b"somebody else's");
+    }
+
+    /// The folder was thrown away before the next start: what's still loose stays loose.
+    #[test]
+    fn a_folder_that_was_thrown_away_isnt_waited_for() {
+        let mut c = landed(2);
+        let (folder, note) = (c.folder(), c.note());
+        let kept = c.keep(&folder).unwrap();
+        for (from, to) in &kept.moved {
+            std::fs::rename(to, from).unwrap();
+        }
+        std::fs::remove_dir(&folder).unwrap();
+        let done = finish(&note);
+        assert_eq!((done.moved, done.left.is_none()), (vec![], true));
+        assert_eq!(names(&c.downloads()), ["IMG_0000.jpg", "IMG_0001.jpg", "Plans", "mine.txt"]);
+    }
+
+    /// A photo dated before 1970 (from a scanner whose clock was never set, say).
+    #[test]
+    fn older_than_1970() {
+        let mut c = landed(1);
+        let before = UNIX_EPOCH - Duration::from_millis(86_400_500);
+        std::fs::File::options().write(true).open(c.at(0)).unwrap().set_modified(before).unwrap();
+        c.things[1] = Thing::landed(&c.at(0));
+        let (folder, note) = (c.folder(), c.note());
+        let kept = c.keep(&folder).unwrap();
+        assert_eq!(kept.moved.len(), 2);
+        assert_eq!(finish(&note).moved, kept.moved, "as it's read back");
+        assert_eq!([nanos(before), nanos(UNIX_EPOCH)], [-86_400_500_000_000, 0]);
+    }
+
+    /// Finder and Explorer leave files of their own in a folder somebody looked into.
+    #[test]
+    fn a_look_into_the_folder_doesnt_keep_it() {
+        let mut c = landed(2);
+        let folder = c.folder();
+        c.keep(&folder).unwrap();
+        std::fs::write(folder.join(".DS_Store"), "Finder's").unwrap();
+        c.loosen(&folder).unwrap();
+        assert!(!folder.exists());
+        // …but anything of the person's does
+        let folder = c.folder();
+        c.keep(&folder).unwrap();
+        for (name, whose) in [(".DS_Store", "Finder's"), ("desktop.ini", "their own picture for the folder")] {
+            std::fs::write(folder.join(name), whose).unwrap();
+        }
+        c.loosen(&folder).unwrap();
+        assert_eq!(names(&folder), [".DS_Store", "desktop.ini"]);
     }
 
     #[test]
@@ -390,6 +636,7 @@ mod tests {
         let folder = c.folder();
         std::fs::write(c.root.path().join("data"), "a file where the folder should be").unwrap();
         assert!(c.keep(&folder).is_err());
-        assert_eq!(names(&folder), Vec::<String>::new());
+        assert!(!folder.exists(), "and leaves no empty folder behind");
+        assert_eq!(c.things.iter().filter(|t| t.still_is()).count(), 3);
     }
 }

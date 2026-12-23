@@ -813,6 +813,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           void core.unqueueNext(a.id).catch(report)
           return
         case 'dismiss':
+          if (a.asked) core.saveSettings({ placeAsked: true }).catch(report)
           void core.dismiss(a.id).catch(report)
           return
         case 'dev':

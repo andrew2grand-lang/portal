@@ -120,20 +120,17 @@ fn new_installs_go_straight_into_downloads() {
 }
 
 /// Received asks everybody once where files go (Mission 11 §8.2), also those who
-/// received files before it did; not those who have chosen in Settings already.
+/// received files before it did: what they have is the one that's chosen already.
 #[test]
-fn whoever_has_chosen_a_way_isnt_asked_about_it() {
-    for (mode, asked) in [("loose", false), ("app_folder", true), ("numbered", true)] {
+fn whoever_received_files_before_is_asked_once_too() {
+    for mode in ["loose", "app_folder", "numbered"] {
         let dir = tempfile::tempdir().unwrap();
         let before = serde_json::json!({ "device_name": "Desk PC", "receive_mode": mode, "received_before": true, "first_run": "done" });
         settings_json(dir.path(), before);
-        for _ in 0..2 {
-            assert_eq!(Store::open(dir.path()).unwrap().settings().place_asked, asked, "{mode}");
-        }
-        // "Show tips again", with the Ithmo folder chosen: it stays open until it's answered
         let mut store = Store::open(dir.path()).unwrap();
-        store.update_settings(|s| s.place_asked = false).unwrap();
-        assert!(!Store::open(dir.path()).unwrap().settings().place_asked, "{mode}");
+        assert!(!store.settings().place_asked, "{mode}");
+        store.update_settings(|s| s.place_asked = true).unwrap();
+        assert!(Store::open(dir.path()).unwrap().settings().place_asked, "{mode}: once");
     }
 }
 

@@ -76,6 +76,8 @@ pub(super) struct Transfer {
     pub save_to: Option<PathBuf>,
     /// Receiver, done: what it saved, by path (Copy, Mission 11 §4.2).
     pub things: Vec<crate::transfer::put_away::Thing>,
+    /// Its line in History.
+    pub line: Option<HistoryId>,
     /// Many at once, straight into one folder of their own (Mission 11 §4.5).
     pub own_folder: Option<PathBuf>,
     /// What a folder of their own is called, or would be.
@@ -228,6 +230,7 @@ impl Transfer {
             kept: None,
             save_to: None,
             things: Vec::new(),
+            line: None,
             own_folder: None,
             folder_name: String::new(),
             put_away: None,
@@ -502,21 +505,25 @@ impl Node {
         if let Some(i) = self.transfers.iter().position(|x| x.peer == peer && x.dir == t.dir && x.goes_on()) {
             t.earlier = Some(Box::new(self.transfers.remove(i)));
         }
-        self.transfers.retain(|x| x.active() || x.peer != peer);
+        while let Some(i) = self.transfers.iter().position(|x| !x.active() && x.peer == peer) {
+            let replaced = self.transfers.remove(i);
+            self.left_screen(replaced);
+        }
         while self.transfers.iter().filter(|x| !x.active()).count() >= KEEP_FINISHED {
             let Some(i) = self.transfers.iter().position(|x| !x.active()) else { break };
-            self.transfers.remove(i);
+            let oldest = self.transfers.remove(i);
+            self.left_screen(oldest);
         }
         self.transfers.push(t);
     }
 
     pub(super) fn remove_transfer(&mut self, tid: TransferId) {
         let Some(i) = self.transfers.iter().position(|t| t.tid == tid) else { return };
-        let gone = self.transfers.remove(i);
-        // It came to nothing: what went before it has its say after all
-        if gone.active()
-            && let Some(mut first) = gone.earlier
-        {
+        let mut gone = self.transfers.remove(i);
+        // It came to nothing (a no, a cancel, a failure): what arrived before it has its say after all
+        let first = gone.earlier.take().filter(|_| gone.phase != TransferPhase::Done);
+        self.left_screen(gone);
+        if let Some(mut first) = first {
             first.followed = None;
             let first_tid = first.tid;
             self.transfers.push(*first);
@@ -947,6 +954,7 @@ impl Node {
             pauses: None,
             keep_dates,
             made_dir: false,
+            own_folder: false,
             bundles: Vec::new(),
             began: None,
             late: Default::default(),
@@ -1114,7 +1122,6 @@ impl Node {
 
     pub(super) fn cmd_dismiss(&mut self, tid: TransferId) {
         if find(&self.transfers, tid).is_some_and(|t| !t.active()) {
-            self.left_received(tid);
             self.remove_transfer(tid);
             self.dirty = true;
         }
@@ -1605,8 +1612,9 @@ impl Node {
                 t.phase = TransferPhase::Done;
                 (t.things, t.own_folder, t.folder_name) =
                     (r.things.clone(), r.own_folder.clone(), r.folder_name.clone());
-                self.record_history(tid, Some(&r));
+                let line = self.record_history(tid, Some(&r));
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
+                t.line = line;
                 let what = t.offer.as_ref().map(describe).unwrap_or_default();
                 let (files, bytes) = (s.files, s.bytes);
                 for p in r.long.iter().take(20) {
@@ -1767,9 +1775,10 @@ impl Node {
     /// A delivered transfer goes into History: its top-level items with where
     /// they are (sent: where they were sent from; received: where they were
     /// saved, as `got` says), the computer, the size. Names and paths only.
-    pub(super) fn record_history(&mut self, tid: TransferId, got: Option<&recv::Received>) {
-        let Some(t) = find(&self.transfers, tid) else { return };
-        let Some(offer) = t.offer.as_ref() else { return };
+    /// Its line there.
+    pub(super) fn record_history(&mut self, tid: TransferId, got: Option<&recv::Received>) -> Option<HistoryId> {
+        let t = find(&self.transfers, tid)?;
+        let offer = t.offer.as_ref()?;
         let places = got.map(recv::Received::places);
         let sources = t.planned.as_ref().map(|p| p.sources()).unwrap_or_default();
         let place = |name: &str| match &places {
@@ -1801,9 +1810,11 @@ impl Node {
             files: offer.file_count,
             bytes: offer.total_bytes,
         };
+        let line = entry.id;
         if let Err(e) = self.history.add(entry) {
             self.say("history", "Couldn’t add this to History", Some(e.to_string()), Some(Tone::Dim));
         }
+        Some(line)
     }
 
     pub(super) fn history_view(&self, e: &crate::history::Entry) -> crate::events::HistoryView {
@@ -1836,25 +1847,63 @@ impl Node {
         tid: TransferId,
         reply: tokio::sync::oneshot::Sender<Result<Option<String>, String>>,
     ) {
-        let saved = find(&self.transfers, tid).map(|t| t.saved_in_all()).filter(|s| !s.is_empty());
-        let Some(saved) = saved else {
+        // On their way to another folder: it's done once they're there
+        let reply = match self.put_away_of(tid) {
+            Some(put) => match put.copy_later(reply) {
+                Some(reply) => reply,
+                None => return,
+            },
+            None => reply,
+        };
+        self.copy_delivery(tid, None, reply);
+    }
+
+    /// Where its things are, for Copy: on screen, or it has just left it.
+    fn copies(&self, tid: TransferId) -> Vec<PathBuf> {
+        let on_screen = find(&self.transfers, tid).map(|t| t.saved_in_all());
+        on_screen.or_else(|| self.leaving.get(&tid).map(|put| put.whole())).unwrap_or_default()
+    }
+
+    /// A delivery that's on the clipboard has moved since it was copied: a paste
+    /// is to find it where it is now. Not once somebody has copied something else.
+    pub(super) fn copy_follows(&mut self, tid: TransferId) {
+        let Some((_, copied, count)) = self.clip.delivery.clone().filter(|(of, ..)| *of == tid) else { return };
+        let moving = self.put_away_of(tid).is_some_and(|put| put.is_moving());
+        let now = self.copies(tid);
+        if !moving && !now.is_empty() && now != copied {
+            self.copy_delivery(tid, Some(count), tokio::sync::oneshot::channel().0);
+        }
+    }
+
+    /// `only_at`: only if that's still the clipboard's last change.
+    fn copy_delivery(
+        &mut self,
+        tid: TransferId,
+        only_at: Option<u64>,
+        reply: tokio::sync::oneshot::Sender<Result<Option<String>, String>>,
+    ) {
+        let saved = self.copies(tid);
+        if saved.is_empty() {
             let _ = reply.send(Err("That isn’t here to copy any more.".into()));
             return;
-        };
+        }
         let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
         // Off the node's task: the disk is asked, and the clipboard may be busy
         tokio::task::spawn_blocking(move || {
+            let copied = saved.clone();
             let (there, gone): (Vec<PathBuf>, Vec<PathBuf>) = saved.into_iter().partition(|p| p.exists());
             if there.is_empty() {
-                let _ = reply.send(Err(not_there_words(&gone)));
+                let _ = reply.send(Err(crate::open::not_there_words(&gone)));
                 return;
             }
             // One picture, and nothing missing: as the picture too
             let picture = (there.len() == 1 && gone.is_empty()).then(|| crate::clip::picture_of(&there[0])).flatten();
+            if only_at.is_some_and(|at| io.change_count() != at) {
+                return;
+            }
             let written = io.write_files(&there, picture.as_ref()).map_err(|e| format!("Couldn’t copy: {e}"));
             // Ours: it isn't sent on to the other computers
-            let _ =
-                tx.blocking_send(Internal::ClipCopied(written.as_ref().ok().copied(), super::before::There::Unknown));
+            let _ = tx.blocking_send(Internal::DeliveryCopied(tid, copied, written.as_ref().ok().copied()));
             let note = (!gone.is_empty()).then(|| left_out_words(&gone));
             let _ = reply.send(written.map(|_| note));
         });
@@ -1987,31 +2036,16 @@ fn renamed_words(n: u64) -> String {
 /// What Details says when a transfer's progress can't be saved
 pub(super) const SAVE_FAILED: &str = "Couldn’t save this transfer’s progress, so it can’t continue after a restart";
 
-/// "Downloads/Ithmo": the last two parts of a folder, for a story line
-/// The folder something was saved in, by its own name: "Downloads".
-fn folder_of(paths: &[PathBuf]) -> String {
-    let dir = paths.first().and_then(|p| p.parent()?.file_name());
-    dir.map_or_else(|| "its folder".into(), |n| n.to_string_lossy().into_owned())
-}
-
-/// Nothing of a delivery is where it was saved.
-fn not_there_words(gone: &[PathBuf]) -> String {
-    let dir = folder_of(gone);
-    match gone.len() {
-        1 => format!("It isn’t in {dir} any more. It may have been moved or deleted."),
-        _ => format!("They aren’t in {dir} any more. They may have been moved or deleted."),
-    }
-}
-
 /// Some of it isn't: the rest was copied.
 fn left_out_words(gone: &[PathBuf]) -> String {
-    let dir = folder_of(gone);
+    let dir = crate::open::folder_of(gone);
     match gone.len() {
         1 => format!("1 of them isn’t in {dir} any more, so it wasn’t copied."),
         n => format!("{n} of them aren’t in {dir} any more, so they weren’t copied."),
     }
 }
 
+/// "Downloads/Ithmo": the last two parts of a folder, for a story line
 fn short_dir(p: &std::path::Path) -> String {
     let parts: Vec<_> = p.components().rev().take(2).map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
     parts.into_iter().rev().collect::<Vec<_>>().join("/")

@@ -65,6 +65,7 @@ impl Node {
             s.receive_mode.unwrap_or_default() == ReceiveMode::Loose && from.state.receive_dir == s.receive_dir;
         let keep_many = straight && s.many == Many::Folder;
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        let into = t.own_folders_in_all().into_iter().next();
         t.link_kind = Some(kind);
         // Running again: the checkpoints it saves aren't paused, and know the
         // presses made since the last run began.
@@ -95,6 +96,7 @@ impl Node {
             journal: self.journal.clone(),
             first: std::mem::take(&mut t.fresh),
             keep_many,
+            into,
             from,
             write_limit: self.cfg.fault_write_limit,
             stall: self.cfg.stall,
@@ -1163,6 +1165,9 @@ impl Node {
                 Ok(placed) => Ok(recv::Received::of(&left.state, placed)),
                 Err(undone) => {
                     recv::cleanup(&left.state.staging);
+                    if left.state.made_dir {
+                        let _ = std::fs::remove_dir(&left.state.receive_dir); // (only an empty one goes)
+                    }
                     Err(match undone {
                         Undone::Cancelled => Failure::CancelledHere,
                         Undone::Failed(f) => f,
