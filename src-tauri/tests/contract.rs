@@ -11,6 +11,7 @@ use portal_core::Core;
 use portal_core::events::{Event, ItemView, LogLine, PeerView, Snapshot};
 use portal_core::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId};
 use portal_core::model::{DeviceId, Incoming};
+use portal_core::news::Does;
 use portal_core::node::SettingsPatch;
 use serde_json::Value;
 
@@ -145,6 +146,12 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_open_file" => {
             arg::<String>(cmd, args, "path")?;
         }
+        "portal_send_private" => {
+            arg::<u64>(cmd, args, "count")?;
+        }
+        "portal_clip_to_shelf" => {
+            arg::<Option<u64>>(cmd, args, "count")?;
+        }
         "portal_copy_technical_log" => {}
         "portal_save_technical_log" => {}
         "portal_clear_clips" => {}
@@ -198,6 +205,10 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<String>(cmd, args, "shortcut")?;
         }
         "portal_login_item_available" => {}
+        "portal_note_press" => {
+            arg::<u64>(cmd, args, "id")?;
+            arg::<Does>(cmd, args, "does")?;
+        }
         _ => return Err(format!("{cmd} isn't a command in bridge.rs")),
     }
     Ok(())
@@ -252,6 +263,8 @@ const COMMANDS: &[&str] = &[
     "portal_copy_clip",
     "portal_open_received",
     "portal_open_file",
+    "portal_send_private",
+    "portal_clip_to_shelf",
     "portal_copy_technical_log",
     "portal_save_technical_log",
     "portal_clear_clips",
@@ -271,6 +284,7 @@ const COMMANDS: &[&str] = &[
     "portal_shortcut",
     "portal_set_shortcut",
     "portal_login_item_available",
+    "portal_note_press",
 ];
 
 fn calls() -> Vec<(String, Value)> {
