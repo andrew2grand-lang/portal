@@ -620,9 +620,11 @@ impl Node {
         }
         let mut t = Transfer::new(TransferId::random(), Direction::Out, peer.clone(), name.clone());
         t.paths = paths.clone();
-        if self.link_for(&peer).is_none() {
+        let Some(link) = self.link_for(&peer) else {
             return Err(format!("{name} isn’t connected right now."));
-        }
+        };
+        // (it refuses a few names: `fsafe::for_an_older_version`)
+        let older = !link.info().can_grow;
         let (tid, skip_junk) = (t.tid, self.store.settings().skip_junk);
         let links = self.links_mean_the_same(&peer);
         // (that it's being listed is on the drive first: `Saved` in `next`)
@@ -642,6 +644,7 @@ impl Node {
                 std::thread::sleep(d);
             }
             let result = plan::plan_with(tid, &paths, skip_junk, links).map_err(|e| e.to_string());
+            let result = result.map(|p| if older { p.for_an_older_version() } else { p });
             // Saved before it's offered: the other side may say yes while this
             // app is closed, and it's offered again when it opens (Mission 11 §2.7)
             let saved = match &result {

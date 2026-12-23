@@ -128,7 +128,7 @@ pub fn sanitize(name: &str, target: Target) -> Sanitized {
         s = shorten(&s, "", false, target);
         reasons.push(format!("the name was too long for {}", target.label()));
     }
-    Sanitized { name: s, reasons }
+    Sanitized { name: in_one_piece(s), reasons }
 }
 
 /// Length of a name as the target file system counts it.
@@ -187,8 +187,6 @@ pub enum PathError {
     DotComponent,
     #[error("forbidden character in a name")]
     Separator,
-    #[error("drive letter or network path")]
-    Absolute,
     #[error("path nested too deep")]
     TooDeep,
     #[error("name too long")]
@@ -202,6 +200,11 @@ pub const MAX_WIRE_COMPONENT: usize = 1024;
 
 /// Relative paths travel as an array of components, never a joined string.
 /// Anything that could escape the receive folder is refused.
+///
+/// A `\` or a `:` in a name isn't refused (Mission 11 §13: one file called
+/// "A/B test.pdf" in Finder, "A:B test.pdf" on the disk, ended the whole
+/// transfer): both are letters like any other on a Mac. Where they'd mean
+/// another folder or drive they become `_`, here (`sanitize`, `in_one_piece`).
 pub fn validate_components(parts: &[String]) -> Result<(), PathError> {
     if parts.is_empty() {
         return Err(PathError::Empty);
@@ -209,7 +212,7 @@ pub fn validate_components(parts: &[String]) -> Result<(), PathError> {
     if parts.len() > MAX_DEPTH {
         return Err(PathError::TooDeep);
     }
-    for (i, p) in parts.iter().enumerate() {
+    for p in parts {
         if p.is_empty() {
             return Err(PathError::EmptyComponent);
         }
@@ -219,16 +222,32 @@ pub fn validate_components(parts: &[String]) -> Result<(), PathError> {
         if p.len() > MAX_WIRE_COMPONENT {
             return Err(PathError::TooLong);
         }
-        if p.contains(['/', '\\', '\0']) {
+        if p.contains(['/', '\0']) {
             return Err(PathError::Separator);
-        }
-        // "C:", "C:foo" (drive-relative), and anything with a drive prefix
-        let b = p.as_bytes();
-        if i == 0 && b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-            return Err(PathError::Absolute);
         }
     }
     Ok(())
+}
+
+/// Whichever rules a name was made for: on this computer it's one name, in the
+/// folder it's put in. (On Windows `C:x`, `\x` or `a\..\b` would be somewhere else.)
+fn in_one_piece(name: String) -> String {
+    if cfg!(windows) { name.replace(['/', '\\', ':'], "_") } else { name }
+}
+
+/// Of a path to a computer with an older version: that one refuses a `\`
+/// anywhere, and a first name that looks like a drive ("A:B test.pdf").
+pub fn for_an_older_version(path: &mut [String]) {
+    for (i, name) in path.iter_mut().enumerate() {
+        let b = name.as_bytes();
+        let drive = i == 0 && b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':';
+        if drive {
+            name.replace_range(1..2, "_");
+        }
+        if name.contains('\\') {
+            *name = name.replace('\\', "_");
+        }
+    }
 }
 
 /// OS clutter skipped by default (setting "Skip system files").
@@ -472,12 +491,44 @@ mod tests {
         assert_eq!(validate_components(&v(&["..", "etc"])), Err(PathError::DotComponent));
         assert_eq!(validate_components(&v(&["a", "."])), Err(PathError::DotComponent));
         assert_eq!(validate_components(&v(&["a/../../b"])), Err(PathError::Separator));
-        assert_eq!(validate_components(&v(&["a\\..\\b"])), Err(PathError::Separator));
         assert_eq!(validate_components(&v(&["a\0b"])), Err(PathError::Separator));
-        assert_eq!(validate_components(&v(&["C:"])), Err(PathError::Absolute));
-        assert_eq!(validate_components(&v(&["c:Windows"])), Err(PathError::Absolute));
-        assert_eq!(validate_components(&v(&["\\\\server", "share"])), Err(PathError::Separator));
+        assert_eq!(validate_components(&v(&["a\\..\\b", "..\\/"])), Err(PathError::Separator));
         assert_eq!(validate_components(&vec!["d".to_string(); MAX_DEPTH + 1]), Err(PathError::TooDeep));
+    }
+
+    /// They're taken, and whatever they'd mean, they're one name in the folder they're put in.
+    #[test]
+    fn a_colon_or_a_backslash_never_leads_anywhere_else() {
+        let odd = ["a\\..\\..\\b", "..\\up", "C:", "c:Windows", "C:\\x", "\\\\server", "\\", ":", "x:y", "file.txt:stream", "..:", ".\\"];
+        let base = std::path::Path::new(if cfg!(windows) { r"C:\base\in" } else { "/base/in" });
+        for target in [Target::Windows, Target::Mac, Target::Other] {
+            for name in odd {
+                assert_eq!(validate_components(&v(&[name])), Ok(()), "{name}");
+                assert_eq!(validate_components(&v(&["Trip", name, "x.txt"])), Ok(()), "{name}");
+                let mut n = Namer::new(target);
+                let local = n.map_file(&v(&[name, name, name]));
+                let path = local.iter().fold(base.to_path_buf(), |p, part| p.join(part));
+                let rest: Vec<_> = path.strip_prefix(base).expect("inside").components().collect();
+                assert_eq!(rest.len(), 3, "{target:?} {name}: {path:?}");
+                assert!(rest.iter().all(|c| matches!(c, std::path::Component::Normal(_))), "{path:?}");
+                let kept = target != Target::Windows && !cfg!(windows);
+                assert_eq!(local[0].contains([':', '\\']), kept, "{target:?} {name}: {local:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_older_version_hears_names_it_takes() {
+        for (sent, want) in [
+            (v(&["A:B test.pdf"]), v(&["A_B test.pdf"])),
+            (v(&["C:", "C:", "a\\b"]), v(&["C_", "C:", "a_b"])),
+            (v(&["Notes 12:30.txt"]), v(&["Notes 12:30.txt"])),
+            (v(&["é:x", "\\\\server"]), v(&["é:x", "__server"])),
+        ] {
+            let mut path = sent.clone();
+            for_an_older_version(&mut path);
+            assert_eq!(path, want);
+        }
     }
 
     #[test]
