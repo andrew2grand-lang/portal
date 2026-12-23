@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncRead, AsyncWriteExt, BufWriter, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufWriter, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
@@ -72,8 +72,8 @@ const PING_CLOSELY: Duration = Duration::from_millis(250);
 const PIECE: usize = 64 * 1024;
 /// A link that spoke this recently is alive (longer on a slow network).
 const ALIVE: Duration = Duration::from_secs(1);
-/// A closed link's last words get this long to leave; then the socket goes,
-/// however much the network still owes it.
+/// A closed link's last words get this long to leave and be heard; then the
+/// socket goes, however much the network still owes it.
 const LAST_WORDS: Duration = Duration::from_secs(1);
 /// How often the watchdog looks.
 const WATCH_EVERY: Duration = Duration::from_millis(100);
@@ -142,6 +142,14 @@ pub struct Link {
     inner: Arc<Inner>,
 }
 
+/// Where a transfer's messages and data go. Once the link has ended it takes
+/// nobody: a transfer put on it then would wait for data that can't come.
+#[derive(Default)]
+struct Sink {
+    to: Option<mpsc::Sender<Inbound>>,
+    ended: bool,
+}
+
 struct Inner {
     info: LinkInfo,
     /// Urgent control messages: jump ahead of the ordered queue.
@@ -151,7 +159,7 @@ struct Inner {
     ordered: mpsc::Sender<(u64, Frame)>,
     /// Bumped by `discard_queued`: queued frames from an older epoch are dropped.
     epoch: AtomicU64,
-    sink: Mutex<Option<mpsc::Sender<Inbound>>>,
+    sink: Mutex<Sink>,
     closed: watch::Sender<bool>,
     /// When any bytes last arrived from the peer (`now_us`).
     heard: AtomicU64,
@@ -176,6 +184,8 @@ struct Inner {
     closely: AtomicBool,
     /// The peer said goodbye, and why.
     goodbye: Mutex<Option<Option<ByeWhy>>>,
+    /// Closed here with a word: the socket stays until that's been heard.
+    last_words: AtomicBool,
     /// Ends when the reader and the writer have both ended, which is when
     /// the socket is closed (Mission 08 §7.2: shutdown waits for it).
     socket: Mutex<Option<mpsc::Receiver<()>>>,
@@ -233,8 +243,10 @@ impl Link {
     }
 
     /// Routes transfer messages and data to `sink` (None: back to the node).
+    /// On a link that has ended it's let go at once: the transfer hears so.
     pub fn set_sink(&self, sink: Option<mpsc::Sender<Inbound>>) {
-        *self.inner.sink.lock().unwrap_or_else(|e| e.into_inner()) = sink;
+        let mut s = self.inner.sink.lock().unwrap_or_else(|e| e.into_inner());
+        s.to = sink.filter(|_| !s.ended);
     }
 
     /// Closes the connection on purpose (another one takes over, a disconnect).
@@ -245,6 +257,7 @@ impl Link {
     /// Says goodbye, and why, and closes the connection.
     pub fn close_saying(&self, why: Option<ByeWhy>) {
         let _ = self.inner.ctrl.try_send(Msg::Bye { why });
+        self.inner.last_words.store(true, Ordering::Relaxed);
         self.inner.closed.send_replace(true);
     }
 
@@ -486,7 +499,7 @@ pub async fn handshake(
         ctrl: ctrl_tx,
         ordered: ordered_tx,
         epoch: AtomicU64::new(0),
-        sink: Mutex::new(None),
+        sink: Mutex::default(),
         closed: closed_tx,
         heard: AtomicU64::new(now_us()),
         expected: AtomicU64::new(0),
@@ -498,6 +511,7 @@ pub async fn handshake(
         busy: AtomicBool::new(false),
         closely: AtomicBool::new(false),
         goodbye: Mutex::new(None),
+        last_words: AtomicBool::new(false),
         silent_for: AtomicU64::new(0),
         socket: Mutex::new(Some(gone_rx)),
     });
@@ -647,6 +661,10 @@ async fn write_loop(
     };
     if let Err(e) = result {
         tracing::debug!("link {} writer stopped: {e}", inner.info.id);
+        // The other side may have gone with a word, and that has arrived:
+        // the reader gets to it, or to the end, first.
+        let mut closed = inner.closed.subscribe();
+        let _ = tokio::time::timeout(LAST_WORDS, closed.wait_for(|c| *c)).await;
     }
     inner.closed.send_replace(true);
 }
@@ -678,7 +696,7 @@ async fn read_loop(
                 Ok(frame) => frame,
             },
         };
-        let sink = inner.sink.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let sink = inner.sink.lock().unwrap_or_else(|e| e.into_inner()).to.clone();
         match frame {
             Frame::Data(bytes) => match sink {
                 Some(sink) => {
@@ -710,9 +728,20 @@ async fn read_loop(
         }
     };
     inner.closed.send_replace(true);
-    // Wake a transfer waiting on this link.
-    inner.sink.lock().unwrap_or_else(|e| e.into_inner()).take();
-    let _ = events.send(LinkEvent::Closed(id, reason)).await;
+    // Wake a transfer waiting on this link, and any that comes later.
+    *inner.sink.lock().unwrap_or_else(|e| e.into_inner()) = Sink { to: None, ended: true };
+    // What was said last is still on its way, perhaps behind file data. The
+    // other side goes on sending until it has heard, and a socket that's
+    // closed answers that with a reset: everything not delivered yet is lost.
+    // So it's read to its end, which is when the other side has closed.
+    let lingers = async {
+        if inner.last_words.load(Ordering::Relaxed) {
+            let mut rest = vec![0u8; 16 * 1024];
+            let to_the_end = async { while matches!(rd.read(&mut rest).await, Ok(n) if n > 0) {} };
+            let _ = tokio::time::timeout(LAST_WORDS, to_the_end).await;
+        }
+    };
+    tokio::join!(events.send(LinkEvent::Closed(id, reason)), lingers).0.ok();
 }
 
 /// A short, readable reason for the log instead of raw I/O error text.

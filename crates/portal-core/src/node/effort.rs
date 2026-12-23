@@ -17,6 +17,11 @@
 //! Opening the window starts the count again, and any sign of the computer (it
 //! announced itself, it answered) starts a try at that address at once.
 //!
+//! **A connection that goes again within `BRIEF` was none:** the count goes on,
+//! a second later at the earliest. (A computer that's about to sleep, or closes
+//! every connection for another reason, was connected to a hundred times a
+//! second: each connection started the count over.)
+//!
 //! # Beside them
 //!
 //! - A **broadcast** 0, 1, 3 and 10 s after a change (and every 10 s while a
@@ -55,6 +60,8 @@ const EARLY: Duration = Duration::from_millis(250);
 const AGAIN: Duration = Duration::from_secs(1);
 /// Heard from again after this long: as good as a change.
 const SILENCE: Duration = Duration::from_secs(60);
+/// A connection has to last this long to count as one.
+const BRIEF: Duration = Duration::from_secs(3);
 /// A computer that keeps announcing itself and can't be reached: its signs
 /// start tries for this long, then it's the schedule again.
 const SIGNS: Duration = Duration::from_secs(120);
@@ -187,8 +194,22 @@ struct One {
     from: Instant,
     waits: bool,
     tries: Series,
-    /// Not before this (it told us not to connect).
+    /// Not before this (it told us not to connect, or a connection to it has
+    /// just gone at once).
     held: Option<Instant>,
+    /// Connected since then: the count is kept until that has lasted `BRIEF`.
+    up: Option<Instant>,
+}
+
+impl One {
+    fn new(now: Instant) -> Self {
+        Self { from: now, waits: false, tries: Series::default(), held: None, up: None }
+    }
+
+    /// Its connection is too new to count.
+    fn brief(&self, now: Instant) -> bool {
+        self.up.is_some_and(|t| now.saturating_duration_since(t) < BRIEF)
+    }
 }
 
 #[derive(Debug)]
@@ -250,9 +271,19 @@ impl Effort {
         self.changed(now);
     }
 
+    /// There's a connection to this computer.
+    pub fn connected(&mut self, id: &DeviceId, now: Instant) {
+        self.one(id, now).up = Some(now);
+    }
+
     /// The connection to this computer went (or a person connects it again).
     pub fn lost(&mut self, id: &DeviceId, now: Instant) {
-        self.each.insert(id.clone(), One { from: now, waits: false, tries: Series::default(), held: None });
+        if let Some(one) = self.each.get_mut(id).filter(|one| one.brief(now)) {
+            one.up = None;
+            one.held = one.held.max(Some(now + s(1)));
+            return;
+        }
+        self.each.insert(id.clone(), One::new(now));
         self.ask_from = now;
     }
 
@@ -302,7 +333,7 @@ impl Effort {
     }
 
     fn one(&mut self, id: &DeviceId, now: Instant) -> &mut One {
-        self.each.entry(id.clone()).or_insert(One { from: now, waits: false, tries: Series::default(), held: None })
+        self.each.entry(id.clone()).or_insert_with(|| One::new(now))
     }
 
     /// A sign of a computer that's away. Whether to try the address it came
@@ -344,7 +375,7 @@ impl Effort {
     /// that aren't paired are on the list right now.
     pub fn due(&mut self, now: Instant, online: bool, away: &[Away], strangers: usize) -> Vec<Out> {
         let mut out = Vec::new();
-        self.each.retain(|id, _| away.iter().any(|a| &a.id == id));
+        self.each.retain(|id, one| one.brief(now) || away.iter().any(|a| &a.id == id));
         let looking = self.look.is_some() && self.showing;
         let found = self.look.as_ref().is_some_and(|l| strangers > l.known);
         // (After a change it would ask a network that may not be there any more)
@@ -368,7 +399,7 @@ impl Effort {
                 }
             }
             one.waits = a.waits;
-            if one.held.is_some_and(|t| now < t) {
+            if one.held.is_some_and(|t| now + EARLY < t) {
                 continue;
             }
             let from = one.from.max(change);
@@ -672,6 +703,47 @@ mod tests {
         life.pass(12);
         assert_eq!(life.tries(), (600..612).collect::<Vec<_>>());
         assert_eq!(life.times(|o| *o == Out::Announce), [600, 601, 603, 610]);
+    }
+
+    /// Case 8 of the outage table, 23 Dec: a computer that said it was asleep, and was still
+    /// up for a moment, was connected to every 9 ms: each connection started the count again.
+    #[test]
+    fn a_connection_that_goes_again_at_once_is_none_and_the_count_goes_on() {
+        let d = DeviceId::random();
+        let mut effort = Effort::new(Instant::now());
+        let start = Instant::now();
+        let away = [Away { id: d.clone(), waits: true }];
+        let mut tries = Vec::new();
+        let mut since = None;
+        for ms in (0..90_000).step_by(10) {
+            let now = start + Duration::from_millis(ms);
+            if since.take().is_some() {
+                effort.lost(&d, now); // the node looks again at once
+            }
+            if effort.due(now, true, &away, 0).contains(&Out::Try(d.clone())) {
+                tries.push(ms / 1000);
+                effort.connected(&d, now);
+                since = Some(now);
+                assert!(!effort.due(now, true, &[], 0).contains(&Out::Try(d.clone())), "it's there");
+            }
+        }
+        assert!((60..=62).contains(&tries.iter().filter(|t| **t < 60).count()), "once a second: {tries:?}");
+        assert!((14..=16).contains(&tries.iter().filter(|t| **t >= 60).count()), "then every two: {tries:?}");
+    }
+
+    #[test]
+    fn a_connection_that_lasted_starts_the_count_again_at_once() {
+        let d = DeviceId::random();
+        let mut life = Life::new(&[(&d, true)]);
+        life.pass(100);
+        life.effort.connected(&d, life.now);
+        life.away.clear();
+        life.pass(4);
+        life.sent.clear();
+        life.effort.lost(&d, life.now);
+        life.away = vec![Away { id: d, waits: true }];
+        life.pass(5);
+        assert_eq!(life.tries(), [104, 105, 106, 107, 108]);
     }
 
     #[test]

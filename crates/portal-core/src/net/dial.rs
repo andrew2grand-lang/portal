@@ -22,6 +22,9 @@ pub struct LocalBind {
 pub async fn dial(addr: SocketAddr, local: Option<LocalBind>, timeout: Duration) -> io::Result<TcpStream> {
     let socket = Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP))?;
     socket.set_nonblocking(true)?;
+    if let Err(e) = portal_sys::connect::ask_again_soon(&socket) {
+        tracing::debug!("the system's own pace for a connection to {addr}: {e}");
+    }
     if let Some(bind) = local {
         #[cfg(target_vendor = "apple")]
         {
@@ -47,4 +50,24 @@ pub fn tune(stream: &TcpStream) -> io::Result<()> {
     stream.set_nodelay(true)?;
     let keepalive = TcpKeepalive::new().with_time(Duration::from_secs(10)).with_interval(Duration::from_secs(5));
     SockRef::from(stream).set_tcp_keepalive(&keepalive)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    /// A try is replaced by a newer one after two seconds: a refusal that
+    /// takes longer than that to come back would only ever read "no answer".
+    #[tokio::test]
+    async fn a_refusal_is_heard_well_before_a_newer_try_takes_over() {
+        // A port nobody listens at any more
+        let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let started = Instant::now();
+        let refused = dial(addr, None, Duration::from_secs(4)).await.expect_err("nobody listens there");
+        let took = started.elapsed();
+        eprintln!("refused after {took:?}: {refused}");
+        assert_eq!(refused.kind(), io::ErrorKind::ConnectionRefused);
+        assert!(took < Duration::from_millis(1500), "took {took:?}");
+    }
 }

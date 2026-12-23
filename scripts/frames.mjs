@@ -143,7 +143,7 @@ for (const os of oses) {
             }
             await page.goto(`${base}?mock=${scenario}&os=${os}${extra}`)
             if (name !== 'launch') {
-              await page.waitForSelector('[data-stage-card]', { timeout: 8000 })
+              await page.waitForSelector('[data-stage-card]', { timeout: 20000 }) // starting isn't what's measured here
               await page.waitForTimeout(900)
             }
             if (csp) {

@@ -2,9 +2,12 @@
 #![allow(dead_code)]
 
 pub mod air;
+pub mod peer;
 pub mod relay;
 
+use std::collections::VecDeque;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use portal_core::events::{Direction, Event, LogLine, PairStep, Snapshot, TransferPhase, TransferView};
@@ -14,12 +17,62 @@ use tokio::sync::mpsc;
 
 pub struct TestNode {
     pub core: Core,
-    pub events: mpsc::UnboundedReceiver<Event>,
+    pub events: Events,
     pub dir: tempfile::TempDir,
     pub port: u16,
     pub name: String,
     /// Log lines seen while waiting (so `drain_logs` still has them).
     seen: Vec<LogLine>,
+}
+
+/// What a computer tells. When its test fails, its last lines are printed, with
+/// the seconds since the first computer of this program started.
+pub struct Events {
+    from: mpsc::UnboundedReceiver<Event>,
+    name: String,
+    last: VecDeque<String>,
+}
+
+const LAST: usize = 60;
+static BEGAN: OnceLock<u64> = OnceLock::new();
+
+impl Events {
+    fn new(from: mpsc::UnboundedReceiver<Event>, name: &str) -> Events {
+        Events { from, name: name.to_owned(), last: VecDeque::new() }
+    }
+
+    pub async fn recv(&mut self) -> Option<Event> {
+        let e = self.from.recv().await;
+        self.keep(e.as_ref());
+        e
+    }
+
+    pub fn try_recv(&mut self) -> Result<Event, mpsc::error::TryRecvError> {
+        let e = self.from.try_recv();
+        self.keep(e.as_ref().ok());
+        e
+    }
+
+    fn keep(&mut self, e: Option<&Event>) {
+        let Some(Event::Log(l)) = e else { return };
+        let since = l.at_ms.saturating_sub(*BEGAN.get_or_init(|| l.at_ms));
+        self.last.push_back(format!("{:7.3} {}", since as f64 / 1000.0, line(l)));
+        if self.last.len() > LAST {
+            self.last.pop_front();
+        }
+    }
+}
+
+impl Drop for Events {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            while self.try_recv().is_ok() {}
+            eprintln!("---- the last lines of {}:", self.name);
+            for l in &self.last {
+                eprintln!("{l}");
+            }
+        }
+    }
 }
 
 pub fn free_udp_port() -> u16 {
@@ -53,7 +106,7 @@ pub async fn start_in(name: &str, dir: tempfile::TempDir, tweak: impl FnOnce(&mu
     tweak(&mut cfg);
     let (core, events) = Core::start(cfg).await.unwrap();
     let port = core.snapshot().await.unwrap().me.port;
-    TestNode { core, events, dir, port, name: name.to_owned(), seen: Vec::new() }
+    TestNode { core, events: Events::new(events, name), dir, port, name: name.to_owned(), seen: Vec::new() }
 }
 
 impl TestNode {
@@ -92,13 +145,7 @@ impl TestNode {
         .await;
         met.unwrap_or_else(|_| {
             let shown: Vec<String> = last.iter().flat_map(|s| &s.transfers).map(at_a_glance).collect();
-            let logs = self.drain_logs();
-            let tail = &logs[logs.len().saturating_sub(30)..];
-            panic!(
-                "{}: timed out waiting for {what}; it shows {shown:?}; its last lines:\n{}",
-                self.name,
-                tail.join("\n")
-            )
+            panic!("{}: timed out waiting for {what}; it shows {shown:?}", self.name)
         })
     }
 
@@ -321,4 +368,15 @@ pub async fn assert_tidied_up(receive: &Path) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("left behind: {:?}", names_in(&staging));
+}
+
+/// `b` dials `a` at `addr`, they pair, and each takes the other's files without asking.
+pub async fn pair_ours(a: &mut TestNode, b: &mut TestNode, addr: std::net::SocketAddr) {
+    pair_via(a, b, &addr.to_string()).await;
+    let (ida, idb) = (a.id().await, b.id().await);
+    a.core.set_incoming(&idb, Incoming::Always).await;
+    b.core.set_incoming(&ida, Incoming::Always).await;
+    for (node, other) in [(a, idb), (b, ida)] {
+        node.wait_for("takes files", |s| s.peers.iter().any(|p| p.id == other && p.incoming == Incoming::Always)).await;
+    }
 }

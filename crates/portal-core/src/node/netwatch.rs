@@ -105,6 +105,7 @@ impl Node {
     pub(super) fn on_network_change(&mut self, what: &str, detail: Option<String>, woke: bool) {
         let now = Instant::now();
         self.say("net", what, detail, Some(Tone::Dim));
+        self.count_change(now);
         self.reach.start_all(now);
         if woke {
             self.effort.woke(now);
@@ -139,7 +140,7 @@ impl Node {
         self.reach_out();
     }
 
-    fn open_links(&self) -> Vec<crate::net::link::Link> {
+    pub(super) fn open_links(&self) -> Vec<crate::net::link::Link> {
         self.links.values().filter(|l| !l.is_closed()).cloned().collect()
     }
 
@@ -148,9 +149,15 @@ impl Node {
         !self.cfg.loopback_only && no_network(&self.ifaces)
     }
 
+    /// The clock on the wall and the one that only runs while the computer does.
+    pub(super) fn clocks(&self) -> (SystemTime, Instant) {
+        let slept = self.cfg.fault_slept.as_ref().map(|ms| ms.load(std::sync::atomic::Ordering::Relaxed));
+        (SystemTime::now() + Duration::from_millis(slept.unwrap_or_default()), Instant::now())
+    }
+
     /// Every tick: did we just wake up?
     pub(super) fn watch_network(&mut self) {
-        let now = (SystemTime::now(), Instant::now());
+        let now = self.clocks();
         if let Some(place) = &self.cfg.fault_place {
             let place = place.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if self.networks.go(place, now.1) {
@@ -161,11 +168,11 @@ impl Node {
                 }
             }
         }
-        if let Some(gap) = slept(self.last_tick, now) {
-            let detail = format!("after about {} min", (gap.as_secs() + 30) / 60);
-            self.on_network_change("Woke from sleep", Some(detail), true);
+        if slept(self.last_tick, now).is_some() || self.stayed_up(now.1) {
+            self.woke(now); // (the system may not have said so)
+        } else {
+            self.last_tick = now;
         }
-        self.last_tick = now;
     }
 }
 

@@ -21,7 +21,7 @@
 mod common;
 
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -44,42 +44,6 @@ enum Variant {
 struct Pair {
     /// (data dir, tcp port, udp port, name, id)
     nodes: Vec<(tempfile::TempDir, u16, u16, String, String)>,
-}
-
-/// The profile folder (`target/debug`): the nearest folder above this test's
-/// executable whose parent is the target folder. Cargo used to put test
-/// executables in `target/debug/deps`; newer Cargo puts them deeper, in
-/// `target/debug/build/<package>/<hash>/out`.
-fn profile_dir() -> PathBuf {
-    let exe = std::env::current_exe().unwrap();
-    let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from);
-    exe.ancestors()
-        .find(|p| match (&target, p.parent()) {
-            (Some(t), Some(parent)) => parent == t.as_path(),
-            (None, Some(parent)) => parent.file_name().is_some_and(|n| n == "target"),
-            _ => false,
-        })
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| exe.parent().unwrap().parent().unwrap().to_path_buf())
-}
-
-/// `examples/peer.rs`, built once if it isn't there yet.
-fn peer_binary() -> PathBuf {
-    static BIN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    BIN.get_or_init(|| {
-        let bin = profile_dir().join("examples").join(format!("peer{}", std::env::consts::EXE_SUFFIX));
-        if !bin.exists() {
-            let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-            let ok = Command::new(cargo)
-                .args(["build", "-p", "portal-core", "--example", "peer"])
-                .status()
-                .expect("cargo build --example peer");
-            assert!(ok.success(), "building examples/peer.rs failed");
-        }
-        assert!(bin.exists(), "examples/peer.rs isn't at {}", bin.display());
-        bin
-    })
-    .clone()
 }
 
 /// Two data folders, paired, with fixed ports, the leader first.
@@ -199,7 +163,7 @@ fn spawn(
 /// Starts the two, `offset` apart. Returns how long after both were up they
 /// were both connected (None: not within `TARGET + WATCH`), and the logs.
 async fn run(v: Variant, leader_first: bool, offset: Duration) -> (Option<Duration>, Vec<String>) {
-    let bin = peer_binary();
+    let bin = common::peer::peer_binary();
     let tag = format!("{v:?}-{}-{}", if leader_first { "L" } else { "F" }, offset.as_secs());
     let pair = paired_pair(&tag).await;
     let (first, second) = if leader_first { (0, 1) } else { (1, 0) };

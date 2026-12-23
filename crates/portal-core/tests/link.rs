@@ -7,7 +7,7 @@ use portal_core::identity::Identity;
 use portal_core::model::{Os, Role};
 use portal_core::net::link::{self, HandshakeError, Inbound, Link, LinkEvent};
 use portal_core::net::{dial, listen};
-use portal_core::proto::{self, Frame, Hello, Msg};
+use portal_core::proto::{self, ByeWhy, Frame, Hello, Msg};
 use portal_core::tls;
 use tokio::sync::mpsc;
 
@@ -118,6 +118,53 @@ async fn transfer_messages_and_data_reach_the_sink_in_order() {
     assert!(matches!(&got[0], Inbound::Msg(Msg::File { idx: 0, .. })));
     assert!(matches!(&got[1], Inbound::Data(d) if d == &vec![1, 2, 3]));
     assert!(matches!(&got[2], Inbound::Msg(Msg::Done { tid: 1 })));
+}
+
+/// Case 8a of the outage table, 23 Dec: a transfer was taken up again on a connection in the
+/// instant it closed. Nobody told it, and it waited for its data as long as silence is allowed.
+#[tokio::test]
+async fn a_transfer_put_on_a_connection_that_has_just_closed_hears_so_at_once() {
+    let (s, c) = (end(), end());
+    let (server_link, mut srx, client_link, _crx) = pair_of_links(&s, &c).await;
+    client_link.close();
+    while !matches!(srx.recv().await.expect("a close is told"), LinkEvent::Closed(..)) {}
+    let (sink_tx, mut sink) = mpsc::channel::<Inbound>(16);
+    server_link.set_sink(Some(sink_tx));
+    let heard = tokio::time::timeout(Duration::from_secs(1), sink.recv()).await;
+    assert!(matches!(heard, Ok(None)), "it waits for data that can't come");
+}
+
+/// Case 8a again: "asleep" was said behind the file data still on its way, and the socket closed.
+/// The next acknowledgement to reach it was answered with a reset, and the goodbye was lost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn last_words_arrive_behind_file_data_while_the_other_side_keeps_talking() {
+    let (s, c) = (end(), end());
+    let (server_link, _srx, client_link, mut crx) = pair_of_links(&s, &c).await;
+    let (sink_tx, mut sink) = mpsc::channel(1);
+    client_link.set_sink(Some(sink_tx));
+    // As much as is taken while nobody reads
+    let ms = Duration::from_millis;
+    while tokio::time::timeout(ms(200), server_link.send_data(vec![7; 256 * 1024])).await.is_ok() {}
+    let talks = client_link.clone();
+    let talking = tokio::spawn(async move {
+        loop {
+            talks.ping();
+            tokio::time::sleep(ms(1)).await;
+        }
+    });
+    server_link.close_saying(Some(ByeWhy::Asleep));
+    // It takes its time (a slow network, a busy disk): the goodbye waits its turn
+    let reads_on = async {
+        loop {
+            tokio::select! {
+                Some(_) = sink.recv() => tokio::time::sleep(ms(40)).await,
+                Some(LinkEvent::Closed(_, why)) = crx.recv() => return why,
+            }
+        }
+    };
+    let why = tokio::time::timeout(Duration::from_secs(5), reads_on).await.expect("it hears of the close");
+    talking.abort();
+    assert_eq!(client_link.goodbye(), Some(Some(ByeWhy::Asleep)), "{why}");
 }
 
 #[tokio::test]

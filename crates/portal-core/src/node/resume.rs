@@ -149,7 +149,6 @@ impl Node {
         t.phase = TransferPhase::Paused;
         t.paused_at = Some(at);
         t.resuming = false;
-        t.awake = None;
         t.stalled = false;
         t.cancel = None;
         t.link = None;
@@ -160,6 +159,7 @@ impl Node {
             // A person paused it (Mission 07 §4.4.1): expected, so no notice;
             // it waits for Resume, here or there, and nothing else.
             t.pending = None;
+            t.awake = None;
             self.journal.set_paused(tid, at, bytes, Stopped::Paused);
             // (a receiver's last checkpoint was written by its run, without it)
             if let Some(t) = find(&self.transfers, tid) {

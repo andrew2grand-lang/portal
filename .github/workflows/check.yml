@@ -30,11 +30,16 @@ jobs:
         with:
           key: check
       - name: Test core crates (incl. the doctor's Windows probes)
-        run: cargo test -p portal-sys -p portal-core --locked -- --nocapture --skip case_0 --skip case_1
+        run: cargo test -p portal-sys -p portal-core --locked --no-fail-fast -- --nocapture --skip case_0 --skip case_1
       # Mission 11 §2.9: two cores with a network between them that fails like Wi-Fi.
-      # On its own: the cases measure tenths of a second
+      # On its own: the cases measure tenths of a second. (Also when a test above
+      # failed: one bad test mustn't hide what the others say.)
       - name: The outage table (loopback)
+        if: ${{ !cancelled() }}
         run: cargo test -p portal-core --test outages --locked -- --nocapture --test-threads=3
+      - name: A real change of address is heard at once (Mission 11 §2.2)
+        if: ${{ !cancelled() }}
+        run: cargo test -p portal-sys --test netevents --locked -- --ignored --nocapture
       - name: Clippy
         run: cargo clippy -p portal-sys -p portal-core --all-targets --locked -- -D warnings
       # Mission 10 §1.0: the appearance lock rules (a fake window thread that behaves
@@ -72,8 +77,49 @@ jobs:
         with:
           key: check
       - name: Test core crates
-        run: cargo test -p portal-sys -p portal-core --locked -- --nocapture --skip case_0 --skip case_1
+        run: cargo test -p portal-sys -p portal-core --locked --no-fail-fast -- --nocapture --skip case_0 --skip case_1
       - name: The outage table (loopback)
+        if: ${{ !cancelled() }}
         run: cargo test -p portal-core --test outages --locked -- --nocapture --test-threads=3
+      # Mission 11 §2.2 (it changes an address: only ever on GitHub's computers)
+      - name: A real change of network is heard at once
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test -p portal-sys --test netevents --locked -- --ignored --nocapture
+          cargo test -p portal-core --test system --locked -- --ignored --nocapture
       - name: The app's own tests (incl. the updater's, which a Windows test program can't run)
         run: cargo test -p portal-app --locked
+
+  # Mission 11 §2.9, the long cases: minutes without a network, the version
+  # before this one on the other side, ten gigabytes. Main and manual runs only.
+  long-outages:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: The version before this one
+        uses: actions/checkout@v7
+        with:
+          ref: v0.6.0-beta.4
+          path: before
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: outages
+          workspaces: |
+            .
+            before
+      - name: Its core as a program of its own
+        run: cargo build --manifest-path before/Cargo.toml -p portal-core --example peer --locked
+      - name: Minutes away, five minutes of a poor network, and beta.4 on one side (loopback)
+        env:
+          ITHMO_OLD_PEER: ${{ github.workspace }}/before/target/debug/examples/peer
+        run: cargo test -p portal-core --test outages --locked -- --ignored --nocapture --test-threads=4 --skip case_14b
+      - name: Ten gigabytes, on its own
+        if: ${{ !cancelled() }}
+        run: cargo test -p portal-core --test outages --locked -- --ignored --nocapture case_14b

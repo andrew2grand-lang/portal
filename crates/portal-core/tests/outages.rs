@@ -14,13 +14,15 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::air::{Air, Front};
-use common::{TestNode, free_tcp_port, pair_via, start};
+use common::{TestNode, free_tcp_port, pair_ours, start};
 use portal_core::events::{Direction, Snapshot, TransferPhase, TransferView};
 use portal_core::model::{DeviceId, Incoming};
+use portal_core::node::PairAction;
 use portal_core::transfer::shown::Shown;
 use portal_core::{Config, Core};
 use tokio::time::sleep;
@@ -43,17 +45,6 @@ struct Duo {
 
 fn local(port: u16) -> std::net::SocketAddr {
     ([127, 0, 0, 1], port).into()
-}
-
-/// `b` dials `a` at `addr`, they pair, and each takes the other's files without asking.
-async fn pair_ours(a: &mut TestNode, b: &mut TestNode, addr: std::net::SocketAddr) {
-    pair_via(a, b, &addr.to_string()).await;
-    let (ida, idb) = (a.id().await, b.id().await);
-    a.core.set_incoming(&idb, Incoming::Always).await;
-    b.core.set_incoming(&ida, Incoming::Always).await;
-    for (node, other) in [(a, idb), (b, ida)] {
-        node.wait_for("takes files", |s| s.peers.iter().any(|p| p.id == other && p.incoming == Incoming::Always)).await;
-    }
 }
 
 impl Duo {
@@ -101,6 +92,10 @@ impl Duo {
     async fn send(&self, size: u64) -> Sending {
         let file = self.pc.dir.path().join("out/video.mov");
         write_file(&file, size, 7);
+        self.send_this(file, size).await
+    }
+
+    async fn send_this(&self, file: PathBuf, size: u64) -> Sending {
         let (mac_id, before) = (self.mac.id().await, self.carried_to_mac());
         self.pc.core.send(&mac_id, vec![file.clone()]).await.unwrap();
         let sending = Sending { file, size, receiver: watch(&self.mac.core), sender: watch(&self.pc.core), before };
@@ -512,6 +507,232 @@ async fn case_06_of_two_transfers_only_one_notices() {
     }
 }
 
+// ---- 7. ended hard, then opened again ------------------------------------------------------------------------------
+
+/// Ithmo in a process of its own, which can be ended the way Task Manager
+/// and a crash end it.
+struct App {
+    child: std::process::Child,
+    log: PathBuf,
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if std::thread::panicking() {
+            eprintln!("---- {}\n{}", self.log.display(), std::fs::read_to_string(&self.log).unwrap_or_default());
+        }
+    }
+}
+
+impl App {
+    /// Opens it on the data of a core that was stopped, `front` before it.
+    fn open(was: &TestNode, front: &Front, run: usize, send: Option<&Path>) -> App {
+        let log = was.dir.path().join(format!("run-{run}.log"));
+        let mut c = std::process::Command::new(common::peer::peer_binary());
+        c.args(["--loopback", "--no-mdns", "--no-broadcast", "--name", &was.name]);
+        c.args(["--port", &was.port.to_string(), "--told-port", &front.port().to_string()]);
+        c.arg("--data").arg(was.dir.path()).arg("--receive").arg(was.dir.path().join("Received"));
+        if let Some(file) = send {
+            c.arg("--send").arg(file);
+        }
+        App::start(c, log)
+    }
+
+    fn start(mut c: std::process::Command, log: PathBuf) -> App {
+        c.stdout(std::fs::File::create(&log).unwrap()).stderr(std::process::Stdio::null());
+        App { child: c.spawn().expect("the peer program starts"), log }
+    }
+
+    /// Waits until it has said `what`, and gives the rest of that line.
+    async fn says(&self, what: &str) -> String {
+        let started = Instant::now();
+        loop {
+            let log = std::fs::read_to_string(&self.log).unwrap_or_default();
+            if let Some((rest, _)) = log.split_once(what).and_then(|(_, rest)| rest.split_once('\n')) {
+                return rest.to_owned();
+            }
+            assert!(started.elapsed() < 20 * S, "it never says {what:?}");
+            sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// When it was open: it listens, and has said so.
+    async fn is_open(&self) -> Instant {
+        self.says(" on port ").await;
+        Instant::now()
+    }
+
+    fn kill(mut self) {
+        self.child.kill().unwrap();
+        self.child.wait().unwrap();
+    }
+}
+
+/// Ends one side hard when `percent` is there, and opens it again after 2 s:
+/// it carries on by itself. The receiver saves its place once a second, so a
+/// hard end can cost it that second (and what was just being saved).
+async fn ended_hard_at(percent: u64, the_sender: bool) {
+    const RATE: u64 = 8_000_000;
+    let duo = Duo::start(RATE, |_| {}).await;
+    let size = 160 * MB;
+    let file = duo.pc.dir.path().join("out/video.mov");
+    write_file(&file, size, 3);
+    let before = duo.carried_to_mac();
+    let Duo { air: _air, mut mac, mut pc, to_mac, to_pc } = duo;
+    let mac_id = mac.id().await;
+    // One side stays in this process, the other is one of its own
+    let gone = if the_sender { &mut pc } else { &mut mac };
+    gone.core.shutdown().await;
+    let (gone, stays) = if the_sender { (&pc, &mut mac) } else { (&mac, &mut pc) };
+    let front = if the_sender { &to_pc } else { &to_mac };
+    let received = if the_sender { stays.received() } else { gone.received() };
+    let app = App::open(gone, front, 1, the_sender.then_some(file.as_path()));
+    app.is_open().await;
+    if !the_sender {
+        stays.wait_for("it to connect", common::paired_online).await;
+        stays.core.send(&mac_id, vec![file.clone()]).await.unwrap();
+    }
+    let w = watch(&stays.core);
+    w.until("that much", 30 * S, |s| s.bytes >= size * percent / 100).await;
+    app.kill();
+    let from = Instant::now();
+    sleep(2 * S).await;
+    let app = App::open(gone, front, 2, None);
+    let open = app.is_open().await;
+    let what = format!("{} ended at {percent} %", if the_sender { "the sender" } else { "the receiver" });
+    // (counted on the way: what the receiver lost comes first, and isn't new)
+    let on_the_way = || to_mac.carried().0 + to_pc.carried().1;
+    let at_first = on_the_way();
+    // (at 99 % it may all have been there already)
+    while on_the_way() < at_first + MB / 4 && w.last().unwrap().shown != "done" {
+        assert!(open.elapsed() < 30 * S, "{what}: nothing comes any more");
+        sleep(Duration::from_millis(5)).await;
+    }
+    let took = open.elapsed();
+    eprintln!(
+        "{what}: bytes again {} after it was open again ({} to open)",
+        secs(Some(took)),
+        secs(Some(open - from - 2 * S))
+    );
+    assert!(took <= SOON, "{what}: it took {took:?}");
+    w.until("the end", 30 * S, |s| s.shown == "done").await;
+    // (the other side has its last word on disk a moment later)
+    let there = received.join("video.mov");
+    let started = Instant::now();
+    while !same(&file, &there) {
+        assert!(started.elapsed() < 5 * S, "{what}: the file isn't right");
+        sleep(Duration::from_millis(50)).await;
+    }
+    let carried = on_the_way() - before;
+    let seen = w.shown_since(from);
+    eprintln!("{what}: carried {:.1} MB for {:.1} MB; showed {seen:?}", carried as f64 / 1e6, size as f64 / 1e6);
+    let twice = if the_sender { size / 20 } else { RATE * 3 / 2 };
+    assert!(carried <= size + twice + MB, "{what}: too much was sent twice");
+    assert!(seen.len() <= 3, "{what}: the screen changed {} times: {seen:?}", seen.len() - 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_07a_the_sender_ended_at_10_percent() {
+    ended_hard_at(10, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_07b_the_sender_ended_at_50_percent() {
+    ended_hard_at(50, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_07c_the_sender_ended_at_99_percent() {
+    ended_hard_at(99, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_07d_the_receiver_ended_at_10_percent() {
+    ended_hard_at(10, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_07e_the_receiver_ended_at_50_percent() {
+    ended_hard_at(50, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_07f_the_receiver_ended_at_99_percent() {
+    ended_hard_at(99, false).await;
+}
+
+// ---- 8. one side sleeps ------------------------------------------------------------------------------------------
+
+/// `who` sleeps for ten minutes: nothing reaches it, and its clock jumps.
+/// `told`: the system says so before and after. Else the lid was shut on it:
+/// the other side hears nothing, and only the clock tells the one that slept.
+async fn one_side_sleeps(who: &'static str, told: bool) {
+    let clock: Arc<AtomicU64> = Default::default();
+    let its = clock.clone();
+    let mut duo = Duo::start(12_000_000, move |c| {
+        if c.device_name.as_deref() == Some(who) {
+            c.fault_slept = Some(its.clone());
+        }
+    })
+    .await;
+    let s = duo.send(72 * MB).await;
+    sleep(S).await;
+    let from = Instant::now();
+    let (sleeper, other) = if who == "Desk PC" { (&duo.pc.core, &s.receiver) } else { (&duo.mac.core, &s.sender) };
+    let tries = sleeper.link_stats().await.sent.tries;
+    if told {
+        sleeper.will_sleep().await;
+        assert!(from.elapsed() < S, "the computer waits for this before it sleeps: {:?}", from.elapsed());
+        other.until("asleep", 2 * S, |x| x.shown == "asleep").await;
+        // The network is still there for a moment, and the other one tries
+        // again: it isn't let in, only to go silent, and it doesn't hammer
+        let front = if who == "Desk PC" { &duo.to_pc } else { &duo.to_mac };
+        let made = front.made();
+        sleep(3 * S).await;
+        assert_eq!(other.last().unwrap().shown, "asleep", "it stays asleep there");
+        let made = front.made() - made;
+        assert!(made <= 5, "{made} connections in 3 s to a computer that said it's asleep");
+        assert_eq!(sleeper.link_stats().await.sent.tries, tries, "nothing is tried until it wakes");
+    }
+    duo.cut();
+    sleep(6 * S).await;
+    clock.store(600_000, Ordering::Relaxed);
+    duo.heal();
+    if told {
+        sleeper.woke().await;
+    }
+    let healed = Instant::now();
+    let what = format!("{who} slept{}", if told { "" } else { " without a word" });
+    s.flows_again(healed, SOON, &what).await;
+    duo.finished(&s, 30 * S).await;
+    s.calm_since(from, 2, &what);
+    let sleeper = if who == "Desk PC" { &mut duo.pc } else { &mut duo.mac };
+    let woke = sleeper.drain_logs().into_iter().filter(|l| l.contains("Woke from sleep")).count();
+    assert_eq!(woke, 1, "the system and the clock both told of it: one wake");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_08a_the_sender_sleeps() {
+    one_side_sleeps("Desk PC", true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_08b_the_receiver_sleeps() {
+    one_side_sleeps("MacBook Pro", true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_08c_the_sender_sleeps_without_a_word() {
+    one_side_sleeps("Desk PC", false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_08d_the_receiver_sleeps_without_a_word() {
+    one_side_sleeps("MacBook Pro", false).await;
+}
+
 // ---- 9. a poor network -------------------------------------------------------------------------------------------
 
 /// 1 Mbit/s, 300 ms each way, 2 % of packets lost: slow, never "reconnecting".
@@ -581,6 +802,195 @@ async fn case_11_a_drop_while_the_last_file_is_saved() {
     assert_eq!(kept, 1, "saved once, not twice");
 }
 
+// ---- 12. the version before this one on one side ---------------------------------------------------------------------
+
+/// The Mac runs this version, the PC `examples/peer` as the tag
+/// `v0.6.0-beta.4` has it (`check.yml` builds it: the job "long outages").
+/// It never listens after they've paired: every connection is one it makes,
+/// through the network that fails.
+struct WithTheOldOne {
+    /// (first, so that its log can still be read when a case fails)
+    app: Option<App>,
+    mac: TestNode,
+    to_mac: Front,
+    _air: Air,
+    pc: tempfile::TempDir,
+    port: u16,
+    pc_id: DeviceId,
+    run: usize,
+}
+
+fn the_old_one() -> PathBuf {
+    let path = std::env::var_os("ITHMO_OLD_PEER");
+    path.expect("ITHMO_OLD_PEER: examples/peer built from the tag v0.6.0-beta.4").into()
+}
+
+impl WithTheOldOne {
+    async fn start() -> WithTheOldOne {
+        let air = Air::new();
+        air.set_rate(12_000_000);
+        let (mac_port, port) = (free_tcp_port(), free_tcp_port());
+        let to_mac = air.front(local(mac_port)).await;
+        let (gate, told) = (air.no_answer(), to_mac.port());
+        let mac = start("New Mac", |c: &mut Config| {
+            c.port = mac_port;
+            c.fault_told_port = Some(told);
+            c.fault_no_answer = Some(gate);
+        })
+        .await;
+        let mut duo = WithTheOldOne {
+            to_mac,
+            _air: air,
+            pc: tempfile::tempdir().unwrap(),
+            port,
+            pc_id: mac.id().await,
+            app: None,
+            run: 0,
+            mac,
+        };
+        // They pair: the PC shows its code (`--auto`), it's typed on the Mac
+        duo.open(&["--auto"]).await;
+        let mac = &mut duo.mac;
+        mac.core.connect(&local(port).to_string()).await.unwrap();
+        let id = mac.wait_for("the PC", |s| !s.peers.is_empty()).await.peers[0].id.clone();
+        mac.core.pair(&id).await.unwrap();
+        let code = duo.app.as_ref().unwrap().says("PAIR CODE ").await;
+        mac.core.pairing(PairAction::Code(code[..6].to_owned())).await.unwrap();
+        mac.wait_for("paired", common::paired_online).await;
+        duo.pc_id = id;
+        // (the PC is told last, and has to have saved it before it's ended)
+        duo.app.as_ref().unwrap().says("Paired with ").await;
+        duo.end().await;
+        duo
+    }
+
+    async fn open(&mut self, args: &[&str]) {
+        self.run += 1;
+        let log = self.pc.path().join(format!("run-{}.log", self.run));
+        let mut c = std::process::Command::new(the_old_one());
+        c.args(["--loopback", "--no-mdns", "--no-broadcast", "--name", "Old PC", "--port", &self.port.to_string()]);
+        c.arg("--data").arg(self.pc.path()).arg("--receive").arg(self.pc.path().join("Received")).args(args);
+        let app = App::start(c, log);
+        app.is_open().await;
+        self.app = Some(app);
+    }
+
+    /// Opens it so that nobody can reach it: it makes every connection itself.
+    async fn open_deaf(&mut self, args: &[&str]) {
+        self.open(&[&["--listen-after", "100000"], args].concat()).await;
+        self.mac.wait_for_within(20 * S, "the old one to connect", common::paired_online).await;
+    }
+
+    async fn end(&mut self) {
+        self.app.take().unwrap().kill();
+        self.mac.wait_for_within(20 * S, "it to be gone", |s| !common::paired_online(s)).await;
+    }
+
+    fn file(&self, node: &Path, seed: u64) -> PathBuf {
+        let file = node.join("out/video.mov");
+        write_file(&file, 72 * MB, seed);
+        file
+    }
+}
+
+/// How long it may take until the old one has made a connection again: it
+/// tries every five seconds, as it always has.
+const IN_THE_OLD_WAY: Duration = Duration::from_secs(12);
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the peer program of v0.6.0-beta.4; on main CI"]
+async fn case_12a_the_old_one_sends() {
+    let mut duo = WithTheOldOne::start().await;
+    let file = duo.file(duo.pc.path(), 21);
+    let w = watch(&duo.mac.core);
+    duo.open_deaf(&["--send", file.to_str().unwrap()]).await;
+    let offered = |s: &Snapshot| s.transfers.iter().any(|t| t.phase == TransferPhase::Offered);
+    duo.mac.wait_for("the offer", offered).await;
+    duo.mac.accept(false).await;
+    w.until("half of it", 30 * S, |s| s.bytes > 36 * MB).await;
+    duo.to_mac.cut();
+    sleep(6 * S).await;
+    duo.to_mac.heal();
+    let took = w.flows_after(Instant::now(), 40 * S).await;
+    eprintln!("bytes again {} after the network is back", secs(took));
+    assert!(took.is_some_and(|t| t <= IN_THE_OLD_WAY), "{}", secs(took));
+    w.until("the end", 40 * S, |s| s.shown == "done").await;
+    assert!(same(&file, &duo.mac.received().join("video.mov")), "the file isn't right");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the peer program of v0.6.0-beta.4; on main CI"]
+async fn case_12b_the_new_one_sends_and_is_closed_in_the_middle() {
+    let mut duo = WithTheOldOne::start().await;
+    let file = duo.file(duo.mac.dir.path(), 22);
+    duo.open_deaf(&["--auto"]).await;
+    let w = watch(&duo.mac.core);
+    duo.mac.core.send(&duo.pc_id, vec![file.clone()]).await.unwrap();
+    w.until("a third of it", 30 * S, |s| s.bytes > 24 * MB).await;
+    duo.to_mac.cut();
+    sleep(6 * S).await;
+    duo.to_mac.heal();
+    let took = w.flows_after(Instant::now(), 40 * S).await;
+    eprintln!("bytes again {} after the network is back", secs(took));
+    assert!(took.is_some_and(|t| t <= IN_THE_OLD_WAY), "{}", secs(took));
+    w.until("the end", 40 * S, |s| s.shown == "done").await;
+    let there = duo.pc.path().join("Received/video.mov");
+    let started = Instant::now();
+    while !same(&file, &there) {
+        assert!(started.elapsed() < 5 * S, "the file isn't right");
+        sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// This version is closed in the middle and opened again: it goes on by itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the peer program of v0.6.0-beta.4; on main CI"]
+async fn case_12c_the_new_one_is_closed_and_opened_again() {
+    let mut duo = WithTheOldOne::start().await;
+    let file = duo.file(duo.mac.dir.path(), 23);
+    duo.open_deaf(&["--auto"]).await;
+    duo.mac.core.send(&duo.pc_id, vec![file.clone()]).await.unwrap();
+    let w = watch(&duo.mac.core);
+    w.until("half of it", 30 * S, |s| s.bytes > 36 * MB).await;
+    let (port, told) = (duo.mac.port, duo.to_mac.port());
+    duo.mac.core.shutdown().await;
+    sleep(3 * S).await;
+    let WithTheOldOne { mac, pc, app: _app, to_mac: _front, _air, .. } = duo;
+    let mut mac = common::start_in("New Mac", mac.dir, |c: &mut Config| {
+        c.port = port;
+        c.fault_told_port = Some(told);
+    })
+    .await;
+    let opened = Instant::now();
+    let done = |s: &Snapshot| s.transfers.last().is_some_and(|t| t.phase == TransferPhase::Done);
+    mac.wait_for_within(40 * S, "it to finish by itself", done).await;
+    eprintln!("finished {} after it was open again", secs(Some(opened.elapsed())));
+    assert!(same(&file, &pc.path().join("Received/video.mov")), "the file isn't right");
+}
+
+/// beta.4 is ended in the middle and opened again: it waits for its person,
+/// as it always has. This version says so, and Cancel ends it on both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the peer program of v0.6.0-beta.4; on main CI"]
+async fn case_12d_the_old_one_is_ended_and_opened_again() {
+    let mut duo = WithTheOldOne::start().await;
+    let file = duo.file(duo.mac.dir.path(), 24);
+    duo.open_deaf(&["--auto"]).await;
+    duo.mac.core.send(&duo.pc_id, vec![file.clone()]).await.unwrap();
+    let w = watch(&duo.mac.core);
+    w.until("half of it", 30 * S, |s| s.bytes > 36 * MB).await;
+    duo.end().await;
+    duo.open_deaf(&["--auto"]).await;
+    duo.mac
+        .wait_for("it to say who it waits for", |s| {
+            s.transfers.iter().any(|t| t.phase == TransferPhase::Paused && t.shown == Some(Shown::Waiting))
+        })
+        .await;
+    duo.mac.cancel().await;
+    duo.mac.wait_for("nothing under way", |s| s.transfers.iter().all(|t| t.phase != TransferPhase::Paused)).await;
+    common::assert_nothing_partial(&duo.pc.path().join("Received")).await;
+}
+
 // ---- 13. the first connection afterwards goes quiet --------------------------------------------------------------------
 
 /// What both of the owner's test rounds showed: after a return, the first
@@ -608,6 +1018,101 @@ async fn case_13_the_first_connection_afterwards_goes_quiet() {
     s.flows_again(quiet + Duration::from_millis(200), Duration::from_millis(1300), "the connection went quiet").await;
     duo.finished(&s, 40 * S).await;
     s.calm_since(from, 2, "away for 20 s, then a quiet connection");
+}
+
+// ---- 16. an offer nobody has answered yet ------------------------------------------------------------------------------
+
+/// The PC's files are asked about on the Mac, and one is about to be sent.
+async fn asks_first() -> (Duo, PathBuf) {
+    let mut duo = Duo::start(24_000_000, |_| {}).await;
+    let pc = duo.pc.id().await;
+    duo.mac.core.set_incoming(&pc, Incoming::Ask).await;
+    let asks = |s: &Snapshot| s.peers.iter().any(|p| p.id == pc && p.incoming == Incoming::Ask);
+    duo.mac.wait_for("asks", asks).await;
+    let file = duo.pc.dir.path().join("out/video.mov");
+    write_file(&file, 12 * MB, 5);
+    (duo, file)
+}
+
+fn asked(s: &Snapshot) -> bool {
+    s.transfers.iter().any(|t| t.direction == Direction::In && t.phase == TransferPhase::Offered)
+}
+
+impl Duo {
+    async fn offer(&mut self, file: &Path) {
+        let mac = self.mac.id().await;
+        self.pc.core.send(&mac, vec![file.to_owned()]).await.unwrap();
+        self.mac.wait_for("the question", asked).await;
+    }
+
+    async fn arrives(&mut self, file: &Path, within: Duration) {
+        let done = |s: &Snapshot| s.transfers.last().is_some_and(|t| t.phase == TransferPhase::Done);
+        self.mac.wait_for_within(within, "the file to arrive", done).await;
+        self.pc.wait_for_within(5 * S, "the sender to hear so", done).await;
+        assert!(same(file, &self.mac.received().join("video.mov")), "the file isn't right");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_16a_an_offer_made_while_nothing_gets_through_arrives_once() {
+    let (mut duo, file) = asks_first().await;
+    let mac = duo.mac.id().await;
+    duo.cut(); // nobody has noticed yet
+    duo.pc.core.send(&mac, vec![file.clone()]).await.unwrap();
+    sleep(6 * S).await;
+    duo.heal();
+    let healed = Instant::now();
+    duo.mac.wait_for_within(SOON, "the question", asked).await;
+    eprintln!("asked {} after the network is back", secs(Some(healed.elapsed())));
+    sleep(3 * S).await;
+    assert_eq!(duo.mac.core.snapshot().await.unwrap().transfers.len(), 1, "asked once");
+    duo.mac.accept(false).await;
+    duo.arrives(&file, 10 * S).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_16b_a_no_said_without_a_connection_arrives() {
+    let (mut duo, file) = asks_first().await;
+    duo.offer(&file).await;
+    duo.cut();
+    sleep(S).await;
+    duo.mac.decline().await;
+    sleep(4 * S).await;
+    duo.heal();
+    let healed = Instant::now();
+    let said_no = |s: &Snapshot| s.transfers.last().is_some_and(|t| t.phase == TransferPhase::Declined);
+    duo.pc.wait_for_within(SOON + S, "the no", said_no).await;
+    eprintln!("the sender knows {} after the network is back", secs(Some(healed.elapsed())));
+    sleep(3 * S).await;
+    assert!(duo.mac.core.snapshot().await.unwrap().transfers.is_empty(), "a no isn't asked about again");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_16c_an_offer_withdrawn_without_a_connection_goes() {
+    let (mut duo, file) = asks_first().await;
+    duo.offer(&file).await;
+    duo.cut();
+    sleep(S).await;
+    duo.pc.cancel().await;
+    sleep(4 * S).await;
+    duo.heal();
+    let healed = Instant::now();
+    duo.mac.wait_for_within(5 * S, "the question to go", |s| s.transfers.is_empty()).await;
+    eprintln!("the question goes {} after the network is back", secs(Some(healed.elapsed())));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_16d_a_yes_said_without_a_connection_starts_it() {
+    let (mut duo, file) = asks_first().await;
+    duo.offer(&file).await;
+    duo.cut();
+    sleep(S).await;
+    duo.mac.accept(false).await;
+    sleep(4 * S).await;
+    duo.heal();
+    let healed = Instant::now();
+    duo.arrives(&file, SOON + 2 * S).await;
+    eprintln!("12 MB are there {} after the network is back", secs(Some(healed.elapsed())));
 }
 
 // ---- nothing is read again (§2.6) -------------------------------------------------------------------------------------
@@ -646,6 +1151,37 @@ async fn case_14_a_drop_late_in_a_big_file_reads_nothing_again() {
         goes_on_at_once(&duo, &s, away).await;
     }
     duo.finished(&s, 30 * S).await;
+}
+
+/// As big as people's biggest: at 90 % of 10 GB it goes on at once, and the file is right.
+/// (Mostly empty, so it takes no room at the sender; the receiver writes all of it.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "writes 10 GB; on main CI, alone"]
+async fn case_14b_at_90_percent_of_ten_gigabytes() {
+    let gb = std::env::var("ITHMO_BIG_GB").ok().and_then(|n| n.parse().ok()).unwrap_or(10);
+    let size = gb * 1024 * MB;
+    let mut duo = Duo::start(0, |_| {}).await;
+    let file = duo.pc.dir.path().join("out/video.mov");
+    sparse_file(&file, size);
+    let s = duo.send_this(file, size).await;
+    s.receiver.until("90 % of it", 600 * S, |x| x.bytes >= size / 10 * 9).await;
+    goes_on_at_once(&duo, &s, 3 * S).await;
+    duo.finished(&s, 300 * S).await;
+}
+
+/// A file of this size with something in it at the start, in the middle, at 90 % and at the end.
+fn sparse_file(path: &Path, size: u64) {
+    use std::io::{Seek, SeekFrom, Write};
+    write_file(path, MB, 5);
+    let some = std::fs::read(path).unwrap();
+    #[cfg(windows)]
+    assert!(std::process::Command::new("fsutil").args(["sparse", "setflag"]).arg(path).status().unwrap().success());
+    let mut f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    f.set_len(size).unwrap();
+    for at in [size / 2, size / 10 * 9, size - MB] {
+        f.seek(SeekFrom::Start(at)).unwrap();
+        f.write_all(&some).unwrap();
+    }
 }
 
 /// The part that arrived, in the receiver's folder for what's under way.

@@ -5,6 +5,7 @@
 //!       [--data DIR] [--receive DIR] [--connect 192.168.1.20] [--auto]
 //!       [--send PATH]... [--no-mdns] [--no-broadcast]
 //!       [--loopback] [--udp-port N] [--announce-to ADDR]... [--listen-after SECS]
+//!       [--told-port N] [--rate BYTES]
 //!
 //! --auto          shows a pairing code when asked (printed as `PAIR CODE 048213`,
 //!                 to type in the app) and accepts offers by itself
@@ -13,6 +14,8 @@
 //!                 only to --announce-to addresses (another peer's UDP port)
 //! --listen-after  starts listening this many seconds late (needs --port)
 //! --blind         ignores discovery: only ever dials stored addresses
+//! --told-port     tells others to dial back at this port (a test's network in front of it)
+//! --rate          sends at most this many bytes a second
 //!
 //! Prints `ONLINE <name>` / `OFFLINE <name>` when a paired device connects or drops.
 
@@ -36,6 +39,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut announce_to: Vec<std::net::SocketAddr> = Vec::new();
     let mut listen_after: Option<f64> = None;
     let mut blind = false;
+    let mut told_port: Option<u16> = None;
+    let mut rate: Option<u64> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--name" => name = args.next().ok_or("--name needs a value")?,
@@ -49,6 +54,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--no-broadcast" => broadcast = false,
             "--loopback" => loopback = true,
             "--blind" => blind = true,
+            "--told-port" => told_port = Some(args.next().ok_or("--told-port needs a value")?.parse()?),
+            "--rate" => rate = Some(args.next().ok_or("--rate needs a value")?.parse()?),
             "--udp-port" => udp_port = Some(args.next().ok_or("--udp-port needs a value")?.parse()?),
             "--announce-to" => announce_to.push(args.next().ok_or("--announce-to needs a value")?.parse()?),
             "--listen-after" => listen_after = Some(args.next().ok_or("--listen-after needs a value")?.parse()?),
@@ -71,6 +78,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     cfg.extra_targets = announce_to;
     cfg.fault_listen_after = listen_after.map(std::time::Duration::from_secs_f64);
     cfg.fault_blind = blind;
+    cfg.fault_told_port = told_port;
+    cfg.fault_rate = rate;
     let (core, mut events) = Core::start(cfg).await?;
     if let Some(r) = receive {
         core.update_settings(SettingsPatch { receive_dir: Some(r), ..Default::default() }).await;

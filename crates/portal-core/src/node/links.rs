@@ -84,6 +84,8 @@ pub(super) struct Lane {
     heard: Option<Instant>,
     limit: Option<Duration>,
     goodbye: bool,
+    /// What happened since nothing comes from it any more, for the log.
+    pub(super) away: Option<super::outage::Outage>,
 }
 
 /// What becomes of two links to one computer.
@@ -287,6 +289,8 @@ impl Node {
         (lane.said_deaf, lane.off) = (false, false);
         let outage = std::mem::take(&mut lane.outage);
         lane.ended = outage.then_some(link.id());
+        self.came_back(id, link, None);
+        let lane = self.lanes.entry(id.clone()).or_default();
         if outage && under_way && link.info().can_move {
             lane.settling = Some(Instant::now() + SETTLING);
             link.watch_closely(true);
@@ -326,7 +330,14 @@ impl Node {
             Some(why) => why.is_some() || !link.info().can_move,
             None => false,
         };
-        lane.goodbye
+        let (goodbye, since) = (lane.goodbye, lane.heard.unwrap_or_else(Instant::now));
+        if self.link_for(id).is_none() {
+            self.went_away(id, since);
+            if goodbye {
+                self.went_with_goodbye(id);
+            }
+        }
+        goodbye
     }
 
     /// Nothing heard from it on any link for this long, here or there (None:
@@ -504,6 +515,7 @@ impl Node {
         // transfer runs, and has given this one up in half a second.)
         if here >= used.quiet_limit() || there.is_some() {
             self.note_outage(id);
+            self.went_away(id, now.checked_sub(quiet).unwrap_or(now));
             let lane = self.lanes.entry(id.clone()).or_default();
             let last = lane.beside.map(|t| now.duration_since(t));
             if (can_move || leads || !under_way) && beside_due(under_way, quiet, last, lane.besides) {
@@ -512,9 +524,10 @@ impl Node {
                 self.dial_beside(id, now);
             }
         } else if let Some(lane) = self.lanes.get_mut(id)
-            && lane.beside.is_some()
+            && lane.away.is_some()
         {
             (lane.beside, lane.besides) = (None, 0);
+            self.came_back(id, &used, Some("it spoke again on the same connection"));
         }
 
         let Some(until) = self.lanes.get(id).and_then(|l| l.settling) else { return };

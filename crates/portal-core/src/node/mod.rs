@@ -10,12 +10,14 @@ mod flights;
 mod links;
 mod netwatch;
 mod next;
+mod outage;
 mod pair;
 mod paths;
 mod reach;
 mod resume;
 mod shelf;
 mod speedline;
+mod system;
 mod trust;
 mod xfer;
 
@@ -152,6 +154,11 @@ pub struct Config {
     pub fault_cannot_move: bool,
     /// Tests: the network this computer is on, which the test can change.
     pub fault_place: Option<FaultPlace>,
+    /// Tests: this computer has slept for so many milliseconds in all (its
+    /// clock is that much further on than the tests').
+    pub fault_slept: Option<Arc<std::sync::atomic::AtomicU64>>,
+    /// Tests: this network's router.
+    pub fault_router: Option<SocketAddr>,
 }
 
 /// Tests: where this computer is, instead of what the system says.
@@ -208,6 +215,8 @@ impl Config {
             fault_clock_ahead: None,
             fault_cannot_move: false,
             fault_place: None,
+            fault_slept: None,
+            fault_router: None,
         }
     }
 
@@ -286,6 +295,7 @@ enum Cmd {
     FaultDropLinks,
     /// Tests: how many links and dial attempts there have been, per device.
     LinkStats(oneshot::Sender<LinkStats>),
+    Power(portal_sys::sleep::Power, oneshot::Sender<()>),
 }
 
 /// For tests (`Core::link_stats`): the links open right now to each device,
@@ -300,6 +310,8 @@ pub struct LinkStats {
     pub since: BTreeMap<DeviceId, Instant>,
     /// What went out to find other computers.
     pub sent: Sent,
+    /// The computer is kept from sleeping by itself.
+    pub awake: bool,
 }
 
 /// What went out to find other computers since the node started (`effort`).
@@ -657,6 +669,17 @@ impl Core {
     pub async fn link_stats(&self) -> LinkStats {
         self.call(Cmd::LinkStats).await.unwrap_or_default()
     }
+
+    /// The computer is about to sleep (Mission 11 §2.8; the node hears it from
+    /// the system itself, tests say it here). Returns when the others know.
+    pub async fn will_sleep(&self) {
+        let _ = self.call(|tx| Cmd::Power(portal_sys::sleep::Power::WillSleep, tx)).await;
+    }
+
+    /// The computer woke (likewise).
+    pub async fn woke(&self) {
+        let _ = self.call(|tx| Cmd::Power(portal_sys::sleep::Power::Woke, tx)).await;
+    }
 }
 
 fn stopped() -> crate::Error {
@@ -809,7 +832,12 @@ enum Internal {
         purpose: Purpose,
         result: Result<Link, DialFailure>,
     },
-    Ifaces(Vec<Iface>),
+    /// The interfaces, and when the look at them began.
+    Ifaces(Instant, Vec<Iface>),
+    /// The computer is about to sleep, or woke.
+    Power(portal_sys::sleep::Power, system::Told),
+    /// The router was asked: is it there?
+    Router(bool),
 }
 
 struct Node {
@@ -830,6 +858,10 @@ struct Node {
     ifaces: Arc<Vec<Iface>>,
     /// Which network this computer is on (Mission 11 §2.4).
     networks: Networks,
+    /// What the system tells by itself: a change of network, sleep (§2.2, §2.8).
+    system: system::System,
+    /// When the router was last asked whether it's there (`outage`).
+    router_asked: Option<Instant>,
     /// The addresses known at the two ends of each link (`trust`).
     ends: HashMap<LinkId, trust::Ends>,
     search_started: Instant,
@@ -890,6 +922,8 @@ struct Node {
     early: HashMap<LinkId, (Instant, Vec<Msg>)>,
     /// Keys of paired devices disconnected here: turned away before the hellos.
     turned_away: Arc<RwLock<HashSet<Fingerprint>>>,
+    /// About to sleep, or asleep: nobody is let in (`system`).
+    shut: Arc<AtomicBool>,
     /// Wall and monotonic time at the last tick (to notice sleep).
     last_tick: (SystemTime, Instant),
 }
@@ -985,9 +1019,10 @@ impl Node {
         let history = crate::history::History::open(&cfg.data_dir);
         let cut = cfg.fault_cut_at.map(|at| (at, Arc::default()));
         let turned_away: Arc<RwLock<HashSet<Fingerprint>>> = Default::default();
+        let shut: Arc<AtomicBool> = Default::default();
         let accept_task = {
-            let (hello, link_tx, internal_tx, turned_away) =
-                (hello.clone(), link_tx.clone(), internal_tx.clone(), turned_away.clone());
+            let (hello, link_tx, internal_tx) = (hello.clone(), link_tx.clone(), internal_tx.clone());
+            let door = Door { turned_away: turned_away.clone(), shut: shut.clone() };
             let (late, loopback) = (cfg.fault_listen_after, cfg.loopback_only);
             tokio::spawn(async move {
                 let listeners = match listeners {
@@ -1000,7 +1035,7 @@ impl Node {
                         }
                     }
                 };
-                accept_loop(listeners, server_tls, hello, link_tx, internal_tx, turned_away).await
+                accept_loop(listeners, server_tls, hello, link_tx, internal_tx, door).await
             })
         };
 
@@ -1023,6 +1058,8 @@ impl Node {
             discovery,
             ifaces,
             networks,
+            system: Default::default(),
+            router_asked: None,
             ends: HashMap::new(),
             search_started: Instant::now(),
             stopping: None,
@@ -1058,6 +1095,7 @@ impl Node {
             link_born: HashMap::new(),
             early: HashMap::new(),
             turned_away,
+            shut,
             last_tick: (SystemTime::now(), Instant::now()),
         };
         let now = Instant::now();
@@ -1091,6 +1129,9 @@ impl Node {
         link_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut clip_tick = tokio::time::interval(clip::WATCH_EVERY);
         clip_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        if !self.cfg.loopback_only {
+            self.listen_to_system();
+        }
         loop {
             tokio::select! {
                 cmd = cmd_rx.recv() => match cmd {
@@ -1151,6 +1192,7 @@ impl Node {
     /// asked to end: it ends (and its socket closes) when a worker next gets
     /// to it, which can be after this returns.
     fn stop(&mut self) -> Option<tokio::task::JoinHandle<()>> {
+        self.closing_during_outages();
         // The other side needn't look for this one: it was closed, not lost
         for link in self.links.values() {
             if self.cfg.fault_no_goodbye {
@@ -1707,12 +1749,19 @@ impl Node {
                     link.close();
                 }
             }
+            Cmd::Power(what, reply) => {
+                let told = Box::new(move || {
+                    let _ = reply.send(());
+                });
+                self.on_power(what, told);
+            }
             Cmd::LinkStats(reply) => {
                 let mut stats = LinkStats {
                     dials: self.dial_counts.iter().map(|(k, v)| (k.clone(), *v)).collect(),
                     outages: self.outages(),
                     since: self.in_use_since(),
                     sent: self.sent,
+                    awake: self.transfers.iter().any(|t| t.awake.is_some()),
                     ..Default::default()
                 };
                 for link in self.links.values().filter(|l| !l.is_closed()) {
@@ -1821,7 +1870,9 @@ impl Node {
                 self.tech("refuse", format!("incoming from {from}: {e}"));
             }
             Internal::Dialed { addr, purpose, result } => self.on_dialed(addr, purpose, result),
-            Internal::Ifaces(list) => self.on_ifaces(list),
+            Internal::Ifaces(began, list) => self.on_look(began, list),
+            Internal::Power(what, told) => self.on_power(what, told),
+            Internal::Router(there) => self.on_router(there),
         }
     }
 
@@ -2087,12 +2138,7 @@ impl Node {
         self.start_next();
         if !self.cfg.loopback_only && self.last_ifaces.elapsed() >= IFACE_EVERY {
             self.last_ifaces = Instant::now();
-            let tx = self.internal_tx.clone();
-            tokio::spawn(async move {
-                if let Ok(list) = tokio::task::spawn_blocking(iface::snapshot).await {
-                    let _ = tx.send(Internal::Ifaces(list)).await;
-                }
-            });
+            self.look_at_ifaces();
         }
         self.watch_network();
         // What the window says ("isn't reachable"), Details says too, once
@@ -2108,6 +2154,8 @@ impl Node {
         self.resume_tick();
         self.note_places();
         self.look_at_shown();
+        self.let_sleep();
+        self.ask_router();
         self.clip_tick();
         if self.last_doctor.elapsed() >= Duration::from_secs(2) {
             self.refresh_doctor();
@@ -2221,6 +2269,10 @@ impl Node {
     fn adopt_link(&mut self, link: Link, via: Via, dialed: Option<SocketAddr>) -> Result<DeviceId, String> {
         let info = link.info().clone();
         let hello = &info.hello;
+        if self.asleep() {
+            link.close_saying(Some(ByeWhy::Asleep));
+            return Err("This computer is going to sleep.".into());
+        }
         if hello.id == self.identity.device_id {
             link.close();
             return Err("That’s this device’s own address. Type the other computer’s address.".into());
@@ -2326,6 +2378,7 @@ impl Node {
                 self.refresh_doctor();
             }
             self.reach.connected(&id);
+            self.effort.connected(&id, Instant::now());
             self.runs_over(&link, addr);
             self.tell_addrs(&link);
             if self.store.peer(&id).is_some_and(|t| !t.renamed && t.name != name) {
@@ -2419,18 +2472,32 @@ pub(crate) fn lan_addresses(ifaces: &[Iface]) -> Vec<(&'static str, std::net::Ip
 fn why_failed(f: &DialFailure) -> String {
     use std::io::ErrorKind::*;
     match f {
-        DialFailure::NoAnswer(ConnectionRefused, _) => "refused".into(),
-        DialFailure::NoAnswer(TimedOut, _) => "no answer".into(),
-        DialFailure::NoAnswer(HostUnreachable | NetworkUnreachable, _) => "no route".into(),
-        DialFailure::NoAnswer(ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof, _) => "reset".into(),
-        // "Uncategorized error" says nothing: the system's own number does
-        DialFailure::NoAnswer(_, Some(number)) => format!("system error {number}"),
-        DialFailure::NoAnswer(other, None) => format!("{other}").to_lowercase(),
+        // The system's own number too: 60, 61, 64 and 65 tell different stories
+        DialFailure::NoAnswer(kind, number) => {
+            let words = match (kind, number) {
+                (ConnectionRefused, _) => "refused".into(),
+                (TimedOut, _) => "no answer".into(),
+                (HostUnreachable | NetworkUnreachable, _) => "no route".into(),
+                (ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof, _) => "reset".into(),
+                // ("uncategorized error" hides what the system says itself)
+                (_, Some(n)) => system_words(*n),
+                (other, None) => other.to_string().to_lowercase(),
+            };
+            number.map_or(words.clone(), |n| format!("{words} ({n})"))
+        }
         DialFailure::Incompatible { .. } => "other version".into(),
         DialFailure::Refused(code) => format!("turned down ({code:?})"),
         DialFailure::NotPortal(why) if why.contains("timed out") => "handshake timed out".into(),
         DialFailure::NotPortal(_) => "not Ithmo".into(),
     }
+}
+
+/// "host is down": what the system calls this error.
+fn system_words(number: i32) -> String {
+    let all = std::io::Error::from_raw_os_error(number).to_string();
+    let words = all.split(" (os error").next().unwrap_or_default().trim_end_matches('.');
+    let mut chars = words.chars();
+    chars.next().map(|c| c.to_lowercase().collect::<String>() + chars.as_str()).unwrap_or_default()
 }
 
 /// Why a dial to a paired device failed, in plain words.
@@ -2518,13 +2585,21 @@ async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<
     let _ = tokio::time::timeout(Duration::from_secs(2), all).await;
 }
 
+/// Who the accept loop lets in.
+struct Door {
+    /// The keys of paired computers that are disconnected here.
+    turned_away: Arc<RwLock<HashSet<Fingerprint>>>,
+    /// Nobody: this computer is about to sleep, or asleep.
+    shut: Arc<AtomicBool>,
+}
+
 async fn accept_loop(
     listeners: listen::Listeners,
     server_tls: Arc<rustls::ServerConfig>,
     hello: Arc<RwLock<Hello>>,
     link_tx: mpsc::Sender<LinkEvent>,
     internal: mpsc::Sender<Internal>,
-    turned_away: Arc<RwLock<HashSet<Fingerprint>>>,
+    door: Door,
 ) {
     loop {
         let (tcp, from) = match listeners.accept().await {
@@ -2535,10 +2610,13 @@ async fn accept_loop(
                 continue;
             }
         };
+        if door.shut.load(Ordering::Relaxed) {
+            continue; // a connection made now would only go silent in a moment
+        }
         let _ = dial::tune(&tcp);
         let (server_tls, link_tx, internal) = (server_tls.clone(), link_tx.clone(), internal.clone());
         let mine = hello.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let turned_away = turned_away.clone();
+        let turned_away = door.turned_away.clone();
         tokio::spawn(async move {
             let result = async {
                 let tls = link::accept_tls(tcp, server_tls).await?;

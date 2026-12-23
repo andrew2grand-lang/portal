@@ -76,6 +76,9 @@ impl Node {
     /// ones a person is looking for. `effort` decides what and when, and
     /// nothing else in the core sends anything for that.
     pub(super) fn reach_out(&mut self) {
+        if self.asleep() {
+            return; // whatever is tried now goes silent in a moment
+        }
         let now = Instant::now();
         self.tries.forget_lost(now);
         let away: Vec<Away> = self
@@ -154,7 +157,11 @@ impl Node {
     /// connection to it, or only one that has gone quiet.
     pub(super) fn on_sign(&mut self, id: &DeviceId, addr: SocketAddr) {
         let Some(t) = self.store.peer(id).filter(|t| t.trusted && !t.disconnected).cloned() else { return };
+        if self.asleep() {
+            return;
+        }
         let now = Instant::now();
+        self.count_heard(id, now);
         let lost = self.link_for(id).is_none();
         if lost {
             if !self.effort.sign(id, now) {
@@ -267,6 +274,7 @@ impl Node {
         }
         *self.dial_counts.entry(id.clone()).or_default() += 1;
         self.sent.tries += starts.len() as u64;
+        self.count_tries(id, starts.iter().map(|s| s.addr), now);
         for start in starts {
             let (number, addr) = (start.number, start.addr);
             let local = super::local_bind_for(&self.ifaces, &addr);
@@ -301,6 +309,7 @@ impl Node {
     /// now and then a line in the technical log.
     fn round_failed(&mut self, round: super::flights::Failed) {
         let id = &round.device;
+        self.count_failed(id, &round.tried);
         self.facts.known_silent = self.link_for(id).is_none();
         if let Some(name) = self.store.peer(id).map(|p| p.name.clone()) {
             let period = self.reach.period(id).unwrap_or(0);

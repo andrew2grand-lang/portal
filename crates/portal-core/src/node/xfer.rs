@@ -18,6 +18,7 @@ use crate::model::{DeviceId, Incoming, Os};
 use crate::proto::{CancelReason, DeclineReason, ItemKind, Msg, Offer, Summary, TransferId};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
+use crate::transfer::shown::Shown;
 use crate::transfer::{Failure, LISTED, Progress, ProgressState, SPACE_MARGIN, recv};
 use crate::util::random_bytes;
 
@@ -58,7 +59,8 @@ pub(super) struct Transfer {
     /// When the byte count last changed, and to what.
     moved: (Instant, u64),
     pub stalled: bool,
-    /// Keeps the computer from idle sleep while running.
+    /// Keeps the computer from idle sleep while it runs, and for a while when
+    /// its connection has gone (`let_sleep`).
     pub awake: Option<portal_sys::power::KeepAwake>,
     /// Unix seconds when it paused (it continues when the device is back).
     pub paused_at: Option<u64>,
@@ -135,6 +137,38 @@ pub(super) struct Transfer {
     /// nothing back (Mission 11 §2.6): on the receiver, and on the sender.
     pub carried: Option<Box<recv::Carried>>,
     pub trail: crate::transfer::send::Trail,
+}
+
+/// A connection that has gone keeps the computer awake for this long at most.
+const AWAKE_FOR: Duration = Duration::from_secs(600);
+
+/// Should a transfer that ran keep the computer from going to sleep by itself?
+/// While it runs, and while its connection is being looked for; not for a
+/// person's pause, a question, or a computer that has said it's asleep.
+fn keeps_awake(runs: bool, shown: Shown, silent: Duration) -> bool {
+    let looks = matches!(shown, Shown::Moving | Shown::Waiting | Shown::Reconnecting | Shown::Looking | Shown::Offline);
+    runs || (looks && silent < AWAKE_FOR)
+}
+
+impl Node {
+    /// Lets the computer sleep again once there's no point in waiting for it.
+    pub(super) fn let_sleep(&mut self) {
+        let over: Vec<TransferId> = self
+            .transfers
+            .iter()
+            .filter(|t| t.awake.is_some())
+            .filter(|t| {
+                let silent = self.silent_for(&t.peer).unwrap_or(Duration::MAX);
+                !keeps_awake(t.phase == TransferPhase::Running, t.showing.shown(), silent)
+            })
+            .map(|t| t.tid)
+            .collect();
+        for tid in over {
+            if let Some(t) = find_mut(&mut self.transfers, tid) {
+                t.awake = None;
+            }
+        }
+    }
 }
 
 impl Transfer {
@@ -1991,4 +2025,22 @@ pub(super) fn numbered_folder(base: &std::path::Path, from: &str) -> Option<Path
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_computer_stays_awake_for_ten_minutes_of_looking_and_not_for_a_pause() {
+        let (just_now, long) = (Duration::from_secs(3), Duration::from_secs(601));
+        assert!(keeps_awake(true, Shown::Moving, just_now));
+        for looks in [Shown::Moving, Shown::Reconnecting, Shown::Looking, Shown::Offline] {
+            assert!(keeps_awake(false, looks, just_now), "{looks:?}");
+            assert!(!keeps_awake(false, looks, long), "{looks:?} for more than ten minutes");
+        }
+        for waits in [Shown::PausedHere, Shown::PausedThere, Shown::PausedBoth, Shown::Asks, Shown::Asleep] {
+            assert!(!keeps_awake(false, waits, just_now), "{waits:?}");
+        }
+    }
 }

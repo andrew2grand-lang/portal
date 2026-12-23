@@ -10,8 +10,11 @@ mod common;
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
+use common::air::{Air, Front};
 use common::relay::{Relay, Shape, Tarpit};
-use common::{TestNode, free_tcp_port, free_udp_port, pair, pair_via, paired_online, set_known_addrs, start, start_in};
+use common::{
+    TestNode, free_tcp_port, free_udp_port, pair, pair_ours, pair_via, paired_online, set_known_addrs, start, start_in,
+};
 use portal_core::Config;
 use portal_core::events::{Snapshot, TransferPhase};
 
@@ -180,6 +183,93 @@ async fn the_log_says_which_addresses_were_tried_and_why_each_failed() {
     assert!(lines.iter().any(|l| l.contains("refused")), "no reason: {lines:#?}");
     assert!(lines.len() <= 2, "a line for every attempt floods the log: {lines:#?}");
     assert!(lines.iter().all(|l| l.len() < 300), "lines stay short: {lines:#?}");
+}
+
+// ---- Mission 11 §2.8: an outage can be explained afterwards ------------------------
+
+/// One line per outage says how long it was, what was tried, what came of it,
+/// whether the router was there, and what ended it. The computer stays awake
+/// meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_outage_is_one_line_that_explains_it() {
+    capture_logs();
+    let air = Air::new();
+    air.set_rate(8_000_000);
+    let (mac_port, pc_port, router) = (free_tcp_port(), free_tcp_port(), free_tcp_port());
+    let here = |port: u16| std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let (to_mac, to_pc) = (air.front(here(mac_port)).await, air.front(here(pc_port)).await);
+    let config = |port: u16, front: &Front| {
+        let (gate, told) = (air.no_answer(), front.port());
+        move |c: &mut Config| {
+            c.port = port;
+            c.fault_told_port = Some(told);
+            c.fault_no_answer = Some(gate);
+            c.fault_router = Some(here(router));
+        }
+    };
+    let mut mac = start("Explaining Mac", config(mac_port, &to_mac)).await;
+    let mut pc = start("Vanished PC", config(pc_port, &to_pc)).await;
+    pair_ours(&mut mac, &mut pc, to_mac.addr).await;
+    assert!(!mac.core.link_stats().await.awake, "nothing moves: it may sleep");
+    let file = pc.dir.path().join("out/video.mov");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, vec![7u8; 80_000_000]).unwrap();
+    pc.core.send(&mac.id().await, vec![file]).await.unwrap();
+    let moved = |n: u64| move |s: &Snapshot| s.transfers.iter().any(|t| t.bytes > n);
+    let before = mac.wait_for("bytes", moved(4_000_000)).await.transfers[0].bytes;
+    assert!(mac.core.link_stats().await.awake, "kept awake while files move");
+
+    to_mac.cut();
+    to_pc.cut();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(mac.core.link_stats().await.awake, "and while it looks for the other computer");
+    assert!(lines_with(&["outage", "Vanished PC"]).is_empty(), "it isn't over yet");
+    to_mac.heal();
+    to_pc.heal();
+    mac.wait_for("bytes again", moved(before + 4_000_000)).await;
+
+    let lines = lines_with(&["outage", "Vanished PC"]);
+    eprintln!("{lines:#?}");
+    assert_eq!(lines.len(), 1, "one line per outage");
+    for words in ["s without a connection", "to 1 address", "no answer", "the router answered 1 of 1 time", "ended: a"]
+    {
+        assert!(lines[0].contains(words), "“{words}” is missing: {}", lines[0]);
+    }
+    let tid = mac.core.snapshot().await.unwrap().transfers[0].tid;
+    mac.core.cancel(tid).await;
+    mac.wait_for("the end", |s| s.transfers.iter().all(|t| t.phase == TransferPhase::Cancelled)).await;
+    assert!(!mac.core.link_stats().await.awake, "it's over: it may sleep again");
+}
+
+// ---- Mission 11 §2.3: what really goes out ------------------------------------------
+
+/// The schedule is tested with a clock of its own (`effort`); here the packets
+/// themselves are counted: a paired computer that's away gets four small
+/// broadcasts, and nobody asks address after address.
+#[tokio::test]
+async fn a_computer_thats_away_gets_four_broadcasts_and_never_a_sweep() {
+    let (mac, pc) = paired_and_stopped("Quiet Mac", "Absent PC").await;
+    drop(pc);
+    let ear = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let hears = ear.local_addr().unwrap();
+    let started = Instant::now();
+    let mac = start_in("Quiet Mac", mac.dir, |c: &mut Config| {
+        c.port = free_tcp_port();
+        c.udp_port = free_udp_port();
+        c.broadcast = true;
+        c.extra_targets = vec![hears];
+    })
+    .await;
+    let (mut heard, mut buf) = (Vec::new(), [0u8; 2048]);
+    while let Some(left) = Duration::from_secs(16).checked_sub(started.elapsed()) {
+        if let Ok(Ok(_)) = tokio::time::timeout(left, ear.recv_from(&mut buf)).await {
+            heard.push(started.elapsed().as_secs_f32().round() as u32);
+        }
+    }
+    let sent = mac.core.link_stats().await.sent;
+    eprintln!("heard at {heard:?} s; {sent:?}");
+    assert_eq!(heard, [0, 1, 3, 10], "broadcasts after a start, and none after them");
+    assert_eq!((sent.announces, sent.sweeps), (4, 0));
 }
 
 // ---- §1.7: a new link gets a moment ---------------------------------------------

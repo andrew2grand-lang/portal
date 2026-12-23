@@ -29,15 +29,15 @@ preview here again.
 |---|---|---|
 | §15.1 plan, pack ignored, checklist | done | `docs/PLAN-11.md`, `.gitignore` |
 | §1 checks (1.1–1.7) | not started | |
-| §2.3 quiet scanning | done: one planner decides everything that's sent (`node/effort.rs`); a sweep only while a person looks; no Try now anywhere | `effort.rs` tests, `tests/reconnect.rs`, `tests/discovery.rs`; loopback |
-| §2.4 every address, on its own network | done: `net/networks.rs`, `addrs` message | `tests/addresses.rs`, `tests/store.rs`, outage cases 4 and 5; loopback, **untested on a real change of network** |
+| §2.3 quiet scanning | done: one planner decides everything that's sent (`node/effort.rs`); a sweep only while a person looks; no Try now anywhere | `effort.rs` tests, `tests/reconnect.rs` (counts the packets: four broadcasts in 16 s, no sweep), `tests/discovery.rs`; loopback |
+| §2.4 every address, on its own network | done: `net/networks.rs`, `addrs` message | `tests/addresses.rs` (seen to fail with the rule taken out), `tests/store.rs`, outage cases 4 and 5; loopback, **untested on a real change of network** |
 | §2.5 dead only when dead | done: `net/waits.rs`, `node/links.rs` | outage cases 1, 3, 9, 13, `tests/liveness.rs`; loopback |
-| §2.6 carry on from memory | done in code; the 10 GB proof is to run on CI | outage cases 14 and 15 (first new byte 38–190 ms after the connection), `portal-sys/tests/stamp.rs`; loopback |
+| §2.6 carry on from memory | done | outage cases 14 and 15 (first new byte 38–190 ms after the connection), `portal-sys/tests/stamp.rs`; 14b with a file of 2 GB at 90 %: 43 ms, and 3 MB more than the file went over the network (this Mac); with 10 GB it runs on GitHub's Mac and PC (`check.yml`, `long-outages`); loopback |
 | §2.8 one table for what's shown | done in the core (`transfer/shown.rs`); the screens follow with §3 | `shown.rs` tests, every outage case counts the changes |
-| §2.2 network events · sleep goodbye | the listeners are written and tested (`portal-sys/src/netevents.rs`, `sleep.rs`), not wired in yet | |
+| §2.2 network events · sleep goodbye | done: `node/system.rs` listens to both; a goodbye before sleep, nothing sent while asleep | `system.rs` tests, outage case 8 (four ways), loopback; a real change of address on GitHub's Macs and PCs (`portal-sys/tests/netevents.rs`, `portal-core/tests/system.rs`, never on this Mac: it takes an administrator). **Real sleep is untested on real hardware**, Modern Standby included |
 | §2.7 after a quit, crash or restart | done: it carries on by itself on either side, with what waits to go next and offers nobody had answered; it asks only when the file is gone or changed, or Ithmo closed unexpectedly twice at the same place | `tests/stopped.rs` (17), `tests/next.rs` (8), `asks.test.ts`; loopback, this Mac |
-| §2.8 the log line per outage · staying awake | not started | |
-| §2.9 the outage table | cases 1 (1, 5 and 20 s), 2–6, 9 (forty seconds of it), 10, 11 and 13 pass (loopback, this Mac, 23 Dec); 1 with three minutes and 9 with five run apart, being long; 7, 8 and 12 to be written | `tests/outages.rs` |
+| §2.8 the log line per outage · staying awake | done: `node/outage.rs`; awake while reconnecting, ten minutes at most | `outage.rs` and `xfer.rs` tests, `tests/reconnect.rs` `an_outage_is_one_line_that_explains_it`; loopback |
+| §2.9 the outage table | every case passes (loopback, this Mac, 23 Dec): 1 (1, 5 and 20 s), 2–8, 9 (forty seconds of it), 10–15, and four more about an offer nobody has answered yet (16). Case 7 really ends a second process at 10, 50 and 99 %, on either side. Case 12 has the real beta.4 on the other side, its core built from the tag, four ways: it sends, it receives, this version is closed and opened again, beta.4 is. 1 with three minutes, 9 with five, 12 and 14b run on GitHub's Mac and PC (`long-outages`) | `tests/outages.rs` |
 | §3 Sending screen (3.1–3.8) | not started | |
 | §4 Received (4.1–4.5) | not started | |
 | §5 grid (5.1–5.4) | not started | |
@@ -92,6 +92,13 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 - **After a quit it waited for Resume on purpose** (M05 §1.4: `node/resume.rs` `load_one` set `stopped_here`; `node/next.rs`
   held what waited). Replaced: DECISIONS 589–592. Found on the way: a file left out in the middle of a transfer wasn't counted
   on the sender's done screen; ending a pairing left its transfers trying for 24 hours.
+- **Three faults behind one flaky case** (8a, one side sleeps in the middle of a transfer: 9 of 23 runs failed; DECISIONS 598–600).
+  (1) A computer that had said "asleep" and could still be reached was connected to again every 9 ms: each lost connection
+  started the count of tries at zero (`node/effort.rs`, `lost`). (2) A transfer put on a connection in the instant it had ended
+  waited for data for good: the reader's end lets go of the transfer, and one that came a moment later was held (`net/link.rs`,
+  `read_loop`). (3) The goodbye was lost behind file data: a socket closed while the other side still sends answers with a reset,
+  which throws away everything not yet delivered (`net/link.rs`, `write_loop`). 1 is this mission's own; 2 and 3 were in every
+  version since links began, and 3 also hid "closed there" and "not now". Each has its test, 2 and 3 seen to fail first.
 
 ## CI (Mission 11)
 
@@ -102,7 +109,12 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 - `b3cbe21`: `ui` green (WebKit on real macOS and Edge on real Windows included), `build` green, `e2e` green on Windows and Linux.
   Its macOS jobs and those of `check` and `phones` were cancelled again without a step (no Mac free). `check` failed on
   Windows in one test: the log said "no answer" where it should say "refused". **Cause:** Windows asks again for 2 s before it
-  passes a refusal on, and a try is replaced by a newer one after 2 s (`node/flights.rs`).
+  passes a refusal on, and a try is replaced by a newer one after 2 s (`node/flights.rs`). Fixed: DECISIONS 593.
+- `2d35c0f`: `e2e` green, on a real Mac too; `check` failed on Windows in that same test (the fix came with the next push),
+  and from here on a failing test no longer hides the ones after it (`--no-fail-fast`). `ui`: one of 139 screen changes failed
+  on Edge because the page itself took over 8 s to start there; that wait isn't what's measured, and is 20 s now like the launch
+  case's. `mac-core`, WebKit, the Mac's build, `scan` and iOS found no Mac within 15 minutes (GitHub had one or two for the six
+  jobs). From here on what a push doesn't need is cancelled, and a job that found no Mac is started again.
 
 ## Needs the owner (Mission 11)
 
