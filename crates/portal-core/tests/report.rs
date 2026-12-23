@@ -418,6 +418,34 @@ fn the_systems_words_for_what_went_wrong_are_shown() {
 
 // ---- Nothing is written that a report wouldn't know ----------------------------
 
+/// Functions that put a whole sentence into words for somebody else to say:
+/// where, and the tag of the line it becomes.
+const WORDERS: &[(&str, &str, &str)] = &[
+    ("src/clip.rs", "fn private_words(", "clipboard"),
+    ("src/node/mod.rs", "fn update_advice(", "refuse"),
+    ("src/node/xfer.rs", "fn failure_text(", "stop"),
+];
+/// Places that say what was put into words elsewhere, where this test doesn't
+/// follow it: the file, and what it says. How its sentences get into `says.txt`:
+const WORDED_ELSEWHERE: &[(&str, &str)] = &[
+    // by WORDERS
+    ("src/node/clip.rs", "clip::private_words(source)"),
+    ("src/node/mod.rs", "advice"),
+    ("src/node/xfer.rs", "msg.clone()"),
+    // by who calls the function this is in (`calls` reads those too)
+    ("src/node/netwatch.rs", "what"),
+    ("src/node/pair.rs", "why.to_owned()"),
+    ("src/node/xfer.rs", "n.clone()"),
+    // by hand: one sentence that's a constant; one put together in a `map`; what came of a
+    // transfer that was read back; what Send answers; and one with too little written out in it
+    ("src/node/xfer.rs", "SAVE_FAILED"),
+    ("src/node/join.rs", "super::xfer::SAVE_FAILED"),
+    ("src/node/xfer.rs", "line"),
+    ("src/node/resume.rs", "note.clone()"),
+    ("src/node/xfer.rs", "e"),
+    ("src/node/clip.rs", "{what} from {from}, {where_}"),
+];
+
 /// Every place in the source that writes to the log has its sentence in
 /// `says.txt`. Without it a report hides nearly all of such a line: nothing
 /// leaks, but it's no help either. (A new line? Add its sentence there, and
@@ -431,11 +459,27 @@ fn every_line_ithmo_writes_has_its_sentence() {
         for file in rust_files(&here.join(dir)) {
             let source = std::fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
             let source = source.split("\n#[cfg(test)]\n").next().unwrap();
-            let name = file.strip_prefix(here).unwrap().display().to_string();
-            for call in calls(source) {
+            let name = file.strip_prefix(here).unwrap().display().to_string().replace('\\', "/");
+            for (_, start, tag) in WORDERS.iter().filter(|(file, ..)| name == *file) {
+                let body = &source[source.find(start).unwrap_or_else(|| panic!("{name} has no {start}"))..];
+                let body = &body[body.find(" {\n").unwrap() + 2..];
+                let said = values_in(&until(body, '}'), None);
+                assert!(!said.is_empty(), "{name}: {start} says nothing");
+                let call = Call { sentences: said.iter().map(|s| format!("{tag} {s}")).collect(), ..Call::of(tag) };
+                missing.extend(call.unknown(&sentences).map(|why| format!("{name}, {start}…): {why}")));
+            }
+            let elsewhere = |what: &str| WORDED_ELSEWHERE.contains(&(&*name, what));
+            for mut call in calls(source) {
                 looked_at += 1;
+                call.sentences.retain(|s| !elsewhere(s.strip_prefix(&call.tag).unwrap_or(s).trim_start()));
                 if let Some(why) = call.unknown(&sentences) {
                     missing.push(format!("{name}:{}: {why}", call.at));
+                }
+                if let Some(what) = call.unseen.as_deref().filter(|w| !elsewhere(w)) {
+                    missing.push(format!(
+                        "{name}:{}: whatever `{what}` can be, and the place itself in WORDED_ELSEWHERE",
+                        call.at
+                    ));
                 }
             }
         }
@@ -467,6 +511,37 @@ fn a_sentence_is_the_same_only_if_nothing_else_is_written_in_it() {
     ] {
         assert!(!same(no, known), "{no}");
     }
+    let known = "stop {Words} ran out of space. Nothing was saved. Free up space or choose another folder.";
+    assert!(same("stop {} ran out of space. {nothing} Free up space or choose another folder.", known));
+    assert!(!same("stop The connection to {name} dropped at {percent}%. {nothing} {again}", known));
+}
+
+/// (And it has to find what a variable can hold, and nothing else.)
+#[test]
+fn a_sentence_is_found_where_a_variable_gets_it() {
+    let source = r#"
+    fn before(&self) { let what = "not this"; }
+    fn here(&mut self, code: &str) {
+        let (what, why) = match outcome {
+            Err(e) => {
+                let note = "nor this";
+                self.note = Some("nor that".into());
+                ("Couldn’t move it".to_owned(), Some(e))
+            }
+            Ok(n) => (format!("Moved {n} to {}", name(&n, "x; {y}")), None),
+        };
+        let text = if code == "disk_full" {
+            "There’s no room"
+        } else {
+            match code {
+                "a" | "b" => "It’s \"one\" of two; (both)",
+                _ => return format!("It’s {code}"),
+            }
+        };
+"#;
+    assert_eq!(values_of(source, "what"), ["Couldn’t move it", "Moved {n} to {}"]);
+    assert_eq!(values_of(source, "text.clone()"), ["There’s no room", "It’s \"one\" of two; (both)", "It’s {code}"]);
+    assert!(values_of(source, "why").is_empty() && values_of(source, "code").is_empty());
 }
 
 fn rust_files(dir: &Path) -> Vec<PathBuf> {
@@ -491,10 +566,17 @@ struct Call {
     sentences: Vec<String>,
     /// Words that stand beside it: its technical part, "file" and "files"
     words: Vec<String>,
+    /// It says something this test can't follow to where it's put into words
+    unseen: Option<String>,
 }
 
 impl Call {
+    fn of(tag: &str) -> Call {
+        Call { at: 0, tag: tag.to_owned(), sentences: Vec::new(), words: Vec::new(), unseen: None }
+    }
+
     fn unknown(&self, sentences: &[String]) -> Option<String> {
+        let mut new = Vec::new();
         for s in &self.sentences {
             let own = s.strip_prefix(&self.tag).unwrap_or(s);
             // (what's only put together there was written somewhere else)
@@ -502,8 +584,11 @@ impl Call {
             let detailed = format!("{s} ({{}})");
             let known = || sentences.iter().any(|k| same(s, k) || same(&detailed, k));
             if fixed(own).chars().any(char::is_alphabetic) && !known() {
-                return Some(format!("{s:?}"));
+                new.push(format!("{s:?}"));
             }
+        }
+        if !new.is_empty() {
+            return Some(new.join(", "));
         }
         let unknown: Vec<String> = self
             .words
@@ -535,7 +620,9 @@ fn fixed(format: &str) -> String {
 /// Can the format string `written` come out as the sentence `known`? What it
 /// puts in is one of the things there, or some words ("Wi-Fi"); what a sentence
 /// only has as {Words} can be written out in it. The last one can be all the
-/// rest (a technical part that was put together before). Everything else has to be the same.
+/// rest (a technical part that was put together before). Everything else has to
+/// be the same, and be a good part of the sentence: otherwise one that begins
+/// with {Words} would be whatever ends in something that's put in.
 fn same(written: &str, known: &str) -> bool {
     #[derive(Clone, Copy, PartialEq)]
     enum P {
@@ -564,25 +651,31 @@ fn same(written: &str, known: &str) -> bool {
         return false; // (nearly all of them: another tag, another first word)
     }
     let last = w.iter().rposition(|p| *p == P::Any);
-    // can[i][j]: what's left of `written` from i on can be what's left of `known` from j on
-    let mut can = vec![vec![false; k.len() + 2]; w.len() + 2];
+    // (the tag is the same anyway)
+    let tag = known.chars().take_while(|c| *c != ' ').count();
+    let letter = |j: usize| u32::from(j > tag && matches!(k[j], P::Is(c) if c.is_alphabetic()));
+    // can[i][j]: what's left of `written` from i on can be what's left of `known` from j on,
+    // with so many letters that are written out in both
+    let mut can: Vec<Vec<Option<u32>>> = vec![vec![None; k.len() + 2]; w.len() + 2];
     // …where what's put in at i stands for the words from j on
     let mut words = can.clone();
     for i in (0..=w.len()).rev() {
         for j in (0..=k.len()).rev() {
-            words[i][j] = matches!(k.get(j), Some(P::Is(_))) && (can[i + 1][j + 1] || words[i][j + 1]);
+            words[i][j] =
+                k.get(j).filter(|p| matches!(p, P::Is(_))).and_then(|_| can[i + 1][j + 1].max(words[i][j + 1]));
             can[i][j] = match (w.get(i), k.get(j)) {
-                (None, None) => true,
-                (_, Some(P::Words)) => can[i][j + 1] || (i < w.len() && can[i + 1][j]),
-                (Some(P::Any), Some(_)) if Some(i) == last => can[i + 1][j + 1] || can[i][j + 1],
+                (None, None) => Some(0),
+                (_, Some(P::Words)) => can[i][j + 1].max(can[i + 1][j]),
+                (Some(P::Any), Some(_)) if Some(i) == last => can[i + 1][j + 1].max(can[i][j + 1]),
                 (Some(P::Any), Some(P::Is(_))) => words[i][j],
                 (Some(P::Any), Some(P::Any)) => can[i + 1][j + 1],
-                (Some(P::Is(a)), Some(P::Is(b))) => a == b && can[i + 1][j + 1],
-                _ => false,
+                (Some(P::Is(a)), Some(P::Is(b))) if a == b => can[i + 1][j + 1].map(|n| n + letter(j)),
+                _ => None,
             };
         }
     }
-    can[0][0]
+    let all: u32 = (0..k.len()).map(letter).sum();
+    can[0][0].is_some_and(|both| both * 4 >= all)
 }
 
 fn calls(source: &str) -> Vec<Call> {
@@ -590,6 +683,10 @@ fn calls(source: &str) -> Vec<Call> {
     for (start, how) in [
         (".say(", "say"),
         (".tech(", "say"),
+        // (these say what they're given: which of their arguments, and under which tag)
+        (".on_network_change(", "0 net"),
+        (".end_pairing(", "1 pair"),
+        ("notes.note(", "0 resume"),
         ("tracing::info!(", "log"),
         ("tracing::warn!(", "log"),
         ("tracing::error!(", "log"),
@@ -604,16 +701,20 @@ fn calls(source: &str) -> Vec<Call> {
             let at = source[..i].matches('\n').count() + 1;
             let literal = |arg: &str| strings(arg).into_iter().next().unwrap_or_default();
             let call = match how {
-                "say" => {
-                    let tag = literal(args.first().map_or("", String::as_str));
-                    let Some(text) = args.get(1).filter(|_| !tag.is_empty()) else { continue };
+                "say" | "0 net" | "1 pair" | "0 resume" => {
+                    let (n, tag) = match how.split_once(' ') {
+                        Some((n, tag)) => (n.parse().unwrap(), tag.to_owned()),
+                        None => (1, literal(args.first().map_or("", String::as_str))),
+                    };
+                    let Some(text) = args.get(n).filter(|_| !tag.is_empty()) else { continue };
                     let all = strings(text);
                     let written = ["\"", "format!(", "if "].iter().any(|w| text.starts_with(w));
                     let sentences = match all.split_first() {
                         Some(_) if text.starts_with("if ") => all.clone(),
                         Some((first, _)) if written => vec![first.clone()],
-                        _ => Vec::new(),
+                        _ => values_of(&source[..i], text),
                     };
+                    let unseen = (!written && sentences.is_empty()).then(|| text.clone());
                     let words = if text.starts_with("format!(") { all[1..].to_vec() } else { Vec::new() };
                     let detail = args.get(2).filter(|_| start == ".say(").map(|d| strings(d)).unwrap_or_default();
                     Call {
@@ -621,6 +722,7 @@ fn calls(source: &str) -> Vec<Call> {
                         sentences: sentences.iter().map(|s| format!("{tag} {s}")).collect(),
                         tag,
                         words: [words, detail].concat(),
+                        unseen,
                     }
                 }
                 "log" => {
@@ -630,25 +732,119 @@ fn calls(source: &str) -> Vec<Call> {
                     // (what goes to "portal" begins with its tag)
                     let tag = target.unwrap_or_else(|| "log".into());
                     let sentence = if tag == "portal" { text } else { format!("{tag} {text}") };
-                    Call { at, sentences: vec![sentence], tag, words }
+                    Call { at, sentences: vec![sentence], tag, words, unseen: None }
                 }
                 "launch" => Call {
                     at,
                     tag: "launch".into(),
                     sentences: vec![format!("launch {}", literal(&args[0]))],
                     words: Vec::new(),
+                    unseen: None,
                 },
                 _ => Call {
                     at,
                     tag: "window".into(),
                     sentences: Vec::new(),
                     words: args.iter().flat_map(|a| strings(a)).collect(),
+                    unseen: None,
                 },
             };
             out.push(call);
         }
     }
     out
+}
+
+/// The sentences a variable can hold, from where the function it's in gives
+/// it its value: `let text = if … { "…" } else { format!("…") }`, or one of
+/// several at once, `let (what, why) = match … { … => (format!("…"), None) }`.
+fn values_of(before: &str, what: &str) -> Vec<String> {
+    let name = what.trim_start_matches('&').split('.').next().unwrap_or_default();
+    let body = &before[before.rfind("fn ").unwrap_or(0)..];
+    let given = body.match_indices("let ").filter_map(|(i, _)| {
+        let (pattern, value) = body[i + 4..].split_once(" = ")?;
+        let mut names = pattern.trim_matches(['(', ')']).split(", ");
+        let place = names.position(|n| n.trim_start_matches("mut ").split(':').next() == Some(name))?;
+        Some((value, pattern.starts_with('(').then_some(place)))
+    });
+    given.last().map(|(value, place)| values_in(&until(value, ';'), place)).unwrap_or_default()
+}
+
+/// The sentences that are written where the value of `source` comes from: at
+/// the end of each of its blocks and branches. `place`: it's one of several,
+/// which stand in brackets.
+fn values_in(source: &str, place: Option<usize>) -> Vec<String> {
+    // (what's kept for later in there isn't it)
+    let mut value = String::new();
+    let mut rest = source;
+    while let Some(i) = rest.find("let ") {
+        if rest[..i].chars().next_back().is_some_and(|c| !c.is_whitespace()) {
+            value += &rest[..i + 4];
+            rest = &rest[i + 4..];
+            continue;
+        }
+        value += &rest[..i];
+        rest = &rest[i..];
+        rest = &rest[(until(rest, ';').len() + 1).min(rest.len())..];
+    }
+    value += rest;
+    let begins =
+        |before: &str| before.is_empty() || ["{", "}", ";", "=>", "return"].iter().any(|b| before.ends_with(b));
+    let (mut out, mut next) = (Vec::new(), 0);
+    while let Some(c) = value[next..].chars().next() {
+        let i = next;
+        next += if c == '"' { quoted(&value[i..]) } else { c.len_utf8() };
+        if c.is_whitespace() || !begins(value[..i].trim_end()) {
+            continue;
+        }
+        let here = match (place, value[i..].strip_prefix('(')) {
+            (Some(n), Some(several)) => arguments(several).into_iter().nth(n).unwrap_or_default(),
+            (Some(_), None) => continue,
+            (None, _) => value[i..].to_owned(),
+        };
+        let text = here.strip_prefix("format!(").unwrap_or(&here).trim_start();
+        // (`"disk_full" => …`: that's what it's compared with)
+        let after = text[quoted(text)..].trim_start();
+        if text.starts_with('"') && !after.starts_with("=>") && !after.starts_with('|') {
+            out.extend(strings(&text[..quoted(text)]));
+        }
+    }
+    out
+}
+
+/// How long the string is that begins here, with its quotes
+fn quoted(source: &str) -> usize {
+    let mut chars = source.char_indices().skip(1);
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '\\' => drop(chars.next()),
+            '"' => return i + 1,
+            _ => {}
+        }
+    }
+    source.len()
+}
+
+/// What stands between here and `end`, at this level
+fn until(source: &str, end: char) -> String {
+    let mut depth = 0;
+    let mut chars = source.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' => {
+                while let Some((_, c)) = chars.next().filter(|(_, c)| *c != '"') {
+                    if c == '\\' {
+                        chars.next();
+                    }
+                }
+            }
+            c if depth == 0 && (c == end || [')', ']', '}'].contains(&c)) => return source[..i].to_owned(),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    source.to_owned()
 }
 
 /// The arguments of a call, from just after its bracket

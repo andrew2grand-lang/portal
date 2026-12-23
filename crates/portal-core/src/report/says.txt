@@ -139,7 +139,10 @@ verify Every file checked on {computer} ✓
 sent Sent {what} ({size}) to {computer}
 saved Saved {what} in {place} ({size}, {place})
 saved Putting the rest of what came from {computer} in its place
-history Couldn’t <add this to History|change the history|clear the history>
+saved Moved {what} of a delivery to {place}
+saved Finished moving {what} of a delivery
+saved Couldn’t move a delivery
+history Couldn’t <add this to History|change the history|clear the history|save where a delivery is now>
 log {file} changed since it was chosen; sending it as it is now
 
 # ---- Paused, reconnecting, going on
@@ -203,6 +206,9 @@ stop Couldn’t read {file}. Nothing was sent. (read_failed {file})
 stop {computer} couldn’t read {file}: {words}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (cancelled {file}: {words})
 stop {computer} couldn’t read {file}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (cancelled {file})
 stop {computer} cancelled. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
+stop Cancelled. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
+stop Cancelled by {computer}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
+stop The connection to {computer} dropped at {n}%. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Send it again <once {computer} shows as connected.|from {computer} once it shows as connected.>
 stop {computer} stopped the transfer ({words}). <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
 stop {computer} no longer has this transfer. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Send it again.
 stop It was paused for too long, so {computer} removed what had arrived. Send it again.
@@ -342,7 +348,7 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + is a reserved name on Windows the name was too long for another item in this transfer had the same name
 + it was moved or deleted it couldn’t be opened over 260 characters needs free nobody’s choice changes only on this computer
 + switched off for minutes tries left didn’t pass the checks no longer trusted its answer was lost with the connection
-+ was already there in here its confirmation didn’t match it will be on again after a restart security key changed
++ stayed was already there in here its confirmation didn’t match it will be on again after a restart security key changed
 + this Mac this PC this computer what goes next History other item items hours hour minute second seconds
 + IncompatibleVersion NotPaired KeyChanged RateLimited Protocol Disconnected disconnected on the other side pair first
 + pairing locked busy pairing too many connections key does not match pairing going to sleep
