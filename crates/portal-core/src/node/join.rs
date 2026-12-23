@@ -91,7 +91,9 @@ impl Node {
         }
         if ids.is_empty() {
             self.next.listed.remove(peer);
-            return self.count_in(tid);
+            self.count_in(tid);
+            // (the send may be waiting to hear about the very ones that were taken back)
+            return self.answer(tid);
         }
         // (it waits for its person: perhaps something in here brings Ithmo down)
         if asks {
