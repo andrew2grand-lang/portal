@@ -307,7 +307,14 @@ export async function several(t) {
     const [its, paused] = [row(way), row(`${way}: paused`)]
     const running = async (who) => (await t.transfer(who))?.phase === 'running'
     const asks = (on) => page.press(on(`Cancel ${does}`), 'it asks first', async () => (await page.says(way.startsWith('Sending') ? `Stop sending? Nothing is kept on ${attic.name}.` : `Stop receiving? What arrived is removed; it stays on ${attic.name}.`)) && page.has(on('Stop')))
-    const pauses = () => page.press(its(`Pause ${does}`), 'only this one is paused, here and there', async () => (await page.on('1 moving · 1 paused')) && (await t.transfer(attic)).pausedBy === 'here' && running(studio))
+    const pauses = async () => {
+      attic.now()
+      let told
+      await page.press(its(`Pause ${does}`), 'only this one is paused, here and there', async () => {
+        told ??= await attic.event('transfer', (x) => x.phase === 'paused' && x.pausedBy === 'there', 5000)
+        return (await page.on('1 moving · 1 paused')) && (await t.transfer(attic)).pausedBy === 'here' && running(studio)
+      }, { ms: 15_000 })
+    }
     await asks(its)
     await page.press(its('Keep'), 'it goes on', async () => (await page.has(its(`Pause ${does}`))) && running(attic))
     await pauses()
@@ -399,6 +406,19 @@ export async function several(t) {
     await page.press({ name: 'Send next to 2 computers' }, 'they wait behind what’s coming', async () => (await page.snap()).next.length === 2 && page.on('Receiving from 2 computers'))
     for (const left of [1, 0]) await page.press({ name: 'Don’t send for both, afterwards.txt', place: 'Several transfers', nth: 0 }, 'they’re off again for this computer', async () => (await page.snap()).next.length === left)
     await itsKeys(`Receiving from ${attic.name}`, 'Receiving from 2 computers')
+  })
+  await check('Both send at a time, slowly: Stop in one row, while it’s on its way', async () => {
+    if (!(await page.on(`Receiving from ${studio.name}`).catch(() => false))) throw new Error('nothing comes from Studio any more')
+    await attic.send(files.file('one more from there.mov', 40 * MB))
+    await page.press(offers(attic)('Accept'), 'both arrive at a time', () => page.on('Receiving from 2 computers'), { ms: 15_000 })
+    const its = row(`Receiving from ${attic.name}`)
+    await page.press(its(`Cancel receiving from ${attic.name}`), 'it asks first', () => page.has(its('Stop')))
+    attic.now()
+    let told
+    await page.press(its('Stop'), 'it’s cancelled there, and the other one goes on', async () => {
+      told ??= await attic.event('transfer', (x) => x.phase === 'cancelled', 5000)
+      return page.on(`Receiving from ${studio.name}`)
+    }, { ms: 15_000 })
   })
   await afterwards()
 

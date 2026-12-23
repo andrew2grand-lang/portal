@@ -324,7 +324,10 @@ async fn carry_out(core: &Core, clipboard: Option<&MemoryClipboard>, line: &str)
             if let Some(p) = paths.iter().find(|p| !p.is_absolute() || !p.exists()) {
                 return Err(format!("There’s nothing at {} (it has to be a whole path).", p.display()));
             }
-            core.send(&to, paths).await?;
+            // (as the window does: to one that's busy they go next, or join what's on its way there)
+            for (_, started) in core.send_many(vec![to], paths).await {
+                started?;
+            }
         }
         "accept" | "decline" => {
             let waits = |t: &&TransferView| t.phase == TransferPhase::Offered && t.direction == Direction::In;

@@ -20,6 +20,7 @@ const OVER = ['done', 'failed', 'declined', 'cancelled']
 export class Trip {
   #end = []
   #pictures = 0
+  #peers = []
   /** macOS: the process of Ithmo's that the test started. (Elsewhere its driver does.) */
   #child
   #driver
@@ -124,6 +125,7 @@ export class Trip {
     for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true })
     const peer = await Peer.start(this.peerProgram, { name, toldPort: line.port, ...dirs, more })
     this.#end.push(() => peer.quit())
+    this.#peers.push(peer)
     line.to = peer.port
     return Object.assign(peer, { line, address: `127.0.0.1:${line.port}` })
   }
@@ -228,13 +230,15 @@ export class Trip {
     await page.look()
   }
 
-  /** What the screen looked like, the words on it and its keys, for whoever looks for the reason */
+  /** What the screen looked like, the words on it and its keys, and what the other computers said
+      last, for whoever looks for the reason */
   async picture(title) {
     if (!this.page) return
     const file = join(this.pictures, `${String(++this.#pictures).padStart(2, '0')} ${title.replace(/[^\p{L}\p{N} ,-]+/gu, '').slice(0, 90)}`)
     const words = await this.page.text().catch((e) => `the page didn’t answer: ${e.message}`)
     const keys = await this.page.keys().catch(() => [])
     writeFileSync(`${file}.txt`, `${words}\n\n---- keys\n${keys.map((k) => `${this.ledger.id(k)}${k.off ? '  greyed out' : ''}${k.by ? `  under ${k.by}` : ''}`).join('\n')}\n`)
+    for (const { name, said } of this.#peers) writeFileSync(`${file}, ${name}.txt`, `${said.slice(-120).join('\n')}\n`)
     if (this.page.driver.picture) await this.page.driver.picture().then((png) => writeFileSync(`${file}.png`, png), () => {})
     if (this.system.picture) await this.system.picture(`${file}, screen.png`).catch((e) => console.log(`    (no picture of the screen: ${e.message.split('\n')[0]})`))
   }

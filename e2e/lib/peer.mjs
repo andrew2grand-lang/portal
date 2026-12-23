@@ -68,6 +68,9 @@ export class Peer {
           this.#at = i + 1
           return this.events[i]
         }
+        const last = this.events.findLast((e) => e.event === kind)
+        const words = last && Object.entries(last).filter(([k, v]) => k !== 'event' && !['object', 'boolean'].includes(typeof v))
+        if (last) throw new Error(`the last one was: ${words.map((w) => w.join(' ')).join(', ')}`)
         return null
       },
       ms,

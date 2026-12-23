@@ -52,3 +52,10 @@ it('says why an order couldn’t be done', async () => {
   await start()
   await expect(peer.order('nonsense')).rejects.toThrow('nobody knows that order')
 })
+
+it('waiting in vain, it says what happened last instead', async () => {
+  await start()
+  await peer.order('accept')
+  await expect(peer.event('transfer', (e) => e.phase === 'never', 300)).rejects.toThrow('the last one was: phase after')
+  await expect(peer.event('pairing', undefined, 300)).rejects.toThrow('says: pairing')
+})

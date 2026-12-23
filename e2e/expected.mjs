@@ -23,6 +23,15 @@ export const expected = [
     why: 'the core says which file still isn’t there, and the window keeps that to itself (the words are only in Details)',
   },
   ...[
+    ['Not allowed there (Never): it says where to change that, and Cancel takes it back', /doesn’t accept files from <this computer> · Cancel”: back to the Send screen/],
+    ['One takes nothing from here (Never): its row says so; Cancel', /doesn’t accept files from <this computer> · Cancel”: its row goes/],
+  ].map(([check, says]) => ({
+    check,
+    section: '§3.8',
+    says,
+    why: 'since decision 604 Cancel does nothing for what waits until the other computer takes files from here (`cmd_cancel`: Blocked falls into “it ended just before”). It can’t be got rid of, and it goes there the moment that computer allows it',
+  })),
+  ...[
     ['while it was minimised', ['win32', 'darwin']],
     ['while another program was in front', WINDOWS],
   ].map(([how, on]) => ({

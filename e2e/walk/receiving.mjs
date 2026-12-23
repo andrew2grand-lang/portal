@@ -1,7 +1,7 @@
 /* Receiving: the question, one file, several, a folder; what the keys on Received really do;
    stopped, paused, more of it added there, and too big for this computer. */
 import { basename, join } from 'node:path'
-import { symlinkSync } from 'node:fs'
+import { statSync, symlinkSync } from 'node:fs'
 import { mac } from '../lib/app.mjs'
 import { holds, same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
@@ -59,7 +59,9 @@ export async function receiving(t) {
       continue
     }
     const on = (name) => ({ name, place: 'Received' })
-    await check(`Received, ${what}: ${SHOW}`, () => shows(t, on(SHOW), saved[0]))
+    // (of several the first that came: the smallest)
+    const [first] = saved.toSorted((a, b) => statSync(a).size - statSync(b).size)
+    await check(`Received, ${what}: ${SHOW}`, () => shows(t, on(SHOW), first))
     if (paths.length === 1 && what !== 'a folder')
       await check(`Received, ${what}: Open`, async () => {
         const running = async () => (system.picker ? (await system.ask('programs')).names : [])
@@ -184,7 +186,7 @@ export async function receiving(t) {
   })
   await check('While something comes from there: the next files go by themselves', async () => {
     await start()
-    const second = files.file('and then this.txt', 5000)
+    const second = files.file('and back to there.txt', 5000)
     await list(t, second)
     await page.press({ name: `Send next to ${studio.name}` }, 'they wait behind this one', async () => (await page.snap()).next.length === 1)
     studio.line.rate = Infinity

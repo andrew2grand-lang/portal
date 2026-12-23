@@ -63,17 +63,17 @@ export class Page {
     return words instanceof RegExp ? words.test(text) : text.includes(words)
   }
 
-  /** Every key on screen, for the books. Something on top of a key only counts when it stays there:
-      screens slide in and out. */
+  /** Every key on screen, for the books. Something on top of a key, or something that looks like
+      one, only counts when it stays there: screens slide in and out. */
   async look() {
-    let keys = await this.#ask('keys')
-    for (let i = 0; i < 12 && keys.some((k) => k.by && !k.popup); i++) {
+    let [keys, pretenders] = [await this.#ask('keys'), await this.#ask('pretenders')]
+    for (let i = 0; i < 12 && (pretenders.length || keys.some((k) => k.by && !k.popup)); i++) {
       await sleep(250)
-      keys = await this.#ask('keys')
+      ;[keys, pretenders] = [await this.#ask('keys'), await this.#ask('pretenders')]
     }
     const where = await this.heading()
     this.#ledger.saw(keys, where)
-    this.#ledger.pretends(await this.#ask('pretenders'), where)
+    this.#ledger.pretends(pretenders, where)
     return keys
   }
 
