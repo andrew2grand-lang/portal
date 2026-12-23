@@ -229,6 +229,11 @@ export class Page {
 
   key = (key, mods) => this.#driver.key(key, mods)
 
+  /** After some keys somebody takes the mouse again: it moves, and presses nothing */
+  async mouse() {
+    for (const at of [200, 220]) await this.#driver.hover(at, at)
+  }
+
   /** Goes on in another of Ithmo's windows (the small one that asks: "accept"), then comes back */
   async inside(label, fn) {
     await until(`the window “${label}” is open`, () => this.#driver.enter(label), 20_000)

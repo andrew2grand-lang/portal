@@ -70,7 +70,7 @@ export async function remote({ port, token }) {
       const said = await until('the page answered', () => exec('const v = window[arguments[0]]; delete window[arguments[0]]; return v', [box]), 30_000)
       return JSON.parse(said)
     },
-    async hover() {},
+    hover: (x, y) => exec('window.__e2e.move(arguments[0], arguments[1])', [x, y]),
     press: (x, y, button = 0) => exec(`window.__e2e.${button === 2 ? 'menuPress' : 'press'}(arguments[0], arguments[1])`, [x, y]),
     type: (text) => exec('window.__e2e.type(arguments[0])', [text]),
     async key(key, mods = []) {

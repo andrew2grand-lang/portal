@@ -137,3 +137,16 @@ it('reads a line in one piece, without what there’s no room for, and the whole
   expect(__e2e.line('saved in')).toEqual({ says: 'saved in ithmo/Arrivals', path: '/tmp/ithmo/Arrivals' })
   expect(__e2e.line('They go to')).toBe(null)
 })
+
+it('on a Mac the mouse is told where it is on the screen, too: that’s how the grid knows it moved', () => {
+  const heard = []
+  const key = element('Remove plan.pdf', { dispatchEvent: (e) => heard.push(e) })
+  page(key)
+  Object.assign(window, { screenX: 100, screenY: 40 })
+  vi.stubGlobal('document', { elementFromPoint: () => key })
+  for (const kind of ['PointerEvent', 'MouseEvent']) vi.stubGlobal(kind, class { constructor(type, more) { Object.assign(this, { type, ...more }) } })
+  window.__e2e.move(20, 30)
+  window.__e2e.press(20, 30)
+  expect(heard.map((e) => e.type)).toEqual(['pointermove', 'pointermove', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])
+  expect(new Set(heard.map((e) => `${e.clientX},${e.clientY} ${e.screenX},${e.screenY}`))).toEqual(new Set(['20,30 120,70']))
+})

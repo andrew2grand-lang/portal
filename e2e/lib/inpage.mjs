@@ -177,6 +177,10 @@ export function inPage() {
     return send.apply(window, arguments)
   }
 
+  /** What every event of a mouse says about where it is: in the page, and on the screen (the grid
+      tells by that whether the mouse moved, or the page under it) */
+  const mouseAt = (x, y) => ({ bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: window.screenX + x, screenY: window.screenY + y })
+
   const e2e = (window.__e2e = {
     found: [],
 
@@ -287,13 +291,18 @@ export function inPage() {
       return { says: tidy(read(it)), path: it.querySelector('[title]')?.title ?? null }
     },
 
+    /** macOS: the mouse moves to here, as script events tell it */
+    move(x, y) {
+      document.elementFromPoint(x, y)?.dispatchEvent(new PointerEvent('pointermove', { ...mouseAt(x, y), pointerId: 1, pointerType: 'mouse', isPrimary: true }))
+    },
+
     /** Presses with script events (macOS: no driver there moves a real mouse in the page). The
         caller has checked with `aim` that nothing else is on top at this point. */
     press(x, y) {
       const el = document.elementFromPoint(x, y)
-      const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0, detail: 1 }
+      const at = { ...mouseAt(x, y), button: 0, detail: 1 }
       const pointer = { ...at, pointerId: 1, pointerType: 'mouse', isPrimary: true }
-      el.dispatchEvent(new PointerEvent('pointermove', pointer))
+      e2e.move(x, y)
       el.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
       el.dispatchEvent(new MouseEvent('mousedown', { ...at, buttons: 1 }))
       const field = el.closest('input, textarea, [contenteditable="true"]')
@@ -304,7 +313,7 @@ export function inPage() {
       if (el.isConnected) el.dispatchEvent(new MouseEvent('click', at))
     },
     menuPress(x, y) {
-      const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 2, buttons: 2 }
+      const at = { ...mouseAt(x, y), button: 2, buttons: 2 }
       document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('contextmenu', at))
     },
     /** Types into the field that has the keyboard, in one go */

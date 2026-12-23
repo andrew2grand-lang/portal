@@ -132,10 +132,11 @@ export async function received(t, who, ...paths) {
   return (await t.transfer(who)).result
 }
 
-/** Windows: the first folder that a program has File Explorer show can come without the selection
-    it asked for (system.mjs asks for one, too, without Ithmo). So the first one is only looked at,
-    and told in the report; from the second on the file has to be selected. */
-let first = win
+/** Windows: the first time File Explorer shows a folder, it can leave out the selection it was asked
+    for (it does so without Ithmo, too: system.mjs asks it about a folder of its own). So a folder's
+    first time is only looked at, and told in the report; from its second on the file has to be
+    selected. */
+const shown = new Set()
 
 /** Show in File Explorer / Finder: the system was told the right path, and has it selected */
 export async function shows(t, want, path) {
@@ -146,11 +147,11 @@ export async function shows(t, want, path) {
     if (paths.length !== 1 || paths[0] !== path) throw new Error(`the system was told to show ${JSON.stringify(paths)}, not ${path}`)
     return true
   }
-  if (first) {
-    first = false
+  if (win && !shown.has(dirname(path))) {
+    shown.add(dirname(path))
     await page.press(want, 'the file manager opens the folder it’s in', async () => (await told()) && (await system.folders()).some((f) => f.path === dirname(path)), { ms: 20_000 })
     await sleep(3000)
-    t.checks.note(`the first time Ithmo has File Explorer show a file, ${(await system.selected()).includes(path) ? 'it’s selected' : 'its folder opens and nothing is selected'}`)
+    t.checks.note(`the first time Ithmo has File Explorer show ${basename(dirname(path))}, ${(await system.selected()).includes(path) ? 'the file is selected' : 'the folder opens and nothing is selected'}`)
     await system.closeFolders()
     await until('the folder is closed', async () => !(await system.folders()).length)
   }

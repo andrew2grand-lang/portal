@@ -28,7 +28,7 @@ export async function sendList(t) {
       if (await page.has({ name: 'Add folder', role: 'menuitem' })) await page.key('Escape')
     })
   await check('The send list: Clear', () => page.press('Clear', 'the list is empty, and it’s the Send screen again', () => page.on(`Send to ${studio.name}`)))
-  await check('A long send list draws only what’s in view: scrolled to, one goes with its ×, the last one with End and Delete; the others are sent', async () => {
+  await check('A long send list draws only what’s in view: scrolled to, one goes with its ×, the last one with End and Delete, and then the mouse again; the others are sent', async () => {
     const photos = [...Array(60).keys()].map((i) => files.file(`photo ${String(i + 1).padStart(2, '0')}.txt`, 200 + i))
     const off = (n) => `Remove photo ${n}.txt`
     await list(t, ...photos)
@@ -41,10 +41,13 @@ export async function sendList(t) {
     await until('End goes to the last one', async () => /^photo 60\.txt/.test((await page.exec('return document.querySelector("[data-current]")?.getAttribute("aria-label")')) ?? ''))
     await page.key('Delete')
     await until('Delete takes it off', () => page.on('58 items'))
+    // (while keys are used no × takes a press: the mouse may lie on one by chance)
+    await page.mouse()
+    await page.press(off(59), 'only this one is off the list', async () => (await page.on('57 items')) && !(await page.has(off(59))) && page.has(off(58)))
     const { id } = await offer(t, studio)
     await studio.order('accept')
-    const { savedTo } = await arrived(studio, id, photos.filter((_, i) => ![30, 59].includes(i)))
-    for (const i of [30, 59]) if (existsSync(join(savedTo, basename(photos[i])))) throw new Error(`${basename(photos[i])} went along`)
+    const { savedTo } = await arrived(studio, id, photos.filter((_, i) => ![30, 58, 59].includes(i)))
+    for (const i of [30, 58, 59]) if (existsSync(join(savedTo, basename(photos[i])))) throw new Error(`${basename(photos[i])} went along`)
   })
   await t.home()
   await check('The Send screen’s own keys open the system’s dialogs', async () => {
