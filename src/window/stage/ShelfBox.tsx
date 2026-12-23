@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } f
 import type { CSSProperties, RefObject } from 'react'
 import { ArrowsOutSimpleIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
+import { composing } from '../../engine/composing'
 import { usePortal, useReducedMotionPref } from '../../engine/context'
 import { enoughToMeasure, noteKept, shapeOf, tooLong, useWriting, writeNote } from '../../engine/shelfNote'
 import type { Note, Shape } from '../../engine/shelfNote'
@@ -67,7 +68,7 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
       data-grows={grows ? '' : undefined}
       style={{ '--lines': shape.lines, '--beside': shape.beside && `${shape.beside}px`, '--under': shape.under && `${shape.under}px` } as CSSProperties}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !composing(e.nativeEvent)) {
           e.preventDefault()
           add()
         }

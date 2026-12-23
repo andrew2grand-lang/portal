@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import type { InputHTMLAttributes, ReactNode } from 'react'
+import { composing } from '../../engine/composing'
 import s from './TextField.module.css'
 
 interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> {
@@ -44,7 +45,7 @@ export function TextField({ label, value, onChange, onSubmit, hint, error, mono,
           autoComplete="off"
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && onSubmit) {
+            if (e.key === 'Enter' && onSubmit && !composing(e.nativeEvent)) {
               e.preventDefault()
               onSubmit()
             }

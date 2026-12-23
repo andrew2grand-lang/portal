@@ -7,6 +7,7 @@ import { Places } from '../../components/Places/Places'
 import { opensSheet } from '../../components/Sheet/opensSheet'
 import { Switch } from '../../components/Switch/Switch'
 import { TextField } from '../../components/TextField/TextField'
+import { composing } from '../../engine/composing'
 import { usePortal } from '../../engine/context'
 import type { Appearance, ClipboardInfo, Incoming, Peer, SettingsState, UpdateInfo } from '../../engine/types'
 import { acceleratorFrom, shortcutLabel } from '../../engine/shortcut'
@@ -47,7 +48,7 @@ const remembered: { tab: Tab } = { tab: 'general' }
 function SetPage({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) onClose()
+      if (e.key === 'Escape' && !e.defaultPrevented && !composing(e)) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
