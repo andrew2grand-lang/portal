@@ -26,6 +26,9 @@ struct Peer {
     stdin: ChildStdin,
     lines: mpsc::Receiver<String>,
     said: Vec<String>,
+    /// Where the next event is looked for. What it does is often said before
+    /// it answers the order, so an answer moves nothing here.
+    at: usize,
     orders: u64,
 }
 
@@ -61,22 +64,23 @@ impl Peer {
                 }
             }
         });
-        Peer { stdin: child.stdin.take().unwrap(), child, lines, said: Vec::new(), orders: 0 }
+        Peer { stdin: child.stdin.take().unwrap(), child, lines, said: Vec::new(), at: 0, orders: 0 }
     }
 
-    /// The next line that `pick` takes, from everything not read yet.
-    fn next<T>(&mut self, what: &str, pick: impl Fn(&str) -> Option<T>) -> T {
+    /// The first line from number `from` on that `pick` takes, and its number:
+    /// what it has said already, then what it says next.
+    fn find<T>(&mut self, what: &str, from: usize, pick: impl Fn(&str) -> Option<T>) -> (usize, T) {
         let until = Instant::now() + LONG;
+        let mut i = from;
         loop {
-            let left = until.saturating_duration_since(Instant::now());
-            match self.lines.recv_timeout(left) {
-                Ok(line) => {
-                    let found = pick(&line);
-                    self.said.push(line);
-                    if let Some(found) = found {
-                        return found;
-                    }
+            while let Some(line) = self.said.get(i) {
+                if let Some(found) = pick(line) {
+                    return (i, found);
                 }
+                i += 1;
+            }
+            match self.lines.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(line) => self.said.push(line),
                 Err(e) => panic!("the other computer never said {what} ({e})"),
             }
         }
@@ -86,9 +90,12 @@ impl Peer {
         line.strip_prefix("@ ").map(|json| serde_json::from_str(json).expect("one JSON object after “@ ”"))
     }
 
-    /// The next event of this kind that `pred` takes.
+    /// The next event of this kind that `pred` takes, after the last one that was found.
     fn event(&mut self, kind: &str, pred: impl Fn(&Value) -> bool) -> Value {
-        self.next(&format!("a fitting {kind}"), |l| Peer::told(l).filter(|v| v["event"] == kind && pred(v)))
+        let fits = |l: &str| Peer::told(l).filter(|v| v["event"] == kind && pred(v));
+        let (i, event) = self.find(&format!("a fitting {kind}"), self.at, fits);
+        self.at = i + 1;
+        event
     }
 
     /// Gives one order and returns its answer.
@@ -96,8 +103,9 @@ impl Peer {
         writeln!(self.stdin, "{order}").unwrap();
         self.stdin.flush().unwrap();
         self.orders += 1;
-        let n = self.orders;
-        let answer = self.next(&format!("its answer to {order:?}"), |l| Peer::told(l).filter(|v| v["n"] == n));
+        let (n, from) = (self.orders, self.said.len());
+        let (_, answer) =
+            self.find(&format!("its answer to {order:?}"), from, |l| Peer::told(l).filter(|v| v["n"] == n));
         assert_eq!(answer["answer"], order.split(' ').next().unwrap(), "{answer}");
         answer
     }
@@ -292,7 +300,7 @@ fn it_shares_the_clipboard_and_the_shelf_and_says_why_it_cannot() {
 fn without_orders_it_is_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
     let mut pc = Peer::open(dir.path(), &[]);
-    let first = pc.next("its first line", |l| l.starts_with("peer Desk PC (").then(|| l.to_owned()));
+    let (_, first) = pc.find("its first line", 0, |l| l.starts_with("peer Desk PC (").then(|| l.to_owned()));
     assert!(first.contains(") on port ") && first.contains(" — data in "), "{first}");
     writeln!(pc.stdin, "quit").unwrap();
     pc.stdin.flush().unwrap();
