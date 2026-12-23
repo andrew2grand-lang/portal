@@ -542,11 +542,15 @@ export type Action =
   | { type: 'chooseTargetShown' }
   | { type: 'shelfHide' }
   | { type: 'resume'; id: TransferId }
-  /** The Shelf (Mission 05 §3.2) */
-  | { type: 'shelfAdd'; name: string; text: string; private: boolean }
+  /** The Shelf (Mission 05 §3.2). `answered`: the core's yes or no, for whoever
+      asked: what was typed may go only once it's kept (Mission 11 §6) */
+  | { type: 'shelfAdd'; name: string; text: string; private: boolean; answered?: (ok: boolean) => void }
   | { type: 'shelfRename'; id: ShelfId; name: string }
-  /** The Shelf's edit card (Mission 08 §5.2): the whole text, and the lock */
-  | { type: 'shelfEdit'; id: ShelfId; text: string; private: boolean }
+  /** A kept item's page: the whole text, and the lock */
+  | { type: 'shelfEdit'; id: ShelfId; text: string; private: boolean; answered?: (ok: boolean) => void }
+  /** A kept item's whole text, for its page. Only whoever asked gets it: a
+      private one is nowhere else in the window */
+  | { type: 'shelfRead'; id: ShelfId; answered: (text: string) => void }
   | { type: 'shelfRemove'; ids: ShelfId[] | null }
   | { type: 'shelfCopy'; id: ShelfId }
   | { type: 'shelfReveal'; id: ShelfId }

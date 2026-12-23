@@ -68,6 +68,7 @@ const failWords: Partial<Record<Action['type'], string>> = {
   pairCode: 'Pairing didn’t go through. Try again.',
   retrySearch: 'Couldn’t look again. Try again.',
   shelfAdd: 'Couldn’t change the Shelf. Try again.',
+  shelfRead: 'Couldn’t open that item. Try again.',
   shelfRename: 'Couldn’t change the Shelf. Try again.',
   shelfRemove: 'Couldn’t change the Shelf. Try again.',
   clearClips: 'Couldn’t clear that. Try again.',
@@ -590,15 +591,30 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         // The Shelf (Mission 05 §3.2); its messages share the clipboard's line
         case 'shelfAdd':
           core.shelfAdd(a.name, a.text, a.private).then(
-            () => sayClip(true, a.private ? 'Kept on the Shelf, private.' : 'Kept on the Shelf.'),
-            (e) => sayClip(false, String(e)),
+            () => {
+              a.answered?.(true)
+              sayClip(true, a.private ? 'Kept on the Shelf, private.' : 'Kept on the Shelf.')
+            },
+            (e) => {
+              a.answered?.(false)
+              sayClip(false, String(e))
+            },
           )
           return
         case 'shelfEdit':
           core.shelfEdit(a.id, null, a.text, a.private).then(
-            () => sayClip(true, 'Saved on the Shelf.'),
-            (e: unknown) => sayClip(false, String(e)),
+            () => {
+              a.answered?.(true)
+              sayClip(true, 'Saved on the Shelf.')
+            },
+            (e: unknown) => {
+              a.answered?.(false)
+              sayClip(false, String(e))
+            },
           )
+          return
+        case 'shelfRead':
+          core.shelfReveal(a.id).then((text) => (text === null ? sayClip(false, 'That item isn’t on the Shelf any more.') : a.answered(text)), report)
           return
         case 'shelfRename':
           core.shelfEdit(a.id, a.name, null).catch((e) => sayClip(false, String(e)))

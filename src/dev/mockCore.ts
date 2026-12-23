@@ -765,6 +765,29 @@ export function etaOf(left: number): CoreEta {
   return { kind: left >= 10 ? 'under_a_minute' : 'few_seconds' }
 }
 
+/** What a row of the Shelf shows of a text (node/shelf.rs, `preview`): its first two lines with words */
+function previewOf(text: string): string {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  const shown = [...lines.slice(0, 2).join('\n')]
+  return shown.slice(0, 160).join('') + (shown.length > 160 || lines.length > 2 ? '…' : '')
+}
+
+/** A note of more than a page */
+const LONG_NOTE = `Harbour walk, Sunday
+
+Train at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.
+
+Out along the sea wall to the lighthouse, about 5 km. Take the thick coats, it’s always windier than it looks.
+
+Lunch at the café by the boatyard. They only take cards.
+
+If it rains, the museum is free on Sundays, and the tea room upstairs has the better view anyway.
+
+Things to bring
+– charger for the camera
+– the old map (the new one has the path wrong)
+– something the gulls can’t open`
+
 const ACTIVE: CoreTransfer['phase'][] = ['preparing', 'offered', 'running', 'paused']
 
 /** Ids are checked where they come in, as the argument types in bridge.rs do:
@@ -862,7 +885,8 @@ export function installMockCore(scenario: string, os: Os) {
       clipNotice: { id: 1, kind: clipKind === 'toobig' ? 'too_big' : 'unreadable', count: 41, atMs: Date.now() - 2000 },
     }
   }
-  // `&shelf=1`: things kept on the Shelf, shared with the first device (Mission 05 §3.2)
+  // `&shelf=1`: things kept on the Shelf, shared with the first device (Mission 05 §3.2);
+  // `&shelf=long`: the newest is a long note (Mission 11 §6)
   if (params.get('shelf')) {
     const other = snap.peers.find((p) => p.paired)
     const at = Date.now()
@@ -873,7 +897,7 @@ export function installMockCore(scenario: string, os: Os) {
       // computer, an address, and one kept from Clipboard. (Their ids are no
       // computer's: as in the core, so that one can't pass for the other.)
       shelf: [
-        { id: shelfId('5a'.repeat(16)), name: '', preview: 'Wi-Fi: Home-5G', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 26 * 3_600_000 },
+        { id: shelfId('5a'.repeat(16)), name: '', preview: params.get('shelf') === 'long' ? previewOf(LONG_NOTE) : 'Wi-Fi: Home-5G', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 26 * 3_600_000 },
         { id: shelfId('5b'.repeat(16)), name: '', preview: null, private: true, fromId: other?.id ?? snap.me.id, fromName: other?.name ?? snap.me.name, mine: !other, atMs: at - 2 * 86_400_000 },
         { id: shelfId('5c'.repeat(16)), name: '', preview: 'Flat 3, 18 Example Road', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 3 * 86_400_000 },
         { id: shelfId('5d'.repeat(16)), name: '', preview: 'https://example.com/brief', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 3 * 86_400_000 - 60_000, kept: true },
@@ -964,7 +988,7 @@ export function installMockCore(scenario: string, os: Os) {
   installMockHandle({ snap: () => snap, push, transfer: (over) => baseTransfer(os, over), holds })
   // Files waiting for a busy device start when its transfer ends (the core's queue)
   let nextIds = 100
-  const shelfTexts = new Map<string, string>()
+  const shelfTexts = new Map<string, string>(params.get('shelf') === 'long' ? [['5a'.repeat(16), LONG_NOTE]] : [])
   /** What a thing on the Shelf says: its own text, or the preview of one that was there from the start */
   const textOf = (i: CoreSnapshot['shelf'][number]) => shelfTexts.get(i.id) ?? i.preview ?? 'sk_live_51H…demo'
   const NOT_ON_SHELF = 'That item isn’t on the Shelf any more.'
@@ -1337,7 +1361,11 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_shelf_add': {
           const id = shelfId(Math.random().toString(16).slice(2).padEnd(32, '0').slice(0, 32))
           const text = String(a.text)
-          const item = { id, name: String(a.name ?? ''), preview: a.private ? null : text.split('\n')[0].slice(0, 80), private: !!a.private, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now() }
+          // No, as node/shelf.rs says it
+          if (!text.trim()) throw 'Nothing to keep: the text is empty.'
+          if (new TextEncoder().encode(text).length > 64 * 1024) throw 'Too long for the Shelf (64 KB at most). Send it as a file instead.'
+          if (snap.shelf.length >= 200) throw 'The Shelf holds 200 items. Remove one first.'
+          const item = { id, name: String(a.name ?? ''), preview: a.private ? null : previewOf(text), private: !!a.private, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now() }
           shelfTexts.set(id, text)
           push({ ...snap, shelf: [item, ...snap.shelf] })
           return null
@@ -1349,7 +1377,7 @@ export function installMockCore(scenario: string, os: Os) {
           if (!text.trim() || new TextEncoder().encode(text).length > 64 * 1024) throw 'The text must be between 1 byte and 64 KB.'
           const isPrivate = typeof a.private === 'boolean' ? a.private : item.private
           shelfTexts.set(item.id, text)
-          const next = { ...item, name: typeof a.name === 'string' ? a.name : item.name, private: isPrivate, preview: isPrivate ? null : text.split('\n')[0].slice(0, 80) }
+          const next = { ...item, name: typeof a.name === 'string' ? a.name : item.name, private: isPrivate, preview: isPrivate ? null : previewOf(text) }
           push({ ...snap, shelf: snap.shelf.map((i) => (i.id === item.id ? next : i)) })
           return null
         }
