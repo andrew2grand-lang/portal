@@ -10,7 +10,7 @@
   flex-direction: column;
   gap: var(--space-4);
   min-height: 0;
-  padding: var(--stage-pad) var(--stage-pad) var(--space-5);
+  padding: var(--stage-pad) var(--stage-side) var(--space-5);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;

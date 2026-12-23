@@ -47,6 +47,8 @@ const oneField: { [K in keyof Required<SettingsPatch>]: SettingsPatch[K][] } = {
   keepDates: [true, false],
   clearReceiveNote: [true],
   bringForward: [true, false],
+  showPopups: [true, false],
+  sayNotShared: [true, false],
   edgeLight: [true, false],
 }
 const patches: SettingsPatch[] = [

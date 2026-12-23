@@ -107,7 +107,7 @@ impl Two {
         let s = self.pc.core.snapshot().await.unwrap();
         assert!(s.clip_notice.is_none(), "nobody copied anything private: {:?}", s.clip_notice);
         assert_eq!((recent(self.mac.core.snapshot().await.unwrap()), recent(s)), before, "Recent");
-        let (lines, notices) = self.pc.drain_logs_keeping(|e| matches!(e, Event::Notice(_)));
+        let (lines, notices) = self.pc.drain_logs_keeping(|e| matches!(e, Event::News(_)));
         assert!(notices.is_empty(), "{notices:?}");
         assert!(!lines.iter().any(|l| l.starts_with("clipboard")), "a line for each sentence dictated: {lines:#?}");
     }

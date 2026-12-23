@@ -15,8 +15,11 @@ pub enum Event {
     Log(LogLine),
     /// Transfer progress, at most ~10 per second.
     Progress(ProgressView),
-    /// Something the app may show as a native notification.
-    Notice(Notice),
+    /// Something worth saying to somebody who isn't looking at Ithmo (Mission 11
+    /// §7.1). For the app itself, which decides where: never sent to a window as
+    /// it is.
+    #[serde(skip)]
+    News(Box<crate::news::News>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -291,31 +294,6 @@ pub struct ProgressView {
     pub file: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NoticeKind {
-    Offer,
-    Received,
-    Failed,
-    Paused,
-    /// Clipboard contents arrived (sent on purpose, not by automatic sync).
-    Clipboard,
-    /// Automatic clipboard sync was turned on or off from the other computer.
-    ClipboardSync,
-    /// A device asks to pair (Show code / Ignore in the window).
-    Pairing,
-    /// Paired with a device.
-    Paired,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Notice {
-    pub kind: NoticeKind,
-    pub title: String,
-    pub body: String,
-}
-
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -529,6 +507,8 @@ pub struct Me {
     pub receive_note: Option<String>,
     /// "Bring Ithmo forward when something arrives" (Mission 08 §2.4).
     pub bring_forward: bool,
+    pub show_popups: bool,
+    pub say_not_shared: bool,
     /// The window-edge light (Mission 08 §2.5).
     pub edge_light: bool,
     /// Too many wrong pairing codes: requests are turned down until the

@@ -177,6 +177,10 @@
   --window-pad: 22px; /* the header, the switch, the Details bar */
   --stage-margin: 14px; /* the stage's outer shell, from the window edge */
   --stage-pad: 24px; /* inside the card */
+  /* In a wide window everything in the card stands in one column in its middle (§9): what's left and
+     right of it. (A share of whatever it's used in, so only for things as wide as the card) */
+  --column: 720px;
+  --stage-side: max(var(--stage-pad), calc((100% - var(--column)) / 2));
   /* The docked keys (Done, Copy, Show in File Explorer, Accept …) share one row
      no wider than it is in the default 552 px window: a maximised window, or a
      small screen at 150 % display scaling, never stretches them (Mission 10 §1.4) */

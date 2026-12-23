@@ -55,6 +55,9 @@ export interface CoreMe {
   /** Mission 08 §2.4 and §2.5 */
   bringForward?: boolean
   edgeLight?: boolean
+  /** Ithmo's pop-ups while its window isn't in front, and the one for a private copy (Mission 11 §7.1) */
+  showPopups?: boolean
+  sayNotShared?: boolean
   receiveNote: string | null
   /** Too many wrong pairing codes: requests are turned down until allowed again */
   pairingLocked: boolean
@@ -321,6 +324,61 @@ export type CoreEta =
   | { kind: 'few_seconds' }
   | { kind: 'finishing' }
 
+/** What Send clipboard came to */
+export interface CoreClipSent {
+  said: string
+  /** Files were on the clipboard: nothing was sent, and these can go as a transfer */
+  files: string[]
+  /** It's marked private, so nothing was sent (Mission 11 §7.2): by which app, where that's known, and the
+      clipboard's change count, so that Send anyway means this copy and no other */
+  private?: { app?: string; count: number } | null
+}
+
+/** Something worth saying to somebody who isn't looking (Mission 11 §7.1; `news.rs` in the core has every word of it):
+    the same in the pop-up over the desktop and, when Ithmo is in front, in the note in its window */
+export type CoreNewsKind =
+  | 'not_shared'
+  | 'clipboard_sent'
+  | 'clipboard_not_sent'
+  | 'arrived'
+  | 'wants_to_send'
+  | 'wants_to_pair'
+  | 'stopped'
+  | 'not_synced'
+  | 'shelf_full'
+  | 'pairing_locked'
+  | 'while_away'
+  | 'not_done'
+export type CoreNewsIcon = 'lock' | 'ok' | 'warn' | 'photo' | 'file' | 'folder' | 'laptop' | 'desktop'
+/** What one of its keys does */
+export type CoreDoes =
+  | 'send_anyway'
+  | 'put_on_shelf'
+  | 'send_as_file'
+  | 'send_clipboard'
+  | 'copy'
+  | 'show'
+  | 'leave_them'
+  | 'one_folder'
+  | 'decline'
+  | 'accept'
+  | 'ignore'
+  | 'open'
+export interface CoreMessage {
+  kind: CoreNewsKind
+  icon: CoreNewsIcon
+  /** "Anna’s laptop" and "wants to send": without room for both, the name gives way */
+  title: { name?: string; words: string }
+  /** Open, it adds this line */
+  line: string
+  /** At most two, the main one last */
+  keys: { does: CoreDoes; label: string; main: boolean }[]
+  /** It has a × of its own */
+  close: boolean
+  /** So long (ms); null: until it's answered, or taken back */
+  stays: number | null
+}
+
 export interface CoreNotice {
   kind: 'offer' | 'received' | 'failed' | 'paused' | 'clipboard' | 'clipboard_sync'
   title: string
@@ -359,6 +417,8 @@ export interface SettingsPatch {
   keepDates?: boolean
   bringForward?: boolean
   edgeLight?: boolean
+  showPopups?: boolean
+  sayNotShared?: boolean
   clearReceiveNote?: boolean
 }
 
@@ -569,8 +629,7 @@ export const core = {
   /** The Shelf's text box: typed text, sent like a copy */
   sendText: (peerIds: DeviceId[] | undefined, text: string, isPrivate: boolean) =>
     invoke<string>('portal_send_text', { peerIds: peerIds ?? null, text, private: isPrivate }),
-  /** What was said, or the files on the clipboard to offer (not sent) */
-  sendClipboard: (peerIds?: DeviceId[]) => invoke<{ said: string; files: string[] }>('portal_send_clipboard', { peerIds: peerIds ?? null }),
+  sendClipboard: (peerIds?: DeviceId[]) => invoke<CoreClipSent>('portal_send_clipboard', { peerIds: peerIds ?? null }),
   setClipSync: (peerId: DeviceId, on: boolean) => invoke<void>('portal_set_clip_sync', { peerId, on }),
   clipSyncOff: () => invoke<void>('portal_clip_sync_off'),
   pauseClipSync: (minutes?: number) => invoke<void>('portal_pause_clip_sync', { minutes: minutes ?? null }),

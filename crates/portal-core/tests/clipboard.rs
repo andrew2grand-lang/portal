@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use common::{TestNode, pair, start};
 use portal_core::clip::{self, Contents, MemoryClipboard, Read};
-use portal_core::events::{Event, NoticeKind, TransferPhase};
+use portal_core::events::{Event, TransferPhase};
+use portal_core::news::News;
 use portal_core::node::SettingsPatch;
 
 async fn pair_up() -> (TestNode, Arc<MemoryClipboard>, TestNode, Arc<MemoryClipboard>) {
@@ -74,11 +75,8 @@ async fn text_sent_from_one_computer_is_ready_to_paste_on_the_other() {
     let s = pc.wait_for("history", |s| !s.clips.is_empty()).await;
     assert_eq!(s.clips[0].from, "MacBook Pro");
     assert_eq!(s.clips[0].summary, "text, 13 bytes");
-    let mut pc_logs = pc.drain_logs_keeping(|ev| matches!(ev, Event::Notice(_)));
-    assert!(
-        !pc_logs.1.iter().any(|ev| matches!(ev, Event::Notice(n) if n.kind == NoticeKind::Clipboard)),
-        "no notice for a copy that arrived"
-    );
+    let mut pc_logs = pc.drain_logs_keeping(|ev| matches!(ev, Event::News(_)));
+    assert!(pc_logs.1.is_empty(), "nothing is said about a copy that arrived: {:?}", pc_logs.1);
     for logs in [mac.drain_logs(), std::mem::take(&mut pc_logs.0)] {
         assert!(logs.iter().any(|l| l.starts_with("clipboard") && l.contains("text, 13 bytes")), "{logs:#?}");
         assert!(!logs.iter().any(|l| l.contains("meeting")), "no contents in the log: {logs:#?}");
@@ -126,15 +124,16 @@ async fn files_on_the_clipboard_are_offered_to_send() {
     assert!(pc.core.snapshot().await.unwrap().transfers.is_empty(), "nothing sent yet");
 }
 
-/// What a password manager copies never leaves the computer, and the
-/// window says so in the brief's words (no "we detected"; no Send anyway).
+/// What a password manager copies never leaves the computer by itself, and the
+/// window is told that it was private, so it can offer the two ways out.
 #[tokio::test]
 async fn private_content_is_never_sent() {
     let (mut mac, mac_clip, _pc, pc_clip) = pair_up().await;
     mac_clip.copy_private();
-    let err = mac.core.send_clipboard(None).await.unwrap_err();
+    let sent = mac.core.send_clipboard(None).await.unwrap();
+    assert!(sent.private.is_some() && sent.to.is_empty(), "{sent:?}");
     assert_eq!(
-        err,
+        sent.said,
         "The app you copied this from marked it as private, so it wasn’t sent. To send it anyway, paste it into the Shelf’s text box."
     );
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -175,7 +174,7 @@ async fn details_says_who_marked_a_copy_private() {
     ];
     for (marker, source, words) in cases {
         mac_clip.copy_private_from(marker, source);
-        let _ = mac.core.send_clipboard(None).await.unwrap_err();
+        assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
         let lines = mac.drain_lines();
         let line = lines.iter().find(|l| l.text.ends_with("so it wasn’t sent")).expect("a Details line");
         assert_eq!(line.text, words);
@@ -473,9 +472,13 @@ async fn a_private_copy_is_never_synced_and_says_so_once_in_the_window_only() {
     assert!(matches!(&note, Some(n) if n.kind == portal_core::events::ClipNoticeKind::Private), "{note:?}");
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert_eq!(pc_clip.current(), Read::Empty, "not synced");
-    let (lines, events) = mac.drain_logs_keeping(|e| matches!(e, Event::Notice(_)));
+    let (lines, events) = mac.drain_logs_keeping(|e| matches!(e, Event::News(_)));
     assert_eq!(lines.iter().filter(|l| l.contains("private")).count(), 1, "one line in Details, once per copy");
-    assert!(events.is_empty(), "never a system notification: {events:?}");
+    assert!(matches!(&said(events)[..], [News::NotShared { app: None, .. }]), "said once");
+}
+
+fn said(events: Vec<Event>) -> Vec<News> {
+    events.into_iter().filter_map(|e| if let Event::News(n) = e { Some(*n) } else { None }).collect()
 }
 
 // ---- Mission 08 §1.1–1.2: privacy -------------------------------------------
@@ -562,8 +565,9 @@ async fn a_copy_made_in_a_password_app_is_private() {
         tokio::time::sleep(Duration::from_millis(1200)).await;
         assert_eq!(pc_clip.current(), Read::Empty, "{app}: not synced");
         // Send clipboard refuses it too, and says why.
-        let err = mac.core.send_clipboard(None).await.unwrap_err();
-        assert!(err.contains("marked it as private"), "{app}: {err}");
+        let refused = mac.core.send_clipboard(None).await.unwrap();
+        assert!(refused.private.is_some() && refused.to.is_empty(), "{app}: {refused:?}");
+        assert!(refused.said.contains("marked it as private"), "{app}: {refused:?}");
     }
     let logs = mac.drain_logs();
     assert!(logs.iter().any(|l| l.contains("Passwords marked this copy as private")), "{logs:#?}");
@@ -592,7 +596,7 @@ async fn every_send_path_goes_through_the_gate() {
     tokio::time::sleep(Duration::from_millis(2000)).await;
     assert_eq!(pc_clip.current(), Read::Empty, "the retry used the gate");
     // Send clipboard.
-    assert!(mac.core.send_clipboard(None).await.is_err());
+    assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
     assert_eq!(pc_clip.current(), Read::Empty);
     assert!(pc.core.snapshot().await.unwrap().clips.is_empty());
 }
@@ -602,11 +606,11 @@ async fn every_send_path_goes_through_the_gate() {
 #[tokio::test]
 async fn the_private_words_are_general() {
     assert_eq!(
-        clip::private_words(Some("brave.exe")),
+        clip::private_words(clip::app_label(Some("brave.exe")).as_deref()),
         "Brave marked this copy as private (for example a password), so it wasn’t sent"
     );
     assert_eq!(
-        clip::private_words(Some("com.apple.Passwords")),
+        clip::private_words(clip::app_label(Some("com.apple.Passwords")).as_deref()),
         "Passwords marked this copy as private (for example a password), so it wasn’t sent"
     );
 }
@@ -713,7 +717,9 @@ async fn a_copy_the_system_reports_twice_is_sent_once() {
 async fn the_master_switch_off_survives_a_restart_and_changes_nobodys_choice() {
     let (mac, _mac_clip, mut pc, _pc_clip) = pair_up().await;
     let mac_id = mac.id().await;
-    let chose = |s: &portal_core::events::Snapshot| s.peers.iter().find(|p| p.id == mac_id).and_then(|p| p.clip.as_ref().map(|c| c.mine));
+    let chose = |s: &portal_core::events::Snapshot| {
+        s.peers.iter().find(|p| p.id == mac_id).and_then(|p| p.clip.as_ref().map(|c| c.mine))
+    };
     pc.core.set_clip_sync(&mac_id, true).await;
     let before = pc.wait_for("sharing with the Mac is on", |s| chose(s) == Some(true)).await;
     assert_eq!(chose(&before), Some(true));
@@ -736,44 +742,119 @@ async fn the_master_switch_off_survives_a_restart_and_changes_nobodys_choice() {
     assert_eq!(chose(&on), Some(true));
 }
 
-/// Mission 10 §3.2: a private copy that wasn't synced says so in the window, once,
-/// naming the app when we know it, and never as a system notification; an app that
-/// marks copies private in the background (a dictation app) is never noted.
+/// Mission 11 §7.1: a private copy that stayed here is said with the app's name: what its mark
+/// says, else the app that was in front when it was made; once a minute for each app, a password
+/// manager's only the first time ever, and never a background app's.
 #[tokio::test]
-async fn a_private_copy_gets_one_not_shared_note_naming_the_app_and_never_a_system_notice() {
-    use portal_core::events::ClipNoticeKind;
+async fn not_shared_names_the_app_and_isnt_said_too_often() {
     let (mut mac, mac_clip, pc, _pc_clip) = pair_up().await;
     let idp = pc.id().await;
     send_mine(&mut mac, &idp, true).await;
     let _ = mac.drain_logs_keeping(|_| true);
     let marker = "ExcludeClipboardContentFromMonitorProcessing";
+    // Copies something private in that app, and what's said about it until the copy has stayed
+    let mut copied = async |source: Option<&str>, front: &str, called: Option<&str>| {
+        mac_clip.set_front(Some(front), called);
+        mac_clip.copy_private_from(marker, source);
+        // (somebody has gone on to another app by the time it's said)
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        mac_clip.set_front(Some("com.apple.finder"), Some("Finder"));
+        tokio::time::sleep(Duration::from_millis(1900)).await;
+        let news = said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1);
+        news.iter().map(|n| n.message().line).collect::<Vec<_>>()
+    };
+    // Its mark says nothing, as most apps' on a Mac: the app in front, by the name people know
+    let tor = "org.torproject.torbrowser";
+    assert_eq!(copied(None, tor, Some("Tor Browser")).await, ["Tor Browser marks copies as private"]);
+    assert_eq!(copied(None, tor, Some("Tor Browser")).await, [""; 0], "once a minute");
+    // Windows: the file is called firefox.exe, and the program says what it is
+    assert_eq!(copied(Some("firefox.exe"), "firefox.exe", Some("Tor Browser")).await.len(), 1, "another app");
+    // The mark comes before the app in front, which may be another one
+    let keepass = Some("keepassxc.exe");
+    assert_eq!(copied(keepass, "notes.exe", Some("Notes")).await, ["KeePassXC marks copies as private"]);
+    assert_eq!(copied(Some("Wispr Flow Helper.exe"), "notes.exe", Some("Notes")).await, [""; 0], "a background app");
+    assert_eq!(copied(None, "strange.exe", None).await, ["That app marks copies as private"]);
 
-    mac_clip.copy_private_from(marker, Some("keepassxc.exe"));
-    let s = mac
-        .wait_for("the Not shared note", |s| matches!(&s.clip_notice, Some(n) if n.kind == ClipNoticeKind::Private))
-        .await;
-    let n = s.clip_notice.unwrap();
-    assert_eq!(n.app.as_deref(), Some("KeePassXC"));
-    let first_id = n.id;
+    // The password manager has had its one time, for good
+    let saved = std::fs::read_to_string(mac.dir.path().join("settings.json")).unwrap();
+    assert!(saved.contains("\"managers_told\": [\n    \"keepassxc\"\n  ]"), "{saved}");
 
-    // the same app a moment later: no second note
-    mac_clip.copy_private_from(marker, Some("keepassxc.exe"));
+    // Switched off (Settings → General)
+    mac.core.update_settings(SettingsPatch { say_not_shared: Some(false), ..Default::default() }).await;
+    mac_clip.copy_private_from(marker, Some("another.exe"));
     tokio::time::sleep(Duration::from_millis(2500)).await;
-    let s = mac.core.snapshot().await.unwrap();
-    assert_eq!(s.clip_notice.as_ref().map(|n| n.id), Some(first_id), "still the first note");
+    let (lines, events) = mac.drain_logs_keeping(|e| matches!(e, Event::News(_)));
+    assert!(events.is_empty() && lines.iter().any(|l| l.contains("private")), "only a line in Details: {lines:?}");
+}
 
-    // a dictation app marking its own copies: never
-    mac_clip.copy_private_from(marker, Some("Wispr Flow Helper.exe"));
-    tokio::time::sleep(Duration::from_millis(2500)).await;
-    let s = mac.core.snapshot().await.unwrap();
-    assert_eq!(s.clip_notice.as_ref().map(|n| n.id), Some(first_id), "nothing new for a background app");
+/// "Send anyway" (Mission 11 §7.2): that one copy, read at the press, to the person's own
+/// computers only, and it arrives marked private there too.
+#[tokio::test]
+async fn a_private_copy_goes_when_the_person_says_so() {
+    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    let idp = pc.id().await;
+    mac_clip.copy_private_text("hunter2");
+    let refused = mac.core.send_clipboard(None).await.unwrap();
+    let count = refused.private.expect("it's private").count;
+    // Somebody else's computer never gets one
+    mac.core.set_yours(&idp, false).await;
+    mac.wait_for("not mine", |s| s.peers.iter().any(|p| p.yours == Some(false))).await;
+    let err = mac.core.send_private(count).await.unwrap_err();
+    assert!(err.contains("your own computers"), "{err}");
+    mac.core.set_yours(&idp, true).await;
+    mac.wait_for("mine", |s| s.peers.iter().any(|p| p.yours == Some(true))).await;
 
-    // never a system notification
-    let (_, events) = mac.drain_logs_keeping(|e| matches!(e, Event::Notice(_)));
-    assert!(events.is_empty(), "a system notification was asked for: {events:?}");
+    let sent = mac.core.send_private(count).await.unwrap();
+    assert_eq!(sent.to, ["Desk PC"]);
+    arrives(&pc_clip, |r| matches!(r, Read::Private { .. })).await;
+    let hunter2 =
+        |r: &Read| matches!(r, Read::Contents { contents, .. } if contents.text.as_deref() == Some("hunter2"));
+    assert!(portal_core::clip::ClipboardIo::read_marked(&*pc_clip).is_some_and(|(r, _)| hunter2(&r)));
+    for node in [&mut mac, &mut pc] {
+        let logs = node.drain_logs();
+        assert!(!logs.iter().any(|l| l.contains("hunter2")), "never in the log: {logs:?}");
+    }
+    // A picture too
+    let picture = Contents { png: Some(png_of(3)), ..Default::default() };
+    mac_clip.copy_private_contents(picture.clone(), None);
+    let count = mac.core.send_clipboard(None).await.unwrap().private.unwrap().count;
+    mac.core.send_private(count).await.unwrap();
+    let same = |r: &Read| matches!(r, Read::Contents { contents, .. } if contents.png == picture.png);
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while !portal_core::clip::ClipboardIo::read_marked(&*pc_clip).is_some_and(|(r, _)| same(&r)) {
+        assert!(std::time::Instant::now() < until, "the picture arrives as well");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // Something else has been copied since: the key meant the other one
+    mac_clip.copy(text("a shopping list"));
+    assert_eq!(mac.core.send_private(count).await.unwrap_err(), "Something else has been copied since.");
+}
 
-    // an app we can't name: the note without a name (macOS says "app unknown")
-    mac_clip.copy_private_from(marker, None);
-    let s = mac.wait_for("an unnamed note", |s| matches!(&s.clip_notice, Some(n) if n.id != first_id)).await;
-    assert_eq!(s.clip_notice.unwrap().app, None);
+/// "Put on Shelf", for what's on the clipboard: text only, and one marked private stays locked.
+#[tokio::test]
+async fn what_is_on_the_clipboard_can_wait_on_the_shelf() {
+    let (mut mac, mac_clip, _pc, _pc_clip) = pair_up().await;
+    mac_clip.copy(text("the address"));
+    assert!(mac.core.can_go_on_shelf().await);
+    mac.core.clip_to_shelf(None).await.unwrap();
+    mac_clip.copy_private_text("hunter2");
+    let count = mac.core.send_clipboard(None).await.unwrap().private.unwrap().count;
+    mac.core.clip_to_shelf(Some(count)).await.unwrap();
+    let s = mac.wait_for("both are there", |s| s.shelf.len() == 2).await;
+    let private: Vec<bool> = s.shelf.iter().map(|i| i.private).collect();
+    assert_eq!(private.iter().filter(|p| **p).count(), 1, "{:?}", s.shelf);
+    assert_eq!(mac.core.clip_to_shelf(Some(count - 1)).await.unwrap_err(), "Something else has been copied since.");
+    mac_clip.copy_files(vec!["/tmp/plan.pdf".into()]);
+    assert!(!mac.core.can_go_on_shelf().await);
+    assert_eq!(mac.core.clip_to_shelf(None).await.unwrap_err(), "Only text goes on the Shelf.");
+}
+
+fn png_of(n: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut e = png::Encoder::new(&mut out, n, n);
+    e.set_color(png::ColorType::Rgba);
+    let mut w = e.write_header().unwrap();
+    w.write_image_data(&vec![200; (n * n * 4) as usize]).unwrap();
+    drop(w);
+    out
 }

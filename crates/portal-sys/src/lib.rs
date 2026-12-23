@@ -6,6 +6,7 @@
 
 pub mod clipboard;
 pub mod connect;
+pub mod desktop;
 pub mod firewall;
 pub mod form;
 pub mod fs;
@@ -18,5 +19,7 @@ pub mod secret;
 pub mod sleep;
 pub mod taskbar;
 
+#[cfg(windows)]
+pub mod quiet_window;
 #[cfg(windows)]
 pub mod windows;

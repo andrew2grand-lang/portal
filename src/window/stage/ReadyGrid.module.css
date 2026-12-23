@@ -5,7 +5,7 @@
 /* The header and the keys stay put; only the grid scrolls (.pane is Stage's) */
 .top {
   flex: none;
-  padding: var(--stage-pad) var(--stage-pad) var(--space-2);
+  padding: var(--stage-pad) var(--stage-side) var(--space-2);
 }
 .titleRow {
   display: flex;
@@ -49,7 +49,9 @@
   flex: 1 1 auto;
   min-height: 0;
   /* Room above for the × on the first row's corners, below for the fade */
-  padding: var(--space-3) var(--stage-pad) var(--space-5);
+  /* In a wide window the tiles take more than the column, from its middle outwards, when there are more
+     than it holds (§9, ReadyGrid.tsx says how wide) */
+  padding: var(--space-3) max(var(--stage-pad), calc((100% - var(--ready-w, var(--column))) / 2)) var(--space-5);
   overflow-y: auto;
   overscroll-behavior: contain;
   /* (read by ReadyGrid.tsx too: the tile the keyboard is on stands over it) */
@@ -76,8 +78,8 @@
   content: '';
   position: absolute;
   top: 0;
-  right: var(--stage-pad);
-  left: var(--stage-pad);
+  right: var(--stage-side);
+  left: var(--stage-side);
   height: 1px;
   background: var(--hairline-strong);
 }
@@ -416,7 +418,7 @@
   gap: var(--space-1);
 }
 .notes:not(:empty) {
-  padding: var(--space-1) var(--stage-pad) var(--space-2);
+  padding: var(--space-1) var(--stage-side) var(--space-2);
 }
 .scroller > .notes:not(:empty) {
   padding-inline: 0;

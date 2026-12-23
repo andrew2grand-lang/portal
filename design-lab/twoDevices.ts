@@ -55,7 +55,7 @@ export function worldFor(side: Side, lab: LabSettings): World {
       shownAs: { form: 'laptop', choice: 'auto', reason: 'battery' },
       receiveDir: '',
       skipJunk: true,
-      folderPerDevice: false, receiveMode: 'loose', many: 'ask', keepDates: false, bringForward: true, edgeLight: true,
+      folderPerDevice: false, receiveMode: 'loose', many: 'ask', keepDates: false, bringForward: true, showPopups: true, sayNotShared: true, edgeLight: true,
       pairingLocked: false,
       appVersion: '0.4.0',
       osVersion: '',

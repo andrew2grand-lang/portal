@@ -148,6 +148,9 @@ export interface SettingsState {
   keepDates: boolean
   /** "Bring Ithmo forward when something arrives" (Mission 08 §2.4) */
   bringForward: boolean
+  /** Ithmo's own pop-ups while its window isn't in front, and the one for a private copy (Mission 11 §7.1) */
+  showPopups: boolean
+  sayNotShared: boolean
   /** The window-edge light (Mission 08 §2.5) */
   edgeLight: boolean
   /** What changed about received files with the update, said once */
@@ -608,7 +611,7 @@ export type Action =
   | { type: 'retrySearch' }
   | {
       type: 'saveSettings'
-      patch: Partial<Pick<SettingsState, 'deviceName' | 'skipJunk' | 'folderPerDevice' | 'receiveMode' | 'many' | 'keepDates' | 'bringForward' | 'edgeLight'>> & {
+      patch: Partial<Pick<SettingsState, 'deviceName' | 'skipJunk' | 'folderPerDevice' | 'receiveMode' | 'many' | 'keepDates' | 'bringForward' | 'showPopups' | 'sayNotShared' | 'edgeLight'>> & {
         autoUpdate?: boolean
         testBuilds?: boolean
         clipboardSync?: boolean

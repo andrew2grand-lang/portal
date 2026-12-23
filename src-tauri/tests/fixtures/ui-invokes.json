@@ -424,6 +424,38 @@
   "cmd": "portal_save_settings",
   "args": {
    "patch": {
+    "showPopups": true
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "showPopups": false
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "sayNotShared": true
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "sayNotShared": false
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
     "edgeLight": true
    }
   }

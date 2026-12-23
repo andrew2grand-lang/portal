@@ -119,20 +119,14 @@ const ALLOWED: [string, string, string, string][] = [
   // Only for one that's shown already and minimised: it comes back without taking the keyboard. A
   // hidden one is shown by the framework, in one place (src-tauri/src/window.rs)
   ['a window shown past the framework', 'crates/portal-sys/src/windows.rs', 'let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);', 'brings back a minimised one'],
+  // The pop-up's own window (§7.1): the framework can only show one together with the keyboard, and
+  // never asks or says whether this one is there. It has no buttons and nobody else shows or hides it
+  ['a window shown past the framework', 'crates/portal-sys/src/quiet_window.rs', 'ShowWindow(HWND(window as *mut c_void), SW_SHOWNOACTIVATE)', 'the pop-up comes'],
+  ['a window shown past the framework', 'crates/portal-sys/src/quiet_window.rs', 'ShowWindow(HWND(window as *mut c_void), SW_HIDE)', 'the pop-up goes'],
 ]
 
 /** [the section that takes it out, part, file, text on the line] */
 const NOT_YET: [string, string, string, string][] = [
-  ['§7.1', 'a system notification', 'src-tauri/src/bridge.rs', 'crate::notify::show('],
-  ['§7.1', 'a system notification', 'src-tauri/src/clipboard.rs', 'crate::notify::show('],
-  ['§7.1', 'a system notification', 'src-tauri/src/notify.rs', 'use tauri_plugin_notification::'],
-  ['§7.1', 'a system notification', 'src-tauri/src/notify.rs', 'use tauri_winrt_notification::'],
-  ['§7.1', 'a system notification', 'src-tauri/src/lib.rs', 'tauri_plugin_notification::init()'],
-  ['§7.1', 'a system notification', 'src-tauri/Cargo.toml', 'tauri-plugin-notification ='],
-  ['§7.1', 'a system notification', 'src-tauri/Cargo.toml', 'tauri-winrt-notification ='],
-  ['§7.1', 'a system notification', 'src-tauri/capabilities/default.json', '"notification:default"'],
-  ['§7.1', 'a system notification', 'package.json', '"@tauri-apps/plugin-notification"'],
-
   ['§12.1', 'powershell.exe', 'src-tauri/src/instance.rs', 'Command::new("powershell.exe")'],
   ['§12.1', 'powershell.exe', 'crates/portal-sys/src/windows.rs', 'Command::new("powershell.exe")'],
   ['§12.1', 'powershell.exe', 'crates/portal-sys/src/firewall.rs', '-FilePath powershell.exe -Verb RunAs'],
