@@ -70,7 +70,7 @@ pub(super) struct ClipState {
     incoming: HashMap<LinkId, Assembly>,
     /// The change count last looked at, and the one our own write made.
     last_seen: u64,
-    /// When the watcher last found something new there.
+    /// When the watcher last found something new there, or was switched on.
     stirred: Option<Instant>,
     ignore: Option<u64>,
     reading: bool,
@@ -1000,6 +1000,8 @@ impl Node {
     /// From now on: what's on the clipboard at this moment isn't sent. It's
     /// looked at once all the same: a dictation may go back to it.
     fn clip_from_now_on(&mut self) {
+        // (somebody who has just switched it on is about to copy something)
+        self.clip.stirred = Some(Instant::now());
         self.clip.found = Some((self.cfg.clipboard.change_count(), false));
         self.clip.last_seen = u64::MAX;
     }

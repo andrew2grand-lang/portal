@@ -18,7 +18,7 @@ import type { DeviceId, TransferId } from '../engine/ids'
 import { answerNote, askedStill, busyNote, closeKind, closeNote, putNote } from '../engine/notes'
 import { NOT_THIS_TIME, aboutKind, filesNote, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
-import { looksForComputers, sending, targets } from '../engine/views'
+import { looksForComputers, screenName, sending, targets } from '../engine/views'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
 import { feedbackMail, LINKS } from '../links'
@@ -293,6 +293,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     core.looking(looking).catch((e: unknown) => console.error('looking', e))
   }, [looking])
+
+  const screen = screenName(world)
+  useEffect(() => {
+    core.screen(screen).catch((e: unknown) => console.error('screen', e))
+  }, [screen])
 
   /** Sends the paths to the chosen devices: one transfer each. Which didn't get them, and why, is a note;
       true if any did. `only`: to these (the ones that didn't take them before); `listed`: they're on the

@@ -36,6 +36,7 @@ fn hello(id: &Identity, name: &str, proto_version: u32) -> Hello {
         app: "test".into(),
         port: 1,
         can: vec![],
+        now: None,
     }
 }
 

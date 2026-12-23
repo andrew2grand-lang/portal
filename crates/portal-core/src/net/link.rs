@@ -101,6 +101,8 @@ pub struct LinkInfo {
     pub id: LinkId,
     /// The peer's hello.
     pub hello: Hello,
+    /// Its clock against ours, in ms (more than 0: ahead), if it said.
+    pub clock: Option<i64>,
     /// Fingerprint of the certificate the peer presented in this session.
     pub peer_fp: Fingerprint,
     /// True if we opened the connection.
@@ -517,7 +519,7 @@ fn both_can(mine: &[String], theirs: &[String], what: &str) -> bool {
 pub async fn handshake(
     stream: TlsStream<TcpStream>,
     dialer: bool,
-    mine: Hello,
+    mut mine: Hello,
     events: mpsc::Sender<LinkEvent>,
 ) -> Result<Link, HandshakeError> {
     let (peer_fp, exporter, remote, local) = session_facts(&stream)?;
@@ -526,6 +528,7 @@ pub async fn handshake(
     let (mut rd, wr) = tokio::io::split(stream);
     let mut wr = BufWriter::with_capacity(256 * 1024, wr);
 
+    mine.now = Some(crate::util::now_ms());
     proto::write_frame(&mut wr, &Frame::Control(Msg::Hello(mine))).await?;
     wr.flush().await?;
     let theirs = match tokio::time::timeout(HANDSHAKE_TIMEOUT, proto::read_frame(&mut rd)).await {
@@ -535,6 +538,7 @@ pub async fn handshake(
         Ok(Ok(Frame::Control(Msg::Error { code, msg }))) => return Err(HandshakeError::Remote(code, msg)),
         Ok(Ok(_)) => return Err(crate::Error::Protocol("expected hello".into()).into()),
     };
+    let clock = theirs.now.map(|t| (t as i64).saturating_sub(crate::util::now_ms() as i64));
     if let Err(code) = proto::check_versions(theirs.proto, my_proto) {
         let msg = format!("this device runs protocol {my_proto}, you run {}", theirs.proto);
         let _ = proto::write_frame(&mut wr, &Frame::Control(Msg::Error { code, msg })).await;
@@ -553,6 +557,7 @@ pub async fn handshake(
         can_move: both_can(&my_can, &theirs.can, CAN_MOVE),
         can_grow: both_can(&my_can, &theirs.can, CAN_GROW),
         hello: theirs,
+        clock,
         peer_fp,
         dialer,
         remote,

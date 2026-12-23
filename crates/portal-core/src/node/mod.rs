@@ -961,6 +961,7 @@ struct Node {
     sent: Sent,
     /// What the technical log has said about dials (rate-limited).
     attempt_log: attempts::AttemptLog,
+    hourly: attempts::Hourly,
     /// Dial attempts started to each paired device (tests read it).
     dial_counts: HashMap<DeviceId, u64>,
     upgrade_tried: HashMap<DeviceId, Instant>,
@@ -1053,6 +1054,7 @@ impl Node {
             } else {
                 [crate::proto::CAN_MOVE, crate::proto::CAN_GROW].map(str::to_owned).to_vec()
             },
+            now: None, // (said by the handshake)
         }));
         let (link_tx, link_rx) = mpsc::channel(256);
         let (internal_tx, internal_rx) = mpsc::channel(256);
@@ -1167,6 +1169,7 @@ impl Node {
             declined: Default::default(),
             held: Vec::new(),
             attempt_log: Default::default(),
+            hourly: Default::default(),
             dial_counts: HashMap::new(),
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
@@ -1937,7 +1940,7 @@ impl Node {
             let detail = format!("{} via {via}", s.addr);
             if new {
                 self.say("found", format!("Found {} on this network", s.name), Some(detail), None);
-            } else {
+            } else if self.hourly.worth(&format!("found {:?} {}", s.id, s.addr), Instant::now()) {
                 self.tech("found", format!("{} also at {detail}", s.name));
             }
             self.dirty = true;
@@ -1986,12 +1989,11 @@ impl Node {
             }
             Internal::Accepted(Err(HandshakeError::Incompatible { theirs, app, name, id }), from) => {
                 let advice = update_advice(&name, self.behind(Some(&app), theirs));
-                self.say(
-                    "refuse",
-                    advice,
-                    Some(format!("from {from}, protocol {theirs}, version {app}")),
-                    Some(Tone::Warn),
-                );
+                // (it knocks every few minutes for as long as it's there)
+                if self.hourly.worth(&format!("refuse {id:?} {theirs} {app}"), Instant::now()) {
+                    let detail = format!("from {from}, protocol {theirs}, version {app}");
+                    self.say("refuse", advice, Some(detail), Some(Tone::Warn));
+                }
                 self.mark_incompatible(&id, theirs, Some(app));
             }
             Internal::Accepted(Err(e), from) => {
@@ -2282,6 +2284,11 @@ impl Node {
         // What the window says ("isn't reachable"), Details says too, once
         for (id, why) in self.reach.newly_unreachable() {
             let Some(name) = self.store.peer(&id).filter(|p| p.trusted).map(|p| p.name.clone()) else { continue };
+            // (once it's long gone, every wake would say it again)
+            let now = Instant::now();
+            if self.attempt_log.long_gone(&id, now) && !self.hourly.worth(&format!("away {id:?}"), now) {
+                continue;
+            }
             self.say("link", format!("{name} isn’t reachable; trying again by itself"), why, Some(Tone::Warn));
         }
         self.look_at_links();
@@ -2539,12 +2546,9 @@ impl Node {
         } else {
             format!("{name} can be reached over {over}; not paired")
         };
-        self.say(
-            "link",
-            text,
-            Some(format!("{}, {}", info.remote, if info.dialer { "dialled" } else { "incoming" })),
-            None,
-        );
+        let clock = info.clock.map(|ms| format!(", {}", crate::proto::clock_words(ms))).unwrap_or_default();
+        let how = if info.dialer { "dialled" } else { "incoming" };
+        self.say("link", text, Some(format!("{}, {how}{clock}", info.remote)), None);
         if keep_new && kind == LinkKind::Cable && previous_kind.is_some_and(|k| k != LinkKind::Cable) {
             self.say("link", format!("Switched to the direct cable to {name}"), None, None);
         }

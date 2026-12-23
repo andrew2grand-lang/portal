@@ -96,6 +96,30 @@ pub fn portal_logs(bridge: State<'_, Bridge>) -> Vec<LogLine> {
     bridge.logs.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
 }
 
+/// A key in the window was pressed, and what came of it (Mission 11 §12.7).
+#[tauri::command]
+pub fn portal_pressed(key: String, failed: Option<String>) {
+    tracing::info!(target: "key", "{}", pressed_line(&key, failed.as_deref()));
+}
+
+/// The page of the window that's showing from now on (its name only).
+#[tauri::command]
+pub fn portal_screen(name: String) {
+    tracing::info!(target: "screen", "{}", short(&name, 100));
+}
+
+/// One line of at most this many characters, whatever it's given.
+fn short(s: &str, most: usize) -> String {
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).take(most).collect()
+}
+
+fn pressed_line(key: &str, failed: Option<&str>) -> String {
+    match failed {
+        None => format!("{}: done", short(key, 40)),
+        Some(why) => format!("{}: didn't work ({})", short(key, 40), short(why, 200)),
+    }
+}
+
 #[tauri::command]
 pub async fn portal_connect(bridge: State<'_, Bridge>, address: String) -> Result<PeerView, String> {
     bridge.core.connect(&address).await
@@ -742,6 +766,13 @@ pub fn portal_login_item_available() -> bool {
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn a_key_gets_one_short_line_whatever_it_says() {
+        assert_eq!(super::pressed_line("send", None), "send: done");
+        assert_eq!(super::pressed_line("pause", Some("It isn’t\nconnected.")), "pause: didn't work (It isn’t connected.)");
+        assert!(super::pressed_line(&"x".repeat(5000), Some(&"y".repeat(5000))).len() < 300);
+    }
 
     #[test]
     fn stamps_are_utc_dates_and_times() {
