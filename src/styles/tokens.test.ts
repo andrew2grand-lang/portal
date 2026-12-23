@@ -69,17 +69,21 @@ describe('contrast, light (WCAG AA)', () => {
   }
 })
 
-/* Mission 10 §10: Ready to send's tiles: the type on a page, a folder's count and
-   a photo's type label sit on the tile's ground and on the page */
-describe('the Ready to send grid’s tiles, contrast (WCAG AA)', () => {
+/* Mission 10 §10: Ready to send's tiles: a folder's count and "Counting…" sit on the tile's ground;
+   the type's letters and a picture's glyph on the page, here and on Received (Mission 11 §4.3) */
+describe('the Ready to send grid’s tiles and the file page, contrast (WCAG AA)', () => {
   for (const [theme, b] of [['light', light], ['dark', dark]] as const) {
-    for (const ground of ['ready-tile-bg', 'ready-page-bg']) {
-      for (const t of ['text-1', 'text-2']) {
-        it(`${theme}: --${t} on --${ground} ≥ 4.5`, () => {
-          expect(ratio(hex(b, t), hex(b, ground))).toBeGreaterThanOrEqual(4.5)
-        })
-      }
+    for (const t of ['text-1', 'text-2']) {
+      it(`${theme}: --${t} on --ready-tile-bg ≥ 4.5`, () => {
+        expect(ratio(hex(b, t), hex(b, 'ready-tile-bg'))).toBeGreaterThanOrEqual(4.5)
+      })
     }
+    it(`${theme}: the letters on the page ≥ 4.5 (--text-1 at both ends of its shade), the sign of a file without a type ≥ 3 (--text-2)`, () => {
+      for (const page of ['page-1', 'page-2']) {
+        expect(ratio(hex(b, 'text-1'), hex(b, page))).toBeGreaterThanOrEqual(4.5)
+        expect(ratio(hex(b, 'text-2'), hex(b, page))).toBeGreaterThanOrEqual(3)
+      }
+    })
     it(`${theme}: the × on its small key ≥ 4.5`, () => {
       expect(ratio(hex(b, 'text-1'), hex(b, 'ready-remove-bg'))).toBeGreaterThanOrEqual(4.5)
     })

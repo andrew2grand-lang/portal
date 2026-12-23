@@ -9,7 +9,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { motion, useReducedMotionConfig } from 'motion/react'
-import { ArrowUpRightIcon, DesktopIcon, FileIcon, FolderSimpleIcon, ImageIcon, LaptopIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowUpRightIcon, DesktopIcon, FileIcon, ImageIcon, LaptopIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
+import { FileArt } from '../../components/FileArt/FileArt'
+import { FolderArt } from '../../components/FolderArt/FolderArt'
 import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
@@ -185,8 +187,8 @@ const Tile = memo(function Tile({ item, index, tabbable, animate, onFocusTile, o
         {picture ? (
           <img className={g.photo} src={picture} alt="" decoding="async" draggable={false} />
         ) : look.shows === 'folder' ? (
-          <span className={g.glyph} aria-hidden>
-            <FolderSimpleIcon weight="light" />
+          <span className={g.holder} aria-hidden>
+            <FolderArt className={g.folder} />
             <span className={g.count} data-busy={counting ? '' : undefined}>
               {counting ? (
                 <>
@@ -198,17 +200,19 @@ const Tile = memo(function Tile({ item, index, tabbable, animate, onFocusTile, o
               )}
             </span>
           </span>
-        ) : look.shows === 'image' ? (
-          <span className={g.glyph} aria-hidden>
-            <ImageIcon weight="light" />
-            {look.label && <span className={g.type}>{look.label}</span>}
-          </span>
         ) : (
           <span className={g.page} aria-hidden>
+            <FileArt className={g.pageArt} />
             <span className={g.sheet}>
-              <i className={g.line} />
-              <i className={g.line} />
-              {look.label ? <b className={g.type}>{look.label}</b> : <FileIcon weight="light" className={g.pageIcon} />}
+              {look.shows === 'image' ? (
+                <ImageIcon weight="light" className={g.pagePicture} />
+              ) : (
+                <>
+                  <i className={g.line} />
+                  <i className={g.line} />
+                </>
+              )}
+              {look.label ? <b className={g.type}>{look.label}</b> : look.shows === 'page' && <FileIcon weight="light" className={g.pageIcon} />}
             </span>
           </span>
         )}

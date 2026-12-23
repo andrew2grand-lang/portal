@@ -1362,6 +1362,7 @@
   overflow: hidden;
   border-radius: var(--radius-tile-sm);
   background: var(--surface-icon);
+  box-shadow: var(--icon-raised-ring);
   color: var(--text-1);
 }
 .clipIcon svg {
@@ -1599,7 +1600,6 @@
 }
 .row .itemTile {
   background: var(--surface-icon);
-  box-shadow: none;
 }
 .rowText {
   display: flex;
@@ -2184,6 +2184,7 @@
   height: var(--tile-row);
   border-radius: var(--radius-tile-sm);
   background: var(--surface-icon);
+  box-shadow: var(--icon-raised-ring);
   color: var(--text-1);
 }
 .historyTile > svg {
@@ -2402,6 +2403,10 @@
 .success {
   --card-w: var(--success-card-w);
   --card-h: var(--success-card-h);
+  --card-corner: var(--radius-doc);
+  --folder-w: var(--success-folder-w);
+  --folder-h: var(--success-folder-h);
+  --folder-air: var(--success-folder-air);
   --photo-w: var(--success-photo-w);
   --photo-h: var(--success-photo-h);
   --badge: var(--success-badge);
@@ -2429,9 +2434,16 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: var(--radius-doc);
+  border-radius: var(--card-corner);
   background: var(--doc-behind-bg);
   box-shadow: var(--doc-behind-ring);
+}
+/* Behind a folder: as large as its drawing, without the air around it. Behind a picture: its corner */
+.successFront:has(> [data-folder]) > .successBehind {
+  inset: var(--folder-air);
+}
+.successFront:has(> .successPhoto) > .successBehind {
+  border-radius: var(--radius-photo);
 }
 .successBehind[data-n='1'] {
   transform: translate(10px, -7px) rotate(5deg);
@@ -2439,12 +2451,32 @@
 .successBehind[data-n='2'] {
   transform: translate(-9px, -5px) rotate(-5deg);
 }
-/* The white document card: a sheet with its top-right corner folded */
+/* What was delivered, drawn in one piece (components/FileArt, FolderArt): face, corner and edge */
 .docCard {
   position: relative;
-  display: block;
+  display: grid;
+  width: var(--card-w);
+  height: var(--card-h);
   filter: var(--doc-shadow);
 }
+.docArt {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* A folder is wider and lower, with air around it: the tick stands on its corner, not in it */
+.docCard[data-folder] {
+  width: auto;
+  height: auto;
+  padding: var(--folder-air);
+}
+.docCard[data-folder] .docArt {
+  position: static;
+  width: var(--folder-w);
+  height: var(--folder-h);
+}
+/* On the page: its type's glyph, and its letters */
 .docSheet {
   position: relative;
   display: flex;
@@ -2452,22 +2484,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  width: var(--card-w);
-  height: var(--card-h);
-  border-radius: var(--radius-doc);
-  background: var(--doc-face);
   color: var(--text-1);
-  clip-path: polygon(0 0, calc(100% - var(--doc-fold)) 0, 100% var(--doc-fold), 100% 100%, 0 100%);
-}
-.docSheet::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: var(--doc-fold);
-  height: var(--doc-fold);
-  border-bottom-left-radius: 5px;
-  background: linear-gradient(to bottom left, transparent 50%, var(--doc-fold-face) 50%);
 }
 .docSheet svg {
   width: calc(var(--card-w) * 0.3);
@@ -2482,25 +2499,6 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
   letter-spacing: 0.04em;
-}
-/* A folder: wider, a tab on top, no fold */
-.docCard[data-folder] .docSheet {
-  width: calc(var(--card-w) * 1.25);
-  height: calc(var(--card-h) * 0.8);
-  clip-path: none;
-}
-.docCard[data-folder] .docSheet::after {
-  display: none;
-}
-.docCard[data-folder]::before {
-  content: '';
-  position: absolute;
-  top: -9px;
-  left: 12px;
-  width: 42%;
-  height: 16px;
-  border-radius: 7px 7px 0 0;
-  background: var(--doc-tab);
 }
 /* An image: its own picture in a thin white frame, its proportions kept */
 .successPhoto {
@@ -2560,6 +2558,10 @@
   .success {
     --card-w: var(--success-card-w-small);
     --card-h: var(--success-card-h-small);
+    --card-corner: var(--radius-doc-small);
+    --folder-w: var(--success-folder-w-small);
+    --folder-h: var(--success-folder-h-small);
+    --folder-air: var(--success-folder-air-small);
     --photo-w: var(--success-photo-w-small);
     --photo-h: var(--success-photo-h-small);
     --badge: var(--success-badge-small);
@@ -2569,6 +2571,10 @@
   .success {
     --card-w: var(--success-card-w-smallest);
     --card-h: var(--success-card-h-smallest);
+    --card-corner: var(--radius-doc-smallest);
+    --folder-w: var(--success-folder-w-smallest);
+    --folder-h: var(--success-folder-h-smallest);
+    --folder-air: var(--success-folder-air-smallest);
     --photo-w: var(--success-photo-w-smallest);
     --photo-h: var(--success-photo-h-smallest);
     --badge: var(--success-badge-smallest);
@@ -3157,6 +3163,7 @@
   height: var(--tile-row);
   border-radius: var(--radius-tile-sm);
   background: var(--surface-icon);
+  box-shadow: var(--icon-raised-ring);
   color: var(--text-1);
 }
 .shelfIcon svg {
@@ -3274,6 +3281,7 @@
   height: var(--check-mark);
   border-radius: var(--radius-pill);
   background: var(--surface-icon);
+  box-shadow: var(--icon-raised-ring);
   color: var(--text-1);
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);

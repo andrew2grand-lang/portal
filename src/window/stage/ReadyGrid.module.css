@@ -126,7 +126,6 @@
   color: var(--text-1);
   outline: none;
 }
-/* A hairline edge over the picture, so a pale photo keeps its shape on a white card */
 .tile::after {
   content: '';
   position: absolute;
@@ -134,6 +133,10 @@
   border-radius: inherit;
   box-shadow: var(--ready-tile-edge);
   pointer-events: none;
+}
+/* The line lies over a picture, a little stronger, so a pale photo keeps its shape on a white card */
+.tile[data-picture]::after {
+  box-shadow: var(--ready-photo-edge);
 }
 .tile:focus-visible {
   box-shadow: var(--focus-ring);
@@ -162,15 +165,18 @@
   }
 }
 
-/* A folder, an image with no picture: its icon, and a word under it */
-.glyph {
+/* A folder (components/FolderArt), and how many files are in it. 53 + 6 + 11 px: an even number,
+   so in the middle of its tile the drawing is on whole pixels. */
+.holder {
   display: grid;
   justify-items: center;
-  gap: 5px;
+  gap: 6px;
 }
-.glyph svg {
-  width: 38px;
-  height: 38px;
+.folder {
+  width: var(--ready-folder-w);
+  height: var(--ready-folder-h);
+  margin: 5px 3px 4px;
+  filter: var(--ready-page-shadow);
 }
 .count {
   display: inline-flex;
@@ -189,18 +195,21 @@
   letter-spacing: 0.04em;
   line-height: 1;
 }
-.glyph .type {
-  color: var(--text-2);
-}
 
-/* A document: a white page with a folded corner and its type on it. The shadow
-   is on the outer box, the page's shape (the cut corner) on the inner one: a
-   clip-path would cut the shadow off with it. */
+/* A file: the page (components/FileArt) with its type on it, under two lines of writing, or under a
+   picture's glyph while a photo has no thumbnail (a HEIC on Windows never gets one) */
 .page {
-  display: block;
+  position: relative;
+  display: grid;
   width: var(--ready-page-w);
   height: var(--ready-page-h);
   filter: var(--ready-page-shadow);
+}
+.pageArt {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 .sheet {
   position: relative;
@@ -208,27 +217,13 @@
   flex-direction: column;
   justify-content: flex-end;
   gap: 4px;
-  width: 100%;
-  height: 100%;
   padding: 0 9px 9px;
-  border-radius: 6px;
-  background: var(--ready-page-bg);
-  clip-path: polygon(0 0, calc(100% - var(--ready-page-fold-size)) 0, 100% var(--ready-page-fold-size), 100% 100%, 0 100%);
-}
-.sheet::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: var(--ready-page-fold-size);
-  height: var(--ready-page-fold-size);
-  background: linear-gradient(225deg, transparent 50%, var(--ready-page-fold) 50%);
 }
 .line {
   display: block;
   height: 2px;
   border-radius: 1px;
-  background: var(--ready-page-line);
+  background: var(--page-line);
 }
 .line:nth-of-type(2) {
   width: 72%;
@@ -241,6 +236,12 @@
   height: 14px;
   margin-top: 4px;
   color: var(--text-2);
+}
+.pagePicture {
+  width: 22px;
+  height: 22px;
+  margin-left: -2px; /* the glyph's own air: its line begins where the letters do */
+  color: var(--text-1);
 }
 
 /* "Can't be sent" on the tile itself: the grid has no second line to say it */

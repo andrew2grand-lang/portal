@@ -48,6 +48,13 @@ checks those; `src/styles/tokens.test.ts` checks every text colour for WCAG AA o
 dark card and ground. Screens: `docs/screens/m09/` (each file name ends in `-light`
 or `-dark`; `npm run shots -- --themes=dark`).
 
+A file and a folder are our own drawings (`src/components/FileArt`, `FolderArt`), the
+same on Received, on Sent and in the send list, in the colours `--page-*` and
+`--folder-*`. Their edge is one true pixel at whatever size they're drawn (how, is in
+`FileArt/Piece.tsx`): a 1080p monitor can’t show half of one, and that’s how a
+received file came to have no edge at all. `scripts/drawn-edges.mjs` looks at the pixels,
+at Windows' 100, 125 and 150 % and a Mac's 1× and 2×.
+
 Small changes are one line in `tokens.css`:
 
 | Want | Change |

@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
-import { ArrowClockwiseIcon, CheckIcon, CopyIcon, FileIcon, FolderOpenIcon, FolderSimpleIcon, ImageIcon, InfoIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowClockwiseIcon, CheckIcon, CopyIcon, FileIcon, FolderOpenIcon, ImageIcon, InfoIcon, XIcon } from '@phosphor-icons/react'
+import { FileArt } from '../../components/FileArt/FileArt'
+import { FolderArt } from '../../components/FolderArt/FolderArt'
 import { Key } from '../../components/Key/Key'
 import { formatBytes, plural } from '../../engine/format'
 import { usePeer, usePortal } from '../../engine/context'
@@ -72,22 +74,21 @@ function typeLabel(name: string): string | undefined {
   return ext && ext.length <= 4 ? ext.toUpperCase() : undefined
 }
 
-/** The white document card: its folded corner, the type's glyph, its type
-    (PDF; Word, Excel and PowerPoint by their own icons); a folder card for a
-    folder. An image's card stands in until its picture is ready. */
+/** What was delivered, drawn in one piece: a page with its type's glyph and letters (PDF; Word,
+    Excel and PowerPoint by their own icons), or a folder. An image's page stands in until its
+    picture is ready. */
 function DocCard({ item }: { item: FileItem }) {
   if (item.kind === 'folder')
     return (
       <span className={s.docCard} data-folder="">
-        <span className={s.docSheet}>
-          <FolderSimpleIcon weight="light" />
-        </span>
+        <FolderArt className={s.docArt} />
       </span>
     )
   const office = officeKind(item.name)
   const label = office ? undefined : typeLabel(item.name)
   return (
     <span className={s.docCard}>
+      <FileArt className={s.docArt} />
       <span className={s.docSheet} data-office={office ? '' : undefined}>
         {office ? <FileGlyph item={item} /> : isImageName(item.name) ? <ImageIcon weight="light" /> : <FileIcon weight="light" />}
         {label && <span className={s.docLabel}>{label}</span>}

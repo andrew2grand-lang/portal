@@ -210,8 +210,10 @@
      in step): the ground's own colour, so opening never flashes */
   --window-first-paint: #f7f6fa;
   --window-edge: inset 0 0 0 1px rgb(255 255 255 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.9);
+  /* A line round something is never thinner than a pixel, a 1080p monitor can't draw less
+     (Mission 11 §4.3): where it was half of one, it's a whole one now at half the strength */
   --window-shadow:
-    0 0 0 0.5px rgb(20 26 40 / 0.12), 0 1px 1px rgb(16 22 40 / 0.04),
+    0 0 0 1px rgb(20 26 40 / 0.06), 0 1px 1px rgb(16 22 40 / 0.04),
     0 14px 28px -10px rgb(16 22 40 / 0.14), 0 44px 90px -30px rgb(16 22 40 / 0.28);
   --titlebar-text: var(--gray-600);
   --titlebar-mark: var(--gray-900);
@@ -287,20 +289,31 @@
   --success-photo-w-smallest: 80px;
   --success-photo-h-smallest: 60px;
   --success-badge-smallest: 24px;
+  /* A folder: twice its drawing's 60 × 44, one and a half times, and once, so its lines are on whole
+     pixels. With the air around it, it takes 136 × 110, 102 × 82 and 70 × 56. */
+  --success-folder-w: 120px;
+  --success-folder-h: 88px;
+  --success-folder-air: 11px 8px;
+  --success-folder-w-small: 90px;
+  --success-folder-h-small: 66px;
+  --success-folder-air-small: 8px 6px;
+  --success-folder-w-smallest: 60px;
+  --success-folder-h-smallest: 44px;
+  --success-folder-air-smallest: 6px 5px;
   --success-badge-ring: 0 0 0 2.5px #ffffff, 0 6px 14px -4px rgb(10 14 30 / 0.45);
   --dur-success-glow: 700ms;
   --dur-success-badge: 360ms;
-  --radius-doc: 14px;
+  --radius-doc: 14px; /* the page's own corner at each of its sizes, for the cards stacked behind it */
+  --radius-doc-small: 10.5px;
+  --radius-doc-smallest: 7px;
   --radius-photo: 16px;
   --photo-frame: 5px;
-  --doc-face: linear-gradient(180deg, #ffffff 0%, #f3f5f9 100%);
-  --doc-tab: #ffffff;
-  --doc-fold: 22px;
-  --doc-fold-face: #dfe3ea;
-  --doc-shadow: drop-shadow(0 0 0.5px rgb(20 30 60 / 0.35)) drop-shadow(0 8px 14px rgb(20 30 60 / 0.14));
+  --doc-shadow: drop-shadow(0 8px 14px rgb(20 30 60 / 0.14));
   --doc-behind-bg: #eef1f6;
-  --doc-behind-ring: 0 0 0 1px rgb(20 30 60 / 0.07), 0 4px 10px -4px rgb(20 30 60 / 0.18);
-  --photo-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 10px 20px -8px rgb(20 30 60 / 0.3);
+  /* Quieter than the page's edge, but seen, and as strong as dark's: the cards behind say "there's
+     more", the line round a photo says where a pale one ends (a third of this was no line at all) */
+  --doc-behind-ring: 0 0 0 1px rgb(20 30 60 / 0.28), 0 4px 10px -4px rgb(20 30 60 / 0.18);
+  --photo-shadow: 0 0 0 1px rgb(20 30 60 / 0.24), 0 10px 20px -8px rgb(20 30 60 / 0.3);
   /* The file page and the folder (Mission 11 §4.3), drawn the same way everywhere: Received, Sent,
      the grid (components/FileArt, FolderArt). The edge is what separates white from white, so it is
      3:1 or better on the card and on the grid's tile, the darker of the two. */
@@ -359,12 +372,12 @@
   /* The bottom pop-up: tips, "Not shared" (Mission 10 §2, §3.2) */
   --popup-bg: var(--sheet-bg);
   --popup-shadow: var(--menu-shadow);
-  --popup-icon-ring: none;
+  --popup-icon-ring: var(--icon-raised-ring);
   /* The clipboard switch on every tab (Mission 10 §3.1): Apple's green when on */
   --sync-on: #34c759;
   --sync-off: #bcc2cd; /* 1.3:1 or better on the ground's washes behind it (#c9ced8 was 1.15) */
   --sync-thumb: #ffffff;
-  --sync-thumb-shadow: 0 1px 2px rgb(20 30 60 / 0.3), 0 0 0 0.5px rgb(20 30 60 / 0.08);
+  --sync-thumb-shadow: 0 1px 2px rgb(20 30 60 / 0.3), 0 0 0 1px rgb(20 30 60 / 0.04);
   /* The Shelf's red "Remove" (Mission 10 §5): the same in light and dark B */
   --key-remove-face: linear-gradient(180deg, #f0524a 0%, #e03a32 100%);
   --key-remove-skirt: #a8221b;
@@ -409,13 +422,13 @@
   --radius-ready-tile: 16px;
   --ready-tile-bg: #eef1f6;
   --ready-tile-edge: inset 0 0 0 1px rgb(20 30 60 / 0.07);
-  --ready-page-w: 54px;
+  --ready-photo-edge: inset 0 0 0 1px rgb(20 30 60 / 0.24); /* a photo fills its tile: its edge as on Received */
+  /* Both a multiple of four, so all four edges are whole pixels at Windows' 125, 150 and 175 % too */
+  --ready-page-w: 56px;
   --ready-page-h: 68px;
-  --ready-page-bg: #ffffff;
-  --ready-page-shadow: drop-shadow(0 0 0.5px rgb(20 30 60 / 0.4)) drop-shadow(0 4px 6px rgb(20 30 60 / 0.14));
-  --ready-page-fold-size: 16px;
-  --ready-page-fold: #dfe3ea;
-  --ready-page-line: #d9dee7;
+  --ready-page-shadow: drop-shadow(0 4px 6px rgb(20 30 60 / 0.14));
+  --ready-folder-w: 60px; /* its drawing's own size; 66 × 53 with the air around it */
+  --ready-folder-h: 44px;
   --ready-remove: 24px;
   --ready-remove-bg: #ffffff;
   --ready-remove-ring: 0 0 0 1px rgb(20 30 60 / 0.1), 0 2px 6px -1px rgb(20 30 60 / 0.35);
@@ -608,7 +621,7 @@
   --traffic-close: #ff5f57;
   --traffic-min: #febc2e;
   --traffic-zoom: #28c840;
-  --traffic-ring: rgb(0 0 0 / 0.12);
+  --traffic-ring: rgb(0 0 0 / 0.06);
 
   /* ---- Windows chrome --------------------------------------------------- */
   --caption-hover: rgb(20 26 40 / 0.06);
@@ -650,7 +663,7 @@
   --window-first-paint: #050505;
   --window-edge: inset 0 0 0 1px rgb(255 255 255 / 0.08);
   --window-shadow:
-    0 0 0 0.5px rgb(0 0 0 / 0.6), 0 1px 1px rgb(0 0 0 / 0.5),
+    0 0 0 1px rgb(0 0 0 / 0.3), 0 1px 1px rgb(0 0 0 / 0.5),
     0 14px 28px -10px rgb(0 0 0 / 0.5), 0 44px 90px -30px rgb(0 0 0 / 0.7);
   --titlebar-text: var(--text-2);
   --titlebar-mark: #ededed; /* the white lockup */
@@ -692,9 +705,6 @@
   --well-over-border: rgb(142 168 255 / 0.55);
   --row-hover: rgb(255 255 255 / 0.04);
   --success-badge-ring: 0 0 0 2.5px #0a0a0a;
-  --doc-face: #161616;
-  --doc-tab: #1f1f1f;
-  --doc-fold-face: #3a3e4b;
   --doc-shadow: drop-shadow(0 10px 16px rgb(0 0 0 / 0.7));
   --doc-behind-bg: #1d1d1d;
   --doc-behind-ring: 0 0 0 1px rgb(255 255 255 / 0.2), 0 4px 10px -4px rgb(0 0 0 / 0.6);
@@ -759,10 +769,8 @@
   --queue-item-ring: 0 0 0 1px rgb(255 255 255 / 0.09);
   --ready-tile-bg: #171717;
   --ready-tile-edge: inset 0 0 0 1px rgb(255 255 255 / 0.13);
-  --ready-page-bg: #202020;
+  --ready-photo-edge: inset 0 0 0 1px rgb(255 255 255 / 0.18);
   --ready-page-shadow: drop-shadow(0 4px 6px rgb(0 0 0 / 0.6));
-  --ready-page-fold: #333333;
-  --ready-page-line: #3a3a3a;
   --ready-remove-bg: #222222;
   --ready-remove-ring: 0 0 0 1px rgb(255 255 255 / 0.16), 0 2px 6px -1px rgb(0 0 0 / 0.7);
 
@@ -883,7 +891,7 @@
   --log-warn: #eaa455;
 
   /* ---- Chrome ----------------------------------------------------------- */
-  --traffic-ring: rgb(0 0 0 / 0.35);
+  --traffic-ring: rgb(0 0 0 / 0.18);
   --caption-hover: rgb(255 255 255 / 0.07);
   --caption-icon: var(--text-2);
 }

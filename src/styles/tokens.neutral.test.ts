@@ -4,7 +4,8 @@
    b. A colour written into a component: it stays behind when the theme changes.
    c. A line thinner than a pixel. A Mac's screen shows a hint of it, a 1080p monitor nothing at
       all: a received file's edge was a 0.5 px shadow, so there the card had no edge.
-   d. A shape a person has to find or press that can't be told from what's behind it.
+   d. A shape a person has to find or press that can't be told from what's behind it; and, quieter,
+      an icon's square, a photo and a card behind the first that melt into the card they lie on.
    All colours are read from tokens.css, the way the browser puts them together. */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
@@ -132,6 +133,8 @@ function code(file: string): string {
   return file.endsWith('.css') ? text : text.replace(/(^|[^:])(\/\/.*)$/gm, (_, before: string, comment: string) => before + blank(comment))
 }
 const lineAt = (text: string, index: number) => text.slice(0, index).split('\n').length
+/** What a rule of a stylesheet says, by its exact selector */
+const ruleOf = (text: string, selector: string) => text.match(new RegExp(`(?:^|\\n)${selector.replace(/[.+[\]]/g, '\\$&')} \\{([^}]*)\\}`))?.[1] ?? ''
 
 describe('colours live in the tokens file', () => {
   it('no component writes one itself', () => {
@@ -145,6 +148,17 @@ describe('colours live in the tokens file', () => {
       for (const m of text.matchAll(/(?<=:[^;{}]*[\s(,:])(?:white|black|red|green|blue|orange|yellow|purple|pink|brown|gr[ae]y|silver|navy)\b(?=[^;{}]*;)(?!-)/g))
         found.push(`${file}:${lineAt(text, m.index)}: ${m[0]}`)
     }
+    expect(found).toEqual([])
+  })
+
+  it('no component reads a token that isn’t there: CSS says nothing, the line or the colour is just gone', () => {
+    const all = COMPONENTS.map((file) => [file, code(file)] as const)
+    // tokens.css, and what a component sets for itself (--cols, --card-w), in its CSS or its style
+    const known = new Set([...light.keys(), ...dark.keys(), ...all.flatMap(([, text]) => [...text.matchAll(/--([a-z0-9-]+)['"\]]*\s*:/g)].map((m) => m[1]))])
+    const found = all.flatMap(([file, text]) =>
+      // `var(--x, …)` has something to fall back on
+      [...text.matchAll(/var\(--([a-z0-9-]+)\s*\)/g)].filter((m) => !known.has(m[1])).map((m) => `${file}:${lineAt(text, m.index)}: --${m[1]}`),
+    )
     expect(found).toEqual([])
   })
 
@@ -304,9 +318,57 @@ describe('what a person has to find or press is seen: an edge of 3 : 1 or a face
       expect(existsSync(file), `${file} isn’t there`).toBe(true)
       const text = code(file)
       // Without rules (a drawing): anywhere in the file
-      const parts = rules ? rules.map((r) => text.match(new RegExp(`(?:^|\\n)${r.replace(/[.+]/g, '\\$&')} \\{([^}]*)\\}`))?.[1] ?? '') : [text]
+      const parts = rules ? rules.map((r) => ruleOf(text, r)) : [text]
       for (const name of face) expect(parts[0].includes(`var(--${name})`), `${file} ${rules?.[0] ?? ''} doesn’t use --${name}`).toBe(true)
       if (edgeToken) parts.forEach((p, i) => expect(p.includes(`var(--${edgeToken})`), `${file} ${rules?.[i] ?? ''} doesn’t use --${edgeToken}`).toBe(true))
     })
   }
+})
+
+/* ---- … and what only has to be told apart is ---------------------------------------------------- */
+
+/** Nobody has to press these, so their line is quiet; but it says something. A card behind the first
+    says "there's more", and the line round a photo says where a pale picture ends on white, or a dark
+    one on black. About the same in both themes: light had a third of dark's. */
+const QUIET_EDGE = 1.5
+const QUIET = [
+  { what: 'a card behind the first one, on Received', edge: 'doc-behind-ring', on: 'surface-card', file: 'src/window/stage/Stage.module.css', rule: '.successBehind' },
+  { what: 'a photo’s frame, on Received', edge: 'photo-shadow', on: 'surface-card', file: 'src/window/stage/Stage.module.css', rule: '.successPhoto' },
+  { what: 'a photo in the send list', edge: 'ready-photo-edge', on: 'surface-card', file: 'src/window/stage/ReadyGrid.module.css', rule: '.tile[data-picture]::after' },
+]
+
+describe('what only has to be told apart has a quiet edge of 1.5 : 1, in light and dark', () => {
+  for (const { what, edge: edgeToken, on, file, rule: selector } of QUIET) {
+    it(`${what}: drawn with it`, () => {
+      expect(ruleOf(code(file), selector), `${file} ${selector}`).toContain(`box-shadow: var(--${edgeToken})`)
+    })
+    for (const [theme, set] of THEMES) {
+      it(`${theme}: ${what}`, () => {
+        const back = colour(value(set, on))
+        const line = edge(set, edgeToken)
+        const got = line ? ratio(over(back, line), back) : 0
+        expect(got, `--${edgeToken}: ${got.toFixed(2)} : 1`).toBeGreaterThanOrEqual(QUIET_EDGE)
+      })
+    }
+  }
+
+  it('every icon’s square has the quiet line round it (History’s had none: in dark a shade on a shade, 1.08 : 1)', () => {
+    /** A box-shadow that's a token with a ring of a pixel or more, in both themes */
+    const ringed = (shadow: string) => {
+      const name = shadow.match(/^var\(--([a-z0-9-]+)\)$/)?.[1]
+      return !!name && THEMES.every(([, set]) => edge(set, name))
+    }
+    const bare: string[] = []
+    for (const file of COMPONENTS.filter((f) => f.endsWith('.css'))) {
+      const rules = [...code(file).matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => {
+        const last = selector.trim().split(/[\s>+~]+/).pop()!
+        return { selector: selector.trim(), of: last.match(/^\.[\w-]+/)?.[0], shadow: body.match(/box-shadow:\s*([^;]+)/)?.[1].trim(), square: /background:\s*var\(--surface-icon/.test(body) }
+      })
+      for (const { selector, of } of rules.filter((r) => r.square)) {
+        const shadows = rules.filter((r) => r.of === of && r.shadow && !/:focus|data-preview/.test(r.selector)).map((r) => r.shadow!)
+        if (!shadows.length || !shadows.every(ringed)) bare.push(`${file}: ${selector}`)
+      }
+    }
+    expect(bare).toEqual([])
+  })
 })
