@@ -46,59 +46,12 @@ export const KNOWN = [
     section: '§8.1',
   },
 
-  /* ---- ready-grid.mjs ---- */
-  {
-    check: 'ready-grid',
-    case: ['the first arrow key shows a ring, without a click', '…and arrows, Home and End move it', 'the first arrow key after items were added shows a ring'],
-    why: 'the keys work once a tile has the focus, and nothing gives it one: somebody has to click a tile first',
-    section: '§5.3',
-  },
-  {
-    check: 'ready-grid',
-    case: '…also in a browser that doesn’t show the focus then',
-    why: 'the ring is drawn with :focus-visible only, and a WebKit with bug 260637 doesn’t say that after a click: no ring on such a Mac',
-    section: '§5.3',
-  },
-  {
-    check: 'ready-grid',
-    case: 'while keys are used the × under the pointer is hidden',
-    why: 'the × shows wherever the pointer lies, keys or not: two tiles show one',
-    section: '§5.3',
-  },
-  {
-    check: 'ready-grid',
-    case: 'a screen reader hears what went, and how many are left',
-    why: 'an item goes without a word: nothing on screen tells a screen reader',
-    section: '§5.3',
-  },
-  {
-    check: 'ready-grid',
-    case: ['Page Down moves the ring by more than a row, and it stays in view', 'Page Up brings it back'],
-    why: 'the grid doesn’t know these keys: the list scrolls away and the ring stays where it was',
-    section: '§5.3',
-  },
-
   /* ---- overlap.mjs ---- */
   {
     check: 'overlap',
     case: 'online-nothing-yet',
     what: 'hole',
     why: 'the drop area stops at 320 px (Stage.module.css), and with nothing sent or received yet there’s no Recent under it to take the rest of a tall window',
-    section: '§9',
-  },
-  {
-    check: 'overlap',
-    case: ['done-in', 'done-in-folder', 'done-in-pdf', 'done-in-photo', 'done-in-portrait', 'done-in-three', 'done-in-word', 'done-out', 'done-out-photo', 'done-out-three'],
-    what: 'hole',
-    why: 'Received and Sent stand at the top, and the rest is empty down to the keys: the picture and its words belong in the middle of the free space',
-    section: '§9',
-  },
-  {
-    check: 'overlap',
-    case: 'done-which',
-    what: 'hole',
-    when: { os: 'mac' },
-    why: 'the same, with the list of what was left out open (on Windows it’s longer: some names had to be changed there)',
     section: '§9',
   },
   {

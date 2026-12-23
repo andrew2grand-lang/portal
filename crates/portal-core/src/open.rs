@@ -10,7 +10,7 @@
 //! pages. Anything else is one click away with Show in Finder / File
 //! Explorer, where the system's own checks apply as usual.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Documents, images, audio and video that open in a viewer, not run.
 const OPENABLE: &[&str] = &[
@@ -29,6 +29,22 @@ pub fn safe_to_open(name: &str) -> bool {
     let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str()) else { return false };
     let ext = ext.to_ascii_lowercase();
     OPENABLE.contains(&ext.as_str())
+}
+
+/// The folder something was saved in, by its own name: "Downloads".
+pub fn folder_of(paths: &[PathBuf]) -> String {
+    let dir = paths.first().and_then(|p| p.parent()?.file_name());
+    dir.map_or_else(|| "its folder".into(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Nothing of a delivery is where it was saved: said for Copy, for opening it
+/// and for putting it somewhere else.
+pub fn not_there_words(gone: &[PathBuf]) -> String {
+    let dir = folder_of(gone);
+    match gone.len() {
+        1 => format!("It isn’t in {dir} any more. It may have been moved or deleted."),
+        _ => format!("They aren’t in {dir} any more. They may have been moved or deleted."),
+    }
 }
 
 #[cfg(test)]

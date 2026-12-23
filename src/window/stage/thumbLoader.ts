@@ -1,9 +1,8 @@
 /* The thumbnail loader behind the Ready to send grid (Mission 10 §10).
    A grid of 500 photos must not ask for 500 thumbnails at once, nor hold 500
-   in memory. So: a tile in view says `want(path)`, one that left says
-   `unwant(path)`; at most a few requests are in flight, in the order tiles
-   came into view; a request still waiting for its turn is dropped when its
-   tile leaves; the pictures kept are a bounded, least-recently-wanted set
+   in memory. So: the grid says what's in view (`show`), the first in view
+   first; at most a few requests are in flight; a request still waiting for its
+   turn is dropped when its tile leaves; the pictures kept are a bounded, least-recently-wanted set
    (what is in view is never dropped). A file that can't have a thumbnail
    (the answer is null, or the call fails) keeps its type icon, and is not
    asked again.
@@ -18,6 +17,8 @@ export interface ThumbLoader {
   want(path: string): void
   /** A tile left the view */
   unwant(path: string): void
+  /** These are in view now, or nearly, and no others: made in this order */
+  show(paths: readonly string[]): void
   /** The file was removed from the list: drop everything about it */
   forget(path: string): void
   /** Let go of every picture that isn't in view (the grid closing) */
@@ -94,8 +95,20 @@ export function createThumbLoader(fetchOne: (path: string) => Promise<string | n
     pump()
   }
 
-  return {
+  const loader: ThumbLoader = {
     get: (path) => done.get(path),
+    show(paths) {
+      const now = new Set(paths)
+      for (const path of [...wanted]) if (!now.has(path)) loader.unwant(path)
+      queue.length = 0
+      for (const path of paths) {
+        wanted.add(path)
+        if (!done.has(path) && !loading.has(path)) queue.push(path)
+      }
+      // (in use, or under way: not let go of)
+      for (const path of paths) if (done.has(path) || loading.has(path)) loader.want(path)
+      pump()
+    },
     want(path) {
       wanted.add(path)
       if (done.has(path)) {
@@ -140,4 +153,5 @@ export function createThumbLoader(fetchOne: (path: string) => Promise<string | n
     },
     stats: () => ({ inFlight: loading.size, queued: queue.length, kept: kept() }),
   }
+  return loader
 }

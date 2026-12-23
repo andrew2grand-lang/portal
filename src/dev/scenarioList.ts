@@ -62,8 +62,14 @@ export const scenarioList = [
   'paused-there',
   /** Mission 08 §2.2: paused on both sides */
   'paused-both',
+  /** What it held: `&got=photo|portrait|pdf|word|folder|three`; names that were taken: `&taken=1|3|60` */
   'done-in',
   'done-out',
+  /** What Received asks (Mission 11 §4.5, §8.2): 427 files at once; the first delivery ever.
+      `&put=together|app_folder|numbered`: chosen already; `&stayed=1`: not all of it went along;
+      `&dir=From the PC`: a receive folder of one's own; `&peer=DESKTOP-4F7K2Q`: from that computer */
+  'done-many',
+  'done-first',
   'failed',
   /** Cancel pressed here: the sender's and the receiver's screens */
   'cancelled',

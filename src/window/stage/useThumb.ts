@@ -9,5 +9,6 @@ export const thumbs = createThumbLoader((path) => core.thumbnail(path))
 
 /** undefined: not made yet. null: none (show the type icon). Else a data: URL */
 export function useThumb(path: string): string | null | undefined {
-  return useSyncExternalStore(thumbs.subscribe, () => thumbs.get(path))
+  const now = () => thumbs.get(path)
+  return useSyncExternalStore(thumbs.subscribe, now, now)
 }

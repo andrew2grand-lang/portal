@@ -142,6 +142,8 @@ export interface SettingsState {
   folderPerDevice: boolean
   /** Straight into a folder, in an Ithmo folder, or a numbered folder each delivery */
   receiveMode: 'loose' | 'app_folder' | 'numbered'
+  /** More than fifty at once, straight into the folder: ask, one folder, or loose */
+  many: 'ask' | 'folder' | 'loose'
   /** Keep the sender's dates (off: dated on arrival) */
   keepDates: boolean
   /** "Bring Ithmo forward when something arrives" (Mission 08 §2.4) */
@@ -241,6 +243,8 @@ export interface Session {
   linkAtEnd?: Link
   /** Where the files landed and what had to change */
   result?: TransferResult
+  /** What Received asks about where it is */
+  putAway?: PutAway
   /** Why it stopped */
   failure?: string
   /** It can't go on by itself: what it asks the person here (Mission 11 §2.7) */
@@ -260,11 +264,12 @@ export interface Session {
 }
 
 export interface TransferResult {
-  /** The first files this computer ever received */
   savedTo?: string
-  /** The first item on this computer: received, where it was saved (Show
-      in Finder); sent, where it was sent from (the success screen's picture) */
+  /** What Show in Finder shows: the first item, or the folder they're together in */
   revealPath?: string
+  /** The first item on this computer: received, where it was saved; sent, where
+      it was sent from (the success screen's picture) */
+  firstPath?: string
   /** One received file that's safe to Open (the core decides: never apps, scripts or archives) */
   openPath?: string
   files: number
@@ -277,7 +282,30 @@ export interface TransferResult {
   skippedItems: ListedItem[]
   /** Which names changed, to what, and why (the first 50) */
   renamedItems: ListedItem[]
+  /** So many of the names were taken where they're saved, and which (the first 50) */
+  taken: number
+  takenNames: { name: string; savedAs: string }[]
   notes: string[]
+}
+
+/** Where a delivery can be put, once it's there */
+export type Place = 'loose' | 'together' | 'app_folder' | 'numbered'
+
+/** What Received asks about where it is (Mission 11 §4.5, §8.2) */
+export interface PutAway {
+  /** More than fifty at once: loose or together. Else the first delivery ever: where files go from now on */
+  many: boolean
+  /** What was pressed last; while it's `moving`, they're on their way there */
+  chosen: Place
+  /** Somebody has pressed one of them here */
+  answered: boolean
+  /** The folder they'd be together in, or are in: "From Desk PC, 22 Dec" */
+  folder: string
+  /** The folder they're loose in, by its name: "Downloads" */
+  loose: string
+  moving: boolean
+  /** "2 files stayed in Downloads." */
+  note?: string
 }
 
 /** An item a done screen names: "Docs/link.txt", "a link (shortcut): links aren’t sent" */
@@ -521,6 +549,10 @@ export type Action =
   | { type: 'historySendAgain'; id: HistoryId }
   /** Mission 08 §6.1: Copy on a delivery (its id) */
   | { type: 'copyReceived'; id: TransferId }
+  /** One of the pictures on Received: it goes there; with the first delivery ever, all after it too */
+  | { type: 'putAway'; id: TransferId; place: Place }
+  /** Help → Show tips again: also the question on the first delivery (Mission 11 §8.2) */
+  | { type: 'showTipsAgain' }
   /** Mission 08 §2.6: "Not now" to the question after pairing */
   | { type: 'clipNotNow'; id: DeviceId }
   /** "Is this your computer?" answered, or changed in Settings */
@@ -559,7 +591,8 @@ export type Action =
   | { type: 'unqueueNext'; id: NextId }
   /** The same items again, after a stop or a cancel */
   | { type: 'sendAgain'; id: TransferId }
-  | { type: 'dismiss'; id: TransferId }
+  /** `asked`: where files go from now on was asked there, and nothing else was chosen */
+  | { type: 'dismiss'; id: TransferId; asked?: boolean }
   | { type: 'dismissErrors' }
   | { type: 'setMode'; mode: Mode }
   /** Where files and the clipboard go (remembered) */
@@ -575,7 +608,7 @@ export type Action =
   | { type: 'retrySearch' }
   | {
       type: 'saveSettings'
-      patch: Partial<Pick<SettingsState, 'deviceName' | 'skipJunk' | 'folderPerDevice' | 'receiveMode' | 'keepDates' | 'bringForward' | 'edgeLight'>> & {
+      patch: Partial<Pick<SettingsState, 'deviceName' | 'skipJunk' | 'folderPerDevice' | 'receiveMode' | 'many' | 'keepDates' | 'bringForward' | 'edgeLight'>> & {
         autoUpdate?: boolean
         testBuilds?: boolean
         clipboardSync?: boolean

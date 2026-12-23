@@ -1,15 +1,24 @@
 /* Small shared helpers for the stage views: where things go and how folders
    and times are shown. */
-import type { Side } from '../../engine/types'
+import type { PlaceOption } from '../../components/Places/Places'
+import type { SettingsState, Side } from '../../engine/types'
+import { APP_NAME } from '../../platform'
 
 /* OS conventions for the same action */
 export const revealLabel: Record<Side, string> = { mac: 'Show in Finder', win: 'Show in File Explorer' }
 
 /** "Downloads/Ithmo" (the last two parts, in this OS's style) */
-export function shortFolder(path: string | undefined, side: Side): string {
+export function shortFolder(path: string | undefined, side: Side, parts = 2): string {
   if (!path) return 'Downloads'
-  return path.split(/[\\/]/).filter(Boolean).slice(-2).join(side === 'win' ? '\\' : '/')
+  return path.split(/[\\/]/).filter(Boolean).slice(-parts).join(side === 'win' ? '\\' : '/')
 }
+
+/** The three ways to receive, the same ones here and in Settings; `loose` is called what its folder is */
+export const receiveWays = (loose: string): PlaceOption<SettingsState['receiveMode']>[] => [
+  { value: 'loose', title: loose, sub: 'Loose, like a download' },
+  { value: 'app_folder', title: `${APP_NAME} folder`, sub: 'All in one place' },
+  { value: 'numbered', title: 'New folder each time', sub: 'One per delivery' },
+]
 
 export { targets } from '../../engine/views'
 

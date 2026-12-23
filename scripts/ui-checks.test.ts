@@ -41,7 +41,7 @@ describe('the look checks run in CI', () => {
   })
 
   it('drawn edges, a picture’s arrival, the first paint, a very long list: in the engines Ithmo runs in', () => {
-    for (const script of ['drawn-edges.mjs', 'picture-arrives.mjs', 'first-paint.mjs', 'long-list.mjs']) expect(new Set(engines(script)), script).toEqual(new Set(['msedge', 'webkit']))
+    for (const script of ['drawn-edges.mjs', 'picture-arrives.mjs', 'first-paint.mjs', 'long-list.mjs', 'grid-speed.mjs']) expect(new Set(engines(script)), script).toEqual(new Set(['msedge', 'webkit']))
   })
 
   it('a check that’s split is run whole: every part is somebody’s', () => {

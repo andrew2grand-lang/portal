@@ -1,0 +1,162 @@
+/* The places a delivery can go to, as pictures to choose from (Mission 11, ref 12) */
+.places {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+/* With these, three cards over the keys (464 px) and in Settings (488) are a whole number of pixels
+   wide, and hold the drawing at its own size: its lines stay sharp */
+.places[data-n='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.place {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 7px 11px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--choice-bg);
+  box-shadow: var(--choice-ring);
+  color: var(--text-1);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+.place:hover {
+  background: linear-gradient(var(--row-hover), var(--row-hover)), var(--choice-bg);
+}
+.place[aria-checked='true'] {
+  background: var(--choice-on-bg);
+  box-shadow: var(--choice-on-ring);
+}
+.place:focus-visible {
+  outline: none;
+  box-shadow: var(--choice-ring), var(--focus-ring);
+}
+.place[aria-checked='true']:focus-visible {
+  box-shadow: var(--choice-on-ring), var(--focus-ring);
+}
+.art {
+  display: block;
+  width: 136px;
+  max-width: 100%;
+  height: 64px;
+  overflow: visible;
+}
+.mark {
+  fill: var(--place-mark);
+}
+.mark * {
+  fill: inherit;
+}
+.words {
+  display: block;
+  max-width: 100%;
+}
+.title {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.sub {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.tick {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: var(--tickbox-on);
+  color: var(--text-on-ink);
+  animation: tick-in var(--dur-base) var(--ease-out);
+}
+.tick > * {
+  grid-area: 1 / 1;
+}
+.tick svg {
+  width: 10px;
+  height: 10px;
+}
+/* Still on its way there: the tick waits, but not for a moment's work */
+.tick[data-busy] svg {
+  animation: tick-out var(--dur-fast) var(--ease-out) 300ms both;
+}
+.working {
+  display: grid;
+  animation: tick-late var(--dur-fast) linear 300ms both;
+}
+@keyframes tick-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+@keyframes tick-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes tick-late {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Short of room: two have the picture beside the name, three above it; no second line */
+[data-room='tight'] .places .place {
+  gap: 3px;
+  padding: 6px 6px 7px;
+  border-radius: var(--radius-field);
+}
+[data-room='tight'] .places .art {
+  width: 50px;
+  height: 28px;
+}
+[data-room='tight'] .places .lines {
+  display: none;
+}
+[data-room='tight'] .places .title {
+  font-size: var(--text-xs);
+  line-height: 1.25;
+}
+[data-room='tight'] .places[data-n='2'] .place {
+  flex-direction: row;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 10px;
+  text-align: left;
+}
+[data-room='tight'] .places[data-n='2'] .art {
+  flex: none;
+}
+[data-room='tight'] .places[data-n='2'] .title {
+  font-size: var(--text-sm);
+}
+[data-room='tight'] .places .tick {
+  top: -6px;
+  right: -6px;
+}
+[data-room='tight'] .sub {
+  display: none;
+}

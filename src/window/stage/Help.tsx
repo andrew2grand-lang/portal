@@ -11,7 +11,6 @@ import { WifiIcon } from '../../components/WifiIcon/WifiIcon'
 import { usePortal } from '../../engine/context'
 import { helpTopics, searchHelp } from '../../engine/help'
 import type { HelpTopicId } from '../../engine/help'
-import { resetTips } from '../../engine/tips'
 import { useSide } from '../WindowContext'
 import { FeedbackKeys } from './Feedback'
 import s from './Stage.module.css'
@@ -88,7 +87,7 @@ export function HelpView() {
                             <Key
                               size="sm"
                               onClick={() => {
-                                resetTips()
+                                dispatch({ type: 'showTipsAgain' })
                                 setTipsBack(true)
                               }}
                             >

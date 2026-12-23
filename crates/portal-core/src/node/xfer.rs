@@ -12,7 +12,7 @@ use super::{Internal, Node};
 use crate::consts::{APP_NAME, INCOMING_DIR};
 use crate::events::{
     AddedView, Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, PausedBy,
-    ProgressView, ResultView, Tone, TransferPhase, TransferView,
+    ProgressView, ResultView, TakenName, Tone, TransferPhase, TransferView,
 };
 use crate::ids::HistoryId;
 use crate::model::{DeviceId, Incoming, Os};
@@ -75,7 +75,15 @@ pub(super) struct Transfer {
     /// Receiver: the folder its files are saved in (said before they arrive)
     pub save_to: Option<PathBuf>,
     /// Receiver, done: what it saved, by path (Copy, Mission 11 §4.2).
-    pub saved: Vec<PathBuf>,
+    pub things: Vec<crate::transfer::put_away::Thing>,
+    /// Its line in History.
+    pub line: Option<HistoryId>,
+    /// Many at once, straight into one folder of their own (Mission 11 §4.5).
+    pub own_folder: Option<PathBuf>,
+    /// What a folder of their own is called, or would be.
+    pub folder_name: String,
+    /// What Received asks about where it is (§4.5, §8.2).
+    pub put_away: Option<super::put_away::PutAway>,
     /// It can't go on by itself: what it asks the person here (Mission 11
     /// §2.7). When what's left to send is gone: where to look again.
     pub asks: Option<Asks>,
@@ -125,6 +133,8 @@ pub(super) struct Transfer {
     pub rev_there: u64,
     /// Cancelled by a person there: their name (Mission 08 §2.3).
     pub cancelled_by: Option<String>,
+    /// The other side ended it while the run here was stopping for something else.
+    pub ended_there: Option<CancelReason>,
     /// Receiver, unanswered offer: the connection changed since it came. The
     /// sender makes its open offers again, so one that isn't was withdrawn
     /// (Mission 11 §2.5).
@@ -221,7 +231,11 @@ impl Transfer {
             notes: Vec::new(),
             kept: None,
             save_to: None,
-            saved: Vec::new(),
+            things: Vec::new(),
+            line: None,
+            own_folder: None,
+            folder_name: String::new(),
+            put_away: None,
             asks: None,
             gone_from: None,
             waiting_there: false,
@@ -244,6 +258,7 @@ impl Transfer {
             pause_there: false,
             rev_there: 0,
             cancelled_by: None,
+            ended_there: None,
             unsure: None,
             showing: Default::default(),
             carried: None,
@@ -408,7 +423,8 @@ impl Transfer {
                 None if self.asks.is_some() => crate::transfer::shown::Shown::Asks,
                 None => self.showing.shown(),
             }),
-            result: self.result.clone().filter(|_| !goes_on),
+            result: self.result_in_all().filter(|_| !goes_on),
+            put_away: self.put_away.as_ref().and_then(|p| p.view()),
             failure: self.failure.clone(),
             save_to: match &self.result {
                 Some(r) => r.saved_to.clone(),
@@ -462,6 +478,16 @@ pub(super) fn find_mut(list: &mut [Transfer], tid: TransferId) -> Option<&mut Tr
 const KEEP_FINISHED: usize = 12;
 /// Offers turned down here, remembered in case the answer didn't arrive.
 const DECLINED_KEPT: usize = 32;
+/// An offer that came while another transfer from there was still under way here
+/// is answered within this at the latest.
+const HELD_FOR: Duration = Duration::from_secs(5);
+
+/// …until then.
+pub(super) struct HeldOffer {
+    since: Instant,
+    link: crate::net::link::LinkId,
+    offer: Offer,
+}
 /// On a new connection the sender makes its open offers again within this.
 const OFFER_AGAIN: Duration = Duration::from_secs(3);
 
@@ -492,23 +518,29 @@ impl Node {
         if let Some(i) = self.transfers.iter().position(|x| x.peer == peer && x.dir == t.dir && x.goes_on()) {
             t.earlier = Some(Box::new(self.transfers.remove(i)));
         }
-        self.transfers.retain(|x| x.active() || x.peer != peer);
+        while let Some(i) = self.transfers.iter().position(|x| !x.active() && x.peer == peer) {
+            let replaced = self.transfers.remove(i);
+            self.left_screen(replaced);
+        }
         while self.transfers.iter().filter(|x| !x.active()).count() >= KEEP_FINISHED {
             let Some(i) = self.transfers.iter().position(|x| !x.active()) else { break };
-            self.transfers.remove(i);
+            let oldest = self.transfers.remove(i);
+            self.left_screen(oldest);
         }
         self.transfers.push(t);
     }
 
     pub(super) fn remove_transfer(&mut self, tid: TransferId) {
         let Some(i) = self.transfers.iter().position(|t| t.tid == tid) else { return };
-        let gone = self.transfers.remove(i);
-        // It came to nothing: what went before it has its say after all
-        if gone.active()
-            && let Some(mut first) = gone.earlier
-        {
+        let mut gone = self.transfers.remove(i);
+        // It came to nothing (a no, a cancel, a failure): what arrived before it has its say after all
+        let first = gone.earlier.take().filter(|_| gone.phase != TransferPhase::Done);
+        self.left_screen(gone);
+        if let Some(mut first) = first {
             first.followed = None;
+            let first_tid = first.tid;
             self.transfers.push(*first);
+            self.ask_where(first_tid);
         }
     }
 
@@ -736,6 +768,14 @@ impl Node {
         for tid in paused {
             self.cancel_paused(tid);
         }
+        // …and one that's still under way here has ended over there too (a computer
+        // sends another one thing at a time): word of it comes behind the data.
+        // This one is answered once that's over (`answer_held`).
+        let still = |t: &Transfer| t.dir == Direction::In && t.phase == TransferPhase::Running;
+        if self.active_with(&peer).is_some_and(still) && !self.held.iter().any(|h| h.offer.tid == offer.tid) {
+            self.held.push(HeldOffer { since: Instant::now(), link: link.id(), offer });
+            return;
+        }
         // One transfer at a time per device (any number across devices).
         if self.active_with(&peer).is_some() {
             decline(DeclineReason::Busy);
@@ -935,6 +975,7 @@ impl Node {
             pauses: None,
             keep_dates,
             made_dir: false,
+            own_folder: false,
             bundles: Vec::new(),
             began: None,
             late: Default::default(),
@@ -1094,6 +1135,13 @@ impl Node {
                 self.remove_transfer(tid);
                 self.forget_waiting(&peer);
             }
+            // It waits until that computer takes files from here: they're taken back
+            TransferPhase::Blocked => {
+                let peer = t.peer.clone();
+                self.say("cancel", "Took back what was waiting", None, None);
+                self.remove_transfer(tid);
+                self.forget_waiting(&peer);
+            }
             // It ended just before: how is on the screen, and stays there
             _ => return,
         }
@@ -1107,12 +1155,33 @@ impl Node {
         }
     }
 
+    /// Offers that came while another transfer from there was still under way
+    /// here: it's over now, or it isn't and they've waited long enough.
+    pub(super) fn answer_held(&mut self) {
+        let mut at = 0;
+        while let Some(h) = self.held.get(at) {
+            let link = self.links.get(&h.link).filter(|l| !l.is_closed()).cloned();
+            let under_way = |link: &crate::net::link::Link| self.active_with(&link.info().hello.id).is_some();
+            if h.since.elapsed() < HELD_FOR && link.as_ref().is_some_and(under_way) {
+                at += 1;
+                continue;
+            }
+            // (still among them while it's looked at: a second time it isn't held)
+            let offer = h.offer.clone();
+            if let Some(link) = link {
+                self.on_offer(&link, offer);
+            }
+            self.held.remove(at);
+        }
+    }
+
     /// accept / decline / cancel-before-start from the other side.
     pub(super) fn on_transfer_msg(&mut self, link: &crate::net::link::Link, msg: Msg) {
         let tid = match &msg {
             Msg::Accept { tid } | Msg::Decline { tid, .. } | Msg::Cancel { tid, .. } => *tid,
             _ => return,
         };
+        self.held.retain(|h| h.offer.tid != tid);
         // Only that computer may answer it, on whichever link it's using.
         let peer = link.info().hello.id.clone();
         let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| t.peer == peer && t.active()) else {
@@ -1221,6 +1290,9 @@ impl Node {
                 }
                 self.dirty = true;
             }
+            // Its run is stopping already (paused, or its link has gone), so it can't
+            // hear this: `pause` does, when it has stopped
+            Msg::Cancel { reason, .. } if t.phase == TransferPhase::Running => t.ended_there = Some(reason),
             _ => {}
         }
     }
@@ -1374,6 +1446,7 @@ impl Node {
                     saved_to: summary.saved_in.clone(),
                     // What went, on this computer: the success screen's picture
                     reveal: t.paths.first().map(|p| p.display().to_string()),
+                    first: t.paths.first().map(|p| p.display().to_string()),
                     open: None,
                     files: summary.files,
                     bytes: summary.bytes,
@@ -1384,7 +1457,7 @@ impl Node {
                     skipped_items: skipped_items(&all_skips),
                     renamed_items: renamed_list,
                     notes,
-                    first_arrival: false,
+                    ..Default::default()
                 });
                 t.phase = TransferPhase::Done;
                 let secs = t.elapsed.map(|d| d.as_secs_f64()).unwrap_or(0.0).max(0.001);
@@ -1535,15 +1608,7 @@ impl Node {
                 self.journal.end(tid, &t.peer, Ending::Done { summary: r.summary.clone() });
                 self.facts.write_denied = false;
                 let s = &r.summary;
-                let mut notes: Vec<String> = r
-                    .numbered
-                    .iter()
-                    .take(3)
-                    .map(|(wanted, got)| format!("“{wanted}” already existed, so it was saved as “{got}”."))
-                    .collect();
-                if r.numbered.len() > 3 {
-                    notes.push(format!("{} more already existed and were numbered.", r.numbered.len() - 3));
-                }
+                let mut notes = Vec::new();
                 if s.renamed > 0 {
                     notes.push(format!("{} on {rules_os}.", renamed_words(s.renamed)));
                 }
@@ -1572,12 +1637,12 @@ impl Node {
                 }
                 let receive_dir = r.saved_in.display().to_string();
                 let renames = r.renames.clone();
-                let first_arrival = !self.store.settings().received_before;
                 let mut skipped_list = t.offer.as_ref().map(|o| o.skipped.clone()).unwrap_or_default();
                 skipped_list.extend(s.skips.iter().cloned());
                 t.result = Some(ResultView {
                     saved_to: Some(receive_dir.clone()),
-                    reveal: r.saved.first().map(|p| p.display().to_string()),
+                    reveal: r.own_folder.as_ref().or(r.saved.first()).map(|p| p.display().to_string()),
+                    first: r.saved.first().map(|p| p.display().to_string()),
                     open: match (r.saved.as_slice(), s.files) {
                         ([one], 1) if one.is_file() && crate::open::safe_to_open(&one.to_string_lossy()) => {
                             Some(one.display().to_string())
@@ -1592,16 +1657,16 @@ impl Node {
                     kept_bytes: t.kept.unwrap_or(0),
                     skipped_items: skipped_items(&skipped_list),
                     renamed_items: renamed_items(&s.renames),
+                    taken: r.numbered.len() as u64,
+                    taken_names: taken_names(&r.numbered),
                     notes,
-                    first_arrival,
                 });
                 t.phase = TransferPhase::Done;
-                t.saved = r.saved.clone();
-                self.record_history(tid, Some(&r));
+                (t.things, t.own_folder, t.folder_name) =
+                    (r.things.clone(), r.own_folder.clone(), r.folder_name.clone());
+                let line = self.record_history(tid, Some(&r));
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
-                if first_arrival && let Err(e) = self.store.update_settings(|s| s.received_before = true) {
-                    tracing::warn!("saving settings: {e}");
-                }
+                t.line = line;
                 let what = t.offer.as_ref().map(describe).unwrap_or_default();
                 let (files, bytes) = (s.files, s.bytes);
                 for p in r.long.iter().take(20) {
@@ -1681,9 +1746,12 @@ impl Node {
         }
         self.log_middle_speed(tid);
         self.dirty = true;
-        // The device's slot is free: a transfer paused with it goes next.
+        // The device's slot is free: what it has offered meanwhile, or a transfer
+        // paused with it, goes next.
+        self.answer_held();
         self.peer_back(&peer_id);
         self.note_followed(tid);
+        self.ask_where(tid);
         self.start_next();
     }
 
@@ -1761,9 +1829,10 @@ impl Node {
     /// A delivered transfer goes into History: its top-level items with where
     /// they are (sent: where they were sent from; received: where they were
     /// saved, as `got` says), the computer, the size. Names and paths only.
-    pub(super) fn record_history(&mut self, tid: TransferId, got: Option<&recv::Received>) {
-        let Some(t) = find(&self.transfers, tid) else { return };
-        let Some(offer) = t.offer.as_ref() else { return };
+    /// Its line there.
+    pub(super) fn record_history(&mut self, tid: TransferId, got: Option<&recv::Received>) -> Option<HistoryId> {
+        let t = find(&self.transfers, tid)?;
+        let offer = t.offer.as_ref()?;
         let places = got.map(recv::Received::places);
         let sources = t.planned.as_ref().map(|p| p.sources()).unwrap_or_default();
         let place = |name: &str| match &places {
@@ -1795,9 +1864,11 @@ impl Node {
             files: offer.file_count,
             bytes: offer.total_bytes,
         };
+        let line = entry.id;
         if let Err(e) = self.history.add(entry) {
             self.say("history", "Couldn’t add this to History", Some(e.to_string()), Some(Tone::Dim));
         }
+        Some(line)
     }
 
     pub(super) fn history_view(&self, e: &crate::history::Entry) -> crate::events::HistoryView {
@@ -1830,25 +1901,63 @@ impl Node {
         tid: TransferId,
         reply: tokio::sync::oneshot::Sender<Result<Option<String>, String>>,
     ) {
-        let saved = find(&self.transfers, tid).map(|t| t.saved_in_all()).filter(|s| !s.is_empty());
-        let Some(saved) = saved else {
+        // On their way to another folder: it's done once they're there
+        let reply = match self.put_away_of(tid) {
+            Some(put) => match put.copy_later(reply) {
+                Some(reply) => reply,
+                None => return,
+            },
+            None => reply,
+        };
+        self.copy_delivery(tid, None, reply);
+    }
+
+    /// Where its things are, for Copy: on screen, or it has just left it.
+    fn copies(&self, tid: TransferId) -> Vec<PathBuf> {
+        let on_screen = find(&self.transfers, tid).map(|t| t.saved_in_all());
+        on_screen.or_else(|| self.leaving.get(&tid).map(|put| put.whole())).unwrap_or_default()
+    }
+
+    /// A delivery that's on the clipboard has moved since it was copied: a paste
+    /// is to find it where it is now. Not once somebody has copied something else.
+    pub(super) fn copy_follows(&mut self, tid: TransferId) {
+        let Some((_, copied, count)) = self.clip.delivery.clone().filter(|(of, ..)| *of == tid) else { return };
+        let moving = self.put_away_of(tid).is_some_and(|put| put.is_moving());
+        let now = self.copies(tid);
+        if !moving && !now.is_empty() && now != copied {
+            self.copy_delivery(tid, Some(count), tokio::sync::oneshot::channel().0);
+        }
+    }
+
+    /// `only_at`: only if that's still the clipboard's last change.
+    fn copy_delivery(
+        &mut self,
+        tid: TransferId,
+        only_at: Option<u64>,
+        reply: tokio::sync::oneshot::Sender<Result<Option<String>, String>>,
+    ) {
+        let saved = self.copies(tid);
+        if saved.is_empty() {
             let _ = reply.send(Err("That isn’t here to copy any more.".into()));
             return;
-        };
+        }
         let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
         // Off the node's task: the disk is asked, and the clipboard may be busy
         tokio::task::spawn_blocking(move || {
+            let copied = saved.clone();
             let (there, gone): (Vec<PathBuf>, Vec<PathBuf>) = saved.into_iter().partition(|p| p.exists());
             if there.is_empty() {
-                let _ = reply.send(Err(not_there_words(&gone)));
+                let _ = reply.send(Err(crate::open::not_there_words(&gone)));
                 return;
             }
             // One picture, and nothing missing: as the picture too
             let picture = (there.len() == 1 && gone.is_empty()).then(|| crate::clip::picture_of(&there[0])).flatten();
+            if only_at.is_some_and(|at| io.change_count() != at) {
+                return;
+            }
             let written = io.write_files(&there, picture.as_ref()).map_err(|e| format!("Couldn’t copy: {e}"));
             // Ours: it isn't sent on to the other computers
-            let _ =
-                tx.blocking_send(Internal::ClipCopied(written.as_ref().ok().copied(), super::before::There::Unknown));
+            let _ = tx.blocking_send(Internal::DeliveryCopied(tid, copied, written.as_ref().ok().copied()));
             let note = (!gone.is_empty()).then(|| left_out_words(&gone));
             let _ = reply.send(written.map(|_| note));
         });
@@ -1861,7 +1970,7 @@ impl Node {
             return Err("Only what was sent from here can be sent again.".into());
         }
         if !e.available() {
-            return Err("Moved or deleted".into());
+            return Err("That was moved or deleted.".into());
         }
         if !self.trusts(&e.peer) {
             return Err(format!("{} isn’t paired any more.", e.peer_name));
@@ -1981,31 +2090,16 @@ fn renamed_words(n: u64) -> String {
 /// What Details says when a transfer's progress can't be saved
 pub(super) const SAVE_FAILED: &str = "Couldn’t save this transfer’s progress, so it can’t continue after a restart";
 
-/// "Downloads/Ithmo": the last two parts of a folder, for a story line
-/// The folder something was saved in, by its own name: "Downloads".
-fn folder_of(paths: &[PathBuf]) -> String {
-    let dir = paths.first().and_then(|p| p.parent()?.file_name());
-    dir.map_or_else(|| "its folder".into(), |n| n.to_string_lossy().into_owned())
-}
-
-/// Nothing of a delivery is where it was saved.
-fn not_there_words(gone: &[PathBuf]) -> String {
-    let dir = folder_of(gone);
-    match gone.len() {
-        1 => format!("It isn’t in {dir} any more. It may have been moved or deleted."),
-        _ => format!("They aren’t in {dir} any more. They may have been moved or deleted."),
-    }
-}
-
 /// Some of it isn't: the rest was copied.
 fn left_out_words(gone: &[PathBuf]) -> String {
-    let dir = folder_of(gone);
+    let dir = crate::open::folder_of(gone);
     match gone.len() {
         1 => format!("1 of them isn’t in {dir} any more, so it wasn’t copied."),
         n => format!("{n} of them aren’t in {dir} any more, so they weren’t copied."),
     }
 }
 
+/// "Downloads/Ithmo": the last two parts of a folder, for a story line
 fn short_dir(p: &std::path::Path) -> String {
     let parts: Vec<_> = p.components().rev().take(2).map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
     parts.into_iter().rev().collect::<Vec<_>>().join("/")
@@ -2022,6 +2116,12 @@ fn skipped_items(notes: &[crate::proto::SkipNote]) -> Vec<ListedItem> {
         Gone => "was moved or deleted before its turn",
     };
     notes.iter().take(LISTED).map(|n| ListedItem { path: n.path.join("/"), why: why(n.reason).into() }).collect()
+}
+
+/// The first of the names that were taken here: (as it was sent, as it's saved).
+fn taken_names(numbered: &[(String, String)]) -> Vec<TakenName> {
+    let taken = |(name, saved_as): &(String, String)| TakenName { name: name.clone(), saved_as: saved_as.clone() };
+    numbered.iter().take(LISTED).map(taken).collect()
 }
 
 /// "Nasty/Résumé: Q3?.pdf", "saved as “Résumé_ Q3_.pdf”: ‘:’ and ‘?’ aren’t allowed in Windows names"

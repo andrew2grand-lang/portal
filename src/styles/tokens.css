@@ -297,6 +297,11 @@
   --success-photo-w-small: 120px;
   --success-photo-h-small: 92px;
   --success-badge-small: 30px;
+  --success-card-w-compact: 60px; /* beside a question, in the window's own size (Mission 11, ref 12) */
+  --success-card-h-compact: 75px;
+  --success-photo-w-compact: 100px;
+  --success-photo-h-compact: 76px;
+  --success-badge-compact: 26px;
   --success-card-w-smallest: 50px;
   --success-card-h-smallest: 62px;
   --success-photo-w-smallest: 80px;
@@ -318,6 +323,7 @@
   --dur-success-badge: 360ms;
   --radius-doc: 14px; /* the page's own corner at each of its sizes, for the cards stacked behind it */
   --radius-doc-small: 10.5px;
+  --radius-doc-compact: 8.75px;
   --radius-doc-smallest: 7px;
   --radius-photo: 16px;
   --photo-frame: 5px;
@@ -340,6 +346,11 @@
   --folder-front-1: #f4f6fa;
   --folder-front-2: #e3e7ef;
   --folder-edge: rgb(20 30 60 / 0.5);
+  /* the photos in the pictures of where files land (components/Places), the same in light and dark */
+  --place-sky: #a9d1ff;
+  --place-hill: #3f8a5a;
+  --place-sun: #ffffff;
+  --place-mark: #101114;
   /* Nothing can receive: the file tile greyed (board 4) */
   --drop-tile-off-face: linear-gradient(180deg, #d4d9e2 0%, #bdc3ce 100%);
   --drop-tile-off-skirt: #a8afbc;
@@ -431,7 +442,10 @@
   --ready-tile-w: 124px;
   --ready-tile-h: 96px;
   --ready-cell-min: 144px;
+  --ready-cell-h: 120px; /* a tile, 7 px, and its name's line */
   --ready-row-gap: 14px;
+  --ready-add-line: #b6bfce; /* "Add more", dashed */
+  --ready-ring: 0 0 0 2px var(--surface-card), 0 0 0 4.5px var(--text-link); /* the current tile (§5.3) */
   --radius-ready-tile: 16px;
   --ready-tile-bg: #eef1f6;
   --ready-tile-edge: inset 0 0 0 1px rgb(20 30 60 / 0.07);
@@ -726,6 +740,7 @@
   --folder-front-1: #3f3f3f;
   --folder-front-2: #303030;
   --folder-edge: rgb(255 255 255 / 0.3);
+  --place-mark: #ffffff;
   --drop-tile-off-face: #1f1f1f;
   --drop-tile-off-skirt: #000;
   --drop-tile-off-bevel: inset 0 1px 0 rgb(255 255 255 / 0.08);
@@ -774,6 +789,7 @@
   --queue-item-bg: #111111;
   --queue-item-ring: 0 0 0 1px rgb(255 255 255 / 0.09);
   --ready-tile-bg: #171717;
+  --ready-add-line: #4a4a4a;
   --ready-tile-edge: inset 0 0 0 1px rgb(255 255 255 / 0.13);
   --ready-photo-edge: inset 0 0 0 1px rgb(255 255 255 / 0.18);
   --ready-page-shadow: drop-shadow(0 4px 6px rgb(0 0 0 / 0.6));
