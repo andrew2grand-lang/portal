@@ -264,10 +264,6 @@ pub enum Asks {
     /// The file that was on its way changed while Ithmo was closed: Send again
     /// sends it as it is now.
     Changed { name: String },
-    /// On the receiver: the folder files are saved in isn't there, its drive
-    /// say (Mission 11 §13). What's missing of it, by name. It goes on by itself
-    /// once it's back.
-    Away { name: String },
 }
 
 /// Who pressed Pause.

@@ -25,7 +25,7 @@ use crate::ids::{HistoryId, NextId};
 use crate::model::{DeviceId, Incoming};
 use crate::net::link::Link;
 use crate::news::{Arrived, News};
-use crate::proto::{self, ItemKind, Msg, Offer, TransferId};
+use crate::proto::{ItemKind, Msg, Offer, TransferId};
 use crate::transfer::estimate::Amount;
 use crate::transfer::journal::{Joined, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
@@ -91,9 +91,7 @@ impl Node {
         }
         if ids.is_empty() {
             self.next.listed.remove(peer);
-            self.count_in(tid);
-            // (the send may be waiting to hear about the very ones that were taken back)
-            return self.answer(tid);
+            return self.count_in(tid);
         }
         // (it waits for its person: perhaps something in here brings Ithmo down)
         if asks {
@@ -194,15 +192,6 @@ impl Node {
         let Some(plan) = self.next.listed.get(&peer).filter(|l| l.ids == ids).and_then(|l| l.plan.clone()) else {
             return self.waiting_changed(&peer); // answered when it's listed
         };
-        let Some(planned) = find(&self.transfers, tid).and_then(|t| t.planned.clone()) else { return };
-        let all = Arc::new(planned.with(&plan));
-        // More than one message can name: they go on their own after this one. (If
-        // they're too many for that as well, it's said then.)
-        if !proto::fits(&Msg::Grown(all.offer.clone())) {
-            self.next.items.iter_mut().filter(|n| ids.contains(&n.id)).for_each(|n| n.alone = true);
-            self.save_next(None);
-            return reply(self, None);
-        }
         let (joining, rest) = std::mem::take(&mut self.next.items).into_iter().partition(|n| ids.contains(&n.id));
         self.next.items = rest;
         self.next.listed.remove(&peer);
@@ -210,6 +199,8 @@ impl Node {
         let at = joining.iter().map(|n| n.at).min().unwrap_or_default();
         self.next.joining.extend(joining);
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        let Some(planned) = t.planned.clone() else { return };
+        let all = Arc::new(planned.with(&plan));
         t.joined = Some(Joined { before: planned.size(), ids: ids.clone(), at, paths: paths.clone() });
         t.paths.extend(paths);
         t.set_plan(all.clone());
@@ -298,11 +289,8 @@ impl Node {
         let done = |t: &&Transfer| t.dir == Direction::In && t.phase == TransferPhase::Done && !t.goes_on();
         let Some(t) = find(&self.transfers, tid).filter(done) else { return };
         let parts = t.parts();
-        let mut items = Vec::new();
-        for t in &parts {
-            items.extend(t.offer.iter().flat_map(|o| &o.items).filter(|i| !t.unsaved.contains(&i.name)));
-        }
-        let what = Arrived::of(items.iter().map(|i| (&*i.name, i.kind == ItemKind::Folder)));
+        let items = parts.iter().filter_map(|t| t.offer.as_ref()).flat_map(|o| &o.items);
+        let what = Arrived::of(items.map(|i| (&*i.name, i.kind == ItemKind::Folder)));
         // The folder people know, not the one made for this delivery in it
         let dir = &self.store.settings().receive_dir;
         let place = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();

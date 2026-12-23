@@ -1,8 +1,7 @@
 /* What a transfer that can't go on by itself asks (Mission 11 §2.7), in words.
    Everything else goes on by itself, so these are rare: what's left to send is
-   gone, it changed while Ithmo was closed, the folder files are saved in isn't
-   there (its drive was pulled out), or Ithmo closed unexpectedly twice in a row
-   at the same place. */
+   gone, it changed while Ithmo was closed, or Ithmo closed unexpectedly twice
+   in a row at the same place. */
 import { APP_NAME } from '../platform'
 import type { Asks } from './types'
 
@@ -30,7 +29,5 @@ export function askWords(asks: Asks, self: string): AskWords {
     }
     case 'changed':
       return { line: `“${asks.name}” changed while ${APP_NAME} was closed.`, next: 'Send again sends it as it is now.', key: 'Send again' }
-    case 'away':
-      return { line: `“${asks.name}” isn’t there, so what arrives can’t be saved.`, next: 'It carries on by itself when it’s back.', key: 'Resume' }
   }
 }

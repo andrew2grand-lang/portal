@@ -2,8 +2,8 @@
 
 use portal_core::model::{DeviceId, Incoming, Os, Role};
 use portal_core::proto::{
-    self, B32, CancelReason, DeclineReason, DirEntry, ErrorCode, Frame, Hello, ItemKind, LinkName, Msg, Mtime, Named,
-    Offer, OfferItem, Share, SkipNote, SkipReason, Summary, TransferId,
+    self, B32, CancelReason, DeclineReason, DirEntry, ErrorCode, Frame, Hello, ItemKind, LinkName, Msg, Mtime, Offer,
+    OfferItem, Share, SkipNote, SkipReason, Summary, TransferId,
 };
 
 fn id() -> DeviceId {
@@ -80,7 +80,7 @@ fn samples() -> Vec<Msg> {
             from: 0,
             bundle: false,
         },
-        Msg::FileEnd { tid, idx: 0, blake3: B32([9; 32]), changing: false },
+        Msg::FileEnd { tid, idx: 0, blake3: B32([9; 32]) },
         Msg::Done { tid },
         Msg::Complete {
             tid,
@@ -93,8 +93,6 @@ fn samples() -> Vec<Msg> {
                 saved_in: None,
                 renames: vec![],
                 skips: vec![],
-                missing: Named { count: 1, paths: vec![vec!["Photos".into(), "a.jpg".into()]] },
-                changing: Named::default(),
             },
         },
         Msg::Skip {

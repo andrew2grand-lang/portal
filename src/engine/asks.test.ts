@@ -14,13 +14,6 @@ describe('what a transfer asks', () => {
     const a = askWords({ why: 'changed', name: 'plan.key' }, 'this Mac')
     expect(`${a.line} ${a.next}`).toBe('“plan.key” changed while Ithmo was closed. Send again sends it as it is now.')
   })
-  it('names the folder that isn’t there, on the receiver', () => {
-    expect(askWords({ why: 'away', name: 'Stick' }, 'this PC')).toEqual({
-      line: '“Stick” isn’t there, so what arrives can’t be saved.',
-      next: 'It carries on by itself when it’s back.',
-      key: 'Resume',
-    })
-  })
   it('asks before a third try', () => {
     expect(askWords({ why: 'twice' }, 'this Mac').key).toBe('Resume')
   })

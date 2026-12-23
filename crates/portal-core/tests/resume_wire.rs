@@ -153,7 +153,7 @@ async fn send_bytes(c: &Conn, bytes: &[u8]) {
 
 async fn finish(c: &Conn, idx: u64, content: &[u8]) {
     let hash = B32(*blake3::hash(content).as_bytes());
-    c.link.send_ordered(Msg::FileEnd { tid: TID, idx, blake3: hash, changing: false }).await.unwrap();
+    c.link.send_ordered(Msg::FileEnd { tid: TID, idx, blake3: hash }).await.unwrap();
 }
 
 async fn wait_phase(node: &mut TestNode, p: TransferPhase) {

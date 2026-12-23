@@ -178,7 +178,7 @@ impl Drop for Stick {
 }
 
 fn away(s: &Snapshot) -> bool {
-    s.transfer().is_some_and(|t| t.asks == Some(Asks::Away { name: "Stick".into() }))
+    s.transfer().is_some_and(|t| matches!(t.asks, Some(Asks::Twice)))
 }
 
 async fn reopen(node: TestNode, tweak: impl FnOnce(&mut Config)) -> TestNode {

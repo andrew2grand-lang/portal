@@ -227,11 +227,6 @@ impl Estimator {
 
     pub fn sample(&mut self, at: Duration, there: Amount) -> Shown {
         let (last_at, last) = *self.samples.back().expect("never empty");
-        // A file that changed on the way comes once more, from its start
-        if there.bytes < last.bytes {
-            self.again(at, there);
-            return Shown { speed: None, eta: self.eta(there), rate: 0.0 };
-        }
         if there == last && !self.moving {
             // Nothing has moved since the (re)start: it begins here
             self.samples = VecDeque::from([(at, there)]);

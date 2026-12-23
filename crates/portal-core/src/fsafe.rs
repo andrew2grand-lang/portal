@@ -1,7 +1,7 @@
 //! Cross-OS file safety (brief §6.5): what may arrive on the wire, and what
 //! a received name becomes on this machine. One module, a test per rule.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -128,7 +128,7 @@ pub fn sanitize(name: &str, target: Target) -> Sanitized {
         s = shorten(&s, "", false, target);
         reasons.push(format!("the name was too long for {}", target.label()));
     }
-    Sanitized { name: in_one_piece(s), reasons }
+    Sanitized { name: s, reasons }
 }
 
 /// Length of a name as the target file system counts it.
@@ -187,6 +187,8 @@ pub enum PathError {
     DotComponent,
     #[error("forbidden character in a name")]
     Separator,
+    #[error("drive letter or network path")]
+    Absolute,
     #[error("path nested too deep")]
     TooDeep,
     #[error("name too long")]
@@ -200,11 +202,6 @@ pub const MAX_WIRE_COMPONENT: usize = 1024;
 
 /// Relative paths travel as an array of components, never a joined string.
 /// Anything that could escape the receive folder is refused.
-///
-/// A `\` or a `:` in a name isn't refused (Mission 11 §13: one file called
-/// "A/B test.pdf" in Finder, "A:B test.pdf" on the disk, ended the whole
-/// transfer): both are letters like any other on a Mac. Where they'd mean
-/// another folder or drive they become `_`, here (`sanitize`, `in_one_piece`).
 pub fn validate_components(parts: &[String]) -> Result<(), PathError> {
     if parts.is_empty() {
         return Err(PathError::Empty);
@@ -212,7 +209,7 @@ pub fn validate_components(parts: &[String]) -> Result<(), PathError> {
     if parts.len() > MAX_DEPTH {
         return Err(PathError::TooDeep);
     }
-    for p in parts {
+    for (i, p) in parts.iter().enumerate() {
         if p.is_empty() {
             return Err(PathError::EmptyComponent);
         }
@@ -222,32 +219,16 @@ pub fn validate_components(parts: &[String]) -> Result<(), PathError> {
         if p.len() > MAX_WIRE_COMPONENT {
             return Err(PathError::TooLong);
         }
-        if p.contains(['/', '\0']) {
+        if p.contains(['/', '\\', '\0']) {
             return Err(PathError::Separator);
+        }
+        // "C:", "C:foo" (drive-relative), and anything with a drive prefix
+        let b = p.as_bytes();
+        if i == 0 && b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+            return Err(PathError::Absolute);
         }
     }
     Ok(())
-}
-
-/// Whichever rules a name was made for: on this computer it's one name, in the
-/// folder it's put in. (On Windows `C:x`, `\x` or `a\..\b` would be somewhere else.)
-fn in_one_piece(name: String) -> String {
-    if cfg!(windows) { name.replace(['/', '\\', ':'], "_") } else { name }
-}
-
-/// Of a path to a computer with an older version: that one refuses a `\`
-/// anywhere, and a first name that looks like a drive ("A:B test.pdf").
-pub fn for_an_older_version(path: &mut [String]) {
-    for (i, name) in path.iter_mut().enumerate() {
-        let b = name.as_bytes();
-        let drive = i == 0 && b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':';
-        if drive {
-            name.replace_range(1..2, "_");
-        }
-        if name.contains('\\') {
-            *name = name.replace('\\', "_");
-        }
-    }
 }
 
 /// OS clutter skipped by default (setting "Skip system files").
@@ -292,51 +273,11 @@ pub struct Namer {
     target: Target,
     #[serde(with = "pairs")]
     dirs: HashMap<Vec<String>, Vec<String>>,
-    /// Every name given out, by the folder it's in.
     #[serde(with = "pairs")]
-    used: HashMap<Vec<String>, Names>,
+    used: HashMap<Vec<String>, HashSet<String>>,
     /// Local top-level names, in arrival order.
     pub top: Vec<(String, bool)>,
     pub renames: Vec<Rename>,
-}
-
-/// The names in one folder, found by what the disk takes for the same name
-/// (`fold`). Saved as they are.
-#[derive(Clone, Debug, Default)]
-struct Names(HashMap<String, Option<Box<str>>>);
-
-impl Names {
-    fn has(&self, name: &str) -> bool {
-        self.0.contains_key(&fold(name))
-    }
-
-    fn take(&mut self, name: &str) {
-        let same = fold(name);
-        let own = (same != name).then(|| name.into());
-        self.0.insert(same, own);
-    }
-
-    fn give_back(&mut self, name: &str) {
-        self.0.remove(&fold(name));
-    }
-
-    fn all(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().map(|(same, own)| own.as_deref().unwrap_or(same))
-    }
-}
-
-impl serde::Serialize for Names {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_seq(self.all())
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for Names {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let mut names = Names::default();
-        Vec::<String>::deserialize(d)?.iter().for_each(|n| names.take(n));
-        Ok(names)
-    }
 }
 
 impl Default for Namer {
@@ -379,55 +320,7 @@ impl Namer {
         if let [name] = local {
             self.top.retain(|(n, _)| n != name);
         }
-        if let Some((name, dir)) = local.split_last()
-            && let Some(names) = self.used.get_mut(dir)
-        {
-            names.give_back(name);
-        }
         self.renames.retain(|r| r.to != local);
-    }
-
-    /// What has a name here and isn't on the disk any more, by the path it was
-    /// sent under; of a folder, what was in it. `there`: is this one (by its path
-    /// here)? It's asked for the names of a folder one after the other.
-    pub fn missing(&self, mut there: impl FnMut(&[String], &str) -> bool) -> Vec<Vec<String>> {
-        let sent: HashMap<&[String], &[String]> = self.dirs.iter().map(|(wire, local)| (&**local, &**wire)).collect();
-        let changed: HashMap<&[String], &String> =
-            self.renames.iter().filter_map(|r| Some((&*r.to, r.from.last()?))).collect();
-        let mut missing = Vec::new();
-        for (dir, names) in &self.used {
-            for name in names.all().filter(|name| !there(dir, name)) {
-                let mut local = dir.clone();
-                local.push(name.to_owned());
-                if sent.contains_key(&*local) {
-                    continue;
-                }
-                let mut path = sent.get(&**dir).copied().unwrap_or(dir).to_vec();
-                path.push(changed.get(&*local).map_or_else(|| name.to_owned(), |n| n.to_string()));
-                missing.push(path);
-            }
-        }
-        missing.sort();
-        missing
-    }
-
-    /// `name`, or the first one with a number that nothing else in this folder
-    /// has (nor has been `given`).
-    pub fn free_in(&self, dir: &[String], name: &str, given: impl Fn(&str) -> bool) -> String {
-        let taken = |x: &str| given(x) || self.used.get(dir).is_some_and(|names| names.has(x));
-        let mut free = name.to_owned();
-        for n in 2.. {
-            if !taken(&free) {
-                break;
-            }
-            free = numbered_fitting(name, n, false, self.target);
-        }
-        free
-    }
-
-    /// The files that came as, or in, this top-level thing, by the path they were sent under.
-    pub fn files_of(&self, top: &str) -> Vec<Vec<String>> {
-        self.missing(|dir, name| dir.first().map_or(name, String::as_str) != top)
     }
 
     fn name_in(&mut self, parent: &[String], wire: &[String], is_dir: bool) -> String {
@@ -436,11 +329,11 @@ impl Namer {
         let used = self.used.entry(parent.to_vec()).or_default();
         let mut name = safe.name.clone();
         let mut n = 2;
-        while used.has(&name) {
+        while used.contains(&fold(&name)) {
             name = numbered_fitting(&safe.name, n, is_dir, self.target);
             n += 1;
         }
-        used.take(&name);
+        used.insert(fold(&name));
         let nfc: String = original.nfc().collect();
         if name != nfc {
             let mut reasons = safe.reasons;
@@ -458,20 +351,11 @@ impl Namer {
     }
 }
 
-/// The same name, for the disk?
-pub fn same(a: &str, b: &str) -> bool {
-    fold(a) == fold(b)
-}
-
 /// Comparison key for collisions: Windows and macOS file systems ignore case
 /// and (APFS) normalisation.
 /// How names compare on case-insensitive file systems (NFC, lowercase).
-/// Capitals first: a letter can have two small forms for one capital, and which
-/// one `to_lowercase` picks depends on what follows (Greek "ΟΔΟΣ" is "οδος" or
-/// "οδοσ"; the disk takes all of them for one name). Two names too many that
-/// count as the same only get a number.
 pub fn fold(name: &str) -> String {
-    name.nfc().collect::<String>().to_uppercase().to_lowercase()
+    name.nfc().collect::<String>().to_lowercase()
 }
 
 #[cfg(test)]
@@ -495,57 +379,12 @@ mod tests {
         assert_eq!(validate_components(&v(&["..", "etc"])), Err(PathError::DotComponent));
         assert_eq!(validate_components(&v(&["a", "."])), Err(PathError::DotComponent));
         assert_eq!(validate_components(&v(&["a/../../b"])), Err(PathError::Separator));
+        assert_eq!(validate_components(&v(&["a\\..\\b"])), Err(PathError::Separator));
         assert_eq!(validate_components(&v(&["a\0b"])), Err(PathError::Separator));
-        assert_eq!(validate_components(&v(&["a\\..\\b", "..\\/"])), Err(PathError::Separator));
+        assert_eq!(validate_components(&v(&["C:"])), Err(PathError::Absolute));
+        assert_eq!(validate_components(&v(&["c:Windows"])), Err(PathError::Absolute));
+        assert_eq!(validate_components(&v(&["\\\\server", "share"])), Err(PathError::Separator));
         assert_eq!(validate_components(&vec!["d".to_string(); MAX_DEPTH + 1]), Err(PathError::TooDeep));
-    }
-
-    /// They're taken, and whatever they'd mean, they're one name in the folder they're put in.
-    #[test]
-    fn a_colon_or_a_backslash_never_leads_anywhere_else() {
-        let odd = [
-            "a\\..\\..\\b",
-            "..\\up",
-            "C:",
-            "c:Windows",
-            "C:\\x",
-            "\\\\server",
-            "\\",
-            ":",
-            "x:y",
-            "file.txt:stream",
-            "..:",
-            ".\\",
-        ];
-        let base = std::path::Path::new(if cfg!(windows) { r"C:\base\in" } else { "/base/in" });
-        for target in [Target::Windows, Target::Mac, Target::Other] {
-            for name in odd {
-                assert_eq!(validate_components(&v(&[name])), Ok(()), "{name}");
-                assert_eq!(validate_components(&v(&["Trip", name, "x.txt"])), Ok(()), "{name}");
-                let mut n = Namer::new(target);
-                let local = n.map_file(&v(&[name, name, name]));
-                let path = local.iter().fold(base.to_path_buf(), |p, part| p.join(part));
-                let rest: Vec<_> = path.strip_prefix(base).expect("inside").components().collect();
-                assert_eq!(rest.len(), 3, "{target:?} {name}: {path:?}");
-                assert!(rest.iter().all(|c| matches!(c, std::path::Component::Normal(_))), "{path:?}");
-                let kept = target != Target::Windows && !cfg!(windows);
-                assert_eq!(local[0].contains([':', '\\']), kept, "{target:?} {name}: {local:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn an_older_version_hears_names_it_takes() {
-        for (sent, want) in [
-            (v(&["A:B test.pdf"]), v(&["A_B test.pdf"])),
-            (v(&["C:", "C:", "a\\b"]), v(&["C_", "C:", "a_b"])),
-            (v(&["Notes 12:30.txt"]), v(&["Notes 12:30.txt"])),
-            (v(&["é:x", "\\\\server"]), v(&["é:x", "__server"])),
-        ] {
-            let mut path = sent.clone();
-            for_an_older_version(&mut path);
-            assert_eq!(path, want);
-        }
     }
 
     #[test]
@@ -578,30 +417,6 @@ mod tests {
         assert_eq!(numbered(".bashrc", 2, false), ".bashrc (2)");
         assert_eq!(numbered("Photos", 2, true), "Photos (2)");
         assert_eq!(numbered("v1.2", 2, true), "v1.2 (2)");
-    }
-
-    #[test]
-    fn a_letter_with_two_small_forms_is_one_letter() {
-        let mut n = Namer::new(Target::Mac);
-        assert_eq!(n.map_file(&v(&["ΟΔΟΣ.txt"])), v(&["ΟΔΟΣ.txt"]));
-        assert_eq!(n.map_file(&v(&["οδος.txt"])), v(&["οδος (2).txt"]));
-        assert_eq!(n.map_file(&v(&["οδοσ.txt"])), v(&["οδοσ (3).txt"]));
-        assert!(same("Οδός", "ΟΔΌΣ") && same("STRASSE", "Straße") && !same("ΟΔΟΣ", "ΟΔΟ"));
-    }
-
-    /// What's saved with a paused transfer still knows every name, also as an older version saved it.
-    #[test]
-    fn the_names_given_out_survive_a_restart() {
-        let mut n = Namer::new(Target::Mac);
-        n.map_file(&v(&["Trip", "IMG_1.JPG"]));
-        let saved = serde_json::to_string(&n).unwrap();
-        assert!(saved.contains("IMG_1.JPG") && !saved.contains("img_1.jpg"), "{saved}");
-        for text in [saved.clone(), saved.replace("[\"IMG_1.JPG\"]", "[\"img_1.jpg\"]")] {
-            let mut again: Namer = serde_json::from_str(&text).unwrap();
-            assert_eq!(again.map_file(&v(&["Trip", "img_1.jpg"])), v(&["Trip", "img_1 (2).jpg"]));
-        }
-        assert_eq!(n.missing(|_, _| false), [v(&["Trip", "IMG_1.JPG"])]);
-        assert!(n.missing(|dir, name| dir.is_empty() || name == "IMG_1.JPG").is_empty());
     }
 
     #[test]

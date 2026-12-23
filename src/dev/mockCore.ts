@@ -397,8 +397,6 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
       return [{ ...held, shown: 'asks', asks: { why: 'twice' } }]
     case 'asks-twice-in':
       return [{ ...held, direction: 'in', shown: 'asks', asks: { why: 'twice' } }]
-    case 'asks-away':
-      return [{ ...held, direction: 'in', shown: 'asks', asks: { why: 'away', name: 'Photos and films 2026' } }]
     // …and the other computer waits for it
     case 'waiting-there':
       return [{ ...held, direction: 'in', shown: 'waiting' }]
