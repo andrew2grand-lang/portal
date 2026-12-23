@@ -63,8 +63,12 @@ pub const GRACE: Duration = Duration::from_secs(4);
 /// this long: two computers that are just there send each other a few bytes
 /// every ten seconds, not four times a second (Mission 11 §12.5).
 pub const PING_IDLE: Duration = Duration::from_secs(10);
-/// …and this often from then on, until something arrives.
+/// …and this often from then on, until something arrives. Also while a lot
+/// comes in though nothing is under way (a large copy): the other side hears
+/// nothing meanwhile, and its own questions wait behind what it's sending.
 const PING_AGAIN: Duration = Duration::from_secs(1);
+/// A lot: this many bytes since the watchdog last looked.
+const LIVELY: u64 = 64 * 1024;
 /// Each side pings this often while something is under way on the link…
 const PING_BUSY: Duration = Duration::from_millis(500);
 /// …and while the network is still settling after an outage (`node/links.rs`).
@@ -188,8 +192,13 @@ struct Inner {
     /// How long it's away between two looks, in µs, and what brings it back early.
     looks: AtomicU64,
     stir: tokio::sync::Notify,
-    /// Pings sent so far.
+    /// Pings sent and answered so far, and when the first one went that nothing
+    /// has come after yet (`now_us`; before `heard`: nothing is owed).
     asked: AtomicU64,
+    answered: AtomicU64,
+    asked_at: AtomicU64,
+    /// Bytes since the watchdog last looked.
+    got: AtomicU64,
     /// The reader is handing something on (a full transfer queue: our disk,
     /// not the network), so the quiet isn't the peer's.
     delivering: AtomicBool,
@@ -316,9 +325,9 @@ impl Link {
         self.inner.asked.load(Ordering::Relaxed)
     }
 
-    /// How long the peer has been quiet on this link, beyond what's usual on
-    /// one with nothing under way. Nothing while this computer itself is what's
-    /// slow (a full queue, a stall, just woken).
+    /// How long the peer has been quiet on this link; on one with nothing under
+    /// way, how long it has owed an answer. Nothing while this computer itself
+    /// is what's slow (a full queue, a stall, just woken).
     pub fn quiet_for(&self) -> Duration {
         self.inner.quiet_for()
     }
@@ -338,6 +347,28 @@ impl Link {
     /// Asks for a sign of life now, not at the next ping's turn.
     pub fn ping(&self) {
         self.inner.ping();
+    }
+
+    /// Has everything queued so far arrived? (A ping behind it is answered in
+    /// its turn.) False: the link closed first. After `most` it counts as
+    /// arrived: the link is still there.
+    pub async fn delivered(&self, most: Duration) -> bool {
+        if self.inner.ctrl.send(Msg::Ping).await.is_err() {
+            return false;
+        }
+        let mine = self.inner.asked_one();
+        let mut closed = self.inner.closed.subscribe();
+        let answered = async {
+            while self.inner.answered.load(Ordering::Relaxed) < mine {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = answered => true,
+            _ = closed.wait_for(|c| *c) => self.inner.answered.load(Ordering::Relaxed) >= mine,
+            _ = tokio::time::sleep(most) => true,
+        }
     }
 
     /// After `close`: waits until the reader and the writer have ended and
@@ -402,16 +433,37 @@ impl Inner {
         Duration::from_micros(now.saturating_sub(since))
     }
 
+    /// On a link with nothing under way nobody says anything until they're
+    /// asked: only what comes after a question counts.
     fn quiet_for(&self) -> Duration {
-        self.silence().saturating_sub(self.ping_every().saturating_sub(PING_AGAIN))
+        let silence = self.silence();
+        if !self.is_idle() {
+            return silence;
+        }
+        let asked = self.asked_at.load(Ordering::Relaxed);
+        if asked <= self.heard.load(Ordering::Relaxed) {
+            return Duration::ZERO;
+        }
+        silence.min(Duration::from_micros(now_us().saturating_sub(asked)))
     }
 
     /// Bytes arrived. (Thousands of times a second: anything more than a look
     /// at the clock only when they're late.)
-    fn heard_now(&self) {
+    fn heard_now(&self, bytes: u64) {
         let now = now_us();
-        let every = self.ping_every();
-        let since = self.heard.swap(now, Ordering::Relaxed).max(self.awake.load(Ordering::Relaxed));
+        let idle = self.is_idle();
+        let got = self.got.fetch_add(bytes, Ordering::Relaxed);
+        if idle && got < LIVELY && got + bytes >= LIVELY {
+            self.stir.notify_one();
+        }
+        // On an idle link it's the answer to a question that can be late
+        let every = if idle { Duration::ZERO } else { self.ping_every() };
+        let before = self.heard.swap(now, Ordering::Relaxed);
+        let from = if idle { self.asked_at.load(Ordering::Relaxed) } else { before };
+        if idle && from <= before {
+            return;
+        }
+        let since = from.max(self.awake.load(Ordering::Relaxed));
         // (Pings may have just become more frequent, or less)
         let was = Duration::from_micros(self.expected.swap(every.as_micros() as u64, Ordering::Relaxed));
         let (gap, every) = (Duration::from_micros(now.saturating_sub(since)), every.max(was));
@@ -426,17 +478,27 @@ impl Inner {
 
     fn ping(&self) {
         if self.ctrl.try_send(Msg::Ping).is_ok() {
-            self.asked.fetch_add(1, Ordering::Relaxed);
-            let mut waits = self.waits();
-            // A quiet link's pings pile up: the first are the ones that count
-            if waits.1.len() < 64 {
-                waits.1.push_back(now_us());
-            }
+            self.asked_one();
         }
+    }
+
+    /// One more ping is on its way: how many there have been.
+    fn asked_one(&self) -> u64 {
+        let now = now_us();
+        if self.asked_at.load(Ordering::Relaxed) <= self.heard.load(Ordering::Relaxed) {
+            self.asked_at.store(now, Ordering::Relaxed);
+        }
+        let mut waits = self.waits();
+        // A quiet link's pings pile up: the first are the ones that count
+        if waits.1.len() < 64 {
+            waits.1.push_back(now);
+        }
+        self.asked.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     /// A ping was answered (they're answered in turn).
     fn ponged(&self) {
+        self.answered.fetch_add(1, Ordering::Relaxed);
         let mut waits = self.waits();
         if let Some(sent) = waits.1.pop_front() {
             waits.0.round_trip(Duration::from_micros(now_us().saturating_sub(sent)));
@@ -539,6 +601,15 @@ pub async fn handshake(
         Ok(Ok(_)) => return Err(crate::Error::Protocol("expected hello".into()).into()),
     };
     let clock = theirs.now.map(|t| (t as i64).saturating_sub(crate::util::now_ms() as i64));
+    // What a device says about itself is kept and shown: no longer than we'd say it
+    let short = |s: &mut String, most: usize| {
+        if let Some((at, _)) = s.char_indices().nth(most) {
+            s.truncate(at);
+        }
+    };
+    let mut theirs = theirs;
+    short(&mut theirs.app, 40);
+    short(&mut theirs.name, 63);
     if let Err(code) = proto::check_versions(theirs.proto, my_proto) {
         let msg = format!("this device runs protocol {my_proto}, you run {}", theirs.proto);
         let _ = proto::write_frame(&mut wr, &Frame::Control(Msg::Error { code, msg })).await;
@@ -585,6 +656,9 @@ pub async fn handshake(
         looks: AtomicU64::new(WATCH_EVERY.as_micros() as u64),
         stir: tokio::sync::Notify::new(),
         asked: AtomicU64::new(0),
+        answered: AtomicU64::new(0),
+        asked_at: AtomicU64::new(0),
+        got: AtomicU64::new(0),
         delivering: AtomicBool::new(false),
         silent: AtomicBool::new(false),
         busy: AtomicBool::new(false),
@@ -620,8 +694,9 @@ impl AsyncRead for Heard {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
         let before = buf.filled().len();
         let r = Pin::new(&mut self.inner).poll_read(cx, buf);
-        if matches!(r, Poll::Ready(Ok(()))) && buf.filled().len() > before {
-            self.link.heard_now();
+        let got = buf.filled().len() - before;
+        if matches!(r, Poll::Ready(Ok(()))) && got > 0 {
+            self.link.heard_now(got as u64);
         }
         r
     }
@@ -659,21 +734,21 @@ async fn keep_alive(inner: Arc<Inner>, mut closed: watch::Receiver<bool>) {
         }
         inner.watched.store(now, Ordering::Relaxed);
         let (idle, silence) = (inner.is_idle(), inner.silence());
-        let waits = if idle { silence >= PING_IDLE } else { true };
+        let lively = inner.got.swap(0, Ordering::Relaxed) >= LIVELY;
+        let calm = idle && !lively && silence < PING_IDLE;
         let turn = if idle { PING_AGAIN } else { inner.ping_every() };
-        if pinged.is_none_or(|at| waits && at.elapsed() >= turn) {
+        if pinged.is_none_or(|at| !calm && at.elapsed() >= turn) {
             pinged = Some(Instant::now());
             inner.ping();
         }
-        let look = match idle {
-            true if silence < PING_IDLE => WATCH_IDLE.min(PING_IDLE - silence),
-            true => PING_AGAIN,
-            false => WATCH_EVERY,
+        let look = match (idle, calm) {
+            (_, true) => WATCH_IDLE.min(PING_IDLE - silence),
+            (true, false) => PING_AGAIN,
+            (false, _) => WATCH_EVERY,
         };
         inner.looks.store(look.as_micros() as u64, Ordering::Relaxed);
-        let quiet = silence;
-        if is_dead(inner.info.can_move, inner.busy.load(Ordering::Relaxed), born.elapsed(), quiet) {
-            inner.silent_for.store(quiet.as_millis() as u64, Ordering::Relaxed);
+        if is_dead(inner.info.can_move, inner.busy.load(Ordering::Relaxed), born.elapsed(), silence) {
+            inner.silent_for.store(silence.as_millis() as u64, Ordering::Relaxed);
             inner.silent.store(true, Ordering::Relaxed);
             inner.closed.send_replace(true);
             return;

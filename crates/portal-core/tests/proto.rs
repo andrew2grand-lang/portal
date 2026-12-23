@@ -30,9 +30,9 @@ fn samples() -> Vec<Msg> {
         Msg::Bye { why: None },
         Msg::Bye { why: Some(portal_core::proto::ByeWhy::Asleep) },
         Msg::Superseded,
-        Msg::LinkHeard { about: LinkName(7), ms: 2100, spare: false },
+        Msg::LinkHeard { about: LinkName(7), ms: 2100, spare: false, better: None },
         Msg::LinkQuiet { ms: 2100 },
-        Msg::LinkHeard { about: LinkName(u32::MAX), ms: 0, spare: true },
+        Msg::LinkHeard { about: LinkName(u32::MAX), ms: 0, spare: true, better: None },
         Msg::LinkUse { quiet: false },
         Msg::LinkUse { quiet: true },
         Msg::Addrs { addrs: vec!["192.0.2.7:47920".into(), "[fe80::7]:47920".into()], uport: Some(47920) },
@@ -358,7 +358,11 @@ fn beta_4_reads_a_hello_and_a_goodbye_from_this_version_as_before() {
         "a reason this version doesn't know is still a goodbye"
     );
     let addrs = Msg::Addrs { addrs: vec!["192.0.2.7:47920".into()], uport: None };
-    for new in [Msg::LinkHeard { about: LinkName(7), ms: 2000, spare: true }, Msg::LinkUse { quiet: true }, addrs] {
+    for new in [
+        Msg::LinkHeard { about: LinkName(7), ms: 2000, spare: true, better: None },
+        Msg::LinkUse { quiet: true },
+        addrs,
+    ] {
         let wire = serde_json::to_string(&new).unwrap();
         assert_eq!(serde_json::from_str::<Older>(&wire).unwrap(), Older::Unknown, "{wire}");
     }

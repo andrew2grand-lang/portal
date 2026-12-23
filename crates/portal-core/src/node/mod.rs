@@ -66,6 +66,10 @@ const IFACE_EVERY: Duration = Duration::from_secs(3);
 /// A path nobody has confirmed for this long is forgotten.
 const PATH_TTL: Duration = Duration::from_secs(90);
 const DIAL_TIMEOUT: Duration = Duration::from_secs(4);
+/// More addresses of one computer than it can have, and more computers nearby
+/// than anybody could choose from: beyond that nothing more is remembered.
+const MOST_PATHS: usize = 24;
+const MOST_PEERS: usize = 256;
 /// The next address gets a try after this long even if earlier ones are
 /// still connecting: a stale address mustn't hold up the right one.
 const DIAL_STAGGER: Duration = Duration::from_millis(250);
@@ -776,6 +780,12 @@ impl Peer {
     }
 
     fn saw(&mut self, addr: SocketAddr, via: Via, if_index: Option<u32>) {
+        if self.paths.len() >= MOST_PATHS
+            && !self.paths.iter().any(|p| p.addr == addr)
+            && let Some(oldest) = self.paths.iter().enumerate().min_by_key(|(_, p)| p.seen).map(|(n, _)| n)
+        {
+            self.paths.swap_remove(oldest);
+        }
         match self.paths.iter_mut().find(|p| p.addr == addr) {
             Some(p) => {
                 p.seen = Instant::now();
@@ -837,6 +847,8 @@ enum Purpose {
 enum Internal {
     #[cfg_attr(not(windows), allow(dead_code, reason = "Windows probes only"))]
     WindowsFacts(crate::doctor::WindowsFacts),
+    /// The connection went while a copy was on its way.
+    ClipCut(Box<clip::Going>),
     /// The files of a send, listed (and saved: else why not).
     Planned(crate::proto::TransferId, Result<crate::transfer::plan::Planned, String>, Option<String>),
     Sent(crate::proto::TransferId, Result<crate::proto::Summary, crate::transfer::Failure>),
@@ -964,7 +976,8 @@ struct Node {
     hourly: attempts::Hourly,
     /// Dial attempts started to each paired device (tests read it).
     dial_counts: HashMap<DeviceId, u64>,
-    upgrade_tried: HashMap<DeviceId, Instant>,
+    /// When a better path to it was last tried, and how often since something changed.
+    upgrade_tried: HashMap<DeviceId, (Instant, u32)>,
     /// Every transfer on screen: any number across devices, at most one
     /// active per device. Finished ones stay until dismissed.
     transfers: Vec<xfer::Transfer>,
@@ -983,7 +996,7 @@ struct Node {
     clip: clip::ClipState,
     facts: DoctorFacts,
     doctor: Vec<crate::doctor::Check>,
-    last_doctor: Instant,
+    last_doctor: Option<Instant>,
     /// When each link was adopted (idle unpaired links are closed).
     link_born: HashMap<LinkId, Instant>,
     /// Messages that arrived on a link before it was adopted, in order. A
@@ -1182,7 +1195,7 @@ impl Node {
             clip: Default::default(),
             facts: DoctorFacts::default(),
             doctor: Vec::new(),
-            last_doctor: Instant::now() - Duration::from_secs(60),
+            last_doctor: None,
             link_born: HashMap::new(),
             early: HashMap::new(),
             turned_away,
@@ -1266,6 +1279,9 @@ impl Node {
                     self.clip_watch();
                     clip_tick.reset_after(self.clip_next_look());
                 }
+            }
+            if self.clip_look_now() {
+                clip_tick.reset_immediately();
             }
             if self.dirty {
                 self.gather_ended();
@@ -1507,11 +1523,15 @@ impl Node {
     }
 
     /// Links with anything under way (paused included, Mission 07) are watched
-    /// more closely than the rest (Mission 08 §1.8).
-    fn mark_busy_links(&self) {
+    /// more closely than the rest (Mission 08 §1.8); not the whole night for
+    /// one that waits for a person (`Transfer::watched`).
+    fn mark_busy_links(&mut self) {
+        for t in &mut self.transfers {
+            t.stands();
+        }
         for link in self.links.values() {
             let peer = &link.info().hello.id;
-            link.set_busy(self.transfers.iter().any(|t| &t.peer == peer && t.active()));
+            link.set_busy(self.transfers.iter().any(|t| &t.peer == peer && t.watched()));
         }
     }
 
@@ -1535,7 +1555,7 @@ impl Node {
 
     /// Recomputes the doctor's checklist (and refreshes Windows probes now and then).
     fn refresh_doctor(&mut self) {
-        self.last_doctor = Instant::now();
+        self.last_doctor = Some(Instant::now());
         let recent = |t: Option<Instant>| t.is_some_and(|t| t.elapsed() < Duration::from_secs(120));
         #[cfg(windows)]
         if self.facts.windows_probed.is_none_or(|t| t.elapsed() > Duration::from_secs(15)) {
@@ -1911,6 +1931,10 @@ impl Node {
             return;
         }
         let new = !self.peers.contains_key(&s.id);
+        // (made-up computers, on a network somebody plays with)
+        if new && self.peers.len() >= MOST_PEERS && self.store.peer(&s.id).is_none() {
+            return;
+        }
         let mine = self.proto();
         let peer = self.peers.entry(s.id.clone()).or_insert_with(|| Peer::new(s.id.clone(), s.name.clone(), s.os));
         peer.name = s.name.clone();
@@ -1999,6 +2023,7 @@ impl Node {
             Internal::Accepted(Err(e), from) => {
                 self.tech("refuse", format!("incoming from {from}: {e}"));
             }
+            Internal::ClipCut(going) => self.on_clip_cut(*going),
             Internal::Dialed { addr, purpose, result } => self.on_dialed(addr, purpose, result),
             Internal::Ifaces(began, list) => self.on_look(began, list),
             Internal::Power(what, told) => self.on_power(what, told),
@@ -2055,7 +2080,6 @@ impl Node {
                 self.facts.known_silent = false;
                 if self.adopt(link, Via::Known, Some(addr)).is_ok() {
                     self.reach.connected(&id);
-                    self.attempt_log.forget(&id);
                 }
             }
             (Purpose::Reconnect(id, number), Err(failure)) => {
@@ -2230,8 +2254,8 @@ impl Node {
                 );
             }
             Msg::Superseded => {}
-            Msg::LinkHeard { about, ms, spare } if self.link_trusted(&link) => {
-                self.on_link_heard(&link, about, Duration::from_millis(ms), spare)
+            Msg::LinkHeard { about, ms, spare, better } if self.link_trusted(&link) => {
+                self.on_link_heard(&link, about, Duration::from_millis(ms), spare, better)
             }
             Msg::LinkUse { quiet } if self.link_trusted(&link) => self.on_link_use(&link, quiet),
             Msg::LinkQuiet { ms } if self.link_trusted(&link) => self.on_link_quiet(&link, ms),
@@ -2301,9 +2325,11 @@ impl Node {
         self.note_places();
         self.look_at_shown();
         self.let_sleep();
+        self.mark_busy_links();
+        self.let_go_of_dropped();
         self.ask_router();
         self.clip_tick();
-        if self.last_doctor.elapsed() >= Duration::from_secs(2) {
+        if self.last_doctor.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
             self.refresh_doctor();
         }
         // Forget stale paths, and nearby (untrusted) devices nobody has seen lately.
@@ -2489,6 +2515,7 @@ impl Node {
             self.links.insert(link.id(), link.clone());
             self.runs_over(&link, addr);
             self.tell_addrs(&link);
+            self.attempt_log.forget(&id);
             self.on_second_link(&id, &link);
             return Ok(id);
         }
@@ -2524,6 +2551,7 @@ impl Node {
                 self.refresh_doctor();
             }
             self.reach.connected(&id);
+            self.attempt_log.forget(&id);
             self.effort.connected(&id, Instant::now());
             self.runs_over(&link, addr);
             self.tell_addrs(&link);

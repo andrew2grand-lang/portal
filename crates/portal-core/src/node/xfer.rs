@@ -50,6 +50,8 @@ pub(super) struct Transfer {
     estimate: Option<Estimator>,
     /// The time base for `estimate`.
     created: Instant,
+    /// The phase, whether a person paused it, and since when both are so.
+    stood: ((TransferPhase, bool), Instant),
     /// When 10 % and 90 % of the bytes had moved (speed over the middle 80 %,
     /// the way the brief measures it).
     marks: (Option<Instant>, Option<Instant>),
@@ -203,6 +205,13 @@ impl Node {
     }
 }
 
+/// A transfer that waits for a person is watched closely for this long.
+const WAITS_CLOSELY: Duration = Duration::from_secs(600);
+
+fn is_watched((phase, paused_by_person): (TransferPhase, bool), since: Duration) -> bool {
+    !(phase == TransferPhase::Offered || paused_by_person) || since < WAITS_CLOSELY
+}
+
 impl Transfer {
     pub(super) fn new(tid: TransferId, dir: Direction, peer: DeviceId, peer_name: String) -> Self {
         Self {
@@ -227,6 +236,7 @@ impl Transfer {
             link_kind: None,
             estimate: None,
             created: Instant::now(),
+            stood: ((TransferPhase::Preparing, false), Instant::now()),
             marks: (None, None),
             awake: None,
             paused_at: None,
@@ -381,6 +391,21 @@ impl Transfer {
     }
 
     /// Holds the one transfer slot (a paused transfer does too).
+    /// Notes since when it has been as it is now, for `watched`.
+    pub fn stands(&mut self) {
+        let now = (self.phase, self.manual.is_some());
+        if self.stood.0 != now {
+            self.stood = (now, Instant::now());
+        }
+    }
+
+    /// Is its connection watched closely? Not for hours while it waits for a
+    /// person: paused by one, or an offer nobody answers (Mission 11 §12.5).
+    /// Whatever they press, the connection is asked at once.
+    pub fn watched(&self) -> bool {
+        self.active() && is_watched(self.stood.0, self.stood.1.elapsed())
+    }
+
     pub fn active(&self) -> bool {
         matches!(
             self.phase,
@@ -2340,6 +2365,20 @@ pub(super) fn numbered_folder(base: &std::path::Path, from: &str) -> Option<Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two computers left overnight with a paused send, or an offer nobody answered, woke ten
+    /// times a second until the morning (review of Mission 11 §12.5).
+    #[test]
+    fn a_transfer_that_waits_for_a_person_isnt_watched_all_night() {
+        let night = Duration::from_secs(8 * 3600);
+        for (phase, by_person) in [(TransferPhase::Offered, false), (TransferPhase::Paused, true)] {
+            assert!(is_watched((phase, by_person), Duration::from_secs(60)));
+            assert!(!is_watched((phase, by_person), night));
+        }
+        for phase in [TransferPhase::Running, TransferPhase::Preparing, TransferPhase::Paused] {
+            assert!(is_watched((phase, false), night), "{phase:?}: it goes on by itself");
+        }
+    }
 
     /// Whole files count as well as bytes: on the sender those the other side
     /// has confirmed to the end, on the receiver those that are here.

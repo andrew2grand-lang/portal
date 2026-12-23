@@ -51,6 +51,25 @@ async fn a_paired_device_is_connecting_first_and_unreachable_only_after_the_grac
     assert!(said[0].contains("PC") && said[0].contains("127.0.0.1"), "{}", said[0]);
 }
 
+/// Mission 11 §13.3: a connection that breaks and is back in half a second isn't news. The tile
+/// said "Connecting…" in between.
+#[tokio::test]
+async fn a_connection_thats_back_at_once_doesnt_flicker() {
+    let mut a = common::start("Mac", |_| {}).await;
+    let mut b = common::start("PC", |_| {}).await;
+    common::pair(&mut a, &mut b).await;
+    a.wait_for("connected", common::paired_online).await;
+    let made = a.core.link_stats().await;
+    a.core.fault_drop_links().await;
+    let until = tokio::time::Instant::now() + Duration::from_secs(4);
+    while tokio::time::Instant::now() < until {
+        let s = a.core.snapshot().await.unwrap();
+        assert!(common::paired_online(&s) && reach_of(&s).is_none(), "{:?}", s.peers);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_ne!(made.since, a.core.link_stats().await.since, "there is another connection now");
+}
+
 /// Mission 11 §2.8: a computer that says it's going (closed there, or asleep)
 /// isn't "Connecting…" for twenty seconds first.
 #[tokio::test]

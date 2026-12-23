@@ -3,6 +3,7 @@
 //!
 //! Each side pings, and answers the other's pings, so something arrives at
 //! least every half second while something is under way (`Inner::ping_every`).
+//! With nothing under way it's the answers to the odd question that are timed.
 //! On a good network hardly anything comes later than that, and two seconds of
 //! nothing are an outage. On a poor one they aren't:
 //!
@@ -186,11 +187,11 @@ mod tests {
     }
 
     #[test]
-    fn on_an_idle_link_something_comes_every_ten_seconds_and_that_isnt_late() {
+    fn on_an_idle_link_an_answer_every_ten_seconds_isnt_late_when_it_comes_at_once() {
         let (mut waits, mut now) = (Waits::default(), Duration::ZERO);
         for _ in 0..60 {
-            now += ms(10_040);
-            waits.note(now, ms(10_040), crate::net::link::PING_IDLE);
+            now += ms(10_000);
+            waits.note(now, ms(40), Duration::ZERO);
         }
         assert_eq!(waits.limit(now), QUIET);
     }
