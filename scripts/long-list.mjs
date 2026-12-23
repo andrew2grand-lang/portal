@@ -1,0 +1,139 @@
+// A send of 5,000 items (Mission 11 §3.3): its list opens, scrolls and follows as one of five does.
+// Pressed and measured in the browser preview, in the default window and the smallest:
+//   - Show all: the rows are on screen within 100 ms of the press;
+//   - only the rows in view exist in the page (and two more on each side), wherever it's scrolled to;
+//   - scrolling never shows a hole: at every frame the rows in view are there;
+//   - news of how far it got, more of it than the core ever has, costs under 4 ms of any frame's 16
+//     with the list open (Chromium and Edge say what the page's thread did; WebKit doesn't: there the
+//     frames are counted);
+//   - it follows the item in flight, until somebody scrolls: then it stays where they put it.
+// The numbers it prints are of the computer it runs on: CI's are what counts.
+//
+// Usage: node scripts/with-dev-server.mjs scripts/long-list.mjs [--engine=chrome|webkit|msedge] [--items=5000]
+import { chromium, webkit } from 'playwright'
+
+const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
+const base = process.env.PORTAL_URL ?? 'http://localhost:5180/'
+const engine = arg('engine', 'chromium')
+const items = Number(arg('items', '5000'))
+const browser = await (engine === 'webkit' ? webkit : chromium).launch({ channel: engine === 'msedge' || engine === 'chrome' ? engine : undefined })
+console.log(`engine: ${engine} ${browser.version()}, ${items} items`)
+
+const OPENS = 100 // ms
+const UPDATE = 4 // ms
+const ROW = 52
+let checked = 0
+const problems = []
+const check = (what, ok, said) => {
+  checked++
+  console.log(`${ok ? '✓' : '✗'} ${what}: ${said}`)
+  if (!ok) problems.push(what)
+}
+
+/** Inside the page: which rows exist, and which are in view */
+const LOOK = () => {
+  const box = document.querySelector('li[aria-posinset]')?.closest('ul').parentElement
+  const rows = [...(box?.querySelectorAll('li') ?? [])].map((li) => Number(li.getAttribute('aria-posinset')) - 1)
+  const first = Math.floor((box?.scrollTop ?? 0) / 52)
+  const last = Math.min(Number(box?.querySelector('li')?.getAttribute('aria-setsize') ?? 0) - 1, Math.floor(((box?.scrollTop ?? 0) + (box?.clientHeight ?? 0) - 1) / 52))
+  return { rows: rows.length, from: rows[0], to: rows.at(-1), first, last, covered: rows.length > 0 && rows[0] <= first && rows.at(-1) >= last }
+}
+
+for (const [w, h, says] of [[552, 780, 'the default window'], [420, 560, 'the smallest']]) {
+  const page = await browser.newPage({ viewport: { width: w, height: h } })
+  await page.goto(`${base}?mock=sending&os=${engine === 'webkit' ? 'mac' : 'win'}&items=${items}&done=30&still=1`)
+  const all = page.getByRole('button', { name: 'Show all' })
+  await all.waitFor({ timeout: 60_000 })
+  await page.waitForTimeout(900)
+  await page.evaluate(`window.__look = ${LOOK}`)
+
+  const opens = await page.evaluate(async () => {
+    const t0 = performance.now()
+    document.querySelector('[data-list-toggle]').click()
+    const frame = () => new Promise((done) => requestAnimationFrame(done))
+    // (the frame after the one they're first in: it has been painted then)
+    for (let i = 0; i < 120 && !window.__look().rows; i++) await frame()
+    await frame()
+    return performance.now() - t0
+  })
+  check(`${says}: Show all opens it`, opens < OPENS, `${opens.toFixed(0)} ms (at most ${OPENS})`)
+  await page.waitForTimeout(500)
+
+  const seen = await page.evaluate(() => window.__look())
+  const most = seen.last - seen.first + 1 + 4
+  check(`${says}: only the rows in view exist`, seen.covered && seen.rows <= most, `${seen.rows} of ${items} (${seen.last - seen.first + 1} in view)`)
+  const flying = Math.floor(await page.evaluate(() => Number(/(\d+) of \d+ done/.exec(document.body.innerText)?.[1])))
+  check(`${says}: the item in flight is in view`, seen.first <= flying && flying <= seen.last, `item ${flying}, rows ${seen.first} to ${seen.last}`)
+
+  // News, ten times as often as the core has any; each time it's further on
+  const cdp = engine === 'webkit' ? undefined : await page.context().newCDPSession(page)
+  await cdp?.send('Performance.enable')
+  const busy = async () => (cdp ? (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000 : 0)
+  const during = async (updates) => {
+    const [t0, b0] = [Date.now(), await busy()]
+    const frames = await page.evaluate(
+      async ([updates, from]) => {
+        const times = []
+        let i = 0
+        const start = performance.now()
+        await new Promise((done) => {
+          const tick = (now) => {
+            times.push(now)
+            if (updates && i < updates && now - start > (i * 1500) / updates) window.__mock.progress(from + 0.0004 * ++i)
+            if (now - start < 1500) requestAnimationFrame(tick)
+            else done()
+          }
+          requestAnimationFrame(tick)
+        })
+        return { count: times.length, longest: Math.max(...times.slice(1).map((t, k) => t - times[k])) }
+      },
+      [updates, 0.3],
+    )
+    return { ...frames, busy: (await busy()) - b0, took: Date.now() - t0 }
+  }
+  const quiet = await during(0)
+  const news = await during(60)
+  if (cdp) {
+    const each = (news.busy - quiet.busy) / news.count
+    check(`${says}: news of how far it got`, each < UPDATE, `${each.toFixed(2)} ms of a frame more than without (at most ${UPDATE}); ${news.count} frames in 1.5 s, ${quiet.count} without`)
+  } else check(`${says}: news of how far it got`, news.count > quiet.count * 0.8, `${news.count} frames while it comes, ${quiet.count} without`)
+  await page.waitForTimeout(400)
+  const after = await page.evaluate(() => window.__look())
+  const now = Number(await page.evaluate(() => /(\d+) of \d+ done/.exec(document.body.innerText)?.[1]))
+  check(`${says}: it follows`, after.covered && after.first <= now && now <= after.last, `item ${now}, rows ${after.first} to ${after.last}`)
+
+  // A person scrolls: far, and fast
+  const box = page.locator('ul:has(> li[aria-posinset])').locator('..')
+  await box.hover()
+  await page.mouse.wheel(0, 300)
+  const scroll = await page.evaluate(async () => {
+    const box = document.querySelector('li[aria-posinset]').closest('ul').parentElement
+    const holes = []
+    let [most, last, longest] = [0, performance.now(), 0]
+    for (let i = 0; i < 90; i++) {
+      box.scrollTop += i % 30 === 29 ? 40_000 : 180
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      const now = performance.now()
+      longest = Math.max(longest, now - last)
+      last = now
+      const l = window.__look()
+      most = Math.max(most, l.rows)
+      if (!l.covered) holes.push(`rows ${l.from} to ${l.to} drawn, ${l.first} to ${l.last} in view`)
+    }
+    return { holes, most, longest }
+  })
+  check(`${says}: scrolling shows no hole`, !scroll.holes.length, scroll.holes[0] ?? `never more than ${scroll.most} rows in the page; the slowest step took ${scroll.longest.toFixed(0)} ms`)
+  await page.waitForTimeout(200)
+  const put = await page.evaluate(() => document.querySelector('li[aria-posinset]').closest('ul').parentElement.scrollTop)
+  for (let i = 1; i <= 5; i++) {
+    await page.evaluate((i) => window.__mock.progress(0.33 + i * 0.01), i)
+    await page.waitForTimeout(120)
+  }
+  await page.waitForTimeout(500)
+  const still = await page.evaluate(() => document.querySelector('li[aria-posinset]').closest('ul').parentElement.scrollTop)
+  check(`${says}: …and it stays where they put it`, Math.abs(still - put) < 1, `${Math.round(put / ROW)} → ${Math.round(still / ROW)}`)
+  await page.close()
+}
+await browser.close()
+console.log(problems.length ? `\n${problems.length} of ${checked} failed` : `\nall ${checked} hold`)
+process.exit(problems.length ? 1 : 0)

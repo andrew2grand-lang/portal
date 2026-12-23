@@ -8,7 +8,7 @@
    Reconnecting and a minute before Still looking; here a state stays as long as a whole change of
    screens takes. Dev only: nothing but mockCore.ts loads this file. */
 import { emit } from '@tauri-apps/api/event'
-import type { CorePeer, CoreReach, CoreSnapshot, CoreTransfer } from '../core/bridge'
+import type { CoreEta, CoreEvent, CorePeer, CoreReach, CoreSnapshot, CoreTransfer } from '../core/bridge'
 
 /** Each its own kind of id, whatever the core's types make of them: they look alike */
 type PeerId = CorePeer['id']
@@ -19,6 +19,8 @@ export interface MockEnds {
   snap(): CoreSnapshot
   push(next: CoreSnapshot): void
   transfer(over: Partial<CoreTransfer>): CoreTransfer
+  /** What a file or folder of this name holds */
+  holds(name: string): CoreTransfer['items'][number]
 }
 
 /** Why the other computer isn't there, as the transfer shows it */
@@ -31,8 +33,13 @@ export interface MockHandle {
   back(): Promise<void>
   /** Its link closes and a new one is up within two seconds: the core says nothing about it */
   blip(): Promise<void>
-  /** The transfer under way (with that computer) ends well; what waits for that computer starts */
+  /** The transfer under way (with that computer) ends well */
   finish(peerId?: PeerId): Promise<void>
+  /** A send has put out everything it had: what was added to it joins it, and it goes on */
+  joins(): Promise<void>
+  /** …or, to a computer that can't take it so (an older version, somebody who's asked each
+      time), it follows as a transfer of its own. The same on the receiving side */
+  follows(): Promise<void>
   /** A transfer with another connected computer starts beside it */
   join(peerId?: PeerId): Promise<void>
   /** From now on every computer takes what it's offered by itself, as one of your own does */
@@ -44,6 +51,10 @@ export interface MockHandle {
   long(): void
   /** The core says the same again. It does so all the time; nothing on screen may care */
   renew(): void
+  /** It says how far the transfer under way is, as it does many times a second: this share of it (0 to 1) */
+  progress(share: number): void
+  /** …and how fast it goes and how long it still takes (it stays where it is) */
+  says(over: { speed: number | null; eta: CoreEta }): void
   /** Only its computer is ticked, as after a send to one (a new preview ticks them all) */
   tickOnly(): void
   /** Files are dropped on the window */
@@ -58,8 +69,7 @@ export interface MockHandle {
 const STAY = 600
 /** Another computer's answer, when nobody has to press anything (ms) */
 const ANSWER = 60
-/** The core looks once a second for what can start next: this long, on average. (The Sending screen
-    is still filling its bar then: "Sent" comes 0.7 s after the end) */
+/** The core looks once a second for what can start next: this long, on average */
 const LOOKS = 500
 
 const active = (t: CoreTransfer) => ['preparing', 'offered', 'running', 'paused'].includes(t.phase)
@@ -69,7 +79,7 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
   const patch = <T extends { id: string }>(list: T[], id: T['id'], over: Partial<T>) => list.map((x) => (x.id === id ? { ...x, ...over } : x))
   const setTransfer = (id: TransferId, over: Partial<CoreTransfer>) => change((s) => ({ transfers: patch(s.transfers, id, over) }))
   const underWay = (peerId?: PeerId) => {
-    const t = core.snap().transfers.find((t) => (t.phase === 'running' || t.phase === 'paused') && (!peerId || t.peerId === peerId))
+    const t = core.snap().transfers.find((t) => active(t) && (!peerId || t.peerId === peerId))
     if (!t) throw new Error('There’s no transfer under way.')
     return t
   }
@@ -80,21 +90,31 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
     reach: { state: 'connecting', sinceMs: Date.now(), attempts: 1, lastFailure: null, nextTryMs: null, step: 'trying_known', ...over },
   })
   const there: Partial<CorePeer> = { online: true, link: 'wifi', reach: null }
-  /** Its link is gone: the transfer is held (a person's own pause stays what it is) */
-  const held = (t: CoreTransfer, shown: CoreTransfer['shown']): Partial<CoreTransfer> => ({
-    phase: 'paused',
-    stalled: false,
-    resuming: false,
-    pausedSinceMs: t.pausedSinceMs ?? Date.now(),
-    shown: t.pausedBy ? t.shown : shown,
-  })
+  /** A person has paused it: that stays what it is, whatever the connection does */
+  const byAPerson = (t: CoreTransfer) => !!t.shown?.startsWith('paused')
+  /** Its link is gone: the transfer is held */
+  const held = (t: CoreTransfer, shown: CoreTransfer['shown']): Partial<CoreTransfer> => ({ phase: 'paused', shown: byAPerson(t) ? t.shown : shown })
   /** What this computer's own network took with it, until it's back */
   let network: { addresses: CoreSnapshot['me']['addresses']; peers: PeerId[] } | null = null
   let made = 0
-  const offer = (peerId: PeerId, peerName: string) => core.transfer({ id: `0000000000d${String(++made).padStart(5, '0')}` as TransferId, peerId, peerName, phase: 'offered' })
+  const offer = (peerId: PeerId, peerName: string, over: Partial<CoreTransfer> = {}) =>
+    core.transfer({ id: `0000000000d${String(++made).padStart(5, '0')}` as TransferId, peerId, peerName, phase: 'offered', ...over })
+  /** The transfer something was added to, and what that is */
+  const added = () => {
+    const t = core.snap().transfers.find((t) => active(t) && t.added)
+    if (!t) throw new Error('Nothing was added to a send (?mock=added, or drop something on the window).')
+    const names = core.snap().next.filter((n) => n.peerId === t.peerId).flatMap((n) => n.names)
+    // (the receiving side is only told how much it is)
+    const more = names.length ? names.map(core.holds) : [{ name: 'More site photos', folder: true, bytes: t.added!.bytes, files: t.added!.files }]
+    return { t, more }
+  }
   /** How far a transfer is when it starts to move: nothing sent yet, or, with `long()`, just begun with a long one */
   let begins: Partial<CoreTransfer> = {}
   const starts = (id: TransferId) => setTransfer(id, { phase: 'running', ...begins })
+  const news = (bytes: number, speed: number | null, eta: CoreEta) => {
+    const { id, totalBytes: total } = underWay()
+    void emit('portal:event', { type: 'progress', id, bytes, total, rate: speed ?? 0, speed, eta, file: '' } satisfies CoreEvent)
+  }
 
   return {
     async drop(as = 'reconnecting') {
@@ -117,8 +137,8 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
         return
       }
       // Two seconds without a word: the link is still there, and quiet
-      if (!t.pausedBy) {
-        setTransfer(t.id, { stalled: true, shown: 'reconnecting' })
+      if (!byAPerson(t)) {
+        setTransfer(t.id, { shown: 'reconnecting' })
         await wait(STAY)
       }
       change((s) => ({ transfers: patch(s.transfers, t.id, held(t, 'reconnecting')), peers: patch(s.peers, t.peerId, lost()) }))
@@ -134,17 +154,15 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
       const again = network?.peers ?? [t.peerId]
       const addresses = network?.addresses
       network = null
-      // The receiver looks at what it has before it goes on
-      const checks = t.direction === 'in' && !t.pausedBy
       change((s) => ({
         me: addresses ? { ...s.me, addresses } : s.me,
         peers: s.peers.map((p) => (again.includes(p.id) ? { ...p, ...there } : p)),
-        transfers: patch(s.transfers, t.id, { resuming: checks }),
       }))
-      if (t.pausedBy) return
-      await wait(checks ? STAY : ANSWER)
+      if (byAPerson(t)) return
+      // The two agree on what's there already; nothing on screen says so
+      await wait(ANSWER)
       // Moving again; it says so once bytes have been coming for half a second
-      setTransfer(t.id, { phase: 'running', stalled: false, resuming: false, pausedSinceMs: null })
+      setTransfer(t.id, { phase: 'running' })
       await wait(STAY)
       setTransfer(t.id, { shown: 'moving' })
     },
@@ -154,9 +172,9 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
       change((s) => ({ transfers: patch(s.transfers, t.id, held(t, t.shown)), peers: patch(s.peers, t.peerId, lost()) }))
       await wait(STAY)
       change((s) => ({ peers: patch(s.peers, t.peerId, there) }))
-      if (t.pausedBy) return
+      if (byAPerson(t)) return
       await wait(ANSWER)
-      setTransfer(t.id, { phase: 'running', stalled: false, resuming: false, pausedSinceMs: null })
+      setTransfer(t.id, { phase: 'running' })
     },
 
     async finish(peerId) {
@@ -164,25 +182,37 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
       setTransfer(t.id, {
         phase: 'done',
         shown: null,
-        stalled: false,
         bytes: t.totalBytes,
         elapsedMs: Math.round((t.totalBytes / 64_000_000) * 1000),
         result: { savedTo: null, reveal: null, files: t.fileCount, bytes: t.totalBytes, renamed: 0, skipped: 0, longPaths: 0, keptBytes: 0, skippedItems: [], renamedItems: [], notes: [], firstArrival: false },
       })
-      if (!core.snap().next.some((n) => n.peerId === t.peerId)) return
+      // What waited for it (something came from there meanwhile) starts by itself: the mock's own queue
+    },
+
+    async joins() {
+      const { t, more } = added()
+      change((s) => ({
+        next: s.next.filter((n) => n.peerId !== t.peerId),
+        transfers: patch(s.transfers, t.id, { added: null, items: [...t.items, ...more], bytes: t.totalBytes - (t.added?.bytes ?? 0) }),
+      }))
+    },
+
+    async follows() {
+      const { t, more } = added()
+      const own = t.totalBytes - (t.added?.bytes ?? 0)
+      // Done, and still shown as going on: the rest of the same send is about to begin
+      setTransfer(t.id, { added: null, bytes: own })
       await wait(LOOKS)
-      // (the mock's own queue may have started it meanwhile)
-      const next = core.snap().next.find((n) => n.peerId === t.peerId)
-      if (next) {
-        // A new transfer takes the finished one's place in the core's list
-        change((s) => ({
-          next: s.next.filter((n) => n.id !== next.id),
-          transfers: [...s.transfers.filter((x) => x.peerId !== t.peerId || active(x)), offer(next.peerId, next.peerName)],
-        }))
-      }
+      const next = offer(t.peerId, t.peerName, {
+        direction: t.direction,
+        items: more,
+        totalBytes: more.reduce((n, i) => n + i.bytes, 0),
+        fileCount: more.reduce((n, i) => n + i.files, 0),
+        earlier: { items: t.items.length, files: t.fileCount - (t.added?.files ?? 0), bytes: own },
+      })
+      change((s) => ({ next: s.next.filter((n) => n.peerId !== t.peerId), transfers: [...s.transfers.filter((x) => x.peerId !== t.peerId), next] }))
       await wait(ANSWER)
-      const offered = core.snap().transfers.find((x) => x.peerId === t.peerId && x.phase === 'offered')
-      if (offered) starts(offered.id)
+      setTransfer(next.id, { phase: 'running' })
     },
 
     async join(peerId) {
@@ -218,6 +248,10 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
 
     renew: () => change(() => ({})),
 
+    progress: (share) => news(Math.round(share * underWay().totalBytes), 12e6, { kind: 'minutes', n: 4 }),
+
+    says: ({ speed, eta }) => news(underWay().bytes, speed, eta),
+
     tickOnly: () => change((s) => ({ me: { ...s.me, sendTo: [underWay().peerId] } })),
 
     dropFiles(names) {
@@ -240,5 +274,4 @@ declare global {
 
 export function installMockHandle(core: MockEnds) {
   window.__mock = mockHandle(core)
-  if (new URLSearchParams(window.location.search).get('long') === '1') window.__mock.long()
 }

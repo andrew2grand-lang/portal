@@ -14,7 +14,7 @@ const STATES = [
   ['Send, 3 computers', 'online&devices=3'],
   ['Sending', 'sending'],
   ['Receiving', 'receiving'],
-  ['Paused (drop)', 'paused-out'],
+  ['Sending, connection lost', 'reconnecting'],
   ['Offer', 'offer-in'],
   ['Done (received)', 'done-in'],
   ['Done (sent)', 'done-out'],

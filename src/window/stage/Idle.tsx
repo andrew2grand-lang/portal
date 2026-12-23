@@ -1,6 +1,7 @@
 import { formatBytes, plural } from '../../engine/format'
 import { APP_NAME } from '../../platform'
 import { ArrowUpRightIcon, CodeBlockIcon, FileIcon, FilePlusIcon, FolderIcon, FolderPlusIcon, XIcon } from '@phosphor-icons/react'
+import { FileName } from '../../components/FileName/FileName'
 import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
 import { usePortal } from '../../engine/context'
@@ -11,7 +12,7 @@ import { Actions, Head, ItemTile, NextList, Pane, StateTile } from './parts'
 import { SendErrors } from './Clipboard'
 import { Recent } from './History'
 import { targets } from './where'
-import { sendListTitle } from '../../engine/views'
+import { sendListTitle, underWay } from '../../engine/views'
 import s from './Stage.module.css'
 import { WaitingCard } from './WaitingCard'
 import { LeftOut } from './LeftOut'
@@ -167,7 +168,7 @@ function QueueView() {
       : counting
         ? 'Counting what’s in it'
         : sized
-  const live = world.sessions.filter((x) => x.phase === 'transfer' || x.phase === 'paused' || x.phase === 'offer').length
+  const live = world.sessions.filter(underWay).length
   const paired = world.peers.filter((p) => p.paired)
   const asleepNow = allAsleep(world)
   // Mission 08 §4.11 and §6.3: what's staged, plainly, and where it goes
@@ -185,9 +186,7 @@ function QueueView() {
           <li key={item.path} className={s.queueItem} data-state={item.unusable ? 'queued' : undefined}>
             <ItemTile item={{ name: item.name, kind: item.kind ?? 'file', bytes: item.bytes ?? 0, count: item.count }} preview={item.preview} ext />
             <span className={s.queueText}>
-              <span className={s.itemName} title={item.path}>
-                {item.name}
-              </span>
+              <FileName name={item.name} className={s.itemName} title={item.path} />
               <span className={s.itemMeta} data-busy={item.kind === null ? '' : undefined}>
                 {item.kind === null && <Spinner size={11} />}
                 {queuedMeta(item)}

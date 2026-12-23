@@ -132,11 +132,32 @@ function mockThumbnail(name: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 }
 
+/** In the order they go: the smallest first (Mission 11 §3.4) */
 const ITEMS = [
-  { name: 'Site photos', folder: true, bytes: 611_400_000, files: 212 },
-  { name: 'Floor plan.dwg', folder: false, bytes: 18_700_000, files: 1 },
   { name: 'Résumé_ Q3_.pdf', folder: false, bytes: 2_400_000, files: 1 },
+  { name: 'Floor plan.dwg', folder: false, bytes: 18_700_000, files: 1 },
+  { name: 'Site photos', folder: true, bytes: 611_400_000, files: 212 },
 ]
+
+/** `&items=1`: one film; `&items=427` (or any number): so many photos, 633 MB of them for 427,
+    the smallest first. A photo's name can be there twice, as from two folders. */
+function manyItems(n: number): CoreTransfer['items'] {
+  if (n === 1) return [{ name: 'Holiday in the mountains.mov', folder: false, bytes: 3_200_000_000, files: 1 }]
+  return Array.from({ length: n }, (_, i) => ({
+    name: `IMG_${String(1400 + (i % 5 === 4 ? i - 1 : i)).padStart(4, '0')}.HEIC`,
+    folder: false,
+    bytes: Math.round(560_000 + 2_770_000 * (i / n) ** 2),
+    files: 1,
+  }))
+}
+
+/** What the page's address says about what's sent, if it says it */
+function asked(): Pick<CoreTransfer, 'items' | 'totalBytes' | 'fileCount'> | undefined {
+  const n = Number(new URLSearchParams(window.location.search).get('items') ?? 0)
+  if (!(n > 0)) return undefined
+  const items = manyItems(n)
+  return { items, totalBytes: items.reduce((sum, i) => sum + i.bytes, 0), fileCount: n }
+}
 
 function baseTransfer(os: Os, over: Partial<CoreTransfer> = {}): CoreTransfer {
   return {
@@ -149,22 +170,25 @@ function baseTransfer(os: Os, over: Partial<CoreTransfer> = {}): CoreTransfer {
     items: ITEMS,
     totalBytes: 632_500_000,
     fileCount: 214,
+    unanswered: false,
     autoAccepted: false,
     bytes: 0,
     elapsedMs: null,
     link: 'wifi',
-    stalled: false,
     result: null,
     failure: null,
     saveTo: null,
-    pausedSinceMs: null,
-    resuming: false,
     shown: 'moving',
-    pausedBy: null,
     percentKnown: true,
     canSendAgain: false,
     ...over,
   }
+}
+
+/** What a file or folder of this name holds, for the mock */
+function holds(name: string): CoreTransfer['items'][number] {
+  const folder = !name.includes('.') && !/^(Makefile|LICENSE|README)$/.test(name)
+  return folder ? { name, folder, bytes: 611_400_000, files: 212 } : { name, folder, bytes: name.endsWith('.pdf') ? 2_400_000 : 18_700_000, files: 1 }
 }
 
 /** "Desk PC and MacBook Air" (not engine/words: that loads platform.ts,
@@ -225,7 +249,18 @@ function gotWhat(t: CoreTransfer, os: Os): CoreTransfer {
 }
 
 function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
-  return transfersForScenario(s, os).map((t) => (t.phase === 'done' ? gotWhat(t, os) : t))
+  return transfersForScenario(s, os)
+    .map((t) => (t.phase === 'done' ? gotWhat(t, os) : t))
+    .map((t, i) => (i === 0 ? asAsked(t) : t))
+}
+
+/** `&items=` and `&done=`: the first transfer holds that, and is so far (in %) */
+function asAsked(t: CoreTransfer): CoreTransfer {
+  const what = asked()
+  const done = new URLSearchParams(window.location.search).get('done')
+  const own = what?.totalBytes ?? t.totalBytes - (t.added?.bytes ?? 0)
+  const share = done !== null ? Number(done) / 100 : t.bytes / (t.totalBytes - (t.added?.bytes ?? 0))
+  return { ...t, ...what, totalBytes: own + (t.added?.bytes ?? 0), bytes: Math.round(share * own) }
 }
 
 function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
@@ -256,44 +291,61 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     firstArrival: false,
   }
   const me = os === 'mac' ? 'this Mac' : 'this PC'
+  const moving = { ...base, bytes: 280_000_000 }
+  /** Its connection is gone, or somebody paused it */
+  const held = { ...moving, phase: 'paused' as const }
+  const added = (asks: boolean) => ({ ...moving, totalBytes: base.totalBytes + 568_000_000, added: { items: 3, files: 214, bytes: 568_000_000, asks } })
   switch (s) {
     case 'offer-in':
     case 'instant':
       return [{ ...base, direction: 'in', phase: 'offered' }]
-    case 'offer-out':
+    case 'offering':
       return [{ ...base, phase: 'offered' }]
+    case 'offer-out':
+      return [{ ...base, phase: 'offered', unanswered: true }]
     case 'sending':
-      return [{ ...base, bytes: 280_000_000 }]
+      return [moving]
     case 'receiving':
-      return [{ ...base, direction: 'in', bytes: 280_000_000 }]
-    case 'stalled':
-      return [{ ...base, bytes: 280_000_000, stalled: true }]
-    case 'paused-out':
-      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000 }]
+    case 'next':
+      return [{ ...moving, direction: 'in' }]
+    case 'added':
+    case 'added-asks':
+      return [added(s === 'added-asks')]
+    case 'finishing':
+      return [{ ...base, bytes: base.totalBytes }]
+    // Mission 11 §2.8. A link that has only gone quiet is still there; one that's closed is held
+    case 'waiting':
+      return [{ ...moving, shown: 'waiting' }]
+    case 'reconnecting':
+      return [{ ...held, shown: 'reconnecting' }]
+    case 'reconnecting-in':
+      return [{ ...held, direction: 'in', shown: 'reconnecting' }]
+    case 'looking':
+      return [{ ...held, shown: 'looking' }]
+    case 'asleep':
+      return [{ ...held, shown: 'asleep' }]
+    case 'no-network':
+      return [{ ...held, shown: 'offline' }]
     // Mission 11 §2.7: it can't go on by itself, and asks
     case 'asks-gone':
-      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, shown: 'asks', asks: { why: 'gone', name: 'Holiday in the mountains.mov', more: 0 } }]
+      return [{ ...held, shown: 'asks', asks: { why: 'gone', name: 'Holiday in the mountains.mov', more: 0 } }]
     case 'asks-changed':
-      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, shown: 'asks', asks: { why: 'changed', name: 'Holiday in the mountains.mov' } }]
+      return [{ ...held, shown: 'asks', asks: { why: 'changed', name: 'Holiday in the mountains.mov' } }]
     case 'asks-twice':
-      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, shown: 'asks', asks: { why: 'twice' } }]
+      return [{ ...held, shown: 'asks', asks: { why: 'twice' } }]
     case 'asks-twice-in':
-      return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, shown: 'asks', asks: { why: 'twice' } }]
+      return [{ ...held, direction: 'in', shown: 'asks', asks: { why: 'twice' } }]
     // …and the other computer waits for it
     case 'waiting-there':
-      return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, shown: 'waiting' }]
-    case 'paused-in':
-      return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000 }]
+      return [{ ...held, direction: 'in', shown: 'waiting' }]
     // Mission 07 §4.4.1: Pause pressed here, or on the other computer
     case 'paused-here':
-      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, pausedBy: 'here' }]
+      return [{ ...held, shown: 'paused_here' }]
     case 'paused-there':
-      return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, pausedBy: 'there' }]
+      return [{ ...held, direction: 'in', shown: 'paused_there' }]
     // Mission 08 §2.2: both pressed Pause; each lifts only their own
     case 'paused-both':
-      return [{ ...base, phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, pausedBy: 'both' }]
-    case 'resuming':
-      return [{ ...base, direction: 'in', phase: 'paused', bytes: 280_000_000, pausedSinceMs: Date.now() - 40_000, resuming: true }]
+      return [{ ...held, shown: 'paused_both' }]
     case 'done-in':
       return [{ ...base, direction: 'in', phase: 'done', bytes: base.totalBytes, elapsedMs: 7_400, result: doneResult }]
     case 'done-out':
@@ -359,7 +411,8 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
           fileCount: 1,
           bytes: 1_300_000_000,
         },
-        { ...base, id: transferId('0000000000a1b2c6'), peerId: deviceId('3'.repeat(32)), peerName: 'Old Laptop', phase: 'paused', bytes: 120_000_000, pausedSinceMs: Date.now() - 300_000 },
+        // (as in ref 03: paused by the person here)
+        { ...base, id: transferId('0000000000a1b2c6'), peerId: deviceId('3'.repeat(32)), peerName: 'Old Laptop', phase: 'paused', bytes: 120_000_000, shown: 'paused_here' },
         {
           ...base,
           id: transferId('0000000000a1b2c7'),
@@ -392,19 +445,26 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
     detail,
     tone,
   })
-  const out = !['receiving', 'offer-in', 'instant', 'paused-in', 'asks-twice-in', 'waiting-there', 'resuming', 'done-in', 'cancelled-in'].includes(s)
+  const out = !['receiving', 'next', 'offer-in', 'instant', 'reconnecting-in', 'asks-twice-in', 'waiting-there', 'done-in', 'cancelled-in'].includes(s)
   const offer = out ? line(9000, 'offer', `Offered 3 items to ${peerName}`, '632.5 MB') : line(9000, 'offer', `${peerName} offers 3 items`, '632.5 MB')
   const accepted = out ? line(8000, 'accept', `${peerName} accepted; sending`, '1 MiB chunks') : line(8000, 'accept', 'Accepted here')
   const pause = line(6000, 'pause', `Lost the connection to ${peerName} at 44 %; it continues when ${peerName} is back`, '280 MB of 632.5 MB', 'warn')
   switch (s) {
     case 'sending':
     case 'receiving':
+    case 'next':
     case 'many-sending':
+    case 'waiting':
+    case 'finishing':
       return [offer, accepted]
-    case 'stalled':
-      return [offer, accepted, line(3000, 'stall', `No data from ${peerName} for a few seconds; waiting for the connection`, null, 'warn')]
-    case 'paused-out':
-    case 'paused-in':
+    case 'added':
+    case 'added-asks':
+      return [offer, accepted, line(3000, 'next', `Added to what goes to ${peerName}`)]
+    case 'reconnecting':
+    case 'reconnecting-in':
+    case 'looking':
+    case 'asleep':
+    case 'no-network':
       return [offer, accepted, pause]
     case 'many-mixed':
       return [
@@ -415,8 +475,6 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
         line(6000, 'pause', 'Lost the connection to Old Laptop at 18 %; it continues when Old Laptop is back', '120 MB of 632.5 MB', 'warn'),
         line(3000, 'sent', 'Sent 214 files (632.5 MB) to Office PC', 'in 9.1 s, 70 MB/s'),
       ]
-    case 'resuming':
-      return [offer, accepted, pause, line(1000, 'resume', `${peerName} is back; asking what already arrived`)]
     case 'done-in':
       return [
         offer,
@@ -503,17 +561,27 @@ function peersFor(s: Scenario, os: Os): CorePeer[] {
       return [p(connected({ accepts: 'never' }))]
     case 'add-device':
       return [p({}), ...extraPeers(2)]
-    // A transfer pauses because the other computer went away: as the core
-    // shows it, that computer isn't reachable while it's paused
-    case 'paused-out':
-    case 'paused-in':
+    // A transfer is held up because the other computer went away: as the core
+    // shows it, that computer isn't connected meanwhile
+    case 'reconnecting':
+    case 'reconnecting-in':
+    case 'looking':
+    case 'asleep':
+    case 'no-network':
       return [
         p({
           paired: true,
           link: null,
           via: null,
           clip: pairedClip,
-          reach: { state: 'unreachable', sinceMs: Date.now() - 40_000, attempts: 9, lastFailure: `No answer from ${os === 'win' ? '192.168.1.24' : '192.168.1.31'}`, nextTryMs: null, step: 'trying_known' },
+          reach: {
+            state: s === 'looking' ? 'unreachable' : 'connecting',
+            sinceMs: Date.now() - (s === 'looking' ? 65_000 : 8_000),
+            attempts: 9,
+            lastFailure: `No answer from ${os === 'win' ? '192.168.1.24' : '192.168.1.31'}`,
+            nextTryMs: null,
+            step: 'trying_known',
+          },
         }),
       ]
     default:
@@ -603,13 +671,12 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
           { id: 'network', status: 'pass', title: live.some((p) => p.link === 'ethernet') ? 'On Ethernet' : 'On Wi-Fi', fix: null, action: null },
           { id: 'vpn', status: 'pass', title: 'No VPN in the way', fix: null, action: null },
         ]
-  // Mission 05 §1.5: files waiting for a busy device
+  // Mission 05 §1.5: files waiting for a busy device; with a send under way, what was added to it
+  const waits = (names: string[], folders: number) => [{ id: nextId(1), peerId: peers[0]?.id ?? deviceId(''), peerName: peers[0]?.name ?? '', names, folders, waitingForPaused: false }]
   const next: CoreSnapshot['next'] =
-    s === 'next'
-      ? [{ id: nextId(1), peerId: peers[0]?.id ?? deviceId(''), peerName: peers[0]?.name ?? '', names: ['notes.txt', 'plan.pdf'], folders: 0, waitingForPaused: false }]
-      : []
+    s === 'next' ? waits(['notes.txt', 'plan.pdf'], 0) : s === 'added' || s === 'added-asks' ? waits(['Harbour at dusk.jpg', 'Budget 2027.xlsx', 'More site photos'], 1) : []
   const history = historyFor(s, os, peers)
-  return { doctor, me, peers, pairing, transfers: transfersFor(s === 'next' ? 'sending' : s, os), searchMs: s === 'searching-long' || new URLSearchParams(window.location.search).get('looked') === '1' ? 16_000 : 0, clips: [], next, shelf: [], clipNotice: null, history: history.slice(0, 3), historyCount: history.length }
+  return { doctor, me, peers, pairing, transfers: transfersFor(s, os), searchMs: s === 'searching-long' || new URLSearchParams(window.location.search).get('looked') === '1' ? 16_000 : 0, clips: [], next, shelf: [], clipNotice: null, history: history.slice(0, 3), historyCount: history.length }
 }
 
 /** History (Mission 07 §4.4.2): a few deliveries with a paired computer;
@@ -881,7 +948,20 @@ export function installMockCore(scenario: string, os: Os) {
     push(pr.step === 'asked' ? { ...snap, pairing: null } : { ...snap, pairing: { ...pr, failed } })
   }, 1000)
   const setTransfers = (f: (ts: CoreTransfer[]) => CoreTransfer[]) => push({ ...snap, transfers: f(snap.transfers) })
-  installMockHandle({ snap: () => snap, push, transfer: (over) => baseTransfer(os, over) })
+  // `&list=open`: the list of what's sent was left open the last time
+  if (params.get('list')) localStorage.setItem('ithmo.send.list', params.get('list') === 'open' ? 'open' : 'closed')
+  /** What waits for a computer counts in what goes there (node/join.rs, `count_in`) */
+  const countIn = (peerId: DeviceId) => {
+    const waiting = snap.next.filter((n) => n.peerId === peerId).flatMap((n) => n.names).map(holds)
+    const added = waiting.length ? { items: waiting.length, files: waiting.reduce((n, i) => n + i.files, 0), bytes: waiting.reduce((n, i) => n + i.bytes, 0), asks: s === 'added-asks' } : null
+    setTransfers((ts) =>
+      ts.map((t) => {
+        if (t.peerId !== peerId || t.direction !== 'out' || !ACTIVE.includes(t.phase)) return t
+        return { ...t, added, totalBytes: t.totalBytes - (t.added?.bytes ?? 0) + (added?.bytes ?? 0), fileCount: t.fileCount - (t.added?.files ?? 0) + (added?.files ?? 0) }
+      }),
+    )
+  }
+  installMockHandle({ snap: () => snap, push, transfer: (over) => baseTransfer(os, over), holds })
   // Files waiting for a busy device start when its transfer ends (the core's queue)
   let nextIds = 100
   const shelfTexts = new Map<string, string>()
@@ -905,7 +985,8 @@ export function installMockCore(scenario: string, os: Os) {
   window.setInterval(() => {
     const ready = snap.next.find((n) => !snap.transfers.some((t) => t.peerId === n.peerId && ACTIVE.includes(t.phase)))
     if (!ready) return
-    const fresh = baseTransfer(os, { id: transferId(`0000000000e${String(ready.id).padStart(5, '0')}`), peerId: ready.peerId, peerName: ready.peerName, phase: 'offered' })
+    const items = ready.names.map(holds)
+    const fresh = baseTransfer(os, { id: transferId(`0000000000e${String(ready.id).padStart(5, '0')}`), peerId: ready.peerId, peerName: ready.peerName, phase: 'offered', items, totalBytes: items.reduce((n, i) => n + i.bytes, 0), fileCount: items.reduce((n, i) => n + i.files, 0) })
     push({ ...snap, next: snap.next.filter((n) => n.id !== ready.id), transfers: [...snap.transfers.filter((t) => t.peerId !== ready.peerId || ACTIVE.includes(t.phase)), fresh] })
   }, 700)
   // Running transfers move, so the progress bar and edge glow can be seen live,
@@ -916,7 +997,14 @@ export function installMockCore(scenario: string, os: Os) {
   window.setInterval(() => {
     if (still) return
     for (const t of snap.transfers) {
-      if (t.phase !== 'running' || t.stalled) continue
+      if (t.phase !== 'running' || t.shown !== 'moving') continue
+      const own = t.totalBytes - (t.added?.bytes ?? 0)
+      if (t.bytes >= own && t.added) {
+        // Everything it had is out: what was added joins it (node/join.rs)
+        const joining = snap.next.filter((n) => n.peerId === t.peerId).flatMap((n) => n.names).map(holds)
+        push({ ...snap, next: snap.next.filter((n) => n.peerId !== t.peerId), transfers: snap.transfers.map((x) => (x.id === t.id ? { ...x, items: [...x.items, ...joining], added: null } : x)) })
+        continue
+      }
       if (t.bytes >= t.totalBytes) {
         // All there: the other side checks the last of it, then it's done
         if (!finishing.has(t.id)) {
@@ -941,7 +1029,7 @@ export function installMockCore(scenario: string, os: Os) {
         }
         continue
       }
-      const bytes = Math.min(t.totalBytes, t.bytes + 6_400_000)
+      const bytes = Math.min(own, t.bytes + 6_400_000)
       snap = { ...snap, transfers: snap.transfers.map((x) => (x.id === t.id ? { ...x, bytes } : x)) }
       // What the core says: a calm speed and time left (Mission 04 §1.2)
       void emit('portal:event', {
@@ -1136,17 +1224,20 @@ export function installMockCore(scenario: string, os: Os) {
           return ids.map((id, i) => {
             const p = snap.peers.find((x) => x.id === id)
             if (!p?.paired) return { peerId: id, error: `Pair with ${p?.name ?? 'that computer'} first. Unpaired devices can’t receive files.` }
-            if (s === 'refused' || !p.online) return { peerId: id, error: `${p.name} isn’t connected right now.` }
-            // Busy: they wait and go next, as the core does (Mission 05 §1.5)
+            if (s === 'refused' || (!p.online && !snap.transfers.some((t) => t.peerId === id && ACTIVE.includes(t.phase)))) return { peerId: id, error: `${p.name} isn’t connected right now.` }
+            const names = ((a.paths as string[]) ?? []).map((x) => x.split(/[\\/]/).pop() ?? x)
+            // Busy: they wait and go next, as the core does (Mission 05 §1.5); with a send under way
+            // they're counted in it, and join it (Mission 11 §3.2)
             const busy = snap.transfers.find((t) => t.peerId === id && ACTIVE.includes(t.phase))
             if (busy) {
-              const paths = (a.paths as string[]) ?? []
-              const names = paths.map((x) => x.split(/[\\/]/).pop() ?? x)
-              const entry = { id: nextId(++nextIds), peerId: id, peerName: p.name, names, folders: names.filter((n) => !n.includes('.')).length, waitingForPaused: busy.phase === 'paused' }
+              const entry = { id: nextId(++nextIds), peerId: id, peerName: p.name, names, folders: names.filter((n) => holds(n).folder).length, waitingForPaused: busy.phase === 'paused' }
               push({ ...snap, next: [...snap.next, entry] })
+              countIn(id)
               return { peerId: id, error: null }
             }
-            const fresh = baseTransfer(os, { id: transferId(`0000000000f${i}${String(Date.now()).slice(-4)}`), peerId: id, peerName: p.name, phase: 'offered' })
+            const items = names.map(holds)
+            const what = { items, totalBytes: items.reduce((n, x) => n + x.bytes, 0), fileCount: items.reduce((n, x) => n + x.files, 0) }
+            const fresh = baseTransfer(os, { id: transferId(`0000000000f${i}${String(Date.now()).slice(-4)}`), peerId: id, peerName: p.name, phase: 'offered', ...(items.length ? what : {}) })
             setTransfers((ts) => [...ts.filter((t) => t.peerId !== id), fresh])
             return { peerId: id, error: null }
           })
@@ -1160,9 +1251,7 @@ export function installMockCore(scenario: string, os: Os) {
                 done(
                   paths.map((p) => {
                     const name = p.split(/[\\/]/).pop() ?? p
-                    if (name.startsWith('Shortcut')) return null
-                    const folder = !name.includes('.') && !/^(Makefile|LICENSE|README)$/.test(name)
-                    return folder ? { name, folder, bytes: 611_400_000, files: 212 } : { name, folder, bytes: name.endsWith('.pdf') ? 2_400_000 : 18_700_000, files: 1 }
+                    return name.startsWith('Shortcut') ? null : holds(name)
                   }),
                 ),
               1500,
@@ -1304,21 +1393,32 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_dismiss_clip_notice':
           push({ ...snap, clipNotice: null })
           return null
-        case 'portal_unqueue_next':
-          push({ ...snap, next: snap.next.filter((n) => n.id !== Number(a.id)) })
+        case 'portal_unqueue_next': {
+          const gone = snap.next.find((n) => n.id === Number(a.id))
+          push({ ...snap, next: snap.next.filter((n) => n !== gone) })
+          if (gone) countIn(gone.peerId)
           return null
+        }
         case 'portal_pause':
-          setTransfers((ts) => ts.map((t) => (t.id === tid && (t.phase === 'running' || t.phase === 'paused') ? { ...t, phase: 'paused' as const, pausedBy: 'here' as const, pausedSinceMs: Date.now() } : t)))
+          setTransfers((ts) => ts.map((t) => (t.id === tid && (t.phase === 'running' || t.phase === 'paused') ? { ...t, phase: 'paused' as const, shown: t.shown === 'paused_there' ? 'paused_both' : 'paused_here' } : t)))
           return null
         case 'portal_resume':
-          setTransfers((ts) => ts.map((t) => (t.id === tid && t.phase === 'paused' ? { ...t, phase: 'running' as const, pausedBy: null, pausedSinceMs: null } : t)))
+          setTransfers((ts) =>
+            ts.map((t) => {
+              if (t.id !== tid || t.phase !== 'paused') return t
+              // The other side's pause is still there; a computer that's gone is still gone
+              if (t.shown === 'paused_both') return { ...t, shown: 'paused_there' as const }
+              const online = snap.peers.some((p) => p.id === t.peerId && p.online)
+              return online ? { ...t, phase: 'running' as const, shown: 'moving' as const } : { ...t, shown: 'reconnecting' as const }
+            }),
+          )
           return null
         case 'portal_continue': {
           // What's gone still is: the core says so, and it goes on asking
           const asks = snap.transfers.find((t) => t.id === tid)?.asks
           if (!asks) return null
           if (asks.why === 'gone') throw `“${asks.name}” still isn’t there.`
-          setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null, pausedSinceMs: null } : t)))
+          setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
           return null
         }
         case 'plugin:dialog|open': {
@@ -1456,4 +1556,6 @@ export function installMockCore(scenario: string, os: Os) {
     },
     { shouldMockEvents: true },
   )
+  // (now that there's somebody to tell)
+  if (params.get('long') === '1') window.__mock?.long()
 }

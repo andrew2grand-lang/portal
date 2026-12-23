@@ -28,15 +28,29 @@ export const scenarioList = [
   'offer-in',
   /** Accept it and it's done 40 ms later: the arrival moment */
   'instant',
+  /** Offered a moment ago; and a second later: somebody there has to answer */
+  'offering',
   'offer-out',
+  /** What's sent: `&items=1`, `&items=427`, `&items=5000`; `&done=58`: how far (%);
+      `&list=open`: the list of it, opened */
   'sending',
-  /** Sending, with more waiting to go next (Mission 05 §1.5) */
-  'next',
   'receiving',
-  'stalled',
-  /** The connection dropped mid-transfer: both sides wait (Mission 03) */
-  'paused-out',
-  'paused-in',
+  /** Files added to a send (Mission 11 §3.2); and to somebody who's asked each time */
+  'added',
+  'added-asks',
+  /** Everything is there; it's being checked and put away */
+  'finishing',
+  /** Receiving from a computer something waits to be sent to (Mission 05 §1.5) */
+  'next',
+  /** How a transfer goes when it doesn't (Mission 11 §2.8): it answers, but nothing
+      moves; the connection is gone; still, after a minute; it said goodbye; this
+      computer has no network */
+  'waiting',
+  'reconnecting',
+  'reconnecting-in',
+  'looking',
+  'asleep',
+  'no-network',
   /** It can't go on by itself (Mission 11 §2.7): asks here, waits there */
   'asks-gone',
   'asks-changed',
@@ -48,8 +62,6 @@ export const scenarioList = [
   'paused-there',
   /** Mission 08 §2.2: paused on both sides */
   'paused-both',
-  /** Paused, the other computer is back: checking what arrived */
-  'resuming',
   'done-in',
   'done-out',
   'failed',

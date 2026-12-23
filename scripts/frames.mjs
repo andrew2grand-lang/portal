@@ -56,6 +56,8 @@ const RUNS = [
 const MAY_MOVE = {
   /** §3.3: Show all folds the percentage, the orb and the numbers into one line above the bar; Hide unfolds them */
   meter: '[role="progressbar"] *',
+  /** §3.2, §2.8: the keys at the foot, when there are others: Cancel's question, somebody else's pause (Cancel alone) */
+  keys: '[data-main-keys] button',
   /** §7.1: the pop-up opens from its small form, and closes to it */
   popup: '[data-popup], [data-popup] *',
 }
@@ -71,16 +73,10 @@ const tabs = async (t, ...names) => {
   for (const name of names) await press(t, name)
 }
 
-/** Files are added to a send: dropped on the window, which every version takes. Where the app then
-    shows its list and wants Send pressed (until §3.2), it's pressed: that's what it takes a person. */
-const addFiles = async (t) => {
-  await t.mock('dropFiles', FILES)
-  await t.still()
-  const send = t.page.locator('[data-main-keys] button').filter({ hasText: /^Send/ }).first()
-  if (!(await send.count())) return
-  await t.page.waitForFunction((b) => !b.disabled, await send.elementHandle(), { timeout: 2500 }).catch(() => {})
-  if (await send.isEnabled()) await send.click()
-}
+/** Files are added to a send: dropped anywhere on the window. That's all it takes (§3.2) */
+const addFiles = (t) => t.mock('dropFiles', FILES)
+/** …and they're there, in the send's own line */
+const added = (t) => t.page.getByText('3 more items', { exact: true }).waitFor({ timeout: 3000 })
 
 /** Opens something, and closes it with Esc */
 const openClose = async (t, thing, open) => {
@@ -136,14 +132,14 @@ const CASES = [
     await t.change('at rest', () => {})
   }],
   ['transfer-tabs', 'sending&long=1&devices=2', (t) => tabs(t, 'Clipboard', 'Send', 'Shelf', 'Send')],
-  ['paused-tabs', 'paused-in&devices=2', (t) => tabs(t, 'Shelf', 'Send', 'Clipboard', 'Send')],
+  ['reconnecting-tabs', 'reconnecting-in&devices=2', (t) => tabs(t, 'Shelf', 'Send', 'Clipboard', 'Send')],
   ['offer-accept', 'offer-in&devices=2', async (t) => {
     await press(t, 'Accept')
     await t.mock('set', { bytes: 600_000_000 })
     await t.change('it arrives', () => t.page.waitForSelector('[data-stage-view*="-done-"]', { timeout: 8000 }))
   }],
   ['instant', 'instant&devices=2', (t) =>
-    t.change('Accept, and it was there at once', () => key(t.page, 'Accept').click().then(() => t.page.waitForSelector('[data-stage-view*="-done-"]', { timeout: 8000 })), { via: '-transfer-' })],
+    t.change('Accept, and it was there at once', () => key(t.page, 'Accept').click().then(() => t.page.waitForSelector('[data-stage-view*="-done-"]', { timeout: 8000 })), { via: 'way-in-' })],
   ['done', 'done-in&devices=2', (t) => tabs(t, 'Clipboard', 'Send')],
   ['settings', 'online&devices=2', (t) => tabs(t, 'Settings', 'Advanced', 'Back', 'Done', 'History', 'History')],
   ['help', 'online&devices=2', (t) => tabs(t, 'Settings', 'Help')],
@@ -224,17 +220,19 @@ const CASES = [
   // A send is one screen until it ends (§3.1). Files are added to it, whatever it's doing
   ['add-while-sending', 'sending&long=1&devices=2', async (t) => {
     await t.mock('tickOnly')
-    await t.change('three more', () => addFiles(t), { stays: true })
+    await t.change('three more', () => addFiles(t).then(() => added(t)), { stays: true })
+    await t.change('three more than that', () => addFiles(t).then(() => t.page.getByText('6 more items', { exact: true }).waitFor({ timeout: 3000 })), { stays: true })
+    await t.change('they’re taken back', () => t.page.getByRole('button', { name: /^Don’t send the/ }).click(), { stays: true })
   }],
   ['add-while-reconnecting', 'sending&long=1&devices=2', async (t) => {
     await t.mock('tickOnly')
     await t.mock('drop')
     await t.still()
-    await t.change('three more', () => addFiles(t), { stays: true })
+    await t.change('three more', () => addFiles(t).then(() => added(t)), { stays: true })
   }],
   ['add-while-paused', 'paused-here&devices=2', async (t) => {
     await t.mock('tickOnly')
-    await t.change('three more', () => addFiles(t), { stays: true })
+    await t.change('three more', () => addFiles(t).then(() => added(t)), { stays: true })
   }],
   // The connection goes, and is there again
   ...['reconnecting', 'looking', 'asleep', 'offline'].map((as) => [
@@ -250,9 +248,34 @@ const CASES = [
     await t.change('it’s back', () => t.mock('back'), { stays: true })
   }],
   ['drop-blip', 'sending&long=1&devices=2', (t) => t.change('gone and back within two seconds', () => t.mock('blip'), { stays: true })],
-  // One ends, the next to the same computer starts: still one send. (The receiving side's own case
-  // comes with §3.2: today nothing tells it that more is coming.)
-  ['next-starts', 'next&long=1&devices=2', (t) => t.change('it ends, and the next one starts', () => t.mock('finish'), { stays: true })],
+  // Everything the send had is there: what was added goes on with it, or follows as a transfer of its
+  // own (an older version there, somebody who's asked each time). One send either way, on both sides
+  ['added-joins', 'added&long=1&devices=2', (t) => t.change('what was added goes on with it', () => t.mock('joins'), { stays: true })],
+  ['added-follows', 'added&long=1&devices=2', (t) => t.change('what was added follows it', () => t.mock('follows'), { stays: true })],
+  ['added-follows-in', 'receiving&long=1&devices=2', async (t) => {
+    await t.change('more is coming, says the other side', () => t.mock('set', { added: { items: 3, files: 3, bytes: 6e9, asks: false }, totalBytes: 70e9 }), { stays: true })
+    await t.change('it comes', () => t.mock('follows'), { stays: true })
+  }],
+  // It's offered, nobody has answered for a second, then somebody does: the same screen all along
+  ['unanswered', 'offering&devices=2', async (t) => {
+    await t.change('nobody has answered yet', () => t.mock('set', { unanswered: true }), { stays: true })
+    await t.change('somebody accepts', () => t.mock('set', { unanswered: false, phase: 'running' }), { stays: true })
+  }],
+  // Its own keys, and its list
+  ['pause-resume', 'sending&long=1&devices=2', async (t) => {
+    await t.change('Pause', () => key(t.page, 'Pause').click(), { stays: true })
+    await t.change('Resume', () => key(t.page, 'Resume').click(), { stays: true })
+    await t.change('paused there', () => t.mock('set', { phase: 'paused', shown: 'paused_there' }), { stays: true, mayMove: ['keys'] })
+  }],
+  ['cancel-question', 'sending&long=1&devices=2', async (t) => {
+    await t.change('Cancel asks first', () => key(t.page, 'Cancel').click(), { stays: true, mayMove: ['keys'] })
+    await t.change('Keep sending', () => key(t.page, 'Keep sending').click(), { stays: true, mayMove: ['keys'] })
+  }],
+  // (In a short window the list is a page over the card)
+  ['list-opens', 'sending&long=1&devices=2&items=427', async (t) => {
+    await t.change('Show all', () => key(t.page, 'Show all').click(), { stays: true, mayMove: ['meter'] })
+    await t.change('Hide', () => key(t.page, 'Hide').click(), { stays: true, mayMove: ['meter'] })
+  }],
   // A second computer: the screen changes once, straight to the list of transfers, and once back
   ['second-joins', 'sending&long=1&devices=2', async (t) => {
     await t.change('a second computer’s transfer starts', () => t.mock('join'))
@@ -260,7 +283,7 @@ const CASES = [
   }],
   ['second-joins-added', 'sending&long=1&devices=2', async (t) => {
     await t.mock('accepts')
-    await t.change('three more, for both computers', () => addFiles(t))
+    await t.change('three more, for both computers', () => addFiles(t).then(() => t.page.waitForSelector('[data-stage-view="sessions"]', { timeout: 3000 })))
   }],
 
   // Menus, popovers and sheets come in their place and go, and nothing else moves

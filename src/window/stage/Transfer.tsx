@@ -1,200 +1,218 @@
-import { useState } from 'react'
-import type { ReactNode } from 'react'
+/* A transfer on its way, to or from one computer (Mission 11 §2.8, §3; refs 02
+   and 08b). One screen from the moment it's offered to its end, through every
+   pause and drop: only the line under the title, the orb and the numbers
+   change, in place. What each says comes from the one table
+   (`transferState`); what's under way is never taken down and put up again
+   (`stageKey` in engine/views.ts). */
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode, RefObject } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { ArrowClockwiseIcon, PauseIcon, PlayIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
+import { Swap } from '../../components/Swap/Swap'
 import { askWords } from '../../engine/asks'
-import { formatBytes, plural } from '../../engine/format'
-import { payloadTitle } from '../../engine/words'
-import { useLive, usePeer, usePortal } from '../../engine/context'
-import type { Asks, Session } from '../../engine/types'
+import { usePeer, usePortal } from '../../engine/context'
+import { plural } from '../../engine/format'
+import { transferState } from '../../engine/transferState'
+import type { TransferState } from '../../engine/transferState'
+import type { Session } from '../../engine/types'
+import { itemCount, payloadTitle } from '../../engine/words'
+import { SHORT_CARD, useShort } from '../useShort'
+import { AddKey, AddRow } from './AddToSend'
+import { Meter } from './Meter'
+import { Actions, NextList } from './parts'
+import { TransferItems } from './TransferItems'
+import { cancelQuestion, isMany, keepWords, leaveList, listLeftOpen } from './transferLogic'
+import { useMore } from './useMore'
+import { useTight } from './useTight'
 import s from './Stage.module.css'
-import { Actions, Head, LiveItemList, NextList, Pane, TransferMeter } from './parts'
+import t from './Transfer.module.css'
 
-/**
- * Cancel asks first, saying what stays and what goes: pressed by reflex on a
- * 12 GB transfer it would otherwise throw away everything that arrived.
- * Returns the <Actions> element itself (not a wrapper component) so Pane
- * docks it below the scroll area.
- */
-function useCancelActions(session: Session, keepLabel: string, main?: ReactNode) {
-  const { dispatch } = usePortal()
-  const other = usePeer(session.peer).name
-  const [asking, setAsking] = useState(false)
+export function TransferView({ session }: { session: Session }) {
+  const { world } = usePortal()
+  const peer = usePeer(session.peer)
+  const state = transferState(session, peer.name, world.me.self)
   const out = session.direction === 'out'
-  if (!asking) {
-    return (
-      <Actions>
-        {main}
-        <Key onClick={() => setAsking(true)}>Cancel</Key>
-      </Actions>
-    )
+  const short = useShort(SHORT_CARD)
+  const many = isMany(session)
+  // Open or closed is remembered for the next send; a short window shows the
+  // list on a page of its own, only when it's asked for
+  const [open, setOpen] = useState(listLeftOpen)
+  const [page, setPage] = useState(false)
+  const paged = short && page && many
+  const opened = !short && open && many
+  const toggle = () => {
+    if (short) return setPage((p) => !p)
+    setOpen(!open)
+    leaveList(!open)
   }
-  const question = out
-    ? `Stop sending? Your files here stay; the part on ${other} is removed.`
-    : `Stop receiving? What arrived is removed; it stays on ${other}.`
+  // Already over in the core; the bar is only filling the rest of its way
+  const over = !!session.held
+  // Files join a send, whatever it's doing; one that was paused there waits for that person
+  const adds = out && session.shown !== 'paused_there'
+  const ask = useCancel(session)
+  const body = useRef<HTMLDivElement>(null)
+  const tight = useTight(body, short || opened)
+  useMore(body, [session.added === undefined])
   return (
-    <Actions leading={<p className={s.ask}>{question}</p>}>
-      <Key variant="ink" lit onClick={() => setAsking(false)}>
-        {keepLabel}
+    <section className={s.pane} aria-label={state.title}>
+      <div ref={body} className={t.body} inert={paged}>
+        <WayHead state={state} what={payloadTitle(session.payload)} short={short} />
+        <Meter session={session} state={state} name={peer.name} link={session.linkAtEnd ?? peer.link ?? 'wifi'} folded={short || opened || tight} />
+        <TransferItems session={session} going={state.orb === 'moving' && state.numbers === 'live'} open={opened} onToggle={toggle} />
+        {!out && <NextList peer={session.peer} />}
+      </div>
+      <div className={s.paneFooter} data-main-keys="" inert={paged}>
+        {ask.asking ? (
+          <p className={t.question} role="alert">
+            {cancelQuestion(session, peer.name)}
+          </p>
+        ) : (
+          adds && !short && <AddRow disabled={over} />
+        )}
+        {ask.asking ? ask.keys : <WayKeys session={session} state={state} disabled={over} onCancel={ask.cancel} cancelKey={ask.cancelKey} plus={adds && short} />}
+      </div>
+      <AnimatePresence>
+        {paged && (
+          <ListPage key="page" title={plural(itemCount(session.payload), 'item')} onClose={() => setPage(false)}>
+            <TransferItems session={session} going={state.orb === 'moving' && state.numbers === 'live'} open paged onToggle={() => setPage(false)} />
+          </ListPage>
+        )}
+      </AnimatePresence>
+    </section>
+  )
+}
+
+/** The title, and the one line under it: what's going, or how it goes when it
+    doesn't. A short window has no room for the first. */
+function WayHead({ state, what, short }: { state: TransferState; what: string; short: boolean }) {
+  // Said even there: what's wrong, and why there's no Resume
+  const says = state.line && (!short || state.dot || !state.key) ? state.line : undefined
+  const line = says ?? (short ? '' : what)
+  return (
+    <div className={t.head}>
+      <Swap k={state.title}>
+        <h2 className={s.title}>{state.title}</h2>
+      </Swap>
+      <div aria-live="polite">
+        <Swap k={line}>
+          {line && (
+            <p className={t.line} data-says={says && state.dot ? '' : undefined}>
+              {says && state.dot && <span className={t.dot} data-dot={state.dot} aria-hidden />}
+              {line}
+            </p>
+          )}
+        </Swap>
+      </div>
+    </div>
+  )
+}
+
+/** Cancel, and the one key beside it */
+function WayKeys({ session, state, disabled, plus, onCancel, cancelKey }: { session: Session; state: TransferState; disabled: boolean; plus: boolean; onCancel: () => void; cancelKey: RefObject<HTMLButtonElement | null> }) {
+  const { world, dispatch } = usePortal()
+  const { id } = session
+  // Asked, and not answered yet: there's nothing to pause so far. The key is there all the
+  // same, so that nothing moves when the answer comes
+  const offered = session.phase === 'offer'
+  const words = state.key === 'continue' && session.asks ? askWords(session.asks, world.me.self) : undefined
+  return (
+    <Actions>
+      {state.key === 'resume' ? (
+        <Key key="main" variant="ink" lit icon={<PlayIcon weight="fill" />} disabled={disabled} onClick={() => dispatch({ type: 'resume', id })}>
+          Resume
+        </Key>
+      ) : words ? (
+        <Key key="main" variant="ink" lit icon={words.key === 'Resume' ? <PlayIcon weight="fill" /> : <ArrowClockwiseIcon />} disabled={disabled} onClick={() => dispatch({ type: 'continue', id })}>
+          {words.key}
+        </Key>
+      ) : (
+        (state.key === 'pause' || offered) && (
+          <Key key="main" variant="ink" lit icon={<PauseIcon weight="fill" />} disabled={disabled || offered} onClick={() => dispatch({ type: 'pause', id })}>
+            Pause
+          </Key>
+        )
+      )}
+      <Key key="cancel" ref={cancelKey} disabled={disabled} onClick={onCancel}>
+        Cancel
       </Key>
-      <Key onClick={() => dispatch({ type: 'cancel', id: session.id })}>{out ? 'Stop sending' : 'Stop receiving'}</Key>
+      {plus && <AddKey key="add" disabled={disabled} />}
     </Actions>
   )
 }
 
-/** One transfer, moving (Mission 08 §4.1: the old layout in the new style):
-    "Sending to <device>" with what's going under it, the big percentage with
-    the orb beside it, the gradient bar, one stats line, the items (the one
-    in flight marked, the rest greyed, finished ones ticked), then Cancel and
-    Pause. No line for each file's path. The edge light does the rest. */
-export function TransferView({ session }: { session: Session }) {
-  const { world, dispatch } = usePortal()
-  const peer = usePeer(session.peer)
-  const out = session.direction === 'out'
-  const title = out ? `Sending to ${peer.name}` : `Receiving from ${peer.name}`
-  const p = session.payload
-  const pause = (
-    <Key variant="ink" lit icon={<PauseIcon weight="fill" />} onClick={() => dispatch({ type: 'pause', id: session.id })}>
-      Pause
-    </Key>
-  )
-  const cancel = useCancelActions(session, out ? 'Keep sending' : 'Keep receiving', pause)
-  const stalled = session.linkNote === 'stalled'
-  return (
-    <Pane>
-      <Head title={title} sub={payloadTitle(p)} />
-      <TransferMeter
-        id={session.id}
-        total={p.totalBytes}
-        out={out}
-        orb={out ? 'working' : 'connecting'}
-        stalled={stalled}
-        peerName={peer.name}
-        link={session.linkAtEnd ?? peer.link ?? 'wifi'}
-      />
-      <LiveItemList id={session.id} items={p.items} moving={out ? 'Sending' : 'Receiving'} />
-      <NextList peer={session.peer} />
-      {world.queue.length > 0 && <p className={s.aside}>{plural(world.queue.length, 'more item')} waiting in the send list.</p>}
-      {/* Already delivered: nothing left to cancel */}
-      {!session.held && cancel}
-    </Pane>
-  )
-}
+/** A second press this soon after the first was meant for the first: it doesn't stop anything */
+const TOO_SOON = 400
 
-/** The connection dropped: both sides keep what's done and wait for each
-    other (Mission 03 §2). It continues by itself; Cancel removes what's kept. */
-export function PausedView({ session }: { session: Session }) {
-  if (session.pausedBy) return <PausedByPerson session={session} />
-  if (session.asks) return <Asking session={session} asks={session.asks} />
-  return <PausedWaiting session={session} />
-}
-
-/** Pause pressed, here or on the other computer (Mission 07 §4.4.1, Mission
-    08 §2.2): still bar and orb, no estimate. A pause belongs to whoever
-    pressed it: "Paused by <device>" here has Resume greyed, and Cancel. */
-function PausedByPerson({ session }: { session: Session }) {
+/** Cancel asks first (nothing is there to lose before the answer has come: then it just stops) */
+function useCancel(session: Session) {
   const { dispatch } = usePortal()
-  const other = usePeer(session.peer)
+  const [asking, setAsking] = useState(false)
+  const since = useRef(0)
+  const cancelKey = useRef<HTMLButtonElement>(null)
+  const keepKey = useRef<HTMLButtonElement>(null)
+  /** By the keyboard: the focus goes to the key that keeps it, and back */
+  const byKeyboard = useRef(false)
   const out = session.direction === 'out'
-  const by = session.pausedBy
-  const mine = by === 'here' || by === 'both'
-  // Only the one who paused can resume: no greyed key that can never be
-  // pressed (review 08 round 2); the line under the title says who can
-  const resume = mine ? (
-    <Key variant="ink" lit icon={<PlayIcon weight="fill" />} onClick={() => dispatch({ type: 'resume', id: session.id })}>
-      Resume
-    </Key>
-  ) : undefined
-  const cancel = useCancelActions(session, 'Keep it paused', resume)
-  const title = by === 'here' ? 'Paused' : by === 'both' ? `Paused here and on ${other.name}` : `Paused by ${other.name}`
-  const sub =
-    by === 'there'
-      ? `Only ${other.name} can resume it. What’s done is kept for 24 hours.`
-      : by === 'both'
-        ? `It goes on once both resume. What’s done is kept for 24 hours.`
-        : `${out ? 'Sending to' : 'Receiving from'} ${other.name}. What’s done is kept for 24 hours.`
-  return (
-    <Pane>
-      <Head title={title} sub={sub} />
-      <TransferMeter id={session.id} total={session.payload.totalBytes} out={out} orb={out ? 'working' : 'connecting'} paused peerName={other.name} link={session.linkAtEnd ?? other.link ?? 'wifi'} />
-      {/* Nothing moves: the meter, not the item list (the owner's rule: no busier than beta.1) */}
-      <NextList peer={session.peer} />
-      {cancel}
-    </Pane>
+  const stop = () => dispatch({ type: 'cancel', id: session.id })
+  const cancel = () => {
+    if (session.phase === 'offer') return stop()
+    since.current = performance.now()
+    byKeyboard.current = document.activeElement === cancelKey.current
+    setAsking(true)
+  }
+  const keep = () => setAsking(false)
+  useEffect(() => {
+    if (byKeyboard.current) (asking ? keepKey : cancelKey).current?.focus()
+    if (!asking) {
+      byKeyboard.current = false
+      return
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      setAsking(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [asking])
+  const keys = (
+    <Actions>
+      <Key key="keep" ref={keepKey} variant="ink" lit onClick={keep}>
+        {keepWords(session)}
+      </Key>
+      <Key key="stop" onClick={() => performance.now() - since.current > TOO_SOON && stop()}>
+        {out ? 'Stop sending' : 'Stop receiving'}
+      </Key>
+    </Actions>
   )
+  return { asking, cancel, cancelKey, keys }
 }
 
-/** It can't go on by itself (Mission 11 §2.7): what happened, by name, and the
-    key that answers it */
-function Asking({ session, asks }: { session: Session; asks: Asks }) {
-  const { world, dispatch } = usePortal()
-  const other = usePeer(session.peer)
-  const out = session.direction === 'out'
-  const { line, next, key } = askWords(asks, world.me.self)
-  const cancel = useCancelActions(
-    session,
-    'Keep it',
-    <Key variant="ink" lit icon={key === 'Resume' ? <PlayIcon weight="fill" /> : <ArrowClockwiseIcon />} onClick={() => dispatch({ type: 'continue', id: session.id })}>
-      {key}
-    </Key>,
-  )
+/** A short window: the list on a page over the card (§9) */
+function ListPage({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const page = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose)
+  useEffect(() => {
+    close.current = onClose
+  })
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null
+    page.current?.querySelector<HTMLElement>('[data-list-toggle]')?.focus({ preventScroll: true })
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      close.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      requestAnimationFrame(() => before?.isConnected && before.focus({ preventScroll: true }))
+    }
+  }, [])
   return (
-    <Pane>
-      <Head title={`${out ? 'Sending to' : 'Receiving from'} ${other.name}`} sub={next ? `${line} ${next}` : line} />
-      {/* One progress style, moving or still (review 08: a ring here read as another app) */}
-      {session.percentKnown !== false && (
-        <TransferMeter id={session.id} total={session.payload.totalBytes} out={out} orb={out ? 'working' : 'connecting'} paused peerName={other.name} link={session.linkAtEnd ?? other.link ?? 'wifi'} />
-      )}
-      <NextList peer={session.peer} />
-      {cancel}
-    </Pane>
-  )
-}
-
-function PausedWaiting({ session }: { session: Session }) {
-  const { world } = usePortal()
-  const { progress } = useLive(session.id)
-  const other = usePeer(session.peer)
-  const out = session.direction === 'out'
-  const p = session.payload
-  const cancel = useCancelActions(session, 'Keep waiting')
-  const arrived = formatBytes(progress.get() * p.totalBytes)
-  // Connected again but not yet moving: say so, never "lost connection"
-  const back = session.resuming || other.status === 'connected'
-  const way = out ? `Sending to ${other.name}` : `Receiving from ${other.name}`
-  const title = session.waitingThere ? `${way}: paused` : back ? `${other.name} is back` : `${way}: paused`
-  return (
-    <Pane>
-      <Head
-        title={title}
-        sub={
-          session.waitingThere
-            ? `Somebody has to look at it on ${other.name} first.`
-            : session.resuming
-              ? `Checking the ${arrived} already ${out ? 'there' : 'here'}, then ${out ? 'sending' : 'receiving'} carries on.`
-              : back
-                ? `${out ? 'Sending' : 'Receiving'} picks up where it stopped in a moment.`
-                : `Lost connection. Is ${other.kind === 'mac' ? 'the Mac' : other.kind === 'pc' ? 'the PC' : 'it'} asleep or off the network? It continues by itself.`
-        }
-      />
-      <TransferMeter
-        id={session.id}
-        total={p.totalBytes}
-        out={out}
-        orb={out ? 'working' : 'connecting'}
-        paused
-        checking={session.resuming}
-        peerName={other.name}
-        link={session.linkAtEnd ?? other.link ?? 'wifi'}
-      />
-      {/* What's safe and for how long (beta.2: cut in Mission 05 §6; a reviewer had praised it) */}
-      <p className={s.aside}>
-        {out
-          ? `Your files are safe on ${world.me.self}. If it can’t finish within 24 hours, the part on ${other.name} is removed.`
-          : 'What arrived is kept for 24 hours and checked again before it continues.'}
-      </p>
-      <NextList peer={session.peer} />
-      {cancel}
-    </Pane>
+    <motion.div ref={page} className={t.page} role="dialog" aria-label={title} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} transition={{ duration: 0.2 }}>
+      {children}
+    </motion.div>
   )
 }

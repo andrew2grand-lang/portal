@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CorePhase } from './bridge'
-import { BAR_AFTER_MS, MOMENT_MS, moment, startClock } from './moment'
+import { MOMENT_MS, moment, moments, startClock } from './moment'
 
 /** Feeds the core's phases at given times and returns what the window shows */
 function run(timeline: [number, CorePhase][], at: number) {
@@ -15,14 +15,14 @@ function run(timeline: [number, CorePhase][], at: number) {
 }
 
 describe('the arrival moment (Mission 08 §4.2)', () => {
-  it('holds a near-instant transfer for the moment, with its bar gliding', () => {
+  it('holds a near-instant transfer for the moment, while its bar glides', () => {
     const timeline: [number, CorePhase][] = [
       [0, 'offered'],
       [1000, 'running'],
       [1040, 'done'],
     ]
-    expect(run(timeline, 1040)).toMatchObject({ phase: 'running', bar: true, until: 1000 + MOMENT_MS })
-    expect(run(timeline, 1000 + MOMENT_MS - 1)).toMatchObject({ phase: 'running', bar: true })
+    expect(run(timeline, 1040)).toMatchObject({ phase: 'running', until: 1000 + MOMENT_MS })
+    expect(run(timeline, 1000 + MOMENT_MS - 1)).toMatchObject({ phase: 'running' })
     expect(run(timeline, 1000 + MOMENT_MS)).toMatchObject({ phase: 'done', until: null })
   })
 
@@ -31,13 +31,16 @@ describe('the arrival moment (Mission 08 §4.2)', () => {
       [0, 'offered'],
       [500, 'done'],
     ]
-    expect(run(timeline, 500)).toMatchObject({ phase: 'running', bar: true, until: 500 + MOMENT_MS })
+    expect(run(timeline, 500)).toMatchObject({ phase: 'running', until: 500 + MOMENT_MS })
     expect(run(timeline, 500 + MOMENT_MS)).toMatchObject({ phase: 'done' })
   })
 
-  it('shows the bar from the start', () => {
-    expect(BAR_AFTER_MS).toBe(0)
-    expect(run([[0, 'running']], 0)).toMatchObject({ phase: 'running', bar: true, until: null })
+  it('shows it from the start', () => {
+    expect(run([[0, 'running']], 0)).toMatchObject({ phase: 'running', until: null })
+  })
+
+  it('one that was over when the window opened is over', () => {
+    expect(run([[0, 'done']], 0)).toMatchObject({ phase: 'done', until: null })
   })
 
   it('lasts about 2 seconds at least', () => {
@@ -46,7 +49,7 @@ describe('the arrival moment (Mission 08 §4.2)', () => {
       [0, 'running'],
       [600, 'done'],
     ]
-    expect(run(timeline, 600)).toMatchObject({ phase: 'running', bar: true, until: MOMENT_MS })
+    expect(run(timeline, 600)).toMatchObject({ phase: 'running', until: MOMENT_MS })
     expect(run(timeline, MOMENT_MS)).toMatchObject({ phase: 'done' })
   })
 
@@ -56,5 +59,30 @@ describe('the arrival moment (Mission 08 §4.2)', () => {
       [5000, 'done'],
     ]
     expect(run(timeline, 5000)).toMatchObject({ phase: 'done', until: null })
+  })
+})
+
+// Mission 11 §3.1: a second computer's transfer changes the screen once, when it really starts
+describe('which one came later', () => {
+  const t = (id: string, phase: CorePhase) => ({ id, phase })
+  const late = (m: Record<string, { clock: { late: boolean } }>) => Object.keys(m).filter((id) => m[id].clock.late)
+  it('is one that’s first seen while another is on screen, and it stays that', () => {
+    let m = moments([t('a', 'running')], {}, 0)
+    m = moments([t('a', 'running'), t('b', 'offered')], m, 10)
+    expect(late(m)).toEqual(['b'])
+    m = moments([t('a', 'done'), t('b', 'running')], m, 5000)
+    expect(late(m)).toEqual(['b'])
+  })
+  it('two that begin together are both there from the start', () => {
+    let m = moments([t('a', 'offered'), t('b', 'offered')], {}, 0)
+    m = moments([t('a', 'running'), t('b', 'offered')], m, 10)
+    expect(late(m)).toEqual([])
+  })
+  it('one that’s done but still filling its bar is on screen too; one that’s over isn’t', () => {
+    let m = moments([t('a', 'running')], {}, 0)
+    m = moments([t('a', 'done')], m, 200)
+    expect(late(moments([t('a', 'done'), t('b', 'offered')], m, 300))).toEqual(['b'])
+    m = moments([t('a', 'done')], m, 3000)
+    expect(late(moments([t('a', 'done'), t('b', 'offered')], m, 3100))).toEqual([])
   })
 })

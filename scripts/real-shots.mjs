@@ -79,14 +79,11 @@ const cases = [
   ['offer-out', 'offer-out'],
   ['sending', 'sending'],
   ['receiving', 'receiving'],
-  ['stalled', 'stalled'],
-  ['paused-out', 'paused-out'],
-  ['paused-in', 'paused-in'],
-  ['resuming', 'resuming'],
+  ...['offering', 'added', 'waiting', 'reconnecting', 'reconnecting-in', 'looking', 'asleep', 'no-network', 'paused-here', 'paused-there', 'finishing'].map((name) => [name, name]),
   ['incompatible-self', 'incompatible-self'],
   ['incompatible-self-ready', 'incompatible-self&update=ready'],
   ['cancel-ask', 'sending', async (p) => p.getByRole('button', { name: 'Cancel' }).click()],
-  ['paused-cancel-ask', 'paused-in', async (p) => p.getByRole('button', { name: 'Cancel' }).click()],
+  ['paused-cancel-ask', 'paused-here', async (p) => p.getByRole('button', { name: 'Cancel' }).click()],
   ['cancel-done', 'sending', async (p) => {
     await p.getByRole('button', { name: 'Cancel' }).click()
     await p.getByRole('button', { name: 'Stop sending' }).click()

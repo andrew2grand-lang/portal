@@ -66,7 +66,6 @@ export function worldFor(side: Side, lab: LabSettings): World {
     doctor: [],
     connect: { busy: false },
     dragOver: false,
-    currentFile: {},
     queue: [],
     ignored: [],
     recent: [],

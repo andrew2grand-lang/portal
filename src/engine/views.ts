@@ -1,4 +1,6 @@
 import { linkLabel } from './format'
+import { transferState } from './transferState'
+import type { TransferState } from './transferState'
 import { names } from './words'
 import type { DeviceId } from './ids'
 import type { Peer, Session, World } from './types'
@@ -38,32 +40,46 @@ export type ViewKind =
   /** Before the core's first answer: nothing yet */
   | 'starting'
 
-/** Under way: offered, moving or paused */
-const underWay = (s: Session) => s.phase === 'transfer' || s.phase === 'paused' || s.phase === 'offer'
+/** Under way: offered, moving or held up */
+export const underWay = (s: Session) => s.phase === 'transfer' || s.phase === 'paused' || s.phase === 'offer'
+
+/** Somebody here has to answer it */
+const asksHere = (s: Session) => s.phase === 'offer' && s.direction === 'in'
 
 /** Transfers this window shows (refused or declined ones are only news to the
     sender). Mission 08 §4.1, only what's moving: while anything is under way,
-    only those; what finished is in History and Recent. */
+    only those; what finished is in History and Recent. One that's offered from
+    here meanwhile comes in once it really starts, or once somebody there has
+    to answer: the screen changes once, not twice (Mission 11 §3.1). */
 export function shownSessions(w: World): Session[] {
   const all = w.sessions.filter((s) => s.direction === 'out' || (s.phase !== 'blocked' && s.phase !== 'declined'))
   const going = all.filter(underWay)
-  return going.length ? going : all
+  if (!going.length) return all
+  const begun = going.filter((s) => !(s.late && s.phase === 'offer' && s.direction === 'out' && !s.unanswered))
+  return begun.length ? begun : going
 }
 
-/** A device's one transfer slot is taken (one at a time per device) */
-export function busyWith(w: World, id: DeviceId): boolean {
-  return w.sessions.some((s) => s.peer === id && (s.phase === 'transfer' || s.phase === 'paused' || s.phase === 'offer'))
+/** The transfer with this device that's under way, if any (one at a time per device) */
+export function busyWith(w: World, id: DeviceId): Session | undefined {
+  return w.sessions.find((s) => s.peer === id && underWay(s))
+}
+
+/** Something is on its way out, whatever holds it up: files added now go with
+    it, without another list and another Send (Mission 11 §3.2) */
+export function sending(w: World): boolean {
+  return w.sessions.some((s) => s.direction === 'out' && underWay(s))
 }
 
 /** The ticked devices: where the next files go now, which are busy with a
-    transfer, and which aren't connected */
+    transfer (connected this moment or not: it goes on by itself, and they go
+    with it or after it), and which aren't connected */
 export function targets(w: World): { to: Peer[]; busy: Peer[]; away: Peer[] } {
   const chosen = w.peers.filter((p) => p.paired && w.target.includes(p.id))
-  const connected = chosen.filter((p) => p.status === 'connected')
+  const free = chosen.filter((p) => !busyWith(w, p.id))
   return {
-    to: connected.filter((p) => !busyWith(w, p.id)),
-    busy: connected.filter((p) => busyWith(w, p.id)),
-    away: chosen.filter((p) => p.status !== 'connected'),
+    to: free.filter((p) => p.status === 'connected'),
+    busy: chosen.filter((p) => busyWith(w, p.id)),
+    away: free.filter((p) => p.status !== 'connected'),
   }
 }
 
@@ -74,8 +90,8 @@ export function sendListTitle(w: World): string {
   if (to.length || !busy.length) return 'Ready to send'
   if (busy.length > 1) return `Busy with ${names(busy.map((p) => p.name))}.`
   const p = busy[0]
-  const x = w.sessions.find((s) => s.peer === p.id && (s.phase === 'transfer' || s.phase === 'paused' || s.phase === 'offer'))
-  if (x?.phase === 'paused') return `Busy: a paused transfer with ${p.name}.`
+  const x = busyWith(w, p.id)
+  if (x && transferState(x, p.name, w.me.self).group === 'paused') return `Busy: a paused transfer with ${p.name}.`
   return x?.direction === 'in' ? `Busy receiving from ${p.name}.` : `Busy sending to ${p.name}.`
 }
 
@@ -99,10 +115,10 @@ export function viewFor(w: World): ViewKind {
   if (w.panel) return w.panel
   if (w.pairing) return 'pairing'
   const sessions = shownSessions(w)
-  // Files added while transfers run: the send list shows (an offer waiting
-  // for an answer comes first)
-  const answer = sessions.some((s) => s.phase === 'offer' && s.direction === 'in')
-  if (w.queue.length > 0 && !answer) return 'idle'
+  // Files collected for a send: their list shows, also while something arrives
+  // (an offer waiting for an answer comes first). Never in place of a send
+  // that's under way: that one stays on screen until it ends (Mission 11 §3.1)
+  if (w.queue.length > 0 && !sessions.some(asksHere) && !sending(w)) return 'idle'
   if (sessions.length === 1) return 'session'
   if (sessions.length > 1) return 'sessions'
   const paired = w.peers.filter((p) => p.paired)
@@ -135,6 +151,18 @@ export function viewFor(w: World): ViewKind {
   }
 }
 
+/** What the stage shows, by name: another name is another screen. A transfer
+    under way is known by who it's with and which way it goes, so it stays the
+    one screen it began as through every pause and drop, and so do several to
+    one computer, one after the other (Mission 11 §3.1). */
+export function stageKey(w: World): string {
+  const view = viewFor(w)
+  if (view !== 'session') return view
+  const [s] = shownSessions(w)
+  if (!s) return view
+  return underWay(s) && !asksHere(s) ? `way-${s.direction}-${s.peer}` : `session-${s.id}-${s.phase}-${s.direction}`
+}
+
 /** Is the person looking at a screen that looks for computers? Only then may
     the core ask every address on the network, one by one (Mission 11 §2.3) */
 export function looksForComputers(w: World): boolean {
@@ -144,9 +172,9 @@ export function looksForComputers(w: World): boolean {
 export type GlowMode = 'off' | 'sending' | 'receiving' | 'working'
 
 /** Sending while anything leaves; receiving while anything arrives. Nothing
-    moving (stalled, paused): no travelling light */
+    moving (held up, paused): no travelling light */
 export function glowFor(w: World): GlowMode {
-  const moving = w.sessions.filter((s) => s.phase === 'transfer' && s.linkNote !== 'stalled')
+  const moving = w.sessions.filter((s) => underWay(s) && !asksHere(s) && transferState(s, '', '').light)
   if (moving.some((s) => s.direction === 'out')) return 'sending'
   if (moving.some((s) => s.direction === 'in')) return 'receiving'
   return 'off'
@@ -158,26 +186,27 @@ export function arrivalFor(w: World): string | null {
   return done.at(-1)?.id ?? null
 }
 
-/** The transfer list's heading, counting what's on screen:
-    "2 moving · 1 paused · 1 done", "2 waiting for you" */
+type Count = TransferState['group'] | 'done' | 'declined' | 'stopped'
+/** In this order */
+const COUNTS: Count[] = ['moving', 'reconnecting', 'waiting', 'paused', 'waiting for you', 'waiting to be accepted', 'done', 'declined', 'stopped']
+
+function countedAs(s: Session): Count {
+  if (asksHere(s)) return 'waiting for you'
+  if (underWay(s)) return transferState(s, '', '').group
+  return s.phase === 'done' ? 'done' : s.phase === 'failed' ? 'stopped' : 'declined'
+}
+
+/** The transfer list's heading, counting what's on screen, in the words of the
+    one table: "2 moving · 1 paused", "2 waiting for you" */
 export function listTitle(sessions: Session[]): string {
-  const count = (f: (s: Session) => boolean) => sessions.filter(f).length
+  const all = sessions.map(countedAs)
   // Several moving the same way: one combined heading (Mission 08 §4.1)
-  if (sessions.length > 1 && sessions.every((s) => s.phase === 'transfer')) {
+  if (sessions.length > 1 && all.every((c) => c === 'moving')) {
     if (sessions.every((s) => s.direction === 'out')) return `Sending to ${sessions.length} computers`
     if (sessions.every((s) => s.direction === 'in')) return `Receiving from ${sessions.length} computers`
   }
-  const parts: [number, string][] = [
-    [count((s) => s.phase === 'transfer'), 'moving'],
-    [count((s) => s.phase === 'paused'), 'paused'],
-    [count((s) => s.phase === 'offer' && s.direction === 'in'), 'waiting for you'],
-    [count((s) => s.phase === 'offer' && s.direction === 'out'), 'waiting to be accepted'],
-    [count((s) => s.phase === 'done'), 'done'],
-    [count((s) => s.phase === 'declined' || s.phase === 'blocked'), 'declined'],
-    [count((s) => s.phase === 'failed'), 'stopped'],
-  ]
   return (
-    parts
+    COUNTS.map((c) => [all.filter((x) => x === c).length, c] as const)
       .filter(([n]) => n > 0)
       .map(([n, what]) => `${n} ${what}`)
       .join(' · ') || 'Transfers'

@@ -1,10 +1,7 @@
-import { Children, isValidElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { motion, useMotionValueEvent, useTransform } from 'motion/react'
 import {
   CheckIcon,
-  FilePlusIcon,
-  FolderPlusIcon,
   QuestionIcon,
   WarningIcon,
   FileCodeIcon,
@@ -15,25 +12,20 @@ import {
   FilePptIcon,
   FileXlsIcon,
   FolderSimpleIcon,
-  HourglassMediumIcon,
   ImageIcon,
-  PauseIcon,
   XIcon,
 } from '@phosphor-icons/react'
+import { FileName } from '../../components/FileName/FileName'
 import { Key } from '../../components/Key/Key'
-import { Orb } from '../../components/Orb/Orb'
-import { orbSpeed } from '../../components/Orb/speed'
-import type { OrbState } from '../../components/Orb/Orb'
 import { Spinner } from '../../components/Spinner/Spinner'
-import { formatBytes, formatSpeed, ofTotal, plural } from '../../engine/format'
-import { SpeedInfo } from './SpeedInfo'
+import { plural } from '../../engine/format'
 import { isImageName, officeKind } from '../../engine/fileKinds'
-import { useLive, usePortal } from '../../engine/context'
-import type { DeviceId, TransferId } from '../../engine/ids'
-import type { CheckStatus, DoctorCheck, FileItem, Link } from '../../engine/types'
+import { usePortal } from '../../engine/context'
+import type { DeviceId } from '../../engine/ids'
+import type { CheckStatus, DoctorCheck, FileItem } from '../../engine/types'
+import { itemSize } from '../../engine/words'
+import { Rows } from './Rows'
 import s from './Stage.module.css'
-import { useCurrentItem } from './useTransfer'
-import { SendMoreContext } from './sendMore'
 
 /* ---- Layout -------------------------------------------------------------- */
 
@@ -51,23 +43,6 @@ function useCountdown(at: number): string {
 /** "The code works for 1:42 more": a quiet line under a pairing step */
 export function Countdown({ at, children }: { at: number; children: (left: string) => ReactNode }) {
   return <p className={s.countdown}>{children(useCountdown(at))}</p>
-}
-
-/** "Send something else: drop it here, or Add files / Add a folder" (the
-    ticked devices that aren't busy get it; the send list says who doesn't) */
-export function SendMore() {
-  const { world, dispatch } = usePortal()
-  return (
-    <div className={s.addMore} data-over={world.dragOver ? '' : undefined}>
-      <span>Send something else: drop it here, or</span>
-      <Key size="sm" icon={<FilePlusIcon />} onClick={() => dispatch({ type: 'pickFiles' })}>
-        Add files
-      </Key>
-      <Key size="sm" icon={<FolderPlusIcon />} onClick={() => dispatch({ type: 'pickFiles', folders: true })}>
-        Add folder
-      </Key>
-    </div>
-  )
 }
 
 interface PaneProps {
@@ -146,7 +121,6 @@ export function Pane({ children, onClose, align = 'start', closeKey = true }: Pa
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
-  const more = useContext(SendMoreContext)
   const { pane, body: bodyRef, foot, dock } = useFit(align === 'center')
   const all = Children.toArray(children)
   const docked = align === 'start' || dock ? all.filter((c) => isValidElement(c) && c.type === Actions) : []
@@ -167,7 +141,6 @@ export function Pane({ children, onClose, align = 'start', closeKey = true }: Pa
       )}
       <div ref={bodyRef} className={s.paneBody}>
         {body}
-        {more && <SendMore />}
       </div>
       {docked.length > 0 && (
         <div ref={foot} className={s.paneFooter} data-main-keys="">
@@ -243,8 +216,7 @@ export function Waiting({ children }: { children: ReactNode }) {
     PowerPoint (the owner's Send review), else a plain file */
 const OFFICE_ICON = { word: FileDocIcon, excel: FileXlsIcon, powerpoint: FilePptIcon }
 
-function itemIcon(item: Pick<FileItem, 'name' | 'kind'>, project = false) {
-  if (project) return <FileCodeIcon weight="light" />
+function itemIcon(item: Pick<FileItem, 'name' | 'kind'>) {
   if (item.kind === 'folder') return <FolderSimpleIcon weight="light" />
   if (item.name.toLowerCase().endsWith('.pdf')) return <FilePdfIcon weight="light" />
   if (isImageName(item.name)) return <ImageIcon weight="light" />
@@ -263,7 +235,7 @@ export function FileGlyph({ item }: { item: Pick<FileItem, 'name' | 'kind'> }) {
 
 /** The small raised tile with a file or folder glyph; an image on the send
     list shows a small picture of itself once the core has made one */
-export function ItemTile({ item, project = false, preview, ext = false }: { item: FileItem; project?: boolean; preview?: string; ext?: boolean }) {
+export function ItemTile({ item, preview, ext = false }: { item: FileItem; preview?: string; ext?: boolean }) {
   // The send list (Mission 09 §4): a file of another type shows a code or
   // text glyph and its extension ("HTML"); folders, PDFs, images and Office
   // files keep their own icons, images their picture
@@ -278,7 +250,7 @@ export function ItemTile({ item, project = false, preview, ext = false }: { item
           <span className={s.extLabel}>{label}</span>
         </>
       ) : (
-        itemIcon(item, project)
+        itemIcon(item)
       )}
     </span>
   )
@@ -298,252 +270,36 @@ function extLabel(item: Pick<FileItem, 'name' | 'kind'>): string | null {
   return e.length <= 4 ? e.toUpperCase() : null
 }
 
-function itemMeta(item: FileItem, stack?: string) {
-  if (stack) return `${stack} · ${formatBytes(item.bytes)}`
-  if (item.kind === 'folder' && item.count) return `${item.count} files · ${formatBytes(item.bytes)}`
-  return formatBytes(item.bytes)
-}
+/** More than this many rows are drawn as they come into view (Rows.tsx), in a box that scrolls by itself */
+const LONG = 24
 
-interface ItemListProps {
-  items: FileItem[]
-  stack?: string
-  dim?: boolean
-  /** During a transfer: index of the item in flight (-1 = all done) */
-  current?: number
-  /** What the item in flight is doing, for screen readers ("Receiving" on the receiving side) */
-  moving?: 'Sending' | 'Receiving'
-  /** Paused: the item in flight stands still (Mission 08 §2.2) */
-  still?: boolean
-}
-
-export function ItemList({ items, stack, dim, current, moving = 'Sending', still = false }: ItemListProps) {
-  const live = current !== undefined
-  const stateOf = (i: number) => (current === -1 || (live && i < current!) ? 'done' : i === current ? 'active' : 'queued')
+/** Items that stand still: what's offered, what can't go. (What's on its way: TransferItems.tsx) */
+export function ItemList({ items, dim }: { items: FileItem[]; dim?: boolean }) {
+  const row = (item: FileItem) => (
+    <>
+      <ItemTile item={item} />
+      <FileName name={item.name} className={s.itemName} />
+      <span className={s.itemMeta}>{itemSize(item)}</span>
+    </>
+  )
+  if (items.length > LONG)
+    return (
+      <div className={s.items} data-long="" data-dim={dim ? '' : undefined}>
+        <Rows items={items} label={plural(items.length, 'item')}>
+          {row}
+        </Rows>
+      </div>
+    )
   return (
     <ul className={s.items} data-dim={dim ? '' : undefined}>
+      {/* (by its place: two from two folders can have one name) */}
       {items.map((item, i) => (
-        <li key={item.name} className={s.item} data-state={live ? stateOf(i) : undefined}>
-          <ItemTile item={item} project={!!stack} />
-          <span className={s.itemName}>{item.name}</span>
-          <span className={s.itemMeta}>{itemMeta(item, stack)}</span>
-          {live && (
-            <span className={s.itemStatus}>
-              {stateOf(i) === 'done' ? <CheckIcon weight="bold" /> : stateOf(i) === 'active' ? still ? <PauseIcon weight="fill" /> : <Spinner size={13} /> : null}
-              <span className="sr-only">{stateOf(i) === 'done' ? 'Done' : stateOf(i) === 'active' ? moving : 'Waiting'}</span>
-            </span>
-          )}
+        <li key={i} className={s.item}>
+          {row(item)}
         </li>
       ))}
     </ul>
   )
-}
-
-/** Item list that follows the byte progress: done, in flight, queued */
-export function LiveItemList({
-  id,
-  items,
-  stack,
-  moving,
-  still,
-}: {
-  id: TransferId
-  items: FileItem[]
-  stack?: string
-  moving?: 'Sending' | 'Receiving'
-  still?: boolean
-}) {
-  const current = useCurrentItem(id, items)
-  return <ItemList items={items} stack={stack} current={current} moving={moving} still={still} />
-}
-
-/* ---- Transfer progress (motion values: updates without re-rendering) ------ */
-
-/**
- * The transfer ring (board 03): the gradient arc fills with progress, the
- * real thinking orb inside it while files move (a still mark when nothing
- * does), the percentage under the orb.
- */
-export function TransferRing({
-  id,
-  orb,
-  paused = false,
-  checking = false,
-  stalled = false,
-  small = false,
-}: {
-  id: TransferId
-  /** The orb's mood while files move */
-  orb: OrbState
-  /** Paused (the connection dropped, or the app closed): still */
-  paused?: boolean
-  /** Paused, and checking what already arrived before it continues */
-  checking?: boolean
-  /** Nothing has moved for 2 s */
-  stalled?: boolean
-  /** Paused and stopped screens: a smaller ring under their words */
-  small?: boolean
-}) {
-  const { progress } = useLive(id)
-  const gradient = `ring${useId().replace(/[^a-zA-Z0-9]/g, '')}`
-  const percent = useTransform(progress, (p) => String(Math.floor(p * 100)))
-  // Movement means work is happening: paused or waiting, everything is still
-  const still = (paused && !checking) || stalled
-
-  // Coarse value for assistive tech; the visuals update every frame
-  const [announced, setAnnounced] = useState(() => Math.floor(progress.get() * 10) * 10)
-  const last = useRef(announced)
-  useMotionValueEvent(progress, 'change', (p) => {
-    const step = Math.floor(p * 10) * 10
-    if (step !== last.current) {
-      last.current = step
-      setAnnounced(step)
-    }
-  })
-
-  return (
-    <div
-      className={s.ring}
-      data-small={small ? '' : undefined}
-      role="progressbar"
-      aria-label="Transfer progress"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={announced}
-    >
-      <svg className={s.ringArt} viewBox="0 0 208 208" aria-hidden>
-        <defs>
-          <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="var(--ring-from)" />
-            <stop offset="0.55" stopColor="var(--ring-mid)" />
-            <stop offset="1" stopColor="var(--ring-to)" />
-          </linearGradient>
-        </defs>
-        <circle className={s.ringTrack} cx="104" cy="104" r="92" />
-        <motion.circle className={s.ringArc} cx="104" cy="104" r="92" stroke={`url(#${gradient})`} style={{ pathLength: progress }} />
-      </svg>
-      <span className={s.ringGlow} aria-hidden />
-      <span className={s.ringCore} aria-hidden>
-        {still ? (
-          <span className={s.stillMark}>{paused ? <PauseIcon weight="fill" /> : <HourglassMediumIcon weight="regular" />}</span>
-        ) : (
-          <Orb state={orb} size={small ? 32 : 64} />
-        )}
-        <span className={s.percent}>
-          <motion.span>{percent}</motion.span>
-          <span className={s.percentUnit}>%</span>
-        </span>
-      </span>
-    </div>
-  )
-}
-
-/**
- * The transfer's meter (Mission 08 §4.1: the old transfer layout in the new
- * style): the big percentage with the thinking orb beside it, the gradient
- * bar, and one stats line ("5.9 of 10 GB · 12 MB/s · About 4 min left").
- * Until the first bytes move it says "Sending…" or "Receiving…", never
- * "0 %" (§4.2). Paused or stalled: the orb stands still.
- */
-export function TransferMeter({
-  id,
-  total,
-  out,
-  orb,
-  paused = false,
-  checking = false,
-  stalled = false,
-  peerName,
-  link,
-}: {
-  id: TransferId
-  total: number
-  out: boolean
-  orb: OrbState
-  paused?: boolean
-  checking?: boolean
-  stalled?: boolean
-  peerName?: string
-  link: Link
-}) {
-  const { progress, rate, eta } = useLive(id)
-  const percent = useTransform(progress, (p) => String(Math.floor(p * 100)))
-  const [started, setStarted] = useState(() => progress.get() > 0)
-  // Coarse value for assistive tech; the visuals update every frame
-  const [announced, setAnnounced] = useState(() => Math.floor(progress.get() * 10) * 10)
-  const last = useRef(announced)
-  useMotionValueEvent(progress, 'change', (p) => {
-    if (p > 0 && !started) setStarted(true)
-    const step = Math.floor(p * 10) * 10
-    if (step !== last.current) {
-      last.current = step
-      setAnnounced(step)
-    }
-  })
-  // The orb keeps pace with the transfer (Mission 08 §4.4)
-  const [pace, setPace] = useState(() => orbSpeed(rate.get()))
-  useMotionValueEvent(rate, 'change', (r) => {
-    const next = orbSpeed(r)
-    if (next !== pace) setPace(next)
-  })
-  const still = (paused && !checking) || stalled
-  const waiting = paused ? (checking ? 'Checking what already arrived…' : 'Paused') : stalled ? `Waiting for ${peerName ?? 'the other computer'}…` : null
-  const line = useTransform(() => {
-    const done = ofTotal(progress.get() * total, total)
-    if (waiting) return `${done} · ${waiting}`
-    const r = rate.get()
-    const speed = r > 0 ? formatSpeed(r) : overLinkCap[link]
-    return [done, speed, eta.get()].filter(Boolean).join(' · ')
-  })
-  return (
-    <div
-      className={s.meter}
-      role="progressbar"
-      aria-label={out ? 'Sending' : 'Receiving'}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={announced}
-    >
-      <div className={s.meterTop}>
-        {started || paused ? (
-          <span className={s.bigPercent}>
-            <motion.span>{percent}</motion.span>
-            <span className={s.bigUnit}>%</span>
-          </span>
-        ) : (
-          <span className={s.bigWord}>{out ? 'Sending…' : 'Receiving…'}</span>
-        )}
-        <span className={s.meterOrb} aria-hidden>
-          {still ? (
-            <span className={s.stillMark} data-small="">
-              {paused ? <PauseIcon weight="fill" /> : <HourglassMediumIcon weight="regular" />}
-            </span>
-          ) : (
-            <Orb state={orb} size={64} speed={pace} />
-          )}
-        </span>
-      </div>
-      <div className={s.bar} aria-hidden>
-        <motion.span className={s.barFill} style={{ scaleX: progress }} data-still={still ? '' : undefined} />
-      </div>
-      {/* Paused or checking: the title already says so; no line repeating it
-          (the owner's rule: no busier than beta.1) */}
-      {!paused && (
-        <p className={s.statsLine}>
-          <motion.span>{line}</motion.span>
-          {/* Mission 10 §4: what the speed depends on, and a way to report a bad one */}
-          {!waiting && <SpeedInfo link={link} />}
-        </p>
-      )}
-    </div>
-  )
-}
-
-/** "Over Wi-Fi", before a speed is known */
-const overLinkCap: Record<Link, string> = {
-  wifi: 'Over Wi-Fi',
-  cable: 'Over Ethernet',
-  ethernet: 'Over Ethernet',
-  other: 'Over the network',
 }
 
 /* ---- Connection doctor ------------------------------------------------------ */

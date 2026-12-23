@@ -1,11 +1,10 @@
 import { Key } from '../../components/Key/Key'
 import { Switch } from '../../components/Switch/Switch'
 import { formatBytes, plural } from '../../engine/format'
-import { payloadTitle } from '../../engine/words'
 import { usePeer, usePortal } from '../../engine/context'
 import type { Payload, Session } from '../../engine/types'
 import { useSide } from '../WindowContext'
-import { Actions, Head, ItemList, Pane, Waiting } from './parts'
+import { Actions, Head, ItemList, Pane } from './parts'
 import { shortFolder } from './where'
 
 /** "3 files", "2 items" (with a folder): what's offered (board 04) */
@@ -38,23 +37,6 @@ export function OfferInView({ session, keysHint = false }: { session: Session; k
           Accept
         </Key>
         <Key onClick={() => dispatch({ type: 'decline', id: session.id })}>Decline</Key>
-      </Actions>
-    </Pane>
-  )
-}
-
-/** Sender: waiting for the other side */
-export function OfferOutView({ session }: { session: Session }) {
-  const { dispatch } = usePortal()
-  const peer = usePeer(session.peer)
-  const p = session.payload
-  return (
-    <Pane>
-      <Head title={`Waiting for ${peer.name} to accept`} sub={payloadTitle(p)} />
-      <ItemList items={p.items} dim />
-      <Waiting>Asked {peer.name} just now</Waiting>
-      <Actions>
-        <Key onClick={() => dispatch({ type: 'cancel', id: session.id })}>Cancel</Key>
       </Actions>
     </Pane>
   )

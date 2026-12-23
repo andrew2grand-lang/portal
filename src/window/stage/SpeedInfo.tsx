@@ -57,3 +57,14 @@ export function SpeedInfo({ link }: { link: Link }) {
     </span>
   )
 }
+
+/** Its place and its look, where the same line isn't the one that's seen (Meter.tsx) */
+export function SpeedInfoPicture() {
+  return (
+    <span className={s.speedInfo} aria-hidden>
+      <span className={s.speedInfoBtn}>
+        <InfoIcon weight="regular" />
+      </span>
+    </span>
+  )
+}

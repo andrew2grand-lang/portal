@@ -149,10 +149,22 @@
   --drop-ring-inner-smallest: 146px;
   --drop-ring-inner-smallest-min: 126px;
   --drop-ring-outer-smallest: 252px;
-  --ring-size: 208px; /* the transfer ring */
-  --ring-size-small: 148px; /* paused, stopped */
-  --ring-stroke: 9px;
-  --bar-height: 8px; /* the transfer bar (Mission 08 §4.1) */
+  /* ---- A transfer on its way (Mission 11 §3; refs 02 and 08b). In rem where words are in it ---- */
+  --bar-height: 8px; /* its bar (Mission 08 §4.1) */
+  --meter-h: 7.25rem; /* the percentage, the bar, the numbers under it */
+  --meter-h-line: 3.25rem; /* the same in one line above the bar */
+  --meter-digits-line: 0.5385; /* the digits there, of their size: 28 of 52 px */
+  --meter-unit-line: 1.266; /* …and their %, of what that makes of it: 15 px */
+  --meter-orb-line: 0.577; /* …and the orb or the pause mark: 30 of 52 px */
+  --meter-orb-left: 6.3125rem; /* the orb, right of two digits and their %: it stands there whatever they say */
+  --meter-orb-left-line: 3.6875rem;
+  --pause-mark-w: 17px; /* two bars of 5 × 24, 7 apart (§3.6) */
+  --pause-mark-h: 24px;
+  --items-head: 57px; /* the item in flight, and Show all */
+  --items-added: 49px; /* "3 more items added" */
+  --item-row: 52px; /* a row of the open list (Rows.tsx reads it) */
+  --add-row-h: 44px; /* "Add to this send"; Cancel's question takes its place */
+  --way-dim: 0.55; /* the bar while nobody is there to take anything */
   --orb-size: 64;
   --code-box-w: 54px;
   --code-box-h: 70px;
@@ -178,6 +190,7 @@
   --dur-base: 200ms;
   --dur-slow: 360ms;
   --dur-glow: 600ms;
+  --dur-fold: 300ms; /* the list of what's sent opens while the meter folds */
 
   /* ======================================================================
      LIGHT THEME
@@ -433,13 +446,6 @@
   --ready-remove-bg: #ffffff;
   --ready-remove-ring: 0 0 0 1px rgb(20 30 60 / 0.1), 0 2px 6px -1px rgb(20 30 60 / 0.35);
 
-  /* ---- The transfer ring ------------------------------------------------- */
-  --ring-track: rgb(20 30 60 / 0.07);
-  --ring-from: var(--brand-blue);
-  --ring-mid: var(--brand-violet);
-  --ring-to: var(--brand-orange);
-  /* A faint, pre-blurred light inside the ring, behind the orb */
-  --ring-inner-glow: radial-gradient(circle, rgb(110 120 255 / 0.12), rgb(255 138 76 / 0.06) 55%, transparent 72%);
   --stats-divider: rgb(20 30 60 / 0.08);
 
   /* ---- Pairing code boxes ------------------------------------------------ */
@@ -774,8 +780,6 @@
   --ready-remove-bg: #222222;
   --ready-remove-ring: 0 0 0 1px rgb(255 255 255 / 0.16), 0 2px 6px -1px rgb(0 0 0 / 0.7);
 
-  --ring-track: #1f1f1f;
-  --ring-inner-glow: radial-gradient(circle, rgb(124 110 255 / 0.16), rgb(255 138 76 / 0.07) 55%, transparent 72%);
   --stats-divider: rgb(255 255 255 / 0.08);
 
   --code-box-bg: #000;

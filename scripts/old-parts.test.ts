@@ -123,10 +123,6 @@ const ALLOWED: [string, string, string, string][] = [
 
 /** [the section that takes it out, part, file, text on the line] */
 const NOT_YET: [string, string, string, string][] = [
-  ['§3.2', 'Send something else', 'src/window/stage/parts.tsx', '/** "Send something else: drop it here, or'],
-  ['§3.2', 'Send something else', 'src/window/stage/parts.tsx', '<span>Send something else: drop it here, or</span>'],
-  ['§3.2', 'Send something else', 'src/window/stage/sendMore.ts', 'a way to send something else to the others'],
-
   ['§7.1', 'a system notification', 'src-tauri/src/bridge.rs', 'crate::notify::show('],
   ['§7.1', 'a system notification', 'src-tauri/src/clipboard.rs', 'crate::notify::show('],
   ['§7.1', 'a system notification', 'src-tauri/src/notify.rs', 'use tauri_plugin_notification::'],

@@ -1,9 +1,9 @@
 /* Pure mapping from the core's snapshot to the World every view renders.
    Devices are keyed by id; this computer is one of them (Mission 04 §3). */
 import { deviceId, historyId } from '../engine/ids'
-import type { DeviceId, HistoryId, ShelfId, TransferId } from '../engine/ids'
+import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
 import { genericDoctor } from '../engine/words'
-import type { CopyAnswer, Device, DeviceStatus, DevState, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, Session, UpdateInfo, World } from '../engine/types'
+import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, Session, UpdateInfo, World } from '../engine/types'
 import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
@@ -23,8 +23,6 @@ export interface CoreUi {
   dragOver: boolean
   /** Sends that didn't start, in plain words (shown until dismissed) */
   sendErrors: string[]
-  /** The file moving right now, per transfer */
-  currentFile: Record<TransferId, string>
   /** The send list (lives here, not in the core, until Send is pressed) */
   queue: QueuedItem[]
   /** Updates, from the shell (null until it answers) */
@@ -75,7 +73,6 @@ export function defaultUi(dev?: DevState): CoreUi {
     welcomeDone: false,
     dragOver: false,
     sendErrors: [],
-    currentFile: {},
     queue: [],
     update: null,
     shortcut: null,
@@ -195,10 +192,12 @@ function peerOf(p: CorePeer, myProto: number, now: number): Peer {
   }
 }
 
-/** Paired first (connected first), then nearby; stable by name within each */
-function order(a: Peer, b: Peer): number {
-  const rank = (p: Peer) => (p.paired ? (p.status === 'connected' ? 0 : 1) : 2)
-  return rank(a) - rank(b) || a.name.localeCompare(b.name)
+/** Paired first (connected first), then nearby; stable by name within each.
+    One with a transfer under way counts as connected: when it drops out and
+    is back, the tiles at the top don't trade places (Mission 11 §2.8). */
+function order(busy: Set<DeviceId>) {
+  const rank = (p: Peer) => (p.paired ? (p.status === 'connected' || busy.has(p.id) ? 0 : 1) : 2)
+  return (a: Peer, b: Peer) => rank(a) - rank(b) || a.name.localeCompare(b.name)
 }
 
 /** The device single-device screens talk about */
@@ -256,7 +255,8 @@ export function toLogLines(runs: LogRun[]): LogLine[] {
  */
 export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi, now: number): World {
   const me = snap?.me
-  const peers = (snap?.peers ?? []).map((p) => peerOf(p, me?.proto ?? 0, now)).sort(order)
+  const busy = new Set((snap?.transfers ?? []).filter((t) => ACTIVE.includes(t.phase)).map((t) => t.peerId))
+  const peers = (snap?.peers ?? []).map((p) => peerOf(p, me?.proto ?? 0, now)).sort(order(busy))
   const pairing = snap?.pairing ?? null
   const paired = peers.filter((p) => p.paired)
   const saved = ui.target ?? me?.sendTo ?? []
@@ -368,7 +368,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     connect: ui.connect,
     fix: ui.fix,
     dragOver: ui.dragOver,
-    currentFile: ui.currentFile,
     queue: ui.queue,
     ignored: ui.ignored ?? [],
     mode: ui.dev.projectTab ? ui.mode : 'files',
@@ -394,21 +393,56 @@ const phases: Record<CorePhase, Phase> = {
   blocked: 'blocked',
 }
 
+const ACTIVE: CorePhase[] = ['preparing', 'offered', 'running', 'paused']
+
+/** A transfer's items as the views render them, made once per list */
+const made = new WeakMap<CoreTransfer['items'], FileItem[]>()
+function itemsOf(items: CoreTransfer['items']): FileItem[] {
+  let list = made.get(items)
+  if (!list) {
+    list = items.map((i) => ({ name: i.name, kind: i.folder ? 'folder' : 'file', bytes: i.bytes, count: i.folder ? i.files : undefined }))
+    made.set(items, list)
+  }
+  return list
+}
+
+/** The core says every item again with each snapshot: a list that's still the
+    same is the same list for the window too, however long it is */
+export function keepItems(before: CoreSnapshot | null, now: CoreSnapshot): CoreSnapshot {
+  if (!before) return now
+  const same = (a: CoreTransfer['items'], b: CoreTransfer['items']) =>
+    a.length === b.length && a.every((x, i) => x.name === b[i].name && x.bytes === b[i].bytes && x.files === b[i].files && x.folder === b[i].folder)
+  return {
+    ...now,
+    transfers: now.transfers.map((t) => {
+      const was = before.transfers.find((x) => x.id === t.id)
+      return was && same(was.items, t.items) ? { ...t, items: was.items } : t
+    }),
+  }
+}
+
+/** What went before it in the same send counts with it: but somebody who's
+    asked is asked about the new part only */
+export const earlierOf = (t: CoreTransfer) => (t.phase === 'offered' && t.direction === 'in' && !t.accepting ? undefined : (t.earlier ?? undefined))
+
 /** A core transfer in the shape the stage views render */
 export function sessionOf(t: CoreTransfer): Session {
+  const earlier = earlierOf(t)
   return {
     id: t.id,
     peer: t.peerId,
     direction: t.direction,
     payload: {
-      items: t.items.map((i) => ({ name: i.name, kind: i.folder ? 'folder' : 'file', bytes: i.bytes, count: i.folder ? i.files : undefined })),
-      totalBytes: t.totalBytes,
+      items: itemsOf(t.items),
+      totalBytes: t.totalBytes + (earlier?.bytes ?? 0),
+      before: earlier && { items: earlier.items, bytes: earlier.bytes },
     },
     phase: t.accepting && t.phase === 'offered' ? 'transfer' : phases[t.phase],
     block: t.block === 'not_accepted' ? 'not-accepted' : undefined,
     autoAccepted: t.autoAccepted,
-    linkNote: t.stalled ? 'stalled' : null,
-    startProgress: t.totalBytes ? t.bytes / t.totalBytes : 0,
+    shown: t.shown ?? undefined,
+    unanswered: t.unanswered,
+    added: t.added ? { items: t.added.items, asks: t.added.asks } : undefined,
     elapsed: t.elapsedMs === null ? undefined : t.elapsedMs / 1000,
     linkAtEnd: t.link ?? undefined,
     result: t.result
@@ -427,11 +461,8 @@ export function sessionOf(t: CoreTransfer): Session {
         }
       : undefined,
     failure: t.failure ?? undefined,
-    pausedSince: t.pausedSinceMs ?? undefined,
-    resuming: t.resuming,
     asks: t.asks ?? undefined,
     waitingThere: (t.phase === 'paused' && t.shown === 'waiting') || undefined,
-    pausedBy: t.pausedBy ?? undefined,
     cancelledBy: t.cancelledBy ?? undefined,
     percentKnown: t.percentKnown,
     cancelled: t.phase === 'cancelled',

@@ -1,6 +1,7 @@
-import { listTitle, nearbyRows, sendListTitle, shownSessions, targets, viewFor } from '../engine/views'
+import { listTitle, nearbyRows, sendListTitle, shownSessions, stageKey, targets, viewFor } from '../engine/views'
+import { payloadTitle } from '../engine/words'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendLog, buildWorld, defaultUi, focusOf, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent, toLogLines } from './buildWorld'
+import { appendLog, buildWorld, defaultUi, focusOf, keepItems, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent, toLogLines } from './buildWorld'
 import type { CoreHistoryEntry, CoreLogLine, CorePairing, CorePeer, CoreSnapshot, CoreTransfer } from './bridge'
 import { deviceId, historyId, transferId } from '../engine/ids'
 import type { DeviceId, HistoryId } from '../engine/ids'
@@ -174,7 +175,7 @@ describe('pairing by typed code', () => {
 
 const transfer = (over: Partial<CoreTransfer> = {}): CoreTransfer => ({
   shown: 'moving',
-  pausedBy: null,
+  unanswered: false,
   percentKnown: true,
   id: transferId('00000000000000ff'),
   direction: 'out',
@@ -192,12 +193,9 @@ const transfer = (over: Partial<CoreTransfer> = {}): CoreTransfer => ({
   bytes: 250,
   elapsedMs: null,
   link: 'wifi',
-  stalled: false,
   result: null,
   failure: null,
   saveTo: null,
-  pausedSinceMs: null,
-  resuming: false,
   canSendAgain: false,
   ...over,
 })
@@ -212,12 +210,22 @@ describe('transfers', () => {
   })
   // Review 04 (four computers, blocks use): more files while transfers run
   describe('sending more while transfers run', () => {
-    const two = [peer({ paired: true, online: true }), peer({ id: deviceId('c'.repeat(32)), name: 'Laptop', paired: true, online: true })]
+    const LAPTOP = deviceId('c'.repeat(32))
+    const two = [peer({ paired: true, online: true }), peer({ id: LAPTOP, name: 'Laptop', paired: true, online: true })]
     const queued = { ...defaultUi(), queue: [{ path: '/u/plan.pdf', name: 'plan.pdf', kind: 'file' as const, bytes: 10 }] }
     const busy = (ui = queued, ...ts: CoreTransfer[]) => buildWorld({ ...snap(two), transfers: ts }, [], ui, 1_000_000)
-    it('shows the send list instead of hiding it behind the transfers', () => {
-      expect(viewFor(busy(queued, transfer()))).toBe('idle')
-      expect(viewFor(busy(queued, transfer(), transfer({ id: transferId('00000000000000fe'), peerId: deviceId('c'.repeat(32)) })))).toBe('idle')
+    const other = (over: Partial<CoreTransfer> = {}) => transfer({ id: transferId('00000000000000fe'), peerId: LAPTOP, ...over })
+    // Mission 11 §3.1, §3.2: a send stays its one screen until it ends. What's added goes straight
+    // to it, so a list that was being made before it waits behind it
+    it('never shows the send list while a send is under way, whatever that is doing', () => {
+      for (const over of [{}, { phase: 'offered' }, { phase: 'paused', shown: 'reconnecting' }, { phase: 'paused', shown: 'paused_here' }] as const) {
+        expect(viewFor(busy(queued, transfer(over))), JSON.stringify(over)).toBe('session')
+      }
+      expect(viewFor(busy(queued, transfer(), other()))).toBe('sessions')
+      expect(viewFor(busy(queued, transfer({ direction: 'in' }), other()))).toBe('sessions')
+    })
+    it('while something only arrives, it does: what’s added is for a send of its own', () => {
+      expect(viewFor(busy(queued, transfer({ direction: 'in' })))).toBe('idle')
     })
     it('but an offer waiting for an answer comes first', () => {
       expect(viewFor(busy(queued, transfer({ direction: 'in', phase: 'offered' })))).toBe('session')
@@ -227,7 +235,9 @@ describe('transfers', () => {
       const one = (ui = queued, ...ts: CoreTransfer[]) => buildWorld({ ...snap([two[0]]), transfers: ts }, [], ui, 1_000_000)
       expect(sendListTitle(one(queued, transfer()))).toBe('Busy sending to Desk PC.')
       expect(sendListTitle(one(queued, transfer({ direction: 'in' })))).toBe('Busy receiving from Desk PC.')
-      expect(sendListTitle(one(queued, transfer({ phase: 'paused' })))).toBe('Busy: a paused transfer with Desk PC.')
+      expect(sendListTitle(one(queued, transfer({ direction: 'in', phase: 'paused', shown: 'paused_here' })))).toBe('Busy: a paused transfer with Desk PC.')
+      // Only a person's pause is one (Mission 11 §2.8)
+      expect(sendListTitle(one(queued, transfer({ direction: 'in', phase: 'paused', shown: 'reconnecting' })))).toBe('Busy receiving from Desk PC.')
       expect(sendListTitle(one(queued))).toBe('Ready to send')
       // One free, one busy: it can send
       expect(sendListTitle(busy(queued, transfer()))).toBe('Ready to send')
@@ -239,6 +249,73 @@ describe('transfers', () => {
       // Once it's done, it is again
       expect(targets(busy(queued, transfer({ phase: 'done' }))).to.map((p) => p.name)).toEqual(['Desk PC', 'Laptop'])
     })
+    // Mission 11 §3.2: also while it reconnects, or sleeps: what's added waits there, and goes with it
+    it('one that’s busy and not connected right now is still where they go', () => {
+      const away = [peer({ paired: true, online: false }), two[1]]
+      const t = targets(buildWorld({ ...snap(away), transfers: [transfer({ phase: 'paused', shown: 'asleep' })] }, [], queued, 1_000_000))
+      expect([t.to, t.busy, t.away].map((l) => l.map((p) => p.name))).toEqual([['Laptop'], ['Desk PC'], []])
+    })
+  })
+  // Mission 11 §3.1
+  describe('one steady screen', () => {
+    const LAPTOP = deviceId('c'.repeat(32))
+    const two = [peer({ paired: true, online: true }), peer({ id: LAPTOP, name: 'Laptop', paired: true, online: true })]
+    const of = (...ts: CoreTransfer[]) => buildWorld({ ...snap(two), transfers: ts }, [], defaultUi(), 1_000_000)
+    const other = (over: Partial<CoreTransfer> = {}) => transfer({ id: transferId('00000000000000fe'), peerId: LAPTOP, ...over })
+    it('is known by who it’s with and which way it goes, not by its transfer or how that goes', () => {
+      const states: Partial<CoreTransfer>[] = [
+        { phase: 'preparing' },
+        { phase: 'offered' },
+        { phase: 'offered', unanswered: true },
+        {},
+        { shown: 'reconnecting' },
+        { phase: 'paused', shown: 'reconnecting' },
+        { phase: 'paused', shown: 'asleep' },
+        { phase: 'paused', shown: 'paused_here' },
+        { phase: 'paused', shown: 'paused_there' },
+        { phase: 'paused', shown: 'asks', asks: { why: 'twice' } },
+        // what followed it to the same computer, as a transfer of its own (an older version there)
+        { id: transferId('00000000000000fd'), phase: 'offered', earlier: { items: 2, files: 13, bytes: 1000 } },
+      ]
+      expect(new Set(states.map((over) => stageKey(of(transfer(over)))))).toEqual(new Set([`way-out-${'b'.repeat(32)}`]))
+      expect(stageKey(of(transfer({ direction: 'in' })))).toBe(`way-in-${'b'.repeat(32)}`)
+    })
+    it('what somebody has to answer, and what’s over, are screens of their own', () => {
+      const keys = [
+        stageKey(of(transfer())),
+        stageKey(of(transfer({ direction: 'in' }))),
+        stageKey(of(transfer({ direction: 'in', phase: 'offered' }))),
+        stageKey(of(transfer({ phase: 'done', shown: null }))),
+        stageKey(of(transfer({ phase: 'failed', shown: null }))),
+        stageKey(of(transfer(), other())),
+        stageKey(of()),
+      ]
+      expect(new Set(keys).size).toBe(keys.length)
+    })
+    it('a second computer’s transfer comes in once it really starts, or waits for somebody there', () => {
+      const ids = (late: CoreTransfer) => {
+        const world = of(transfer(), late)
+        return shownSessions({ ...world, sessions: world.sessions.map((x) => ({ ...x, late: x.peer === LAPTOP })) }).map((x) => x.peer.slice(0, 1))
+      }
+      expect(ids(other({ phase: 'preparing' }))).toEqual(['b'])
+      expect(ids(other({ phase: 'offered' }))).toEqual(['b'])
+      expect(ids(other({ phase: 'offered', unanswered: true }))).toEqual(['b', 'c'])
+      expect(ids(other())).toEqual(['b', 'c'])
+      // somebody here has to answer this one
+      expect(ids(other({ direction: 'in', phase: 'offered' }))).toEqual(['b', 'c'])
+    })
+    it('sent to several at once they’re all there from the start, whichever begins first', () => {
+      const ids = (...ts: CoreTransfer[]) => shownSessions(of(...ts)).map((x) => x.peer.slice(0, 1))
+      expect(ids(transfer({ phase: 'offered' }), other({ phase: 'offered' }))).toEqual(['b', 'c'])
+      expect(ids(transfer(), other({ phase: 'offered' }))).toEqual(['b', 'c'])
+    })
+    it('the tiles at the top don’t trade places when a computer drops out of a transfer', () => {
+      const names = (over: Partial<CorePeer>, ...ts: CoreTransfer[]) =>
+        buildWorld({ ...snap([peer({ paired: true, ...over }), peer({ id: LAPTOP, name: 'Laptop', paired: true, online: true })]), transfers: ts }, [], defaultUi(), 1_000_000).peers.map((p) => p.name)
+      expect(names({ online: true }, transfer())).toEqual(['Desk PC', 'Laptop'])
+      expect(names({ online: false }, transfer({ phase: 'paused', shown: 'reconnecting' }))).toEqual(['Desk PC', 'Laptop'])
+      expect(names({ online: false })).toEqual(['Laptop', 'Desk PC'])
+    })
   })
   // Review 04 (developer, four computers): the heading counts what's on
   // screen. Mission 08 §4.1: only what's under way is on screen while
@@ -246,9 +323,13 @@ describe('transfers', () => {
   it('the list’s heading says what each transfer is doing', () => {
     const t = (over: Partial<CoreTransfer>, id: string) => transfer({ id: transferId(id), peerId: deviceId(id.repeat(2).padEnd(32, '0')), ...over })
     const list = (...ts: CoreTransfer[]) => listTitle(shownSessions(w(...ts)))
-    expect(list(t({}, 'a1'), t({ direction: 'in' }, 'a2'), t({ phase: 'paused' }, 'a3'), t({ phase: 'done' }, 'a4'))).toBe('2 moving · 1 paused')
+    const held = (shown: CoreTransfer['shown']) => ({ phase: 'paused' as const, shown })
+    expect(list(t({}, 'a1'), t({ direction: 'in' }, 'a2'), t(held('paused_there'), 'a3'), t({ phase: 'done' }, 'a4'))).toBe('2 moving · 1 paused')
     expect(list(t({ direction: 'in', phase: 'offered' }, 'b1'), t({ direction: 'in', phase: 'offered' }, 'b2'))).toBe('2 waiting for you')
-    expect(list(t({ phase: 'offered' }, 'c1'), t({ phase: 'failed' }, 'c2'))).toBe('1 waiting to be accepted')
+    expect(list(t({ phase: 'offered', unanswered: true }, 'c1'), t({ phase: 'failed' }, 'c2'))).toBe('1 waiting to be accepted')
+    // Mission 11 §2.8: “paused” is only a person's pause
+    expect(list(t({}, 'a1'), t(held('reconnecting'), 'a2'), t(held('asleep'), 'a3'), t(held('looking'), 'a4'))).toBe('1 moving · 2 reconnecting · 1 waiting')
+    expect(list(t({}, 'a1'), t({ ...held('asks'), asks: { why: 'twice' } }, 'a2'))).toBe('1 moving · 1 waiting for you')
     expect(list(t({}, 'd1'), t({}, 'd2'))).toBe('Sending to 2 computers')
     expect(list(t({ direction: 'in' }, 'e1'), t({ direction: 'in' }, 'e2'))).toBe('Receiving from 2 computers')
     // Nothing under way: what finished is what's left to see
@@ -256,7 +337,7 @@ describe('transfers', () => {
   })
   it('only what’s moving: a finished transfer leaves the screen when another starts', () => {
     const t = (over: Partial<CoreTransfer>, id: string) => transfer({ id: transferId(id), peerId: deviceId(id.repeat(2).padEnd(32, '0')), ...over })
-    const shown = shownSessions(w(t({ direction: 'in', phase: 'done' }, 'g1'), t({ direction: 'in' }, 'g2')))
+    const shown = shownSessions(w(t({ direction: 'in', phase: 'done', shown: null }, 'g1'), t({ direction: 'in' }, 'g2')))
     expect(shown.map((x) => x.id)).toEqual(['g2'])
   })
   it('a refused or declined transfer is only news to the sender', () => {
@@ -280,12 +361,37 @@ describe('transfers', () => {
     expect(s.canSendAgain).toBe(true)
     expect(w(transfer({ phase: 'failed' })).sessions[0].cancelled).toBe(false)
   })
-  it('shows a paused transfer with what is kept', () => {
-    const s = w(transfer({ phase: 'paused', bytes: 400, pausedSinceMs: 5, resuming: true })).sessions[0]
-    expect(s.phase).toBe('paused')
-    expect(s.pausedSince).toBe(5)
-    expect(s.resuming).toBe(true)
-    expect(s.startProgress).toBeCloseTo(0.4)
+  it('carries how it goes, what was added and whether somebody has to answer', () => {
+    const s = w(transfer({ phase: 'paused', shown: 'paused_here', added: { items: 3, files: 40, bytes: 700, asks: true } })).sessions[0]
+    expect([s.phase, s.shown, s.added, s.unanswered]).toEqual(['paused', 'paused_here', { items: 3, asks: true }, false])
+    expect(w(transfer()).sessions[0].added).toBeUndefined()
+    expect(w(transfer({ phase: 'offered', unanswered: true })).sessions[0].unanswered).toBe(true)
+  })
+  // Several transfers to one computer, one after the other (an older version there, or somebody
+  // who's asked each time), are one send: it counts everything (Mission 11 §3.1)
+  it('what went before it in the same send counts with it', () => {
+    const earlier = { items: 2, files: 13, bytes: 1000 }
+    const s = w(transfer({ earlier })).sessions[0]
+    expect([s.payload.before, s.payload.totalBytes, s.payload.items.length]).toEqual([{ items: 2, bytes: 1000 }, 2000, 2])
+    expect(payloadTitle(s.payload)).toBe('Photos and 3 more')
+    expect(w(transfer({ phase: 'done', earlier })).sessions[0].payload.totalBytes).toBe(2000)
+    // but what somebody is asked about is only the new part
+    const asked = w(transfer({ direction: 'in', phase: 'offered', earlier })).sessions[0]
+    expect([asked.payload.before, asked.payload.totalBytes]).toEqual([undefined, 1000])
+  })
+  it('5,000 items stay the same list from one snapshot to the next, as long as they are', () => {
+    const list = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `IMG_${i}.HEIC`, folder: false, bytes: 1000 + i, files: 1 }))
+    const news = (n: number, bytes: number) => ({ ...snap(online), transfers: [transfer({ items: list(n), bytes })] })
+    const first = news(5000, 10)
+    const items = (s: CoreSnapshot) => world(s).sessions[0].payload.items
+    expect(items(keepItems(first, news(5000, 20)))).toBe(items(first))
+    // three more joined
+    expect(items(keepItems(first, news(5003, 30)))).toHaveLength(5003)
+    // the same names in another size are other files
+    const other = news(5000, 20)
+    other.transfers[0].items[4999].bytes = 1
+    expect(items(keepItems(first, other))).not.toBe(items(first))
+    expect(keepItems(null, first)).toBe(first)
   })
   it('maps a refused send to the blocked state, and carries results and failures', () => {
     expect(w(transfer({ phase: 'blocked', block: 'not_accepted' })).sessions[0].block).toBe('not-accepted')
@@ -300,10 +406,6 @@ describe('transfers', () => {
     expect(done.result?.renamedItems).toEqual(renamedItems)
     expect(done.result?.keptBytes).toBe(400)
     expect(w(transfer({ phase: 'failed', failure: 'Lost the connection' })).sessions[0].failure).toBe('Lost the connection')
-  })
-  it('says the connection dropped out while nothing moves', () => {
-    expect(w(transfer()).sessions[0].linkNote).toBeNull()
-    expect(w(transfer({ stalled: true })).sessions[0].linkNote).toBe('stalled')
   })
 })
 

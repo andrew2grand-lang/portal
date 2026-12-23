@@ -7,7 +7,7 @@ import { mockHandle } from './mockHandle'
 
 const peer = (id: string, over: Partial<CorePeer> = {}) => ({ id: id as CorePeer['id'], name: `Computer ${id}`, paired: true, online: true, link: 'wifi', reach: null, addr: '192.168.1.31:47920', ...over }) as CorePeer
 const transfer = (over: Partial<CoreTransfer> = {}) =>
-  ({ id: 't1', direction: 'out', peerId: 'b', peerName: 'Computer b', phase: 'running', bytes: 40, totalBytes: 100, fileCount: 3, stalled: false, resuming: false, shown: 'moving', pausedBy: null, pausedSinceMs: null, result: null, ...over }) as CoreTransfer
+  ({ id: 't1', direction: 'out', peerId: 'b', peerName: 'Computer b', phase: 'running', bytes: 40, totalBytes: 100, items: [], fileCount: 3, shown: 'moving', unanswered: false, result: null, ...over }) as unknown as CoreTransfer
 
 /** The handle on a made-up core: every snapshot it pushes, and no waiting */
 function setUp(start: Partial<CoreSnapshot> = {}) {
@@ -17,30 +17,28 @@ function setUp(start: Partial<CoreSnapshot> = {}) {
     snap = next
     seen.push(next)
   }
-  const handle = mockHandle({ snap: () => snap, push, transfer: (over) => transfer({ bytes: 0, ...over }) }, async () => {})
+  const holds = (name: string) => ({ name, folder: false, bytes: 10, files: 1 })
+  const handle = mockHandle({ snap: () => snap, push, holds, transfer: (over) => transfer({ bytes: 0, ...over }) }, async () => {})
   /** "paused reconnecting · connecting": the transfer's phase and what it shows, then how its computer is */
   const said = (id = 't1') =>
     seen.map((s) => {
       const t = s.transfers.find((x) => x.id === id)
       const p = s.peers.find((x) => x.id === (t?.peerId ?? 'b'))
-      return `${t ? [t.phase, t.shown, t.stalled && 'quiet', t.resuming && 'checking'].filter(Boolean).join(' ') : 'none'} · ${p?.online ? 'online' : p?.reach?.state}`
+      return `${t ? [t.phase, t.shown].filter(Boolean).join(' ') : 'none'} · ${p?.online ? 'online' : p?.reach?.state}`
     })
   return { handle, seen, said, snap: () => snap }
 }
 
 describe('the connection goes', () => {
   it('two quiet seconds, then its link closes and the transfer is held', async () => {
-    const { handle, said, snap } = setUp()
+    const { handle, said } = setUp()
     await handle.drop()
-    expect(said()).toEqual(['running reconnecting quiet · online', 'paused reconnecting · connecting'])
-    // the core never says a link that's gone is quiet, and says since when it's held
-    expect(snap().transfers[0].stalled).toBe(false)
-    expect(snap().transfers[0].pausedSinceMs).toBeTypeOf('number')
+    expect(said()).toEqual(['running reconnecting · online', 'paused reconnecting · connecting'])
   })
   it('a minute later it says it’s still looking', async () => {
     const { handle, said } = setUp()
     await handle.drop('looking')
-    expect(said()).toEqual(['running reconnecting quiet · online', 'paused reconnecting · connecting', 'paused looking · unreachable'])
+    expect(said()).toEqual(['running reconnecting · online', 'paused reconnecting · connecting', 'paused looking · unreachable'])
   })
   it('it said goodbye: asleep at once', async () => {
     const { handle, said } = setUp()
@@ -64,19 +62,18 @@ describe('the connection goes', () => {
 
 describe('…and is back', () => {
   it('sending: it goes on, and says so once bytes have come for half a second', async () => {
-    const { handle, seen, said, snap } = setUp()
+    const { handle, seen, said } = setUp()
     await handle.drop()
     seen.length = 0
     await handle.back()
     expect(said()).toEqual(['paused reconnecting · online', 'running reconnecting · online', 'running moving · online'])
-    expect(snap().transfers[0]).toMatchObject({ pausedSinceMs: null, resuming: false, stalled: false })
   })
-  it('receiving: it checks what it has first', async () => {
+  it('receiving: the same', async () => {
     const { handle, seen, said } = setUp({ transfers: [transfer({ direction: 'in' })] })
     await handle.drop('looking')
     seen.length = 0
     await handle.back()
-    expect(said()).toEqual(['paused looking checking · online', 'running looking · online', 'running moving · online'])
+    expect(said()).toEqual(['paused looking · online', 'running looking · online', 'running moving · online'])
   })
   it('the network is back: every computer that was there is again', async () => {
     const { handle, snap } = setUp({ peers: [peer('b'), peer('c'), peer('d', { online: false })] })
@@ -86,7 +83,7 @@ describe('…and is back', () => {
     expect(snap().me.addresses).toHaveLength(1)
   })
   it('a person’s pause stays one', async () => {
-    const { handle, said } = setUp({ transfers: [transfer({ phase: 'paused', shown: 'paused_here', pausedBy: 'here' })] })
+    const { handle, said } = setUp({ transfers: [transfer({ phase: 'paused', shown: 'paused_here' })] })
     await handle.drop()
     await handle.back()
     expect(new Set(said().map((s) => s.split(' · ')[0]))).toEqual(new Set(['paused paused_here']))
@@ -124,15 +121,36 @@ describe('how a case begins', () => {
   })
 })
 
-describe('one ends, the next begins', () => {
-  const next = [{ id: 7, peerId: 'b', peerName: 'Computer b', names: ['notes.txt'], folders: 0, waitingForPaused: false }] as CoreSnapshot['next']
-  it('done; then what waited for that computer is offered, and it takes it by itself', async () => {
-    const { handle, seen, snap } = setUp({ next })
-    await handle.finish()
-    expect(seen.map((s) => [s.transfers.map((t) => t.phase).join('+'), s.next.length].join(' '))).toEqual(['done 1', 'offered 0', 'running 0'])
+// Mission 11 §3.2 (node/join.rs)
+describe('what was added to a send', () => {
+  const next = [{ id: 7, peerId: 'b', peerName: 'Computer b', names: ['notes.txt'], folders: 0, waitingForPaused: false }] as unknown as CoreSnapshot['next']
+  const adds = { totalBytes: 110, fileCount: 4, added: { items: 1, files: 1, bytes: 10, asks: false } }
+  it('joins it: the same transfer goes on, with more in it', async () => {
+    const { handle, seen, snap } = setUp({ next, transfers: [transfer(adds)] })
+    await handle.joins()
+    expect(seen).toHaveLength(1)
+    expect(snap().next).toEqual([])
+    expect(snap().transfers[0]).toMatchObject({ id: 't1', phase: 'running', added: null, bytes: 100, totalBytes: 110, items: [{ name: 'notes.txt' }] })
+  })
+  it('or follows it: nothing says done in between, and the next one knows what went before', async () => {
+    const { handle, seen, snap } = setUp({ next, transfers: [transfer(adds)] })
+    await handle.follows()
+    expect(seen.map((s) => s.transfers.map((t) => `${t.phase} ${t.bytes}`).join('+'))).toEqual(['running 100', 'offered 0', 'running 0'])
+    expect(snap().transfers[0]).toMatchObject({ direction: 'out', totalBytes: 10, earlier: { items: 0, files: 3, bytes: 100 } })
     expect(snap().transfers[0].id).not.toBe('t1')
   })
-  it('nothing waits: it’s done, and that’s all', async () => {
+  it('the receiving side, which is only told how much more there is, goes through the same', async () => {
+    const { handle, snap } = setUp({ transfers: [transfer({ ...adds, direction: 'in' })] })
+    await handle.follows()
+    expect(snap().transfers[0]).toMatchObject({ direction: 'in', phase: 'running', earlier: { bytes: 100 } })
+  })
+  it('there’s nothing to join when nothing was added', async () => {
+    await expect(setUp().handle.joins()).rejects.toThrow('Nothing was added')
+  })
+})
+
+describe('one ends, a second computer joins', () => {
+  it('it’s done, and that’s all', async () => {
     const { handle, seen, snap } = setUp()
     await handle.finish()
     expect(seen).toHaveLength(1)

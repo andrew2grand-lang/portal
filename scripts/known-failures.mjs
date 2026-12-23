@@ -19,48 +19,6 @@ export const KNOWN = [
   /* ---- frames.mjs ---- */
   {
     check: 'frames',
-    case: ['add-while-sending', 'add-while-reconnecting', 'add-while-paused'],
-    what: 'other screen',
-    why: 'files added during a send put the send list in its place, and wait there for another Send',
-    section: '§3.2',
-  },
-  {
-    check: 'frames',
-    case: 'second-joins-added',
-    what: 'third screen',
-    why: 'files added during a send go through the send list before the list of transfers comes',
-    section: '§3.2',
-  },
-  {
-    check: 'frames',
-    case: ['drop-reconnecting', 'drop-looking', 'drop-asleep', 'drop-offline', 'drop-receiving', 'drop-blip'],
-    what: 'other screen',
-    why: 'a screen is known by its transfer and its phase, so a drop takes the Sending screen down and puts another one up, and the return does it again',
-    section: '§3.1',
-  },
-  {
-    check: 'frames',
-    case: 'next-starts',
-    what: ['other screen', 'orb moved'],
-    why: 'one transfer ends and the next to the same computer starts: three screens for one send (Sending, Waiting for … to accept, Sending), and the one that’s leaving shows the next one’s “0 %” and “0 B” while it fades, so its orb jumps too',
-    section: '§3.1',
-  },
-  {
-    check: 'frames',
-    case: ['drop-reconnecting', 'drop-looking', 'drop-asleep', 'drop-receiving', 'drop-blip'],
-    what: 'tile moved',
-    why: 'the connected computers come first (order() in buildWorld.ts), so the tiles at the top trade places when one drops, and again when it’s back',
-    section: '§2.8',
-  },
-  {
-    check: 'frames',
-    case: ['offer-accept', 'instant'],
-    what: 'orb moved',
-    why: 'the orb stands right behind the words before it, so it jumps when “Receiving…” becomes “0 %”, and again with each digit',
-    section: '§3.3',
-  },
-  {
-    check: 'frames',
     case: 'first-tip',
     what: 'missing',
     why: 'with nothing sent yet the Add keys sit where the tip floats, so it keeps being put off (keysUnderNote)',
@@ -126,13 +84,6 @@ export const KNOWN = [
     case: 'online-nothing-yet',
     what: 'hole',
     why: 'the drop area stops at 320 px (Stage.module.css), and with nothing sent or received yet there’s no Recent under it to take the rest of a tall window',
-    section: '§9',
-  },
-  {
-    check: 'overlap',
-    case: ['sending', 'sending-open', 'send-more-one', 'next', 'receiving', 'offer-out', 'stalled', 'cancel-ask'],
-    what: 'hole',
-    why: 'a send’s open list is as high as its rows, not as the room there is: a tall window is empty under it (and in a wide and short one the words hang on the left, with the middle empty beside them)',
     section: '§9',
   },
   {

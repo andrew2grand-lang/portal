@@ -8,7 +8,10 @@ import type { Action, Peer, World } from './types'
 
 /** One transfer's live numbers: they change without re-rendering React */
 export interface Live {
-  /** 0..1 of the bytes that arrived */
+  /** Bytes that arrived, with what went before in the same send */
+  bytes: MotionValue<number>
+  /** 0..1 of all there is: the bar and the percentage. It glides back to its
+      new place when files are added (Mission 11 §3.2) */
   progress: MotionValue<number>
   /** The speed to show, bytes per second (0: not known yet). The core
       already made it calm (Mission 04 §1.2) */

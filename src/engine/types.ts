@@ -1,4 +1,5 @@
 import type { ClipId, DeviceId, HistoryId, NextId, ShelfId, TransferId } from './ids'
+import type { Shown } from './transferState'
 
 export type { ClipId, DeviceId, HistoryId, NextId, ShelfId, TransferId }
 
@@ -173,15 +174,15 @@ export interface FileItem {
 
 export interface Payload {
   items: FileItem[]
+  /** With what's added, and with what went before it in the same send */
   totalBytes: number
+  /** What went before these, as transfers of their own */
+  before?: { items: number; bytes: number }
 }
 
 export type Phase = 'blocked' | 'offer' | 'transfer' | 'paused' | 'done' | 'declined' | 'failed'
 /** The receiver's "Files from <sender>" is set to Never */
 export type BlockReason = 'not-accepted'
-/** A line under the progress bar: the network dropped out */
-export type LinkNote = 'stalled' | null
-
 /** Files waiting for a busy device: "Next for Desk PC: 2 files" */
 export interface NextItem {
   id: NextId
@@ -224,11 +225,16 @@ export interface Session {
   phase: Phase
   block?: BlockReason
   autoAccepted: boolean
-  linkNote: LinkNote
-  /** Where the progress bar starts */
-  startProgress: number
-  /** A near-instant transfer: show the light and the landing, not a progress bar */
-  brief?: boolean
+  /** How it's going, while it's under way: `transferState` has the words */
+  shown?: Shown
+  /** Offered a second ago, and a person there has to answer */
+  unanswered?: boolean
+  /** Files added since it began: they wait to go with it (Mission 11 §3.2).
+      `asks`: a person there is asked first */
+  added?: { items: number; asks: boolean }
+  /** It was offered while another was on screen already: it comes in once it
+      starts, or once somebody there has to answer */
+  late?: boolean
   /** The core is already done; the window is finishing the arrival moment */
   held?: boolean
   elapsed?: number
@@ -237,16 +243,10 @@ export interface Session {
   result?: TransferResult
   /** Why it stopped */
   failure?: string
-  /** Paused since (epoch ms), continues when the device is back */
-  pausedSince?: number
-  /** Paused, connected again, checking what arrived */
-  resuming?: boolean
   /** It can't go on by itself: what it asks the person here (Mission 11 §2.7) */
   asks?: Asks
   /** The other computer asks the person there */
   waitingThere?: boolean
-  /** Paused by a person: here, or on the other computer (Mission 07 §4.4.1) */
-  pausedBy?: 'here' | 'there' | 'both'
   /** Cancelled by a person on the other computer (Mission 08 §2.3) */
   cancelledBy?: string
   /** The percentage is known for sure (false: don't show one) */
@@ -470,8 +470,6 @@ export interface World {
   fix?: { busy: boolean; ok?: boolean; text?: string }
   /** Files are being dragged over the window (native drag events) */
   dragOver: boolean
-  /** The file moving right now, per transfer */
-  currentFile: Record<TransferId, string>
   /** Files and folders collected for the next send */
   queue: QueuedItem[]
   /** What goes next to a busy device, earliest first (Mission 05 §1.5) */
@@ -602,7 +600,6 @@ export type Action =
   | { type: 'setConnected'; id: DeviceId; value: boolean }
   | { type: 'pickFiles'; folders?: boolean }
   /* The send list: collect, then send in one go */
-  | { type: 'queuePaths'; paths: string[] }
   | { type: 'unqueue'; path: string }
   | { type: 'clearQueue' }
   | { type: 'sendQueue' }

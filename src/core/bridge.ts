@@ -203,29 +203,28 @@ export interface CoreTransfer {
   /** The receiver's "Files from <this computer>" is Never */
   block: 'not_accepted' | null
   items: { name: string; folder: boolean; bytes: number; files: number }[]
+  /** With what's `added` */
   totalBytes: number
   fileCount: number
+  /** Files added while it's under way, waiting to join it (Mission 11 §3.2).
+      `asks`: the other computer asks its person first */
+  added?: { items: number; files: number; bytes: number; asks: boolean } | null
+  /** What went before it in the same send, as transfers of their own */
+  earlier?: { items: number; files: number; bytes: number } | null
+  /** Offered a second ago, and a person there has to answer */
+  unanswered: boolean
   autoAccepted: boolean
   bytes: number
   elapsedMs: number | null
   link: CoreLink | null
-  /** Running, but nothing has moved for a few seconds */
-  stalled: boolean
   result: CoreResult | null
   failure: string | null
   /** Receiver: the folder its files are (or will be) saved in */
   saveTo: string | null
-  /** Paused since (epoch ms): the connection dropped; it continues by itself */
-  pausedSinceMs: number | null
-  /** Paused, connected again, checking what arrived before continuing */
-  resuming: boolean
   /** How it's going, as shown (Mission 11 §2.8); null once it's over */
   shown: CoreShown | null
   /** It can't go on by itself: what it asks the person here (§2.7) */
   asks?: CoreAsks | null
-  /** Paused by a person, here or on the other computer (Mission 07 §4.4.1) */
-  /** Mission 08 §2.2: each side owns its pause; both can hold one */
-  pausedBy: 'here' | 'there' | 'both' | null
   /** Mission 08 §2.3: a person on the other computer cancelled it */
   cancelledBy?: string | null
   /** False while the percentage is a guess */

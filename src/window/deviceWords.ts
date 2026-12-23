@@ -1,10 +1,11 @@
-import type { DeviceId } from '../engine/ids'
 import type { Device, Peer, SettingsState, World } from '../engine/types'
+import { transferState } from '../engine/transferState'
+import type { Presence } from '../engine/transferState'
+import { busyWith } from '../engine/views'
 import { names } from '../engine/words'
 import { APP_NAME } from '../platform'
 
-/** The dot's colour: connected green, trying hollow, trouble orange, else grey */
-export type Presence = 'on' | 'active' | 'trying' | 'warn' | 'off'
+export type { Presence }
 export function presenceOf(status: Peer['status'] | 'searching'): Presence {
   if (status === 'connected') return 'on'
   if (status === 'connecting') return 'trying'
@@ -73,32 +74,16 @@ export function statusSentences(peers: Pick<Peer, 'name' | 'status' | 'outdated'
   return one.replace('§ is', `${names(same.map((p) => p.name))} are`).replace('§', names(same.map((p) => p.name)))
 }
 
-/** What a computer is doing with this one right now, in a word or two:
-    "Sending", "Receiving", "Paused", "Wants to send" */
-export function activity(w: World, id: DeviceId): string | undefined {
-  const x = w.sessions.find((s) => s.peer === id && (s.phase === 'transfer' || s.phase === 'paused' || s.phase === 'offer'))
-  if (!x) return undefined
-  if (x.phase === 'paused') return x.resuming ? 'Resuming…' : 'Paused'
-  if (x.phase === 'offer') return x.direction === 'in' ? 'Wants to send' : 'Asked to accept'
-  if (x.linkNote === 'stalled') return 'Reconnecting…'
-  return x.direction === 'out' ? 'Sending' : 'Receiving'
-}
-
-/** Its one line in the device panel: what it's doing, else its state, with
-    the dot's colour. One colour per state (Review 07): paused is orange
-    whoever paused it, on its way back is hollow. */
+/** Its one line in the device panel: what it's doing with this computer, in
+    the words of the one table (Mission 11 §2.8), else its state; with the
+    dot's colour */
 export function peerState(w: World, peer: Peer): { word: string; presence: Presence } {
   // Paired a moment ago: "Just paired" while the question is asked (board 1)
   if (w.pairing?.step === 'paired' && w.pairing.peer === peer.id && peer.status === 'connected') return { word: 'Just paired', presence: 'on' }
-  const doing = activity(w, peer.id)
-  if (!doing) return { word: statusWord(peer), presence: presenceOf(peer.status) }
-  const presence: Presence =
-    doing === 'Reconnecting…' || doing === 'Resuming…'
-      ? 'trying'
-      : doing === 'Paused' || doing === 'Wants to send' || doing === 'Asked to accept'
-        ? 'warn'
-        : 'active'
-  return { word: doing, presence }
+  const x = busyWith(w, peer.id)
+  if (!x) return { word: statusWord(peer), presence: presenceOf(peer.status) }
+  if (x.phase === 'offer' && x.direction === 'in') return { word: 'Wants to send', presence: 'warn' }
+  return transferState(x, peer.name, w.me.self).tile
 }
 
 /** What to do when computers can't talk, on each side (Mission 09 §9.2):

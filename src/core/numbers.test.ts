@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest'
+import { glideFor, newNumbers, share } from './numbers'
+
+const MB = 1_000_000
+const n = (bytes: number, total: number) => ({ bytes: bytes * MB, total: total * MB })
+
+describe('how a transfer’s numbers get to where they are', () => {
+  it('forward: never a jump, and all of it takes about two seconds at least (Mission 08 §4.2)', () => {
+    expect(glideFor(n(100, 633), n(104, 633), false)).toEqual({ bytes: 0.35, total: 0 })
+    expect(glideFor(n(0, 633), n(633, 633), false)).toEqual({ bytes: 2, total: 0 })
+  })
+  it('back, after a pause: at once', () => {
+    expect(glideFor(n(300, 633), n(280, 633), false).bytes).toBe(0)
+  })
+  // Mission 11 §3.2: "the bar and the percentage glide to their new place in 0.6 s"
+  it('files were added, or taken back: the whole goes to its new size in 0.6 s', () => {
+    expect(glideFor(n(331, 633), n(331, 1200), false)).toEqual({ bytes: 0, total: 0.6 })
+    expect(glideFor(n(331, 1200), n(331, 633), false)).toEqual({ bytes: 0, total: 0.6 })
+  })
+  it('the first time it’s seen, or with less motion wanted: at once', () => {
+    expect(glideFor(n(0, 0), n(280, 633), false)).toEqual({ bytes: 0, total: 0 })
+    expect(glideFor(n(331, 633), n(400, 1200), true)).toEqual({ bytes: 0, total: 0 })
+  })
+})
+
+describe('the share that’s there', () => {
+  it('follows both: what came and how much there is', () => {
+    const live = newNumbers()
+    live.total.set(633 * MB)
+    live.bytes.set(331 * MB)
+    expect(live.progress.get()).toBeCloseTo(0.523, 3)
+    live.total.set(1200 * MB)
+    expect(live.progress.get()).toBeCloseTo(0.276, 3)
+  })
+  it('is nothing of nothing, and never more than all of it', () => {
+    expect(share(0, 0)).toBe(0)
+    expect(share(5, 4)).toBe(1)
+  })
+})

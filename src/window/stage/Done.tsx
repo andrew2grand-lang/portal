@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { motion } from 'motion/react'
 import { ArrowClockwiseIcon, CheckIcon, CopyIcon, FileIcon, FolderOpenIcon, ImageIcon, InfoIcon, XIcon } from '@phosphor-icons/react'
 import { FileArt } from '../../components/FileArt/FileArt'
+import { FileName } from '../../components/FileName/FileName'
 import { FolderArt } from '../../components/FolderArt/FolderArt'
 import { AnswerKey } from '../../components/Key/AnswerKey'
 import { Key } from '../../components/Key/Key'
@@ -9,6 +10,7 @@ import { formatBytes, plural } from '../../engine/format'
 import { usePeer, usePortal, useReducedMotionPref } from '../../engine/context'
 import type { FileItem, Session, TransferResult } from '../../engine/types'
 import { isImageName, officeKind } from '../../engine/fileKinds'
+import { itemCount } from '../../engine/words'
 import { easeOut } from '../../styles/motion'
 import { useSide } from '../WindowContext'
 import s from './Stage.module.css'
@@ -70,11 +72,12 @@ function Notes({ result, said }: { result?: TransferResult; said?: string }) {
   )
 }
 
-/** "big10g.bin", "Site photos", "3 files", "3 items": what was delivered */
+/** "big10g.bin", "Site photos", "3 files", "3 items": what was delivered, all of the send */
 function deliveredWhat(p: Session['payload']): string {
-  if (p.items.length === 1) return p.items[0].name
-  const folders = p.items.some((i) => i.kind === 'folder')
-  return folders ? `${p.items.length} items` : `${p.items.length} files`
+  const count = itemCount(p)
+  if (count === 1) return p.items[0].name
+  // (of what went before these only the number is known)
+  return p.before || p.items.some((i) => i.kind === 'folder') ? `${count} items` : `${count} files`
 }
 
 /** "PDF", "DWG", "JPG": a file's type on its card (short extensions only) */
@@ -126,7 +129,7 @@ function SuccessHero({ p, r }: { p: Session['payload']; r?: TransferResult }) {
   const { shows, onLoad, onAnimationEnd } = useArrival(picture)
   // The picture is another size than the page: the light under it and the tick on its corner go along
   const along = { layoutDependency: shows === 'page', transition: { duration: 0.2, ease: easeOut } }
-  const behind = Array.from({ length: Math.min(p.items.length - 1, 2) }, (_, i) => <span key={i} className={s.successBehind} data-n={i + 1} />)
+  const behind = Array.from({ length: Math.min(itemCount(p) - 1, 2) }, (_, i) => <span key={i} className={s.successBehind} data-n={i + 1} />)
   return (
     <span className={s.success} data-image={image ? '' : undefined} aria-hidden>
       <motion.span className={s.successLight} layout={!reduced} {...along}>
@@ -157,21 +160,6 @@ function SuccessHero({ p, r }: { p: Session['payload']; r?: TransferResult }) {
   )
 }
 
-/** A long name on one line, shortened in the middle so its end (and its
-    type) still shows: "The_Big_Kitchen_Ren…_Quote_2027.pdf" */
-function MiddleName({ name }: { name: string }) {
-  const dot = name.lastIndexOf('.')
-  const keep = Math.min(Math.floor(name.length / 2), (dot > 0 ? name.length - dot : 0) + 9)
-  return (
-    <span className={s.successName} title={name}>
-      <span className={s.successNameHead} data-ellipsis="">
-        {name.slice(0, name.length - keep)}
-      </span>
-      <span className={s.successNameTail}>{name.slice(name.length - keep)}</span>
-    </span>
-  )
-}
-
 /** The moment's words: the big "Received" or "Sent", what (one line), then
     its size, who, and where it was saved */
 function SuccessWords({ word, p, line }: { word: string; p: Session['payload']; line: string }) {
@@ -181,7 +169,7 @@ function SuccessWords({ word, p, line }: { word: string; p: Session['payload']; 
       <h2 className={s.title} data-big="">
         {word}
       </h2>
-      {p.items.length === 1 ? <MiddleName name={what} /> : <span className={s.successName}>{what}</span>}
+      {itemCount(p) === 1 ? <FileName name={what} className={s.successName} before={9} /> : <span className={s.successName}>{what}</span>}
       <p className={s.successLine}>{line}</p>
     </div>
   )

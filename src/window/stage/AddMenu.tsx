@@ -1,15 +1,17 @@
-/* Ready to send's small + key (Mission 10 §10): it opens a small menu, Add
-   files and Add folder. Dropping more anywhere in the window still works. Esc,
+/* A + key (Mission 10 §10): it opens a small menu, Add files and Add folder.
+   Ready to send has it small beside its heading, a send in a short window
+   beside its keys. Dropping more anywhere in the window still works. Esc,
    a click outside, or choosing closes it; arrow keys move between the two;
    focus goes back to the key. The menu's look is the ⋯ menu's (More). */
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { FilePlusIcon, FolderPlusIcon, PlusIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
+import type { KeySize } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
 import m from '../../components/More/More.module.css'
 
-export function AddMenu() {
+export function AddMenu({ label = 'Add more', size = 'sm', disabled }: { label?: string; size?: KeySize; disabled?: boolean }) {
   const { dispatch } = usePortal()
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLSpanElement>(null)
@@ -49,19 +51,20 @@ export function AddMenu() {
     dispatch(folders ? { type: 'pickFiles', folders: true } : { type: 'pickFiles' })
   }
   return (
-    <span ref={wrap} className={m.wrap}>
+    <span ref={wrap} className={m.wrap} data-add-menu={size}>
       <Key
-        size="sm"
+        size={size}
         icon={<PlusIcon weight="bold" />}
-        aria-label="Add more"
-        title="Add more"
+        aria-label={label}
+        title={label}
+        disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((o) => !o)}
       />
       {open && (
-        <div ref={menu} id={id} role="menu" aria-label="Add more" data-menu="Add more" className={m.menu} onKeyDown={onKey}>
+        <div ref={menu} id={id} role="menu" aria-label={label} data-menu={label} className={m.menu} onKeyDown={onKey}>
           <button type="button" role="menuitem" className={m.item} onClick={() => choose(false)}>
             <FilePlusIcon aria-hidden />
             Add files

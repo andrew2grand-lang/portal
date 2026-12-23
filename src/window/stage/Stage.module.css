@@ -248,6 +248,7 @@
 /* Docked at the foot of the card, or under a centred state: large keys
    (boards 03, 04, 05, 08). Docked, they share the row. */
 .paneFooter .keys > button[data-size='md'],
+.paneFooter .keys > [data-add-menu] > button,
 .pane[data-align='center'] .keys > button[data-size='md'] {
   --h: 52px;
   --px: 22px;
@@ -266,6 +267,12 @@
 .paneFooter .keys > button {
   flex: 1 1 0;
   min-width: max-content;
+}
+/* The + beside them, in a short window (Mission 11 §9, ref 08b): narrower than they are */
+.paneFooter .keys > [data-add-menu],
+.paneFooter .keys > [data-add-menu] > button {
+  flex: none;
+  width: 62px;
 }
 /* "Return accepts · Esc declines" (the accept window) */
 .footnote {
@@ -641,10 +648,7 @@
 .itemName {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   font-weight: var(--weight-semibold);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .itemMeta {
   flex: none;
@@ -655,25 +659,15 @@
 .items[data-dim] .itemName {
   color: var(--text-2);
 }
-.item[data-state] {
-  transition: opacity var(--dur-slow) var(--ease-out);
+/* Many: a box that scrolls by itself, its rows drawn as they come into view (Rows.tsx) */
+.items[data-long] {
+  flex: 1 1 200px;
+  min-height: 108px;
+  padding: 0;
+  overflow: hidden;
 }
-.item[data-state='queued'] {
-  opacity: 0.5;
-}
-.itemStatus {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 18px;
-  color: var(--text-2);
-}
-.itemStatus svg {
-  width: 13px;
-  height: 13px;
-}
-.item[data-state='active'] .itemStatus {
-  color: var(--text-send);
+.pane[data-align='center'] .items[data-long] {
+  flex: 0 0 200px;
 }
 
 /* ---- Send list ---------------------------------------------------------------- */
@@ -708,126 +702,6 @@
 .addMore[data-over] {
   border-color: var(--well-over-border);
   background-color: var(--well-over-bg);
-}
-
-/* ---- Transfer: the ring (board 03) ----------------------------------------- */
-.xfer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: 4px;
-  text-align: center;
-}
-.ring {
-  position: relative;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--ring-size);
-  height: var(--ring-size);
-}
-.ring[data-small] {
-  --ring-size: var(--ring-size-small);
-  align-self: center;
-}
-.ringArt {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  rotate: -90deg;
-}
-.ringTrack,
-.ringArc {
-  fill: none;
-  stroke-width: var(--ring-stroke);
-}
-.ringTrack {
-  stroke: var(--ring-track);
-}
-.ringArc {
-  stroke-linecap: round;
-}
-.ringGlow {
-  position: absolute;
-  width: 72%;
-  height: 72%;
-  border-radius: 50%;
-  background: var(--ring-inner-glow);
-  pointer-events: none;
-}
-.ringCore {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-.percent {
-  display: flex;
-  align-items: baseline;
-  gap: 1px;
-  font-size: var(--text-state);
-  font-weight: var(--weight-bold);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.033em;
-  line-height: 1;
-}
-.percentUnit {
-  color: var(--text-2);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-  letter-spacing: 0;
-}
-.ring[data-small] .percent {
-  font-size: var(--text-xl);
-}
-/* Paused or waiting: a still mark where the orb was. Movement means work is
-   happening; nothing here moves. */
-.stillMark {
-  /* A sign, not a key (review 08 round 2: the grey circle read as a button) */
-  display: grid;
-  place-items: center;
-  width: 64px;
-  height: 64px;
-  color: var(--text-3);
-}
-.stillMark svg {
-  width: 22px;
-  height: 22px;
-}
-.ring[data-small] .stillMark {
-  width: 32px;
-  height: 32px;
-}
-.ring[data-small] .stillMark svg {
-  width: 14px;
-  height: 14px;
-}
-
-.xferName {
-  max-width: 100%;
-  margin-top: 14px;
-  font-size: var(--text-lg);
-  font-weight: var(--weight-bold);
-  overflow-wrap: anywhere;
-}
-.xferSub {
-  margin-top: 4px;
-  color: var(--text-2);
-  font-size: var(--text-base);
-  font-variant-numeric: tabular-nums;
-}
-
-/* The file moving right now, inside a folder */
-.current {
-  margin: -4px 0 0;
-  overflow: hidden;
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ---- Pairing: six code boxes pressed into the card (board 05) --------------- */
@@ -1592,15 +1466,8 @@
 .rowKeys[data-start] {
   justify-content: flex-start;
 }
-.rowProgress {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-top: 6px;
-}
 .rowBar {
   position: relative;
-  flex: 1;
   height: 6px;
   overflow: hidden;
   border-radius: var(--radius-pill);
@@ -1612,30 +1479,14 @@
   border-radius: inherit;
   background: var(--progress-fill);
 }
-.rowNumbers {
-  /* One width for every row, so the bars end in one line (review 08 round 2);
-     a long line wraps rather than being cut */
-  display: inline-flex;
-  flex: none;
-  flex-wrap: wrap;
-  width: 12em;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-2);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-.rowNumbers svg {
-  width: 11px;
-  height: 11px;
-}
 /* Narrow: a row's keys take their own line under its words, lined up with
-   them; a single key (Pair, Cancel) stays on the right (Review 07) */
+   them; a single key (Pair, Cancel), or keys that are only an icon, stay on the right
+   (Review 07) */
 @media (max-width: 520px) {
-  .row:not(:has(.rowKeys > :only-child)) {
+  .row:not(:has(.rowKeys > :only-child, .rowKeys[data-icons])) {
     grid-template-columns: auto minmax(0, 1fr);
   }
-  .row:not(:has(.rowKeys > :only-child)) .rowKeys {
+  .row:not(:has(.rowKeys > :only-child, .rowKeys[data-icons])) .rowKeys {
     grid-column: 2 / -1;
     justify-content: flex-start;
   }
@@ -1816,19 +1667,10 @@
   .title[data-big] {
     font-size: var(--text-xl);
   }
-  .ring {
-    --ring-size: 172px;
-  }
 }
-/* The smallest windows (Review 07): a smaller ring, and centred states drop
-   their icon tile, so the words and keys fit without scrolling */
+/* The smallest windows (Review 07): centred states drop their icon tile, so
+   the words and keys fit without scrolling */
 @media (max-height: 620px) {
-  .ring {
-    --ring-size: 136px;
-  }
-  .ring[data-small] {
-    --ring-size: 112px;
-  }
   .pane[data-align='center'] .stateTile {
     display: none;
   }
@@ -2198,82 +2040,6 @@
 }
 
 
-/* ---- Mission 08 §4.1: the transfer meter (the old layout, new style) ------ */
-.meter {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 6px;
-}
-.meterTop {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 64px;
-}
-.bigPercent {
-  display: flex;
-  align-items: baseline;
-  gap: 2px;
-  font-size: var(--text-display);
-  font-weight: var(--weight-bold);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
-  line-height: 1;
-}
-.bigUnit {
-  color: var(--text-2);
-  font-size: var(--text-xl);
-  font-weight: var(--weight-semibold);
-  letter-spacing: 0;
-}
-.bigWord {
-  color: var(--text-1);
-  font-size: var(--text-state);
-  font-weight: var(--weight-bold);
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-}
-.meterOrb {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-}
-/* The 64 px orb's tuned design, drawn at 52 px beside the percentage */
-.meterOrb canvas {
-  width: 52px !important;
-  height: 52px !important;
-}
-.stillMark[data-small] {
-  width: 40px;
-  height: 40px;
-}
-.stillMark[data-small] svg {
-  width: 16px;
-  height: 16px;
-}
-.bar {
-  position: relative;
-  height: var(--bar-height);
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--progress-track);
-}
-.barFill {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--progress-fill);
-  transform-origin: 0 50%;
-}
-.statsLine {
-  color: var(--text-2);
-  font-size: var(--text-base);
-  font-variant-numeric: tabular-nums;
-}
-
 /* ---- Mission 08 §4.7: the Clipboard place, calmer ------------------------- */
 .clipHead {
   display: flex;
@@ -2617,20 +2383,9 @@
 .successName {
   display: inline-flex;
   max-width: 100%;
-  min-width: 0;
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   white-space: nowrap;
-}
-/* A long name loses its middle, never its end */
-.successNameHead {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.successNameTail {
-  flex: none;
 }
 .successLine {
   color: var(--text-2);

@@ -1,54 +1,63 @@
+/* Several transfers at once (Mission 04 §3, Mission 11 §3.7, ref 03): a row
+   each, with its own bar across the row, its numbers on one line under it, and
+   its own Pause or Resume and ×. What a row says comes from the one table
+   (`transferState`). Across computers they run side by side; files added here
+   go to the ones ticked at the top, as everywhere. */
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { motion, useTransform } from 'motion/react'
-import { ArrowClockwiseIcon, FolderOpenIcon, PauseIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowClockwiseIcon, FolderOpenIcon, PauseIcon, PlayIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { askWords } from '../../engine/asks'
-import { formatBytes } from '../../engine/format'
 import { useLive, usePeer, usePortal } from '../../engine/context'
+import { formatBytes } from '../../engine/format'
+import { transferState } from '../../engine/transferState'
+import type { TransferState } from '../../engine/transferState'
 import type { Session } from '../../engine/types'
+import { listTitle, underWay } from '../../engine/views'
 import { payloadTitle } from '../../engine/words'
 import { DeviceIcon } from '../PortalWindow'
 import { useSide } from '../WindowContext'
-import { listTitle } from '../../engine/views'
+import { AddRow } from './AddToSend'
+import { Head, NextList } from './parts'
+import { cancelQuestion } from './transferLogic'
 import { revealLabel, shortFolder } from './where'
 import s from './Stage.module.css'
-import { Head, NextList, Pane, SendMore } from './parts'
+import t from './Transfer.module.css'
 
-/** Several transfers at once (Mission 04 §3): one row each, with its own
-    progress, pause and keys. Across devices they run side by side. */
-export function TransferList({ sessions, more }: { sessions: Session[]; more?: boolean }) {
+export function TransferList({ sessions }: { sessions: Session[] }) {
   return (
-    <Pane>
-      <Head title={listTitle(sessions)} />
-      <ul className={s.rows} aria-label="Transfers">
-        {sessions.map((x) => (
-          <TransferRow key={x.id} session={x} />
-        ))}
-      </ul>
-      <NextList />
-      {more && <SendMore />}
-    </Pane>
+    <div className={s.pane}>
+      <div className={s.paneBody}>
+        <Head title={listTitle(sessions)} />
+        <ul className={s.rows} aria-label="Transfers">
+          {sessions.map((x) => (
+            <TransferRow key={x.id} session={x} />
+          ))}
+        </ul>
+        <NextList />
+      </div>
+      {sessions.some((x) => x.direction === 'out' && underWay(x)) && (
+        <div className={s.paneFooter} data-main-keys="">
+          <AddRow />
+        </div>
+      )}
+    </div>
   )
 }
 
-function titleOf(x: Session, name: string): string {
-  const out = x.direction === 'out'
+/** What a row that isn't under way says */
+function overTitle(x: Session, name: string): string {
   switch (x.phase) {
     case 'offer':
-      return out ? `Waiting for ${name} to accept` : `${name} wants to send`
-    case 'transfer':
-      return out ? `Sending to ${name}` : `Receiving from ${name}`
-    case 'paused':
-      if (x.asks) return out ? `Sending to ${name}: waiting for you` : `Receiving from ${name}: waiting for you`
-      if (x.waitingThere) return `Paused: waiting for ${name}`
-      return x.resuming ? `${name} is back, checking` : `Paused: waiting for ${name}`
+      return `${name} wants to send`
     case 'done':
-      return out ? `Sent to ${name}` : `Received from ${name}`
+      return x.direction === 'out' ? `Sent to ${name}` : `Received from ${name}`
     case 'declined':
       return `${name} declined`
     case 'blocked':
       return `${name} doesn’t accept files from this computer`
-    case 'failed':
+    default:
       return x.cancelled ? `Cancelled: ${name}` : `Stopped: ${name}`
   }
 }
@@ -57,126 +66,135 @@ function TransferRow({ session: x }: { session: Session }) {
   const side = useSide()
   const { world, dispatch } = usePortal()
   const peer = usePeer(x.peer)
-  const live = x.phase === 'transfer' || x.phase === 'paused'
-  // "Stop?" belongs to a running transfer: once it has stopped, the row says so
-  const [asked, setAsking] = useState(false)
-  const asking = asked && live
-  const dismiss = (
-    <Key size="sm" icon={<XIcon />} aria-label="Clear" title="Clear from the list" onClick={() => dispatch({ type: 'dismiss', id: x.id })} />
-  )
-  let keys
-  if (asking) {
-    keys = (
-      <>
-        <Key size="sm" onClick={() => dispatch({ type: 'cancel', id: x.id })}>
-          Stop
-        </Key>
-        <Key size="sm" variant="ink" onClick={() => setAsking(false)}>
-          Keep
-        </Key>
-      </>
-    )
-  } else if (x.phase === 'offer' && x.direction === 'in') {
-    keys = (
-      <>
-        <Key size="sm" onClick={() => dispatch({ type: 'decline', id: x.id })}>
-          Decline
-        </Key>
-        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'accept', id: x.id })}>
-          Accept
-        </Key>
-      </>
-    )
-  } else if (x.phase === 'paused' && x.asks) {
-    keys = (
-      <>
-        <Key size="sm" onClick={() => setAsking(true)}>
-          Cancel
-        </Key>
-        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'continue', id: x.id })}>
-          {askWords(x.asks, world.me.self).key}
-        </Key>
-      </>
-    )
-  } else if (x.phase === 'transfer' || x.phase === 'paused') {
-    keys = (
-      <Key size="sm" onClick={() => setAsking(true)}>
-        Cancel
-      </Key>
-    )
-  } else if (x.phase === 'offer' || x.phase === 'blocked') {
-    keys = (
-      <Key size="sm" onClick={() => dispatch({ type: 'cancel', id: x.id })}>
-        Cancel
-      </Key>
-    )
-  } else if (x.phase === 'done' && x.direction === 'in') {
-    keys = (
-      <>
-        <Key size="sm" icon={<FolderOpenIcon />} onClick={() => dispatch({ type: 'reveal', path: x.result?.revealPath ?? x.result?.savedTo })}>
-          {revealLabel[side]}
-        </Key>
-        {dismiss}
-      </>
-    )
-  } else if (x.phase === 'failed' && x.canSendAgain) {
-    keys = (
-      <>
-        <Key size="sm" icon={<ArrowClockwiseIcon />} onClick={() => dispatch({ type: 'sendAgain', id: x.id })}>
-          Send again
-        </Key>
-        {dismiss}
-      </>
-    )
-  } else {
-    keys = dismiss
-  }
-  const what = `${payloadTitle(x.payload)} · ${formatBytes(x.payload.totalBytes)}`
+  const asked = x.phase === 'offer' && x.direction === 'in'
+  const state = underWay(x) && !asked ? transferState(x, peer.name, world.me.self) : undefined
+  // "Stop?" belongs to one that's under way: once it's over, the row says so
+  const [wants, setWants] = useState(false)
+  const asking = wants && !!state
+  // (the size stays in one piece where the line is broken)
+  const what = `${payloadTitle(x.payload)} · ${formatBytes(x.payload.totalBytes).replace(' ', '\u00a0')}`
+  const question = cancelQuestion(x, peer.name)
   // An offer says where it would go; a finished one that it was checked
-  const meta =
-    x.phase === 'offer' && x.direction === 'in'
-      ? `${what} · saved in ${shortFolder(x.saveTo ?? world.settings.receiveDir, side)} if you accept`
-      : x.phase === 'done'
-        ? `${what} · every file checked`
+  const meta = asked
+    ? `${what} · saved in ${shortFolder(x.saveTo ?? world.settings.receiveDir, side)} if you accept`
+    : x.phase === 'done'
+      ? `${what} · every file checked`
+      : x.phase === 'failed' && x.failure
+        ? x.failure
         : what
-  const question =
-    x.direction === 'out'
-      ? `Stop sending? The part that arrived on ${peer.name} is removed.`
-      : `Stop receiving? What arrived from ${peer.name} is removed.`
   return (
     <li className={s.row} data-phase={x.phase}>
       <span className={s.itemTile} aria-hidden>
         <DeviceIcon device={peer} />
       </span>
       <div className={s.rowText}>
-        <p className={s.rowTitle}>{titleOf(x, peer.name)}</p>
-        <p className={s.rowMeta}>
-          {asking ? question : x.phase === 'failed' && x.failure ? x.failure : meta}
+        <p className={t.rowTitle}>{state ? state.row.title : overTitle(x, peer.name)}</p>
+        <p className={s.rowMeta} role={asking ? 'alert' : undefined}>
+          {asking ? question : meta}
         </p>
-        {live && <RowProgress session={x} name={peer.name} />}
+        {state && <RowProgress session={x} state={state} name={peer.name} />}
       </div>
-      <div className={s.rowKeys}>{keys}</div>
+      {asking ? (
+        <div className={s.rowKeys}>
+          <Key size="sm" onClick={() => dispatch({ type: 'cancel', id: x.id })}>
+            Stop
+          </Key>
+          <Key size="sm" variant="ink" onClick={() => setWants(false)}>
+            Keep
+          </Key>
+        </div>
+      ) : state ? (
+        <WayKeys session={x} state={state} name={peer.name} onCancel={() => (x.phase === 'offer' ? dispatch({ type: 'cancel', id: x.id }) : setWants(true))} />
+      ) : (
+        <div className={s.rowKeys}>
+          <OverKeys session={x} />
+        </div>
+      )}
     </li>
   )
 }
 
-/** A thin bar, the percentage and time left (or why it's still) */
-function RowProgress({ session: x, name }: { session: Session; name: string }) {
-  const { progress, eta } = useLive(x.id)
-  const width = useTransform(progress, (p) => `inset(0 ${((1 - p) * 100).toFixed(2)}% 0 0 round 999px)`)
-  const percent = useTransform(progress, (p) => `${Math.floor(p * 100)}%`)
-  const still = x.phase === 'paused' || x.linkNote === 'stalled'
+/** Under way: Pause, or Resume (or what it asks), and × (it asks first). By their
+    icons: their names, with the computer's, are for the tooltip and for screen readers */
+function WayKeys({ session: x, state, name, onCancel }: { session: Session; state: TransferState; name: string; onCancel: () => void }) {
+  const { world, dispatch } = usePortal()
+  const doing = x.direction === 'out' ? `sending to ${name}` : `receiving from ${name}`
+  const words = state.key === 'continue' && x.asks ? askWords(x.asks, world.me.self) : undefined
+  let main: ReactNode = null
+  if (words) {
+    main = (
+      <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'continue', id: x.id })}>
+        {words.key}
+      </Key>
+    )
+  } else if (state.key === 'resume') {
+    main = <Key size="sm" variant="ink" icon={<PlayIcon weight="fill" />} aria-label={`Resume ${doing}`} title="Resume" onClick={() => dispatch({ type: 'resume', id: x.id })} />
+  } else if (state.key === 'pause' || x.phase === 'offer') {
+    main = <Key size="sm" icon={<PauseIcon weight="fill" />} aria-label={`Pause ${doing}`} title="Pause" disabled={x.phase === 'offer' || x.held} onClick={() => dispatch({ type: 'pause', id: x.id })} />
+  }
   return (
-    <div className={s.rowProgress}>
-      <div className={s.rowBar} role="progressbar" aria-label={`${titleOf(x, '')} progress`}>
+    <div className={s.rowKeys} data-icons={words ? undefined : ''}>
+      {main}
+      <Key size="sm" icon={<XIcon />} aria-label={`Cancel ${doing}`} title="Cancel" disabled={x.held} onClick={onCancel} />
+    </div>
+  )
+}
+
+/** Not under way: an offer to answer, a refusal, or how it ended */
+function OverKeys({ session: x }: { session: Session }) {
+  const side = useSide()
+  const { dispatch } = usePortal()
+  const { id } = x
+  if (x.phase === 'offer')
+    return (
+      <>
+        <Key size="sm" onClick={() => dispatch({ type: 'decline', id })}>
+          Decline
+        </Key>
+        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'accept', id })}>
+          Accept
+        </Key>
+      </>
+    )
+  if (x.phase === 'blocked')
+    return (
+      <Key size="sm" onClick={() => dispatch({ type: 'cancel', id })}>
+        Cancel
+      </Key>
+    )
+  return (
+    <>
+      {x.phase === 'done' && x.direction === 'in' && (
+        <Key size="sm" icon={<FolderOpenIcon />} onClick={() => dispatch({ type: 'reveal', path: x.result?.revealPath ?? x.result?.savedTo })}>
+          {revealLabel[side]}
+        </Key>
+      )}
+      {x.phase === 'failed' && x.canSendAgain && (
+        <Key size="sm" icon={<ArrowClockwiseIcon />} onClick={() => dispatch({ type: 'sendAgain', id })}>
+          Send again
+        </Key>
+      )}
+      <Key size="sm" icon={<XIcon />} aria-label="Clear" title="Clear from the list" onClick={() => dispatch({ type: 'dismiss', id })} />
+    </>
+  )
+}
+
+/** The bar across the row, then "52% · About 1 min left", or how it goes when it doesn't */
+function RowProgress({ session: x, state, name }: { session: Session; state: TransferState; name: string }) {
+  const { progress, eta } = useLive(x.id)
+  const known = x.percentKnown !== false
+  const width = useTransform(progress, (p) => `inset(0 ${((1 - p) * 100).toFixed(2)}% 0 0 round 999px)`)
+  const numbers = useTransform(() => {
+    const percent = known ? `${Math.floor(progress.get() * 100 + 1e-6)}%` : ''
+    const rest = state.row.numbers === 'live' ? eta.get() : state.row.numbers
+    return [percent, rest].filter(Boolean).join(' · ')
+  })
+  return (
+    <div className={t.rowProgress} data-dim={state.dim ? '' : undefined}>
+      <div className={s.rowBar} role="progressbar" aria-label={x.direction === 'out' ? `Sending to ${name}` : `Receiving from ${name}`}>
         <motion.span className={s.fill} style={{ clipPath: width }} />
       </div>
-      <span className={s.rowNumbers}>
-        {still && <PauseIcon weight="fill" aria-hidden />}
-        <motion.span>{percent}</motion.span>
-        <span aria-hidden>·</span>
-        {x.phase === 'paused' ? <span>{x.resuming ? 'Checking…' : 'Paused'}</span> : x.linkNote === 'stalled' ? <span>{`Waiting for ${name}…`}</span> : <motion.span>{eta}</motion.span>}
-      </span>
+      <motion.p className={t.rowNumbers}>{numbers}</motion.p>
     </div>
   )
 }

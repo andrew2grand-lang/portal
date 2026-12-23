@@ -96,6 +96,13 @@ const cases = [
     ['ready-list', 'online&pick=mixed&ready=list', 3000],
     ['ready-list-nobody', 'offline&pick=mixed&ready=list', 3000],
   ].map(([name, query, wait]) => [name, query, steps(press('Add files'), async (p) => p.waitForTimeout(wait))]),
+  // Mission 11 §3 (ref 02): the one Sending screen with a real load, its list opened, Cancel's question
+  ['sending-many', 'sending&items=427&done=58'],
+  ['sending-many-open', 'sending&items=427&done=54', press('Show all')],
+  ['sending-one', 'sending&items=1&done=4'],
+  ['added-many', 'added&items=427&done=52'],
+  ['reconnecting-many', 'reconnecting&items=427&done=57'],
+  ['paused-many', 'paused-here&items=427&done=44'],
   ['cancel-ask', 'sending', press('Cancel')],
   ['settings', 'online&shelf=1', steps(press('Settings'), tab('General'))],
   ['settings-devices', 'online&devices=3', steps(press('Settings'), tab('Devices'))],
@@ -198,17 +205,12 @@ const cases = [
     await p.evaluate(() => window.__mock.copyPrivate())
     await p.waitForTimeout(600)
   }],
-  // What a transfer says while the connection is gone (Mission 11 §2.8), and the note about its speed
-  ...['reconnecting', 'looking', 'asleep', 'offline'].map((as) => [`sending-${as}`, 'sending&still=1', async (p) => {
-    await p.evaluate((how) => window.__mock.drop(how), as)
-    await p.waitForTimeout(1400)
-  }]),
   ['speed', 'sending&still=1', press('About this speed')],
 ]
 
 /** The screens that fill the window: a list, a grid, a picture, a page */
 const FILLING = [
-  'ready-six', 'ready-many', 'sending', 'many-sending', 'many-mixed', 'done-in-photo', 'done-in-three', 'clipboard-seven',
+  'ready-six', 'ready-many', 'sending-many', 'sending-many-open', 'added-many', 'reconnecting-many', 'paused-many', 'many-sending', 'many-mixed', 'done-in-photo', 'done-in-three', 'clipboard-seven',
   'shelf-board', 'shelf-edit', 'settings', 'settings-devices', 'help', 'history-board', 'first-run', 'online',
 ]
 /** Thin edges: a file card's, a tile's, a page's */

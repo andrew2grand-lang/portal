@@ -15,7 +15,7 @@ let seed = Number(arg('seed', '1'))
 const rand = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296)
 const pick = (list) => list[Math.floor(rand() * list.length)]
 
-const SCENARIOS = ['online', 'sending', 'paused-in', 'receiving', 'offer-in', 'nearby', 'offline', 'done-in']
+const SCENARIOS = ['online', 'sending', 'reconnecting-in', 'receiving', 'offer-in', 'nearby', 'offline', 'done-in']
 const ACTIONS = [
   async (p) => p.getByRole('tab', { name: pick(['Send', 'Clipboard', 'Shelf']), exact: true }).first().click({ timeout: 800 }),
   async (p) => p.getByRole('button', { name: pick(['Send', 'Clipboard', 'Shelf']), exact: true }).first().click({ timeout: 800 }),

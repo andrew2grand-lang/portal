@@ -69,13 +69,13 @@ const PALETTE = /^(brand|blue|orange|green|gray|ink)-/
 const BRAND_AND_STATUS = [
   'send*', 'land*', 'danger*', 'text-send', 'text-land', 'text-danger', 'text-link',
   'window-ground', 'welcome-ground', 'waiting-bg', 'waiting-ring', 'note-bg', 'note-ring',
-  'well-over-bg', 'well-over-border', 'chip-on-border', 'ring-inner-glow',
+  'well-over-bg', 'well-over-border', 'chip-on-border',
   'ithmo-ring-1', 'ithmo-ring-2', 'ithmo-ring-3',
   'status-on', 'status-active', 'status-waiting', 'dot-on', 'badge', 'badge-bg',
   'focus-ring', 'focus-inset', 'selection', 'log-ok', 'log-warn',
 ]
 /** … and the glows and the progress of a transfer, the same in both themes */
-const GLOW_AND_PROGRESS = ['glow-*', 'key-lit-*', 'ithmo-tile-glow', 'progress-fill', 'gradient-outline', 'ring-from', 'ring-mid', 'ring-to']
+const GLOW_AND_PROGRESS = ['glow-*', 'key-lit-*', 'ithmo-tile-glow', 'progress-fill', 'gradient-outline']
 /** Colours that aren't the brand's but are meant, and are the same in both themes: Apple's green
     for a switch that's on, red for Remove, the blue-to-violet tile of a note, and the systems' own
     window buttons. No grey can hide here: each has to be a real colour (the second test). */

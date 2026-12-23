@@ -41,7 +41,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
     {
       title: 'Sending files',
       questions: [
-        { q: 'How do I send files?', a: ['Drop files or folders on the window, or press Add files or Add folder, then Send. With several computers, press the ones to send to at the top.'] },
+        { q: 'How do I send files?', a: ['Drop files or folders on the window, or press Add files or Add folder, then Send. With several computers, press the ones to send to at the top.', 'Drop more while it sends: they go with it.'] },
         {
           q: `Can I send from outside ${APP_NAME}?`,
           a: [

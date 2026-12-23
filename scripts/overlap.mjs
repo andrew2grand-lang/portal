@@ -112,19 +112,19 @@ const CASES = [
   ['incompatible', 'incompatible'],
   ['incompatible-self', 'incompatible-self&update=ready'],
   ['offer-in', 'offer-in'],
-  ['offer-out', 'offer-out'],
-  ['sending', 'sending'],
-  // Its list opened, once it folds (Mission 11 §3.3); until then it's always open
-  ['sending-open', 'sending', async (p) => {
-    const all = p.getByRole('button', { name: /^Show all/ })
-    if (await all.count()) await all.first().click()
-  }],
-  ['receiving', 'receiving'],
-  ['stalled', 'stalled'],
+  // Mission 11 §3: one Sending screen for all of it. How it goes is said in the list of scenarios;
+  // here what's on it: 427 items, one with a long name, its list opened (a page over the card in a
+  // short window), the numbers at their longest, Cancel's question, and files added to it
+  ['sending-many', 'sending&items=427&done=58'],
+  ['sending-one', 'sending&items=1&done=4'],
+  ['sending-open', 'sending', (p) => pick(p, 'Show all')],
+  ['sending-many-open', 'sending&items=427&done=58', (p) => pick(p, 'Show all')],
+  ['sending-longest-numbers', 'sending&items=427&done=58', (p) => p.evaluate(() => window.__mock.says({ speed: 118e6, eta: { kind: 'under_a_minute' } }))],
   ['cancel-ask', 'sending', (p) => pick(p, 'Cancel')],
-  ['paused-out', 'paused-out'],
-  ['paused-in', 'paused-in'],
-  ['resuming', 'resuming'],
+  ['cancel-ask-in', 'receiving', (p) => pick(p, 'Cancel')],
+  ['cancel-ask-paused', 'paused-here', (p) => pick(p, 'Cancel')],
+  ['added-open', 'added&items=427', (p) => pick(p, 'Show all')],
+  ['added-looking', 'looking&items=427', (p) => p.evaluate(() => window.__mock.dropFiles(['a.jpg', 'b.jpg', 'c.jpg']))],
   ['done-in', 'done-in'],
   ['done-out', 'done-out'],
   // The owner's success screen (option A): a photo (wide, upright), a PDF
@@ -453,7 +453,7 @@ const NOTES = [
 const MAY_BE_EMPTY = [
   { is: ({ screen }) => ['searching', 'nearby', 'add'].includes(screen), why: 'it looks for computers: what it has found is all there is' },
   { is: ({ ready }) => ready, why: 'what’s ready to send starts at the top, as in any folder: few items, few tiles' },
-  { is: ({ going, rows }) => going && rows < 2, why: '§9: with its list closed a send stays at the top, and its keys at the bottom' },
+  { is: ({ going }) => going, why: '§9: a send stays at the top, and its keys at the bottom; its open list is as long as what’s in it' },
   { is: ({ asks }) => asks, why: 'a question about what’s coming: as many rows as it has, and its keys at the bottom like a send’s' },
   { is: ({ screen }) => ['sessions', 'history', 'shelf', 'clipboard', 'details', 'help', 'doctor'].includes(screen), why: 'a list is as long as what’s in it' },
   { is: ({ screen }) => ['settings', 'about', 'advanced', 'connect'].includes(screen), why: 'a page of settings is as long as its rows' },

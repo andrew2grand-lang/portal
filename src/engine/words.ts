@@ -1,13 +1,23 @@
 /* Shared words for the window: the doctor's fallback checks and how a
    delivery is named. */
 import { APP_NAME } from '../platform'
-import type { DoctorCheck, Payload } from './types'
+import { formatBytes } from './format'
+import type { DoctorCheck, FileItem, Payload } from './types'
+
+/** How many things a delivery holds, with what went before in the same send */
+export const itemCount = (p: Payload): number => p.items.length + (p.before?.items ?? 0)
 
 /** "Site photos and 2 more", "report.pdf" */
 export function payloadTitle(p: Payload): string {
-  const [first, ...rest] = p.items
+  const [first] = p.items
   if (!first) return 'Nothing'
-  return rest.length ? `${first.name} and ${rest.length} more` : first.name
+  const more = itemCount(p) - 1
+  return more ? `${first.name} and ${more} more` : first.name
+}
+
+/** "212 files · 611 MB", "2.4 MB": what stands beside an item's name */
+export function itemSize(item: FileItem): string {
+  return item.kind === 'folder' && item.count ? `${item.count} files · ${formatBytes(item.bytes)}` : formatBytes(item.bytes)
 }
 
 /** "Desk PC", "Desk PC and MacBook Air", "Desk PC, MacBook Air and Studio" */

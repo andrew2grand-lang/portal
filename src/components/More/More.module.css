@@ -71,3 +71,10 @@
   right: auto;
   z-index: 60;
 }
+/* At the window's foot (the + beside a send's keys): it opens upwards */
+.wrap[data-add-menu='md'] > .menu {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 8px);
+  left: 0;
+}

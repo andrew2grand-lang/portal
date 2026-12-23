@@ -1,0 +1,19 @@
+.swap {
+  position: relative;
+  transition: height var(--dur-base) var(--ease-in-out);
+}
+/* The old words and the new ones lie on top of each other while they trade places */
+.words {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .swap {
+    transition: none;
+  }
+}
+:root[data-reduced-motion] .swap {
+  transition: none;
+}

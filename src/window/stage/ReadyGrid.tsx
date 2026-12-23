@@ -39,6 +39,7 @@ import {
   tileLook,
 } from './readyLogic'
 import { useArrival } from './useArrival'
+import { useMore } from './useMore'
 import { thumbs, useThumb } from './useThumb'
 import s from './Stage.module.css'
 import g from './ReadyGrid.module.css'
@@ -60,25 +61,6 @@ function useColumns(ref: React.RefObject<HTMLElement | null>): number {
     return () => ro.disconnect()
   }, [ref])
   return cols
-}
-
-/** `data-more` on the scroller while there is more below (a longer fade, and a hairline over the keys) */
-function useMore(ref: React.RefObject<HTMLElement | null>, deps: unknown[]) {
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const run = () => el.toggleAttribute('data-more', el.scrollTop + el.clientHeight < el.scrollHeight - 2)
-    run()
-    const ro = new ResizeObserver(run)
-    ro.observe(el)
-    for (const k of el.children) ro.observe(k)
-    el.addEventListener('scroll', run, { passive: true })
-    return () => {
-      ro.disconnect()
-      el.removeEventListener('scroll', run)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
 }
 
 /** The grid asks for a thumbnail only for tiles in (or just below) the view, and lets go when they leave */

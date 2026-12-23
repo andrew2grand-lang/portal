@@ -20,7 +20,7 @@ import { usePortal } from '../engine/context'
 import { privateNote } from '../engine/clipboard'
 import { TIP_MS, keysUnderNote, loadSeen, markSeen, nextTip, tipScreen } from '../engine/tips'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
-import { arrivalFor, glowFor, viewFor } from '../engine/views'
+import { arrivalFor, busyWith, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
 import { Welcome } from './Welcome'
 import { Foot } from './Details'
@@ -347,7 +347,8 @@ export function PeerHeader({ peer }: { peer?: Peer }) {
     (white, a dark outline, a tick on its icon) and another tap adds the
     next; one always stays chosen. One that isn't connected is greyed with
     its reason and can't be chosen; if it was chosen it's chosen again when
-    it's back. The tiles scroll sideways when they don't fit; + pairs another. */
+    it's back. One with a transfer under way stays as it is while it's away:
+    what's added now goes there too, once it's back (Mission 11 §3.2). The tiles scroll sideways when they don't fit; + pairs another. */
 function DevicePicker({ paired }: { paired: Peer[] }) {
   const { world, dispatch } = usePortal()
   const row = useRef<HTMLDivElement>(null)
@@ -369,9 +370,10 @@ function DevicePicker({ paired }: { paired: Peer[] }) {
     for (const child of el.children) ro.observe(child)
     return () => ro.disconnect()
   }, [measure, paired.length])
-  const chosen = paired.filter((p) => p.status === 'connected' && world.target.includes(p.id))
+  const canGet = (p: Peer) => p.status === 'connected' || !!busyWith(world, p.id)
+  const chosen = paired.filter((p) => canGet(p) && world.target.includes(p.id))
   const toggle = (p: Peer) => {
-    if (p.status !== 'connected') return
+    if (!canGet(p)) return
     const on = world.target.includes(p.id)
     // One always stays chosen
     if (on && chosen.length === 1 && chosen[0].id === p.id) return
@@ -391,8 +393,8 @@ function DevicePicker({ paired }: { paired: Peer[] }) {
           onScroll={measure}
         >
           {paired.map((p) => {
-            const on = p.status === 'connected' && world.target.includes(p.id)
-            const can = p.status === 'connected'
+            const can = canGet(p)
+            const on = can && world.target.includes(p.id)
             const { word, presence } = peerState(world, p)
             return (
               <button
