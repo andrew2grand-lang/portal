@@ -11,14 +11,15 @@
 //!   the window thread and removed when it's done. If it is still there at the
 //!   next start, the last run stopped inside that step, and the saved
 //!   appearance (the step most likely to) is ignored: System, logged, carry on.
-//! - **The watchdog:** a thread that asks the window thread to answer every
-//!   second and logs when it doesn't ("the window thread has not answered for
-//!   10 s (last step: …)"), and keeps the heartbeat file a new launch reads
-//!   (`instance.rs`).
+//! - **The watchdog:** a thread that asks the window thread to answer, every
+//!   second while the window can be seen and every ten while it can't, and
+//!   logs when it doesn't ("the window thread has not answered for 10 s (last
+//!   step: …)").
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use portal_core::model::Appearance;
@@ -71,6 +72,7 @@ pub fn step(what: &'static str) {
     *LAST_STEP.lock().unwrap_or_else(|e| e.into_inner()) = what;
     ALIVE_AT.store(now_secs(), Ordering::SeqCst);
     tracing::info!(target: "launch", "{what}");
+    crate::instance::step();
 }
 
 pub fn last_step() -> &'static str {
@@ -105,36 +107,111 @@ pub fn report_after(silent: u64, told: &mut u64) -> bool {
     }
 }
 
-/// Starts the watchdog thread: every second it asks the window thread to
-/// answer, logs when it doesn't, and keeps the heartbeat (`instance.rs`).
+/// Asked this often: while somebody can see the window, and while nobody can.
+const LOOKS: Duration = Duration::from_secs(1);
+const LOOKS_HIDDEN: Duration = Duration::from_secs(10);
+/// So long it may take to answer before that's worth a line.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
+
+/// A wait that took this much longer than it was meant to, by the clock on the
+/// wall: the computer slept. (Up to beta.4 the first look after a night saw a
+/// window thread "silent for 28,000 s": 129 such lines in one log, §12.3.)
+fn slept(meant: Duration, took: Duration) -> bool {
+    took > meant + Duration::from_secs(3)
+}
+
+/// What the watchdog has to say about a question it asked.
+#[derive(Debug, PartialEq, Eq)]
+enum Says {
+    Nothing,
+    Silent(u64),
+    AnswersAgain,
+}
+
+/// One question to the window thread, from asking it to its answer.
+#[derive(Default)]
+struct Question {
+    /// How long it has waited, and up to where the log has been told.
+    waited: Duration,
+    told: u64,
+}
+
+impl Question {
+    /// It has waited once more: so long was meant, and so long it took.
+    fn waits(&mut self, meant: Duration, took: Duration) -> Says {
+        if slept(meant, took) {
+            // Nobody could have answered: counted from here again
+            *self = Self::default();
+            return Says::Nothing;
+        }
+        self.waited += took;
+        let silent = self.waited.as_secs();
+        if report_after(silent, &mut self.told) { Says::Silent(silent) } else { Says::Nothing }
+    }
+
+    fn answered(self) -> Says {
+        if self.told > 0 { Says::AnswersAgain } else { Says::Nothing }
+    }
+}
+
+/// Time by the clock on the wall: a Mac's own clocks stand still while it sleeps.
+fn on_the_wall<T>(wait: impl FnOnce() -> T) -> (T, Duration) {
+    let began = SystemTime::now();
+    let done = wait();
+    (done, began.elapsed().unwrap_or_default())
+}
+
+/// Starts the watchdog thread. Where nobody else can ask whether this copy
+/// answers (`instance.rs`), it also writes the proof every second, as before.
 pub fn watch(app: &AppHandle, identifier: &'static str) {
     let app = app.clone();
     let spawned = std::thread::Builder::new().name("ithmo-watchdog".into()).spawn(move || {
-        let mut told = 0u64;
-        let mut was_silent = false;
         loop {
-            std::thread::sleep(Duration::from_secs(1));
-            let _ = app.run_on_main_thread(alive);
-            let silent = now_secs().saturating_sub(alive_at());
-            if silent >= 5 {
-                was_silent = true;
-                if report_after(silent, &mut told) {
-                    tracing::warn!(
-                        target: "launch",
-                        "the window thread has not answered for {silent} s (last step: {})",
-                        last_step()
-                    );
-                }
-            } else if was_silent {
-                tracing::info!(target: "launch", "the window thread answered again");
-                was_silent = false;
-                told = 0;
+            let beats = crate::instance::has_to_beat();
+            let pause = if beats || crate::window::can_be_seen() { LOOKS } else { LOOKS_HIDDEN };
+            std::thread::sleep(pause);
+            let (tx, answer) = channel();
+            let asked = app.run_on_main_thread(move || {
+                alive();
+                let _ = tx.send(());
+            });
+            if asked.is_err() || !wait_for(&answer, beats.then_some(identifier)) {
+                return; // Ithmo is ending
             }
-            crate::instance::beat(identifier);
+            if beats {
+                crate::instance::beat(identifier);
+            }
         }
     });
     if let Err(e) = spawned {
         tracing::warn!(target: "launch", "couldn't start the watchdog: {e}");
+    }
+}
+
+/// Until the window thread answers, with a line in the log each time it's worth
+/// one. False: it never will.
+fn wait_for(answer: &Receiver<()>, beats: Option<&str>) -> bool {
+    let mut question = Question::default();
+    loop {
+        let meant = if question.waited.is_zero() { ANSWERS_WITHIN } else { LOOKS };
+        let (heard, took) = on_the_wall(|| answer.recv_timeout(meant));
+        let says = match heard {
+            Ok(()) => {
+                if question.answered() == Says::AnswersAgain {
+                    tracing::info!(target: "launch", "the window thread answered again");
+                }
+                return true;
+            }
+            Err(RecvTimeoutError::Disconnected) => return false,
+            Err(RecvTimeoutError::Timeout) => question.waits(meant, took),
+        };
+        if let Says::Silent(silent) = says {
+            let step = last_step();
+            tracing::warn!(target: "launch", "the window thread has not answered for {silent} s (last step: {step})");
+        }
+        if let Some(id) = beats {
+            crate::instance::beat(id);
+        }
     }
 }
 
@@ -198,6 +275,40 @@ mod tests {
             }
         }
         assert_eq!(at, vec![5, 10, 20, 40, 100, 160]);
+    }
+
+    /// What a window thread that stays silent, or a night asleep, comes to in the log.
+    fn told(waits: &[(u64, u64)]) -> Vec<u64> {
+        let mut q = Question::default();
+        let secs = Duration::from_secs;
+        let said = waits.iter().map(|&(meant, took)| q.waits(secs(meant), secs(took)));
+        said.filter_map(|s| if let Says::Silent(n) = s { Some(n) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_window_thread_that_is_stuck_is_told_after_5_10_20_and_40_seconds() {
+        let waits: Vec<_> = std::iter::once((5, 5)).chain((0..45).map(|_| (1, 1))).collect();
+        assert_eq!(told(&waits), [5, 10, 20, 40]);
+    }
+
+    /// 129 of these in the owner's log, one at nearly every wake (§12.3).
+    #[test]
+    fn a_night_asleep_is_no_silence() {
+        assert_eq!(told(&[(5, 8 * 3600)]), Vec::<u64>::new(), "asleep right after asking");
+        assert_eq!(told(&[(5, 5), (1, 8 * 3600), (1, 1), (1, 1)]), [5], "and what came before doesn't count on");
+        // Still stuck after the wake: that's said again
+        let stuck: Vec<_> = [(5, 8 * 3600), (5, 5)].into_iter().chain((0..5).map(|_| (1, 1))).collect();
+        assert_eq!(told(&stuck), [5, 10]);
+        // A busy computer that is a second or two late isn't asleep
+        assert!(!slept(LOOKS, Duration::from_secs(3)) && slept(LOOKS, Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn only_a_silence_that_was_told_is_told_to_be_over() {
+        assert_eq!(Question::default().answered(), Says::Nothing);
+        let mut q = Question::default();
+        q.waits(ANSWERS_WITHIN, ANSWERS_WITHIN);
+        assert_eq!(q.answered(), Says::AnswersAgain);
     }
 
     #[test]

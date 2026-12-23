@@ -241,6 +241,28 @@ pub fn fix_firewall(exe: &Path, name: &str) -> FirewallFix {
     }
 }
 
+/// Does the program with this window answer? Asked of Windows itself, so the
+/// program needs to do nothing for it, not even be awake for the question. None:
+/// there's no such window, or it's another process's.
+pub fn window_answers(class: &str, title: &str, pid: u32, within: std::time::Duration) -> Option<bool> {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NULL,
+    };
+    let (class, title) = (windows::core::HSTRING::from(class), windows::core::HSTRING::from(title));
+    // SAFETY: plain Win32 calls; WM_NULL does nothing but come back.
+    unsafe {
+        let hwnd = FindWindowW(&class, &title).ok()?;
+        let mut whose = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut whose));
+        if whose != pid {
+            return None;
+        }
+        let ms = within.as_millis() as u32;
+        Some(SendMessageTimeoutW(hwnd, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, ms, None).0 != 0)
+    }
+}
+
 /// Brings a window that's shown already in front of the others without
 /// activating it (Mission 08 §2.4): whatever the person is typing in keeps the
 /// keyboard. A hidden one is shown by the window's owner (`tao`), never here:
