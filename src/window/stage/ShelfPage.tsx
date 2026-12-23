@@ -14,13 +14,15 @@ import { EyeIcon, EyeSlashIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { composing } from '../../engine/composing'
 import { usePortal } from '../../engine/context'
-import { changeSaved, edits, noteKept, openChange, tooLong, writeChange, writeNote, writing } from '../../engine/shelfNote'
+import { TOO_LONG, beginKeeping, changeSaved, edits, endKeeping, noteKept, openChange, tooLong, useWriting, writeChange, writeNote, writing } from '../../engine/shelfNote'
 import type { Note, PageOf } from '../../engine/shelfNote'
 import type { ShelfEdited } from '../../engine/types'
 import { onHidden } from '../../engine/showing'
 import { useSide } from '../WindowContext'
 import { Lock, RemoveKey } from './ShelfParts'
+import { useLate } from './useLate'
 import { useNarrow } from './useNarrow'
+import { usePrivateCopy } from './usePrivateCopy'
 import s from './Stage.module.css'
 import n from './Shelf.module.css'
 
@@ -100,15 +102,15 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
   const long = !!note && tooLong(note.text)
   const gone = !!id && !item
   const ready = !!note?.text.trim() && !long
-  const asked = useRef(false)
+  const late = useLate(useWriting().keeping.includes(id ?? 'note'))
   const keep = () => {
-    if (!note || !ready || asked.current) return
+    if (!note || !ready) return
     // Nothing to save: it was only read
     if (item && !changed) return onClose()
-    asked.current = true
+    if (!beginKeeping(id)) return
     // What the core refuses stays here, and so does what was typed on meanwhile
     const answered = (said: ShelfEdited | null) => {
-      asked.current = false
+      endKeeping(id)
       if (said !== 'saved' && said !== 'beside') return
       if (id) changeSaved(note, id, said)
       else noteKept(note)
@@ -163,10 +165,11 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
     if (el && document.activeElement === el && el.selectionEnd === el.value.length) el.scrollTo(0, el.scrollHeight)
   }, [note?.text])
 
+  const copies = usePrivateCopy(!!note?.private)
   const secret = !!note?.private && !shown
   const label = item?.private ? 'this private item' : 'this item'
   const says = long
-    ? 'That’s too long for the Shelf.'
+    ? TOO_LONG
     : gone
       ? 'This isn’t on the Shelf any more.'
       : apart
@@ -178,6 +181,7 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
     <motion.div
       className={n.page}
       role="dialog"
+      data-needs-room=""
       aria-labelledby={title}
       inert={leaving}
       initial={{ opacity: 0, y: 12 }}
@@ -232,6 +236,7 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
             data-secret={secret ? '' : undefined}
             onChange={(e) => write({ text: e.target.value })}
             onFocus={() => setAsking(false)}
+            {...copies}
           />
         ) : (
           <div className={n.hidden}>
@@ -285,8 +290,8 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
             <Key key="cancel" onClick={leave}>
               Cancel
             </Key>
-            <Key key="main" variant="ink" lit disabled={!ready} title={side === 'mac' ? `${main} (⌘Return)` : `${main} (Ctrl+Enter)`} onClick={keep}>
-              {main}
+            <Key key="main" variant="ink" lit disabled={!ready || late} title={side === 'mac' ? `${main} (⌘Return)` : `${main} (Ctrl+Enter)`} onClick={keep}>
+              {late ? (item ? 'Saving…' : 'Keeping…') : main}
             </Key>
           </Foot>
         )}

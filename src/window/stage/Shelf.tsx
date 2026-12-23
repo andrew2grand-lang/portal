@@ -74,6 +74,8 @@ export function ShelfView() {
     ;(row || (was.id ? field.current : arrows.current))?.focus({ preventScroll: true })
   }, [page])
   const close = (removed?: boolean) => {
+    // (the core's answer may come when its page has gone and another one is open: that one stays)
+    if (last.current.page !== page) return
     last.current.removed = removed
     if (page?.id) leaveChange()
     setPage(null)

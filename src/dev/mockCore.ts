@@ -907,6 +907,8 @@ export function installMockCore(scenario: string, os: Os) {
   let stagedTaken = false
   let removedShelf: CoreSnapshot['shelf'] = []
   let update = updateFor(params.get('update'))
+  /** Something typed on the Shelf isn't kept yet, says the window */
+  let unkept = false
   // `&clip=history|sync|asking|request|private|picture|files|taken|paused`: the clipboard's states
   // (`private`: a private copy, from `&app=Tor Browser`, or `&app=none`: nobody knows which; `picture`: a private picture)
   const clipKind = params.get('clip')
@@ -1732,8 +1734,16 @@ export function installMockCore(scenario: string, os: Os) {
           pushUpdate({ ...update, state: 'checking' })
           window.setTimeout(() => pushUpdate({ ...updateFor(null), checkedMs: Date.now() }), 1200)
           return null
+        case 'portal_writing':
+          unkept = !!a.on
+          return null
         case 'portal_update_restart': {
           const running = snap.transfers.find((t) => t.phase === 'running')
+          // As the shell's last look before it installs: a note that isn't kept puts it off (updates.rs)
+          if (!running && unkept && !a.anyway) {
+            pushUpdate({ ...update, state: 'ready', requested: false })
+            return null
+          }
           pushUpdate(running ? { ...update, state: 'waiting', peer: running.peerName, requested: true } : { ...update, state: 'installing', requested: true })
           return null
         }

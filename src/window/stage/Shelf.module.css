@@ -199,7 +199,8 @@
 
 /* ---- The page ------------------------------------------------------------------
    As big as the card: its title, the writing, the keys. In a wide window, one
-   column in the card's middle. */
+   column in the card's middle. It scrolls only where the text is so large that
+   four lines and the keys don't fit. */
 .page {
   position: absolute;
   z-index: 3;
@@ -207,30 +208,32 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: var(--stage-pad) max(var(--stage-pad), calc((100% - var(--shelf-page-w)) / 2));
-  /* (the light under the main key ends at the card's edge: the card must have nothing to scroll to) */
-  overflow: hidden;
-  overflow: clip;
+  /* (the light under the main key reaches 24 px below it: with less room there, there'd always be a little to scroll) */
+  padding: var(--stage-pad) var(--stage-side) max(var(--stage-pad), 24px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   border-radius: inherit;
   background: var(--surface-card);
 }
-/* The title where "Shelf" was, and the keys around its middle */
+/* The title where "Shelf" was, and the keys around its middle (under it where the text is so large that it
+   would break in the middle of a word) */
 .head {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: flex-end;
+  gap: 14px var(--space-2);
 }
 .head > h2 {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
 }
 .head > :not(h2) {
   margin-block: -5px;
 }
 .field {
   display: flex;
-  flex: 1;
+  flex: 1 0 calc(4 * var(--shelf-page-line) + 2 * var(--shelf-page-pad-y));
   flex-direction: column;
   min-height: 0;
   border-radius: var(--radius-card);
@@ -252,7 +255,6 @@
   scroll-padding-block: calc(var(--shelf-page-pad-y) - 2px);
   resize: none;
   overflow-y: auto;
-  overscroll-behavior: contain;
   border: 0;
   border-radius: calc(var(--radius-card) - 2px);
   background: none;

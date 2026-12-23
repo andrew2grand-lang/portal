@@ -38,6 +38,7 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   shelfRemove: { type: 'shelfRemove', ids: [shelfId('01')] },
   shelfCopy: { type: 'shelfCopy', id: shelfId('01') },
   shelfReveal: { type: 'shelfReveal', id: shelfId('01') },
+  copyPrivate: { type: 'copyPrivate', text: 'hunter2' },
   setShelfShare: { type: 'setShelfShare', id: B, on: true },
   shelfPutReceived: { type: 'shelfPutReceived', id: clipId(1) },
   saveClipImage: { type: 'saveClipImage', id: clipId(1) },

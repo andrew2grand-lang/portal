@@ -420,10 +420,18 @@ pub async fn portal_update_check(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// "Restart to update" / "Update and restart" (waits for a running transfer).
+/// Something typed on the Shelf isn't kept yet, or no more: yes or no, never
+/// what (it may be private). An update doesn't restart over it by itself.
 #[tauri::command]
-pub async fn portal_update_restart(app: AppHandle) -> Result<(), String> {
-    crate::updates::restart(&app).await;
+pub fn portal_writing(app: AppHandle, on: bool) {
+    crate::updates::writing(&app, on);
+}
+
+/// "Restart to update" / "Update and restart" (waits for a running transfer).
+/// `anyway`: also over a note that isn't kept.
+#[tauri::command]
+pub async fn portal_update_restart(app: AppHandle, anyway: bool) -> Result<(), String> {
+    crate::updates::restart(&app, anyway).await;
     Ok(())
 }
 
@@ -586,7 +594,7 @@ pub async fn portal_clip_to_shelf(bridge: State<'_, Bridge>, count: Option<u64>)
 /// Details → Copy technical log. Automatic clipboard sync doesn't carry it.
 #[tauri::command]
 pub async fn portal_copy_technical_log(app: AppHandle, bridge: State<'_, Bridge>) -> Result<(), String> {
-    bridge.core.copy_text(technical_log(&app)).await
+    bridge.core.copy_text(technical_log(&app), false).await
 }
 
 /// "2026-11-15 19-31 UTC" (the log file's times are UTC too)
@@ -682,11 +690,12 @@ pub async fn portal_set_yours(bridge: State<'_, Bridge>, peer: DeviceId, yours: 
     Ok(())
 }
 
-/// Text of the app's own on the clipboard (the download link): automatic
-/// sharing and Recent leave it.
+/// Text of the app's own on the clipboard (the download link, words of a
+/// private note): automatic sharing and Recent leave it. `private`: clipboard
+/// history too.
 #[tauri::command]
-pub async fn portal_copy_text(bridge: State<'_, Bridge>, text: String) -> Result<(), String> {
-    bridge.core.copy_text(text).await
+pub async fn portal_copy_text(bridge: State<'_, Bridge>, text: String, private: bool) -> Result<(), String> {
+    bridge.core.copy_text(text, private).await
 }
 
 #[tauri::command]
@@ -705,7 +714,6 @@ pub async fn portal_shelf_put_received(bridge: State<'_, Bridge>, id: ClipId) ->
 pub async fn portal_save_clip_image(bridge: State<'_, Bridge>, id: ClipId, name: String) -> Result<String, String> {
     bridge.core.save_clip_image(id, &name).await
 }
-
 
 /// ✕ on files waiting for a busy device.
 #[tauri::command]

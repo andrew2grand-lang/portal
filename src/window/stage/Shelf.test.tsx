@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PortalContext } from '../../engine/context'
 import { shelfId } from '../../engine/ids'
-import { forgetWriting, itemIsNow, openChange, pageOf, writeChange, writeNote, writing } from '../../engine/shelfNote'
+import { beginKeeping, forgetWriting, itemIsNow, openChange, pageOf, writeChange, writeNote, writing } from '../../engine/shelfNote'
 import type { ShelfItem, World } from '../../engine/types'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve(null) }))
@@ -71,9 +71,16 @@ describe('the small box', () => {
   it('says when it’s too long, before anybody presses Add', () => {
     writeNote({ text: LONG })
     const { text, off, field } = box()
-    expect(text).toContain('That’s too long for the Shelf.')
+    expect(text).toContain('That’s too long for the Shelf. Send it as a file instead?')
     expect(off).toEqual(['Add'])
     expect(field.wrong).toBe(true)
+  })
+  it('while it’s being kept no key flickers, there or on its page', () => {
+    writeNote({ text: 'half a sentence' })
+    beginKeeping()
+    // (the key says so only if it takes longer: scripts/shelf-note.mjs)
+    expect(box().off).toEqual([])
+    expect(draw(<NotePage {...pageOf(undefined, writing(), [])} onClose={() => {}} />).off).toEqual([])
   })
   it('says nothing about a text that fits', () => {
     writeNote({ text: LONG.slice(1) })
@@ -112,7 +119,7 @@ describe('New note, on its page', () => {
   it('too long: said where it’s typed', () => {
     writeNote({ text: LONG })
     const { text, off, fields } = page()
-    expect(text).toContain('That’s too long for the Shelf.')
+    expect(text).toContain('That’s too long for the Shelf. Send it as a file instead?')
     expect(off).toEqual(['Keep on Shelf'])
     expect(fields[0].wrong).toBe(true)
   })

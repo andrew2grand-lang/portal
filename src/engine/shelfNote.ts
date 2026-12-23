@@ -9,6 +9,8 @@ import type { ShelfEdited, ShelfItem, ShelfSeen } from './types'
 
 /** What the core takes (crates/portal-core/src/shelf.rs), in bytes of UTF-8 */
 export const MAX_TEXT = 64 * 1024
+/** Said where it's typed, before anybody presses the key that would refuse it */
+export const TOO_LONG = 'That’s too long for the Shelf. Send it as a file instead?'
 
 /** More than the Shelf takes. Letters aren't bytes ("é" is two, "語" three), so
     they're counted, but only where it's close: this is asked at every key. */
@@ -41,10 +43,15 @@ export interface Writing {
   note: Note
   /** Stays when somebody goes to another tab in the middle of it */
   change: Change | null
+  /** On their way to the core at the moment: the new note, or an item's change. The box and the page show the
+      same note, so they share this: what one of them keeps, the other can't keep again */
+  keeping: readonly Kept[]
 }
+/** Which of them: the new note, or the item that's changed */
+type Kept = ShelfId | 'note'
 
 const EMPTY: Note = { text: '', private: false }
-let now: Writing = { note: EMPTY, change: null }
+let now: Writing = { note: EMPTY, change: null, keeping: [] }
 const listeners = new Set<() => void>()
 
 const same = (a: Note, b: Note) => a.text === b.text && a.private === b.private
@@ -67,6 +74,27 @@ export const useWriting = (): Writing => useSyncExternalStore(subscribeWriting, 
 
 /** Is there something typed that isn't kept yet? (What was only read doesn't count) */
 export const isWriting = (): boolean => !!now.note.text.trim() || isChanged(now.change)
+
+/** `say` hears whether something typed isn't kept yet: at once, then each time that turns. Not what it is */
+export function tellWriting(say: (on: boolean) => void): () => void {
+  let said: boolean | null = null
+  const look = () => {
+    const on = isWriting()
+    if (on !== said) say((said = on))
+  }
+  look()
+  return subscribeWriting(look)
+}
+
+/** Keep it: false when it's on its way already. Every answer, yes or no, has to end it */
+export function beginKeeping(what: Kept = 'note'): boolean {
+  if (now.keeping.includes(what)) return false
+  set({ keeping: [...now.keeping, what] })
+  return true
+}
+export function endKeeping(what: Kept = 'note') {
+  if (now.keeping.includes(what)) set({ keeping: now.keeping.filter((k) => k !== what) })
+}
 
 /* ---- The new note --------------------------------------------------------- */
 
@@ -164,7 +192,7 @@ export function pageOf(id: ShelfId | undefined, { note, change }: Writing, shelf
 
 /** For tests: as when Ithmo has just been opened */
 export function forgetWriting() {
-  set({ note: EMPTY, change: null })
+  set({ note: EMPTY, change: null, keeping: [] })
 }
 
 /* ---- How high the small box is ---------------------------------------------- */

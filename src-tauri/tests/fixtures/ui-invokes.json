@@ -661,7 +661,27 @@
  },
  {
   "cmd": "portal_update_restart",
-  "args": {}
+  "args": {
+   "anyway": false
+  }
+ },
+ {
+  "cmd": "portal_update_restart",
+  "args": {
+   "anyway": true
+  }
+ },
+ {
+  "cmd": "portal_writing",
+  "args": {
+   "on": true
+  }
+ },
+ {
+  "cmd": "portal_writing",
+  "args": {
+   "on": false
+  }
  },
  {
   "cmd": "portal_update_later",
@@ -998,7 +1018,15 @@
  {
   "cmd": "portal_copy_text",
   "args": {
-   "text": "https://github.com/andrew2grand-lang/ithmo-releases/releases/latest"
+   "text": "https://github.com/andrew2grand-lang/ithmo-releases/releases/latest",
+   "private": false
+  }
+ },
+ {
+  "cmd": "portal_copy_text",
+  "args": {
+   "text": "hunter2",
+   "private": true
   }
  },
  {

@@ -8,11 +8,13 @@ import { ArrowsOutSimpleIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { composing } from '../../engine/composing'
 import { usePortal, useReducedMotionPref } from '../../engine/context'
-import { enoughToMeasure, noteKept, shapeOf, tooLong, useWriting, writeNote } from '../../engine/shelfNote'
+import { TOO_LONG, beginKeeping, endKeeping, enoughToMeasure, noteKept, shapeOf, tooLong, useWriting, writeNote } from '../../engine/shelfNote'
 import type { Note, Shape } from '../../engine/shelfNote'
 import { Lock } from './ShelfParts'
+import { useLate } from './useLate'
 import { useMore } from './useMore'
 import { useNarrow } from './useNarrow'
+import { usePrivateCopy } from './usePrivateCopy'
 import n from './Shelf.module.css'
 
 interface Props {
@@ -24,7 +26,8 @@ interface Props {
 
 export function NoteBox({ onOpen, field, arrows }: Props) {
   const { dispatch } = usePortal()
-  const { note } = useWriting()
+  const { note, keeping } = useWriting()
+  const late = useLate(keeping.includes('note'))
   const narrow = useNarrow()
   const reduced = useReducedMotionPref()
   const why = useId()
@@ -44,16 +47,14 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
   const caret = useRef<number | null>(null)
 
   // Empty again only once the core has it: a text it refuses is still there
-  const asked = useRef(false)
   const add = () => {
-    if (asked.current || long || !note.text.trim()) return
-    asked.current = true
+    if (long || !note.text.trim() || !beginKeeping()) return
     dispatch({
       type: 'shelfAdd',
       name: '',
       ...note,
       answered: (ok) => {
-        asked.current = false
+        endKeeping()
         if (ok) noteKept(note)
       },
     })
@@ -100,6 +101,7 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
           autoCapitalize="off"
           data-secret={note.private ? '' : undefined}
           onChange={(e) => writeNote({ text: e.target.value })}
+          {...usePrivateCopy(note.private)}
           onBlur={(e) => (caret.current = e.target.selectionStart)}
         />
       </div>
@@ -120,13 +122,13 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
         </button>
         {long && (
           <p id={why} className={n.long} role="alert">
-            That’s too long for the Shelf.
+            {TOO_LONG}
           </p>
         )}
         <Lock on={note.private} onChange={(on) => writeNote({ private: on })} />
         {/* Ready as on board 4; with nothing typed it does nothing */}
-        <Key variant="ink" size="sm" disabled={long} onClick={add}>
-          Add
+        <Key variant="ink" size="sm" disabled={long || late} onClick={add}>
+          {late ? 'Adding…' : 'Add'}
         </Key>
       </div>
     </div>

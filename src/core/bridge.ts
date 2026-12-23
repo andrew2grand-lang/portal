@@ -626,7 +626,10 @@ export const core = {
   dismiss: (transferId: TransferId) => invoke<void>('portal_dismiss', { transferId }),
   updateStatus: () => invoke<CoreUpdate | null>('portal_update_status'),
   checkUpdates: () => invoke<void>('portal_update_check'),
-  restartToUpdate: () => invoke<void>('portal_update_restart'),
+  /** `anyway`: also over a note on the Shelf that isn't kept yet */
+  restartToUpdate: (anyway: boolean) => invoke<void>('portal_update_restart', { anyway }),
+  /** Something typed on the Shelf isn't kept yet, or no more: yes or no, never what. No update restarts over it by itself */
+  writing: (on: boolean) => invoke<void>('portal_writing', { on }),
   updateLater: () => invoke<void>('portal_update_later'),
   /** To these devices, or (none) the remembered choice */
   /** The Shelf's text box: typed text, sent like a copy */
@@ -668,7 +671,7 @@ export const core = {
   /** "Is this your computer?": yours (files, clipboard, Shelf) or someone else's (files) */
   setYours: (peer: DeviceId, yours: boolean) => invoke<void>('portal_set_yours', { peer, yours }),
   /** Text of the app's own on the clipboard (the download link) */
-  copyText: (text: string) => invoke<void>('portal_copy_text', { text }),
+  copyText: (text: string, isPrivate: boolean) => invoke<void>('portal_copy_text', { text, private: isPrivate }),
   shelfPutReceived: (id: ClipId) => invoke<void>('portal_shelf_put_received', { id }),
   saveClipImage: (id: ClipId, name: string) => invoke<string>('portal_save_clip_image', { id, name }),
   unqueueNext: (id: NextId) => invoke<void>('portal_unqueue_next', { id }),

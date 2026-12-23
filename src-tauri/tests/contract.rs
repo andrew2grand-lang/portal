@@ -116,7 +116,12 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         }
         "portal_update_status" => {}
         "portal_update_check" => {}
-        "portal_update_restart" => {}
+        "portal_writing" => {
+            arg::<bool>(cmd, args, "on")?;
+        }
+        "portal_update_restart" => {
+            arg::<bool>(cmd, args, "anyway")?;
+        }
         "portal_update_later" => {}
         "portal_send_clipboard" => {
             arg::<Option<Vec<DeviceId>>>(cmd, args, "peerIds")?;
@@ -183,6 +188,7 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         }
         "portal_copy_text" => {
             arg::<String>(cmd, args, "text")?;
+            arg::<bool>(cmd, args, "private")?;
         }
         "portal_set_shelf_share" => {
             arg::<DeviceId>(cmd, args, "peer")?;
@@ -252,6 +258,7 @@ const COMMANDS: &[&str] = &[
     "portal_dismiss",
     "portal_update_status",
     "portal_update_check",
+    "portal_writing",
     "portal_update_restart",
     "portal_update_later",
     "portal_send_clipboard",

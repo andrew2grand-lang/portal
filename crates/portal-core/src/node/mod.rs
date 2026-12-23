@@ -289,7 +289,7 @@ enum Cmd {
     SetClipTo(DeviceId, crate::model::ClipTo),
     SendAgain(TransferId, oneshot::Sender<Result<(), String>>),
     CopyClip(ClipId, oneshot::Sender<Result<(), String>>),
-    CopyText(String, oneshot::Sender<Result<(), String>>),
+    CopyText(String, bool, oneshot::Sender<Result<(), String>>),
     ClearClips,
     RemoveClip(ClipId),
     Shutdown(crate::transfer::journal::Stopped, oneshot::Sender<()>),
@@ -570,9 +570,10 @@ impl Core {
     }
 
     /// Puts text of the app's own on the clipboard (Copy technical log);
-    /// automatic sync doesn't send it on.
-    pub async fn copy_text(&self, text: String) -> Result<(), String> {
-        self.call(|tx| Cmd::CopyText(text, tx)).await.map_err(|e| e.to_string())?
+    /// automatic sync doesn't send it on. `private`: words of a private note,
+    /// with the marks that keep them out of clipboard history.
+    pub async fn copy_text(&self, text: String, private: bool) -> Result<(), String> {
+        self.call(|tx| Cmd::CopyText(text, private, tx)).await.map_err(|e| e.to_string())?
     }
 
     pub async fn clear_clips(&self) {
@@ -1767,7 +1768,7 @@ impl Node {
                 let _ = reply.send(self.cmd_send_again(tid));
             }
             Cmd::CopyClip(id, reply) => self.cmd_copy_clip(id, reply),
-            Cmd::CopyText(text, reply) => {
+            Cmd::CopyText(text, _private, reply) => {
                 self.copy_own(crate::clip::Contents { text: Some(text), ..Default::default() }, false, reply)
             }
             Cmd::ClearClips => self.cmd_clear_clips(),

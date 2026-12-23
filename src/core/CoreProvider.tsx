@@ -682,6 +682,12 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           core.shelfCopy(a.id).then(() => say('Copied', priv ? KEPT_OUT : PASTE_IT), report)
           return
         }
+        case 'copyPrivate':
+          core.copyText(a.text, true).then(() => {
+            a.answered?.()
+            say('Copied', KEPT_OUT)
+          }, report)
+          return
         case 'shelfReveal':
           core.shelfReveal(a.id).then((text) => {
             if (text === null) return
@@ -714,7 +720,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
         }
         case 'copyDownloadLink':
-          core.copyText(LINKS.download).then(() => say('Download link copied', 'Paste it in a message to the other computer.'), report)
+          core.copyText(LINKS.download, false).then(() => say('Download link copied', 'Paste it in a message to the other computer.'), report)
           return
         case 'shelfPutReceived': {
           const priv = latest.current.clipboard?.items.some((c) => c.id === a.id && c.private)
@@ -761,7 +767,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           )
           return
         case 'restartToUpdate':
-          void core.restartToUpdate().catch(report)
+          void core.restartToUpdate(!!a.anyway).catch(report)
           return
         case 'updateLater':
           void core.updateLater().catch(report)

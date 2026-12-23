@@ -7,8 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shelfId } from './ids'
 import {
   MAX_TEXT,
+  TOO_LONG,
+  beginKeeping,
   changeSaved,
   edits,
+  endKeeping,
   enoughToMeasure,
   forgetRead,
   forgetWriting,
@@ -21,6 +24,7 @@ import {
   pageOf,
   shapeOf,
   subscribeWriting,
+  tellWriting,
   tooLong,
   writeChange,
   writeNote,
@@ -46,6 +50,9 @@ describe('64 KB, as the core counts them', () => {
     // two halves in JavaScript, four bytes
     expect(tooLong('🌊'.repeat(16_384))).toBe(false)
     expect(tooLong('🌊'.repeat(16_384) + 'a')).toBe(true)
+  })
+  it('says what to do instead, in the brief’s words', () => {
+    expect(TOO_LONG).toBe('That’s too long for the Shelf. Send it as a file instead?')
   })
   it('an ordinary note isn’t counted letter by letter each time one is typed', () => {
     const encode = vi.spyOn(TextEncoder.prototype, 'encode')
@@ -90,6 +97,45 @@ describe('a new note is a draft until it’s kept or cleared', () => {
     stop()
     writeNote({ text: 'ab' })
     expect(heard).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the app is told that something isn’t kept yet, so that an update doesn’t restart over it', () => {
+  it('no at the start, then yes or no each time it turns, and never what', () => {
+    const said: unknown[][] = []
+    const stop = tellWriting((...words) => said.push(words))
+    writeNote({ text: 'h' })
+    writeNote({ text: 'hunter2' })
+    writeNote({ private: true })
+    noteKept({ text: 'hunter2', private: true })
+    openChange(A, { text: 'one', private: false, stamp: 1 })
+    writeChange({ text: 'two' })
+    leaveChange()
+    stop()
+    writeNote({ text: 'more' })
+    expect(said).toEqual([[false], [true], [false], [true], [false]])
+  })
+})
+
+describe('while the core is keeping it', () => {
+  it('nobody can keep it twice: the small box and the page share that too', () => {
+    writeNote({ text: 'one' })
+    expect(beginKeeping()).toBe(true)
+    expect(writing().keeping).toEqual(['note'])
+    expect(beginKeeping()).toBe(false)
+    // a kept item's change is another matter
+    expect(beginKeeping(A)).toBe(true)
+    expect(beginKeeping(A)).toBe(false)
+    expect(beginKeeping(B)).toBe(true)
+  })
+  it('every answer ends it, yes or no', () => {
+    beginKeeping()
+    beginKeeping(A)
+    endKeeping()
+    expect(writing().keeping).toEqual([A])
+    endKeeping(A)
+    expect(writing().keeping).toEqual([])
+    expect(beginKeeping()).toBe(true)
   })
 })
 
@@ -140,7 +186,7 @@ describe('a kept item that’s being changed', () => {
     openChange(A, was)
     writeChange({ text: 'Flat 4', private: false })
     leaveChange()
-    expect(writing()).toEqual({ note: { text: 'half a sentence', private: true }, change: null })
+    expect(writing()).toEqual({ note: { text: 'half a sentence', private: true }, change: null, keeping: [] })
   })
   it('once saved it’s over', () => {
     openChange(A, was)

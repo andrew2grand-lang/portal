@@ -639,6 +639,8 @@ export type Action =
   | { type: 'shelfRead'; id: ShelfId; answered: (text: string) => void }
   | { type: 'shelfRemove'; ids: ShelfId[] | null }
   | { type: 'shelfCopy'; id: ShelfId }
+  /** Words of a private note, copied with the keys. `answered`: they're on the clipboard */
+  | { type: 'copyPrivate'; text: string; answered?: () => void }
   | { type: 'shelfReveal'; id: ShelfId }
   | { type: 'setShelfShare'; id: DeviceId; on: boolean }
   /** Put on Shelf: from a not-synced private copy, or a received text */
@@ -732,5 +734,6 @@ export type Action =
   | { type: 'setClipTo'; id: DeviceId; to: 'clipboard' | 'shelf' }
   /* Updates */
   | { type: 'checkUpdates' }
-  | { type: 'restartToUpdate' }
+  /** `anyway`: also over a note on the Shelf that isn't kept yet */
+  | { type: 'restartToUpdate'; anyway?: boolean }
   | { type: 'updateLater' }

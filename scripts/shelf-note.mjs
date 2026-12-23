@@ -499,7 +499,8 @@ const CASES = [
     if ((await text(page).inputValue()) !== 'hunter3') no(`Reveal shows an old text: “${await text(page).inputValue()}”`)
   }],
   ['too long is said before it’s refused', async (page, no) => {
-    const says = page.getByText('That’s too long for the Shelf.', { exact: true })
+    const TOO_LONG = 'That’s too long for the Shelf. Send it as a file instead?'
+    const says = page.getByText(TOO_LONG, { exact: true })
     const [most, over] = ['a'.repeat(65_536), 'a'.repeat(65_537)]
     await small(page).fill(most)
     if (await says.count()) no('64 KB is too long already')
@@ -511,7 +512,7 @@ const CASES = [
     await page.keyboard.type('typing on')
     if (Date.now() - t0 > 4000) no(`nine letters took ${Date.now() - t0} ms`)
     await newNote(page)
-    if (!(await sheet(page).getByText('That’s too long for the Shelf.').isVisible()) || !(await key(page, 'Keep on Shelf').isDisabled())) no('the page doesn’t say so')
+    if (!(await sheet(page).getByText(TOO_LONG, { exact: true }).isVisible()) || !(await key(page, 'Keep on Shelf').isDisabled())) no('the page doesn’t say so')
     await text(page).fill('short')
     if (await says.count()) no('it still says so when it fits again')
   }],
@@ -530,7 +531,12 @@ const CASES = [
         return {
           title: inside(page.querySelector('h2')),
           // (the light under the main key once made the card a few pixels longer than it is: a press could move all of it)
-          scrolls: [...document.querySelectorAll('[data-stage-card], [data-stage-view]')].some((el) => el.scrollTop || el.scrollHeight > el.clientHeight + 1),
+          scrolls: [...document.querySelectorAll('[data-stage-card], [data-stage-view], [role="dialog"]')].some((el) => {
+            el.scrollTop = 9999
+            const moved = el.scrollTop
+            el.scrollTop = 0
+            return moved > 0
+          }),
           keys: [...page.querySelectorAll('button')].filter((b) => !inside(b)).map((b) => b.getAttribute('aria-label') ?? b.textContent),
           lines: area ? area.clientHeight - parseFloat(cs.paddingTop) : null,
         }
@@ -556,6 +562,48 @@ const CASES = [
     await key(page, 'Cancel').click()
     await fits('asked', 'Keep editing')
   }, { size: SMALL }],
+  ...[['with a question above the card', '&shelf=1&clip=request', false], ['with very large text', '&shelf=1', true], ['with both', '&shelf=1&clip=request', true]].map(([how, query, large]) => [
+    `the smallest window ${how}: four lines, and every key can be reached`,
+    async (page, no) => {
+      const asks = page.getByText('Share your clipboard with').first()
+      if (query.includes('request')) await asks.waitFor()
+      if (large) await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+      // (with both, hardly anything of the list is in view: by the keyboard)
+      await key(page, 'Open this item').focus()
+      await page.keyboard.press('Enter')
+      await text(page).waitFor()
+      await still(page)
+      const broken = await sheet(page).getByRole('heading').evaluate((el) => el.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(el).fontSize))
+      if (broken) no('its title takes two lines')
+      const seen = await sheet(page).evaluate(async (el) => {
+        const card = document.querySelector('[data-stage-card]').getBoundingClientRect()
+        const area = el.querySelector('textarea')
+        const cs = getComputedStyle(area)
+        const out = { lines: (area.clientHeight - parseFloat(cs.paddingTop)) / parseFloat(cs.lineHeight), hidden: [], idle: 0 }
+        for (const b of el.querySelectorAll('button, h2')) {
+          b.scrollIntoView({ block: 'nearest' })
+          const r = b.getBoundingClientRect()
+          const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+          if (r.top < card.top - 1 || r.bottom > card.bottom + 1 || !(b.contains(top) || top?.contains(b))) out.hidden.push(b.getAttribute('aria-label') ?? b.textContent)
+        }
+        // Whatever doesn't need to move doesn't
+        el.scrollTop = 9999
+        out.moves = el.scrollTop
+        el.scrollTop = 0
+        const foot = el.querySelector('[data-main-keys]').getBoundingClientRect()
+        out.over = foot.bottom - card.bottom
+        return out
+      })
+      if (seen.lines < 4) no(`${seen.lines.toFixed(1)} lines of text`)
+      if (seen.hidden.length) no(`can’t be reached: ${seen.hidden.join(', ')}`)
+      if (seen.moves && seen.over <= 0) no(`the page can be scrolled by ${seen.moves} px, with all of it in view`)
+      await page.keyboard.press('Escape')
+      await gone(page)
+      if (query.includes('request') && !(await asks.isVisible())) no('the question isn’t there again')
+      await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+    },
+    { query, size: SMALL },
+  ]),
   ['at double text size nothing lies over anything', async (page, no) => {
     await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
     /** What lies over what, and what isn't in the card, of the keys, the words and the text in `inside` */
@@ -647,6 +695,29 @@ const CASES = [
     if ((await rows.count()) !== count - 1) no('it’s still on the Shelf')
     if ((await focused(page)) !== 'Text to keep') no(`the keyboard is on “${await focused(page)}”`)
   }],
+  ['in high contrast the red key looks different, and so does the one with the keyboard', async (page, no) => {
+    // (drawn without faces and shadows; an engine that hasn't got it has nothing to show)
+    if (!(await page.evaluate(() => matchMedia('(forced-colors: active)').matches))) return
+    const picture = async (key) => {
+      const { x, y, width, height } = await key.boundingBox()
+      return (await page.screenshot({ clip: { x: x - 6, y: y - 6, width: width + 12, height: height + 12 } })).toString('base64')
+    }
+    await openItem(page)
+    const remove = sheet(page).getByRole('button', { name: /^Remove this item/ })
+    await remove.hover()
+    const before = await picture(remove)
+    await remove.click()
+    await sheet(page).getByRole('button', { name: 'Remove this item: press again' }).waitFor()
+    if ((await picture(remove)) === before) no('Remove looks the same after its first press: the second removes the item')
+    await page.keyboard.press('Escape')
+    await text(page).focus()
+    const cancel = its(page, 'Cancel')
+    const plain = await picture(cancel)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    if ((await focused(page)) !== 'Cancel') no(`the keyboard is on “${await focused(page)}”`)
+    if ((await picture(cancel)) === plain) no('nothing shows that Cancel has the keyboard')
+  }, { forced: true }],
   ['a full Shelf doesn’t slow the typing down', async (page, no) => {
     // (every letter drew all the rows again once: a tenth of a second with 200 of them)
     await page.evaluate(async () => {
@@ -791,6 +862,165 @@ const CASES = [
     await page.keyboard.press('Escape')
     await gone(page).catch(() => no('put back, Esc asks “Leave without saving?”'))
   }],
+  ['words copied from a private note stay private', async (page, no) => {
+    await listen(page)
+    // What the web view would do by itself: an ordinary copy, for Recent and every computer
+    await page.evaluate(() => {
+      window.__own = []
+      for (const type of ['copy', 'cut']) window.addEventListener(type, (e) => window.__own.push(e.defaultPrevented ? 'stopped' : type))
+    })
+    const own = () => page.evaluate(() => window.__own.splice(0).join())
+    const told = () => page.evaluate(() => window.__calls.splice(0).filter((c) => c.cmd === 'portal_copy_text').map((c) => c.args).join())
+    const want = (words) => JSON.stringify({ text: words, private: true })
+    const pick = (field, from, to) => field.evaluate((el, [from, to]) => el.setSelectionRange(from, to), [from, to])
+    for (const [where, field, lock] of [['in the box', small(page), key(page, 'Private')], ['on the page', text(page), its(page, 'Private')]]) {
+      if (where === 'on the page') await newNote(page)
+      await field.fill('user: sam\nhunter2')
+      if ((await lock.getAttribute('aria-pressed')) === 'false') await lock.click()
+      await field.focus()
+      await pick(field, 0, 0)
+      await page.keyboard.press('ControlOrMeta+c')
+      if (await told()) no(`${where}: with nothing selected the clipboard is emptied`)
+      await own()
+      await pick(field, 10, 17)
+      await page.keyboard.press('ControlOrMeta+c')
+      const [did, said] = [await own(), await told()]
+      if (did !== 'stopped') no(`${where}: the web view copies “hunter2” by itself`)
+      if (said !== want('hunter2')) no(`${where}: the core was told ${said || 'nothing'}`)
+      if ((await field.inputValue()) !== 'user: sam\nhunter2') no(`${where}: a copy changed the text`)
+      // Cut: only once it's safe, and it can be taken back
+      await page.keyboard.press('ControlOrMeta+x')
+      await page.waitForTimeout(60)
+      if ((await told()) !== want('hunter2') || (await field.inputValue()) !== 'user: sam\n') no(`${where}: cut leaves “${await field.inputValue()}”`)
+      await page.keyboard.press('ControlOrMeta+z')
+      if ((await field.inputValue()) !== 'user: sam\nhunter2') no(`${where}: cut can’t be undone: “${await field.inputValue()}”`)
+      await page.evaluate(() => window.__mock.refuse('portal_copy_text', 'Couldn’t put it on the clipboard: another app has it.'))
+      await pick(field, 10, 17)
+      await page.keyboard.press('ControlOrMeta+x')
+      await page.locator('[data-note]').waitFor().catch(() => no(`${where}: nobody says that it wasn’t copied`))
+      if ((await field.inputValue()) !== 'user: sam\nhunter2') no(`${where}: refused, and the words are gone`)
+      await page.evaluate(() => window.__mock.refuse('portal_copy_text', null))
+      await key(page, 'Dismiss').click()
+      // Not private: a copy like any other
+      await lock.click()
+      await field.focus()
+      await pick(field, 10, 17)
+      await Promise.all([own(), told()])
+      await page.keyboard.press('ControlOrMeta+c')
+      const [does, says] = [await own(), await told()]
+      if (does !== 'copy' || says) no(`${where}: an ordinary note’s copy isn’t the web view’s own (${does || 'nothing'}; the core: ${says || 'nothing'})`)
+    }
+  }],
+  ['an answer that comes late keeps nothing twice, and closes no other page', async (page, no) => {
+    const rows = page.locator('ul[aria-label="Shelf"] > li')
+    const count = await rows.count()
+    /** The core takes its time for this command, until it's let go */
+    await page.evaluate(() => {
+      const core = window.__TAURI_INTERNALS__
+      const ask = core.invoke
+      const held = []
+      core.invoke = (cmd, ...rest) => (cmd === 'portal_shelf_add' ? new Promise((done) => held.push(() => done(ask(cmd, ...rest)))) : ask(cmd, ...rest))
+      window.__go = () => {
+        core.invoke = ask
+        for (const go of held.splice(0)) go()
+        return held.length
+      }
+    })
+    await newNote(page)
+    await type(page, NOTE)
+    await key(page, 'Keep on Shelf').click()
+    if (await its(page, 'Keeping…').count()) no('it says so at once: the key flickers each time')
+    await its(page, 'Keeping…').waitFor({ timeout: 1500 }).catch(() => no('it takes long, and nothing says that it’s working'))
+    await page.keyboard.press('Escape')
+    await gone(page)
+    if (!(await key(page, 'Adding…').isDisabled().catch(() => false))) no('back in the box, Add can be pressed for the same note')
+    await small(page).press('ControlOrMeta+Enter')
+    // Meanwhile a kept item is opened, and something is typed there
+    await openItem(page)
+    await page.keyboard.type('X')
+    await page.evaluate(() => window.__go())
+    await page.waitForFunction((n) => document.querySelectorAll('ul[aria-label="Shelf"] > li').length > n, count)
+    await page.waitForTimeout(300)
+    if ((await rows.count()) !== count + 1) no(`it’s on the Shelf ${(await rows.count()) - count} times`)
+    if (!(await text(page).count())) return no('the page of another item closed by itself')
+    if (!(await text(page).inputValue()).includes('X')) no('what was typed there is gone')
+    if (await small(page).inputValue()) no('the box still has the note')
+  }],
+  ['with a note that isn’t kept, a restart for an update asks first', async (page, no) => {
+    const asks = page.getByText('A note on the Shelf isn’t kept yet.', { exact: true })
+    const restart = key(page, 'Restart Ithmo to update')
+    const told = (cmd) => page.evaluate((cmd) => window.__calls.filter((c) => c.cmd === cmd).map((c) => c.args), cmd)
+    const settings = async () => {
+      await key(page, 'Settings').click()
+      await restart.waitFor()
+    }
+    await listen(page)
+    await small(page).click()
+    await type(page, 'hunter2')
+    await settings()
+    const before = await restart.boundingBox()
+    await restart.click()
+    await asks.waitFor({ timeout: 1000 }).catch(() => no('nothing asks'))
+    if ((await told('portal_update_restart')).length) return no('it restarts, and the note is gone')
+    if ((await focused(page)) !== 'Open the Shelf') no(`the keyboard is on “${await focused(page)}”`)
+    const now = await asks.boundingBox()
+    if (now && Math.abs(now.y - before.y) > 60) no('the question isn’t where the key was')
+    await key(page, 'Open the Shelf').click()
+    await small(page).waitFor()
+    if ((await small(page).inputValue()) !== 'hunter2') no('on the Shelf the note is gone')
+    // A change to a kept item counts too; one that was only read doesn't
+    await small(page).fill('')
+    await openItem(page)
+    await page.keyboard.type('X')
+    await settings()
+    await restart.click()
+    await asks.waitFor({ timeout: 1000 }).catch(() => no('a changed item doesn’t count'))
+    await key(page, 'Restart anyway').click()
+    if (String(await told('portal_update_restart')) !== JSON.stringify({ anyway: true })) no(`the shell was told ${await told('portal_update_restart')}`)
+    // It knew all along that there was something, and never what
+    const said = (await told('portal_writing')).join()
+    if (said !== '{"on":true},{"on":false},{"on":true}') no(`the shell heard ${said}`)
+  }, { query: '&shelf=1&update=ready' }],
+  ['…and without one it’s as before', async (page, no) => {
+    await listen(page)
+    await key(page, 'Settings').click()
+    await key(page, 'Restart Ithmo to update').click()
+    const said = await page.evaluate(() => window.__calls.filter((c) => c.cmd === 'portal_update_restart').map((c) => c.args).join())
+    if (said !== '{"anyway":false}') no(`the shell was told ${said || 'nothing'}`)
+    await key(page, 'Done').click()
+    await toShelf(page)
+  }, { query: '&shelf=1&update=ready&again=1' }],
+  ['with reduced motion Tab still reaches every key', async (page, no) => {
+    await openItem(page)
+    await page.keyboard.type('X')
+    const names = []
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Tab')
+      names.push(await focused(page))
+    }
+    if (String(names) !== 'Private,Cancel,Save') no(`Tab goes to ${names.join(', ')}`)
+    await page.keyboard.press('Escape')
+    await page.getByText('Leave without saving?', { exact: true }).waitFor()
+    await page.keyboard.press('Shift+Tab')
+    if ((await focused(page)) !== 'Leave') no(`Shift+Tab from Keep editing goes to “${await focused(page)}”`)
+  }, { reduced: true }],
+  ...[460, 470, 479, 480, 500].map((width) => [`at ${width} px the hint is whole and the keys stand in one row`, async (page, no) => {
+    const cut = await small(page).evaluate((el) => {
+      const cs = getComputedStyle(el)
+      const pen = document.createElement('canvas').getContext('2d')
+      pen.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
+      pen.letterSpacing = cs.letterSpacing
+      return pen.measureText(el.placeholder).width - (el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight))
+    })
+    if (cut > 0) no(`the box’s hint is ${cut.toFixed(1)} px too long`)
+    await key(page, 'Private').click()
+    await newNote(page)
+    const beside = await sheet(page).evaluate((el) => {
+      const at = [...el.querySelectorAll('[data-main-keys] button')].map((b) => b.getBoundingClientRect())
+      return Math.max(...at.map((r) => r.top)) < Math.min(...at.map((r) => r.bottom))
+    })
+    if (!beside) no('a private note’s keys stand in two rows')
+  }, { size: [width, 780] }]),
   ['Esc and Return that belong to the input method do nothing here', async (page, no, os) => {
     const send = os === 'mac' ? { metaKey: true } : { ctrlKey: true }
     const rows = await page.locator('ul[aria-label="Shelf"] > li').count()
@@ -902,7 +1132,7 @@ async function skin(os) {
   let page = null
   let has = ''
   let broke = []
-  for (const [name, run, { query = '&shelf=1', size = OPENS_AT, reduced } = {}] of CASES) {
+  for (const [name, run, { query = '&shelf=1', size = OPENS_AT, reduced, forced } = {}] of CASES) {
     if (!name.includes(only)) continue
     const wrong = []
     checked++
@@ -916,7 +1146,7 @@ async function skin(os) {
         page.on('pageerror', (e) => broke.push(e.message))
       }
       await page.setViewportSize({ width: size[0], height: size[1] })
-      await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' })
+      await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference', forcedColors: forced ? 'active' : 'none' })
       await putAway(page)
       await still(page)
       await run(page, (why) => wrong.push(why), os)

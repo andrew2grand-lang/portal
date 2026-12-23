@@ -207,6 +207,7 @@ pub fn run() {
             bridge::portal_dismiss,
             bridge::portal_update_status,
             bridge::portal_update_check,
+            bridge::portal_writing,
             bridge::portal_update_restart,
             bridge::portal_update_later,
             bridge::portal_send_clipboard,
@@ -320,7 +321,7 @@ pub fn run() {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     updates::check(&handle).await;
-                    updates::restart(&handle).await;
+                    updates::restart(&handle, false).await;
                 });
             }
             #[cfg(target_os = "macos")]

@@ -16,7 +16,9 @@ import { EdgeGlow } from '../components/EdgeGlow/EdgeGlow'
 import { NotesProvider, useNotes } from '../components/BottomNote/BottomNote'
 import { Key } from '../components/Key/Key'
 import { ModeSwitch } from '../components/ModeSwitch/ModeSwitch'
+import { core } from '../core/bridge'
 import { usePortal } from '../engine/context'
+import { tellWriting } from '../engine/shelfNote'
 import { TIP_MS, keysUnderNote, loadSeen, markSeen, nextTip, tipScreen } from '../engine/tips'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
 import { arrivalFor, busyWith, glowFor, viewFor } from '../engine/views'
@@ -48,6 +50,7 @@ const pages: Partial<Record<Panel, { title: string; back?: Panel }>> = {
     Details bar. */
 export function PortalWindow({ side, native = false }: { side: Side; native?: boolean }) {
   const { world, dispatch } = usePortal()
+  useTellWriting()
   const page = world.panel ? pages[world.panel] : undefined
   const view = viewFor(world)
   const standalone = view === 'pairing' || view === 'owner' || view === 'add'
@@ -119,6 +122,12 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
       </NotesProvider>
     </WindowContext>
   )
+}
+
+/** The app hears whether something typed here isn't kept yet: a restart for an update would lose it (updates.rs).
+    From this window only: the small accept window has a memory of its own, and nothing is typed there. */
+function useTellWriting() {
+  useEffect(() => tellWriting((on) => void core.writing(on).catch((e: unknown) => console.error('writing', e))), [])
 }
 
 /** First-time tips (Mission 10 §2): one small note the first time Send,

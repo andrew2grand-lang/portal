@@ -141,6 +141,7 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   shelfRemove: (a) => (a.ids ? ['shelf', 'That’s still on the Shelf', 'It couldn’t be removed.'] : ['shelf', 'The Shelf wasn’t cleared', 'It’s all still there.']),
   shelfCopy: (_, said) =>
     is('goneFromShelf', said) ? failed('shelf', 'That isn’t on the Shelf any more', 'It was removed here, or on another of your computers.') : ['shelf', 'Not copied', CLIPBOARD_BUSY],
+  copyPrivate: ['clipboard', 'Not copied', CLIPBOARD_BUSY],
   shelfReveal: ['shelf', 'That couldn’t be shown', 'It’s still on the Shelf.'],
 
   // Computers
