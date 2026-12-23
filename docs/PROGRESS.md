@@ -193,6 +193,13 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   listing now takes 3 s), and `stopped.rs`, a second crash that the drive hadn't been told of yet: with DECISIONS 606 it's
   written down before the run begins. **To be confirmed by the next run.**
 
+- `df973bd` (**`main`**, 24 Dec, after midnight): the pop-up, the note in the window, window sizes, the watchdog, the patient move. Before the merge, on
+  this very commit: every core test, the app's own and a start past a frozen copy on a real Mac, on Windows and on Linux; the window in WebKit on a real Mac
+  and in Edge on Windows; every frame; the real app's every key on Windows and Linux. From here on the Macs are started by hand, one branch at a time
+  (DECISIONS 666).
+- What GitHub's machines taught this round: a test that looks at one fixed moment fails there sooner or later. Four were changed to wait for what they mean
+  (`journal.rs`, `put_away.rs`, two in `outages.rs`); none was dropped.
+
 ## Found while digging (Mission 11 §13)
 
 Numbers are §13's. What isn't here yet is still to do.
@@ -223,9 +230,9 @@ Numbers are §13's. What isn't here yet is still to do.
 
 ## Needs the owner (Mission 11)
 
-**Order from here (the owner, 23 Dec, evening):** `mission-11-together` onto `main`; the walk (`mission-11-e2e`); the Shelf (`mission-11-shelf`) and
-Help and Report (`mission-11-help`), both tested and reviewed again first; the tips (`mission-11-notes`); §12, §13, §14; the two full looks. The pop-up
-asks nothing about the desktop and never waits (DECISIONS 657).
+**Order from here (the owner, 23 Dec):** `mission-11-together` is on `main`. Next `mission-11-notes` (the tips, the calm connection, the log, keys that take a moment),
+then `mission-11-shelf`, `mission-11-help`, `mission-11-safe` (nothing lost at the edges of a transfer), `mission-11-quiet` (§12.1, §12.6) and the walk
+(`mission-11-e2e`); each reviewed, green on Linux and Windows, then once on a Mac. Then the rest of §13 and §14 and the two full looks.
 
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.
