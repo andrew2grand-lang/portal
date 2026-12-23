@@ -58,6 +58,8 @@ export function Key({ variant = 'plain', lit = false, row = false, size = 'md', 
       data-icon-only={children ? undefined : ''}
       data-still={reduced ? '' : undefined}
       disabled={disabled}
+      // (Motion gives it a place on Tab's way only when it moves, and a web view may pass over a button without one)
+      tabIndex={0}
       initial={false}
       animate="rest"
       whileTap={disabled || reduced ? undefined : 'pressed'}

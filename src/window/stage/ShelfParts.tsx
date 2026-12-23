@@ -8,9 +8,9 @@ import type { RemoveEvent, RemoveState } from '../../engine/shelfRemove'
 import n from './Shelf.module.css'
 
 /** Private, on or off: the lock key (board 4), dark with a closed lock when on.
-    (`tabIndex`, here and on the Shelf's other plain buttons: a Mac's WebKit
-    leaves a button without one out of Tab's way, unless the Mac is set to stop
-    at everything. `Key` has one.) */
+    (`tabIndex`, here and on the Shelf's other plain buttons: Safari and
+    Playwright's WebKit leave a button without one out of Tab's way, unless the
+    Mac is set to stop at everything. Ithmo's own window stops at every button.) */
 export function Lock({ on, disabled, onChange }: { on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
     <button

@@ -212,7 +212,10 @@
 .key:disabled .face::before {
   opacity: 0;
 }
-.key:disabled .drop,
 .key:disabled .base {
   opacity: 0;
+}
+/* (its opacity is written on the shadow itself, by Motion) */
+.key:disabled .drop {
+  visibility: hidden;
 }
