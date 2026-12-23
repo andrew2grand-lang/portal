@@ -107,6 +107,65 @@ fn unique_top_name(name: String, is_dir: bool, taken: &mut HashSet<String>) -> S
     candidate
 }
 
+/// How much of a plan there was before the last files joined it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Before {
+    pub items: usize,
+    pub dirs: usize,
+    pub files: usize,
+    pub skipped: usize,
+}
+
+/// Files that join a send that's under way (Mission 11 §3.2).
+impl Planned {
+    pub fn size(&self) -> Before {
+        let (items, skipped) = (self.offer.items.len(), self.skipped.len());
+        Before { items, dirs: self.dirs.len(), files: self.files.len(), skipped }
+    }
+
+    /// This one with `more` at its end. A name that's taken gets a number.
+    pub fn with(&self, more: &Planned) -> Planned {
+        let mut taken: HashSet<String> = self.offer.items.iter().map(|i| fsafe::fold(&i.name)).collect();
+        let mut named = HashMap::new();
+        for i in &more.offer.items {
+            let name = unique_top_name(i.name.clone(), i.kind == ItemKind::Folder, &mut taken);
+            named.insert(i.name.as_str(), name);
+        }
+        let in_place = |path: &[String]| -> Vec<String> {
+            let top = path.first().map(|p| named.get(p.as_str()).unwrap_or(p).clone());
+            top.into_iter().chain(path.iter().skip(1).cloned()).collect()
+        };
+        let mut all = self.clone();
+        all.offer.items.extend(more.offer.items.iter().map(|i| {
+            let name = named[i.name.as_str()].clone();
+            OfferItem { name, ..i.clone() }
+        }));
+        all.dirs.extend(more.dirs.iter().map(|d| DirEntry { path: in_place(&d.path), ..d.clone() }));
+        all.files.extend(more.files.iter().map(|f| PlannedFile { rel: in_place(&f.rel), ..f.clone() }));
+        all.skipped.extend(more.skipped.iter().map(|n| SkipNote { path: in_place(&n.path), ..n.clone() }));
+        all.counted()
+    }
+
+    /// As it was before the last ones joined.
+    pub fn without_the_last(&self, before: Before) -> Planned {
+        let mut p = self.clone();
+        p.offer.items.truncate(before.items);
+        p.dirs.truncate(before.dirs);
+        p.files.truncate(before.files);
+        p.skipped.truncate(before.skipped);
+        p.counted()
+    }
+
+    /// The offer's sums, made to fit what's in the plan.
+    fn counted(self) -> Planned {
+        let Planned { mut offer, dirs, files, skipped, .. } = self;
+        offer.total_bytes = files.iter().map(|f| f.size).sum();
+        (offer.file_count, offer.dir_count) = (files.len() as u64, dirs.len() as u64);
+        offer.skipped = skipped.iter().take(MAX_SKIP_NOTES).cloned().collect();
+        Planned::new(offer, dirs, files, skipped)
+    }
+}
+
 /// Never follows symlinks; skips junk when asked; folders keep their structure.
 /// Items picked from different places may share a name: later ones are numbered.
 pub fn plan(tid: TransferId, inputs: &[PathBuf], skip_junk: bool) -> std::io::Result<Planned> {
@@ -120,8 +179,17 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
     let mut found = Vec::new();
     let mut taken = HashSet::new();
 
+    let mut gone = None;
     for input in inputs {
-        let meta = std::fs::symlink_metadata(input)?;
+        let meta = match std::fs::symlink_metadata(input) {
+            Ok(meta) => meta,
+            // One of several that's gone by now: the rest go all the same
+            Err(e) => {
+                skipped.push(SkipNote { path: vec![name_of(input)], reason: SkipReason::Gone });
+                gone = Some(e);
+                continue;
+            }
+        };
         let ft = meta.file_type();
         let name = if ft.is_file() || ft.is_dir() {
             unique_top_name(name_of(input), ft.is_dir(), &mut taken)
@@ -152,6 +220,10 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
         }
     }
 
+    if let Some(e) = gone.filter(|_| skipped.len() == inputs.len()) {
+        return Err(e);
+    }
+
     // Smallest first (Mission 11 §3.4), and one after another: the list and
     // what happens always agree. From here on the order stays: it's saved
     // with the transfer, and what's added later follows it.
@@ -171,16 +243,9 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
         items.push(OfferItem { name, kind, bytes, files: inside.unwrap_or((files.len() - before) as u64) });
     }
 
-    let offer = Offer {
-        tid,
-        total_bytes: files.iter().map(|f| f.size).sum(),
-        file_count: files.len() as u64,
-        dir_count: dirs.len() as u64,
-        skipped: skipped.iter().take(MAX_SKIP_NOTES).cloned().collect(),
-        items,
-        sender_role: Role::Both,
-    };
-    Ok(Planned::new(offer, dirs, files, skipped))
+    let (total_bytes, file_count, dir_count) = (0, 0, 0); // (`counted`)
+    let offer = Offer { tid, items, total_bytes, file_count, dir_count, skipped: Vec::new(), sender_role: Role::Both };
+    Ok(Planned { offer, dirs, files, skipped, ends: Vec::new() }.counted())
 }
 
 /// What one path would send, for the list before sending: its name, kind,

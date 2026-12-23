@@ -73,6 +73,8 @@ const SPARE_EVERY: Duration = Duration::from_secs(2);
 const OFF_AFTER: Duration = Duration::from_secs(5);
 /// A transfer whose computer was heard this recently is watched ten times a second.
 const WATCHED_FOR: Duration = Duration::from_secs(90);
+/// An offer is said to wait for an answer after this long (§3.1).
+const UNANSWERED: Duration = Duration::from_secs(1);
 
 /// Between two computers: how their links have been doing.
 #[derive(Debug, Default)]
@@ -471,6 +473,13 @@ impl Node {
             .collect();
         for (tid, facts) in looks {
             let Some(t) = super::xfer::find_mut(&mut self.transfers, tid) else { continue };
+            // Offered, and a person there has to say yes: said after a second
+            let asked = t.phase == TransferPhase::Offered
+                && t.offered.is_some_and(|since| since.elapsed() >= UNANSWERED)
+                && self.peers.get(&t.peer).and_then(|p| p.accepts) != Some(crate::model::Incoming::Always);
+            if asked != t.unanswered {
+                (t.unanswered, self.dirty) = (asked, true);
+            }
             let was = t.showing.shown();
             let shown = t.showing.look(&facts, now);
             if shown != was {

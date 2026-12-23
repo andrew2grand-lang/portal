@@ -25,6 +25,7 @@ use crate::events::{Asks, Direction, PausedBy, Tone, TransferPhase};
 use crate::model::DeviceId;
 use crate::net::link::{Link, LinkId};
 use crate::proto::{CancelReason, Msg, TransferId};
+use crate::transfer::finish::{self, Undone};
 use crate::transfer::journal::{Began, Ending, OutState, Saved, Stopped, now_secs};
 use crate::transfer::plan::Planned;
 use crate::transfer::recv::Carried;
@@ -71,7 +72,7 @@ impl Node {
         (state.paused_at, state.stopped) = (None, None);
         (state.pause_rev, state.pauses) = (t.manual_rev, Some(t.pauses()));
         let (sink_tx, sink_rx) = mpsc::channel(64);
-        link.set_sink(Some(sink_tx));
+        link.set_sink_of(tid, sink_tx);
         let (cancel_tx, cancel_rx) = watch::channel(false);
         t.cancel = Some(cancel_tx);
         t.link = Some(link.id());
@@ -80,6 +81,7 @@ impl Node {
         t.progress.set_files(from.state.done);
         t.progress.started.store(false, std::sync::atomic::Ordering::Relaxed);
         t.run();
+        let asks = self.internal_tx.clone();
         let ctx = recv::RecvCtx {
             link: link.clone(),
             inbound: sink_rx,
@@ -91,6 +93,11 @@ impl Node {
             write_limit: self.cfg.fault_write_limit,
             stall: self.cfg.stall,
             finish_delay: self.cfg.fault_finish_delay,
+            move_delay: self.cfg.fault_move_delay,
+            may_grow: Box::new(move |offer, reply| {
+                let asks = asks.clone();
+                tokio::spawn(async move { asks.send(Internal::MayGrow(tid, offer, reply)).await });
+            }),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
@@ -116,13 +123,15 @@ impl Node {
         self.journal.set_running(t.tid, t.began);
         let first = std::mem::take(&mut t.fresh).then(|| self.journal.clone());
         let (sink_tx, sink_rx) = mpsc::channel(64);
-        link.set_sink(Some(sink_tx));
+        link.set_sink_of(tid, sink_tx);
         let (cancel_tx, cancel_rx) = watch::channel(false);
         t.cancel = Some(cancel_tx);
         t.link = Some(link.id());
         t.progress.set(bytes);
         t.progress.set_acked(bytes);
         t.run();
+        t.asked_more = None;
+        let (grown, asks) = (t.joined.is_some() && link.info().can_grow, self.internal_tx.clone());
         let ctx = send::SendCtx {
             link: link.clone(),
             planned,
@@ -134,6 +143,11 @@ impl Node {
             faults,
             stall,
             trail: t.trail.clone(),
+            grown,
+            ask: Box::new(move |ask| {
+                let asks = asks.clone();
+                tokio::spawn(async move { asks.send(Internal::Ask(tid, ask)).await });
+            }),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
@@ -143,6 +157,7 @@ impl Node {
             let outcome = send::run(ctx).await;
             let _ = internal.send(Internal::Sent(tid, outcome)).await;
         });
+        self.waiting_changed(&link.info().hello.id);
         self.dirty = true;
     }
 
@@ -155,7 +170,6 @@ impl Node {
         t.phase = TransferPhase::Paused;
         t.paused_at = Some(at);
         t.resuming = false;
-        t.stalled = false;
         t.cancel = None;
         t.link = None;
         let (name, pct, bytes, total) = (t.peer_name.clone(), t.percent(), t.moved_bytes(), t.total());
@@ -947,10 +961,7 @@ impl Node {
     /// The other side said, while this one was paused, that it's over.
     pub(super) fn paused_ended_there(&mut self, tid: TransferId, reason: CancelReason) {
         let Some(t) = find(&self.transfers, tid) else { return };
-        let f = match reason {
-            CancelReason::User => Failure::CancelledThere { code: None, msg: String::new() },
-            CancelReason::Error { code, msg } => Failure::CancelledThere { code: Some(code), msg },
-        };
+        let f = Failure::there(reason);
         let text = self.failure_text(&f, t.dir, &t.peer_name.clone(), t.percent());
         let name = t.peer_name.clone();
         let by_person = matches!(f, Failure::CancelledThere { code: None, .. });
@@ -1040,13 +1051,14 @@ impl Node {
         t.offer = Some(s.offer.clone());
         t.planned = Some(std::sync::Arc::new(Planned::new(s.offer, s.dirs, s.files, s.skipped)));
         t.showing = crate::transfer::shown::Showing::from_before(std::time::Instant::now());
+        t.offered = Some(std::time::Instant::now());
         self.transfers.push(t);
         self.say("offer", format!("{name} is offered {what} again as soon as it’s there"), None, None);
     }
 
     fn load_one(&mut self, saved: Saved, modified: u64) {
         let mut t = match saved {
-            Saved::Out(s) if s.offered => return self.load_offer(s, modified),
+            Saved::Out(s) if s.offered => return self.load_offer(*s, modified),
             Saved::Out(s) => {
                 let mut t = Transfer::new(s.tid, Direction::Out, s.peer.clone(), s.peer_name.clone());
                 let why = Stopped::of(s.stopped, s.paused_at);
@@ -1058,7 +1070,7 @@ impl Node {
                 let bytes = if why == Stopped::Crash { noted.unwrap_or(s.bytes) } else { s.bytes };
                 t.percent_known = why != Stopped::Crash || noted.is_some();
                 (t.crashed, t.began) = (why == Stopped::Crash, s.began);
-                t.paths = s.paths.clone();
+                (t.paths, t.joined) = (s.paths.clone(), s.joined.clone());
                 t.progress.set(bytes);
                 t.progress.set_acked(bytes);
                 // Running when the app stopped: its saved state is from when
@@ -1069,6 +1081,9 @@ impl Node {
                 t
             }
             Saved::In(s) => {
+                if let Some(left) = finish::left(&self.journal.finish_note(s.tid)) {
+                    return self.finish_the_rest(left);
+                }
                 let mut t = Transfer::new(s.tid, Direction::In, s.peer.clone(), s.peer_name.clone());
                 let why = Stopped::of(s.stopped, s.paused_at);
                 restore_pauses(&mut t, why, s.pauses, s.pause_rev);
@@ -1120,6 +1135,38 @@ impl Node {
         self.say("pause", text, None, None);
     }
 
+    /// Ithmo went down while a delivery was being put in place: all of it is
+    /// here, so the rest of that is done now, without the sender (§3.8).
+    fn finish_the_rest(&mut self, left: finish::Left) {
+        let state = &left.state;
+        let (tid, name) = (state.tid, state.peer_name.clone());
+        let mut t = Transfer::new(tid, Direction::In, state.peer.clone(), name.clone());
+        (t.auto_accepted, t.save_to) = (state.auto_accepted, Some(state.receive_dir.clone()));
+        t.offer = Some(state.offer.clone());
+        t.progress.set(state.offer.total_bytes);
+        t.progress.set_files(state.offer.file_count);
+        t.run();
+        if left.back {
+            t.cancelled_here();
+        }
+        self.transfers.push(t);
+        self.say("saved", format!("Putting the rest of what came from {name} in its place"), None, None);
+        let (note, internal) = (self.journal.finish_note(tid), self.internal_tx.clone());
+        tokio::task::spawn_blocking(move || {
+            let outcome = match left.go_on(&note) {
+                Ok(placed) => Ok(recv::Received::of(&left.state, placed)),
+                Err(undone) => {
+                    recv::cleanup(&left.state.staging);
+                    Err(match undone {
+                        Undone::Cancelled => Failure::CancelledHere,
+                        Undone::Failed(f) => f,
+                    })
+                }
+            };
+            let _ = internal.blocking_send(Internal::Received(tid, outcome, None));
+        });
+    }
+
     /// Removes an incoming transfer's partial files (where its saved state
     /// says they are, else where they'd be now), beside the core: there can
     /// be thousands, and one may be on its way to the drive. If Ithmo closes
@@ -1141,13 +1188,9 @@ impl Node {
         });
     }
 
-    /// The staging folders paused incoming transfers still need.
+    /// The staging folders incoming transfers still need.
     pub(super) fn kept_staging(&self) -> Vec<String> {
-        self.transfers
-            .iter()
-            .filter(|t| t.dir == Direction::In && t.phase == TransferPhase::Paused)
-            .map(|t| t.tid.to_string())
-            .collect()
+        self.transfers.iter().filter(|t| t.dir == Direction::In && t.active()).map(|t| t.tid.to_string()).collect()
     }
 
     /// A device can no longer send to us (removed, or set to Never): a

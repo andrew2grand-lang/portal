@@ -8,6 +8,7 @@ mod clip;
 mod connect;
 mod effort;
 mod flights;
+mod join;
 mod links;
 mod netwatch;
 mod next;
@@ -47,6 +48,7 @@ use crate::net::networks::{NetId, Networks, Place};
 use crate::net::{dial, listen};
 use crate::proto::{ByeWhy, ErrorCode, Hello, Msg, PROTOCOL_VERSION, TransferId};
 use crate::store::Store;
+use crate::transfer::estimate::Amount;
 use crate::util::now_ms;
 
 /// At most this many messages wait for a link to be adopted, for this long.
@@ -147,8 +149,9 @@ pub struct Config {
     /// Tests: the addresses to tell others this node has (likewise).
     pub fault_told_addrs: Option<Vec<SocketAddr>>,
     /// Fault injection for tests: checking and saving what arrived, at the
-    /// end of a transfer, takes this much longer.
+    /// end of a transfer, takes this much longer; and moving each item into place.
     pub fault_finish_delay: Option<Duration>,
+    pub fault_move_delay: Option<Duration>,
     /// Tests: it ends like a crash or End task, without a goodbye.
     pub fault_no_goodbye: bool,
     /// Tests: this computer's clock is this far ahead (for what goes next).
@@ -218,6 +221,7 @@ impl Config {
             fault_told_port: None,
             fault_told_addrs: None,
             fault_finish_delay: None,
+            fault_move_delay: None,
             fault_no_goodbye: false,
             fault_clock_ahead: None,
             fault_cannot_move: false,
@@ -807,6 +811,14 @@ enum Internal {
     /// The files of a send, listed (and saved: else why not).
     Planned(crate::proto::TransferId, Result<crate::transfer::plan::Planned, String>, Option<String>),
     Sent(crate::proto::TransferId, Result<crate::proto::Summary, crate::transfer::Failure>),
+    /// What was added for a device with a send under way, listed (`join`).
+    Listed(DeviceId, Vec<NextId>, Result<crate::transfer::plan::Planned, String>),
+    /// A send has put out everything it had.
+    Ask(TransferId, crate::transfer::send::Ask),
+    /// What joined it is saved with it (or why not).
+    JoinedSaved(Vec<NextId>, Option<String>),
+    /// The sender's offer grew: may it?
+    MayGrow(TransferId, crate::proto::Offer, oneshot::Sender<bool>),
     /// (and, when the connection went, what the next run carries on from)
     Received(
         crate::proto::TransferId,
@@ -996,7 +1008,11 @@ impl Node {
             role: Role::Both,
             app: cfg.app_version.clone(),
             port: cfg.fault_told_port.unwrap_or(port),
-            can: if cfg.fault_cannot_move { Vec::new() } else { vec![crate::proto::CAN_MOVE.to_owned()] },
+            can: if cfg.fault_cannot_move {
+                Vec::new()
+            } else {
+                [crate::proto::CAN_MOVE, crate::proto::CAN_GROW].map(str::to_owned).to_vec()
+            },
         }));
         let (link_tx, link_rx) = mpsc::channel(256);
         let (internal_tx, internal_rx) = mpsc::channel(256);
@@ -1203,6 +1219,7 @@ impl Node {
                 _ = clip_tick.tick(), if self.clip_watching() => self.clip_watch(),
             }
             if self.dirty {
+                self.gather_ended();
                 self.dirty = false;
                 self.mark_busy_links();
                 let snapshot = self.snapshot();
@@ -1884,6 +1901,10 @@ impl Node {
             }
             Internal::Planned(tid, result, saved) => self.on_planned(tid, result, saved),
             Internal::Sent(tid, outcome) => self.on_sent(tid, outcome),
+            Internal::Listed(peer, ids, plan) => self.on_listed(peer, ids, plan),
+            Internal::Ask(tid, ask) => self.on_ask(tid, ask),
+            Internal::JoinedSaved(ids, failed) => self.on_joined_saved(ids, failed),
+            Internal::MayGrow(tid, offer, reply) => self.on_may_grow(tid, offer, reply),
             Internal::Received(tid, outcome, carried) => self.on_received(tid, outcome, carried),
             Internal::Restored(tid, restored) => self.on_restored(tid, *restored),
             Internal::Looked(tid, look, asks) => self.on_looked(tid, look, asks),
@@ -2170,6 +2191,9 @@ impl Node {
             Msg::ShelfShare { on, .. } => self.on_shelf_share(&link, on),
             Msg::Shelf { items } => self.on_shelf(&link, items),
             Msg::Kept { tid, bytes } => self.on_kept(&link, tid, bytes),
+            Msg::More { tid, items, files, bytes } => {
+                self.on_more(&link, tid, join::More { items, amount: Amount { bytes, files } })
+            }
             msg @ (Msg::Cancel { tid, .. } | Msg::Complete { tid, .. })
                 if xfer::find(&self.transfers, tid)
                     .is_some_and(|t| t.phase == crate::events::TransferPhase::Paused) =>
@@ -2205,6 +2229,7 @@ impl Node {
         self.pairing_tick();
         self.close_idle_untrusted();
         self.resume_tick();
+        self.nothing_followed();
         self.note_places();
         self.look_at_shown();
         self.let_sleep();

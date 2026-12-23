@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use portal_sys::fs::{Stamp, stamp, stamp_of};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::plan::{Planned, PlannedFile};
 use super::{CHUNK, Failure, Progress};
@@ -147,78 +147,191 @@ pub struct SendCtx {
     pub stall: Duration,
     /// The running check, from this transfer's earlier runs.
     pub trail: Trail,
+    /// Files joined it on an earlier run: the receiver hears so first.
+    pub grown: bool,
+    pub ask: AskCore,
 }
 
+/// What a run asks the core, where everything it had is out (Mission 11 §3.2).
+pub enum Ask {
+    /// Have files joined meanwhile? Then the plan as it is from here on.
+    More(oneshot::Sender<Option<Arc<Planned>>>),
+    /// The receiver can't take the ones that joined last: the plan without them.
+    NotTaken(oneshot::Sender<Arc<Planned>>),
+}
+
+pub type AskCore = Box<dyn Fn(Ask) + Send + Sync>;
+
+/// Cancelled when everything was out already: whether that came in time only
+/// the receiver knows, and it says so within this. (A version before Mission 11
+/// only speaks when it was too late.)
+const LAST_WORD: Duration = Duration::from_secs(2);
+
 pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
-    let SendCtx { link, planned, start, mut inbound, mut cancel, progress, here, faults, stall, trail } = ctx;
+    let SendCtx { link, planned, start, inbound, cancel, progress, here, faults, stall, trail, grown, ask } = ctx;
     let tid = planned.offer.tid;
+    let mut run = Run { link: link.clone(), tid, inbound, cancel, progress, stall, ask, all_out: false };
+    let sent = run.send(planned, start, grown, |p, s| (p, s, here, faults.clone(), trail.clone())).await;
+    let Err(why) = &sent else { return sent };
+    // Nothing still queued may go out after it
+    link.discard_queued();
+    let reason = match why {
+        // (paused: the link went, or a person pressed Pause)
+        Failure::Lost | Failure::CancelledThere { .. } => return sent,
+        Failure::CancelledHere => CancelReason::User,
+        f => CancelReason::Error { code: f.code().into(), msg: f.detail() },
+    };
+    let _ = link.send(Msg::Cancel { tid, reason }).await;
+    if run.all_out && *why == Failure::CancelledHere {
+        return run.too_late().await.ok_or(Failure::CancelledHere);
+    }
+    sent
+}
 
-    let (tx, rx) = mpsc::channel::<ReadItem>(8);
-    let notes = progress.clone();
-    let (hash_rate, keepalive) = (faults.hash_rate, stall / 4);
-    let (list, leaves_out) = (planned.clone(), link.info().can_move);
-    std::thread::spawn(move || {
-        read_all(&list.files, start, leaves_out, here, keepalive, hash_rate, &notes, &trail, tx)
-    });
+/// A send while it runs: whatever it does, it listens.
+struct Run {
+    link: Link,
+    tid: TransferId,
+    inbound: mpsc::Receiver<Inbound>,
+    cancel: watch::Receiver<bool>,
+    progress: Progress,
+    stall: Duration,
+    ask: AskCore,
+    /// The receiver has heard that this is all, and saves it.
+    all_out: bool,
+}
 
-    let pump_link = link.clone();
-    let pump_progress = progress.clone();
-    let dirs: Vec<_> = planned.dirs.iter().skip(start.dirs as usize).cloned().collect();
-    let mut pump = tokio::spawn(async move { pump(pump_link, tid, dirs, rx, pump_progress, faults).await });
-    let mut pumped = false;
+type Leg = (Arc<Planned>, Start, &'static str, Faults, Trail);
 
-    loop {
-        tokio::select! {
-            biased;
-            _ = super::cancelled(&mut cancel) => {
-                // Nothing still queued may follow the cancel.
-                pump.abort();
-                link.discard_queued();
-                let _ = link.send(Msg::Cancel { tid, reason: CancelReason::User }).await;
-                return Err(Failure::CancelledHere);
+impl Run {
+    /// All of it; and when that's out, what has joined it meanwhile, until
+    /// nothing has.
+    async fn send(
+        &mut self,
+        mut planned: Arc<Planned>,
+        mut start: Start,
+        mut grown: bool,
+        leg: impl Fn(Arc<Planned>, Start) -> Leg,
+    ) -> Result<Summary, Failure> {
+        let (tid, link) = (self.tid, self.link.clone());
+        loop {
+            if grown {
+                self.during(link.send_ordered(Msg::Grown(planned.offer.clone()))).await?.map_err(|_| Failure::Lost)?;
+                let files = match self.hear().await? {
+                    Msg::Takes { files, .. } => files,
+                    other => return Err(unexpected(other)),
+                };
+                if files < planned.offer.file_count {
+                    planned = self.core(Ask::NotTaken).await?;
+                }
             }
-            r = &mut pump, if !pumped => {
-                pumped = true;
-                match r {
-                    Ok(Ok(())) => {}
-                    Ok(Err(f)) => {
-                        if f != Failure::Lost {
-                            link.discard_queued();
-                            let reason = CancelReason::Error { code: f.code().into(), msg: f.detail() };
-                            let _ = link.send(Msg::Cancel { tid, reason }).await;
-                        }
-                        return Err(f);
-                    }
-                    Err(_) => return Err(Failure::Lost),
-                }
-            }
-            m = tokio::time::timeout(stall, inbound.recv()) => match m {
-                Err(_) | Ok(None) => {
-                    // Paused (the link went, or a person pressed Pause):
-                    // nothing still queued may go out after it
-                    pump.abort();
-                    link.discard_queued();
-                    return Err(Failure::Lost);
-                }
-                // What the receiver has: speed and time left are measured from it.
-                Ok(Some(Inbound::Msg(Msg::Progress { bytes, .. }))) => progress.set_acked(bytes),
-                Ok(Some(Inbound::Msg(Msg::Complete { summary, .. }))) if pumped => return Ok(summary),
-                Ok(Some(Inbound::Msg(Msg::Cancel { reason, .. }))) => {
-                    pump.abort();
-                    link.discard_queued();
-                    return Err(match reason {
-                        CancelReason::User => Failure::CancelledThere { code: None, msg: String::new() },
-                        CancelReason::Error { code, msg } => Failure::CancelledThere { code: Some(code), msg },
-                    });
-                }
-                Ok(Some(other)) => {
-                    pump.abort();
-                    link.discard_queued();
-                    return Err(Failure::Protocol(format!("unexpected while sending: {other:?}")));
-                }
-            },
+            self.leg(leg(planned.clone(), start)).await?;
+            let Some(more) = self.core(Ask::More).await? else { break };
+            let end = planned.size();
+            start = Start { dirs: end.dirs as u64, file: end.files as u64, ..Default::default() };
+            (planned, grown) = (more, true);
+        }
+        self.all_out = true;
+        self.during(link.send_ordered(Msg::Done { tid })).await?.map_err(|_| Failure::Lost)?;
+        match self.hear().await? {
+            Msg::Complete { summary, .. } => Ok(summary),
+            other => Err(unexpected(other)),
         }
     }
+
+    /// Everything that's in the plan, from `start` on.
+    async fn leg(&mut self, (planned, start, here, faults, trail): Leg) -> Result<(), Failure> {
+        let (tid, link) = (self.tid, self.link.clone());
+        let (tx, rx) = mpsc::channel::<ReadItem>(8);
+        let (notes, hash_rate, keepalive) = (self.progress.clone(), faults.hash_rate, self.stall / 4);
+        let (list, leaves_out) = (planned.clone(), link.info().can_move);
+        std::thread::spawn(move || {
+            read_all(&list.files, start, leaves_out, here, keepalive, hash_rate, &notes, &trail, tx)
+        });
+        let dirs: Vec<_> = planned.dirs.iter().skip(start.dirs as usize).cloned().collect();
+        self.during(pump(link, tid, dirs, rx, self.progress.clone(), faults)).await?
+    }
+
+    /// Asks the core. It may have to list files first: both sides hear
+    /// meanwhile that the other is still there.
+    async fn core<T>(&mut self, question: impl Fn(oneshot::Sender<T>) -> Ask) -> Result<T, Failure> {
+        let (tx, mut rx) = oneshot::channel();
+        (self.ask)(question(tx));
+        let (link, tid, progress, every) = (self.link.clone(), self.tid, self.progress.clone(), self.stall / 4);
+        let answer = async move {
+            loop {
+                match tokio::time::timeout(every, &mut rx).await {
+                    Ok(answer) => return answer.map_err(|_| Failure::Lost),
+                    Err(_) => link.try_send(Msg::Progress { tid, bytes: progress.bytes() }),
+                };
+            }
+        };
+        self.during(answer).await?
+    }
+
+    /// Does this, and listens meanwhile. What ends the send ends it.
+    async fn during<T>(&mut self, work: impl Future<Output = T>) -> Result<T, Failure> {
+        tokio::pin!(work);
+        loop {
+            let m = tokio::select! {
+                biased;
+                _ = super::cancelled(&mut self.cancel) => return Err(Failure::CancelledHere),
+                done = &mut work => return Ok(done),
+                m = tokio::time::timeout(self.stall, self.inbound.recv()) => m,
+            };
+            if let Some(other) = self.listen(m.ok().flatten())? {
+                return Err(unexpected(other));
+            }
+        }
+    }
+
+    /// The next thing the receiver says that isn't how far it is.
+    async fn hear(&mut self) -> Result<Msg, Failure> {
+        loop {
+            let m = tokio::select! {
+                biased;
+                _ = super::cancelled(&mut self.cancel) => return Err(Failure::CancelledHere),
+                m = tokio::time::timeout(self.stall, self.inbound.recv()) => m,
+            };
+            if let Some(msg) = self.listen(m.ok().flatten())? {
+                return Ok(msg);
+            }
+        }
+    }
+
+    /// None: the connection went, or nothing was heard for too long.
+    fn listen(&self, m: Option<Inbound>) -> Result<Option<Msg>, Failure> {
+        match m {
+            None => Err(Failure::Lost),
+            // What the receiver has: speed and time left are measured from it.
+            Some(Inbound::Msg(Msg::Progress { bytes, .. })) => {
+                self.progress.set_acked(bytes);
+                Ok(None)
+            }
+            Some(Inbound::Msg(Msg::Cancel { reason, .. })) => Err(Failure::there(reason)),
+            Some(Inbound::Msg(msg)) => Ok(Some(msg)),
+            Some(Inbound::Data(_)) => Err(Failure::Protocol("file data from the receiver".into())),
+        }
+    }
+
+    /// Everything was in place there before the cancel came.
+    async fn too_late(&mut self) -> Option<Summary> {
+        let said = async {
+            while let Some(m) = self.inbound.recv().await {
+                match m {
+                    Inbound::Msg(Msg::Complete { summary, .. }) => return Some(summary),
+                    Inbound::Msg(Msg::Cancel { .. }) => return None,
+                    _ => {}
+                }
+            }
+            None
+        };
+        tokio::time::timeout(LAST_WORD, said).await.ok().flatten()
+    }
+}
+
+fn unexpected(msg: Msg) -> Failure {
+    Failure::Protocol(format!("unexpected while sending: {msg:?}"))
 }
 
 async fn pump(
@@ -272,7 +385,7 @@ async fn pump(
             ReadItem::Failed(f) => return Err(f),
         }
     }
-    link.send_ordered(Msg::Done { tid }).await.map_err(lost)
+    Ok(())
 }
 
 fn mtime_now(src: &std::path::Path) -> Option<(u64, Option<Mtime>)> {

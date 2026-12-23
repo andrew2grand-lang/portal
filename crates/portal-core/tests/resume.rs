@@ -373,7 +373,8 @@ fn journal_of(node: &TestNode) -> (PathBuf, serde_json::Value) {
 /// limit: a crash now must not count the old pause and remove everything.
 #[tokio::test]
 async fn a_crash_long_after_a_resume_does_not_count_the_old_pause() {
-    let limit = Duration::from_secs(3);
+    // (longer than closing and opening takes while the drive is busy)
+    let limit = Duration::from_secs(6);
     let (mut mac, mut pc) = pair_up(
         |c| {
             c.fault_cut_at = Some(4 * MB as u64);

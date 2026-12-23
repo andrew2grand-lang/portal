@@ -25,9 +25,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::desk::{Desk, Job, PATIENCE, Unwanted, same};
 use crate::fsafe::{Namer, Target};
+use crate::ids::NextId;
 use crate::model::DeviceId;
 use crate::proto::{B32, DirEntry, Mtime, Offer, SkipNote, Summary, TransferId};
-use crate::transfer::plan::{Planned, PlannedFile};
+use crate::transfer::plan::{Before, Planned, PlannedFile};
 
 /// How long a paused transfer waits for the other computer to come back.
 pub const RESUME_FOR: Duration = Duration::from_secs(24 * 60 * 60);
@@ -114,6 +115,22 @@ pub struct OutState {
     /// Nobody has said yes to it yet (Mission 11 §2.7): it's offered again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub offered: bool,
+    /// Files joined it on the way (Mission 11 §3.2): the last ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined: Option<Joined>,
+}
+
+/// The files that joined a send last. The receiver may not know of them yet, so
+/// every run says so first; and if it can't take them, they go on their own.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Joined {
+    /// What there was without them.
+    pub before: Before,
+    /// As what they had waited to go next, and what was picked: until that's
+    /// saved too, a crash could leave them in both places.
+    pub ids: Vec<NextId>,
+    pub at: u64,
+    pub paths: Vec<PathBuf>,
 }
 
 impl OutState {
@@ -135,6 +152,7 @@ impl OutState {
             pauses: None,
             began: None,
             offered: true,
+            joined: None,
         }
     }
 }
@@ -208,6 +226,25 @@ pub struct InState {
     /// Where the last run began (see `OutState::began`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub began: Option<Began>,
+    /// Left out by the sender on the way.
+    #[serde(default, skip_serializing_if = "LeftOut::is_empty")]
+    pub late: LeftOut,
+}
+
+/// What the sender couldn't read when its turn came (Mission 08 §1.3), named
+/// at the end. These files count as received in `done` and `bytes_done`, so the
+/// two still add up to the offer.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LeftOut {
+    pub notes: Vec<SkipNote>,
+    pub files: u64,
+    pub bytes: u64,
+}
+
+impl LeftOut {
+    fn is_empty(&self) -> bool {
+        self.notes.is_empty()
+    }
 }
 
 impl InState {
@@ -244,7 +281,7 @@ pub struct Ended {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "side", rename_all = "snake_case")]
 pub enum Saved {
-    Out(OutState),
+    Out(Box<OutState>),
     In(Box<InState>),
     Ended(Ended),
 }
@@ -450,6 +487,11 @@ impl Journal {
         self.desk.close(within);
     }
 
+    /// Where it's noted what's being put in place (`finish`), until its end is.
+    pub fn finish_note(&self, tid: TransferId) -> PathBuf {
+        finish_note(&self.dir, tid)
+    }
+
     pub fn note_place(&self, tid: TransferId, bytes: u64) {
         let (path, tmp) = (place(&self.dir, tid), self.dir.join(format!("{tid}.place.tmp")));
         let _ = std::fs::write(&tmp, bytes.to_string()).and_then(|()| std::fs::rename(&tmp, &path));
@@ -507,10 +549,11 @@ impl Journal {
         for e in entries.flatten() {
             let path = e.path();
             if path.extension().is_none_or(|x| x != "json") {
-                // A place whose transfer is gone (noted just as it ended), or
-                // a file that was being written when Ithmo was ended
-                let place = path.extension().is_some_and(|x| x == "place") && !path.with_extension("json").exists();
-                if place || e.file_name().to_string_lossy().contains(".tmp") {
+                // A note whose transfer is gone (made just as it ended), or a
+                // file that was being written when Ithmo was ended
+                let note = path.extension().is_some_and(|x| x == "place" || x == "finish");
+                let orphan = note && !path.with_extension("json").exists();
+                if orphan || e.file_name().to_string_lossy().contains(".tmp") {
                     let _ = std::fs::remove_file(&path);
                 }
                 continue;
@@ -544,6 +587,10 @@ fn place(dir: &Path, tid: TransferId) -> PathBuf {
     dir.join(format!("{tid}.place"))
 }
 
+fn finish_note(dir: &Path, tid: TransferId) -> PathBuf {
+    dir.join(format!("{tid}.finish"))
+}
+
 fn read(path: &Path) -> Option<Saved> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
@@ -563,8 +610,9 @@ fn write(
     let to = path(dir, tid);
     let new = match &job.base {
         Base::Gone => {
-            let _ = std::fs::remove_file(&to);
-            let _ = std::fs::remove_file(place(dir, tid));
+            for old in [to, place(dir, tid), finish_note(dir, tid)] {
+                let _ = std::fs::remove_file(old);
+            }
             return Ok(());
         }
         Base::New(saved) if matches!(**saved, Saved::In(_)) => {
@@ -613,7 +661,11 @@ fn write(
         return Ok(());
     }
     std::fs::create_dir_all(dir)?;
-    portal_sys::fs::write_private_file(&to, &serde_json::to_vec(&*saved).map_err(std::io::Error::other)?)
+    portal_sys::fs::write_private_file(&to, &serde_json::to_vec(&*saved).map_err(std::io::Error::other)?)?;
+    if matches!(*saved, Saved::Ended(_)) {
+        let _ = std::fs::remove_file(finish_note(dir, tid));
+    }
+    Ok(())
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -632,7 +684,7 @@ mod tests {
 
     fn sending(tid: TransferId) -> Saved {
         let plan = Planned::new(offer(tid), Vec::new(), Vec::new(), Vec::new());
-        Saved::Out(OutState::offered(&plan, DeviceId::random(), "Desk PC".into(), Vec::new()))
+        Saved::Out(Box::new(OutState::offered(&plan, DeviceId::random(), "Desk PC".into(), Vec::new())))
     }
 
     fn receiving(tid: TransferId, done: u64) -> Box<InState> {
@@ -659,6 +711,7 @@ mod tests {
             made_dir: false,
             bundles: Vec::new(),
             began: None,
+            late: LeftOut::default(),
         })
     }
 

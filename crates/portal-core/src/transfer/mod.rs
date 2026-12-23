@@ -6,6 +6,7 @@
 
 pub mod bundle;
 pub mod estimate;
+pub mod finish;
 pub mod journal;
 pub mod plan;
 pub mod recv;
@@ -77,6 +78,14 @@ impl Failure {
             | Failure::Io(s) => s.clone(),
             Failure::CancelledThere { msg, .. } => msg.clone(),
             _ => String::new(),
+        }
+    }
+
+    /// The other side ended it: a person, or a failure there.
+    pub(crate) fn there(reason: crate::proto::CancelReason) -> Failure {
+        match reason {
+            crate::proto::CancelReason::User => Failure::CancelledThere { code: None, msg: String::new() },
+            crate::proto::CancelReason::Error { code, msg } => Failure::CancelledThere { code: Some(code), msg },
         }
     }
 

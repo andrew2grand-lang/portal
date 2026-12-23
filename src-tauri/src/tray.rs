@@ -10,7 +10,9 @@
 
 use std::sync::Mutex;
 
-use portal_core::events::{Direction, PairStep, PeerView, ReachState, Snapshot, TransferPhase};
+use portal_core::events::{Direction, PairStep, PeerView, ReachState, Snapshot, TransferPhase, TransferView};
+use portal_core::ids::TransferId;
+use portal_core::transfer::shown::Shown;
 use tauri::image::Image;
 use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -168,6 +170,35 @@ fn unreachable(p: &PeerView) -> bool {
     p.reach.as_ref().is_some_and(|r| r.state == ReachState::Unreachable)
 }
 
+/// How one transfer is going, in the words the window has on that computer's
+/// tile (Mission 11 §2.8: one table; the window's is `transferState.ts`, and both
+/// are held to `tests/fixtures/states.json`). "Paused" is only ever about a
+/// person who pressed Pause.
+fn transfer_line(shown: Shown, direction: Direction, name: &str, pct: u64) -> String {
+    let out = direction == Direction::Out;
+    let doing = if out { "Sending to" } else { "Receiving from" };
+    let line = match shown {
+        Shown::Moving | Shown::Waiting => format!("{doing} {name}"),
+        Shown::Reconnecting | Shown::Looking => format!("Reconnecting to {name}"),
+        Shown::Asleep => format!("{name} is asleep or off"),
+        Shown::Offline => "This computer is offline".into(),
+        Shown::PausedHere | Shown::PausedBoth => format!("Paused: {} {name}", doing.to_lowercase()),
+        Shown::PausedThere => format!("Paused by {name}"),
+        Shown::Asks => return format!("{doing} {name}: waiting for you"),
+    };
+    format!("{line} · {pct}%")
+}
+
+fn percent(done: u64, total: u64) -> u64 {
+    (done * 100).checked_div(total).unwrap_or(0).min(100)
+}
+
+/// Transfers under way, without what somebody here still has to accept.
+fn under_way(s: &Snapshot) -> Vec<(&TransferView, Shown)> {
+    let asked = |t: &TransferView| t.direction == Direction::In && t.phase == TransferPhase::Offered && !t.accepting;
+    s.transfers.iter().filter(|t| !asked(t)).filter_map(|t| Some((t, t.shown?))).collect()
+}
+
 /// The tooltip: what's happening, in a line
 fn status_line(s: &Snapshot) -> String {
     let offers: Vec<&str> = s
@@ -176,8 +207,6 @@ fn status_line(s: &Snapshot) -> String {
         .filter(|t| t.direction == Direction::In && t.phase == TransferPhase::Offered)
         .map(|t| t.peer_name.as_str())
         .collect();
-    let running: Vec<_> = s.transfers.iter().filter(|t| t.phase == TransferPhase::Running).collect();
-    let paused: Vec<_> = s.transfers.iter().filter(|t| t.phase == TransferPhase::Paused).collect();
     let paired: Vec<&PeerView> = s.peers.iter().filter(|p| p.paired).collect();
     if let [one, rest @ ..] = offers.as_slice() {
         return if rest.is_empty() {
@@ -186,24 +215,13 @@ fn status_line(s: &Snapshot) -> String {
             format!("{one} and {} more want to send", rest.len())
         };
     }
-    match running.as_slice() {
-        [t] => {
-            let pct = (t.bytes * 100).checked_div(t.total_bytes).unwrap_or(0);
-            return match t.direction {
-                Direction::In => format!("Receiving from {} · {pct}%", t.peer_name),
-                Direction::Out => format!("Sending to {} · {pct}%", t.peer_name),
-            };
-        }
-        [_, ..] => {
-            let (done, total) = running.iter().fold((0, 0), |(d, n), t| (d + t.bytes, n + t.total_bytes));
-            let pct = (done * 100).checked_div(total).unwrap_or(0);
-            return format!("{} transfers · {pct}%", running.len());
-        }
+    match under_way(s).as_slice() {
         [] => {}
-    }
-    if let [t, ..] = paused.as_slice() {
-        let pct = (t.bytes * 100).checked_div(t.total_bytes).unwrap_or(0);
-        return format!("Paused at {pct}% · waiting for {}", t.peer_name);
+        [(t, shown)] => return transfer_line(*shown, t.direction, &t.peer_name, percent(t.bytes, t.total_bytes)),
+        many => {
+            let (done, total) = many.iter().fold((0, 0), |(d, n), (t, _)| (d + t.bytes, n + t.total_bytes));
+            return format!("{} transfers · {}%", many.len(), percent(done, total));
+        }
     }
     if paired.is_empty() {
         return if s.peers.is_empty() { "Looking for your other computer".into() } else { "Not paired yet".into() };
@@ -332,14 +350,16 @@ pub fn update(app: &AppHandle, s: &Snapshot) {
 }
 
 /// Live percentage during one transfer, without a full snapshot: in the
-/// icon's tooltip (the menu has no status line, Mission 09 §6).
-pub fn progress(app: &AppHandle, direction_in: bool, peer: &str, pct: u64) {
-    if let Some(tray) = app.try_state::<Tray>() {
-        let text = if direction_in {
-            format!("Receiving from {peer} · {pct}%")
-        } else {
-            format!("Sending to {peer} · {pct}%")
-        };
+/// icon's tooltip (the menu has no status line, Mission 09 §6). How it's going
+/// is the last snapshot's word.
+pub fn progress(app: &AppHandle, id: TransferId, done: u64, total: u64) {
+    let Some(tray) = app.try_state::<Tray>() else { return };
+    let last = tray.last.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = last.as_ref()
+        && let [(t, shown)] = under_way(s).as_slice()
+        && t.id == id
+    {
+        let text = transfer_line(*shown, t.direction, &t.peer_name, percent(done, total));
         let _ = tray.icon.set_tooltip(Some(format!("{} · {text}", app.package_info().name)));
     }
 }
@@ -367,6 +387,38 @@ mod tests {
     }
     fn reachable(names: &[&str]) -> Vec<(String, String)> {
         names.iter().enumerate().map(|(i, n)| (format!("{i}"), (*n).to_owned())).collect()
+    }
+
+    /// Mission 11 §2.8: what a transfer shows, everywhere from one table. The
+    /// window's half reads the same file (`transferState.test.ts`).
+    #[test]
+    fn a_transfer_is_said_in_the_windows_words() {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            shown: String,
+            direction: String,
+            menu: String,
+        }
+        let rows: Vec<Row> = serde_json::from_str(include_str!("../tests/fixtures/states.json")).unwrap();
+        let all = [
+            Shown::Moving,
+            Shown::Waiting,
+            Shown::Reconnecting,
+            Shown::Looking,
+            Shown::Asleep,
+            Shown::Offline,
+            Shown::PausedHere,
+            Shown::PausedThere,
+            Shown::PausedBoth,
+            Shown::Asks,
+        ];
+        assert_eq!(rows.len(), 2 * all.len(), "every state, both ways");
+        for row in rows {
+            let is = |x: &Shown| serde_json::to_value(x).unwrap() == row.shown;
+            let shown = all.into_iter().find(is).unwrap_or_else(|| panic!("unknown: {}", row.shown));
+            let direction = if row.direction == "out" { Direction::Out } else { Direction::In };
+            assert_eq!(transfer_line(shown, direction, "Desk PC", 52), row.menu);
+        }
     }
 
     #[test]

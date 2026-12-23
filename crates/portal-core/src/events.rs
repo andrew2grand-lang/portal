@@ -41,7 +41,7 @@ pub enum TransferPhase {
     /// The receiver doesn't accept files from us (see `block`).
     Blocked,
     /// The connection dropped: it continues by itself when the device is
-    /// back (see `paused_since_ms`, `resuming`).
+    /// back (see `paused_since_ms`).
     Paused,
     /// Cancel was pressed on this computer (`failure` says what happened to
     /// the files).
@@ -117,13 +117,24 @@ pub struct TransferView {
     /// moment): the window says "Receiving…" (Mission 08 §1.3, §4.2).
     #[serde(default)]
     pub accepting: bool,
+    /// Sender: offered a second ago, and a person there has to answer. (One
+    /// that takes files by itself answers sooner, or is busy.)
+    pub unanswered: bool,
     /// Cancelled by a person on the other computer (Mission 08 §2.3): its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled_by: Option<String>,
     pub block: Option<Block>,
     pub items: Vec<ItemView>,
+    /// (with what's `added`)
     pub total_bytes: u64,
     pub file_count: u64,
+    /// Files added while it's under way, which wait to join it (Mission 11 §3.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added: Option<AddedView>,
+    /// What went before it in the same send (or came), as transfers of their
+    /// own: "Sent" and "Received" at the end count them all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub earlier: Option<EarlierView>,
     pub auto_accepted: bool,
     /// Bytes moved so far.
     pub bytes: u64,
@@ -132,17 +143,12 @@ pub struct TransferView {
     /// While it's under way: how it's going (Mission 11 §2.8). Everything
     /// that says something about a transfer says it from this.
     pub shown: Option<crate::transfer::shown::Shown>,
-    /// Running, but nothing has moved for a few seconds (the network
-    /// dropped out; it either comes back or the transfer stops).
-    pub stalled: bool,
     pub result: Option<ResultView>,
     pub failure: Option<String>,
     /// Receiver: the folder its files are (or will be) saved in.
     pub save_to: Option<String>,
     /// Paused since (unix ms).
     pub paused_since_ms: Option<u64>,
-    /// Paused, connected again, checking what arrived before continuing.
-    pub resuming: bool,
     /// Sender, stopped or cancelled: "Send again" sends the same items.
     pub can_send_again: bool,
     /// It can't go on by itself: what it asks the person here (Mission 11 §2.7).
@@ -154,6 +160,25 @@ pub struct TransferView {
     /// Paused by a person (Mission 07 §4.4.1): here, or on the other
     /// computer. Either side's Resume continues it; nothing else does.
     pub paused_by: Option<PausedBy>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EarlierView {
+    pub items: u64,
+    pub files: u64,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddedView {
+    /// Things picked; the rest is known once they're listed.
+    pub items: u64,
+    pub files: u64,
+    pub bytes: u64,
+    /// The other computer asks its person first.
+    pub asks: bool,
 }
 
 /// What a transfer that can't go on by itself asks (Mission 11 §2.7).

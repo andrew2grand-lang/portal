@@ -1,14 +1,14 @@
 //! Mission 08 §1.6: many small files (Excel.app: 37,821 files averaging
 //! ~71 KB) stopped and went: "Nothing has moved for 2 seconds… waiting" at 1 %,
 //! 24 % and 25 %, for up to 13 s. Over loopback, `SMALL_FILES` files of
-//! 1–100 KB (default 3,000; the brief's run is 20,000) must move without a
-//! single "waiting" line. Prints the throughput.
+//! 1–100 KB (default 3,000; the brief's run is 20,000) must move without the
+//! window saying anything else than that they do. Prints the throughput.
 mod common;
 
 use std::time::{Duration, Instant};
 
 use common::{Transfers, start};
-use portal_core::events::TransferPhase;
+use portal_core::events::{Snapshot, TransferPhase};
 use portal_core::model::Incoming;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -36,21 +36,25 @@ async fn many_small_files_move_without_waiting() {
     }
     let started = Instant::now();
     mac.core.send(&neo.id().await, vec![root]).await.unwrap();
-    let s = neo
-        .wait_for_within(Duration::from_secs(900), "received", |s| {
-            s.transfer().is_some_and(|t| matches!(t.phase, TransferPhase::Done | TransferPhase::Failed))
-        })
-        .await;
+    // Every state either window showed on the way
+    let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    let watched = |s: &Snapshot| {
+        seen.borrow_mut().extend(s.transfer().and_then(|t| t.shown).map(|x| format!("{x:?}")));
+        s.transfer().is_some_and(|t| matches!(t.phase, TransferPhase::Done | TransferPhase::Failed))
+    };
+    let (sent, s) = tokio::join!(
+        mac.wait_for_within(Duration::from_secs(900), "sent", watched),
+        neo.wait_for_within(Duration::from_secs(900), "received", watched),
+    );
+    drop(sent);
     let secs = started.elapsed().as_secs_f64();
     assert_eq!(s.transfer().unwrap().phase, TransferPhase::Done);
-    let logs = [mac.drain_logs(), neo.drain_logs()].concat();
-    let waiting: Vec<_> = logs.iter().filter(|l| l.contains("Nothing has moved")).collect();
     eprintln!(
-        "{n} files, {:.1} MB in {secs:.1} s: {:.1} MB/s, {:.0} files/s; {} waiting lines",
+        "{n} files, {:.1} MB in {secs:.1} s: {:.1} MB/s, {:.0} files/s; shown: {:?}",
         total as f64 / 1e6,
         total as f64 / 1e6 / secs,
         n as f64 / secs,
-        waiting.len()
+        seen.borrow()
     );
-    assert!(waiting.is_empty(), "{waiting:#?}");
+    assert_eq!(seen.into_inner().into_iter().collect::<Vec<_>>(), ["Moving"]);
 }

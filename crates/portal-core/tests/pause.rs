@@ -16,6 +16,7 @@ use common::{TestNode, Transfers, free_tcp_port, pair, pair_via, set_known_addrs
 use portal_core::Config;
 use portal_core::events::{PausedBy, Snapshot, TransferPhase, TransferView};
 use portal_core::transfer::journal::Stopped;
+use portal_core::transfer::shown::Shown;
 
 const MB: usize = 1024 * 1024;
 
@@ -79,7 +80,7 @@ async fn both_paused(pauser: &mut TestNode, other: &mut TestNode, quiet: Duratio
     assert_eq!((a2.phase, a2.paused_by), (TransferPhase::Paused, Some(PausedBy::Here)), "still paused here");
     assert_eq!((b2.phase, b2.paused_by), (TransferPhase::Paused, Some(PausedBy::There)), "still paused there");
     assert_eq!((a2.bytes, b2.bytes), (a.bytes, b.bytes), "nothing moves while paused");
-    assert!(!a2.stalled && !b2.stalled, "a pause is not a stall");
+    assert_eq!((a2.shown, b2.shown), (Some(Shown::PausedHere), Some(Shown::PausedThere)), "a pause is not a drop");
     (a2.bytes, b2.bytes)
 }
 

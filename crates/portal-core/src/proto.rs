@@ -105,6 +105,10 @@ pub struct Hello {
 /// transfer moves from one to the other (`LinkHeard`, `LinkUse`).
 pub const CAN_MOVE: &str = "move";
 
+/// In `Hello::can`: files can join a transfer that's under way (`Msg::Grown`),
+/// and it can be told that more waits (`Msg::More`).
+pub const CAN_GROW: &str = "grow";
+
 /// What both ends call one link between them, so that one can speak of another
 /// (each numbers its own for itself). Made from the TLS session, never sent
 /// but in `LinkHeard`.
@@ -415,6 +419,27 @@ pub enum Msg {
         size: u64,
         reason: SkipReason,
     },
+    /// Mission 11 §3.2, sender → receiver: files joined the transfer. The
+    /// whole offer as it is from now on, with the new items at its end. Sent
+    /// where everything offered so far has been, and again at the start of
+    /// every later run (it may not have been heard). `Takes` answers it.
+    Grown(Offer),
+    /// Receiver → sender: this is how many files its offer has now. Fewer than
+    /// `Grown` said: it can't take the last ones (no room for them, or files
+    /// from there aren't taken without asking any more).
+    Takes {
+        tid: TransferId,
+        files: u64,
+    },
+    /// Sender → receiver: this much more waits to join the transfer, or to
+    /// follow it (all of it, each time). The window counts it in; and nothing
+    /// says "Received" in between.
+    More {
+        tid: TransferId,
+        items: u64,
+        files: u64,
+        bytes: u64,
+    },
     Done {
         tid: TransferId,
     },
@@ -535,6 +560,8 @@ impl Msg {
             | Msg::File { tid, .. }
             | Msg::FileEnd { tid, .. }
             | Msg::Skip { tid, .. }
+            | Msg::Grown(Offer { tid, .. })
+            | Msg::Takes { tid, .. }
             | Msg::Done { tid }
             | Msg::Complete { tid, .. }
             | Msg::Progress { tid, .. }

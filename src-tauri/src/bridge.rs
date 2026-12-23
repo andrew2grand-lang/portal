@@ -50,8 +50,6 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
     let mut last_tray_progress = std::time::Instant::now();
     // The "Not shared" notice already handled (Mission 10 §3.2)
     let mut last_private: Option<u64> = None;
-    // Running transfers: id → (incoming, peer name), for tray percentages.
-    let mut current: std::collections::HashMap<TransferId, (bool, String)> = Default::default();
     while let Some(event) = events.recv().await {
         match &event {
             Event::Log(line) => {
@@ -79,12 +77,6 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
                     s.transfers.iter().any(|t| t.direction == Direction::In && t.phase == TransferPhase::Offered);
                 crate::shell::OFFER_PENDING.store(offer, Ordering::SeqCst);
                 crate::shell::BRING_FORWARD.store(s.me.bring_forward, Ordering::SeqCst);
-                current = s
-                    .transfers
-                    .iter()
-                    .filter(|t| t.phase == TransferPhase::Running)
-                    .map(|t| (t.id, (t.direction == Direction::In, t.peer_name.clone())))
-                    .collect();
                 let (app2, snap) = (app.clone(), s.clone());
                 let waiting = crate::badge::waiting(s);
                 let _ = app.run_on_main_thread(move || {
@@ -93,15 +85,10 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
                 });
             }
             Event::Progress(p) => {
-                // One running transfer: its percentage in the tray (several: the snapshot's summary)
-                if last_tray_progress.elapsed() >= std::time::Duration::from_secs(1)
-                    && current.len() == 1
-                    && let Some((incoming, peer)) = current.get(&p.id).cloned()
-                {
+                if last_tray_progress.elapsed() >= std::time::Duration::from_secs(1) {
                     last_tray_progress = std::time::Instant::now();
-                    let pct = (p.bytes * 100).checked_div(p.total).unwrap_or(0);
-                    let app2 = app.clone();
-                    let _ = app.run_on_main_thread(move || crate::tray::progress(&app2, incoming, &peer, pct));
+                    let (app2, id, done, total) = (app.clone(), p.id, p.bytes, p.total);
+                    let _ = app.run_on_main_thread(move || crate::tray::progress(&app2, id, done, total));
                 }
             }
             Event::Notice(n) => {

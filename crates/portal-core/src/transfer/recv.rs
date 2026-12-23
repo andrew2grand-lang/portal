@@ -1,6 +1,7 @@
 //! Receiver pipeline: validate every path, write into a hidden staging
 //! folder on the same volume, verify BLAKE3 per file, and only when the whole
-//! transfer checks out move each item into place without replacing anything.
+//! transfer checks out move each item into place (`finish`). Until the last one
+//! is, a cancel leaves nothing behind (Mission 11 §3.8).
 //!
 //! What has arrived is saved every second: the writer thread says what it is
 //! (it knows which bytes are in the files), and the journal writes it in its
@@ -16,14 +17,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use portal_sys::fs::{self, Stamp};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use unicode_normalization::UnicodeNormalization;
 
+use super::finish::{self, Placed, Undone};
 use super::journal::{InState, Journal, Partial};
 use super::{CHECKPOINT_EVERY, Failure, LISTED, Progress, REPORT_EVERY};
 use crate::fsafe::{self, Rename, Target};
 use crate::net::link::{Inbound, Link};
-use crate::proto::{B32, CancelReason, Msg, Mtime, RenameNote, Summary};
+use crate::proto::{B32, CancelReason, DirEntry, Msg, Mtime, Offer, RenameNote, SkipNote, SkipReason, Summary};
 
 pub struct RecvCtx {
     pub link: Link,
@@ -40,9 +42,15 @@ pub struct RecvCtx {
     pub write_limit: Option<u64>,
     /// Hearing nothing from the sender for this long pauses the transfer.
     pub stall: std::time::Duration,
-    /// Fault injection for tests: the last check and the move into place take this much longer.
+    /// Fault injection for tests: the last check takes this much longer, and
+    /// each item's move into place.
     pub finish_delay: Option<std::time::Duration>,
+    pub move_delay: Option<std::time::Duration>,
+    pub may_grow: MayGrow,
 }
+
+/// Asks the core whether files may join: this is the offer with them.
+pub type MayGrow = Box<dyn Fn(Offer, oneshot::Sender<bool>) + Send + Sync>;
 
 #[derive(Debug, Default)]
 pub struct Received {
@@ -61,6 +69,33 @@ pub struct Received {
 }
 
 impl Received {
+    /// All there is to say about a delivery that's in place. Blocking.
+    pub fn of(state: &InState, placed: Placed) -> Self {
+        // Paths over 260 characters: some Windows apps can't open them.
+        let long = if state.target == Target::Windows { long_paths(&placed.saved) } else { Vec::new() };
+        let (late, renames) = (&state.late, &state.namer.renames);
+        let note = |r: &Rename| RenameNote { from: r.from.clone(), to: r.to.clone(), reason: r.reason.clone() };
+        let summary = Summary {
+            files: state.done - late.files,
+            bytes: state.bytes_done - late.bytes,
+            renamed: renames.len() as u64,
+            skipped: (state.offer.skipped.len() + late.notes.len()) as u64,
+            long_paths: long.len() as u64,
+            saved_in: Some(state.receive_dir.display().to_string()),
+            renames: renames.iter().take(LISTED).map(note).collect(),
+            skips: late.notes.iter().take(LISTED).cloned().collect(),
+        };
+        Received {
+            summary,
+            saved_in: state.receive_dir.clone(),
+            saved: placed.saved,
+            renames: renames.clone(),
+            numbered: placed.numbered,
+            long,
+            archived: placed.archived,
+        }
+    }
+
     /// Where each item was saved, by the name it was sent under: as that, or
     /// changed because this system can't have it, kept as an archive, or
     /// numbered because it was taken.
@@ -133,7 +168,6 @@ enum WriteCmd {
 }
 
 enum WriteEvent {
-    Closed,
     Failed(Failure),
     Finished,
 }
@@ -143,6 +177,7 @@ enum WriteEvent {
 /// anything back.
 pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried>>) {
     let (tid, staging, journal) = (ctx.from.state.tid, ctx.from.state.staging.clone(), ctx.journal.clone());
+    let link = ctx.link.clone();
     let mut carried = None;
     let abort = Arc::new(AtomicBool::new(false));
     let (wtx, wrx) = mpsc::channel::<WriteCmd>(16);
@@ -158,7 +193,7 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
         Err(Failure::Lost) => {
             carried = tokio::task::spawn_blocking(move || writer.join()).await.ok().and_then(|w| w.ok()).flatten();
         }
-        Err(_) => {
+        Err(f) => {
             // Stop the writer before deleting anything, or a queued command
             // could recreate the staging folder after it's gone.
             abort.store(true, Ordering::SeqCst);
@@ -166,8 +201,14 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
                 let _ = writer.join();
                 journal.let_go(tid);
                 cleanup(&staging);
+                let _ = std::fs::remove_file(journal.finish_note(tid));
             })
             .await;
+            // Cancelled there: it's gone here too. (It may have come at the
+            // very end, and then it's waited for whether it was in time.)
+            if matches!(f, Failure::CancelledThere { .. }) && link.info().can_move {
+                link.try_send(Msg::Cancel { tid, reason: CancelReason::User });
+            }
         }
         Ok(_) => {}
     }
@@ -269,85 +310,53 @@ struct Current {
     bundle: bool,
 }
 
+/// A receive while it runs. `state` is what has arrived, as it's saved.
+struct Run {
+    link: Link,
+    state: InState,
+    /// The file that's coming in. `state` doesn't have it yet.
+    current: Option<Current>,
+    /// Of `state.partial`, which waits for the sender to go on with it: its
+    /// hash so far, and the file as this app left it.
+    hasher: Option<blake3::Hasher>,
+    stamp: Option<Stamp>,
+    progress: Progress,
+    writer: mpsc::Sender<WriteCmd>,
+    reported: Instant,
+    saved: Instant,
+    /// Something arrived that isn't saved yet
+    unsaved: bool,
+    may_grow: MayGrow,
+}
+
 async fn receive(
     ctx: RecvCtx,
     wtx: mpsc::Sender<WriteCmd>,
     mut erx: mpsc::Receiver<WriteEvent>,
 ) -> Result<Received, Failure> {
-    let RecvCtx { link, mut inbound, mut cancel, progress, journal, first, from, stall, finish_delay, .. } = ctx;
+    let RecvCtx { link, mut inbound, mut cancel, progress, journal, first, from, stall, .. } = ctx;
+    let (finish_delay, move_delay, may_grow) = (ctx.finish_delay, ctx.move_delay, ctx.may_grow);
     let Carried { state, hasher, stamp } = from;
     let tid = state.tid;
-    let keep_dates = state.keep_dates;
-    let (offer, staging, receive_dir, target) =
-        (state.offer.clone(), state.staging.clone(), state.receive_dir.clone(), state.target);
-
-    let mut namer = state.namer.clone();
-    let mut dir_times = state.dir_times.clone();
-    let mut dirs = state.dirs;
-    let mut current: Option<Current> = None;
-    // The partial file a resumed transfer continues, with its hash so far.
-    let mut resumed: Option<(Partial, Option<blake3::Hasher>)> = state.partial.clone().map(|p| (p, hasher));
-    let mut next_idx = state.done;
-    // Left out by the sender while sending (Mission 08 §1.3).
-    let mut late: Vec<crate::proto::SkipNote> = Vec::new();
-    // Bundle streams received so far (Mission 08 §1.5).
-    let mut bundles: Vec<Vec<String>> = state.bundles.clone();
-    let mut files = state.done;
-    let mut bytes = state.bytes_done;
-    let mut last_report = Instant::now();
-    let mut last_checkpoint = Instant::now();
-    // Something arrived that isn't saved yet
-    let mut unsaved = false;
-
-    let fail = |link: &Link, f: Failure| {
-        let reason = match &f {
-            Failure::CancelledHere => CancelReason::User,
-            other => CancelReason::Error { code: other.code().into(), msg: other.detail() },
-        };
-        link.try_send(Msg::Cancel { tid, reason });
-        Err(f)
-    };
-    let protocol = |what: &str| Failure::Protocol(what.to_owned());
-    // What has arrived, for the writer to save (it adds the open file's bytes).
-    // A partial file still waiting for the sender to continue it is kept as
-    // it was, or the next resume would start it again under a new name.
-    let checkpoint = |namer: &fsafe::Namer,
-                      dir_times: &[(Vec<String>, Mtime)],
-                      dirs: u64,
-                      current: &Option<Current>,
-                      resumed: &Option<(Partial, Option<blake3::Hasher>)>,
-                      next_idx: u64,
-                      bytes: u64,
-                      bundles: &[Vec<String>]| {
-        let mut s = state.clone();
-        s.bundles = bundles.to_vec();
-        s.namer = namer.clone();
-        s.dir_times = dir_times.to_vec();
-        s.dirs = dirs;
-        s.done = next_idx - u64::from(current.is_some());
-        s.bytes_done = bytes - current.as_ref().map_or(0, |c| c.got);
-        s.partial = match current {
-            Some(c) => Some(Partial {
-                idx: c.idx,
-                wire: c.wire.clone(),
-                local: c.local.clone(),
-                size: c.size,
-                mtime: c.mtime,
-                written: 0,
-                hash: B32([0; 32]),
-            }),
-            None => resumed.as_ref().map(|(p, _)| p.clone()),
-        };
-        Box::new(s)
+    let now = Instant::now();
+    let mut run = Run {
+        link,
+        state,
+        current: None,
+        hasher,
+        stamp,
+        progress,
+        writer: wtx,
+        reported: now,
+        saved: now,
+        unsaved: false,
+        may_grow,
     };
     // It goes on: that it runs again, and from where, is written down. After
     // a launch that's on the drive before anything can bring it down
     // (`journal::Began`); after a drop nothing waits for that.
-    if state.began.is_some() {
-        journal.checkpoint(
-            checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles),
-            Vec::new(),
-        );
+    if run.state.began.is_some() {
+        journal.checkpoint(run.to_save(), Vec::new());
         let written = tokio::task::spawn_blocking({
             let journal = journal.clone();
             move || {
@@ -357,255 +366,337 @@ async fn receive(
             }
         });
         tokio::select! {
-            _ = super::cancelled(&mut cancel) => return fail(&link, Failure::CancelledHere),
+            _ = super::cancelled(&mut cancel) => return Err(run.over(Failure::CancelledHere)),
             _ = written => {}
         }
     }
 
     loop {
-        tokio::select! {
+        let all_here = tokio::select! {
             biased;
-            _ = super::cancelled(&mut cancel) => return fail(&link, Failure::CancelledHere),
-            Some(ev) = erx.recv() => match ev {
-                WriteEvent::Closed => files += 1,
-                WriteEvent::Failed(f) => return fail(&link, f),
-                WriteEvent::Finished => {}
-            },
-            m = tokio::time::timeout(stall, inbound.recv()) => {
-                let msg = match m {
-                    Err(_) | Ok(None) => {
-                        // Save where it got to (the writer drains first).
-                        let state = checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles);
-                        let untouched = resumed.take().map(|(_, hasher)| Box::new((hasher, stamp)));
-                        let _ = wtx.send(WriteCmd::Leave { state, untouched, save: unsaved }).await;
-                        return Err(Failure::Lost);
-                    }
-                    Ok(Some(m)) => m,
-                };
-                unsaved |= !matches!(msg, Inbound::Msg(Msg::Progress { .. }));
-                match msg {
-                    Inbound::Msg(Msg::Dirs { entries, .. }) => {
-                        progress.started.store(true, Ordering::Relaxed);
-                        for e in entries {
-                            if let Err(err) = fsafe::validate_components(&e.path) {
-                                return fail(&link, protocol(&format!("refused folder path: {err}")));
-                            }
-                            // A link inside the folder (Mission 08 §1.5): made here
-                            // only if it stays inside, on a system with links.
-                            if let Some(target) = &e.link {
-                                dirs += 1;
-                                let inside = e.path.len() > 1 && super::bundle::link_stays_inside(&e.path[1..], target);
-                                if cfg!(unix) && inside {
-                                    let local = namer.map_file(&e.path);
-                                    let _ = wtx.send(WriteCmd::Link { path: join(&staging, &local), target: target.clone() }).await;
-                                } else {
-                                    late.push(crate::proto::SkipNote { path: e.path.clone(), reason: crate::proto::SkipReason::Symlink });
-                                }
-                                continue;
-                            }
-                            let local = namer.map_dir(&e.path);
-                            // Dated on arrival unless "Keep original dates" (Mission 05 §4)
-                            if let Some(t) = e.mtime.filter(|_| keep_dates) {
-                                dir_times.push((local.clone(), t));
-                            }
-                            dirs += 1;
-                            let _ = wtx.send(WriteCmd::Dir(join(&staging, &local))).await;
-                        }
-                    }
-                    Inbound::Msg(Msg::File { idx, path, size, mtime, from, bundle, .. }) => {
-                        progress.started.store(true, Ordering::Relaxed);
-                        if current.is_some() || idx != next_idx {
-                            return fail(&link, protocol("file out of order"));
-                        }
-                        if let Err(err) = fsafe::validate_components(&path) {
-                            return fail(&link, protocol(&format!("refused file path: {err}")));
-                        }
-                        let name = path.join("/");
-                        progress.set_current(path.last().map(String::as_str).unwrap_or_default());
-                        let local = match resumed.take() {
-                            // The file that was arriving when it paused: same place.
-                            Some((p, hasher)) if p.idx == idx => {
-                                let keep = if from > 0 && from == p.written { from } else { 0 };
-                                if from != keep {
-                                    return fail(&link, protocol("resumed at the wrong place"));
-                                }
-                                let hasher = match hasher.filter(|_| keep > 0) {
-                                    Some(h) => h,
-                                    None => blake3::Hasher::new(),
-                                };
-                                if keep == 0 && p.written > 0 {
-                                    // Started again (it changed): its bytes don't count.
-                                    progress.set(progress.bytes().saturating_sub(p.written));
-                                }
-                                let path = join(&staging, &p.local);
-                                let _ = wtx.send(WriteCmd::Reopen { path, keep, hasher: Box::new(hasher) }).await;
-                                bytes += keep;
-                                p.local
-                            }
-                            other => {
-                                if from != 0 || other.is_some() {
-                                    return fail(&link, protocol("resumed at the wrong place"));
-                                }
-                                let local = namer.map_file(&path);
-                                let _ = wtx.send(WriteCmd::Open { path: join(&staging, &local) }).await;
-                                local
-                            }
-                        };
-                        current = Some(Current { idx, size, got: from, name, mtime, wire: path, local, bundle });
-                        next_idx += 1;
-                    }
-                    Inbound::Data(chunk) => {
-                        let Some(c) = current.as_mut() else {
-                            return fail(&link, protocol("data outside a file"));
-                        };
-                        c.got += chunk.len() as u64;
-                        if c.got > c.size {
-                            return fail(&link, protocol("more data than announced"));
-                        }
-                        bytes += chunk.len() as u64;
-                        progress.add(chunk.len() as u64);
-                        let _ = wtx.send(WriteCmd::Data(chunk)).await;
-                        if last_report.elapsed() >= REPORT_EVERY {
-                            last_report = Instant::now();
-                            link.try_send(Msg::Progress { tid, bytes });
-                        }
-                        if last_checkpoint.elapsed() >= CHECKPOINT_EVERY {
-                            (last_checkpoint, unsaved) = (Instant::now(), false);
-                            let state = checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles);
-                            let _ = wtx.send(WriteCmd::Checkpoint(state)).await;
-                        }
-                    }
-                    Inbound::Msg(Msg::FileEnd { idx, blake3, .. }) => {
-                        let Some(c) = current.take() else {
-                            return fail(&link, protocol("file end without a file"));
-                        };
-                        if c.idx != idx || c.got != c.size {
-                            return fail(&link, protocol("file ended early"));
-                        }
-                        let mtime = c.mtime.filter(|_| keep_dates);
-                        if c.bundle {
-                            bundles.push(c.local.clone());
-                        }
-                        let _ = wtx.send(WriteCmd::Close { expect: blake3.0, name: c.name, mtime }).await;
-                        progress.add_file();
-                        // Many small files: report here too (data alone may be too short to).
-                        if last_report.elapsed() >= REPORT_EVERY {
-                            last_report = Instant::now();
-                            link.try_send(Msg::Progress { tid, bytes });
-                        }
-                        if last_checkpoint.elapsed() >= CHECKPOINT_EVERY {
-                            (last_checkpoint, unsaved) = (Instant::now(), false);
-                            let state = checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles);
-                            let _ = wtx.send(WriteCmd::Checkpoint(state)).await;
-                        }
-                    }
-                    Inbound::Msg(Msg::Skip { idx, path, size, reason, .. }) => {
-                        if current.is_some() || idx != next_idx {
-                            return fail(&link, protocol("skip out of order"));
-                        }
-                        next_idx += 1;
-                        // Part of it was here already: gone there meanwhile (Mission 11 §2.7)
-                        if let Some((p, _)) = resumed.take_if(|(p, _)| p.idx == idx) {
-                            progress.set(progress.bytes().saturating_sub(p.written));
-                            namer.forget(&p.local);
-                            let _ = wtx.send(WriteCmd::Drop { path: join(&staging, &p.local) }).await;
-                        }
-                        // Counted as moved, so the bar still ends at 100 %.
-                        progress.add(size);
-                        progress.add_file();
-                        late.push(crate::proto::SkipNote { path, reason });
-                    }
-                    Inbound::Msg(Msg::Done { .. }) => {
-                        if current.is_some() || next_idx != offer.file_count {
-                            return fail(&link, protocol("transfer ended early"));
-                        }
-                        // Everything arrived: the sender stops measuring speed
-                        // here while this side checks and saves.
-                        link.try_send(Msg::Progress { tid, bytes });
-                        let _ = wtx.send(WriteCmd::Finish).await;
-                        // Wait for every file to be flushed and verified.
-                        loop {
-                            match erx.recv().await {
-                                Some(WriteEvent::Closed) => files += 1,
-                                Some(WriteEvent::Finished) => break,
-                                Some(WriteEvent::Failed(f)) => return fail(&link, f),
-                                None => return fail(&link, Failure::Io("writer stopped".into())),
-                            }
-                        }
-                        if let Some(d) = finish_delay {
-                            tokio::time::sleep(d).await;
-                        }
-                        let out = tokio::task::spawn_blocking({
-                            let (staging, receive_dir, journal) = (staging.clone(), receive_dir.clone(), journal.clone());
-                            let mut top = namer.top.clone();
-                            let bundles = bundles.clone();
-                            move || {
-                                journal.let_go(tid);
-                                let archived = open_bundles(&staging, &bundles, &mut top)?;
-                                finalize(&staging, &receive_dir, &top, &mut dir_times, target).map(|f| (f, archived))
-                            }
-                        })
-                        .await
-                        .map_err(|_| Failure::Io("finishing".into()));
-                        let ((saved, numbered), archived) = match out {
-                            Ok(Ok(v)) => v,
-                            Ok(Err(f)) | Err(f) => return fail(&link, f),
-                        };
-                        // Paths over 260 characters: some Windows apps can't open them.
-                        let long = if target == Target::Windows { long_paths(&saved) } else { Vec::new() };
-                        let long_paths = long.len() as u64;
-                        let summary = Summary {
-                            files,
-                            bytes,
-                            renamed: namer.renames.len() as u64,
-                            skipped: (offer.skipped.len() + late.len()) as u64,
-                            long_paths,
-                            saved_in: Some(receive_dir.display().to_string()),
-                            renames: namer
-                                .renames
-                                .iter()
-                                .take(LISTED)
-                                .map(|r| RenameNote { from: r.from.clone(), to: r.to.clone(), reason: r.reason.clone() })
-                                .collect(),
-                            skips: late.iter().take(LISTED).cloned().collect(),
-                        };
-                        link.try_send(Msg::Complete { tid, summary: summary.clone() });
-                        return Ok(Received {
-                            summary,
-                            saved_in: receive_dir.clone(),
-                            saved,
-                            renames: namer.renames,
-                            numbered,
-                            long,
-                            archived,
-                        });
-                    }
-                    // The sender is re-reading what's here: answer, so it
-                    // doesn't take the quiet for a stall either.
-                    Inbound::Msg(Msg::Progress { .. }) => {
-                        link.try_send(Msg::Progress { tid, bytes });
-                    }
-                    Inbound::Msg(Msg::Cancel { reason, .. }) => {
-                        return Err(match reason {
-                            CancelReason::User => Failure::CancelledThere { code: None, msg: String::new() },
-                            CancelReason::Error { code, msg } => Failure::CancelledThere { code: Some(code), msg },
-                        });
-                    }
-                    Inbound::Msg(_) => {}
+            _ = super::cancelled(&mut cancel) => Err(Failure::CancelledHere),
+            Some(WriteEvent::Failed(f)) = erx.recv() => Err(f),
+            m = tokio::time::timeout(stall, inbound.recv()) => match m {
+                Err(_) | Ok(None) => {
+                    run.leave().await;
+                    return Err(Failure::Lost);
                 }
-            }
+                Ok(Some(m)) => run.take(m).await,
+            },
             // Nothing more came for a while: saved now, so there's nothing left
             // to save when a new connection takes over
-            _ = tokio::time::sleep_until((last_checkpoint + CHECKPOINT_EVERY).into()), if unsaved => {
-                (last_checkpoint, unsaved) = (Instant::now(), false);
-                let state = checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles);
-                let _ = wtx.send(WriteCmd::Checkpoint(state)).await;
+            _ = tokio::time::sleep_until((run.saved + CHECKPOINT_EVERY).into()), if run.unsaved => {
+                run.save().await;
+                Ok(false)
             }
+        };
+        match all_here {
+            Ok(false) => {}
+            Ok(true) => break,
+            Err(f) => return Err(run.over(f)),
         }
+    }
+
+    // From here on the connection isn't needed any more.
+    let total = run.state.offer.total_bytes;
+    run.progress.set(total);
+    let _ = run.writer.send(WriteCmd::Finish).await;
+    let state = run.to_save();
+    let (stop, moving) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let work = async {
+        // Every file flushed and checked
+        match erx.recv().await {
+            Some(WriteEvent::Finished) => {}
+            Some(WriteEvent::Failed(f)) => return Err(Undone::Failed(f)),
+            None => return Err(Undone::Failed(Failure::Io("writer stopped".into()))),
+        }
+        if let Some(d) = finish_delay {
+            tokio::time::sleep(d).await;
+        }
+        moving.store(true, Ordering::SeqCst);
+        let (stop, note, slow) = (stop.clone(), journal.finish_note(tid), move_delay);
+        let put = move || {
+            journal.let_go(tid);
+            finish::place(&state, &note, &stop, slow).map(|placed| Received::of(&state, placed))
+        };
+        let failed = |_| Err(Undone::Failed(Failure::Io("finishing".into())));
+        tokio::task::spawn_blocking(put).await.unwrap_or_else(failed)
+    };
+    tokio::pin!(work);
+    let (mut by, mut listens) = (None, true);
+    // (says that all of it is here, too: the sender stops measuring speed)
+    let mut still_here = tokio::time::interval(stall / 4);
+    let done = loop {
+        let cancelled = tokio::select! {
+            biased;
+            r = &mut work => break r,
+            _ = super::cancelled(&mut cancel), if by.is_none() => Failure::CancelledHere,
+            m = inbound.recv(), if listens => match m {
+                Some(Inbound::Msg(Msg::Cancel { reason, .. })) if by.is_none() => Failure::there(reason),
+                Some(_) => continue,
+                // It hears how it ended when it's back
+                None => {
+                    listens = false;
+                    continue;
+                }
+            },
+            _ = still_here.tick() => {
+                run.link.try_send(Msg::Progress { tid, bytes: total });
+                continue;
+            }
+        };
+        if !moving.load(Ordering::SeqCst) {
+            return Err(run.over(cancelled));
+        }
+        stop.store(true, Ordering::SeqCst);
+        by = Some(cancelled);
+    };
+    match done {
+        Ok(received) => {
+            run.link.try_send(Msg::Complete { tid, summary: received.summary.clone() });
+            Ok(received)
+        }
+        Err(Undone::Cancelled) => Err(run.over(by.unwrap_or(Failure::CancelledHere))),
+        Err(Undone::Failed(f)) => Err(run.over(f)),
     }
 }
 
-fn join(base: &Path, parts: &[String]) -> PathBuf {
+fn protocol(what: impl Into<String>) -> Failure {
+    Failure::Protocol(what.into())
+}
+
+impl Run {
+    /// It ends here: the other side hears why (it knows, if that's where it ended).
+    fn over(&self, f: Failure) -> Failure {
+        let reason = match &f {
+            Failure::CancelledThere { .. } => return f,
+            Failure::CancelledHere => CancelReason::User,
+            other => CancelReason::Error { code: other.code().into(), msg: other.detail() },
+        };
+        self.link.try_send(Msg::Cancel { tid: self.state.tid, reason });
+        f
+    }
+
+    /// What has arrived, with the part of the file that's coming in.
+    fn bytes(&self) -> u64 {
+        self.state.bytes() + self.current.as_ref().map_or(0, |c| c.got)
+    }
+
+    /// What has arrived, for the writer to save (it adds the open file's bytes).
+    /// A partial file still waiting for the sender to go on with it is kept as
+    /// it was, or the next resume would start it again under a new name.
+    fn to_save(&self) -> Box<InState> {
+        let mut s = self.state.clone();
+        if let Some(c) = &self.current {
+            s.partial = Some(Partial {
+                idx: c.idx,
+                wire: c.wire.clone(),
+                local: c.local.clone(),
+                size: c.size,
+                mtime: c.mtime,
+                written: 0,
+                hash: B32([0; 32]),
+            });
+        }
+        Box::new(s)
+    }
+
+    async fn write(&self, cmd: WriteCmd) {
+        let _ = self.writer.send(cmd).await; // (its end is heard as an event)
+    }
+
+    async fn save(&mut self) {
+        (self.saved, self.unsaved) = (Instant::now(), false);
+        self.write(WriteCmd::Checkpoint(self.to_save())).await;
+    }
+
+    /// The connection went: saves where it got to (the writer drains first).
+    async fn leave(&mut self) {
+        let state = self.to_save();
+        let waiting = self.current.is_none() && self.state.partial.is_some();
+        let untouched = waiting.then(|| Box::new((self.hasher.take(), self.stamp.take())));
+        self.write(WriteCmd::Leave { state, untouched, save: self.unsaved }).await;
+    }
+
+    /// After each piece: now and then the sender hears how far it is, and it's saved.
+    async fn note(&mut self) {
+        if self.reported.elapsed() >= REPORT_EVERY {
+            self.report();
+        }
+        if self.saved.elapsed() >= CHECKPOINT_EVERY {
+            self.save().await;
+        }
+    }
+
+    fn report(&mut self) {
+        self.reported = Instant::now();
+        self.link.try_send(Msg::Progress { tid: self.state.tid, bytes: self.bytes() });
+    }
+
+    /// One message, or a piece of a file. True: that was all of it.
+    async fn take(&mut self, m: Inbound) -> Result<bool, Failure> {
+        let msg = match m {
+            Inbound::Data(chunk) => {
+                let Some(c) = self.current.as_mut() else { return Err(protocol("data outside a file")) };
+                c.got += chunk.len() as u64;
+                if c.got > c.size {
+                    return Err(protocol("more data than announced"));
+                }
+                self.unsaved = true;
+                self.progress.set(self.bytes());
+                self.write(WriteCmd::Data(chunk)).await;
+                self.note().await;
+                return Ok(false);
+            }
+            Inbound::Msg(msg) => msg,
+        };
+        match msg {
+            Msg::Dirs { entries, .. } => {
+                for e in entries {
+                    self.folder(e).await?;
+                }
+            }
+            Msg::File { idx, path, size, mtime, from, bundle, .. } => {
+                if self.current.is_some() || idx != self.state.done {
+                    return Err(protocol("file out of order"));
+                }
+                fsafe::validate_components(&path).map_err(|e| protocol(format!("refused file path: {e}")))?;
+                let name = path.join("/");
+                self.progress.set_current(path.last().map(String::as_str).unwrap_or_default());
+                let local = self.open(idx, &path, from).await?;
+                self.current = Some(Current { idx, size, got: from, name, mtime, wire: path, local, bundle });
+            }
+            Msg::FileEnd { idx, blake3, .. } => {
+                let Some(c) = self.current.take() else { return Err(protocol("file end without a file")) };
+                if c.idx != idx || c.got != c.size {
+                    return Err(protocol("file ended early"));
+                }
+                self.state.done += 1;
+                self.state.bytes_done += c.size;
+                if c.bundle {
+                    self.state.bundles.push(c.local.clone());
+                }
+                let mtime = c.mtime.filter(|_| self.state.keep_dates);
+                self.write(WriteCmd::Close { expect: blake3.0, name: c.name, mtime }).await;
+                self.progress.add_file();
+                // Many small files: here too (data alone may be too short to)
+                self.unsaved = true;
+                self.note().await;
+                return Ok(false);
+            }
+            Msg::Skip { idx, path, size, reason, .. } => {
+                if self.current.is_some() || idx != self.state.done {
+                    return Err(protocol("skip out of order"));
+                }
+                // Part of it was here already: gone there meanwhile (Mission 11 §2.7)
+                if let Some(p) = self.state.partial.take_if(|p| p.idx == idx) {
+                    self.state.namer.forget(&p.local);
+                    self.write(WriteCmd::Drop { path: join(&self.state.staging, &p.local) }).await;
+                }
+                // Counted as moved, so the bar still ends at 100 %.
+                self.state.done += 1;
+                self.state.bytes_done += size;
+                self.state.late.files += 1;
+                self.state.late.bytes += size;
+                self.state.late.notes.push(SkipNote { path, reason });
+                self.progress.add_file();
+            }
+            Msg::Grown(offer) => self.grow(offer).await?,
+            Msg::Done { .. } => {
+                if self.current.is_some() || self.state.done != self.state.offer.file_count {
+                    return Err(protocol("transfer ended early"));
+                }
+                return Ok(true);
+            }
+            // The sender is re-reading what's here: answer, so it doesn't
+            // take the quiet for a stall either.
+            Msg::Progress { .. } => {
+                self.report();
+                return Ok(false);
+            }
+            Msg::Cancel { reason, .. } => return Err(Failure::there(reason)),
+            _ => return Ok(false),
+        }
+        self.progress.started.store(true, Ordering::Relaxed);
+        self.progress.set(self.bytes());
+        self.unsaved = true;
+        Ok(false)
+    }
+
+    /// Files join (Mission 11 §3.2), if they may: its offer is this one from
+    /// now on. Heard again after a drop, there's nothing new in it.
+    async fn grow(&mut self, offer: Offer) -> Result<(), Failure> {
+        let ours = &self.state.offer;
+        if offer != *ours {
+            let goes_on = offer.items.starts_with(&ours.items)
+                && offer.file_count >= ours.file_count
+                && offer.dir_count >= ours.dir_count
+                && offer.total_bytes >= ours.total_bytes;
+            if self.current.is_some() || !goes_on {
+                return Err(protocol("it grew into something else"));
+            }
+            let (tx, rx) = oneshot::channel();
+            (self.may_grow)(offer.clone(), tx);
+            if rx.await.unwrap_or(false) {
+                self.state.offer = offer;
+            }
+        }
+        self.link.try_send(Msg::Takes { tid: self.state.tid, files: self.state.offer.file_count });
+        Ok(())
+    }
+
+    async fn folder(&mut self, e: DirEntry) -> Result<(), Failure> {
+        fsafe::validate_components(&e.path).map_err(|e| protocol(format!("refused folder path: {e}")))?;
+        self.state.dirs += 1;
+        // A link inside the folder (Mission 08 §1.5): made here only if it
+        // stays inside, on a system with links.
+        let cmd = match e.link {
+            Some(target) => {
+                let inside = e.path.len() > 1 && super::bundle::link_stays_inside(&e.path[1..], &target);
+                if !(cfg!(unix) && inside) {
+                    self.state.late.notes.push(SkipNote { path: e.path, reason: SkipReason::Symlink });
+                    return Ok(());
+                }
+                WriteCmd::Link { path: join(&self.state.staging, &self.state.namer.map_file(&e.path)), target }
+            }
+            None => {
+                let local = self.state.namer.map_dir(&e.path);
+                let cmd = WriteCmd::Dir(join(&self.state.staging, &local));
+                // Dated on arrival unless "Keep original dates" (Mission 05 §4)
+                if let Some(t) = e.mtime.filter(|_| self.state.keep_dates) {
+                    self.state.dir_times.push((local, t));
+                }
+                cmd
+            }
+        };
+        self.write(cmd).await;
+        Ok(())
+    }
+
+    /// Opens the file that's coming: a new one, or the one that was arriving
+    /// when it paused, in the same place. Its path in the staging folder.
+    async fn open(&mut self, idx: u64, wire: &[String], from: u64) -> Result<Vec<String>, Failure> {
+        let wrong_place = || protocol("resumed at the wrong place");
+        let Some(p) = self.state.partial.take() else {
+            if from != 0 {
+                return Err(wrong_place());
+            }
+            let local = self.state.namer.map_file(wire);
+            self.write(WriteCmd::Open { path: join(&self.state.staging, &local) }).await;
+            return Ok(local);
+        };
+        // (0: it changed, and starts again)
+        if p.idx != idx || (from != 0 && from != p.written) {
+            return Err(wrong_place());
+        }
+        let hasher = self.hasher.take().filter(|_| from > 0).unwrap_or_default();
+        let path = join(&self.state.staging, &p.local);
+        self.write(WriteCmd::Reopen { path, keep: from, hasher: Box::new(hasher) }).await;
+        Ok(p.local)
+    }
+}
+
+pub(super) fn join(base: &Path, parts: &[String]) -> PathBuf {
     let mut p = base.to_path_buf();
     for part in parts {
         p.push(part);
@@ -762,7 +853,7 @@ fn writer(
                 if let Some(t) = mtime {
                     let _ = filetime::set_file_mtime(&path, filetime::FileTime::from_unix_time(t.s, t.ns));
                 }
-                Ok(Some(WriteEvent::Closed))
+                Ok(None)
             }
             WriteCmd::Checkpoint(mut state) => {
                 if let (Some(p), Some(f)) = (state.partial.as_mut(), open.as_ref()) {
@@ -816,111 +907,6 @@ fn carry(
     Carried { state: *state, hasher, stamp }
 }
 
-type Finalized = (Vec<PathBuf>, Vec<(String, String)>);
-
-/// Bundle streams become their folders again (a Mac: links, modes and
-/// extended attributes as sent), or stay archives named `<name>.tar`
-/// elsewhere; the names kept as archives (Mission 08 §1.5).
-fn open_bundles(staging: &Path, bundles: &[Vec<String>], top: &mut [(String, bool)]) -> Result<Vec<String>, Failure> {
-    let mut archived = Vec::new();
-    for local in bundles {
-        let file = join(staging, local);
-        let Some(name) = local.last().cloned() else { continue };
-        let damaged = |e: std::io::Error| Failure::Corrupt(format!("{} ({e})", local.join("/")));
-        if cfg!(unix) {
-            let dir = super::bundle::unpacked_name(&file);
-            super::bundle::unpack(&file, &dir).map_err(damaged)?;
-            std::fs::remove_file(&file).map_err(|e| Failure::from_io(&e, "unpacking"))?;
-            std::fs::rename(&dir, &file).map_err(|e| Failure::from_io(&e, "unpacking"))?;
-            if local.len() == 1
-                && let Some(t) = top.iter_mut().find(|(n, _)| *n == name)
-            {
-                t.1 = true;
-            }
-        } else {
-            let kept = format!("{name}.tar");
-            std::fs::rename(&file, file.with_file_name(&kept)).map_err(|e| Failure::from_io(&e, "saving"))?;
-            if local.len() == 1
-                && let Some(t) = top.iter_mut().find(|(n, _)| *n == name)
-            {
-                t.0 = kept;
-            }
-            archived.push(name);
-        }
-    }
-    Ok(archived)
-}
-
-/// Folder times (deepest first), then each top-level item into place with a
-/// no-replace rename, numbering on collision.
-fn finalize(
-    staging: &Path,
-    receive_dir: &Path,
-    top: &[(String, bool)],
-    dir_times: &mut [(Vec<String>, Mtime)],
-    target: Target,
-) -> Result<Finalized, Failure> {
-    finalize_with(staging, receive_dir, top, dir_times, target, portal_sys::fs::rename_noreplace)
-}
-
-/// `finalize`, with the rename step injectable so tests can make it fail.
-/// If any move fails, the items already moved go back into staging and are
-/// deleted with it: a failed transfer leaves nothing in the receive folder.
-fn finalize_with(
-    staging: &Path,
-    receive_dir: &Path,
-    top: &[(String, bool)],
-    dir_times: &mut [(Vec<String>, Mtime)],
-    target: Target,
-    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
-) -> Result<Finalized, Failure> {
-    // A device's own folder may not be there yet (or was removed meanwhile)
-    let _ = std::fs::create_dir_all(receive_dir);
-    dir_times.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
-    for (rel, t) in dir_times.iter() {
-        let _ = filetime::set_file_mtime(join(staging, rel), filetime::FileTime::from_unix_time(t.s, t.ns));
-    }
-    let mut saved = Vec::new();
-    // (where it went, where it came from) for rolling back
-    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let mut numbered = Vec::new();
-    for (name, is_dir) in top {
-        let src = staging.join(name);
-        if !src.exists() {
-            continue;
-        }
-        let mut n = 1;
-        let dest = loop {
-            let candidate = if n == 1 { name.clone() } else { fsafe::numbered_fitting(name, n, *is_dir, target) };
-            let dest = receive_dir.join(&candidate);
-            match rename(&src, &dest) {
-                Ok(()) => {
-                    if n > 1 {
-                        numbered.push((name.clone(), candidate));
-                    }
-                    break dest;
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 10_000 => n += 1,
-                Err(e) => {
-                    for (placed, from) in moved.iter().rev() {
-                        if portal_sys::fs::rename_noreplace(placed, from).is_err() {
-                            tracing::warn!("couldn't roll back {}", placed.display());
-                        }
-                    }
-                    return Err(Failure::from_io(&e, "moving into place"));
-                }
-            }
-        };
-        moved.push((dest.clone(), src.clone()));
-        if *is_dir && let Some((_, t)) = dir_times.iter().find(|(p, _)| p.len() == 1 && &p[0] == name) {
-            let _ = filetime::set_file_mtime(&dest, filetime::FileTime::from_unix_time(t.s, t.ns));
-        }
-        saved.push(dest);
-    }
-    cleanup(staging);
-    Ok((saved, numbered))
-}
-
 /// Paths longer than Windows' classic 260-character limit.
 fn long_paths(saved: &[PathBuf]) -> Vec<PathBuf> {
     fn walk(p: &Path, n: &mut Vec<PathBuf>) {
@@ -940,35 +926,4 @@ fn long_paths(saved: &[PathBuf]) -> Vec<PathBuf> {
         walk(p, &mut n);
     }
     n
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_failed_move_rolls_back_items_already_moved() {
-        let root = tempfile::tempdir().unwrap();
-        let staging = root.path().join(".ithmo-incoming/t1");
-        let receive = root.path().join("Received");
-        std::fs::create_dir_all(staging.join("Photos")).unwrap();
-        std::fs::write(staging.join("Photos/a.jpg"), b"a").unwrap();
-        std::fs::write(staging.join("notes.txt"), b"n").unwrap();
-        std::fs::create_dir_all(&receive).unwrap();
-        let top = vec![("Photos".to_string(), true), ("notes.txt".to_string(), false)];
-        let calls = std::cell::Cell::new(0);
-        let flaky = |from: &Path, to: &Path| {
-            calls.set(calls.get() + 1);
-            if calls.get() == 2 {
-                return Err(std::io::Error::other("disk went away"));
-            }
-            portal_sys::fs::rename_noreplace(from, to)
-        };
-
-        let result = finalize_with(&staging, &receive, &top, &mut [], Target::Mac, flaky);
-
-        assert!(result.is_err());
-        assert!(std::fs::read_dir(&receive).unwrap().next().is_none(), "nothing left in the receive folder");
-        assert!(staging.join("Photos/a.jpg").exists(), "moved back so cleanup removes it");
-    }
 }

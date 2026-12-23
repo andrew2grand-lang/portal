@@ -224,6 +224,25 @@ async fn a_drop_before_the_resumed_file_continues_keeps_what_arrived() {
     assert_eq!(files_in(&receiver.received()), vec![("big.bin".to_owned(), content)]);
 }
 
+/// The two speak of one transfer at a time, but of others too: one that's
+/// paused is cancelled, or the echo of an earlier cancel comes late.
+#[tokio::test]
+async fn a_cancel_of_another_transfer_leaves_this_one_alone() {
+    let (sender, receiver) = setup().await;
+    let content = data(2 * MB);
+    let mut c = connect(&sender, &receiver).await;
+    offer_one(&mut c, content.len()).await;
+    c.link.send_ordered(big(0, content.len())).await.unwrap();
+    send_bytes(&c, &content[..MB]).await;
+    let another = TransferId::from_number(0xdef);
+    c.link.send_ordered(Msg::Cancel { tid: another, reason: proto::CancelReason::User }).await.unwrap();
+    send_bytes(&c, &content[MB..]).await;
+    finish(&c, 0, &content).await;
+    c.link.send_ordered(Msg::Done { tid: TID }).await.unwrap();
+    let end = next_msg(&mut c, 10, is_end).await;
+    assert!(matches!(end, Some(Msg::Complete { .. })), "{end:?}");
+}
+
 #[tokio::test]
 async fn a_repeated_question_mid_run_is_never_answered_with_an_old_place() {
     let (sender, mut receiver) = setup().await;

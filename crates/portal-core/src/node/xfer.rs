@@ -11,8 +11,8 @@ use tokio::sync::watch;
 use super::{Internal, Node};
 use crate::consts::{APP_NAME, INCOMING_DIR};
 use crate::events::{
-    Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, PausedBy, ProgressView,
-    ResultView, Tone, TransferPhase, TransferView,
+    AddedView, Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, PausedBy,
+    ProgressView, ResultView, Tone, TransferPhase, TransferView,
 };
 use crate::ids::HistoryId;
 use crate::model::{DeviceId, Incoming, Os};
@@ -22,10 +22,6 @@ use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
 use crate::transfer::shown::Shown;
 use crate::transfer::{Failure, LISTED, Progress, ProgressState, SPACE_MARGIN, recv};
-
-/// Nothing moved for this long: the window says it's waiting (the estimator
-/// hides the speed at the same moment, `estimate::STOPPED`).
-const STALLED_AFTER: Duration = crate::transfer::estimate::STOPPED;
 
 pub(super) struct Transfer {
     pub tid: TransferId,
@@ -45,7 +41,7 @@ pub(super) struct Transfer {
     pub cancel: Option<watch::Sender<bool>>,
     cancelled_here: bool,
     pub progress: Progress,
-    result: Option<ResultView>,
+    pub(super) result: Option<ResultView>,
     pub failure: Option<String>,
     pub link_kind: Option<LinkKind>,
     /// Speed and time left. It starts measuring again with every run, so a
@@ -56,9 +52,6 @@ pub(super) struct Transfer {
     /// When 10 % and 90 % of the bytes had moved (speed over the middle 80 %,
     /// the way the brief measures it).
     marks: (Option<Instant>, Option<Instant>),
-    /// When the byte count last changed, and to what.
-    moved: (Instant, u64),
-    pub stalled: bool,
     /// Keeps the computer from idle sleep while it runs, and for a while when
     /// its connection has gone (`let_sleep`).
     pub awake: Option<portal_sys::power::KeepAwake>,
@@ -142,6 +135,23 @@ pub(super) struct Transfer {
     /// nothing back (Mission 11 §2.6): on the receiver, and on the sender.
     pub carried: Option<Box<recv::Carried>>,
     pub trail: crate::transfer::send::Trail,
+    /// Mission 11 §3.2 (`join`): the files that joined it last; what waits to
+    /// join it or to follow it, and whether the person there is asked first;
+    /// its run, waiting to hear whether there's more; and, when it has ended
+    /// before its time, that what waited is in `paths`.
+    pub joined: Option<crate::transfer::journal::Joined>,
+    pub more: super::join::More,
+    pub asks_there: bool,
+    pub asked_more: Option<super::join::AsksForMore>,
+    pub gathered: bool,
+    /// What couldn't join follows it as a transfer of its own: it's one send
+    /// all the same. So the first says nothing at its end (`followed`: since
+    /// when), and the last counts them all.
+    pub followed: Option<Instant>,
+    pub earlier: Option<Box<Transfer>>,
+    /// Sender: since when it's offered, and that nobody has answered by now.
+    pub offered: Option<Instant>,
+    pub unanswered: bool,
 }
 
 /// A connection that has gone keeps the computer awake for this long at most.
@@ -201,8 +211,6 @@ impl Transfer {
             estimate: None,
             created: Instant::now(),
             marks: (None, None),
-            moved: (Instant::now(), 0),
-            stalled: false,
             awake: None,
             paused_at: None,
             paused_for: Duration::ZERO,
@@ -240,6 +248,15 @@ impl Transfer {
             showing: Default::default(),
             carried: None,
             trail: Default::default(),
+            joined: None,
+            more: Default::default(),
+            asks_there: false,
+            asked_more: None,
+            gathered: false,
+            followed: None,
+            earlier: None,
+            offered: None,
+            unanswered: false,
         }
     }
 
@@ -271,7 +288,6 @@ impl Transfer {
         self.asked = None;
         (self.asks, self.gone_from) = (None, None);
         (self.from_before, self.crashed) = (false, false);
-        self.moved = (Instant::now(), self.moved_bytes());
         self.speed.restart(self.moved_bytes());
         let (at, there) = (self.created.elapsed(), self.there());
         match &mut self.estimate {
@@ -281,6 +297,10 @@ impl Transfer {
         let verb = if self.dir == Direction::Out { "Sending files to" } else { "Receiving files from" };
         self.awake =
             portal_sys::power::KeepAwake::new(&format!("{}: {verb} {}", crate::consts::APP_NAME, self.peer_name));
+    }
+
+    pub(super) fn cancelled_here(&mut self) {
+        self.cancelled_here = true;
     }
 
     /// Whole percent moved so far ("dropped at 42%").
@@ -301,10 +321,23 @@ impl Transfer {
         self.whole().bytes
     }
 
-    /// All there is to move, and what of it has arrived: whole files count as
-    /// well, for the time left.
+    /// All there is to move, with what waits to join it, and what of it has
+    /// arrived: whole files count as well, for the time left.
     fn whole(&self) -> Amount {
-        self.offer.as_ref().map_or(Amount::default(), |o| Amount { bytes: o.total_bytes, files: o.file_count })
+        let more = if self.active() { self.more.amount } else { Amount::default() };
+        let offered =
+            self.offer.as_ref().map_or(Amount::default(), |o| Amount { bytes: o.total_bytes, files: o.file_count });
+        Amount { bytes: offered.bytes + more.bytes, files: offered.files + more.files }
+    }
+
+    pub(super) fn set_more(&mut self, more: super::join::More) {
+        self.more = more;
+        let (at, whole) = (self.created.elapsed(), self.whole());
+        if let Some(e) = &mut self.estimate
+            && e.total() != whole
+        {
+            e.set_total(at, whole);
+        }
     }
 
     fn there(&self) -> Amount {
@@ -331,13 +364,16 @@ impl Transfer {
 
     pub fn view(&self) -> TransferView {
         let offer = self.offer.as_ref();
+        // (over, but the rest of the same send is about to begin)
+        let goes_on = self.goes_on();
         TransferView {
             id: self.tid,
             direction: self.dir,
             peer_id: self.peer.clone(),
             peer_name: self.peer_name.clone(),
-            phase: self.phase,
+            phase: if goes_on { TransferPhase::Running } else { self.phase },
             accepting: self.setting_up,
+            unanswered: self.unanswered && self.phase == TransferPhase::Offered,
             cancelled_by: self.cancelled_by.clone(),
             block: self.block,
             items: offer
@@ -353,19 +389,26 @@ impl Transfer {
                         .collect()
                 })
                 .unwrap_or_default(),
-            total_bytes: offer.map(|o| o.total_bytes).unwrap_or(0),
-            file_count: offer.map(|o| o.file_count).unwrap_or(0),
+            total_bytes: self.whole().bytes,
+            file_count: self.whole().files,
+            added: Some(self.more).filter(|m| self.active() && m.items > 0).map(|m| AddedView {
+                items: m.items,
+                files: m.amount.files,
+                bytes: m.amount.bytes,
+                asks: self.asks_there,
+            }),
+            earlier: self.earlier.as_ref().map(|e| e.with_earlier()),
             auto_accepted: self.auto_accepted,
             bytes: self.moved_bytes(),
             elapsed_ms: self.elapsed.map(|d| d.as_millis() as u64),
             link: self.link_kind.map(LinkKind::shown),
-            shown: self.active().then(|| match self.manual {
+            shown: (self.active() || goes_on).then(|| match self.manual {
+                _ if goes_on => Shown::Moving,
                 Some(who) => who.into(),
                 None if self.asks.is_some() => crate::transfer::shown::Shown::Asks,
                 None => self.showing.shown(),
             }),
-            stalled: self.stalled && self.phase == TransferPhase::Running,
-            result: self.result.clone(),
+            result: self.result.clone().filter(|_| !goes_on),
             failure: self.failure.clone(),
             save_to: match &self.result {
                 Some(r) => r.saved_to.clone(),
@@ -375,7 +418,6 @@ impl Transfer {
             asks: self.asks.clone().filter(|_| self.phase == TransferPhase::Paused),
             percent_known: self.percent_known,
             paused_by: self.manual.filter(|_| self.phase == TransferPhase::Paused),
-            resuming: self.resuming,
             can_send_again: self.dir == Direction::Out
                 && matches!(self.phase, TransferPhase::Failed | TransferPhase::Cancelled)
                 && !self.paths.is_empty(),
@@ -445,8 +487,11 @@ impl Node {
 
     /// Adds a transfer, clearing finished ones with the same device (a new
     /// transfer replaces their done screen) and keeping the list short.
-    fn add_transfer(&mut self, t: Transfer) {
+    fn add_transfer(&mut self, mut t: Transfer) {
         let peer = t.peer.clone();
+        if let Some(i) = self.transfers.iter().position(|x| x.peer == peer && x.dir == t.dir && x.goes_on()) {
+            t.earlier = Some(Box::new(self.transfers.remove(i)));
+        }
         self.transfers.retain(|x| x.active() || x.peer != peer);
         while self.transfers.iter().filter(|x| !x.active()).count() >= KEEP_FINISHED {
             let Some(i) = self.transfers.iter().position(|x| !x.active()) else { break };
@@ -456,7 +501,15 @@ impl Node {
     }
 
     pub(super) fn remove_transfer(&mut self, tid: TransferId) {
-        self.transfers.retain(|t| t.tid != tid);
+        let Some(i) = self.transfers.iter().position(|t| t.tid == tid) else { return };
+        let gone = self.transfers.remove(i);
+        // It came to nothing: what went before it has its say after all
+        if gone.active()
+            && let Some(mut first) = gone.earlier
+        {
+            first.followed = None;
+            self.transfers.push(*first);
+        }
     }
 
     /// What the window says when a device's one transfer slot is taken.
@@ -496,6 +549,11 @@ impl Node {
             .collect()
     }
 
+    /// Links inside folders mean the same only Mac to Mac (Mission 08 §1.5).
+    pub(super) fn links_mean_the_same(&self, peer: &DeviceId) -> bool {
+        cfg!(target_os = "macos") && self.store.peer(peer).is_some_and(|p| p.os == Os::Macos)
+    }
+
     /// Drop on the window / "Choose a folder": start a send to one device.
     pub(super) fn cmd_send(&mut self, peer: DeviceId, paths: Vec<PathBuf>) -> Result<(), String> {
         self.start_send(peer, paths, None)
@@ -527,8 +585,7 @@ impl Node {
             return Err(format!("{name} isn’t connected right now."));
         }
         let (tid, skip_junk) = (t.tid, self.store.settings().skip_junk);
-        // Links inside folders mean the same only Mac to Mac (Mission 08 §1.5).
-        let links = cfg!(target_os = "macos") && self.store.peer(&peer).is_some_and(|p| p.os == Os::Macos);
+        let links = self.links_mean_the_same(&peer);
         // (that it's being listed is on the drive first: `Saved` in `next`)
         let noted = next.is_some().then(|| (self.saves.clone(), self.next_path()));
         t.from_next = next;
@@ -551,7 +608,7 @@ impl Node {
             let saved = match &result {
                 Ok(p) if !p.is_empty() => {
                     let state = OutState::offered(p, peer, name, paths);
-                    journal.save(Saved::Out(state)).err().map(|e| e.to_string())
+                    journal.save(Saved::Out(Box::new(state))).err().map(|e| e.to_string())
                 }
                 _ => None,
             };
@@ -608,7 +665,7 @@ impl Node {
         t.link = link.as_ref().map(|l| l.id());
         t.offer = Some(offer.clone());
         t.planned = Some(Arc::new(planned));
-        t.phase = TransferPhase::Offered;
+        (t.phase, t.offered) = (TransferPhase::Offered, Some(Instant::now()));
         let what = describe(&offer);
         let name = t.peer_name.clone();
         if let Some(link) = link {
@@ -796,15 +853,16 @@ impl Node {
     }
 
     /// What incoming transfers (offered, running, paused) still need.
-    fn reserved_incoming(&self) -> u64 {
+    pub(super) fn reserved_incoming(&self) -> u64 {
         self.transfers
             .iter()
             .filter(|t| t.dir == Direction::In && t.active())
-            .map(|t| t.total().saturating_sub(t.moved_bytes()) + SPACE_MARGIN)
+            .filter_map(|t| Some((t, t.offer.as_ref()?.total_bytes)))
+            .map(|(t, offered)| offered.saturating_sub(t.moved_bytes()) + SPACE_MARGIN)
             .sum()
     }
 
-    fn free_space(&self) -> Option<u64> {
+    pub(super) fn free_space(&self) -> Option<u64> {
         if let Some(v) = self.cfg.fault_free_space {
             return Some(v);
         }
@@ -879,6 +937,7 @@ impl Node {
             made_dir: false,
             bundles: Vec::new(),
             began: None,
+            late: Default::default(),
         };
         let (journal, delay, internal) = (self.journal.clone(), self.cfg.fault_setup_delay, self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
@@ -1033,6 +1092,7 @@ impl Node {
                 self.journal.end(tid, &peer, Ending::Cancelled);
                 self.say("cancel", "Withdrew the offer", None, None);
                 self.remove_transfer(tid);
+                self.forget_waiting(&peer);
             }
             // It ended just before: how is on the screen, and stays there
             _ => return,
@@ -1376,8 +1436,11 @@ impl Node {
         }
         self.log_middle_speed(tid);
         self.dirty = true;
-        // The device's slot is free: a transfer paused with it goes next.
+        // The device's slot is free: a transfer paused with it goes next, or
+        // what couldn't join this one.
         self.peer_back(&peer_id);
+        self.note_followed(tid);
+        self.start_next();
     }
 
     /// "middle 80 %: 112.4 MB/s" in Details, for transfers long enough to
@@ -1578,7 +1641,9 @@ impl Node {
                     Some(format!("{}, {receive_dir}", size(bytes))),
                     None,
                 );
-                self.notice(NoticeKind::Received, format!("Received {what} from {name}"), size(bytes));
+                if find(&self.transfers, tid).is_some_and(|t| t.more.items == 0) {
+                    self.notice_received(tid);
+                }
             }
             Err(_) if t.cancelled_here => {
                 // The connection may have dropped just before Cancel took
@@ -1618,6 +1683,8 @@ impl Node {
         self.dirty = true;
         // The device's slot is free: a transfer paused with it goes next.
         self.peer_back(&peer_id);
+        self.note_followed(tid);
+        self.start_next();
     }
 
     /// What the screen says after Cancel was pressed here.
@@ -1763,7 +1830,7 @@ impl Node {
         tid: TransferId,
         reply: tokio::sync::oneshot::Sender<Result<Option<String>, String>>,
     ) {
-        let saved = find(&self.transfers, tid).map(|t| t.saved.clone()).filter(|s| !s.is_empty());
+        let saved = find(&self.transfers, tid).map(|t| t.saved_in_all()).filter(|s| !s.is_empty());
         let Some(saved) = saved else {
             let _ = reply.send(Err("That isn’t here to copy any more.".into()));
             return;
@@ -1810,8 +1877,8 @@ impl Node {
         let _ = self.events.send(Event::Notice(Notice { kind, title, body }));
     }
 
-    /// Called every 100 ms while a transfer runs: progress events, and
-    /// noticing when nothing has moved for a while.
+    /// Called every 100 ms while a transfer runs: progress events. (That nothing
+    /// moves, and why, is `look_at_shown`'s.)
     pub(super) fn emit_progress(&mut self) {
         let running: Vec<TransferId> =
             self.transfers.iter().filter(|t| t.phase == TransferPhase::Running).map(|t| t.tid).collect();
@@ -1829,30 +1896,7 @@ impl Node {
         t.notes.extend(notes);
         let bytes = t.moved_bytes();
         let now = Instant::now();
-        if bytes != t.moved.1 {
-            t.moved = (now, bytes);
-        }
         let total = t.total();
-        // At 100 % the receiver may still be verifying and saving: not a stall.
-        // A pause in the bytes while the other computer still answers (a disk
-        // catching up, thousands of small files) isn't one either: "waiting"
-        // only when the link itself has gone quiet (Mission 08 §1.6).
-        let quiet = match t.link.and_then(|id| self.links.get(&id)) {
-            Some(l) => !l.heard_since(now - STALLED_AFTER),
-            None => true,
-        };
-        let stalled = bytes < total && quiet && now.duration_since(t.moved.0) >= STALLED_AFTER;
-        let mut said = None;
-        if stalled != t.stalled {
-            t.stalled = stalled;
-            self.dirty = true;
-            let (pct, name) = (t.percent(), t.peer_name.clone());
-            said = Some(if stalled {
-                format!("Nothing has moved with {name} for 2 seconds, at {pct} %; waiting")
-            } else {
-                format!("Moving again with {name}")
-            });
-        }
         // One short line per transfer every 10 s while it moves (§1.4): what
         // each receiver really got, for the next test round.
         if bytes > 0 && t.first_byte.is_none() {
@@ -1873,9 +1917,6 @@ impl Node {
         let there = t.there();
         let shown = t.estimate.as_mut().map(|e| e.sample(at, there));
         let file = t.progress.current();
-        if let Some(text) = said {
-            self.say("net", text, None, None);
-        }
         if let Some(line) = speed_line {
             self.tech("speed", line);
         }
