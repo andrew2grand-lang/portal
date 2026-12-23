@@ -25,9 +25,11 @@ interface Props {
 }
 
 export function NoteBox({ onOpen, field, arrows }: Props) {
-  const { dispatch } = usePortal()
+  const { world, dispatch } = usePortal()
   const { note, keeping } = useWriting()
   const late = useLate(keeping.includes('note'))
+  // The update that's going in ends this page: nothing more can be begun
+  const installing = world.update?.state === 'installing'
   const narrow = useNarrow()
   const reduced = useReducedMotionPref()
   const why = useId()
@@ -95,6 +97,7 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
           placeholder={narrow ? 'Type or paste to keep' : 'Type or paste something to keep'}
           rows={1}
           value={note.text}
+          readOnly={installing}
           spellCheck={false}
           autoComplete="off"
           autoCorrect="off"
@@ -125,7 +128,7 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
             {TOO_LONG}
           </p>
         )}
-        <Lock on={note.private} onChange={(on) => writeNote({ private: on })} />
+        <Lock on={note.private} disabled={late} onChange={(on) => writeNote({ private: on })} />
         {/* Ready as on board 4; with nothing typed it does nothing */}
         <Key variant="ink" size="sm" disabled={long || late} onClick={add}>
           {late ? 'Adding…' : 'Add'}

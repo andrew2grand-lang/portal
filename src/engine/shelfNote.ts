@@ -98,8 +98,10 @@ export function endKeeping(what: Kept = 'note') {
 
 /* ---- The new note --------------------------------------------------------- */
 
+/** The lock stays as it is while the core is keeping the note: it's kept with the lock it was sent with, and one
+    that was closed a moment later would say it's private when it isn't. */
 export function writeNote(patch: Partial<Note>) {
-  const note = { ...now.note, ...patch }
+  const note = { ...now.note, ...patch, ...(now.keeping.includes('note') && { private: now.note.private }) }
   if (!same(note, now.note)) set({ note })
 }
 

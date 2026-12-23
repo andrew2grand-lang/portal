@@ -128,6 +128,17 @@ describe('while the core is keeping it', () => {
     expect(beginKeeping(A)).toBe(false)
     expect(beginKeeping(B)).toBe(true)
   })
+  it('its lock stays: closed a moment later it would say “private” about one that isn’t', () => {
+    writeNote({ text: 'hunter2' })
+    beginKeeping()
+    writeNote({ private: true })
+    expect(writing().note).toEqual({ text: 'hunter2', private: false })
+    writeNote({ text: 'hunter2 and more' })
+    expect(writing().note.text).toBe('hunter2 and more')
+    endKeeping()
+    writeNote({ private: true })
+    expect(writing().note.private).toBe(true)
+  })
   it('every answer ends it, yes or no', () => {
     beginKeeping()
     beginKeeping(A)

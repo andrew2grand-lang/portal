@@ -372,7 +372,7 @@ impl Node {
             Some(seen) => seen.changed(text, private),
             None => (text, private),
         };
-        if let Some(seen) = seen.filter(|s| s.stamp != r.stamp) {
+        if let Some(seen) = seen.filter(|s| !s.is_still(&r)) {
             match shelf::judge(&r, &seen, text.as_deref(), private) {
                 Judged::Into { private: lock } => private = Some(lock),
                 Judged::Beside { private } => {

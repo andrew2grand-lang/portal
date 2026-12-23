@@ -42,4 +42,10 @@ describe('the page stays loaded', () => {
     expect(main.indexOf('stayLoaded(window')).toBeGreaterThan(0)
     expect(main.indexOf('stayLoaded(window')).toBeLessThan(main.indexOf('await import('))
   })
+  it('nor does Ithmo itself while something typed isn’t kept', () => {
+    const core = readFileSync('src/core/CoreProvider.tsx', 'utf8')
+    const calls = core.split('location.reload()')
+    expect(calls.length).toBe(2) // (another place that does it needs the same look first)
+    expect(calls[0].slice(-400)).toContain('if (isWriting()) {')
+  })
 })

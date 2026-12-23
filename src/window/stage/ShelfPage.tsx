@@ -41,7 +41,7 @@ interface Props extends PageOf {
 }
 
 export function NotePage({ id, item, note, changed, apart, shown: readable = false, caret = null, leaving = false, onClose }: Props) {
-  const { dispatch } = usePortal()
+  const { world, dispatch } = usePortal()
   const side = useSide()
   const narrow = useNarrow()
   const title = useId()
@@ -120,6 +120,13 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
     if (item && change) dispatch({ type: 'shelfEdit', id: item.id, ...edits(change), answered })
     else dispatch({ type: 'shelfAdd', name: '', ...note, answered: (ok) => answered(ok ? 'saved' : null) })
   }
+
+  // Kept by the page that was here before this one (another tab, and back, before the core had answered)
+  const had = useRef(false)
+  useEffect(() => {
+    if (note) had.current = true
+    else if (had.current && item && !item.private && !leaving) onClose()
+  })
 
   /* ---- A private one ---- */
   const alive = useRef(false)
@@ -229,6 +236,7 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
             aria-describedby={says ? why : undefined}
             placeholder={id ? undefined : 'Type or paste something to keep'}
             value={note.text}
+            readOnly={world.update?.state === 'installing'}
             spellCheck={false}
             autoComplete="off"
             autoCorrect="off"
@@ -274,7 +282,7 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
             left={
               <>
                 {/* Nothing can be changed that hasn't been seen */}
-                <Lock on={note ? note.private : true} disabled={!note} onChange={(on) => write({ private: on })} />
+                <Lock on={note ? note.private : true} disabled={!note || (!id && late)} onChange={(on) => write({ private: on })} />
                 {/* (its name for a screen reader is the key's, with on or off) */}
                 <span className={n.word} aria-hidden>
                   {!note || note.private ? 'Private' : 'Not private'}

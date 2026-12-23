@@ -185,6 +185,19 @@ const composed = (page, key, over = {}) =>
     [key, over],
   )
 
+/** The core takes its time for this command, until `window.__go()` */
+const slow = (page, which) =>
+  page.evaluate((which) => {
+    const core = window.__TAURI_INTERNALS__
+    const ask = core.invoke
+    const held = []
+    core.invoke = (cmd, ...rest) => (cmd === which ? new Promise((done) => held.push(() => done(ask(cmd, ...rest)))) : ask(cmd, ...rest))
+    window.__go = () => {
+      core.invoke = ask
+      for (const go of held.splice(0)) go()
+    }
+  }, which)
+
 const toShelf = async (page) => {
   // (from another screen: the Shelf has left it)
   await page.locator('[data-stage-view="shelf"]').waitFor({ state: 'detached' })
@@ -929,18 +942,7 @@ const CASES = [
   ['an answer that comes late keeps nothing twice, and closes no other page', async (page, no) => {
     const rows = page.locator('ul[aria-label="Shelf"] > li')
     const count = await rows.count()
-    /** The core takes its time for this command, until it's let go */
-    await page.evaluate(() => {
-      const core = window.__TAURI_INTERNALS__
-      const ask = core.invoke
-      const held = []
-      core.invoke = (cmd, ...rest) => (cmd === 'portal_shelf_add' ? new Promise((done) => held.push(() => done(ask(cmd, ...rest)))) : ask(cmd, ...rest))
-      window.__go = () => {
-        core.invoke = ask
-        for (const go of held.splice(0)) go()
-        return held.length
-      }
-    })
+    await slow(page, 'portal_shelf_add')
     await newNote(page)
     await type(page, NOTE)
     await key(page, 'Keep on Shelf').click()
@@ -961,6 +963,42 @@ const CASES = [
     if (!(await text(page).inputValue()).includes('X')) no('what was typed there is gone')
     if (await small(page).inputValue()) no('the box still has the note')
   }],
+  ['a slow Save: another tab and back, and the page doesn’t stay on without its text', async (page, no) => {
+    await slow(page, 'portal_shelf_edit')
+    await openItem(page)
+    await page.keyboard.type('X')
+    await key(page, 'Save').click()
+    await key(page, 'Send').click()
+    await toShelf(page)
+    if (!(await text(page).count())) return no('before the core has answered the change isn’t there')
+    await page.evaluate(() => window.__go())
+    await gone(page).catch(() => no('it’s saved, and its page stays, as if it were private'))
+    if (!(await row(page).innerText()).includes('X')) no('it isn’t saved')
+  }],
+  ['the lock of a note that’s on its way to the core can’t be turned any more', async (page, no) => {
+    const lock = key(page, 'Private')
+    await slow(page, 'portal_shelf_add')
+    await small(page).click()
+    await type(page, 'hunter2')
+    await key(page, 'Add').click()
+    await lock.click({ force: true }) // (it may be off by now)
+    if ((await lock.getAttribute('aria-pressed')) !== 'false') no('it closes, and the note is kept without it')
+    await page.evaluate(() => window.__go())
+    await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Text to keep"]').value)
+    await lock.click()
+    if ((await lock.getAttribute('aria-pressed')) !== 'true') no('afterwards it doesn’t turn either')
+    await lock.click()
+  }],
+  ['the question about a restart goes when the note is kept', async (page, no) => {
+    const asks = page.getByText('A note on the Shelf isn’t kept yet.', { exact: true })
+    await small(page).click()
+    await type(page, 'hunter2')
+    await key(page, 'Try again').click()
+    await asks.waitFor({ timeout: 1000 }).catch(() => no('nothing asks'))
+    await key(page, 'Add').click()
+    await asks.waitFor({ state: 'detached', timeout: 1500 }).catch(() => no('it’s kept, and the notice still says that it isn’t'))
+    if (!(await key(page, 'Try again').count())) no('its own key isn’t back')
+  }, { query: '&shelf=1&update=failed' }],
   ['with a note that isn’t kept, a restart for an update asks first', async (page, no) => {
     const asks = page.getByText('A note on the Shelf isn’t kept yet.', { exact: true })
     const restart = key(page, 'Restart Ithmo to update')

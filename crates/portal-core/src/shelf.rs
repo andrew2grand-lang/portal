@@ -120,6 +120,12 @@ fn same_text(a: &str, b: &str) -> bool {
 }
 
 impl Seen {
+    /// Is this what the item still is? Not by its stamp alone: two computers that change it while
+    /// they can't reach each other may give it the same one.
+    pub fn is_still(&self, r: &ShelfRecord) -> bool {
+        self.stamp == r.stamp && self.private == r.private && same_text(&self.text, &r.text)
+    }
+
     /// Only what was changed on the page: what it sends along untouched isn't
     /// a wish, and mustn't undo what was done elsewhere.
     pub fn changed(&self, text: Option<String>, private: Option<bool>) -> (Option<String>, Option<bool>) {
@@ -463,6 +469,13 @@ mod tests {
             assert_eq!(judge(&there, &was, text.as_deref(), lock), want, "{why}");
         }
         assert_eq!(seen(true).changed(Some("old".into()), Some(true)), (None, None), "sent, but not changed");
+
+        // The same stamp isn't the same version
+        let at_5 = |text: &str, private: bool| ShelfRecord { stamp: 5, ..now(text, private) };
+        assert!(seen(false).is_still(&at_5("old", false)));
+        assert!(!seen(false).is_still(&at_5("theirs", false)));
+        assert!(!seen(false).is_still(&at_5("old", true)));
+        assert!(!seen(false).is_still(&now("old", false)));
     }
 
     #[test]
