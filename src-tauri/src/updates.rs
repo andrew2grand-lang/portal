@@ -9,6 +9,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use portal_sys::host::Version;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Error, Update, Updater, UpdaterExt};
@@ -43,6 +44,10 @@ pub enum State {
     /// No feed has published anything yet (beta.2: before the first stable
     /// release the stable feed is empty, which isn't an error).
     NothingYet,
+    /// There's a newer version, and this Mac is too old for it: "macOS 14".
+    NeedsNewer {
+        needs: String,
+    },
     /// Install automatically is off: offered, not downloaded yet.
     Available,
     Downloading {
@@ -96,6 +101,11 @@ pub enum Found {
     UpToDate,
     /// Every feed checked is empty: nothing has been published there yet.
     NothingYet,
+    /// The only newer version there is needs a newer macOS than this Mac has.
+    NeedsNewerMac {
+        version: String,
+        needs: Version,
+    },
     /// Offered, not downloaded (install automatically is off).
     Available(Update),
     /// Downloaded and its signature checked.
@@ -109,6 +119,24 @@ pub enum Newest {
     UpToDate,
     /// No feed has anything published yet.
     NothingYet,
+    /// Everything newer needs a newer macOS than this Mac has.
+    NeedsNewerMac {
+        version: String,
+        needs: Version,
+    },
+}
+
+/// The oldest macOS an update opens on, as its feed says (`needs.macos`, written by
+/// scripts/feed.mjs; Mission 11 §12.6). The update can't be asked itself before it's
+/// there, and once put in, one that can't open is all there is. None: the feed doesn't
+/// say, as up to beta.4, or nobody can read it; then it's for any.
+fn oldest_mac_for(update: &Update) -> Option<Version> {
+    let said = update.raw_json.get("needs")?.get("macos")?;
+    let needs = said.as_str().and_then(Version::parse);
+    if needs.is_none() {
+        tracing::warn!("update check: the feed says {said} for the oldest macOS");
+    }
+    needs
 }
 
 /// Checks every feed and keeps the highest version on offer. Each check
@@ -118,13 +146,24 @@ pub enum Newest {
 /// stable feed before the first stable release: the updater's
 /// `ReleaseNotFound`, from a 404) is empty, not an error. A feed that can't
 /// be read (no network, a broken file) doesn't hide an update another one
-/// has; with no update anywhere, that failure is said.
-pub async fn newest(updaters: &[Updater]) -> Result<Newest, Error> {
+/// has; with no update anywhere, that failure is said. `mac`: the macOS this
+/// is (None on Windows): a version that needs a newer one doesn't count as an
+/// offer, and is said only when there's nothing else.
+pub async fn newest(updaters: &[Updater], mac: Option<Version>) -> Result<Newest, Error> {
     let mut best: Option<Update> = None;
+    let mut too_new: Option<(String, Version)> = None;
     let mut answered = false;
     let mut failed = None;
     for updater in updaters {
         match updater.check().await {
+            Ok(Some(u))
+                if let (Some(mac), Some(needs)) = (mac, oldest_mac_for(&u))
+                    && needs > mac && cfg!(any()) =>
+            {
+                if too_new.as_ref().is_none_or(|(v, _)| higher(&u.version, v)) {
+                    too_new = Some((u.version, needs));
+                }
+            }
             Ok(Some(u)) => {
                 if best.as_ref().is_none_or(|b| higher(&u.version, &b.version)) {
                     best = Some(u);
@@ -139,11 +178,12 @@ pub async fn newest(updaters: &[Updater]) -> Result<Newest, Error> {
             }
         }
     }
-    match (best, failed) {
-        (Some(u), _) => Ok(Newest::Update(Box::new(u))),
-        (None, Some(e)) => Err(e),
-        (None, None) if answered => Ok(Newest::UpToDate),
-        (None, None) => Ok(Newest::NothingYet),
+    match (best, too_new, failed) {
+        (Some(u), ..) => Ok(Newest::Update(Box::new(u))),
+        (None, Some((version, needs)), _) => Ok(Newest::NeedsNewerMac { version, needs }),
+        (None, None, Some(e)) => Err(e),
+        (None, None, None) if answered => Ok(Newest::UpToDate),
+        (None, None, None) => Ok(Newest::NothingYet),
     }
 }
 
@@ -157,16 +197,19 @@ fn higher(a: &str, b: &str) -> bool {
 }
 
 /// Checks the feeds and, when `download`, fetches and verifies the newest
-/// update. Errors come back as a sentence for the window.
+/// update this computer can run (`mac`, as in [`newest`]). Errors come back as
+/// a sentence for the window.
 pub async fn fetch(
     updaters: &[Updater],
     download: bool,
     current: &str,
+    mac: Option<Version>,
     mut on_percent: impl FnMut(u8),
 ) -> Result<Found, String> {
-    let update = match newest(updaters).await {
+    let update = match newest(updaters, mac).await {
         Ok(Newest::UpToDate) => return Ok(Found::UpToDate),
         Ok(Newest::NothingYet) => return Ok(Found::NothingYet),
+        Ok(Newest::NeedsNewerMac { version, needs }) => return Ok(Found::NeedsNewerMac { version, needs }),
         Ok(Newest::Update(u)) => *u,
         Err(e) => return Err(plain(&e, current)),
     };
@@ -296,7 +339,7 @@ pub async fn check(app: &AppHandle) {
         Err(e) => return set(app, |i| i.view.state = State::Failed { message: plain(&e, &current) }),
     };
     let progress_app = app.clone();
-    let found = fetch(&updaters, auto, &current, |percent| {
+    let found = fetch(&updaters, auto, &current, portal_sys::host::macos(), |percent| {
         set(&progress_app, |i| i.view.state = State::Downloading { percent })
     })
     .await;
@@ -312,6 +355,12 @@ pub async fn check(app: &AppHandle) {
                 i.view.state = State::NothingYet;
                 i.view.version = None;
                 i.view.notes = None;
+            }
+            Ok(Found::NeedsNewerMac { version, needs }) => {
+                i.view.state = State::NeedsNewer { needs: format!("macOS {needs}") };
+                i.view.version = Some(version);
+                i.view.notes = None;
+                i.update = None;
             }
             Ok(Found::Available(update)) => {
                 i.view.version = Some(update.version.clone());
@@ -466,6 +515,9 @@ async fn install_now(app: &AppHandle) {
     // process keeps running), and the core stops just before the restart.
     if cfg!(windows) {
         stop_core(app).await;
+        // (the installer's start ends this process at once, past everything a clean end does)
+        #[cfg(windows)]
+        crate::webviews::let_go();
     }
     if let Err(e) = update.install(&bytes) {
         tracing::warn!("update install failed: {e}");

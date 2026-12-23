@@ -485,6 +485,7 @@ export type CoreUpdateState =
   | { state: 'checking' }
   | { state: 'upToDate' }
   | { state: 'nothingYet' }
+  | { state: 'needsNewer'; needs: string }
   | { state: 'available' }
   | { state: 'downloading'; percent: number }
   | { state: 'ready' }

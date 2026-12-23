@@ -806,6 +806,8 @@ function updateFor(kind: string | null): CoreUpdate {
       return { ...base, ...next, state: 'ready' }
     case 'available':
       return { ...base, ...next, state: 'available' }
+    case 'old-mac':
+      return { ...base, version: next.version, state: 'needsNewer', needs: 'macOS 14' }
     case 'waiting':
       return { ...base, ...next, state: 'waiting', peer: 'Desk PC', requested: true }
     case 'downloading':
