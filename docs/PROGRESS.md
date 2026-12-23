@@ -215,6 +215,9 @@ Numbers are §13's. What isn't here yet is still to do.
   - *The transfers (12):* being checked and fixed on `mission-11-safe`.
   - **beta.4 has this one too, likely a crash:** on Windows, opened within a minute of the computer's start (as "Open at login" does), the core took sixty
     seconds off a clock that starts with the computer. Not tried on a real PC; the line is gone (`node/mod.rs`, `last_doctor`).
+- **The walk through the real app** found what no test had: most news of the pop-up was gone again after 0.3 s (its time was counted from the last look at the
+  one before; `popup/stage.rs`), "The transfer can't go on yet" stayed when it had gone on, and "Pairing is locked" came up when it was allowed again.
+- **GitHub's Windows** found, by chance, that a delivery was thrown away when something had one of its files open for an instant (DECISIONS 665).
 - **Vite's critical warning:** its development server had a hole when it's opened to the network. Ours never is, and nothing of it is in the app. The lock
   file has the mended version; this Mac's own copy stays until the owner runs `npm ci`.
 
