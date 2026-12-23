@@ -1138,6 +1138,13 @@ impl Node {
         }
         let name = self.store.peer(&s.peer).map_or(s.peer_name, |p| p.name.clone());
         let mut t = Transfer::new(s.tid, Direction::Out, s.peer, name.clone());
+        // (saved by a version that offered it all the same: every connection closed over it)
+        if !crate::proto::fits(&Msg::Offer(s.offer.clone())) {
+            self.journal.remove(s.tid);
+            (t.phase, t.failure) = (TransferPhase::Failed, Some(super::xfer::TOO_MANY.into()));
+            (t.paths, t.gathered) = (s.paths, true);
+            return self.transfers.push(t);
+        }
         let what = describe(&s.offer);
         (t.phase, t.from_before, t.paths) = (TransferPhase::Offered, true, s.paths);
         t.offer = Some(s.offer.clone());

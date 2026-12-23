@@ -632,6 +632,11 @@ pub fn check_versions(theirs: u32, mine: u32) -> std::result::Result<(), ErrorCo
     if theirs == mine { Ok(()) } else { Err(ErrorCode::IncompatibleVersion) }
 }
 
+/// Is this short enough to be sent? (One that isn't closes the connection.)
+pub fn fits(msg: &Msg) -> bool {
+    serde_json::to_vec(msg).is_ok_and(|m| m.len() <= MAX_CONTROL_LEN as usize)
+}
+
 /// Serialises a frame into one buffer (header + payload).
 pub fn encode(frame: &Frame) -> Result<Vec<u8>> {
     let (kind, payload): (u8, std::borrow::Cow<'_, [u8]>) = match frame {

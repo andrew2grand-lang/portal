@@ -25,7 +25,7 @@ use crate::ids::{HistoryId, NextId};
 use crate::model::{DeviceId, Incoming};
 use crate::net::link::Link;
 use crate::news::{Arrived, News};
-use crate::proto::{ItemKind, Msg, Offer, OfferItem, TransferId};
+use crate::proto::{self, ItemKind, Msg, Offer, OfferItem, TransferId};
 use crate::transfer::estimate::Amount;
 use crate::transfer::journal::{Joined, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
@@ -194,6 +194,15 @@ impl Node {
         let Some(plan) = self.next.listed.get(&peer).filter(|l| l.ids == ids).and_then(|l| l.plan.clone()) else {
             return self.waiting_changed(&peer); // answered when it's listed
         };
+        let Some(planned) = find(&self.transfers, tid).and_then(|t| t.planned.clone()) else { return };
+        let all = Arc::new(planned.with(&plan));
+        // More than one message can name: they go on their own after this one. (If
+        // they're too many for that as well, it's said then.)
+        if !proto::fits(&Msg::Grown(all.offer.clone())) {
+            self.next.items.iter_mut().filter(|n| ids.contains(&n.id)).for_each(|n| n.alone = true);
+            self.save_next(None);
+            return reply(self, None);
+        }
         let (joining, rest) = std::mem::take(&mut self.next.items).into_iter().partition(|n| ids.contains(&n.id));
         self.next.items = rest;
         self.next.listed.remove(&peer);
@@ -201,8 +210,6 @@ impl Node {
         let at = joining.iter().map(|n| n.at).min().unwrap_or_default();
         self.next.joining.extend(joining);
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
-        let Some(planned) = t.planned.clone() else { return };
-        let all = Arc::new(planned.with(&plan));
         t.joined = Some(Joined { before: planned.size(), ids: ids.clone(), at, paths: paths.clone() });
         t.paths.extend(paths);
         t.set_plan(all.clone());

@@ -17,7 +17,7 @@ use crate::events::{
 use crate::ids::HistoryId;
 use crate::model::{DeviceId, DeviceKind, Incoming, Os};
 use crate::news::News;
-use crate::proto::{CancelReason, DeclineReason, ItemKind, Msg, Named, Offer, Summary, TransferId};
+use crate::proto::{self, CancelReason, DeclineReason, ItemKind, Msg, Named, Offer, Summary, TransferId};
 use crate::transfer::estimate::{Amount, Estimator, usual};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
@@ -483,6 +483,10 @@ pub(super) fn find_mut(list: &mut [Transfer], tid: TransferId) -> Option<&mut Tr
     list.iter_mut().find(|t| t.tid == tid)
 }
 
+/// An offer names every item in one message, and that can only be so long
+/// (`proto::fits`): some tens of thousands of them.
+pub(super) const TOO_MANY: &str =
+    "That’s too many separate items for one send. Put them in a folder and send that.";
 /// Finished transfers kept on screen until dismissed, at most.
 const KEEP_FINISHED: usize = 12;
 /// Offers turned down here, remembered in case the answer didn't arrive.
@@ -647,6 +651,9 @@ impl Node {
             }
             let result = plan::plan_with(tid, &paths, skip_junk, links).map_err(|e| e.to_string());
             let result = result.map(|p| if older { p.for_an_older_version() } else { p });
+            let result = result.and_then(|p| {
+                if proto::fits(&Msg::Offer(p.offer.clone())) { Ok(p) } else { Err(TOO_MANY.to_owned()) }
+            });
             // Saved before it's offered: the other side may say yes while this
             // app is closed, and it's offered again when it opens (Mission 11 §2.7)
             let saved = match &result {
@@ -669,17 +676,12 @@ impl Node {
         let planned = match result {
             Ok(p) => p,
             Err(e) => {
-                t.phase = TransferPhase::Failed;
-                t.failure = Some(format!("Couldn’t read what you dropped: {e}"));
-                self.dirty = true;
-                return;
+                let why = if e == TOO_MANY { e } else { format!("Couldn’t read what you dropped: {e}") };
+                return self.not_offered(tid, why);
             }
         };
         if planned.is_empty() {
-            t.phase = TransferPhase::Failed;
-            t.failure = Some("Nothing to send: links and system files are skipped.".into());
-            self.dirty = true;
-            return;
+            return self.not_offered(tid, "Nothing to send: links and system files are skipped.".into());
         }
         // The receiver told us it never takes our files: say so before offering
         // (it would refuse anyway; the receiving core decides).
@@ -739,6 +741,16 @@ impl Node {
         }
         if skipped > LISTED as u64 {
             self.say("skip", format!("…and {} more left out", skipped - LISTED as u64), None, Some(Tone::Dim));
+        }
+        self.dirty = true;
+    }
+
+    /// Nothing of it can be sent, and here's why. (It isn't in what's next any more either.)
+    fn not_offered(&mut self, tid: TransferId, why: String) {
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        (t.phase, t.failure) = (TransferPhase::Failed, Some(why));
+        if t.from_next.is_some() {
+            self.save_next(None);
         }
         self.dirty = true;
     }
