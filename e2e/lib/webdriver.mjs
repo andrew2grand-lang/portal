@@ -38,10 +38,11 @@ export async function webdriver(app, args = []) {
     /** The same, for one that answers later: its last argument is what to call */
     execAsync: (script, args = []) => call('POST', on('/execute/async'), { script, args }),
     hover: (x, y) => pointer(move(x, y)),
-    /** (The right button is held until its menu is there: when it comes up over the row itself,
-        WebKit on Linux makes a click of that, too) */
+    /** (WebKit's driver on Linux makes a click of the right button, too: there its menu is asked
+        for as on a Mac) */
     async press(x, y, button = 0) {
-      await pointer(move(x, y), { type: 'pointerDown', button }, { type: 'pause', duration: button ? 250 : 40 }, { type: 'pointerUp', button })
+      if (button === 2 && !win) return driver.exec('window.__e2e.menuPress(arguments[0], arguments[1])', [x, y])
+      await pointer(move(x, y), { type: 'pointerDown', button }, { type: 'pause', duration: 40 }, { type: 'pointerUp', button })
     },
     /** Types into the field that has the keyboard. (WebKit's driver loses the Shift that “:” and
         capitals need: there it all goes in at once, as on a Mac.) */

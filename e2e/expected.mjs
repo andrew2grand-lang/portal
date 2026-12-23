@@ -12,7 +12,7 @@ export const expected = [
   {
     check: 'What was offered is gone, and Send again is pressed: it says that it still isn’t there',
     section: '§2.7',
-    says: /the window says: “That didn’t work\. Try again\.”/,
+    says: /the window says: .*“That didn’t work\. Try again\.”/,
     why: 'the core says which file still isn’t there, and the window keeps that to itself (the words are only in Details)',
   },
   ...['one file', 'several files', 'a folder'].map((what) => ({

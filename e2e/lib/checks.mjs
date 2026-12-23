@@ -5,6 +5,8 @@
 export class Checks {
   results = []
   notes = []
+  /** The check that's on */
+  now = null
 
   /** `expected`: `{ check, section, says, why, on?: [systems] }`; `failed(title)`: takes pictures */
   constructor({ expected = [], os = process.platform, print = console.log, failed = async () => {} } = {}) {
@@ -17,11 +19,13 @@ export class Checks {
     const known = this.expected.find((e) => e.check === title)
     const began = Date.now()
     let why
+    this.now = title
     try {
       await fn()
     } catch (e) {
       why = e.message
     }
+    this.now = null
     const seconds = Math.round((Date.now() - began) / 100) / 10
     const is = why === undefined ? (known ? 'works now' : 'ok') : known?.says.test(why) ? 'expected' : 'failed'
     this.results.push({ title, is, seconds, ...(why && { why }), ...(known && { section: known.section }) })

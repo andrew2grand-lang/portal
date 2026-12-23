@@ -154,3 +154,13 @@ export async function tray(t) {
       await until('the window is on screen', () => t.shown())
     })
 }
+
+/** The last thing of all: only this ends it (after × it goes on beside the clock) */
+export async function quitting(t) {
+  if (!t.system.tray) return
+  await t.check('Beside the clock: Quit Ithmo really ends it', async () => {
+    if (!t.running()) throw new Error('it isn’t running any more as it is')
+    await t.system.tray('Quit Ithmo')
+    await until('it isn’t running any more', () => !t.running(), 15_000)
+  })
+}

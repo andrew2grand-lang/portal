@@ -6,6 +6,7 @@ import { sleep, until } from './wait.mjs'
 
 export class Peer {
   #child
+  #run
   #answers = new Map()
   #orders = 0
   #at = 0
@@ -13,17 +14,22 @@ export class Peer {
   said = []
 
   constructor(program, args) {
-    this.#child = spawn(program, args, { stdio: ['pipe', 'pipe', 'inherit'] })
-    this.ended = new Promise((done) => this.#child.once('exit', (code) => done(code ?? -1)))
-    createInterface({ input: this.#child.stdout }).on('line', (line) => {
-      this.said.push(line)
-      if (!line.startsWith('@ ')) return
-      const told = JSON.parse(line.slice(2))
-      // (the answer remembers how far the events were: what comes right behind it is news)
-      if (told.answer) this.#answers.set(told.n, { ...told, at: this.events.length })
-      else this.events.push(told)
-    })
-    this.#child.stdin.on('error', () => {})
+    this.#run = (more = []) => {
+      const child = (this.#child = spawn(program, [...args, ...more], { stdio: ['pipe', 'pipe', 'inherit'] }))
+      this.ended = new Promise((done) => child.once('exit', (code) => done(code ?? -1)))
+      this.#answers.clear()
+      this.#orders = 0
+      createInterface({ input: child.stdout }).on('line', (line) => {
+        this.said.push(line)
+        if (!line.startsWith('@ ')) return
+        const told = JSON.parse(line.slice(2))
+        // (the answer remembers how far the events were: what comes right behind it is news)
+        if (told.answer) this.#answers.set(told.n, { ...told, at: this.events.length })
+        else this.events.push(told)
+      })
+      child.stdin.on('error', () => {})
+    }
+    this.#run()
   }
 
   /** `never dials`: only the app connects, so everything goes through the relay it was told of */
@@ -66,6 +72,14 @@ export class Peer {
       },
       ms,
     )
+  }
+
+  /** The same computer, started anew with these options, too: another version of Ithmo on it, say */
+  async anew(...more) {
+    await this.quit()
+    this.now()
+    this.#run(more)
+    this.port = this.line.to = (await this.event('ready', () => true, 20_000)).port
   }
 
   /** From now on only what's new counts */

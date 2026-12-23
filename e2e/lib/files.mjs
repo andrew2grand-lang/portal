@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync, writeSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 const MB = 1024 * 1024
 
@@ -17,7 +17,7 @@ export class Files {
 
   #named(name) {
     // (its name is on screen: the books call it <item>)
-    this.ledger.calls('<item>', [name])
+    this.ledger.calls('<item>', [basename(name)])
     return join(this.root, name)
   }
 

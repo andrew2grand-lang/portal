@@ -46,6 +46,9 @@ export async function arrived(who, id, paths, ms = 60_000) {
   return result
 }
 
+/** Two with the same name: one of them has to be called something else where they arrive */
+export const twins = ({ files }) => [files.file('here/plan.txt', 100), files.file('there/plan.txt', 200)]
+
 /** What came before it was stopped is gone */
 export const nothingLeft = (folder) => {
   const parts = join(folder, '.ithmo-incoming')

@@ -28,11 +28,11 @@ import { history, recent } from './walk/history.mjs'
 import { receiving } from './walk/receiving.mjs'
 import { next, sending, sendList, turnedDown } from './walk/sending.mjs'
 import { settings } from './walk/settings.mjs'
-import { goodbye, knocking, meeting, several, stranger } from './walk/several.mjs'
+import { goodbye, guessing, knocking, meeting, parting, several, stranger, versions } from './walk/several.mjs'
 import { shelf } from './walk/shelf.mjs'
 import { menu, small } from './walk/small.mjs'
 import { looking, pairing, tips, welcome } from './walk/start.mjs'
-import { appearing, tray } from './walk/window.mjs'
+import { appearing, quitting, tray } from './walk/window.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true') {
   console.error('e2e/smoke.mjs runs only on GitHub Actions (it changes Ithmo’s settings, the clipboard and Open at login)')
@@ -44,14 +44,15 @@ if (!app || !peerProgram) {
   process.exit(2)
 }
 
-/** The walk, in the order a person would come by. (Between `meeting`, `knocking` and `stranger`
-    a minute has to pass.) */
+/** The walk, in the order a person would come by. (Between `guessing` and `meeting` ten minutes have
+    to pass, and one between `meeting` and `knocking`: several.mjs says why.) */
 const parts = {
-  ...{ welcome, looking, pairing, tips },
+  ...{ welcome, looking, pairing, guessing, tips },
   ...{ sendList, sending, turnedDown, next, receiving, away },
   ...{ recent, history, shelf, clipboard },
   ...{ tray, appearing, small, menu },
-  ...{ meeting, help, details, knocking, settings, stranger, several, goodbye },
+  ...{ meeting, help, details, knocking, settings, stranger, several },
+  ...{ parting, versions, goodbye, quitting },
 }
 
 async function walk(t) {

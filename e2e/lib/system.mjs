@@ -110,7 +110,8 @@ async function windows() {
     async closePicker() {
       for (const w of (await all()).filter((d) => d.Class === '#32770' && d.Visible)) await ask('close', { handle: w.Handle })
     },
-    /** Ithmo's icon beside the clock: a click on it, or a line of its menu (or one in a line's own menu) */
+    /** Ithmo's icon beside the clock: a click on it, or a line of its menu (or one in a line's own
+        menu). What comes back: the lines of each menu that opened */
     async tray(...path) {
       const click = async () => {
         const icon = await until('Ithmo’s icon is beside the clock', async () => {
@@ -133,15 +134,19 @@ async function windows() {
         await ask('keys', { codes: [0x1b] })
         await click()
       }
+      const levels = []
       for (const line of path) {
         const at = await until(`“${line}” is in the menu`, async () => {
           const { items } = await ask('menu')
           const it = items.find((i) => i.name === line)
           if (!it) throw new Error(`these are: ${items.map((i) => i.name).join(', ')}`)
+          // (without the greyed ones and what's between them; those of the menu before are there, too)
+          levels.push(items.filter((i) => i.name && i.on && !levels.flat().includes(i.name)).map((i) => i.name))
           return it
         }, 5000)
         await ask('click', { x: at.x, y: at.y })
       }
+      return levels
     },
     /** Ithmo's shortcut for Send clipboard, Ctrl+Alt+Shift+C, pressed while another program is in front */
     shortcut: () => ask('keys', { codes: [0x11, 0x12, 0x10, 0x43] }),
@@ -199,8 +204,9 @@ async function macos(pid) {
     picker: async () => (await ask('panels')).panels[0] ?? null,
     closePicker: () => ask('close panels'),
     async tray(...path) {
-      const { lines, picked } = await ask('tray', { path })
-      if (path.length && !picked) throw new Error(`“${path.join(' ▸ ')}” isn’t in the menu: ${lines.join(', ')}`)
+      const { levels, picked } = await ask('tray', { path })
+      if (!picked) throw new Error(`“${path.join(' ▸ ')}” isn’t in the menu: ${levels.at(-1).join(', ')}`)
+      return levels
     },
     /** Ithmo's shortcut for Send clipboard, ⌃⌥⌘C, wherever the keyboard is */
     shortcut: () => ask('keys', { key: 'c', held: ['control down', 'option down', 'command down'] }),

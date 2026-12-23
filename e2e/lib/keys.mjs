@@ -69,6 +69,18 @@ export class Ledger {
     this.#checked.get(id).add(what)
   }
 
+  /** A menu of the system's, the one beside the clock: its lines count like the keys of the window.
+      `levels`: the lines of each menu that opened, the first one first; `path`: what was picked, in
+      the check `during`, which says whether it did what it should */
+  menu(place, levels, path, during) {
+    for (const [i, lines] of levels.entries()) {
+      const here = [place, ...path.slice(0, i)].join(', ')
+      const key = (name) => ({ place: here, name, role: 'button' })
+      this.saw(lines.map(key), here)
+      if (path[i]) this.checked(key(path[i]), i < path.length - 1 ? 'its own menu opens' : `what the check “${during}” says`)
+    }
+  }
+
   /** `exceptions`: `{ key, why, on?: [systems], rare?: not on screen in every run }` */
   verdict(exceptions) {
     const here = exceptions.filter((e) => !e.on || e.on.includes(this.os))

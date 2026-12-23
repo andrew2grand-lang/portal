@@ -108,3 +108,26 @@ it('what looks like a key and is none is in the books too, once per screen', () 
   ledger.pretends([], 'Sent')
   expect(ledger.verdict([]).pretenders).toEqual([{ what: '<div class="tile"> “photo N.jpg”', where: 'Received' }])
 })
+
+describe('the menu beside the clock', () => {
+  const levels = [
+    ['Open Ithmo', 'Pause clipboard sync', 'Quit Ithmo'],
+    ['For 1 hour', 'Until Ithmo restarts'],
+  ]
+  it('its lines count like the keys of the window: one that nobody picks fails the run', () => {
+    const l = book()
+    l.menu('Beside the clock', levels, ['Pause clipboard sync', 'For 1 hour'], 'a check')
+    const { keys, unchecked } = l.verdict([])
+    expect(keys).toEqual({
+      'Beside the clock · Pause clipboard sync': ['its own menu opens'],
+      'Beside the clock, Pause clipboard sync · For N hour': ['what the check “a check” says'],
+    })
+    expect(unchecked.map((k) => k.key)).toEqual(['Beside the clock · Open Ithmo', 'Beside the clock · Quit Ithmo', 'Beside the clock, Pause clipboard sync · Until Ithmo restarts'])
+  })
+  it('only looked at, nothing in it is picked', () => {
+    const l = book()
+    l.menu('Beside the clock', [levels[0]], [], 'a check')
+    expect(l.verdict([]).keys).toEqual({})
+    expect(l.verdict([]).unchecked).toHaveLength(3)
+  })
+})

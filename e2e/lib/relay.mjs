@@ -12,6 +12,8 @@ export async function relay() {
     /** Bytes a second, both ways together */
     rate: Infinity,
     down: false,
+    /** How often somebody called (also while it's down) */
+    calls: 0,
   }
   let free = 0
   const allowed = async (bytes) => {
@@ -35,6 +37,7 @@ export async function relay() {
     to.end()
   }
   const server = createServer({ allowHalfOpen: true }, (near) => {
+    line.calls++
     const far = connect({ port: line.to, host: '127.0.0.1', allowHalfOpen: true })
     const pair = [near, far]
     const end = () => {

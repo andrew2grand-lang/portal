@@ -3,7 +3,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mac, startAgain, startWithWayIn, win } from './app.mjs'
+import { mac, running, startAgain, startWithWayIn, win } from './app.mjs'
 import { Checks } from './checks.mjs'
 import { Files } from './files.mjs'
 import { Ledger } from './keys.mjs'
@@ -64,6 +64,8 @@ export class Trip {
     this.page = new Page(driver, this.ledger)
     this.system = await system(pid)
     this.#end.push(() => this.system.close())
+    const { tray } = this.system
+    if (tray) this.system.tray = async (...path) => this.ledger.menu('Beside the clock', await tray.apply(this.system, path), path, this.checks.now)
     await until('the page is there', async () => (await this.page.text()).length > 20, 60_000)
     await until('the core answers', async () => (await this.page.me())?.id, 60_000)
     if (this.system.window) {
@@ -89,6 +91,9 @@ export class Trip {
     line.to = peer.port
     return Object.assign(peer, { line, address: `127.0.0.1:${line.port}` })
   }
+
+  /** Does it run? Asked of the system */
+  running = () => running(this.app)
 
   /** Ithmo is started once more while it runs (a double click, "Send with Ithmo") */
   again = (...args) => startAgain(this.app, args)
@@ -148,12 +153,13 @@ export class Trip {
   /** Nothing under way any more, and nobody waits for an answer */
   clear() {
     return until('nothing is under way', async () => {
-      const { transfers } = await this.page.snap()
+      const { transfers, pairing } = await this.page.snap()
       for (const { id, phase, direction } of transfers) {
         const how = OVER.includes(phase) ? 'dismiss' : phase === 'offered' && direction === 'in' ? 'decline' : 'cancel'
         await this.page.invoke(`portal_${how}`, { transferId: id })
       }
-      return !transfers.length
+      if (pairing) await this.page.invoke('portal_pairing', { action: { type: pairing.failed || pairing.step === 'paired' ? 'dismiss' : 'cancel' } })
+      return !transfers.length && !pairing
     }, 20_000)
   }
 

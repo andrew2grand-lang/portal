@@ -94,10 +94,7 @@ export async function pairing(t) {
   const { page, check, studio } = t
   const code = { name: `Code shown on ${studio.name}`, role: 'field' }
   const type = `Type the code shown on ${studio.name}`
-  const pair = () => {
-    studio.asked ??= Date.now() // (`goodbye` in several.mjs asks once more, and it takes three in ten minutes)
-    return page.press({ name: 'Pair', place: LOOKING }, 'the other computer is asked', async () => (await page.on(`Asking ${studio.name} to pair`)) && studio.event('pairing', (p) => p.step === 'asked', 5000))
-  }
+  const pair = () => page.press({ name: 'Pair', place: LOOKING }, 'the other computer is asked', async () => (await page.on(`Asking ${studio.name} to pair`)) && studio.event('pairing', (p) => p.step === 'asked', 5000))
   const shownCode = async () => {
     await studio.order('show-code')
     const { code: digits } = await studio.event('pairing', (p) => p.code)

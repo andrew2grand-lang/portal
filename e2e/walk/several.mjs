@@ -2,7 +2,9 @@
    than one computer to send to, several transfers at a time, and the end of a pairing.
 
    A computer takes three requests to pair in ten minutes, and none for a minute after Ignore or
-   Cancel (Mission 04 §2): Attic's three are spread over the walk, with other parts between them. */
+   Cancel; ten wrong codes in all lock pairing (Mission 04 §2). So Somebody asks three times right
+   at the start and types eight wrong ones, and Attic's three come ten minutes later, spread over
+   the walk, with other parts between them. */
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
 import { arrived, list, MB, picks, SHOW, shows, SLOW } from './common.mjs'
@@ -30,6 +32,61 @@ const near = (t, who) => t.page.invoke('portal_connect', { address: who.address 
 let asked = 0
 const refused = () => (asked = Date.now())
 const aMinuteLater = () => sleep(Math.max(0, asked + 61_000 - Date.now()))
+/** (all of them have the same address here, and it counts for that, too) */
+let guessed = -Infinity
+const tenMinutesLater = () => sleep(Math.max(0, guessed + 605_000 - Date.now()))
+
+/** Not the code */
+const wrong = (code, n = 1) => String((Number(code) + n) % 1_000_000).padStart(6, '0')
+/** It's typed on that computer, and that one hears that it's wrong */
+async function misses(who, code, n = 1) {
+  await who.order(`code ${wrong(code, n)}`)
+  await who.event('pairing', (p) => p.step === 'wrong' || p.failed)
+}
+
+/** `who` asks to pair, and Show code is pressed here: the code */
+async function showCode(t, who) {
+  const { page } = t
+  const [asks, type] = [`${who.name} wants to pair`, `Type this code on ${who.name}`]
+  await until('it says who asks', () => page.on(asks))
+  let code
+  await page.press({ name: 'Show code', place: asks }, 'the code to type there is on screen', async () => {
+    code = (await page.snap()).pairing?.code
+    return code && (await page.on(type)) && (await page.text()).replace(/\D/g, '').includes(code)
+  })
+  return code
+}
+
+/** Somebody who doesn't see the code tries their luck */
+export async function guessing(t) {
+  const { page, check, studio } = t
+  const somebody = await t.computer('Somebody')
+  const idle = () => page.on(`Send to ${studio.name}`)
+  const guess = async (code, n, left) => {
+    await misses(somebody, code, n)
+    await until('it says that a wrong one was typed there', () => (left ? page.says(`Wrong code typed on ${somebody.name}: ${left}.`) : page.on('Not paired')))
+  }
+  guessed = Date.now()
+  for (const time of ['', ', and once more'])
+    await check(`Another computer types three wrong codes${time}: nobody is paired; OK`, async () => {
+      await near(t, somebody)
+      await somebody.order('pair')
+      const code = await showCode(t, somebody)
+      for (const [n, left] of [[1, '2 tries left'], [2, '1 try left'], [3]]) await guess(code, n, left)
+      if (!(await page.says(`The code was typed wrong 3 times on ${somebody.name}. Nothing was paired.`))) throw new Error('it doesn’t say why')
+      await page.press({ name: 'OK', place: 'Not paired' }, 'back to the Send screen', idle)
+    })
+  await check('Another computer types wrong codes: Cancel', async () => {
+    await near(t, somebody)
+    await somebody.order('pair')
+    const code = await showCode(t, somebody)
+    for (const [n, left] of [[1, '2 tries left'], [2, '1 try left']]) await guess(code, n, left)
+    somebody.now()
+    await page.press({ name: 'Cancel', place: `Type this code on ${somebody.name}` }, 'nobody is paired, and the other computer is told', async () => (await idle()) && somebody.event('pairing', (p) => p.failed, 5000))
+  })
+  await somebody.quit()
+  await t.home()
+}
 
 export async function meeting(t) {
   const { page, check, studio } = t
@@ -60,16 +117,10 @@ export async function meeting(t) {
   })
   await check('Three wrong codes: nobody is paired; Pair again asks once more', async () => {
     await page.press({ name: 'Pair', place: ADD }, 'the other computer is asked', isAsked)
-    const right = Number(await showsCode())
+    const right = await showsCode()
     const field = { name: `Code shown on ${attic.name}`, role: 'field' }
-    for (const [n, left] of [
-      [1, '2 tries left'],
-      [2, '1 try left'],
-      [3, null],
-    ]) {
-      const wrong = String((right + n) % 1_000_000).padStart(6, '0')
-      await page.fill(field, wrong, left ? 'Enter: it’s wrong, and it says how many tries are left' : 'the third wrong one ends it', () => (left ? page.says(left) : page.on('Not paired')), { enter: true, ms: 15_000 })
-    }
+    for (const [n, left] of [[1, '2 tries left'], [2, '1 try left'], [3]])
+      await page.fill(field, wrong(right, n), left ? 'Enter: it’s wrong, and it says how many tries are left' : 'the third wrong one ends it', () => (left ? page.says(left) : page.on('Not paired')), { enter: true, ms: 15_000 })
     if (!(await page.says(`That wasn’t the code shown on ${attic.name}, 3 times.`))) throw new Error('it doesn’t say why')
     if ((await t.peer(attic)).paired) throw new Error('it’s paired')
     await page.press({ name: 'Pair again', place: 'Not paired' }, 'the other computer is asked once more', isAsked)
@@ -82,7 +133,9 @@ export async function meeting(t) {
   })
   await t.home()
 
+  await tenMinutesLater()
   await check('Another computer asks to pair: Ignore', async () => {
+    await near(t, attic)
     await attic.order('pair')
     await until('it says who asks', () => page.on(`${attic.name} wants to pair`))
     await page.press({ name: 'Ignore', place: `${attic.name} wants to pair` }, 'nobody is paired, and it says who was ignored', async () => !(await page.snap()).pairing && (await page.says(`Ignored ${attic.name}`)) && idle())
@@ -95,24 +148,33 @@ export async function meeting(t) {
 export async function knocking(t) {
   const { page, check, studio, attic, system } = t
   await aMinuteLater()
-  await check('It asks again, with the window closed: the menu beside the clock says who; Show code, then Cancel', async () => {
-    const asks = `${attic.name} wants to pair`
+  let code
+  await check('It asks again, with the window closed: the menu beside the clock says who; Show code', async () => {
     await near(t, attic)
     if (system.tray) await closeWindow(t)
     await attic.order('pair')
     if (system.tray) {
       await until('it’s asked', async () => (await page.snap()).pairing?.step === 'asked')
       await sleep(1000)
-      await system.tray(`${asks}…`)
+      await system.tray(`${attic.name} wants to pair…`)
       await until('the window is on screen', () => t.shown())
     }
-    await until('it says who asks', () => page.on(asks))
-    const type = `Type this code on ${attic.name}`
-    await page.press({ name: 'Show code', place: asks }, 'the code to type there is on screen', async () => (await page.on(type)) && (await page.text()).replace(/\D/g, '').includes((await page.snap()).pairing.code))
-    attic.now()
-    await page.press({ name: 'Cancel', place: type }, 'nobody is paired, and the other computer is told', async () => (await page.on(`Send to ${studio.name}`)) && attic.event('pairing', (p) => p.failed, 5000))
+    code = await showCode(t, attic)
   })
-  refused()
+  await check('The tenth wrong code in all locks pairing: it says so; Allow pairing again', async () => {
+    const locked = async () => (await page.me()).pairingLocked
+    for (const n of [1, 2]) {
+      if (await locked()) throw new Error('it was locked before the tenth')
+      await misses(attic, code, n)
+    }
+    await until('it says so', async () => (await page.on('Not paired')) && (await page.says('Pairing is locked: too many wrong codes were typed.')) && page.says(`Last from ${attic.name}`))
+    await page.tidy(await page.find({ name: 'OK', place: 'Not paired' }))
+    await attic.order('pair').catch(() => {})
+    await sleep(1500)
+    if ((await page.snap()).pairing) throw new Error('somebody can still ask to pair')
+    await attic.order('stop-pairing').catch(() => {})
+    await page.press('Allow pairing again', 'it’s open again, and the words are gone', async () => !(await locked()) && !(await page.says('Pairing is locked')) && page.on(`Send to ${studio.name}`))
+  })
 }
 
 /** And this time it's paired: somebody else's computer */
@@ -123,12 +185,9 @@ export async function stranger(t) {
   const paired = await check('It asks once more: the code typed there pairs them; it’s someone else’s', async () => {
     await near(t, attic)
     await attic.order('pair')
-    const asks = `${attic.name} wants to pair`
-    await until('it says who asks', () => page.on(asks))
-    await page.press({ name: 'Show code', place: asks }, 'the code to type there is on screen', () => page.on(`Type this code on ${attic.name}`))
-    const { code } = (await page.snap()).pairing
-    await attic.order(`code ${String((Number(code) + 1) % 1_000_000).padStart(6, '0')}`)
-    await until('it says that a wrong one was typed there', () => page.says(`Wrong code typed on ${attic.name}: 2 tries left.`), 15_000)
+    const code = await showCode(t, attic)
+    await misses(attic, code)
+    await until('it says that a wrong one was typed there', () => page.says(`Wrong code typed on ${attic.name}: 2 tries left.`))
     await attic.order(`code ${code}`)
     const owner = `Paired with ${attic.name}`
     await until('they’re paired', () => page.on(owner), 15_000)
@@ -341,9 +400,36 @@ export async function several(t) {
   await t.home()
 }
 
+/** The other computer has a version of Ithmo that can't talk to this one */
+export async function versions(t) {
+  const { page, check, studio } = t
+  const { appVersion } = await page.me()
+  const looked = async () => (await page.invoke('portal_update_status'))?.checkedMs ?? 0
+  for (const [what, app, says] of [
+    ['a newer version', '99.0.0', 'Update this computer'],
+    ['an older version', '0.1.0', `${studio.name} needs an update`],
+    ['the same version, and still can’t talk to this one', appVersion, `${studio.name} isn’t compatible`],
+  ])
+    await check(`The other computer has ${what}: ${says}`, async () => {
+      await studio.anew('--app', app, '--speaks', '99')
+      await until('it says so', () => page.on(says), 60_000)
+      const updates = { name: 'Check for updates', place: says }
+      if (app === '99.0.0') {
+        const before = await looked()
+        await page.press(updates, 'it looked once more', async () => (await looked()) > before, { ms: 30_000 })
+      } else if (await page.has(updates)) throw new Error('this computer isn’t the one to update')
+      const { calls } = studio.line
+      await page.press({ name: 'Try again', place: says }, 'the other computer is called once more', async () => (await page.asked('portal_retry')).length === 1 && studio.line.calls > calls)
+    })
+  await check('The other computer has the right version again: they’re connected by themselves', async () => {
+    await studio.anew()
+    await until('it’s the Send screen again', () => page.on(`Send to ${studio.name}`), 60_000)
+  })
+}
+
 /** The end of a pairing, from here and from there; and files on the list with nobody paired */
-export async function goodbye(t) {
-  const { page, check, studio, attic, files } = t
+export async function parting(t) {
+  const { page, check, attic } = t
   if (attic)
     await check('Devices: Remove, really', async () => {
       await t.settings('Devices')
@@ -353,12 +439,15 @@ export async function goodbye(t) {
       await page.press(on('Remove'), 'neither knows the other as paired', async () => !(await t.peer(attic))?.paired && !(await attic.status()).peers.some((p) => p.paired) && !(await page.has(on(`More for ${attic.name}`))))
     })
   await t.home()
+}
+export async function goodbye(t) {
+  const { page, check, studio, files } = t
   await check('The other computer removes the pairing: it says so; Pair again, and OK', async () => {
     const gone = `${studio.name} removed this pairing`
     await studio.order('forget')
     await until('it says so', () => page.on(gone))
-    // (it was asked three times at the start, and a fourth time within ten minutes it says nothing)
-    await sleep(Math.max(0, studio.asked + 605_000 - Date.now()))
+    // (it was asked three times at the start, too)
+    await tenMinutesLater()
     await near(t, studio)
     studio.now()
     await page.press({ name: 'Pair again', place: gone }, 'the other computer is asked', async () => (await page.on(`Asking ${studio.name} to pair`)) && studio.event('pairing', (p) => p.step === 'asked', 5000))

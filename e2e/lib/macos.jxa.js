@@ -87,24 +87,21 @@ const can = {
       delay(0.1)
     }
     let menu = item.menus[0]
-    let names = []
+    // (every menu that opens on the way: its lines, without the greyed ones and what's between them)
+    const levels = []
     for (const [i, name] of path.entries()) {
-      const lines = menu.menuItems()
-      names = lines.map((l) => l.name())
-      const line = lines[names.indexOf(name)]
+      const lines = menu.menuItems().filter((l) => l.name() && l.enabled())
+      levels.push(lines.map((l) => l.name()))
+      const line = lines[levels[i].indexOf(name)]
       if (!line) {
         for (let n = 0; n <= i; n++) Application('System Events').keyCode(53)
-        return { lines: names, picked: false }
+        return { levels, picked: false }
       }
       line.click()
       delay(0.3)
       if (i < path.length - 1) menu = line.menus[0]
     }
-    if (!path.length) {
-      names = menu.menuItems().map((l) => l.name())
-      Application('System Events').keyCode(53)
-    }
-    return { lines: names, picked: path.length > 0 }
+    return { levels, picked: true }
   },
   clipboard() {
     const files = ObjC.deepUnwrap(pasteboard().propertyListForType('NSFilenamesPboardType'))

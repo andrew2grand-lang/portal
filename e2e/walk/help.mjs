@@ -60,24 +60,31 @@ export async function help(t) {
 }
 
 export async function details(t) {
-  const { page, check, studio, clipboard, system } = t
+  const { page, check, studio, files, clipboard, system } = t
   const on = (name, role) => ({ name, place: 'Details', ...(role && { role }) })
   const foot = { name: 'Details', place: 'Window' }
   const idle = () => page.on(`Send to ${studio.name}`)
+  // (only the last 300 lines are kept, and the walk makes more: so what happened just now has to be there)
+  const shows = async () => (await page.on('Details')) && page.says(`Offered for Details.txt to ${studio.name}`)
+  const open = async () => {
+    if (await page.on('Details').catch(() => false)) return
+    await t.home()
+    await page.press(foot, 'it says what happened', shows)
+  }
 
   await check('Details: what happened, in words; its key, the arrow and Close', async () => {
-    const shows = async () => (await page.on('Details')) && page.says(/started as/i)
-    await page.press(foot, 'it says what happened since Ithmo started', shows)
+    await quickly(t, studio, files.file('for Details.txt'))
+    await open()
     await page.press(foot, 'it closes', idle)
     // (the small arrow at the other end does the same; it’s hidden from screen readers, so it has no name)
     const arrow = { name: '', place: 'Window' }
-    await page.press(arrow, 'it says what happened since Ithmo started', shows)
+    await page.press(arrow, 'it says what happened', shows)
     await page.press(arrow, 'it closes', idle)
-    await page.press(foot, 'it says what happened since Ithmo started', shows)
+    await page.press(foot, 'it says what happened', shows)
     await page.press(on('Close'), 'it closes', idle)
   })
   await check('Details: the technical part, on and off', async () => {
-    await page.press(foot, 'it says what happened since Ithmo started', () => page.on('Details'))
+    await open()
     const more = () => page.exec('return document.querySelector("[role=log]").innerText.length')
     const before = await more()
     const key = on('Technical details', 'switch')
@@ -85,12 +92,16 @@ export async function details(t) {
     await page.press(key, 'only the plain words are left', async () => (await more()) < before + 200 && !(await page.find(key)).on)
   })
   await check('Details: Copy technical log', async () => {
+    await open()
     await page.press(on('Copy technical log'), clipboard ? 'the whole log is on the clipboard' : 'it says why it can’t', async () => {
-      if (!clipboard) return page.says('Couldn’t copy the technical log.')
+      if (!clipboard) return page.says('The technical log wasn’t copied')
       const { text } = await system.clipboard()
       return /started as/i.test(text ?? '') && page.says('Technical log copied.')
     })
   })
-  await check('Details: Save technical log', () => savesLog(t, on('Save technical log')))
+  await check('Details: Save technical log', async () => {
+    await open()
+    await savesLog(t, on('Save technical log'))
+  })
   await t.home()
 }

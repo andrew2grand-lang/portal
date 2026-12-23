@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { symlinkSync } from 'node:fs'
 import { same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
-import { coming, incoming, MB, nothingLeft, received, SHOW, shows } from './common.mjs'
+import { coming, incoming, MB, nothingLeft, received, SHOW, shows, twins } from './common.mjs'
 
 /** Copy: what's on the system's clipboard then are these files, where they were saved */
 export async function copies(t, want, paths) {
@@ -85,6 +85,13 @@ export async function receiving(t) {
     symlinkSync(files.file('elsewhere.txt'), join(folder, 'shortcut.txt'))
     await received(t, studio, folder)
     await page.press({ name: /^Show the \d+ items? left out$/, place: 'Received' }, 'it says which, and why', () => page.says('shortcut.txt'))
+  })
+  await t.home()
+  await check('Received: a name that was changed is named', async () => {
+    const pair = twins(t)
+    const { savedTo } = await received(t, studio, ...pair)
+    await page.press({ name: /^Show the \d+ changed names?$/, place: 'Received' }, 'it says which, and why', () => page.says('saved as “plan (2).txt”: another item in this transfer had the same name'))
+    for (const [i, name] of ['plan.txt', 'plan (2).txt'].entries()) if (!same(pair[i], join(savedTo, name))) throw new Error(`${name} isn’t the same in ${savedTo}`)
   })
   await t.home()
 

@@ -1,8 +1,8 @@
 /* Ithmo itself, as built: where it keeps its things, and how it's started again. */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { invitation } from './remote.mjs'
 import { sleep } from './wait.mjs'
@@ -28,6 +28,17 @@ export async function startWithWayIn(app, args = []) {
     setTimeout(() => no(new Error('Ithmo didn’t let the test in within 90 s')), 90_000).unref()
   })
   return { child, way: await invited }
+}
+
+/** Is there a process of this program? */
+export function running(app) {
+  const name = basename(app)
+  if (win) return execFileSync('tasklist', ['/FI', `IMAGENAME eq ${name}`, '/NH']).toString().includes(name)
+  try {
+    return execFileSync('pgrep', ['-x', name]).length > 0
+  } catch {
+    return false
+  }
 }
 
 /** Starts it once more while it runs, as a double click or "Send with Ithmo" does: this copy hands

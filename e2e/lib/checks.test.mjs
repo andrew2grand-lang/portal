@@ -52,3 +52,10 @@ describe('checks', () => {
     expect(all.problems()).toEqual([])
   })
 })
+
+it('knows which check is on', async () => {
+  const c = new Checks({ print: () => {} })
+  let during
+  await c.check('the first', async () => (during = c.now))
+  expect([during, c.now]).toEqual(['the first', null])
+})

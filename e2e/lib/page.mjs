@@ -136,13 +136,13 @@ export class Page {
       what the mouse did in the page */
   async #comesTo(what, happened, ms) {
     const heard = await this.#ask('heard').catch(() => null)
-    let said
+    const said = new Set()
     const ask = async () => {
-      said ??= await this.#ask('warning').catch(() => null)
+      for (const words of await this.#ask('warnings').catch(() => [])) said.add(`“${words}”`)
       return happened()
     }
     await until(what, ask, ms).catch((e) => {
-      throw new Error([e.message, said && `the window says: “${said}”`, heard && `the page heard: ${heard}`].filter(Boolean).join('; '))
+      throw new Error([e.message, said.size && `the window says: ${[...said].join(', then ')}`, heard && `the page heard: ${heard}`].filter(Boolean).join('; '))
     })
   }
 

@@ -261,7 +261,7 @@ export function inPage() {
     },
 
     /** What the window says didn't work, if it says so now (at its foot, or on the screen) */
-    warning: () => tidy([...document.querySelectorAll('[role="status"] [data-tone="warn"], [role="status"][data-tone="warn"]')].find(shown)?.textContent) || null,
+    warnings: () => [...document.querySelectorAll('[role="status"] [data-tone="warn"], [role="status"][data-tone="warn"]')].filter(shown).map((el) => tidy(el.textContent)),
 
     /** The screen in words, for the report */
     heading: () => pageTitle() || heading([...document.querySelectorAll('[data-stage-view]')].at(-1) ?? document.body) || heading(document.body),
