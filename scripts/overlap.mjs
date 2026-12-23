@@ -75,6 +75,25 @@ const WIDE = 800
 const COLUMN = 720
 
 const pick = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
+/** The Shelf, with this typed into its box; then, its page */
+const onShelf = async (p, text = '') => {
+  await pick(p, 'Shelf')
+  await p.waitForTimeout(400)
+  await p.getByRole('textbox', { name: 'Text to keep' }).fill(text)
+  await p.waitForTimeout(400)
+}
+const onPage = async (p, text) => {
+  await onShelf(p, text)
+  await pick(p, 'Open as a page')
+}
+/** One of the Shelf's items on its page */
+const onItem = async (p, name = 'Open this item') => {
+  await pick(p, 'Shelf')
+  await p.waitForTimeout(400)
+  await pick(p, name)
+  await p.waitForTimeout(400)
+}
+const SOME_LINES = 'Harbour walk, Sunday\n\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n\n'
 // [name, query, optional interaction]: every state the window can be in
 const CASES = [
   ['searching', 'searching'],
@@ -396,12 +415,31 @@ const CASES = [
     await p.waitForTimeout(400)
     await p.getByRole('button', { name: /^Remove this/ }).first().click()
   }],
-  // Mission 08 §5.2: the edit card, and the ⋯ menu open
-  ['shelf-edit', 'online&shelf=1', async (p) => {
-    await pick(p, 'Shelf')
-    await p.waitForTimeout(400)
-    await p.getByRole('button', { name: /^Open this item/ }).first().click()
+  // Mission 11 §6: the box with two lines, with more than it shows and with too much; its page, empty,
+  // full, private and with too much; an item on it, asked about, its Remove pressed once, and a private one
+  ['shelf-two-lines', 'online&shelf=1', (p) => onShelf(p, 'Bring the thick coats\nand the old map')],
+  ['shelf-many-lines', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(3))],
+  ['shelf-too-long', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(700))],
+  ['shelf-page', 'online&shelf=1', (p) => onPage(p)],
+  ['shelf-page-full', 'online&shelf=1', (p) => onPage(p, SOME_LINES.repeat(12))],
+  ['shelf-page-private', 'online&shelf=1', async (p) => {
+    await onShelf(p)
+    await pick(p, 'Private')
+    await onPage(p, 'hunter2 is the password')
   }],
+  ['shelf-page-too-long', 'online&shelf=1', (p) => onPage(p, SOME_LINES.repeat(700))],
+  ['shelf-item', 'online&shelf=long', (p) => onItem(p)],
+  ['shelf-item-asks', 'online&shelf=long', async (p) => {
+    await onItem(p)
+    await p.keyboard.type(' and the tide table')
+    await p.keyboard.press('Escape')
+  }],
+  ['shelf-item-remove', 'online&shelf=long', async (p) => {
+    await onItem(p)
+    await p.getByRole('dialog').getByRole('button', { name: 'Remove this item' }).click()
+  }],
+  ['shelf-item-private', 'online&shelf=1', (p) => onItem(p, 'Open this private item')],
+  // The menu of a right click
   ['shelf-more', 'online&shelf=1', async (p) => {
     await pick(p, 'Shelf')
     await p.waitForTimeout(400)
@@ -667,8 +705,8 @@ function seenInCard(HOLE) {
     }
     const r = el.getBoundingClientRect()
     // What's as large as a hole is no thing but the ground others stand on; except the drop area (a key),
-    // and a transfer's open list, which takes the room there is however few its rows (§9)
-    const fills = el.closest('button') || (going && (el.matches('ul, ol') || el.querySelector(':scope > ul, :scope > ol')))
+    // a page to write on (§6), and a transfer's open list, which takes the room there is however few its rows (§9)
+    const fills = el.closest('button') || el.matches('textarea') || (going && (el.matches('ul, ol') || el.querySelector(':scope > ul, :scope > ol')))
     const isGround = el === card || (r.width * r.height > HOLE * c.width * c.height && !fills)
     const drawn = /^(svg|IMG|CANVAS|INPUT|TEXTAREA|LI)$/.test(el.tagName)
     if (!isGround && (drawn || painted(cs))) add(r, el.matches('button, input, textarea, li, img, canvas, [class*="_bar_"]'))

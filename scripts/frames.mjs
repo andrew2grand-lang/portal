@@ -56,6 +56,8 @@ const RUNS = [
 const MAY_MOVE = {
   /** §3.3: Show all folds the percentage, the orb and the numbers into one line above the bar; Hide unfolds them */
   meter: '[role="progressbar"] *',
+  /** §6: from its second line on the text on the Shelf has the whole width, and the arrows stand at the other end of the keys' row */
+  note: 'textarea[aria-label="Text to keep"], button[aria-label="Open as a page"]',
   /** §3.2, §2.8: the keys at the foot, when there are others: Cancel's question, somebody else's pause (Cancel alone) */
   keys: '[data-main-keys] button',
   /** §7.1: the pop-up opens from its small form, and closes to it */
@@ -284,6 +286,46 @@ const CASES = [
   ['second-joins-added', 'sending&long=1&devices=2', async (t) => {
     await t.mock('accepts')
     await t.change('three more, for both computers', () => addFiles(t).then(() => t.page.waitForSelector('[data-stage-view="sessions"]', { timeout: 3000 })))
+  }],
+
+  // The Shelf (§6): its box grows line by line, and the lock and Add only go down with its edge
+  ['shelf-box', 'online&devices=2&shelf=1', async (t) => {
+    await key(t.page, 'Shelf').click()
+    const text = t.page.getByRole('textbox', { name: 'Text to keep' })
+    await text.click()
+    await t.page.keyboard.type('Bring the thick coats')
+    await t.still()
+    const line = (words) => t.page.keyboard.press('Enter').then(() => t.page.keyboard.type(words))
+    await t.change('a second line', () => line('and the old map'), { stays: true, mayMove: ['note'] })
+    await t.change('a third', () => line('not the new one'), { stays: true })
+    await t.change('a page of it is pasted', () => text.fill('Harbour walk\n\n'.repeat(20)), { stays: true })
+    await t.change('one line again', () => text.fill('Bring the thick coats'), { stays: true, mayMove: ['note'] })
+    await t.change('Add', () => key(t.page, 'Add').click(), { stays: true })
+  }],
+  // …the same text as a page over the card, and back; and an item on it, changed, asked about and left
+  ['shelf-page', 'online&devices=2&shelf=1', async (t) => {
+    await key(t.page, 'Shelf').click()
+    await t.page.getByRole('textbox', { name: 'Text to keep' }).fill('Harbour walk\n\nTake the thick coats')
+    await t.still()
+    const page = t.page.getByRole('dialog', { name: 'New note' })
+    await t.change('the arrows', () => key(t.page, 'Open as a page').click().then(() => page.waitFor()), { stays: true })
+    // (as dots a text has no lines in WebKit: the box under the page is one line high again)
+    await t.change('the lock', () => page.getByRole('button', { name: 'Private' }).click(), { stays: true, mayMove: ['note'] })
+    await t.change('Reveal', () => page.getByRole('button', { name: 'Reveal' }).click(), { stays: true })
+    await t.change('Esc', () => t.page.keyboard.press('Escape').then(() => page.waitFor({ state: 'detached' })), { stays: true })
+  }],
+  ['shelf-item', 'online&devices=2&shelf=long', async (t) => {
+    await key(t.page, 'Shelf').click()
+    await t.still()
+    const page = t.page.getByRole('dialog', { name: 'Edit note' })
+    await t.change('a press on it', () => key(t.page, 'Open this item').click().then(() => page.waitFor()), { stays: true })
+    await t.change('something is typed', () => t.page.keyboard.type(' and the tide table'), { stays: true })
+    await t.change('Esc asks', () => t.page.keyboard.press('Escape').then(() => key(t.page, 'Leave').waitFor()), { stays: true })
+    await t.page.waitForTimeout(450) // (at once it would be the second half of a double click)
+    await t.change('Leave', () => key(t.page, 'Leave').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
+    await t.change('a private one', () => key(t.page, 'Open this private item').click().then(() => page.waitFor()), { stays: true })
+    await t.change('Reveal', () => key(t.page, 'Reveal').click().then(() => page.getByRole('textbox').waitFor()), { stays: true })
+    await t.change('Cancel', () => key(t.page, 'Cancel').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
   }],
 
   // Menus, popovers and sheets come in their place and go, and nothing else moves

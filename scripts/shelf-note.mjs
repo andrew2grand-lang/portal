@@ -1,0 +1,698 @@
+// The Shelf's room to write (Mission 11 §6), used in the browser preview as a person does:
+//   - the small box grows with its text, line by line, up to six (four in a short window), then it
+//     scrolls; its first line, the lock and Add stay in their columns, and what stands under it glides:
+//     never up, and never by more than a line in one frame;
+//   - nothing typed is lost: ×, Esc, Cancel, another tab, Settings, a send that takes the screen, or
+//     closing the window, and the text and its lock are in the small box. A refusal keeps them too;
+//   - it may be private: until it's kept, no command carries it and nothing is stored;
+//   - ⌘/Ctrl + Return keeps it. A kept item opens on the same page; its change is saved, or asked about;
+//   - a private one isn't in the page, not even hidden, until Reveal is pressed;
+//   - the keyboard is in the text when the page opens, and back where it was when it closes;
+//   - the smallest window shows the title, four lines and the keys; a wide one a column of 720 px.
+// On both skins. What each state says is src/window/stage/Shelf.test.tsx's.
+//
+// Usage: node scripts/with-dev-server.mjs scripts/shelf-note.mjs [--engine=chrome|webkit|msedge]
+//   [--os=mac,win] [--only=words in a case's name]
+import { chromium, webkit } from 'playwright'
+
+const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
+const base = process.env.PORTAL_URL ?? 'http://localhost:5180/'
+const engine = arg('engine', 'chromium')
+const only = arg('only', '')
+const launcher = engine === 'webkit' ? webkit : chromium
+const channel = engine === 'msedge' || engine === 'chrome' ? engine : undefined
+const browser = await launcher.launch({ channel })
+console.log(`engine: ${engine} ${browser.version()}`)
+
+/** The box's line, and the page's (tokens.css) */
+const LINE = 21
+const PAGE_LINE = 24
+/** What's typed: on three lines */
+const NOTE = 'Harbour walk, Sunday\nTake the thick coats\nThe kiosk opens at 8'
+
+const key = (page, name) => page.getByRole('button', { name, exact: true }).first()
+const small = (page) => page.getByRole('textbox', { name: 'Text to keep' })
+const sheet = (page) => page.getByRole('dialog')
+const text = (page) => sheet(page).getByRole('textbox', { name: 'Note' })
+/** A key of the page: what's under it has a lock and Copy too */
+const its = (page, name) => sheet(page).getByRole('button', { name, exact: true })
+/** Until what opens, closes or grows has stood still for a moment */
+const still = (page) =>
+  page.evaluate(async () => {
+    const look = () =>
+      [...document.querySelectorAll('[data-stage-view], [role="dialog"], textarea[aria-label="Text to keep"], ul[aria-label="Shelf"]')]
+        .map((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect()
+          return [x, y, width, height, getComputedStyle(el).opacity].join()
+        })
+        .join(' ')
+    let last = ''
+    for (let since = performance.now(); performance.now() - since < 120; ) {
+      await new Promise((done) => requestAnimationFrame(done))
+      const now = look()
+      if (now !== last) since = performance.now()
+      last = now
+    }
+  })
+const row = (page, n = 0) => page.locator('ul[aria-label="Shelf"] > li').nth(n)
+const gone = (page) => sheet(page).waitFor({ state: 'detached' })
+/** Types as fingers do: Return for a new line */
+async function type(page, words) {
+  const lines = words.split('\n')
+  for (const [i, line] of lines.entries()) {
+    if (i) await page.keyboard.press('Enter')
+    if (line) await page.keyboard.type(line)
+  }
+}
+const newNote = async (page) => {
+  await key(page, 'Open as a page').click()
+  await text(page).waitFor()
+  await still(page)
+}
+const openItem = async (page, name = 'Open this item') => {
+  await key(page, name).click()
+  await sheet(page).waitFor()
+  await still(page)
+}
+const focused = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '')
+
+/** What the small box is and has */
+const box = (page) =>
+  page.evaluate(() => {
+    const at = (el) => {
+      const { x, y, width, height } = el.getBoundingClientRect()
+      return { x, y, w: width, h: height }
+    }
+    const area = document.querySelector('textarea[aria-label="Text to keep"]')
+    const cs = getComputedStyle(area)
+    const button = (name) => [...area.parentElement.parentElement.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name)
+    return {
+      whole: at(area.parentElement.parentElement),
+      area: at(area),
+      /** So much of the text shows */
+      shows: area.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom),
+      scrolls: /auto|scroll/.test(cs.overflowY),
+      scrolled: area.scrollTop,
+      hidden: area.scrollHeight - area.clientHeight,
+      arrows: at(button('Open as a page')),
+      lock: at(button('Private')),
+      add: at(button('Add')),
+      list: at(document.querySelector('ul[aria-label="Shelf"]')),
+    }
+  })
+const near = (a, b, by = 1) => Math.abs(a - b) <= by
+
+/** Everything on every frame while `act` is done and until nothing has moved for a while: how the list
+    under the box goes, and whether the text's first line stays */
+async function film(page, act) {
+  await page.evaluate(() => {
+    const area = document.querySelector('textarea[aria-label="Text to keep"]')
+    const list = document.querySelector('ul[aria-label="Shelf"]')
+    const frames = []
+    const look = (now) => {
+      frames.push({ now, list: list.getBoundingClientRect().y, line: area.getBoundingClientRect().y - area.scrollTop })
+      window.__film.id = requestAnimationFrame(look)
+    }
+    window.__film = { frames, id: requestAnimationFrame(look) }
+  })
+  await act()
+  await page.waitForFunction(
+    () => {
+      const { frames } = window.__film
+      const last = frames.at(-1)
+      const before = frames.findLast((f) => last.now - f.now > 150)
+      return before && frames.filter((f) => f.now >= before.now).every((f) => Math.abs(f.list - last.list) < 0.01)
+    },
+    null,
+    { timeout: 8000 },
+  )
+  return page.evaluate(() => {
+    cancelAnimationFrame(window.__film.id)
+    return window.__film.frames
+  })
+}
+
+/** Remembers every command the window gives the core, with what it carries */
+const listen = (page) =>
+  page.evaluate(() => {
+    const core = window.__TAURI_INTERNALS__
+    const ask = core.invoke
+    window.__calls = []
+    core.invoke = (cmd, args, ...rest) => {
+      window.__calls.push({ cmd, args: JSON.stringify(args ?? {}) })
+      return ask(cmd, args, ...rest)
+    }
+  })
+/** "Send with Ithmo", in Finder or Explorer: the files take the screen, whatever is on it */
+const sendWith = (page, names) =>
+  page.evaluate((names) => {
+    const core = window.__TAURI_INTERNALS__
+    const ask = core.invoke
+    const paths = names.map((n) => `/Users/sam/Desktop/${n}`)
+    core.invoke = (cmd, ...rest) => (cmd === 'portal_take_staged' ? Promise.resolve(paths.splice(0)) : ask(cmd, ...rest))
+    return core.invoke('plugin:event|emit', { event: 'portal:staged', payload: null })
+  }, names)
+/** The window is closed: it's only hidden, and the page stays loaded (src-tauri/src/lib.rs) */
+const windowIs = (page, hidden) =>
+  page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+
+const toShelf = async (page) => {
+  // (from another screen: the Shelf has left it)
+  await page.locator('[data-stage-view="shelf"]').waitFor({ state: 'detached' })
+  await key(page, 'Shelf').click()
+  await small(page).waitFor()
+}
+/** [how, what's pressed, how to come back] */
+const WAYS = [
+  ['×', (page) => its(page, 'Close').click()],
+  ['Esc', (page) => page.keyboard.press('Escape')],
+  ['Cancel', (page) => key(page, 'Cancel').click()],
+  ['another tab', (page) => key(page, 'Clipboard').click(), toShelf],
+  ['Settings', (page) => key(page, 'Settings').click(), async (page) => {
+    await key(page, 'Done').click()
+    await toShelf(page)
+  }],
+  ['a send that takes the screen', (page) => sendWith(page, ['Floor plan.dwg']), toShelf],
+]
+
+const SMALL = [420, 560]
+// [name, what's done, options: { query, size, reduced }]. They follow one another on the same page, as
+// long as the query is the same: each begins on the Shelf with nothing open and nothing typed
+const CASES = [
+  ['the box grows line by line, up to six, then scrolls', async (page, no) => {
+    await small(page).click()
+    const first = await box(page)
+    if (!near(first.whole.h, 44) || !near(first.shows, LINE)) no(`with nothing in it it’s ${first.whole.h} px high, its line ${first.shows}`)
+    const [shown, wrong] = [[], []]
+    for (let n = 1; n <= 8; n++) {
+      const frames = await film(page, () => type(page, n > 1 ? `\nline ${n}` : 'line 1'))
+      for (const [i, f] of frames.entries()) {
+        const before = frames[i - 1] ?? f
+        // (a slow computer draws fewer frames of the same movement)
+        const most = (LINE + 1) * Math.max(1, (f.now - before.now) / 17)
+        const by = f.list - before.list
+        if (by < -0.5 || by > most) wrong.push(`at line ${n} the list went ${by.toFixed(1)} px in a frame of ${Math.round(f.now - before.now)} ms`)
+        // (until it scrolls)
+        if (n <= 6 && !near(f.line, frames[0].line, 0.5)) wrong.push(`at line ${n} the text itself moved by ${(f.line - frames[0].line).toFixed(1)} px`)
+      }
+      const b = await box(page)
+      shown.push(b.shows)
+      if (!near(b.lock.x, first.lock.x, 0.5) || !near(b.add.x, first.add.x, 0.5)) no(`at line ${n} the lock or Add moved sideways`)
+      const under = b.add.y >= b.area.y + b.area.h
+      if (n === 1 ? under || b.area.x + b.area.w > b.arrows.x : !under || !near(b.area.w, b.whole.w)) no(`at line ${n} the keys are ${under ? 'under' : 'beside'} a text ${Math.round(b.area.w)} px wide, in a box of ${Math.round(b.whole.w)}`)
+      if (n > 1 && b.arrows.x > b.whole.x + 20) no(`at line ${n} the arrows aren’t at the row’s other end`)
+      if (b.scrolls !== n > 6) no(`at line ${n} it ${b.scrolls ? 'scrolls' : 'doesn’t scroll'}`)
+      if (!b.scrolls && b.scrolled) no(`at line ${n} the text is scrolled by ${b.scrolled} px, though all of it fits`)
+      if (!near(b.list.y - b.whole.y - b.whole.h, first.list.y - first.whole.y - first.whole.h)) no(`at line ${n} the list isn’t where the box ends`)
+    }
+    if (String(shown) !== String([21, 42, 63, 84, 105, 124, 124, 124])) no(`its lines show ${shown.join(', ')} px`)
+    if (wrong.length) no(`${wrong[0]}${wrong.length > 1 ? ` (and ${wrong.length - 1} more)` : ''}`)
+    // …and back again
+    await small(page).fill('one line')
+    await still(page)
+    const last = await box(page)
+    if (JSON.stringify(last.whole) !== JSON.stringify(first.whole) || JSON.stringify(last.area) !== JSON.stringify(first.area)) no('with one line again it isn’t what it was')
+  }],
+  ['four lines in the smallest window', async (page, no) => {
+    await small(page).click()
+    await type(page, 'one\ntwo\nthree\nfour')
+    await still(page)
+    const four = await box(page)
+    if (four.scrolls || !near(four.shows, 4 * LINE)) no(`four lines show ${four.shows} px, and it ${four.scrolls ? 'scrolls' : 'doesn’t scroll'}`)
+    await type(page, '\nfive')
+    await still(page)
+    const five = await box(page)
+    if (!five.scrolls || five.whole.h !== four.whole.h) no('with a fifth it grows on instead of scrolling')
+    // The window gets higher, and no wider: so does the box
+    await page.setViewportSize({ width: SMALL[0], height: 780 })
+    await still(page)
+    const roomy = await box(page)
+    if (roomy.scrolls || !near(roomy.shows, 5 * LINE)) no(`in a higher window the five lines show ${roomy.shows} px`)
+  }, { size: SMALL }],
+  ['a line too long for the room beside the keys', async (page, no) => {
+    await small(page).click()
+    // Letter by letter over the edge: it changes once, and stays
+    const was = []
+    for (const letter of 'Bring the thick coats and the old map, not the new one, the') {
+      await page.keyboard.type(letter)
+      const b = await box(page)
+      was.push(b.area.w > b.whole.w - 1)
+    }
+    if (!was.at(-1)) no('a text wider than its place is still beside the keys')
+    if (was.lastIndexOf(false) > was.indexOf(true)) no('it went back and forth between beside and under')
+    // Dots are wider than an l: the same letters, private, need the whole width
+    await small(page).fill('l'.repeat(60))
+    await still(page)
+    const open = await box(page)
+    await key(page, 'Private').click()
+    await still(page)
+    const dots = await box(page)
+    if (open.shows !== LINE || dots.shows < 2 * LINE) no(`60 letters show ${open.shows} px, as dots ${dots.shows}`)
+    if (dots.hidden > 2) no(`${dots.hidden} px of the dots don’t show`)
+  }],
+  ['a private text is as high as its dots, however it came there', async (page, no) => {
+    // (WebKit makes a dot of a line's end, or doesn't, by how the text got into the box)
+    const all = async (how) => {
+      await still(page)
+      const b = await box(page)
+      if (b.hidden > 2) no(`${how}: ${b.hidden} px of it are cut off`)
+      if (b.scrolls) no(`${how}: it scrolls`)
+      const dots = await small(page).evaluate((el) => {
+        const was = [el.style.height, el.scrollTop]
+        el.style.height = '0'
+        const high = el.scrollHeight - parseFloat(getComputedStyle(el).paddingTop)
+        ;[el.style.height, el.scrollTop] = was
+        return high
+      })
+      if (b.shows - dots > 2) no(`${how}: the box has room for ${b.shows} px, its dots take ${dots}`)
+    }
+    await small(page).click()
+    await type(page, 'one\ntwo\nthree\nfour')
+    await key(page, 'Private').click()
+    await all('locked after it was typed')
+    await small(page).press('End')
+    await page.keyboard.type('!')
+    await all('typed on')
+    await key(page, 'Clipboard').click()
+    await toShelf(page)
+    await all('back from another tab')
+    await key(page, 'Private').click()
+    await all('unlocked')
+    if ((await box(page)).shows !== 4 * LINE) no(`unlocked, its four lines show ${(await box(page)).shows} px`)
+    await small(page).fill('')
+    await key(page, 'Private').click()
+    await small(page).click()
+    await type(page, 'one\ntwo\nthree\nfour')
+    await all('typed as dots')
+  }],
+  ['nothing typed is lost, whichever way somebody leaves', async (page, no) => {
+    await listen(page)
+    let typed = NOTE
+    await key(page, 'Private').click()
+    for (const [i, [how, leave, back]] of WAYS.entries()) {
+      await newNote(page)
+      await type(page, i ? ` ${how}` : NOTE)
+      if (i) typed += ` ${how}`
+      if ((await text(page).inputValue()) !== typed) no(`${how}: the page has “${await text(page).inputValue()}”`)
+      await leave(page)
+      await back?.(page)
+      await gone(page).catch(() => no(`${how}: the page is still there`))
+      const [has, lock] = [await small(page).inputValue(), await key(page, 'Private').getAttribute('aria-pressed')]
+      if (has !== typed) no(`${how}: “${typed}” came back as “${has}”`)
+      if (lock !== 'true') no(`${how}: the lock is off`)
+      await small(page).fill(typed)
+    }
+    // It may be private: nobody has been told, and nothing is stored
+    const told = await page.evaluate(() => [...window.__calls.map((c) => `${c.cmd} ${c.args}`), JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })])
+    for (const line of NOTE.split('\n')) for (const t of told) if (t.includes(line)) no(`a draft left the page: ${t.slice(0, 120)}`)
+  }],
+  ['closing the window keeps the page as it was, a private text as dots', async (page, no) => {
+    await key(page, 'Private').click()
+    await newNote(page)
+    await type(page, NOTE)
+    await key(page, 'Reveal').click()
+    const dots = () => text(page).evaluate((el) => getComputedStyle(el).webkitTextSecurity)
+    if ((await dots()) !== 'none') no('Reveal doesn’t show the text')
+    await windowIs(page, true)
+    await windowIs(page, false)
+    if ((await text(page).inputValue()) !== NOTE) no('the text is gone')
+    if ((await dots()) !== 'disc') no('a private text is still readable when the window is opened again')
+    await page.keyboard.press('Escape')
+    await gone(page)
+    if ((await small(page).inputValue()) !== NOTE) no('…or isn’t in the small box')
+  }],
+  ['the page and the box are the same text, and the cursor goes along', async (page, no) => {
+    // Anywhere in the box is the place to write, the room between its keys too
+    await small(page).fill('one\ntwo')
+    await key(page, 'Add').focus()
+    await still(page)
+    const { arrows, lock } = await box(page)
+    await page.mouse.click((arrows.x + arrows.w + lock.x) / 2, lock.y + lock.h / 2)
+    if ((await focused(page)) !== 'Text to keep') no(`a press between the box’s keys puts the keyboard on “${await focused(page)}”`)
+    await small(page).fill('')
+    await small(page).click()
+    await type(page, 'Harbour, Sunday')
+    for (let i = 0; i < ', Sunday'.length; i++) await page.keyboard.press('ArrowLeft')
+    await newNote(page)
+    if ((await focused(page)) !== 'Note') no(`the keyboard is on “${await focused(page)}”`)
+    await page.keyboard.type(' walk')
+    if ((await text(page).inputValue()) !== 'Harbour walk, Sunday') no(`typed on, the page says “${await text(page).inputValue()}”`)
+    await page.keyboard.press('Escape')
+    await gone(page)
+    if ((await focused(page)) !== 'Open as a page') no(`back on the Shelf the keyboard is on “${await focused(page)}”`)
+    if ((await small(page).inputValue()) !== 'Harbour walk, Sunday') no(`the box says “${await small(page).inputValue()}”`)
+    // All of it with the keyboard: into the page, over its keys, and out
+    await page.keyboard.press('Enter')
+    await text(page).waitFor()
+    const names = []
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Tab')
+      names.push(await focused(page))
+    }
+    if (String(names) !== 'Private,Cancel,Keep on Shelf') no(`Tab goes to ${names.join(', ')}`)
+  }],
+  ['a private item isn’t in the page until it’s revealed', async (page, no) => {
+    await listen(page)
+    const secret = 'sk_live_51H…demo'
+    const inPage = () => page.evaluate((secret) => document.documentElement.innerHTML.includes(secret) || [...document.querySelectorAll('textarea')].some((t) => t.value.includes(secret)), secret)
+    await openItem(page, 'Open this private item')
+    if (await inPage()) no('its text is in the page already')
+    if (await page.evaluate(() => window.__calls.some((c) => c.cmd === 'portal_shelf_reveal'))) no('the core was asked for it before Reveal')
+    if ((await focused(page)) !== 'Reveal') no(`the keyboard is on “${await focused(page)}”`)
+    await page.keyboard.press('Enter')
+    await text(page).waitFor()
+    if ((await text(page).inputValue()) !== secret) no(`revealed it says “${await text(page).inputValue()}”`)
+    if ((await focused(page)) !== 'Note') no(`revealed, the keyboard is on “${await focused(page)}”`)
+    if (await key(page, 'Reveal this private item').count()) await its(page, 'Close').click()
+    await gone(page)
+    // Readable in its row: readable on its page
+    await key(page, 'Reveal this private item').click()
+    await openItem(page, 'Open this private item')
+    if ((await text(page).evaluate((el) => getComputedStyle(el).webkitTextSecurity)) !== 'none') no('one that was revealed in its row is dots on its page')
+  }],
+  ['too long is said before it’s refused', async (page, no) => {
+    const says = page.getByText('That’s too long for the Shelf.', { exact: true })
+    const [most, over] = ['a'.repeat(65_536), 'a'.repeat(65_537)]
+    await small(page).fill(most)
+    if (await says.count()) no('64 KB is too long already')
+    await small(page).fill(over)
+    if (!(await says.isVisible())) no('the box doesn’t say so')
+    if (!(await key(page, 'Add').isDisabled())) no('Add can be pressed')
+    const t0 = Date.now()
+    await small(page).press('End')
+    await page.keyboard.type('typing on')
+    if (Date.now() - t0 > 4000) no(`nine letters took ${Date.now() - t0} ms`)
+    await newNote(page)
+    if (!(await sheet(page).getByText('That’s too long for the Shelf.').isVisible()) || !(await key(page, 'Keep on Shelf').isDisabled())) no('the page doesn’t say so')
+    await text(page).fill('short')
+    if (await says.count()) no('it still says so when it fits again')
+  }],
+  ['the smallest window has the title, four lines and the keys', async (page, no) => {
+    const fits = async (what, main) => {
+      const seen = await page.evaluate(() => {
+        const card = document.querySelector('[data-stage-card]').getBoundingClientRect()
+        const page = document.querySelector('[role="dialog"]')
+        const inside = (el) => {
+          const r = el.getBoundingClientRect()
+          const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+          return r.top >= card.top && r.bottom <= card.bottom && r.left >= card.left && r.right <= card.right && (el.contains(top) || top?.contains(el))
+        }
+        const area = page.querySelector('textarea')
+        const cs = area && getComputedStyle(area)
+        return {
+          title: inside(page.querySelector('h2')),
+          keys: [...page.querySelectorAll('button')].filter((b) => !inside(b)).map((b) => b.getAttribute('aria-label') ?? b.textContent),
+          lines: area ? area.clientHeight - parseFloat(cs.paddingTop) : null,
+        }
+      })
+      if (!seen.title) no(`${what}: the title isn’t in view`)
+      if (seen.keys.length) no(`${what}: not in view: ${seen.keys.join(', ')}`)
+      if (seen.lines !== null && seen.lines < 4 * PAGE_LINE) no(`${what}: only ${seen.lines} px for the text`)
+      if (!(await key(page, main).isVisible())) no(`${what}: no ${main}`)
+    }
+    await newNote(page)
+    await fits('a new note', 'Keep on Shelf')
+    await its(page, 'Private').click()
+    await page.keyboard.press('Escape')
+    await gone(page)
+    await newNote(page)
+    await fits('a private one', 'Keep on Shelf')
+    await page.keyboard.press('Escape')
+    await gone(page)
+    await openItem(page)
+    await fits('a kept one', 'Save')
+    await page.keyboard.type('X')
+    await key(page, 'Cancel').click()
+    await fits('asked', 'Keep editing')
+  }, { size: SMALL }],
+  ['at double text size nothing lies over anything', async (page, no) => {
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+    /** What lies over what, and what isn't in the card, of the keys, the words and the text in `inside` */
+    const crowded = (inside) =>
+      page.evaluate((inside) => {
+        const card = document.querySelector('[data-stage-card]').getBoundingClientRect()
+        const root = document.querySelector(inside)
+        const all = [...root.querySelectorAll('button, h2, p, textarea, span[aria-hidden]')].filter((el) => !el.closest('button') || el.matches('button')).filter((el) => el.getClientRects().length)
+        const name = (el) => el.getAttribute('aria-label') ?? el.textContent.trim().slice(0, 30)
+        const at = all.map((el) => [name(el), el.getBoundingClientRect()])
+        const wrong = at.filter(([, r]) => r.top < card.top - 1 || r.bottom > card.bottom + 1 || r.left < card.left || r.right > card.right).map(([n]) => `${n} isn’t in the card`)
+        for (const [i, [a, p]] of at.entries())
+          for (const [b, q] of at.slice(i + 1)) if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) wrong.push(`${a} and ${b} lie over each other`)
+        return wrong
+      }, inside)
+    const look = async (what, inside = '[role="dialog"]') => {
+      await still(page)
+      for (const w of await crowded(inside)) no(`${what}: ${w}`)
+    }
+    await small(page).fill('a'.repeat(65_537))
+    await look('too long, in the box', 'div:has(> div > textarea[aria-label="Text to keep"])')
+    await small(page).fill('hunter2')
+    await key(page, 'Private').click()
+    await newNote(page)
+    await look('a private note')
+    await page.keyboard.press('Escape')
+    await gone(page)
+    await openItem(page)
+    await look('a kept one')
+    await page.keyboard.type('X')
+    await page.keyboard.press('Escape')
+    await look('asked')
+    await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+  }],
+  ['a wide window has it in one column in the middle', async (page, no) => {
+    await openItem(page)
+    const { card, left, right } = await page.evaluate(() => {
+      const at = [...document.querySelectorAll('[role="dialog"] :is(h2, button, textarea)')].map((el) => el.getBoundingClientRect())
+      const { left, right } = document.querySelector('[data-stage-card]').getBoundingClientRect()
+      return { card: { left, right }, left: Math.min(...at.map((r) => r.left)), right: Math.max(...at.map((r) => r.right)) }
+    })
+    if (right - left > 721) no(`it’s ${Math.round(right - left)} px wide`)
+    if (!near(left - card.left, card.right - right, 3)) no(`there are ${Math.round(left - card.left)} px left of it and ${Math.round(card.right - right)} right of it`)
+  }, { size: [1920, 1040] }],
+  ['with reduced motion the box is as high as its text at once', async (page, no) => {
+    await small(page).click()
+    const frames = await film(page, () => type(page, 'one\ntwo'))
+    const places = new Set(frames.map((f) => Math.round(f.list)))
+    if (places.size > 2) no(`the list was in ${places.size} places on its way`)
+  }, { reduced: true }],
+  ['⌘/Ctrl + Return keeps it', async (page, no, os) => {
+    const rows = await page.locator('ul[aria-label="Shelf"] > li').count()
+    await newNote(page)
+    await type(page, NOTE)
+    await page.keyboard.press(os === 'mac' ? 'Meta+Enter' : 'Control+Enter')
+    await gone(page).catch(() => no('the page is still there'))
+    if (!(await row(page).innerText()).startsWith('Harbour walk, Sunday')) no(`the first row is “${await row(page).innerText()}”`)
+    if ((await page.locator('ul[aria-label="Shelf"] > li').count()) !== rows + 1) no('there isn’t one row more')
+    if (await small(page).inputValue()) no('the small box still has it')
+    // From the box itself, private: then the lock is off again
+    await small(page).click()
+    await type(page, 'hunter2\nand a second line')
+    await key(page, 'Private').click()
+    await small(page).press(os === 'mac' ? 'Meta+Enter' : 'Control+Enter')
+    await key(page, 'Reveal this private item').waitFor()
+    await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Text to keep"]').value, null).catch(() => no('the box still has it'))
+    if ((await key(page, 'Private').getAttribute('aria-pressed')) !== 'false') no('the lock is still on')
+    if ((await row(page).innerText()).includes('hunter2')) no('a private one can be read in its row')
+    await still(page)
+    const b = await box(page)
+    if (!near(b.whole.h, 44)) no(`empty again, the box is ${b.whole.h} px high`)
+  }],
+  ['Remove on the page: red first, gone with the second press', async (page, no) => {
+    const rows = page.locator('ul[aria-label="Shelf"] > li')
+    const count = await rows.count()
+    await openItem(page)
+    const remove = sheet(page).getByRole('button', { name: /^Remove this item/ })
+    const before = await remove.boundingBox()
+    await remove.click()
+    await sheet(page).getByRole('button', { name: 'Remove this item: press again' }).waitFor({ timeout: 1000 })
+    if ((await rows.count()) !== count) no('the first press removed it')
+    if (JSON.stringify(await remove.boundingBox()) !== JSON.stringify(before)) no('the key changes its size')
+    // Esc takes only the red back
+    await page.keyboard.press('Escape')
+    if (!(await sheet(page).getByRole('button', { name: 'Remove this item', exact: true }).count())) no('Esc doesn’t take it back, or closes the page')
+    await remove.click()
+    await remove.click()
+    await gone(page).catch(() => no('the page is still there'))
+    if ((await rows.count()) !== count - 1) no('it’s still on the Shelf')
+    if ((await focused(page)) !== 'Text to keep') no(`the keyboard is on “${await focused(page)}”`)
+  }],
+  ['a full Shelf doesn’t slow the typing down', async (page, no) => {
+    // (every letter drew all the rows again once: a tenth of a second with 200 of them)
+    await page.evaluate(async () => {
+      const add = (i) => window.__TAURI_INTERNALS__.invoke('portal_shelf_add', { name: '', text: `note ${i}`, private: i % 3 === 0 }).catch(() => {})
+      for (let i = 0; i < 200; i++) await add(i)
+    })
+    await page.waitForFunction(() => document.querySelectorAll('ul[aria-label="Shelf"] > li').length === 200)
+    await still(page)
+    const letter = (name) =>
+      page.evaluate(async (name) => {
+        const area = document.querySelector(`textarea[aria-label="${name}"]`)
+        const put = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+        const took = []
+        for (let i = 0; i < 15; i++) {
+          const t0 = performance.now()
+          put.call(area, `${area.value}x`)
+          area.dispatchEvent(new Event('input', { bubbles: true }))
+          void area.offsetHeight
+          took.push(performance.now() - t0)
+          await new Promise((done) => requestAnimationFrame(done))
+        }
+        return took.sort((a, b) => a - b)[7]
+      }, name)
+    const inBox = await letter('Text to keep')
+    await newNote(page)
+    const onPage = await letter('Note')
+    for (const [where, ms] of [['in the box', inBox], ['on the page', onPage]]) if (ms > 40) no(`a letter ${where} takes ${Math.round(ms)} ms`)
+  }],
+  ['with a question above the card, Add is still in view', async (page, no) => {
+    await page.getByText('Share your clipboard with').first().waitFor()
+    await small(page).click()
+    await type(page, 'one\ntwo\nthree\nfour\nfive')
+    await still(page)
+    const [add, card] = [await key(page, 'Add').boundingBox(), await page.locator('[data-stage-card]').boundingBox()]
+    if (add.y + add.height > card.y + card.height - 18) no(`it ends ${Math.round(card.y + card.height - add.y - add.height)} px above the card’s edge, where everything fades`)
+  }, { query: '&shelf=1&clip=request', size: SMALL }],
+  ['what the core refuses is still there', async (page, no) => {
+    await newNote(page)
+    await type(page, NOTE)
+    await key(page, 'Keep on Shelf').click()
+    await page.locator('[data-message]').waitFor().catch(() => no('nobody says that it wasn’t kept'))
+    if (!(await text(page).isVisible()) || (await text(page).inputValue()) !== NOTE) no('the page or its text is gone')
+    await page.keyboard.press('Escape')
+    await gone(page)
+    await key(page, 'Add').click()
+    if ((await small(page).inputValue()) !== NOTE) no('the small box lost it')
+  }, { query: '&shelf=1&fail=portal_shelf_add' }],
+  ['a kept item: read, changed and saved', async (page, no) => {
+    await openItem(page)
+    const whole = await text(page).inputValue()
+    if (whole.split('\n').length < 12) no(`only “${whole}” of it is there`)
+    if (await text(page).evaluate((el) => el.scrollTop)) no('it doesn’t begin at its top')
+    // Only read: nothing to ask, nothing to save
+    await listen(page)
+    await key(page, 'Save').click()
+    await gone(page).catch(() => no('Save, with nothing changed, doesn’t close it'))
+    if (await page.evaluate(() => window.__calls.some((c) => c.cmd === 'portal_shelf_edit'))) no('nothing was changed, and it was saved all the same')
+    if ((await focused(page)) !== 'Open this item') no(`the keyboard is on “${await focused(page)}”, not on the row`)
+    await openItem(page)
+    await text(page).fill('Harbour walk, Saturday\nThe rest as before')
+    await key(page, 'Save').click()
+    await gone(page).catch(() => no('Save doesn’t close it'))
+    if (!(await row(page).innerText()).startsWith('Harbour walk, Saturday')) no(`its row says “${await row(page).innerText()}”`)
+    await openItem(page)
+    if ((await text(page).inputValue()) !== 'Harbour walk, Saturday\nThe rest as before') no('opened again it isn’t what was saved')
+  }, { query: '&shelf=long' }],
+  ['Esc after a change asks, and nothing goes by accident', async (page, no) => {
+    const question = page.getByText('Leave without saving?', { exact: true })
+    await openItem(page)
+    await page.keyboard.press('Escape')
+    await gone(page).catch(() => no('with nothing changed, Esc doesn’t close it'))
+    await openItem(page)
+    const was = await text(page).inputValue()
+    const place = await text(page).boundingBox()
+    await text(page).fill('Something else')
+    await page.keyboard.press('Escape')
+    await question.waitFor({ timeout: 1000 }).catch(() => no('Esc doesn’t ask'))
+    if (JSON.stringify(await text(page).boundingBox()) !== JSON.stringify(place)) no('the page moves when it asks')
+    if ((await focused(page)) !== 'Keep editing') no(`the keyboard is on “${await focused(page)}”`)
+    // Esc again keeps it: pressing it over and over loses nothing
+    await page.keyboard.press('Escape')
+    if ((await question.count()) || (await text(page).inputValue()) !== 'Something else') no('a second Esc doesn’t go back to the text')
+    if ((await focused(page)) !== 'Note') no(`back in the text, the keyboard is on “${await focused(page)}”`)
+    // A double click on Cancel was one press too many
+    await key(page, 'Cancel').dblclick()
+    await question.waitFor({ timeout: 1000 }).catch(() => no('a double click on Cancel left without an answer'))
+    // Typing on is an answer too
+    await text(page).click()
+    if (await question.count()) no('it still asks when somebody is back in the text')
+    // Another tab in the middle of it: it's all here again
+    await key(page, 'Send').click()
+    await toShelf(page)
+    if (!(await text(page).count()) || (await text(page).inputValue()) !== 'Something else') return no('after a look at another tab the change is gone')
+    if (await small(page).inputValue()) no('it’s in the box for new ones')
+    await its(page, 'Close').click()
+    await question.waitFor({ timeout: 1000 }).catch(() => no('× doesn’t ask'))
+    await page.waitForTimeout(450) // (as long as it takes to read: at once it would be a double click)
+    await key(page, 'Leave').click()
+    await gone(page).catch(() => no('Leave doesn’t leave'))
+    await openItem(page)
+    if ((await text(page).inputValue()) !== was) no('it was changed all the same')
+  }, { query: '&shelf=long' }],
+]
+
+const problems = []
+let checked = 0
+const OPENS_AT = [552, 780]
+
+async function load(context, os, query) {
+  const page = await context.newPage()
+  await page.setViewportSize({ width: OPENS_AT[0], height: OPENS_AT[1] })
+  await page.goto(`${base}?mock=online&os=${os}${query}`, { timeout: 60_000 })
+  await key(page, 'Shelf').waitFor({ timeout: 60_000 })
+  await page.evaluate(() => document.fonts.ready)
+  await key(page, 'Shelf').click()
+  await small(page).waitFor()
+  return page
+}
+
+/** Back to where every case begins: nothing open, nothing typed */
+async function putAway(page) {
+  for (let i = 0; i < 4 && (await sheet(page).count()); i++) {
+    const leave = its(page, 'Leave')
+    if (await leave.count()) await page.waitForTimeout(450).then(() => leave.click())
+    else await page.keyboard.press('Escape')
+    await still(page)
+  }
+  await small(page).fill('')
+  if ((await key(page, 'Private').getAttribute('aria-pressed')) === 'true') await key(page, 'Private').click()
+}
+
+async function skin(os) {
+  const context = await browser.newContext({ colorScheme: os === 'mac' ? 'dark' : 'light' })
+  context.setDefaultTimeout(5000)
+  await context.addInitScript(() => localStorage.setItem('ithmo.tips.seen', '["send","clipboard","shelf"]'))
+  let page = null
+  let has = ''
+  let broke = []
+  for (const [name, run, { query = '&shelf=1', size = OPENS_AT, reduced } = {}] of CASES) {
+    if (!name.includes(only)) continue
+    const wrong = []
+    checked++
+    const began = Date.now()
+    try {
+      if (!page || has !== query) {
+        await page?.close()
+        page = await load(context, os, query)
+        has = query
+        broke = []
+        page.on('pageerror', (e) => broke.push(e.message))
+      }
+      await page.setViewportSize({ width: size[0], height: size[1] })
+      await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' })
+      await putAway(page)
+      await still(page)
+      await run(page, (why) => wrong.push(why), os)
+    } catch (e) {
+      wrong.push(`couldn’t go on: ${String(e.message ?? e).split('\n')[0]}`)
+    }
+    for (const e of broke.splice(0)) wrong.push(`the page broke: ${e}`)
+    problems.push(...wrong.map((why) => `${os}: ${name}: ${why}`))
+    // Whatever it left behind isn't the next one's problem
+    if (wrong.length) has = ''
+    if (process.env.SHELF_VERBOSE) console.log(`  ${os} ${name}: ${Date.now() - began} ms`)
+  }
+  await context.close()
+}
+await Promise.all(arg('os', 'mac,win').split(',').map(skin))
+
+await browser.close()
+if (!checked) problems.push(`no case is called “${only}”`)
+if (problems.length) {
+  console.error(problems.map((p) => `✗ ${p}`).join('\n'))
+  process.exit(1)
+}
+console.log(`✓ ${checked} cases of writing on the Shelf`)

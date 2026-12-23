@@ -54,6 +54,21 @@ const steps =
     for (const f of fns) await f(p)
   }
 
+/** Types into the Shelf's box */
+const write = (text) => async (p) => {
+  await p.getByRole('textbox', { name: 'Text to keep' }).fill(text)
+  await p.waitForTimeout(500)
+}
+const NOTE = `Harbour walk, Sunday
+
+Train at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.
+
+Out along the sea wall to the lighthouse, about 5 km. Take the thick coats, it’s always windier than it looks.
+
+Lunch at the café by the boatyard. They only take cards.
+
+`
+
 /** [name, query, interaction?, size override?] */
 const cases = [
   // "refused" only shows once something is sent (Review 07 saw the idle screen)
@@ -167,7 +182,7 @@ const cases = [
   ['history-empty', 'online&history=0', steps(press('Settings'), tab('General'))],
   ['send-with', 'online&devices=3&staged=1', async (p) => p.waitForTimeout(1500)],
   ['send-with-one', 'online&staged=1', async (p) => p.waitForTimeout(1500)],
-  // The owner's round (board 4): right-click a row; the edit card
+  // The owner's round (board 4): right-click a row
   ['shelf-more', 'online&shelf=1', steps(press('Shelf'), async (p) => {
     await p.locator('[aria-label="Shelf"] li').first().click({ button: 'right' })
     await p.waitForTimeout(300)
@@ -177,10 +192,20 @@ const cases = [
     await p.getByRole('button', { name: /^Remove this/ }).first().click()
     await p.waitForTimeout(300)
   })],
-  ['shelf-edit', 'online&shelf=1', steps(press('Shelf'), async (p) => {
-    await p.getByRole('button', { name: /^Open this item/ }).first().click()
-    await p.waitForTimeout(500)
+  // Mission 11 §6 (ref 04): the box that grows, and its page
+  ['shelf-lines', 'online&shelf=1', steps(press('Shelf'), write(NOTE))],
+  ['shelf-too-long', 'online&shelf=1', steps(press('Shelf'), write(NOTE.repeat(200)))],
+  ['shelf-page', 'online&shelf=1', steps(press('Shelf'), press('Open as a page'))],
+  ['shelf-page-written', 'online&shelf=1', steps(press('Shelf'), write(NOTE), press('Open as a page'))],
+  ['shelf-page-private', 'online&shelf=1', steps(press('Shelf'), press('Private'), write('hunter2 is the password'), press('Open as a page'))],
+  ['shelf-page-too-long', 'online&shelf=1', steps(press('Shelf'), write(NOTE.repeat(200)), press('Open as a page'))],
+  ['shelf-item', 'online&shelf=long', steps(press('Shelf'), press('Open this item'))],
+  ['shelf-item-asks', 'online&shelf=long', steps(press('Shelf'), press('Open this item'), async (p) => {
+    await p.keyboard.type(' and the tide table')
+    await p.keyboard.press('Escape')
+    await p.waitForTimeout(400)
   })],
+  ['shelf-item-private', 'online&shelf=1', steps(press('Shelf'), press('Open this private item'))],
   // Mission 08 §4.7, §6.3: the Clipboard ⋯; files dropped with nothing paired
   ['clipboard-more', 'online', steps(press('Clipboard'), async (p) => {
     await p.getByRole('button', { name: 'More clipboard options' }).click()
@@ -211,12 +236,12 @@ const cases = [
 /** The screens that fill the window: a list, a grid, a picture, a page */
 const FILLING = [
   'ready-six', 'ready-many', 'sending-many', 'sending-many-open', 'added-many', 'reconnecting-many', 'paused-many', 'many-sending', 'many-mixed', 'done-in-photo', 'done-in-three', 'clipboard-seven',
-  'shelf-board', 'shelf-edit', 'settings', 'settings-devices', 'help', 'history-board', 'first-run', 'online',
+  'shelf-board', 'shelf-lines', 'shelf-page-written', 'shelf-item-asks', 'shelf-item-private', 'settings', 'settings-devices', 'help', 'history-board', 'first-run', 'online',
 ]
 /** Thin edges: a file card's, a tile's, a page's */
 const EDGES = [
   'done-in-photo', 'done-in-pdf', 'done-in-folder', 'done-in-three', 'done-out-three', 'ready-six', 'ready-many', 'ready-folders',
-  'shelf-board', 'shelf-edit', 'home-two', 'home-six', 'send-away',
+  'shelf-board', 'shelf-lines', 'shelf-page-written', 'home-two', 'home-six', 'send-away',
 ]
 /** What somebody looks at (--look). The pop-up's messages, small and open, get a group of their own
     here when they come (Mission 11 §7). */
