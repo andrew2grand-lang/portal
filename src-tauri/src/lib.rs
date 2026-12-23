@@ -4,6 +4,8 @@
 mod badge;
 pub mod bridge;
 mod clipboard;
+#[cfg(all(feature = "e2e-remote", target_os = "macos"))]
+mod e2e_remote;
 mod instance;
 mod launch;
 mod login_item;
@@ -15,6 +17,11 @@ pub(crate) mod send_with;
 mod shell;
 mod tray;
 pub mod updates;
+
+// The end-to-end test's way into the page (e2e_remote.rs) can do all the window can: no Ithmo
+// that anybody downloads may have it
+#[cfg(all(feature = "e2e-remote", not(debug_assertions)))]
+compile_error!("the feature e2e-remote is for the end-to-end test: a release build can't have it");
 
 use std::sync::atomic::Ordering;
 
@@ -325,6 +332,8 @@ pub fn run() {
             }
             shell::note_showing(app.handle());
             instance::running();
+            #[cfg(all(feature = "e2e-remote", target_os = "macos"))]
+            e2e_remote::start(app.handle());
             launch::step("ready");
             Ok(())
         })

@@ -1,0 +1,225 @@
+/* What the end-to-end test does inside the page (Mission 11 §1.1): it finds every key a person
+   could press, says where each one is, and whether a mouse would reach it there.
+
+   The text of `inPage` is sent into the page as it is (page.mjs), so it uses nothing from outside
+   itself, and nothing that waits: a hidden window draws no frames. */
+
+export function inPage() {
+  const KEYS =
+    'button, a[href], summary, input:not([type="hidden"]), textarea, select, [contenteditable="true"], ' +
+    '[role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="option"], [role="slider"]'
+  const tidy = (text) => (text ?? '').replace(/\s+/g, ' ').trim()
+
+  const faint = (el) => Number(getComputedStyle(el).opacity) < 0.05
+  /** There to be pressed. Its own opacity doesn't count: a row's × only shows under the mouse,
+      and a switch's input is drawn by what's beside it. */
+  const shown = (el) => {
+    const r = el.getBoundingClientRect()
+    if (r.width < 2 || r.height < 2 || !el.checkVisibility({ visibilityProperty: true })) return false
+    if (faint(el) && getComputedStyle(el).pointerEvents === 'none') return false
+    for (let n = el.parentElement; n; n = n.parentElement) if (faint(n)) return false
+    return true
+  }
+
+  /** The lines written in it, without icons, badges and what's only drawn */
+  const lines = (el) => {
+    let text = ''
+    const walk = (n) => {
+      if (n.nodeType === Node.TEXT_NODE) text += n.data.replace(/\s+/g, ' ')
+      if (n.nodeType !== Node.ELEMENT_NODE) return
+      if (n.getAttribute('aria-hidden') === 'true' || n.getAttribute('role') === 'status') return
+      const line = !getComputedStyle(n).display.startsWith('inline')
+      if (line) text += '\n'
+      n.childNodes.forEach(walk)
+      if (line) text += '\n'
+    }
+    el.childNodes.forEach(walk)
+    return text.split('\n').map(tidy).filter(Boolean)
+  }
+
+  /** What a screen reader calls it, near enough; of several lines (a choice and what it means), the first */
+  const nameOf = (el) => {
+    const by = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => tidy(document.getElementById(id)?.textContent))
+    const label = by.join(' ').trim() || tidy(el.getAttribute('aria-label'))
+    if (label) return label
+    const own = el.labels?.length ? lines(el.labels[0]) : lines(el)
+    return own[0] ?? tidy(el.getAttribute('title') ?? el.getAttribute('placeholder'))
+  }
+
+  const roleOf = (el) => {
+    const role = el.getAttribute('role')
+    if (role) return role
+    const tag = el.tagName.toLowerCase()
+    if (tag === 'a') return 'link'
+    if (tag === 'summary') return 'button'
+    if (tag === 'input' && ['checkbox', 'radio'].includes(el.type)) return el.type
+    return ['input', 'textarea', 'select'].includes(tag) || el.isContentEditable ? 'field' : 'button'
+  }
+
+  const heading = (within) => tidy([...within.querySelectorAll('h1, h2, h3')].find(shown)?.textContent)
+
+  /** The part of the window it's in: the same key in another place is another key */
+  const placeOf = (el) => {
+    const dialog = el.closest('[role="dialog"]')
+    if (dialog) return `“${nameOf(dialog) || heading(dialog)}”`
+    const menu = el.closest('[role="menu"]')
+    if (menu) return `Menu “${nameOf(menu)}”`
+    if (el.closest('header')) return 'Title bar'
+    if (el.closest('[aria-label="Places"]')) return 'Places'
+    if (el.closest('[data-picker]')) return 'Computers'
+    if (el.closest('[data-note-kind]')) return 'Pop-up'
+    const view = el.closest('[data-stage-view]')
+    // What's around the screen (Details, History, the clipboard switch, what asks for a decision)
+    // is the window's. The welcome has no stage; Settings has its heading above it, beside Done
+    const staged = document.querySelector('[data-stage-view]')
+    if (!view && staged && !el.parentElement.querySelector(':scope > h2')) return 'Window'
+    const title = [...document.querySelectorAll('h2')].find((h) => shown(h) && !h.closest('[data-stage-view], [role="dialog"]'))
+    const place = tidy(title?.textContent) || heading(view) || 'Window'
+    const tab = el.getAttribute('role') === 'tab' ? null : view?.querySelector('[role="tab"][aria-selected="true"]')
+    return tab ? `${place}, ${nameOf(tab)}` : place
+  }
+
+  /** What's drawn for it: a switch's own input is invisible, its row is what's pressed */
+  const bodyOf = (el) => (!faint(el) && el.getBoundingClientRect().width > 4 ? el : (el.labels?.[0] ?? el.closest('label') ?? el))
+
+  /** A few words on an element, for whoever reads the report */
+  const describe = (el) => {
+    if (!el) return 'nothing'
+    const key = el.closest(KEYS)
+    if (key) return `the key “${nameOf(key)}”`
+    if (el.closest('[data-note-kind]')) return 'the pop-up'
+    const words = tidy(el.textContent).slice(0, 60)
+    return `<${el.tagName.toLowerCase()} class="${tidy(String(el.className?.baseVal ?? el.className)).slice(0, 60)}">${words ? ` “${words}”` : ''}`
+  }
+
+  /** Where to put the mouse so that this key gets the press: its middle, or a free spot beside
+      what else sits on it (a tile with its own ×). `by` says what's in the way. */
+  const spot = (el) => {
+    const body = bodyOf(el)
+    const r = body.getBoundingClientRect()
+    let by = null
+    for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75], [0.12, 0.5], [0.88, 0.5]]) {
+      const [x, y] = [r.left + r.width * fx, r.top + r.height * fy]
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) {
+        by ??= 'the edge of the window'
+        continue
+      }
+      const top = document.elementFromPoint(x, y)
+      const key = top?.closest(KEYS)
+      if (top && body.contains(top) && (!key || key === el || !body.contains(key) || key.contains(el))) return { x, y }
+      by ??= describe(top)
+    }
+    return { by }
+  }
+
+  const scrollers = (el) => {
+    const all = []
+    for (let n = el.parentElement; n; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1) all.push(n)
+    return all
+  }
+  const scrolledTo = (el, block) => {
+    bodyOf(el).scrollIntoView({ block, inline: 'nearest', behavior: 'instant' })
+    return spot(el)
+  }
+  /** The same after scrolling it into sight, if that's what it takes */
+  const reach = (el) => {
+    let at = spot(el)
+    if (at.by && scrollers(el).length) at = scrolledTo(el, 'nearest')
+    if (at.by && scrollers(el).length) at = scrolledTo(el, 'center')
+    return at
+  }
+
+  const last = (selector) => [...document.querySelectorAll(selector)].filter(shown).at(-1)
+
+  const e2e = (window.__e2e = {
+    found: [],
+
+    /** Every key on screen now. Under an open dialog nothing counts but the dialog; with a menu
+        open, only what's still free. */
+    keys() {
+      const dialog = last('[role="dialog"][aria-modal="true"]')
+      const menu = last('[role="menu"]')
+      const view = [...document.querySelectorAll('[data-stage-view]')].at(-1)
+      e2e.found = []
+      const keys = []
+      for (const el of (dialog ?? document).querySelectorAll(KEYS)) {
+        // (a screen on its way out, for the length of its animation)
+        const itsView = el.closest('[data-stage-view]')
+        if (!shown(bodyOf(el)) || (itsView && itsView !== view)) continue
+        const before = scrollers(el).map((s) => [s, s.scrollLeft, s.scrollTop])
+        const { x, y, by } = menu && !menu.contains(el) ? spot(el) : reach(el)
+        for (const [s, left, top] of before) s.scrollTo({ left, top, behavior: 'instant' })
+        if (by && menu && !menu.contains(el)) continue
+        const on = el.checked ?? { true: true, false: false }[el.getAttribute('aria-checked') ?? el.getAttribute('aria-pressed') ?? el.getAttribute('aria-selected')]
+        keys.push({
+          n: e2e.found.push(el) - 1,
+          place: placeOf(el),
+          role: roleOf(el),
+          name: nameOf(el),
+          off: el.disabled === true || el.getAttribute('aria-disabled') === 'true',
+          faint: bodyOf(el) === el && faint(el),
+          on: on ?? null,
+          x: x ?? null,
+          y: y ?? null,
+          by: by ?? null,
+          popup: by === 'the pop-up',
+        })
+      }
+      return keys
+    },
+
+    /** Where to press key `n` of the last `keys()`, scrolled into sight; null once it's gone */
+    aim(n) {
+      const el = e2e.found[n]
+      if (!el?.isConnected || !shown(bodyOf(el))) return null
+      return { ...reach(el), off: el.disabled === true || el.getAttribute('aria-disabled') === 'true', faint: bodyOf(el) === el && faint(el) }
+    },
+
+    /** What looks like a key (the pointing hand) and is none */
+    pretenders() {
+      const out = []
+      for (const el of document.body.querySelectorAll('*')) {
+        if (getComputedStyle(el).cursor !== 'pointer' || el.closest(`${KEYS}, label`) || !shown(el)) continue
+        if (el.parentElement && getComputedStyle(el.parentElement).cursor === 'pointer') continue
+        out.push(describe(el))
+      }
+      return out
+    },
+
+    /** The screen in words, for the report */
+    heading: () => heading([...document.querySelectorAll('[data-stage-view]')].at(-1) ?? document.body) || heading(document.body),
+    text: () => document.body.innerText,
+
+    /** Presses with script events (macOS: no driver there moves a real mouse in the page). The
+        caller has checked with `aim` that nothing else is on top at this point. */
+    press(x, y) {
+      const el = document.elementFromPoint(x, y)
+      const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0, detail: 1 }
+      const pointer = { ...at, pointerId: 1, pointerType: 'mouse', isPrimary: true }
+      el.dispatchEvent(new PointerEvent('pointermove', pointer))
+      el.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
+      el.dispatchEvent(new MouseEvent('mousedown', { ...at, buttons: 1 }))
+      const field = el.closest('input, textarea, [contenteditable="true"]')
+      if (field) field.focus()
+      el.dispatchEvent(new PointerEvent('pointerup', pointer))
+      el.dispatchEvent(new MouseEvent('mouseup', at))
+      // (what was pressed may be gone by now: a real mouse clicks nothing then)
+      if (el.isConnected) el.dispatchEvent(new MouseEvent('click', at))
+    },
+    menuPress(x, y) {
+      const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 2, buttons: 2 }
+      document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('contextmenu', at))
+    },
+    /** Types into the field that has the keyboard, in one go */
+    type(text) {
+      const el = document.activeElement
+      const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set
+      set.call(el, text)
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }))
+    },
+    key(key, code, mods = {}) {
+      const el = document.activeElement ?? document.body
+      for (const type of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true, ...mods }))
+    },
+  })
+}

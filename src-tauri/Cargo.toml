@@ -9,6 +9,11 @@ publish.workspace = true
 [lib]
 name = "portal_app_lib"
 
+[features]
+# The end-to-end test's way into the page on macOS (src/e2e_remote.rs). Only e2e.yml names it,
+# and a release build with it doesn't compile.
+e2e-remote = []
+
 [build-dependencies]
 tauri-build = { version = "=2.7.1", features = [] }
 
