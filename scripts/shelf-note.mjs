@@ -412,11 +412,14 @@ const CASES = [
         const cs = area && getComputedStyle(area)
         return {
           title: inside(page.querySelector('h2')),
+          // (the light under the main key once made the card a few pixels longer than it is: a press could move all of it)
+          scrolls: [...document.querySelectorAll('[data-stage-card], [data-stage-view]')].some((el) => el.scrollTop || el.scrollHeight > el.clientHeight + 1),
           keys: [...page.querySelectorAll('button')].filter((b) => !inside(b)).map((b) => b.getAttribute('aria-label') ?? b.textContent),
           lines: area ? area.clientHeight - parseFloat(cs.paddingTop) : null,
         }
       })
       if (!seen.title) no(`${what}: the title isn’t in view`)
+      if (seen.scrolls) no(`${what}: the card itself can be scrolled`)
       if (seen.keys.length) no(`${what}: not in view: ${seen.keys.join(', ')}`)
       if (seen.lines !== null && seen.lines < 4 * PAGE_LINE) no(`${what}: only ${seen.lines} px for the text`)
       if (!(await key(page, main).isVisible())) no(`${what}: no ${main}`)

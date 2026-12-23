@@ -46,16 +46,18 @@ export function ShelfView() {
   const wanted = useRef<ShelfId | null>(null)
   const openItem = (item: ShelfItem) => {
     wanted.current = item.id
-    const readable = world.revealed?.id === item.id ? world.revealed.text : undefined
-    const show = (words: string, shown: boolean) => {
-      if (wanted.current !== item.id) return
-      openChange(item.id, { text: words, private: item.private })
-      setPage({ id: item.id, shown })
-    }
-    if (readable !== undefined) show(readable, true)
-    // It's asked for when somebody presses Reveal, and not before
-    else if (item.private) setPage({ id: item.id })
-    else dispatch({ type: 'shelfRead', id: item.id, answered: (words) => show(words, false) })
+    // A private one's text is asked for when somebody presses Reveal, and not
+    // before; one that's readable in its row at the moment is so here too
+    if (item.private && world.revealed?.id !== item.id) return setPage({ id: item.id })
+    dispatch({
+      type: 'shelfRead',
+      id: item.id,
+      answered: (text) => {
+        if (wanted.current !== item.id) return
+        openChange(item.id, { text, private: item.private })
+        setPage({ id: item.id, shown: item.private })
+      },
+    })
   }
 
   // The keyboard goes back to what the page was opened with, or to the text when that's gone

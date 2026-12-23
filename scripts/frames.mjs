@@ -295,10 +295,12 @@ const CASES = [
     await text.click()
     await t.page.keyboard.type('Bring the thick coats')
     await t.still()
+    /** …and so many lines show (a box that never grew wouldn't move anything either) */
+    const shows = (lines) => t.page.waitForFunction((least) => document.querySelector('textarea[aria-label="Text to keep"]').clientHeight >= least, lines * 21, { timeout: 3000 })
     const line = (words) => t.page.keyboard.press('Enter').then(() => t.page.keyboard.type(words))
-    await t.change('a second line', () => line('and the old map'), { stays: true, mayMove: ['note'] })
-    await t.change('a third', () => line('not the new one'), { stays: true })
-    await t.change('a page of it is pasted', () => text.fill('Harbour walk\n\n'.repeat(20)), { stays: true })
+    await t.change('a second line', () => line('and the old map').then(() => shows(2)), { stays: true, mayMove: ['note'] })
+    await t.change('a third', () => line('not the new one').then(() => shows(3)), { stays: true })
+    await t.change('a page of it is pasted', () => text.fill('Harbour walk\n\n'.repeat(20)).then(() => shows(4)), { stays: true })
     await t.change('one line again', () => text.fill('Bring the thick coats'), { stays: true, mayMove: ['note'] })
     await t.change('Add', () => key(t.page, 'Add').click(), { stays: true })
   }],
