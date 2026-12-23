@@ -1326,6 +1326,7 @@
   overflow: hidden;
   border-radius: var(--radius-tile-sm);
   background: var(--surface-icon);
+  box-shadow: var(--icon-raised-ring);
   color: var(--text-1);
 }
 .clipIcon svg {
@@ -1563,7 +1564,6 @@
 }
 .row .itemTile {
   background: var(--surface-icon);
-  box-shadow: none;
 }
 .rowText {
   display: flex;
@@ -2148,6 +2148,7 @@
   height: var(--tile-row);
   border-radius: var(--radius-tile-sm);
   background: var(--surface-icon);
+  box-shadow: var(--icon-raised-ring);
   color: var(--text-1);
 }
 .historyTile > svg {
@@ -2366,6 +2367,10 @@
 .success {
   --card-w: var(--success-card-w);
   --card-h: var(--success-card-h);
+  --card-corner: var(--radius-doc);
+  --folder-w: var(--success-folder-w);
+  --folder-h: var(--success-folder-h);
+  --folder-air: var(--success-folder-air);
   --photo-w: var(--success-photo-w);
   --photo-h: var(--success-photo-h);
   --badge: var(--success-badge);
@@ -2375,12 +2380,22 @@
   /* room for the badge and the cards stacked behind */
   padding: 10px calc(var(--badge) / 2 + 4px) calc(var(--badge) / 2 + 2px);
 }
-.successGlow {
+/* An image has the room of the tallest picture from the first moment, and stands at the bottom of
+   it: when its picture takes the page's place, whatever its shape, the words under it don't move */
+.success[data-image] {
+  grid-template-rows: calc(var(--photo-h) + 2 * var(--photo-frame));
+  align-items: end;
+}
+.successLight {
   position: absolute;
   inset: 45% 4% -2px;
   z-index: 0;
-  background: var(--key-lit-glow);
   pointer-events: none;
+}
+.successGlow {
+  display: block;
+  height: 100%;
+  background: var(--key-lit-glow);
   animation: success-glow var(--dur-success-glow) var(--ease-out) both;
 }
 .successFront {
@@ -2388,14 +2403,50 @@
   z-index: 1;
   display: block;
 }
+/* What went, drawn or as its own picture, each with the cards of the others behind it */
+.successDrawing,
+.successPicture {
+  position: relative;
+  z-index: 0;
+  display: block;
+}
+/* The picture takes the page's place (useArrival.ts): it waits unseen until it can be painted
+   whole, then the one fades into the other, the page more slowly at first */
+.successFront[data-picture='page'] > .successPicture {
+  position: absolute;
+  opacity: 0;
+}
+.successFront[data-picture='both'] > .successPicture {
+  animation: preview-in var(--dur-base) var(--ease-out);
+}
+.successFront[data-picture='both'] > .successDrawing {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  opacity: 0;
+  transform: translateX(-50%);
+  animation: page-out var(--dur-base) var(--ease-in-out);
+}
+@keyframes page-out {
+  from {
+    opacity: 1;
+  }
+}
 /* Several items: one or two cards behind the first */
 .successBehind {
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: var(--radius-doc);
+  border-radius: var(--card-corner);
   background: var(--doc-behind-bg);
   box-shadow: var(--doc-behind-ring);
+}
+/* Behind a folder: as large as its drawing, without the air around it. Behind a picture: its corner */
+.successDrawing:has(> [data-folder]) > .successBehind {
+  inset: var(--folder-air);
+}
+.successPicture > .successBehind {
+  border-radius: var(--radius-photo);
 }
 .successBehind[data-n='1'] {
   transform: translate(10px, -7px) rotate(5deg);
@@ -2403,12 +2454,32 @@
 .successBehind[data-n='2'] {
   transform: translate(-9px, -5px) rotate(-5deg);
 }
-/* The white document card: a sheet with its top-right corner folded */
+/* What was delivered, drawn in one piece (components/FileArt, FolderArt): face, corner and edge */
 .docCard {
   position: relative;
-  display: block;
+  display: grid;
+  width: var(--card-w);
+  height: var(--card-h);
   filter: var(--doc-shadow);
 }
+.docArt {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* A folder is wider and lower, with air around it: the tick stands on its corner, not in it */
+.docCard[data-folder] {
+  width: auto;
+  height: auto;
+  padding: var(--folder-air);
+}
+.docCard[data-folder] .docArt {
+  position: static;
+  width: var(--folder-w);
+  height: var(--folder-h);
+}
+/* On the page: its type's glyph, and its letters */
 .docSheet {
   position: relative;
   display: flex;
@@ -2416,22 +2487,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  width: var(--card-w);
-  height: var(--card-h);
-  border-radius: var(--radius-doc);
-  background: var(--doc-face);
   color: var(--text-1);
-  clip-path: polygon(0 0, calc(100% - var(--doc-fold)) 0, 100% var(--doc-fold), 100% 100%, 0 100%);
-}
-.docSheet::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: var(--doc-fold);
-  height: var(--doc-fold);
-  border-bottom-left-radius: 5px;
-  background: linear-gradient(to bottom left, transparent 50%, var(--doc-fold-face) 50%);
 }
 .docSheet svg {
   width: calc(var(--card-w) * 0.3);
@@ -2446,25 +2502,6 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
   letter-spacing: 0.04em;
-}
-/* A folder: wider, a tab on top, no fold */
-.docCard[data-folder] .docSheet {
-  width: calc(var(--card-w) * 1.25);
-  height: calc(var(--card-h) * 0.8);
-  clip-path: none;
-}
-.docCard[data-folder] .docSheet::after {
-  display: none;
-}
-.docCard[data-folder]::before {
-  content: '';
-  position: absolute;
-  top: -9px;
-  left: 12px;
-  width: 42%;
-  height: 16px;
-  border-radius: 7px 7px 0 0;
-  background: var(--doc-tab);
 }
 /* An image: its own picture in a thin white frame, its proportions kept */
 .successPhoto {
@@ -2481,12 +2518,13 @@
   max-width: var(--photo-w);
   max-height: var(--photo-h);
   border-radius: calc(var(--radius-photo) - var(--photo-frame));
-  animation: preview-in var(--dur-base) var(--ease-out);
 }
-.successBadge {
+.successCorner {
   position: absolute;
   right: calc(var(--badge) / -2 + 2px);
   bottom: calc(var(--badge) / -2 + 2px);
+}
+.successBadge {
   display: grid;
   place-items: center;
   width: var(--badge);
@@ -2524,15 +2562,27 @@
   .success {
     --card-w: var(--success-card-w-small);
     --card-h: var(--success-card-h-small);
+    --card-corner: var(--radius-doc-small);
+    --folder-w: var(--success-folder-w-small);
+    --folder-h: var(--success-folder-h-small);
+    --folder-air: var(--success-folder-air-small);
     --photo-w: var(--success-photo-w-small);
     --photo-h: var(--success-photo-h-small);
     --badge: var(--success-badge-small);
+  }
+  /* the tallest picture is 12 px more than the page, and the keys leave room for 6 */
+  .success[data-image] {
+    padding-top: 4px;
   }
 }
 @container moment (max-height: 225.98px) {
   .success {
     --card-w: var(--success-card-w-smallest);
     --card-h: var(--success-card-h-smallest);
+    --card-corner: var(--radius-doc-smallest);
+    --folder-w: var(--success-folder-w-smallest);
+    --folder-h: var(--success-folder-h-smallest);
+    --folder-air: var(--success-folder-air-smallest);
     --photo-w: var(--success-photo-w-smallest);
     --photo-h: var(--success-photo-h-smallest);
     --badge: var(--success-badge-smallest);
@@ -2780,7 +2830,7 @@
   border: 0;
   border-radius: var(--radius-pick);
   background: var(--pick-on-bg);
-  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  box-shadow: var(--choice-ring);
   color: var(--text-1);
   font: inherit;
   text-align: left;
@@ -2794,7 +2844,7 @@
 }
 .ownerCard:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 1px var(--hairline-strong), var(--focus-ring);
+  box-shadow: var(--choice-ring), var(--focus-ring);
 }
 .ownerCard[data-on]:focus-visible {
   box-shadow: inset 0 0 0 var(--pick-ring-width) var(--pick-on-ring), var(--focus-ring);
@@ -3121,6 +3171,7 @@
   height: var(--tile-row);
   border-radius: var(--radius-tile-sm);
   background: var(--surface-icon);
+  box-shadow: var(--icon-raised-ring);
   color: var(--text-1);
 }
 .shelfIcon svg {
@@ -3238,6 +3289,7 @@
   height: var(--check-mark);
   border-radius: var(--radius-pill);
   background: var(--surface-icon);
+  box-shadow: var(--icon-raised-ring);
   color: var(--text-1);
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);

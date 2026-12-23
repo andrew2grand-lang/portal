@@ -17,7 +17,8 @@
   cursor: pointer;
 }
 
-/* A tiny keycap: raised when empty, filled ink when checked */
+/* A tiny keycap: raised when empty, filled ink when checked. Empty, its face is the card's own
+   colour in all but name, so the edge is what's seen: it stays under the focus ring too. */
 .box {
   display: grid;
   place-items: center;
@@ -27,6 +28,7 @@
   border-radius: var(--radius-check);
   background: var(--key-face);
   box-shadow:
+    var(--check-edge),
     var(--key-bevel),
     0 1px 0 0 var(--key-skirt),
     var(--check-drop);
@@ -53,6 +55,7 @@
 }
 .input:focus-visible + .box {
   box-shadow:
+    var(--check-edge),
     var(--key-bevel),
     var(--focus-ring);
 }

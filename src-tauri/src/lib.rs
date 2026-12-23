@@ -57,7 +57,14 @@ fn main_window(app: &mut tauri::App, appearance: portal_core::model::Appearance)
             "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {extra}"
         ));
     }
-    builder.build()?;
+    let window = builder.build()?;
+    // Under System nobody knows before the window is there whether the computer is dark, so it was
+    // built with the light ground of tauri.conf.json. It answers at once (this is its own thread) and
+    // isn't showing yet: on a dark computer its ground is dark before anyone sees it, not only once
+    // the first snapshot has come (Mission 11 §10). A question and a colour, never `set_theme`.
+    if shell::theme_of(appearance).is_none() && window.theme().is_ok_and(|t| t == tauri::Theme::Dark) {
+        let _ = window.set_background_color(Some(shell::opening_ground(appearance, Some(tauri::Theme::Dark))));
+    }
     Ok(())
 }
 

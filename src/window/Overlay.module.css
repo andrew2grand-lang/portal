@@ -36,26 +36,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.lock {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-tile-sm);
-  background: var(--surface-icon);
-  color: var(--text-2);
-}
-
-/* B: a dark graphite capsule whatever the theme, one line */
-.overlay[data-style='b'] {
-  background: #14161c;
-  color: #f3f4f7;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
-}
-.overlay[data-style='b'] .line {
-  color: rgb(243 244 247 / 0.72);
-}
 
 @keyframes overlay-in {
   from {

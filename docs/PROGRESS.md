@@ -30,7 +30,9 @@ preview here again.
 | §15.1 plan, pack ignored, checklist | done | `docs/PLAN-11.md`, `.gitignore` |
 | §1.2 the preview answers like the core | done: one table asked of both | `src/dev/mockAnswers.test.ts`, `src-tauri/tests/answers.rs`; what it caught is below |
 | §1.3 an id per kind of thing | done, in the window and in the core; every command that takes an id looked at | `src/engine/ids.typetest.ts` (the old mix-up doesn't compile), `ids.rs` tests (what's written stays what it was) |
-| §1.1 every key in the real app · §1.4 frames · §1.5 greys · §1.6 old parts · §1.7 sizes and holes | being written by three helpers, each in a copy of its own | |
+| §1.1 every key in the real app | being written by a helper on the branch `mission-11-e2e`; runs on GitHub's Windows, Linux and Mac | |
+| §1.5 greys and edges | done (DECISIONS 614) | `tokens.neutral.test.ts` (53; 30 of 42 failed first) |
+| §1.6 old parts | done: what's still to go is on its list `NOT_YET` (DECISIONS 617) | `scripts/old-parts.test.ts` (20) |
 | §2.3 quiet scanning | done: one planner decides everything that's sent (`node/effort.rs`); a sweep only while a person looks; no Try now anywhere | `effort.rs` tests, `tests/reconnect.rs` (counts the packets: four broadcasts in 16 s, no sweep), `tests/discovery.rs`; loopback |
 | §2.4 every address, on its own network | done: `net/networks.rs`, `addrs` message | `tests/addresses.rs` (seen to fail with the rule taken out), `tests/store.rs`, outage cases 4 and 5; loopback, **untested on a real change of network** |
 | §2.5 dead only when dead | done: `net/waits.rs`, `node/links.rs`. Two connections at once now always leave one (DECISIONS 608) | outage cases 1, 3, 9, 13, `tests/liveness.rs`, `tests/two_links.rs` (4, seen to fail first), case 17 (three pairs that come back at the same instant, one busy: 8 runs of 18 rounds); loopback |
@@ -44,14 +46,15 @@ preview here again.
 | §3.5 speed and time left | done in the core and in the window's words (DECISIONS 613); the numbers' place on the screen comes with 3.1 | `transfer/estimate.rs` (12 tests: the owner's 3.2 GB and 427 items at the log's speeds, 400 photos and 3 films, 5,000 tiny files and a film), `tests/speed.rs` (an outage, both sides), `format.test.ts`. Weakest: 5,000 tiny files before a film at 60 MB/s, right 62 % of the time (never hours, and it goes up once at most) |
 | §3 Sending screen, the rest (3.1–3.3, 3.6–3.8) | 3.8 and 3.2 being built in the core | |
 | §4.2 Copy | done: from the delivery's own files, a picture as file and as picture, answered on the key | `crates/portal-core/tests/copy.rs` (7), `clip.rs` and `portal-sys` clipboard tests (a private pasteboard here; the real clipboard on GitHub's Windows and Mac), `scripts/received.mjs`; pressing it in the real app comes with §1.1. **Nobody has pasted a delivery yet: it's in the owner's test round** |
-| §4 Received, the rest (4.1, 4.3–4.5) | not started | |
+| §4.3 the file stands out | done: one page and one folder on Received, Sent and in the grid (DECISIONS 615) | `FileArt.test.tsx` (8), `drawn-edges.mjs` (148 edges were too weak), `picture-arrives.mjs` (43 cases), Chrome and WebKit on this Mac; looked at beside refs 01, 07 and 10 |
+| §4 Received, the rest (4.1, 4.4, 4.5) | not started | |
 | §5 grid (5.1–5.4) | not started | |
 | §6 Shelf | not started | |
 | §7.3 dictation and the old copy | done: what was there before a private copy is no new copy, and "Not shared" waits until the copy has stayed (DECISIONS 610, 611) | `tests/dictation.rs` (6, all seen to fail first), `node/before.rs` tests (7), `tests/clipboard.rs` (29); made-up clipboards on this Mac, **untested with a real dictation app** |
 | §7 pop-up and warnings (7.1, 7.2) | not started | |
 | §8 tips, where files land (8.1–8.2) | not started | |
 | §9 window sizes | not started | |
-| §10 dark | not started | |
+| §10 dark | done in the window (DECISIONS 614–616): every value of the pack, our own Wi-Fi symbol in Help, tick boxes that can be seen, the tile in the middle, no flash | `tokens.neutral.test.ts`, `tile-rings.mjs`, `first-paint.mjs`, `windowConfig.test.ts`; the grounds of the real windows are compiled and tested, **not yet looked at in the real app** |
 | §11 Help and Report (11.1–11.2) | not started | |
 | §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log | `window.rs` tests (nothing else may show or hide it); pressing ×, − and □ in the real app on Windows and macOS comes with §1.1 |
 | §12 a well-behaved app, the rest (12.1–12.3, 12.5–12.7) | not started | |
