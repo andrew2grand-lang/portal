@@ -341,7 +341,7 @@ pub fn run() {
                 window::show(app.handle(), "Ithmo started");
             }
             window::changed(app.handle());
-            instance::running();
+            instance::running(app.handle());
             launch::step("ready");
             Ok(())
         })

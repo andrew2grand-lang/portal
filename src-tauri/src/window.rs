@@ -253,6 +253,11 @@ pub fn event(app: &AppHandle, lost_the_keyboard: bool) {
 /// Could the main window be seen when the core was last told?
 static SHOWING: AtomicBool = AtomicBool::new(true);
 
+/// Can somebody see it right now, as far as is known? From any thread.
+pub fn can_be_seen() -> bool {
+    SHOWING.load(Ordering::SeqCst)
+}
+
 fn tell_the_core(app: &AppHandle, on: bool) {
     if SHOWING.swap(on, Ordering::SeqCst) == on {
         return;
