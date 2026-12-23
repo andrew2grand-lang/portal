@@ -217,6 +217,45 @@ const CASES = [
     const last = await box(page)
     if (JSON.stringify(last.whole) !== JSON.stringify(first.whole) || JSON.stringify(last.area) !== JSON.stringify(first.area)) no('with one line again it isn’t what it was')
   }],
+  ['the line somebody is on is never in the fade at the box’s edge, nor at the very edge of the page', async (page, no) => {
+    /** How far above the edge it ends, and how much of the edge fades ("there's more") */
+    const line = async (field = small(page)) => {
+      await page.waitForTimeout(80) // (WebKit follows the cursor a moment later)
+      return field.evaluate((el) => {
+        const cs = getComputedStyle(el)
+        const n = el.value.slice(0, el.selectionStart).split('\n').length
+        return { n, above: el.clientHeight - (parseFloat(cs.paddingTop) + n * parseFloat(cs.lineHeight) - el.scrollTop), fade: el.hasAttribute('data-more') ? 16 : 0 }
+      })
+    }
+    // (the letters end 3 px above their line's end)
+    const clear = ({ above, fade }) => above + 3 >= fade
+    await small(page).click()
+    const at = []
+    for (let i = 1; i <= 9; i++) {
+      await type(page, `${i > 1 ? '\n' : ''}line ${i}`)
+      at.push(await line())
+    }
+    for (const l of at.filter((l) => !clear(l))) no(`writing line ${l.n}, it ends ${Math.round(l.above)} px above the edge, where ${l.fade} px fade`)
+    await small(page).evaluate((el) => {
+      el.setSelectionRange(0, 0)
+      el.scrollTop = 0
+    })
+    at.length = 0
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('ArrowDown')
+      at.push(await line())
+    }
+    for (const l of at.filter((l) => !clear(l))) no(`going down to line ${l.n}, it ends ${Math.round(l.above)} px above the edge, where ${l.fade} px fade`)
+    // On the page nothing fades; there's a little room under the line that's being written
+    await small(page).fill('line\n'.repeat(40))
+    await newNote(page)
+    await type(page, 'the last one')
+    const end = await line(text(page))
+    if (end.above < 12) no(`at the end of the page the line is ${Math.round(end.above)} px above its edge`)
+    for (let i = 0; i < 6; i++) await page.keyboard.press('Enter')
+    const next = await line(text(page))
+    if (next.above < 12) no(`six lines on, ${Math.round(next.above)} px`)
+  }],
   ['four lines in the smallest window', async (page, no) => {
     await small(page).click()
     await type(page, 'one\ntwo\nthree\nfour')

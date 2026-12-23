@@ -6,8 +6,9 @@
    it's here again the next time the Shelf opens (engine/shelfNote.ts).
    A private one is dots, as in the box and in its row, until somebody presses
    Reveal; until then a kept one's text isn't even in the window. */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { motion } from 'motion/react'
 import { EyeIcon, EyeSlashIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
@@ -76,9 +77,10 @@ export function NotePage({ id, item, note, changed, shown: readable = false, car
       e.preventDefault()
       esc.current()
     }
-    // A private text doesn't stay readable in a window that was closed
+    // A private text doesn't stay readable in a window that was closed. (At once:
+    // a page nobody sees may be put to sleep before it's drawn again)
     const onHidden = () => {
-      if (document.hidden) setShown(false)
+      if (document.hidden) flushSync(() => setShown(false))
     }
     document.addEventListener('keydown', onKey)
     document.addEventListener('visibilitychange', onHidden)
@@ -148,6 +150,11 @@ export function NotePage({ id, item, note, changed, shown: readable = false, car
     el.focus({ preventScroll: at === end })
     if (at === end) el.scrollTop = id ? 0 : el.scrollHeight
   }, [there]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Writing at the end, the end is in view: WebKit doesn't follow to a new line that's still empty
+  useLayoutEffect(() => {
+    const el = field.current
+    if (el && document.activeElement === el && el.selectionEnd === el.value.length) el.scrollTo(0, el.scrollHeight)
+  }, [note?.text])
 
   const secret = !!note?.private && !shown
   const label = item?.private ? 'this private item' : 'this item'

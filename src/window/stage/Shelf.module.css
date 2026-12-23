@@ -63,10 +63,12 @@
   width: 100%;
   height: calc(var(--above) + var(--high));
 }
-/* More than may show: it scrolls, and says so at its lower edge */
+/* More than may show: it scrolls, and says so at its lower edge. The line one is on stays clear of
+   that fade. */
 .box[data-scrolls] .small {
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-bottom: 20px;
 }
 .small[data-more] {
   -webkit-mask: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
@@ -246,6 +248,8 @@
   /* (the line's own width: what's scrolled away ends at it, not on it) */
   margin: 2px;
   padding: calc(var(--note-page-pad-y) - 2px) calc(var(--note-page-pad-x) - 2px);
+  /* (the line that's being written has air above and below it, wherever it is) */
+  scroll-padding-block: calc(var(--note-page-pad-y) - 2px);
   resize: none;
   overflow-y: auto;
   overscroll-behavior: contain;

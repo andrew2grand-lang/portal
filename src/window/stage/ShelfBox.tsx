@@ -29,10 +29,15 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
   const why = useId()
   const long = tooLong(note.text)
   const { box, row, shape, grows } = useShape(field, note)
-  // The browser moves the text up while it's still a line too low for what was
-  // typed; once the box has grown there's nothing to scroll
   useLayoutEffect(() => {
-    if (!shape.scrolls) field.current?.scrollTo(0, 0)
+    const el = field.current
+    if (!el) return
+    // The browser moves the text up while it's still a line too low for what was
+    // typed; once the box has grown there's nothing to scroll. Of more than it
+    // shows, the end is all the way down: WebKit stops a few pixels before it, and
+    // the line that's being written would be in the fade.
+    if (!shape.scrolls) el.scrollTo(0, 0)
+    else if (document.activeElement === el && el.selectionEnd === el.value.length) el.scrollTo(0, el.scrollHeight)
   }, [note.text, shape, field])
   useMore(field, [note.text, shape])
   const caret = useRef<number | null>(null)
