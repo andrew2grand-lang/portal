@@ -133,6 +133,7 @@ async fn the_core_answers_as_the_table_says() {
         .manage(Bridge::new(mac.core.clone()))
         .invoke_handler(tauri::generate_handler![
             bridge::portal_copy_received,
+            bridge::portal_put_away,
             bridge::portal_history_send_again,
             bridge::portal_history_remove,
             bridge::portal_history_undo,

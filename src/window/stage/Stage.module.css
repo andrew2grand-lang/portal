@@ -116,20 +116,6 @@
 .title[data-big] {
   font-size: var(--text-state);
 }
-/* A screen's opening: its tile and headline centred (Done) */
-.hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  text-align: center;
-}
-.hero .head {
-  justify-content: center;
-}
-.hero .headText {
-  align-items: center;
-}
 .pane[data-align='center'] .sub {
   font-size: var(--text-md);
 }
@@ -147,7 +133,7 @@
   margin-left: 0;
 }
 /* Lists inside a centred state keep their own left edge */
-.pane[data-align='center'] :where(.items, .notes, .which, .doctor, .clipResult) {
+.pane[data-align='center'] :where(.items, .doctor, .clipResult) {
   align-self: stretch;
   text-align: left;
 }
@@ -1030,98 +1016,6 @@
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
   color: var(--text-1);
-}
-
-/* Done screen notes: renames, skipped links, long paths */
-.notes {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-.notes li {
-  display: grid;
-  grid-template-columns: 16px 1fr;
-  gap: 8px;
-  align-items: start;
-}
-.notes svg {
-  width: 15px;
-  height: 15px;
-  margin-top: 2px;
-  color: var(--text-3);
-}
-
-/* Which items a note means: one click away, in full */
-.which {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-.which > summary {
-  position: relative;
-  width: fit-content;
-  padding-left: 24px;
-  color: var(--text-1);
-  font-weight: var(--weight-medium);
-  list-style: none;
-  cursor: pointer;
-}
-/* The app's chevron, not the browser's triangle (Review 07) */
-.which > summary::-webkit-details-marker {
-  display: none;
-}
-.which > summary::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 7px;
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  translate: 0 -65%;
-  rotate: -45deg;
-  transition: rotate var(--dur-fast) var(--ease-out);
-}
-.which[open] > summary::before {
-  translate: 0 -80%;
-  rotate: 45deg;
-}
-.which > summary:focus-visible {
-  border-radius: 4px;
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-.which ul {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 8px 0 0;
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  background: var(--surface-sunken);
-  box-shadow: var(--sunken-shadow);
-  list-style: none;
-}
-.which li {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-.whichPath {
-  color: var(--text-1);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  overflow-wrap: anywhere;
-}
-.whichWhy {
-  color: var(--text-2);
-  font-size: var(--text-xs);
 }
 
 /* ---- Clipboard (board 02) ------------------------------------------------------- */
@@ -2120,13 +2014,20 @@
 }
 
 /* ---- Mission 08 §4.3: the Received / Sent moment --------------------------- */
-.moment {
-  display: flex;
-  flex-direction: column;
+/* ---- Received and Sent: the object, its words and what's asked stand in the
+        middle of the free space, whatever the window's height (Mission 11 §9) ---- */
+.paneBody:has(> .successWords) {
   align-items: center;
-  gap: 16px;
-  margin: 8px 0 4px;
+  justify-content: safe center;
   text-align: center;
+}
+.hero {
+  display: grid;
+  place-items: center;
+  max-width: 100%;
+}
+.hero[data-room='none'] {
+  display: none;
 }
 /* ---- The success moment (the owner's option A): what went is the one
         object, a round dark tick on its corner, the light under it ------- */
@@ -2145,6 +2046,28 @@
   place-items: center;
   /* room for the badge and the cards stacked behind */
   padding: 10px calc(var(--badge) / 2 + 4px) calc(var(--badge) / 2 + 2px);
+}
+/* One file that opens (Mission 11 §4.1): pressed, or with Enter */
+button.success {
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button.success .successFront {
+  transition: transform var(--dur-base) var(--ease-out);
+}
+button.success:hover .successFront {
+  transform: translateY(-2px);
+}
+button.success:active .successFront {
+  transform: none;
+}
+button.success:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 /* An image has the room of the tallest picture from the first moment, and stands at the bottom of
    it: when its picture takes the page's place, whatever its shape, the words under it don't move */
@@ -2318,54 +2241,43 @@
   }
 }
 
-/* The object steps down with the room left above the keys (they stay as
-   they are: two rows in a narrow window), and in the very least room the
-   words stand alone (review 08 did the same for the old tile) */
-.paneBody:has(> .moment) {
-  container: moment / size;
+/* The object is as large as there's room for over its words (useRoom.ts); in
+   the very least room the words stand alone (review 08 did the same for the old tile) */
+.hero[data-room='small'] .success {
+  --card-w: var(--success-card-w-small);
+  --card-h: var(--success-card-h-small);
+  --card-corner: var(--radius-doc-small);
+  --folder-w: var(--success-folder-w-small);
+  --folder-h: var(--success-folder-h-small);
+  --folder-air: var(--success-folder-air-small);
+  --photo-w: var(--success-photo-w-small);
+  --photo-h: var(--success-photo-h-small);
+  --badge: var(--success-badge-small);
 }
-@container moment (max-height: 279.98px) {
-  .success {
-    --card-w: var(--success-card-w-small);
-    --card-h: var(--success-card-h-small);
-    --card-corner: var(--radius-doc-small);
-    --folder-w: var(--success-folder-w-small);
-    --folder-h: var(--success-folder-h-small);
-    --folder-air: var(--success-folder-air-small);
-    --photo-w: var(--success-photo-w-small);
-    --photo-h: var(--success-photo-h-small);
-    --badge: var(--success-badge-small);
-  }
-  /* the tallest picture is 12 px more than the page, and the keys leave room for 6 */
-  .success[data-image] {
-    padding-top: 4px;
-  }
+.hero[data-room='compact'] .success {
+  --card-w: var(--success-card-w-compact);
+  --card-h: var(--success-card-h-compact);
+  --card-corner: var(--radius-doc-compact);
+  --photo-w: var(--success-photo-w-compact);
+  --photo-h: var(--success-photo-h-compact);
+  --badge: var(--success-badge-compact);
 }
-@container moment (max-height: 225.98px) {
-  .success {
-    --card-w: var(--success-card-w-smallest);
-    --card-h: var(--success-card-h-smallest);
-    --card-corner: var(--radius-doc-smallest);
-    --folder-w: var(--success-folder-w-smallest);
-    --folder-h: var(--success-folder-h-smallest);
-    --folder-air: var(--success-folder-air-smallest);
-    --photo-w: var(--success-photo-w-smallest);
-    --photo-h: var(--success-photo-h-smallest);
-    --badge: var(--success-badge-smallest);
-    padding-top: 4px;
-  }
-  .moment {
-    gap: 10px;
-    margin-top: 0;
-  }
-  .docLabel {
-    display: none;
-  }
+.hero:is([data-room='compact'], [data-room='smallest']) .success {
+  --folder-w: var(--success-folder-w-smallest);
+  --folder-h: var(--success-folder-h-smallest);
+  --folder-air: var(--success-folder-air-smallest);
+  padding-top: 4px;
 }
-@container moment (max-height: 177.98px) {
-  .success {
-    display: none;
-  }
+.hero[data-room='smallest'] .success {
+  --card-w: var(--success-card-w-smallest);
+  --card-h: var(--success-card-h-smallest);
+  --card-corner: var(--radius-doc-smallest);
+  --photo-w: var(--success-photo-w-smallest);
+  --photo-h: var(--success-photo-h-smallest);
+  --badge: var(--success-badge-smallest);
+}
+.hero:is([data-room='compact'], [data-room='smallest']) .docLabel {
+  display: none;
 }
 
 /* Its words: the big "Received", the name on one line, the small line */
@@ -2391,6 +2303,153 @@
   color: var(--text-2);
   font-size: var(--text-sm);
   text-wrap: balance;
+}
+
+/* What there is to say about it: centred lines in soft pills (Mission 11 §4.4, ref 01) */
+.pills {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 7px 14px 7px 11px;
+  border-radius: 18px;
+  background: var(--row-hover);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+.pill > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.pillText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.pillText b {
+  color: var(--text-1);
+  font-weight: var(--weight-semibold);
+}
+.pillKeys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+}
+.pillKey {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--radius-focus);
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.pillKey:hover {
+  text-decoration-color: currentColor;
+}
+.pillKey:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+/* The card that names them */
+.listed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  box-shadow: var(--sunken-shadow);
+  list-style: none;
+}
+.listed li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.listedPath {
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.listedWhy {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+/* Where do you want them? (Mission 11 §4.5, §8.2, ref 12): as wide as the keys under it */
+.where {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  max-width: var(--keys-row-max);
+  margin-top: 6px;
+}
+.whereQuestion {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-1);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  text-wrap: balance;
+}
+.whereQuestion svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-2);
+}
+/* In a short window everything stands closer, so that nothing has to scroll at 420 × 560 */
+.paneBody:has(> .where[data-small]) {
+  gap: 8px;
+  padding-top: 10px;
+  padding-bottom: 8px;
+}
+.where[data-small] {
+  gap: 6px;
+  margin-top: 0;
+}
+.wherePath {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-wrap: balance;
+}
+.wherePath b {
+  color: var(--text-1);
+  font-weight: var(--weight-semibold);
+}
+
+/* "Show in Finder", or "Show" where that would take a second row of keys */
+.showShort,
+[data-room='short'] .showLong {
+  display: none;
+}
+[data-room='short'] .showShort {
+  display: inline;
 }
 
 /* Mission 08 §4.9: the quieter keys under a calm state's main key */

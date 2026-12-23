@@ -3,7 +3,7 @@
    only. Speaks the same snapshot and commands as src-tauri/src/bridge.rs. */
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
-import type { CoreClip, CoreEta, CoreHistoryEntry, CoreEvent, CoreLogLine, CorePairAction, CorePairing, CorePeer, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
+import type { CoreClip, CoreEta, CoreEvent, CoreHistoryEntry, CoreLogLine, CoreMany, CorePairAction, CorePairing, CorePeer, CorePlace, CoreReceiveMode, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
 import { installMockHandle } from './mockHandle'
 import { scenarioList } from './scenarioList'
 import type { Scenario } from './scenarioList'
@@ -244,14 +244,61 @@ function gotWhat(t: CoreTransfer, os: Os): CoreTransfer {
     totalBytes,
     bytes: totalBytes,
     fileCount: got.items.reduce((n, i) => n + i.files, 0),
-    result: { ...t.result, reveal: dir + got.file, skipped: 0, skippedItems: [], renamed: 0, renamedItems: [], notes: [] },
+    result: { ...t.result, reveal: dir + got.file, first: dir + got.file, open: t.direction === 'in' && !got.items[0].folder && got.items.length === 1 ? dir + got.file : null, skipped: 0, skippedItems: [], renamed: 0, renamedItems: [], notes: [] },
   }
+}
+
+/** `&taken=1`, `&taken=3`: so many of its names were taken there */
+function someTaken(t: CoreTransfer): CoreTransfer {
+  const n = Number(new URLSearchParams(window.location.search).get('taken') ?? 0)
+  if (!n || !t.result || t.direction !== 'in') return t
+  const numbered = (name: string) => (name.includes('.') ? name.replace(/(\.[^.]*)$/, ' (2)$1') : `${name} (2)`)
+  const all = [...t.items.map((i) => i.name), 'Floor plan.dwg', 'IMG_2041.jpg', 'Notes.txt']
+  return { ...t, result: { ...t.result, taken: n, takenNames: all.slice(0, n).map((name) => ({ name, savedAs: numbered(name) })) } }
+}
+
+/** Where a delivery goes with each of the pictures on Received, as the core has it */
+function putWhere(place: CorePlace, os: Os, from: string): { dir: string; base: string } {
+  const sep = os === 'mac' ? '/' : '\\'
+  const base = os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads'
+  const own = { loose: '', together: `From ${from}, 22 Dec`, app_folder: 'Ithmo', numbered: `Ithmo 001 – from ${from}` }[place]
+  return { base, dir: own ? base + sep + own : base }
+}
+
+/** It's there: everything that says where it is follows */
+function putThere(t: CoreTransfer, place: CorePlace, os: Os, note?: string): CoreTransfer {
+  if (!t.putAway || !t.result) return t
+  const { dir } = putWhere(place, os, t.peerName)
+  const at = dir + (os === 'mac' ? '/' : '\\') + t.items[0].name
+  return {
+    ...t,
+    putAway: { ...t.putAway, chosen: place, moving: false, note },
+    result: { ...t.result, savedTo: dir, reveal: place === 'together' ? dir : at, first: at, open: t.result.open ? at : null },
+  }
+}
+
+/** Received with a question: 427 files at once, or the first delivery ever */
+function asksWhere(t: CoreTransfer, many: boolean, os: Os): CoreTransfer {
+  const p = new URLSearchParams(window.location.search)
+  const items = many ? manyItems(Number(p.get('items') ?? 427)) : GOT[p.get('got') ?? 'word']?.items ?? ITEMS
+  const totalBytes = items.reduce((n, i) => n + i.bytes, 0)
+  const asked: CoreTransfer = {
+    ...t,
+    items,
+    totalBytes,
+    bytes: totalBytes,
+    fileCount: items.reduce((n, i) => n + i.files, 0),
+    putAway: { many, chosen: 'loose', folder: `From ${t.peerName}, 22 Dec`, loose: 'Downloads', moving: false },
+    result: t.result && { ...t.result, open: many || items.length > 1 || items[0].folder ? null : 'one file', renamed: 0, renamedItems: [], skipped: 0, skippedItems: [], notes: [] },
+  }
+  return putThere(asked, (p.get('put') ?? 'loose') as CorePlace, os, p.has('stayed') ? '2 files stayed in Downloads.' : undefined)
 }
 
 function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
   return transfersForScenario(s, os)
-    .map((t) => (t.phase === 'done' ? gotWhat(t, os) : t))
-    .map((t, i) => (i === 0 ? asAsked(t) : t))
+    .map((t) => (t.phase === 'done' && !t.putAway ? gotWhat(t, os) : t))
+    .map((t, i) => (i === 0 && !t.putAway ? asAsked(t) : t))
+    .map((t) => (t.phase === 'done' ? someTaken(t) : t))
 }
 
 /** `&items=` and `&done=`: the first transfer holds that, and is so far (in %) */
@@ -276,6 +323,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   const doneResult = {
     savedTo: os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads',
     reveal: os === 'mac' ? '/Users/sam/Downloads/Site photos' : 'C:\\Users\\Sam\\Downloads\\Site photos',
+    first: null,
     files: 214,
     bytes: 632_500_000,
     renamed: os === 'win' ? 1 : 0,
@@ -288,7 +336,8 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
       ...(os === 'win' ? ['1 name changed so it works on Windows.'] : []),
       `2 items left out on ${peerName}: 1 link and 1 file that couldn’t be read.`,
     ],
-    firstArrival: false,
+    taken: 0,
+    takenNames: [],
   }
   const me = os === 'mac' ? 'this Mac' : 'this PC'
   const moving = { ...base, bytes: 280_000_000 }
@@ -348,6 +397,9 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
       return [{ ...held, shown: 'paused_both' }]
     case 'done-in':
       return [{ ...base, direction: 'in', phase: 'done', bytes: base.totalBytes, elapsedMs: 7_400, result: doneResult }]
+    case 'done-many':
+    case 'done-first':
+      return [asksWhere({ ...base, direction: 'in', phase: 'done', elapsedMs: 7_400, result: doneResult }, s === 'done-many', os)]
     case 'done-out':
       return [
         {
@@ -359,6 +411,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
             ...doneResult,
             savedTo: os === 'mac' ? 'C:\\Users\\Sam\\Downloads' : '/Users/sam/Downloads',
             reveal: null,
+            first: null,
             keptBytes: 280_000_000,
             renamed: os === 'mac' ? 1 : 0,
             renamedItems: os === 'mac' ? renamedItems : [],
@@ -421,7 +474,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
           phase: 'done',
           bytes: base.totalBytes,
           elapsedMs: 9_100,
-          result: { ...doneResult, savedTo: 'C:\\Users\\Sam\\Downloads', reveal: null, notes: [] },
+          result: { ...doneResult, savedTo: 'C:\\Users\\Sam\\Downloads', reveal: null, first: null, notes: [] },
         },
       ]
     case 'many-offers':
@@ -609,7 +662,7 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     appearance: (new URLSearchParams(window.location.search).get('theme') ??
       new URLSearchParams(window.location.search).get('appearance') ??
       'system') as CoreSnapshot['me']['appearance'],
-    folderPerDevice: false, receiveMode: 'loose' as const, keepDates: true, receiveNote: null,
+    folderPerDevice: false, receiveMode: (s === 'done-first' ? (new URLSearchParams(window.location.search).get('put') ?? 'loose') : 'loose') as CoreReceiveMode, many: 'ask' as CoreMany, keepDates: true, receiveNote: null,
     pairingLocked: s === 'pairing-locked',
     pairingLockedBy: s === 'pairing-locked' ? `Stranger’s laptop (192.168.1.57)` : null,
     pairingLockedAtMs: s === 'pairing-locked' ? Date.now() - 6 * 60_000 : null,
@@ -1013,6 +1066,7 @@ export function installMockCore(scenario: string, os: Os) {
             const done: CoreResult = {
               savedTo: t.direction === 'in' ? (os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads') : null,
               reveal: null,
+              first: null,
               files: t.fileCount,
               bytes: t.totalBytes,
               renamed: 0,
@@ -1021,8 +1075,9 @@ export function installMockCore(scenario: string, os: Os) {
               keptBytes: 0,
               skippedItems: [],
               renamedItems: [],
+              taken: 0,
+              takenNames: [],
               notes: [],
-              firstArrival: false,
             }
             setTransfers((ts) => ts.map((x) => (x.id === t.id ? { ...x, phase: 'done', elapsedMs: Math.round((t.totalBytes / 64_000_000) * 1000), result: done } : x)))
           }, 1200)
@@ -1049,6 +1104,9 @@ export function installMockCore(scenario: string, os: Os) {
     (cmd, args) => {
       const a = (args ?? {}) as Record<string, unknown>
       const tid = String(a.transferId ?? '')
+      const calls = window.__mock?.calls
+      calls?.push({ cmd, args: a })
+      if (calls && calls.length > 300) calls.shift()
       // `&fail=portal_save_settings`: that command fails, as beta.1's Settings did
       if (params.get('fail')?.split(',').includes(cmd)) throw `invalid args \`patch\` for command \`${cmd}\`: missing field \`clearReceiveNote\``
       checkIds(cmd, a)
@@ -1159,6 +1217,7 @@ export function installMockCore(scenario: string, os: Os) {
               }),
               folderPerDevice: patch.folderPerDevice ?? snap.me.folderPerDevice,
               receiveMode: patch.receiveMode ?? snap.me.receiveMode,
+              many: patch.many ?? snap.me.many,
               keepDates: patch.keepDates ?? snap.me.keepDates,
             },
           })
@@ -1185,6 +1244,21 @@ export function installMockCore(scenario: string, os: Os) {
           const [it, They] = t.items.length === 1 ? ['It isn’t', 'It'] : ['They aren’t', 'They']
           if (moved === '1') throw `${it} in Downloads any more. ${They} may have been moved or deleted.`
           return moved === 'some' ? '1 of them isn’t in Downloads any more, so it wasn’t copied.' : null
+        }
+        case 'portal_put_away': {
+          const t = snap.transfers.find((x) => x.id === tid)
+          const place = a.place as CorePlace
+          if (!t?.putAway) throw 'That isn’t here any more.'
+          if (t.putAway.many ? place !== 'loose' && place !== 'together' : place === 'together') throw 'That can’t be chosen here.'
+          // With the first delivery ever it's the setting too
+          const { base, dir } = putWhere(place, os, t.peerName)
+          const always: CoreMany = snap.me.many === 'ask' ? 'ask' : place === 'together' ? 'folder' : 'loose'
+          const me = t.putAway.many ? { ...snap.me, many: always } : { ...snap.me, receiveMode: place as CoreReceiveMode, receiveDir: place === 'app_folder' ? dir : base }
+          const change = (f: (x: CoreTransfer) => CoreTransfer) => snap.transfers.map((x) => (x.id === t.id ? f(x) : x))
+          push({ ...snap, me, transfers: change((x) => ({ ...x, putAway: { ...x.putAway!, chosen: place, moving: true, note: undefined } })) })
+          // `&moving=1`: it never gets there
+          if (!params.has('moving')) window.setTimeout(() => push({ ...snap, transfers: change((x) => (x.putAway?.chosen === place ? putThere(x, place, os) : x)) }), 120)
+          return null
         }
         case 'portal_clip_sync_off':
           push({
@@ -1301,7 +1375,7 @@ export function installMockCore(scenario: string, os: Os) {
           const e = history.find((h) => h.id === a.id)
           if (!e) throw 'That isn’t in History any more.'
           if (e.direction === 'in') throw 'Only what was sent from here can be sent again.'
-          if (!e.canSendAgain) throw 'Moved or deleted'
+          if (!e.canSendAgain) throw 'That was moved or deleted.'
           startSend(e.peerId, e.items.map((i) => ({ ...i, bytes: Math.round(e.bytes / e.items.length), files: 1 })))
           return null
         }

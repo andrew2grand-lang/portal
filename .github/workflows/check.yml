@@ -41,28 +41,33 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo test -p portal-sys --test netevents --locked -- --ignored --nocapture
       - name: Clippy
+        if: ${{ !cancelled() }}
         run: cargo clippy -p portal-sys -p portal-core --all-targets --locked -- -D warnings
       # Mission 10 §1.0: the appearance lock rules (a fake window thread that behaves
       # like tao's), the launch guard and the stuck-copy decision
       - name: App unit tests (appearance without a deadlock, the launch guard, the stuck-copy decision)
+        if: ${{ !cancelled() }}
         run: cargo test -p portal-app --locked --lib
       # beta.2: every invoke the window sends goes through the real Rust
       # argument types (fixture recorded by src/core/contract.test.ts)
       # (The updater tests build a mock Tauri app, which a Windows test binary
       # can't start without the app's manifest: they run on macOS.)
       - name: UI ↔ Rust contract (every invoke the window sends, through the real types)
+        if: ${{ !cancelled() }}
         run: cargo test -p portal-app --locked --test contract
       - name: mDNS between two daemons next to Windows' own mDNS (informational)
         continue-on-error: true
         run: cargo test -p portal-core --test discovery --locked -- --ignored --nocapture
       - name: The real Windows clipboard (text, RTF, HTML, images, private markers)
+        if: ${{ !cancelled() }}
         # One at a time: they share the one system clipboard
         run: cargo test -p portal-sys --lib --locked -- --ignored real_clipboard --nocapture --test-threads=1
       - name: The firewall "Fix it" script on real Windows Firewall rules
+        if: ${{ !cancelled() }}
         run: cargo test -p portal-sys --lib --locked -- --ignored real_firewall_fix --nocapture
       # Heavy suites: main and manual runs only (Mission 04 §0, CI budget)
       - name: Two apps opened together connect within 5 s (two peer.rs processes, loopback)
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
         run: |
           cargo build -p portal-core --example peer --locked
           cargo test -p portal-core --test launch --locked -- --ignored --nocapture

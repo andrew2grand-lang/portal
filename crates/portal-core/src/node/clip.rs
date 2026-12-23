@@ -305,7 +305,7 @@ impl Node {
                 }
                 return;
             }
-            self.clip.last_seen = count;
+            let alone = count == std::mem::replace(&mut self.clip.last_seen, count).wrapping_add(1);
             if self.is_own(&read, count) {
                 return;
             }
@@ -320,7 +320,7 @@ impl Node {
                 return;
             }
             // Not a copy that anybody made (§7.3): nothing is sent, in Recent or said
-            if self.clip.before.went_back(&read, Instant::now()) {
+            if self.clip.before.went_back(&read, alone, Instant::now()) {
                 return self.tech("clipboard", "back to what was there before a private copy: not a new copy");
             }
         }

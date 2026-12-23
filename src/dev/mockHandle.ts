@@ -63,6 +63,8 @@ export interface MockHandle {
   copyPrivate(app?: string): void
   /** Every computer of yours has the clipboard's question to ask ("Share your clipboard with …?") */
   asks(): void
+  /** What the window has asked the core and the system for, the last 300 */
+  calls: { cmd: string; args: unknown }[]
 }
 
 /** A state stays this long before the next one (ms): a change of screens, 0.4 s, and a bit */
@@ -184,7 +186,7 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
         shown: null,
         bytes: t.totalBytes,
         elapsedMs: Math.round((t.totalBytes / 64_000_000) * 1000),
-        result: { savedTo: null, reveal: null, files: t.fileCount, bytes: t.totalBytes, renamed: 0, skipped: 0, longPaths: 0, keptBytes: 0, skippedItems: [], renamedItems: [], notes: [], firstArrival: false },
+        result: { savedTo: null, reveal: null, first: null, files: t.fileCount, bytes: t.totalBytes, renamed: 0, skipped: 0, longPaths: 0, keptBytes: 0, skippedItems: [], renamedItems: [], taken: 0, takenNames: [], notes: [] },
       })
       // What waited for it (something came from there meanwhile) starts by itself: the mock's own queue
     },
@@ -262,6 +264,8 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
     copyPrivate: (app = 'Passwords') => change((s) => ({ clipNotice: { id: (s.clipNotice?.id ?? 0) + 1, kind: 'private', count: 0, atMs: Date.now(), app } })),
 
     asks: () => change((s) => ({ peers: s.peers.map((p) => (p.paired && p.clip ? { ...p, clip: { ...p.clip, ask: true } } : p)) })),
+
+    calls: [],
   }
 }
 

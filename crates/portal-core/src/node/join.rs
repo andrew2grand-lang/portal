@@ -19,7 +19,7 @@ use tokio::sync::oneshot;
 use super::next::NextUp;
 use super::xfer::{Transfer, describe, find, find_mut, plural, size};
 use super::{Internal, Node};
-use crate::events::{Direction, EarlierView, NoticeKind, Tone, TransferPhase};
+use crate::events::{Direction, EarlierView, NoticeKind, ResultView, Tone, TransferPhase};
 use crate::ids::NextId;
 use crate::model::{DeviceId, Incoming};
 use crate::net::link::Link;
@@ -27,6 +27,7 @@ use crate::proto::{Msg, Offer, TransferId};
 use crate::transfer::estimate::Amount;
 use crate::transfer::journal::{Joined, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
+use crate::transfer::put_away::Thing;
 use crate::transfer::send::Ask;
 
 /// What follows a transfer does so within this.
@@ -277,6 +278,7 @@ impl Node {
         }
         for tid in over {
             self.notice_received(tid);
+            self.ask_where(tid);
         }
     }
 
@@ -378,11 +380,25 @@ impl Transfer {
         EarlierView { items: before.items + items, files: before.files + files, bytes: before.bytes + bytes }
     }
 
-    /// What was saved here, of this one and of what came before it.
+    /// What came of it, with what the parts before it had to say.
+    pub(super) fn result_in_all(&self) -> Option<ResultView> {
+        let last = self.result.clone()?;
+        let before = self.earlier.as_ref().and_then(|e| e.result_in_all());
+        Some(before.into_iter().fold(last, ResultView::after))
+    }
+
+    /// What was saved here, of this one and of what came before it (for Copy).
+    /// Together in a folder of their own: that folder.
     pub(super) fn saved_in_all(&self) -> Vec<PathBuf> {
-        let mut saved = self.earlier.as_ref().map_or(Vec::new(), |e| e.saved_in_all());
-        saved.extend(self.saved.iter().cloned());
-        saved
+        let each = || self.things_in_all().into_iter().map(|t| t.at).collect();
+        self.put_away.as_ref().map_or_else(each, |p| p.whole())
+    }
+
+    /// The same, as they were when they landed.
+    pub(super) fn things_in_all(&self) -> Vec<Thing> {
+        let mut things = self.earlier.as_ref().map_or(Vec::new(), |e| e.things_in_all());
+        things.extend(self.things.iter().cloned());
+        things
     }
 
     /// The plan it goes by from now on.

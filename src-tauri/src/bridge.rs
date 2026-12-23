@@ -390,6 +390,17 @@ pub async fn portal_copy_received(
     bridge.core.copy_received(transfer_id).await
 }
 
+/// One of the pictures on Received: many at once loose or together, or, with
+/// the first delivery ever, where files go from now on (Mission 11 §4.5, §8.2).
+#[tauri::command]
+pub async fn portal_put_away(
+    bridge: State<'_, Bridge>,
+    transfer_id: TransferId,
+    place: portal_core::events::Place,
+) -> Result<(), String> {
+    bridge.core.put_away(transfer_id, place).await
+}
+
 /// Mission 08 §2.6: "Not now" to "Send your copies to <device>?".
 #[tauri::command]
 pub async fn portal_clip_not_now(bridge: State<'_, Bridge>, peer_id: DeviceId) -> Result<(), String> {

@@ -12,7 +12,7 @@ use super::{Internal, Node};
 use crate::consts::{APP_NAME, INCOMING_DIR};
 use crate::events::{
     AddedView, Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, PausedBy,
-    ProgressView, ResultView, Tone, TransferPhase, TransferView,
+    ProgressView, ResultView, TakenName, Tone, TransferPhase, TransferView,
 };
 use crate::ids::HistoryId;
 use crate::model::{DeviceId, Incoming, Os};
@@ -75,7 +75,13 @@ pub(super) struct Transfer {
     /// Receiver: the folder its files are saved in (said before they arrive)
     pub save_to: Option<PathBuf>,
     /// Receiver, done: what it saved, by path (Copy, Mission 11 §4.2).
-    pub saved: Vec<PathBuf>,
+    pub things: Vec<crate::transfer::put_away::Thing>,
+    /// Many at once, straight into one folder of their own (Mission 11 §4.5).
+    pub own_folder: Option<PathBuf>,
+    /// What a folder of their own is called, or would be.
+    pub folder_name: String,
+    /// What Received asks about where it is (§4.5, §8.2).
+    pub put_away: Option<super::put_away::PutAway>,
     /// It can't go on by itself: what it asks the person here (Mission 11
     /// §2.7). When what's left to send is gone: where to look again.
     pub asks: Option<Asks>,
@@ -221,7 +227,10 @@ impl Transfer {
             notes: Vec::new(),
             kept: None,
             save_to: None,
-            saved: Vec::new(),
+            things: Vec::new(),
+            own_folder: None,
+            folder_name: String::new(),
+            put_away: None,
             asks: None,
             gone_from: None,
             waiting_there: false,
@@ -408,7 +417,8 @@ impl Transfer {
                 None if self.asks.is_some() => crate::transfer::shown::Shown::Asks,
                 None => self.showing.shown(),
             }),
-            result: self.result.clone().filter(|_| !goes_on),
+            result: self.result_in_all().filter(|_| !goes_on),
+            put_away: self.put_away.as_ref().and_then(|p| p.view()),
             failure: self.failure.clone(),
             save_to: match &self.result {
                 Some(r) => r.saved_to.clone(),
@@ -508,7 +518,9 @@ impl Node {
             && let Some(mut first) = gone.earlier
         {
             first.followed = None;
+            let first_tid = first.tid;
             self.transfers.push(*first);
+            self.ask_where(first_tid);
         }
     }
 
@@ -1102,6 +1114,7 @@ impl Node {
 
     pub(super) fn cmd_dismiss(&mut self, tid: TransferId) {
         if find(&self.transfers, tid).is_some_and(|t| !t.active()) {
+            self.left_received(tid);
             self.remove_transfer(tid);
             self.dirty = true;
         }
@@ -1374,6 +1387,7 @@ impl Node {
                     saved_to: summary.saved_in.clone(),
                     // What went, on this computer: the success screen's picture
                     reveal: t.paths.first().map(|p| p.display().to_string()),
+                    first: t.paths.first().map(|p| p.display().to_string()),
                     open: None,
                     files: summary.files,
                     bytes: summary.bytes,
@@ -1384,7 +1398,7 @@ impl Node {
                     skipped_items: skipped_items(&all_skips),
                     renamed_items: renamed_list,
                     notes,
-                    first_arrival: false,
+                    ..Default::default()
                 });
                 t.phase = TransferPhase::Done;
                 let secs = t.elapsed.map(|d| d.as_secs_f64()).unwrap_or(0.0).max(0.001);
@@ -1535,15 +1549,7 @@ impl Node {
                 self.journal.end(tid, &t.peer, Ending::Done { summary: r.summary.clone() });
                 self.facts.write_denied = false;
                 let s = &r.summary;
-                let mut notes: Vec<String> = r
-                    .numbered
-                    .iter()
-                    .take(3)
-                    .map(|(wanted, got)| format!("“{wanted}” already existed, so it was saved as “{got}”."))
-                    .collect();
-                if r.numbered.len() > 3 {
-                    notes.push(format!("{} more already existed and were numbered.", r.numbered.len() - 3));
-                }
+                let mut notes = Vec::new();
                 if s.renamed > 0 {
                     notes.push(format!("{} on {rules_os}.", renamed_words(s.renamed)));
                 }
@@ -1572,12 +1578,12 @@ impl Node {
                 }
                 let receive_dir = r.saved_in.display().to_string();
                 let renames = r.renames.clone();
-                let first_arrival = !self.store.settings().received_before;
                 let mut skipped_list = t.offer.as_ref().map(|o| o.skipped.clone()).unwrap_or_default();
                 skipped_list.extend(s.skips.iter().cloned());
                 t.result = Some(ResultView {
                     saved_to: Some(receive_dir.clone()),
-                    reveal: r.saved.first().map(|p| p.display().to_string()),
+                    reveal: r.own_folder.as_ref().or(r.saved.first()).map(|p| p.display().to_string()),
+                    first: r.saved.first().map(|p| p.display().to_string()),
                     open: match (r.saved.as_slice(), s.files) {
                         ([one], 1) if one.is_file() && crate::open::safe_to_open(&one.to_string_lossy()) => {
                             Some(one.display().to_string())
@@ -1592,16 +1598,15 @@ impl Node {
                     kept_bytes: t.kept.unwrap_or(0),
                     skipped_items: skipped_items(&skipped_list),
                     renamed_items: renamed_items(&s.renames),
+                    taken: r.numbered.len() as u64,
+                    taken_names: taken_names(&r.numbered),
                     notes,
-                    first_arrival,
                 });
                 t.phase = TransferPhase::Done;
-                t.saved = r.saved.clone();
+                (t.things, t.own_folder, t.folder_name) =
+                    (r.things.clone(), r.own_folder.clone(), r.folder_name.clone());
                 self.record_history(tid, Some(&r));
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
-                if first_arrival && let Err(e) = self.store.update_settings(|s| s.received_before = true) {
-                    tracing::warn!("saving settings: {e}");
-                }
                 let what = t.offer.as_ref().map(describe).unwrap_or_default();
                 let (files, bytes) = (s.files, s.bytes);
                 for p in r.long.iter().take(20) {
@@ -1684,6 +1689,7 @@ impl Node {
         // The device's slot is free: a transfer paused with it goes next.
         self.peer_back(&peer_id);
         self.note_followed(tid);
+        self.ask_where(tid);
         self.start_next();
     }
 
@@ -1861,7 +1867,7 @@ impl Node {
             return Err("Only what was sent from here can be sent again.".into());
         }
         if !e.available() {
-            return Err("Moved or deleted".into());
+            return Err("That was moved or deleted.".into());
         }
         if !self.trusts(&e.peer) {
             return Err(format!("{} isn’t paired any more.", e.peer_name));
@@ -2022,6 +2028,12 @@ fn skipped_items(notes: &[crate::proto::SkipNote]) -> Vec<ListedItem> {
         Gone => "was moved or deleted before its turn",
     };
     notes.iter().take(LISTED).map(|n| ListedItem { path: n.path.join("/"), why: why(n.reason).into() }).collect()
+}
+
+/// The first of the names that were taken here: (as it was sent, as it's saved).
+fn taken_names(numbered: &[(String, String)]) -> Vec<TakenName> {
+    let taken = |(name, saved_as): &(String, String)| TakenName { name: name.clone(), saved_as: saved_as.clone() };
+    numbered.iter().take(LISTED).map(taken).collect()
 }
 
 /// "Nasty/Résumé: Q3?.pdf", "saved as “Résumé_ Q3_.pdf”: ‘:’ and ‘?’ aren’t allowed in Windows names"

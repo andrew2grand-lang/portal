@@ -104,7 +104,7 @@ async fn moved_or_deleted_items_cannot_be_sent_again() {
     let s = mac.wait_for("no longer available", |s| s.history.first().is_some_and(|e| !e.available)).await;
     assert!(!s.history[0].can_send_again);
     let err = mac.core.history_send_again(id).await.unwrap_err();
-    assert_eq!(err, "Moved or deleted");
+    assert_eq!(err, "That was moved or deleted.");
     let s = pc.wait_for("gone there too", |s| s.history.first().is_some_and(|e| !e.available)).await;
     assert_eq!(s.history[0].reveal, None);
 }

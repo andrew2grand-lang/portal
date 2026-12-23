@@ -88,21 +88,6 @@ export const KNOWN = [
   },
   {
     check: 'overlap',
-    case: ['done-in', 'done-in-folder', 'done-in-pdf', 'done-in-photo', 'done-in-portrait', 'done-in-three', 'done-in-word', 'done-out', 'done-out-photo', 'done-out-three'],
-    what: 'hole',
-    why: 'Received and Sent stand at the top, and the rest is empty down to the keys: the picture and its words belong in the middle of the free space',
-    section: '§9',
-  },
-  {
-    check: 'overlap',
-    case: 'done-which',
-    what: 'hole',
-    when: { os: 'mac' },
-    why: 'the same, with the list of what was left out open (on Windows it’s longer: some names had to be changed there)',
-    section: '§9',
-  },
-  {
-    check: 'overlap',
     case: 'pairing-paired',
     what: 'hole',
     why: '“Paired with …” stands at the top with the rest empty under it, while the pairing screens before it stand in the middle',

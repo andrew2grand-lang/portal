@@ -7,10 +7,10 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use common::{TestNode, pair, start};
-use portal_core::events::{Snapshot, TransferPhase};
+use portal_core::events::{Snapshot, TakenName, TransferPhase};
 use portal_core::model::Incoming;
 use portal_core::node::SettingsPatch;
-use portal_core::store::{ReceiveMode, Store, default_receive_dir, downloads_dir};
+use portal_core::store::{Many, ReceiveMode, Store, default_receive_dir, downloads_dir};
 
 fn done(s: &Snapshot, name: &str) -> bool {
     s.transfers.iter().any(|t| t.phase == TransferPhase::Done && t.items.iter().any(|i| i.name == name))
@@ -88,6 +88,20 @@ async fn in_a_ithmo_folder_with_one_per_device() {
     assert!(pc.received().join("From MacBook Pro/Site photos/plan.pdf").is_file());
 }
 
+/// A name that's taken: Received says what it's saved as (Mission 11 §4.4).
+#[tokio::test]
+async fn a_taken_name_is_said_with_the_one_its_saved_under() {
+    let (mac, mut pc) = pair_always().await;
+    send_old_folder(&mac, &mut pc, "Photos").await;
+    let first = pc.core.snapshot().await.unwrap().transfers[0].result.clone().unwrap();
+    assert_eq!((first.taken, first.taken_names), (0, vec![]));
+    pc.dismiss().await;
+    send_old_folder(&mac, &mut pc, "Photos").await;
+    let again = pc.core.snapshot().await.unwrap().transfers[0].result.clone().unwrap();
+    let taken = TakenName { name: "Photos".into(), saved_as: "Photos (2)".into() };
+    assert_eq!((again.taken, again.taken_names, again.notes), (1, vec![taken], vec![]));
+}
+
 fn settings_json(dir: &Path, json: serde_json::Value) {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("settings.json"), serde_json::to_vec(&json).unwrap()).unwrap();
@@ -101,6 +115,26 @@ fn new_installs_go_straight_into_downloads() {
     assert_eq!(store.settings().receive_dir, downloads_dir());
     assert!(store.settings().keep_dates, "original dates kept (the owner's round)");
     assert_eq!(store.settings().receive_note, None);
+    assert_eq!(store.settings().many, Many::Ask);
+    assert!(!store.settings().place_asked, "the first delivery asks (Mission 11 §8.2)");
+}
+
+/// Received asks everybody once where files go (Mission 11 §8.2), also those who
+/// received files before it did; not those who have chosen in Settings already.
+#[test]
+fn whoever_has_chosen_a_way_isnt_asked_about_it() {
+    for (mode, asked) in [("loose", false), ("app_folder", true), ("numbered", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let before = serde_json::json!({ "device_name": "Desk PC", "receive_mode": mode, "received_before": true, "first_run": "done" });
+        settings_json(dir.path(), before);
+        for _ in 0..2 {
+            assert_eq!(Store::open(dir.path()).unwrap().settings().place_asked, asked, "{mode}");
+        }
+        // "Show tips again", with the Ithmo folder chosen: it stays open until it's answered
+        let mut store = Store::open(dir.path()).unwrap();
+        store.update_settings(|s| s.place_asked = false).unwrap();
+        assert!(!Store::open(dir.path()).unwrap().settings().place_asked, "{mode}");
+    }
 }
 
 #[test]

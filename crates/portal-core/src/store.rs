@@ -30,6 +30,18 @@ pub enum ReceiveMode {
     Numbered,
 }
 
+/// More than fifty things at once, straight into the folder (Mission 11 §4.5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Many {
+    /// They land loose, and Received offers to keep them together.
+    #[default]
+    Ask,
+    /// Into one folder, named after the computer and the day.
+    Folder,
+    Loose,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -58,12 +70,14 @@ pub struct Settings {
     pub appearance: Appearance,
     /// "A folder for each device": `Ithmo/From MacBook Pro/…` (off by default)
     pub folder_per_device: bool,
-    /// Files have arrived here before (the first done screen says where
-    /// they go, with Change folder).
-    pub received_before: bool,
+    /// Received has asked where files go from now on (Mission 11 §8.2), or it
+    /// was chosen in Settings: asked once.
+    pub place_asked: bool,
     /// How received files are put away; None in settings saved before
     /// Mission 05 (they're moved over once, `Store::open`).
     pub receive_mode: Option<ReceiveMode>,
+    /// More than fifty at once: ask, one folder, or loose
+    pub many: Many,
     /// Keep the sender's file and folder dates (off: dated when they arrive,
     /// so they're the newest in the folder). On for new installs (the
     /// owner's round); a saved choice stays.
@@ -102,8 +116,9 @@ impl Default for Settings {
             send_to: Vec::new(),
             appearance: Appearance::System,
             folder_per_device: false,
-            received_before: false,
+            place_asked: false,
             receive_mode: Some(ReceiveMode::Loose),
+            many: Many::Ask,
             keep_dates: true,
             receive_note: None,
             bring_forward: true,
@@ -295,6 +310,7 @@ impl Store {
             Some(v) => v.get("first_run").is_none(),
             None => dir.join(SETTINGS_FILE).exists(),
         };
+        let before_11 = settings.as_ref().is_some_and(|v| v.get("place_asked").is_none());
         let (settings_changed, peers_changed) = migrate_mission_01(settings.as_mut(), peers.as_mut());
         let mut store = Self {
             dir: dir.to_owned(),
@@ -335,6 +351,13 @@ impl Store {
             } else {
                 s.receive_mode = Some(ReceiveMode::Loose);
             }
+            true
+        } else {
+            settings_changed
+        };
+        // Mission 11 §8.2: whoever has chosen a way in Settings knows about it
+        let settings_changed = if before_11 && store.settings.receive_mode != Some(ReceiveMode::Loose) {
+            store.settings.place_asked = true;
             true
         } else {
             settings_changed

@@ -23,6 +23,7 @@ import { feedbackMail, LINKS } from '../links'
 import { core, EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreEvent, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 import { appendLog, buildWorld, defaultUi, earlierOf, historyEntry, keepItems, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent } from './buildWorld'
+import { errText, forPerson } from './errors'
 import type { CoreUi, LogRun } from './buildWorld'
 import { moments } from './moment'
 import type { Shown } from './moment'
@@ -78,7 +79,6 @@ const failWords: Partial<Record<Action['type'], string>> = {
   sendFeedback: 'Couldn’t save the technical log. Try again.',
   fixFirewall: 'Couldn’t fix the firewall rule. Try again.',
 }
-const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e))
 
 function systemTheme(): 'light' | 'dark' {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
@@ -381,7 +381,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
 
   const dispatch = useCallback(
     (a: Action) => {
-      const report = (e: unknown) => fail(failWords[a.type] ?? 'That didn’t work. Try again.', a.type, e)
+      const report = (e: unknown) => fail(forPerson(e) ?? failWords[a.type] ?? 'That didn’t work. Try again.', a.type, e)
       switch (a.type) {
         case 'setMode':
           patchUi({ mode: a.mode })
@@ -484,6 +484,10 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           resetTips()
           patchUi({ panel: null, welcomeDone: false })
           core.saveSettings({ firstRun: 'welcome' }).catch(report)
+          return
+        case 'showTipsAgain':
+          resetTips()
+          core.saveSettings({ placeAsked: false }).catch(report)
           return
         case 'setAppearance':
           core.saveSettings({ appearance: a.value }).catch(report)
@@ -745,6 +749,9 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             },
             (e: unknown) => patchUi({ copied: { id: a.id, at: Date.now(), fresh: false, said: String(e) } }),
           )
+          return
+        case 'putAway':
+          core.putAway(a.id, a.place).catch(report)
           return
         case 'clipNotNow':
           void core.clipNotNow(a.id).catch(report)

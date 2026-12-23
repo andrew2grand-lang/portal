@@ -49,6 +49,8 @@ pub(super) struct Fresh {
     at: Instant,
     /// What was there when it came was private too.
     over_private: bool,
+    /// It was the only change since the last look: nothing came and went in between.
+    alone: bool,
     pub marker: String,
     pub source: Option<String>,
 }
@@ -73,9 +75,9 @@ impl Before {
         (self.there, self.fresh) = (there, None);
     }
 
-    /// A change, and what's there now. True: it only went back to what was
-    /// there before a private copy.
-    pub(super) fn went_back(&mut self, read: &Read, now: Instant) -> bool {
+    /// A change, and what's there now; `alone`: the only one since the last
+    /// look. True: it only went back to what was there before a private copy.
+    pub(super) fn went_back(&mut self, read: &Read, alone: bool, now: Instant) -> bool {
         let there = There::found(read);
         let fresh = self.fresh.take();
         let was = std::mem::replace(&mut self.there, there);
@@ -92,7 +94,8 @@ impl Before {
                     _ => was,
                 };
                 self.before = Some((before, now));
-                self.fresh = Some(Fresh { at: now, over_private, marker: marker.clone(), source: source.clone() });
+                let (marker, source) = (marker.clone(), source.clone());
+                self.fresh = Some(Fresh { at: now, over_private, alone, marker, source });
                 false
             }
             Read::Contents { .. } => {
@@ -111,12 +114,13 @@ impl Before {
     }
 
     /// The private copy that's still there after a while: once for each. One
-    /// from no app that's known, found where a private one was already, is that
-    /// one put back: the dictation in between came and went between two looks.
+    /// from no app that's known, found where a private one was already, may be
+    /// that one put back, by a dictation that came and went between two looks.
+    /// (Not when it was the only change since the last one.)
     pub(super) fn stayed(&mut self, now: Instant) -> Option<Fresh> {
         self.fresh
             .take_if(|f| now.saturating_duration_since(f.at) >= STAYED)
-            .filter(|f| !f.over_private || f.source.is_some())
+            .filter(|f| !f.over_private || f.alone || f.source.is_some())
     }
 }
 
@@ -134,10 +138,10 @@ mod tests {
         Read::Private { marker: "mark".into(), source: app.map(Into::into) }
     }
 
-    /// Plays what's found, each this long after the start; which of them only
-    /// went back?
+    /// Plays what's found, each this long after the start and each the only
+    /// change since the last look; which of them only went back?
     fn play(b: &mut Before, t0: Instant, found: &[(u32, Read)]) -> Vec<bool> {
-        found.iter().map(|(at, read)| b.went_back(read, t0 + *at * MS)).collect()
+        found.iter().map(|(at, read)| b.went_back(read, true, t0 + *at * MS)).collect()
     }
 
     #[test]
@@ -172,7 +176,7 @@ mod tests {
         assert_eq!(stayed.source.as_deref(), Some("keepassxc.exe"));
         assert_eq!(b.stayed(t0 + 7_000 * MS), None, "once");
         // (a slow program puts it back only now)
-        assert!(b.went_back(&copy("one"), t0 + 7_900 * MS));
+        assert!(b.went_back(&copy("one"), true, t0 + 7_900 * MS));
     }
 
     #[test]
@@ -188,11 +192,14 @@ mod tests {
         assert_eq!(play(&mut b, t0, &[(40_000, private(None)), (41_000, private(None))]), [false, true]);
         assert_eq!(b.stayed(t0 + 50_000 * MS), None);
         // both between two looks: all that's found is the password, from nobody knows where
-        play(&mut b, t0, &[(50_000, private(None))]);
+        assert!(!b.went_back(&private(None), false, t0 + 50_000 * MS));
         assert_eq!(b.stayed(t0 + 51_500 * MS), None);
         // another password, a while later, is noted
         play(&mut b, t0, &[(60_000, private(Some("bitwarden.exe")))]);
         assert!(b.stayed(t0 + 61_500 * MS).is_some());
+        // …and one from an app that has no name, if nothing can have been in between
+        play(&mut b, t0, &[(70_000, private(None))]);
+        assert!(b.stayed(t0 + 71_500 * MS).is_some());
     }
 
     #[test]
@@ -209,7 +216,7 @@ mod tests {
         let arrived = Contents { text: Some("from the Mac".into()), ..Default::default() };
         b.wrote(There::of(&arrived, false));
         assert_eq!(b.stayed(t0 + 9_000 * MS), None, "the private copy isn't there any more");
-        assert!(b.went_back(&copy("one"), t0 + 5_600 * MS), "the program puts back what it had found");
+        assert!(b.went_back(&copy("one"), true, t0 + 5_600 * MS), "the program puts back what it had found");
         // From then on it's what arrived that is put back
         b.wrote(There::of(&arrived, false));
         let found = [(20_000, private(None)), (20_600, copy("from the Mac"))];

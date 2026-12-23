@@ -15,6 +15,7 @@ mod next;
 mod outage;
 mod pair;
 mod paths;
+mod put_away;
 mod reach;
 mod resume;
 mod shelf;
@@ -152,6 +153,8 @@ pub struct Config {
     /// end of a transfer, takes this much longer; and moving each item into place.
     pub fault_finish_delay: Option<Duration>,
     pub fault_move_delay: Option<Duration>,
+    /// The same for each thing that's put somewhere else after it has landed.
+    pub fault_put_away_delay: Option<Duration>,
     /// Tests: it ends like a crash or End task, without a goodbye.
     pub fault_no_goodbye: bool,
     /// Tests: this computer's clock is this far ahead (for what goes next).
@@ -222,6 +225,7 @@ impl Config {
             fault_told_addrs: None,
             fault_finish_delay: None,
             fault_move_delay: None,
+            fault_put_away_delay: None,
             fault_no_goodbye: false,
             fault_clock_ahead: None,
             fault_cannot_move: false,
@@ -274,6 +278,7 @@ enum Cmd {
     ClipSyncOffAll,
     ClipNotNow(DeviceId),
     CopyReceived(TransferId, oneshot::Sender<Result<Option<String>, String>>),
+    PutAway(TransferId, crate::events::Place, oneshot::Sender<Result<(), String>>),
     PauseClipSync(Option<Duration>),
     ResumeClipSync,
     SetClipTo(DeviceId, crate::model::ClipTo),
@@ -491,6 +496,14 @@ impl Core {
         let _ = self.tx.send(Cmd::ClipSyncOffAll).await;
     }
 
+    /// One of the pictures on Received (Mission 11 §4.5, §8.2): more than fifty
+    /// at once loose or together; with the first delivery ever, where files go
+    /// from now on. The delivery moves at once; what came of it is in the
+    /// transfer's `put_away`.
+    pub async fn put_away(&self, tid: TransferId, place: crate::events::Place) -> Result<(), String> {
+        self.call(|tx| Cmd::PutAway(tid, place, tx)).await.map_err(|e| e.to_string())?
+    }
+
     /// Copy on a delivery that just arrived (Mission 11 §4.2): what it saved
     /// goes on the clipboard, as files. A sentence comes back when some of it
     /// isn't there any more; an error when none of it is.
@@ -560,7 +573,7 @@ impl Core {
     }
 
     /// Send again: the same items to the same computer, only while every one
-    /// is still where it was ("Moved or deleted" otherwise).
+    /// is still where it was ("That was moved or deleted." otherwise).
     pub async fn history_send_again(&self, id: HistoryId) -> Result<(), String> {
         self.call(|tx| Cmd::HistorySendAgain(id, tx)).await.map_err(|e| e.to_string())?
     }
@@ -826,6 +839,10 @@ enum Internal {
         Option<Box<crate::transfer::recv::Carried>>,
     ),
     Restored(crate::proto::TransferId, Box<Result<resume::Restored, String>>),
+    /// A delivery was put somewhere else, as asked on Received (`put_away`).
+    PutAway(TransferId, Vec<crate::transfer::put_away::Thing>, put_away::Outcome),
+    /// …one that was under way when Ithmo went down: its note, and what has moved.
+    MoveFinished(PathBuf, Vec<(PathBuf, PathBuf)>),
     /// What's left of a send was looked at: something to ask the person?
     Looked(crate::proto::TransferId, resume::Look, Option<crate::events::Asks>),
     /// A clipboard read, and whether it repeats the copy decided on before.
@@ -1153,6 +1170,7 @@ impl Node {
         node.load_next();
         node.load_shelf();
         node.clean_staging();
+        node.finish_moves();
         node.sync_turned_away();
         node.say(
             "start",
@@ -1319,6 +1337,7 @@ impl Node {
                 appearance: s.appearance,
                 folder_per_device: s.folder_per_device,
                 receive_mode: s.receive_mode.unwrap_or_default(),
+                many: s.many,
                 keep_dates: s.keep_dates,
                 bring_forward: s.bring_forward,
                 edge_light: s.edge_light,
@@ -1689,6 +1708,9 @@ impl Node {
             Cmd::ClipSyncOffAll => self.clip_sync_off_all(),
             Cmd::ClipNotNow(id) => self.clip_not_now(&id),
             Cmd::CopyReceived(tid, reply) => self.cmd_copy_received(tid, reply),
+            Cmd::PutAway(tid, place, reply) => {
+                let _ = reply.send(self.cmd_put_away(tid, place));
+            }
             Cmd::PauseClipSync(wait) => self.pause_clip_sync(wait),
             Cmd::ResumeClipSync => self.resume_clip_sync(),
             Cmd::SetClipTo(id, to) => {
@@ -1907,6 +1929,15 @@ impl Node {
             Internal::MayGrow(tid, offer, reply) => self.on_may_grow(tid, offer, reply),
             Internal::Received(tid, outcome, carried) => self.on_received(tid, outcome, carried),
             Internal::Restored(tid, restored) => self.on_restored(tid, *restored),
+            Internal::PutAway(tid, things, outcome) => self.on_put_away(tid, things, outcome),
+            Internal::MoveFinished(note, moved) => {
+                if !moved.is_empty() {
+                    let n = xfer::plural(moved.len() as u64, "item", "items");
+                    self.say("saved", format!("Finished moving {n} of a delivery"), None, Some(Tone::Dim));
+                }
+                self.history_moved(&moved, note);
+                self.dirty = true;
+            }
             Internal::Looked(tid, look, asks) => self.on_looked(tid, look, asks),
             Internal::ClipRead(who, read, repeat) => self.on_clip_read(who, read, repeat),
             Internal::ClipWritten { from, from_id, contents, auto, private, written } => {

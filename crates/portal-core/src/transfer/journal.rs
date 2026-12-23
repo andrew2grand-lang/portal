@@ -492,6 +492,17 @@ impl Journal {
         finish_note(&self.dir, tid)
     }
 
+    /// Where it's noted that a delivery is being put somewhere else (`put_away`).
+    pub fn moving_note(&self, tid: TransferId) -> PathBuf {
+        self.dir.join(format!("{tid}.moving"))
+    }
+
+    /// Such notes that are left from the last time. Never on the core's task.
+    pub fn moving_left(&self) -> Vec<PathBuf> {
+        let all = std::fs::read_dir(&self.dir).into_iter().flatten().flatten().map(|e| e.path());
+        all.filter(|p| p.extension().is_some_and(|x| x == "moving")).collect()
+    }
+
     pub fn note_place(&self, tid: TransferId, bytes: u64) {
         let (path, tmp) = (place(&self.dir, tid), self.dir.join(format!("{tid}.place.tmp")));
         let _ = std::fs::write(&tmp, bytes.to_string()).and_then(|()| std::fs::rename(&tmp, &path));

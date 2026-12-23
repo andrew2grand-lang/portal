@@ -86,6 +86,21 @@ impl History {
         self.entries.iter().find(|e| e.id == id)
     }
 
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// What was received is somewhere else now: (where it was, where it is).
+    pub fn moved(&mut self, moved: &[(PathBuf, PathBuf)]) -> std::io::Result<()> {
+        let to: std::collections::HashMap<&Path, &PathBuf> = moved.iter().map(|(from, to)| (&**from, to)).collect();
+        for item in self.entries.iter_mut().filter(|e| e.direction == Direction::In).flat_map(|e| &mut e.items) {
+            if let Some(to) = to.get(&*item.path) {
+                item.path = (*to).clone();
+            }
+        }
+        self.save()
+    }
+
     /// Adds an entry at the top, keeping the newest `MAX_ENTRIES`.
     pub fn add(&mut self, entry: Entry) -> std::io::Result<()> {
         self.entries.insert(0, entry);

@@ -25,6 +25,7 @@ use crate::events::{Asks, Direction, PausedBy, Tone, TransferPhase};
 use crate::model::DeviceId;
 use crate::net::link::{Link, LinkId};
 use crate::proto::{CancelReason, Msg, TransferId};
+use crate::store::{Many, ReceiveMode};
 use crate::transfer::finish::{self, Undone};
 use crate::transfer::journal::{Began, Ending, OutState, Saved, Stopped, now_secs};
 use crate::transfer::plan::Planned;
@@ -59,6 +60,10 @@ impl Node {
     /// Receiver: streams into what's there so far (nothing, for a new one) over `link`.
     pub(super) fn spawn_recv(&mut self, tid: TransferId, link: &Link, mut from: Carried) {
         let kind = self.link_kind(&link.info().remote, Some(link.info().local.ip()), None);
+        let s = self.store.settings();
+        let straight =
+            s.receive_mode.unwrap_or_default() == ReceiveMode::Loose && from.state.receive_dir == s.receive_dir;
+        let keep_many = straight && s.many == Many::Folder;
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         t.link_kind = Some(kind);
         // Running again: the checkpoints it saves aren't paused, and know the
@@ -89,6 +94,7 @@ impl Node {
             progress: t.progress.clone(),
             journal: self.journal.clone(),
             first: std::mem::take(&mut t.fresh),
+            keep_many,
             from,
             write_limit: self.cfg.fault_write_limit,
             stall: self.cfg.stall,

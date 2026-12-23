@@ -141,6 +141,18 @@ const CASES = [
   ['instant', 'instant&devices=2', (t) =>
     t.change('Accept, and it was there at once', () => key(t.page, 'Accept').click().then(() => t.page.waitForSelector('[data-stage-view*="-done-"]', { timeout: 8000 })), { via: 'way-in-' })],
   ['done', 'done-in&devices=2', (t) => tabs(t, 'Clipboard', 'Send')],
+  // What Received asks (§4.5, §8.2): one screen all along, whatever is pressed; its lists in a card
+  ['done-many', 'done-many&devices=2', async (t) => {
+    const pick = (name) => t.page.getByRole('radio', { name, exact: true }).click()
+    await t.change('together', () => pick('Keep them together'), { stays: true })
+    await t.change('and loose again', () => pick('Leave them loose'), { stays: true })
+  }],
+  ['done-first', 'done-first&devices=2', async (t) => {
+    const pick = (name) => t.page.getByRole('radio', { name, exact: true }).click()
+    await t.change('in the Ithmo folder', () => pick('Ithmo folder'), { stays: true })
+    await t.change('a new one each time', () => pick('New folder each time'), { stays: true })
+  }],
+  ['left-out', 'done-in&devices=2', (t) => openClose(t, { kind: 'sheet', name: 'left-out' }, () => key(t.page, 'Show the 2 items left out').click())],
   ['settings', 'online&devices=2', (t) => tabs(t, 'Settings', 'Advanced', 'Back', 'Done', 'History', 'History')],
   ['help', 'online&devices=2', (t) => tabs(t, 'Settings', 'Help')],
   ['details', 'sending&long=1&devices=2', (t) => tabs(t, 'Details', 'Details')],

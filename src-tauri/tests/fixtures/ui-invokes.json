@@ -344,6 +344,38 @@
   "cmd": "portal_save_settings",
   "args": {
    "patch": {
+    "many": "ask"
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "many": "folder"
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "many": "loose"
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
+    "placeAsked": false
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
     "keepDates": true
    }
   }
@@ -511,6 +543,34 @@
   "cmd": "portal_copy_received",
   "args": {
    "transferId": "0000000000a1b2c3"
+  }
+ },
+ {
+  "cmd": "portal_put_away",
+  "args": {
+   "transferId": "0000000000a1b2c3",
+   "place": "loose"
+  }
+ },
+ {
+  "cmd": "portal_put_away",
+  "args": {
+   "transferId": "0000000000a1b2c3",
+   "place": "together"
+  }
+ },
+ {
+  "cmd": "portal_put_away",
+  "args": {
+   "transferId": "0000000000a1b2c3",
+   "place": "app_folder"
+  }
+ },
+ {
+  "cmd": "portal_put_away",
+  "args": {
+   "transferId": "0000000000a1b2c3",
+   "place": "numbered"
   }
  },
  {

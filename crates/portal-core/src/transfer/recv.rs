@@ -22,6 +22,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::finish::{self, Placed, Undone};
 use super::journal::{InState, Journal, Partial};
+use super::put_away::{self, Thing};
 use super::{CHECKPOINT_EVERY, Failure, LISTED, Progress, REPORT_EVERY};
 use crate::fsafe::{self, Rename, Target};
 use crate::net::link::{Inbound, Link};
@@ -36,6 +37,8 @@ pub struct RecvCtx {
     pub journal: Journal,
     /// The first run since Ithmo was opened (see `Began`).
     pub first: bool,
+    /// Straight into the folder, but more than fifty at once into one of their own (Mission 11 §4.5).
+    pub keep_many: bool,
     /// The transfer so far: fresh, left by the last run, or read back by `restore`.
     pub from: Carried,
     /// Fault injection for tests: writing beyond this many bytes fails as "disk full".
@@ -66,6 +69,12 @@ pub struct Received {
     pub long: Vec<PathBuf>,
     /// Bundles kept as `.tar` (not on a Mac), by name (Mission 08 §1.5).
     pub archived: Vec<String>,
+    /// The same as `saved`, as they were when they landed (`put_away`).
+    pub things: Vec<Thing>,
+    /// Many at once, and the setting says one folder: the one made for them.
+    pub own_folder: Option<PathBuf>,
+    /// What a folder of their own is called, or would be.
+    pub folder_name: String,
 }
 
 impl Received {
@@ -85,8 +94,12 @@ impl Received {
             renames: renames.iter().take(LISTED).map(note).collect(),
             skips: late.notes.iter().take(LISTED).cloned().collect(),
         };
+        let folder_name = put_away::folder_name(&state.peer_name, portal_sys::host::today());
         Received {
             summary,
+            things: placed.saved.iter().map(|p| Thing::landed(p)).collect(),
+            own_folder: None,
+            folder_name: put_away::free_name(&state.receive_dir, &folder_name),
             saved_in: state.receive_dir.clone(),
             saved: placed.saved,
             renames: renames.clone(),
@@ -334,7 +347,7 @@ async fn receive(
     wtx: mpsc::Sender<WriteCmd>,
     mut erx: mpsc::Receiver<WriteEvent>,
 ) -> Result<Received, Failure> {
-    let RecvCtx { link, mut inbound, mut cancel, progress, journal, first, from, stall, .. } = ctx;
+    let RecvCtx { link, mut inbound, mut cancel, progress, journal, first, from, stall, keep_many, .. } = ctx;
     let (finish_delay, move_delay, may_grow) = (ctx.finish_delay, ctx.move_delay, ctx.may_grow);
     let Carried { state, hasher, stamp } = from;
     let tid = state.tid;
@@ -417,7 +430,21 @@ async fn receive(
         let (stop, note, slow) = (stop.clone(), journal.finish_note(tid), move_delay);
         let put = move || {
             journal.let_go(tid);
-            finish::place(&state, &note, &stop, slow).map(|placed| Received::of(&state, placed))
+            let mut state = state;
+            // Many at once go into one folder, if the person has said so: never loose, not for a moment
+            let many = keep_many && state.offer.items.len() > put_away::MANY;
+            let name = || put_away::folder_name(&state.peer_name, portal_sys::host::today());
+            let own = many.then(|| put_away::make_folder(&state.receive_dir, &name()).ok()).flatten();
+            if let Some(folder) = &own {
+                state.receive_dir = folder.clone();
+            }
+            match (finish::place(&state, &note, &stop, slow), own) {
+                (Ok(placed), own) => Ok(Received { own_folder: own, ..Received::of(&state, placed) }),
+                (Err(e), own) => {
+                    own.map(std::fs::remove_dir);
+                    Err(e)
+                }
+            }
         };
         let failed = |_| Err(Undone::Failed(Failure::Io("finishing".into())));
         tokio::task::spawn_blocking(put).await.unwrap_or_else(failed)
