@@ -1131,7 +1131,7 @@ async fn a_report_of_a_real_session_tells_everything_but_names() {
     let home = dirs_of(&log);
     assert!(home.iter().all(|h| !lines.contains(h.as_str())), "{home:?}: {lines}");
     // Both computers’ versions, and how they’re connected
-    let system = portal_sys::host::os_version();
+    let system = this_system();
     let mine = format!("Computer A, this one: Ithmo 0.6.0-beta.5, {system}");
     let theirs = format!("Computer B: Ithmo 0.6.0-beta.5, {system}");
     let told = |start: &str| text.lines().find(|l| l.starts_with(start)).unwrap_or_else(|| panic!("{start}: {text}"));
@@ -1155,6 +1155,12 @@ async fn a_report_of_a_real_session_tells_everything_but_names() {
     let unread =
         mac.core.report("", "", Some(Err("No such file: /Users/weaver/Library (os error 2)".into())), 0).await.unwrap();
     assert!(unread.ends_with("THE TECHNICAL LOG\n(it couldn’t be read: No such file: … (os error 2))\n"), "{unread}");
+}
+
+/// This computer's system, as a report has it. (Ithmo isn't made for Linux, where GitHub runs these
+/// tests too: a version that looks like none of the systems' it knows isn't shown.)
+fn this_system() -> String {
+    if cfg!(target_os = "linux") { "Linux (its version isn’t known)".into() } else { portal_sys::host::os_version() }
 }
 
 /// Every folder's name in the paths of a log (this computer's own: the test's
@@ -1361,7 +1367,7 @@ async fn versions_are_known_also_after_opening_it_again() {
     let mut mac = start("Weaver’s iMac", |_| {}).await;
     let mut pc = start("Desk PC", |c| c.app_version = "0.6.0-beta.7".into()).await;
     pair(&mut mac, &mut pc).await;
-    let system = portal_sys::host::os_version();
+    let system = this_system();
     let versions = format!("Computer B: Ithmo 0.6.0-beta.7, {system}");
     let mut text = String::new();
     for _ in 0..50 {
