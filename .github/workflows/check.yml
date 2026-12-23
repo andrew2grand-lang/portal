@@ -37,6 +37,9 @@ jobs:
       - name: The outage table (loopback)
         if: ${{ !cancelled() }}
         run: cargo test -p portal-core --test outages --locked -- --nocapture --test-threads=3
+      - name: Choosing 5,000 files, and the first screen of photos (Mission 11 §5.4)
+        if: ${{ !cancelled() }}
+        run: cargo test -p portal-core --test pick_speed --locked -- --ignored --nocapture --test-threads=1
       - name: A real change of address is heard at once (Mission 11 §2.2)
         if: ${{ !cancelled() }}
         run: cargo test -p portal-sys --test netevents --locked -- --ignored --nocapture
@@ -86,6 +89,9 @@ jobs:
       - name: The outage table (loopback)
         if: ${{ !cancelled() }}
         run: cargo test -p portal-core --test outages --locked -- --nocapture --test-threads=3
+      - name: Choosing 5,000 files, and the first screen of photos (Mission 11 §5.4)
+        if: ${{ !cancelled() }}
+        run: cargo test -p portal-core --test pick_speed --locked -- --ignored --nocapture --test-threads=1
       # Mission 11 §2.2 (it changes an address: only ever on GitHub's computers)
       - name: A real change of network is heard at once
         if: ${{ !cancelled() }}

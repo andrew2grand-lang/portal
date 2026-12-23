@@ -1502,15 +1502,15 @@ export function installMockCore(scenario: string, os: Os) {
           // Mission 10 §10, Ready to send: what the file picker hands back, by `&pick=`
           //   few      two photos
           //   one      one file with a long name (the owner's screenshot)
-          //   many     500 photos (no stutter, memory stays small)
+          //   many     500 photos (no stutter, memory stays small); a number: so many
           //   names    long and odd names: a folder, no type, a shortcut, photos with no thumbnail
           //   folders  four folders
           const pickSet = params.get('pick')
           if (!dir && pickSet === 'few') return [`${home}${sep}Pictures${sep}Harbour at dusk.jpg`, `${home}${sep}Pictures${sep}IMG_2042.jpg`]
           if (!dir && pickSet === 'one')
             return [`${home}${sep}Pictures${sep}black-noisy-background-grainy-gradient-dark-monochrome-wallpaper.png`]
-          if (!dir && pickSet === 'many')
-            return Array.from({ length: 500 }, (_, i) => `${home}${sep}Pictures${sep}Holiday${sep}IMG_${String(i + 1).padStart(4, '0')}.jpg`)
+          if (!dir && (pickSet === 'many' || Number(pickSet) > 0))
+            return Array.from({ length: Number(pickSet) || 500 }, (_, i) => `${home}${sep}Pictures${sep}Holiday${sep}IMG_${String(i + 1).padStart(4, '0')}.jpg`)
           if (!dir && pickSet === 'names')
             return [
               `${home}${sep}Pictures${sep}A very long photo name that goes on and on 2027.jpg`,

@@ -4,21 +4,12 @@
 import { InfoIcon } from '@phosphor-icons/react'
 import { Checkbox } from '../../components/Checkbox/Checkbox'
 import { Places } from '../../components/Places/Places'
-import type { PlaceOption } from '../../components/Places/Places'
 import { usePortal } from '../../engine/context'
-import type { Place, PutAway, SettingsState } from '../../engine/types'
+import type { Place, PutAway } from '../../engine/types'
 import type { TransferId } from '../../engine/ids'
-import { APP_NAME } from '../../platform'
 import { useSide } from '../WindowContext'
 import s from './Stage.module.css'
-import { shortFolder } from './where'
-
-/** The three ways to receive, the same ones here and in Settings; `loose` is called what its folder is */
-export const receiveWays = (loose: string): PlaceOption<SettingsState['receiveMode']>[] => [
-  { value: 'loose', title: loose, sub: 'Loose, like a download' },
-  { value: 'app_folder', title: `${APP_NAME} folder`, sub: 'All in one place' },
-  { value: 'numbered', title: 'New folder each time', sub: 'One per delivery' },
-]
+import { receiveWays, shortFolder } from './where'
 
 export function WhereAsk({ id, ask, small }: { id: TransferId; ask: PutAway; small: boolean }) {
   const { world, dispatch } = usePortal()

@@ -34,7 +34,6 @@ async function received(os, theme, { query, mock = 'done-in', size = { width: 55
 }
 
 const copyKey = (page) => page.getByRole('button', { name: /^(Copy|Copied)$/ })
-const width = async (page) => (await copyKey(page).boundingBox()).width
 /** What a line on the screen says, and how far under the key's top it is (above it: negative) */
 const line = (page, text) => page.getByText(text, { exact: true })
 

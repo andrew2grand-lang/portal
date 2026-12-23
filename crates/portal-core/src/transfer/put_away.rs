@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(std::fs::read(shared.join("IMG_0001.jpg")).unwrap(), b"an older one");
         // On to another place: by the names they came with
         let next = make_folder(&c.downloads(), "Ithmo 001").unwrap();
-        bring(&mut c.things, &next, &[next.clone()], &note, None).unwrap();
+        bring(&mut c.things, &next, std::slice::from_ref(&next), &note, None).unwrap();
         assert_eq!(names(&next), ["IMG_0000.jpg", "IMG_0001.jpg", "IMG_0002.jpg", "Plans"]);
         assert_eq!(names(&shared), ["IMG_0001.jpg", "Plans"]);
     }

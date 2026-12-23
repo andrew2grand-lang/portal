@@ -334,8 +334,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
 
   /** Adds paths to the send list (once each), then asks the core what they hold */
   const queuePaths = useCallback((paths: string[]) => {
-    const fresh = [...new Set(paths)].filter((p) => !latest.current.queue.some((q) => q.path === p))
+    const there = new Set(latest.current.queue.map((q) => q.path))
+    const fresh = [...new Set(paths)].filter((p) => !there.has(p))
     if (!fresh.length) return
+    /** Where each is in the core's answer: 5,000 files are looked up, not searched for (Mission 11 §5.4) */
+    const place = new Map(fresh.map((p, i) => [p, i]))
     const added: QueuedItem[] = fresh.map((path) => ({ path, name: path.split(/[\\/]/).filter(Boolean).pop() ?? path, kind: null }))
     setUi((u) => ({ ...u, queue: [...u.queue, ...added] }))
     core.describe(fresh).then(
@@ -343,8 +346,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         setUi((u) => ({
           ...u,
           queue: u.queue.map((q) => {
-            const i = fresh.indexOf(q.path)
-            if (i < 0) return q
+            const i = place.get(q.path)
+            if (i === undefined) return q
             const d = found[i]
             return d
               ? { ...q, name: d.name, kind: d.folder ? 'folder' : 'file', bytes: d.bytes, count: d.folder ? d.files : undefined }

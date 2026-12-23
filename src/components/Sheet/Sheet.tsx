@@ -22,7 +22,9 @@ export function Sheet({ title, sub, name, onClose, children, keys }: SheetProps)
   const id = useId()
   const sheet = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
-  close.current = onClose
+  useEffect(() => {
+    close.current = onClose
+  }, [onClose])
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null
     // Nothing behind it can be reached, by Tab or by a screen reader

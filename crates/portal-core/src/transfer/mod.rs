@@ -9,10 +9,10 @@ pub mod estimate;
 pub mod finish;
 pub mod journal;
 pub mod plan;
+pub mod put_away;
 pub mod recv;
 pub mod send;
 pub mod shown;
-pub mod put_away;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};

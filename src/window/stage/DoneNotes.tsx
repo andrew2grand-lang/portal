@@ -20,7 +20,7 @@ interface List {
 }
 
 /** What a card can name, beside the taken names */
-export function listsOf(r: TransferResult): List[] {
+function listsOf(r: TransferResult): List[] {
   return [
     { name: 'left-out', label: `Show the ${plural(r.skipped, 'item')} left out`, title: `${plural(r.skipped, 'item')} left out`, items: r.skippedItems, total: r.skipped },
     { name: 'renamed', label: `Show the ${plural(r.renamed, 'changed name')}`, title: plural(r.renamed, 'changed name'), items: r.renamedItems, total: r.renamed },
@@ -29,7 +29,7 @@ export function listsOf(r: TransferResult): List[] {
 
 /** The core's sentences that nothing else here says (review 08): what a list
     names isn't said twice, and neither is that it went on after a drop */
-export function sentencesOf(r: TransferResult, lists: List[]): string[] {
+function sentencesOf(r: TransferResult, lists: List[]): string[] {
   const has = (name: string) => lists.some((l) => l.name === name)
   return r.notes.filter(
     (n) => !(has('left-out') && /left out/.test(n)) && !(has('renamed') && /names? changed/.test(n)) && !/^Continued after/.test(n),
