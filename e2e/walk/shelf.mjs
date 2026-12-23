@@ -2,6 +2,7 @@
    own: each check looks at the second computer's Shelf, too). */
 import { mac } from '../lib/app.mjs'
 import { sleep, until } from '../lib/wait.mjs'
+import { triesAgain } from './common.mjs'
 
 export async function shelf(t) {
   const { page, check, studio, clipboard, system } = t
@@ -33,12 +34,10 @@ export async function shelf(t) {
     await page.fill(box, 'Door code for Saturday', 'what’s typed is there', () => page.exec('return document.activeElement.value === "Door code for Saturday"'))
     await page.press(on('Add'), 'it’s on the Shelf here and there, and the box is free again', async () => (await only((a, b) => a.preview === 'Door code for Saturday' && b.preview === a.preview && !b.private)) && page.exec('return document.querySelector("textarea").value === ""'))
   })
-  await check('Kept on the Shelf, and off to another screen: the words at the foot have the way back', async () => {
+  await check('Kept on the Shelf: the foot of the window says so', async () => {
     await with_()
     await page.fill(box, 'Umbrella', 'what’s typed is there', () => page.exec('return document.activeElement.value === "Umbrella"'))
-    await page.press(on('Add'), 'it says that it’s kept', () => page.says('Kept on the Shelf.'))
-    await t.go('Send', `Send to ${studio.name}`)
-    await page.press({ name: 'Open the Shelf', place: 'Window' }, 'the Shelf opens', () => page.on('Shelf'))
+    await page.press(on('Add'), 'it says that it’s kept', () => page.says('Kept on the Shelf'))
   })
   await check('The Shelf: Private hides it; Ctrl or ⌘ with Enter adds it', async () => {
     await with_()
@@ -62,11 +61,13 @@ export async function shelf(t) {
   await check('The Shelf: Copy', async () => {
     for (const [text, secret, said] of [
       ['Meet at the north door', false, 'Copied. Paste it anywhere.'],
-      ['swordfish-9', true, 'Copied, kept out of clipboard history.'],
+      ['swordfish-9', true, 'Copied. Clipboard history leaves it out.'],
     ]) {
       await with_(text, secret)
-      if (!clipboard) await page.press(on('Copy'), 'it says why it can’t', () => page.says('Couldn’t put it on the clipboard'))
-      else
+      if (!clipboard) {
+        await page.press(on('Copy'), 'a note says that it can’t', () => page.notes('Not copied'))
+        await triesAgain(t, 'Not copied', 'portal_shelf_copy')
+      } else
         await page.press(on('Copy'), 'it’s on the clipboard, a private one with the mark that keeps it out of histories', async () => {
           const now = await system.clipboard()
           if (now.text !== text) throw new Error(`the clipboard holds ${JSON.stringify(now.text)}`)

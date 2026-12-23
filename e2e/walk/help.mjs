@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { until } from '../lib/wait.mjs'
-import { quickly, received } from './common.mjs'
+import { quickly, received, triesAgain } from './common.mjs'
 import { savesLog } from './settings.mjs'
 import { firstTip } from './start.mjs'
 import { roomy } from './window.mjs'
@@ -104,11 +104,14 @@ export async function details(t) {
   })
   await check('Details: Copy technical log', async () => {
     await open()
-    await page.press(on('Copy technical log'), clipboard ? 'the whole log is on the clipboard' : 'it says why it can’t', async () => {
-      if (!clipboard) return page.says('The technical log wasn’t copied')
-      const { text } = await system.clipboard()
-      return /started as/i.test(text ?? '') && page.says('Technical log copied.')
-    })
+    const key = on('Copy technical log')
+    if (clipboard)
+      return page.press(key, 'the whole log is on the clipboard', async () => /started as/i.test((await system.clipboard()).text ?? '') && page.says('Technical log copied'))
+    const not = 'The technical log wasn’t copied'
+    await page.press(key, 'a note says that it can’t', () => page.notes(not))
+    await triesAgain(t, not, 'portal_copy_technical_log')
+    await page.press(key, 'a note says that it can’t', () => page.notes(not))
+    await savesLog(t, { name: 'Save it instead', place: `Note “${not}”` })
   })
   await check('Details: Save technical log', async () => {
     await open()

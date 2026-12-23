@@ -107,6 +107,14 @@ export async function settings(t) {
     await t.settings()
     for (const is of ['off', 'on']) await flips(t, general('Bring Ithmo forward when something arrives', 'switch'), 'bringForward', `what arrives ${is === 'on' ? 'brings the window forward' : 'leaves the window where it is'}`)
   })
+  await check('Show pop-ups, and Say when a copy isn’t shared: off, and on again', async () => {
+    // (what they do: popup.mjs)
+    await t.settings()
+    for (const is of ['off', 'on']) {
+      await flips(t, general('Show pop-ups', 'switch'), 'showPopups', `what Ithmo says over other programs ${is === 'on' ? 'shows' : 'doesn’t show, but for the two questions'}`)
+      await flips(t, general('Say when a copy isn’t shared', 'switch'), 'sayNotShared', `a private copy that stays here ${is === 'on' ? 'is' : 'isn’t'} said`)
+    }
+  })
   await check('The shortcut for Send clipboard: Cancel, Esc, a new one, and the old one back', async () => {
     await t.settings()
     const now = async () => (await page.invoke('portal_shortcut')).shortcut

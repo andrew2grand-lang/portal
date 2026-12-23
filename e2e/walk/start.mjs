@@ -2,6 +2,7 @@
    "Is this your computer?", the question about the clipboard. */
 import { readFileSync } from 'node:fs'
 import { until } from '../lib/wait.mjs'
+import { triesAgain } from './common.mjs'
 import { allOfIt, ownButtons } from './window.mjs'
 
 const links = readFileSync(new URL('../../src/links.ts', import.meta.url), 'utf8')
@@ -75,7 +76,10 @@ export async function looking(t) {
   await check('No computers found: Copy the download link', async () => {
     await none()
     const key = 'Copy the download link'
-    if (!clipboard) return page.press(key, 'it says that it can’t', () => page.says('That didn’t work.'))
+    if (!clipboard) {
+      await page.press(key, 'a note says that it can’t', () => page.notes('The link wasn’t copied'))
+      return triesAgain(t, 'The link wasn’t copied', 'portal_copy_text')
+    }
     await t.system.copy({ text: 'something else' })
     await page.press(key, 'the link is on the clipboard', async () => (await t.system.clipboard()).text === DOWNLOAD && page.says('Download link copied'))
   })

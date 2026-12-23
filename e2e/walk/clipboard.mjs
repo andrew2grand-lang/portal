@@ -4,6 +4,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
+import { closesNote, triesAgain } from './common.mjs'
 import { closeWindow } from './window.mjs'
 
 const SCREEN = 'Copy here, paste there'
@@ -66,7 +67,10 @@ export async function clipboard(t) {
     if (t.clipboard) await goes()
   })
   if (!t.clipboard) {
-    await check('Send clipboard: it says why it can’t', () => page.press(on('Send clipboard'), 'it says why it can’t', () => page.says(/clipboard (is|isn’t|can’t|sync)|didn’t work/i)))
+    await check('Send clipboard: a note says that it can’t', async () => {
+      await page.press(on('Send clipboard'), 'a note says that it can’t', () => page.notes('Clipboard not sent'))
+      await triesAgain(t, 'Clipboard not sent', 'portal_send_clipboard')
+    })
     return t.home()
   }
 
@@ -96,65 +100,97 @@ export async function clipboard(t) {
     await page.invoke('portal_shelf_remove', { ids: null })
   })
 
-  // (it's said on every screen: in the card on this one, above the card on the others)
-  for (const [where, place, letters] of [
-    ['here', SCREEN, 'ab'],
-    ['on the Send screen', 'Window', 'cd'],
-  ]) {
-    await check(`Too big for a clipboard: it says so ${where}; Dismiss, or Send as file`, async () => {
-      const said = () => page.says('Too big for the clipboard.')
-      const copied = async (letter) => {
-        const path = join(t.root, `big ${letter}.txt`)
-        writeFileSync(path, letter.repeat(9 * 1024 * 1024))
-        await system.copy({ textOf: path })
-        await until('it says that this is too big', said, 15_000)
-      }
-      if (place !== SCREEN) await t.home()
-      await copied(letters[0])
-      await page.press({ name: 'Dismiss', place }, 'the words go', async () => !(await said()) && !(await page.snap()).clipNotice)
-      await copied(letters[1])
-      studio.now()
-      let offered
-      await page.press({ name: 'Send as file', place }, 'the other computer is asked to take it as a file', async () => {
-        offered ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 8000)
-        return JSON.stringify(offered).includes('Clipboard text.txt')
-      }, { ms: 12_000 })
-      await studio.order('decline')
-    })
-    await t.home()
-  }
+  // What Ithmo has to say is in its window only while that's in front (else it's the pop-up's: popup.mjs)
+  await t.front()
+  await check('Too big for a clipboard: a note says so; its ×, or Send as file', async () => {
+    const not = 'Not synced'
+    const copied = async (letter) => {
+      const path = join(t.root, `big ${letter}.txt`)
+      writeFileSync(path, letter.repeat(9 * 1024 * 1024))
+      await system.copy({ textOf: path })
+      await until('a note says that this is too big', () => page.notes(not, 'Too big for the clipboard'), 15_000)
+    }
+    await copied('a')
+    await closesNote(t)
+    await copied('b')
+    studio.now()
+    let offered
+    await page.press({ name: 'Send as file', place: `Note “${not}”` }, 'the other computer is asked to take it as a file', async () => {
+      offered ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 8000)
+      return JSON.stringify(offered).includes('Clipboard text.txt')
+    }, { ms: 12_000 })
+    await studio.order('decline')
+  })
+  await t.home()
   await t.go('Clipboard', SCREEN)
 
   await check('Files copied in the file manager: Send clipboard offers to send them', async () => {
-    const path = t.files.file('copied there.txt')
-    /** Two keys offer it: one on this screen, one at the foot of every screen */
-    for (const key of [on(`Send 1 file to ${studio.name}`), { name: `Send it to ${studio.name}`, place: 'Window' }]) {
-      await t.go('Clipboard', SCREEN)
-      await system.copy({ files: [path] })
-      await page.press(on('Send clipboard'), 'it says that there’s a file on the clipboard, with a key to send it', () => page.has(key))
-      studio.now()
-      let offered
-      await page.press(key, 'the other computer is asked to take this file', async () => {
-        offered ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
-        return JSON.stringify(offered).includes('copied there.txt')
-      })
-      await studio.order('decline')
-      await t.home()
-    }
+    const title = '1 file on the clipboard'
+    await system.copy({ files: [t.files.file('copied there.txt')] })
+    await page.press(on('Send clipboard'), 'a note says that there’s a file on the clipboard, with a key to send it', () => page.notes(title, `Send it to ${studio.name}?`))
+    studio.now()
+    let offered
+    await page.press({ name: 'Send it', place: `Note “${title}”` }, 'the other computer is asked to take this file', async () => {
+      offered ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
+      return JSON.stringify(offered).includes('copied there.txt')
+    })
+    await studio.order('decline')
   })
+  await t.home()
 
   await t.go('Clipboard', SCREEN)
-  await check('Copied from a password manager: it stays here, and a small note says so', async () => {
+  await t.front()
+  /** It came there as a private one. (What it holds nobody there is told) */
+  const isPrivateThere = async () => (await theirs())?.private === true
+  await check('Copied from a password manager: it stays here, and a note says so; Send anyway sends it, marked private', async () => {
+    await goes()
     const text = await copy({ private: true })
-    await until('the note is there', () => page.says('Not shared'))
-    await page.press({ name: 'Dismiss', place: 'Pop-up' }, 'the note goes', async () => !(await page.says('Not shared')))
-    await sleep(1500)
-    if ((await theirs())?.text === text) throw new Error('it went to the other computer')
+    await until('the note is there', () => page.notes('Not shared', / marks copies as private$/))
+    if (await isPrivateThere()) throw new Error('it went to the other computer')
     if (await page.says(text)) throw new Error('it’s in Recent')
-    await page.press(on('Send clipboard'), 'it says why it isn’t sent, with the way to the Shelf', () => page.has({ name: 'Open the Shelf', place: 'Window' }))
-    if ((await theirs())?.text === text) throw new Error('Send clipboard sent it')
-    await page.press({ name: 'Open the Shelf', place: 'Window' }, 'the Shelf opens', () => page.on('Shelf'))
+    await page.press({ name: 'Send anyway', place: 'Note “Not shared”' }, 'it’s on the other computer’s clipboard, marked private there, too', isPrivateThere)
   })
+  await check('Send clipboard on a private copy: a note asks first; its ×, Put on Shelf, Send anyway', async () => {
+    const not = 'Not sent: it’s marked private'
+    const place = `Note “${not}”`
+    await t.go('Clipboard', SCREEN)
+    await goes()
+    const text = await copy({ private: true })
+    const asks = async () => {
+      await page.press(on('Send clipboard'), 'a note says why it isn’t sent, and what can be done', () => page.notes(not, / asks other apps not to share what you copy there\./))
+      if (await isPrivateThere()) throw new Error('it was sent all the same')
+    }
+    await asks()
+    await closesNote(t)
+    await asks()
+    await page.press({ name: 'Put on Shelf', place }, 'it’s on the Shelf, as private', async () => {
+      const it = (await page.snap()).shelf.find((i) => i.private)
+      return it && (await page.invoke('portal_shelf_reveal', { id: it.id })) === text && !(await page.note())
+    })
+    await asks()
+    await page.press({ name: 'Send anyway', place }, 'it’s on the other computer’s clipboard, marked private there, too', isPrivateThere)
+    await page.invoke('portal_shelf_remove', { ids: null })
+  })
+  // Found by the first walk through the real app: "Not copied" waited unseen behind an older note
+  await check('What came of a press shows at once, over an older note; that one waits behind it', async () => {
+    const not = 'Not sent: it’s marked private'
+    await t.go('Clipboard', SCREEN)
+    await copy({ private: true })
+    await page.press(on('Send clipboard'), 'a note says why it isn’t sent, and what can be done', () => page.notes(not))
+    const full = [...Array(200).keys()].map((i) => ({ name: '', text: `Item ${i}`, private: false }))
+    await page.invokeAll('portal_shelf_add', full)
+    await until('the Shelf is full', async () => (await page.snap()).shelf.length === 200, 30_000)
+    const began = Date.now()
+    await page.press({ ...on('Keep on Shelf'), nth: 0 }, 'a note says at once that the Shelf is full', () => page.notes('The Shelf is full', 'It holds 200 items. Remove one, then keep this.'), { ms: 3000 })
+    t.checks.note(`the newer note was there ${Date.now() - began} ms after the walk began to press`)
+    const { more } = await page.note()
+    if (more !== '1 more') throw new Error(`the older one isn’t counted: “${more}”`)
+    await page.press({ name: 'Open the Shelf', place: 'Note “The Shelf is full”' }, 'the Shelf opens', () => page.on('Shelf'))
+    await until('the older note is there again', () => page.notes(not))
+    await closesNote(t)
+  })
+  await page.invoke('portal_shelf_remove', { ids: null })
+  await until('the Shelf is empty, here and there', async () => !(await page.snap()).shelf.length && !(await studio.status()).shelf.length, 30_000)
   await t.home()
   // With the window closed, and nothing going by itself
   for (const [how, send] of [

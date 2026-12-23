@@ -30,6 +30,8 @@ export async function webdriver(app, args = []) {
   const move = (x, y) => ({ type: 'pointerMove', duration: 0, origin: 'viewport', x: Math.round(x), y: Math.round(y) })
   const keys = (...actions) => call('POST', on('/actions'), { actions: [{ type: 'key', id: 'keyboard', actions }] })
 
+  const windows = new Map()
+
   const driver = {
     /** Its mouse is a real one: what shows only under the mouse shows */
     hovers: true,
@@ -65,6 +67,22 @@ export async function webdriver(app, args = []) {
         if (here === label) return true
       }
       return false
+    },
+    /** Runs this in the window with this label, and comes back to the one it was in */
+    async execIn(label, script, args = []) {
+      const here = await call('GET', on('/window'))
+      try {
+        // (it's looked for again when it isn't where it was)
+        const known = windows.get(label)
+        const found = known && (await call('POST', on('/window'), { handle: known }).then(() => true, () => false))
+        if (!found) {
+          if (!(await driver.enter(label))) throw new Error(`there’s no window “${label}”`)
+          windows.set(label, await call('GET', on('/window')))
+        }
+        return await driver.exec(script, args)
+      } finally {
+        await call('POST', on('/window'), { handle: here })
+      }
     },
     /** The window is this much lower (Linux: elsewhere the system is asked, system.mjs) */
     async lower(px) {

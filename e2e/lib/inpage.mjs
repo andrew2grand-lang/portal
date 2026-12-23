@@ -76,6 +76,9 @@ export function inPage() {
     if (el.closest('header')) return 'Title bar'
     if (el.closest('[aria-label="Places"]')) return 'Places'
     if (el.closest('[data-picker]')) return 'Computers'
+    // What failed or needs a decision stands in a note, with keys of its own. (A first-time tip looks the same)
+    const note = el.closest('[data-note]')
+    if (note) return el.getAttribute('aria-label') === 'Dismiss' ? 'Note' : `Note “${tidy(note.querySelector('[data-note-title]')?.textContent)}”`
     if (el.closest('[data-note-kind]')) return 'Pop-up'
     const view = el.closest('[data-stage-view]')
     // What's around the screen (Details, History, the clipboard switch, what asks for a decision)
@@ -266,8 +269,51 @@ export function inPage() {
       return top && (el.contains(top) || top.contains(el)) ? { x, y } : { by: describe(top) }
     },
 
-    /** What the window says didn't work, if it says so now (at its foot, or on the screen) */
-    warnings: () => [...document.querySelectorAll('[role="status"] [data-tone="warn"], [role="status"][data-tone="warn"]')].filter(shown).map((el) => tidy(el.textContent)),
+    /** What the window says didn't work, if it says so now (in a note, or on the screen) */
+    warnings: () => [...document.querySelectorAll('[data-note] [role="alert"], [role="status"][data-tone="warn"]')].filter(shown).map((el) => tidy(el.innerText)),
+
+    /** The note over the window's foot: `{ title, line, keys, more }`; null when there's none */
+    note() {
+      const it = last('[data-note]')
+      if (!it) return null
+      const words = (part) => tidy(it.querySelector(part)?.textContent)
+      return { title: words('[data-note-title]'), line: words('[data-note-line]'), keys: [...it.querySelectorAll('[data-note-keys] button')].map((k) => tidy(k.textContent)), more: words('[data-note-more]') }
+    },
+
+    /** On the page of Ithmo's pop-up over the desktop: what it says, how much of it is `there` (0 to 1), how far
+        it has `grown` from small (0) to open (1), and where it and its keys stand in its window. Null: nothing
+        shows. (With reduced motion there are two of it, and only one that counts.) */
+    pop() {
+      const it = [...document.querySelectorAll('[data-popup]')].find((p) => !p.inert)
+      if (!it) return null
+      const box = (el) => {
+        const r = el.getBoundingClientRect()
+        return { x: r.left, y: r.top, w: r.width, h: r.height }
+      }
+      const words = (piece) => tidy([...it.querySelectorAll(`[data-piece="${piece}"]:not([data-going])`)].at(-1)?.textContent)
+      return {
+        title: words('title'),
+        line: words('line'),
+        open: it.hasAttribute('data-open'),
+        there: Number(getComputedStyle(it).opacity),
+        grown: Number(it.style.getPropertyValue('--at')),
+        dark: document.documentElement.dataset.theme === 'dark',
+        box: box(it),
+        keys: [...it.querySelectorAll('[data-piece="keys"]:not([data-going]) [data-does]')].map((k) => ({ does: k.dataset.does, name: k.getAttribute('aria-label') ?? tidy(k.textContent), ...box(k) })),
+      }
+    },
+    /** Films it from now on: every frame on which something shows, with the time on the clock */
+    film() {
+      if (e2e.frames) return
+      e2e.frames = []
+      const look = () => {
+        const p = e2e.pop()
+        if (p) e2e.frames.push({ at: Date.now(), title: p.title, open: p.open, there: p.there, grown: p.grown, edge: p.box.y + p.box.h, middle: p.box.x + p.box.w / 2 })
+        if (e2e.frames.length > 3000) e2e.frames.shift()
+        requestAnimationFrame(look)
+      }
+      look()
+    },
 
     /** The screen in words, for the report */
     heading: () => pageTitle() || heading([...document.querySelectorAll('[data-stage-view]')].at(-1) ?? document.body) || heading(document.body),

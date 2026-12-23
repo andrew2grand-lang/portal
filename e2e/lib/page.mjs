@@ -41,6 +41,16 @@ export class Page {
     return r?.ok
   }
 
+  /** The same command many times, one after the other, without a way back and forth for each */
+  async invokeAll(cmd, all) {
+    const r = await this.#driver.execAsync(
+      'const done = arguments[arguments.length - 1]; const [cmd, all] = arguments;' +
+        '(async () => { for (const args of all) await window.__TAURI_INTERNALS__.invoke(cmd, args) })().then(() => done({ ok: true }), (e) => done({ err: String(e) }))',
+      [cmd, all],
+    )
+    if (r?.err) throw new Error(`${cmd}, many times: ${r.err}`)
+  }
+
   snap = () => this.invoke('portal_snapshot')
   me = async () => (await this.snap()).me
   text = () => this.#ask('text')
@@ -66,6 +76,22 @@ export class Page {
   /** The line with these words on the screen, and the whole path of the folder it names:
       `{ says, path }`; null when it isn't there */
   line = (words) => this.#ask('line', words)
+
+  /** What failed or needs a decision: the note over the window's foot, `{ title, line, keys, more }`, or null */
+  note = () => this.#ask('note')
+
+  /** Is this the note that shows? */
+  async notes(title, line) {
+    const note = await this.note()
+    if (!note || !fits(title, note.title) || !fits(line, note.line)) throw new Error(note ? `the note says “${note.title}”: ${note.line}` : 'there’s no note')
+    return true
+  }
+
+  /** The same, on the page of another of Ithmo's windows (the pop-up over the desktop: "popup") */
+  async askIn(label, what, ...args) {
+    if (!(await this.#driver.execIn(label, 'return !!window.__e2e'))) await this.#driver.execIn(label, `(${inPage})()`)
+    return this.#driver.execIn(label, `return window.__e2e.${what} instanceof Function ? window.__e2e.${what}(...arguments) : window.__e2e.${what}`, args)
+  }
 
   /** Every key on screen, for the books. Something on top of a key, or something that looks like
       one, only counts when it stays there: screens slide in and out. */
@@ -244,11 +270,11 @@ export class Page {
     }
   }
 
-  /** The small pop-up at the bottom (a first-time tip, "Not shared") lies over keys for a few
-      seconds. A person closes it, or it's gone with whatever they do next. */
+  /** What stands at the bottom of the window (a first-time tip, a note) can lie over a key. A person
+      closes it, or a tip is gone with whatever they do next. */
   async dismissPopup() {
     const gone = async () => !(await this.exec('return !!document.querySelector("[data-note-kind] button")'))
-    const key = await this.has({ name: 'Dismiss', place: 'Pop-up' })
+    const key = await this.has({ name: 'Dismiss', place: /^(Pop-up|Note)$/ })
     if (!key) return until('the pop-up is gone', gone, 12_000)
     const at = await this.#ask('aim', key.n)
     if (!at || at.by) return until('the pop-up is gone', gone, 12_000)

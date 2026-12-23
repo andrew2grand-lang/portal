@@ -148,6 +148,17 @@ export class Trip {
     return (await this.page.snap()).transfers.filter((x) => x.peerId === who.id).at(-1)
   }
 
+  /** Ithmo is the program in front: what it has to say is in its window then, and not in the pop-up */
+  async front() {
+    const { system } = this
+    const isFront = async () => (await system.window()).front
+    if (!system.window || (await isFront())) return
+    await this.again()
+    // (Windows doesn't let every program come in front: its key on the taskbar always does)
+    if (!(await until('it comes in front', isFront, 3000).catch(() => false)) && system.taskbar) await system.taskbar()
+    await until('Ithmo is in front', isFront)
+  }
+
   async shown() {
     return this.system.window ? (await this.system.window())?.shown : true
   }
@@ -218,6 +229,12 @@ export class Trip {
     await until(
       'the Send screen is up',
       async () => {
+        // (a note that a check has left there would lie over the keys of the next)
+        if (await page.note()) {
+          await page.look()
+          await page.dismissPopup()
+          return false
+        }
         if (screen.test(await page.heading())) return true
         const way = (await page.has({ name: 'Clear' })) ?? (await page.has({ name: 'Send', place: 'Places' })) ?? (await page.has({ name: /^(Done|Back)$/, place: /^(Settings|Advanced)$/ }))
         if (way) await page.tidy(way)

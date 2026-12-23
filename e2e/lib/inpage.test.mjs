@@ -105,7 +105,7 @@ function screen(title, ...keys) {
       contains: (other) => other === key,
       parentElement: null,
     })
-    key.closest = (part) => (part === '[data-stage-view]' ? view : inside.includes(part) ? element(part) : part.startsWith('button') ? key : null)
+    key.closest = (part) => (part === '[data-stage-view]' ? view : inside.includes(part) ? element(part, { querySelector: () => element(part) }) : part.startsWith('button') ? key : null)
     return key
   })
   let at = 0
@@ -149,4 +149,42 @@ it('on a Mac the mouse is told where it is on the screen, too: that’s how the 
   window.__e2e.press(20, 30)
   expect(heard.map((e) => e.type)).toEqual(['pointermove', 'pointermove', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])
   expect(new Set(heard.map((e) => `${e.clientX},${e.clientY} ${e.screenX},${e.screenY}`))).toEqual(new Set(['20,30 120,70']))
+})
+
+it('a note’s keys are that note’s; its × is the same one on every note', () => {
+  const note = '[data-note]'
+  expect(screen('Send to Studio', ['Try again', note], ['Dismiss', note], ['Add files'])).toEqual(['Note “[data-note]” · Try again', 'Note · Dismiss', 'Send to Studio · Add files'])
+})
+
+it('reads the pop-up on its own page: its words, its keys and where it stands; the one that only fades away doesn’t count', () => {
+  const { __e2e } = (page(element('Send')), window)
+  const at = (left, top, width, height) => ({ getBoundingClientRect: () => ({ left, top, width, height }) })
+  const piece = (text) => ({ textContent: text })
+  const keys = [
+    { dataset: { does: 'copy' }, textContent: 'Copy', getAttribute: () => null, ...at(300, 70, 50, 30) },
+    { dataset: { does: 'close' }, textContent: '', getAttribute: () => 'Close', ...at(360, 70, 24, 24) },
+  ]
+  const pop = {
+    ...at(100, 56, 360, 54),
+    inert: false,
+    hasAttribute: () => true,
+    style: { getPropertyValue: () => '1' },
+    querySelectorAll: (what) => (what.includes('[data-does]') ? keys : what.includes('"title"') ? [piece('3 photos arrived')] : what.includes('"line"') ? [piece('From Studio · in Arrivals')] : []),
+  }
+  vi.stubGlobal('document', { documentElement: { dataset: { theme: 'dark' } }, querySelectorAll: () => [{ ...pop, inert: true }, pop] })
+  expect(__e2e.pop()).toEqual({
+    title: '3 photos arrived',
+    line: 'From Studio · in Arrivals',
+    open: true,
+    there: 1,
+    grown: 1,
+    dark: true,
+    box: { x: 100, y: 56, w: 360, h: 54 },
+    keys: [
+      { does: 'copy', name: 'Copy', x: 300, y: 70, w: 50, h: 30 },
+      { does: 'close', name: 'Close', x: 360, y: 70, w: 24, h: 24 },
+    ],
+  })
+  vi.stubGlobal('document', { querySelectorAll: () => [] })
+  expect(__e2e.pop()).toBe(null)
 })

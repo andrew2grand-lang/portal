@@ -9,25 +9,27 @@ export const recent = (t) => roomy(t, () => onSend(t))
 async function onSend(t) {
   const { page, check, studio, files } = t
   const kept = () => page.invoke('portal_history')
-  const offRecent = (what) => ({ name: `Remove ${what} from Recent` })
-  const gone = (what, count) => async () => !(await page.has(offRecent(what))) && (await kept()).length === count
+  /** How many it shows is the window's height (two, or up to five): their names, from the top */
+  const rows = async () => (await page.keys()).flatMap((k) => /^Remove (.+) from Recent$/.exec(k.name)?.[1] ?? [])
+  /** Only this one goes, no older one comes up in its place, and all of them stay in History */
+  const goes = async (what, want) => {
+    const [before, { length }] = [await rows(), await kept()]
+    await page.press(want, 'it’s gone from here, and still in History', async () => String(await rows()) === String(before.filter((r) => r !== what)) && (await kept()).length === length)
+  }
+  const cross = (what) => goes(what, { name: `Remove ${what} from Recent` })
 
-  await check('Recent: × takes one off the Send screen; the other stays, and both stay in History', async () => {
-    await quickly(t, studio, files.file('first.txt'), files.file('second.txt'))
-    await quickly(t, studio, files.file('third.txt'), files.folder('Fourth', { 'a.txt': 10 }))
-    const { length } = await kept()
-    await page.press(offRecent('2 files'), 'it’s gone from here, and still in History', gone('2 files', length))
-    if (!(await page.has(offRecent('2 items')))) throw new Error('the other one went too')
-    await page.press(offRecent('2 items'), 'it’s gone from here, and still in History', gone('2 items', length))
-    if (await page.says('See all')) throw new Error('an older one came up in its place')
+  await check('Recent: × takes one off the Send screen; the others stay, and all stay in History', async () => {
+    await quickly(t, studio, ...['first.txt', 'second.txt', 'third.txt', 'fourth.txt'].map((name) => files.file(name)))
+    await quickly(t, studio, ...['one of them.txt', 'two of them.txt', 'three of them.txt'].map((name) => files.file(name)), files.folder('Fourth', { 'a.txt': 10 }))
+    await cross('4 files')
+    await cross('4 items')
   })
   await check('Recent: one file, with × and with the right mouse button', async () => {
     await quickly(t, studio, files.file('fifth.txt'))
     await quickly(t, studio, files.file('sixth.txt'))
-    const { length } = await kept()
-    await page.press(offRecent('fifth.txt'), 'it’s gone from here, and still in History', gone('fifth.txt', length))
+    await cross('fifth.txt')
     await page.menu('sixth.txt')
-    await page.press({ name: 'Remove', role: 'menuitem' }, 'it’s gone from here, and still in History', gone('sixth.txt', length))
+    await goes('sixth.txt', { name: 'Remove', role: 'menuitem' })
   })
   await check('Recent: See all opens History', async () => {
     await quickly(t, studio, files.file('seventh.txt'))
@@ -69,7 +71,7 @@ export async function history(t) {
       const now = await kept()
       return now.length === before.length - 2 && !now.some((e) => names(e) === 'sixth.txt')
     })
-    for (const what of ['2 files', '2 items']) {
+    for (const what of ['4 files', '4 items']) {
       const { length } = await kept()
       await page.press({ ...off(what), nth: 0 }, 'only this one is gone', async () => (await kept()).length === length - 1)
     }

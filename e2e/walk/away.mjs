@@ -6,7 +6,7 @@ import { renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
-import { arrived, cancels, coming, incoming, list, MB, moving, offer, picks, waits } from './common.mjs'
+import { arrived, cancels, closesNote, coming, incoming, list, MB, moving, offer, picks, waits } from './common.mjs'
 import { roomy } from './window.mjs'
 
 const LOST = 'Connection lost. Reconnecting…'
@@ -152,8 +152,8 @@ export async function away(t) {
   })
   await afterwards()
 
-  await check('Send again, and the other computer is away by then: it says so; OK', async () => {
-    const none = 'No computer to send to'
+  await check('Send again, and the other computer is away by then: a note says so, with a key to add the files again', async () => {
+    const not = 'It wasn’t sent again'
     const by = `Cancelled by ${studio.name}`
     await moving(t, studio, long)
     await studio.order('cancel')
@@ -170,8 +170,9 @@ export async function away(t) {
     await until('it says by whom', () => page.on(by))
     await studio.order('sleep')
     await until('Ithmo knows that nobody’s there', async () => !(await t.peer(studio)).online, 60_000)
-    await page.press({ name: 'Send again', place: by }, 'it says why it can’t', () => page.says(`${studio.name} isn’t connected right now.`))
-    await page.press({ name: 'OK', place: none }, 'the words are gone', async () => !(await page.says('isn’t connected right now')) && !(await page.has({ name: 'OK' })))
+    await page.press({ name: 'Send again', place: by }, 'a note says that it wasn’t sent, and what to do', () => page.notes(not, `${studio.name} isn’t connected right now. Add the files again when it’s back.`))
+    if (t.system.picker) await picks(t, { name: 'Add files', place: `Note “${not}”` }, false)
+    else await closesNote(t)
   })
   await studio.order('wake')
   await afterwards()
@@ -190,11 +191,19 @@ export async function away(t) {
     await page.press({ name: 'Keep it', place: on }, 'it waits on', () => page.has(again))
   })
   if (stays) {
-    await check('What was offered is gone, and Send again is pressed: it says that it still isn’t there', () => page.press(again, 'it looks once more, and says that it still isn’t there', () => page.says('still isn’t there')))
+    await check('What was offered is gone, and Send again is pressed: a note says that it still isn’t there, and Try again looks once more', async () => {
+      const [title, line] = ['The transfer can’t go on yet', '“moved away.txt” still isn’t there.']
+      await page.press(again, 'it looks once more, and says that it still isn’t there', () => page.notes(title, line))
+      await page.press({ name: 'Try again', place: `Note “${title}”` }, 'it looks once more, and says that it still isn’t there', async () => (await page.asked('portal_continue')).length === 1 && page.notes(title, line))
+    })
     await check('What was offered is back: it goes on', async () => {
       renameSync(elsewhere, path)
       await arrived(studio, id, [path])
       await until('it says Sent', () => page.on('Sent'))
+      if (await page.note()) {
+        t.checks.note('the note “The transfer can’t go on yet” still stands there once it has gone on by itself, and all of it was sent')
+        await closesNote(t)
+      }
     })
   }
   await afterwards()

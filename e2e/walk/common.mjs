@@ -103,6 +103,16 @@ export async function arrived(who, id, paths, ms = 60_000) {
 export const twins = ({ files }) => files.folder('Twins', { 'caf\u00e9.txt': 100, 'cafe\u0301.txt': 200 })
 export const CHANGED = /saved as “caf\u00e9 \(2\)\.txt”: another item in this transfer had the same name/
 
+/** Something went wrong, and a note says so (§7.2). Its key does the same once more: `cmd` is asked
+    again, and as nothing has changed, the note comes again. Then its × */
+export async function triesAgain(t, title, cmd) {
+  const { page } = t
+  const place = `Note “${title}”`
+  await page.press({ name: 'Try again', place }, 'it’s tried once more, and the note says that it didn’t work', async () => (await page.asked(cmd)).length === 1 && page.notes(title))
+  await closesNote(t)
+}
+export const closesNote = (t) => t.page.press({ name: 'Dismiss', place: 'Note' }, 'the note goes', async () => !(await t.page.note()))
+
 /** What was left out, or called something else, stands in a card of its own */
 export async function names(t, place, name, card, words) {
   const done = { name: 'Done', place: card }

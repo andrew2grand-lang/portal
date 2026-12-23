@@ -64,6 +64,7 @@ export async function remote({ port, token }) {
   return {
     hovers: false,
     exec,
+    execIn: (window, script, args = []) => run(window, script, args),
     async execAsync(script, args = []) {
       const box = `e2e-${++id}`
       await exec(`const box = arguments[0]; const done = (v) => { window[box] = JSON.stringify(v ?? null) }; (function () { ${script}\n}).apply(null, [...arguments[1], done])`, [box, args])
