@@ -6,32 +6,8 @@
 const LINUX = ['linux']
 
 /** Faults that are known and not mended yet. The check has to fail, for the reason in `says`; once
-    it passes, the run fails until the line is gone from here (`sometimes`: it depends on the moment, and
-    may pass as well). */
-export const expected = [
-  {
-    check: 'A pop-up stays its time, however long ago the one before it was',
-    section: '§7.1',
-    says: /were gone again at once: “/,
-    why: 'the clock of a pop-up counts from the last time anybody looked, which was while the one before it showed (`ticked` in src-tauri/src/popup/stage.rs isn’t set anew when a message comes). If that’s longer ago than the new one stays, it’s over at its first look, and nobody sees more than a flash. (Only when its page has answered before that look, 33 ms after it came: so not every time.)',
-    on: ['win32', 'darwin'],
-    sometimes: true,
-  },
-  {
-    check: 'What was offered went on by itself: the note that it can’t go on yet goes, too',
-    section: '§7.2',
-    says: /the note still says “The transfer can’t go on yet”/,
-    why: 'a note with a key stays until somebody deals with it, and nothing takes this one back when the file is there again and the transfer goes on by itself: it still offers Try again when all of it was sent',
-  },
-  {
-    check: 'Pairing is allowed again: nothing says any more that it’s locked',
-    section: '§7.2',
-    says: /a note still says “Pairing is locked”/,
-    why: 'while the line “Pairing is locked” stands over the screen, the note about it isn’t shown (`onScreen` in engine/notes.ts). Once Allow pairing again is pressed that line goes, and the note comes up instead and says that it’s locked',
-    // (elsewhere the pop-up over the desktop says it in this walk, because another program is in front)
-    on: LINUX,
-  },
-]
+    it passes, the run fails until the line is gone from here. */
+export const expected = []
 
 /** Keys that are on screen in the walk and aren't pressed, each with the reason. `rare`: not on
     screen in every run. The names are as in the report ("place · name (role)", numbers as N). */
@@ -50,7 +26,6 @@ export const exceptions = [
   ].map((key) => ({ key, on: LINUX, why: 'it opens the system’s own dialog, which nothing can close there (pressed on Windows and macOS)' })),
   { key: 'Note “It wasn’t sent again” · Add files', on: LINUX, why: 'it opens the system’s own dialog, which nothing can close there (pressed on Windows and macOS)' },
   ...['That couldn’t be shown', 'That file didn’t open'].map((title) => ({ key: `Note “${title}” · Open the folder`, on: LINUX, why: 'GitHub’s Linux has no file manager to open the folder with' })),
-  { key: 'Note “Pairing is locked” · Open', on: LINUX, rare: true, why: 'this note isn’t to be there (see the expected failures)' },
   { key: 'Settings, Received files · Open', on: LINUX, why: 'GitHub’s Linux has no file manager to open the folder with (pressed on Windows and macOS)' },
   // The walk doesn't come by these at all, or only for a moment
   ...['Settings, General', 'Update <this computer>'].flatMap((place) =>
