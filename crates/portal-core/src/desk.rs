@@ -442,8 +442,16 @@ mod tests {
             std::thread::yield_now();
         }
         s.desk.put(2, Words(vec!["never"]));
+        // (closed first, and only then may the one that's begun end: else the next one could begin in between)
+        let closing = std::thread::spawn({
+            let desk = s.desk.clone();
+            move || desk.close(LONG)
+        });
+        while !s.desk.shared.lock().closed {
+            std::thread::yield_now();
+        }
         s.go.send(()).unwrap();
-        s.desk.close(LONG);
+        closing.join().unwrap();
         s.desk.put(3, Words(vec!["nor this"]));
         assert!(s.desk.settle(SHORT));
         assert_eq!(*s.did.lock().unwrap(), [(1, vec!["begun"])]);

@@ -85,14 +85,27 @@ async fn start_sending_all(mac: &mut TestNode, pc: &mut TestNode, files: Vec<Pat
 
 /// The Mac sends 24 MB to the PC; returns once 6 MB are there.
 async fn start_sending(mac: &mut TestNode, pc: &mut TestNode) -> PathBuf {
+    start_sending_of(mac, pc, 24).await
+}
+
+async fn start_sending_of(mac: &mut TestNode, pc: &mut TestNode, mb: usize) -> PathBuf {
     let src = mac.dir.path().join("out/big10g.bin");
-    write_file(&src, 24 * MB, 7);
+    write_file(&src, mb * MB, 7);
     start_sending_all(mac, pc, vec![src.clone()]).await;
     src
 }
 
 async fn arrived(pc: &mut TestNode, mb: usize) {
     pc.wait_for("bytes moving", |s| s.transfer().is_some_and(|t| t.bytes >= (mb * MB) as u64)).await;
+}
+
+/// This one, open again, goes on: a run of its own has moved something. (Not
+/// so many MB in all, nor more than before on the other side: on a busy
+/// computer those may still be from the last run, and this one hasn't begun.)
+async fn goes_on(node: &mut TestNode) {
+    let runs = |s: &Snapshot| phase(s) == Some(TransferPhase::Running);
+    let had = view(&node.wait_for("it runs", runs).await).bytes;
+    node.wait_for("it goes on", |s| runs(s) && view(s).bytes >= had + MB as u64).await;
 }
 
 async fn reopen(node: TestNode, tweak: impl FnOnce(&mut Config)) -> TestNode {
@@ -315,10 +328,10 @@ async fn restarting_to_update_carries_on_by_itself() {
 #[tokio::test]
 async fn the_sender_closed_unexpectedly_twice_at_the_same_place_asks_before_a_third_try() {
     let (mut mac, mut pc) = pair_that_crashes().await;
-    let src = start_sending(&mut mac, &mut pc).await;
     // (all of it is less than what counts as the same place)
+    let src = start_sending_of(&mut mac, &mut pc, 48).await;
     let mut mac = crash(mac, slow_and_gone).await;
-    arrived(&mut pc, 10).await;
+    goes_on(&mut mac).await;
     mac = crash(mac, slow_and_gone).await;
     asks_and_waits(&mut mac, &mut pc, &Asks::Twice).await;
     // It stays that way through a quit
@@ -327,7 +340,7 @@ async fn the_sender_closed_unexpectedly_twice_at_the_same_place_asks_before_a_th
     let tid = mac.tid_where("asks", |t| t.asks.is_some()).await;
     mac.core.continue_transfer(tid).await.unwrap();
     // The person's Resume counts as a new start: the next crash is the first
-    arrived(&mut pc, 14).await;
+    goes_on(&mut mac).await;
     mac = crash(mac, slow_and_gone).await;
     finishes_by_itself(&mut mac, &mut pc, &src).await;
 }
@@ -335,14 +348,15 @@ async fn the_sender_closed_unexpectedly_twice_at_the_same_place_asks_before_a_th
 #[tokio::test]
 async fn the_receiver_closed_unexpectedly_twice_at_the_same_place_asks_before_a_third_try() {
     let (mut mac, mut pc) = pair_that_crashes().await;
-    let src = start_sending(&mut mac, &mut pc).await;
+    let src = start_sending_of(&mut mac, &mut pc, 48).await;
+    arrived(&mut pc, 16).await; // (its place is saved every second)
     let mut pc = crash(pc, gone).await;
-    arrived(&mut pc, 10).await;
+    goes_on(&mut pc).await;
     pc = crash(pc, gone).await;
     asks_and_waits(&mut pc, &mut mac, &Asks::Twice).await;
     let tid = pc.tid_where("asks", |t| t.asks.is_some()).await;
     pc.core.continue_transfer(tid).await.unwrap();
-    arrived(&mut pc, 14).await;
+    goes_on(&mut pc).await;
     pc = crash(pc, gone).await;
     finishes_by_itself(&mut mac, &mut pc, &src).await;
 }
@@ -350,11 +364,11 @@ async fn the_receiver_closed_unexpectedly_twice_at_the_same_place_asks_before_a_
 #[tokio::test]
 async fn a_clean_stop_in_between_is_no_second_crash() {
     let (mut mac, mut pc) = pair_that_crashes().await;
-    let src = start_sending(&mut mac, &mut pc).await;
+    let src = start_sending_of(&mut mac, &mut pc, 48).await;
     let mut mac = crash(mac, slow_and_gone).await;
-    arrived(&mut pc, 10).await;
+    goes_on(&mut mac).await;
     mac = stop(mac, Stopped::Quit, slow_and_gone).await;
-    arrived(&mut pc, 14).await;
+    goes_on(&mut mac).await;
     mac = crash(mac, slow_and_gone).await;
     finishes_by_itself(&mut mac, &mut pc, &src).await;
 }
