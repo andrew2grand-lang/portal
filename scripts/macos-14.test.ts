@@ -63,9 +63,12 @@ describe('the window on macOS 14 (WebKit of Safari 17.0)', () => {
   })
 
   it('no scroll bar at all is said in both ways', () => {
-    for (const file of files('src').filter((f) => f.endsWith('.css'))) {
+    const found = files('src').filter((f) => f.endsWith('.css')).flatMap((file) => {
       const css = code(file).join('\n')
-      for (const [, selector] of css.matchAll(/([^{}]+)\{[^{}]*scrollbar-width:\s*none/g)) expect(css, `${file}: ${selector.trim()}`).toContain(`${selector.trim()}::-webkit-scrollbar`)
-    }
+      const rules = css.split('}').map((rule) => rule.split('{')) // [selector, what it says]
+      return rules.filter(([, says]) => /scrollbar-width:\s*none/.test(says ?? '')).map(([selector]) => ({ file, selector: selector.trim(), css }))
+    })
+    expect(found.length).toBeGreaterThan(0)
+    for (const { file, selector, css } of found) expect(css, `${file}: ${selector}`).toContain(`${selector}::-webkit-scrollbar`)
   })
 })

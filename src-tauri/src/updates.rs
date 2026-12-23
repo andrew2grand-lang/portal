@@ -158,7 +158,7 @@ pub async fn newest(updaters: &[Updater], mac: Option<Version>) -> Result<Newest
         match updater.check().await {
             Ok(Some(u))
                 if let (Some(mac), Some(needs)) = (mac, oldest_mac_for(&u))
-                    && needs > mac && cfg!(any()) =>
+                    && needs > mac =>
             {
                 if too_new.as_ref().is_none_or(|(v, _)| higher(&u.version, v)) {
                     too_new = Some((u.version, needs));
