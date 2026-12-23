@@ -59,3 +59,12 @@ it('waiting in vain, it says what happened last instead', async () => {
   await expect(peer.event('transfer', (e) => e.phase === 'never', 300)).rejects.toThrow('the last one was: phase after')
   await expect(peer.event('pairing', undefined, 300)).rejects.toThrow('says: pairing')
 })
+
+it('knows whether it’s running', async () => {
+  await start()
+  expect(peer.running).toBe(true)
+  await peer.quit()
+  expect(peer.running).toBe(false)
+  await peer.anew()
+  expect(peer.running).toBe(true)
+})

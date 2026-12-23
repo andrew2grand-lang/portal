@@ -16,6 +16,7 @@ import { until } from './wait.mjs'
 import { webdriver } from './webdriver.mjs'
 
 const OVER = ['done', 'failed', 'declined', 'cancelled']
+const UNDER_WAY = ['preparing', 'offered', 'running', 'paused']
 
 export class Trip {
   #end = []
@@ -188,9 +189,10 @@ export class Trip {
     })
   }
 
-  /** Nothing under way any more, and nobody waits for an answer */
-  clear() {
-    return until('nothing is under way', async () => {
+  /** Nothing under way any more, and nobody waits for an answer. On the other computers, too: what's
+      cancelled here ends there a moment later, and until then that one says that it's busy. */
+  async clear() {
+    await until('nothing is under way', async () => {
       const { transfers, pairing } = await this.page.snap()
       for (const { id, phase, direction } of transfers) {
         const how = OVER.includes(phase) ? 'dismiss' : phase === 'offered' && direction === 'in' ? 'decline' : 'cancel'
@@ -199,6 +201,10 @@ export class Trip {
       if (pairing) await this.page.invoke('portal_pairing', { action: { type: pairing.failed || pairing.step === 'paired' ? 'dismiss' : 'cancel' } })
       return !transfers.length && !pairing
     }, 20_000)
+    for (const who of this.#peers) {
+      if (!who.running || who.line.down) continue
+      await until(`nothing is under way on ${who.name} either`, async () => !(await who.status()).transfers.some((x) => UNDER_WAY.includes(x.phase)), 60_000)
+    }
   }
 
   /** The big window is on screen, and nothing under way. (In that order: while files wait for an

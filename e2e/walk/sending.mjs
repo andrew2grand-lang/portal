@@ -350,14 +350,23 @@ export async function listed(t) {
     await until('the film is on its way', () => page.says('11 of 12 done'))
   }
 
-  await check('What’s sent is one row: Show all opens the list, Hide closes it; also while it’s paused', async () => {
+  await check('What’s sent is one row: Show all opens the list, Hide closes it; also while it’s paused, by whomever', async () => {
     await start()
     await page.press(on('Show all'), opens, isOpen)
     await page.press(on('Hide'), 'it’s one row again', isClosed)
-    await page.press(on('Pause'), 'nothing moves', () => page.on('Paused'))
-    await page.press(on('Show all', 'Paused'), 'the list opens', async () => (await rows()).length > 2)
-    await page.press(on('Hide', 'Paused'), 'it’s one row again', isClosed)
-    await page.press(on('Resume', 'Paused'), 'it goes on', () => page.on(under))
+    const [both, there] = [`Paused here and on ${studio.name}`, `Paused by ${studio.name}`]
+    for (const [place, before] of [
+      ['Paused', () => page.press(on('Pause'), 'nothing moves', () => page.on('Paused'))],
+      [both, () => studio.order('pause')],
+      [there, () => page.press(on('Resume', both), 'now only the other computer holds it', () => page.on(there))],
+    ]) {
+      await before()
+      await until(`it says “${place}”`, () => page.on(place))
+      await page.press(on('Show all', place), 'the list opens', async () => (await rows()).length > 2)
+      await page.press(on('Hide', place), 'it’s one row again', isClosed)
+    }
+    await studio.order('resume')
+    await until('it goes on', () => page.on(under))
   })
   await check('The list that’s left open is open in the next send, too', async () => {
     await page.press(on('Show all'), opens, isOpen)

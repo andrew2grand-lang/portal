@@ -12,11 +12,18 @@ export class Peer {
   #at = 0
   events = []
   said = []
+  running = false
 
   constructor(program, args) {
     this.#run = (more = []) => {
       const child = (this.#child = spawn(program, [...args, ...more], { stdio: ['pipe', 'pipe', 'inherit'] }))
-      this.ended = new Promise((done) => child.once('exit', (code) => done(code ?? -1)))
+      this.running = true
+      this.ended = new Promise((done) =>
+        child.once('exit', (code) => {
+          this.running = false
+          done(code ?? -1)
+        }),
+      )
       this.#answers.clear()
       this.#orders = 0
       createInterface({ input: child.stdout }).on('line', (line) => {
@@ -94,5 +101,6 @@ export class Peer {
     this.#child.stdin.write('quit\n')
     await Promise.race([this.ended, sleep(5000)])
     this.#child.kill('SIGKILL')
+    await this.ended
   }
 }
