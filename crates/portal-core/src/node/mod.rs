@@ -311,7 +311,6 @@ enum Cmd {
     SetYours(DeviceId, bool),
     ShelfPutReceived(ClipId, oneshot::Sender<Result<(), String>>),
     SaveClipImage(ClipId, String, oneshot::Sender<Result<String, String>>),
-    DismissClipNotice,
     /// Tests: close every link now, as a network flap would.
     FaultDropLinks,
     /// Tests: how many links and dial attempts there have been, per device.
@@ -692,11 +691,6 @@ impl Core {
     /// Save as file, for a received image: its path in the received files folder.
     pub async fn save_clip_image(&self, id: ClipId, name: &str) -> Result<String, String> {
         self.call(|tx| Cmd::SaveClipImage(id, name.into(), tx)).await.map_err(|e| e.to_string())?
-    }
-
-    /// The not-synced notice was seen.
-    pub async fn dismiss_clip_notice(&self) {
-        let _ = self.tx.send(Cmd::DismissClipNotice).await;
     }
 
     /// ✕ on something waiting to go next to a busy device.
@@ -1398,7 +1392,6 @@ impl Node {
             clips: self.clip_views(),
             next: self.next_views(),
             shelf: self.shelf_views(),
-            clip_notice: self.clip.notice.clone(),
             history: self.history.entries().iter().take(RECENT).map(|e| self.history_view(e)).collect(),
             history_count: self.history.entries().len(),
         }
@@ -1860,10 +1853,6 @@ impl Node {
             }
             Cmd::SaveClipImage(id, name, reply) => {
                 let _ = reply.send(self.save_clip_image(id, &name));
-            }
-            Cmd::DismissClipNotice => {
-                self.clip.notice = None;
-                self.dirty = true;
             }
             Cmd::FaultDropLinks => {
                 for link in self.links.values() {

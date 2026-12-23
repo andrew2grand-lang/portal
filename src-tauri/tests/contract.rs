@@ -187,7 +187,6 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<ClipId>(cmd, args, "id")?;
             arg::<String>(cmd, args, "name")?;
         }
-        "portal_dismiss_clip_notice" => {}
         "portal_unqueue_next" => {
             arg::<NextId>(cmd, args, "id")?;
         }
@@ -267,7 +266,6 @@ const COMMANDS: &[&str] = &[
     "portal_set_shelf_share",
     "portal_shelf_put_received",
     "portal_save_clip_image",
-    "portal_dismiss_clip_notice",
     "portal_unqueue_next",
     "portal_remove_clip",
     "portal_shortcut",

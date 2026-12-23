@@ -66,9 +66,6 @@ pub(super) struct ClipState {
     next_id: u64,
     /// The change the watcher found the clipboard busy for, and how often.
     busy: (u64, u32),
-    /// The latest copy that wasn't synced, said once in the window (§3.1).
-    pub(super) notice: Option<crate::events::ClipNotice>,
-    notices: u64,
     /// When "Not shared" is said about a private copy (Mission 11 §7.1).
     not_shared: clip::NotSharedGate,
     /// Paused here (local only: consent stays as it is).
@@ -433,8 +430,8 @@ impl Node {
                 Some(clip::summary(&contents)),
                 Some(Tone::Dim),
             );
-            if let Reader::Watch(c) = who {
-                self.not_synced(crate::events::ClipNoticeKind::TooBig, c, "Too big for the clipboard");
+            if matches!(who, Reader::Watch(_)) {
+                self.news(News::NotSynced { why: "Too big for the clipboard".into(), file: true });
             }
             return;
         }
@@ -470,16 +467,7 @@ impl Node {
             self.tech("clipboard", format!("couldn't note that this was said once: {e}"));
         }
         let count = self.clip.last_seen;
-        self.clip.notices += 1;
-        self.clip.notice = Some(crate::events::ClipNotice {
-            id: self.clip.notices,
-            kind: crate::events::ClipNoticeKind::Private,
-            count,
-            at_ms: now_ms(),
-            app: app.clone(),
-        });
         self.news(News::NotShared { app, count });
-        self.dirty = true;
     }
 
     /// This person's own computers that are there: a private copy goes to no others.
@@ -998,15 +986,6 @@ impl Node {
     }
 
     /// Watching while sync runs with someone who's connected.
-    /// A copy that wasn't synced: said once, with what to do about it.
-    fn not_synced(&mut self, kind: crate::events::ClipNoticeKind, count: u64, why: &str) {
-        self.clip.notices += 1;
-        let id = self.clip.notices;
-        self.clip.notice = Some(crate::events::ClipNotice { id, kind, count, at_ms: now_ms(), app: None });
-        self.news(News::NotSynced { why: why.into(), file: kind == crate::events::ClipNoticeKind::TooBig });
-        self.dirty = true;
-    }
-
     /// From now on: what's on the clipboard at this moment isn't sent. It's
     /// looked at once all the same: a dictation may go back to it.
     fn clip_from_now_on(&mut self) {

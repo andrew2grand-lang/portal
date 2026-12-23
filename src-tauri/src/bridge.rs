@@ -704,11 +704,6 @@ pub async fn portal_save_clip_image(bridge: State<'_, Bridge>, id: ClipId, name:
     bridge.core.save_clip_image(id, &name).await
 }
 
-#[tauri::command]
-pub async fn portal_dismiss_clip_notice(bridge: State<'_, Bridge>) -> Result<(), String> {
-    bridge.core.dismiss_clip_notice().await;
-    Ok(())
-}
 
 /// ✕ on files waiting for a busy device.
 #[tauri::command]

@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use common::{TestNode, pair, paired_online, start, start_in};
 use portal_core::clip::{Contents, MemoryClipboard, Read};
-use portal_core::events::{ClipNoticeKind, Event, Snapshot};
+use portal_core::events::{Event, Snapshot};
+use portal_core::news::News;
 use portal_core::transfer::journal::Stopped;
 
 const MARK: &str = "ExcludeClipboardContentFromMonitorProcessing";
@@ -105,7 +106,6 @@ impl Two {
         }
         assert!(holds(&self.on_mac, &on_the_mac), "the Mac's clipboard was replaced: {:?}", self.on_mac.current());
         let s = self.pc.core.snapshot().await.unwrap();
-        assert!(s.clip_notice.is_none(), "nobody copied anything private: {:?}", s.clip_notice);
         assert_eq!((recent(self.mac.core.snapshot().await.unwrap()), recent(s)), before, "Recent");
         let (lines, notices) = self.pc.drain_logs_keeping(|e| matches!(e, Event::News(_)));
         assert!(notices.is_empty(), "{notices:?}");
@@ -175,14 +175,16 @@ async fn what_was_there_when_ithmo_was_opened_isnt_sent() {
 #[tokio::test]
 async fn a_private_copy_that_stays_is_said_after_a_second_and_a_half() {
     let mut t = two().await;
-    let noted = |s: &Snapshot| s.clip_notice.as_ref().map(|n| n.id);
+    let said = |t: &mut Two| {
+        let (_, events) = t.pc.drain_logs_keeping(|e| matches!(e, Event::News(_)));
+        events.into_iter().filter_map(|e| if let Event::News(n) = e { Some(*n) } else { None }).collect::<Vec<News>>()
+    };
     t.on_pc.copy_private_from(MARK, Some("keepassxc.exe"));
     tokio::time::sleep(ms(1300)).await;
-    assert_eq!(noted(&t.pc.core.snapshot().await.unwrap()), None, "too soon to tell");
-    let s = t.pc.wait_for_within(ms(1500), "it's said", |s| s.clip_notice.is_some()).await;
-    let first = s.clip_notice.unwrap();
-    assert_eq!((first.kind, first.app.as_deref()), (ClipNoticeKind::Private, Some("KeePassXC")));
-    assert!(common_now_ms() - first.at_ms < 1000, "its time is when it's said, or the window takes it for an old one");
+    assert!(said(&mut t).is_empty(), "too soon to tell");
+    tokio::time::sleep(ms(1500)).await;
+    let news = said(&mut t);
+    assert!(matches!(&news[..], [News::NotShared { app: Some(app), .. }] if app == "KeePassXC"), "{news:?}");
 
     // Somebody dictates over the password, which then comes back, private as
     // it was and without its app's name (nine times in the log). So quickly,
@@ -192,13 +194,9 @@ async fn a_private_copy_that_stays_is_said_after_a_second_and_a_half() {
         tokio::time::sleep(back_after).await;
         t.on_pc.copy_private_from(MARK, None);
         tokio::time::sleep(ms(2500)).await;
-        assert_eq!(noted(&t.pc.core.snapshot().await.unwrap()), Some(first.id), "nobody copied anything");
+        assert!(said(&mut t).is_empty(), "nobody copied anything");
     }
     assert_eq!(t.on_mac.current(), Read::Empty);
-}
-
-fn common_now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64
 }
 
 /// What arrives is on the clipboard a moment before it's marked as arrived:

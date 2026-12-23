@@ -468,9 +468,7 @@ async fn a_private_copy_is_never_synced_and_says_so_once_in_the_window_only() {
     let _ = mac.drain_logs_keeping(|_| true);
 
     mac_clip.copy_private_text("hunter2-from-1password");
-    let note = mac.wait_for("the Not shared note", |s| s.clip_notice.is_some()).await.clip_notice;
-    assert!(matches!(&note, Some(n) if n.kind == portal_core::events::ClipNoticeKind::Private), "{note:?}");
-    tokio::time::sleep(Duration::from_millis(1200)).await;
+    tokio::time::sleep(Duration::from_millis(3500)).await;
     assert_eq!(pc_clip.current(), Read::Empty, "not synced");
     let (lines, events) = mac.drain_logs_keeping(|e| matches!(e, Event::News(_)));
     assert_eq!(lines.iter().filter(|l| l.contains("private")).count(), 1, "one line in Details, once per copy");
