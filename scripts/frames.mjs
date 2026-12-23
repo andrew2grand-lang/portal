@@ -57,7 +57,7 @@ const MAY_MOVE = {
   /** §3.3: Show all folds the percentage, the orb and the numbers into one line above the bar; Hide unfolds them */
   meter: '[role="progressbar"] *',
   /** §6: from its second line on the text on the Shelf has the whole width, and the arrows stand at the other end of the keys' row */
-  note: 'textarea[aria-label="Text to keep"], button[aria-label="Open as a page"]',
+  writing: 'textarea[aria-label="Text to keep"], button[aria-label="Open as a page"]',
   /** §3.2, §2.8: the keys at the foot, when there are others: Cancel's question, somebody else's pause (Cancel alone) */
   keys: '[data-main-keys] button',
   /** §7.1: the pop-up opens from its small form, and closes to it */
@@ -298,10 +298,10 @@ const CASES = [
     /** …and so many lines show (a box that never grew wouldn't move anything either) */
     const shows = (lines) => t.page.waitForFunction((least) => document.querySelector('textarea[aria-label="Text to keep"]').clientHeight >= least, lines * 21, { timeout: 3000 })
     const line = (words) => t.page.keyboard.press('Enter').then(() => t.page.keyboard.type(words))
-    await t.change('a second line', () => line('and the old map').then(() => shows(2)), { stays: true, mayMove: ['note'] })
+    await t.change('a second line', () => line('and the old map').then(() => shows(2)), { stays: true, mayMove: ['writing'] })
     await t.change('a third', () => line('not the new one').then(() => shows(3)), { stays: true })
     await t.change('a page of it is pasted', () => text.fill('Harbour walk\n\n'.repeat(20)).then(() => shows(4)), { stays: true })
-    await t.change('one line again', () => text.fill('Bring the thick coats'), { stays: true, mayMove: ['note'] })
+    await t.change('one line again', () => text.fill('Bring the thick coats'), { stays: true, mayMove: ['writing'] })
     await t.change('Add', () => key(t.page, 'Add').click(), { stays: true })
   }],
   // …the same text as a page over the card, and back; and an item on it, changed, asked about and left
@@ -312,7 +312,7 @@ const CASES = [
     const page = t.page.getByRole('dialog', { name: 'New note' })
     await t.change('the arrows', () => key(t.page, 'Open as a page').click().then(() => page.waitFor()), { stays: true })
     // (as dots a text has no lines in WebKit: the box under the page is one line high again)
-    await t.change('the lock', () => page.getByRole('button', { name: 'Private' }).click(), { stays: true, mayMove: ['note'] })
+    await t.change('the lock', () => page.getByRole('button', { name: 'Private' }).click(), { stays: true, mayMove: ['writing'] })
     await t.change('Reveal', () => page.getByRole('button', { name: 'Reveal' }).click(), { stays: true })
     await t.change('Esc', () => t.page.keyboard.press('Escape').then(() => page.waitFor({ state: 'detached' })), { stays: true })
   }],

@@ -16,9 +16,9 @@
    is one movement: the edge goes down, and the keys with it. */
 .box {
   --above: 11px;
-  --high: min(calc(var(--lines) * var(--note-line)), var(--note-lines-max));
+  --high: min(calc(var(--lines) * var(--shelf-line)), var(--shelf-lines-max));
   position: relative;
-  height: calc(var(--above) + var(--note-line) + 12px);
+  height: calc(var(--above) + var(--shelf-line) + 12px);
   margin-top: 2px;
   border-radius: var(--radius-field);
   background: var(--surface-sunken);
@@ -46,9 +46,9 @@
 .small {
   display: block;
   width: calc(100% - var(--beside, 157px));
-  height: calc(var(--above) + var(--note-line));
+  height: calc(var(--above) + var(--shelf-line));
   /* (so many lines may show: ShelfBox.tsx reads it here) */
-  max-height: calc(var(--above) + var(--note-lines-max));
+  max-height: calc(var(--above) + var(--shelf-lines-max));
   padding: var(--above) 12px 0 14px;
   overflow: hidden;
   resize: none;
@@ -57,7 +57,7 @@
   color: var(--text-1);
   font: inherit;
   font-size: var(--text-base);
-  line-height: var(--note-line);
+  line-height: var(--shelf-line);
 }
 .box[data-tall] .small {
   width: 100%;
@@ -207,7 +207,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: var(--stage-pad) max(var(--stage-pad), calc((100% - var(--note-page-w)) / 2));
+  padding: var(--stage-pad) max(var(--stage-pad), calc((100% - var(--shelf-page-w)) / 2));
   /* (the light under the main key ends at the card's edge: the card must have nothing to scroll to) */
   overflow: hidden;
   overflow: clip;
@@ -247,9 +247,9 @@
   min-height: 0;
   /* (the line's own width: what's scrolled away ends at it, not on it) */
   margin: 2px;
-  padding: calc(var(--note-page-pad-y) - 2px) calc(var(--note-page-pad-x) - 2px);
+  padding: calc(var(--shelf-page-pad-y) - 2px) calc(var(--shelf-page-pad-x) - 2px);
   /* (the line that's being written has air above and below it, wherever it is) */
-  scroll-padding-block: calc(var(--note-page-pad-y) - 2px);
+  scroll-padding-block: calc(var(--shelf-page-pad-y) - 2px);
   resize: none;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -259,7 +259,7 @@
   color: var(--text-1);
   font: inherit;
   font-size: var(--text-md);
-  line-height: var(--note-page-line);
+  line-height: var(--shelf-page-line);
 }
 .text:focus-visible {
   border-radius: calc(var(--radius-card) - 2px);
@@ -283,7 +283,7 @@
 /* What's wrong with it, where it's typed: the page keeps its size, and nothing moves */
 .says {
   flex: none;
-  padding: 10px var(--note-page-pad-x) 11px;
+  padding: 10px var(--shelf-page-pad-x) 11px;
   border-top: 1px solid var(--divider);
   color: var(--text-danger);
   font-size: var(--text-sm);
