@@ -29,7 +29,15 @@ preview here again.
 |---|---|---|
 | §15.1 plan, pack ignored, checklist | done | `docs/PLAN-11.md`, `.gitignore` |
 | §1 checks (1.1–1.7) | not started | |
-| §2 connection (2.2–2.9) | the test bench is built; fixes next | `tests/outages.rs`, `tests/common/air.rs` |
+| §2.3 quiet scanning | done: one planner decides everything that's sent (`node/effort.rs`); a sweep only while a person looks; no Try now anywhere | `effort.rs` tests, `tests/reconnect.rs`, `tests/discovery.rs`; loopback |
+| §2.4 every address, on its own network | done: `net/networks.rs`, `addrs` message | `tests/addresses.rs`, `tests/store.rs`, outage cases 4 and 5; loopback, **untested on a real change of network** |
+| §2.5 dead only when dead | done: `net/waits.rs`, `node/links.rs` | outage cases 1, 3, 9, 13, `tests/liveness.rs`; loopback |
+| §2.6 carry on from memory | done in code; the 10 GB proof is to run on CI | outage cases 14 and 15 (first new byte 38–190 ms after the connection), `portal-sys/tests/stamp.rs`; loopback |
+| §2.8 one table for what's shown | done in the core (`transfer/shown.rs`); the screens follow with §3 | `shown.rs` tests, every outage case counts the changes |
+| §2.2 network events · sleep goodbye | the listeners are written and tested (`portal-sys/src/netevents.rs`, `sleep.rs`), not wired in yet | |
+| §2.7 after a quit, crash or restart | not started | |
+| §2.8 the log line per outage · staying awake | not started | |
+| §2.9 the outage table | cases 1 (1, 5 and 20 s), 2–6, 9 (forty seconds of it), 10, 11 and 13 pass (loopback, this Mac, 23 Dec); 1 with three minutes and 9 with five run apart, being long; 7, 8 and 12 to be written | `tests/outages.rs` |
 | §3 Sending screen (3.1–3.8) | not started | |
 | §4 Received (4.1–4.5) | not started | |
 | §5 grid (5.1–5.4) | not started | |
@@ -61,7 +69,33 @@ switches). Four of the twelve short cases passed (1 s away, three computers, a p
 | 13, the first link goes quiet | 3.82 s after the quiet began (allowed: 1.5 s) |
 
 It also showed something the brief doesn't have: at 1 Mbit/s nothing seems to move for up to 14.5 s, because progress counts
-whole 1 MB pieces. "Waiting for…" would have been wrong there.
+whole 1 MB pieces. "Waiting for…" would have been wrong there. (Now data leaves in 64 KB pieces and is confirmed as it's written.)
+
+## Causes found (Mission 11)
+
+Line numbers are those of `9fe3449`, the last commit before the fixes.
+
+- **A connection that works was turned away by one that doesn't** (`node/mod.rs`, `adopt_link`): with two connections the
+  computer with the smaller id kept the older one while a transfer ran on it, without asking whether it was alive. The first
+  connection after a Wi-Fi return went silent, the second one worked, and was closed. This matches both test rounds
+  (a few megabytes, then 4 s of nothing).
+- **Silence was one fixed time** (`net/link.rs:34`, 2.5 s): too long on a good network and too short on a poor one.
+- **Everything was sent all the time, to everyone** (`node/netwatch.rs`, `node/trust.rs`): sweeps of up to 254 addresses after a
+  return, a wake and whenever every paired computer was away, and a try every 5 s without end. That looks like a port
+  scanner, and may be why the router ignored the computer for two minutes. **Likely, not proven:** it can't be seen on loopback.
+- **A computer back at the same address within two minutes was never reported** (`mdns-sd` keeps an address for 120 s and only
+  reports new ones). Found in the library's source, not in the brief.
+- **"Checking what already arrived" read everything again** (`node/resume.rs`) even when nothing had been closed.
+- **Known addresses had no network** (`store.rs:357`): eight addresses, tried everywhere, a café included; and only ones that had
+  worked, so a computer that came back on IPv6 only was never found (case 5).
+- **What goes next compared the two computers' clocks** (`node/next.rs`), which were 68.7 s apart.
+
+## CI (Mission 11)
+
+- `9fe3449`: `build` green. `check` failed on Windows: `liveness.rs` allowed 3 s and round 5 took 3.32 s (an old rule, replaced
+  in the next commit). The macOS jobs of `ui`, `e2e` and `phones` were **cancelled without a single step**: GitHub had no
+  Mac free within 15 minutes; that says nothing about the code.
+- From the next push the core's tests and the outage table also run on real macOS (`check.yml`, `mac-core`), not only on Windows.
 
 ## Needs the owner (Mission 11)
 

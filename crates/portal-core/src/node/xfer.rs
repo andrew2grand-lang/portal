@@ -116,6 +116,16 @@ pub(super) struct Transfer {
     pub rev_there: u64,
     /// Cancelled by a person there: their name (Mission 08 §2.3).
     pub cancelled_by: Option<String>,
+    /// Receiver, unanswered offer: the connection changed since it came. The
+    /// sender makes its open offers again, so one that isn't was withdrawn
+    /// (Mission 11 §2.5).
+    pub unsure: Option<Instant>,
+    /// How it's going, as shown (Mission 11 §2.8).
+    pub showing: crate::transfer::shown::Showing,
+    /// What the last run knew when its connection went, so the next one reads
+    /// nothing back (Mission 11 §2.6): on the receiver, and on the sender.
+    pub carried: Option<Box<recv::Carried>>,
+    pub trail: crate::transfer::send::Trail,
 }
 
 impl Transfer {
@@ -171,6 +181,10 @@ impl Transfer {
             pause_there: false,
             rev_there: 0,
             cancelled_by: None,
+            unsure: None,
+            showing: Default::default(),
+            carried: None,
+            trail: Default::default(),
         }
     }
 
@@ -275,6 +289,7 @@ impl Transfer {
             bytes: self.moved_bytes(),
             elapsed_ms: self.elapsed.map(|d| d.as_millis() as u64),
             link: self.link_kind.map(LinkKind::shown),
+            shown: self.active().then(|| self.manual.map_or(self.showing.shown(), Into::into)),
             stalled: self.stalled && self.phase == TransferPhase::Running,
             result: self.result.clone(),
             failure: self.failure.clone(),
@@ -334,6 +349,10 @@ pub(super) fn find_mut(list: &mut [Transfer], tid: TransferId) -> Option<&mut Tr
 
 /// Finished transfers kept on screen until dismissed, at most.
 const KEEP_FINISHED: usize = 12;
+/// Offers turned down here, remembered in case the answer didn't arrive.
+const DECLINED_KEPT: usize = 32;
+/// On a new connection the sender makes its open offers again within this.
+const OFFER_AGAIN: Duration = Duration::from_secs(3);
 
 impl Node {
     pub(super) fn this_computer(&self) -> &'static str {
@@ -478,23 +497,21 @@ impl Node {
             self.dirty = true;
             return;
         }
-        let Some(link) = self.link_for(&peer) else {
-            let t = find_mut(&mut self.transfers, tid).expect("transfer");
-            t.phase = TransferPhase::Failed;
-            t.failure = Some(format!("Lost the connection to {}. Nothing was sent.", t.peer_name));
-            self.dirty = true;
-            return;
-        };
+        // The connection may have gone while the files were being listed: the
+        // offer goes out when it's back (`offers_on_link`).
+        let link = self.link_for(&peer);
         let offer = planned.offer.clone();
         let skipped = planned.skipped.len() as u64;
         let t = find_mut(&mut self.transfers, tid).expect("transfer");
-        t.link = Some(link.id());
+        t.link = link.as_ref().map(|l| l.id());
         t.offer = Some(offer.clone());
         t.planned = Some(planned);
         t.phase = TransferPhase::Offered;
         let what = describe(&offer);
         let name = t.peer_name.clone();
-        link.try_send(Msg::Offer(offer.clone()));
+        if let Some(link) = link {
+            link.try_send(Msg::Offer(offer.clone()));
+        }
         // From the queue: now that the offer is out, say what's next after it.
         if t.from_next.is_some() {
             self.tell_next(&peer);
@@ -527,6 +544,22 @@ impl Node {
         let decline = |reason| {
             link.try_send(Msg::Decline { tid: offer.tid, reason });
         };
+        // The same offer again, on a new connection: the answer may have been
+        // lost with the old one (Mission 11 §2.5).
+        if let Some(t) = find_mut(&mut self.transfers, offer.tid).filter(|t| t.peer == peer && t.active()) {
+            if t.phase == TransferPhase::Offered {
+                t.link = Some(link.id());
+                t.unsure = None;
+            }
+            // (accepted already: `peer_back` says what's here, which is the accept)
+            return;
+        }
+        if self.declined.contains(&offer.tid) {
+            return decline(DeclineReason::User);
+        }
+        if self.journal.ending(offer.tid).is_some() {
+            return self.tell_ending(link, offer.tid, true);
+        }
         // A new offer from the device a transfer is paused with: it gave up on
         // that one (cancelled while we were apart), so this one replaces it.
         let paused: Vec<TransferId> = self
@@ -705,13 +738,9 @@ impl Node {
         let link = find(&self.transfers, tid).and_then(|t| t.link).and_then(|id| self.links.get(&id).cloned());
         let kind = link.as_ref().map(|l| self.link_kind(&l.info().remote, Some(l.info().local.ip()), None));
         let target = self.name_rules();
+        // (without a connection this moment it's set up all the same, and
+        // begins when the sender is back: `on_set_up`)
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
-        if link.as_ref().is_none_or(|l| l.is_closed()) {
-            t.phase = TransferPhase::Failed;
-            t.failure = Some(format!("Lost the connection to {}. Nothing was saved.", t.peer_name));
-            self.dirty = true;
-            return;
-        }
         // Unfinished files wait in the one folder's hidden staging area,
         // wherever they're saved in the end (one place to tidy up).
         let staging = base.join(INCOMING_DIR).join(format!("{:016x}", t.tid));
@@ -820,7 +849,7 @@ impl Node {
         }
         match link.filter(|l| !l.is_closed()) {
             Some(link) => {
-                self.spawn_recv(tid, &link, state, None);
+                self.spawn_recv(tid, &link, recv::Carried::from_disk(state, None));
                 link.try_send(Msg::Accept { tid });
                 self.tech("stream", "receiving, 1 MiB chunks, BLAKE3 per file");
             }
@@ -843,8 +872,13 @@ impl Node {
         else {
             return;
         };
-        if let Some(link) = t.link.and_then(|id| self.links.get(&id)) {
+        if let Some(link) = self.link_for(&t.peer) {
             link.try_send(Msg::Decline { tid: t.tid, reason: DeclineReason::User });
+        }
+        // Said again if it's offered again: that one may not have arrived
+        self.declined.push_back(tid);
+        while self.declined.len() > DECLINED_KEPT {
+            self.declined.pop_front();
         }
         self.say(
             "decline",
@@ -883,9 +917,13 @@ impl Node {
             }
             TransferPhase::Offered if t.dir == Direction::In => return self.cmd_decline(tid),
             TransferPhase::Offered => {
-                if let Some(link) = t.link.and_then(|id| self.links.get(&id)) {
-                    link.try_send(Msg::Cancel { tid: t.tid, reason: CancelReason::User });
+                let peer = t.peer.clone();
+                if let Some(link) = self.link_for(&peer) {
+                    link.try_send(Msg::Cancel { tid, reason: CancelReason::User });
                 }
+                // (an accept that's on its way, or was given while the two
+                // couldn't talk, hears it from this note)
+                self.journal.end(tid, &peer, Ending::Cancelled);
                 self.say("cancel", "Withdrew the offer", None, None);
                 self.remove_transfer(tid);
             }
@@ -907,8 +945,15 @@ impl Node {
             Msg::Accept { tid } | Msg::Decline { tid, .. } | Msg::Cancel { tid, .. } => *tid,
             _ => return,
         };
-        // Only the link the offer went over may answer it.
-        let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| t.link == Some(link.id())) else { return };
+        // Only that computer may answer it, on whichever link it's using.
+        let peer = link.info().hello.id.clone();
+        let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| t.peer == peer && t.active()) else {
+            // Withdrawn here while the two couldn't talk: the accept comes too late
+            if matches!(msg, Msg::Accept { .. }) {
+                self.tell_ending(link, tid, false);
+            }
+            return;
+        };
         match msg {
             Msg::Accept { tid } if tid == t.tid && t.dir == Direction::Out && t.phase == TransferPhase::Offered => {
                 let Some(planned) = t.planned.clone() else { return };
@@ -1009,6 +1054,52 @@ impl Node {
                 self.dirty = true;
             }
             _ => {}
+        }
+    }
+
+    /// `link` is the one in use from now on: offers made here that have no
+    /// answer yet are made again on it (the offer or its answer may have been
+    /// lost), and those from there are taken as open until they are, or not.
+    pub(super) fn offers_on_link(&mut self, id: &DeviceId, link: &crate::net::link::Link) {
+        let again = link.info().can_move;
+        for t in self.transfers.iter_mut() {
+            if &t.peer != id || t.phase != TransferPhase::Offered || t.link == Some(link.id()) {
+                continue;
+            }
+            match t.dir {
+                // (an older version would turn down an offer it already shows)
+                Direction::Out if again || t.link.is_none() => {
+                    if let Some(p) = &t.planned {
+                        link.try_send(Msg::Offer(p.offer.clone()));
+                        t.link = Some(link.id());
+                    }
+                }
+                Direction::Out => {}
+                Direction::In => {
+                    t.link = Some(link.id());
+                    if again && !t.setting_up {
+                        t.unsure = Some(Instant::now());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every second: an offer the sender didn't make again on the new
+    /// connection was withdrawn, or its app was closed.
+    pub(super) fn drop_gone_offers(&mut self) {
+        let gone: Vec<(TransferId, String)> = self
+            .transfers
+            .iter()
+            .filter(|t| t.phase == TransferPhase::Offered && !t.setting_up)
+            .filter(|t| t.unsure.is_some_and(|since| since.elapsed() >= OFFER_AGAIN))
+            .filter(|t| self.link_for(&t.peer).is_some_and(|l| t.link == Some(l.id())))
+            .map(|t| (t.tid, t.peer_name.clone()))
+            .collect();
+        for (tid, name) in gone {
+            self.say("cancel", format!("{name} withdrew the offer"), None, None);
+            self.remove_transfer(tid);
+            self.dirty = true;
         }
     }
 
@@ -1221,7 +1312,12 @@ impl Node {
         }
     }
 
-    pub(super) fn on_received(&mut self, tid: TransferId, outcome: Result<recv::Received, Failure>) {
+    pub(super) fn on_received(
+        &mut self,
+        tid: TransferId,
+        outcome: Result<recv::Received, Failure>,
+        carried: Option<Box<recv::Carried>>,
+    ) {
         let rules_os = match self.name_rules() {
             crate::fsafe::Target::Windows => "Windows",
             crate::fsafe::Target::Mac => "macOS",
@@ -1232,6 +1328,7 @@ impl Node {
             l.set_sink(None);
         }
         if matches!(outcome, Err(Failure::Lost)) && !t.cancelled_here {
+            t.carried = carried;
             return self.pause(tid);
         }
         // Ended without saving anything: a numbered folder made for it goes too (§1.3).
@@ -1793,7 +1890,7 @@ fn skip_words(notes: &[crate::proto::SkipNote]) -> String {
     }
 }
 
-fn capitalise(s: &str) -> String {
+pub(super) fn capitalise(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }

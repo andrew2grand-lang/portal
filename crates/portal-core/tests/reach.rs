@@ -16,7 +16,8 @@ fn reach_of(s: &Snapshot) -> Option<portal_core::events::ReachView> {
 async fn a_paired_device_is_connecting_first_and_unreachable_only_after_the_grace() {
     let grace = Duration::from_secs(6);
     let mut a = common::start("Mac", |c| c.reach_grace = grace).await;
-    let mut b = common::start("PC", |_| {}).await;
+    // (it ends without a word, as when it's killed: see the next test)
+    let mut b = common::start("PC", |c| c.fault_no_goodbye = true).await;
     common::pair(&mut a, &mut b).await;
     assert!(reach_of(&a.core.snapshot().await.unwrap()).is_none(), "connected: nothing to report");
 
@@ -48,6 +49,22 @@ async fn a_paired_device_is_connecting_first_and_unreachable_only_after_the_grac
     let said: Vec<_> = logs.iter().filter(|l| l.contains("isn’t reachable")).collect();
     assert_eq!(said.len(), 1, "{logs:#?}");
     assert!(said[0].contains("PC") && said[0].contains("127.0.0.1"), "{}", said[0]);
+}
+
+/// Mission 11 §2.8: a computer that says it's going (closed there, or asleep)
+/// isn't "Connecting…" for twenty seconds first.
+#[tokio::test]
+async fn a_computer_that_said_goodbye_is_off_at_once() {
+    let mut a = common::start("Mac", |_| {}).await;
+    let mut b = common::start("PC", |_| {}).await;
+    common::pair(&mut a, &mut b).await;
+    let (dir, port) = (b.dir, b.port);
+    b.core.shutdown().await;
+    let s = a.wait_for("the goodbye", |s| reach_of(s).is_some()).await;
+    assert_eq!(reach_of(&s).unwrap().state, ReachState::Unreachable);
+    // …and there again by itself when it opens again
+    let _b = common::start_in("PC", dir, |c| c.port = port).await;
+    a.wait_for("the PC again", |s| s.peers.iter().any(|p| p.paired && p.online)).await;
 }
 
 #[tokio::test]

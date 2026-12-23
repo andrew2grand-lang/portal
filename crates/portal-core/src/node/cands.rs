@@ -7,18 +7,21 @@
 //! addresses, an address from an earlier network) could push the one
 //! address that works off the end, and it was never tried.
 //!
-//! Now the age of the sighting comes first, and what must not be lost is
-//! kept whatever the rest looks like:
+//! Now what must not be lost is kept whatever the rest looks like. In this
+//! order (Mission 11 §2.4), each a quarter second after the one before:
 //!
-//! 1. **fresh** sightings (heard from in the last 10 s),
-//! 2. the other **known** paths (heard from within the path lifetime),
-//! 3. addresses it **connected from** before, most recent first;
+//! 1. the address that **last worked** on this network,
+//! 2. **fresh** sightings (heard from in the last 10 s),
+//! 3. the others **known** for this network (it told them itself, or a
+//!    connection ran over them), the last heard of first,
+//! 4. older sightings (from within the path lifetime);
 //!
-//! inside 1 and 2, by kind of link (a direct cable, Ethernet, Wi-Fi, an
+//! inside 2 and 4, by kind of link (a direct cable, Ethernet, Wi-Fi, an
 //! address on no network of ours), IPv4 on a network this computer is on
 //! before IPv6, and the newest first. At most `MAX` are dialled, but the
-//! freshest sighting, the address that last worked and the best IPv4 on one
-//! of our own networks are always among them.
+//! address that last worked, the freshest sighting and the best IPv4 on one
+//! of our own networks are always among them. (Which addresses belong to this
+//! network: `net::networks`.)
 
 use std::cmp::Reverse;
 use std::net::{IpAddr, SocketAddr};
@@ -26,7 +29,6 @@ use std::time::Duration;
 
 use super::paths;
 use crate::events::LinkKind;
-use crate::net::discovery::Via;
 use crate::net::iface::{self, Iface};
 
 /// At most this many addresses are dialled at once (a quarter second apart).
@@ -38,7 +40,6 @@ pub const FRESH: Duration = Duration::from_secs(10);
 #[derive(Clone, Debug)]
 pub struct Path {
     pub addr: SocketAddr,
-    pub via: Via,
     pub if_index: Option<u32>,
     /// How long ago it was last seen.
     pub age: Duration,
@@ -53,46 +54,32 @@ fn on_our_network(ifaces: &[Iface], addr: &SocketAddr) -> bool {
     }
 }
 
-/// Worked once: a link was made from or to it.
-fn worked(via: Via) -> bool {
-    matches!(via, Via::Known | Via::Manual | Via::Inbound)
-}
-
 /// The addresses to dial, most promising first (see the module notes).
-/// `stored`: the addresses it connected from before, most recent first.
-pub fn order(paths: &[Path], stored: &[SocketAddr], ifaces: &[Iface]) -> Vec<SocketAddr> {
-    type Key = (u8, (LinkKind, u8), Reverse<bool>, Duration);
+/// `known`: the stored ones that belong to this network, the last heard of
+/// first; `worked`: the first of them is the one that last worked.
+pub fn order(paths: &[Path], known: &[SocketAddr], worked: bool, ifaces: &[Iface]) -> Vec<SocketAddr> {
+    type Key = ((LinkKind, u8), Reverse<bool>, Duration);
     let key = |p: &Path| -> Key {
-        let class = if p.age < FRESH { 0 } else { 1 };
         let kind = paths::classify(ifaces, &p.addr, None, p.if_index);
-        let (kind, second) = paths::rank(kind, &p.addr);
-        (class, (kind, second), Reverse(on_our_network(ifaces, &p.addr)), p.age)
+        (paths::rank(kind, &p.addr), Reverse(on_our_network(ifaces, &p.addr)), p.age)
     };
     let mut ranked: Vec<(&Path, Key)> = paths.iter().map(|p| (p, key(p))).collect();
     ranked.sort_by_key(|a| a.1);
+    let (fresh, older): (Vec<_>, Vec<_>) = ranked.iter().map(|(p, _)| *p).partition(|p| p.age < FRESH);
+    let last_worked = known.first().filter(|_| worked).copied();
+
     let mut out: Vec<SocketAddr> = Vec::new();
-    for (p, _) in &ranked {
-        if !out.contains(&p.addr) {
-            out.push(p.addr);
-        }
-    }
-    for a in stored {
-        if !out.contains(a) {
-            out.push(*a);
+    let all = last_worked.into_iter().chain(fresh.iter().map(|p| p.addr)).chain(known.iter().copied());
+    for a in all.chain(older.iter().map(|p| p.addr)) {
+        if !out.contains(&a) {
+            out.push(a);
         }
     }
 
-    // What must survive the cut: the freshest sighting, the address that
-    // last worked, and the best IPv4 on one of our own networks.
+    // What must survive the cut.
     let freshest = paths.iter().min_by_key(|p| p.age).map(|p| p.addr);
-    let last_worked = paths
-        .iter()
-        .filter(|p| worked(p.via))
-        .min_by_key(|p| p.age)
-        .map(|p| p.addr)
-        .or_else(|| stored.first().copied());
     let best_local_v4 = ranked.iter().map(|(p, _)| p.addr).find(|a| a.is_ipv4() && on_our_network(ifaces, a));
-    let keep: Vec<SocketAddr> = [freshest, last_worked, best_local_v4].into_iter().flatten().collect();
+    let keep: Vec<SocketAddr> = [last_worked, freshest, best_local_v4].into_iter().flatten().collect();
 
     if out.len() > MAX {
         let mut head: Vec<SocketAddr> = out[..MAX].to_vec();
@@ -125,11 +112,12 @@ mod tests {
             v6: vec!["2a02:8084:1:2::24".parse().unwrap()],
             has_gateway: true,
             is_default: true,
+            router: None,
         }
     }
 
-    fn path(addr: &str, via: Via, age_s: u64) -> Path {
-        Path { addr: addr.parse().unwrap(), via, if_index: None, age: Duration::from_secs(age_s) }
+    fn path(addr: &str, age_s: u64) -> Path {
+        Path { addr: addr.parse().unwrap(), if_index: None, age: Duration::from_secs(age_s) }
     }
 
     fn addr(s: &str) -> SocketAddr {
@@ -142,21 +130,19 @@ mod tests {
         // address on (kind "other"); its old IPv6 addresses are still in the
         // list, on the Wi-Fi's prefix. Before Mission 10 the old ones ranked
         // first by link kind, and six of them pushed the new one off the end.
-        let mut paths: Vec<Path> =
-            (1..=8).map(|n| path(&format!("[2a02:8084:1:2::{n:x}]:47920"), Via::Mdns, 50 + n)).collect();
-        paths.push(path("192.168.7.40:47920", Via::Mdns, 1));
-        let order = order(&paths, &[], &[wifi()]);
+        let mut paths: Vec<Path> = (1..=8).map(|n| path(&format!("[2a02:8084:1:2::{n:x}]:47920"), 50 + n)).collect();
+        paths.push(path("192.168.7.40:47920", 1));
+        let order = order(&paths, &[], false, &[wifi()]);
         assert_eq!(order[0], addr("192.168.7.40:47920"), "{order:?}");
         assert!(order.len() <= MAX);
     }
 
     #[test]
     fn the_freshest_sighting_survives_any_number_of_stale_addresses() {
-        let mut paths: Vec<Path> =
-            (1..=12).map(|n| path(&format!("192.168.1.{}:47920", 100 + n), Via::Broadcast, 20 + n)).collect();
-        paths.push(path("192.168.1.9:47920", Via::Mdns, 0));
-        let stored: Vec<SocketAddr> = (1..=8).map(|n| addr(&format!("10.0.0.{n}:47920"))).collect();
-        let order = order(&paths, &stored, &[wifi()]);
+        let mut paths: Vec<Path> = (1..=12).map(|n| path(&format!("192.168.1.{}:47920", 100 + n), 20 + n)).collect();
+        paths.push(path("192.168.1.9:47920", 0));
+        let told: Vec<SocketAddr> = (1..=8).map(|n| addr(&format!("10.0.0.{n}:47920"))).collect();
+        let order = order(&paths, &told, false, &[wifi()]);
         assert_eq!(order.len(), MAX);
         assert_eq!(order[0], addr("192.168.1.9:47920"));
     }
@@ -165,45 +151,39 @@ mod tests {
     fn the_address_that_last_worked_is_never_cut() {
         // Twelve fresher sightings at addresses that go nowhere, and the one
         // that worked last time is only in the list of earlier connections.
-        let paths: Vec<Path> = (1..=12).map(|n| path(&format!("192.168.1.{}:47920", 100 + n), Via::Mdns, n)).collect();
-        let stored = vec![addr("172.16.4.2:47920"), addr("10.0.0.2:47920")];
-        let order = order(&paths, &stored, &[wifi()]);
+        let paths: Vec<Path> = (1..=12).map(|n| path(&format!("192.168.1.{}:47920", 100 + n), n)).collect();
+        let known = vec![addr("172.16.4.2:47920"), addr("10.0.0.2:47920")];
+        let order = order(&paths, &known, true, &[wifi()]);
         assert_eq!(order.len(), MAX);
-        assert!(order.contains(&addr("172.16.4.2:47920")), "{order:?}");
+        assert_eq!(order[0], addr("172.16.4.2:47920"), "and it's the first one tried: {order:?}");
     }
 
     #[test]
     fn ipv4_on_a_network_this_computer_is_on_comes_before_ipv6_and_other_networks() {
-        let paths = vec![
-            path("[2a02:8084:1:2::99]:47920", Via::Mdns, 2),
-            path("10.9.9.9:47920", Via::Mdns, 2),
-            path("192.168.1.40:47920", Via::Mdns, 2),
-        ];
-        let order = order(&paths, &[], &[wifi()]);
+        let paths =
+            vec![path("[2a02:8084:1:2::99]:47920", 2), path("10.9.9.9:47920", 2), path("192.168.1.40:47920", 2)];
+        let order = order(&paths, &[], false, &[wifi()]);
         assert_eq!(order[0], addr("192.168.1.40:47920"), "{order:?}");
     }
 
     #[test]
     fn newer_sightings_come_before_older_ones_of_the_same_kind() {
-        let paths = vec![
-            path("192.168.1.50:47920", Via::Broadcast, 40),
-            path("192.168.1.51:47920", Via::Broadcast, 3),
-            path("192.168.1.52:47920", Via::Broadcast, 20),
-        ];
-        let order = order(&paths, &[], &[wifi()]);
+        let paths = vec![path("192.168.1.50:47920", 40), path("192.168.1.51:47920", 3), path("192.168.1.52:47920", 20)];
+        let order = order(&paths, &[], false, &[wifi()]);
         assert_eq!(order, [addr("192.168.1.51:47920"), addr("192.168.1.52:47920"), addr("192.168.1.50:47920")]);
     }
 
     #[test]
-    fn earlier_connections_come_last_in_the_order_they_were_made_and_without_repeats() {
-        let paths = vec![path("192.168.1.51:47920", Via::Mdns, 3)];
-        let stored = vec![addr("192.168.1.51:47920"), addr("192.168.1.8:47920"), addr("192.168.1.7:47920")];
-        let order = order(&paths, &stored, &[wifi()]);
-        assert_eq!(order, [addr("192.168.1.51:47920"), addr("192.168.1.8:47920"), addr("192.168.1.7:47920")]);
+    fn what_it_said_itself_comes_after_what_was_just_heard_and_before_what_was_heard_long_ago() {
+        let paths = vec![path("192.168.1.51:47920", 3), path("192.168.1.60:47920", 40)];
+        let known = ["192.168.1.20:47920", "192.168.1.51:47920", "192.168.1.8:47920"].map(addr);
+        let order = order(&paths, &known, true, &[wifi()]);
+        let want = ["192.168.1.20:47920", "192.168.1.51:47920", "192.168.1.8:47920", "192.168.1.60:47920"];
+        assert_eq!(order, want.map(addr));
     }
 
     #[test]
     fn nothing_known_gives_nothing_to_dial() {
-        assert!(order(&[], &[], &[wifi()]).is_empty());
+        assert!(order(&[], &[], false, &[wifi()]).is_empty());
     }
 }

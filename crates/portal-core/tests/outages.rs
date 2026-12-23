@@ -19,8 +19,9 @@ use std::time::{Duration, Instant};
 
 use common::air::{Air, Front};
 use common::{TestNode, free_tcp_port, pair_via, start};
-use portal_core::events::{Direction, PausedBy, Snapshot, TransferPhase, TransferView};
+use portal_core::events::{Direction, Snapshot, TransferPhase, TransferView};
 use portal_core::model::{DeviceId, Incoming};
+use portal_core::transfer::shown::Shown;
 use portal_core::{Config, Core};
 use tokio::time::sleep;
 
@@ -171,24 +172,15 @@ struct Sample {
     shown: String,
 }
 
-/// The state the window shows for a transfer, in one word.
+/// The state the window shows for a transfer (`transfer::shown`).
 fn shown(t: &TransferView) -> String {
-    let paused_by = match t.paused_by {
-        Some(PausedBy::Here | PausedBy::Both) => Some("paused here"),
-        Some(PausedBy::There) => Some("paused there"),
-        None => None,
-    };
-    let word = match t.phase {
-        TransferPhase::Paused if paused_by.is_some() => paused_by.unwrap(),
-        TransferPhase::Paused if t.stopped_here => "asks to resume",
-        TransferPhase::Paused if t.waiting_there => "waits for them to resume",
-        TransferPhase::Paused if t.resuming => "checking what arrived",
-        TransferPhase::Paused => "paused, connection lost",
-        TransferPhase::Running if t.stalled => "stalled",
-        TransferPhase::Running => "moving",
-        TransferPhase::Done => "done",
-        TransferPhase::Preparing | TransferPhase::Offered => "starting",
-        _ => "stopped",
+    let word = match (t.phase, t.shown) {
+        (TransferPhase::Done, _) => "done",
+        (TransferPhase::Paused, _) if t.stopped_here => "asks to resume",
+        (_, Some(Shown::PausedHere | Shown::PausedBoth)) => "paused here",
+        (_, Some(Shown::PausedThere)) => "paused there",
+        (_, Some(s)) => return format!("{s:?}").to_lowercase(),
+        (_, None) => "stopped",
     };
     word.to_owned()
 }
@@ -343,13 +335,11 @@ async fn case_01a_one_second() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "expected to fail until Mission 11 §2 is in"]
 async fn case_01b_five_seconds() {
     a_cut_of(5 * S, SOON).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "expected to fail until Mission 11 §2 is in"]
 async fn case_01c_twenty_seconds() {
     a_cut_of(20 * S, SOON).await;
 }
@@ -363,7 +353,6 @@ async fn case_01d_three_minutes() {
 // ---- 2. ten cuts in a minute ---------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "expected to fail until Mission 11 §2 is in"]
 async fn case_02_ten_cuts_in_a_minute() {
     let mut duo = Duo::start(6_000_000, |_| {}).await;
     let s = duo.send(190 * MB).await;
@@ -382,7 +371,6 @@ async fn case_02_ten_cuts_in_a_minute() {
 // ---- 3. one direction dead, then the other ------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "expected to fail until Mission 11 §2 is in"]
 async fn case_03_one_direction_then_the_other() {
     let mut duo = Duo::start(12_000_000, |_| {}).await;
     let s = duo.send(72 * MB).await;
@@ -411,7 +399,6 @@ async fn case_03_one_direction_then_the_other() {
 /// The PC comes back with another address: nothing it had open works any
 /// more, and its old address answers nobody.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "expected to fail until Mission 11 §2 is in"]
 async fn case_04_another_address_afterwards() {
     let mut duo = Duo::start(12_000_000, |_| {}).await;
     let s = duo.send(72 * MB).await;
@@ -431,7 +418,6 @@ async fn case_04_another_address_afterwards() {
 // ---- 5. only IPv6 works afterwards ----------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "expected to fail until Mission 11 §2 is in"]
 async fn case_05_only_ipv6_afterwards() {
     // Each tells the other its IPv6 address too, which it has never used
     let air = Air::new();
@@ -578,7 +564,6 @@ async fn case_10_a_persons_pause_survives_a_drop() {
 // ---- 11. while the last file is checked and saved --------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "expected to fail until Mission 11 §2 is in"]
 async fn case_11_a_drop_while_the_last_file_is_saved() {
     let mut duo = Duo::start(24_000_000, |c| c.fault_finish_delay = Some(4 * S)).await;
     let s = duo.send(24 * MB).await;
@@ -602,7 +587,6 @@ async fn case_11_a_drop_while_the_last_file_is_saved() {
 /// What both of the owner's test rounds showed: after a return, the first
 /// connection carried about 5 MB and then went quiet, and a second one worked at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "expected to fail until Mission 11 §2 is in"]
 async fn case_13_the_first_connection_afterwards_goes_quiet() {
     let mut duo = Duo::start(12_000_000, |_| {}).await;
     let s = duo.send(100 * MB).await;
@@ -625,4 +609,83 @@ async fn case_13_the_first_connection_afterwards_goes_quiet() {
     s.flows_again(quiet + Duration::from_millis(200), Duration::from_millis(1300), "the connection went quiet").await;
     duo.finished(&s, 40 * S).await;
     s.calm_since(from, 2, "away for 20 s, then a quiet connection");
+}
+
+// ---- nothing is read again (§2.6) -------------------------------------------------------------------------------------
+
+/// From the connection being there to the first new byte.
+const AT_ONCE: Duration = Duration::from_millis(300);
+
+/// Reading back what's there would take 6 s on the receiver and seconds on
+/// the sender here, so doing it at all would show.
+fn slow_to_read_back(c: &mut Config) {
+    c.fault_restore_delay = Some(6 * S);
+    c.fault_hash_rate = Some(60_000_000);
+}
+
+/// `duo`'s transfer goes on right where it was: what it took from the link
+/// being there to the first new byte, for a cut of `away`.
+async fn goes_on_at_once(duo: &Duo, s: &Sending, away: Duration) {
+    let pc = duo.pc.id().await;
+    duo.cut();
+    sleep(away).await;
+    let had = s.receiver.last().unwrap().bytes;
+    duo.heal();
+    let first = s.receiver.until("a new byte", 5 * S, |x| x.bytes > had).await.at;
+    let up = duo.mac.core.link_stats().await.since[&pc];
+    let took = first.saturating_duration_since(up);
+    eprintln!("{} MB there, away for {away:?}: {took:?} from the link to the first new byte", had / MB);
+    assert!(took <= AT_ONCE, "{took:?} from the link to the first new byte");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_14_a_drop_late_in_a_big_file_reads_nothing_again() {
+    let mut duo = Duo::start(40_000_000, slow_to_read_back).await;
+    let s = duo.send(220 * MB).await;
+    for (at, away) in [(120, 3 * S), (170, S / 2 * 5), (200, 3 * S)] {
+        s.receiver.until("that much", 30 * S, |x| x.bytes > at * MB).await;
+        goes_on_at_once(&duo, &s, away).await;
+    }
+    duo.finished(&s, 30 * S).await;
+}
+
+/// The part that arrived, in the receiver's folder for what's under way.
+fn partial_file(node: &TestNode) -> PathBuf {
+    let staging = node.received().join(".ithmo-incoming");
+    let tid = std::fs::read_dir(&staging).unwrap().next().unwrap().unwrap().path();
+    tid.join("video.mov")
+}
+
+fn flip_a_byte(path: &Path) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let mut b = [0u8];
+    f.seek(SeekFrom::Start(1000))?;
+    f.read_exact(&mut b)?;
+    f.seek(SeekFrom::Start(1000))?;
+    f.write_all(&[b[0] ^ 0xff])
+}
+
+/// Somebody changes what has arrived, or the file being sent, while the
+/// connection is gone: still noticed, though nothing is read back otherwise.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn case_15_a_file_changed_during_the_gap_is_noticed() {
+    for on_the_receiver in [true, false] {
+        let mut duo = Duo::start(40_000_000, |_| {}).await;
+        let s = duo.send(60 * MB).await;
+        s.receiver.until("half of it", 20 * S, |x| x.bytes > 30 * MB).await;
+        duo.cut();
+        sleep(3 * S).await;
+        let changed = if on_the_receiver { flip_a_byte(&partial_file(&duo.mac)) } else { flip_a_byte(&s.file) };
+        if on_the_receiver && cfg!(windows) {
+            assert!(changed.is_err(), "nobody else can write to it while it's open here");
+        } else {
+            changed.unwrap();
+        }
+        duo.heal();
+        let done = |s: &Snapshot| s.transfers.last().is_some_and(|t| t.phase == TransferPhase::Done);
+        duo.mac.wait_for_within(30 * S, "the file to arrive", done).await;
+        duo.pc.wait_for_within(5 * S, "the sender to hear so", done).await;
+        assert!(same(&s.file, &duo.mac.received().join("video.mov")), "the file isn't right");
+    }
 }

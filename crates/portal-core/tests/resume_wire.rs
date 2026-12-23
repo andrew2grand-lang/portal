@@ -43,6 +43,7 @@ async fn setup() -> (Identity, TestNode) {
             os: Os::Macos,
             fingerprint: sender.fingerprint,
             addrs: vec![],
+            known: vec![],
             trusted: true,
             incoming: portal_core::model::Incoming::Always,
             paired_at: 0,
@@ -75,6 +76,7 @@ async fn connect(sender: &Identity, to: &TestNode) -> Conn {
         role: Role::Both,
         app: "test".into(),
         port: 1,
+        can: vec![],
     };
     let (events_tx, events) = mpsc::channel(64);
     let link = link::handshake(tls, true, hello, events_tx).await.unwrap();

@@ -7,6 +7,8 @@
 //!   (an old IP address now owned by some other device).
 
 use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -150,6 +152,8 @@ async fn until(rx: &mut watch::Receiver<bool>, want: bool) -> bool {
 
 pub struct Tarpit {
     pub addr: SocketAddr,
+    /// Connections made here so far, open now, and the most open at once.
+    counts: Arc<[AtomicUsize; 3]>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -157,13 +161,34 @@ impl Tarpit {
     pub async fn start() -> Tarpit {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+        let counts: Arc<[AtomicUsize; 3]> = Arc::default();
+        let c = counts.clone();
         let task = tokio::spawn(async move {
-            let mut held = Vec::new();
-            while let Ok((s, _)) = listener.accept().await {
-                held.push(s);
+            while let Ok((mut s, _)) = listener.accept().await {
+                c[0].fetch_add(1, Ordering::SeqCst);
+                let open = c[1].fetch_add(1, Ordering::SeqCst) + 1;
+                c[2].fetch_max(open, Ordering::SeqCst);
+                let c = c.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 1024];
+                    while matches!(tokio::io::AsyncReadExt::read(&mut s, &mut buf).await, Ok(n) if n > 0) {}
+                    c[1].fetch_sub(1, Ordering::SeqCst);
+                });
             }
         });
-        Tarpit { addr, task }
+        Tarpit { addr, counts, task }
+    }
+
+    pub fn made(&self) -> usize {
+        self.counts[0].load(Ordering::SeqCst)
+    }
+
+    pub fn open(&self) -> usize {
+        self.counts[1].load(Ordering::SeqCst)
+    }
+
+    pub fn most_open(&self) -> usize {
+        self.counts[2].load(Ordering::SeqCst)
     }
 }
 

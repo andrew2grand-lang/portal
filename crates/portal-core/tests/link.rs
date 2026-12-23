@@ -31,6 +31,7 @@ fn hello(id: &Identity, name: &str, proto_version: u32) -> Hello {
         role: Role::Both,
         app: "test".into(),
         port: 1,
+        can: vec![],
     }
 }
 
@@ -218,4 +219,49 @@ async fn stray_file_data_outside_a_transfer_keeps_the_connection() {
     client.send(Msg::Accept { tid: 3 }).await.unwrap();
     assert!(matches!(next_msg(&mut srx).await, Msg::Accept { tid: 3 }));
     assert!(!server.is_closed());
+}
+
+/// Mission 11 §2.8: at 1 Mbit/s a whole megabyte in one frame is one sign of
+/// life every 8 s, and every message waits behind it. File data leaves in
+/// small frames, with what else is to be said in between.
+#[tokio::test]
+async fn file_data_leaves_in_small_pieces_and_a_message_overtakes_it() {
+    let (s, c) = (end(), end());
+    let (server_link, mut srx, client_link, _crx) = pair_of_links(&s, &c).await;
+    let (sink_tx, mut sink) = mpsc::channel(4096);
+    server_link.set_sink(Some(sink_tx));
+    // Far more than the two sockets hold, so most of it is still here when
+    // the message is said
+    let chunk: Vec<u8> = (0..1024 * 1024u32).map(|n| (n * 31 / 7) as u8).collect();
+    let sending = tokio::spawn({
+        let (link, chunk) = (client_link.clone(), chunk.clone());
+        async move {
+            for _ in 0..24 {
+                link.send_data(chunk.clone()).await.unwrap();
+            }
+        }
+    });
+    let mut got: Vec<u8> = Vec::new();
+    let mut take = |i: Inbound| match i {
+        Inbound::Data(d) => {
+            assert!(d.len() <= 64 * 1024, "a piece of {} bytes", d.len());
+            got.extend(d);
+            got.len()
+        }
+        other => panic!("{other:?}"),
+    };
+    take(sink.recv().await.unwrap());
+    client_link.send(Msg::PairAsk).await.unwrap();
+    let mut before = 0;
+    let said = loop {
+        tokio::select! {
+            m = next_msg(&mut srx) => break m,
+            i = sink.recv() => before = take(i.unwrap()),
+        }
+    };
+    assert_eq!(said, Msg::PairAsk);
+    assert!(before < 20 * 1024 * 1024, "the message waited behind {before} bytes");
+    while take(sink.recv().await.unwrap()) < 24 * chunk.len() {}
+    sending.await.unwrap();
+    assert!(got == chunk.repeat(24), "every byte, in order");
 }

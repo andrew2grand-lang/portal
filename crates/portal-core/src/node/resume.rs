@@ -18,8 +18,9 @@ use crate::events::{Direction, PausedBy, Tone, TransferPhase};
 use crate::model::DeviceId;
 use crate::net::link::Link;
 use crate::proto::{CancelReason, Msg, TransferId};
-use crate::transfer::journal::{Ending, InState, OutState, Saved, Stopped, now_secs};
+use crate::transfer::journal::{Ending, OutState, Saved, Stopped, now_secs};
 use crate::transfer::plan::Planned;
+use crate::transfer::recv::Carried;
 use crate::transfer::send::Start;
 use crate::transfer::{Failure, recv, send};
 
@@ -28,33 +29,28 @@ const ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// What the receiver found when it checked its partial data.
 pub(super) struct Restored {
-    pub state: InState,
-    pub hasher: Option<blake3::Hasher>,
+    pub from: Box<Carried>,
     pub note: Option<String>,
 }
 
 impl Node {
     // ---- starting a run ------------------------------------------------------
 
-    /// Receiver: streams into `state` (fresh or restored) over `link`.
-    pub(super) fn spawn_recv(
-        &mut self,
-        tid: TransferId,
-        link: &Link,
-        mut state: InState,
-        hasher: Option<blake3::Hasher>,
-    ) {
-        // Running again: the checkpoints it saves aren't paused.
-        state.paused_at = None;
-        state.stopped = None;
+    /// Receiver: streams into what's there so far (nothing, for a new one) over `link`.
+    pub(super) fn spawn_recv(&mut self, tid: TransferId, link: &Link, mut from: Carried) {
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        // Running again: the checkpoints it saves aren't paused, and know the
+        // presses made since the last run began.
+        let state = &mut from.state;
+        (state.paused_at, state.stopped) = (None, None);
+        (state.pause_rev, state.pauses) = (t.manual_rev, Some(t.pauses()));
         let (sink_tx, sink_rx) = mpsc::channel(64);
         link.set_sink(Some(sink_tx));
         let (cancel_tx, cancel_rx) = watch::channel(false);
         t.cancel = Some(cancel_tx);
         t.link = Some(link.id());
         t.wait_ask = None;
-        t.progress.set(state.bytes());
+        t.progress.set(from.state.bytes());
         t.progress.started.store(false, std::sync::atomic::Ordering::Relaxed);
         t.run();
         let ctx = recv::RecvCtx {
@@ -62,17 +58,16 @@ impl Node {
             inbound: sink_rx,
             cancel: cancel_rx,
             progress: t.progress.clone(),
-            journal: self.journal.path(state.tid),
-            state,
-            hasher,
+            journal: self.journal.path(tid),
+            from,
             write_limit: self.cfg.fault_write_limit,
             stall: self.cfg.stall,
             finish_delay: self.cfg.fault_finish_delay,
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
-            let outcome = recv::run(ctx).await;
-            let _ = internal.send(Internal::Received(tid, outcome)).await;
+            let (outcome, carried) = recv::run(ctx).await;
+            let _ = internal.send(Internal::Received(tid, outcome, carried)).await;
         });
         self.dirty = true;
     }
@@ -104,6 +99,7 @@ impl Node {
             here,
             faults,
             stall,
+            trail: t.trail.clone(),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
@@ -178,14 +174,9 @@ impl Node {
         }
         // Quitting or restarting to update says so; anything else is the network.
         self.journal.set_paused(tid, at, bytes, self.stopping.unwrap_or(Stopped::Network));
-        self.say(
-            "pause",
-            format!("Lost the connection to {name} at {pct} %; it continues when {name} is back"),
-            Some(format!("{} of {}", size(bytes), size(total))),
-            Some(Tone::Warn),
-        );
-        // No notification (Mission 07 §4.6): it continues by itself, and the
-        // window shows it paused
+        // What the person hears of it is `look_at_shown`'s (nothing at all
+        // when it heals within two seconds).
+        self.tech("stream", format!("its link to {name} is gone at {pct} % ({} of {})", size(bytes), size(total)));
         self.dirty = true;
         // The other side already moved to a new link: continue at once.
         let pending = find_mut(&mut self.transfers, tid).and_then(|t| t.pending.take());
@@ -230,7 +221,7 @@ impl Node {
                 link.try_send(Msg::ResumeAsk { tid: t.tid });
                 let name = t.peer_name.clone();
                 if first {
-                    self.say("resume", format!("{name} is back; asking what already arrived"), None, None);
+                    self.tech("resume", format!("asking {name} what already arrived"));
                 }
             }
             Direction::In if t.wait_ask == Some(link.id()) => {}
@@ -483,6 +474,7 @@ impl Node {
     /// closes as two computers connect to each other at once).
     pub(super) fn resume_tick(&mut self) {
         self.check_expiry();
+        self.drop_gone_offers();
         let due: Vec<DeviceId> = self
             .transfers
             .iter()
@@ -502,7 +494,13 @@ impl Node {
         self.dirty = true;
         let (tid, journal, internal) = (t.tid, self.journal.clone(), self.internal_tx.clone());
         let slow = self.cfg.fault_restore_delay;
+        let carried = t.carried.take();
         tokio::task::spawn_blocking(move || {
+            // The app stayed open: the check so far is still in memory
+            if let Some(from) = carried.filter(|c| c.still_good()) {
+                let _ = internal.blocking_send(Internal::Restored(tid, Box::new(Ok(Restored { from, note: None }))));
+                return;
+            }
             if let Some(delay) = slow {
                 std::thread::sleep(delay);
             }
@@ -510,7 +508,7 @@ impl Node {
                 Some(Saved::In(state)) => {
                     let mut state = *state;
                     let (hasher, note) = recv::restore(&mut state);
-                    Ok(Restored { state, hasher, note })
+                    Ok(Restored { from: Box::new(Carried::from_disk(state, hasher)), note })
                 }
                 _ => Err("the saved state is missing".to_owned()),
             };
@@ -542,15 +540,15 @@ impl Node {
                 t.notes.push(note.clone());
             }
         }
-        let Some(link) = self.link_for(&peer) else {
+        let link = self.link_for(&peer);
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        // Gone again, or held or paused by a person, here or there: next time
+        let Some(link) = link.filter(|_| !t.waiting_there && !t.stopped_here && t.manual.is_none()) else {
+            t.carried = Some(r.from);
             self.dirty = true;
-            return; // gone again: stays paused
+            return;
         };
-        if find(&self.transfers, tid).is_some_and(|t| t.waiting_there || t.stopped_here || t.manual.is_some()) {
-            self.dirty = true;
-            return; // held or paused by a person, here or there
-        }
-        let state = r.state;
+        let state = &r.from.state;
         let total = state.offer.total_bytes;
         let prefix = state.partial.as_ref().filter(|p| p.written > 0).map(|p| p.hash);
         let msg = Msg::ResumeFrom {
@@ -561,20 +559,18 @@ impl Node {
             bytes: state.bytes(),
             prefix,
         };
-        self.say(
+        self.tech(
             "resume",
-            format!("Resuming at {} (nothing sent twice)", size(state.bytes())),
-            Some(format!(
-                "{} of {} here, asking {name} to continue from file {} of {}",
+            format!(
+                "{} of {} are here; asking {name} to continue from file {} of {}",
                 size(state.bytes()),
                 size(total),
                 state.done + 1,
                 state.offer.file_count.max(1)
-            )),
-            None,
+            ),
         );
         let kept = state.bytes();
-        self.spawn_recv(tid, &link, state, r.hasher);
+        self.spawn_recv(tid, &link, *r.from);
         link.try_send(msg.clone());
         if let Some(t) = find_mut(&mut self.transfers, tid) {
             t.resume_from = Some(msg);
@@ -588,18 +584,16 @@ impl Node {
         let total = t.total();
         let files = t.offer.as_ref().map_or(0, |o| o.file_count);
         let pct = (have * 100).checked_div(total).unwrap_or(0).min(100);
-        self.say(
+        self.tech(
             "resume",
-            format!("Resumed at {} (nothing sent twice)", size(have)),
-            Some(format!(
-                "{} has {} of {}, continuing from {pct} % (file {} of {})",
+            format!(
+                "{} has {} of {}: continuing from {pct} % (file {} of {})",
                 t.peer_name,
                 size(have),
                 size(total),
                 (start.file + 1).min(files.max(1)),
                 files.max(1)
-            )),
-            None,
+            ),
         );
         self.spawn_send(tid, link, start, have);
         if let Some(t) = find_mut(&mut self.transfers, tid) {
@@ -703,7 +697,7 @@ impl Node {
 
     /// A transfer the other side still has that isn't under way here: say
     /// how it ended (`done` only to a sender asking: a receiver can't use it).
-    fn tell_ending(&self, link: &Link, tid: TransferId, to_sender: bool) {
+    pub(super) fn tell_ending(&self, link: &Link, tid: TransferId, to_sender: bool) {
         let reply = match self.journal.ending(tid) {
             Some(Ending::Done { summary }) if to_sender => Msg::Complete { tid, summary },
             Some(Ending::Cancelled) => Msg::Cancel { tid, reason: CancelReason::User },

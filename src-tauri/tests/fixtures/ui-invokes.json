@@ -18,9 +18,15 @@
   "args": {}
  },
  {
-  "cmd": "portal_try_now",
+  "cmd": "portal_looking",
   "args": {
-   "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   "on": true
+  }
+ },
+ {
+  "cmd": "portal_looking",
+  "args": {
+   "on": false
   }
  },
  {

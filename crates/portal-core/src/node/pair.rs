@@ -171,7 +171,7 @@ impl Node {
             started: Instant::now(),
             paired_at: None,
         });
-        self.spawn_dial(vec![path.addr], None, Purpose::Pair(peer));
+        self.spawn_dial(vec![path.addr], Purpose::Pair(peer));
         self.dirty = true;
         Ok(())
     }
@@ -516,7 +516,7 @@ impl Node {
 
     fn finish_pairing(&mut self, link: &Link) {
         let info = link.info().clone();
-        let addr = super::with_port(info.remote, info.hello.port).to_string();
+        let addr = super::with_port(info.remote, info.hello.port);
         // Paired again (it removed this computer, say): keep what was set here
         let before = self.store.peer(&info.hello.id).cloned();
         let yours = before.as_ref().and_then(|p| p.yours);
@@ -526,7 +526,8 @@ impl Node {
             name: before.as_ref().filter(|p| p.renamed).map_or_else(|| info.hello.name.clone(), |p| p.name.clone()),
             os: info.hello.os,
             fingerprint: info.peer_fp,
-            addrs: vec![addr],
+            addrs: vec![addr.to_string()],
+            known: before.as_ref().map(|p| p.known.clone()).unwrap_or_default(),
             trusted: true,
             // Mission 08 §2.1 (the owner, safety first): a new pairing asks
             // before files come in; Settings → Devices switches a computer to
@@ -571,9 +572,11 @@ impl Node {
         // The window shows "Paired with": no notification (Mission 07 §4.6)
         // Anything else claiming this id with another key is an impostor.
         self.close_impostors(&info.hello.id);
+        self.runs_over(link, addr);
         // Its files setting, replacing anything it heard before; and whether
         // this side shares the Shelf (not before "It's mine")
         self.send_status(link);
+        self.tell_addrs(link);
         link.try_send(Msg::ShelfShare { on: yours == Some(true), at: now });
         self.dirty = true;
     }

@@ -133,15 +133,11 @@ async fn a_sighting_during_a_long_backoff_connects_at_once() {
     let (mac, pc) = paired_and_stopped("Backed-off Mac", "Returning PC").await;
     let mac_udp = free_udp_port();
     let mut mac = start_in("Backed-off Mac", mac.dir, |c| {
-        (c.port, c.broadcast, c.udp_port, c.reach_burst) = (free_tcp_port(), true, mac_udp, Duration::from_secs(1));
+        (c.port, c.broadcast, c.udp_port) = (free_tcp_port(), true, mac_udp);
     })
     .await;
-    // Four dials in, the next is 8 s off.
-    let gap = |s: &portal_core::events::Snapshot| {
-        let r = s.peers.iter().find(|p| p.paired)?.reach.as_ref()?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
-        Some((r.attempts, r.next_try_ms?.saturating_sub(now)))
-    };
+    // The window is closed: tries after 0, 1, 3 and 7 s, the next is 8 s off.
+    mac.core.set_showing(false).await;
     mac.wait_for_within(Duration::from_secs(30), "a long gap", |s| {
         gap(s).is_some_and(|(n, left)| n >= 4 && left > 5_000)
     })
@@ -328,19 +324,18 @@ async fn a_resume_after_a_long_pause_logs_no_speed_until_bytes_move() {
     mac.accept(false).await;
     mac.wait_for_within(Duration::from_secs(20), "moving", |s| s.transfers.last().is_some_and(|t| t.bytes > 4_000_000))
         .await;
-    // Past the link's grace, so it's judged strictly; then it goes quiet.
-    tokio::time::sleep(portal_core::net::link::GRACE + Duration::from_millis(500)).await;
     relay.drop_out();
     for n in [&mac, &pc] {
-        let paused = |s: &Snapshot| phase(s) == Some(TransferPhase::Paused);
+        let away = |s: &Snapshot| s.transfers.last().and_then(|t| t.shown).is_some_and(|s| s.away());
         let started = Instant::now();
-        while !paused(&n.core.snapshot().await.unwrap()) {
-            assert!(started.elapsed() < Duration::from_secs(15), "{} not paused", n.name);
+        while !away(&n.core.snapshot().await.unwrap()) {
+            assert!(started.elapsed() < Duration::from_secs(5), "{} doesn't say it's away", n.name);
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
-    // Paused for longer than a speed line's window, then back.
-    tokio::time::sleep(Duration::from_secs(11)).await;
+    // Away for longer than a speed line's window (and until the old link is
+    // given up), then back.
+    tokio::time::sleep(Duration::from_secs(14)).await;
     let speed_lines = || {
         [
             lines_with(&["Resumed Mac", "MB/s over the last 10 s"]),
@@ -390,30 +385,25 @@ async fn a_slow_check_of_what_already_arrived_does_not_drop_the_link() {
     assert_eq!(phase(&sent), Some(TransferPhase::Done));
     assert_eq!(std::fs::read(pc.received().join("video.bin")).unwrap(), std::fs::read(&src).unwrap());
     let logs = [mac.drain_logs(), pc.drain_logs()].concat();
-    assert!(logs.iter().any(|l| l.contains("Lost the connection")), "the cut paused it first: {logs:#?}");
+    assert!(mac.core.link_stats().await.outages.values().sum::<u64>() > 0, "the cut came first");
     let dropped: Vec<_> = logs.iter().filter(|l| l.contains("nothing heard for")).collect();
     assert!(dropped.is_empty(), "the link was dropped during the check: {dropped:?}");
 }
 
-// ---- §1.3: a transfer waiting for a computer retries at least every 5 s --------------------
+// ---- how often it's tried (Mission 11 §2.4; `effort.rs` has the table) ----------------------
 
-/// With a transfer paused, waiting for the computer, the next dial is never
-/// more than 5 s away, however long it has been (without one the gaps double
-/// on to 15 s: `reach.rs` has the table).
+/// How many rounds of tries there were, and how far off the next is (ms).
+fn gap(s: &Snapshot) -> Option<(u32, u64)> {
+    let r = s.peers.iter().find(|p| p.paired)?.reach.as_ref()?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+    Some((r.attempts, r.next_try_ms?.saturating_sub(now)))
+}
+
+/// While a transfer waits for the computer it's tried every second, with the
+/// window closed too (without a transfer the fifth try is 15 s after the first).
 #[tokio::test]
-async fn a_paused_transfer_keeps_retrying_every_few_seconds() {
-    fn gap_ms(s: &Snapshot) -> Option<(u32, u64)> {
-        let r = s.peers.iter().find(|p| p.paired)?.reach.as_ref()?;
-        let next = r.next_try_ms?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
-        Some((r.attempts, next.saturating_sub(now)))
-    }
-    // A short first stretch of one-second dials, so the test needn't wait 20 s.
-    let mut mac = start("Waiting Mac", |c| {
-        c.reach_burst = Duration::from_secs(1);
-        c.fault_rate = Some(2 * 1024 * 1024);
-    })
-    .await;
+async fn a_transfer_that_waits_is_tried_every_second_with_the_window_closed() {
+    let mut mac = start("Waiting Mac", |c| c.fault_rate = Some(2 * 1024 * 1024)).await;
     let mut pc = start("Away PC", |_| {}).await;
     pair(&mut mac, &mut pc).await;
     let src = mac.dir.path().join("out/long.bin");
@@ -423,115 +413,103 @@ async fn a_paused_transfer_keeps_retrying_every_few_seconds() {
     pc.accept(false).await;
     mac.wait_for_within(Duration::from_secs(20), "moving", |s| s.transfers.last().is_some_and(|t| t.bytes > 1_000_000))
         .await;
-    // The PC goes away (its app quits): the transfer pauses on the Mac.
+    mac.core.set_showing(false).await;
+    // The PC goes away (its app quits): the transfer waits on the Mac.
     pc.core.shutdown().await;
     mac.wait_for_within(Duration::from_secs(10), "paused", |s| phase(s) == Some(TransferPhase::Paused)).await;
-
-    // Dials one second apart at first, then 2, 4, and then (waiting) 5 s,
-    // where without a transfer it would be 8, 15 …
+    let began = Instant::now();
     let seen =
-        mac.wait_for_within(Duration::from_secs(40), "five dials", |s| gap_ms(s).is_some_and(|(n, _)| n >= 5)).await;
-    let (n, wait_ms) = gap_ms(&seen).unwrap();
-    eprintln!("after {n} dials the next is {wait_ms} ms away");
-    assert!(wait_ms <= 5_500, "a transfer is waiting but the next dial is {wait_ms} ms away after {n} dials");
+        mac.wait_for_within(Duration::from_secs(12), "seven rounds", |s| gap(s).is_some_and(|(n, _)| n >= 7)).await;
+    let (n, wait_ms) = gap(&seen).unwrap();
+    eprintln!("{n} rounds in {:?}, the next is {wait_ms} ms away", began.elapsed());
+    // (A second apart by plan; one may go out up to a quarter second early: `effort::EARLY`)
+    assert!(wait_ms <= 1_300, "a transfer waits, but the next try is {wait_ms} ms away");
 }
 
-// ---- §1.6: Try now -------------------------------------------------------------------
-
+/// The window is closed, so the tries have thinned out; opening it tries at once.
 #[tokio::test]
-async fn try_now_dials_at_once_instead_of_waiting_out_the_gap() {
-    let mut mac = start("Trying Mac", |c| c.reach_burst = Duration::from_secs(1)).await;
+async fn opening_the_window_tries_at_once_instead_of_waiting_out_the_gap() {
+    let mut mac = start("Trying Mac", |_| {}).await;
     let mut pc = start("Trying PC", |_| {}).await;
     pair(&mut mac, &mut pc).await;
+    mac.core.set_showing(false).await;
     let (pc_id, port) = (pc.id().await, pc.port);
     pc.core.shutdown().await;
-    // Four dials in (1 s, 2 s, 4 s apart), the next is 8 s off.
-    let gap = |s: &Snapshot| {
-        let r = s.peers.iter().find(|p| p.paired)?.reach.as_ref()?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
-        Some((r.attempts, r.next_try_ms?.saturating_sub(now)))
-    };
     mac.wait_for_within(Duration::from_secs(30), "a long gap", |s| {
         gap(s).is_some_and(|(n, left)| n >= 4 && left > 5_000)
     })
     .await;
     // The PC is back (nothing tells the Mac; the PC itself looks for the Mac
-    // nowhere useful), and the person presses Try now.
+    // nowhere useful).
     set_known_addrs(pc.dir.path(), &["127.0.0.1:9".to_string()]);
     let mut pc = start_in("Trying PC", pc.dir, |c| c.port = port).await;
     let started = Instant::now();
-    mac.core.try_now(&pc_id).await;
+    mac.core.set_showing(true).await;
     mac.wait_for_within(Duration::from_secs(5), "connected", paired_online).await;
     let took = started.elapsed();
-    eprintln!("Try now: connected in {took:?}");
+    eprintln!("the window opened: connected in {took:?}");
     assert!(took < Duration::from_secs(3), "{took:?}");
     pc.wait_for("the PC too", paired_online).await;
     // …and the connecting period is over: nothing to report.
     assert!(mac.core.snapshot().await.unwrap().peers.iter().all(|p| p.reach.is_none()));
     // Harmless once connected: nothing is dialled, nothing changes.
     let before = mac.core.link_stats().await;
-    mac.core.try_now(&pc_id).await;
+    mac.core.set_showing(false).await;
+    mac.core.set_showing(true).await;
     tokio::time::sleep(Duration::from_millis(1500)).await;
-    assert_eq!(mac.core.link_stats().await, before, "no dial, no second link");
-    // An unknown or disconnected device is left alone too.
-    mac.core.try_now(&portal_core::model::DeviceId::random()).await;
+    assert_eq!(mac.core.link_stats().await, before, "no try, no second link");
+    // One disconnected on purpose is left alone.
     mac.core.set_connected(&pc_id, false).await;
     mac.wait_for("disconnected", |s| s.peers.iter().any(|p| p.disconnected)).await;
     let before = mac.core.link_stats().await.dials;
-    mac.core.try_now(&pc_id).await;
+    mac.core.set_showing(false).await;
+    mac.core.set_showing(true).await;
+    mac.core.retry_discovery().await;
     tokio::time::sleep(Duration::from_millis(1200)).await;
-    assert_eq!(mac.core.link_stats().await.dials, before, "disconnected on purpose: Try now doesn't connect it");
+    assert_eq!(mac.core.link_stats().await.dials, before, "disconnected on purpose: nothing connects it");
 }
 
-// ---- §1.2: dials at 1, 2, 4, 8, 15 s after the network changed ------------------------------
+// ---- an address that doesn't answer (Mission 11 §2.4) ---------------------------------------------------
 
-/// The Mac's only address for the PC is one that accepts and says nothing: a
-/// dial there waits 10 s. The network changes (it came back, say): the
-/// connections made on the old one mean nothing, so dials go out again at
-/// about 1, 2 and 4 s, whatever is still waiting.
+/// The Mac's only address for the PC accepts and says nothing: a try there
+/// waits for seconds. The next one doesn't wait for it (the network may be
+/// back since), but there are never more than two at once; and when the
+/// network changes, the ones from the old network end and new ones start.
 #[tokio::test]
-async fn after_a_network_change_dials_go_out_again_though_an_old_one_is_still_waiting() {
+async fn an_address_that_says_nothing_has_two_tries_at_most_and_a_network_change_starts_over() {
     let (mac, pc) = paired_and_stopped("Changing Mac", "Silent PC").await;
     drop(pc);
     let tarpit = Tarpit::start().await;
     set_known_addrs(mac.dir.path(), &[tarpit.addr.to_string()]);
     let mac = start_in("Changing Mac", mac.dir, |c| c.port = free_tcp_port()).await;
-    let pc_id = mac.core.snapshot().await.unwrap().peers[0].id.clone();
-    // The first dial is under way (10 s), and nothing else is dialled.
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    let before = mac.core.link_stats().await.dials.get(&pc_id).copied().unwrap_or(0);
-    assert!(before >= 1, "a dial started");
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    assert_eq!(
-        mac.core.link_stats().await.dials.get(&pc_id).copied().unwrap_or(0),
-        before,
-        "an address that's being dialled isn't dialled again"
-    );
+    tokio::time::sleep(Duration::from_millis(4500)).await;
+    let made = tarpit.made();
+    assert!(made >= 2, "the second didn't wait for the first: {made} in 4.5 s");
+    assert_eq!(tarpit.most_open(), 2, "never more than two at once");
 
     mac.core.network_changed().await;
-    tokio::time::sleep(Duration::from_millis(4600)).await;
-    let after = mac.core.link_stats().await.dials.get(&pc_id).copied().unwrap_or(0);
-    eprintln!("dials in the 4.6 s after the change: {}", after - before);
-    assert!(after - before >= 3, "dials at about 1, 2 and 4 s: {} in 4.6 s", after - before);
-    assert!(after - before <= 4, "and not a dial a moment: {} in 4.6 s", after - before);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(tarpit.open(), 1, "the old ones ended, a new one began");
+    assert!(tarpit.made() > made);
 }
 
-/// A button that gets mashed must not start a new round of dials (up to 8 addresses, a
-/// discovery announce and a log line) for every press: presses within a second of the last
-/// one that was acted on are one (independent review, Mission 10).
+/// A key that gets mashed mustn't start a round of tries and a broadcast for
+/// every press: presses within a second of the last one are one press.
 #[tokio::test]
-async fn pressing_try_now_over_and_over_starts_one_round_not_thirty() {
+async fn pressing_look_again_over_and_over_is_one_press_not_thirty() {
     let mut mac = start("Mashing Mac", |_| {}).await;
     let mut pc = start("Mashed PC", |_| {}).await;
     pair(&mut mac, &mut pc).await;
-    let pc_id = pc.id().await;
     pc.core.shutdown().await;
-    mac.wait_for_within(Duration::from_secs(20), "the PC to be lost", |s| s.peers.iter().any(|p| p.paired && !p.online)).await;
+    mac.wait_for_within(Duration::from_secs(20), "the PC to be lost", |s| {
+        s.peers.iter().any(|p| p.paired && !p.online)
+    })
+    .await;
     let _ = mac.drain_logs();
     for _ in 0..30 {
-        mac.core.try_now(&pc_id).await;
+        mac.core.retry_discovery().await;
     }
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let rounds = mac.drain_logs().iter().filter(|l| l.contains("Trying") && l.contains("now")).count();
-    assert!(rounds <= 1, "{rounds} rounds for 30 presses in half a second");
+    let rounds = mac.drain_logs().iter().filter(|l| l.contains("Looking again")).count();
+    assert_eq!(rounds, 1, "for 30 presses in half a second");
 }

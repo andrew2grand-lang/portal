@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use common::relay::{Relay, Shape, Tarpit};
 use common::{TestNode, free_tcp_port, free_udp_port, pair, pair_via, paired_online, set_known_addrs, start, start_in};
 use portal_core::events::{Snapshot, TransferPhase};
+use portal_core::transfer::shown::Shown;
 
 fn phase(s: &Snapshot) -> Option<TransferPhase> {
     s.transfer().map(|t| t.phase)
@@ -185,13 +186,11 @@ async fn after_a_network_change_a_dead_link_is_replaced_within_seconds() {
     .await;
     eprintln!("dead link after a network change: replaced in {:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(9), "took {:?}", started.elapsed());
-    // Either the network-change probe or the link's own 2.5 s watchdog
-    // (Mission 05 §1.2) closes the dead link, whichever notices first.
+    // The dead one went when the new one was there (Mission 11 §2.5), so the
+    // window never said the PC was gone.
+    assert_eq!(mac.core.link_stats().await.links.values().sum::<usize>(), 1, "one link is left");
     let logs = mac.drain_logs();
-    assert!(
-        logs.iter().any(|l| l.contains("hasn’t answered since the network changed") || l.contains("nothing heard for")),
-        "{logs:#?}"
-    );
+    assert!(!logs.iter().any(|l| l.contains("The connection to Desk PC closed")), "{logs:#?}");
 
     // And it carries files.
     let file = mac.dir.path().join("src/note.txt");
@@ -202,9 +201,10 @@ async fn after_a_network_change_a_dead_link_is_replaced_within_seconds() {
 }
 
 #[tokio::test]
-async fn a_wifi_drop_mid_transfer_pauses_and_continues_when_the_network_is_back() {
+async fn a_wifi_drop_mid_transfer_says_so_and_continues_when_the_network_is_back() {
     let mut mac = start("MacBook Pro", |_| {}).await;
-    let mut pc = start("Desk PC", |_| {}).await;
+    // (It doesn't listen, or the Mac would find its way past the relay)
+    let mut pc = start("Desk PC", |c| c.fault_listen_after = Some(Duration::from_secs(3600))).await;
     let relay = Relay::start(mac.addr().parse().unwrap(), Shape { delay: Duration::ZERO, rate: 8_000_000 }).await;
     pair_via(&mut mac, &mut pc, &relay.addr.to_string()).await;
 
@@ -217,19 +217,17 @@ async fn a_wifi_drop_mid_transfer_pauses_and_continues_when_the_network_is_back(
     mac.wait_for("a quarter in", |s| s.transfer().is_some_and(|t| t.bytes * 4 > len as u64)).await;
 
     relay.drop_out();
-    // Both say they're waiting for the connection...
-    let stalled = |s: &Snapshot| s.transfer().is_some_and(|t| t.stalled);
-    mac.wait_for_within(Duration::from_secs(8), "receiver shows it's waiting", stalled).await;
-    pc.wait_for_within(Duration::from_secs(8), "sender shows it's waiting", stalled).await;
-    // ...and once the network change shows the link is dead, both pause,
-    // keeping what arrived.
+    // Both say they're reconnecting (never "Paused": nobody pressed Pause)...
+    let away = |s: &Snapshot| s.transfer().and_then(|t| t.shown).is_some_and(|s| s.away());
+    mac.wait_for_within(Duration::from_secs(4), "the receiver says so", away).await;
+    pc.wait_for_within(Duration::from_secs(4), "the sender says so", away).await;
     mac.core.network_changed().await;
     pc.core.network_changed().await;
+    // ...and once the old link is given up, what arrived is kept.
     let paused = |s: &Snapshot| phase(s) == Some(TransferPhase::Paused);
-    let m = mac.wait_for_within(Duration::from_secs(15), "receiver paused", paused).await;
-    pc.wait_for_within(Duration::from_secs(15), "sender paused", paused).await;
-    let t = m.transfer().cloned().unwrap();
-    assert!(t.bytes * 4 > len as u64 && t.paused_since_ms.is_some(), "keeps what arrived");
+    let m = mac.wait_for_within(Duration::from_secs(20), "the receiver's link is gone", paused).await;
+    pc.wait_for_within(Duration::from_secs(20), "the sender's link is gone", paused).await;
+    assert!(m.transfer().is_some_and(|t| t.bytes * 4 > len as u64 && t.shown == Some(Shown::Reconnecting)));
 
     relay.come_back();
     let done = |s: &Snapshot| matches!(phase(s), Some(TransferPhase::Done | TransferPhase::Failed));

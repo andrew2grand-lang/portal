@@ -1,5 +1,5 @@
-# Fast feedback for Windows-specific Rust code (the Mac runs the same tests
-# locally). Windows minutes count double on private repos; macOS is in build.yml.
+# The Rust code's tests on real Windows and real macOS (Mission 11: the Mac
+# too, so that a result never rests on one developer's computer).
 name: check
 
 on:
@@ -30,7 +30,11 @@ jobs:
         with:
           key: check
       - name: Test core crates (incl. the doctor's Windows probes)
-        run: cargo test -p portal-sys -p portal-core --locked -- --nocapture
+        run: cargo test -p portal-sys -p portal-core --locked -- --nocapture --skip case_0 --skip case_1
+      # Mission 11 §2.9: two cores with a network between them that fails like Wi-Fi.
+      # On its own: the cases measure tenths of a second
+      - name: The outage table (loopback)
+        run: cargo test -p portal-core --test outages --locked -- --nocapture --test-threads=3
       - name: Clippy
         run: cargo clippy -p portal-sys -p portal-core --all-targets --locked -- -D warnings
       # Mission 10 §1.0: the appearance lock rules (a fake window thread that behaves
@@ -57,3 +61,19 @@ jobs:
         run: |
           cargo build -p portal-core --example peer --locked
           cargo test -p portal-core --test launch --locked -- --ignored --nocapture
+
+  mac-core:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: check
+      - name: Test core crates
+        run: cargo test -p portal-sys -p portal-core --locked -- --nocapture --skip case_0 --skip case_1
+      - name: The outage table (loopback)
+        run: cargo test -p portal-core --test outages --locked -- --nocapture --test-threads=3
+      - name: The app's own tests (incl. the updater's, which a Windows test program can't run)
+        run: cargo test -p portal-app --locked

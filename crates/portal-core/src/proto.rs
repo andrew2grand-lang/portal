@@ -95,6 +95,27 @@ pub struct Hello {
     pub app: String,
     /// The sender's listen port, so the other side can dial back.
     pub port: u16,
+    /// What this build can do beyond the protocol number (Mission 11 §2):
+    /// an older version sends nothing and is spoken to as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub can: Vec<String>,
+}
+
+/// In `Hello::can`: two links to one computer may be open side by side, and a
+/// transfer moves from one to the other (`LinkHeard`, `LinkUse`).
+pub const CAN_MOVE: &str = "move";
+
+/// Why a computer said goodbye (Mission 11 §2.8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ByeWhy {
+    /// It is about to sleep.
+    Asleep,
+    /// Ithmo is closing there.
+    Closed,
+    /// A reason from a newer version: still a goodbye.
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -259,9 +280,45 @@ pub enum Msg {
     },
     Ping,
     Pong,
-    Bye,
+    /// Closing on purpose. `why` is new in Mission 11 §2.8: older versions,
+    /// which don't know it, ignore it and see the connection close as before.
+    Bye {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<ByeWhy>,
+    },
     /// "Keep the other link to me; this one is closing."
     Superseded,
+    /// Mission 11 §2.5, on the newer of two links: how long this computer has
+    /// heard nothing on its other link to you (nothing: it has no other).
+    /// The computer with the smaller id decides from both sides' answers.
+    LinkHeard {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ms: Option<u64>,
+        /// The network is settling after an outage there: keep this one as the spare.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        spare: bool,
+    },
+    /// On the link in use: nothing heard from you on it for this long, longer
+    /// than it ever takes here (one direction of a connection can die on its
+    /// own). 0: heard again.
+    LinkQuiet {
+        ms: u64,
+    },
+    /// Mission 11 §2.5, from the computer with the smaller id: "from now on we
+    /// talk here; close your other link to me."
+    /// (`quiet`: that one had gone quiet.)
+    LinkUse {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        quiet: bool,
+    },
+    /// Mission 11 §2.4: the addresses this computer can be reached at now, as
+    /// `address:port`. Sent after the hello and whenever they change.
+    Addrs {
+        addrs: Vec<String>,
+        /// The port it answers UDP questions at.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uport: Option<u16>,
+    },
     Status {
         /// For Mission 01 builds: Send when we refuse their files, else Both.
         role: Role,
@@ -415,8 +472,12 @@ pub enum Msg {
     /// has waiting for you was queued (unix ms), or None. When the transfer
     /// between you ends, the one queued earliest goes first (the lower device
     /// id on a tie).
+    /// (`after`, Mission 11 §2.5: "…and mine goes after yours of that time",
+    /// said by the computer with the smaller id, which heard about both.)
     QueueHead {
         at: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
     },
     /// Protocol 4 (Mission 05 §3.2): this computer agrees (or stops agreeing)
     /// to share the Shelf with you, as of `at` (ms; the newest change wins).
@@ -508,6 +569,16 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>> {
 
 pub async fn write_frame<W: AsyncWrite + Unpin>(w: &mut W, frame: &Frame) -> Result<()> {
     w.write_all(&encode(frame)?).await?;
+    Ok(())
+}
+
+/// One frame of file data (at most `MAX_DATA_LEN` bytes), without copying it first.
+pub async fn write_data<W: AsyncWrite + Unpin>(w: &mut W, bytes: &[u8]) -> Result<()> {
+    debug_assert!(bytes.len() <= MAX_DATA_LEN as usize);
+    let mut header = [KIND_DATA; 5];
+    header[1..].copy_from_slice(&(bytes.len() as u32).to_be_bytes());
+    w.write_all(&header).await?;
+    w.write_all(bytes).await?;
     Ok(())
 }
 

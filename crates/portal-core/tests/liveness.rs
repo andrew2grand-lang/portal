@@ -1,6 +1,7 @@
-//! Liveness (Mission 05 §1.2): a computer that really disappears is shown as
-//! Paused on the other within about 3 s, and a slow link or a long re-check
-//! after a resume never is. Two cores on one machine with a relay between
+//! Liveness (Mission 05 §1.2, Mission 11 §2.8): a computer that really
+//! disappears is shown as Reconnecting on the other within about 3 s, and a
+//! slow link or a long re-check after a restart never is. Two cores on one
+//! machine with a relay between
 //! them that can freeze traffic without closing anything (a dead Wi-Fi link,
 //! as TCP sees it), or hold it to a slow rate.
 //!
@@ -17,17 +18,19 @@ use common::relay::{Relay, Shape};
 use common::{TestNode, Transfers, free_tcp_port, pair_via, set_known_addrs, start, start_in};
 use portal_core::Config;
 use portal_core::events::{Snapshot, TransferPhase};
+use portal_core::transfer::shown::Shown;
 
 fn phase(s: &Snapshot) -> Option<TransferPhase> {
     s.transfer().map(|t| t.phase)
 }
 
-fn paused(s: &Snapshot) -> bool {
-    phase(s) == Some(TransferPhase::Paused)
+/// The window says it isn't connected.
+fn away(s: &Snapshot) -> bool {
+    s.transfer().and_then(|t| t.shown).is_some_and(|s| s.away())
 }
 
 fn running(s: &Snapshot) -> bool {
-    phase(s) == Some(TransferPhase::Running)
+    phase(s) == Some(TransferPhase::Running) && s.transfer().and_then(|t| t.shown) == Some(Shown::Moving)
 }
 
 fn finished(s: &Snapshot) -> bool {
@@ -73,11 +76,11 @@ fn rounds() -> usize {
     std::env::var("LIVENESS_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(5)
 }
 
-/// The most either side may take to show Paused after the other vanished.
-const PAUSED_WITHIN: Duration = Duration::from_secs(3);
+/// The most either side may take to say so after the other vanished.
+const SAID_WITHIN: Duration = Duration::from_secs(3);
 
 #[tokio::test]
-async fn a_computer_that_vanishes_is_paused_on_the_other_within_3_seconds() {
+async fn a_computer_that_vanishes_shows_reconnecting_on_the_other_within_3_seconds() {
     let mut mac = start("MacBook Pro", |_| {}).await;
     // 2 MB/s: slow enough that the transfer outlasts every round.
     let relay = Relay::start(mac.addr().parse().unwrap(), Shape { delay: Duration::ZERO, rate: 2_000_000 }).await;
@@ -100,28 +103,27 @@ async fn a_computer_that_vanishes_is_paused_on_the_other_within_3_seconds() {
         })
         .await;
 
-        // "In steady state": a link is only judged this strictly once it's past
-        // its grace (Mission 10 §1.7), and each round's link is a new one.
-        tokio::time::sleep(portal_core::net::link::GRACE + Duration::from_millis(500)).await;
+        // (a state stays on screen for a second and a half at least)
+        tokio::time::sleep(Duration::from_secs(2)).await;
         relay.drop_out();
         let cut = Instant::now();
         // Neither process closed anything: each must notice the silence.
         let (mut r, mut s) = (None, None);
         while r.is_none() || s.is_none() {
-            if r.is_none() && paused(&mac.core.snapshot().await.unwrap()) {
+            if r.is_none() && away(&mac.core.snapshot().await.unwrap()) {
                 r = Some(cut.elapsed());
             }
-            if s.is_none() && paused(&pc.core.snapshot().await.unwrap()) {
+            if s.is_none() && away(&pc.core.snapshot().await.unwrap()) {
                 s = Some(cut.elapsed());
             }
-            assert!(cut.elapsed() < Duration::from_secs(40), "round {round}: still not paused after 40 s");
+            assert!(cut.elapsed() < Duration::from_secs(20), "round {round}: nothing said after 20 s");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let (r, s) = (r.unwrap(), s.unwrap());
-        eprintln!("round {round}: receiver paused after {r:?}, sender after {s:?}");
+        eprintln!("round {round}: the receiver said so after {r:?}, the sender after {s:?}");
         worst = (worst.0.max(r), worst.1.max(s));
-        assert!(r <= PAUSED_WITHIN, "round {round}: the receiver took {r:?} to show Paused");
-        assert!(s <= PAUSED_WITHIN, "round {round}: the sender took {s:?} to show Paused");
+        assert!(r <= SAID_WITHIN, "round {round}: the receiver took {r:?} to say so");
+        assert!(s <= SAID_WITHIN, "round {round}: the sender took {s:?} to say so");
 
         relay.come_back();
     }
@@ -144,16 +146,16 @@ async fn a_link_held_to_300_kb_per_s_never_pauses() {
     mac.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
     mac.accept(false).await;
 
-    let (mac_paused, pc_paused) = (Cell::new(false), Cell::new(false));
+    let (mac_away, pc_away) = (Cell::new(false), Cell::new(false));
     let m = mac
         .wait_for_within(Duration::from_secs(60), "receiver done", |s| {
-            mac_paused.set(mac_paused.get() || paused(s));
+            mac_away.set(mac_away.get() || away(s));
             finished(s)
         })
         .await;
     let p = pc
         .wait_for_within(Duration::from_secs(10), "sender done", |s| {
-            pc_paused.set(pc_paused.get() || paused(s));
+            pc_away.set(pc_away.get() || away(s));
             finished(s)
         })
         .await;
@@ -161,12 +163,18 @@ async fn a_link_held_to_300_kb_per_s_never_pauses() {
     assert_eq!(phase(&p), Some(TransferPhase::Done));
     let logs = [mac.drain_logs(), pc.drain_logs()].concat();
     let pauses: Vec<_> = logs.iter().filter(|l| l.contains("Lost the connection")).collect();
-    assert!(!mac_paused.get() && !pc_paused.get() && pauses.is_empty(), "paused on a slow link: {pauses:?}");
+    assert!(!mac_away.get() && !pc_away.get() && pauses.is_empty(), "paused on a slow link: {pauses:?}");
     assert_eq!(std::fs::read(mac.received().join("slow.bin")).unwrap(), std::fs::read(&file).unwrap());
 }
 
+/// How often a link broke or went quiet, on both sides.
+async fn outages(a: &TestNode, b: &TestNode) -> u64 {
+    let (a, b) = (a.core.link_stats().await, b.core.link_stats().await);
+    a.outages.values().chain(b.outages.values()).sum()
+}
+
 #[tokio::test]
-async fn a_long_re_check_after_a_resume_never_pauses() {
+async fn a_long_re_check_after_a_resume_never_drops_the_link() {
     // The sender re-reads what already arrived before it continues: held
     // to 16 MB/s, 160 MB of it takes about 10 s with nothing on the wire
     // but liveness. (Same quiet as a multi-GB file at disk speed.)
@@ -192,36 +200,22 @@ async fn a_long_re_check_after_a_resume_never_pauses() {
     .await;
 
     relay.drop_out();
-    let cut = std::time::Instant::now();
-    while !paused(&mac.core.snapshot().await.unwrap()) || !paused(&pc.core.snapshot().await.unwrap()) {
-        if cut.elapsed() > Duration::from_secs(40) {
-            panic!("not paused 40 s after the cut\nreceiver: {:#?}\nsender: {:#?}", mac.drain_logs(), pc.drain_logs());
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    mac.drain_logs();
-    pc.drain_logs();
+    mac.wait_for_within(Duration::from_secs(5), "said here", away).await;
+    pc.wait_for_within(Duration::from_secs(5), "said there", away).await;
     relay.come_back();
+    // Both have moved to a link that works, and the re-check has begun
+    pc.wait_for_within(Duration::from_secs(20), "continuing", |s| {
+        s.peers.iter().any(|p| p.online) && phase(s) == Some(TransferPhase::Running)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let before = outages(&mac, &pc).await;
 
-    let (mac_paused, pc_paused) = (Cell::new(false), Cell::new(false));
-    mac.wait_for_within(Duration::from_secs(20), "resumed", |s| !paused(s)).await;
-    let m = mac
-        .wait_for_within(Duration::from_secs(90), "receiver done", |s| {
-            mac_paused.set(mac_paused.get() || paused(s));
-            finished(s)
-        })
-        .await;
-    let p = pc
-        .wait_for_within(Duration::from_secs(10), "sender done", |s| {
-            pc_paused.set(pc_paused.get() || paused(s));
-            finished(s)
-        })
-        .await;
+    let m = mac.wait_for_within(Duration::from_secs(90), "receiver done", finished).await;
+    let p = pc.wait_for_within(Duration::from_secs(10), "sender done", finished).await;
     assert_eq!(phase(&m), Some(TransferPhase::Done), "{:?}", m.transfer().and_then(|t| t.failure.clone()));
     assert_eq!(phase(&p), Some(TransferPhase::Done));
-    let logs = [mac.drain_logs(), pc.drain_logs()].concat();
-    let pauses: Vec<_> = logs.iter().filter(|l| l.contains("Lost the connection")).collect();
-    assert!(!mac_paused.get() && !pc_paused.get() && pauses.is_empty(), "paused during the re-check: {pauses:?}");
+    assert_eq!(outages(&mac, &pc).await, before, "a link was given up during the re-check");
 }
 
 /// This computer stalls (its runtime blocked for 4 s, as a test writing a big

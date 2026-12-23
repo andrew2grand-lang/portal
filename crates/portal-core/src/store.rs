@@ -1,11 +1,14 @@
 //! Settings and trusted devices, persisted as JSON in the app-data folder.
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
 use crate::model::{Appearance, ClipTo, DeviceId, DeviceKind, Fingerprint, FirstRun, Incoming, KindChoice, Os};
+use crate::net::networks::NetId;
+use crate::util::now_ms;
 
 pub const SETTINGS_FILE: &str = "settings.json";
 const PEERS_FILE: &str = "peers.json";
@@ -127,8 +130,13 @@ pub struct TrustedPeer {
     pub os: Os,
     /// Pinned certificate fingerprint.
     pub fingerprint: Fingerprint,
-    /// Last-known socket addresses, most recent first.
+    /// The addresses a connection ran over, most recent first: what versions
+    /// before Mission 11 read (`known` has them too, with their networks).
     pub addrs: Vec<String>,
+    /// Every address known for it, and the network each belongs to
+    /// (Mission 11 §2.4).
+    #[serde(default)]
+    pub known: Vec<KnownAddr>,
     /// False once the other side revoked us; kept so the UI can say so.
     pub trusted: bool,
     /// "Files from <device>": ask every time (default), always accept, never.
@@ -182,6 +190,83 @@ pub struct TrustedPeer {
     pub folder: Option<String>,
 }
 
+/// An address of a paired computer (Mission 11 §2.4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownAddr {
+    /// `address:port` (an IPv6 link-local one without the interface: that's
+    /// this computer's own, and may have another number next time).
+    pub addr: String,
+    /// The network it's on. None: it couldn't be told (no router).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<NetId>,
+    /// When it last worked or was last told (unix ms).
+    pub seen: u64,
+    /// When a connection last ran over it (unix ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked: Option<u64>,
+}
+
+/// An address nobody has heard of for this long is forgotten.
+const ADDRS_FOR_MS: u64 = 30 * 24 * 3600 * 1000;
+/// Heard of again this soon isn't worth writing down.
+const ADDRS_FRESH_MS: u64 = 24 * 3600 * 1000;
+
+/// Notes that a computer has these addresses on `net` (and that a connection
+/// ran over them: `worked`), keeping the last `MAX_ADDRS`: those that worked
+/// before those it only told of. False: nothing worth saving changed.
+fn note_addrs(known: &mut Vec<KnownAddr>, addrs: &[SocketAddr], net: Option<&NetId>, worked: bool, now: u64) -> bool {
+    let last = known.iter().max_by_key(|a| a.worked).cloned();
+    let mut news = false;
+    if worked {
+        // Now it's known where one belongs: the ones from before Mission 11 go
+        let before = NetId::from_before();
+        known.retain(|a| a.net.as_ref() != Some(&before));
+    }
+    for addr in addrs.iter().map(plain) {
+        if net.is_some() {
+            // Filed before it was clear which network this is
+            known.retain(|a| a.net.is_some() || a.addr != addr);
+        }
+        let found = known.iter_mut().find(|a| a.addr == addr && a.net.as_ref() == net);
+        match found {
+            Some(a) => {
+                news |= now.saturating_sub(a.seen) > ADDRS_FRESH_MS;
+                if worked {
+                    news |= last.as_ref() != Some(&*a);
+                    a.worked = Some(now);
+                }
+                a.seen = now;
+            }
+            None => {
+                news = true;
+                known.push(KnownAddr { addr, net: net.cloned(), seen: now, worked: worked.then_some(now) });
+            }
+        }
+    }
+    known.retain(|a| now.saturating_sub(a.seen) <= ADDRS_FOR_MS);
+    known.sort_by_key(|a| std::cmp::Reverse((a.worked.is_some(), a.seen)));
+    known.truncate(MAX_ADDRS);
+    news
+}
+
+/// An address without the interface it was seen on.
+pub(crate) fn plain(addr: &SocketAddr) -> String {
+    SocketAddr::new(addr.ip().to_canonical(), addr.port()).to_string()
+}
+
+/// Saved by a version before Mission 11: nothing says which network these are
+/// on (this computer's own are, in tests).
+fn known_from_before(addrs: &[String], now: u64) -> Vec<KnownAddr> {
+    let addrs = addrs.iter().take(MAX_ADDRS).filter_map(|a| a.parse::<SocketAddr>().ok());
+    let known = addrs.enumerate().map(|(n, a)| KnownAddr {
+        addr: plain(&a),
+        net: Some(if a.ip().is_loopback() { NetId::loopback() } else { NetId::from_before() }),
+        seen: now,
+        worked: Some(now.saturating_sub(n as u64)), // most recent first
+    });
+    known.collect()
+}
+
 fn answered() -> bool {
     true
 }
@@ -214,6 +299,9 @@ impl Store {
             settings: settings.and_then(|v| from_value(v, dir, SETTINGS_FILE)).unwrap_or_default(),
             peers: peers.and_then(|v| from_value(v, dir, PEERS_FILE)).unwrap_or_default(),
         };
+        for p in store.peers.iter_mut().filter(|p| p.known.is_empty() && !p.addrs.is_empty()) {
+            p.known = known_from_before(&p.addrs, now_ms());
+        }
         // Mission 03 → 04: clipboard sync was one switch for the pair; it's
         // per pair of devices now (the other device still has to agree).
         let (settings_changed, peers_changed) = if store.settings.clipboard_sync {
@@ -353,17 +441,27 @@ impl Store {
         self.update_peer(id, |p| p.clip_to = to)
     }
 
-    /// Records a working address (most recent first, deduplicated, capped).
-    pub fn remember_addr(&mut self, id: &DeviceId, addr: &str) -> Result<bool> {
-        if self.peer(id).is_some_and(|p| p.addrs.first().map(String::as_str) == Some(addr)) {
-            return Ok(true);
+    /// A connection runs over `addr`, on this network (None: it can't be told).
+    pub fn addr_worked(&mut self, id: &DeviceId, addr: &SocketAddr, net: Option<&NetId>, now: u64) -> Result<bool> {
+        let Some(peer) = self.peers.iter_mut().find(|p| &p.id == id) else { return Ok(false) };
+        let text = plain(addr);
+        if note_addrs(&mut peer.known, std::slice::from_ref(addr), net, true, now) || peer.addrs.first() != Some(&text)
+        {
+            peer.addrs.retain(|a| a != &text);
+            peer.addrs.insert(0, text);
+            peer.addrs.truncate(MAX_ADDRS);
+            self.save_peers()?;
         }
-        let addr = addr.to_owned();
-        self.update_peer(id, |p| {
-            p.addrs.retain(|a| a != &addr);
-            p.addrs.insert(0, addr);
-            p.addrs.truncate(MAX_ADDRS);
-        })
+        Ok(true)
+    }
+
+    /// It said it can be reached at these, on the network the two are on.
+    pub fn addrs_told(&mut self, id: &DeviceId, addrs: &[SocketAddr], net: &NetId, now: u64) -> Result<bool> {
+        let Some(peer) = self.peers.iter_mut().find(|p| &p.id == id) else { return Ok(false) };
+        if note_addrs(&mut peer.known, addrs, Some(net), false, now) {
+            self.save_peers()?;
+        }
+        Ok(true)
     }
 
     pub fn remove_peer(&mut self, id: &DeviceId) -> Result<bool> {

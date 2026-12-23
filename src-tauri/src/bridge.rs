@@ -155,6 +155,14 @@ pub async fn portal_retry(bridge: State<'_, Bridge>) -> Result<(), String> {
     Ok(())
 }
 
+/// The person is looking at "Looking for your computers" or "Pair another
+/// computer", or not any more: only then is every address asked (Mission 11 §2.3).
+#[tauri::command]
+pub async fn portal_looking(bridge: State<'_, Bridge>, on: bool) -> Result<(), String> {
+    bridge.core.set_looking(on).await;
+    Ok(())
+}
+
 fn device_id(id: &str) -> Result<DeviceId, String> {
     DeviceId::parse(id).ok_or_else(|| "unknown device".to_owned())
 }
@@ -326,15 +334,6 @@ pub async fn portal_cancel(bridge: State<'_, Bridge>, transfer_id: String) -> Re
 #[tauri::command]
 pub async fn portal_continue(bridge: State<'_, Bridge>, transfer_id: String) -> Result<(), String> {
     bridge.core.continue_transfer(transfer_id_of(&transfer_id)?).await;
-    Ok(())
-}
-
-/// "Try now" on a transfer that's paused waiting for a computer (Mission 10
-/// §1.2): dial it straight away instead of waiting out the gap.
-#[tauri::command]
-pub async fn portal_try_now(bridge: State<'_, Bridge>, peer: String) -> Result<(), String> {
-    let id = device_id(&peer)?;
-    bridge.core.try_now(&id).await;
     Ok(())
 }
 

@@ -16,7 +16,7 @@ import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
 import { isImageName } from '../engine/fileKinds'
 import { names } from '../engine/words'
-import { targets } from '../engine/views'
+import { looksForComputers, targets } from '../engine/views'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
 import { feedbackMail, LINKS } from '../links'
@@ -307,6 +307,10 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     latest.current = world
   })
+  const looking = looksForComputers(world)
+  useEffect(() => {
+    core.looking(looking).catch((e: unknown) => console.error('looking', e))
+  }, [looking])
 
   /** Sends the paths to the chosen devices: one transfer each. Says per
       device what didn't start; true if any did. */
@@ -791,9 +795,6 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
         case 'resume':
           void core.resume(a.id).catch(report)
-          return
-        case 'tryNow':
-          void core.tryNow(a.peer).catch(report)
           return
         case 'continue':
           void core.continueTransfer(a.id).catch(report)

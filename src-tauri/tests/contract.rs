@@ -26,6 +26,9 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<String>(cmd, args, "address")?;
         }
         "portal_retry" => {}
+        "portal_looking" => {
+            arg::<bool>(cmd, args, "on")?;
+        }
         "portal_pair" => {
             arg::<String>(cmd, args, "peerId")?;
         }
@@ -75,9 +78,6 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         }
         "portal_continue" => {
             arg::<String>(cmd, args, "transferId")?;
-        }
-        "portal_try_now" => {
-            arg::<String>(cmd, args, "peer")?;
         }
         "portal_pause" => {
             arg::<String>(cmd, args, "transferId")?;
@@ -207,6 +207,7 @@ const COMMANDS: &[&str] = &[
     "portal_logs",
     "portal_connect",
     "portal_retry",
+    "portal_looking",
     "portal_pair",
     "portal_pairing",
     "portal_remove_peer",
@@ -222,7 +223,6 @@ const COMMANDS: &[&str] = &[
     "portal_decline",
     "portal_cancel",
     "portal_continue",
-    "portal_try_now",
     "portal_pause",
     "portal_resume",
     "portal_fix_firewall",

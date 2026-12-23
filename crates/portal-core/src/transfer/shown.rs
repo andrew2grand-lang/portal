@@ -1,0 +1,410 @@
+//! What a transfer under way shows (Mission 11 §2.8): one table for the
+//! window, the computer's tile, the list of several transfers, Details and
+//! the menu. The word "Paused" is only ever about a person pressing Pause.
+//!
+//! | state        | when                                                       |
+//! |--------------|------------------------------------------------------------|
+//! | Moving       | it answers, and bytes are being confirmed                  |
+//! | Waiting      | it answers, but nothing has moved for 5 s                  |
+//! | Reconnecting | nothing heard from it for 2 s (longer on a slow network)   |
+//! | Looking      | the same, after 60 s                                       |
+//! | Asleep       | it said goodbye: asleep, or Ithmo closed there             |
+//! | Offline      | this computer has no network                               |
+//! | Paused…      | a person pressed Pause, here or there                      |
+//!
+//! And it's **steady**: a shorter silence shows nothing; one change of state
+//! in a second and a half at most; back to Moving only once bytes have been
+//! confirmed for half a second. Links come and go underneath without a trace
+//! here. A person's own press shows at once.
+
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+use crate::events::PausedBy;
+
+/// It answers, but nothing has moved for this long: Waiting.
+const STUCK: Duration = Duration::from_secs(5);
+/// Reconnecting for this long: Looking.
+const STILL: Duration = Duration::from_secs(60);
+/// A state stays at least this long.
+const HOLD: Duration = Duration::from_millis(1500);
+/// Bytes confirmed for this long: it really moves again.
+const CONFIRMED: Duration = Duration::from_millis(500);
+/// A longer break in the bytes than this ends the count towards it.
+const BREAK: Duration = Duration::from_secs(1);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shown {
+    #[default]
+    Moving,
+    Waiting,
+    Reconnecting,
+    Looking,
+    Asleep,
+    Offline,
+    PausedHere,
+    PausedThere,
+    PausedBoth,
+}
+
+impl Shown {
+    /// Not connected, whatever the reason.
+    pub fn away(self) -> bool {
+        matches!(self, Shown::Reconnecting | Shown::Looking | Shown::Asleep | Shown::Offline)
+    }
+
+    /// Paused by a person.
+    pub fn paused(self) -> bool {
+        matches!(self, Shown::PausedHere | Shown::PausedThere | Shown::PausedBoth)
+    }
+}
+
+impl From<PausedBy> for Shown {
+    fn from(who: PausedBy) -> Self {
+        match who {
+            PausedBy::Here => Shown::PausedHere,
+            PausedBy::There => Shown::PausedThere,
+            PausedBy::Both => Shown::PausedBoth,
+        }
+    }
+}
+
+/// What's known this moment.
+#[derive(Clone, Copy, Debug)]
+pub struct Facts {
+    pub paused_by: Option<PausedBy>,
+    /// Nothing heard from the other computer for this long, on any link.
+    pub silent: Duration,
+    /// Its answers never take longer than this (2 s; more on a slow network).
+    pub limit: Duration,
+    /// Its last word was goodbye.
+    pub goodbye: bool,
+    /// This computer has no network.
+    pub offline: bool,
+    /// Bytes that have arrived, as far as this side knows.
+    pub bytes: u64,
+    /// Nothing is meant to move: not accepted yet, or everything has arrived
+    /// and is being checked and saved.
+    pub settled: bool,
+}
+
+/// One transfer's state on screen.
+#[derive(Debug, Default)]
+pub struct Showing {
+    shown: Shown,
+    /// When that state began (none yet: any change may come at once).
+    since: Option<Instant>,
+    /// It has been answering since.
+    answers: Option<Instant>,
+    /// What had arrived at the last look, when that last grew, and since when
+    /// it has been growing without a break.
+    bytes: u64,
+    moved: Option<Instant>,
+    flow: Option<Instant>,
+    /// Reconnecting since.
+    lost: Option<Instant>,
+}
+
+impl Showing {
+    pub fn shown(&self) -> Shown {
+        self.shown
+    }
+
+    /// Looks at the facts (a few times a second) and says what to show.
+    pub fn look(&mut self, f: &Facts, now: Instant) -> Shown {
+        let since = |t: Option<Instant>| t.map_or(Duration::MAX, |t| now.saturating_duration_since(t));
+        if f.bytes != self.bytes {
+            if since(self.moved) > BREAK || self.flow.is_none() {
+                self.flow = Some(now);
+            }
+            self.bytes = f.bytes;
+            self.moved = Some(now);
+        }
+        // Back only when bytes have been coming for a while, not on the first
+        // sign (or when the count is put right as it continues)
+        let flowing = since(self.moved) <= BREAK
+            && self.flow.zip(self.moved).is_some_and(|(from, last)| last.duration_since(from) >= CONFIRMED);
+
+        if let Some(who) = f.paused_by {
+            self.lost = None;
+            return self.set(who.into(), now);
+        }
+        if self.shown.paused() {
+            // Resumed: it counts from here
+            self.moved = Some(now);
+            self.answers = None;
+            self.set(Shown::Moving, now);
+        }
+
+        let gone = f.goodbye || f.silent >= f.limit;
+        if gone {
+            self.answers = None;
+        } else if self.answers.is_none() {
+            self.answers = Some(now);
+        }
+        if !gone || f.offline || f.goodbye {
+            // (what's on screen stays "still looking" through a brief answer)
+            if self.shown != Shown::Looking {
+                self.lost = None;
+            }
+        }
+        // Answered this long after the last byte moved. (On a slow network a
+        // few seconds without a word aren't an answer.)
+        let still = since(self.answers).min(since(self.moved)).saturating_sub(f.silent);
+        let want = if gone && f.offline {
+            Shown::Offline
+        } else if f.goodbye {
+            Shown::Asleep
+        } else if gone {
+            let lost = *self.lost.get_or_insert(now);
+            if now.duration_since(lost) >= STILL { Shown::Looking } else { Shown::Reconnecting }
+        } else if self.shown.away() {
+            if flowing || f.settled {
+                Shown::Moving
+            } else if since(self.answers) >= STUCK {
+                Shown::Waiting
+            } else {
+                self.shown
+            }
+        } else if !f.settled && still >= STUCK {
+            Shown::Waiting
+        } else {
+            Shown::Moving
+        };
+        // The Wi-Fi is back: what follows is usually Moving, a second later
+        let patience = if self.shown == Shown::Offline && want == Shown::Reconnecting { HOLD } else { Duration::ZERO };
+        if want != self.shown && since(self.since) >= HOLD && since(self.lost) >= patience {
+            self.set(want, now);
+        }
+        self.shown
+    }
+
+    fn set(&mut self, to: Shown, now: Instant) -> Shown {
+        if to != self.shown {
+            self.shown = to;
+            self.since = Some(now);
+        }
+        to
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MS: Duration = Duration::from_millis(1);
+
+    /// A transfer watched ten times a second, with everything well.
+    struct Film {
+        s: Showing,
+        now: Instant,
+        at: Duration,
+        f: Facts,
+        /// Bytes per look.
+        speed: u64,
+        /// Every state shown, and when it began.
+        seen: Vec<(u64, Shown)>,
+    }
+
+    impl Film {
+        fn new() -> Self {
+            let f = Facts {
+                paused_by: None,
+                silent: Duration::ZERO,
+                limit: Duration::from_secs(2),
+                goodbye: false,
+                offline: false,
+                bytes: 0,
+                settled: false,
+            };
+            let mut film =
+                Film { s: Showing::default(), now: Instant::now(), at: Duration::ZERO, f, speed: 1, seen: vec![] };
+            film.seen.push((0, Shown::Moving));
+            film
+        }
+
+        /// This goes on for `ms`; when `silent`, nothing is heard meanwhile.
+        fn run(&mut self, ms: u64, silent: bool) -> &mut Self {
+            for _ in 0..ms / 100 {
+                self.at += MS * 100;
+                self.f.silent = if silent { self.f.silent + MS * 100 } else { Duration::ZERO };
+                if !silent {
+                    self.f.bytes += self.speed;
+                }
+                let shown = self.s.look(&self.f, self.now + self.at);
+                if self.seen.last().unwrap().1 != shown {
+                    self.seen.push((self.at.as_millis() as u64, shown));
+                }
+            }
+            self
+        }
+
+        fn states(&self) -> Vec<Shown> {
+            self.seen.iter().map(|s| s.1).collect()
+        }
+    }
+
+    use Shown::*;
+
+    #[test]
+    fn a_silence_under_two_seconds_shows_nothing() {
+        let mut f = Film::new();
+        for _ in 0..10 {
+            f.run(1500, false).run(1900, true);
+        }
+        assert_eq!(f.states(), [Moving]);
+    }
+
+    #[test]
+    fn an_outage_is_two_changes_and_reconnecting_shows_after_two_seconds() {
+        let mut f = Film::new();
+        f.run(5000, false).run(20_000, true).run(5000, false);
+        // Gone at 5 s; bytes again from 25.1 s, so back half a second later
+        assert_eq!(f.seen, [(0, Moving), (7000, Reconnecting), (25_600, Moving)]);
+    }
+
+    #[test]
+    fn reconnecting_stays_a_second_and_a_half_at_least() {
+        let mut f = Film::new();
+        f.run(5000, false).run(2100, true).run(5000, false);
+        assert_eq!(f.seen, [(0, Moving), (7000, Reconnecting), (8500, Moving)]);
+    }
+
+    #[test]
+    fn a_link_that_stumbles_after_the_return_shows_nothing_new() {
+        let mut f = Film::new();
+        f.run(5000, false).run(10_000, true);
+        // It answers and moves for 0.4 s, goes quiet for a second, twice; then it holds
+        f.run(400, false).run(1100, true).run(400, false).run(1100, true).run(3000, false);
+        assert_eq!(f.states(), [Moving, Reconnecting, Moving]);
+    }
+
+    #[test]
+    fn it_answers_but_nothing_moves() {
+        let mut f = Film::new();
+        f.run(3000, false);
+        f.speed = 0;
+        f.run(8000, false);
+        f.speed = 1;
+        f.run(3000, false);
+        assert_eq!(f.seen, [(0, Moving), (8000, Waiting), (11_100, Moving)]);
+    }
+
+    #[test]
+    fn connected_again_with_nothing_moving_is_waiting_not_reconnecting_for_ever() {
+        let mut f = Film::new();
+        f.run(3000, false).run(5000, true);
+        f.speed = 0;
+        f.run(9000, false);
+        assert_eq!(f.seen, [(0, Moving), (5000, Reconnecting), (13_100, Waiting)]);
+    }
+
+    #[test]
+    fn still_looking_after_a_minute_and_through_a_brief_answer() {
+        let mut f = Film::new();
+        f.run(3000, false).run(70_000, true);
+        assert_eq!(f.seen, [(0, Moving), (5000, Reconnecting), (65_000, Looking)]);
+        f.speed = 0;
+        f.run(500, false).run(4000, true);
+        assert_eq!(f.states(), [Moving, Reconnecting, Looking]);
+        f.speed = 1;
+        f.run(3000, false);
+        assert_eq!(f.states(), [Moving, Reconnecting, Looking, Moving]);
+    }
+
+    #[test]
+    fn goodbye_shows_at_once_and_goes_straight_back_to_moving() {
+        let mut f = Film::new();
+        f.run(3000, false);
+        f.f.goodbye = true;
+        f.run(600_000, true);
+        f.f.goodbye = false;
+        f.run(3000, false);
+        assert_eq!(f.seen, [(0, Moving), (3100, Asleep), (603_600, Moving)]);
+    }
+
+    #[test]
+    fn without_a_network_here_it_says_so_and_not_that_the_other_one_is_away() {
+        let mut f = Film::new();
+        f.run(3000, false);
+        f.f.offline = true;
+        f.run(20_000, true);
+        f.f.offline = false;
+        // The network is back; the other computer a second later
+        f.run(1000, true).run(3000, false);
+        assert_eq!(f.states(), [Moving, Offline, Moving]);
+        // …or much later
+        f.f.offline = true;
+        f.run(20_000, true);
+        f.f.offline = false;
+        f.run(10_000, true).run(3000, false);
+        assert_eq!(f.states()[3..], [Offline, Reconnecting, Moving]);
+    }
+
+    #[test]
+    fn a_persons_press_shows_at_once_whatever_else_is_going_on() {
+        let mut f = Film::new();
+        f.run(3000, false);
+        for who in [PausedBy::Here, PausedBy::Both, PausedBy::There] {
+            f.f.paused_by = Some(who);
+            f.run(100, false);
+        }
+        assert_eq!(f.seen[1..], [(3100, PausedHere), (3200, PausedBoth), (3300, PausedThere)]);
+        // The connection dropping while it's paused changes nothing
+        f.speed = 0;
+        f.run(30_000, true);
+        assert_eq!(f.states().last(), Some(&PausedThere));
+        f.f.paused_by = None;
+        f.speed = 1;
+        f.run(3000, false);
+        assert_eq!(f.seen[4..], [(33_400, Moving)]);
+    }
+
+    #[test]
+    fn on_a_slow_network_answers_may_take_longer() {
+        let mut f = Film::new();
+        f.f.limit = Duration::from_secs(6);
+        for _ in 0..5 {
+            f.run(2000, false).run(5000, true);
+        }
+        assert_eq!(f.states(), [Moving]);
+    }
+
+    #[test]
+    fn while_the_last_file_is_checked_and_saved_nothing_has_to_move() {
+        let mut f = Film::new();
+        f.run(3000, false);
+        f.speed = 0;
+        f.f.settled = true;
+        f.run(30_000, false);
+        assert_eq!(f.states(), [Moving]);
+        f.run(5000, true).run(2000, false);
+        assert_eq!(f.states(), [Moving, Reconnecting, Moving]);
+    }
+
+    #[test]
+    fn never_two_changes_within_a_second_and_a_half() {
+        // Whatever the network does, short of a person's press
+        let mut x = 7u32;
+        let mut next = |n: u32| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x % n
+        };
+        let mut f = Film::new();
+        for _ in 0..4000 {
+            f.speed = u64::from(next(3) > 0);
+            f.f.offline = next(8) == 0;
+            f.f.goodbye = next(12) == 0;
+            let (ms, silent) = (100 * u64::from(1 + next(60)), next(2) == 0 || f.f.goodbye || f.f.offline);
+            f.run(ms, silent);
+        }
+        assert!(f.seen.len() > 200, "it did change: {}", f.seen.len());
+        for w in f.seen.windows(2).skip(1) {
+            assert!(w[1].0 - w[0].0 >= 1500, "{w:?}");
+        }
+    }
+}

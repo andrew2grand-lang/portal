@@ -115,8 +115,7 @@ async fn a_bundle_resumes_partway() {
         })
         .await;
     assert_eq!(s.transfer().unwrap().phase, TransferPhase::Done, "{:?}", s.transfer().unwrap().failure);
-    let logs = neo.drain_logs();
-    assert!(logs.iter().any(|l| l.contains("Resuming")), "it really dropped and resumed: {logs:#?}");
+    assert!(neo.core.link_stats().await.outages.values().sum::<u64>() > 0, "it really dropped and resumed");
     let got = neo.received().join("Tiny.app/Contents/Frameworks/Tiny.framework");
     assert_eq!(std::fs::read(got.join("Resources/big.bin")).unwrap(), big, "read through the link");
     let out = std::process::Command::new(neo.received().join("Tiny.app/Contents/MacOS/tiny")).output().unwrap();

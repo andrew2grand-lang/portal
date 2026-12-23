@@ -191,7 +191,7 @@ async fn a_network_drop_continues_by_itself() {
     let got = pc.wait_for_within(Duration::from_secs(60), "done", finished).await;
     assert_eq!(phase(&got), Some(TransferPhase::Done));
     assert!(!seen_held.get(), "a drop never asks");
-    assert!(pc.drain_logs().iter().any(|l| l.contains("Lost the connection")), "it did drop");
+    assert!(pc.core.link_stats().await.outages.values().sum::<u64>() > 0, "it did drop");
 }
 
 #[tokio::test]

@@ -500,8 +500,6 @@ export type Action =
   | { type: 'cancel'; id: string }
   /** A transfer that stopped partway here (the app was quit) goes on */
   | { type: 'continue'; id: string }
-  /** "Try now" on a transfer paused waiting for a computer: dial it at once */
-  | { type: 'tryNow'; peer: string }
   | { type: 'pause'; id: string }
   | { type: 'historySendAgain'; id: string }
   /** Mission 08 §6.1: Copy on a delivery (its id) */

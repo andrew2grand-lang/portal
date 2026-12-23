@@ -107,10 +107,16 @@ async fn an_item_waiting_can_be_taken_off() {
     assert!(!got(&pc_r, "a.txt"), "taken off, so never sent");
 }
 
-#[tokio::test]
-async fn both_computers_waiting_for_each_other_go_earliest_first() {
-    let mut mac = start("MacBook Pro", slow).await;
-    let mut pc = start("Desk PC", slow).await;
+/// The PC queues first, then the Mac, with their clocks this far ahead.
+async fn earliest_goes_first(mac_ahead: Duration, pc_ahead: Duration) {
+    let ahead = |by: Duration| {
+        move |c: &mut Config| {
+            slow(c);
+            c.fault_clock_ahead = Some(by);
+        }
+    };
+    let mut mac = start("MacBook Pro", ahead(mac_ahead)).await;
+    let mut pc = start("Desk PC", ahead(pc_ahead)).await;
     pair(&mut mac, &mut pc).await;
     always_between(&mac, &pc).await;
     let (mac_r, pc_r) = (mac.received(), pc.received());
@@ -118,7 +124,6 @@ async fn both_computers_waiting_for_each_other_go_earliest_first() {
 
     mac.core.send(&pc_id, vec![file(&mac, "big10g.bin", 32 * MB, 1)]).await.unwrap();
     running_to(&mut mac, &pc_id).await;
-    // The PC queues first, then the Mac.
     pc.core.send_many(vec![mac_id.clone()], vec![file(&pc, "from-pc.txt", 5000, 4)]).await;
     pc.wait_for("queued on the PC", |s| s.next.len() == 1).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -135,6 +140,29 @@ async fn both_computers_waiting_for_each_other_go_earliest_first() {
     pc.wait_for_within(long, "then the Mac's", |_| got(&pc_r, "from-mac.txt")).await;
     let logs = [mac.drain_logs(), pc.drain_logs()].concat();
     assert!(!logs.iter().any(|l| l.contains("busy")), "no refusals: {logs:#?}");
+}
+
+#[tokio::test]
+async fn both_computers_waiting_for_each_other_go_earliest_first() {
+    earliest_goes_first(Duration::ZERO, Duration::ZERO).await;
+}
+
+/// The two computers of the last test round had clocks 68.7 s apart. Who goes
+/// first doesn't depend on that (Mission 11 §2.5), whichever of them decides
+/// (the one with the smaller id: random here, so each case runs three times).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_goes_first_doesnt_depend_on_the_clocks() {
+    let apart = Duration::from_millis(68_700);
+    let runs = (0..6).map(|n| {
+        tokio::spawn(if n % 2 == 0 {
+            earliest_goes_first(apart, Duration::ZERO)
+        } else {
+            earliest_goes_first(Duration::ZERO, apart)
+        })
+    });
+    for run in runs.collect::<Vec<_>>() {
+        run.await.unwrap();
+    }
 }
 
 #[tokio::test]

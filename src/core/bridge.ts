@@ -476,8 +476,8 @@ export const core = {
   logs: () => invoke<CoreLogLine[]>('portal_logs'),
   connect: (address: string) => invoke<CorePeer>('portal_connect', { address }),
   retry: () => invoke<void>('portal_retry'),
-  /** Mission 10 §1.2: "Try now" on a paused transfer: dial that computer at once */
-  tryNow: (peerId: string) => invoke<void>('portal_try_now', { peer: peerId }),
+  /** Mission 11 §2.3: a screen that looks for computers is showing, or not any more */
+  looking: (on: boolean) => invoke<void>('portal_looking', { on }),
   pair: (peerId: string) => invoke<void>('portal_pair', { peerId }),
   pairing: (action: CorePairAction) => invoke<void>('portal_pairing', { action }),
   removePeer: (peerId: string) => invoke<void>('portal_remove_peer', { peerId }),

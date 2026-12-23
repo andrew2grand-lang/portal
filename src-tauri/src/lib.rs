@@ -164,6 +164,7 @@ pub fn run() {
             bridge::portal_logs,
             bridge::portal_connect,
             bridge::portal_retry,
+            bridge::portal_looking,
             bridge::portal_pair,
             bridge::portal_pairing,
             bridge::portal_remove_peer,
@@ -179,7 +180,6 @@ pub fn run() {
             bridge::portal_decline,
             bridge::portal_cancel,
             bridge::portal_continue,
-            bridge::portal_try_now,
             bridge::portal_pause,
             bridge::portal_history,
             bridge::portal_history_send_again,
@@ -240,6 +240,11 @@ pub fn run() {
             {
                 api.prevent_close();
                 let _ = window.hide();
+            }
+            if window.label() == shell::MAIN
+                && let WindowEvent::CloseRequested { .. } | WindowEvent::Focused(_) | WindowEvent::Resized(_) = event
+            {
+                shell::note_showing(window.app_handle());
             }
         })
         .setup(|app| {
@@ -319,6 +324,7 @@ pub fn run() {
                 launch::step("window: showing");
                 shell::show_main(app.handle());
             }
+            shell::note_showing(app.handle());
             instance::running();
             launch::step("ready");
             Ok(())

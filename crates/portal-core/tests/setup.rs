@@ -116,8 +116,12 @@ async fn a_reconnect_where_the_sender_has_only_an_offer_finishes() {
     neo.wait_for("offered", |s| phase(s) == Some(TransferPhase::Offered)).await;
     relay.drop_out();
     neo.accept(false).await;
-    neo.wait_for_within(Duration::from_secs(8), "paused", |s| phase(s) == Some(TransferPhase::Paused)).await;
-    air.wait_for_within(Duration::from_secs(8), "link gone", |s| !common::paired_online(s)).await;
+    // Both say so (Mission 11 §2.8), and the old link is given up in the end
+    let away = |s: &Snapshot| s.transfer().and_then(|t| t.shown).is_some_and(|s| s.away());
+    neo.wait_for_within(Duration::from_secs(4), "said there", away).await;
+    air.wait_for_within(Duration::from_secs(4), "said here", away).await;
+    let paused = |s: &Snapshot| phase(s) == Some(TransferPhase::Paused);
+    neo.wait_for_within(Duration::from_secs(20), "its link gone", paused).await;
     relay.come_back();
     neo.wait_for_within(Duration::from_secs(20), "received after the reconnect", done).await;
     air.wait_for_within(Duration::from_secs(5), "sent", done).await;

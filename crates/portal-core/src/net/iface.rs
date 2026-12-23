@@ -36,6 +36,17 @@ pub struct Iface {
     pub v6: Vec<Ipv6Addr>,
     pub has_gateway: bool,
     pub is_default: bool,
+    /// The router this interface's network has, if any.
+    pub router: Option<Router>,
+}
+
+/// A network's router: its address, and its hardware address where the system
+/// knows it (right after joining a network it may take a moment). Together
+/// they tell one network from another: every other home has a 192.168.1.1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Router {
+    pub ip: IpAddr,
+    pub hw: Option<[u8; 6]>,
 }
 
 /// What `classify` needs to know, independent of netdev (so it's testable).
@@ -210,9 +221,17 @@ pub fn snapshot() -> Vec<Iface> {
                 name: i.name.clone(),
                 kind,
                 v4: i.ipv4.iter().map(|n| (n.addr(), n.prefix_len())).collect(),
-                v6: i.ipv6.iter().map(|n| n.addr()).collect(),
+                v6: lasting_first(i.ipv6.iter().enumerate().map(|(n, a)| {
+                    let flags = i.ipv6_addr_flags.get(n);
+                    (a.addr(), flags.is_some_and(|f| f.deprecated), flags.is_some_and(|f| f.temporary))
+                })),
                 has_gateway: i.gateway.is_some() && kind != IfaceKind::Vpn || i.default,
                 is_default: i.default,
+                router: i.gateway.as_ref().and_then(|g| {
+                    let ip = g.ipv4.first().map(|a| IpAddr::V4(*a)).or(g.ipv6.first().map(|a| IpAddr::V6(*a)))?;
+                    let hw = g.mac_addr.octets();
+                    Some(Router { ip, hw: (hw != [0; 6]).then_some(hw) })
+                }),
             }
         })
         .filter(|i| !i.v4.is_empty() || !i.v6.is_empty())
@@ -260,6 +279,7 @@ pub fn getifaddrs_snapshot() -> Vec<Iface> {
             v6: Vec::new(),
             has_gateway: false,
             is_default: false,
+            router: None,
         });
         // SAFETY: ifa_addr is non-null; its family says which struct it is.
         match i32::from(unsafe { (*ifa.ifa_addr).sa_family }) {
@@ -289,6 +309,15 @@ pub fn getifaddrs_snapshot() -> Vec<Iface> {
     by_name.into_values().filter(|i| !i.v4.is_empty() || !i.v6.is_empty()).collect()
 }
 
+/// (address, on its way out, temporary) → the addresses that stay for long
+/// first: those are the ones worth telling another computer.
+#[cfg(not(target_os = "ios"))]
+fn lasting_first(all: impl Iterator<Item = (Ipv6Addr, bool, bool)>) -> Vec<Ipv6Addr> {
+    let mut all: Vec<_> = all.collect();
+    all.sort_by_key(|(_, going, temporary)| (*going, *temporary));
+    all.into_iter().map(|(a, ..)| a).collect()
+}
+
 /// The local interface a peer address is reached through: the scope id for
 /// IPv6 link-local, otherwise the interface whose IPv4 subnet contains it.
 pub fn iface_for<'a>(ifaces: &'a [Iface], addr: &SocketAddr, hint: Option<u32>) -> Option<&'a Iface> {
@@ -307,6 +336,13 @@ pub fn iface_for<'a>(ifaces: &'a [Iface], addr: &SocketAddr, hint: Option<u32>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn addresses_that_stay_come_before_the_ones_that_change() {
+        let a = |n: u16| Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, n);
+        let all = [(a(1), true, true), (a(2), false, true), (a(3), false, false), (a(4), true, false)];
+        assert_eq!(lasting_first(all.into_iter()), [a(3), a(2), a(4), a(1)]);
+    }
 
     fn raw<'a>(name: &'a str, netdev_type: &'a str) -> RawIface<'a> {
         RawIface { name, netdev_type, ..Default::default() }
@@ -501,6 +537,7 @@ mod tests {
                 v6: vec![],
                 has_gateway: true,
                 is_default: true,
+                router: None,
             },
             Iface {
                 index: 9,
@@ -511,6 +548,7 @@ mod tests {
                 v6: vec!["fe80::1".parse().unwrap()],
                 has_gateway: false,
                 is_default: false,
+                router: None,
             },
         ];
         let wifi_peer: SocketAddr = "192.168.1.20:47920".parse().unwrap();

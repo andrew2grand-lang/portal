@@ -110,6 +110,54 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
+/// What a file looks like from outside. Two equal stamps: nobody has touched
+/// it in between (Mission 11 §2.6). The change time is the system's own; a
+/// program that puts the modified time back can't put that back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    pub len: u64,
+    modified: i128,
+    changed: i128,
+}
+
+pub fn stamp(path: &Path) -> io::Result<Stamp> {
+    #[cfg(unix)]
+    return Ok(stamp_from(&std::fs::metadata(path)?));
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // (FILE_READ_ATTRIBUTES: works on a file that others keep open)
+        stamp_of(&std::fs::OpenOptions::new().access_mode(0x80).open(path)?)
+    }
+}
+
+/// The same, of a file that's open here.
+pub fn stamp_of(file: &std::fs::File) -> io::Result<Stamp> {
+    #[cfg(unix)]
+    return Ok(stamp_from(&file.metadata()?));
+    #[cfg(windows)]
+    imp::stamp_of(file)
+}
+
+#[cfg(unix)]
+fn stamp_from(m: &std::fs::Metadata) -> Stamp {
+    use std::os::unix::fs::MetadataExt;
+    let ns = |s: i64, ns: i64| i128::from(s) * 1_000_000_000 + i128::from(ns);
+    Stamp { len: m.len(), modified: ns(m.mtime(), m.mtime_nsec()), changed: ns(m.ctime(), m.ctime_nsec()) }
+}
+
+/// Opens a file to write in that's this app's own: on Windows nobody else can
+/// write to it meanwhile (a Mac has no such thing: `Stamp`s tell afterwards).
+pub fn own(options: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ | FILE_SHARE_DELETE
+        options.share_mode(0x1 | 0x4);
+    }
+    options
+}
+
 /// Hides a folder in Explorer (Windows). Dot-names are already hidden on macOS.
 pub fn hide(path: &Path) {
     #[cfg(windows)]
@@ -164,6 +212,29 @@ mod imp {
 
     fn wide(p: &Path) -> Vec<u16> {
         p.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn stamp_of(file: &std::fs::File) -> io::Result<super::Stamp> {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::Storage::FileSystem::{FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandleEx};
+        let mut info = FILE_BASIC_INFO::default();
+        // SAFETY: the handle belongs to `file`, open for the whole call, and
+        // `info` is as large as the call is told.
+        unsafe {
+            GetFileInformationByHandleEx(
+                HANDLE(file.as_raw_handle()),
+                FileBasicInfo,
+                (&raw mut info).cast(),
+                size_of::<FILE_BASIC_INFO>() as u32,
+            )
+        }
+        .map_err(crate::windows::to_io_error)?;
+        Ok(super::Stamp {
+            len: file.metadata()?.len(),
+            modified: info.LastWriteTime.into(),
+            changed: info.ChangeTime.into(),
+        })
     }
 
     pub fn hide(path: &Path) {

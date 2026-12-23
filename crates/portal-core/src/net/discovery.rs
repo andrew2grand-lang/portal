@@ -8,11 +8,15 @@
 //!    169.254.255.255 on link-local interfaces), 255.255.255.255 and IPv6
 //!    ff02::1 per interface. A device that hears a new announce replies by
 //!    unicast at once.
-//! 3. Sweep: the same announce sent by unicast to every address of a small
-//!    private network (a /24 at most). Some routers pass neither multicast
-//!    nor broadcast between their wired and wireless sides, but unicast
-//!    always gets through, and the reply comes straight back. The node only
-//!    asks for a sweep while it's alone, and less often as time goes by.
+//! 3. The same announce by unicast to the known addresses of one computer
+//!    ("are you there?"), beside every round of tries.
+//! 4. Sweep: the same announce sent by unicast to every address of a small
+//!    private network (a /24 at most), one after the other. Some routers pass
+//!    neither multicast nor broadcast between their wired and wireless sides,
+//!    but unicast always gets through, and the reply comes straight back.
+//!
+//! Nothing here sends by itself, apart from answers: what goes out and when is
+//! decided in one place, `node::effort` (Mission 11 §2.3).
 //!
 //! Sightings are hints only: identity is always proven by TLS afterwards.
 
@@ -62,6 +66,8 @@ pub struct Sighting {
     pub via: Via,
     /// Our interface it was seen on, when known.
     pub if_index: Option<u32>,
+    /// The UDP port it answers at, when it said.
+    pub uport: Option<u16>,
 }
 
 #[derive(Clone, Debug)]
@@ -125,8 +131,12 @@ pub fn decode_announce(bytes: &[u8]) -> Option<Announce> {
 enum Cmd {
     Rename(String),
     SetKind(Option<DeviceKind>),
-    AnnounceNow,
+    Announce,
+    Ask,
+    Rest,
+    Question(Vec<SocketAddr>),
     Sweep,
+    StopSweep,
 }
 
 /// Running discovery. Dropping it stops everything.
@@ -137,26 +147,52 @@ pub struct Discovery {
 }
 
 impl Discovery {
+    fn send(&self, cmd: Cmd) {
+        if self.cmd.try_send(cmd).is_err() {
+            tracing::warn!("discovery is busy: something wasn't sent");
+        }
+    }
+
     /// Updates the advertised device name.
     pub fn rename(&self, name: &str) {
-        let _ = self.cmd.try_send(Cmd::Rename(name.to_owned()));
+        self.send(Cmd::Rename(name.to_owned()));
     }
 
     /// Updates the advertised kind (laptop or desktop).
     pub fn set_kind(&self, kind: Option<DeviceKind>) {
-        let _ = self.cmd.try_send(Cmd::SetKind(kind));
+        self.send(Cmd::SetKind(kind));
     }
 
-    /// Announces again now and for the next few seconds (network changed,
-    /// "Try again").
-    pub fn announce_now(&self) {
-        let _ = self.cmd.try_send(Cmd::AnnounceNow);
+    /// "I'm here", once, to everyone on our networks (broadcast).
+    pub fn announce(&self) {
+        self.send(Cmd::Announce);
     }
 
-    /// Announces by unicast to every address on the local network (see the
-    /// module notes). Does nothing without the UDP announcer.
+    /// "Who's there?", once, by mDNS. From then on it also hears what others
+    /// announce that way.
+    pub fn ask(&self) {
+        self.send(Cmd::Ask);
+    }
+
+    /// Nobody is missing: no mDNS until the next `ask`.
+    pub fn rest(&self) {
+        self.send(Cmd::Rest);
+    }
+
+    /// "Are you there?" to a computer's addresses (with its UDP port), half a
+    /// second from now: between one round of tries and the next.
+    pub fn question(&self, addrs: Vec<SocketAddr>) {
+        self.send(Cmd::Question(addrs));
+    }
+
+    /// "I'm here" to every address of a small network, one after the other,
+    /// until it's through or stopped (see the module notes).
     pub fn sweep(&self) {
-        let _ = self.cmd.try_send(Cmd::Sweep);
+        self.send(Cmd::Sweep);
+    }
+
+    pub fn stop_sweep(&self) {
+        self.send(Cmd::StopSweep);
     }
 }
 
@@ -164,7 +200,13 @@ impl Discovery {
 /// (offices, schools) are left alone.
 const SWEEP_MIN_PREFIX: u8 = 24;
 
-/// Every other address on our small private Wi-Fi and wired networks.
+/// Twenty addresses a second. (Until Mission 11 all 253 went out in 40 ms.)
+const SWEEP_PACE: Duration = Duration::from_millis(50);
+/// A question goes out this long after the round of tries it belongs to.
+const QUESTION_AFTER: Duration = Duration::from_millis(500);
+
+/// Every other address on our small private Wi-Fi and wired networks, those
+/// next to our own first: a router hands them out in a row.
 pub fn sweep_targets(ifaces: &[Iface]) -> Vec<Ipv4Addr> {
     let mut out = Vec::new();
     for i in ifaces.iter().filter(|i| matches!(i.kind, IfaceKind::Wifi | IfaceKind::Ethernet) && i.has_gateway) {
@@ -174,8 +216,9 @@ pub fn sweep_targets(ifaces: &[Iface]) -> Vec<Ipv4Addr> {
             }
             let host_bits = 32 - *prefix as u32;
             let network = u32::from(*ip) & (u32::MAX << host_bits);
-            for host in 1..(1u32 << host_bits) - 1 {
-                let target = Ipv4Addr::from(network | host);
+            let mut hosts: Vec<u32> = (1..(1u32 << host_bits) - 1).map(|host| network | host).collect();
+            hosts.sort_by_key(|host| host.abs_diff(u32::from(*ip)));
+            for target in hosts.into_iter().map(Ipv4Addr::from) {
                 if target != *ip && !out.contains(&target) {
                     out.push(target);
                 }
@@ -197,32 +240,109 @@ impl Drop for Discovery {
 }
 
 pub async fn start(cfg: DiscoveryConfig, tx: mpsc::Sender<Sighting>) -> io::Result<Discovery> {
-    let (cmd_tx, cmd_rx) = mpsc::channel(16);
+    let (cmd_tx, cmd_rx) = mpsc::channel(64);
     let mut tasks = Vec::new();
     let mdns = if cfg.mdns {
-        match start_mdns(&cfg, tx.clone(), &mut tasks) {
-            Ok(d) => Some(d),
-            Err(e) => {
-                tracing::warn!("mDNS unavailable: {e}");
-                None
-            }
-        }
+        Browser::start(&cfg, tx.clone()).inspect_err(|e| tracing::warn!("mDNS unavailable: {e}")).ok()
     } else {
         None
     };
-    let mdns_for_rename = mdns.clone();
+    let daemon = mdns.as_ref().map(|m| m.daemon.clone());
     let state = Arc::new(Mutex::new(cfg.clone()));
-    if cfg.broadcast {
-        let sockets = Arc::new(BroadcastSockets::bind(&cfg)?);
-        tasks.push(tokio::spawn(recv_loop(sockets.v4.clone(), sockets.clone(), state.clone(), tx.clone())));
-        if let Some(v6) = sockets.v6.clone() {
-            tasks.push(tokio::spawn(recv_loop(v6, sockets.clone(), state.clone(), tx.clone())));
+    let sockets = if cfg.broadcast { Some(Arc::new(BroadcastSockets::bind(&cfg)?)) } else { None };
+    if let Some(sockets) = &sockets {
+        for socket in std::iter::once(sockets.v4.clone()).chain(sockets.v6.clone()) {
+            tasks.push(tokio::spawn(recv_loop(socket, sockets.clone(), state.clone(), tx.clone())));
         }
-        tasks.push(tokio::spawn(announce_loop(sockets, state.clone(), cmd_rx, mdns_for_rename)));
-    } else {
-        tasks.push(tokio::spawn(mdns_only_loop(state, cmd_rx, mdns_for_rename)));
     }
-    Ok(Discovery { cmd: cmd_tx, mdns, tasks })
+    tasks.push(tokio::spawn(run(sockets, state, cmd_rx, mdns)));
+    Ok(Discovery { cmd: cmd_tx, mdns: daemon, tasks })
+}
+
+/// Does what it's told, one thing after the other.
+async fn run(
+    sockets: Option<Arc<BroadcastSockets>>,
+    state: Arc<Mutex<DiscoveryConfig>>,
+    mut cmd: mpsc::Receiver<Cmd>,
+    mut mdns: Option<Browser>,
+) {
+    let mut sweep = Sweeper::default();
+    loop {
+        let answered = mdns.as_ref().and_then(|m| m.asked);
+        tokio::select! {
+            c = cmd.recv() => {
+                let Some(c) = c else { return };
+                let mut cfg = state.lock().await;
+                match (c, &sockets, &mut mdns) {
+                    (Cmd::Rename(name), _, mdns) => {
+                        cfg.name = name;
+                        mdns.iter().for_each(|m| m.advertise_again(&cfg));
+                    }
+                    (Cmd::SetKind(kind), _, mdns) => {
+                        cfg.kind = kind;
+                        mdns.iter().for_each(|m| m.advertise_again(&cfg));
+                    }
+                    (Cmd::Announce, Some(sockets), _) => announce_to_all(sockets, &cfg).await,
+                    (Cmd::Ask, _, Some(mdns)) => mdns.ask(&cfg),
+                    (Cmd::Rest, _, Some(mdns)) => mdns.rest(),
+                    (Cmd::Question(addrs), Some(sockets), _) => {
+                        let (sockets, cfg) = (sockets.clone(), cfg.clone());
+                        tokio::spawn(async move {
+                            tokio::time::sleep(QUESTION_AFTER).await;
+                            for to in addrs {
+                                send_to_one(&sockets, &cfg, to, false).await;
+                            }
+                        });
+                    }
+                    (Cmd::Sweep, Some(_), _) if !cfg.loopback => {
+                        let ifaces = tokio::task::spawn_blocking(iface::snapshot).await.unwrap_or_default();
+                        sweep.start(sweep_targets(&ifaces));
+                        tracing::debug!("asking {} addresses one by one", sweep.left.len());
+                    }
+                    (Cmd::StopSweep, ..) => sweep.start(Vec::new()),
+                    _ => {} // that way isn't available
+                }
+            }
+            ip = sweep.next() => {
+                if let Some(sockets) = &sockets {
+                    let cfg = state.lock().await.clone();
+                    let _ = sockets.v4.send_to(&announce(&cfg, false), SocketAddr::from((ip, cfg.udp_port))).await;
+                }
+            }
+            // The question had its answers: from here on it only listens
+            _ = tokio::time::sleep_until(answered.unwrap_or_else(tokio::time::Instant::now)), if answered.is_some() => {
+                if let Some(mdns) = &mut mdns {
+                    mdns.listen(&*state.lock().await);
+                }
+            }
+        }
+    }
+}
+
+/// The addresses a sweep still has to ask, and when the next one's turn is.
+#[derive(Default)]
+struct Sweeper {
+    left: std::collections::VecDeque<Ipv4Addr>,
+    next: Option<tokio::time::Instant>,
+}
+
+impl Sweeper {
+    /// These from now on (none: it stops).
+    fn start(&mut self, targets: Vec<Ipv4Addr>) {
+        self.left = targets.into();
+    }
+
+    /// The next address, when it's its turn; never when there's none left.
+    async fn next(&mut self) -> Ipv4Addr {
+        if self.left.is_empty() {
+            return std::future::pending().await;
+        }
+        if let Some(turn) = self.next {
+            tokio::time::sleep_until(turn).await;
+        }
+        self.next = Some(tokio::time::Instant::now() + SWEEP_PACE);
+        self.left.pop_front().expect("one is left")
+    }
 }
 
 // ---- mDNS -----------------------------------------------------------------
@@ -259,37 +379,123 @@ fn service_info(cfg: &DiscoveryConfig, service_type: &str) -> Result<ServiceInfo
     Ok(ServiceInfo::new(service_type, cfg.id.as_str(), &host, "", cfg.port, &props[..])?.enable_addr_auto())
 }
 
-fn start_mdns(
-    cfg: &DiscoveryConfig,
+/// After a question, answers get this long; then it only listens. (The library
+/// would ask again a second after the question, then after 2, 4, 8 s…)
+const ANSWERS: Duration = Duration::from_millis(800);
+
+/// This computer in mDNS, and its questions there.
+struct Browser {
+    daemon: ServiceDaemon,
     tx: mpsc::Sender<Sighting>,
-    tasks: &mut Vec<tokio::task::JoinHandle<()>>,
-) -> Result<ServiceDaemon, mdns_sd::Error> {
-    let daemon = ServiceDaemon::new()?;
-    if !cfg.loopback {
-        daemon.disable_interface(vec![IfKind::LoopbackV4, IfKind::LoopbackV6])?;
-        // Apple peer-to-peer and access-point interfaces, idle tunnels, and the
-        // loopback interface's link-local fe80::1 (not reachable from outside).
-        daemon.disable_interface(IfKind::Predicate(mdns_sd::IfPredicate::new(|i| {
-            iface::is_ignored_name(&i.name) || i.name == "lo0" || i.name == "lo"
-        })))?;
+    reader: Option<tokio::task::AbortHandle>,
+    /// A question is out, and has its answers by then.
+    asked: Option<tokio::time::Instant>,
+}
+
+impl Browser {
+    fn start(cfg: &DiscoveryConfig, tx: mpsc::Sender<Sighting>) -> Result<Self, mdns_sd::Error> {
+        let daemon = ServiceDaemon::new()?;
+        if !cfg.loopback {
+            daemon.disable_interface(vec![IfKind::LoopbackV4, IfKind::LoopbackV6])?;
+            // Apple peer-to-peer and access-point interfaces, idle tunnels, and the
+            // loopback interface's link-local fe80::1 (not reachable from outside).
+            daemon.disable_interface(IfKind::Predicate(mdns_sd::IfPredicate::new(|i| {
+                iface::is_ignored_name(&i.name) || i.name == "lo0" || i.name == "lo"
+            })))?;
+        }
+        for ty in SERVICE_TYPES {
+            daemon.register(service_info(cfg, ty)?)?;
+        }
+        Ok(Self { daemon, tx, reader: None, asked: None })
     }
-    for ty in SERVICE_TYPES {
-        daemon.register(service_info(cfg, ty)?)?;
-        let browse = daemon.browse(ty)?;
-        let (cfg, tx) = (cfg.clone(), tx.clone());
-        tasks.push(tokio::spawn(async move {
-            while let Ok(event) = browse.recv_async().await {
-                if let ServiceEvent::ServiceResolved(service) = event {
-                    for s in mdns_sightings(&service, &cfg) {
-                        if tx.send(s).await.is_err() {
-                            return;
+
+    /// Asks once. What the library already knew it wouldn't report again
+    /// (a computer that's back within two minutes, at the same address, came
+    /// back unnoticed), so it forgets that first: whoever answers is there.
+    fn ask(&mut self, cfg: &DiscoveryConfig) {
+        for ty in SERVICE_TYPES {
+            let _ = self.daemon.stop_browse(ty);
+            match self.daemon.browse(ty) {
+                Ok(events) => self.read(events, false, cfg),
+                Err(e) => tracing::warn!("mDNS question: {e}"),
+            }
+        }
+        self.asked = Some(tokio::time::Instant::now() + ANSWERS);
+    }
+
+    /// No more questions, but whoever announces itself is heard.
+    fn listen(&mut self, cfg: &DiscoveryConfig) {
+        self.asked = None;
+        for ty in SERVICE_TYPES {
+            match self.daemon.browse_cache(ty) {
+                Ok(events) => self.read(events, true, cfg),
+                Err(e) => tracing::warn!("mDNS: {e}"),
+            }
+        }
+    }
+
+    fn rest(&mut self) {
+        self.asked = None;
+        for ty in SERVICE_TYPES {
+            let _ = self.daemon.stop_browse(ty);
+        }
+        if let Some(old) = self.reader.take() {
+            old.abort();
+        }
+    }
+
+    /// Passes on who's found. `known_first`: what comes until the library has
+    /// gone through what it knows is old news.
+    fn read(&mut self, events: mdns_sd::Receiver<ServiceEvent>, known_first: bool, cfg: &DiscoveryConfig) {
+        let (cfg, tx) = (cfg.clone(), self.tx.clone());
+        let task = tokio::spawn(async move {
+            let mut known = known_first;
+            while let Ok(event) = events.recv_async().await {
+                match event {
+                    ServiceEvent::SearchStopped(_) => known = false,
+                    ServiceEvent::ServiceResolved(service) if !known => {
+                        for s in mdns_sightings(&service, &cfg) {
+                            if tx.send(s).await.is_err() {
+                                return;
+                            }
                         }
                     }
+                    _ => {}
                 }
             }
-        }));
+        });
+        if let Some(old) = self.reader.replace(task.abort_handle()) {
+            // It may still get an answer that crosses this. (Gone before the
+            // library's next question, it takes that one with it.)
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                old.abort();
+            });
+        }
     }
-    Ok(daemon)
+
+    /// A new name or kind.
+    fn advertise_again(&self, cfg: &DiscoveryConfig) {
+        for ty in SERVICE_TYPES {
+            match service_info(cfg, ty) {
+                Ok(info) => {
+                    let _ = self.daemon.unregister(info.get_fullname());
+                    if let Err(e) = self.daemon.register(info) {
+                        tracing::warn!("mDNS re-register failed: {e}");
+                    }
+                }
+                Err(e) => tracing::warn!("mDNS service info: {e}"),
+            }
+        }
+    }
+}
+
+impl Drop for Browser {
+    fn drop(&mut self) {
+        if let Some(reader) = self.reader.take() {
+            reader.abort();
+        }
+    }
 }
 
 fn mdns_sightings(service: &mdns_sd::ResolvedService, cfg: &DiscoveryConfig) -> Vec<Sighting> {
@@ -331,37 +537,10 @@ fn mdns_sightings(service: &mdns_sd::ResolvedService, cfg: &DiscoveryConfig) -> 
                 addr,
                 via: Via::Mdns,
                 if_index,
+                uport: None,
             })
         })
         .collect()
-}
-
-fn rename_mdns(daemon: &ServiceDaemon, cfg: &DiscoveryConfig) {
-    for ty in SERVICE_TYPES {
-        match service_info(cfg, ty) {
-            Ok(info) => {
-                let _ = daemon.unregister(info.get_fullname());
-                if let Err(e) = daemon.register(info) {
-                    tracing::warn!("mDNS re-register failed: {e}");
-                }
-            }
-            Err(e) => tracing::warn!("mDNS service info: {e}"),
-        }
-    }
-}
-
-async fn mdns_only_loop(state: Arc<Mutex<DiscoveryConfig>>, mut cmd: mpsc::Receiver<Cmd>, mdns: Option<ServiceDaemon>) {
-    while let Some(c) = cmd.recv().await {
-        let mut cfg = state.lock().await;
-        match c {
-            Cmd::Rename(name) => cfg.name = name,
-            Cmd::SetKind(kind) => cfg.kind = kind,
-            _ => continue,
-        }
-        if let Some(d) = &mdns {
-            rename_mdns(d, &cfg);
-        }
-    }
 }
 
 // ---- UDP announce ---------------------------------------------------------
@@ -428,7 +607,7 @@ fn send_from_iface(src: Ipv4Addr, if_index: u32, dest: SocketAddr, payload: &[u8
     Ok(())
 }
 
-async fn send_all(sockets: &BroadcastSockets, cfg: &DiscoveryConfig) {
+async fn announce_to_all(sockets: &BroadcastSockets, cfg: &DiscoveryConfig) {
     let payload = announce(cfg, false);
     for target in &cfg.extra_targets {
         let _ = sockets.v4.send_to(&payload, target).await;
@@ -456,65 +635,6 @@ async fn send_all(sockets: &BroadcastSockets, cfg: &DiscoveryConfig) {
         }
     }
     let _ = sockets.v4.send_to(&payload, SocketAddr::from((Ipv4Addr::BROADCAST, dest_port))).await;
-}
-
-/// Announces every 2 s for this long after starting, waking, a network
-/// change and Try again (the grace before "isn't reachable" is 20 s).
-const BURST: Duration = Duration::from_secs(30);
-
-async fn announce_loop(
-    sockets: Arc<BroadcastSockets>,
-    state: Arc<Mutex<DiscoveryConfig>>,
-    mut cmd: mpsc::Receiver<Cmd>,
-    mdns: Option<ServiceDaemon>,
-) {
-    // Every 2 s for the first 30 s after a (re)start, then every 5 s (so a
-    // device whose own announces don't get through still hears ours soon).
-    let mut burst_until = Instant::now() + BURST;
-    loop {
-        let cfg = state.lock().await.clone();
-        send_all(&sockets, &cfg).await;
-        let wait = if Instant::now() < burst_until { Duration::from_secs(2) } else { Duration::from_secs(5) };
-        tokio::select! {
-            _ = tokio::time::sleep(wait) => {}
-            c = cmd.recv() => match c {
-                None => return,
-                Some(Cmd::AnnounceNow) => burst_until = Instant::now() + BURST,
-                Some(Cmd::Sweep) => send_sweep(&sockets, &cfg).await,
-                Some(Cmd::Rename(name)) => {
-                    let mut cfg = state.lock().await;
-                    cfg.name = name;
-                    if let Some(d) = &mdns {
-                        rename_mdns(d, &cfg);
-                    }
-                }
-                Some(Cmd::SetKind(kind)) => {
-                    let mut cfg = state.lock().await;
-                    cfg.kind = kind;
-                    if let Some(d) = &mdns {
-                        rename_mdns(d, &cfg);
-                    }
-                }
-            },
-        }
-    }
-}
-
-async fn send_sweep(sockets: &BroadcastSockets, cfg: &DiscoveryConfig) {
-    if cfg.loopback {
-        return;
-    }
-    let ifaces = tokio::task::spawn_blocking(iface::snapshot).await.unwrap_or_default();
-    let targets = sweep_targets(&ifaces);
-    let payload = announce(cfg, false);
-    for (n, ip) in targets.iter().enumerate() {
-        let _ = sockets.v4.send_to(&payload, SocketAddr::from((*ip, cfg.udp_port))).await;
-        // Paced: a burst of hundreds of datagrams can overrun a Wi-Fi queue.
-        if n % 32 == 31 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    }
-    tracing::debug!("swept {} addresses", targets.len());
 }
 
 async fn recv_loop(
@@ -545,7 +665,7 @@ async fn recv_loop(
                 SocketAddr::V4(v4) => SocketAddr::from((*v4.ip(), a.uport)),
                 SocketAddr::V6(v6) => SocketAddr::V6(SocketAddrV6::new(*v6.ip(), a.uport, 0, v6.scope_id())),
             };
-            send_reply(&sockets, &cfg, reply_to).await;
+            send_to_one(&sockets, &cfg, reply_to, true).await;
         }
         let sighting = Sighting {
             id: a.id,
@@ -557,6 +677,7 @@ async fn recv_loop(
             addr,
             via: Via::Broadcast,
             if_index,
+            uport: Some(a.uport),
         };
         if tx.send(sighting).await.is_err() {
             return;
@@ -564,8 +685,9 @@ async fn recv_loop(
     }
 }
 
-async fn send_reply(sockets: &BroadcastSockets, cfg: &DiscoveryConfig, to: SocketAddr) {
-    let payload = announce(cfg, true);
+/// "I'm here" to one computer: an answer (`reply`), or a question, which wants one.
+async fn send_to_one(sockets: &BroadcastSockets, cfg: &DiscoveryConfig, to: SocketAddr, reply: bool) {
+    let payload = announce(cfg, reply);
     let result = match to {
         SocketAddr::V4(v4) if v4.ip().is_link_local() && !cfg.loopback => {
             // Leave through the interface that owns the matching 169.254 address.
@@ -582,7 +704,7 @@ async fn send_reply(sockets: &BroadcastSockets, cfg: &DiscoveryConfig, to: Socke
         },
     };
     if let Err(e) = result {
-        tracing::debug!("reply to {to}: {e}");
+        tracing::debug!("to {to}: {e}");
     }
 }
 
@@ -601,6 +723,7 @@ mod tests {
             v6: vec![],
             has_gateway: gateway,
             is_default: gateway,
+            router: None,
         }
     }
 
@@ -641,6 +764,41 @@ mod tests {
         assert!(!targets.contains(&"192.168.1.255".parse().unwrap()), "broadcast address");
         assert!(targets.contains(&"192.168.1.1".parse().unwrap()));
         assert!(targets.contains(&"192.168.1.254".parse().unwrap()));
+    }
+
+    #[test]
+    fn the_addresses_next_to_ours_are_asked_first() {
+        let targets = sweep_targets(&[net(IfaceKind::Wifi, "192.168.1.23", 24, true)]);
+        let first: Vec<String> = targets[..6].iter().map(|a| a.to_string()).collect();
+        assert_eq!(
+            first,
+            ["192.168.1.22", "192.168.1.24", "192.168.1.21", "192.168.1.25", "192.168.1.20", "192.168.1.26"]
+        );
+        assert_eq!(targets.last().unwrap().to_string(), "192.168.1.254");
+    }
+
+    /// Mission 11 §2.3: never more than 20 a second, and it ends when it's told.
+    #[tokio::test(start_paused = true)]
+    async fn a_sweep_asks_twenty_addresses_a_second_and_stops_at_once() {
+        let mut sweeper = Sweeper::default();
+        sweeper.start(sweep_targets(&[net(IfaceKind::Wifi, "192.168.1.23", 24, true)]));
+        let start = tokio::time::Instant::now();
+        let mut at = Vec::new();
+        for _ in 0..200 {
+            sweeper.next().await;
+            at.push(start.elapsed());
+        }
+        let most =
+            at.iter().map(|t| at.iter().filter(|u| **u >= *t && **u < *t + Duration::from_secs(1)).count()).max();
+        assert_eq!(most, Some(20));
+        assert!(at[199] >= Duration::from_secs(9), "{:?}", at[199]);
+        // Told to stop: nothing more, however long
+        sweeper.start(Vec::new());
+        assert!(tokio::time::timeout(Duration::from_secs(60), sweeper.next()).await.is_err());
+        // A new one doesn't start faster than the pace either
+        sweeper.start(vec!["192.168.1.9".parse().unwrap()]);
+        sweeper.next().await;
+        assert!(sweeper.left.is_empty());
     }
 
     #[test]

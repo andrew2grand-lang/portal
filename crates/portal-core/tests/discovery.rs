@@ -100,8 +100,10 @@ async fn two_devices_find_each_other_by_udp_broadcast_and_ignore_themselves() {
     let (ida, idb) = (ca.id.clone(), cb.id.clone());
     let (txa, mut rxa) = mpsc::channel(64);
     let (txb, mut rxb) = mpsc::channel(64);
-    let _a = discovery::start(ca, txa).await.unwrap();
-    let _b = discovery::start(cb, txb).await.unwrap();
+    let a = discovery::start(ca, txa).await.unwrap();
+    let b = discovery::start(cb, txb).await.unwrap();
+    a.announce();
+    b.announce();
 
     let seen_by_a = first_sighting_of(&mut rxa, &idb, Via::Broadcast, Duration::from_secs(5)).await;
     let seen_by_b = first_sighting_of(&mut rxb, &ida, Via::Broadcast, Duration::from_secs(5)).await;
@@ -128,9 +130,35 @@ async fn a_new_device_gets_an_immediate_unicast_reply() {
     let (txa, _rxa) = mpsc::channel(64);
     let (txb, mut rxb) = mpsc::channel(64);
     let _a = discovery::start(ca, txa).await.unwrap();
-    let _b = discovery::start(cb, txb).await.unwrap();
+    let b = discovery::start(cb, txb).await.unwrap();
+    b.announce();
     let seen = first_sighting_of(&mut rxb, &ida, Via::Broadcast, Duration::from_secs(5)).await;
     assert_eq!(seen.name, "Mac");
+}
+
+/// Mission 11 §2.3: what goes out is decided in one place (`node::effort`).
+/// Discovery itself sends nothing until it's told, and then exactly that.
+#[tokio::test]
+async fn nothing_is_sent_until_asked_for_and_then_just_that() {
+    let other = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let to = other.local_addr().unwrap();
+    let next = async |within: Duration| {
+        let mut heard = [0u8; 2048];
+        let (n, _) = tokio::time::timeout(within, other.recv_from(&mut heard)).await.ok()?.unwrap();
+        discovery::decode_announce(&heard[..n])
+    };
+    let mut c = config("Mac", 5001, free_udp_port());
+    c.extra_targets = vec![to];
+    let (tx, _rx) = mpsc::channel(64);
+    let d = discovery::start(c, tx).await.unwrap();
+    assert_eq!(next(Duration::from_millis(1500)).await, None);
+
+    d.announce();
+    let said = next(Duration::from_secs(1)).await.expect("an announcement");
+    assert_eq!((said.name.as_str(), said.reply), ("Mac", false));
+    d.question(vec![to]);
+    assert!(next(Duration::from_secs(1)).await.is_some(), "the question is an announcement to one address");
+    assert_eq!(next(Duration::from_millis(800)).await, None, "once each");
 }
 
 /// Real multicast between two daemons on this machine. Needs a network
@@ -148,8 +176,10 @@ async fn two_devices_find_each_other_by_mdns() {
     let (ida, idb) = (ca.id.clone(), cb.id.clone());
     let (txa, mut rxa) = mpsc::channel(256);
     let (txb, mut rxb) = mpsc::channel(256);
-    let _a = discovery::start(ca, txa).await.unwrap();
-    let _b = discovery::start(cb, txb).await.unwrap();
+    let a = discovery::start(ca, txa).await.unwrap();
+    let b = discovery::start(cb, txb).await.unwrap();
+    a.ask();
+    b.ask();
     let seen_by_a = first_sighting_of(&mut rxa, &idb, Via::Mdns, Duration::from_secs(5)).await;
     let seen_by_b = first_sighting_of(&mut rxb, &ida, Via::Mdns, Duration::from_secs(5)).await;
     assert_eq!(seen_by_a.name, "PC");

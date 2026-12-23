@@ -28,6 +28,7 @@ async fn attack(path: Vec<String>) -> (tempfile::TempDir, Option<Msg>) {
             os: Os::Windows,
             fingerprint: evil.fingerprint,
             addrs: vec![],
+            known: vec![],
             trusted: true,
             incoming: portal_core::model::Incoming::Always,
             paired_at: 0,
@@ -58,6 +59,7 @@ async fn attack(path: Vec<String>) -> (tempfile::TempDir, Option<Msg>) {
         role: Role::Both,
         app: "x".into(),
         port: 1,
+        can: vec![],
     };
     let (events_tx, mut events) = mpsc::channel(64);
     let link = link::handshake(tls, true, hello, events_tx).await.unwrap();

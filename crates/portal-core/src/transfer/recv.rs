@@ -3,9 +3,9 @@
 //! transfer checks out move each item into place without replacing anything.
 //!
 //! What has arrived is saved every second by the writer thread (so it never
-//! records bytes that aren't on disk): when the connection drops, the
-//! transfer pauses with its staging folder kept, and a later run picks up
-//! from that state.
+//! records bytes that aren't on disk). When the connection drops, the staging
+//! folder is kept and the next run carries on: from memory while the app is
+//! open (`Carried`), from the saved state after a restart (`restore`).
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
+use portal_sys::fs::{self, Stamp};
 use tokio::sync::{mpsc, watch};
 
 use super::journal::{self, InState, Partial, Saved};
@@ -28,10 +29,8 @@ pub struct RecvCtx {
     pub progress: Progress,
     /// Where the state is saved (`<app data>/transfers/<tid>.json`).
     pub journal: PathBuf,
-    /// The transfer so far: fresh, or restored by `restore` to resume.
-    pub state: InState,
-    /// The partial file's hash so far, when resuming inside a file.
-    pub hasher: Option<blake3::Hasher>,
+    /// The transfer so far: fresh, left by the last run, or read back by `restore`.
+    pub from: Carried,
     /// Fault injection for tests: writing beyond this many bytes fails as "disk full".
     pub write_limit: Option<u64>,
     /// Hearing nothing from the sender for this long pauses the transfer.
@@ -80,6 +79,14 @@ enum WriteCmd {
     },
     /// Save the transfer's state; the writer adds the open file's bytes and hash.
     Checkpoint(Box<InState>),
+    /// The connection went: the same (`save`: unless it was saved already),
+    /// and the writer ends, handing back what the next run carries on from.
+    /// `untouched`: this run never got to the partial file.
+    Leave {
+        state: Box<InState>,
+        untouched: Option<Box<(Option<blake3::Hasher>, Option<Stamp>)>>,
+        save: bool,
+    },
     Finish,
 }
 
@@ -89,8 +96,12 @@ enum WriteEvent {
     Finished,
 }
 
-pub async fn run(ctx: RecvCtx) -> Result<Received, Failure> {
-    let staging = ctx.state.staging.clone();
+/// Runs until it's done, or can't go on. When the connection went (`Lost`),
+/// it also returns what the next run needs to carry on without reading
+/// anything back.
+pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried>>) {
+    let staging = ctx.from.state.staging.clone();
+    let mut carried = None;
     let abort = Arc::new(AtomicBool::new(false));
     let (wtx, wrx) = mpsc::channel::<WriteCmd>(16);
     let (etx, erx) = mpsc::channel::<WriteEvent>(64);
@@ -100,9 +111,9 @@ pub async fn run(ctx: RecvCtx) -> Result<Received, Failure> {
     };
     let result = receive(ctx, wtx, erx).await;
     match &result {
-        // Paused: the writer finishes what's queued and saves the state.
+        // The writer finishes what's queued and saves the state.
         Err(Failure::Lost) => {
-            let _ = tokio::task::spawn_blocking(move || writer.join()).await;
+            carried = tokio::task::spawn_blocking(move || writer.join()).await.ok().and_then(|w| w.ok()).flatten();
         }
         Err(_) => {
             // Stop the writer before deleting anything, or a queued command
@@ -113,7 +124,7 @@ pub async fn run(ctx: RecvCtx) -> Result<Received, Failure> {
         }
         Ok(_) => {}
     }
-    result
+    (result, carried.map(Box::new))
 }
 
 /// Removes a transfer's staging folder, and `.ithmo-incoming` if it's empty.
@@ -124,7 +135,38 @@ pub fn cleanup(staging: &Path) {
     }
 }
 
-/// Before resuming: checks the partial file still holds exactly the bytes
+/// Where a run starts: a new transfer, or what the last run left in memory
+/// when its connection went (Mission 11 §2.6), so nothing has to be read back.
+pub struct Carried {
+    pub state: InState,
+    /// The partial file's hash so far, and the file as this app left it.
+    pub hasher: Option<blake3::Hasher>,
+    pub stamp: Option<Stamp>,
+}
+
+impl Carried {
+    /// A new transfer, or one read back from disk (`restore`).
+    pub fn from_disk(state: InState, hasher: Option<blake3::Hasher>) -> Self {
+        Self { state, hasher, stamp: None }
+    }
+
+    /// Nobody has touched what's there since: it can go on from memory.
+    pub fn still_good(&self) -> bool {
+        if !self.state.staging.is_dir() {
+            return false;
+        }
+        match self.state.partial.as_ref().filter(|p| p.written > 0) {
+            None => true,
+            Some(p) => {
+                self.hasher.is_some()
+                    && self.stamp.is_some()
+                    && fs::stamp(&join(&self.state.staging, &p.local)).ok() == self.stamp
+            }
+        }
+    }
+}
+
+/// Before resuming after a restart: checks the partial file still holds exactly the bytes
 /// that were saved (re-hashing them), and returns the hash to continue with.
 /// A partial file that changed on disk, or a staging folder that's gone, is
 /// started again; the returned note says so.
@@ -185,7 +227,8 @@ async fn receive(
     wtx: mpsc::Sender<WriteCmd>,
     mut erx: mpsc::Receiver<WriteEvent>,
 ) -> Result<Received, Failure> {
-    let RecvCtx { link, mut inbound, mut cancel, progress, state, hasher, stall, finish_delay, .. } = ctx;
+    let RecvCtx { link, mut inbound, mut cancel, progress, from, stall, finish_delay, .. } = ctx;
+    let Carried { state, hasher, stamp } = from;
     let tid = state.tid;
     let keep_dates = state.keep_dates;
     let (offer, staging, receive_dir, target) =
@@ -206,6 +249,8 @@ async fn receive(
     let mut bytes = state.bytes_done;
     let mut last_report = Instant::now();
     let mut last_checkpoint = Instant::now();
+    // Something arrived that isn't saved yet
+    let mut unsaved = false;
 
     let fail = |link: &Link, f: Failure| {
         let reason = match &f {
@@ -246,7 +291,7 @@ async fn receive(
             }),
             None => resumed.as_ref().map(|(p, _)| p.clone()),
         };
-        WriteCmd::Checkpoint(Box::new(s))
+        Box::new(s)
     };
 
     loop {
@@ -261,12 +306,15 @@ async fn receive(
             m = tokio::time::timeout(stall, inbound.recv()) => {
                 let msg = match m {
                     Err(_) | Ok(None) => {
-                        // Paused: save where it got to (the writer drains first).
-                        let _ = wtx.send(checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles)).await;
+                        // Save where it got to (the writer drains first).
+                        let state = checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles);
+                        let untouched = resumed.take().map(|(_, hasher)| Box::new((hasher, stamp)));
+                        let _ = wtx.send(WriteCmd::Leave { state, untouched, save: unsaved }).await;
                         return Err(Failure::Lost);
                     }
                     Ok(Some(m)) => m,
                 };
+                unsaved |= !matches!(msg, Inbound::Msg(Msg::Progress { .. }));
                 match msg {
                     Inbound::Msg(Msg::Dirs { entries, .. }) => {
                         progress.started.store(true, Ordering::Relaxed);
@@ -354,8 +402,9 @@ async fn receive(
                             link.try_send(Msg::Progress { tid, bytes });
                         }
                         if last_checkpoint.elapsed() >= CHECKPOINT_EVERY {
-                            last_checkpoint = Instant::now();
-                            let _ = wtx.send(checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles)).await;
+                            (last_checkpoint, unsaved) = (Instant::now(), false);
+                            let state = checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles);
+                            let _ = wtx.send(WriteCmd::Checkpoint(state)).await;
                         }
                     }
                     Inbound::Msg(Msg::FileEnd { idx, blake3, .. }) => {
@@ -376,8 +425,9 @@ async fn receive(
                             link.try_send(Msg::Progress { tid, bytes });
                         }
                         if last_checkpoint.elapsed() >= CHECKPOINT_EVERY {
-                            last_checkpoint = Instant::now();
-                            let _ = wtx.send(checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles)).await;
+                            (last_checkpoint, unsaved) = (Instant::now(), false);
+                            let state = checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles);
+                            let _ = wtx.send(WriteCmd::Checkpoint(state)).await;
                         }
                     }
                     Inbound::Msg(Msg::Skip { idx, path, size, reason, .. }) => {
@@ -467,6 +517,13 @@ async fn receive(
                     Inbound::Msg(_) => {}
                 }
             }
+            // Nothing more came for a while: saved now, so there's nothing left
+            // to save when a new connection takes over
+            _ = tokio::time::sleep_until((last_checkpoint + CHECKPOINT_EVERY).into()), if unsaved => {
+                (last_checkpoint, unsaved) = (Instant::now(), false);
+                let state = checkpoint(&namer, &dir_times, dirs, &current, &resumed, next_idx, bytes, &bundles);
+                let _ = wtx.send(WriteCmd::Checkpoint(state)).await;
+            }
         }
     }
 }
@@ -485,6 +542,43 @@ struct OpenFile {
     hasher: blake3::Hasher,
     path: PathBuf,
     written: u64,
+    /// As this app's last write left it (a Mac: others can write to it too).
+    #[cfg(unix)]
+    left: Option<Stamp>,
+}
+
+impl OpenFile {
+    fn new(file: std::fs::File, hasher: blake3::Hasher, path: PathBuf, written: u64) -> Self {
+        let mut f = Self {
+            file,
+            hasher,
+            path,
+            written,
+            #[cfg(unix)]
+            left: None,
+        };
+        f.wrote();
+        f
+    }
+
+    /// After every write: how the file looks now.
+    fn wrote(&mut self) {
+        #[cfg(unix)]
+        {
+            self.left = fs::stamp_of(&self.file).ok();
+        }
+    }
+
+    /// Closes it: the hash so far, and its stamp if nobody else wrote to it.
+    fn leave(self) -> (blake3::Hasher, Option<Stamp>) {
+        #[cfg(unix)]
+        let ours = self.left.is_some() && fs::stamp_of(&self.file).ok() == self.left;
+        #[cfg(not(unix))]
+        let ours = true;
+        drop(self.file);
+        let stamp = fs::stamp(&self.path).ok().filter(|s| ours && s.len == self.written);
+        (self.hasher, stamp)
+    }
 }
 
 /// Saves checkpoints on a thread of its own (Mission 08 §3). Each save ends
@@ -573,7 +667,7 @@ fn writer(
     limit: Option<u64>,
     journal: &Path,
     abort: &AtomicBool,
-) {
+) -> Option<Carried> {
     let mut written = 0u64;
     let mut open: Option<OpenFile> = None;
     // Small files closed since the last checkpoint and not yet flushed: the
@@ -583,8 +677,18 @@ fn writer(
     let saver = Saver::start(journal);
     while let Some(cmd) = rx.blocking_recv() {
         if abort.load(Ordering::SeqCst) {
-            return;
+            return None;
         }
+        // The last thing a run that lost its connection asks for
+        let (cmd, leaving) = match cmd {
+            WriteCmd::Leave { state, untouched, save } => {
+                (save.then_some(WriteCmd::Checkpoint(state.clone())), Some((state, untouched)))
+            }
+            other => (Some(other), None),
+        };
+        let Some(cmd) = cmd else {
+            return leaving.map(|(state, untouched)| carry(state, untouched, open.take()));
+        };
         let step: Result<Option<WriteEvent>, Failure> = (|| match cmd {
             WriteCmd::Dir(path) => {
                 std::fs::create_dir_all(&path).map_err(|e| Failure::from_io(&e, "creating a folder"))?;
@@ -608,23 +712,22 @@ fn writer(
                 }
                 // Staging is this transfer's own folder: a file already there
                 // is from before a crash that the saved state doesn't know of.
-                let file = std::fs::File::create(&path).map_err(|e| Failure::from_io(&e, "creating a file"))?;
-                open = Some(OpenFile { file, hasher: blake3::Hasher::new(), path, written: 0 });
+                let file = fs::own(std::fs::OpenOptions::new().write(true).create(true).truncate(true))
+                    .open(&path)
+                    .map_err(|e| Failure::from_io(&e, "creating a file"))?;
+                open = Some(OpenFile::new(file, blake3::Hasher::new(), path, 0));
                 Ok(None)
             }
             WriteCmd::Reopen { path, keep, hasher } => {
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| Failure::from_io(&e, "creating a folder"))?;
                 }
-                let mut file = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create(true)
-                    .truncate(false)
+                let mut file = fs::own(std::fs::OpenOptions::new().write(true).create(true).truncate(false))
                     .open(&path)
                     .map_err(|e| Failure::from_io(&e, "opening a file"))?;
                 file.set_len(keep).map_err(|e| Failure::from_io(&e, "opening a file"))?;
                 file.seek(SeekFrom::Start(keep)).map_err(|e| Failure::from_io(&e, "opening a file"))?;
-                open = Some(OpenFile { file, hasher: *hasher, path, written: keep });
+                open = Some(OpenFile::new(file, *hasher, path, keep));
                 Ok(None)
             }
             WriteCmd::Data(chunk) => {
@@ -633,6 +736,7 @@ fn writer(
                     return Err(Failure::DiskFull);
                 }
                 f.file.write_all(&chunk).map_err(|e| Failure::from_io(&e, "writing"))?;
+                f.wrote();
                 f.hasher.update(&chunk);
                 f.written += chunk.len() as u64;
                 written += chunk.len() as u64;
@@ -681,8 +785,12 @@ fn writer(
                 saver.save(Saved::In(state));
                 Ok(None)
             }
+            WriteCmd::Leave { .. } => Ok(None),
             WriteCmd::Finish => Ok(Some(WriteEvent::Finished)),
         })();
+        if let Some((state, untouched)) = leaving {
+            return step.is_ok().then(|| carry(state, untouched, open.take()));
+        }
         match step {
             Ok(Some(ev)) => {
                 let finished = matches!(ev, WriteEvent::Finished);
@@ -690,16 +798,33 @@ fn writer(
                 // what's queued, and the last checkpoint, still get written.
                 let _ = tx.blocking_send(ev);
                 if finished {
-                    return;
+                    return None;
                 }
             }
             Ok(None) => {}
             Err(f) => {
                 let _ = tx.blocking_send(WriteEvent::Failed(f));
-                return;
+                return None;
             }
         }
     }
+    None
+}
+
+/// What the next run carries on from (see `WriteCmd::Leave`).
+fn carry(
+    mut state: Box<InState>,
+    untouched: Option<Box<(Option<blake3::Hasher>, Option<Stamp>)>>,
+    open: Option<OpenFile>,
+) -> Carried {
+    if let (Some(p), Some(f)) = (state.partial.as_mut(), open) {
+        p.written = f.written;
+        p.hash = B32(*f.hasher.finalize().as_bytes());
+        let (hasher, stamp) = f.leave();
+        return Carried { state: *state, hasher: Some(hasher), stamp };
+    }
+    let (hasher, stamp) = untouched.map_or((None, None), |u| *u);
+    Carried { state: *state, hasher, stamp }
 }
 
 type Finalized = (Vec<PathBuf>, Vec<(String, String)>);

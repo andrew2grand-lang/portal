@@ -1,5 +1,6 @@
 use portal_core::model::{DeviceId, Fingerprint, Incoming, Os};
-use portal_core::store::{Settings, Store, TrustedPeer};
+use portal_core::net::networks::NetId;
+use portal_core::store::{KnownAddr, Settings, Store, TrustedPeer};
 
 fn peer(id: &str) -> TrustedPeer {
     TrustedPeer {
@@ -8,6 +9,7 @@ fn peer(id: &str) -> TrustedPeer {
         os: Os::Windows,
         fingerprint: Fingerprint::from_bytes([7; 32]),
         addrs: vec!["192.168.1.20:47920".into()],
+        known: vec![],
         trusted: true,
         incoming: Incoming::Ask,
         paired_at: 1_700_000_000,
@@ -258,4 +260,94 @@ fn a_fresh_install_receives_straight_into_downloads() {
     assert_eq!(s.receive_mode, Some(portal_core::store::ReceiveMode::Loose));
     assert!(!s.receive_dir.ends_with("Ithmo"), "{}", s.receive_dir.display());
     assert!(!s.folder_per_device);
+}
+
+// ---- the addresses of a paired computer (Mission 11 §2.4) ----------------------------------
+
+const DAY: u64 = 24 * 3600 * 1000;
+
+/// (address, network, worked) of everything kept for the one computer.
+fn kept(store: &Store) -> Vec<(String, Option<NetId>, bool)> {
+    store.peers()[0].known.iter().map(|a| (a.addr.clone(), a.net.clone(), a.worked.is_some())).collect()
+}
+
+fn addr(s: &str) -> std::net::SocketAddr {
+    s.parse().unwrap()
+}
+
+#[test]
+fn an_address_is_kept_with_its_network_and_survives_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let (id, home) = (DeviceId::parse(ID_A).unwrap(), NetId::named("home"));
+    {
+        let mut store = Store::open(dir.path()).unwrap();
+        store.upsert_peer(TrustedPeer { addrs: vec![], ..peer(ID_A) }).unwrap();
+        store.addrs_told(&id, &[addr("192.168.1.20:47920"), addr("[fe80::20%7]:47920")], &home, DAY).unwrap();
+        store.addr_worked(&id, &addr("192.168.1.20:47920"), Some(&home), DAY + 5).unwrap();
+        store.addr_worked(&id, &addr("169.254.7.7:47920"), None, DAY + 9).unwrap();
+    }
+    let store = Store::open(dir.path()).unwrap();
+    let mut all = kept(&store);
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    let want = [
+        ("169.254.7.7:47920".to_owned(), None, true),
+        ("192.168.1.20:47920".to_owned(), Some(home.clone()), true),
+        ("[fe80::20]:47920".to_owned(), Some(home), false), // (which interface is this computer's own business)
+    ];
+    assert_eq!(all, want);
+    assert_eq!(
+        store.peers()[0].addrs,
+        ["169.254.7.7:47920", "192.168.1.20:47920"],
+        "and older versions still find the ones that worked"
+    );
+}
+
+#[test]
+fn only_the_last_eight_addresses_are_kept_and_for_thirty_days() {
+    let dir = tempfile::tempdir().unwrap();
+    let (id, home) = (DeviceId::parse(ID_A).unwrap(), NetId::named("home"));
+    let mut store = Store::open(dir.path()).unwrap();
+    store.upsert_peer(TrustedPeer { addrs: vec![], ..peer(ID_A) }).unwrap();
+    store.addr_worked(&id, &addr("192.168.1.99:47920"), Some(&home), DAY).unwrap();
+    for n in 1..=12u64 {
+        store.addrs_told(&id, &[addr(&format!("192.168.1.{n}:47920"))], &home, 2 * DAY + n).unwrap();
+    }
+    let all = kept(&store);
+    assert_eq!(all.len(), 8);
+    assert!(all.iter().any(|a| a.0 == "192.168.1.99:47920"), "the one that worked stays: {all:?}");
+    assert!(all.iter().any(|a| a.0 == "192.168.1.12:47920") && !all.iter().any(|a| a.0 == "192.168.1.1:47920"));
+    // A month on, only what was heard of since
+    store.addr_worked(&id, &addr("192.168.1.50:47920"), Some(&home), 40 * DAY).unwrap();
+    assert_eq!(kept(&store), [("192.168.1.50:47920".to_owned(), Some(home), true)]);
+}
+
+#[test]
+fn addresses_from_before_are_kept_until_one_is_known_to_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("peers.json");
+    let mut old = serde_json::to_value(vec![peer(ID_A)]).unwrap();
+    old[0]["addrs"] = serde_json::json!(["192.168.1.20:47920", "192.168.1.8:47920"]);
+    old[0].as_object_mut().unwrap().remove("known");
+    std::fs::write(&file, serde_json::to_vec(&old).unwrap()).unwrap();
+
+    let mut store = Store::open(dir.path()).unwrap();
+    let known: Vec<KnownAddr> = store.peers()[0].known.clone();
+    assert_eq!(known.len(), 2);
+    assert!(known.iter().all(|a| a.net == Some(NetId::from_before())), "{known:?}");
+    assert!(known[0].worked > known[1].worked, "the most recent first");
+    let (id, home) = (DeviceId::parse(ID_A).unwrap(), NetId::named("home"));
+    let now = known[0].seen + 1000;
+    store.addr_worked(&id, &addr("192.168.1.20:47920"), Some(&home), now).unwrap();
+    assert_eq!(kept(&store), [("192.168.1.20:47920".to_owned(), Some(home), true)]);
+}
+
+#[test]
+fn an_address_filed_before_the_network_was_known_gets_its_network_then() {
+    let dir = tempfile::tempdir().unwrap();
+    let (id, home) = (DeviceId::parse(ID_A).unwrap(), NetId::named("home"));
+    let mut store = Store::open(dir.path()).unwrap();
+    store.upsert_peer(TrustedPeer { addrs: vec![], ..peer(ID_A) }).unwrap();
+    store.addr_worked(&id, &addr("192.168.1.20:47920"), None, DAY).unwrap();
+    store.addr_worked(&id, &addr("192.168.1.20:47920"), Some(&home), DAY + 900).unwrap();
+    assert_eq!(kept(&store), [("192.168.1.20:47920".to_owned(), Some(home), true)]);
 }

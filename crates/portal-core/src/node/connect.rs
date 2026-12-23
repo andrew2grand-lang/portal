@@ -67,6 +67,7 @@ mod tests {
             v6: vec!["fe80::1".parse().unwrap()],
             has_gateway: false,
             is_default: false,
+            router: None,
         }]
     }
 

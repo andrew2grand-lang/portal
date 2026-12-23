@@ -36,6 +36,7 @@ pub fn set_known_addrs(dir: &Path, addrs: &[String]) {
     let mut peers: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     for p in peers.as_array_mut().unwrap() {
         p["addrs"] = serde_json::json!(addrs);
+        p.as_object_mut().unwrap().remove("known"); // (as a version before Mission 11 leaves it)
     }
     std::fs::write(&path, serde_json::to_vec_pretty(&peers).unwrap()).unwrap();
 }

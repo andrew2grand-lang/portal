@@ -5,6 +5,8 @@ pub mod discovery;
 pub mod iface;
 pub mod link;
 pub mod listen;
+pub mod networks;
+mod waits;
 
 /// Apple TN3179: macOS only asks for Local Network access when an app first
 /// touches the local network. Call this at launch: it sends one UDP datagram

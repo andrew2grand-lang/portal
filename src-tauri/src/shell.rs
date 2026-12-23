@@ -211,11 +211,32 @@ pub fn effective_dark(_app: &AppHandle) -> Option<bool> {
     }
 }
 
+/// Was the main window open when the core was last told?
+static SHOWING: AtomicBool = AtomicBool::new(true);
+
+/// Tells the core whether the main window can be seen. While it can't, a
+/// computer that's away is looked for far less often (`portal-core`'s
+/// `effort`). Call it whenever that may have changed.
+pub fn note_showing(app: &AppHandle) {
+    let on = app
+        .get_webview_window(MAIN)
+        .is_some_and(|w| w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false));
+    if SHOWING.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    if let Some(bridge) = app.try_state::<crate::bridge::Bridge>() {
+        let core = bridge.core.clone();
+        // (Whatever is true when it gets there: two of these may overtake each other)
+        tauri::async_runtime::spawn(async move { core.set_showing(SHOWING.load(Ordering::SeqCst)).await });
+    }
+}
+
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        note_showing(app);
     }
 }
 
@@ -242,6 +263,7 @@ pub fn bring_forward(app: &AppHandle) {
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     let _ = w.show();
+    note_showing(app);
     if !main_focused(app) {
         let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
     }

@@ -21,12 +21,20 @@ fn samples() -> Vec<Msg> {
             role: Role::Both,
             app: "0.1.0".into(),
             port: 47920,
+            can: vec![],
         }),
         Msg::Error { code: ErrorCode::IncompatibleVersion, msg: "update".into() },
         Msg::Ping,
         Msg::Pong,
-        Msg::Bye,
+        Msg::Bye { why: None },
+        Msg::Bye { why: Some(portal_core::proto::ByeWhy::Asleep) },
         Msg::Superseded,
+        Msg::LinkHeard { ms: Some(2100), spare: false },
+        Msg::LinkQuiet { ms: 2100 },
+        Msg::LinkHeard { ms: None, spare: true },
+        Msg::LinkUse { quiet: false },
+        Msg::LinkUse { quiet: true },
+        Msg::Addrs { addrs: vec!["192.0.2.7:47920".into(), "[fe80::7]:47920".into()], uport: Some(47920) },
         Msg::Status {
             role: Role::Send,
             name: "Studio".into(),
@@ -275,4 +283,76 @@ fn a_stop_with_a_reason_is_still_a_stop_to_an_older_version() {
         Msg::PairStop { why: Some(StopWhy::Other) },
         "a reason this version doesn't know is still a stop"
     );
+}
+
+/// Mission 11 §2: what beta.4 (the same protocol number) makes of this
+/// version's words. It has to read each as if the new part weren't there.
+#[test]
+fn beta_4_reads_a_hello_and_a_goodbye_from_this_version_as_before() {
+    use portal_core::proto::{ByeWhy, CAN_MOVE};
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    struct OlderHello {
+        proto: u32,
+        id: DeviceId,
+        name: String,
+        os: Os,
+        role: Role,
+        app: String,
+        port: u16,
+    }
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    #[serde(tag = "t", rename_all = "snake_case")]
+    enum Older {
+        Hello(OlderHello),
+        Bye,
+        Superseded,
+        #[serde(other)]
+        Unknown,
+    }
+    let hello = |can: Vec<String>| {
+        Msg::Hello(Hello {
+            proto: 6,
+            id: id(),
+            name: "Desk PC".into(),
+            os: Os::Windows,
+            role: Role::Both,
+            app: "0.6.0".into(),
+            port: 47920,
+            can,
+        })
+    };
+    let wire = serde_json::to_string(&hello(vec![CAN_MOVE.into()])).unwrap();
+    assert!(wire.contains(r#""can":["move"]"#), "{wire}");
+    assert!(matches!(serde_json::from_str::<Older>(&wire).unwrap(), Older::Hello(h) if h.port == 47920), "{wire}");
+    // …and its hello, without the field, is one that can't
+    let old = r#"{"t":"hello","proto":6,"id":"0123456789abcdef0123456789abcdef","name":"Desk PC","os":"windows","role":"both","app":"0.6.0-beta.4","port":47920}"#;
+    assert_eq!(
+        serde_json::from_str::<Msg>(old).unwrap(),
+        Msg::Hello(Hello {
+            proto: 6,
+            id: id(),
+            name: "Desk PC".into(),
+            os: Os::Windows,
+            role: Role::Both,
+            app: "0.6.0-beta.4".into(),
+            port: 47920,
+            can: vec![],
+        })
+    );
+    for why in [None, Some(ByeWhy::Asleep), Some(ByeWhy::Closed)] {
+        let wire = serde_json::to_string(&Msg::Bye { why }).unwrap();
+        assert_eq!(serde_json::from_str::<Older>(&wire).unwrap(), Older::Bye, "{wire}");
+    }
+    assert_eq!(serde_json::to_string(&Msg::Bye { why: None }).unwrap(), r#"{"t":"bye"}"#);
+    assert_eq!(serde_json::from_str::<Msg>(r#"{"t":"bye"}"#).unwrap(), Msg::Bye { why: None });
+    assert_eq!(
+        serde_json::from_str::<Msg>(r#"{"t":"bye","why":"moving_house"}"#).unwrap(),
+        Msg::Bye { why: Some(ByeWhy::Other) },
+        "a reason this version doesn't know is still a goodbye"
+    );
+    let addrs = Msg::Addrs { addrs: vec!["192.0.2.7:47920".into()], uport: None };
+    for new in [Msg::LinkHeard { ms: Some(2000), spare: true }, Msg::LinkUse { quiet: true }, addrs] {
+        let wire = serde_json::to_string(&new).unwrap();
+        assert_eq!(serde_json::from_str::<Older>(&wire).unwrap(), Older::Unknown, "{wire}");
+    }
 }

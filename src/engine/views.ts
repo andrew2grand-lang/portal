@@ -134,6 +134,12 @@ export function viewFor(w: World): ViewKind {
   }
 }
 
+/** Is the person looking at a screen that looks for computers? Only then may
+    the core ask every address on the network, one by one (Mission 11 §2.3) */
+export function looksForComputers(w: World): boolean {
+  return ['searching', 'nearby', 'add'].includes(viewFor(w))
+}
+
 export type GlowMode = 'off' | 'sending' | 'receiving' | 'working'
 
 /** Sending while anything leaves; receiving while anything arrives. Nothing

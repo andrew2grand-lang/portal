@@ -16,6 +16,7 @@ fn wifi() -> Iface {
         v6: vec![],
         has_gateway: true,
         is_default: true,
+        router: None,
     }
 }
 
@@ -29,6 +30,7 @@ fn vpn() -> Iface {
         v6: vec![],
         has_gateway: false,
         is_default: false,
+        router: None,
     }
 }
 

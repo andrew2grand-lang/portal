@@ -3,24 +3,35 @@
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
+use super::effort::{Away, Out};
 use super::{Node, Purpose};
 use crate::events::{ReachStep, Tone};
 use crate::model::{DeviceId, Incoming, Role};
 use crate::net::discovery::Via;
 use crate::net::link::Link;
+use crate::net::networks;
 use crate::proto::{ErrorCode, Msg};
 
-/// The device with the larger id waits a little, so both sides rarely dial at once.
-const FOLLOWER_DELAY: Duration = Duration::from_millis(1500);
 /// Don't keep re-dialling the same better path if it doesn't answer.
 const UPGRADE_EVERY: Duration = Duration::from_secs(10);
 /// A sighting this recent counts as "found just now".
 const FRESH: Duration = Duration::from_secs(10);
-/// After the network changed, a dial that began this long ago doesn't count
-/// as trying an address any more (see `reach::NET_BACK`).
-const NET_BACK_SUPERSEDES: Duration = Duration::from_millis(900);
+/// A sign of a computer doesn't start another try at an address where one
+/// began this recently.
+const SIGN_APART: Duration = Duration::from_millis(500);
 /// How often to check back with a device that disconnected from us.
 const REMOTE_DISCONNECTED_WAIT: Duration = Duration::from_secs(60);
+
+/// The addresses known at the two ends of a link.
+#[derive(Default)]
+pub(super) struct Ends {
+    /// Where the link reaches the other computer.
+    addr: Option<SocketAddr>,
+    /// What this computer told it of its own addresses…
+    told: Vec<String>,
+    /// …and what it told of its.
+    theirs: Vec<SocketAddr>,
+}
 
 /// Partial settings change from the UI.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
@@ -61,92 +72,246 @@ pub struct SettingsPatch {
 }
 
 impl Node {
-    /// Dials every trusted device that has no link yet (pinned to its key).
-    ///
-    /// A dial goes to the addresses no other dial to that device is trying
-    /// (`flights`): a sighting of a new address starts a dial of its own
-    /// even while an old one is under way, and nothing is dialled twice.
-    pub(super) fn maintain_links(&mut self) {
+    /// Sends what's due to find the paired computers that are away, and the
+    /// ones a person is looking for. `effort` decides what and when, and
+    /// nothing else in the core sends anything for that.
+    pub(super) fn reach_out(&mut self) {
         let now = Instant::now();
-        self.flights.forget_lost(now);
-        let trusted: Vec<_> = self.store.peers().iter().filter(|p| p.trusted && !p.disconnected).cloned().collect();
-        for t in trusted {
-            if self.link_for(&t.id).is_some()
-                || self.flights.count(&t.id) >= super::flights::MAX_PER_DEVICE
-                || !self.reach.due(&t.id, now)
-            {
-                continue;
-            }
-            let follower = self.identity.device_id > t.id;
-            if follower && self.started.elapsed() < FOLLOWER_DELAY {
-                continue;
-            }
-            let candidates = self.dial_candidates(&t);
-            // "Found just now" only for a fresh discovery; an address from an
-            // earlier connection is where it was last seen.
-            let found = self.peers.get(&t.id).is_some_and(|p| {
-                p.paths.iter().any(|x| x.seen.elapsed() < FRESH && matches!(x.via, Via::Mdns | Via::Broadcast))
-            });
-            let step = if found { ReachStep::TryingFound } else { ReachStep::TryingKnown };
-            if candidates.is_empty() {
-                self.reach.looking(&t.id, now);
-                continue;
-            }
-            // After the network changed, a dial that began before it doesn't
-            // count as trying (its route is gone).
-            let supersede = self.reach.mark_due(&t.id, now).then_some(NET_BACK_SUPERSEDES);
-            let fresh = self.flights.untried(&t.id, &candidates, now, supersede);
-            if fresh.is_empty() {
-                continue; // everything is being tried already
-            }
-            let under_way = self.flights.any(&t.id);
-            let waiting = self.transfer_waits_for(&t.id);
-            self.reach.dialing(&t.id, now, step, waiting);
-            if under_way {
-                let period = self.reach.period(&t.id).unwrap_or(0);
-                let said = fresh.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", ");
-                if self.attempt_log.worth(&t.id, period, &format!("also {said}"), now) {
-                    self.tech("link", format!("dial {}: also trying {said}; another dial is still waiting", t.name));
+        self.tries.forget_lost(now);
+        let away: Vec<Away> = self
+            .store
+            .peers()
+            .iter()
+            .filter(|p| p.trusted && !p.disconnected && self.link_for(&p.id).is_none())
+            .map(|p| Away { id: p.id.clone(), waits: self.under_way_with(&p.id) })
+            .collect();
+        let online = !self.offline();
+        let strangers = self.strangers();
+        for out in self.effort.due(now, online, &away, strangers) {
+            match (out, &self.discovery) {
+                (Out::Try(id), _) => self.try_all(&id, now),
+                (Out::Announce, Some(d)) => {
+                    d.announce();
+                    self.sent.announces += 1;
                 }
+                (Out::Ask, Some(d)) => {
+                    d.ask();
+                    self.sent.asks += 1;
+                }
+                (Out::Rest, Some(d)) => d.rest(),
+                (Out::Sweep, Some(d)) => {
+                    d.sweep();
+                    self.sent.sweeps += 1;
+                    self.say("search", "Asking every address on this network directly", None, Some(Tone::Dim));
+                }
+                (Out::StopSweep, Some(d)) => d.stop_sweep(),
+                (_, None) => {} // tests without discovery
             }
-            self.start_reconnect(&t.id, t.fingerprint, fresh, now);
         }
     }
 
-    /// The addresses to dial for a paired device, most promising first.
-    fn dial_candidates(&self, t: &crate::store::TrustedPeer) -> Vec<SocketAddr> {
-        let paths: Vec<super::cands::Path> = self
-            .peers
-            .get(&t.id)
-            .map(|p| {
-                p.paths
-                    .iter()
-                    .map(|x| super::cands::Path {
-                        addr: x.addr,
-                        via: x.via,
-                        if_index: x.if_index,
-                        age: x.seen.elapsed(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let stored: Vec<SocketAddr> = t.addrs.iter().filter_map(|a| a.parse().ok()).collect();
-        super::cands::order(&paths, &stored, &self.ifaces)
+    /// How many computers that aren't paired are on the list.
+    pub(super) fn strangers(&self) -> usize {
+        self.peers.keys().filter(|id| !self.store.peer(id).is_some_and(|t| t.trusted)).count()
     }
 
-    /// A transfer with this device is paused, waiting for it to come back
-    /// (and this computer has a network to find it on).
-    fn transfer_waits_for(&self, id: &DeviceId) -> bool {
-        use crate::events::TransferPhase;
-        let has_network = self.cfg.loopback_only || !super::netwatch::network_identity(&self.ifaces).is_empty();
-        has_network && self.transfers.iter().any(|t| &t.peer == id && t.phase == TransferPhase::Paused)
+    /// A round of tries at a computer without a link: every address known for
+    /// it, a quarter second apart. An earlier round that's still waiting for
+    /// an answer doesn't hold it up: the network may be back since (`flights`).
+    fn try_all(&mut self, id: &DeviceId, now: Instant) {
+        let Some(t) = self.store.peer(id).cloned() else { return };
+        let to = self.dial_candidates(&t);
+        if to.is_empty() {
+            return self.reach.looking(id, now);
+        }
+        // "Found just now" only for a fresh discovery; an address from an
+        // earlier connection is where it was last seen.
+        let found = self.peers.get(id).is_some_and(|p| {
+            p.paths.iter().any(|x| x.seen.elapsed() < FRESH && matches!(x.via, Via::Mdns | Via::Broadcast))
+        });
+        self.reach.dialing(id, now, if found { ReachStep::TryingFound } else { ReachStep::TryingKnown });
+        self.try_at(&t, to, now);
     }
 
-    /// Starts a dial to a paired device and notes it.
-    fn start_reconnect(&mut self, id: &DeviceId, fp: crate::model::Fingerprint, addrs: Vec<SocketAddr>, now: Instant) {
-        let dial = self.flights.start(id, addrs.clone(), now);
+    /// Tries at these addresses, and a small UDP question to the same ones: a
+    /// lost question costs nothing, and the answer starts a try at once
+    /// (`on_sign`), where a lost connection request waits seconds to go again.
+    pub(super) fn try_at(&mut self, t: &crate::store::TrustedPeer, to: Vec<SocketAddr>, now: Instant) {
+        if let Some(d) = &self.discovery {
+            let port = self.peers.get(&t.id).and_then(|p| p.uport).unwrap_or(self.cfg.udp_port);
+            let ask = |a: &SocketAddr| {
+                let mut a = *a;
+                a.set_port(port);
+                a
+            };
+            d.question(to.iter().map(ask).collect());
+            self.sent.questions += to.len() as u64;
+        }
+        self.start_tries(&t.id, t.fingerprint, to, now);
+    }
+
+    /// A paired computer was heard from at `addr` just now, while there's no
+    /// connection to it, or only one that has gone quiet.
+    pub(super) fn on_sign(&mut self, id: &DeviceId, addr: SocketAddr) {
+        let Some(t) = self.store.peer(id).filter(|t| t.trusted && !t.disconnected).cloned() else { return };
+        let now = Instant::now();
+        let lost = self.link_for(id).is_none();
+        if lost {
+            if !self.effort.sign(id, now) {
+                return;
+            }
+        } else if !self.beside(id) {
+            return;
+        }
+        if now.checked_sub(SIGN_APART).is_some_and(|since| self.tries.begun_since(id, &addr, since)) {
+            return;
+        }
+        if lost {
+            self.reach.dialing(id, now, ReachStep::TryingFound);
+        }
+        self.start_tries(id, t.fingerprint, vec![addr], now);
+    }
+
+    /// The addresses to dial for a paired device, most promising first: only
+    /// those of the network this computer is on now (`net::networks`).
+    pub(super) fn dial_candidates(&self, t: &crate::store::TrustedPeer) -> Vec<SocketAddr> {
+        let seen = self.peers.get(&t.id).map(|p| p.paths.as_slice()).unwrap_or_default();
+        let paths: Vec<super::cands::Path> = seen
+            .iter()
+            .filter(|x| x.seen >= self.networks.since())
+            .map(|x| super::cands::Path { addr: x.addr, if_index: x.if_index, age: x.seen.elapsed() })
+            .collect();
+        let (known, worked) = networks::usable(&t.known, self.networks.place(Instant::now()));
+        super::cands::order(&paths, &known, worked, &self.ifaces)
+    }
+
+    /// The connection runs over `addr`, an address of the other computer.
+    pub(super) fn runs_over(&mut self, link: &Link, addr: SocketAddr) {
+        self.ends.entry(link.id()).or_default().addr = Some(addr);
+        self.keep_addrs(link);
+    }
+
+    /// Tells a paired computer where this one can be reached, unless it was
+    /// told just that on this link already (Mission 11 §2.4).
+    pub(super) fn tell_addrs(&mut self, link: &Link) {
+        if !self.link_trusted(link) || !link.info().can_move {
+            return; // (a version before Mission 11 would only skip it)
+        }
+        let addrs = match &self.cfg.fault_told_addrs {
+            Some(addrs) => addrs.clone(),
+            None if self.cfg.loopback_only => return,
+            None => networks::to_tell(&self.ifaces, link.info().local.ip(), self.port),
+        };
+        let addrs: Vec<String> = addrs.iter().map(crate::store::plain).collect();
+        let ends = self.ends.entry(link.id()).or_default();
+        if addrs.is_empty() || ends.told == addrs {
+            return;
+        }
+        let uport = self.discovery.as_ref().map(|_| self.cfg.udp_port);
+        if link.try_send(Msg::Addrs { addrs: addrs.clone(), uport }) {
+            ends.told = addrs;
+        }
+    }
+
+    /// A computer said where it can be reached.
+    pub(super) fn on_addrs(&mut self, id: &DeviceId, link: &Link, addrs: Vec<String>, uport: Option<u16>) {
+        if !self.link_trusted(link) {
+            return;
+        }
+        if let Some(p) = self.peers.get_mut(id) {
+            p.uport = uport.or(p.uport);
+        }
+        self.ends.entry(link.id()).or_default().theirs = networks::taken(&addrs, &self.ifaces, self.cfg.loopback_only);
+        self.keep_addrs(link);
+    }
+
+    /// Keeps what's known of a paired computer's addresses, with the network
+    /// the link is on. Again once it's clear which one that is: right after
+    /// joining a network it may not be.
+    pub(super) fn keep_addrs(&mut self, link: &Link) {
+        let Some(ends) = self.ends.get(&link.id()).filter(|_| self.link_trusted(link)) else { return };
+        let (id, now) = (&link.info().hello.id, crate::util::now_ms());
+        let net = self.networks.of(&self.ifaces, link.info().local.ip());
+        let mut saved = Ok(false);
+        if let Some(addr) = &ends.addr {
+            saved = self.store.addr_worked(id, addr, net.as_ref(), now);
+        }
+        // Where the network can't be told, only what worked and what's heard
+        // count: an address without a network would be tried everywhere
+        if let Some(net) = &net
+            && !ends.theirs.is_empty()
+        {
+            saved = saved.and(self.store.addrs_told(id, &ends.theirs, net, now));
+        }
+        if let Err(e) = saved {
+            tracing::warn!("couldn't save an address: {e}");
+        }
+    }
+
+    /// Starts a round of tries at a paired device.
+    pub(super) fn start_tries(
+        &mut self,
+        id: &DeviceId,
+        fp: crate::model::Fingerprint,
+        addrs: Vec<SocketAddr>,
+        now: Instant,
+    ) {
+        let client = match crate::tls::client_config(&self.identity, Some(fp)) {
+            Ok(c) => c,
+            Err(e) => return tracing::error!("client TLS config: {e}"),
+        };
+        let hello = self.hello.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let (starts, over) = self.tries.begin(id, &addrs, super::DIAL_STAGGER, now);
+        for failed in over {
+            self.round_failed(failed);
+        }
         *self.dial_counts.entry(id.clone()).or_default() += 1;
-        self.spawn_dial(addrs, Some(fp), Purpose::Reconnect(id.clone(), dial));
+        self.sent.tries += starts.len() as u64;
+        for start in starts {
+            let (number, addr) = (start.number, start.addr);
+            let local = super::local_bind_for(&self.ifaces, &addr);
+            let (client, hello, link_tx) = (client.clone(), hello.clone(), self.link_tx.clone());
+            let (internal, id, gate) = (self.internal_tx.clone(), id.clone(), self.cfg.fault_no_answer.clone());
+            let task = tokio::spawn(async move {
+                tokio::time::sleep(start.after).await;
+                let result = if gate.is_some_and(|n| (n.0)(&addr)) {
+                    tokio::time::sleep(super::DIAL_TIMEOUT).await;
+                    Err(super::DialFailure::timed_out())
+                } else {
+                    super::dial_one(addr, local, client, hello, link_tx, &start.reached).await
+                };
+                // On a task of its own: this one may be ended any moment, and
+                // a link that's been made must reach the node all the same.
+                let report = super::Internal::Dialed { addr, purpose: Purpose::Reconnect(id, number), result };
+                tokio::spawn(async move { internal.send(report).await });
+            });
+            let task = task.abort_handle();
+            self.tries.started(number, Box::new(move || task.abort()));
+        }
+    }
+
+    /// One address didn't work out.
+    pub(super) fn try_failed(&mut self, number: u64, why: &str, plain: String) {
+        if let Some(failed) = self.tries.failed(number, why, plain) {
+            self.round_failed(failed);
+        }
+    }
+
+    /// None of the addresses worked: one failed attempt for the window, and
+    /// now and then a line in the technical log.
+    fn round_failed(&mut self, round: super::flights::Failed) {
+        let id = &round.device;
+        self.facts.known_silent = self.link_for(id).is_none();
+        if let Some(name) = self.store.peer(id).map(|p| p.name.clone()) {
+            let period = self.reach.period(id).unwrap_or(0);
+            if self.attempt_log.worth(id, period, &super::attempts::reasons(&round.tried), Instant::now()) {
+                self.tech("link", format!("dial {name}: no link ({})", super::attempts::describe(&round.tried)));
+            }
+        }
+        if self.wants_link(id) && self.link_for(id).is_none() {
+            self.reach.failed(id, round.plain);
+            self.dirty = true;
+        }
     }
 
     /// Between transfers, re-dial a linked peer over a strictly better path
@@ -162,7 +327,7 @@ impl Node {
             .filter(|t| t.trusted)
             .filter_map(|t| {
                 let link = self.link_for(&t.id)?;
-                if busy_links.contains(&link.id()) || self.flights.any(&t.id) {
+                if busy_links.contains(&link.id()) || self.tries.any(&t.id) {
                     return None;
                 }
                 let current = self.link_rank(&link).0;
@@ -179,78 +344,8 @@ impl Node {
             }
             self.upgrade_tried.insert(id.clone(), now);
             self.tech("link", format!("faster path {addr} ({kind:?}), connecting"));
-            self.start_reconnect(&id, fp, vec![addr], now);
+            self.start_tries(&id, fp, vec![addr], now);
         }
-    }
-
-    /// "Try now" on a paired device that isn't connected: a new connecting
-    /// period, and a dial at once, even if an old one is still waiting.
-    pub(super) fn cmd_try_now(&mut self, id: &DeviceId) {
-        let Some(t) = self.store.peer(id).filter(|t| t.trusted && !t.disconnected).cloned() else { return };
-        if self.link_for(id).is_some() {
-            return;
-        }
-        let now = Instant::now();
-        // presses within a second of the last one acted on are the same press
-        if self.try_now_at.get(id).is_some_and(|t| now.duration_since(*t) < Duration::from_secs(1)) {
-            return;
-        }
-        self.try_now_at.insert(id.clone(), now);
-        self.reach.try_now(id, now);
-        self.attempt_log.forget(id);
-        self.restart_sweeps();
-        if let Some(d) = &self.discovery {
-            d.announce_now();
-        }
-        self.say("link", format!("Trying {} now", t.name), None, Some(Tone::Dim));
-        let candidates = self.dial_candidates(&t);
-        if candidates.is_empty() {
-            self.reach.looking(id, now);
-        } else {
-            // Whatever is being tried started before the person asked: the
-            // answer to it may never come (an old address, a changed network).
-            let fresh = self.flights.untried(id, &candidates, now, Some(Duration::ZERO));
-            let step = ReachStep::TryingKnown;
-            let waiting = self.transfer_waits_for(id);
-            self.reach.dialing(id, now, step, waiting);
-            self.start_reconnect(id, t.fingerprint, fresh, now);
-        }
-        self.dirty = true;
-    }
-
-    pub(super) fn reconnect_done(&mut self, id: &DeviceId, dial: u64, ok: bool) {
-        self.flights.finish(dial);
-        if ok {
-            self.reach.connected(id);
-            self.attempt_log.forget(id);
-        }
-    }
-
-    /// The technical log's line for a dial that found nothing.
-    pub(super) fn log_failed_dial(
-        &mut self,
-        id: &DeviceId,
-        last: SocketAddr,
-        failure: &super::DialFailure,
-        before: &[(SocketAddr, super::DialFailure)],
-    ) {
-        let Some(name) = self.store.peer(id).map(|p| p.name.clone()) else { return };
-        let mut tried: Vec<(SocketAddr, String)> = before.iter().map(|(a, f)| (*a, super::why_failed(f))).collect();
-        tried.push((last, super::why_failed(failure)));
-        let period = self.reach.period(id).unwrap_or(0);
-        if self.attempt_log.worth(id, period, &super::attempts::reasons(&tried), Instant::now()) {
-            self.tech("link", format!("dial {name}: no link ({})", super::attempts::describe(&tried)));
-        }
-    }
-
-    /// …and for one that found it, when other addresses failed on the way.
-    pub(super) fn log_dialled(&mut self, id: &DeviceId, at: SocketAddr, before: &[(SocketAddr, super::DialFailure)]) {
-        if before.is_empty() {
-            return;
-        }
-        let Some(name) = self.store.peer(id).map(|p| p.name.clone()) else { return };
-        let tried: Vec<(SocketAddr, String)> = before.iter().map(|(a, f)| (*a, super::why_failed(f))).collect();
-        self.tech("link", format!("dial {name}: connected at {at}; first {}", super::attempts::describe(&tried)));
     }
 
     /// The other side told us whether it still trusts us.
@@ -274,6 +369,7 @@ impl Node {
         self.drop_paused_with(id, None, "removed from paired devices");
         if let Ok(true) = self.store.remove_peer(id) {
             self.reach.forget(id);
+            self.lanes.remove(id);
             if let Some(p) = self.peers.get_mut(id) {
                 p.accepts = None;
             }
@@ -301,14 +397,14 @@ impl Node {
         }
         self.sync_turned_away();
         if connect {
-            self.reach.start(id, Instant::now());
-            self.restart_sweeps();
-            if let Some(d) = &self.discovery {
-                d.announce_now();
-            }
+            let now = Instant::now();
+            self.reach.start(id, now);
+            self.effort.lost(id, now);
             self.say("link", format!("Connecting to {} again", peer.name), None, None);
+            self.reach_out();
         } else {
             self.reach.forget(id);
+            self.lanes.remove(id);
             let active: Vec<_> = self.transfers.iter().filter(|t| t.active() && &t.peer == id).map(|t| t.tid).collect();
             for tid in active {
                 self.cmd_cancel(tid);
@@ -334,7 +430,7 @@ impl Node {
 
     /// The other side pressed Disconnect: say so, and stop knocking for a while.
     pub(super) fn on_remote_disconnected(&mut self, id: &DeviceId, name: &str) {
-        self.reach.hold(id, Instant::now(), REMOTE_DISCONNECTED_WAIT);
+        self.effort.hold(id, Instant::now(), REMOTE_DISCONNECTED_WAIT);
         if self.facts.remote_disconnected.as_deref() != Some(name) {
             self.facts.remote_disconnected = Some(name.to_owned());
             self.say("link", format!("{name} disconnected from this computer; still paired"), None, Some(Tone::Warn));

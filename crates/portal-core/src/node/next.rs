@@ -8,9 +8,11 @@
 //!
 //! Both computers can have something waiting for each other. Each tells the
 //! other when its earliest item for it was queued (`queue_head`); when the
-//! slot frees, the one queued earliest goes first, the lower device id on a
-//! tie, and the other waits for the next free slot. An offer that crosses
-//! anyway and is refused as busy goes back to the front.
+//! slot frees, the one queued earliest goes first, and the other waits for
+//! the next free slot. Which one that is, the computer with the smaller id
+//! decides, by the order in which it heard about them: two computers' clocks
+//! can be a minute apart (Mission 11 §2.5). An offer that crosses anyway and
+//! is refused as busy goes back to the front.
 //!
 //! Kept in `<app data>/next.json`, so it survives a restart. Like a
 //! transfer (§1.4), after a quit or a crash it waits for Continue; after an
@@ -49,10 +51,20 @@ struct Saved {
 #[derive(Default)]
 pub(super) struct Queue {
     pub items: Vec<NextUp>,
-    /// What each device said it has waiting for us (its earliest, unix ms).
-    pub theirs: HashMap<DeviceId, Option<u64>>,
-    /// What we last told each device.
-    told: HashMap<DeviceId, Option<u64>>,
+    /// What each device said it has waiting for us (its earliest).
+    pub theirs: HashMap<DeviceId, Theirs>,
+    /// What we last told each device: our earliest, and which of theirs goes before it.
+    told: HashMap<DeviceId, (Option<u64>, Option<u64>)>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Theirs {
+    /// When it was queued, by its own clock: to tell one item from the next.
+    at: Option<u64>,
+    /// When this side heard about it, by this computer's clock.
+    heard: u64,
+    /// Which of ours goes before it, by its word.
+    after: Option<u64>,
 }
 
 pub(super) fn now_ms() -> u64 {
@@ -93,7 +105,8 @@ impl Node {
     pub(super) fn queue_next(&mut self, peer: DeviceId, paths: Vec<PathBuf>) {
         self.next_id += 1;
         let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
-        self.next.items.push(NextUp { id: self.next_id, peer: peer.clone(), paths, at: now_ms(), held: false });
+        let at = self.queue_clock();
+        self.next.items.push(NextUp { id: self.next_id, peer: peer.clone(), paths, at, held: false });
         self.say("next", format!("Next for {name}: it starts when the current transfer finishes"), None, None);
         self.next_changed(&peer);
     }
@@ -111,6 +124,22 @@ impl Node {
             n.held = false;
         }
         self.next_changed(&peer);
+    }
+
+    fn queue_clock(&self) -> u64 {
+        now_ms() + self.cfg.fault_clock_ahead.map_or(0, |by| by.as_millis() as u64)
+    }
+
+    /// Does what `peer` has waiting go before `ours`? The computer with the
+    /// smaller id knows by its own clock, and says so.
+    fn theirs_first(&self, peer: &DeviceId, ours: &NextUp) -> bool {
+        let theirs = self.next.theirs.get(peer).copied().unwrap_or_default();
+        let Some(at) = theirs.at else { return false };
+        if !self.link_for(peer).is_some_and(|l| l.info().can_move) {
+            // An older version compares the clocks, so this side does too
+            return (at, peer) < (ours.at, &self.identity.device_id);
+        }
+        if self.leads(peer) { theirs.heard < ours.at } else { theirs.after != Some(ours.at) }
     }
 
     fn next_changed(&mut self, peer: &DeviceId) {
@@ -146,26 +175,35 @@ impl Node {
         {
             return;
         }
-        let head = self.our_head(peer).map(|n| n.at);
-        if !force && self.next.told.get(peer) == Some(&head) {
+        let ours = self.our_head(peer);
+        let after = ours
+            .filter(|ours| self.leads(peer) && self.theirs_first(peer, ours))
+            .and_then(|_| self.next.theirs.get(peer)?.at);
+        let said = (ours.map(|n| n.at), after);
+        if !force && self.next.told.get(peer) == Some(&said) {
             return;
         }
         if let Some(link) = self.link_for(peer)
-            && link.try_send(Msg::QueueHead { at: head })
+            && link.try_send(Msg::QueueHead { at: said.0, after })
         {
-            self.next.told.insert(peer.clone(), head);
+            self.next.told.insert(peer.clone(), said);
         }
     }
 
     /// `queue_head` from a trusted device.
-    pub(super) fn on_queue_head(&mut self, peer: DeviceId, at: Option<u64>) {
-        self.next.theirs.insert(peer, at);
+    pub(super) fn on_queue_head(&mut self, peer: DeviceId, at: Option<u64>, after: Option<u64>) {
+        let now = self.queue_clock();
+        let theirs = self.next.theirs.entry(peer.clone()).or_default();
+        if theirs.at != at {
+            (theirs.at, theirs.heard) = (at, now);
+        }
+        theirs.after = after;
+        self.tell_next(&peer);
         self.start_next();
     }
 
     /// Starts what's next wherever a slot is free and it's our turn.
     pub(super) fn start_next(&mut self) {
-        let me = self.identity.device_id.clone();
         let peers: Vec<DeviceId> = {
             let mut p: Vec<DeviceId> = self.next.items.iter().map(|n| n.peer.clone()).collect();
             p.sort();
@@ -177,10 +215,7 @@ impl Node {
             if self.active_with(&peer).is_some() || self.link_for(&peer).is_none() {
                 continue;
             }
-            // Theirs was queued earlier (or as early, and their id is lower): wait.
-            if let Some(Some(theirs)) = self.next.theirs.get(&peer)
-                && (*theirs, &peer) < (ours.at, &me)
-            {
+            if self.theirs_first(&peer, &ours) {
                 continue;
             }
             self.next.items.retain(|n| n.id != ours.id);

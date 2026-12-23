@@ -222,9 +222,9 @@ async fn a_drop_while_paused_stays_paused() {
     mac.core.pause(t).await;
     let kept = both_paused(&mut mac, &mut pc, Duration::ZERO).await;
 
-    // The network goes: each side notices the silence and the link closes
+    // The network goes: each side notices the silence, and the link is given up
     relay.drop_out();
-    mac.wait_for("the link is gone", |s| s.peers.iter().all(|p| !p.online)).await;
+    mac.wait_for_within(Duration::from_secs(20), "the link is gone", |s| s.peers.iter().all(|p| !p.online)).await;
     relay.come_back();
     pc.wait_for("back after the drop", common::paired_online).await;
     mac.wait_for("back after the drop", common::paired_online).await;
@@ -268,32 +268,24 @@ async fn a_long_pause_never_trips_liveness() {
     same(&pc, &src);
 }
 
-/// A pause while the sender re-reads what the receiver already has (after
-/// a drop): it stops there, and resuming re-checks again.
+/// A pause while the sender re-reads what the receiver already has (after a
+/// restart; Mission 11 §2.6): it stops there, and resuming re-checks again.
 #[tokio::test]
-async fn pausing_during_the_recheck_after_a_resume() {
-    let (mut mac, mut pc) = pair_up(
-        |c| {
-            slow(c);
-            c.fault_cut_at = Some(8 * MB as u64);
-            // Re-reading the 8 MB already there takes about 4 s
-            c.fault_hash_rate = Some(2 * MB as u64);
-        },
-        |_| {},
-    )
-    .await;
+async fn pausing_during_the_recheck_after_a_restart() {
+    let (mut mac, mut pc) = pair_up(slow, |_| {}).await;
     let src = start_sending(&mut mac, &mut pc).await;
+    pc.wait_for("8 MB there", |s| s.transfer().is_some_and(|t| t.bytes >= 8 * MB as u64)).await;
+    let (name, port) = (mac.name.clone(), mac.port);
+    mac.core.shutdown_for(portal_core::transfer::journal::Stopped::Update).await;
+    let mut mac = start_in(&name, mac.dir, |c| {
+        slow(c);
+        c.port = port;
+        // Re-reading the 8 MB already there takes about 4 s
+        c.fault_hash_rate = Some(2 * MB as u64);
+    })
+    .await;
     let t = tid(&mac).await;
-    // The cut, then the resume: the sender is re-reading
-    let mut checking = false;
-    for _ in 0..300 {
-        if mac.drain_logs().iter().any(|l| l.contains("Resumed at")) {
-            checking = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(checking, "the drop and the resume happened");
+    mac.wait_for("re-reading", |s| phase(s) == Some(TransferPhase::Running)).await;
     mac.core.pause(t).await;
     both_paused(&mut mac, &mut pc, Duration::from_secs(5)).await;
     mac.core.resume(t).await;

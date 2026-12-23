@@ -130,6 +130,9 @@ pub struct TransferView {
     pub bytes: u64,
     pub elapsed_ms: Option<u64>,
     pub link: Option<LinkKind>,
+    /// While it's under way: how it's going (Mission 11 §2.8). Everything
+    /// that says something about a transfer says it from this.
+    pub shown: Option<crate::transfer::shown::Shown>,
     /// Running, but nothing has moved for a few seconds (the network
     /// dropped out; it either comes back or the transfer stops).
     pub stalled: bool,

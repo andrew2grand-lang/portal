@@ -3,47 +3,15 @@
 //! again, re-dial at once, and drop links that went dead instead of waiting
 //! for them to time out.
 
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::Node;
 use crate::events::Tone;
-use crate::net::iface::{Iface, IfaceKind};
-use crate::net::link::Link;
-use crate::proto::Msg;
+use crate::net::iface::{self, Iface, IfaceKind};
 
-/// After a change, a link that hasn't answered a ping by now is dead.
-pub(super) const PROBE_TIMEOUT: Duration = Duration::from_secs(6);
-/// More wall-clock time than monotonic time passed between two ticks: the
-/// computer slept (macOS's monotonic clock stops while asleep).
+/// A tick this late: the computer slept.
 const SLEEP_GAP: Duration = Duration::from_secs(5);
-/// After the person asks to look (Pair another computer, Try again), sweep
-/// for this long even while paired devices are connected.
-const ASKED_FOR: Duration = Duration::from_secs(60);
-
-/// Keep sweeping the network (Mission 05 §1.8): with nothing paired always,
-/// on the usual backoff, because the list should show every computer and one
-/// found by broadcast says nothing about the others (Sam's Air saw the PC,
-/// so it stopped asking, and never found macbook one); when paired, while
-/// none of them is connected, or for a minute after the person asked to look.
-pub(super) fn wants_sweep(nothing_paired: bool, all_paired_away: bool, asked_recently: bool) -> bool {
-    nothing_paired || all_paired_away || asked_recently
-}
-
-/// Alone this long (nothing found, or no paired device reachable): sweep
-/// the local network by unicast (see `net::discovery`).
-const SWEEP_FIRST: Duration = Duration::from_secs(2);
-
-/// Time between sweeps after `done` of them: sweeps at 2, 6, 12 and 20 s
-/// while connecting matters most, then 30 s, 1, 2, 4, then every 5 min.
-pub(super) fn sweep_gap(done: u32) -> Duration {
-    match done {
-        0 | 1 => Duration::from_secs(4),
-        2 => Duration::from_secs(6),
-        3 => Duration::from_secs(8),
-        n => Duration::from_secs(30 << (n - 4).min(4)).min(Duration::from_secs(300)),
-    }
-}
 
 /// The addresses that decide who we can reach: IPv4 on Wi-Fi and wired
 /// interfaces. (IPv6 privacy addresses rotate on their own; that's no change.)
@@ -52,6 +20,29 @@ pub(super) fn network_identity(ifaces: &[Iface]) -> Vec<(IfaceKind, Ipv4Addr)> {
         .iter()
         .filter(|i| matches!(i.kind, IfaceKind::Wifi | IfaceKind::Ethernet | IfaceKind::Bridge))
         .flat_map(|i| i.v4.iter().map(move |(a, _)| (i.kind, *a)))
+        .collect();
+    out.sort();
+    out
+}
+
+/// No Wi-Fi and no cable with an address on it (tunnels and virtual adapters
+/// don't count): this computer is offline.
+pub(super) fn no_network(ifaces: &[Iface]) -> bool {
+    !ifaces.iter().any(|i| {
+        matches!(i.kind, IfaceKind::Wifi | IfaceKind::Ethernet | IfaceKind::Bridge)
+            && !(i.v4.is_empty() && i.v6.is_empty())
+    })
+}
+
+/// The ways out of this computer: every Wi-Fi and wired interface with an
+/// address of its own (IPv6 privacy addresses, which rotate, don't count). A
+/// new one may lead to a computer nobody else can reach (a cable has its IPv6
+/// address long before it has an IPv4 one).
+fn ways(ifaces: &[Iface]) -> Vec<(IfaceKind, u32, bool)> {
+    let mut out: Vec<_> = ifaces
+        .iter()
+        .filter(|i| matches!(i.kind, IfaceKind::Wifi | IfaceKind::Ethernet | IfaceKind::Bridge))
+        .map(|i| (i.kind, i.index, i.v6.iter().any(|a| iface::is_link_local(&IpAddr::V6(*a)))))
         .collect();
     out.sort();
     out
@@ -72,11 +63,12 @@ fn describe(identity: &[(IfaceKind, Ipv4Addr)]) -> String {
     parts.join(", ")
 }
 
-/// How long the computer slept between two ticks, if it did.
+/// How long the computer slept between two ticks, if it did. (Windows'
+/// monotonic clock may run on while it sleeps: then the tick itself is late.)
 pub(super) fn slept(before: (SystemTime, Instant), now: (SystemTime, Instant)) -> Option<Duration> {
     let wall = now.0.duration_since(before.0).unwrap_or_default();
     let mono = now.1.duration_since(before.1);
-    wall.checked_sub(mono).filter(|gap| *gap >= SLEEP_GAP)
+    wall.max(mono).checked_sub(super::TICK).filter(|gap| *gap >= SLEEP_GAP)
 }
 
 impl Node {
@@ -86,130 +78,109 @@ impl Node {
         if *self.ifaces == list {
             return;
         }
-        let before = network_identity(&self.ifaces);
-        let after = network_identity(&list);
+        let now = Instant::now();
+        let before = (network_identity(&self.ifaces), ways(&self.ifaces));
+        let after = (network_identity(&list), ways(&list));
+        let clearer = self.networks.look(&list, now);
         self.ifaces = std::sync::Arc::new(list);
         self.dirty = true;
-        if before != after {
-            self.on_network_change(
-                "The network changed",
-                Some(format!("{} → {}", describe(&before), describe(&after))),
-            );
-        } else if let Some(d) = &self.discovery {
-            d.announce_now();
+        if before.0 != after.0 {
+            let detail = format!("{} → {}", describe(&before.0), describe(&after.0));
+            self.on_network_change("The network changed", Some(detail), false);
+        } else if clearer && self.networks.since() == now {
+            // Every other home gives out 192.168.1.10: the router says which one
+            let detail = format!("{}, at another router", describe(&after.0));
+            self.on_network_change("The network changed", Some(detail), false);
+        } else if clearer || before.1 != after.1 {
+            self.on_clearer(now);
+        }
+        for link in self.open_links() {
+            self.tell_addrs(&link);
         }
     }
 
     /// Something moved: look again, re-dial without waiting, and check every
     /// link still works (a link over the old network is dead but doesn't
-    /// know it yet).
-    pub(super) fn on_network_change(&mut self, what: &str, detail: Option<String>) {
+    /// know it yet). `woke`: that's why.
+    pub(super) fn on_network_change(&mut self, what: &str, detail: Option<String>, woke: bool) {
+        let now = Instant::now();
         self.say("net", what, detail, Some(Tone::Dim));
-        self.reach.network_changed(Instant::now());
+        self.reach.start_all(now);
+        if woke {
+            self.effort.woke(now);
+        } else {
+            self.effort.changed(now);
+        }
         self.upgrade_tried.clear();
         self.facts.known_silent = false;
-        self.restart_sweeps();
-        if let Some(d) = &self.discovery {
-            d.announce_now();
-        }
-        let now = Instant::now();
+        // What's under way started on the old network; a link whose own
+        // address is gone is dead, and the system may take minutes to say so.
+        // The others aren't on trial (Mission 11 §2.5): they answer or they
+        // don't, whenever they were made (`links`).
+        self.tries.network_changed();
         for link in self.links.values() {
-            link.try_send(Msg::Ping);
-            self.probing.insert(link.id(), now);
-            self.strict_until.insert(link.id(), now + PROBE_TIMEOUT);
+            if !self.cfg.loopback_only && !has_address(&self.ifaces, link.info().local.ip()) {
+                link.close();
+            } else {
+                link.ping();
+            }
         }
+        self.reach_out(); // now, not at the next tick
         self.dirty = true;
     }
 
-    /// Sweep again soon if we're (still) alone.
-    pub(super) fn restart_sweeps(&mut self) {
-        self.sweep.last = None;
-        self.sweep.done = 0;
-        self.sweep.alone_since = None;
+    /// Nobody moved, but there's a new way to ask around, or it's clear now
+    /// which addresses belong here.
+    fn on_clearer(&mut self, now: Instant) {
+        for link in self.open_links() {
+            self.keep_addrs(&link);
+        }
+        self.effort.changed(now);
+        self.reach_out();
     }
 
-    /// Whether to keep sweeping (see `wants_sweep`). A device disconnected
-    /// here isn't being looked for.
-    fn alone(&self) -> bool {
-        let paired: Vec<_> = self.store.peers().iter().filter(|p| p.trusted).collect();
-        let wanted: Vec<_> = paired.iter().filter(|p| !p.disconnected).collect();
-        let all_away = !wanted.is_empty() && wanted.iter().all(|t| self.link_for(&t.id).is_none());
-        let asked = self.sweep.asked.is_some_and(|a| a.elapsed() < ASKED_FOR);
-        wants_sweep(paired.is_empty(), all_away, asked)
+    fn open_links(&self) -> Vec<crate::net::link::Link> {
+        self.links.values().filter(|l| !l.is_closed()).cloned().collect()
     }
 
-    /// The last resort when announces don't get through: ask every address.
-    pub(super) fn maybe_sweep(&mut self) {
-        if self.cfg.loopback_only || !self.cfg.broadcast {
-            return;
-        }
-        if !self.alone() {
-            self.restart_sweeps();
-            return;
-        }
-        let since = *self.sweep.alone_since.get_or_insert_with(Instant::now);
-        let due = match self.sweep.last {
-            None => since.elapsed() >= SWEEP_FIRST,
-            Some(last) => last.elapsed() >= sweep_gap(self.sweep.done),
-        };
-        if !due {
-            return;
-        }
-        self.sweep.last = Some(Instant::now());
-        self.sweep.done += 1;
-        if self.sweep.done == 1 {
-            self.say("search", "Asking every address on this network directly", None, Some(Tone::Dim));
-        }
-        if let Some(d) = &self.discovery {
-            d.sweep();
-        }
+    /// This computer has no network at all.
+    pub(super) fn offline(&self) -> bool {
+        !self.cfg.loopback_only && no_network(&self.ifaces)
     }
 
-    /// Every tick: did we just wake up, and did probed links answer?
+    /// Every tick: did we just wake up?
     pub(super) fn watch_network(&mut self) {
         let now = (SystemTime::now(), Instant::now());
+        if let Some(place) = &self.cfg.fault_place {
+            let place = place.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if self.networks.go(place, now.1) {
+                if self.networks.since() == now.1 {
+                    self.on_network_change("The network changed", None, false);
+                } else {
+                    self.on_clearer(now.1);
+                }
+            }
+        }
         if let Some(gap) = slept(self.last_tick, now) {
-            self.on_network_change("Woke from sleep", Some(format!("after about {} min", (gap.as_secs() + 30) / 60)));
+            let detail = format!("after about {} min", (gap.as_secs() + 30) / 60);
+            self.on_network_change("Woke from sleep", Some(detail), true);
         }
         self.last_tick = now;
-
-        let mut dead: Vec<Link> = Vec::new();
-        self.probing.retain(|id, since| {
-            let Some(link) = self.links.get(id) else { return false };
-            if link.heard_since(*since) {
-                return false;
-            }
-            if since.elapsed() >= PROBE_TIMEOUT {
-                dead.push(link.clone());
-                return false;
-            }
-            true
-        });
-        for link in dead {
-            self.say(
-                "link",
-                format!("{} hasn’t answered since the network changed; reconnecting", link.info().hello.name),
-                None,
-                None,
-            );
-            link.close();
-        }
     }
+}
+
+/// Is this address (still) one of this computer's?
+fn has_address(ifaces: &[Iface], ip: IpAddr) -> bool {
+    ip.is_loopback()
+        || ifaces.iter().any(|i| match ip.to_canonical() {
+            IpAddr::V4(v4) => i.v4.iter().any(|(a, _)| *a == v4),
+            IpAddr::V6(v6) => i.v6.contains(&v6),
+        })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn with_nothing_paired_it_keeps_sweeping_after_finding_one_computer() {
-        // Before Mission 05 "alone" with nothing paired meant "nothing seen
-        // at all", so the first computer found stopped the sweeps.
-        assert!(wants_sweep(true, false, false));
-        assert!(!wants_sweep(false, false, false), "paired and connected: no sweeping");
-        assert!(wants_sweep(false, true, false), "every paired device away");
-        assert!(wants_sweep(false, false, true), "asked to look for another computer");
-    }
 
     fn iface(kind: IfaceKind, v4: &[&str], v6: &[&str]) -> Iface {
         Iface {
@@ -221,6 +192,7 @@ mod tests {
             v6: v6.iter().map(|a| a.parse().unwrap()).collect(),
             has_gateway: true,
             is_default: true,
+            router: None,
         }
     }
 
@@ -260,6 +232,7 @@ mod tests {
             v6: vec![],
             has_gateway: false,
             is_default: false,
+            router: None,
         }
     }
 
@@ -280,18 +253,25 @@ mod tests {
     }
 
     #[test]
-    fn sweeps_come_quickly_at_first_then_thin_out() {
-        let gaps: Vec<u64> = (1..=10).map(|n| sweep_gap(n).as_secs()).collect();
-        assert_eq!(gaps, [4, 6, 8, 30, 60, 120, 240, 300, 300, 300]);
-        let mut at = SWEEP_FIRST.as_secs();
-        let times: Vec<u64> = (1..=4)
-            .map(|n| {
-                let t = at;
-                at += sweep_gap(n).as_secs();
-                t
-            })
-            .collect();
-        assert_eq!(times, [2, 6, 12, 20]);
+    fn a_cable_is_a_new_way_before_it_has_an_ipv4_address_and_a_rotated_address_is_not() {
+        let wifi = iface(IfaceKind::Wifi, &["192.168.1.10"], &["fe80::1", "2a02::1"]);
+        let mut cable = iface(IfaceKind::Ethernet, &[], &["fe80::2"]);
+        cable.index = 9;
+        let both = [wifi.clone(), cable];
+        assert_eq!(network_identity(std::slice::from_ref(&wifi)), network_identity(&both), "not another network");
+        assert_ne!(ways(std::slice::from_ref(&wifi)), ways(&both), "but a way worth asking on");
+        let rotated = iface(IfaceKind::Wifi, &["192.168.1.10"], &["fe80::1", "2a02::2"]);
+        assert_eq!(ways(&[wifi]), ways(&[rotated]));
+    }
+
+    #[test]
+    fn offline_is_no_wifi_and_no_cable_whatever_else_there_is() {
+        let wifi = |v4: &[&str], v6: &[&str]| iface(IfaceKind::Wifi, v4, v6);
+        assert!(no_network(&[]));
+        assert!(!no_network(&[wifi(&["192.168.1.10"], &[])]));
+        assert!(!no_network(&[wifi(&[], &["fe80::1"])]), "IPv6 alone is a network too");
+        assert!(no_network(&[iface(IfaceKind::Vpn, &["10.8.0.2"], &[]), wsl()]), "a tunnel and WSL aren't one");
+        assert!(no_network(&[wifi(&[], &[])]));
     }
 
     #[test]
@@ -304,6 +284,14 @@ mod tests {
             Some(Duration::from_secs(600)),
             "ten minutes asleep"
         );
+        let much_later = mono + Duration::from_secs(601);
+        assert_eq!(
+            slept((wall, mono), (wall + Duration::from_secs(601), much_later)),
+            Some(Duration::from_secs(600)),
+            "…where the monotonic clock runs on (Windows)"
+        );
+        let slow = mono + Duration::from_secs(4);
+        assert_eq!(slept((wall, mono), (wall + Duration::from_secs(4), slow)), None, "a busy moment isn't sleep");
         assert_eq!(slept((wall, mono), (wall - Duration::from_secs(60), later)), None, "clock set back");
     }
 }

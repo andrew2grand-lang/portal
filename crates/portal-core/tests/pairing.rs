@@ -318,6 +318,7 @@ fn claim(id: &DeviceId, name: &str, version: u32) -> Hello {
         role: Role::Both,
         app: "x".into(),
         port: 1,
+        can: vec![],
     }
 }
 

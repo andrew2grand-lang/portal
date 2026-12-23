@@ -65,6 +65,7 @@ mod tests {
                 v6: vec!["fe80::aaaa".parse().unwrap()],
                 has_gateway: true,
                 is_default: true,
+                router: None,
             },
             Iface {
                 index: 9,
@@ -75,6 +76,7 @@ mod tests {
                 v6: vec!["fe80::bbbb".parse().unwrap()],
                 has_gateway: false,
                 is_default: false,
+                router: None,
             },
             Iface {
                 index: 11,
@@ -85,6 +87,7 @@ mod tests {
                 v6: vec![],
                 has_gateway: true,
                 is_default: false,
+                router: None,
             },
         ]
     }
@@ -148,6 +151,7 @@ mod tests {
             v6: vec![],
             has_gateway: false,
             is_default: false,
+            router: None,
         });
         assert_eq!(classify(&i, &"172.20.0.9:47920".parse().unwrap(), None, None), LinkKind::Other);
         assert_eq!(
