@@ -50,6 +50,7 @@ link A second connection to {computer} closed ({words})
 link a second connection to {computer} ({address})
 link using the connection to {computer} at {address} from here on: {words}
 link dial {computer}: no link ({words})
+link dial {computer}: no link ({words}); {n} more tries since the last line
 link faster path {address} ({words}), connecting
 link {computer} isn’t reachable; trying again by itself
 link Connecting to {computer} again
@@ -216,6 +217,11 @@ stop {computer} no longer has this transfer. <Your files are still on {words}; n
 stop It was paused for too long, so {computer} removed what had arrived. Send it again.
 stop The transfer stopped: {words}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (<protocol|io> {words})
 
+# ---- Keys that were pressed, and the page that's showing (never with what)
+key {words}: done
+key {words}: didn't work ({words})
+screen {words}
+
 # ---- The clipboard and the Shelf
 clipboard <Clipboard|Text|Private text> <synced to|sent to> {computers}
 clipboard <Clipboard|Private text> from {computer}, <ready to paste|on the Shelf>
@@ -233,6 +239,8 @@ clipboard Didn’t take the clipboard {computer} shared by itself: <it’s someo
 clipboard Refused an incoming clipboard
 clipboard Couldn’t put what {computer} sent on the clipboard. Send it again
 clipboard Couldn’t save the clipboard switch
+clipboard the connection to {computer} went under a copy: sent again
+clipboard A copy didn’t arrive on {computer}
 clipboard Saved a clipboard image as a file ({path})
 clipboard Took an item off the Shelf
 clipboard Cleared the Shelf
@@ -257,6 +265,13 @@ launch appearance: <switching|switched>
 launch starting again
 launch single instance: nothing to end
 launch looked for WebView2 helpers left behind
+launch WebView2 helpers left behind: {n} ended, {n} ms
+launch WebView2 (process {n}) ends with Ithmo
+launch WebView2 (process {n}) can’t be tied to Ithmo: {words}
+launch WebView2 can’t be tied to Ithmo: {words}
+launch WebView2 is still tied to Ithmo: {words}
+launch WebView2 doesn’t say which process it is: {words}
+launch WebView2 couldn’t be asked which process it is: {words}
 launch the last run didn't end cleanly (process {n} is gone)
 launch the last run stopped while {words}; opening in System appearance instead of the saved {words}
 launch the running Ithmo (process {n}) has not answered for {n} s: checking again before ending it
@@ -273,6 +288,7 @@ window the window is {words}
 window couldn't keep where the window is: {words}
 log send with: {n} <item|items> staged
 log update check: a feed has nothing published yet (only test builds so far)
+log update check: the feed says {words} for the oldest macOS
 log update check: {words} <None|Some("{version}")>
 log update waits for the transfer with {computers}
 log update install failed: {words}
@@ -332,6 +348,13 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 
 # ---- Words that only turn up in {words}
 # (why a connection failed, ended or was chosen; the systems' own words for an error)
++ same clock its ahead behind tries since last line
++ about accept add advanced again away blocked cancel check clear clip clipboard clips connect connected
++ connecting continue copy decline declined details disconnected dismiss doctor done edit failed file firewall
++ fix help history idle image in incoming incompatible later log nearby next not note now off offer offline
++ open out owner pair pairing pause paused peer press private put received remove rename report restart resume
++ retry reveal save searching send session sessions set settings share shelf shortcut starting sync technical
++ text to transfer undo unqueue update yours
 + no answer refused no route reset turned down other version handshake timed out more
 + connection reset aborted broken pipe dropped nothing heard for the other side closed the connection it broke gone
 + host is down unreachable network is down can't assign requested address operation timed out not permitted denied

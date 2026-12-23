@@ -162,7 +162,7 @@ describe('the UI ↔ Rust contract', () => {
     await core.shelfAdd('Wi-Fi password', 'correct horse', true)
     await core.snapshot()
     await Promise.resolve()
-    expect(pressed).toEqual([{ key: 'shelf_add', failed: null }])
+    expect(pressed).toEqual([{ key: 'shelf add', failed: null }])
   })
 
   it('covers every command and every Settings field', () => {

@@ -15,7 +15,7 @@ const BY_ITSELF = new Set([
 function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const answer = ask<T>(cmd, args)
   if (!BY_ITSELF.has(cmd)) {
-    const pressed = (failed: string | null) => void ask('portal_pressed', { key: cmd.replace('portal_', ''), failed }).catch(() => {})
+    const pressed = (failed: string | null) => void ask('portal_pressed', { key: cmd.replace('portal_', '').replaceAll('_', ' '), failed }).catch(() => {})
     answer.then(() => pressed(null), (e: unknown) => pressed(String(e)))
     whileWorking(answer)
   }

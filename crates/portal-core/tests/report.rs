@@ -518,6 +518,7 @@ const WORDERS: &[(&str, &str, &str)] = &[
     ("src/clip.rs", "fn private_words(", "clipboard"),
     ("src/node/mod.rs", "fn update_advice(", "refuse"),
     ("src/node/xfer.rs", "fn failure_text(", "stop"),
+    ("../../src-tauri/src/bridge.rs", "fn pressed_line(", "key"),
 ];
 /// Places that say what was put into words elsewhere, where this test doesn't
 /// follow it: the file, and what it says. How its sentences get into `says.txt`:
@@ -526,6 +527,7 @@ const WORDED_ELSEWHERE: &[(&str, &str)] = &[
     ("src/node/clip.rs", "clip::private_words(app)"),
     ("src/node/mod.rs", "advice"),
     ("src/node/xfer.rs", "msg.clone()"),
+    ("../../src-tauri/src/bridge.rs", "pressed_line(&key, failed.as_deref())"),
     // by who calls the function this is in (`calls` reads those too)
     ("src/node/netwatch.rs", "what"),
     ("src/node/pair.rs", "why.to_owned()"),
@@ -538,6 +540,8 @@ const WORDED_ELSEWHERE: &[(&str, &str)] = &[
     ("src/node/resume.rs", "note.clone()"),
     ("src/node/xfer.rs", "e"),
     ("src/node/clip.rs", "{what} from {from}, {where_}"),
+    // the page that's showing, by its own name (`screenName` in the window)
+    ("../../src-tauri/src/bridge.rs", "short(&name, 100)"),
 ];
 
 /// Every place in the source that writes to the log has its sentence in

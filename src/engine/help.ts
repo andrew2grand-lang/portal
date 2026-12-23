@@ -190,7 +190,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
         },
         {
           q: `What does ${APP_NAME} run on?`,
-          a: mac ? 'macOS 11 Big Sur and later, on Apple silicon and Intel.' : 'Windows 10 and 11, 64-bit.',
+          a: mac ? 'macOS 14 Sonoma and later, on Apple silicon and Intel.' : 'Windows 10 and 11, 64-bit.',
           ...(mac ? {} : { why: 'Windows 11 on ARM runs it through its built-in emulation.' }),
         },
       ],
