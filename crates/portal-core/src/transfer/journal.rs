@@ -236,6 +236,9 @@ pub struct InState {
     /// path it was sent under (`finish`; Mission 11 §13).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<Vec<String>>,
+    /// Arrived as they were read, but they were still being changed there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changing: Vec<Vec<String>>,
 }
 
 /// What the sender couldn't read when its turn came (Mission 08 §1.3), named
@@ -745,6 +748,7 @@ mod tests {
             began: None,
             late: LeftOut::default(),
             missing: Vec::new(),
+            changing: Vec::new(),
         })
     }
 

@@ -97,7 +97,8 @@ impl Received {
             saved_in: Some(state.receive_dir.display().to_string()),
             renames: renames.iter().take(LISTED).map(note).collect(),
             skips: late.notes.iter().take(LISTED).cloned().collect(),
-            missing: Named { count: missing.len() as u64, paths: missing.into_iter().take(LISTED).collect() },
+            missing: Named::of(&missing),
+            changing: Named::of(&state.changing),
         };
         let folder_name = put_away::folder_name(&state.peer_name, portal_sys::host::today());
         Received {
@@ -332,6 +333,21 @@ struct Current {
     bundle: bool,
 }
 
+impl Current {
+    /// As it's saved (the writer adds the bytes there are, and their hash).
+    fn partial(&self) -> Partial {
+        Partial {
+            idx: self.idx,
+            wire: self.wire.clone(),
+            local: self.local.clone(),
+            size: self.size,
+            mtime: self.mtime,
+            written: 0,
+            hash: B32([0; 32]),
+        }
+    }
+}
+
 /// A receive while it runs. `state` is what has arrived, as it's saved.
 struct Run {
     link: Link,
@@ -537,15 +553,7 @@ impl Run {
     fn to_save(&self) -> Box<InState> {
         let mut s = self.state.clone();
         if let Some(c) = &self.current {
-            s.partial = Some(Partial {
-                idx: c.idx,
-                wire: c.wire.clone(),
-                local: c.local.clone(),
-                size: c.size,
-                mtime: c.mtime,
-                written: 0,
-                hash: B32([0; 32]),
-            });
+            s.partial = Some(c.partial());
         }
         Box::new(s)
     }
@@ -606,16 +614,21 @@ impl Run {
                 }
             }
             Msg::File { idx, path, size, mtime, from, bundle, .. } => {
-                if self.current.is_some() || idx != self.state.done {
+                if self.current.as_ref().is_some_and(|c| c.idx != idx || from > 0) || idx != self.state.done {
                     return Err(protocol("file out of order"));
                 }
                 fsafe::validate_components(&path).map_err(|e| protocol(format!("refused file path: {e}")))?;
+                // It changed while it was sent: once more, from its start
+                if let Some(c) = self.current.take_if(|c| c.idx == idx && from == 0) {
+                    self.state.partial = Some(c.partial());
+                    self.hasher = None;
+                }
                 let name = path.join("/");
                 self.progress.set_current(path.last().map(String::as_str).unwrap_or_default());
                 let local = self.open(idx, &path, from).await?;
                 self.current = Some(Current { idx, size, got: from, name, mtime, wire: path, local, bundle });
             }
-            Msg::FileEnd { idx, blake3, .. } => {
+            Msg::FileEnd { idx, blake3, changing, .. } => {
                 let Some(c) = self.current.take() else { return Err(protocol("file end without a file")) };
                 if c.idx != idx || c.got != c.size {
                     return Err(protocol("file ended early"));
@@ -624,6 +637,9 @@ impl Run {
                 self.state.bytes_done += c.size;
                 if c.bundle {
                     self.state.bundles.push(c.local.clone());
+                }
+                if changing {
+                    self.state.changing.push(c.wire.clone());
                 }
                 let mtime = c.mtime.filter(|_| self.state.keep_dates);
                 self.write(WriteCmd::Close { expect: blake3.0, name: c.name, mtime }).await;
@@ -634,11 +650,13 @@ impl Run {
                 return Ok(false);
             }
             Msg::Skip { idx, path, size, reason, .. } => {
-                if self.current.is_some() || idx != self.state.done {
+                if self.current.as_ref().is_some_and(|c| c.idx != idx) || idx != self.state.done {
                     return Err(protocol("skip out of order"));
                 }
-                // Part of it was here already: gone there meanwhile (Mission 11 §2.7)
-                if let Some(p) = self.state.partial.take_if(|p| p.idx == idx) {
+                // Part of it was here already: gone there meanwhile (Mission 11 §2.7), or
+                // it couldn't be read to its end
+                let coming = self.current.take().map(|c| c.partial());
+                if let Some(p) = coming.or_else(|| self.state.partial.take_if(|p| p.idx == idx)) {
                     self.state.namer.forget(&p.local);
                     self.write(WriteCmd::Drop { path: join(&self.state.staging, &p.local) }).await;
                 }
@@ -868,6 +886,8 @@ fn writer(
                 Ok(None)
             }
             WriteCmd::Reopen { path, keep, hasher } => {
+                // (it may be the one that's open: Windows opens it once)
+                drop(open.take());
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| Failure::from_io(&e, "creating a folder"))?;
                 }
@@ -880,6 +900,7 @@ fn writer(
                 Ok(None)
             }
             WriteCmd::Drop { path } => {
+                drop(open.take_if(|f| f.path == path));
                 let _ = std::fs::remove_file(path);
                 Ok(None)
             }

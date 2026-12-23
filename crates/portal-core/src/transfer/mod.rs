@@ -19,6 +19,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::proto::Named;
+
 /// Bytes per data frame.
 pub const CHUNK: usize = 1024 * 1024;
 /// No message or data from the other side for this long pauses the transfer.
@@ -153,6 +155,9 @@ pub struct ProgressState {
     /// Sentences for Details and the done screen (a file that changed while
     /// paused, say), collected by the node.
     notes: Mutex<Vec<String>>,
+    /// Sender: files that were still being changed when they had been read to
+    /// their end. (The receiver says so in its report; an older version doesn't.)
+    changing: Mutex<Vec<Vec<String>>>,
 }
 
 impl ProgressState {
@@ -170,6 +175,14 @@ impl ProgressState {
 
     pub fn take_notes(&self) -> Vec<String> {
         std::mem::take(&mut *self.notes.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    pub fn note_changing(&self, path: &[String]) {
+        self.changing.lock().unwrap_or_else(|e| e.into_inner()).push(path.to_vec());
+    }
+
+    pub fn changing(&self) -> Named {
+        Named::of(&self.changing.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn bytes(&self) -> u64 {
@@ -206,6 +219,29 @@ impl ProgressState {
 }
 
 pub type Progress = Arc<ProgressState>;
+
+/// The first three by name: "“a.txt”, “b.txt”, “c.txt” and 4 more".
+pub(crate) fn named(files: &Named) -> Option<String> {
+    let mut names: Vec<String> = files.paths.iter().take(3).map(|p| format!("“{}”", p.join("/"))).collect();
+    let more = files.count.saturating_sub(names.len() as u64);
+    names.extend((more > 0).then(|| format!("{more} more")));
+    match names.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        [rest @ .., last] => Some(format!("{} and {last}", rest.join(", "))),
+    }
+}
+
+/// Of files that were still being written, a screen recording say: what
+/// arrived is how they were read, and that may be neither the old nor the new.
+pub(crate) fn changing_words(files: &Named) -> Option<String> {
+    let names = named(files)?;
+    Some(if files.count == 1 {
+        format!("{names} was still changing while it was sent. Send it again when it’s finished.")
+    } else {
+        format!("{names} were still changing while they were sent. Send them again when they’re finished.")
+    })
+}
 
 /// Resolves once `cancel` turns true (holds no lock across awaits). A switch
 /// that's gone isn't a press on it: the core has ended because Ithmo is being

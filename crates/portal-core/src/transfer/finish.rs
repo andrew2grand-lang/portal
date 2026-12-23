@@ -472,6 +472,7 @@ mod tests {
             began: None,
             late: Default::default(),
             missing: Vec::new(),
+            changing: Vec::new(),
         };
         Case { root, state }
     }

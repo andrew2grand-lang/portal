@@ -22,7 +22,9 @@ use crate::transfer::estimate::{Amount, Estimator, usual};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
 use crate::transfer::shown::Shown;
-use crate::transfer::{Failure, LISTED, Progress, ProgressState, SPACE_MARGIN, recv};
+use crate::transfer::{
+    Failure, LISTED, Progress, ProgressState, SPACE_MARGIN, changing_words, named, recv,
+};
 
 pub(super) struct Transfer {
     pub tid: TransferId,
@@ -988,6 +990,7 @@ impl Node {
             began: None,
             late: Default::default(),
             missing: Vec::new(),
+            changing: Vec::new(),
         };
         let (journal, delay, internal) = (self.journal.clone(), self.cfg.fault_setup_delay, self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
@@ -1458,8 +1461,11 @@ impl Node {
                     let words = skip_words(&all_skips);
                     notes.push(format!("{} left out: {words}.", plural(skipped, "item", "items")));
                 }
+                // (an older version knows of none that was changing: this side does)
+                let theirs = Some(&summary.changing).filter(|c| !c.is_empty()).cloned();
+                let changing = changing_words(&theirs.unwrap_or_else(|| t.progress.changing()));
                 let missing = missing_words(&summary.missing, Some(&name));
-                notes.extend(missing.clone());
+                notes.extend(missing.iter().chain(&changing).cloned());
                 let kept = t.kept.unwrap_or(0);
                 let renamed_list = renamed_items(&summary.renames);
                 t.result = Some(ResultView {
@@ -1491,8 +1497,8 @@ impl Node {
                     );
                 }
                 self.record_history(tid, None);
-                let every = every_file(missing.is_none());
-                self.say_missing(missing);
+                let every = every_file(missing.is_none() && changing.is_none());
+                self.say_apart([missing, changing]);
                 self.say("verify", format!("{every} checked on {name} ✓"), Some("BLAKE3".into()), None);
                 self.say(
                     "sent",
@@ -1642,8 +1648,8 @@ impl Node {
                     let words = t.offer.as_ref().map(|o| skip_words(&o.skipped)).unwrap_or_default();
                     notes.push(format!("{} left out on {name}: {words}.", plural(s.skipped, "item", "items")));
                 }
-                let missing = missing_words(&s.missing, None);
-                notes.extend(missing.clone());
+                let (missing, changing) = (missing_words(&s.missing, None), changing_words(&s.changing));
+                notes.extend(missing.iter().chain(&changing).cloned());
                 notes.extend(t.notes.iter().cloned());
                 if let Some(kept) = t.kept.filter(|k| *k > 0) {
                     notes.insert(
@@ -1731,8 +1737,8 @@ impl Node {
                         Some(Tone::Dim),
                     );
                 }
-                let every = every_file(missing.is_none());
-                self.say_missing(missing);
+                let every = every_file(missing.is_none() && changing.is_none());
+                self.say_apart([missing, changing]);
                 self.say(
                     "verify",
                     format!("{every} checked ✓"),
@@ -1791,9 +1797,10 @@ impl Node {
         self.start_next();
     }
 
-    fn say_missing(&self, words: Option<String>) {
-        if let Some(words) = words {
-            self.say("missing", words, None, Some(Tone::Warn));
+    /// What isn't as it should be with some of the files, in Details too.
+    fn say_apart(&self, words: [Option<String>; 2]) {
+        for words in words.into_iter().flatten() {
+            self.say("file", words, None, Some(Tone::Warn));
         }
     }
 
@@ -2215,18 +2222,6 @@ fn missing_words(missing: &Named, on: Option<&str>) -> Option<String> {
         "{} went missing{place} before {they} could be saved: {names}.",
         plural(missing.count, "file", "files")
     ))
-}
-
-/// The first three by name: "“a.txt”, “b.txt”, “c.txt” and 4 more".
-fn named(files: &Named) -> Option<String> {
-    let mut names: Vec<String> = files.paths.iter().take(3).map(|p| format!("“{}”", p.join("/"))).collect();
-    let more = files.count.saturating_sub(names.len() as u64);
-    names.extend((more > 0).then(|| format!("{more} more")));
-    match names.as_slice() {
-        [] => None,
-        [one] => Some(one.clone()),
-        [rest @ .., last] => Some(format!("{} and {last}", rest.join(", "))),
-    }
 }
 
 /// How the line about the check begins: it's never said of a file that isn't there.

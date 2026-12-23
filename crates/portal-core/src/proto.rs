@@ -277,6 +277,9 @@ pub struct Summary {
     /// saved (Mission 11 §13). Not among `files`.
     #[serde(default, skip_serializing_if = "Named::is_empty")]
     pub missing: Named,
+    /// Files that were still being changed while they were sent (`FileEnd`).
+    #[serde(default, skip_serializing_if = "Named::is_empty")]
+    pub changing: Named,
 }
 
 /// Files there's something to say about: how many, and the first 50 of them, by
@@ -288,6 +291,10 @@ pub struct Named {
 }
 
 impl Named {
+    pub fn of(all: &[Vec<String>]) -> Self {
+        Self { count: all.len() as u64, paths: all.iter().take(crate::transfer::LISTED).cloned().collect() }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
@@ -438,10 +445,18 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         bundle: bool,
     },
+    /// (`changing`, Mission 11 §13: it had changed when it was read to its end,
+    /// also the second time. What's here is what was sent, but not what's there.)
+    ///
+    /// A file that has changed comes once more, before its end: the same `File`
+    /// again, from byte 0. Only a version that says `CAN_GROW` hears that, or a
+    /// `Skip` for the file that was coming.
     FileEnd {
         tid: TransferId,
         idx: u64,
         blake3: B32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        changing: bool,
     },
     /// A file the sender couldn't read when its turn came (Mission 08
     /// §1.3): left out, in order, instead of ending the transfer.

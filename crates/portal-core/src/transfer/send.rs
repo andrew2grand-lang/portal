@@ -12,7 +12,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,7 +25,7 @@ use super::plan::{Planned, PlannedFile};
 use super::{CHUNK, Failure, Progress};
 use crate::events::Asks;
 use crate::net::link::{Inbound, Link};
-use crate::proto::{B32, CancelReason, Msg, Mtime, Summary, TransferId};
+use crate::proto::{B32, CancelReason, Msg, Mtime, SkipReason, Summary, TransferId};
 
 enum ReadItem {
     Start {
@@ -40,13 +40,14 @@ enum ReadItem {
     End {
         idx: u64,
         hash: [u8; 32],
+        changing: bool,
     },
     /// Couldn't be read when its turn came: left out (Mission 08 §1.3).
     Skip {
         idx: u64,
         rel: Vec<String>,
         size: u64,
-        reason: crate::proto::SkipReason,
+        reason: SkipReason,
     },
     /// Still re-reading the part the receiver has (this many bytes so far).
     Checking(u64),
@@ -74,7 +75,15 @@ const MARKS: usize = 128;
 /// last 8 MB again, not everything the receiver already has. Smaller files
 /// leave no marks.
 #[derive(Clone, Default)]
-pub struct Trail(Arc<Mutex<VecDeque<Mark>>>);
+pub struct Trail(Arc<Mutex<Kept>>);
+
+#[derive(Default)]
+struct Kept {
+    marks: VecDeque<Mark>,
+    /// The bundle that's going, as it was listed when it began: only with that
+    /// list is what follows the rest of what went before.
+    bundle: Option<(u64, Arc<super::bundle::Layout>)>,
+}
 
 #[derive(Clone)]
 struct Mark {
@@ -88,19 +97,34 @@ struct Mark {
 }
 
 impl Trail {
+    fn kept(&self) -> std::sync::MutexGuard<'_, Kept> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn leave(&self, mark: Mark) {
-        let mut marks = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let marks = &mut self.kept().marks;
         if marks.len() == MARKS {
             marks.pop_front();
         }
         marks.push_back(mark);
     }
 
+    /// This bundle goes from its start, listed like this.
+    fn begins(&self, file: u64, layout: Arc<super::bundle::Layout>) {
+        let mut kept = self.kept();
+        kept.marks.retain(|m| m.file != file);
+        kept.bundle = Some((file, layout));
+    }
+
+    fn layout(&self, file: u64) -> Option<Arc<super::bundle::Layout>> {
+        self.kept().bundle.as_ref().filter(|(of, _)| *of == file).map(|(_, layout)| layout.clone())
+    }
+
     /// The last mark at or before `offset` in `file` that still counts.
     fn nearest(&self, file: u64, offset: u64) -> Option<Mark> {
-        let marks = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = self.kept();
         let mut seen: Option<(&(PathBuf, Stamp), bool)> = None;
-        marks
+        kept.marks
             .iter()
             .filter(|m| m.file == file && m.pos <= offset)
             .rev()
@@ -244,9 +268,11 @@ impl Run {
         let (tid, link) = (self.tid, self.link.clone());
         let (tx, rx) = mpsc::channel::<ReadItem>(8);
         let (notes, hash_rate, keepalive) = (self.progress.clone(), faults.hash_rate, self.stall / 4);
-        let (list, leaves_out) = (planned.clone(), link.info().can_move);
+        let (list, info) = (planned.clone(), link.info());
+        let knows = Knows { left_out: info.can_move, again: info.can_grow };
         std::thread::spawn(move || {
-            read_all(&list.files, start, leaves_out, here, keepalive, hash_rate, &notes, &trail, tx)
+            let reader = Reader { knows, here, keepalive, hash_rate, notes: &notes, trail: &trail, tx };
+            reader.all(&list.files, start)
         });
         let dirs: Vec<_> = planned.dirs.iter().skip(start.dirs as usize).cloned().collect();
         self.during(pump(link, tid, dirs, rx, self.progress.clone(), faults)).await?
@@ -348,9 +374,16 @@ async fn pump(
     }
     let began = Instant::now();
     let mut sent = 0u64;
+    // The file that's going, and how much of it is out
+    let mut of: Option<(u64, u64)> = None;
     while let Some(item) = rx.recv().await {
         match item {
             ReadItem::Start { idx, rel, size, mtime, from, bundle } => {
+                // (the same one once more: what went of it doesn't count)
+                if let Some((_, went)) = of.filter(|(last, _)| *last == idx) {
+                    progress.set(progress.bytes().saturating_sub(went));
+                }
+                of = Some((idx, from));
                 progress.set_current(rel.last().map(String::as_str).unwrap_or_default());
                 link.send_ordered(Msg::File { tid, idx, path: rel, size, mtime, from, bundle }).await.map_err(lost)?;
             }
@@ -359,6 +392,7 @@ async fn pump(
                 link.send_data(bytes).await.map_err(lost)?;
                 progress.add(n);
                 sent += n;
+                of = of.map(|(idx, went)| (idx, went + n));
                 if let Some(rate) = faults.rate.filter(|r| *r > 0) {
                     let due = Duration::from_secs_f64(sent as f64 / rate as f64);
                     if let Some(wait) = due.checked_sub(began.elapsed()) {
@@ -372,10 +406,13 @@ async fn pump(
                     link.close();
                 }
             }
-            ReadItem::End { idx, hash } => {
-                link.send_ordered(Msg::FileEnd { tid, idx, blake3: B32(hash) }).await.map_err(lost)?;
+            ReadItem::End { idx, hash, changing } => {
+                link.send_ordered(Msg::FileEnd { tid, idx, blake3: B32(hash), changing }).await.map_err(lost)?;
             }
             ReadItem::Skip { idx, rel, size, reason } => {
+                if let Some((_, went)) = of.filter(|(last, _)| *last == idx) {
+                    progress.set(progress.bytes().saturating_sub(went));
+                }
                 link.send_ordered(Msg::Skip { tid, idx, path: rel, size, reason }).await.map_err(lost)?;
                 progress.add(size);
             }
@@ -386,11 +423,6 @@ async fn pump(
         }
     }
     Ok(())
-}
-
-fn mtime_now(src: &std::path::Path) -> Option<(u64, Option<Mtime>)> {
-    let meta = std::fs::metadata(src).ok()?;
-    Some((meta.len(), super::plan::mtime_of(&meta)))
 }
 
 /// Before a run: is what's left to send still there (Mission 11 §2.7)? Asks
@@ -418,145 +450,318 @@ pub fn look(files: &[PlannedFile], start: &Start, leaves_out: bool) -> Option<As
     gone.map(|(name, more)| Asks::Gone { name, more })
 }
 
-/// Blocking: reads and hashes each file once, in 1 MiB chunks, from `start`.
-#[allow(clippy::too_many_arguments)]
-fn read_all(
-    files: &[PlannedFile],
-    start: Start,
-    leaves_out: bool,
-    here: &str,
+/// What the receiver understands that a version before Mission 11 doesn't.
+#[derive(Clone, Copy)]
+struct Knows {
+    /// That the file it holds a part of won't be continued.
+    left_out: bool,
+    /// That the file it's getting comes once more from its start, or won't come
+    /// to its end (`Msg::FileEnd`).
+    again: bool,
+}
+
+/// Why a file wasn't read to its end.
+enum Stop {
+    /// Nobody listens any more (cancelled or paused).
+    Over,
+    /// What the receiver has of it isn't what's here: from the start.
+    FromTheStart,
+    /// It got shorter while it was read, or something in it has gone.
+    Cut,
+    Unreadable,
+    Failed(Failure),
+}
+
+/// Reads and hashes what's sent, in 1 MiB chunks. Blocking.
+struct Reader<'a> {
+    knows: Knows,
+    here: &'a str,
+    /// The receiver hears at least this often that this side is still there.
     keepalive: Duration,
     hash_rate: Option<u64>,
-    notes: &Progress,
-    trail: &Trail,
+    notes: &'a Progress,
+    trail: &'a Trail,
     tx: mpsc::Sender<ReadItem>,
-) {
-    for (idx, f) in files.iter().enumerate().skip(start.file as usize) {
-        let idx = idx as u64;
+}
+
+/// So long since something was said.
+struct Quiet(Instant);
+
+impl Reader<'_> {
+    /// Each of the files, from `start`.
+    fn all(&self, files: &[PlannedFile], start: Start) {
+        for (idx, f) in files.iter().enumerate().skip(start.file as usize) {
+            let idx = idx as u64;
+            let from = if idx == start.file { start.offset } else { 0 };
+            let Some(item) = self.one(idx, f, from, start.prefix) else { return };
+            let failed = matches!(item, ReadItem::Failed(_));
+            if self.tx.blocking_send(item).is_err() || failed {
+                return;
+            }
+        }
+    }
+
+    /// A file, or a bundle, as it is when its turn comes, and how that ended
+    /// (None: nobody listens any more). If it isn't that any more once it has
+    /// been read to its end, the receiver has a bit of the old and a bit of the
+    /// new one. So it's read once more; and if it has changed again, a recording
+    /// say that's still running, it stays as it is and both sides say so
+    /// (Mission 11 §13).
+    fn one(&self, idx: u64, f: &PlannedFile, mut from: u64, prefix: Option<B32>) -> Option<ReadItem> {
         let shown = f.rel.join("/");
         // The receiver holds a part of this one, and an older version can't
         // be told that the rest won't come
-        let must = idx == start.file && start.offset > 0 && !leaves_out;
-        let skip = |reason| ReadItem::Skip { idx, rel: f.rel.clone(), size: f.size, reason };
+        let must = from > 0 && !self.knows.left_out;
+        let skip = |reason| Some(ReadItem::Skip { idx, rel: f.rel.clone(), size: f.size, reason });
+        let failed = |what: String| Some(ReadItem::Failed(Failure::ReadFailed(what)));
         // Gone since it was chosen: left out, and the rest go on.
-        let Some((size, mtime)) = mtime_now(&f.src) else {
-            if must {
-                let _ = tx.blocking_send(ReadItem::Failed(Failure::ReadFailed(shown)));
-                return;
-            }
-            if tx.blocking_send(skip(crate::proto::SkipReason::Gone)).is_err() {
-                return;
-            }
-            continue;
-        };
-        // A bundle: one stream, made as it goes (Mission 08 §1.5).
-        if let Some(layout) = f.bundle.as_deref() {
-            let from = if idx == start.file { start.offset } else { 0 };
-            let item = match bundle_stream(idx, f, layout, from, start.prefix, &tx, notes, here, keepalive, trail) {
-                Ok(hash) => ReadItem::End { idx, hash },
-                Err(Failure::CancelledHere) => return,
-                Err(e) => ReadItem::Failed(e),
+        if std::fs::metadata(&f.src).is_err() {
+            return if must { failed(shown) } else { skip(SkipReason::Gone) };
+        }
+        let mut twice = false;
+        loop {
+            let read = match &f.bundle {
+                Some(_) => self.bundle(idx, f, from, prefix),
+                None => self.file(idx, f, from, prefix),
             };
-            let failed = matches!(item, ReadItem::Failed(_));
-            if tx.blocking_send(item).is_err() || failed {
-                return;
+            let same = match &read {
+                Ok((_, same)) => *same,
+                Err(Stop::Cut) => false,
+                Err(_) => true,
+            };
+            if !same && !twice && self.knows.again {
+                tracing::info!("{shown} changed while it was sent; it's sent once more");
+                (twice, from) = (true, 0);
+                continue;
             }
-            continue;
+            return match read {
+                Ok((hash, true)) => Some(ReadItem::End { idx, hash, changing: false }),
+                Ok((hash, false)) => {
+                    self.notes.note_changing(&f.rel);
+                    Some(ReadItem::End { idx, hash, changing: true })
+                }
+                Err(Stop::Over) => None,
+                Err(Stop::FromTheStart) => {
+                    self.notes.note(format!(
+                        "“{shown}” changed on {} while the transfer was paused, so it was sent again from the start.",
+                        self.here
+                    ));
+                    from = 0;
+                    continue;
+                }
+                Err(Stop::Unreadable) if !must => skip(SkipReason::Unreadable),
+                Err(Stop::Unreadable) => failed(shown),
+                Err(Stop::Cut) if self.knows.again => skip(SkipReason::Unreadable),
+                Err(Stop::Cut) => failed(format!("{shown} changed while sending")),
+                Err(Stop::Failed(f)) => Some(ReadItem::Failed(f)),
+            };
         }
-        // Send the file as it is now; say so if it changed since it was chosen.
-        // Can't be opened (no permission, locked): the same.
-        if !must && let Err(e) = std::fs::File::open(&f.src) {
-            tracing::debug!("{shown}: {e}");
-            if tx.blocking_send(skip(crate::proto::SkipReason::Unreadable)).is_err() {
-                return;
+    }
+
+    fn say(&self, item: ReadItem) -> Result<(), Stop> {
+        self.tx.blocking_send(item).map_err(|_| Stop::Over)
+    }
+
+    /// Now and then, while nothing is sent.
+    fn still_here(&self, quiet: &mut Quiet, done: u64) -> Result<(), Stop> {
+        if quiet.0.elapsed() < self.keepalive {
+            return Ok(());
+        }
+        quiet.0 = Instant::now();
+        self.say(ReadItem::Checking(done))
+    }
+
+    /// Does this, which can take long on a slow drive, and the receiver hears
+    /// meanwhile that this side is still there.
+    fn meanwhile<T: Send>(&self, work: impl FnOnce() -> T + Send) -> Result<T, Stop> {
+        std::thread::scope(|s| {
+            let (done, heard) = std::sync::mpsc::channel();
+            s.spawn(move || done.send(work()));
+            loop {
+                match heard.recv_timeout(self.keepalive) {
+                    Ok(done) => return Ok(done),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => self.say(ReadItem::Checking(0))?,
+                    Err(_) => return Err(Stop::Unreadable),
+                }
             }
-            continue;
-        }
-        let mut from = if idx == start.file { start.offset } else { 0 };
-        // The running check from the last run, if the file is as it was then
-        let mark = trail.nearest(idx, from).filter(|_| from > 0);
-        let changed = mark.is_none() && (size != f.size || mtime != f.mtime);
-        let again = || {
-            notes.note(format!(
-                "“{shown}” changed on {here} while the transfer was paused, so it was sent again from the start."
-            ))
+        })
+    }
+
+    /// Its hash, and whether it's still what was read.
+    fn file(
+        &self,
+        idx: u64,
+        f: &PlannedFile,
+        mut from: u64,
+        prefix: Option<B32>,
+    ) -> Result<([u8; 32], bool), Stop> {
+        let shown = f.rel.join("/");
+        let trouble = |e: std::io::Error| match e.kind() {
+            std::io::ErrorKind::UnexpectedEof => Stop::Cut,
+            _ => Stop::Failed(Failure::ReadFailed(format!("{shown}: {e}"))),
         };
-        if changed && from > 0 {
-            again();
-            from = 0;
-        } else if changed {
+        // The running check from the last run, if the file is as it was then
+        let mark = self.trail.nearest(idx, from).filter(|_| from > 0);
+        // Can't be opened (no permission, locked): left out
+        let mut file = std::fs::File::open(&f.src).map_err(|e| {
+            tracing::debug!("{shown}: {e}");
+            Stop::Unreadable
+        })?;
+        let was = stamp_of(&file).ok();
+        let meta = file.metadata().map_err(trouble)?;
+        let (size, mtime) = (meta.len(), super::plan::mtime_of(&meta));
+        // Send the file as it is now; say so if it changed since it was chosen.
+        if mark.is_none() && (size, mtime) != (f.size, f.mtime) {
+            if from > 0 {
+                return Err(Stop::FromTheStart);
+            }
             tracing::info!("{shown} changed since it was chosen; sending it as it is now");
         }
-        let from = from.min(size);
-        let result = (|| -> Result<[u8; 32], Failure> {
-            let mut file = std::fs::File::open(&f.src).map_err(|e| Failure::ReadFailed(format!("{shown}: {e}")))?;
-            let of = stamp_of(&file).ok().map(|s| (f.src.clone(), s));
-            let leave = |pos: u64, n: u64, hasher: &blake3::Hasher| {
-                if marks_at(pos, n) && of.is_some() {
-                    trail.leave(Mark { file: idx, pos, hasher: hasher.clone(), of: of.clone() });
-                }
-            };
-            let changed_while = || Failure::ReadFailed(format!("{shown} changed while sending"));
-            // The part the receiver already has: hashed again from the nearest
-            // mark, not sent. It must be what the receiver has, or the file
-            // starts again.
-            let (kept, mut hasher) = mark.map_or_else(|| (0, blake3::Hasher::new()), |m| (m.pos, m.hasher));
-            file.seek(SeekFrom::Start(kept)).map_err(|_| changed_while())?;
-            let mut buf = vec![0u8; CHUNK];
-            let (began, mut posted) = (Instant::now(), Instant::now());
-            let mut done = kept;
-            while done < from {
-                let n = (from - done).min(CHUNK as u64) as usize;
-                file.read_exact(&mut buf[..n]).map_err(|_| changed_while())?;
-                hasher.update(&buf[..n]);
-                done += n as u64;
-                leave(done, n as u64, &hasher);
-                if let Some(rate) = hash_rate.filter(|r| *r > 0) {
-                    let due = Duration::from_secs_f64((done - kept) as f64 / rate as f64);
-                    if let Some(wait) = due.checked_sub(began.elapsed()) {
-                        std::thread::sleep(wait);
-                    }
-                }
-                if posted.elapsed() >= keepalive {
-                    posted = Instant::now();
-                    if tx.blocking_send(ReadItem::Checking(done)).is_err() {
-                        return Err(Failure::CancelledHere);
-                    }
-                }
-            }
-            let mut from = from;
-            if from > 0 && start.prefix.is_some_and(|p| hasher.finalize().as_bytes() != &p.0) {
-                again();
-                from = 0;
-                hasher = blake3::Hasher::new();
-                file.rewind().map_err(|_| changed_while())?;
-            }
-            debug_assert_eq!(file.stream_position().ok(), Some(from));
-            if tx.blocking_send(ReadItem::Start { idx, rel: f.rel.clone(), size, mtime, from, bundle: false }).is_err()
+        from = from.min(size);
+        let leave = |pos: u64, n: u64, hasher: &blake3::Hasher| {
+            if marks_at(pos, n)
+                && let Some(was) = was
             {
-                return Err(Failure::CancelledHere);
+                self.trail.leave(Mark { file: idx, pos, hasher: hasher.clone(), of: Some((f.src.clone(), was)) });
             }
-            let mut left = size - from;
-            while left > 0 {
-                let n = left.min(CHUNK as u64) as usize;
-                let mut buf = vec![0u8; n];
-                file.read_exact(&mut buf).map_err(|_| changed_while())?;
-                hasher.update(&buf);
-                left -= n as u64;
-                leave(size - left, n as u64, &hasher);
-                if tx.blocking_send(ReadItem::Chunk(buf)).is_err() {
-                    return Err(Failure::CancelledHere);
+        };
+        // The part the receiver already has: hashed again from the nearest
+        // mark, not sent. It must be what the receiver has, or the file
+        // starts again.
+        let (kept, mut hasher) = mark.map_or_else(|| (0, blake3::Hasher::new()), |m| (m.pos, m.hasher));
+        file.seek(SeekFrom::Start(kept)).map_err(trouble)?;
+        let mut buf = vec![0u8; CHUNK];
+        let (began, mut quiet) = (Instant::now(), Quiet(Instant::now()));
+        let mut done = kept;
+        while done < from {
+            let n = (from - done).min(CHUNK as u64) as usize;
+            file.read_exact(&mut buf[..n]).map_err(trouble)?;
+            hasher.update(&buf[..n]);
+            done += n as u64;
+            leave(done, n as u64, &hasher);
+            if let Some(rate) = self.hash_rate.filter(|r| *r > 0) {
+                let due = Duration::from_secs_f64((done - kept) as f64 / rate as f64);
+                if let Some(wait) = due.checked_sub(began.elapsed()) {
+                    std::thread::sleep(wait);
                 }
             }
-            Ok(*hasher.finalize().as_bytes())
-        })();
-        let item = match result {
-            Ok(hash) => ReadItem::End { idx, hash },
-            Err(Failure::CancelledHere) => return,
-            Err(f) => ReadItem::Failed(f),
+            self.still_here(&mut quiet, done)?;
+        }
+        if from > 0 && prefix.is_some_and(|p| hasher.finalize().as_bytes() != &p.0) {
+            return Err(Stop::FromTheStart);
+        }
+        debug_assert_eq!(file.stream_position().ok(), Some(from));
+        self.say(ReadItem::Start { idx, rel: f.rel.clone(), size, mtime, from, bundle: false })?;
+        let mut left = size - from;
+        while left > 0 {
+            let n = left.min(CHUNK as u64) as usize;
+            let mut buf = vec![0u8; n];
+            file.read_exact(&mut buf).map_err(trouble)?;
+            hasher.update(&buf);
+            left -= n as u64;
+            leave(size - left, n as u64, &hasher);
+            self.say(ReadItem::Chunk(buf))?;
+        }
+        let hash = *hasher.finalize().as_bytes();
+        let same = self.is_still(&f.src, was, &hash)?;
+        Ok((hash, same))
+    }
+
+    /// Is the file still what was read of it? A tag, or other rights, give it
+    /// another stamp, too: then it's read once more here, and nothing is sent.
+    fn is_still(&self, src: &Path, was: Option<Stamp>, hash: &[u8; 32]) -> Result<bool, Stop> {
+        // (moved or deleted since: it was read to its end, as it was)
+        let (Some(was), Ok(now)) = (was, stamp(src)) else { return Ok(true) };
+        if now == was || !now.reads_the_same(&was) {
+            return Ok(now == was);
+        }
+        let Ok(mut file) = std::fs::File::open(src) else { return Ok(true) };
+        let (mut hasher, mut quiet) = (blake3::Hasher::new(), Quiet(Instant::now()));
+        let mut buf = vec![0u8; CHUNK];
+        loop {
+            match file.read(&mut buf) {
+                Ok(0) => return Ok(hasher.finalize().as_bytes() == hash),
+                Ok(n) => hasher.update(&buf[..n]),
+                Err(_) => return Ok(false),
+            };
+            self.still_here(&mut quiet, now.len)?;
+        }
+    }
+
+    /// The same for a bundle: one stream, made as it goes (Mission 08 §1.5).
+    /// What's in it was listed when the send began, and that can be an hour ago:
+    /// from its start it goes as it is now.
+    fn bundle(
+        &self,
+        idx: u64,
+        f: &PlannedFile,
+        from: u64,
+        prefix: Option<B32>,
+    ) -> Result<([u8; 32], bool), Stop> {
+        let list = || self.meanwhile(|| super::bundle::layout(&f.src, &f.rel).map(|(layout, _)| Arc::new(layout)));
+        let layout = match self.trail.layout(idx).filter(|_| from > 0) {
+            Some(layout) => layout,
+            None => {
+                let layout = list()?.map_err(|_| Stop::Unreadable)?;
+                self.trail.begins(idx, layout.clone());
+                layout
+            }
         };
-        if tx.blocking_send(item).is_err() {
-            return;
+        let hash = self.bundle_stream(idx, f, &layout, from, prefix)?;
+        // (gone since: it was read to its end, as it was)
+        let same = list()?.map_or(true, |now| *now == *layout);
+        Ok((hash, same))
+    }
+
+    /// Streams a bundle (Mission 08 §1.5): the first `from` bytes (a resume) are
+    /// made and hashed again from the nearest mark but not sent. They must be
+    /// what the receiver has, or the bundle starts again.
+    fn bundle_stream(
+        &self,
+        idx: u64,
+        f: &PlannedFile,
+        layout: &super::bundle::Layout,
+        from: u64,
+        prefix: Option<B32>,
+    ) -> Result<[u8; 32], Stop> {
+        let mark = self.trail.nearest(idx, from).filter(|_| from > 0);
+        let (skip, hasher) = mark.map_or_else(|| (0, blake3::Hasher::new()), |m| (m.pos, m.hasher));
+        let (pos, reading) = (Rc::new(Cell::new(0)), Reading::default());
+        let mut sink = Sink {
+            tx: &self.tx,
+            idx,
+            rel: f.rel.clone(),
+            size: layout.size,
+            mtime: f.mtime,
+            from,
+            prefix,
+            skip,
+            hasher,
+            pos: pos.clone(),
+            trail: self.trail,
+            reading: reading.clone(),
+            buf: Vec::with_capacity(CHUNK),
+            started: false,
+            posted: Instant::now(),
+            keepalive: self.keepalive,
+            restart: false,
+            gone: false,
+        };
+        let written = super::bundle::write(layout, &mut sink, &mut |src, _| {
+            let (pos, reading) = (pos.clone(), reading.clone());
+            Ok(Box::new(Ahead { src: src.to_path_buf(), file: None, passed: 0, pos, skip, reading }))
+        });
+        let written = written.and_then(|()| if sink.finish() { Ok(()) } else { Err(std::io::Error::other("stopped")) });
+        match written {
+            _ if sink.gone => Err(Stop::Over),
+            _ if sink.restart => Err(Stop::FromTheStart),
+            // Something in it is shorter than it was, or gone
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::NotFound) => {
+                Err(Stop::Cut)
+            }
+            Err(e) => Err(Stop::Failed(Failure::ReadFailed(format!("{}: {e}", f.rel.join("/"))))),
+            Ok(()) if pos.get() != layout.size => Err(Stop::Cut),
+            Ok(()) => Ok(*sink.hasher.finalize().as_bytes()),
         }
     }
 }
@@ -592,75 +797,6 @@ impl Read for Ahead {
             self.file = Some(file);
         }
         self.file.as_mut().map_or(Ok(0), |f| f.read(buf))
-    }
-}
-
-/// Streams a bundle (Mission 08 §1.5): the first `from` bytes (a resume) are
-/// made and hashed again from the nearest mark but not sent; if they don't
-/// match what the receiver has, the bundle starts again from the beginning,
-/// with a note.
-#[allow(clippy::too_many_arguments)]
-fn bundle_stream(
-    idx: u64,
-    f: &PlannedFile,
-    layout: &super::bundle::Layout,
-    mut from: u64,
-    prefix: Option<B32>,
-    tx: &mpsc::Sender<ReadItem>,
-    notes: &Progress,
-    here: &str,
-    keepalive: Duration,
-    trail: &Trail,
-) -> Result<[u8; 32], Failure> {
-    let shown = f.rel.join("/");
-    let mut mark = trail.nearest(idx, from).filter(|_| from > 0);
-    loop {
-        let (skip, hasher) = mark.take().map_or_else(|| (0, blake3::Hasher::new()), |m| (m.pos, m.hasher));
-        let (pos, reading) = (Rc::new(Cell::new(0)), Reading::default());
-        let mut sink = Sink {
-            tx,
-            idx,
-            rel: f.rel.clone(),
-            size: layout.size,
-            mtime: f.mtime,
-            from,
-            prefix,
-            skip,
-            hasher,
-            pos: pos.clone(),
-            trail,
-            reading: reading.clone(),
-            buf: Vec::with_capacity(CHUNK),
-            started: false,
-            posted: Instant::now(),
-            keepalive,
-            restart: false,
-            gone: false,
-        };
-        let written = super::bundle::write(layout, &mut sink, &mut |src, _| {
-            let (pos, reading) = (pos.clone(), reading.clone());
-            Ok(Box::new(Ahead { src: src.to_path_buf(), file: None, passed: 0, pos, skip, reading }))
-        });
-        if sink.gone {
-            return Err(Failure::CancelledHere);
-        }
-        if sink.restart {
-            notes.note(format!(
-                "“{shown}” changed on {here} while the transfer was paused, so it was sent again from the start."
-            ));
-            from = 0;
-            continue;
-        }
-        written.map_err(|e| Failure::ReadFailed(format!("{shown}: {e}")))?;
-        sink.finish()?;
-        if sink.restart {
-            from = 0;
-            continue;
-        }
-        if pos.get() != layout.size {
-            return Err(Failure::ReadFailed(format!("{shown} changed while sending")));
-        }
-        return Ok(*sink.hasher.finalize().as_bytes());
     }
 }
 
@@ -727,17 +863,13 @@ impl Sink<'_> {
     }
 
     /// The last part, and the start if the whole stream was already there.
-    fn finish(&mut self) -> Result<(), Failure> {
+    /// False: it stopped (`restart` or `gone`).
+    fn finish(&mut self) -> bool {
         if !self.started && self.start().is_err() {
-            return if self.restart { Ok(()) } else { Err(Failure::CancelledHere) };
+            return false;
         }
-        if !self.buf.is_empty() {
-            let chunk = std::mem::take(&mut self.buf);
-            if self.send(ReadItem::Chunk(chunk)).is_err() {
-                return Err(Failure::CancelledHere);
-            }
-        }
-        Ok(())
+        let chunk = std::mem::take(&mut self.buf);
+        chunk.is_empty() || self.send(ReadItem::Chunk(chunk)).is_ok()
     }
 }
 
@@ -802,7 +934,9 @@ mod tests {
         let (files, trail, notes) = (files.to_vec(), trail.clone(), Progress::default());
         let said = notes.clone();
         let reader = std::thread::spawn(move || {
-            read_all(&files, start, true, "this Mac", Duration::from_secs(9), rate, &notes, &trail, tx)
+            let (here, keepalive, knows) =
+                ("this Mac", Duration::from_secs(9), Knows { left_out: true, again: true });
+            Reader { knows, here, keepalive, hash_rate: rate, notes: &notes, trail: &trail, tx }.all(&files, start)
         });
         let (mut bytes, mut hashes) = (Vec::new(), Vec::new());
         while let Some(item) = rx.blocking_recv() {
@@ -815,6 +949,128 @@ mod tests {
         }
         reader.join().unwrap();
         (bytes, hashes, said.take_notes())
+    }
+
+    /// What the receiver has at the end of one file, as it hears it: the bytes (None: left out), how often
+    /// it began, and whether it was still changing. After the second piece of the first and of the second
+    /// time, something happens to the file.
+    fn while_its_read(file: &PlannedFile, again: bool, happens: [&dyn Fn(); 2]) -> (Option<Vec<u8>>, usize, bool) {
+        let (tx, mut rx) = mpsc::channel(1);
+        let file = file.clone();
+        let reader = std::thread::spawn(move || {
+            let (knows, keepalive) = (Knows { left_out: true, again }, Duration::from_secs(9));
+            let (notes, trail) = (Progress::default(), Trail::default());
+            Reader { knows, here: "this Mac", keepalive, hash_rate: None, notes: &notes, trail: &trail, tx }
+                .all(&[file], Start::default());
+        });
+        let (mut got, mut began, mut pieces) = (Vec::new(), 0, 0);
+        let mut size = 0;
+        let end = loop {
+            match rx.blocking_recv().expect("an end") {
+                ReadItem::Start { size: s, from, .. } => {
+                    (size, pieces, began) = (s, 0, began + 1);
+                    assert_eq!(from, 0);
+                    got.clear();
+                }
+                ReadItem::Chunk(b) => {
+                    got.extend(b);
+                    pieces += 1;
+                    if pieces == 2 && began <= 2 {
+                        happens[began - 1]();
+                    }
+                }
+                ReadItem::End { hash, changing, .. } => {
+                    assert!(got.len() as u64 == size && hash == *blake3::hash(&got).as_bytes());
+                    break (Some(got), began, changing);
+                }
+                ReadItem::Skip { .. } => break (None, began, false),
+                ReadItem::Checking(_) => {}
+                ReadItem::Failed(f) => panic!("{f:?}"),
+            }
+        };
+        reader.join().unwrap();
+        end
+    }
+
+    #[test]
+    fn a_file_that_changes_while_its_read_is_read_once_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("film.mov");
+        let (old, new, newer) = (noise(12 << 20, 5), noise(13 << 20, 6), noise(14 << 20, 7));
+        let write = |data: &[u8]| {
+            std::thread::sleep(Duration::from_millis(20));
+            std::fs::write(&src, data).unwrap();
+        };
+        let nothing: &dyn Fn() = &|| {};
+        let to_new: &dyn Fn() = &|| write(&new);
+        let to_newer: &dyn Fn() = &|| write(&newer);
+        write(&old);
+        let file = planned(&src);
+        assert_eq!(while_its_read(&file, true, [nothing, nothing]), (Some(old.clone()), 1, false));
+        // Once: the receiver has the new one, whole
+        assert_eq!(while_its_read(&file, true, [to_new, nothing]), (Some(new.clone()), 2, false));
+        // Again: it's said. (What's there isn't one or the other.)
+        write(&old);
+        let (got, began, changing) = while_its_read(&file, true, [to_new, to_newer]);
+        assert!(got.is_some_and(|g| g.len() == new.len()) && (began, changing) == (2, true));
+        // An older version can't start it again: said at once
+        write(&old);
+        let (got, began, changing) = while_its_read(&file, false, [to_new, nothing]);
+        assert!(got.is_some_and(|g| g.len() == old.len()) && (began, changing) == (1, true));
+        // Cut short, twice: it can't be finished, and it's left out
+        write(&newer);
+        let cut = |mb: u64| std::fs::File::options().write(true).open(&src).unwrap().set_len(mb << 20).unwrap();
+        assert_eq!(while_its_read(&planned(&src), true, [&|| cut(9), &|| cut(1)]), (None, 2, false));
+        // Moved away once it's open: it was read to its end, as it was
+        #[cfg(unix)]
+        {
+            write(&old);
+            let away: &dyn Fn() = &|| std::fs::rename(&src, dir.path().join("away.mov")).unwrap();
+            assert_eq!(while_its_read(&file, true, [away, nothing]), (Some(old.clone()), 1, false));
+        }
+    }
+
+    /// Other rights, or a tag, are no change: nothing is sent twice for that.
+    #[cfg(unix)]
+    #[test]
+    fn a_tag_doesnt_send_it_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("film.mov");
+        let data = noise(12 << 20, 5);
+        std::fs::write(&src, &data).unwrap();
+        let file = planned(&src);
+        let was = stamp(&src).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        let tag: &dyn Fn() = &|| std::fs::set_permissions(&src, PermissionsExt::from_mode(0o600)).unwrap();
+        assert_eq!(while_its_read(&file, true, [tag, &|| {}]), (Some(data), 1, false));
+        assert!(stamp(&src).unwrap() != was, "it did get another stamp");
+    }
+
+    #[test]
+    fn a_bundle_is_listed_again_when_its_turn_comes_and_at_its_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Plan.key");
+        let put = |name: &str, len: usize, seed: u32| {
+            std::fs::create_dir_all(app.join("Data")).unwrap();
+            std::fs::write(app.join(name), noise(len, seed)).unwrap();
+        };
+        let now = || bundle::stream(&bundle::layout(&app, &["Plan.key".into()]).unwrap().0).unwrap();
+        put("Data/a.bin", 9 << 20, 1);
+        put("Index.xml", 700, 2);
+        let (layout, _) = bundle::layout(&app, &["Plan.key".into()]).unwrap();
+        let file = PlannedFile { size: layout.size, bundle: Some(Box::new(layout)), ..planned(&app) };
+        // Saved in its app since the send began
+        put("Index.xml", 70_000, 3);
+        put("Data/b.bin", 3 << 20, 4);
+        assert_eq!(while_its_read(&file, true, [&|| {}, &|| {}]), (Some(now()), 1, false));
+        // …and while it goes: something longer, or something gone
+        let longer: &dyn Fn() = &|| put("Index.xml", 90_000, 5);
+        let (got, began, changing) = while_its_read(&file, true, [longer, &|| {}]);
+        assert!(got == Some(now()) && (began, changing) == (2, false));
+        let gone: &dyn Fn() = &|| std::fs::remove_file(app.join("Data/b.bin")).unwrap();
+        let (got, began, changing) = while_its_read(&file, true, [gone, &|| {}]);
+        assert!(got == Some(now()) && (began, changing) == (2, false));
     }
 
     fn noise(len: usize, seed: u32) -> Vec<u8> {
@@ -932,7 +1188,8 @@ mod tests {
         let half = app.join("Contents/MacOS/tiny");
         std::fs::write(&half, noise(21 << 20, 99)).unwrap();
         let (again, hash, notes) = sent(&files, at(&stream, 19 << 20), &trail, None);
-        assert!(again == bundle::stream(files[0].bundle.as_ref().unwrap()).unwrap() && hash != whole);
+        let (now, _) = bundle::layout(&app, &["Tiny.app".into()]).unwrap();
+        assert!(again == bundle::stream(&now).unwrap() && hash != whole);
         assert!(notes[0].contains("changed"), "{notes:?}");
     }
 }

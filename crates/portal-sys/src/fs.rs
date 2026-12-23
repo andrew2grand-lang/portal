@@ -195,6 +195,14 @@ pub struct Stamp {
     changed: i128,
 }
 
+impl Stamp {
+    /// As long, and written at the same time: only what's said about it (a tag,
+    /// its rights) may be another, or somebody has put its date back.
+    pub fn reads_the_same(&self, other: &Stamp) -> bool {
+        (self.len, self.modified) == (other.len, other.modified)
+    }
+}
+
 pub fn stamp(path: &Path) -> io::Result<Stamp> {
     #[cfg(unix)]
     return Ok(stamp_from(&std::fs::metadata(path)?));

@@ -94,7 +94,7 @@ async fn attack(path: Vec<String>) -> (tempfile::TempDir, Option<Msg>) {
 
     link.send_ordered(Msg::File { tid, idx: 0, path, size: 5, mtime: None, from: 0, bundle: false }).await.unwrap();
     link.send_data(b"pwned".to_vec()).await.unwrap();
-    link.send_ordered(Msg::FileEnd { tid, idx: 0, blake3: B32(*blake3::hash(b"pwned").as_bytes()) }).await.unwrap();
+    link.send_ordered(Msg::FileEnd { tid, idx: 0, blake3: B32(*blake3::hash(b"pwned").as_bytes()), changing: false }).await.unwrap();
     link.send_ordered(Msg::Done { tid }).await.unwrap();
 
     let reply = tokio::time::timeout(Duration::from_secs(5), async {
@@ -165,7 +165,7 @@ async fn dot_dot_paths_are_refused_and_nothing_is_written() {
     }
 }
 
-/// On Windows a `\\` or a `C:` would lead somewhere else; on a Mac they're letters
+/// On Windows a `\` or a `C:` would lead somewhere else; on a Mac they're letters
 /// like any other, so they aren't refused (Mission 11 §13). Wherever this runs, what
 /// comes under such a name lands in the receive folder, as one name for each part.
 #[tokio::test]
