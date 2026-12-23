@@ -151,6 +151,11 @@ impl Stage {
     /// The page has laid it out: this wide, small and open. From here on it can be seen.
     pub fn sized(&mut self, id: u64, small: f64, open: f64, now: Instant) {
         if let Some(s) = self.now.as_mut().filter(|s| s.id == id && s.leaving.is_none()) {
+            if s.up.is_none() {
+                // Its time begins. (Nobody looks while nothing shows: counted
+                // from the last look at the one before, it would be over.)
+                self.ticked = Some(now);
+            }
             let since = s.up.map_or(now, |(.., since)| since);
             s.up = Some((small, open, since));
         }
@@ -372,11 +377,15 @@ mod tests {
             self
         }
 
-        /// So much time passes, looked at 30 times a second.
+        /// So much time passes, looked at 30 times a second while it's busy,
+        /// and not at all while it isn't (`popup::run`).
         fn wait(&mut self, ms: u64) -> &mut Self {
             let end = self.now + Duration::from_millis(ms);
             while self.now < end {
                 self.now = (self.now + 33 * MS).min(end);
+                if !self.stage.busy() {
+                    continue;
+                }
                 let acts = self.stage.tick(self.pointer, self.now);
                 self.act(acts);
             }
@@ -409,6 +418,30 @@ mod tests {
         p.wait(200);
         assert_eq!(p.did(), ["leave"]);
         assert!(!p.stage.busy(), "and nothing looks any more");
+    }
+
+    /// The walk through the real app, 23 Dec: "Clipboard sent" was gone again after 0.3 s. Nobody had
+    /// looked since the pop-up before it, and all that time was taken off its own.
+    #[test]
+    fn half_a_minute_after_another_one_it_still_has_its_whole_time() {
+        let mut p = Play::new();
+        p.tell(sent()).wait(3000);
+        assert_eq!(p.did(), ["show Clipboard sent", "leave"]);
+        p.wait(30_000).tell(sent()).wait(2400);
+        assert_eq!(p.did(), ["show Clipboard sent"]);
+        p.wait(200);
+        assert_eq!(p.did(), ["leave"]);
+        // …and it counts from when it can be seen: here the page took a second to lay it out
+        p.wait(30_000);
+        let shown = p.stage.tell(sent(), p.now);
+        let Some(Act::Show { id, .. }) = shown.first() else { panic!("{shown:?}") };
+        let id = *id;
+        p.wait(1000);
+        p.stage.sized(id, 150.0, 400.0, p.now);
+        p.wait(2400);
+        assert_eq!(p.did(), Vec::<String>::new());
+        p.wait(200);
+        assert_eq!(p.did(), ["leave"]);
     }
 
     #[test]

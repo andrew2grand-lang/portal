@@ -168,6 +168,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
       const asking = {
         wants_to_send: value.transfers.some((t) => t.direction === 'in' && t.phase === 'offered' && !t.accepting),
         wants_to_pair: !!value.pairing && !value.pairing.mine && value.pairing.step === 'asked',
+        pairing_locked: value.me.pairingLocked,
+        transfer: value.transfers.some((t) => !!t.asks),
       }
       setUi((u) => {
         const notes = askedStill(u.notes, asking)

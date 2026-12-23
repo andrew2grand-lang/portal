@@ -206,7 +206,8 @@ impl Step {
     fn make(&self) -> Result<PathBuf> {
         let mut to = self.to.clone();
         for _ in 0..100 {
-            match portal_sys::fs::rename_noreplace(&self.from, &to) {
+            // (something that stays open, in Word say, stays where it is and is counted: no long wait for each)
+            match portal_sys::fs::rename_noreplace(&self.from, &to, Duration::from_millis(400)) {
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                     let (dir, name) = (self.to.parent(), self.to.file_name());
                     let next = dir
