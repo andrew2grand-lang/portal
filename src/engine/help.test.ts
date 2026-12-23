@@ -133,6 +133,14 @@ describe('true for this version', () => {
   it('knows that where files go can be chosen when they arrive, too (§8.2)', () => {
     expect(whole(about('mac', /received files go/))).toMatch(/or where you chose/)
   })
+  it('a private copy isn’t sent by itself; Send anyway sends that one (decision 649)', () => {
+    for (const side of SIDES) {
+      const x = helpTopics(side).flatMap((t) => t.questions).find((q) => /marks as private/.test(q.a))!
+      expect(`${x.q} ${x.a} ${x.why}`).not.toMatch(/never/i)
+      expect(x.why).toContain('Send clipboard')
+      expect(x.why).toContain('Send anyway')
+    }
+  })
   it('a report hides names, and says who to send it to', () => {
     // (the same words as beside the switch in the sheet)
     expect(whole(about('mac', /report it/))).toMatch(/Names, addresses and file names are hidden/)

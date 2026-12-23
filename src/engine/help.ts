@@ -166,7 +166,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
       title: 'Privacy',
       questions: [
         { q: 'Does anything go through a server?', a: 'No. Everything goes straight between your paired computers, encrypted.' },
-        { q: 'What is never sent?', a: 'Anything an app marks as private, as password managers do.', why: 'A small “Not shared” note tells you when a copy stays here.' },
+        { q: 'What isn’t sent?', a: 'Copies an app marks as private, as password managers do.', why: 'Need one there? Press Send clipboard, then Send anyway.' },
         { q: 'Who can pair with my computer?', a: 'Only someone you give the code to.', why: 'After ten wrong codes, pairing locks until you press Allow pairing again.' },
       ],
     },
