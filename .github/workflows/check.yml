@@ -52,6 +52,9 @@ jobs:
       - name: Choosing 5,000 files, and the first screen of photos (Mission 11 §5.4)
         if: ${{ !cancelled() }}
         run: cargo test -p portal-core --test pick_speed --locked -- --ignored --nocapture --test-threads=1
+      - name: What it costs to flush the last small files (Mission 11 §13)
+        if: ${{ !cancelled() }}
+        run: cargo test -p portal-core --lib --locked -- --ignored flushing --nocapture
       - name: A real change of address is heard at once (Mission 11 §2.2)
         if: ${{ !cancelled() }}
         run: cargo test -p portal-sys --test netevents --locked -- --ignored --nocapture
@@ -111,6 +114,9 @@ jobs:
         run: |
           cargo test -p portal-sys --test netevents --locked -- --ignored --nocapture
           cargo test -p portal-core --test system --locked -- --ignored --nocapture
+      - name: What it costs to flush the last small files (Mission 11 §13)
+        if: ${{ !cancelled() }}
+        run: cargo test -p portal-core --lib --locked -- --ignored flushing --nocapture
       # Mission 11 §13: a receive folder on a stick, and the stick pulled out. (It makes
       # and mounts disk images: only ever on GitHub's computers)
       - name: Receiving onto exFAT and FAT

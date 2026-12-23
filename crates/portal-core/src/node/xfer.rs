@@ -1541,9 +1541,11 @@ impl Node {
                     );
                 }
                 self.record_history(tid, None);
-                let every = every_file(missing.is_none() && changing.is_none());
+                let every = every_file(summary.files, &missing, &changing);
                 self.say_apart([missing, changing]);
-                self.say("verify", format!("{every} checked on {name} ✓"), Some("BLAKE3".into()), None);
+                if let Some(every) = every {
+                    self.say("verify", format!("{every} checked on {name} ✓"), Some("BLAKE3".into()), None);
+                }
                 self.say(
                     "sent",
                     format!("Sent {} ({}) to {name}", plural(summary.files, "file", "files"), size(summary.bytes)),
@@ -1782,14 +1784,12 @@ impl Node {
                         Some(Tone::Dim),
                     );
                 }
-                let every = every_file(missing.is_none() && changing.is_none());
+                let every = every_file(files, &missing, &changing);
                 self.say_apart([missing, changing]);
-                self.say(
-                    "verify",
-                    format!("{every} checked ✓"),
-                    Some(format!("BLAKE3, {}", plural(files, "file", "files"))),
-                    None,
-                );
+                if let Some(every) = every {
+                    let n = plural(files, "file", "files");
+                    self.say("verify", format!("{every} checked ✓"), Some(format!("BLAKE3, {n}")), None);
+                }
                 self.say(
                     "saved",
                     format!("Saved {what} in {}", short_dir(&r.saved_in)),
@@ -2281,9 +2281,15 @@ fn missing_words(missing: &Named, on: Option<&str>) -> Option<String> {
     ))
 }
 
-/// How the line about the check begins: it's never said of a file that isn't there.
-fn every_file(all: bool) -> &'static str {
-    if all { "Every file" } else { "Every other file" }
+/// How the line about the check begins. It's never said of a file that isn't
+/// there, or that isn't what it is on the other computer.
+fn every_file(files: u64, missing: &Option<String>, changing: &Option<String>) -> Option<&'static str> {
+    match (missing, changing) {
+        (None, None) => Some("Every file"),
+        // (it may be the only one)
+        (_, Some(_)) if files <= 1 => None,
+        _ => Some("Every other file"),
+    }
 }
 
 fn skip_reason(r: crate::proto::SkipReason) -> &'static str {

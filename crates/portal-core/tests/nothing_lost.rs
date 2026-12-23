@@ -303,6 +303,59 @@ async fn when_all_of_it_vanished_nothing_is_called_received() {
     assert!(two.pc.core.history().await.is_empty() && two.mac.core.history().await.is_empty());
 }
 
+// ---- a file that something else has open (Windows) -----------------------------
+
+/// Opens it as a virus scanner may: until it's closed, nobody can move it, write to it or remove it.
+#[cfg(windows)]
+fn looked_at(paths: Vec<PathBuf>, how_long: Duration) {
+    use std::os::windows::fs::OpenOptionsExt;
+    let open = |p: &PathBuf| std::fs::OpenOptions::new().read(true).share_mode(1).open(p).unwrap();
+    let held: Vec<std::fs::File> = paths.iter().map(open).collect();
+    std::thread::spawn(move || {
+        std::thread::sleep(how_long);
+        drop(held);
+    });
+}
+
+/// While it goes into place: something in a folder, and a bundle that becomes an archive.
+#[cfg(windows)]
+#[tokio::test]
+async fn whats_open_for_a_moment_at_the_end_is_waited_for() {
+    let mut two = Two::with(|_| {}, |c| c.fault_finish_delay = Some(1500 * MS)).await;
+    for name in ["Trip/IMG_1.jpg", "Plan.pages/Index.xml", "notes.txt"] {
+        two.file(name, name.as_bytes());
+    }
+    two.send(["Trip", "Plan.pages", "notes.txt"].map(|n| two.out().join(n)).to_vec()).await;
+    let all_here = |s: &Snapshot| s.transfer().is_some_and(|t| t.total_bytes > 0 && t.bytes == t.total_bytes);
+    two.pc.wait_for("all of it", all_here).await;
+    tokio::time::sleep(300 * MS).await;
+    let hidden = two.hidden();
+    looked_at(vec![hidden.join("Trip/IMG_1.jpg"), hidden.join("Plan.pages")], Duration::from_secs(5));
+    two.both_done().await;
+    assert_eq!(files_in(&two.pc.received()), ["Plan.pages.tar", "Trip/IMG_1.jpg", "notes.txt"]);
+}
+
+/// The file that was coming in, when it goes on after a pause.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_partial_file_thats_open_for_a_moment_goes_on() {
+    let mut two = Two::with(slow, |_| {}).await;
+    let film = noise(24 * MB, 7);
+    let src = two.file("film.mov", &film);
+    two.send(vec![src]).await;
+    two.arrived(12).await;
+    let tid = view(&two.mac.core.snapshot().await.unwrap()).id;
+    two.mac.core.pause(tid).await;
+    let paused = |s: &Snapshot| view(s).phase == TransferPhase::Paused;
+    two.mac.wait_for("paused", paused).await;
+    two.pc.wait_for("paused there", paused).await;
+    looked_at(vec![two.hidden().join("film.mov")], Duration::from_secs(4));
+    two.mac.core.resume(tid).await;
+    let (sent, _) = two.both_done().await;
+    assert!(sent.result.unwrap().kept_bytes >= 8 * MB as u64);
+    assert!(std::fs::read(two.pc.received().join("film.mov")).unwrap() == film);
+}
+
 // ---- names ---------------------------------------------------------------------
 
 /// "A/B test.pdf" in Finder is "A:B test.pdf" on the disk; a badly made zip leaves "\" in names.
@@ -349,9 +402,11 @@ async fn a_file_that_changed_on_the_way_is_sent_again() {
     let src = two.file("Screen recording.mov", &noise(12 * MB, 3));
     two.send(vec![src.clone()]).await;
     two.arrived(4).await;
-    // (longer, and different from its first byte on)
+    // (longer, and different from its first byte on; never shorter in between)
     let better = noise(13 * MB, 4);
-    std::fs::write(&src, &better).unwrap();
+    let mut file = std::fs::OpenOptions::new().write(true).open(&src).unwrap();
+    std::io::Write::write_all(&mut file, &better).unwrap();
+    drop(file);
     let (sent, got) = two.both_done().await;
     assert!(std::fs::read(two.pc.received().join("Screen recording.mov")).unwrap() == better, "it isn't the last one");
     for t in [&sent, &got] {
