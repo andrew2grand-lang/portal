@@ -128,7 +128,7 @@ export function Stage() {
     <AnimatePresence mode="sync" initial={false}>
       <motion.div
         key={key}
-        data-stage-view
+        data-stage-view={key}
         className={s.view}
         initial={t.initial}
         animate={t.animate}

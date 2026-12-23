@@ -50,6 +50,7 @@ export function Foot() {
           {last && (
             <motion.div
               key={last.at}
+              data-message={last.text}
               className={s.messageText}
               data-tone={last.ok ? 'ok' : 'warn'}
               initial={{ opacity: 0, y: reduced ? 0 : 3 }}

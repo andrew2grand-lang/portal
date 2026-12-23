@@ -39,7 +39,7 @@ export function SpeedInfo({ link }: { link: Link }) {
       </button>
       {open && (
         // spans: this sits inside a paragraph (the stats line)
-        <span className={s.speedPop} role="dialog" aria-label={SPEED_TITLE}>
+        <span className={s.speedPop} role="dialog" aria-label={SPEED_TITLE} data-popover="speed">
           <span className={s.speedPopTitle}>{SPEED_TITLE}</span>
           <span className={s.speedPopText}>{speedNote(link)}</span>
           <button

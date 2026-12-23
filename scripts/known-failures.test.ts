@@ -8,7 +8,7 @@ import { KNOWN, ledger, partOf } from './known-failures.mjs'
 interface Entry {
   check: string
   case: string | string[]
-  what?: string
+  what?: string | string[]
   when?: Record<string, string | string[]>
   why: string
   section: string
@@ -18,13 +18,15 @@ const LIST: Entry[] = [
   { check: 'frames', case: 'tip-replaced', what: 'two at once', why: 'two tips share a row', section: '§8.1' },
   { check: 'overlap', case: ['online', 'sending'], what: 'hole', when: { size: ['568×1061', '1920×1040'] }, why: 'the drop area stops at 320 px', section: '§9' },
   { check: 'ready-grid', case: 'the ring after → ', when: { engine: 'webkit' }, why: 'only :focus-visible', section: '§5.3' },
+  { check: 'film', case: 'next-starts', what: ['other screen', 'orb moved'], why: 'three screens for one send', section: '§3.1' },
+  { check: 'wide', case: '*', what: 'stretched', when: { size: '1920×1040' }, why: 'every screen uses the whole window', section: '§9' },
 ]
 
 /** A run of one check against `LIST`: what it printed, and how many things fail it */
-function trial(check: string, runs: [string, Record<string, string>, { what?: string; text: string }[]?][], cases?: string[]) {
+function trial(check: string, runs: [string, Record<string, string>, { what?: string; text: string }[]?, { sure?: boolean }?][], cases?: string[], picked = false) {
   const lines: string[] = []
-  const book = ledger(check, { known: LIST, cases, log: (l: string) => lines.push(l) })
-  for (const [name, where, problems] of runs) book.run(name, where, problems)
+  const book = ledger(check, { known: LIST, cases, picked, log: (l: string) => lines.push(l) })
+  for (const [name, where, problems, how] of runs) book.run(name, where, problems, how)
   const failed: number = book.done()
   return { failed, said: lines.join('\n') }
 }
@@ -39,6 +41,14 @@ describe('what the look checks may still find wrong', () => {
     expect(failed).toBe(1)
     expect(said).toContain('✗ tabs · mac · 552×780')
     expect(said).toContain('moved: the title went from x 40 to 52')
+  })
+
+  it('a run gives back what’s new in it, so that a check can take a picture of that', () => {
+    const book = ledger('frames', { known: LIST, log: () => {} })
+    const moved = { what: 'moved', text: 'the title went from x 40 to 52' }
+    expect(book.run('tabs', { os: 'mac' }, [moved])).toEqual([moved])
+    expect(book.run('tip-replaced', { os: 'mac' }, [{ what: 'two at once', text: '400 ms' }])).toEqual([])
+    expect(book.run('tabs', { os: 'win' })).toEqual([])
   })
 
   it('a listed failure is said, with its reason and section, and doesn’t fail the run', () => {
@@ -69,6 +79,37 @@ describe('what the look checks may still find wrong', () => {
     expect(said).toContain('the keys moved')
   })
 
+  it('one cause with two faces is one line: true while either shows, and it hides nothing else', () => {
+    const [screens, orb] = [{ what: 'other screen', text: '“idle” came' }, { what: 'orb moved', text: 'the orb was at x 114' }]
+    expect(trial('film', [['next-starts', { os: 'mac' }, [screens]], ['next-starts', { os: 'win' }, [screens, orb]]]).failed).toBe(0)
+    expect(trial('film', [['next-starts', {}, [screens, { what: 'tile moved', text: 'the tile went' }]]]).failed).toBe(1)
+    expect(trial('film', [['next-starts', {}]]).said).toMatch(/take it off the list.*next-starts · other screen, orb moved/)
+  })
+
+  it('what’s wrong in every case is one line: true while it is in any, and it hides nothing else', () => {
+    const [stretched, hole] = [{ what: 'stretched', text: 'the bar is 1800 px wide' }, { what: 'hole', text: '41 % empty' }]
+    const [wide, small] = [{ size: '1920×1040' }, { size: '552×780' }]
+    const cases = ['online', 'sending', 'shelf']
+    const { failed, said } = trial('wide', [['online', wide, [stretched]], ['sending', wide, [stretched]], ['shelf', wide]], cases)
+    expect(failed).toBe(0)
+    expect(said).toMatch(/every case · stretched · 1920×1040.*\n.*2 of 3/)
+    expect(trial('wide', [['online', wide, [stretched, hole]]], cases).failed).toBe(1)
+    expect(trial('wide', [['online', small, [stretched]]], cases).failed).toBe(1)
+    expect(trial('wide', [['online', wide], ['sending', wide], ['shelf', wide]], cases).said).toMatch(/take it off the list.*every case/)
+    // (one case picked by hand says nothing about the others)
+    expect(trial('wide', [['shelf', wide]], cases, true).failed).toBe(0)
+  })
+
+  it('a run that can’t be sure of what it didn’t see takes nothing off the list; one that is sure does', () => {
+    const [bumpy, smooth] = [{ sure: false }, { sure: true }]
+    const { failed, said } = trial('frames', [['tip-replaced', { os: 'mac' }, [], bumpy], ['tip-replaced', { os: 'win' }, [], bumpy]])
+    expect(failed).toBe(0)
+    expect(said).toMatch(/couldn’t tell.*tip-replaced/)
+    expect(trial('frames', [['tip-replaced', { os: 'mac' }, [], bumpy], ['tip-replaced', { os: 'win' }, [], smooth]]).failed).toBe(1)
+    // …and what it did see counts, sure or not
+    expect(trial('frames', [['tip-replaced', {}, [{ what: 'moved', text: 'the keys moved' }], bumpy]]).failed).toBe(1)
+  })
+
   it('a list of cases and sizes is one line each: the ones that pass come off', () => {
     const hole = [{ what: 'hole', text: '41 % empty' }]
     const { failed, said } = trial(
@@ -97,6 +138,12 @@ describe('what the look checks may still find wrong', () => {
     expect(trial('ready-grid', [['the ring after → ', { engine: 'chromium' }]]).failed).toBe(0)
     expect(trial('overlap', [['online', { size: '552×780' }]], ['online', 'sending']).failed).toBe(0)
     expect(trial('ready-grid', [['the ring after → ', { engine: 'webkit' }]]).failed).toBe(1)
+  })
+
+  it('a run in which nothing ran fails: a mistyped --only looked like a pass', () => {
+    const { failed, said } = trial('frames', [], ['tabs', 'tip-replaced'])
+    expect(failed).toBe(1)
+    expect(said).toMatch(/nothing was run/)
   })
 
   it('a line that names no case there is fails the run: it could never come off', () => {

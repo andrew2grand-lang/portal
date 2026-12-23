@@ -159,7 +159,7 @@ export function ShareCard({ onClose, placement }: { onClose: () => void; placeme
     }
   }, [onClose])
   return (
-    <div ref={card} className={s.shareCard} data-placement={placement} role="dialog" aria-label="Share your clipboard with">
+    <div ref={card} className={s.shareCard} data-placement={placement} role="dialog" aria-label="Share your clipboard with" data-popover="share-clipboard">
       <p className={s.shareCardTitle}>Share your clipboard with</p>
       <ul className={s.shareRows}>
         {paired.map((p) => {

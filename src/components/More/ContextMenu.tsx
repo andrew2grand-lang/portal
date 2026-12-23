@@ -47,7 +47,7 @@ export function ContextMenu({ at, items, onClose }: { at: { x: number; y: number
     }
   }
   return (
-    <div ref={menu} role="menu" className={s.menu} data-at="" style={{ left: pos.x, top: pos.y }} onKeyDown={onKey}>
+    <div ref={menu} role="menu" data-menu="right-click" className={s.menu} data-at="" style={{ left: pos.x, top: pos.y }} onKeyDown={onKey}>
       {items.map((item) => (
         <button
           key={item.label}

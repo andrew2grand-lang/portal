@@ -8,12 +8,86 @@
 //   - a line that is no longer true fails it: "take it off the list". So each fix removes its line.
 //
 // A line: { check, case, why, section }, and when it isn't the whole case:
-//   what   which of the check's promises is broken (the word before the colon in what it prints)
+//   what   which of the check's promises is broken (the word before the colon in what it prints);
+//          a list of them when one cause shows in more than one way: true while any of them does
 //   when   only there: { engine: 'webkit' | 'chromium', os, theme, size, … }
-// A list of cases, or of values in `when`, is short for one line each.
+// A list of cases, or of values in `when`, is short for one line each. `case: '*'` is one line for
+// what's wrong in every case: it comes off when none has it any more (some still do? name those).
 
-/** @type {{ check: string, case: string | string[], what?: string, when?: Record<string, string | string[]>, why: string, section: string }[]} */
-export const KNOWN = []
+/** @type {{ check: string, case: string | string[], what?: string | string[], when?: Record<string, string | string[]>, why: string, section: string }[]} */
+export const KNOWN = [
+  /* ---- frames.mjs ---- */
+  {
+    check: 'frames',
+    case: ['add-while-sending', 'add-while-reconnecting', 'add-while-paused'],
+    what: 'other screen',
+    why: 'files added during a send put the send list in its place, and wait there for another Send',
+    section: '§3.2',
+  },
+  {
+    check: 'frames',
+    case: 'second-joins-added',
+    what: 'third screen',
+    why: 'files added during a send go through the send list before the list of transfers comes',
+    section: '§3.2',
+  },
+  {
+    check: 'frames',
+    case: ['drop-reconnecting', 'drop-looking', 'drop-asleep', 'drop-offline', 'drop-receiving', 'drop-blip'],
+    what: 'other screen',
+    why: 'a screen is known by its transfer and its phase, so a drop takes the Sending screen down and puts another one up, and the return does it again',
+    section: '§3.1',
+  },
+  {
+    check: 'frames',
+    case: 'next-starts',
+    what: ['other screen', 'orb moved'],
+    why: 'one transfer ends and the next to the same computer starts: three screens for one send (Sending, Waiting for … to accept, Sending), and the one that’s leaving shows the next one’s “0 %” and “0 B” while it fades, so its orb jumps too',
+    section: '§3.1',
+  },
+  {
+    check: 'frames',
+    case: ['drop-reconnecting', 'drop-looking', 'drop-asleep', 'drop-receiving', 'drop-blip'],
+    what: 'tile moved',
+    why: 'the connected computers come first (order() in buildWorld.ts), so the tiles at the top trade places when one drops, and again when it’s back',
+    section: '§2.8',
+  },
+  {
+    check: 'frames',
+    case: ['offer-accept', 'instant'],
+    what: 'orb moved',
+    why: 'the orb stands right behind the words before it, so it jumps when “Receiving…” becomes “0 %”, and again with each digit',
+    section: '§3.3',
+  },
+  {
+    check: 'frames',
+    case: 'first-tip',
+    what: 'missing',
+    why: 'with nothing sent yet the Add keys sit where the tip floats, so it keeps being put off (keysUnderNote)',
+    section: '§8.1',
+  },
+  {
+    check: 'frames',
+    case: 'tip-put-away',
+    what: 'still there',
+    why: 'any news from the core starts a note’s clock and its half second of grace again (onClose is a new function each time the window is drawn: BottomNote), so a press soon after is ignored, and 8 seconds can last much longer',
+    section: '§8.1',
+  },
+  {
+    check: 'frames',
+    case: ['tip-replaced', 'note-over-tip'],
+    what: 'note moved',
+    why: 'the old note and the new one stand side by side in one row for a moment: both slide and stretch (BottomNote)',
+    section: '§8.1',
+  },
+  {
+    check: 'frames',
+    case: 'asks-in-turn',
+    what: 'notice moved',
+    why: 'the next question comes in under the answered one and jumps up when that one is gone (ClipSyncAsk): the same pattern as the tips',
+    section: '§8.1',
+  },
+]
 
 /** One line per case and per place: what the lists in an entry are short for */
 function spread(known) {
@@ -27,32 +101,38 @@ function spread(known) {
 /**
  * Keeps the books of one check's run: `run` for every case as it's run, `done` at the end.
  * `cases`: every case the check has, run this time or not (without it: the ones that were run), so a
- * line whose case was renamed or misspelt is noticed: it could never come off.
+ * line whose case was renamed or misspelt is noticed: it could never come off. `picked`: only some
+ * cases are run, picked by hand (--only), which says nothing about a line for every case.
  * @param {string} check
- * @param {{ known?: typeof KNOWN, cases?: string[], log?: (line: string) => void, verbose?: boolean }} [options]
+ * @param {{ known?: typeof KNOWN, cases?: string[], picked?: boolean, log?: (line: string) => void, verbose?: boolean }} [options]
  */
-export function ledger(check, { known = KNOWN, cases, log = console.log, verbose = false } = {}) {
+export function ledger(check, { known = KNOWN, cases, picked = false, log = console.log, verbose = false } = {}) {
   const lines = spread(known)
     .filter((k) => k.check === check)
-    .map((k) => ({ ...k, ran: 0, failed: 0, first: '' }))
+    .map((k) => ({ ...k, ran: 0, passed: 0, failed: 0, first: '' }))
   const names = new Set(cases)
-  const covers = (k, p) => !k.what || k.what === p.what
+  const covers = (k, p) => !k.what || [k.what].flat().includes(p.what)
   const at = (where) => Object.values(where).filter((v) => v !== '' && v !== undefined).join(' · ')
   const say = (p) => (p.what ? `${p.what}: ${p.text}` : p.text)
   let runs = 0
   let failed = 0
 
   return {
-    /** One case, run once. `where`: { engine, os, theme, size, … }; `problems`: [{ what, text }], empty when all is well */
-    run(name, where = {}, problems = []) {
+    /** One case, run once. `where`: { engine, os, theme, size, … }; `problems`: [{ what, text }], empty when all is well.
+        `sure`: false when something could have been missed (a film with gaps in it): seeing nothing then proves nothing.
+        Gives back what's new. */
+    run(name, where = {}, problems = [], { sure = true } = {}) {
       runs++
       if (!cases) names.add(name)
       const label = [name, at(where)].filter(Boolean).join(' · ')
-      const about = lines.filter((k) => k.case === name && Object.entries(k.when).every(([key, v]) => String(where[key]) === String(v)))
+      const about = lines.filter((k) => (k.case === name || k.case === '*') && Object.entries(k.when).every(([key, v]) => String(where[key]) === String(v)))
       for (const k of about) {
         k.ran++
         const mine = problems.filter((p) => covers(k, p))
-        if (!mine.length) continue
+        if (!mine.length) {
+          if (sure) k.passed++
+          continue
+        }
         k.failed++
         k.first ||= `${at(where)}: ${say(mine[0])}`
       }
@@ -62,18 +142,22 @@ export function ledger(check, { known = KNOWN, cases, log = console.log, verbose
         log(`✗ ${label}`)
         for (const p of fresh) log(`    ${say(p)}`)
       } else if (verbose) log(`${problems.length ? '~' : '✓'} ${label}`)
+      return fresh
     },
     /** Says what is known and what has to come off the list; how many things fail this run (0: none) */
     done() {
       const known = lines.filter((k) => k.failed)
-      const stale = lines.filter((k) => k.ran && !k.failed)
-      const lost = lines.filter((k) => !names.has(k.case))
-      const line = (k) => [k.case, k.what, at(k.when)].filter(Boolean).join(' · ')
+      const stale = lines.filter((k) => k.passed && !k.failed && !(k.case === '*' && picked))
+      const unsure = lines.filter((k) => k.ran && !k.passed && !k.failed)
+      const lost = lines.filter((k) => !names.has(k.case) && k.case !== '*')
+      const line = (k) => [k.case === '*' ? 'every case' : k.case, [k.what ?? []].flat().join(', '), at(k.when)].filter(Boolean).join(' · ')
       if (known.length) log(`\n${known.length} known failure${known.length > 1 ? 's' : ''} (scripts/known-failures.mjs), not counted:`)
       for (const k of known) log(`~ ${k.section} ${line(k)}: ${k.why}\n    ${k.failed} of ${k.ran}; ${k.first}`)
+      for (const k of unsure) log(`~ couldn’t tell this time (this computer was too slow to see every frame): ${line(k)} (${k.section})`)
       for (const k of stale) log(`✗ this works now, take it off the list (scripts/known-failures.mjs): ${line(k)} (${k.section})`)
       for (const k of lost) log(`✗ no such case any more (scripts/known-failures.mjs): ${line(k)} (${k.section})`)
-      const all = failed + stale.length + lost.length
+      if (!runs) log('✗ nothing was run: is a name in --only misspelt?')
+      const all = failed + stale.length + lost.length + (runs ? 0 : 1)
       log(`\n${check}: ${runs} runs, ${failed} with something new wrong, ${known.length} known, ${stale.length + lost.length} to take off the list`)
       return all
     },
