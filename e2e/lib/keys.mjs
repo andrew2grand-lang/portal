@@ -8,6 +8,7 @@ export class Ledger {
   #tried = new Set()
   #covered = new Map()
   #pretenders = new Map()
+  #slips = []
   #names = []
 
   constructor({ os = process.platform } = {}) {
@@ -27,12 +28,14 @@ export class Ledger {
     return text
       .replace(/\d+/g, 'N')
       .replace(/\bN (file|item|folder)s?\b/g, 'N items')
-      .replace('Remove N items', 'Remove <item>')
+      .replace(/(Remove|Don’t send) N items/, '$1 <item>')
   }
 
-  /** "Received · Copy": where it is and what it's called; what it is, when it isn't a button */
+  /** "Received · Copy": where it is and what it's called; what it is, when it isn't a button.
+      (Copy answers in place: it says "Copied" for a moment.) */
   id({ place, name, role }) {
-    return `${this.plain(place)} · ${this.plain(name) || '(no name)'}${role === 'button' ? '' : ` (${role})`}`
+    const called = name === 'Copied' ? 'Copy' : this.plain(name)
+    return `${this.plain(place)} · ${called || '(no name)'}${role === 'button' ? '' : ` (${role})`}`
   }
 
   saw(keys, where) {
@@ -52,6 +55,12 @@ export class Ledger {
       pressed for has failed and says so. */
   tried(key) {
     this.#tried.add(this.id(key))
+  }
+
+  /** It moved away just as the mouse came, and `got` was pressed instead: nothing that fails (it's
+      pressed once more), and worth knowing */
+  slipped(key, got) {
+    this.#slips.push({ key: this.id(key), got: this.plain(got) })
   }
 
   checked(key, what) {
@@ -75,6 +84,7 @@ export class Ledger {
       unchecked: sorted(this.#seen, ([key, where]) => ({ key, where })).filter(({ key }) => !this.#checked.has(key) && !this.#tried.has(key) && !excepted.has(key)),
       covered: sorted(this.#covered, ([key, how]) => ({ key, ...how })),
       pretenders: sorted(this.#pretenders, ([what, where]) => ({ what, where })),
+      slips: this.#slips,
       idle,
       exceptions: here,
     }

@@ -5,8 +5,6 @@
 
 const WINDOWS = ['win32']
 const LINUX = ['linux']
-/** Where Ithmo has a clipboard */
-const BOTH = ['win32', 'darwin']
 
 /** Faults that are known and not mended yet. The check has to fail, for the reason in `says`; once
     it passes, the run fails until the line is gone from here. */
@@ -22,7 +20,6 @@ export const expected = [
     section: '§4.2',
     says: /isn’t in History any more/,
     why: 'the screen asks for the transfer’s own number, and the core looks for that of its line in History',
-    on: BOTH,
   })),
   ...['after files were offered while it was closed', 'after files arrived while it was closed'].flatMap((how) =>
     ['Minimise', 'Maximise', 'Close'].map((key) => ({
@@ -33,10 +30,26 @@ export const expected = [
       on: WINDOWS,
     })),
   ),
+  ...['after files were offered while it was minimised', 'after files were offered while another program was in front'].map((how) => ({
+    check: `In front of the others, and the keyboard stays where it was, ${how}`,
+    section: '§12.4',
+    says: /it’s there, behind “/,
+    why: 'Windows lets no program put its window above the one somebody works in just like that (SetWindowPos with HWND_TOP): it’s there, behind it, and only its key on the taskbar blinks',
+    on: WINDOWS,
+  })),
 ]
 
 /** Keys that are on screen in the walk and aren't pressed, each with the reason. `rare`: not on
     screen in every run. The names are as in the report ("place · name (role)", numbers as N). */
-export const exceptions = []
-
-export const on = { WINDOWS, LINUX, BOTH }
+export const exceptions = [
+  // The system's own dialog can't be closed from outside on Linux, and it would stay on top of everything
+  ...[
+    'Menu “Add more” · Add files (menuitem)',
+    'Menu “Add more” · Add folder (menuitem)',
+    ...['Send to <computer>', 'Send to N computers', 'No computer to send to', 'Send something else'].flatMap((place) => [`${place} · Add files`, `${place} · Add folder`]),
+    'Send to <computer> · Drop or click to choose',
+    'Send to N computers · Drop or click to choose',
+    'Settings, Received files · Change…',
+  ].map((key) => ({ key, on: LINUX, why: 'it opens the system’s own dialog, which nothing can close there (pressed on Windows and macOS)' })),
+  { key: 'Settings, Received files · Open', on: LINUX, why: 'GitHub’s Linux has no file manager to open the folder with (pressed on Windows and macOS)' },
+]

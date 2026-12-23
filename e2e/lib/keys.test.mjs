@@ -25,7 +25,13 @@ describe('names', () => {
     expect(ids(...['1 file', '3 files', '1 item'].map((what) => key('Decline', { place: `Desk PC wants to send you ${what}` })))).toBe(1)
     expect(ids(key('Clear', { place: '1 item' }), key('Clear', { place: '12 items' }))).toBe(1)
     expect(ids(key('Remove a note.txt from history'), key('Remove 3 files from history'))).toBe(1)
+    expect(ids(key('Don’t send a note.txt'), key('Don’t send 2 files'))).toBe(1)
     expect(ids(key('Send to 2 computers'), key('Send to a note.txt'))).toBe(2)
+  })
+
+  it('a key that answers in its own words for a moment is still that key', () => {
+    expect(book().id(key('Copied'))).toBe('Received · Copy')
+    expect(book().id(key('Copied files'))).toBe('Received · Copied files')
   })
 
   it('tells a switch and a key with the same words apart, and has a word for a key without any', () => {
@@ -82,6 +88,17 @@ describe('at the end', () => {
     l.saw([key('Done', { by: 'the key “Copy”' }), key('Copy', { by: 'the pop-up', popup: true })], 'Received')
     expect(l.verdict([]).covered).toEqual([{ key: 'Received · Done', by: 'the key “Copy”', where: 'Received' }])
   })
+})
+
+it('a key that moved away from under the mouse and had to be pressed again is told, and fails nothing', () => {
+  const l = book()
+  l.saw([key('About this speed')], 'Sending')
+  l.tried(key('About this speed'))
+  l.slipped(key('About this speed'), '<span class="line"> “20.7 of 70.0 MB”')
+  l.checked(key('About this speed'), 'a card opens')
+  const { slips, unchecked, vain } = l.verdict([])
+  expect(slips).toEqual([{ key: 'Received · About this speed', got: '<span class="line"> “N.N of N.N MB”' }])
+  expect([...unchecked, ...vain]).toEqual([])
 })
 
 it('what looks like a key and is none is in the books too, once per screen', () => {

@@ -163,6 +163,21 @@ export async function several(t) {
     await page.press(tile(studio), 'the last one stays chosen', async () => (await chosen(studio)) && page.on(`Send to ${studio.name}`))
   })
 
+  await check('Two computers chosen: Add files, Add folder, and a click where files are dropped', async () => {
+    for (const who of both) await choose(who, true)
+    const on = (name) => ({ name, place: 'Send to 2 computers' })
+    await picks(t, on('Drop or click to choose'), false)
+    await picks(t, on('Add files'), false)
+    await picks(t, on('Add folder'), true)
+  })
+  await check('Beside the computers: Pair another computer', async () => {
+    await t.home()
+    const looks = /^(Pair another computer|No computers found)$/
+    await page.press({ name: ADD, place: 'Computers' }, 'it looks for more', () => page.on(looks))
+    await page.tidy(await page.find({ name: /^(Done|Close)$/, place: looks }))
+  })
+  await t.home()
+
   /** Both are asked to take these: the transfers' numbers there */
   const askBoth = async (...paths) => {
     await t.home()
@@ -342,6 +357,8 @@ export async function goodbye(t) {
     const gone = `${studio.name} removed this pairing`
     await studio.order('forget')
     await until('it says so', () => page.on(gone))
+    // (it was asked three times at the start, and a fourth time within ten minutes it says nothing)
+    await sleep(Math.max(0, studio.asked + 605_000 - Date.now()))
     await near(t, studio)
     studio.now()
     await page.press({ name: 'Pair again', place: gone }, 'the other computer is asked', async () => (await page.on(`Asking ${studio.name} to pair`)) && studio.event('pairing', (p) => p.step === 'asked', 5000))

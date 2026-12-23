@@ -143,9 +143,18 @@ export function inPage() {
 
   const last = (selector) => [...document.querySelectorAll(selector)].filter(shown).at(-1)
 
-  /** What the last press landed on */
-  let hit = null
-  window.addEventListener('pointerdown', (e) => void (hit = e.target), true)
+  /** The last press as the page heard it: each event, with the way from what was under the mouse up
+      to the window, as it was just then (a key may draw its icon anew once it's pressed) */
+  let heard = []
+  for (const type of ['pointerdown', 'contextmenu', 'click'])
+    window.addEventListener(
+      type,
+      (e) => {
+        if (type === 'pointerdown') heard = []
+        heard.push({ type, way: e.composedPath() })
+      },
+      true,
+    )
 
   /* What the page asks of Ithmo and of the system, as it goes out: which file was Finder told to
      show? (Tauri sends every command with `fetch`, looked up when it's called.) */
@@ -171,7 +180,7 @@ export function inPage() {
 
     /** Every call of this command since `forget` */
     asked: (cmd) => asked.filter((a) => a.cmd === cmd).map((a) => a.args),
-    forget: () => void ([asked.length, hit] = [0, null]),
+    forget: () => void ([asked.length, heard] = [0, []]),
 
     /** Every key on screen now. Under an open dialog nothing counts but the dialog; with a menu or
         a small card open (they go with the next press beside them), only what's still free. */
@@ -214,11 +223,19 @@ export function inPage() {
       return { ...reach(el), off: el.disabled === true || el.getAttribute('aria-disabled') === 'true', faint: bodyOf(el) === el && faint(el) }
     },
 
-    /** What the last press landed on, if that wasn't key `n`: it had moved on meanwhile */
+    /** What got the last press, if that wasn't key `n`: it can move on just as the mouse comes, or
+        between down and up. (Null: the key got it. It may be gone now, as some are once they're pressed.) */
     missed(n) {
       const el = e2e.found[n]
-      return !el || !hit || bodyOf(el).contains(hit) || el.contains(hit) ? null : describe(hit)
+      const [down, click] = ['pointerdown', 'click'].map((type) => heard.find((h) => h.type === type)?.way)
+      if (!el || !down) return null
+      const past = [down, click].find((way) => way && !way.includes(el) && !way.includes(bodyOf(el)))
+      if (past) return describe(past[0])
+      return click || !el.isConnected || !shown(bodyOf(el)) ? null : 'nothing'
     },
+
+    /** The last press in words, for the report: what came, and on what */
+    heard: () => heard.map(({ type, way }) => `${type} on ${describe(way[0])}`).join(', ') || 'nothing',
 
     /** What looks like a key (the pointing hand) and is none */
     pretenders() {

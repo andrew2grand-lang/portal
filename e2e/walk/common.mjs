@@ -1,10 +1,10 @@
 /* What several parts of the walk do: put files on the send list and send them, see where they
    arrived, and press the keys that open something of the system's. */
 import { existsSync, readdirSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { win } from '../lib/app.mjs'
 import { same } from '../lib/files.mjs'
-import { until } from '../lib/wait.mjs'
+import { sleep, until } from '../lib/wait.mjs'
 
 export const MB = 1_000_000
 /** (Linux wears the Mac's clothes: nobody's Ithmo runs there) */
@@ -74,23 +74,41 @@ export async function received(t, who, ...paths) {
   return (await t.transfer(who)).result
 }
 
+/** Windows: the first folder that a program has File Explorer show can come without the selection
+    it asked for (system.mjs asks for one, too, without Ithmo). So the first one is only looked at,
+    and told in the report; from the second on the file has to be selected. */
+let first = win
+
 /** Show in File Explorer / Finder: the system was told the right path, and has it selected */
 export async function shows(t, want, path) {
-  await t.page.press(
+  const { page, system } = t
+  const told = async () => {
+    const asked = await page.asked('plugin:opener|reveal_item_in_dir')
+    const paths = asked.flatMap((a) => a.paths ?? [a.path])
+    if (paths.length !== 1 || paths[0] !== path) throw new Error(`the system was told to show ${JSON.stringify(paths)}, not ${path}`)
+    return true
+  }
+  if (first) {
+    first = false
+    await page.press(want, 'the file manager opens the folder it’s in', async () => (await told()) && (await system.folders()).some((f) => f.path === dirname(path)), { ms: 20_000 })
+    await sleep(3000)
+    t.checks.note(`the first time Ithmo has File Explorer show a file, ${(await system.selected()).includes(path) ? 'it’s selected' : 'its folder opens and nothing is selected'}`)
+    await system.closeFolders()
+    await until('the folder is closed', async () => !(await system.folders()).length)
+  }
+  await page.press(
     want,
     'the file manager opens, with exactly this selected',
     async () => {
-      const asked = await t.page.asked('plugin:opener|reveal_item_in_dir')
-      const told = asked.flatMap((a) => a.paths ?? [a.path])
-      if (told.length !== 1 || told[0] !== path) throw new Error(`the system was told to show ${JSON.stringify(told)}, not ${path}`)
-      if (!t.system.selected) return true
-      const chosen = await t.system.selected()
-      if (!chosen.includes(path)) throw new Error(`${t.system.name} has selected ${JSON.stringify(chosen)}`)
+      await told()
+      if (!system.selected) return true
+      const chosen = await system.selected()
+      if (!chosen.includes(path)) throw new Error(`${system.name} has selected ${JSON.stringify(chosen)}`)
       return true
     },
     { ms: 20_000 },
   )
-  if (t.system.closeFolders) await t.system.closeFolders()
+  if (system.closeFolders) await system.closeFolders()
 }
 
 /** Add files, Add folder, Change…: the system's own dialog opens. (Nothing is chosen in it: the

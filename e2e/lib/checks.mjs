@@ -4,6 +4,7 @@
 
 export class Checks {
   results = []
+  notes = []
 
   /** `expected`: `{ check, section, says, why, on?: [systems] }`; `failed(title)`: takes pictures */
   constructor({ expected = [], os = process.platform, print = console.log, failed = async () => {} } = {}) {
@@ -29,6 +30,12 @@ export class Checks {
     if (why) this.print(`    ${why.replaceAll('\n', '\n    ')}`)
     if (is === 'failed') await this.failed(title)
     return is === 'ok' || is === 'works now'
+  }
+
+  /** Worth knowing for whoever reads the report, and no fault of Ithmo's */
+  note(what) {
+    this.notes.push(what)
+    this.print(`    (${what})`)
   }
 
   problems() {

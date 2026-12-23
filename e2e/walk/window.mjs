@@ -68,35 +68,47 @@ async function elsewhere(t) {
 }
 
 /** Each button, after the window came on screen this way. `appears`: how (none: it's there already);
-    `from`: where it was before; `byItself`: nobody asked for it, so it comes in front of the
-    others, and the keyboard stays where it is. */
+    `from`: where it was before; `byItself`: nobody asked for it, so first of all it has to be in
+    front of the others, and the keyboard where it was. */
 export async function ownButtons(t, how, appears, { from = 'closed', byItself = false } = {}) {
   if (!win && !mac) return
-  for (const [name, test] of Object.entries(does)) {
+  const { system } = t
+  const comes = async () => {
+    // Started once more it's shown the plain way, whatever became of it before
+    await t.clear()
+    await t.again()
+    await until('the window is on screen', () => t.shown())
+    await away[from](t)
+    if (byItself) await elsewhere(t)
+    await appears()
+    await until(
+      `the window comes on screen ${how}`,
+      async () => {
+        const w = await system.window()
+        return w.shown && (mac || w.onTaskbar)
+      },
+      15_000,
+    )
+  }
+  if (byItself)
+    await t.check(`In front of the others, and the keyboard stays where it was, ${how}`, async () => {
+      await comes()
+      await until('it’s in front of them', async () => {
+        const { under } = await system.window()
+        if (under) throw new Error(`it’s there, behind “${under}”`)
+        return true
+      })
+      await sleep(500)
+      if ((await system.window()).front) throw new Error('it took the keyboard away from the program in front')
+    })
+  for (const [name, test] of Object.entries(does))
     await t.check(`${name}, ${how}`, async () => {
-      if (appears) {
-        // Started once more it's shown the plain way, whatever became of it before
-        await t.clear()
-        await t.again()
-        await until('the window is on screen', () => t.shown())
-        await away[from](t)
-        if (byItself) await elsewhere(t)
-        await appears()
-        await until(
-          `the window comes on screen ${how}`,
-          async () => {
-            const w = await t.system.window()
-            if (byItself && w.shown && w.under) throw new Error(`it’s there, behind “${w.under}”`)
-            return w.shown && (mac || w.onTaskbar)
-          },
-          15_000,
-        )
-        if (byItself && (await t.system.window()).front) throw new Error('it took the keyboard away from the program in front')
-      }
+      if (appears) await comes()
+      // (a person can't press what's behind another window: its key on the taskbar brings it out)
+      if (byItself && system.taskbar && (await system.window()).under) await system.taskbar()
       await test(t)
     })
-  }
-  if (byItself) await t.system.closeFolders()
+  if (byItself) await system.closeFolders()
   await t.clear()
   await t.again()
   await until('the window is on screen', () => t.shown())
@@ -105,13 +117,19 @@ export async function ownButtons(t, how, appears, { from = 'closed', byItself = 
 /** Every other way it comes on screen (§12.4) */
 export async function appearing(t) {
   const { page, studio, files } = t
-  const from = () => studio.send(files.file('somebody knocks.txt'))
+  const comes = (heading) => async () => {
+    await studio.send(files.file('somebody knocks.txt'))
+    await until('Ithmo knows of them', () => page.on(heading), 15_000)
+    await sleep(500)
+  }
+  const offered = comes(new RegExp(`^${studio.name} wants to send you `))
+  const arrived = comes('Received')
   const taken = (value) => page.invoke('portal_set_incoming', { peerId: studio.id, value })
-  await ownButtons(t, 'after files were offered while it was closed', from, { byItself: true })
-  await ownButtons(t, 'after files were offered while it was minimised', from, { from: 'minimised', byItself: true })
-  await ownButtons(t, 'after files were offered while another program was in front', from, { from: 'behind', byItself: true })
+  await ownButtons(t, 'after files were offered while it was closed', offered, { byItself: true })
+  await ownButtons(t, 'after files were offered while it was minimised', offered, { from: 'minimised', byItself: true })
+  await ownButtons(t, 'after files were offered while another program was in front', offered, { from: 'behind', byItself: true })
   await taken('always')
-  await ownButtons(t, 'after files arrived while it was closed', from, { byItself: true })
+  await ownButtons(t, 'after files arrived while it was closed', arrived, { byItself: true })
   await taken('ask')
   await ownButtons(t, 'after “Send with Ithmo” while it was closed', () => t.handOver(files.file('handed over.txt')))
   await ownButtons(t, 'after Ithmo was started again while it was closed', () => t.again())

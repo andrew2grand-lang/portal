@@ -66,10 +66,10 @@ export class Trip {
     this.#end.push(() => this.system.close())
     await until('the page is there', async () => (await this.page.text()).length > 20, 60_000)
     await until('the core answers', async () => (await this.page.me())?.id, 60_000)
-    if (this.system.tall) {
+    if (this.system.window) {
       await until('its window is on screen', () => this.shown(), 30_000)
-      const { size } = await this.system.tall()
-      console.log(`(the window is ${size.join(' × ')} now)`)
+      const { w, h } = await this.system.window()
+      console.log(`(the window is ${w} × ${h})`)
     }
   }
 

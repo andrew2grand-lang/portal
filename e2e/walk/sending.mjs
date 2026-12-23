@@ -241,11 +241,15 @@ export async function next(t) {
   const { page, check, studio, files } = t
   const under = `Sending to ${studio.name}`
   await check('While one is going: the next files wait, and can be taken back', async () => {
-    const first = files.file('long film.mov', 60 * MB)
-    await moving(t, studio, first)
-    await list(t, files.file('afterwards.txt'))
-    await page.press({ name: `Send next to ${studio.name}` }, 'they wait behind this one', async () => (await page.on(under)) && (await page.snap()).next.length === 1)
-    await page.press({ name: 'Don’t send afterwards.txt' }, 'they’re off again, and the first goes on', async () => (await page.snap()).next.length === 0 && page.on(under))
+    await moving(t, studio, files.file('long film.mov', 90 * MB))
+    for (const [what, ...paths] of [
+      ['afterwards.txt', files.file('afterwards.txt')],
+      ['2 files', files.file('later.txt'), files.file('later still.txt')],
+    ]) {
+      await list(t, ...paths)
+      await page.press({ name: `Send next to ${studio.name}` }, 'they wait behind this one', async () => (await page.on(under)) && (await page.snap()).next.length === 1)
+      await page.press({ name: `Don’t send ${what}` }, 'they’re off again, and the first goes on', async () => (await page.snap()).next.length === 0 && page.on(under))
+    }
   })
   await check('While one is going: the next files go by themselves', async () => {
     const second = files.file('and then this.txt', 5000)

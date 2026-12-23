@@ -71,12 +71,6 @@ const can = {
     program(pid).windows.whose({ name: title })[0].attributes.byName('AXMinimized').value = false
     return {}
   },
-  /** Its lower edge dragged down to the end of the screen */
-  tall({ pid, title }) {
-    const w = program(pid).windows.whose({ name: title })[0]
-    w.size = [w.size()[0], $.NSScreen.mainScreen.frame.size.height - w.position()[1]]
-    return { size: w.size() }
-  },
   'leave full screen'({ pid, title }) {
     program(pid).windows.whose({ name: title })[0].attributes.byName('AXFullScreen').value = false
     return {}
@@ -130,9 +124,7 @@ const can = {
     return { folders: finder.finderWindows().map((w) => ({ path: path(w.target()), selected: [] })), selected: finder.selection().map(path) }
   },
   'work in finder'() {
-    const finder = Application('Finder')
-    if (!finder.finderWindows().length) finder.make({ new: 'Finder window' })
-    finder.activate()
+    Application('Finder').activate()
     return {}
   },
   'close folders'() {

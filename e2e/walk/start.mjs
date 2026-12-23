@@ -71,12 +71,13 @@ export async function looking(t) {
     await none()
     await page.press('Look again', 'it looks once more', () => page.on(LOOKING))
   })
-  if (clipboard)
-    await check('No computers found: Copy the download link', async () => {
-      await none()
-      await t.system.copy({ text: 'something else' })
-      await page.press('Copy the download link', 'the link is on the clipboard', async () => (await t.system.clipboard()).text === DOWNLOAD && page.says('Download link copied'))
-    })
+  await check('No computers found: Copy the download link', async () => {
+    await none()
+    const key = 'Copy the download link'
+    if (!clipboard) return page.press(key, 'it says that it can’t', () => page.says('That didn’t work.'))
+    await t.system.copy({ text: 'something else' })
+    await page.press(key, 'the link is on the clipboard', async () => (await t.system.clipboard()).text === DOWNLOAD && page.says('Download link copied'))
+  })
   await check('Connect by IP: an address that doesn’t answer is said', async () => {
     await none()
     await page.press({ name: 'Connect by IP', place: NONE }, 'it asks for the address', connecting)
@@ -93,7 +94,10 @@ export async function pairing(t) {
   const { page, check, studio } = t
   const code = { name: `Code shown on ${studio.name}`, role: 'field' }
   const type = `Type the code shown on ${studio.name}`
-  const pair = () => page.press({ name: 'Pair', place: LOOKING }, 'the other computer is asked', async () => (await page.on(`Asking ${studio.name} to pair`)) && studio.event('pairing', (p) => p.step === 'asked', 5000))
+  const pair = () => {
+    studio.asked ??= Date.now() // (`goodbye` in several.mjs asks once more, and it takes three in ten minutes)
+    return page.press({ name: 'Pair', place: LOOKING }, 'the other computer is asked', async () => (await page.on(`Asking ${studio.name} to pair`)) && studio.event('pairing', (p) => p.step === 'asked', 5000))
+  }
   const shownCode = async () => {
     await studio.order('show-code')
     const { code: digits } = await studio.event('pairing', (p) => p.code)

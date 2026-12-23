@@ -91,7 +91,13 @@ jobs:
           node e2e/smoke.mjs "$PWD/$APP" "$PWD/$PEER"
       - name: Drive it (macOS)
         if: runner.os == 'macOS'
-        run: node e2e/smoke.mjs "$PWD/$APP" "$PWD/$PEER"
+        # (GitHub's screen is 768 high, and Ithmo's window stays above the Dock, which leaves no room
+        # for Recent: so the Dock hides itself there)
+        run: |
+          defaults write com.apple.dock autohide -bool true
+          killall Dock
+          sleep 5
+          node e2e/smoke.mjs "$PWD/$APP" "$PWD/$PEER"
       - name: Drive it (Linux)
         if: runner.os == 'Linux'
         # A session bus of its own: on the runner's, every program with a window waits 25 seconds for

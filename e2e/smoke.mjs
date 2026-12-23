@@ -97,13 +97,17 @@ const problems = [
 ]
 const { results } = t.checks
 const count = (is) => results.filter((r) => r.is === is).length
-writeFileSync('e2e-results.json', JSON.stringify({ system: process.platform, problems, results, ...books }, null, 2))
+const { notes } = t.checks
+const seconds = Math.round((Date.now() - began) / 1000)
+writeFileSync('e2e-results.json', JSON.stringify({ system: process.platform, seconds, problems, results, notes, ...books }, null, 2))
 
 console.log(`\nKeys pressed, and what was looked at (${Object.keys(books.keys).length}):`)
 for (const [key, what] of Object.entries(books.keys)) console.log(`  ${key}: ${what.join('; ')}`)
 if (books.vain.length) console.log(`\nPressed, and what it should do didn’t happen (see the checks that failed):\n${books.vain.map((key) => `  ${key}`).join('\n')}`)
 console.log(`\nKeys not pressed, and why (${books.exceptions.length}):`)
 for (const e of books.exceptions) console.log(`  ${e.key}: ${e.why}`)
-console.log(`\n${count('ok')} checks passed, ${count('expected')} failed as expected, ${count('failed') + count('works now')} need a look. ${Math.round((Date.now() - began) / 1000)} s.`)
+if (books.slips.length) console.log(`\nMoved away just as the mouse came, and pressed once more:\n${books.slips.map((s) => `  ${s.key}: ${s.got} got the press`).join('\n')}`)
+if (notes.length) console.log(`\nWorth knowing:\n${notes.map((n) => `  ${n}`).join('\n')}`)
+console.log(`\n${count('ok')} checks passed, ${count('expected')} failed as expected, ${count('failed') + count('works now')} need a look. ${seconds} s.`)
 if (problems.length) console.log(`\nWhat’s wrong (${problems.length}):\n${problems.map((p) => `  ✗ ${p.replaceAll('\n', '\n      ')}`).join('\n')}`)
 process.exit(problems.length ? 1 : 0)

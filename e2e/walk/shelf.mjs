@@ -58,7 +58,7 @@ export async function shelf(t) {
       ['swordfish-9', true, 'Copied, kept out of clipboard history.'],
     ]) {
       await with_(text, secret)
-      if (!clipboard) await page.press(on('Copy'), 'it says why it can’t', () => page.says(/clipboard/i))
+      if (!clipboard) await page.press(on('Copy'), 'it says why it can’t', () => page.says('Couldn’t put it on the clipboard'))
       else
         await page.press(on('Copy'), 'it’s on the clipboard, a private one with the mark that keeps it out of histories', async () => {
           const now = await system.clipboard()

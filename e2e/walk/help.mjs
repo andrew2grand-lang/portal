@@ -86,7 +86,7 @@ export async function details(t) {
   })
   await check('Details: Copy technical log', async () => {
     await page.press(on('Copy technical log'), clipboard ? 'the whole log is on the clipboard' : 'it says why it can’t', async () => {
-      if (!clipboard) return page.says(/clipboard|didn’t work/i)
+      if (!clipboard) return page.says('Couldn’t copy the technical log.')
       const { text } = await system.clipboard()
       return /started as/i.test(text ?? '') && page.says('Technical log copied.')
     })

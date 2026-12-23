@@ -59,8 +59,6 @@ export async function receiving(t) {
     }
     const on = (name) => ({ name, place: 'Received' })
     await check(`Received, ${what}: ${SHOW}`, () => shows(t, on(SHOW), saved[0]))
-    // (the first one since Ithmo started, and one more)
-    if (what === 'one file') await check(`Received, ${what}: ${SHOW} once more`, () => shows(t, on(SHOW), saved[0]))
     if (paths.length === 1 && what !== 'a folder')
       await check(`Received, ${what}: Open`, async () => {
         const running = async () => (system.picker ? (await system.ask('programs')).names : [])
@@ -77,7 +75,7 @@ export async function receiving(t) {
         )
       })
     else if (await page.has(on('Open'))) throw new Error('Open is offered for more than one file')
-    if (clipboard) await check(`Received, ${what}: Copy`, () => copies(t, on('Copy'), saved))
+    await check(`Received, ${what}: Copy`, () => (clipboard ? copies(t, on('Copy'), saved) : page.press(on('Copy'), 'it says why it can’t', () => page.says('no clipboard support'))))
     await check(`Received, ${what}: Done`, () => page.press(on('Done'), 'back to the Send screen; the files stay', async () => (await idle()) && !(await t.transfer(studio)) && saved.every((s, i) => same(paths[i], s))))
     await t.home()
   }

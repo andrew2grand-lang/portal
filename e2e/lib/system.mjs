@@ -56,16 +56,20 @@ async function windows() {
     await ask('open folder', { path: homedir() })
     await until('a folder is open in File Explorer', async () => (await ask('folders')).folders.length, 30_000)
   }
-  // The very first folder that File Explorer shows after Windows has started comes without the
-  // selection it was asked for. On somebody's own computer it has been awake for long: so this
-  // program asks first, before Ithmo does
-  const first = join(realpathSync.native(mkdtempSync(join(tmpdir(), 'ithmo-e2e-'))), 'wake up.txt')
-  writeFileSync(first, '')
-  await ask('reveal', { path: first })
-  await until('File Explorer is awake', async () => (await ask('folders')).folders.length, 30_000)
-  await sleep(2000)
-  console.log(`File Explorer’s first folder: ${JSON.stringify((await ask('folders')).folders)}`)
-  await ask('close folders')
+  // The first folder that a program has File Explorer show can come without the selection it asked
+  // for. How that is on this computer, without Ithmo: this helper asks twice (see `shows` in
+  // walk/common.mjs). File Explorer is awake then, too
+  const file = join(realpathSync.native(mkdtempSync(join(tmpdir(), 'ithmo-e2e-'))), 'wake up.txt')
+  writeFileSync(file, '')
+  for (const time of ['first', 'second']) {
+    await ask('reveal', { path: file })
+    await until('File Explorer is awake', async () => (await ask('folders')).folders.length, 30_000)
+    await sleep(2000)
+    const [{ selected }] = (await ask('folders')).folders
+    console.log(`(this helper’s ${time} folder in File Explorer: ${selected.length ? 'the file is selected' : 'nothing is selected'})`)
+    await ask('close folders')
+    await until('the folder is closed', async () => !(await ask('folders')).folders.length)
+  }
   return {
     name: 'File Explorer',
     ask,
@@ -83,9 +87,17 @@ async function windows() {
       await sleep(500)
       await ask('work in folder')
     },
-    /** Its key on the taskbar */
+    /** Its key on the taskbar, when it's minimised */
     async restore(title = MAIN) {
       await ask('restore', { handle: (await named(title)).Handle })
+    },
+    /** The same key, really pressed: how a person gets at a window that lies behind others */
+    async taskbar() {
+      const { icons } = await ask('tray')
+      const key = icons.find((i) => i.name.startsWith(MAIN) && /TaskList/i.test(i.class) && i.free)
+      if (!key) throw new Error(`Ithmo has no key on the taskbar: ${icons.map((i) => `${i.name} (${i.class})`).join(', ')}`)
+      await ask('click', { x: key.x, y: key.y })
+      await until('the window is in front', async () => (await this.window()).front, 5000)
     },
     clipboard: () => ask('clipboard'),
     /** Somebody copies this: `{ text }`, `{ textOf: a file }` or `{ files }`; `private`: as a password manager does */
@@ -166,9 +178,11 @@ async function macos(pid) {
       if (!w) return { shown: false, minimised: false, large: false, front: false }
       return { shown: !w.minimised, minimised: w.minimised === true, large: w.full === true, front: w.front, under: w.under, x: w.x, y: w.y, w: w.w, h: w.h }
     },
-    elsewhere: () => ask('work in finder'),
-    /** GitHub's screen is so low that Ithmo, which stays above the Dock, leaves Recent out */
-    tall: (title = MAIN) => ask('tall', { title }),
+    async elsewhere() {
+      await run('open', [homedir()])
+      await until('a folder is open in Finder', async () => (await ask('folders')).folders.length, 15_000)
+      await ask('work in finder')
+    },
     /** Its picture in the Dock */
     restore: (title = MAIN) => ask('restore', { title }),
     light: (which, title = MAIN) => ask('light', { title, which }),

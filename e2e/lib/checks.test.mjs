@@ -44,4 +44,11 @@ describe('checks', () => {
   it('a known fault whose check never ran is a problem: nobody looked', async () => {
     expect((await run([fault], ['Done', passes])).problems()).toEqual(['“Copy” (§4.2) is on the list in e2e/expected.mjs, but no such check ran'])
   })
+
+  it('what’s worth knowing and no fault stands in the report, and fails nothing', async () => {
+    const all = await run([], ['Show', async () => {}])
+    all.note('File Explorer selected nothing the first time')
+    expect(all.notes).toEqual(['File Explorer selected nothing the first time'])
+    expect(all.problems()).toEqual([])
+  })
 })
