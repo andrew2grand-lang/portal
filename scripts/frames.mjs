@@ -481,6 +481,15 @@ const CASES = [
     same('what was typed', await box.inputValue(), typed)
     same('notes that are still there', await note.count(), 0)
   }],
+  // A note that's there steps aside for it, as for every sheet, and comes back: nothing runs out unseen
+  ['report-note', 'sending&devices=2', async (t) => {
+    await t.mock('copyPrivate')
+    await noteComes(t, 'clipboard')
+    await key(t.page, 'About this speed').click()
+    await t.still()
+    await t.change('the report', () => key(t.page, 'Seems far too slow? Report it').click(), { expects: report, gone: note('clipboard'), stays: true })
+    await t.change('Esc', () => t.page.keyboard.press('Escape').then(() => noteComes(t, 'clipboard')), { expects: note('clipboard'), gone: report, stays: true })
+  }],
   // The other ways in: the screen under it is still the one it was
   ['report-elsewhere', 'failed&devices=2', async (t) => {
     await openClose(t, report, () => key(t.page, 'Report a problem').click())
