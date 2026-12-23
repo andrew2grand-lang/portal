@@ -25,9 +25,19 @@ on:
         description: Only the walk, and without a Mac (GitHub has few of them), while something is being tried
         type: boolean
         default: false
+      idle:
+        description: Only what Ithmo costs while it does nothing (Mission 11 §12.5), at the two commits below
+        type: boolean
+        default: false
+      before:
+        description: "…the commit before"
+        default: "6163141"
+      after:
+        description: "…and the one after (a commit or a branch)"
+        default: origin/mission-11-calm
 
 concurrency:
-  group: e2e-${{ github.ref }}
+  group: e2e-${{ github.ref }}${{ inputs.idle && '-idle' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -36,6 +46,7 @@ permissions:
 jobs:
   smoke:
     name: Real app, every key (${{ matrix.name }})
+    if: ${{ !inputs.idle }}
     strategy:
       fail-fast: false
       matrix:
@@ -150,7 +161,7 @@ jobs:
   # evidence. GitHub's computers only (it ends Ithmo processes).
   launch:
     name: Opens whatever was saved, and past a frozen copy (${{ matrix.name }})
-    if: ${{ !inputs.trial }}
+    if: ${{ !inputs.trial && !inputs.idle }}
     strategy:
       fail-fast: false
       matrix:
@@ -203,4 +214,78 @@ jobs:
         with:
           name: e2e-launch-${{ matrix.name }}
           path: e2e-launch-results.json
+          if-no-files-found: ignore
+
+  # Mission 11 §12.5: the real app and a second computer, connected, the window closed, nothing moving,
+  # ten minutes each at two commits (e2e/idle.mjs). Only when somebody asks for it. Both on the same
+  # computer, one after the other, so that the numbers can be compared.
+  idle:
+    name: What it costs while it does nothing (${{ matrix.name }})
+    if: ${{ inputs.idle }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [Windows, macOS]
+    runs-on: ${{ matrix.name == 'Windows' && 'windows-latest' || 'macos-latest' }}
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e
+      - run: npm ci
+      - name: tauri-driver, and the Edge WebDriver that matches this runner's WebView2
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo install tauri-driver --locked
+          $v = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv
+          if (-not $v) { $v = (Get-Item "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe").VersionInfo.ProductVersion }
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile edgedriver.zip
+          Expand-Archive edgedriver.zip -DestinationPath edgedriver
+      - name: Build both, each with the walk's way into the page
+        env:
+          BEFORE: ${{ inputs.before }}
+          AFTER: ${{ inputs.after }}
+          EXE: ${{ runner.os == 'Windows' && '.exe' || '' }}
+          FEATURES: ${{ runner.os == 'macOS' && '--features e2e-remote' || '' }}
+        run: |
+          git config user.name e2e && git config user.email e2e@localhost
+          for which in before after; do
+            commit=$(git rev-parse --short "$([ $which = before ] && echo "$BEFORE" || echo "$AFTER")")
+            git checkout -q --detach "$commit"
+            git merge -q --no-edit "$GITHUB_SHA"
+            echo "== $which: $commit. Of the app itself these files differ from it:"
+            git diff --stat "$commit" HEAD -- src src-tauri/src crates/portal-core/src crates/portal-sys/src
+            npx tauri build --debug --no-bundle $FEATURES
+            cargo build -p portal-core --example peer --locked
+            mkdir -p "idle/$which"
+            cp "target/debug/Ithmo$EXE" "target/debug/examples/peer$EXE" "idle/$which/"
+            echo "$commit" > "idle/$which/commit"
+          done
+          git checkout -q --detach "$GITHUB_SHA"
+      - name: Ten minutes each
+        env:
+          EXE: ${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then tauri-driver --native-driver "$PWD/edgedriver/msedgedriver.exe" & sleep 3; fi
+          for which in before after; do
+            node e2e/idle.mjs measure "$PWD/idle/$which/Ithmo$EXE" "$PWD/idle/$which/peer$EXE" "$(cat idle/$which/commit)" "idle/$which.json"
+          done
+          node e2e/idle.mjs table "${{ matrix.name }}" idle/before.json idle/after.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-idle-${{ matrix.name }}
+          path: idle/*.json
           if-no-files-found: ignore

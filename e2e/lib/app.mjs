@@ -30,6 +30,14 @@ export async function startWithWayIn(app, args = []) {
   return { child, way: await invited }
 }
 
+/** Starts it as a person does, and nobody drives it */
+export const startAlone = (app) => spawn(app, [], { stdio: 'ignore' })
+
+/** Where it keeps its things, what its page's engine writes, and its log */
+export const folders = win
+  ? { data: join(process.env.APPDATA ?? '', ID), page: join(process.env.LOCALAPPDATA ?? '', ID, 'EBWebView') }
+  : { data: join(homedir(), 'Library/Application Support', ID), page: join(homedir(), 'Library/WebKit', ID) }
+
 /** It's gone from one moment to the next, as in a crash or with End task: no goodbye, nothing saved */
 export function endAtOnce(app) {
   if (win) execFileSync('taskkill', ['/F', '/T', '/IM', basename(app)], { stdio: 'ignore' })

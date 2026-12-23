@@ -14,6 +14,9 @@ export async function relay() {
     down: false,
     /** How often somebody called (also while it's down) */
     calls: 0,
+    /** What has come by, both ways: how many pieces, and how many bytes in all */
+    pieces: 0,
+    bytes: 0,
   }
   let free = 0
   const allowed = async (bytes) => {
@@ -30,6 +33,8 @@ export async function relay() {
   }
   const carry = async (from, to) => {
     for await (const chunk of from) {
+      line.pieces++
+      line.bytes += chunk.length
       await allowed(chunk.length)
       if (to.destroyed) return
       if (!to.write(chunk)) await room(to)
