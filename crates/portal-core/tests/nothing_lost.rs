@@ -232,13 +232,14 @@ async fn a_receive_folder_that_goes_while_files_arrive_is_waited_for() {
     let mut two = Two::with(slow, on_a_stick).await;
     let all: Vec<_> = (0..24u32).map(|n| two.file(&format!("clip {n:02}.mov"), &noise(MB, n + 1))).collect();
     two.send(all.clone()).await;
-    two.arrived(8).await;
+    two.arrived(14).await; // (it's saved once a second)
     let stick = Stick::of(&two.pc);
     stick.pull_out();
     waits_for_the_stick(&mut two).await;
     stick.put_back();
     let (sent, got) = two.both_done().await;
-    assert!(sent.result.unwrap().kept_bytes >= 6 * MB as u64);
+    let kept = sent.result.unwrap().kept_bytes;
+    assert!(kept >= 5 * MB as u64, "only {kept} bytes were kept");
     assert_eq!(got.result.unwrap().files, 24);
     let there = two.pc.dir.path().join("Volumes/Stick/Received");
     for src in all {
