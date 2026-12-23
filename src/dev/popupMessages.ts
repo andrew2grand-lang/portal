@@ -48,6 +48,8 @@ export const MESSAGES: Record<string, CoreMessage> = {
   while_away: message('while_away', 'file', '5 files arrived', 'While you were away', [key('open', true)]),
   while_away_both: message('while_away', 'file', '1 file arrived', 'While you were away · 2 transfers stopped', [key('open', true)]),
   while_away_stopped: message('while_away', 'warn', '1 transfer stopped', 'While you were away', [key('open', true)]),
+  on_shelf: message('clipboard_sent', 'ok', 'On the Shelf', 'Your other computers have it there too', [], { stays: 2500 }),
+  not_done: message('not_done', 'warn', 'Not copied', 'It isn’t in Downloads any more', [key('open')], closes),
   clipboard_private: message('clipboard_not_sent', 'warn', 'Clipboard not sent', 'Tor Browser marks copies as private', [key('send_anyway')], closes),
   clipboard_files: message('clipboard_sent', 'ok', 'Sending 3 files', 'To Desk PC', [], { stays: 2500 }),
   arrived_file: message('arrived', 'file', ['plan.pdf', 'arrived'], 'From Desk PC · in Downloads', copyShow),

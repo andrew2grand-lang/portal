@@ -259,7 +259,7 @@ describe('what a screen reader hears', () => {
     expect(spoken(message('arrived', { title: { name: 'plan.pdf', words: 'arrived' }, line: 'Keep them together in one folder?', keys: [] }))).toBe('plan.pdf arrived. Keep them together in one folder?')
   })
   it('at once only for the two questions', () => {
-    const kinds: CoreNewsKind[] = ['not_shared', 'clipboard_sent', 'clipboard_not_sent', 'arrived', 'wants_to_send', 'wants_to_pair', 'stopped', 'not_synced', 'shelf_full', 'pairing_locked', 'while_away']
+    const kinds: CoreNewsKind[] = ['not_shared', 'clipboard_sent', 'clipboard_not_sent', 'arrived', 'wants_to_send', 'wants_to_pair', 'stopped', 'not_synced', 'shelf_full', 'pairing_locked', 'while_away', 'not_done']
     expect(kinds.filter(urgent)).toEqual(['wants_to_send', 'wants_to_pair'])
   })
 })
