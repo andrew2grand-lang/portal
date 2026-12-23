@@ -466,8 +466,12 @@ pub fn same(a: &str, b: &str) -> bool {
 /// Comparison key for collisions: Windows and macOS file systems ignore case
 /// and (APFS) normalisation.
 /// How names compare on case-insensitive file systems (NFC, lowercase).
+/// Capitals first: a letter can have two small forms for one capital, and which
+/// one `to_lowercase` picks depends on what follows (Greek "ΟΔΟΣ" is "οδος" or
+/// "οδοσ"; the disk takes all of them for one name). Two names too many that
+/// count as the same only get a number.
 pub fn fold(name: &str) -> String {
-    name.nfc().collect::<String>().to_lowercase()
+    name.nfc().collect::<String>().to_uppercase().to_lowercase()
 }
 
 #[cfg(test)]
@@ -561,6 +565,30 @@ mod tests {
         assert_eq!(numbered(".bashrc", 2, false), ".bashrc (2)");
         assert_eq!(numbered("Photos", 2, true), "Photos (2)");
         assert_eq!(numbered("v1.2", 2, true), "v1.2 (2)");
+    }
+
+    #[test]
+    fn a_letter_with_two_small_forms_is_one_letter() {
+        let mut n = Namer::new(Target::Mac);
+        assert_eq!(n.map_file(&v(&["ΟΔΟΣ.txt"])), v(&["ΟΔΟΣ.txt"]));
+        assert_eq!(n.map_file(&v(&["οδος.txt"])), v(&["οδος (2).txt"]));
+        assert_eq!(n.map_file(&v(&["οδοσ.txt"])), v(&["οδοσ (3).txt"]));
+        assert!(same("Οδός", "ΟΔΌΣ") && same("STRASSE", "Straße") && !same("ΟΔΟΣ", "ΟΔΟ"));
+    }
+
+    /// What's saved with a paused transfer still knows every name, also as an older version saved it.
+    #[test]
+    fn the_names_given_out_survive_a_restart() {
+        let mut n = Namer::new(Target::Mac);
+        n.map_file(&v(&["Trip", "IMG_1.JPG"]));
+        let saved = serde_json::to_string(&n).unwrap();
+        assert!(saved.contains("IMG_1.JPG") && !saved.contains("img_1.jpg"), "{saved}");
+        for text in [saved.clone(), saved.replace("[\"IMG_1.JPG\"]", "[\"img_1.jpg\"]")] {
+            let mut again: Namer = serde_json::from_str(&text).unwrap();
+            assert_eq!(again.map_file(&v(&["Trip", "img_1.jpg"])), v(&["Trip", "img_1 (2).jpg"]));
+        }
+        assert_eq!(n.missing(|_, _| false), [v(&["Trip", "IMG_1.JPG"])]);
+        assert!(n.missing(|dir, name| dir.is_empty() || name == "IMG_1.JPG").is_empty());
     }
 
     #[test]

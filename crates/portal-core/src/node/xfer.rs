@@ -120,6 +120,8 @@ pub(super) struct Transfer {
     /// This side paused: it tells the other side once its own run has
     /// stopped (so nothing of the old run follows the message)
     pub tell_pause: bool,
+    /// …and Resume was pressed before it had: that follows then.
+    pub resume_then: bool,
     /// Receiver, resumed on this link: it starts again when the sender asks
     /// (the question comes after everything the old run sent), not before
     pub wait_ask: Option<crate::net::link::LinkId>,
@@ -258,6 +260,7 @@ impl Transfer {
             manual_rev: 0,
             manual_mine: false,
             tell_pause: false,
+            resume_then: false,
             wait_ask: None,
             setting_up: false,
             speed: Default::default(),
@@ -329,7 +332,7 @@ impl Transfer {
 
     /// Whole percent moved so far ("dropped at 42%").
     pub(super) fn percent(&self) -> u64 {
-        (self.moved_bytes() * 100).checked_div(self.total()).unwrap_or(0).min(100)
+        self.moved_bytes().saturating_mul(100).checked_div(self.total()).unwrap_or(0).min(100)
     }
 
     /// Bytes that have arrived: on the sender, what the receiver says it
@@ -351,7 +354,8 @@ impl Transfer {
         let more = if self.active() { self.more.amount } else { Amount::default() };
         let offered =
             self.offer.as_ref().map_or(Amount::default(), |o| Amount { bytes: o.total_bytes, files: o.file_count });
-        Amount { bytes: offered.bytes + more.bytes, files: offered.files + more.files }
+        // (numbers from the other computer: they never wrap round)
+        Amount { bytes: offered.bytes.saturating_add(more.bytes), files: offered.files.saturating_add(more.files) }
     }
 
     pub(super) fn set_more(&mut self, more: super::join::More) {
@@ -625,12 +629,20 @@ impl Node {
             return Err(self.busy_text(&name, t));
         }
         let mut t = Transfer::new(TransferId::random(), Direction::Out, peer.clone(), name.clone());
-        t.paths = paths.clone();
         let Some(link) = self.link_for(&peer) else {
             return Err(format!("{name} isn’t connected right now."));
         };
         // (it refuses a few names: `fsafe::for_an_older_version`)
         let older = !link.info().can_grow;
+        // What waits until that computer takes files from here isn't forgotten for this: they go together
+        let waits = |t: &&mut Transfer| t.peer == peer && t.phase == TransferPhase::Blocked;
+        let mut paths = paths;
+        for blocked in self.transfers.iter_mut().filter(waits) {
+            let mut all = std::mem::take(&mut blocked.paths);
+            all.extend(paths.into_iter().filter(|p| !all.contains(p)).collect::<Vec<_>>());
+            paths = all;
+        }
+        t.paths = paths.clone();
         let (tid, skip_junk) = (t.tid, self.store.settings().skip_junk);
         let links = self.links_mean_the_same(&peer);
         // (that it's being listed is on the drive first: `Saved` in `next`)
@@ -818,7 +830,7 @@ impl Node {
         t.save_to = Some(self.receive_dir_for(Some(peer.clone())));
         t.link = Some(link.id());
         t.offer = Some(offer.clone());
-        let needed = offer.total_bytes + SPACE_MARGIN;
+        let needed = offer.total_bytes.saturating_add(SPACE_MARGIN);
         // Space is reserved across every incoming transfer: what the others
         // still need isn't free for this one.
         let reserved = self.reserved_incoming();
@@ -920,8 +932,8 @@ impl Node {
             .iter()
             .filter(|t| t.dir == Direction::In && t.active())
             .filter_map(|t| Some((t, t.offer.as_ref()?.total_bytes)))
-            .map(|(t, offered)| offered.saturating_sub(t.moved_bytes()) + SPACE_MARGIN)
-            .sum()
+            .map(|(t, offered)| offered.saturating_sub(t.moved_bytes()).saturating_add(SPACE_MARGIN))
+            .fold(0, u64::saturating_add)
     }
 
     pub(super) fn free_space(&self) -> Option<u64> {
@@ -1519,8 +1531,9 @@ impl Node {
                     None,
                 );
             }
-            Err(Failure::CancelledHere) | Err(_) if t.cancelled_here => {
+            Err(why) if t.cancelled_here => {
                 self.journal.end(tid, &t.peer, Ending::Cancelled);
+                self.tell_cancel(tid, &why);
                 self.say("cancel", format!("Cancelled; the partial files on {name} were removed"), None, None);
                 let text = self.cancelled_text(Direction::Out, &name);
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
@@ -1764,7 +1777,8 @@ impl Node {
                     None,
                 );
             }
-            Err(_) if t.cancelled_here => {
+            Err(why) if t.cancelled_here => {
+                self.tell_cancel(tid, &why);
                 // The connection may have dropped just before Cancel took
                 // effect, which keeps the partial files for a resume.
                 let peer = t.peer.clone();
@@ -1807,6 +1821,15 @@ impl Node {
         self.ask_where(tid);
         self.say_arrived(tid);
         self.start_next();
+    }
+
+    /// Its run had stopped for something else (Pause, a moment before) when Cancel
+    /// was pressed, so it told nobody.
+    fn tell_cancel(&self, tid: TransferId, why: &Failure) {
+        let link = find(&self.transfers, tid).and_then(|t| self.link_for(&t.peer));
+        if let Some(link) = link.filter(|_| *why == Failure::Lost) {
+            link.try_send(Msg::Cancel { tid, reason: CancelReason::User });
+        }
     }
 
     /// What isn't as it should be with some of the files, in Details too.
@@ -2092,10 +2115,10 @@ impl Node {
             .speed
             .sample(now, bytes)
             .map(|rate| format!("{}: {rate:.1} MB/s over the last 10 s, at {} %", t.peer_name, t.percent()));
-        if total > 0 && t.marks.0.is_none() && bytes * 10 >= total {
+        if total > 0 && t.marks.0.is_none() && bytes.saturating_mul(10) >= total {
             t.marks.0 = Some(now);
         }
-        if total > 0 && t.marks.1.is_none() && bytes * 10 >= total * 9 {
+        if total > 0 && t.marks.1.is_none() && bytes.saturating_mul(10) >= total.saturating_mul(9) {
             t.marks.1 = Some(now);
         }
         let at = t.created.elapsed();

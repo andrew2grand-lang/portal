@@ -266,7 +266,7 @@ impl InState {
 
     /// Bytes that have arrived and are kept.
     pub fn bytes(&self) -> u64 {
-        self.bytes_done + self.partial.as_ref().map_or(0, |p| p.written)
+        self.bytes_done.saturating_add(self.partial.as_ref().map_or(0, |p| p.written))
     }
 
     /// Where the partial file can pick up from (0: from the start).

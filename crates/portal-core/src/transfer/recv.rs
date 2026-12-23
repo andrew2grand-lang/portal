@@ -90,7 +90,7 @@ impl Received {
         let missing: Vec<Vec<String>> = state.missing.iter().cloned().chain(gone).collect();
         let summary = Summary {
             files: (state.done - late.files).saturating_sub((missing.len() - state.missing.len()) as u64),
-            bytes: state.bytes_done - late.bytes,
+            bytes: state.bytes_done.saturating_sub(late.bytes),
             renamed: renames.len() as u64,
             skipped: (state.offer.skipped.len() + late.notes.len()) as u64,
             long_paths: long.len() as u64,
@@ -286,8 +286,12 @@ pub fn restore(state: &mut InState) -> (Option<blake3::Hasher>, Option<String>) 
         let note = (state.bytes() > 0).then(|| {
             "The part that had arrived was gone from the receive folder, so it’s being received again.".to_owned()
         });
+        // From the very start: the sender says once more what it leaves out, too
         state.namer = fsafe::Namer::new(state.target);
         state.dir_times.clear();
+        state.bundles.clear();
+        state.changing.clear();
+        state.late = Default::default();
         (state.dirs, state.done, state.bytes_done, state.partial) = (0, 0, 0, None);
         let _ = std::fs::create_dir_all(&state.staging);
         return (None, note);
@@ -634,7 +638,7 @@ impl Run {
                     return Err(protocol("file ended early"));
                 }
                 self.state.done += 1;
-                self.state.bytes_done += c.size;
+                self.state.bytes_done = self.state.bytes_done.saturating_add(c.size);
                 if c.bundle {
                     self.state.bundles.push(c.local.clone());
                 }
@@ -662,9 +666,9 @@ impl Run {
                 }
                 // Counted as moved, so the bar still ends at 100 %.
                 self.state.done += 1;
-                self.state.bytes_done += size;
+                self.state.bytes_done = self.state.bytes_done.saturating_add(size);
                 self.state.late.files += 1;
-                self.state.late.bytes += size;
+                self.state.late.bytes = self.state.late.bytes.saturating_add(size);
                 self.state.late.notes.push(SkipNote { path, reason });
                 self.progress.add_file();
             }

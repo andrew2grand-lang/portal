@@ -361,3 +361,19 @@ async fn a_saved_state_from_a_moment_before_a_crash_still_resumes() {
     let want: Vec<_> = (0..3).map(|i| (format!("Folder/f{i}.bin"), content.clone())).collect();
     assert_eq!(files_in(&receiver.received()), want);
 }
+
+/// A size near the largest number there is must not wrap round to a small one and pass for something that fits.
+#[tokio::test]
+async fn a_size_beyond_all_bounds_is_refused_for_lack_of_room() {
+    let (sender, mut receiver) = setup().await;
+    let mut c = connect(&sender, &receiver).await;
+    let item = OfferItem { name: "big.bin".into(), kind: ItemKind::File, bytes: u64::MAX - 5, files: 1 };
+    let (total_bytes, skipped, sender_role) = (u64::MAX - 5, vec![], Role::Both);
+    let huge = Offer { tid: TID, items: vec![item], total_bytes, file_count: 1, dir_count: 0, skipped, sender_role };
+    c.link.send(Msg::Offer(huge)).await.unwrap();
+    assert!(next_msg(&mut c, 5, |m| matches!(m, Msg::Decline { .. })).await.is_some(), "refused");
+    wait_phase(&mut receiver, TransferPhase::Failed).await;
+    let s = receiver.core.snapshot().await.unwrap();
+    let why = s.transfer().unwrap().failure.clone().unwrap();
+    assert!(why.contains("Not enough space"), "{why}");
+}

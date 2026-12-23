@@ -214,6 +214,10 @@ impl Node {
             };
             self.say("pause", text, Some(format!("{} of {}", size(bytes), size(total))), None);
             self.dirty = true;
+            // (the other side has heard of the pause, and now hears of this)
+            if find_mut(&mut self.transfers, tid).is_some_and(|t| std::mem::take(&mut t.resume_then)) {
+                self.resume_here(tid);
+            }
             return;
         }
         // Quitting or restarting to update says so; anything else is the network.
@@ -367,6 +371,7 @@ impl Node {
         else {
             return;
         };
+        t.resume_then = false;
         if t.pause_here {
             return;
         }
@@ -401,7 +406,12 @@ impl Node {
     /// side holds it: the sender asks to continue; a receiver waits for that
     /// question, which comes after everything the old run sent.
     pub(super) fn resume_here(&mut self, tid: TransferId) {
-        let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| t.phase == TransferPhase::Paused) else { return };
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        // Pause was pressed a moment ago, and its run hasn't stopped yet
+        t.resume_then = t.phase == TransferPhase::Running && t.pause_here;
+        if t.phase != TransferPhase::Paused {
+            return;
+        }
         if !t.pause_here {
             // Nothing of this side's to lift (the other side's pause, or a
             // drop), except what it asks
@@ -878,7 +888,7 @@ impl Node {
         let Some(t) = find(&self.transfers, tid) else { return };
         let total = t.total();
         let files = t.offer.as_ref().map_or(0, |o| o.file_count);
-        let pct = (have * 100).checked_div(total).unwrap_or(0).min(100);
+        let pct = have.saturating_mul(100).checked_div(total).unwrap_or(0).min(100);
         self.tech(
             "resume",
             format!(
