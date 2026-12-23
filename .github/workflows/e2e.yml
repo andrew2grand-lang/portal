@@ -79,6 +79,17 @@ jobs:
           Write-Host "WebView2 $v"
           Invoke-WebRequest "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile edgedriver.zip
           Expand-Archive edgedriver.zip -DestinationPath edgedriver
+      # GitHub's is 1024 x 768, which is less than Ithmo's window needs: Recent has no room in it then
+      - name: A screen as large as people have (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          "the screen is $($screen.Width) x $($screen.Height)"
+          if ($screen.Height -lt 1000) { throw 'it stayed small' }
       - name: Drive it (Windows)
         if: runner.os == 'Windows'
         shell: bash
