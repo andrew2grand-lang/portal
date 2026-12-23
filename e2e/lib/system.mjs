@@ -178,11 +178,12 @@ async function macos(first) {
     const w = all.find((x) => x.title === title && (title !== MAIN || x.w !== 440))
     return w && { ...w, front }
   }
+  // (macOS takes an ä apart, into an a and its dots, wherever it hands a path on. It's the same file)
   const real = (paths) => paths.map((p) => {
     try {
-      return realpathSync(p)
+      return realpathSync(p).normalize()
     } catch {
-      return p
+      return p.normalize()
     }
   })
   return {
