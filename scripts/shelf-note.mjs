@@ -306,6 +306,13 @@ const CASES = [
       if (lock !== 'true') no(`${how}: the lock is off`)
       await small(page).fill(typed)
     }
+    // From the box itself: Esc leaves the Shelf
+    typed += ' and more'
+    await small(page).press('End')
+    await page.keyboard.type(' and more')
+    await page.keyboard.press('Escape')
+    await toShelf(page)
+    if ((await small(page).inputValue()) !== typed || (await key(page, 'Private').getAttribute('aria-pressed')) !== 'true') no(`Esc in the box: “${await small(page).inputValue()}” came back`)
     // It may be private: nobody has been told, and nothing is stored
     const told = await page.evaluate(() => [...window.__calls.map((c) => `${c.cmd} ${c.args}`), JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })])
     for (const line of NOTE.split('\n')) for (const t of told) if (t.includes(line)) no(`a draft left the page: ${t.slice(0, 120)}`)

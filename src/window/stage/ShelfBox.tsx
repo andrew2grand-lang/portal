@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } f
 import type { CSSProperties, RefObject } from 'react'
 import { ArrowsOutSimpleIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
-import { usePortal } from '../../engine/context'
+import { usePortal, useReducedMotionPref } from '../../engine/context'
 import { enoughToMeasure, noteKept, shapeOf, tooLong, useWriting, writeNote } from '../../engine/shelfNote'
 import type { Note, Shape } from '../../engine/shelfNote'
 import { Lock } from './ShelfParts'
@@ -25,6 +25,7 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
   const { dispatch } = usePortal()
   const { note } = useWriting()
   const narrow = useNarrow()
+  const reduced = useReducedMotionPref()
   const why = useId()
   const long = tooLong(note.text)
   const { box, row, shape, grows } = useShape(field, note)
@@ -74,7 +75,7 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
       }}
       onTransitionEnd={(e) => {
         // Grown past the card's edge (a question stands above the card, or the text is very large): Add stays in view
-        if (e.propertyName === 'height' && document.activeElement === field.current) row.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+        if (e.propertyName === 'height' && document.activeElement === field.current) row.current?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
       }}
     >
       <div className={n.paper}>

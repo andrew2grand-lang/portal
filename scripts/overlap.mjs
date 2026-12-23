@@ -711,7 +711,8 @@ function seenInCard(HOLE) {
     const drawn = /^(svg|IMG|CANVAS|INPUT|TEXTAREA|LI)$/.test(el.tagName)
     if (!isGround && (drawn || painted(cs))) add(r, el.matches('button, input, textarea, li, img, canvas, [class*="_bar_"]'))
     if (el.tagName === 'svg') return
-    if (/auto|scroll/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 8) more = true
+    // (The Shelf's box scrolls from its seventh line on, however much room there is: more of it has a page, §6)
+    if (/auto|scroll/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 8 && !el.matches('textarea')) more = true
     if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible')
       view = { left: Math.max(view.left, r.left), top: Math.max(view.top, r.top), right: Math.min(view.right, r.right), bottom: Math.min(view.bottom, r.bottom) }
     for (const n of el.childNodes) {
