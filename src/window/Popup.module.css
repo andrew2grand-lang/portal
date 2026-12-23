@@ -122,7 +122,19 @@
   line-height: var(--pop-title-line);
   letter-spacing: -0.005em;
 }
-.after {
+.whole {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+/* A name that's too long, in pieces: its first letters, the dots, and what always stays */
+.piece {
+  flex: none;
+  width: calc((var(--is) + (var(--is-open) - var(--is)) * var(--at)) * 1px);
+  overflow: hidden;
+  white-space: pre;
+}
+.rest {
   flex: none;
   white-space: pre;
 }
@@ -143,12 +155,17 @@
 .keys {
   position: absolute;
   top: 50%;
-  left: calc(var(--keys-x) * 1px - 2 * var(--pop-edge-w));
+  left: 0;
   height: var(--pop-key-h);
   margin-top: calc(var(--pop-key-h) / -2);
   transform: translateX(calc((var(--pop-words-x) - var(--pop-words-x-open)) * (1 - var(--at))));
 }
 .keys > .row {
+  position: absolute;
+  top: 0;
+  left: calc(var(--keys-x) * 1px - 2 * var(--pop-edge-w));
+}
+.row {
   position: absolute;
   top: 0;
   left: 0;
@@ -247,8 +264,5 @@
   }
   .key {
     border: 1px solid ButtonText;
-  }
-  .icon {
-    forced-color-adjust: auto;
   }
 }

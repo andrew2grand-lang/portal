@@ -462,6 +462,13 @@ const NOTES = [
   ['note-private-sending', 'sending', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
 ]
 
+/** Ithmo's pop-up over the desktop (Mission 11 §7.1): every message, small and open, and the longest ones,
+    as wide as they get. A page of its own, as large as they need it; no card, no window: [name, query, size] */
+const POPUPS = [
+  ['popup', 'popup&view=popup&msg=all', [820, 1660]],
+  ['popup-long', 'popup&view=popup&msg=long', [820, 880]],
+]
+
 /** Screens that may have a large empty area, and why: they have nothing that could fill it. The others
     have (§9): the send screen its drop area, a send its open list, and what's one picture and its words
     can stand in the middle. `screen` is the stage's own name for it (data-stage-view). Never when there's
@@ -734,7 +741,7 @@ const settled = (page) =>
   }).catch(() => {}) // (it reloaded, or broke: what's measured next says so)
 
 // What fails today and is on the list (scripts/known-failures.mjs) is said and not counted
-const names = [...CASES, ...NOTES].map(([name]) => name)
+const names = [...CASES, ...NOTES, ...POPUPS].map(([name]) => name)
 const book = ledger('overlap', { cases: names, picked: !!only || !!arg('sizes', '') })
 const mine = partOf(names, arg('part', '')).filter((name) => !only || only.split(',').includes(name))
 const sizesWanted = arg('sizes', '').split(',').filter(Boolean)
@@ -839,7 +846,18 @@ async function runNote(context, [name, query, tip, act], os, size) {
   if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${THEMES[0]}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
 }
 
+/** The pop-up's messages, in each theme */
+async function runPopup(context, [name, query, size], os, theme) {
+  const errors = []
+  const page = await open(context, { os, query: `${query}&theme=${theme}`, devices: 1 }, size, errors)
+  await page.waitForSelector('[data-popup]')
+  await settled(page)
+  const wrong = book.run(name, at(os, theme, 1, size), [...errors.map((e) => `error: ${e}`), ...(await measured(page))].map(problem))
+  if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${theme}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
+}
+
 const jobs = oses.flatMap((os) => [
+  ...POPUPS.filter(([name]) => mine.includes(name)).flatMap((c) => THEMES.map((theme) => [c[0], at(os, theme, 1, c[2]), (context) => runPopup(context, c, os, theme)])),
   ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => DEVICES.map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
   ...NOTES.filter(([name]) => mine.includes(name)).flatMap((c) => SIZES.filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runNote(context, c, os, size)])),
 ])

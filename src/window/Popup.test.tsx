@@ -32,9 +32,9 @@ const WANTS: CoreMessage = {
   stays: null,
 }
 
-function draw(message: CoreMessage, open: boolean, pointer: { over?: PopupPress; down?: PopupPress } = {}) {
+function draw(message: CoreMessage, open: boolean, pointer: { over?: PopupPress; down?: PopupPress } = {}, layout = LAYOUT) {
   const html = renderToStaticMarkup(
-    <PopupShape message={message} layout={LAYOUT} open={open} at={open ? 1 : 0} small={LAYOUT.small} wide={LAYOUT.open} line={open ? 1 : 0} keys={open ? 1 : 0} onPress={() => {}} {...pointer} />,
+    <PopupShape message={message} layout={layout} open={open} at={open ? 1 : 0} small={layout.small} wide={layout.open} line={open ? 1 : 0} keys={open ? 1 : 0} onPress={() => {}} {...pointer} />,
   )
   const bare = html.replace(/<svg.*?<\/svg>/gs, '')
   const buttons = [...bare.matchAll(/<button\b([^>]*)>(.*?)<\/button>/gs)].map(([, attrs, inside]) => ({
@@ -75,11 +75,12 @@ describe('the pop-up', () => {
     expect(marked('down', WANTS, true, { over: 'accept', down: 'accept' })).toEqual(['accept'])
   })
 
-  it('of a title that’s too long only the name gives way, and its end stays', () => {
-    const { html } = draw({ ...WANTS, title: { name: 'The_Big_Kitchen_Final_Quote_2027.pdf', words: 'arrived' } }, false)
-    // (FileName: the piece that can be cut, then the one that can’t)
-    expect(html).toMatch(/data-ellipsis="">The_Big_Kitchen_Final_Quote<\/span><span[^>]*>_2027.pdf<\/span>/)
-    expect(html).toMatch(/<span[^>]*> arrived<\/span>/)
+  it('of a title that’s too long only the name gives way, in its middle: its end and what happened stay', () => {
+    const quote: CoreMessage = { ...WANTS, title: { name: 'The_Big_Kitchen_Final_Quote_2027.pdf', words: 'arrived' } }
+    const cut = draw(quote, false, {}, { ...LAYOUT, name: { head: [63, 140], dots: [11, 11] } })
+    expect(cut.html).toMatch(/<span[^>]*data-ellipsis=""[^>]*>The_Big_Kitchen_Final_Quote<\/span><span[^>]*>…<\/span><span[^>]*>_2027.pdf arrived<\/span>/)
+    // …and one that fits is one piece: letters that join stay joined
+    expect(draw(quote, false).html).toContain('>The_Big_Kitchen_Final_Quote_2027.pdf arrived<')
   })
 
   it('what’s drawn is for the eyes: a screen reader has the whole message elsewhere, once, and the keys', () => {

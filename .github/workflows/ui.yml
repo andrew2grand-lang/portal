@@ -134,6 +134,9 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/first-paint.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      # Ithmo's pop-up over the desktop: every message, on every frame, and one press is one press (Mission 11 §7.1)
+      - run: node scripts/with-dev-server.mjs scripts/popup.mjs --engine=webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   # The same for the Windows window, in Edge (the WebView2 engine) on Windows
   look-win:
@@ -171,6 +174,9 @@ jobs:
       - run: node scripts/with-dev-server.mjs scripts/picture-arrives.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/first-paint.mjs --engine=msedge
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      # Ithmo's pop-up over the desktop: every message, on every frame, and one press is one press (Mission 11 §7.1)
+      - run: node scripts/with-dev-server.mjs scripts/popup.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   overlap-win:
@@ -313,4 +319,5 @@ jobs:
           path: |
             look/sheets
             look/edges
+            look/popup
           retention-days: 14

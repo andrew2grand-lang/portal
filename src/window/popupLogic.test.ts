@@ -172,6 +172,41 @@ describe('how wide it is', () => {
     expect(keysX).toBe(460 - 10 - 170)
   })
 
+  describe('a name that’s too long', () => {
+    /** 30 letters of 7 px in front, "_2027.pdf arrived" at the end */
+    const name = { letters: Array.from({ length: 30 }, (_, i) => (i + 1) * 7), dots: 11, rest: 105 }
+    const natural = { title: 30 * 7 + 105, line: 80, keys: 116, name }
+
+    it('loses whole letters in its middle, and the shape is as wide as what’s left', () => {
+      const { small, open, name: cut } = layout(natural, sizes)
+      // Small: 184 px for the title, so 184 - 105 - 11 = 68 for its first letters: nine of them
+      expect(cut?.head[0]).toBe(63)
+      expect(small - (31 + 63 + 11 + 105 + 15)).toBeGreaterThanOrEqual(0)
+      expect(small - (31 + 63 + 11 + 105 + 15)).toBeLessThan(2)
+      // Open there's room for 460 - 44 - 18 - 116 - 10 = 272 px at 1.06: 140.6 for them, twenty
+      expect(cut?.head[1]).toBe(140)
+      expect(cut?.dots).toEqual([11, 11])
+      expect(open - (44 + (140 + 11 + 105) * 1.06 + 18 + 116 + 10)).toBeLessThan(2)
+    })
+
+    it('is whole again where there’s room for it', () => {
+      const { name: cut, title } = layout({ ...natural, title: 21 * 7 + 105, name: { ...name, letters: name.letters.slice(0, 21) } }, sizes)
+      expect(cut?.head).toEqual([63, 147])
+      expect(cut?.dots).toEqual([11, 0])
+      expect(title[1]).toBe(21 * 7 + 105 + 1)
+    })
+
+    it('isn’t taken apart at all when it fits both ways', () => {
+      expect(layout({ ...natural, title: 70 + 105, name: { ...name, letters: name.letters.slice(0, 10) } }, sizes).name).toBeUndefined()
+    })
+
+    it('keeps its end and the words even where nothing else fits', () => {
+      const { name: cut, small } = layout({ ...natural, name: { ...name, rest: 230 } }, sizes)
+      expect(cut?.head[0]).toBe(0)
+      expect(small).toBeLessThanOrEqual(230)
+    })
+  })
+
   it('without keys the words have all of it', () => {
     expect(layout({ title: 60, line: 1400, keys: 0 }, sizes).line).toBe(460 - 44 - 18)
   })
