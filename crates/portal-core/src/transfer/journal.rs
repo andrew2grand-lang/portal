@@ -852,7 +852,10 @@ mod tests {
 
     #[test]
     fn whats_taken_back_isnt_written_and_how_it_ended_is() {
-        let (dir, j) = busy();
+        // (a second for each: a machine that stands still for a moment isn't what this is about)
+        const TAKES: Duration = Duration::from_secs(1);
+        let dir = tempfile::tempdir().unwrap();
+        let j = Journal::new(dir.path(), Some(TAKES));
         let tid = TransferId::random();
         let file = dir.path().join("1.txt");
         std::fs::write(&file, "1").unwrap();
