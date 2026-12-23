@@ -70,7 +70,7 @@ jobs:
         run: cargo test -p portal-sys --lib --locked -- --ignored real_firewall_fix --nocapture
       - name: What the pop-up asks the system (is anybody there, what's at the bottom of the screen)
         if: ${{ !cancelled() }}
-        # Only here, never on the owner's Mac (desktop.rs says why)
+        # (a real desktop of this system)
         run: cargo test -p portal-sys --lib --locked -- --ignored the_system_answers --nocapture
       # Heavy suites: main and manual runs only (Mission 04 §0, CI budget)
       - name: Two apps opened together connect within 5 s (two peer.rs processes, loopback)
@@ -108,7 +108,7 @@ jobs:
         run: cargo test -p portal-sys --lib --locked -- --ignored clipboard::macos --nocapture --test-threads=1
       - name: What the pop-up asks the system (is anybody there, what's at the bottom of the screen)
         if: ${{ !cancelled() }}
-        # Only here, never on the owner's Mac (desktop.rs says why)
+        # (a real desktop of this system)
         run: cargo test -p portal-sys --lib --locked -- --ignored the_system_answers --nocapture
       - name: The app's own tests (incl. the updater's, which a Windows test program can't run)
         if: ${{ !cancelled() }}

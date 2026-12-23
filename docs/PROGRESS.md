@@ -59,14 +59,14 @@ preview here again.
 | §5 the grid, the rest (5.1, 5.2, 5.4) | done (DECISIONS 638, 640) | `scripts/grid-speed.mjs` (427 and 5,000 photos), `readyLogic.test.ts`, `menuPlace.test.ts`, `ReadyGrid.test.tsx`, `tests/pick_speed.rs`; this Mac |
 | §6 Shelf | written, on the branch `worktree-agent-a3abad0e7751b52ef`. Two independent reviews found 22 points, nearly all held; being fixed there (`fix.md` of that helper) | `scripts/shelf-note.mjs`, `Shelf.test.tsx`, `shelfNote.test.ts` |
 | §7.3 dictation and the old copy | done: what was there before a private copy is no new copy, and "Not shared" waits until the copy has stayed (DECISIONS 610, 611) | `tests/dictation.rs` (6, all seen to fail first), `node/before.rs` tests (7), `tests/clipboard.rs` (29); made-up clipboards on this Mac, **untested with a real dictation app** |
-| §7 pop-up and warnings (7.1, 7.2) | the core and the app are written and compile on the Mac, the core also for Windows (DECISIONS 644–649), not yet merged with its page (branch `mission-11-popup`) and the note in the window (branch `mission-11-notes`), both nearly done. **Open: the proof on real macOS and Windows in CI** | `tests/news.rs`, `src-tauri/src/popup/` tests |
+| §7 pop-up and warnings (7.1, 7.2) | done but for the proof on a real desktop (DECISIONS 644–649, 653, 654): core, shell, page, the note in the window, the two switches. **Open: the walk through the real app has to press it on Windows and macOS** (in the right place, first click, the other app keeps the keyboard, 200 in a row) | `tests/news.rs`, `src-tauri/src/popup/` tests, `scripts/popup.mjs` (271 films) and `window-note.mjs` (43 cases) in Edge and WebKit, all on GitHub's computers |
 | §8.2 where files land | done (DECISIONS 633) | `tests/put_away.rs`, `tests/received.rs`, `scripts/received.mjs`; loopback, this Mac |
 | §8.1 tips | being written on the branch `mission-11-notes` | |
-| §9 window sizes | written: the tall window (drop area, rings, Recent), one column in a wide one, remembered size and place, never larger than the screen has room for (DECISIONS 650–652); short windows came with §3. **Open: Windows at 100–175 %, the full look** | `window_place.rs`, `recentRows.test.ts`, `readyLogic.test.ts`, `overlap.mjs` |
+| §9 window sizes | done but for the full look (DECISIONS 650–652): the tall window (drop area, rings, Recent), one column in a wide one, remembered size and place, never larger than the screen has room for; short windows came with §3. **Open: Windows at 100–175 %** | `window_place.rs`, `recentRows.test.ts`, `readyLogic.test.ts`; `overlap.mjs`: 4,263 layouts in Edge and as many in WebKit, GitHub's computers |
 | §10 dark | done in the window (DECISIONS 614–616): every value of the pack, our own Wi-Fi symbol in Help, tick boxes that can be seen, the tile in the middle, no flash | `tokens.neutral.test.ts`, `tile-rings.mjs`, `first-paint.mjs`, `windowConfig.test.ts`; the grounds of the real windows are compiled and tested, **not yet looked at in the real app** |
 | §11 Help and Report (11.1–11.2) | written, on the branch `worktree-agent-a56b6913b6509bf58`. Two independent reviews found 23 points, all but one held; being fixed there | `tests/report.rs`, `help.test.ts` |
 | §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log. An arrival brings it in front of the others for real: on Windows for a moment as the topmost, on a Mac once more after it has left the Dock | `window.rs` tests (nothing else may show or hide it); that it stands in front is **not proven on a real computer yet**: pressing ×, − and □ and an arrival in the real app come with §1.1 |
-| §12 a well-behaved app, the rest (12.1–12.3, 12.5–12.7) | 12.1 and 12.6 begun by a helper (branch of its own, nothing written yet; GitHub has no macOS 14 computers any more, 15 is its oldest). 12.2, 12.3, 12.5, 12.7: not started | |
+| §12 a well-behaved app, the rest (12.1–12.3, 12.5–12.7) | 12.2 and 12.3 done (DECISIONS 655, 656). 12.1 and 12.6 begun by a helper, nothing written yet (GitHub has no macOS 14 computers any more, 15 is its oldest). 12.5, 12.7: not started | `instance.rs` and `launch.rs` tests; a frozen copy is replaced, one that answers isn't: the real app on GitHub's Windows, Linux and Mac (`e2e/launch.mjs`) |
 | §13 dig · §14 easy to miss | the review of the core (item 12) was begun and has to start again; the rest not started | |
 | §1.7 the full look, twice · fresh eyes | not started | |
 | The other chat's fixes (569–571, 575–578) checked again | at the end | |
@@ -195,14 +195,11 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 
 ## Needs the owner (Mission 11)
 
-**0. May tests run on this Mac again? (23 Dec, 19:05.)** From about 18:53 on this Mac's security software has been
-collecting its own logs (seen in the process list; no alert seen, no file missing: the scripts it took on 21 Dec, Ithmo's
-program file and all worktrees are complete). Nothing was installed, built for release or set to start by itself. One thing
-was new here: at 18:43–18:45, and once in the afternoon, a test program asked the system which windows are on screen,
-whether it's locked and how long nobody has touched it (`desktop.rs`, for the pop-up). Whether that has anything to do with
-it isn't known. Since 19:02 nothing runs here but git and editing; that test now runs only on GitHub's computers. **The
-pop-up in the app asks the same three things, only while a message shows or waits.** Until the owner decides, GitHub is the
-checker.
+**Where the work is (23 Dec, 21:00).** Stopped at the owner's word, nothing merged since `c5fc92b`; every branch below is saved as it was.
+`mission-11-together`: the pop-up, the note in the window, window sizes, the watchdog (carry on here: its last checks have to
+run once more, then it goes onto `main`). `mission-11-shelf`: the Shelf's fixes, a quarter done. `mission-11-help`: Help and
+Report, all written, the core's half never compiled. `mission-11-notes`: the tips come next there. `mission-11-e2e`: the walk
+through the real app. §12.1 and §12.6 aren't begun.
 
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.
