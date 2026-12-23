@@ -131,8 +131,31 @@ export function inPage() {
 
   const last = (selector) => [...document.querySelectorAll(selector)].filter(shown).at(-1)
 
+  /* What the page asks of Ithmo and of the system, as it goes out: which file was Finder told to
+     show? (Tauri sends every command with `fetch`, looked up when it's called.) */
+  const asked = []
+  const send = window.fetch
+  window.fetch = function (to, how) {
+    const [, cmd] = /^(?:ipc:\/\/localhost|https?:\/\/ipc\.localhost)\/(.+)$/.exec(String(to)) ?? []
+    if (cmd && cmd !== 'portal_snapshot') {
+      let args = null
+      try {
+        args = JSON.parse(how.body)
+      } catch {
+        // (bytes, or nothing)
+      }
+      asked.push({ cmd: decodeURIComponent(cmd), args })
+      if (asked.length > 300) asked.shift()
+    }
+    return send.apply(window, arguments)
+  }
+
   const e2e = (window.__e2e = {
     found: [],
+
+    /** Every call of this command since `forget` */
+    asked: (cmd) => asked.filter((a) => a.cmd === cmd).map((a) => a.args),
+    forget: () => void (asked.length = 0),
 
     /** Every key on screen now. Under an open dialog nothing counts but the dialog; with a menu
         open, only what's still free. */

@@ -1,0 +1,60 @@
+/* The network between the two computers: a small proxy on loopback. It can be slowed down (to
+   press keys in the middle of a transfer), and cut. */
+import { once } from 'node:events'
+import { connect, createServer } from 'node:net'
+import { sleep } from './wait.mjs'
+
+export async function relay() {
+  const pairs = new Set()
+  const line = {
+    /** Where the second computer listens (it isn't known until it runs) */
+    to: 0,
+    /** Bytes a second, both ways together */
+    rate: Infinity,
+    down: false,
+  }
+  let free = 0
+  const allowed = async (bytes) => {
+    if (line.rate === Infinity) return
+    const now = performance.now()
+    free = Math.max(free, now) + (bytes / line.rate) * 1000
+    if (free - now > 2) await sleep(free - now)
+  }
+  const carry = async (from, to) => {
+    for await (const chunk of from) {
+      await allowed(chunk.length)
+      if (to.destroyed) return
+      if (!to.write(chunk)) await Promise.race([once(to, 'drain'), once(to, 'close')])
+    }
+    to.end()
+  }
+  const server = createServer({ allowHalfOpen: true }, (near) => {
+    const far = connect({ port: line.to, host: '127.0.0.1', allowHalfOpen: true })
+    const pair = [near, far]
+    const end = () => {
+      pairs.delete(pair)
+      for (const s of pair) s.destroy()
+    }
+    for (const s of pair) s.setNoDelay(true).on('error', end)
+    if (line.down) return end()
+    pairs.add(pair)
+    Promise.all([carry(near, far), carry(far, near)]).then(end, end)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return Object.assign(line, {
+    port: server.address().port,
+    /** As when the Wi-Fi is switched off: what's open breaks, nothing new gets through */
+    cut() {
+      line.down = true
+      for (const pair of pairs) for (const s of pair) s.destroy()
+    },
+    heal() {
+      line.down = false
+    },
+    close() {
+      line.cut()
+      server.close()
+    },
+  })
+}

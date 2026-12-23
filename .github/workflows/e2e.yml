@@ -1,8 +1,9 @@
-# beta.2: the real built app, driven end to end through WebDriver
-# (tauri-driver), on Windows (WebView2 + msedgedriver) and Linux (WebKitGTK +
-# WebKitWebDriver). Every control in Settings, the Shelf and the home screen
-# that one computer can use is clicked, and the real core's state is checked
-# after each (e2e/smoke.mjs). macOS has no WebDriver for its WebView.
+# The real built app, key by key, with a second real computer (e2e/smoke.mjs, Mission 11 §1.1):
+# everything on screen is pressed as a person would, and what it should do is looked up in the
+# core, in the files, on the clipboard and in File Explorer or Finder. Through WebDriver
+# (tauri-driver) on Windows (WebView2 + msedgedriver) and Linux (WebKitGTK + WebKitWebDriver).
+# macOS has no WebDriver for an app's window: there the app is built with the feature e2e-remote
+# (src-tauri/src/e2e_remote.rs), which no other workflow may name.
 name: e2e
 
 on:
@@ -29,17 +30,24 @@ permissions:
 
 jobs:
   smoke:
-    name: Real app, every control (${{ matrix.name }})
+    name: Real app, every key (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Windows
             runner: windows-latest
+            exe: .exe
+          - name: macOS
+            runner: macos-latest
+            features: --features e2e-remote
           - name: Linux
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    env:
+      APP: target/debug/Ithmo${{ matrix.exe }}
+      PEER: target/debug/examples/peer${{ matrix.exe }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -58,8 +66,11 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev webkit2gtk-driver xvfb
       - run: npm ci
       - name: Build the app (debug, no installer)
-        run: npx tauri build --debug --no-bundle
+        run: npx tauri build --debug --no-bundle ${{ matrix.features }}
+      - name: Build the second computer
+        run: cargo build -p portal-core --example peer --locked
       - name: tauri-driver
+        if: runner.os != 'macOS'
         run: cargo install tauri-driver --locked
       - name: The Edge WebDriver that matches this runner's WebView2
         if: runner.os == 'Windows'
@@ -75,17 +86,15 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          APP=target/debug/Ithmo.exe
-          ls -l "$APP"
           tauri-driver --native-driver "$PWD/edgedriver/msedgedriver.exe" &
           sleep 3
-          node e2e/smoke.mjs "$PWD/$APP"
+          node e2e/smoke.mjs "$PWD/$APP" "$PWD/$PEER"
+      - name: Drive it (macOS)
+        if: runner.os == 'macOS'
+        run: node e2e/smoke.mjs "$PWD/$APP" "$PWD/$PEER"
       - name: Drive it (Linux)
         if: runner.os == 'Linux'
-        run: |
-          APP=target/debug/Ithmo
-          ls -l "$APP"
-          xvfb-run -a bash -c "tauri-driver & sleep 3; node e2e/smoke.mjs '$PWD/$APP'"
+        run: xvfb-run -a bash -c "tauri-driver & sleep 3; node e2e/smoke.mjs '$PWD/$APP' '$PWD/$PEER'"
       # When Edge's driver can't reach the app: the app's own log, and whether
       # its WebView opens a debugging port when asked to
       - name: Why Windows couldn't drive it (on failure)
@@ -101,11 +110,21 @@ jobs:
           try { (Invoke-WebRequest http://127.0.0.1:9222/json/version -UseBasicParsing).Content } catch { "no DevTools on 9222: $_" }
           Get-ChildItem -Recurse "$env:LOCALAPPDATA" -Filter DevToolsActivePort -ErrorAction SilentlyContinue | Select-Object FullName
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } else { "the app exited with $($p.ExitCode)" }
+      - name: The app's own log, beside the pictures of what failed
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p e2e-shots
+          for f in "$LOCALAPPDATA/com.ithmo.desktop/logs/ithmo.log" "$HOME/Library/Logs/com.ithmo.desktop/ithmo.log" "$HOME/.local/share/com.ithmo.desktop/logs/ithmo.log"; do
+            if [ -f "$f" ]; then cp "$f" e2e-shots/; fi
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: e2e-results-${{ matrix.name }}
-          path: e2e-results.json
+          path: |
+            e2e-results.json
+            e2e-shots/
           if-no-files-found: ignore
 
   # Mission 10 §1.0: the real built app opens whatever appearance was saved, sets

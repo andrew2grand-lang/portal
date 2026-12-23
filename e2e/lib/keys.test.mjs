@@ -1,0 +1,73 @@
+/* The rule of the end-to-end test (Mission 11 §1.1): a key somebody can press, and nobody has
+   checked, fails the run. This is the part of it that keeps the books. */
+import { describe, expect, it } from 'vitest'
+import { Ledger } from './keys.mjs'
+
+const key = (name, more = {}) => ({ place: 'Received', role: 'button', name, off: false, by: null, popup: false, ...more })
+const book = () => new Ledger({ os: 'win32' })
+
+describe('names', () => {
+  it('leaves out what changes from run to run', () => {
+    const l = book()
+    l.calls('<computer>', ['Desk PC', 'Desk PC 2'])
+    l.calls('<item>', ['a note.txt'])
+    expect(l.id(key('Remove Desk PC 2'))).toBe('Received · Remove <computer>')
+    expect(l.id(key('Don’t send a note.txt', { place: 'Sending to Desk PC' }))).toBe('Sending to <computer> · Don’t send <item>')
+    expect(l.id(key('Clear transfer history (12)…', { place: 'Desk PC wants to send you 3 items' }))).toBe(
+      '<computer> wants to send you N items · Clear transfer history (N)…',
+    )
+  })
+
+  it('tells a switch and a key with the same words apart, and has a word for a key without any', () => {
+    expect(book().id(key('Clipboard sync'))).not.toBe(book().id(key('Clipboard sync', { role: 'switch' })))
+    expect(book().id(key(''))).toBe('Received · (no name)')
+  })
+})
+
+describe('at the end', () => {
+  it('every key seen has to be checked', () => {
+    const l = book()
+    l.saw([key('Done'), key('Copy')], 'Received')
+    l.checked(key('Done'), 'the screen goes')
+    expect(l.verdict([]).unchecked).toEqual([{ key: 'Received · Copy', where: 'Received' }])
+    l.checked(key('Copy'), 'the clipboard holds the files')
+    expect(l.verdict([]).unchecked).toEqual([])
+    expect(l.verdict([]).keys).toEqual({ 'Received · Copy': ['the clipboard holds the files'], 'Received · Done': ['the screen goes'] })
+  })
+
+  it('a key that was greyed out all along counts too: nobody saw it work', () => {
+    const l = book()
+    l.saw([key('Pair', { off: true })], 'Pairing')
+    expect(l.verdict([]).unchecked).toHaveLength(1)
+  })
+
+  it('an exception covers a key, with its reason; on its own system only', () => {
+    const l = book()
+    l.saw([key('Open')], 'Received')
+    expect(l.verdict([{ key: 'Received · Open', why: 'opens another program' }]).unchecked).toEqual([])
+    expect(l.verdict([{ key: 'Received · Open', on: ['linux'], why: 'no clipboard there' }]).unchecked).toHaveLength(1)
+  })
+
+  it('an exception that isn’t needed has to go', () => {
+    const l = book()
+    l.saw([key('Open')], 'Received')
+    l.checked(key('Open'), 'it opens')
+    expect(l.verdict([{ key: 'Received · Open', why: 'x' }]).idle).toEqual([{ key: 'Received · Open', but: 'it’s pressed and checked' }])
+    expect(l.verdict([{ key: 'Received · Nothing', why: 'x' }]).idle).toContainEqual({ key: 'Received · Nothing', but: 'it’s never on screen' })
+    expect(l.verdict([{ key: 'Received · Nothing', rare: true, why: 'x' }]).idle).toEqual([])
+  })
+
+  it('a key with something on top of it is a fault of its own, unless it’s the pop-up, which goes', () => {
+    const l = book()
+    l.saw([key('Done', { by: 'the key “Copy”' }), key('Copy', { by: 'the pop-up', popup: true })], 'Received')
+    expect(l.verdict([]).covered).toEqual([{ key: 'Received · Done', by: 'the key “Copy”', where: 'Received' }])
+  })
+})
+
+it('what looks like a key and is none is in the books too, once per screen', () => {
+  const ledger = new Ledger()
+  ledger.pretends(['<div class="tile"> “photo 12.jpg”'], 'Received')
+  ledger.pretends(['<div class="tile"> “photo 13.jpg”'], 'Received')
+  ledger.pretends([], 'Sent')
+  expect(ledger.verdict([]).pretenders).toEqual([{ what: '<div class="tile"> “photo N.jpg”', where: 'Received' }])
+})

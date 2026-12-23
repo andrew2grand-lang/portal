@@ -1,0 +1,133 @@
+/* Everything the walk works with, made once: Ithmo's window, the other computers (each with a
+   network of its own in front of it, to slow down and to cut), the system, the files, the books. */
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { mac, startAgain, startWithWayIn, win } from './app.mjs'
+import { Checks } from './checks.mjs'
+import { Files } from './files.mjs'
+import { Ledger } from './keys.mjs'
+import { Page } from './page.mjs'
+import { Peer } from './peer.mjs'
+import { relay } from './relay.mjs'
+import { remote } from './remote.mjs'
+import { system } from './system.mjs'
+import { until } from './wait.mjs'
+import { webdriver } from './webdriver.mjs'
+
+const OVER = ['done', 'failed', 'declined', 'cancelled']
+
+export class Trip {
+  #end = []
+  #pictures = 0
+
+  constructor({ app, peerProgram, pictures, expected }) {
+    this.app = app
+    this.peerProgram = peerProgram
+    this.pictures = pictures
+    // (the long name: Windows calls its temporary folder RUNNER~1)
+    this.root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ithmo-e2e-')))
+    this.received = join(this.root, 'Received')
+    for (const dir of [this.received, pictures]) mkdirSync(dir, { recursive: true })
+    this.ledger = new Ledger()
+    this.ledger.calls('<this computer>', ['this PC', 'this Mac'])
+    this.ledger.calls('<file manager>', ['File Explorer', 'Finder'])
+    this.files = new Files(join(this.root, 'files'), this.ledger)
+    this.checks = new Checks({ expected, failed: (title) => this.picture(title) })
+    this.check = this.checks.check.bind(this.checks)
+  }
+
+  /** Starts Ithmo, the way in to its page, and what asks the system */
+  async begin() {
+    let pid
+    let driver
+    if (mac) {
+      const { child, way } = await startWithWayIn(this.app)
+      this.#end.push(() => child.kill('SIGKILL'))
+      this.way = way
+      pid = child.pid
+      driver = await remote(way)
+    } else driver = await webdriver(this.app)
+    this.#end.push(() => driver.close())
+    this.page = new Page(driver, this.ledger)
+    this.system = await system(pid)
+    this.#end.push(() => this.system.close())
+    await until('the page is there', async () => (await this.page.text()).length > 20, 60_000)
+    await until('the core answers', async () => (await this.page.me())?.id, 60_000)
+  }
+
+  /** Has this build a clipboard? (Not on Linux, where nobody's Ithmo runs.) */
+  clipboard = win || mac
+  self = win ? 'this PC' : 'this Mac'
+
+  /** One more computer on this one's loopback, with its own line to it */
+  async computer(name, more) {
+    this.ledger.calls('<computer>', [name])
+    const line = await relay()
+    this.#end.push(() => line.close())
+    const at = join(this.root, name)
+    const dirs = { data: join(at, 'data'), receive: join(at, 'received') }
+    for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true })
+    const peer = await Peer.start(this.peerProgram, { name, toldPort: line.port, ...dirs, more })
+    this.#end.push(() => peer.quit())
+    line.to = peer.port
+    return Object.assign(peer, { line, address: `127.0.0.1:${line.port}` })
+  }
+
+  /** Ithmo is started once more while it runs (a double click, "Send with Ithmo") */
+  again = (...args) => startAgain(this.app, args)
+
+  /** Files for the send list, as File Explorer and Finder hand them over */
+  handOver = (...paths) => this.again('--send', ...paths)
+
+  /** How this computer sees that one now */
+  async peer(who) {
+    return (await this.page.snap()).peers.find((p) => p.id === who.id)
+  }
+  /** The transfer with it that's on screen (the newest) */
+  async transfer(who) {
+    return (await this.page.snap()).transfers.filter((x) => x.peerId === who.id).at(-1)
+  }
+
+  async shown() {
+    return this.system.window ? (await this.system.window())?.shown : true
+  }
+
+  /** Back to where everything starts: the Send screen, nothing open, nothing under way. After a
+      check that failed halfway, the next one still finds its way. */
+  async home(screen = /^Send to /) {
+    const { page } = this
+    if (!(await this.shown())) await this.again()
+    await until(
+      'the Send screen is up, with nothing under way',
+      async () => {
+        for (const x of (await page.snap()).transfers) {
+          if (!OVER.includes(x.phase)) await page.invoke('portal_cancel', { transferId: x.id })
+          else await page.invoke('portal_dismiss', { transferId: x.id })
+        }
+        if ((await page.snap()).transfers.length) return false
+        if (screen.test(await page.heading())) return true
+        const way = (await page.has({ name: 'Clear' })) ?? (await page.has({ name: 'Send', place: 'Places' }))
+        if (way) await page.tidy(way)
+        else await page.key('Escape')
+        return false
+      },
+      20_000,
+    )
+  }
+
+  /** What the screen looked like, the words on it and its keys, for whoever looks for the reason */
+  async picture(title) {
+    if (!this.page) return
+    const file = join(this.pictures, `${String(++this.#pictures).padStart(2, '0')} ${title.replace(/[^\p{L}\p{N} ,-]+/gu, '').slice(0, 90)}`)
+    const words = await this.page.text().catch((e) => `the page didn’t answer: ${e.message}`)
+    const keys = await this.page.keys().catch(() => [])
+    writeFileSync(`${file}.txt`, `${words}\n\n---- keys\n${keys.map((k) => `${this.ledger.id(k)}${k.off ? '  greyed out' : ''}${k.by ? `  under ${k.by}` : ''}`).join('\n')}\n`)
+    if (this.page.driver.picture) await this.page.driver.picture().then((png) => writeFileSync(`${file}.png`, png), () => {})
+    if (this.system.picture) await this.system.picture(`${file}, screen.png`).catch((e) => console.log(`    (no picture of the screen: ${e.message.split('\n')[0]})`))
+  }
+
+  async end() {
+    for (const step of this.#end.reverse()) await Promise.resolve(step()).catch((e) => console.log(`(at the end: ${e.message})`))
+  }
+}

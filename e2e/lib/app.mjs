@@ -1,0 +1,42 @@
+/* Ithmo itself, as built: where it keeps its things, and how it's started again. */
+import { spawn } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { invitation } from './remote.mjs'
+import { sleep } from './wait.mjs'
+
+const ID = 'com.ithmo.desktop'
+export const win = process.platform === 'win32'
+export const mac = process.platform === 'darwin'
+const share = process.env.XDG_DATA_HOME ?? join(homedir(), '.local/share')
+export const logFile = win
+  ? join(process.env.LOCALAPPDATA ?? '', ID, 'logs/ithmo.log')
+  : mac
+    ? join(homedir(), 'Library/Logs', ID, 'ithmo.log')
+    : join(share, ID, 'logs/ithmo.log')
+export const log = () => (existsSync(logFile) ? readFileSync(logFile, 'utf8') : '')
+
+/** Starts it with the test's own way into the page (macOS; elsewhere the driver starts it) */
+export async function startWithWayIn(app, args = []) {
+  const child = spawn(app, args, { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, ITHMO_E2E_REMOTE: '1' } })
+  const invited = new Promise((ok, no) => {
+    // (read to the end: a full pipe would stop the app)
+    createInterface({ input: child.stdout }).on('line', (line) => invitation(line) && ok(invitation(line)))
+    child.once('exit', (code) => no(new Error(`Ithmo ended (${code}) before it let the test in`)))
+    setTimeout(() => no(new Error('Ithmo didn’t let the test in within 90 s')), 90_000).unref()
+  })
+  return { child, way: await invited }
+}
+
+/** Starts it once more while it runs, as a double click or "Send with Ithmo" does: this copy hands
+    over what it was given, and ends */
+export async function startAgain(app, args = []) {
+  const child = spawn(app, args, { stdio: 'ignore' })
+  const ended = new Promise((done) => child.once('exit', (code) => done(code ?? -1)))
+  const code = await Promise.race([ended, sleep(30_000).then(() => null)])
+  if (code !== null) return code
+  child.kill('SIGKILL')
+  throw new Error('the second copy was still running after 30 s')
+}

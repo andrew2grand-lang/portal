@@ -1,0 +1,193 @@
+/* The window as the walk uses it. A press is what a person does: the key is on screen, nothing is
+   on top of it, the mouse goes there; and it isn't done until what it should do has happened.
+   `press` can't be called without saying what that is, so no key is ever pressed unchecked. */
+import { inPage } from './inpage.mjs'
+import { sleep, until } from './wait.mjs'
+
+const fits = (want, got) => want === undefined || (want instanceof RegExp ? want.test(got) : want === got)
+
+export class Page {
+  #driver
+  #ledger
+
+  constructor(driver, ledger) {
+    this.#driver = driver
+    this.#ledger = ledger
+  }
+
+  get driver() {
+    return this.#driver
+  }
+
+  /** One of the page's own helpers (inpage.mjs); they're put there when a page has none yet */
+  async #ask(what, ...args) {
+    const call = `return window.__e2e.${what}(...arguments)`
+    if (!(await this.#driver.exec('return !!window.__e2e'))) await this.#driver.exec(`(${inPage})()`)
+    return this.#driver.exec(call, args)
+  }
+
+  /** A command to the real core, from inside the page */
+  async invoke(cmd, args = {}) {
+    const r = await this.#driver.execAsync(
+      'const done = arguments[arguments.length - 1];' +
+        'window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then((v) => done({ ok: v === undefined ? null : v }), (e) => done({ err: String(e) }))',
+      [cmd, args],
+    )
+    if (r?.err) throw new Error(`${cmd}: ${r.err}`)
+    return r?.ok
+  }
+
+  snap = () => this.invoke('portal_snapshot')
+  me = async () => (await this.snap()).me
+  text = () => this.#ask('text')
+  heading = () => this.#ask('heading')
+  exec = (script, args = []) => this.#driver.exec(script, args)
+
+  /** What the page asked of Ithmo or the system since the last press (`plugin:opener|…`) */
+  asked = (cmd) => this.#ask('asked', cmd)
+
+  /** Is this screen up? By its heading */
+  async on(heading) {
+    const now = await this.heading()
+    if (!fits(heading, now)) throw new Error(`the screen is “${now}”`)
+    return true
+  }
+
+  /** What's written in the window now */
+  async says(words) {
+    const text = await this.text()
+    return words instanceof RegExp ? words.test(text) : text.includes(words)
+  }
+
+  /** Every key on screen, for the books. Something on top of a key only counts when it stays there:
+      screens slide in and out. */
+  async look() {
+    let keys = await this.#ask('keys')
+    for (let i = 0; i < 12 && keys.some((k) => k.by && !k.popup); i++) {
+      await sleep(250)
+      keys = await this.#ask('keys')
+    }
+    const where = await this.heading()
+    this.#ledger.saw(keys, where)
+    this.#ledger.pretends(await this.#ask('pretenders'), where)
+    return keys
+  }
+
+  keys = () => this.#ask('keys')
+
+  /** Presses it without a word about it: only to get back to a known screen (`Trip.home`) */
+  async tidy(key) {
+    const at = await this.#ask('aim', key.n)
+    if (at && !at.by && !at.off) await this.#driver.press(at.x, at.y)
+  }
+
+  /** `want`: a name, or `{ name, role, place, nth }` (names and places may be patterns) */
+  async find(want, ms = 8000) {
+    const { name, role, place, nth } = typeof want === 'string' || want instanceof RegExp ? { name: want } : want
+    const words = [name, role && `(${role})`, place && `on ${place}`].filter(Boolean).join(' ')
+    return until(
+      `the key ${words} is on screen`,
+      async () => {
+        const all = await this.#ask('keys')
+        const found = all.filter((k) => fits(name, k.name) && fits(role, k.role) && fits(place, k.place))
+        if (nth === undefined && found.length > 1) throw new Error(`there are ${found.length}: ${found.map((k) => this.#ledger.id(k)).join(', ')}`)
+        const key = found.at(nth ?? 0)
+        if (!key) throw new Error(`these are: ${all.map((k) => this.#ledger.id(k)).join(', ')}`)
+        return key
+      },
+      ms,
+    )
+  }
+
+  /** Is it there now? (Nothing is waited for.) */
+  async has(want) {
+    return this.find(want, 0).then(
+      (k) => k,
+      () => null,
+    )
+  }
+
+  /** Where to press it, once it has stopped moving */
+  async #aim(want, key) {
+    let last
+    return until(
+      `“${this.#ledger.id(key)}” can be pressed`,
+      async () => {
+        let at = await this.#ask('aim', key.n)
+        if (!at) {
+          key = await this.find(want, 2000)
+          at = await this.#ask('aim', key.n)
+        }
+        if (at?.by === 'the pop-up') {
+          await this.dismissPopup()
+          return false
+        }
+        if (at?.by) throw new Error(`${at.by} is on top of it`)
+        if (at?.off) throw new Error('it’s greyed out')
+        const still = at && last && Math.abs(at.x - last.x) < 1 && Math.abs(at.y - last.y) < 1
+        last = at
+        return still ? at : false
+      },
+      6000,
+    )
+  }
+
+  /**
+   * Presses a key as a person does, and waits for what it should do.
+   * @param want what to press (see `find`)
+   * @param what what should happen, in words: it's what the report says about this key
+   * @param happened asked until it says yes
+   */
+  async press(want, what, happened, { ms = 8000, button = 0 } = {}) {
+    if (typeof what !== 'string' || typeof happened !== 'function') throw new Error(`nothing says what ${JSON.stringify(want)} should do`)
+    const key = await this.find(want, ms)
+    await this.look()
+    // (looking at all the keys gave them new numbers)
+    const now = await this.find(want, 2000)
+    const at = await this.#aim(want, now)
+    if (now.faint && this.#driver.hovers) {
+      await this.#driver.hover(at.x, at.y)
+      await until(`“${this.#ledger.id(key)}” shows once the mouse is there`, async () => !(await this.#ask('aim', now.n))?.faint, 3000)
+    }
+    await this.#ask('forget')
+    await this.#driver.press(at.x, at.y, button)
+    await until(`pressing “${this.#ledger.id(key)}”: ${what}`, happened, ms)
+    this.#ledger.checked(key, what)
+    await this.look().catch(() => {}) // (the window may be gone: that can be what the key does)
+    return key
+  }
+
+  /** Types into a field, over what's there */
+  async fill(want, text, what, happened, { enter = false, ms = 8000 } = {}) {
+    const key = await this.find(want, ms)
+    const at = await this.#aim(want, key)
+    await this.#driver.press(at.x, at.y)
+    await until(`the field “${key.name}” has the keyboard`, () => this.exec('return ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)'), 3000)
+    if (this.#driver.hovers) {
+      await this.#driver.key('a', ['Control'])
+      await this.#driver.key('Delete')
+    }
+    if (text) await this.#driver.type(text)
+    else if (!this.#driver.hovers) await this.#driver.type('')
+    if (enter) await this.#driver.key('Enter')
+    await until(`typing into “${this.#ledger.id(key)}”: ${what}`, happened, ms)
+    this.#ledger.checked(key, what)
+    await this.look()
+  }
+
+  key = (key, mods) => this.#driver.key(key, mods)
+
+  /** The small pop-up at the bottom (a first-time tip, "Not shared") lies over keys for a few
+      seconds. A person closes it, or it's gone with whatever they do next. */
+  async dismissPopup() {
+    const gone = async () => !(await this.exec('return !!document.querySelector("[data-note-kind] button")'))
+    const key = await this.has({ name: 'Dismiss', place: 'Pop-up' })
+    if (!key) return until('the pop-up is gone', gone, 12_000)
+    const at = await this.#ask('aim', key.n)
+    if (!at || at.by) return until('the pop-up is gone', gone, 12_000)
+    this.#ledger.saw([key], await this.heading())
+    await this.#driver.press(at.x, at.y)
+    await until('the pop-up is gone', gone, 3000)
+    this.#ledger.checked(key, 'the pop-up goes')
+  }
+}

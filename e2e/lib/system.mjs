@@ -1,0 +1,147 @@
+/* What only the system knows, asked from outside Ithmo: whether its window is really on screen,
+   what's really on the clipboard, what File Explorer or Finder has selected.
+   Linux (nobody's Ithmo runs there, it only drives the page): next to nothing. */
+import { execFile, spawn } from 'node:child_process'
+import { realpathSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { mac, win } from './app.mjs'
+import { sleep, until } from './wait.mjs'
+
+const run = promisify(execFile)
+const beside = (file) => fileURLToPath(new URL(file, import.meta.url))
+const MAIN = 'Ithmo'
+
+async function windows() {
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Sta', '-File', beside('windows.ps1')], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+  })
+  const answers = new Map()
+  let ready = false
+  let ended = null
+  child.once('exit', (code) => (ended = `the helper for Windows ended (${code})`))
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    const said = JSON.parse(line)
+    if (said.ready) ready = true
+    else answers.set(said.id, said)
+  })
+  await until('the helper for Windows is ready', () => ready, 60_000)
+  let id = 0
+  const ask = async (what, given = {}) => {
+    const n = ++id
+    child.stdin.write(`${JSON.stringify({ ...given, do: what, id: n })}\n`)
+    const said = await until(`Windows says: ${what}`, () => {
+      if (ended) throw new Error(ended)
+      return answers.get(n)
+    }, 30_000)
+    answers.delete(n)
+    if (said.failed) throw new Error(`Windows, asked for “${what}”: ${said.failed}`)
+    return said
+  }
+  // (the only window with this title that has a size: there are helpers of the framework's, too)
+  const all = async () => (await ask('windows')).windows
+  const named = async (title) => (await all()).find((w) => w.Title === title && !w.Tool && w.W > 100)
+  return {
+    name: 'File Explorer',
+    ask,
+    all,
+    /** The window as a person sees it; null when there's none */
+    async window(title = MAIN) {
+      const w = await named(title)
+      if (!w) return null
+      return { handle: w.Handle, shown: w.Visible && !w.Cloaked && !w.Minimised, minimised: w.Minimised, large: w.Maximised, front: w.Front, onTaskbar: w.Visible && !w.Cloaked && !w.Owned, x: w.X, y: w.Y, w: w.W, h: w.H }
+    },
+    /** Its key on the taskbar */
+    async restore(title = MAIN) {
+      await ask('restore', { handle: (await named(title)).Handle })
+    },
+    clipboard: () => ask('clipboard'),
+    copy: (what) => ask('copy', what),
+    folders: async () => (await ask('folders')).folders,
+    selected: async () => (await ask('folders')).folders.flatMap((f) => f.selected),
+    closeFolders: () => ask('close folders'),
+    /** A file picker of the system's that's open (its title), and closing it */
+    picker: async () => (await all()).find((w) => w.Class === '#32770' && w.Visible)?.Title ?? null,
+    async closePicker() {
+      for (const w of (await all()).filter((d) => d.Class === '#32770' && d.Visible)) await ask('close', { handle: w.Handle })
+    },
+    /** Ithmo's icon beside the clock: a click on it, or a line of its menu */
+    async tray(line) {
+      const icon = await until('Ithmo’s icon is beside the clock', async () => {
+        const { icons } = await ask('tray')
+        const it = icons.find((i) => i.name.startsWith(MAIN) && !i.offscreen && i.x > 0)
+        if (it) return it
+        // (in the drawer behind the arrow)
+        const drawer = icons.find((i) => /hidden icons/i.test(i.name) && !i.offscreen)
+        if (drawer) await ask('click', { x: drawer.x, y: drawer.y })
+        await sleep(1000)
+        throw new Error(`these are there: ${icons.map((i) => `${i.name} (${i.bar})`).join(', ')}`)
+      }, 10_000)
+      await ask('click', { x: icon.x, y: icon.y, right: !!line })
+      if (!line) return []
+      const items = await until('its menu is open', async () => {
+        const { items: open } = await ask('menu')
+        return open.length ? open : null
+      }, 5000)
+      const at = items.find((i) => i.name === line)
+      if (!at) throw new Error(`“${line}” isn’t in the menu: ${items.map((i) => i.name).join(', ')}`)
+      await ask('click', { x: at.x, y: at.y })
+      return items.map((i) => i.name)
+    },
+    picture: (file) => ask('picture', { file }),
+    close: () => child.kill(),
+  }
+}
+
+async function macos(pid) {
+  const ask = async (what, given = {}) => {
+    const { stdout } = await run('osascript', ['-l', 'JavaScript', beside('macos.jxa.js'), JSON.stringify({ pid, ...given, do: what })], { timeout: 30_000 })
+    return JSON.parse(stdout)
+  }
+  const named = async (title) => {
+    const { front, windows: all } = await ask('windows')
+    const w = all.find((x) => x.title === title)
+    return w && { ...w, front }
+  }
+  const real = (paths) => paths.map((p) => {
+    try {
+      return realpathSync(p)
+    } catch {
+      return p
+    }
+  })
+  return {
+    name: 'Finder',
+    ask,
+    all: async () => (await ask('windows')).windows,
+    /** (a window that's hidden isn't in the list at all) */
+    async window(title = MAIN) {
+      const w = await named(title)
+      if (!w) return { shown: false, minimised: false, large: false, front: false }
+      return { shown: !w.minimised, minimised: w.minimised === true, large: w.full === true, front: w.front, x: w.x, y: w.y, w: w.w, h: w.h }
+    },
+    /** Its picture in the Dock */
+    restore: (title = MAIN) => ask('restore', { title }),
+    light: (which, title = MAIN) => ask('light', { title, which }),
+    async clipboard() {
+      const c = await ask('clipboard')
+      return { ...c, files: real(c.files) }
+    },
+    copy: (what) => ask('copy', what),
+    folders: async () => (await ask('folders')).folders,
+    selected: async () => real((await ask('folders')).selected),
+    closeFolders: () => ask('close folders'),
+    picker: async () => (await ask('panels')).panels[0] ?? null,
+    closePicker: () => ask('escape'),
+    async tray(line) {
+      const { lines, picked } = await ask('tray', { pick: line })
+      if (line && !picked) throw new Error(`“${line}” isn’t in the menu: ${lines.join(', ')}`)
+      return lines
+    },
+    picture: (file) => run('screencapture', ['-x', file]),
+    close() {},
+  }
+}
+
+export const system = (pid) => (win ? windows() : mac ? macos(pid) : { name: 'the file manager', picture: null, close() {} })

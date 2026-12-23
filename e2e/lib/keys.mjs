@@ -1,0 +1,69 @@
+/* The books on every key of the window (Mission 11 §1.1): which ones were on screen, which were
+   pressed, and what was looked at then. A key that was on screen and never checked fails the
+   run, unless the list of exceptions has it, with the reason. */
+
+export class Ledger {
+  #seen = new Map()
+  #checked = new Map()
+  #covered = new Map()
+  #pretenders = new Map()
+  #names = []
+
+  constructor({ os = process.platform } = {}) {
+    this.os = os
+  }
+
+  /** Words that change from run to run (a computer's name, a file's) and what stands for them */
+  calls(stand, words) {
+    this.#names.push(...words.map((w) => [w, stand]))
+    this.#names.sort(([a], [b]) => b.length - a.length)
+  }
+
+  plain(text) {
+    for (const [word, stand] of this.#names) text = text.replaceAll(word, stand)
+    return text.replace(/\d+/g, 'N')
+  }
+
+  /** "Received · Copy": where it is and what it's called; what it is, when it isn't a button */
+  id({ place, name, role }) {
+    return `${this.plain(place)} · ${this.plain(name) || '(no name)'}${role === 'button' ? '' : ` (${role})`}`
+  }
+
+  saw(keys, where) {
+    for (const key of keys) {
+      const id = this.id(key)
+      if (!this.#seen.has(id)) this.#seen.set(id, where)
+      if (key.by && !key.popup && !this.#covered.has(id)) this.#covered.set(id, { by: key.by, where })
+    }
+  }
+
+  /** What looks like a key there, and does nothing when it's pressed */
+  pretends(all, where) {
+    for (const what of all.map((w) => this.plain(w))) if (!this.#pretenders.has(what)) this.#pretenders.set(what, where)
+  }
+
+  checked(key, what) {
+    const id = this.id(key)
+    if (!this.#checked.has(id)) this.#checked.set(id, new Set())
+    this.#checked.get(id).add(what)
+  }
+
+  /** `exceptions`: `{ key, why, on?: [systems], rare?: not on screen in every run }` */
+  verdict(exceptions) {
+    const here = exceptions.filter((e) => !e.on || e.on.includes(this.os))
+    const excepted = new Set(here.map((e) => e.key))
+    const sorted = (map, show) => [...map].sort(([a], [b]) => a.localeCompare(b)).map(show)
+    const idle = here.flatMap((e) => {
+      if (this.#checked.has(e.key)) return [{ key: e.key, but: 'it’s pressed and checked' }]
+      return this.#seen.has(e.key) || e.rare ? [] : [{ key: e.key, but: 'it’s never on screen' }]
+    })
+    return {
+      keys: Object.fromEntries(sorted(this.#checked, ([id, what]) => [id, [...what]])),
+      unchecked: sorted(this.#seen, ([key, where]) => ({ key, where })).filter(({ key }) => !this.#checked.has(key) && !excepted.has(key)),
+      covered: sorted(this.#covered, ([key, how]) => ({ key, ...how })),
+      pretenders: sorted(this.#pretenders, ([what, where]) => ({ what, where })),
+      idle,
+      exceptions: here,
+    }
+  }
+}
