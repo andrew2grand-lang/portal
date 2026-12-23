@@ -631,7 +631,7 @@ mod tests {
     }
 
     fn sending(tid: TransferId) -> Saved {
-        let plan = Planned { offer: offer(tid), dirs: Vec::new(), files: Vec::new(), skipped: Vec::new() };
+        let plan = Planned::new(offer(tid), Vec::new(), Vec::new(), Vec::new());
         Saved::Out(OutState::offered(&plan, DeviceId::random(), "Desk PC".into(), Vec::new()))
     }
 

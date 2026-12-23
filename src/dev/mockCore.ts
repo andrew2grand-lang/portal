@@ -688,19 +688,14 @@ function updateFor(kind: string | null): CoreUpdate {
   }
 }
 
-/** The core's words for time left (`estimate.rs` `Eta::of`) */
-function etaOf(left: number): CoreEta {
-  if (left >= 285) return { kind: 'minutes', n: Math.max(5, Math.round(left / 60)) }
-  if (left >= 105) {
-    const halves = Math.min(9, Math.max(4, Math.round(left / 30 - 0.15)))
-    return halves % 2 === 0 ? { kind: 'minutes', n: halves / 2 } : { kind: 'minutes_and_a_half', n: Math.floor(halves / 2) }
-  }
-  if (left >= 85 && left < 95) return { kind: 'minute_and_a_half' }
-  if (left >= 55 && left < 65) return { kind: 'about_a_minute' }
-  if (left >= 12) return { kind: 'seconds', n: Math.min(100, Math.max(10, Math.round(left / 10) * 10)) }
-  return { kind: 'few_seconds' }
+/** The core's time left (`estimate.rs` `Eta::of`), in seconds */
+export function etaOf(left: number): CoreEta {
+  if (left <= 0) return { kind: 'finishing' }
+  if (left >= 5400) return { kind: 'half_hours', n: Math.max(3, Math.round(left / 1800)) }
+  if (left >= 600) return { kind: 'minutes', n: Math.min(90, Math.max(10, Math.round(left / 300) * 5)) }
+  if (left >= 60) return { kind: 'minutes', n: left < 90 ? 1 : Math.min(10, Math.max(2, Math.round(left / 60))) }
+  return { kind: left >= 10 ? 'under_a_minute' : 'few_seconds' }
 }
-
 
 const ACTIVE: CoreTransfer['phase'][] = ['preparing', 'offered', 'running', 'paused']
 

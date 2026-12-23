@@ -78,13 +78,12 @@ const failWords: Partial<Record<Action['type'], string>> = {
   fixFirewall: 'Couldn’t fix the firewall rule. Try again.',
 }
 const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e))
-const WORKING_OUT = etaWords({ kind: 'working_out' })
 
 function systemTheme(): 'light' | 'dark' {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-const newLive = (): Live => ({ progress: motionValue(0), rate: motionValue(0), eta: motionValue(WORKING_OUT) })
+const newLive = (): Live => ({ progress: motionValue(0), rate: motionValue(0), eta: motionValue('') })
 
 /** Mission 08 §4.2: the bar and the % glide toward what the core says, never
     jump, and take at least `MOMENT_MS` from 0 to 100 % (only the animation:
@@ -167,12 +166,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
       for (const t of value.transfers) {
         const l = live(t.id)
         // A new transfer starts the bar where the core says it is; a paused
-        // or resumed one shows what's kept, and works time left out again
+        // or resumed one shows what's kept (its time left holds: §3.5)
         const was = seen.get(t.id)
         if (was === undefined || t.phase === 'paused' || (was !== 'running' && t.phase === 'running')) {
           l.progress.set(t.totalBytes ? t.bytes / t.totalBytes : 0)
           l.rate.set(0)
-          l.eta.set(WORKING_OUT)
         }
         // Done before (or without) a last progress report: glide to the end
         if (t.phase === 'done' && was !== 'done' && was !== undefined) glide(l, 1, reducedRef.current, glides.current)
@@ -204,8 +202,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         const l = live(payload.id)
         glide(l, payload.total ? payload.bytes / payload.total : 0, reducedRef.current, glides.current)
         l.rate.set(payload.speed ?? 0)
-        // Everything has crossed: the other side is checking and saving the last of it
-        l.eta.set(payload.total && payload.bytes >= payload.total ? 'Finishing…' : etaWords(payload.eta))
+        l.eta.set(etaWords(payload.eta))
         setUi((u) => (u.currentFile[payload.id] === payload.file ? u : { ...u, currentFile: { ...u.currentFile, [payload.id]: payload.file } }))
       } else if (payload.type === 'notice' && payload.kind === 'clipboard') {
         // Also in the window: where it is, and how to paste it

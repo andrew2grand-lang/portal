@@ -437,13 +437,10 @@ export function TransferRing({
   )
 }
 
-/** "About 2 minutes" → "About 2 minutes left"; other words as they are */
-const leftWords = (eta: string) => (/^About |^A few seconds/.test(eta) ? `${eta} left` : eta)
-
 /**
  * The transfer's meter (Mission 08 §4.1: the old transfer layout in the new
  * style): the big percentage with the thinking orb beside it, the gradient
- * bar, and one stats line ("5.9 of 10 GB · 12 MB/s · About 2 minutes left").
+ * bar, and one stats line ("5.9 of 10 GB · 12 MB/s · About 4 min left").
  * Until the first bytes move it says "Sending…" or "Receiving…", never
  * "0 %" (§4.2). Paused or stalled: the orb stands still.
  */
@@ -495,8 +492,7 @@ export function TransferMeter({
     if (waiting) return `${done} · ${waiting}`
     const r = rate.get()
     const speed = r > 0 ? formatSpeed(r) : overLinkCap[link]
-    const left = leftWords(eta.get())
-    return [done, speed, left].filter(Boolean).join(' · ')
+    return [done, speed, eta.get()].filter(Boolean).join(' · ')
   })
   return (
     <div
@@ -539,56 +535,6 @@ export function TransferMeter({
         </p>
       )}
     </div>
-  )
-}
-
-/** Time left · Speed · Up next, in a sunken strip (board 03). Paused or
-    waiting: what it's waiting for, never a number draining away. */
-export function TransferStats({
-  id,
-  link,
-  stalled = false,
-  paused = false,
-  checking = false,
-  peerName,
-  upNext,
-}: {
-  id: TransferId
-  link: Link
-  stalled?: boolean
-  paused?: boolean
-  checking?: boolean
-  /** Who it's waiting for when nothing moves */
-  peerName?: string
-  /** "2 files": what follows the item in flight (none: no column) */
-  upNext?: string
-}) {
-  const { rate, eta } = useLive(id)
-  // Speed and time left are already calm: the core decides (Mission 04 §1.2)
-  const speed = useTransform(rate, (r) => (r > 0 ? `${formatSpeed(r)}` : overLinkCap[link]))
-  const left = paused ? (checking ? 'Checking…' : 'Paused') : stalled ? (peerName ? `Waiting for ${peerName}…` : 'Waiting…') : null
-  return (
-    <dl className={s.stats}>
-      <div className={s.stat}>
-        <dt>Time left</dt>
-        <dd>{left ?? <motion.span>{eta}</motion.span>}</dd>
-      </div>
-      {!left && (
-        <div className={s.stat}>
-          <dt>Speed</dt>
-          <dd>
-            <motion.span>{speed}</motion.span>
-            <SpeedInfo link={link} />
-          </dd>
-        </div>
-      )}
-      {upNext && (
-        <div className={s.stat}>
-          <dt>Up next</dt>
-          <dd>{upNext}</dd>
-        </div>
-      )}
-    </dl>
   )
 }
 

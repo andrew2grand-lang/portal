@@ -261,12 +261,10 @@ async fn pump(
             }
             ReadItem::End { idx, hash } => {
                 link.send_ordered(Msg::FileEnd { tid, idx, blake3: B32(hash) }).await.map_err(lost)?;
-                progress.files_done.fetch_add(1, Ordering::Relaxed);
             }
             ReadItem::Skip { idx, rel, size, reason } => {
                 link.send_ordered(Msg::Skip { tid, idx, path: rel, size, reason }).await.map_err(lost)?;
                 progress.add(size);
-                progress.files_done.fetch_add(1, Ordering::Relaxed);
             }
             ReadItem::Checking(bytes) => {
                 link.send_ordered(Msg::Progress { tid, bytes }).await.map_err(lost)?;

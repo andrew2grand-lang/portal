@@ -281,9 +281,8 @@ impl Node {
             self.clip.before.again();
             return;
         }
-        let mut found = None;
         if let Reader::Watch(count) = who {
-            found = self.clip.found.filter(|(was, _)| *was == count).map(|(_, recent)| recent);
+            let found = self.clip.found.filter(|(was, _)| *was == count).map(|(_, recent)| recent);
             if read == Read::Busy {
                 let tries = if self.clip.busy.0 == count { self.clip.busy.1 + 1 } else { 1 };
                 self.clip.busy = (count, tries);

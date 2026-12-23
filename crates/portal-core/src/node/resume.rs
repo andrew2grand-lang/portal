@@ -57,7 +57,9 @@ impl Node {
 
     /// Receiver: streams into what's there so far (nothing, for a new one) over `link`.
     pub(super) fn spawn_recv(&mut self, tid: TransferId, link: &Link, mut from: Carried) {
+        let kind = self.link_kind(&link.info().remote, Some(link.info().local.ip()), None);
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        t.link_kind = Some(kind);
         // Running again: the checkpoints it saves aren't paused, and know the
         // presses made since the last run began.
         let bytes = from.state.bytes();
@@ -75,6 +77,7 @@ impl Node {
         t.link = Some(link.id());
         t.wait_ask = None;
         t.progress.set(from.state.bytes());
+        t.progress.set_files(from.state.done);
         t.progress.started.store(false, std::sync::atomic::Ordering::Relaxed);
         t.run();
         let ctx = recv::RecvCtx {
@@ -103,8 +106,10 @@ impl Node {
         let faults =
             send::Faults { cut_at: self.cut.clone(), rate: self.cfg.fault_rate, hash_rate: self.cfg.fault_hash_rate };
         let stall = self.cfg.stall;
+        let kind = self.link_kind(&link.info().remote, Some(link.info().local.ip()), None);
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         let Some(planned) = t.planned.clone() else { return };
+        t.link_kind = Some(kind);
         let began = Began { bytes, after_crash: t.crashed };
         t.began = Some(began);
         t.noted = None;
@@ -138,10 +143,6 @@ impl Node {
             let outcome = send::run(ctx).await;
             let _ = internal.send(Internal::Sent(tid, outcome)).await;
         });
-        let kind = self.link_kind(&link.info().remote, Some(link.info().local.ip()), None);
-        if let Some(t) = find_mut(&mut self.transfers, tid) {
-            t.link_kind = Some(kind);
-        }
         self.dirty = true;
     }
 
@@ -1037,8 +1038,7 @@ impl Node {
         let what = describe(&s.offer);
         (t.phase, t.from_before, t.paths) = (TransferPhase::Offered, true, s.paths);
         t.offer = Some(s.offer.clone());
-        t.planned =
-            Some(std::sync::Arc::new(Planned { offer: s.offer, dirs: s.dirs, files: s.files, skipped: s.skipped }));
+        t.planned = Some(std::sync::Arc::new(Planned::new(s.offer, s.dirs, s.files, s.skipped)));
         t.showing = crate::transfer::shown::Showing::from_before(std::time::Instant::now());
         self.transfers.push(t);
         self.say("offer", format!("{name} is offered {what} again as soon as it’s there"), None, None);
@@ -1065,8 +1065,7 @@ impl Node {
                 // it started, so the pause counts from now.
                 t.paused_at = Some(s.paused_at.unwrap_or_else(now_secs));
                 t.offer = Some(s.offer.clone());
-                let planned = Planned { offer: s.offer, dirs: s.dirs, files: s.files, skipped: s.skipped };
-                t.planned = Some(std::sync::Arc::new(planned));
+                t.planned = Some(std::sync::Arc::new(Planned::new(s.offer, s.dirs, s.files, s.skipped)));
                 t
             }
             Saved::In(s) => {

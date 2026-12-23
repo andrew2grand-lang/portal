@@ -1,428 +1,356 @@
-//! Speed and time left that people can read (Mission 04 §1.2, redone in
-//! Mission 05 §1.3).
+//! Speed and time left, calm and in one unit (Mission 11 §3.5; before that
+//! Missions 04 and 05).
 //!
-//! Fed `(time, bytes)` about ten times a second. Bytes are what the other
-//! side has *acknowledged* on the sender (`progress` reports), what arrived
-//! on the receiver.
+//! Fed about ten times a second with what has arrived: on the sender what the
+//! other side has confirmed, on the receiver what came in.
 //!
-//! - **Nothing counts until bytes move.** At a (re)start the window keeps
-//!   starting again until the first new byte, so the quiet while the sender
-//!   re-reads what already arrived after a resume never counts (Mission 05
-//!   found that it did: the estimator restarted before the re-read, and the
-//!   first estimate after it read 514 minutes). Meanwhile, after a resume:
-//!   "Checking what already arrived…".
-//! - **Speed** over the last `WINDOW` of moving time, shown at most every
-//!   2 s, rounded to 2 significant figures. Nothing moving for `STOPPED`:
-//!   no speed at all (never a number draining away).
-//! - **Time left**, in this priority:
-//!   1. none until the speed has settled (the window spans `STEADY` and its
-//!      two halves agree): "Working out time left…";
-//!   2. a big correction (more than `BIG` off what's shown, held `BIG_HOLD`)
-//!      shows at once, whatever else;
-//!   3. small changes stay calm: no A → B → A within `NO_RETURN` (they
-//!      follow a smoothed estimate, and the countdown holds rather than step
-//!      back onto words left within the minute);
-//!   4. updates come as often as the time scale allows: every few seconds
-//!      for short times, at most every `DWELL_MAX` for long ones (`dwell`);
-//!   5. a whole transfer under `SHORT` shows no time at all, then "A few
-//!      seconds" near the end.
-//!
-//!   What's shown counts down by itself between updates, so the words move
-//!   on as time passes ("About 6 minutes", then 5).
+//! - **Files cost time too.** Small ones go first (§3.4), and four hundred of
+//!   them move few bytes a second. So there are two numbers, bytes per second
+//!   and seconds per file, and each takes its share of what the last seconds
+//!   took (`learn`). With bytes alone it would promise hours for the films at
+//!   the end, and then collapse.
+//! - **Nothing counts until something moves**, and an outage doesn't count:
+//!   what was learned before it holds after it, so the words go on where they
+//!   were.
+//! - **The words** are the brief's table (`Eta`): never a number of seconds.
+//!   They only go down; up only when it has been clearly worse for ten
+//!   seconds, or when files were added. At most one change in five seconds,
+//!   but for the last two.
+//! - **The speed** is in steps a person can read (`readable`), one change a
+//!   second at most, and there's none while nothing moves.
 
 use std::collections::VecDeque;
 use std::time::Duration;
 
 use serde::Serialize;
 
-/// The speed is measured over this much of the latest moving time.
+use crate::events::LinkKind;
+
+/// The speed is measured over this much of the latest time.
 pub const WINDOW: Duration = Duration::from_secs(6);
-/// The first estimate waits for the window to be full…
-const STEADY: Duration = WINDOW;
-/// …with its two halves within this of each other (or twice the span).
+/// The first words wait for this much, if its two halves agree…
+const STEADY: Duration = Duration::from_secs(3);
+/// …within this; at a full window they come whatever the halves say.
 const STEADY_WITHIN: f64 = 0.35;
-const SPEED_EVERY: Duration = Duration::from_secs(2);
 /// Nothing moved for this long: no speed is shown.
 pub const STOPPED: Duration = Duration::from_secs(2);
-/// A correction this far off what's shown (either way)… (the spec says
-/// "~30 %"; 20 % keeps every shown time within its ±25 % accuracy, even
-/// during the hold)
-const BIG: f64 = 0.2;
-/// …held this long, shows at once.
-const BIG_HOLD: Duration = Duration::from_secs(3);
-/// A value shown and left within this long isn't shown again by a small change.
-const NO_RETURN: Duration = Duration::from_secs(61);
-/// Small changes wait at least this long, and at most `DWELL_MAX`…
-const DWELL_MIN: Duration = Duration::from_secs(3);
-const DWELL_MAX: Duration = Duration::from_secs(20);
-/// Smoothing for small changes, in seconds: a twentieth of the time left, within these.
-const TAU: (f64, f64) = (4.0, 30.0);
-/// A whole transfer shorter than this shows no time left…
-const SHORT: f64 = 30.0;
-/// …until this close to the end.
-const FEW: f64 = 10.0;
+/// The speed shown changes this often at most.
+const SPEED_EVERY: Duration = Duration::from_secs(1);
+/// The words change this often at most (not the last two).
+const WORDS_EVERY: Duration = Duration::from_secs(5);
+/// They go down once it has been that low for this long…
+const LOWER_FOR: Duration = Duration::from_secs(1);
+/// …and up once it has been clearly worse for this long.
+const WORSE_FOR: Duration = Duration::from_secs(10);
+/// What was learned follows the last seconds this slowly: a twentieth of the
+/// time left, within these (seconds).
+const FOLLOW: (f64, f64) = (3.0, 20.0);
+/// Before anything is known: a file costs this much, in seconds.
+const PER_FILE: f64 = 0.003;
 
-/// Time left, in the words the window shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+/// Time left, in the words that are shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Eta {
-    /// "Working out time left…"
-    WorkingOut,
-    /// "Checking what already arrived…" (a resume, before bytes move again)
-    Checking,
-    /// Nothing (a short transfer, until "A few seconds")
-    Hidden,
-    /// "About 6 minutes" (2 or more)
+    /// Nothing is said: the first seconds.
+    #[default]
+    Unknown,
+    /// "About 1½ h left": half hours, 3 or more.
+    HalfHours { n: u32 },
+    /// "About 4 min left": each up to 10, then in steps of 5 up to 90.
     Minutes { n: u32 },
-    /// "About 2½ minutes" (2½ to 4½)
-    MinutesAndAHalf { n: u32 },
-    /// "About a minute and a half"
-    MinuteAndAHalf,
-    /// "About a minute"
-    AboutAMinute,
-    /// "About 40 seconds" (10 s steps, 10 to 100)
-    Seconds { n: u32 },
-    /// "A few seconds"
+    /// "Less than a minute left" (10 to 60 s)
+    UnderAMinute,
+    /// "A few seconds left"
     FewSeconds,
+    /// "Finishing…": everything is there, and it's checked and put in place.
+    Finishing,
 }
 
 impl Eta {
-    /// The words for a number of seconds. Each band is narrow enough that
-    /// the words alone are never more than 25 % or 15 s off.
     pub fn of(secs: f64) -> Eta {
-        let tens = || Eta::Seconds { n: ((secs / 10.0).round() as u32 * 10).clamp(10, 100) };
-        if secs >= 285.0 {
-            Eta::Minutes { n: ((secs / 60.0).round() as u32).max(5) }
-        } else if secs >= 105.0 {
-            // Half minutes up to 5: whole ones would be up to 30 s off.
-            // Leaning a little low: time left is judged against a smaller
-            // number as it runs out, so the same seconds weigh more.
-            let halves = ((secs / 30.0 - 0.15).round() as u32).clamp(4, 9);
-            if halves.is_multiple_of(2) {
-                Eta::Minutes { n: halves / 2 }
-            } else {
-                Eta::MinutesAndAHalf { n: halves / 2 }
-            }
-        } else if (85.0..95.0).contains(&secs) {
-            Eta::MinuteAndAHalf
-        } else if secs >= 65.0 {
-            tens()
-        } else if secs >= 55.0 {
-            Eta::AboutAMinute
-        } else if secs >= 12.0 {
-            tens()
+        let steps = |of: f64| (secs / of).round() as u32;
+        if secs >= 90.0 * 60.0 {
+            Eta::HalfHours { n: steps(1800.0).max(3) }
+        } else if secs >= 600.0 {
+            Eta::Minutes { n: (steps(300.0) * 5).clamp(10, 90) }
+        } else if secs >= 90.0 {
+            Eta::Minutes { n: steps(60.0).clamp(2, 10) }
+        } else if secs >= 60.0 {
+            Eta::Minutes { n: 1 }
+        } else if secs >= 10.0 {
+            Eta::UnderAMinute
         } else {
             Eta::FewSeconds
         }
     }
 
-    /// The number of seconds the words stand for (None: no time shown).
-    pub fn secs(&self) -> Option<f64> {
-        Some(match self {
-            Eta::WorkingOut | Eta::Checking | Eta::Hidden => return None,
-            Eta::Minutes { n } => *n as f64 * 60.0,
-            Eta::MinutesAndAHalf { n } => *n as f64 * 60.0 + 30.0,
-            Eta::MinuteAndAHalf => 90.0,
-            Eta::AboutAMinute => 60.0,
-            Eta::Seconds { n } => *n as f64,
-            Eta::FewSeconds => 6.0,
-        })
-    }
-
     pub fn words(&self) -> String {
         match self {
-            Eta::WorkingOut => "Working out time left…".into(),
-            Eta::Checking => "Checking what already arrived…".into(),
-            Eta::Hidden => String::new(),
-            Eta::Minutes { n } => format!("About {n} minutes"),
-            Eta::MinutesAndAHalf { n } => format!("About {n}½ minutes"),
-            Eta::MinuteAndAHalf => "About a minute and a half".into(),
-            Eta::AboutAMinute => "About a minute".into(),
-            Eta::Seconds { n } => format!("About {n} seconds"),
-            Eta::FewSeconds => "A few seconds".into(),
+            Eta::Unknown => String::new(),
+            Eta::HalfHours { n } if n.is_multiple_of(2) => format!("About {} h left", n / 2),
+            Eta::HalfHours { n } => format!("About {}½ h left", n / 2),
+            Eta::Minutes { n } => format!("About {n} min left"),
+            Eta::UnderAMinute => "Less than a minute left".into(),
+            Eta::FewSeconds => "A few seconds left".into(),
+            Eta::Finishing => "Finishing…".into(),
         }
+    }
+
+    /// The longest it can take while these words are right (seconds).
+    fn most(self) -> f64 {
+        match self {
+            Eta::Unknown | Eta::Finishing => 0.0,
+            Eta::HalfHours { n } => (n as f64 + 0.5) * 1800.0,
+            Eta::Minutes { n: 1 } => 90.0,
+            Eta::Minutes { n } if n < 10 => (n as f64 + 0.5) * 60.0,
+            Eta::Minutes { n } => (n as f64 + 2.5) * 60.0,
+            Eta::UnderAMinute => 60.0,
+            Eta::FewSeconds => 10.0,
+        }
+    }
+}
+
+/// A speed as it's shown, in bytes per second: tenths of a MB/s under 10,
+/// whole ones under 100, then tens. Something that moves is never "0.0".
+pub fn readable(rate: f64) -> f64 {
+    let mb = rate / 1e6;
+    let step = step(mb);
+    (mb / step).round().max(1.0) * step * 1e6
+}
+
+fn step(mb: f64) -> f64 {
+    match mb {
+        m if m < 9.95 => 0.1,
+        m if m < 99.5 => 1.0,
+        _ => 10.0,
+    }
+}
+
+/// What a connection of this kind usually does, in bytes per second: the start
+/// of the estimate while only small files have moved.
+pub fn usual(kind: Option<LinkKind>) -> f64 {
+    match kind {
+        Some(LinkKind::Cable) => 500e6,
+        Some(LinkKind::Ethernet) => 100e6,
+        _ => 25e6,
     }
 }
 
 /// What to show now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shown {
-    /// Bytes per second, 2 significant figures; None until there's a window,
-    /// and while nothing moves.
+    /// Bytes per second (`readable`); None at first, and while nothing moves.
     pub speed: Option<f64>,
     pub eta: Eta,
-    /// The windowed speed itself (for Details and the log).
+    /// The speed itself (for Details and the log).
     pub rate: f64,
 }
 
-/// Rounds to 2 significant figures.
-pub fn two_figures(v: f64) -> f64 {
-    if v <= 0.0 || !v.is_finite() {
-        return 0.0;
+/// What there is to move, or has moved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Amount {
+    pub bytes: u64,
+    pub files: u64,
+}
+
+impl Amount {
+    fn since(self, before: Amount) -> (f64, f64) {
+        (self.bytes.saturating_sub(before.bytes) as f64, self.files.saturating_sub(before.files) as f64)
     }
-    let mag = 10f64.powi(v.log10().floor() as i32 - 1);
-    (v / mag).round() * mag
-}
-
-/// How long a small change waits, for a shown time of `secs`.
-fn dwell(secs: f64) -> Duration {
-    Duration::from_secs_f64(secs / 12.0).clamp(DWELL_MIN, DWELL_MAX)
-}
-
-/// Why the words last changed (the calm test lets only a big correction
-/// take the words back to a value left within the minute).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Change {
-    First,
-    Big,
-    Small,
-    Countdown,
 }
 
 #[derive(Debug)]
 pub struct Estimator {
-    total: u64,
-    /// After a resume: "Checking…" until bytes move.
-    resumed: bool,
-    /// (time, bytes), from just before the first new byte.
-    samples: VecDeque<(Duration, u64)>,
-    /// When bytes started moving (None: not yet since the (re)start), and
-    /// how many were there then.
-    moving: Option<Duration>,
-    moved_from: u64,
-    /// When the bytes last went up.
+    total: Amount,
+    /// The latest `WINDOW`, from just before the first thing that moved.
+    samples: VecDeque<(Duration, Amount)>,
+    /// How long things have been moving, all runs together.
+    moved_for: Duration,
+    /// Has anything moved since the (re)start, and when did it last?
+    moving: bool,
     last_move: Duration,
-    steady: bool,
+    /// Learned: bytes per second, and seconds per file.
+    rate: f64,
+    per_file: f64,
     speed: Option<(Duration, f64)>,
-    /// What's shown: since when, and the seconds it stood for then (counts
-    /// down from there). None: a word without a number (working out…).
-    shown: (Duration, Option<f64>, Eta),
-    /// A big correction waiting to hold: since when.
-    big: Option<Duration>,
-    /// Words shown before, and when they were left.
-    left: Vec<(Eta, Duration)>,
-    /// The words last returned (to notice the countdown moving them on).
+    /// The words, and since when they've been shown…
     said: Eta,
-    /// The estimate smoothed for small changes: (when, seconds), counting down.
-    smooth: Option<(Duration, f64)>,
-    /// Why the words last changed, and whether `show` ran in this sample.
-    change: Change,
-    shown_now: bool,
+    since: Duration,
+    /// …and since when it has been less than they say, or clearly more.
+    lower: Option<Duration>,
+    worse: Option<Duration>,
 }
 
 impl Estimator {
-    /// Starts measuring at `at` with `bytes` already there.
-    pub fn new(total: u64, at: Duration, bytes: u64) -> Self {
+    /// Starts measuring at `at`, with `there` already there. `guess`: what a
+    /// connection like this usually does, in bytes per second.
+    pub fn new(total: Amount, at: Duration, there: Amount, guess: f64) -> Self {
         Self {
             total,
-            resumed: false,
-            samples: VecDeque::from([(at, bytes)]),
-            moving: None,
-            moved_from: bytes,
+            samples: VecDeque::from([(at, there)]),
+            moved_for: Duration::ZERO,
+            moving: false,
             last_move: at,
-            steady: false,
+            rate: guess.max(1.0),
+            per_file: PER_FILE,
             speed: None,
-            shown: (at, None, Eta::WorkingOut),
-            big: None,
-            left: Vec::new(),
-            said: Eta::WorkingOut,
-            smooth: None,
-            change: Change::First,
-            shown_now: false,
+            said: Eta::Unknown,
+            since: at,
+            lower: None,
+            worse: None,
         }
     }
 
-    /// Running again after a pause: start over from here, and say it's
-    /// checking until bytes move.
-    pub fn restart(&mut self, at: Duration, bytes: u64) {
-        *self = Self::new(self.total, at, bytes);
-        self.resumed = true;
-        self.shown.2 = Eta::Checking;
+    /// It runs again after an outage or a pause. What was learned holds, and
+    /// so do the words.
+    pub fn again(&mut self, at: Duration, there: Amount) {
+        self.samples = VecDeque::from([(at, there)]);
+        (self.moving, self.last_move, self.speed) = (false, at, None);
+        (self.lower, self.worse) = (None, None);
     }
 
-    fn rate_between(&self, from: Duration, to: Duration) -> Option<f64> {
-        let at = |t: Duration| self.samples.iter().rev().find(|(s, _)| *s <= t).or(self.samples.front()).copied();
-        let ((t0, b0), (t1, b1)) = (at(from)?, at(to)?);
-        let dt = t1.checked_sub(t0)?.as_secs_f64();
-        (dt >= 0.5).then(|| b1.saturating_sub(b0) as f64 / dt)
-    }
-
-    pub fn sample(&mut self, at: Duration, bytes: u64) -> Shown {
-        let last = self.samples.back().map_or(0, |s| s.1);
-        if self.moving.is_none() {
-            if bytes <= last {
-                // Nothing has moved since the (re)start: the window starts here.
-                self.samples.clear();
-                self.samples.push_back((at, bytes));
-                self.last_move = at;
-                return Shown { speed: None, eta: self.shown.2, rate: 0.0 };
-            }
-            self.moving = self.samples.front().map(|s| s.0);
-            self.moved_from = self.samples.front().map_or(0, |s| s.1);
-            if self.shown.2 == Eta::Checking {
-                self.shown = (at, None, Eta::WorkingOut);
-            }
+    /// There's more to move than before (files were added, or left out).
+    pub fn set_total(&mut self, at: Duration, total: Amount) {
+        let more = total.bytes > self.total.bytes || total.files > self.total.files;
+        self.total = total;
+        // The person did it, so the words may go up at once
+        if more && self.said != Eta::Unknown {
+            let there = self.samples.back().map_or(Amount::default(), |s| s.1);
+            self.say(at, Eta::of(self.left(there)));
         }
-        if bytes > last {
+    }
+
+    pub fn total(&self) -> Amount {
+        self.total
+    }
+
+    pub fn sample(&mut self, at: Duration, there: Amount) -> Shown {
+        let (last_at, last) = *self.samples.back().expect("never empty");
+        if there == last && !self.moving {
+            // Nothing has moved since the (re)start: it begins here
+            self.samples = VecDeque::from([(at, there)]);
+            self.last_move = at;
+            return Shown { speed: None, eta: self.eta(there), rate: 0.0 };
+        }
+        self.moving = true;
+        if there != last {
             self.last_move = at;
         }
-        self.samples.push_back((at, bytes));
-        // Keep one sample at or just before the window's start.
+        self.samples.push_back((at, there));
+        // (one sample at or just before the window's start)
         while self.samples.len() > 2 && at.saturating_sub(self.samples[1].0) >= WINDOW {
             self.samples.pop_front();
         }
-        let (t0, _) = self.samples[0];
-        let span = at.saturating_sub(t0);
-        let rate = self.rate_between(t0, at).unwrap_or(0.0);
+        let (start, before) = self.samples[0];
+        let span = at.saturating_sub(start);
+        let (bytes, files) = there.since(before);
+        let rate = if span.is_zero() { 0.0 } else { bytes / span.as_secs_f64() };
         let stopped = at.saturating_sub(self.last_move) >= STOPPED;
 
-        // Speed: at most every 2 s, 2 significant figures; none while stopped.
         if stopped {
             self.speed = None;
-        } else if span >= SPEED_EVERY && self.speed.is_none_or(|(t, _)| at.saturating_sub(t) >= SPEED_EVERY) {
-            self.speed = Some((at, two_figures(rate)));
-        }
-
-        // Rule 1: nothing until the speed has settled.
-        if !self.steady && span >= STEADY {
-            let mid = t0 + span / 2;
-            let agree = match (self.rate_between(t0, mid), self.rate_between(mid, at)) {
-                (Some(a), Some(b)) if a > 0.0 && b > 0.0 => (a - b).abs() / a.max(b) <= STEADY_WITHIN,
-                _ => false,
-            };
-            self.steady = agree || span >= STEADY * 2;
-        }
-        self.shown_now = false;
-        if self.steady && !stopped && rate > 0.0 {
-            let raw = self.total.saturating_sub(bytes) as f64 / rate;
-            let smooth = match self.smooth {
-                None => raw,
-                Some((t, e)) => {
-                    let dt = at.saturating_sub(t).as_secs_f64();
-                    let predicted = (e - dt).max(0.0);
-                    let tau = (predicted / 20.0).clamp(TAU.0, TAU.1);
-                    predicted + (raw - predicted) * (dt / tau).min(1.0)
-                }
-            };
-            self.smooth = Some((at, smooth));
-            // The average since bytes started moving: slow to follow a real
-            // change, but it doesn't wobble with the Wi-Fi.
-            let moved = at.saturating_sub(self.moving.unwrap_or(at)).as_secs_f64();
-            let average = (moved > 0.0).then(|| bytes.saturating_sub(self.moved_from) as f64 / moved);
-            let steady = average.filter(|a| *a > 0.0).map_or(smooth, |a| self.total.saturating_sub(bytes) as f64 / a);
-            self.consider(at, raw, smooth, steady);
-        } else if let Some((t, e)) = self.smooth {
-            self.smooth = Some((at, (e - at.saturating_sub(t).as_secs_f64()).max(0.0)));
-        }
-        let eta = self.eta_at(at);
-        if eta != self.said {
-            if self.said.secs().is_some() {
-                self.left.push((self.said, at));
+        } else {
+            self.moved_for += at.saturating_sub(last_at);
+            self.learn(span, bytes, files, at.saturating_sub(last_at), there);
+            self.show_speed(at, span, rate);
+            if self.said != Eta::Unknown || self.known(at, start, span) {
+                self.consider(at, self.left(there));
             }
-            if !self.shown_now {
-                // Back onto recent words only because holding was too far off.
-                self.change = if self.returning(at, eta) { Change::Big } else { Change::Countdown };
-            }
-            self.said = eta;
         }
-        Shown { speed: self.speed.map(|(_, s)| s), eta, rate }
+        Shown { speed: self.speed.map(|(_, s)| s), eta: self.eta(there), rate }
     }
 
-    /// The words now: what was shown, counted down since. The countdown
-    /// never steps back onto words left within the last minute (it holds).
-    fn eta_at(&self, at: Duration) -> Eta {
-        match self.shown {
-            (_, _, Eta::FewSeconds) => Eta::FewSeconds,
-            (since, Some(secs), shown) => {
-                let left = (secs - at.saturating_sub(since).as_secs_f64()).max(0.0);
-                let words = Eta::of(left);
-                let fresh = since == at;
-                // Held only while the held words are still close.
-                let close = self.said.secs().is_some_and(|h| (h - left).abs() <= (left * 0.15).max(10.0));
-                if !fresh && words != self.said && close && self.returning(at, words) {
-                    self.said
-                } else if fresh {
-                    shown
-                } else {
-                    words
-                }
-            }
-            (_, None, eta) => eta,
-        }
+    fn eta(&self, there: Amount) -> Eta {
+        if self.total.bytes > 0 && there.bytes >= self.total.bytes { Eta::Finishing } else { self.said }
     }
 
-    fn returning(&self, at: Duration, words: Eta) -> bool {
-        self.left.iter().any(|(v, when)| *v == words && at.saturating_sub(*when) < NO_RETURN)
+    /// Seconds left, by what was learned.
+    fn left(&self, there: Amount) -> f64 {
+        let (bytes, files) = self.total.since(there);
+        bytes / self.rate + files * self.per_file
     }
 
-    /// The number behind what's shown now (counted down), if any.
-    fn shown_secs(&self, at: Duration) -> Option<f64> {
-        let (since, secs, _) = self.shown;
-        secs.map(|s| (s - at.saturating_sub(since).as_secs_f64()).max(0.0))
-    }
-
-    fn consider(&mut self, at: Duration, raw: f64, smooth: f64, average: f64) {
-        let moving_for = self.moving.map_or(0.0, |m| at.saturating_sub(m).as_secs_f64());
-        // Rule 5: a short transfer shows nothing, then "A few seconds".
-        let short = self.shown.2 == Eta::Hidden || (self.shown.1.is_none() && moving_for + raw < SHORT);
-        if short && raw > SHORT * 2.0 {
-            // Much slower than it looked: not short after all.
-        } else if short {
-            let eta = if raw <= FEW { Eta::FewSeconds } else { Eta::Hidden };
-            if eta != self.shown.2 {
-                self.show(at, (eta == Eta::FewSeconds).then_some(raw), eta, Change::First);
-            }
+    /// The last seconds took `span` for these bytes and files. Each of the two
+    /// numbers takes its share of the difference from what they'd have said.
+    fn learn(&mut self, span: Duration, bytes: f64, files: f64, tick: Duration, there: Amount) {
+        let (for_bytes, for_files) = (bytes / self.rate, files * self.per_file);
+        let said = for_bytes + for_files;
+        if span < Duration::from_millis(500) || said <= 0.0 {
             return;
         }
-        let Some(shown) = self.shown_secs(at) else {
-            // The first estimate replaces "Working out" at once.
-            self.smooth = Some((at, raw));
-            return self.show(at, Some(raw), Eta::of(raw), Change::First);
+        let off = span.as_secs_f64() / said;
+        // At first at once; later the calmer, the more there's left
+        let pace = if self.said == Eta::Unknown {
+            1.0
+        } else {
+            let slow = (self.left(there) / 20.0).clamp(FOLLOW.0, FOLLOW.1);
+            (tick.as_secs_f64() / slow).min(1.0)
         };
-        // Rule 2: a big correction, held, shows at once. Its value is the
-        // middle one of the window's, the smoothed and the average since it
-        // started moving: a real change gets there within seconds (window
-        // and smoothed), a few slow seconds of Wi-Fi don't (window alone).
-        let mut three = [raw, smooth, average];
-        three.sort_by(f64::total_cmp);
-        let target = three[1];
-        let off = (target - shown).abs();
-        if off / shown.max(1.0) > BIG && off > 15.0 {
-            let since = *self.big.get_or_insert(at);
-            if at.saturating_sub(since) >= BIG_HOLD {
-                self.smooth = Some((at, target));
-                self.show(at, Some(target), Eta::of(target), Change::Big);
-            }
+        self.rate = (self.rate / off.powf(pace * for_bytes / said)).max(1.0);
+        self.per_file = (self.per_file * off.powf(pace * for_files / said)).clamp(1e-6, 60.0);
+    }
+
+    fn show_speed(&mut self, at: Duration, span: Duration, rate: f64) {
+        if span < STOPPED || self.speed.is_some_and(|(t, _)| at.saturating_sub(t) < SPEED_EVERY) {
             return;
         }
-        self.big = None;
-        // "A few seconds" stays to the end (unless a big correction).
-        let now = self.eta_at(at);
-        let candidate = Eta::of(smooth);
-        if now == Eta::FewSeconds {
-            return;
-        }
-        if candidate == now {
-            // Same words: follow the better number quietly, so the countdown
-            // moves on to the next words at the right moment.
-            if let Some(n) = self.shown.1.as_mut() {
-                *n = smooth + at.saturating_sub(self.shown.0).as_secs_f64();
-            }
-            return;
-        }
-        // Rules 3 and 4: small changes wait their turn and never go back.
-        let dwelt = at.saturating_sub(self.shown.0) >= dwell(shown);
-        if dwelt && !self.returning(at, candidate) {
-            self.show(at, Some(smooth), candidate, Change::Small);
+        // One that's nearly the same stays: it doesn't go back and forth
+        // between two steps
+        let near = |shown: f64| (rate - shown).abs() / 1e6 < 0.75 * step(shown / 1e6);
+        if !self.speed.is_some_and(|(_, shown)| near(shown)) {
+            self.speed = Some((at, readable(rate)));
         }
     }
 
-    fn show(&mut self, at: Duration, secs: Option<f64>, eta: Eta, change: Change) {
-        self.left.retain(|(_, when)| at.saturating_sub(*when) < NO_RETURN);
-        self.shown = (at, secs, eta);
-        self.big = None;
-        self.change = change;
-        self.shown_now = true;
+    /// Enough to say something for the first time?
+    fn known(&self, at: Duration, start: Duration, span: Duration) -> bool {
+        if self.moved_for < STEADY {
+            return false;
+        }
+        let middle = start + span / 2;
+        let half = self.samples.iter().rev().find(|(t, _)| *t <= middle).or(self.samples.front());
+        let Some(&(mid, there)) = half else { return false };
+        // (in seconds of work, so files count as well as bytes)
+        let work = |a: Amount, b: Amount| {
+            let (bytes, files) = a.since(b);
+            bytes / self.rate + files * self.per_file
+        };
+        let first = work(there, self.samples[0].1) / mid.saturating_sub(start).as_secs_f64().max(0.1);
+        let second =
+            work(self.samples.back().expect("never empty").1, there) / at.saturating_sub(mid).as_secs_f64().max(0.1);
+        (first - second).abs() <= STEADY_WITHIN * first.max(second) || self.moved_for >= WINDOW
+    }
+
+    fn consider(&mut self, at: Duration, left: f64) {
+        let words = Eta::of(left);
+        if self.said == Eta::Unknown {
+            return self.say(at, words);
+        }
+        let due = at.saturating_sub(self.since) >= WORDS_EVERY;
+        if words != self.said && left < self.said.most() {
+            self.worse = None;
+            let since = *self.lower.get_or_insert(at);
+            let last = words == Eta::FewSeconds;
+            if (due || last) && at.saturating_sub(since) >= LOWER_FOR {
+                self.say(at, words);
+            }
+        } else if left > (self.said.most() * 1.2).max(self.said.most() + 5.0) {
+            self.lower = None;
+            let since = *self.worse.get_or_insert(at);
+            if due && at.saturating_sub(since) >= WORSE_FOR {
+                self.say(at, words);
+            }
+        } else {
+            (self.lower, self.worse) = (None, None);
+        }
+    }
+
+    fn say(&mut self, at: Duration, words: Eta) {
+        if words != self.said {
+            (self.said, self.since) = (words, at);
+        }
+        (self.lower, self.worse) = (None, None);
     }
 }
 
@@ -431,339 +359,360 @@ mod tests {
     use super::*;
 
     const MB: f64 = 1e6;
-    const TICK: Duration = Duration::from_millis(100);
+    const TICK: f64 = 0.1;
 
     /// A tiny deterministic random source (no dependency).
     struct Rng(u64);
     impl Rng {
+        /// Between -1 and 1
         fn next(&mut self) -> f64 {
             self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
+            2.0 * (self.0 >> 11) as f64 / (1u64 << 53) as f64 - 1.0
         }
     }
 
-    #[derive(Clone, Copy)]
-    enum Event {
-        /// Nothing moves from `at` for `secs`.
-        Stall { at: f64, secs: f64 },
-        /// Three times the speed from `at` for `secs`.
-        Burst { at: f64, secs: f64 },
-        /// The connection drops at `at` and is back `away` later (the app
-        /// restarts its estimator then); the sender re-reads what arrived for
-        /// `check` more seconds before bytes move again.
-        Resume { at: f64, away: f64, check: f64 },
-    }
+    /// The network over time: from this second on, this speed (0: away).
+    type Air<'a> = &'a [(f64, f64)];
 
-    /// Everything shown over a whole transfer, tick by tick.
-    struct Trace {
-        /// (time, bytes, shown, why the words last changed)
-        ticks: Vec<(f64, f64, Shown, Change)>,
-        restarts: Vec<f64>,
+    struct Send {
+        /// (when, what was shown, seconds really left)
+        ticks: Vec<(f64, Shown, f64)>,
         end: f64,
     }
 
-    impl Trace {
-        fn changes(&self) -> Vec<(f64, Eta, Change)> {
-            let mut out: Vec<(f64, Eta, Change)> = Vec::new();
-            for (t, _, s, c) in &self.ticks {
-                if out.last().map(|c| c.1) != Some(s.eta) {
-                    out.push((*t, s.eta, *c));
+    impl Send {
+        /// The words one after another, each with when it came.
+        fn words(&self) -> Vec<(f64, Eta)> {
+            let mut out: Vec<(f64, Eta)> = Vec::new();
+            for (t, s, _) in &self.ticks {
+                if out.last().is_none_or(|w| w.1 != s.eta) {
+                    out.push((*t, s.eta));
                 }
             }
             out
         }
-    }
 
-    /// A transfer of `total` at `rate` with Wi-Fi swings of ±`swing`
-    /// (a new speed each second), through `events`.
-    fn run(total: f64, rate: f64, swing: f64, events: &[Event], seed: u64) -> Trace {
-        let mut rng = Rng(seed);
-        let mut est = Estimator::new(total as u64, Duration::ZERO, 0);
-        let (mut t, mut bytes) = (0.0f64, 0.0f64);
-        let mut factor = 1.0;
-        let mut trace = Trace { ticks: vec![], restarts: vec![], end: 0.0 };
-        while bytes < total {
-            t += TICK.as_secs_f64();
-            if ((t * 10.0).round() as u64).is_multiple_of(10) {
-                factor = 1.0 + swing * (2.0 * rng.next() - 1.0);
-            }
-            let mut r = rate * factor;
-            for e in events {
-                match *e {
-                    Event::Stall { at, secs } if t >= at && t < at + secs => r = 0.0,
-                    Event::Burst { at, secs } if t >= at && t < at + secs => r *= 3.0,
-                    Event::Resume { at, away, check } if t >= at && t < at + away + check => r = 0.0,
-                    _ => {}
-                }
-            }
-            for e in events {
-                if let Event::Resume { at, away, .. } = *e
-                    && (t - (at + away)).abs() < 0.05
-                {
-                    est.restart(Duration::from_secs_f64(t), bytes as u64);
-                    trace.restarts.push(t);
-                }
-            }
-            bytes = (bytes + r * TICK.as_secs_f64()).min(total);
-            let shown = est.sample(Duration::from_secs_f64(t), bytes as u64);
-            trace.ticks.push((t, bytes, shown, est.change));
+        fn said(&self) -> Vec<String> {
+            self.words().into_iter().map(|w| w.1.words()).filter(|w| !w.is_empty()).collect()
         }
-        trace.end = t;
-        trace
+
+        /// What §3.5 asks of every send. `ups`: how many times the words may go up.
+        fn is_calm(&self, name: &str, ups: usize) {
+            let words = self.words();
+            let mut went_up = 0;
+            for pair in words.windows(2) {
+                let ((since, was), (at, now)) = (pair[0], pair[1]);
+                let last = matches!(now, Eta::FewSeconds | Eta::Finishing);
+                if was != Eta::Unknown {
+                    assert!(last || at - since >= 4.95, "{name}: {was:?} for {:.1} s only, then {now:?}", at - since);
+                    went_up += usize::from(!last && now.most() > was.most());
+                }
+                assert_ne!(now, Eta::Unknown, "{name}: the words went away at {at:.0} s");
+            }
+            assert!(went_up <= ups, "{name}: went up {went_up} times: {:?}", self.said());
+            for w in self.said() {
+                let number = w.chars().any(|c| c.is_ascii_digit());
+                assert!(!number || w.ends_with("min left") || w.ends_with("h left"), "{name}: “{w}”");
+            }
+            let mut speeds: Vec<(f64, f64)> = Vec::new();
+            for (t, s, _) in &self.ticks {
+                if let Some(v) = s.speed.filter(|v| speeds.last().is_none_or(|x| x.1 != *v)) {
+                    assert_eq!(v, readable(v), "{name}: {v}");
+                    assert!(
+                        speeds.last().is_none_or(|x| t - x.0 >= 0.95),
+                        "{name}: the speed changed twice in a second"
+                    );
+                    speeds.push((*t, v));
+                }
+            }
+        }
+
+        /// The share of the time (from the first words on) in which they were
+        /// right, or off by a third at most.
+        fn right(&self) -> f64 {
+            let told: Vec<_> =
+                self.ticks.iter().filter(|t| !matches!(t.1.eta, Eta::Unknown | Eta::Finishing)).collect();
+            let ok = told.iter().filter(|(_, s, left)| {
+                let near = [0.75, 1.0, 1.33].map(|k| Eta::of(left * k));
+                let (low, high) = (near[0].most(), near[2].most());
+                (low..=high).contains(&s.eta.most())
+            });
+            ok.count() as f64 / told.len().max(1) as f64
+        }
     }
 
-    /// A recorded trace (`tests/fixtures/traces`, from `tests/traces.rs`):
-    /// restarts where the app restarts its estimator (paused → running).
-    fn replay(name: &str) -> Trace {
+    /// Sends `files` (sizes in bytes, one after another), each costing
+    /// `per_file` seconds beside its bytes, with the speed jumping by up to
+    /// `swing` every second.
+    fn send(files: &[f64], per_file: f64, air: Air, swing: f64, seed: u64) -> Send {
+        let total = Amount { bytes: files.iter().sum::<f64>().round() as u64, files: files.len() as u64 };
+        let kind = if air[0].1 > 80.0 * MB { LinkKind::Ethernet } else { LinkKind::Wifi };
+        let mut est = Estimator::new(total, Duration::ZERO, Amount::default(), usual(Some(kind)));
+        let mut rng = Rng(seed);
+        let (mut t, mut done, mut n, mut into, mut factor) = (0.0, 0.0, 0usize, 0.0, 1.0);
+        let mut ticks = Vec::new();
+        let mut away = false;
+        while n < files.len() {
+            t += TICK;
+            if ((t * 10.0).round() as u64).is_multiple_of(10) {
+                factor = 1.0 + swing * rng.next();
+            }
+            let rate = air.iter().rev().find(|a| a.0 <= t).map_or(0.0, |a| a.1) * factor;
+            if rate == 0.0 {
+                away = true;
+                continue;
+            }
+            let there = |done: f64, n: usize| Amount { bytes: (done.round() as u64).min(total.bytes), files: n as u64 };
+            if std::mem::take(&mut away) {
+                est.again(Duration::from_secs_f64(t), there(done, n));
+            }
+            // This tick's time goes into bytes and into each file's end
+            let mut time = TICK;
+            while time > 0.0 && n < files.len() {
+                let need = (files[n] - into) / rate;
+                if need + per_file <= time {
+                    (done, into, n) = (done + files[n] - into, 0.0, n + 1);
+                    time -= need + per_file;
+                } else {
+                    let moved = (time * rate).min(files[n] - into);
+                    (into, done) = (into + moved, done + moved);
+                    // (the rest of the file's own cost, carried as time lost)
+                    time = 0.0;
+                }
+            }
+            ticks.push((t, est.sample(Duration::from_secs_f64(t), there(done, n)), 0.0));
+        }
+        // Seconds really left, without the time away
+        let count = ticks.len();
+        for (i, tick) in ticks.iter_mut().enumerate() {
+            tick.2 = (count - 1 - i) as f64 * TICK;
+        }
+        Send { ticks, end: t }
+    }
+
+    /// A transfer as it was recorded between two computers, one of them
+    /// through a drop (`tests/fixtures/traces`, made by `tests/traces.rs`).
+    fn recorded(name: &str) -> Send {
         let path = format!("{}/tests/fixtures/traces/{name}.csv", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-        let rows: Vec<(f64, f64, char)> = text
+        let rows: Vec<(f64, u64, &str)> = text
             .lines()
             .map(|l| {
                 let mut f = l.split(',');
                 let ms: f64 = f.next().unwrap().parse().unwrap();
-                let b: f64 = f.next().unwrap().parse().unwrap();
-                (ms / 1000.0, b, f.next().unwrap().chars().next().unwrap())
+                (ms / 1000.0, f.next().unwrap().parse().unwrap(), f.next().unwrap())
             })
+            .take_while(|r| r.2 != "d")
             .collect();
-        let total = rows.iter().map(|r| r.1).fold(0.0, f64::max);
-        let mut est = Estimator::new(total as u64, Duration::ZERO, 0);
-        let mut trace = Trace { ticks: vec![], restarts: vec![], end: 0.0 };
-        let mut was = 'r';
+        let bytes = rows.iter().map(|r| r.1).max().unwrap();
+        let there = |b: u64| Amount { bytes: b, files: u64::from(b == bytes) };
+        let guess = usual(Some(LinkKind::Wifi));
+        let mut est = Estimator::new(Amount { bytes, files: 1 }, Duration::ZERO, Amount::default(), guess);
+        let (mut ticks, mut away) = (Vec::new(), false);
         for (t, b, phase) in rows {
-            if phase == 'd' {
-                trace.end = t;
-                break;
-            }
-            if phase == 'p' {
-                was = 'p';
+            if phase == "p" {
+                away = true;
                 continue;
             }
-            if was == 'p' {
-                est.restart(Duration::from_secs_f64(t), b as u64);
-                trace.restarts.push(t);
-                was = 'r';
+            let at = Duration::from_secs_f64(t);
+            if std::mem::take(&mut away) {
+                est.again(at, there(b));
             }
-            let shown = est.sample(Duration::from_secs_f64(t), b as u64);
-            trace.ticks.push((t, b, shown, est.change));
-            trace.end = t;
+            ticks.push((t, est.sample(at, there(b)), 0.0));
         }
-        // The real finish: when the last byte landed.
-        if let Some(last) = trace.ticks.iter().find(|x| x.1 >= total) {
-            trace.end = last.0;
+        let end = ticks.iter().position(|(_, s, _)| s.eta == Eta::Finishing).unwrap_or(ticks.len());
+        for (i, tick) in ticks.iter_mut().enumerate() {
+            tick.2 = end.saturating_sub(i) as f64 * TICK;
         }
-        trace
+        Send { end: ticks[end - 1].0, ticks }
     }
 
-    /// From the first time shown on, the shown time is within ±25 % or
-    /// ±15 s of the real finish. Judged from the last restart on: before a
-    /// drop, the finish it later had couldn't be known.
-    fn accurate(name: &str, trace: &Trace) {
-        let from = trace.restarts.last().copied().unwrap_or(0.0);
-        for (t, _, s, _) in trace.ticks.iter().filter(|x| x.0 >= from) {
-            let Some(shown) = s.eta.secs() else { continue };
-            // To the tick (0.1 s), so float noise can't decide it.
-            let real = ((trace.end - t) * 10.0).round() / 10.0;
-            let off = (shown - real).abs();
-            assert!(
-                off <= (real * 0.25).max(15.0),
-                "{name}: at {t:.1} s showed {:?} ({shown:.0} s) with {real:.0} s really left",
-                s.eta
-            );
-        }
+    /// Half a gigabyte to 3.2 GB in one file.
+    fn one(gb: f64) -> Vec<f64> {
+        vec![gb * 1e9]
     }
 
-    /// Calm and honest, between restarts.
-    fn calm(name: &str, trace: &Trace) {
-        let changes = trace.changes();
-        let mut cuts = vec![0.0];
-        cuts.extend(trace.restarts.iter().copied());
-        cuts.push(f64::MAX);
-        for w in cuts.windows(2) {
-            let seg: Vec<(f64, Eta, Change)> =
-                changes.iter().copied().filter(|(t, _, _)| *t >= w[0] && *t < w[1]).collect();
-            // Never A → B → A within 60 s, unless the way back was a big
-            // correction (rule 2 overrides rule 3).
-            for i in 2..seg.len() {
-                let (a, b, c) = (seg[i - 2], seg[i - 1], seg[i]);
-                assert!(
-                    !(a.1 == c.1 && c.0 - b.0 < 60.0 && c.2 != Change::Big && a.1.secs().is_some()),
-                    "{name}: {:?} → {:?} → {:?} ({:?}) at {:.0}–{:.0} s",
-                    a.1,
-                    b.1,
-                    c.1,
-                    c.2,
-                    b.0,
-                    c.0
-                );
-            }
-        }
-        // Reaches "A few seconds" (or nothing at all for a short one), and stays.
-        if let Some(few) = changes.iter().position(|c| c.1 == Eta::FewSeconds) {
-            assert!(changes[few..].iter().all(|c| c.1 == Eta::FewSeconds), "{name}: bounced after a few seconds");
-        } else {
-            panic!("{name}: never said a few seconds: {changes:?}");
-        }
-        // Speed: no more often than every 2 s, 2 significant figures.
-        let mut speeds: Vec<(f64, f64)> = Vec::new();
-        for (t, _, s, _) in &trace.ticks {
-            if let Some(v) = s.speed
-                && speeds.last().map(|x| x.1) != Some(v)
-            {
-                speeds.push((*t, v));
-            }
-        }
-        for w in speeds.windows(2) {
-            assert!(w[1].0 - w[0].0 >= 1.99, "{name}: speed changed after {:.1} s", w[1].0 - w[0].0);
-        }
-        for (_, v) in &speeds {
-            assert_eq!(*v, two_figures(*v), "{name}: {v} has more than 2 figures");
-        }
-    }
+    /// The owner's 3.2 GB of 22 December, ten seconds at a time as the log
+    /// has them, with its two drops.
+    const OWNERS_FILM: Air = &[
+        (0.0, 22.2 * MB),
+        (10.0, 20.5 * MB),
+        (22.0, 0.0),
+        (190.0, 20.2 * MB),
+        (200.0, 21.3 * MB),
+        (210.0, 19.2 * MB),
+        (220.0, 0.0),
+        (285.0, 8.2 * MB),
+        (295.0, 12.3 * MB),
+        (305.0, 10.8 * MB),
+        (315.0, 16.0 * MB),
+        (325.0, 17.3 * MB),
+        (345.0, 16.3 * MB),
+        (355.0, 19.3 * MB),
+        (365.0, 17.0 * MB),
+        (375.0, 18.8 * MB),
+        (385.0, 17.6 * MB),
+        (395.0, 18.5 * MB),
+    ];
 
-    /// The share of ticks (from the first time shown on) within ±25 % or 15 s.
-    fn share_accurate(trace: &Trace) -> (usize, usize) {
-        let mut n = (0, 0);
-        for (t, _, s, _) in &trace.ticks {
-            let Some(shown) = s.eta.secs() else { continue };
-            let real = ((trace.end - t) * 10.0).round() / 10.0;
-            n.1 += 1;
-            if (shown - real).abs() <= (real * 0.25).max(15.0) {
-                n.0 += 1;
-            }
-        }
-        n
+    /// 427 photos and clips, 633 MB in all, smallest first.
+    fn owners_427() -> Vec<f64> {
+        let mut rng = Rng(7);
+        let mut files: Vec<f64> = (0..427).map(|_| 0.35e6 + 2.3e6 * (rng.next() + 1.0) / 2.0).collect();
+        files.sort_by(f64::total_cmp);
+        let scale = 633e6 / files.iter().sum::<f64>();
+        files.iter().map(|f| f * scale).collect()
     }
 
     #[test]
-    fn wifi_swings_of_forty_percent_stay_calm() {
-        // the owner's 10 GB over Wi-Fi: 30 minutes down to the end, the speed
-        // jumping by up to 40 % every second with no memory.
-        let mut n = (0, 0);
-        for seed in 1..=20 {
-            let trace = run(10e9, 5.5 * MB, 0.4, &[], seed);
-            calm(&format!("swings ±40 %, seed {seed}"), &trace);
-            let (a, b) = share_accurate(&trace);
-            n = (n.0 + a, n.1 + b);
+    fn the_brief_s_table() {
+        let min = 60.0;
+        for (secs, words) in [
+            (150.0 * min, "About 2½ h left"),
+            (125.0 * min, "About 2 h left"),
+            (90.0 * min, "About 1½ h left"),
+            (89.0 * min, "About 90 min left"),
+            (36.0 * min, "About 35 min left"),
+            (10.0 * min, "About 10 min left"),
+            (4.2 * min, "About 4 min left"),
+            (90.0, "About 2 min left"),
+            (89.0, "About 1 min left"),
+            (60.0, "About 1 min left"),
+            (59.0, "Less than a minute left"),
+            (10.0, "Less than a minute left"),
+            (9.0, "A few seconds left"),
+        ] {
+            assert_eq!(Eta::of(secs).words(), words, "{secs} s");
         }
-        let share = n.0 as f64 / n.1 as f64;
-        eprintln!("±40 % swings: {:.2} % of shown times within ±25 % or 15 s", share * 100.0);
-        assert!(share >= 0.99, "only {:.2} % within", share * 100.0);
+        assert_eq!(Eta::Unknown.words(), "");
+        assert_eq!(Eta::Finishing.words(), "Finishing…");
     }
 
     #[test]
-    fn wifi_swings_of_thirty_percent_stay_calm_and_accurate() {
-        for seed in 1..=20 {
-            let trace = run(10e9, 5.5 * MB, 0.3, &[], seed);
-            calm(&format!("swings ±30 %, seed {seed}"), &trace);
-            accurate(&format!("swings ±30 %, seed {seed}"), &trace);
+    fn speeds_a_person_can_read() {
+        for (rate, shown) in [(8.24, 8.2), (9.97, 10.0), (20.5, 21.0), (99.6, 100.0), (112.0, 110.0), (0.01, 0.1)] {
+            assert!((readable(rate * MB) - shown * MB).abs() < 1.0, "{rate}: {}", readable(rate * MB));
         }
     }
 
     #[test]
-    fn a_stall_and_a_burst_stay_calm_and_accurate() {
+    fn the_owners_sends_read_calmly() {
         for seed in 1..=10 {
-            let events = [Event::Stall { at: 120.0, secs: 12.0 }, Event::Burst { at: 300.0, secs: 6.0 }];
-            let trace = run(2e9, 4.0 * MB, 0.4, &events, seed);
-            calm(&format!("stall and burst, seed {seed}"), &trace);
-        }
-    }
-
-    #[test]
-    fn after_a_resume_it_checks_then_works_it_out_from_moving_bytes_only() {
-        // the owner's: 10 GB at 21 MB/s, Wi-Fi off at 48 %, both apps quit and
-        // reopened; the sender re-reads 4.8 GB (about a minute) first.
-        for seed in 1..=10 {
-            let events = [Event::Resume { at: 230.0, away: 20.0, check: 60.0 }];
-            let trace = run(10e9, 21.0 * MB, 0.3, &events, seed);
-            let name = format!("resume, seed {seed}");
-            calm(&name, &trace);
-            accurate(&name, &trace);
-            let back = trace.restarts[0];
-            // While it re-reads: "Checking what already arrived…", no speed.
-            for (t, _, s, _) in trace.ticks.iter().filter(|x| x.0 > back && x.0 < back + 59.0) {
-                assert_eq!(s.eta, Eta::Checking, "{name}: at {t:.1} s");
-                assert_eq!(s.speed, None, "{name}: a speed while checking at {t:.1} s");
+            let film = send(&one(3.2), 0.0, OWNERS_FILM, 0.15, seed);
+            film.is_calm("the film", 1);
+            let photos = send(&owners_427(), 0.004, &[(0.0, 21.0 * MB)], 0.15, seed);
+            photos.is_calm("427 items", 0);
+            if seed == 1 {
+                eprintln!("the film ({:.0} s): {:?}", film.end, film.said());
+                eprintln!("427 items ({:.0} s): {:?}", photos.end, photos.said());
             }
-            // Bytes move again at back + 60: an estimate within ~10 s.
-            let first = trace.ticks.iter().find(|x| x.0 > back + 60.0 && x.2.eta.secs().is_some()).unwrap();
-            assert!(
-                first.0 - (back + 60.0) <= 10.0,
-                "{name}: first estimate {:.1} s after bytes moved",
-                first.0 - back - 60.0
-            );
-            // And the speed is the real one once shown (within 40 % of 21 MB/s).
-            let speed = trace.ticks.iter().find(|x| x.0 > back + 60.0 && x.2.speed.is_some()).unwrap().2.speed.unwrap();
-            assert!((speed - 21.0 * MB).abs() <= 0.4 * 21.0 * MB, "{name}: first speed after the re-read {speed}");
+            assert!(film.right() > 0.85, "the film: right {:.0} % of the time", film.right() * 100.0);
+            assert!(photos.right() > 0.9, "427 items: right {:.0} % of the time", photos.right() * 100.0);
         }
     }
 
     #[test]
-    fn nothing_moving_for_2_seconds_shows_no_speed() {
-        let events = [Event::Stall { at: 60.0, secs: 20.0 }];
-        let trace = run(2e9, 4.0 * MB, 0.0, &events, 1);
-        for (t, _, s, _) in trace.ticks.iter().filter(|x| x.0 >= 62.1 && x.0 < 80.0) {
-            assert_eq!(s.speed, None, "a draining speed at {t:.1} s");
-        }
-        assert!(trace.ticks.iter().any(|x| x.0 > 85.0 && x.2.speed.is_some()), "speed back once it moves");
-    }
-
-    #[test]
-    fn short_transfers_show_no_minutes_then_a_few_seconds() {
-        for seed in 1..=10 {
-            // About 25 s in all.
-            let trace = run(200.0 * MB, 8.0 * MB, 0.4, &[], seed);
-            let name = format!("short, seed {seed}");
-            calm(&name, &trace);
-            for (t, _, s, _) in &trace.ticks {
-                assert!(
-                    matches!(s.eta, Eta::WorkingOut | Eta::Hidden | Eta::FewSeconds),
-                    "{name}: showed {:?} at {t:.1} s",
-                    s.eta
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn updates_come_every_few_seconds_when_the_time_is_short() {
-        // 90 s left at the first estimate: the words follow it down.
-        let trace = run(400.0 * MB, 4.0 * MB, 0.1, &[], 3);
-        let changes = trace.changes();
-        let shown: Vec<_> = changes.iter().filter(|c| c.1.secs().is_some()).collect();
-        assert!(shown.len() >= 4, "too few updates for a 100 s transfer: {changes:?}");
-    }
-
-    #[test]
-    fn recorded_loopback_traces_stay_calm_and_accurate() {
+    fn recorded_transfers_read_calmly_on_both_sides() {
         for name in ["steady-4mbs", "resume-4mbs", "short-3mbs"] {
             for side in ["sender", "receiver"] {
-                let n = format!("{name}-{side}");
-                let trace = replay(&n);
-                calm(&n, &trace);
-                accurate(&n, &trace);
-                if name.starts_with("short") {
-                    assert!(trace.ticks.iter().all(|x| !matches!(x.2.eta, Eta::Minutes { .. })), "{n}: minutes");
-                }
+                let name = format!("{name}-{side}");
+                let s = recorded(&name);
+                eprintln!("{name} ({:.0} s): right {:.0} %, {:?}", s.end, s.right() * 100.0, s.said());
+                s.is_calm(&name, 0);
+                assert!(s.right() > 0.85, "{name}: right {:.0} % of the time: {:?}", s.right() * 100.0, s.said());
             }
         }
     }
 
     #[test]
-    fn words_and_figures() {
-        assert_eq!(Eta::of(6.2 * 60.0).words(), "About 6 minutes");
-        assert_eq!(Eta::of(125.0).words(), "About 2 minutes");
-        assert_eq!(Eta::of(150.0).words(), "About 2½ minutes");
-        assert_eq!(Eta::of(290.0).words(), "About 5 minutes");
-        assert_eq!(Eta::of(90.0).words(), "About a minute and a half");
-        assert_eq!(Eta::of(78.0).words(), "About 80 seconds");
-        assert_eq!(Eta::of(101.0).words(), "About 100 seconds");
-        assert_eq!(Eta::of(60.0).words(), "About a minute");
-        assert_eq!(Eta::of(40.0).words(), "About 40 seconds");
-        assert_eq!(Eta::of(19.0).words(), "About 20 seconds");
-        assert_eq!(Eta::of(4.0).words(), "A few seconds");
-        assert_eq!(two_figures(5_432_100.0), 5_400_000.0);
-        assert_eq!(two_figures(118_400_000.0), 120_000_000.0);
-        assert_eq!(two_figures(987.0), 990.0);
+    fn four_hundred_photos_and_three_films_promise_no_hours() {
+        for (rate, seed) in [(5.0, 1), (20.0, 2), (60.0, 3), (110.0, 4)] {
+            let mut files: Vec<f64> = vec![2.5e6; 400];
+            files.extend([1.5e9, 2.0e9, 3.0e9]);
+            let s = send(&files, 0.006, &[(0.0, rate * MB)], 0.2, seed);
+            let name = format!("photos and films at {rate} MB/s");
+            s.is_calm(&name, 0);
+            eprintln!("{name} ({:.0} s): right {:.0} %, {:?}", s.end, s.right() * 100.0, s.said());
+            assert!(s.right() > 0.85, "{name}: right {:.0} % of the time: {:?}", s.right() * 100.0, s.said());
+        }
+    }
+
+    #[test]
+    fn five_thousand_tiny_files_before_a_film_promise_no_hours() {
+        for (rate, seed) in [(20.0, 1), (60.0, 2), (110.0, 3)] {
+            let mut files: Vec<f64> = vec![4e3; 5000];
+            files.push(3e9);
+            let s = send(&files, 0.004, &[(0.0, rate * MB)], 0.2, seed);
+            let name = format!("tiny files and a film at {rate} MB/s");
+            let first = s.words()[1];
+            eprintln!("{name} ({:.0} s): right {:.0} %, {:?}", s.end, s.right() * 100.0, s.said());
+            assert!(first.1.most() < 3.0 * s.end, "{name}: began with {:?} for {:.0} s", first.1, s.end);
+            s.is_calm(&name, 1);
+        }
+    }
+
+    #[test]
+    fn wifi_that_swings_by_forty_percent_stays_calm_and_right() {
+        let mut all = Vec::new();
+        for seed in 1..=20 {
+            let s = send(&one(10.0), 0.0, &[(0.0, 5.5 * MB)], 0.4, seed);
+            s.is_calm(&format!("swings, seed {seed}"), 0);
+            all.push(s.right());
+        }
+        let mean = all.iter().sum::<f64>() / all.len() as f64;
+        eprintln!("swings of 40 %: right {:.1} % of the time", mean * 100.0);
+        assert!(mean > 0.95, "right {:.1} % of the time", mean * 100.0);
+    }
+
+    #[test]
+    fn a_drop_takes_no_words_away() {
+        let s = send(&one(2.0), 0.0, &[(0.0, 10.0 * MB), (60.0, 0.0), (80.0, 10.0 * MB)], 0.2, 5);
+        s.is_calm("a drop", 0);
+        let before = s.ticks.iter().rfind(|t| t.0 < 60.0).unwrap().1.eta;
+        let after = s.ticks.iter().find(|t| t.0 >= 80.0).unwrap().1.eta;
+        assert_eq!(before, after, "it goes on with the same words");
+    }
+
+    #[test]
+    fn when_it_really_gets_slow_the_words_go_up_after_ten_seconds() {
+        let s = send(&one(2.0), 0.0, &[(0.0, 20.0 * MB), (40.0, 5.0 * MB)], 0.1, 6);
+        s.is_calm("slower", 3);
+        let words = s.words();
+        let up = words.windows(2).find(|w| w[0].1 != Eta::Unknown && w[1].1.most() > w[0].1.most());
+        let at = up.unwrap_or_else(|| panic!("never went up: {:?}", s.said()))[1].0;
+        eprintln!("a quarter of the speed from 40 s on: up at {at:.0} s; {:?}", s.said());
+        assert!((50.0..80.0).contains(&at), "up at {at:.0} s");
+    }
+
+    #[test]
+    fn added_files_count_at_once() {
+        let mut est = Estimator::new(Amount { bytes: 1e9 as u64, files: 1 }, Duration::ZERO, Amount::default(), 1.0);
+        let at = |n: u64| Duration::from_millis(n * 100);
+        let there = |n: u64| Amount { bytes: n * 2_000_000, files: 0 };
+        for n in 1..300 {
+            est.sample(at(n), there(n));
+        }
+        assert_eq!(est.sample(at(300), there(300)).eta, Eta::UnderAMinute);
+        est.set_total(at(301), Amount { bytes: 5e9 as u64, files: 4 });
+        assert_eq!(est.sample(at(302), there(302)).eta, Eta::Minutes { n: 4 });
+    }
+
+    #[test]
+    fn nothing_moving_shows_no_speed_and_keeps_the_words() {
+        let mut est = Estimator::new(Amount { bytes: 4e9 as u64, files: 1 }, Duration::ZERO, Amount::default(), 1e7);
+        let at = |n: u64| Duration::from_millis(n * 100);
+        let there = |n: u64| Amount { bytes: n * 2_000_000, files: 0 };
+        let before = (1..=200).map(|n| est.sample(at(n), there(n))).last().unwrap();
+        assert!(before.speed.is_some());
+        let later = (201..260).map(|n| est.sample(at(n), there(200))).last().unwrap();
+        assert_eq!((later.speed, later.eta), (None, before.eta));
+    }
+
+    #[test]
+    fn everything_there_is_finishing() {
+        let total = Amount { bytes: 100, files: 2 };
+        let mut est = Estimator::new(total, Duration::ZERO, Amount::default(), 1e7);
+        assert_eq!(est.sample(Duration::from_millis(100), Amount { bytes: 50, files: 1 }).eta, Eta::Unknown);
+        assert_eq!(est.sample(Duration::from_millis(200), total).eta, Eta::Finishing);
     }
 }

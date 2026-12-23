@@ -184,9 +184,11 @@ async fn a_dropped_connection_pauses_and_resumes_at_every_point() {
 async fn finished_files_are_not_sent_again() {
     let (mut mac, mut pc) = pair_up(|c| c.fault_rate = Some(8 * MB as u64), |_| {}).await;
     let src = mac.dir.path().join("out/Folder");
-    for i in 0..4 {
+    for i in 0..3 {
         write_file(&src.join(format!("{i}.bin")), 2 * MB, i + 10);
     }
+    // (long enough for a busy computer to quit in the middle of it)
+    write_file(&src.join("last.bin"), 16 * MB, 13);
     send_and_accept(&mut mac, &mut pc, vec![src.clone()]).await;
     // Three files in (and some of the fourth), then the receiver quits.
     wait_bytes(&mut pc, (6 * MB + MB / 2) as u64).await;

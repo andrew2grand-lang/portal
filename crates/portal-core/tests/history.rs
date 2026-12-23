@@ -191,19 +191,21 @@ async fn an_entry_knows_where_a_renamed_file_is() {
 }
 
 /// Two files of one name from different folders, and a folder with nothing in
-/// it: each item's own place is known, so the send can be made again.
+/// it: each item's own place is known, so the send can be made again. (They're
+/// listed as they were sent, smallest first: Mission 11 §3.4.)
 #[tokio::test]
 async fn items_that_share_a_name_can_be_sent_again() {
     let mut mac = start("MacBook Pro", |_| {}).await;
     let mut pc = start("Desk PC", |_| {}).await;
     pair(&mut mac, &mut pc).await;
     let at = |p: &str| mac.dir.path().join("out").join(p);
-    let paths = [at("may/report.txt"), at("june/report.txt"), at("may/Trip"), at("june/Trip"), at("empty")];
-    for p in ["may/report.txt", "june/report.txt", "may/Trip/deep/a.txt", "june/Trip/b.txt"] {
-        write(&at(p), p);
+    let sizes = [("may/report.txt", 40), ("june/report.txt", 30), ("may/Trip/deep/a.txt", 20), ("june/Trip/b.txt", 10)];
+    for (p, size) in sizes {
+        write(&at(p), &"x".repeat(size));
     }
     std::fs::create_dir_all(at("empty")).unwrap();
-    deliver(&mut mac, &mut pc, paths.to_vec()).await;
+    let paths = ["empty", "june/Trip", "may/Trip", "june/report.txt", "may/report.txt"].map(at);
+    deliver(&mut mac, &mut pc, paths.iter().rev().cloned().collect()).await;
     let entry = mac.wait_for("in History", |s| s.history_count == 1).await.history[0].clone();
 
     let kept = saved(mac.dir.path(), 1).await;

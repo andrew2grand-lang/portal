@@ -108,7 +108,8 @@ pub struct ProgressState {
     /// speed and time left are measured from. Bytes merely queued for the
     /// network (up to 8 MiB) don't count as moved.
     pub acked: AtomicU64,
-    pub files_done: AtomicU64,
+    /// Receiver: files that are here whole, or were left out.
+    files: AtomicU64,
     /// Receiver: this run has heard from the sender since it started (after
     /// that, the `resume_from` that started it is out of date).
     pub started: std::sync::atomic::AtomicBool,
@@ -145,6 +146,18 @@ impl ProgressState {
 
     pub fn set_acked(&self, n: u64) {
         self.acked.store(n, Ordering::Relaxed);
+    }
+
+    pub fn files(&self) -> u64 {
+        self.files.load(Ordering::Relaxed)
+    }
+
+    pub fn set_files(&self, n: u64) {
+        self.files.store(n, Ordering::Relaxed);
+    }
+
+    pub fn add_file(&self) {
+        self.files.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn set_current(&self, name: &str) {

@@ -487,6 +487,7 @@ async fn receive(
                             bundles.push(c.local.clone());
                         }
                         let _ = wtx.send(WriteCmd::Close { expect: blake3.0, name: c.name, mtime }).await;
+                        progress.add_file();
                         // Many small files: report here too (data alone may be too short to).
                         if last_report.elapsed() >= REPORT_EVERY {
                             last_report = Instant::now();
@@ -511,6 +512,7 @@ async fn receive(
                         }
                         // Counted as moved, so the bar still ends at 100 %.
                         progress.add(size);
+                        progress.add_file();
                         late.push(crate::proto::SkipNote { path, reason });
                     }
                     Inbound::Msg(Msg::Done { .. }) => {

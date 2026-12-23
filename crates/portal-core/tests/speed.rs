@@ -1,18 +1,20 @@
-//! Mission 04 §1.2: the sender's progress is what the receiver confirmed,
-//! "Working out time left…" comes first, and the speed shown is close to the
-//! real one. Two cores in one process, loopback, the sender held to 8 MB/s.
+//! The sender's progress is what the receiver confirmed (Mission 04 §1.2);
+//! nothing is said about the time left until it's known, and an outage doesn't
+//! take it away again (Mission 11 §3.5); the speed shown is close to the real
+//! one. Two cores in one process, loopback, the sender held to a speed.
 
 mod common;
 
 use std::time::{Duration, Instant};
 
-use portal_core::events::{Event, ProgressView};
+use common::Transfers;
+use portal_core::events::{Event, ProgressView, Snapshot, TransferPhase};
 use portal_core::transfer::estimate::Eta;
 
 const MB: u64 = 1_000_000;
 
 #[tokio::test]
-async fn the_sender_measures_what_arrived_and_works_out_time_left_first() {
+async fn the_sender_measures_what_arrived_and_says_nothing_until_it_knows() {
     let mut mac = common::start("Mac", |c| c.fault_rate = Some(8 * MB)).await;
     let mut pc = common::start("PC", |c| c.fault_free_space = Some(u64::MAX / 4)).await;
     common::pair(&mut mac, &mut pc).await;
@@ -28,23 +30,18 @@ async fn the_sender_measures_what_arrived_and_works_out_time_left_first() {
     let deadline = started + Duration::from_secs(30);
     while Instant::now() < deadline {
         match tokio::time::timeout(Duration::from_millis(200), mac.events.recv()).await {
-            Ok(Some(Event::Progress(p))) => {
-                let done = p.bytes == p.total;
-                seen.push((started.elapsed(), p));
-                if done {
-                    break;
-                }
-            }
+            Ok(Some(Event::Progress(p))) => seen.push((started.elapsed(), p)),
+            Ok(Some(Event::Snapshot(s))) if done(&s) => break,
             Ok(Some(_)) | Err(_) => {}
             Ok(None) => panic!("core stopped"),
         }
     }
     assert!(seen.len() > 20, "progress events: {}", seen.len());
     let first = seen[0].0;
-    // The first seconds of the run: time left is being worked out, speed not shown yet.
+    // The first seconds of the run: nothing about the time left, and no speed yet.
     for (at, p) in &seen {
-        if *at < first + Duration::from_secs(4) {
-            assert_eq!(p.eta, Eta::WorkingOut, "at {at:?}");
+        if *at < first + Duration::from_millis(2500) {
+            assert_eq!(p.eta, Eta::Unknown, "at {at:?}");
         }
         if *at < first + Duration::from_millis(1500) {
             assert_eq!(p.speed, None, "at {at:?}");
@@ -57,7 +54,55 @@ async fn the_sender_measures_what_arrived_and_works_out_time_left_first() {
     for s in &late {
         assert!((*s - 8e6).abs() < 2e6, "speed {s} vs 8 MB/s");
     }
-    assert!(seen.iter().any(|(_, p)| p.eta != Eta::WorkingOut), "time left is shown once worked out");
+    assert!(!matches!(seen[seen.len() * 2 / 3].1.eta, Eta::Unknown | Eta::Finishing), "by then the time left is known");
+    for (_, p) in &seen {
+        assert_eq!(p.eta == Eta::Finishing, p.bytes == p.total, "{p:?}");
+    }
+}
+
+fn done(s: &Snapshot) -> bool {
+    s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)
+}
+
+/// §3.5: what was learned before the connection went holds after it, on both
+/// sides: no "working it out" once more.
+#[tokio::test]
+async fn an_outage_takes_no_words_away() {
+    let mut mac = common::start("Mac", |c| {
+        c.fault_rate = Some(4 * MB);
+        c.fault_cut_at = Some(28 * MB);
+    })
+    .await;
+    let mut pc = common::start("PC", |c| c.fault_free_space = Some(u64::MAX / 4)).await;
+    common::pair(&mut mac, &mut pc).await;
+    pc.core.set_incoming(&mac.id().await, portal_core::model::Incoming::Always).await;
+    let src = mac.dir.path().join("big.bin");
+    std::fs::write(&src, vec![7u8; (80 * MB) as usize]).unwrap();
+    let to = pc.id().await;
+    mac.core.send(&to, vec![src]).await.unwrap();
+
+    let mut told: [Vec<(u64, Eta)>; 2] = [Vec::new(), Vec::new()];
+    let mut over = [false; 2];
+    let deadline = tokio::time::Instant::now() + common::within(Duration::from_secs(60));
+    while over.contains(&false) {
+        let (side, event) = tokio::select! {
+            e = mac.events.recv() => (0, e),
+            e = pc.events.recv() => (1, e),
+            _ = tokio::time::sleep_until(deadline) => panic!("it took too long: {told:?}"),
+        };
+        match event.expect("core running") {
+            Event::Progress(p) if told[side].last().is_none_or(|l| l.1 != p.eta) => {
+                told[side].push((p.bytes / MB, p.eta));
+            }
+            Event::Snapshot(s) if done(&s) => over[side] = true,
+            _ => {}
+        }
+    }
+    for (side, told) in ["sender", "receiver"].iter().zip(&told) {
+        // ("Finishing…" is there for a moment only, if at all)
+        let words: Vec<Eta> = told.iter().map(|(_, e)| *e).filter(|e| *e != Eta::Finishing).collect();
+        assert_eq!(words, [Eta::Unknown, Eta::UnderAMinute, Eta::FewSeconds], "{side}: {told:?}");
+    }
 }
 
 /// §3: the single-stream path, measured (not a pass/fail check): one 512 MiB

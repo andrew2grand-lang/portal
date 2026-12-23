@@ -17,12 +17,12 @@ use crate::events::{
 use crate::ids::HistoryId;
 use crate::model::{DeviceId, Incoming, Os};
 use crate::proto::{CancelReason, DeclineReason, ItemKind, Msg, Offer, Summary, TransferId};
+use crate::transfer::estimate::{Amount, Estimator, usual};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
 use crate::transfer::shown::Shown;
 use crate::transfer::{Failure, LISTED, Progress, ProgressState, SPACE_MARGIN, recv};
 
-/// Nothing moved for this long while running: show that we're waiting.
 /// Nothing moved for this long: the window says it's waiting (the estimator
 /// hides the speed at the same moment, `estimate::STOPPED`).
 const STALLED_AFTER: Duration = crate::transfer::estimate::STOPPED;
@@ -48,9 +48,9 @@ pub(super) struct Transfer {
     result: Option<ResultView>,
     pub failure: Option<String>,
     pub link_kind: Option<LinkKind>,
-    /// Speed and time left (restarted every time it runs, so a resume's jump
-    /// never counts as speed).
-    estimate: Option<crate::transfer::estimate::Estimator>,
+    /// Speed and time left. It starts measuring again with every run, so a
+    /// resume's jump never counts as speed.
+    estimate: Option<Estimator>,
     /// The time base for `estimate`.
     created: Instant,
     /// When 10 % and 90 % of the bytes had moved (speed over the middle 80 %,
@@ -259,16 +259,12 @@ impl Transfer {
 
     /// Running from now on: keep the computer awake until it ends.
     pub(super) fn run(&mut self) {
-        let resumed = match self.paused_at {
+        match self.paused_at {
             Some(at) if self.phase == TransferPhase::Paused => {
                 self.paused_for += Duration::from_secs(crate::transfer::journal::now_secs().saturating_sub(at));
-                true
             }
-            _ => {
-                self.started = Instant::now();
-                false
-            }
-        };
+            _ => self.started = Instant::now(),
+        }
         self.phase = TransferPhase::Running;
         self.paused_at = None;
         self.resuming = false;
@@ -277,13 +273,11 @@ impl Transfer {
         (self.from_before, self.crashed) = (false, false);
         self.moved = (Instant::now(), self.moved_bytes());
         self.speed.restart(self.moved_bytes());
-        let total = self.total();
-        let mut estimate = crate::transfer::estimate::Estimator::new(total, self.created.elapsed(), self.moved_bytes());
-        if resumed {
-            // "Checking what already arrived…" until bytes move again.
-            estimate.restart(self.created.elapsed(), self.moved_bytes());
+        let (at, there) = (self.created.elapsed(), self.there());
+        match &mut self.estimate {
+            Some(e) => e.again(at, there),
+            None => self.estimate = Some(Estimator::new(self.whole(), at, there, usual(self.link_kind))),
         }
-        self.estimate = Some(estimate);
         let verb = if self.dir == Direction::Out { "Sending files to" } else { "Receiving files from" };
         self.awake =
             portal_sys::power::KeepAwake::new(&format!("{}: {verb} {}", crate::consts::APP_NAME, self.peer_name));
@@ -304,7 +298,22 @@ impl Transfer {
     }
 
     pub(super) fn total(&self) -> u64 {
-        self.offer.as_ref().map(|o| o.total_bytes).unwrap_or(0)
+        self.whole().bytes
+    }
+
+    /// All there is to move, and what of it has arrived: whole files count as
+    /// well, for the time left.
+    fn whole(&self) -> Amount {
+        self.offer.as_ref().map_or(Amount::default(), |o| Amount { bytes: o.total_bytes, files: o.file_count })
+    }
+
+    fn there(&self) -> Amount {
+        let bytes = self.moved_bytes();
+        let files = match self.dir {
+            Direction::Out => self.planned.as_ref().map_or(0, |p| p.files_within(bytes)),
+            Direction::In => self.progress.files(),
+        };
+        Amount { bytes, files }
     }
 
     /// How long ago it was begun here.
@@ -1861,7 +1870,8 @@ impl Node {
             t.marks.1 = Some(now);
         }
         let at = t.created.elapsed();
-        let shown = t.estimate.as_mut().map(|e| e.sample(at, bytes));
+        let there = t.there();
+        let shown = t.estimate.as_mut().map(|e| e.sample(at, there));
         let file = t.progress.current();
         if let Some(text) = said {
             self.say("net", text, None, None);
@@ -2076,6 +2086,44 @@ pub(super) fn numbered_folder(base: &std::path::Path, from: &str) -> Option<Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whole files count as well as bytes: on the sender those the other side
+    /// has confirmed to the end, on the receiver those that are here.
+    #[test]
+    fn whole_files_that_arrived_are_counted_on_both_sides() {
+        let file = |name: &str, size| plan::PlannedFile {
+            src: name.into(),
+            rel: vec![name.into()],
+            size,
+            mtime: None,
+            bundle: None,
+        };
+        let tid = TransferId::from_number(1);
+        let files = vec![file("empty", 0), file("a", 10), file("b", 10), file("film", 1000)];
+        let offer = Offer {
+            tid,
+            items: Vec::new(),
+            total_bytes: 1020,
+            file_count: 4,
+            dir_count: 0,
+            skipped: Vec::new(),
+            sender_role: crate::model::Role::Both,
+        };
+        let there = |t: &Transfer| (t.there().bytes, t.there().files);
+        let mut out = Transfer::new(tid, Direction::Out, DeviceId::random(), "Desk PC".into());
+        out.planned = Some(Arc::new(Planned::new(offer.clone(), Vec::new(), files, Vec::new())));
+        for (acked, whole) in [(9, 1), (10, 2), (19, 2), (20, 3), (1019, 3), (1020, 4)] {
+            out.progress.set_acked(acked);
+            assert_eq!(there(&out), (acked, whole));
+        }
+        let mut inn = Transfer::new(tid, Direction::In, DeviceId::random(), "Desk PC".into());
+        inn.offer = Some(offer);
+        inn.progress.set(15);
+        inn.progress.set_files(1);
+        inn.progress.add_file();
+        assert_eq!(there(&inn), (15, 2));
+        assert_eq!(inn.whole(), Amount { bytes: 1020, files: 4 });
+    }
 
     #[test]
     fn the_computer_stays_awake_for_ten_minutes_of_looking_and_not_for_a_pause() {

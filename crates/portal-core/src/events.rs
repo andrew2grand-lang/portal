@@ -188,12 +188,12 @@ pub struct ProgressView {
     /// Bytes that arrived (on the sender: what the receiver says it has).
     pub bytes: u64,
     pub total: u64,
-    /// Bytes per second over the last 10 s (for Details).
+    /// Bytes per second over the last 6 s (for Details).
     pub rate: f64,
-    /// The speed to show: changes at most every 2 s, 2 significant figures;
-    /// None for the first 2 s of a run.
+    /// The speed to show, in steps a person can read; it changes at most once
+    /// a second. None for the first 2 s of a run, and while nothing moves.
     pub speed: Option<f64>,
-    /// Time left, in words the UI spells out (`Eta::words`).
+    /// Time left, in words the window spells out (`Eta::words`).
     pub eta: crate::transfer::estimate::Eta,
     pub file: String,
 }

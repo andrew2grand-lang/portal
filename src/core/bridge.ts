@@ -284,16 +284,14 @@ export type CoreShown =
     or the file that was on its way changed while Ithmo was closed */
 export type CoreAsks = { why: 'twice' } | { why: 'gone'; name: string; more: number } | { why: 'changed'; name: string }
 
+/** Time left (`transfer/estimate.rs` `Eta`); `etaWords` says it */
 export type CoreEta =
-  | { kind: 'working_out' }
-  | { kind: 'checking' }
-  | { kind: 'hidden' }
+  | { kind: 'unknown' }
+  | { kind: 'half_hours'; n: number }
   | { kind: 'minutes'; n: number }
-  | { kind: 'minutes_and_a_half'; n: number }
-  | { kind: 'minute_and_a_half' }
-  | { kind: 'about_a_minute' }
-  | { kind: 'seconds'; n: number }
+  | { kind: 'under_a_minute' }
   | { kind: 'few_seconds' }
+  | { kind: 'finishing' }
 
 export interface CoreNotice {
   kind: 'offer' | 'received' | 'failed' | 'paused' | 'clipboard' | 'clipboard_sync'
