@@ -148,6 +148,8 @@ function Pop({ shown: { id, message, open, turn }, leaving, over, down, onPress,
 
   /* It opens, and gets small again. Its line and its keys show once the shape has passed them */
   const at = useMotionValue(open ? 1 : 0)
+  // Turned round at speed the spring can swing past its end: never smaller than small, nor larger than open
+  const between = useTransform(at, (v) => Math.min(1, Math.max(0, v)))
   const [line, fadeLine] = useFade(open, pop.show, pop.hideLine)
   const [keys, fadeKeys] = useFade(open, pop.show, pop.hideKeys)
   const { lineFrom = 1, keysFrom = 1 } = drawn?.layout ?? {}
@@ -187,7 +189,7 @@ function Pop({ shown: { id, message, open, turn }, leaving, over, down, onPress,
   return (
     <>
       <PopupRuler ref={ruler} message={message} />
-      {all && !reduced && <PopupShape {...all} open={open} at={at} line={line} keys={keys} style={{ y, scale, opacity: here }} />}
+      {all && !reduced && <PopupShape {...all} open={open} at={between} line={line} keys={keys} style={{ y, scale, opacity: here }} />}
       {all && reduced && (
         <>
           <PopupShape {...all} open={false} at={0} line={0} keys={0} away={open} style={{ opacity: pillShows }} />

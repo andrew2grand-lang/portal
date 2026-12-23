@@ -806,7 +806,8 @@ const at = (os, theme, devices, [w, h]) => ({ engine: ENGINE, os, theme, devices
 async function open(context, { os, query, act, devices, tip }, [width, height], errors) {
   const page = await context.newPage()
   await page.setViewportSize({ width, height })
-  page.on('pageerror', (e) => errors.push(e.message))
+  // (WebKit says this whenever what's measured on a change of size changes a size: it's told again a frame later)
+  page.on('pageerror', (e) => !e.message.startsWith('ResizeObserver loop') && errors.push(e.message))
   await page.addInitScript(`window.__measure = ${measure.toString()}`)
   await page.addInitScript((seen) => {
     localStorage.clear()

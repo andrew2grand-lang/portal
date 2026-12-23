@@ -127,7 +127,12 @@ const CASES = [
   // Every screen change of the window
   ['tabs', 'online&devices=2', (t) => tabs(t, 'Clipboard', 'Shelf', 'Send', 'Shelf', 'Clipboard', 'Send')],
   ['tabs-quick', 'online&devices=2', async (t) => {
-    for (const name of ['Clipboard', 'Shelf', 'Send', 'Clipboard']) await t.change(name, () => key(t.page, name).click(), { quick: 120 })
+    // (so quickly that the screen asked for just before can still be on its way)
+    let before
+    for (const [name, screen] of [['Clipboard', 'clipboard'], ['Shelf', 'shelf'], ['Send', 'idle'], ['Clipboard', 'clipboard']]) {
+      await t.change(name, () => key(t.page, name).click(), { quick: 120, via: before })
+      before = screen
+    }
     await t.change('at rest', () => {})
   }],
   ['transfer-tabs', 'sending&long=1&devices=2', (t) => tabs(t, 'Clipboard', 'Send', 'Shelf', 'Send')],
