@@ -248,19 +248,28 @@ function gotWhat(t: CoreTransfer, os: Os): CoreTransfer {
   }
 }
 
-/** `&taken=1`, `&taken=3`: so many of its names were taken there */
+/** `&taken=1`, `&taken=3`, `&taken=60`: so many of its names were taken there */
 function someTaken(t: CoreTransfer): CoreTransfer {
   const n = Number(new URLSearchParams(window.location.search).get('taken') ?? 0)
   if (!n || !t.result || t.direction !== 'in') return t
   const numbered = (name: string) => (name.includes('.') ? name.replace(/(\.[^.]*)$/, ' (2)$1') : `${name} (2)`)
-  const all = [...t.items.map((i) => i.name), 'Floor plan.dwg', 'IMG_2041.jpg', 'Notes.txt']
+  const more = Array.from({ length: Math.min(n, 50) }, (_, i) => `IMG_${2042 + i}.jpg`) // (the core names fifty)
+  const all = [...new Set([...t.items.map((i) => i.name), 'Floor plan.dwg', 'IMG_2041.jpg', 'Notes.txt', ...more])].slice(0, 50)
   return { ...t, result: { ...t.result, taken: n, takenNames: all.slice(0, n).map((name) => ({ name, savedAs: numbered(name) })) } }
 }
+
+/** The receive folder: Downloads, or one of the person's own (`&dir=From the PC`) */
+function receivesIn(os: Os): string {
+  const own = new URLSearchParams(window.location.search).get('dir')
+  const [home, sep] = os === 'mac' ? ['/Users/sam', '/'] : ['C:\\Users\\Sam', '\\']
+  return own ? [home, 'Desktop', own].join(sep) : [home, 'Downloads'].join(sep)
+}
+const lastPart = (path: string) => path.split(/[\\/]/).at(-1)!
 
 /** Where a delivery goes with each of the pictures on Received, as the core has it */
 function putWhere(place: CorePlace, os: Os, from: string): { dir: string; base: string } {
   const sep = os === 'mac' ? '/' : '\\'
-  const base = os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads'
+  const base = receivesIn(os)
   const own = { loose: '', together: `From ${from}, 22 Dec`, app_folder: 'Ithmo', numbered: `Ithmo 001 – from ${from}` }[place]
   return { base, dir: own ? base + sep + own : base }
 }
@@ -288,14 +297,16 @@ function asksWhere(t: CoreTransfer, many: boolean, os: Os): CoreTransfer {
     totalBytes,
     bytes: totalBytes,
     fileCount: items.reduce((n, i) => n + i.files, 0),
-    putAway: { many, chosen: 'loose', folder: `From ${t.peerName}, 22 Dec`, loose: 'Downloads', moving: false },
+    putAway: { many, chosen: 'loose', answered: false, folder: `From ${t.peerName}, 22 Dec`, loose: lastPart(receivesIn(os)), moving: false },
     result: t.result && { ...t.result, open: many || items.length > 1 || items[0].folder ? null : 'one file', renamed: 0, renamedItems: [], skipped: 0, skippedItems: [], notes: [] },
   }
-  return putThere(asked, (p.get('put') ?? 'loose') as CorePlace, os, p.has('stayed') ? '2 files stayed in Downloads.' : undefined)
+  return putThere(asked, (p.get('put') ?? 'loose') as CorePlace, os, p.has('stayed') ? (many ? '2 files stayed in Downloads.' : 'It couldn’t be moved. It’s where it was.') : undefined)
 }
 
 function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
+  const called = new URLSearchParams(window.location.search).get('peer')
   return transfersForScenario(s, os)
+    .map((t, i) => (called && !i ? { ...t, peerName: called } : t))
     .map((t) => (t.phase === 'done' && !t.putAway ? gotWhat(t, os) : t))
     .map((t, i) => (i === 0 && !t.putAway ? asAsked(t) : t))
     .map((t) => (t.phase === 'done' ? someTaken(t) : t))
@@ -649,7 +660,7 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     os: os === 'mac' ? ('macos' as const) : ('windows' as const),
     port: 47920,
     proto: 3,
-    receiveDir: os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads',
+    receiveDir: receivesIn(os),
     skipJunk: true,
     autoUpdate: true,
     // A test build's own default (decision 402)
@@ -692,6 +703,9 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     'pairing-wrong-here': { mine: true, step: 'wrong', code: null, triesLeft: 1 },
     'pairing-paired': { mine: true, step: 'paired', code: null, triesLeft: 3 },
   }
+  // `&peer=DESKTOP-4F7K2Q`: what the other computer is called
+  const called = new URLSearchParams(window.location.search).get('peer')
+  if (called) peers = peers.map((p, i) => (i ? p : { ...p, name: called }))
   const ps = pairStates[s]
   const pairing: CorePairing | null = ps
     ? { peerId: deviceId('b'.repeat(32)), peerName: peers[0].name, peerAddr: os === 'mac' ? '192.168.1.31' : '192.168.1.24', failed: null, leftMs: PAIR_TIMEOUT, ...ps }
@@ -1245,6 +1259,9 @@ export function installMockCore(scenario: string, os: Os) {
           if (moved === '1') throw `${it} in Downloads any more. ${They} may have been moved or deleted.`
           return moved === 'some' ? '1 of them isn’t in Downloads any more, so it wasn’t copied.' : null
         }
+        case 'portal_open_file':
+          if (params.get('moved') === '1') throw 'It isn’t in Downloads any more. It may have been moved or deleted.'
+          return null
         case 'portal_put_away': {
           const t = snap.transfers.find((x) => x.id === tid)
           const place = a.place as CorePlace
@@ -1252,10 +1269,12 @@ export function installMockCore(scenario: string, os: Os) {
           if (t.putAway.many ? place !== 'loose' && place !== 'together' : place === 'together') throw 'That can’t be chosen here.'
           // With the first delivery ever it's the setting too
           const { base, dir } = putWhere(place, os, t.peerName)
-          const always: CoreMany = snap.me.many === 'ask' ? 'ask' : place === 'together' ? 'folder' : 'loose'
+          // ("every time" goes along only if it's what was chosen here before)
+          const every = (p: CorePlace): CoreMany => (p === 'together' ? 'folder' : 'loose')
+          const always = snap.me.many === every(t.putAway.chosen) ? every(place) : snap.me.many
           const me = t.putAway.many ? { ...snap.me, many: always } : { ...snap.me, receiveMode: place as CoreReceiveMode, receiveDir: place === 'app_folder' ? dir : base }
           const change = (f: (x: CoreTransfer) => CoreTransfer) => snap.transfers.map((x) => (x.id === t.id ? f(x) : x))
-          push({ ...snap, me, transfers: change((x) => ({ ...x, putAway: { ...x.putAway!, chosen: place, moving: true, note: undefined } })) })
+          push({ ...snap, me, transfers: change((x) => ({ ...x, putAway: { ...x.putAway!, chosen: place, answered: true, moving: true, note: undefined } })) })
           // `&moving=1`: it never gets there
           if (!params.has('moving')) window.setTimeout(() => push({ ...snap, transfers: change((x) => (x.putAway?.chosen === place ? putThere(x, place, os) : x)) }), 120)
           return null

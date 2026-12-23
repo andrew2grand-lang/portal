@@ -22,10 +22,10 @@ describe('forPerson', () => {
   })
 
   /** Every refusal in the core that starts like a sentence is one to its end, or nobody would see it */
-  it('knows every refusal the core has', () => {
-    const dir = 'crates/portal-core/src/node/'
-    const refusals = readdirSync(dir).filter((f) => f.endsWith('.rs')).flatMap((f) =>
-      [...readFileSync(dir + f, 'utf8').matchAll(/Err\((?:format!\()?"((?:[^"\\]|\\.)*)"/g)].map((m) => ({ f, said: m[1].replace(/\{[^}]*\}/g, 'X') })),
+  it('knows every refusal the core and the app have', () => {
+    const all = ['crates/portal-core/src/node/', 'src-tauri/src/'].flatMap((dir) => readdirSync(dir).map((f) => dir + f))
+    const refusals = all.filter((f) => f.endsWith('.rs')).flatMap((f) =>
+      [...readFileSync(f, 'utf8').matchAll(/Err\((?:format!\()?"((?:[^"\\]|\\.)*)"/g)].map((m) => ({ f, said: m[1].replace(/\{[^}]*\}/g, 'X') })),
     )
     expect(refusals.length).toBeGreaterThan(40)
     const meant = refusals.filter((r) => /^[“‘\p{Lu}]/u.test(r.said))

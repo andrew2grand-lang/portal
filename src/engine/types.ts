@@ -297,6 +297,8 @@ export interface PutAway {
   many: boolean
   /** What was pressed last; while it's `moving`, they're on their way there */
   chosen: Place
+  /** Somebody has pressed one of them here */
+  answered: boolean
   /** The folder they'd be together in, or are in: "From Desk PC, 22 Dec" */
   folder: string
   /** The folder they're loose in, by its name: "Downloads" */
@@ -589,7 +591,8 @@ export type Action =
   | { type: 'unqueueNext'; id: NextId }
   /** The same items again, after a stop or a cancel */
   | { type: 'sendAgain'; id: TransferId }
-  | { type: 'dismiss'; id: TransferId }
+  /** `asked`: where files go from now on was asked there, and nothing else was chosen */
+  | { type: 'dismiss'; id: TransferId; asked?: boolean }
   | { type: 'dismissErrors' }
   | { type: 'setMode'; mode: Mode }
   /** Where files and the clipboard go (remembered) */

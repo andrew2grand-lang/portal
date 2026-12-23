@@ -26,7 +26,7 @@ const result = (over: Partial<TransferResult> = {}): TransferResult => ({
 })
 const file = (name: string) => ({ name, kind: 'file' as const, bytes: 1_000_000 })
 const files = (n: number) => Array.from({ length: n }, (_, i) => file(`IMG_${1400 + i}.jpg`))
-const ask = (over: Partial<PutAway> = {}): PutAway => ({ many: true, chosen: 'loose', folder: 'From Desk PC, 22 Dec', loose: 'Downloads', moving: false, ...over })
+const ask = (over: Partial<PutAway> = {}): PutAway => ({ many: true, chosen: 'loose', answered: false, folder: 'From Desk PC, 22 Dec', loose: 'Downloads', moving: false, ...over })
 
 interface Case {
   items?: ReturnType<typeof files>
@@ -71,10 +71,12 @@ describe('Received', () => {
     expect(draw().keys).toEqual(['Done', 'Copy', 'Show in Finder'])
     expect(draw({ side: 'win' }).keys).toEqual(['Done', 'Copy', 'Show in File Explorer'])
   })
-  it('its picture opens a file that’s safe to open, and is only a picture otherwise', () => {
+  it('its picture and its name open a file that’s safe to open, and only stand there otherwise', () => {
     const { keys, html } = draw({ result: { openPath: '/Users/sam/Downloads/plan.pdf' } })
-    expect(keys).toEqual(['Open plan.pdf', 'Done', 'Copy', 'Show in Finder'])
+    // (the name too: the picture isn't drawn where there's no room for it)
+    expect(keys).toEqual(['Open plan.pdf', 'Open plan.pdf', 'Done', 'Copy', 'Show in Finder'])
     expect(html).toContain('title="Open"')
+    expect(html, 'the whole name is there under the pointer').toContain('title="plan.pdf"')
     expect(draw({ items: [file('setup.exe')] }).keys).not.toContain('Open setup.exe')
   })
   it('says what one is saved as when its name was taken', () => {
@@ -116,9 +118,14 @@ describe('more than fifty at once', () => {
   it('names the whole folder once they’re in it', () => {
     const at = '/Users/sam/Downloads/From Desk PC, 22 Dec'
     const { text, html } = many({ putAway: ask({ chosen: 'together' }), result: { savedTo: at }, settings: { many: 'folder' } })
-    expect(text).toContain('427 MB from Desk PC · saved in sam/Downloads/From Desk PC, 22 Dec')
+    expect(text).toContain('427 MB from Desk PC · saved in Downloads/From Desk PC, 22 Dec')
     expect(html).toMatch(/aria-checked="true" aria-label="Keep them together"/)
     expect(html).toMatch(/type="checkbox"[^>]*checked/)
+  })
+  it('ticks “every time” only while Settings says what’s chosen here', () => {
+    // (another big delivery is on screen too, and its box was ticked with the other picture)
+    expect(many({ settings: { many: 'folder' } }).html).not.toMatch(/type="checkbox"[^>]*checked/)
+    expect(many({ settings: { many: 'loose' } }).html).toMatch(/type="checkbox"[^>]*checked/)
   })
   it('says what stayed behind where the question was', () => {
     const { text } = many({ putAway: ask({ chosen: 'together', note: '2 files stayed in Downloads.' }) })
@@ -137,6 +144,11 @@ describe('the first delivery ever', () => {
   })
   it('calls the first way what the receive folder is called', () => {
     expect(first({ putAway: ask({ many: false, loose: 'From the Mac' }) }).keys[0]).toBe('From the Mac')
+  })
+  it('says what didn’t go along on a line of its own: the question is about all that follow', () => {
+    const { text } = first({ putAway: ask({ many: false, chosen: 'numbered', answered: true, note: 'It couldn’t be moved. It’s where it was.' }) })
+    expect(text).toContain('Where should files go from now on?')
+    expect(text).toContain('It couldn’t be moved. It’s where it was.')
   })
   it('follows what’s pressed', () => {
     const app = first({ putAway: ask({ many: false, chosen: 'app_folder' }), settings: { receiveMode: 'app_folder', receiveDir: '/Users/sam/Downloads/Ithmo' } })

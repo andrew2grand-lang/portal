@@ -218,6 +218,8 @@ pub struct PutAwayView {
     pub many: bool,
     /// What was pressed last; while it's `moving`, they're on their way there.
     pub chosen: Place,
+    /// Somebody has pressed one of them here.
+    pub answered: bool,
     /// "From Desk PC, 22 Dec": the folder they'd be together in, or are in.
     pub folder: String,
     /// "Downloads": the folder they're loose in, by its name.

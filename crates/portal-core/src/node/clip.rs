@@ -81,6 +81,9 @@ pub(super) struct ClipState {
     found: Option<(u64, bool)>,
     /// What Ithmo itself put there last.
     own: Option<Own>,
+    /// The delivery that Copy on Received put there last: where its things were
+    /// then, and the change that made.
+    pub(super) delivery: Option<(crate::ids::TransferId, Vec<std::path::PathBuf>, u64)>,
     /// The copy last decided on, to tell it from one the system reports
     /// again (Mission 10 §1.6). Shared with the reading task.
     repeats: std::sync::Arc<std::sync::Mutex<clip::RepeatGuard>>,

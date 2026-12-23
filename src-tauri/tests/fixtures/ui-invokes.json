@@ -376,6 +376,14 @@
   "cmd": "portal_save_settings",
   "args": {
    "patch": {
+    "placeAsked": true
+   }
+  }
+ },
+ {
+  "cmd": "portal_save_settings",
+  "args": {
+   "patch": {
     "keepDates": true
    }
   }

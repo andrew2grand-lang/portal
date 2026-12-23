@@ -20,7 +20,7 @@ use super::next::NextUp;
 use super::xfer::{Transfer, describe, find, find_mut, plural, size};
 use super::{Internal, Node};
 use crate::events::{Direction, EarlierView, NoticeKind, ResultView, Tone, TransferPhase};
-use crate::ids::NextId;
+use crate::ids::{HistoryId, NextId};
 use crate::model::{DeviceId, Incoming};
 use crate::net::link::Link;
 use crate::proto::{Msg, Offer, TransferId};
@@ -396,9 +396,24 @@ impl Transfer {
 
     /// The same, as they were when they landed.
     pub(super) fn things_in_all(&self) -> Vec<Thing> {
-        let mut things = self.earlier.as_ref().map_or(Vec::new(), |e| e.things_in_all());
-        things.extend(self.things.iter().cloned());
-        things
+        self.parts().iter().flat_map(|t| t.things.iter().cloned()).collect()
+    }
+
+    /// Every part, from the first.
+    fn parts(&self) -> Vec<&Transfer> {
+        let mut parts = self.earlier.as_ref().map_or(Vec::new(), |e| e.parts());
+        parts.push(self);
+        parts
+    }
+
+    /// Their lines in History…
+    pub(super) fn lines_in_all(&self) -> Vec<HistoryId> {
+        self.parts().iter().filter_map(|t| t.line).collect()
+    }
+
+    /// …and the folders that were made for them because they were many.
+    pub(super) fn own_folders_in_all(&self) -> Vec<PathBuf> {
+        self.parts().iter().filter_map(|t| t.own_folder.clone()).collect()
     }
 
     /// The plan it goes by from now on.

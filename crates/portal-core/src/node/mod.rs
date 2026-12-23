@@ -840,9 +840,9 @@ enum Internal {
     ),
     Restored(crate::proto::TransferId, Box<Result<resume::Restored, String>>),
     /// A delivery was put somewhere else, as asked on Received (`put_away`).
-    PutAway(TransferId, Vec<crate::transfer::put_away::Thing>, put_away::Outcome),
-    /// …one that was under way when Ithmo went down: its note, and what has moved.
-    MoveFinished(PathBuf, Vec<(PathBuf, PathBuf)>),
+    PutAway(TransferId, Box<put_away::Outcome>),
+    /// …one that was under way when Ithmo went down: its note, and what came of it.
+    MoveFinished(PathBuf, crate::transfer::put_away::Finished),
     /// What's left of a send was looked at: something to ask the person?
     Looked(crate::proto::TransferId, resume::Look, Option<crate::events::Asks>),
     /// A clipboard read, and whether it repeats the copy decided on before.
@@ -856,6 +856,8 @@ enum Internal {
         written: Result<u64, String>,
     },
     ClipCopied(Option<u64>, before::There),
+    /// …a delivery, from Received: which one, and where its things were.
+    DeliveryCopied(TransferId, Vec<PathBuf>, Option<u64>),
     /// The receiver's folder and first saved state (Mission 08 §1.3).
     SetUp {
         tid: crate::proto::TransferId,
@@ -935,6 +937,8 @@ struct Node {
     lanes: HashMap<DeviceId, links::Lane>,
     /// Offers turned down here lately (`xfer`).
     declined: std::collections::VecDeque<TransferId>,
+    /// …and those that wait for the transfer before them to be over.
+    held: Vec<xfer::HeldOffer>,
     /// What to send to find computers that are away, and when.
     effort: effort::Effort,
     sent: Sent,
@@ -946,6 +950,8 @@ struct Node {
     /// Every transfer on screen: any number across devices, at most one
     /// active per device. Finished ones stay until dismissed.
     transfers: Vec<xfer::Transfer>,
+    /// Deliveries that left the screen while they were being put somewhere else.
+    leaving: HashMap<TransferId, put_away::PutAway>,
     /// Saved state of transfers, so a paused one survives a restart.
     journal: crate::transfer::journal::Journal,
     /// How everything else is saved: beside the core, which never waits.
@@ -1142,10 +1148,12 @@ impl Node {
             tries: Default::default(),
             lanes: HashMap::new(),
             declined: Default::default(),
+            held: Vec::new(),
             attempt_log: Default::default(),
             dial_counts: HashMap::new(),
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
+            leaving: HashMap::new(),
             journal,
             saves,
             history,
@@ -1929,21 +1937,19 @@ impl Node {
             Internal::MayGrow(tid, offer, reply) => self.on_may_grow(tid, offer, reply),
             Internal::Received(tid, outcome, carried) => self.on_received(tid, outcome, carried),
             Internal::Restored(tid, restored) => self.on_restored(tid, *restored),
-            Internal::PutAway(tid, things, outcome) => self.on_put_away(tid, things, outcome),
-            Internal::MoveFinished(note, moved) => {
-                if !moved.is_empty() {
-                    let n = xfer::plural(moved.len() as u64, "item", "items");
-                    self.say("saved", format!("Finished moving {n} of a delivery"), None, Some(Tone::Dim));
-                }
-                self.history_moved(&moved, note);
-                self.dirty = true;
-            }
+            Internal::PutAway(tid, outcome) => self.on_put_away(tid, *outcome),
+            Internal::MoveFinished(note, done) => self.on_move_finished(note, done),
             Internal::Looked(tid, look, asks) => self.on_looked(tid, look, asks),
             Internal::ClipRead(who, read, repeat) => self.on_clip_read(who, read, repeat),
             Internal::ClipWritten { from, from_id, contents, auto, private, written } => {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
             Internal::ClipCopied(count, there) => self.on_clip_copied(count, there),
+            Internal::DeliveryCopied(tid, copied, count) => {
+                self.on_clip_copied(count, before::There::Unknown);
+                self.clip.delivery = count.map(|c| (tid, copied, c));
+                self.copy_follows(tid); // (moved while it was being copied)
+            }
             Internal::SetUp { tid, state, made, saved } => self.on_set_up(tid, *state, made, saved),
             Internal::ShelfAdd { name, text, private, reply } => {
                 let _ = reply.send(self.shelf_add(name, text, private));

@@ -61,8 +61,9 @@
   padding: var(--stage-pad) var(--stage-pad) var(--space-5);
   overflow-y: auto;
   overscroll-behavior: contain;
-  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
-  mask: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
+  --fade: 18px;
+  -webkit-mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
+  mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
 }
 /* Content never squashes when the card is short; it scrolls instead */
 .paneBody > * {
@@ -79,8 +80,7 @@
 /* More below (Review 07): a longer fade, and a line over the keys, so what's
    cut off reads as "scroll", never as hidden behind the keys */
 .paneBody[data-more] {
-  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 44px), transparent);
-  mask: linear-gradient(180deg, #000 calc(100% - 44px), transparent);
+  --fade: 44px;
 }
 .paneBody[data-more] + .paneFooter::before {
   content: '';
@@ -100,9 +100,16 @@
    a big title, one line, the keys */
 .pane[data-align='center'] .paneBody {
   align-items: center;
-  justify-content: safe center;
   text-align: center;
   padding-block: var(--space-8);
+}
+/* (in the middle by its margins: they never go past the top edge, where nothing could be scrolled
+   back to. `safe center` does in WebKit before macOS 14.6.) */
+.pane[data-align='center'] .paneBody > :first-child {
+  margin-top: auto;
+}
+.pane[data-align='center'] .paneBody > :last-child {
+  margin-bottom: auto;
 }
 .pane[data-align='center'] .paneBody > :where(span, p) {
   align-self: center;
@@ -2018,15 +2025,21 @@
         middle of the free space, whatever the window's height (Mission 11 §9) ---- */
 .paneBody:has(> .successWords) {
   align-items: center;
-  justify-content: safe center;
   text-align: center;
+}
+.hero,
+:is([data-room='none'], [data-room='close'], [data-room='tight']) > .hero + * {
+  margin-top: auto;
+}
+.paneBody:has(> .successWords) > :last-child {
+  margin-bottom: auto;
 }
 .hero {
   display: grid;
   place-items: center;
   max-width: 100%;
 }
-.hero[data-room='none'] {
+:is([data-room='none'], [data-room='close'], [data-room='tight']) > .hero {
   display: none;
 }
 /* ---- The success moment (the owner's option A): what went is the one
@@ -2243,7 +2256,7 @@ button.success:focus-visible {
 
 /* The object is as large as there's room for over its words (useRoom.ts); in
    the very least room the words stand alone (review 08 did the same for the old tile) */
-.hero[data-room='small'] .success {
+[data-room='small'] > .hero .success {
   --card-w: var(--success-card-w-small);
   --card-h: var(--success-card-h-small);
   --card-corner: var(--radius-doc-small);
@@ -2254,7 +2267,7 @@ button.success:focus-visible {
   --photo-h: var(--success-photo-h-small);
   --badge: var(--success-badge-small);
 }
-.hero[data-room='compact'] .success {
+[data-room='compact'] > .hero .success {
   --card-w: var(--success-card-w-compact);
   --card-h: var(--success-card-h-compact);
   --card-corner: var(--radius-doc-compact);
@@ -2262,13 +2275,13 @@ button.success:focus-visible {
   --photo-h: var(--success-photo-h-compact);
   --badge: var(--success-badge-compact);
 }
-.hero:is([data-room='compact'], [data-room='smallest']) .success {
+:is([data-room='compact'], [data-room='smallest'], [data-room='snug']) > .hero .success {
   --folder-w: var(--success-folder-w-smallest);
   --folder-h: var(--success-folder-h-smallest);
   --folder-air: var(--success-folder-air-smallest);
   padding-top: 4px;
 }
-.hero[data-room='smallest'] .success {
+:is([data-room='smallest'], [data-room='snug']) > .hero .success {
   --card-w: var(--success-card-w-smallest);
   --card-h: var(--success-card-h-smallest);
   --card-corner: var(--radius-doc-smallest);
@@ -2276,7 +2289,7 @@ button.success:focus-visible {
   --photo-h: var(--success-photo-h-smallest);
   --badge: var(--success-badge-smallest);
 }
-.hero:is([data-room='compact'], [data-room='smallest']) .docLabel {
+:is([data-room='compact'], [data-room='smallest'], [data-room='snug']) > .hero .docLabel {
   display: none;
 }
 
@@ -2299,10 +2312,51 @@ button.success:focus-visible {
   font-weight: var(--weight-semibold);
   white-space: nowrap;
 }
+/* The name opens the file too */
+.successOpen {
+  max-width: 100%;
+  padding: 1px 6px;
+  margin: -1px 0;
+  border: 0;
+  border-radius: var(--radius-focus);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.successOpen:hover .successName {
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+}
+.successOpen:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 .successLine {
   color: var(--text-2);
   font-size: var(--text-sm);
+  overflow-wrap: anywhere;
   text-wrap: balance;
+}
+/* With a question under it: one line */
+.successLine[data-asks] {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+  white-space: pre;
+}
+.successLine[data-asks] > * {
+  flex: none;
+}
+.successLine[data-asks] > .lineFrom {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.successLine[data-asks] > .linePath {
+  flex: 0 1 auto;
 }
 
 /* What there is to say about it: centred lines in soft pills (Mission 11 §4.4, ref 01) */
@@ -2379,6 +2433,14 @@ button.success:focus-visible {
   background: var(--surface-sunken);
   box-shadow: var(--sunken-shadow);
   list-style: none;
+  /* a long one scrolls in the card: its title and its key stay */
+  max-height: 50dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.listed:focus-visible {
+  outline: none;
+  box-shadow: var(--sunken-shadow), var(--focus-ring);
 }
 .listed li {
   display: flex;
@@ -2423,24 +2485,73 @@ button.success:focus-visible {
   height: 16px;
   color: var(--text-2);
 }
-/* In a short window everything stands closer, so that nothing has to scroll at 420 × 560 */
-.paneBody:has(> .where[data-small]) {
+/* Short of room everything stands closer (Done.tsx: SIZES_ASKED), and at last the choice is small
+   rows, so that nothing has to scroll at 420 × 560 */
+.paneBody:is([data-room='snug'], [data-room='close']) {
   gap: 8px;
-  padding-top: 10px;
-  padding-bottom: 8px;
+  padding-block: 16px 12px;
 }
-.where[data-small] {
+.paneBody[data-room='tight'] {
   gap: 6px;
+  padding-block: 8px 6px;
+}
+.paneBody[data-room='tight']:not([data-more]) {
+  --fade: 6px;
+}
+:is([data-room='snug'], [data-room='close'], [data-room='tight']) > .where {
   margin-top: 0;
 }
+[data-room='tight'] > .where {
+  gap: 6px;
+}
+/* (the first delivery's own line says where files go; of many at once: where they are) */
+[data-room='tight'] .successLine[data-asks='first'],
+:is([data-room='tight'], [data-room='where']) :is(.lineFrom, .lineDot) {
+  display: none;
+}
+:is([data-room='tight'], [data-room='where']) .lineSaved::first-letter {
+  text-transform: uppercase;
+}
 .wherePath {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
   color: var(--text-2);
+  font-size: var(--text-sm);
+  white-space: pre;
+}
+.wherePath > * {
+  flex: none;
+}
+.wherePath > .wherePathName {
+  flex: 0 1 auto;
+  color: var(--text-1);
+  font-weight: var(--weight-semibold);
+}
+.whereShort,
+[data-room='short'] > .whereLong,
+[data-room='alone'] > .whereLong {
+  display: none;
+}
+[data-room='short'] > .whereShort {
+  display: inline;
+}
+.whereNote {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-1);
   font-size: var(--text-sm);
   text-wrap: balance;
 }
-.wherePath b {
-  color: var(--text-1);
-  font-weight: var(--weight-semibold);
+.whereNote svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--text-2);
+}
+[data-room='tight'] > .where:has(> .whereNote) > .wherePath {
+  display: none;
 }
 
 /* "Show in Finder", or "Show" where that would take a second row of keys */

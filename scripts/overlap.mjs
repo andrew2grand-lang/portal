@@ -140,6 +140,13 @@ const CASES = [
   ['done-many-stayed', 'done-many&put=together&stayed=1'],
   ['done-first', 'done-first'],
   ['done-first-photo', 'done-first&got=photo&put=numbered'],
+  ['done-first-stayed', 'done-first&put=numbered&stayed=1'],
+  // …in a folder of one's own with a name in one long word, from a computer with such a name
+  ['done-first-long', 'done-first&dir=Files_from_other_computers&peer=DESKTOP-4F7K2Q_Marketing_Department'],
+  ['done-many-long', 'done-many&put=together&dir=Files_from_other_computers&peer=DESKTOP-4F7K2Q_Marketing_Department'],
+  // …with the question about the clipboard over them, as right after pairing
+  ['done-first-notice', 'done-first&clip=request'],
+  ['done-many-notice', 'done-many&clip=request&put=together'],
   // The owner's History fix: a ✕ on each row, Clear all, Undo
   ['history', 'online', async (p) => {
     const seeAll = p.getByRole('button', { name: 'See all', exact: true })
@@ -379,6 +386,7 @@ const CASES = [
   // Mission 11 §4.4: which items were left out, in a card
   ['done-which', 'done-in', (p) => pick(p, 'Show the 2 items left out')],
   ['done-which-names', 'done-in&got=three&taken=3', (p) => pick(p, 'Show the names that were taken')],
+  ['done-which-sixty', 'done-in&got=three&taken=60', (p) => pick(p, 'Show the names that were taken')],
   // Mission 11 §3.2, §9: a short window has a + beside the keys, with its menu
   ['sending-add', 'sending&devices=3', async (p) => {
     const add = p.locator('[data-add-menu] > button')

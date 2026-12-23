@@ -4,6 +4,7 @@
 //! `history.json` in the app's data folder. An unreadable file is an empty
 //! history, never a failure.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -58,6 +59,16 @@ impl Entry {
     }
 }
 
+/// See `History::moved`; also for entries that Undo may still put back.
+pub fn moved_in(entries: &mut [Entry], ids: &[HistoryId], moved: &[(PathBuf, PathBuf)]) {
+    let to: HashMap<&Path, &PathBuf> = moved.iter().map(|(from, to)| (&**from, to)).collect();
+    for item in entries.iter_mut().filter(|e| ids.contains(&e.id)).flat_map(|e| &mut e.items) {
+        if let Some(to) = to.get(&*item.path) {
+            item.path = (*to).clone();
+        }
+    }
+}
+
 pub struct History {
     path: PathBuf,
     entries: Vec<Entry>,
@@ -90,14 +101,10 @@ impl History {
         &self.path
     }
 
-    /// What was received is somewhere else now: (where it was, where it is).
-    pub fn moved(&mut self, moved: &[(PathBuf, PathBuf)]) -> std::io::Result<()> {
-        let to: std::collections::HashMap<&Path, &PathBuf> = moved.iter().map(|(from, to)| (&**from, to)).collect();
-        for item in self.entries.iter_mut().filter(|e| e.direction == Direction::In).flat_map(|e| &mut e.items) {
-            if let Some(to) = to.get(&*item.path) {
-                item.path = (*to).clone();
-            }
-        }
+    /// What these entries are about is somewhere else now: (where it was, where
+    /// it is). Only these: an older one may name a path that was free again.
+    pub fn moved(&mut self, ids: &[HistoryId], moved: &[(PathBuf, PathBuf)]) -> std::io::Result<()> {
+        moved_in(&mut self.entries, ids, moved);
         self.save()
     }
 

@@ -310,7 +310,6 @@ impl Store {
             Some(v) => v.get("first_run").is_none(),
             None => dir.join(SETTINGS_FILE).exists(),
         };
-        let before_11 = settings.as_ref().is_some_and(|v| v.get("place_asked").is_none());
         let (settings_changed, peers_changed) = migrate_mission_01(settings.as_mut(), peers.as_mut());
         let mut store = Self {
             dir: dir.to_owned(),
@@ -351,13 +350,6 @@ impl Store {
             } else {
                 s.receive_mode = Some(ReceiveMode::Loose);
             }
-            true
-        } else {
-            settings_changed
-        };
-        // Mission 11 §8.2: whoever has chosen a way in Settings knows about it
-        let settings_changed = if before_11 && store.settings.receive_mode != Some(ReceiveMode::Loose) {
-            store.settings.place_asked = true;
             true
         } else {
             settings_changed

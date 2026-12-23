@@ -109,6 +109,26 @@ async fn the_receiver_refuses_even_when_the_sender_did_not_know_yet() {
     assert!(std::fs::read_dir(pc.received()).map(|d| d.count() == 0).unwrap_or(true), "nothing written");
 }
 
+/// "Desk PC doesn’t accept files from this computer", and Cancel: they're taken back, also what
+/// was added since. (As it was: nothing happened, and they went the moment Desk PC allowed it.)
+#[tokio::test]
+async fn what_waits_for_a_yes_can_be_taken_back() {
+    let (mut mac, pc) = paired().await;
+    let (mac_id, pc_id) = (mac.id().await, pc.id().await);
+    pc.core.set_incoming(&mac_id, Incoming::Never).await;
+    mac.wait_for("mac learns it", |s| s.peers.iter().any(|p| p.accepts == Some(Incoming::Never))).await;
+    mac.core.send(&pc_id, vec![file(mac.dir.path())]).await.unwrap();
+    let s = mac.wait_for("blocked", |s| block(s) == Some(Block::NotAccepted)).await;
+    mac.core.cancel(s.transfer().unwrap().id).await;
+    mac.wait_for("taken back", |s| s.transfers.is_empty() && s.next.is_empty()).await;
+
+    pc.core.set_incoming(&mac_id, Incoming::Always).await;
+    mac.wait_for("allowed now", |s| s.peers.iter().any(|p| p.accepts == Some(Incoming::Always))).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(mac.core.snapshot().await.unwrap().transfers.is_empty(), "nothing goes by itself");
+    assert!(pc.core.snapshot().await.unwrap().transfers.is_empty());
+}
+
 #[tokio::test]
 async fn allowing_files_again_sends_straight_away() {
     let (mut mac, mut pc) = paired().await;

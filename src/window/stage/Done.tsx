@@ -20,7 +20,7 @@ import s from './Stage.module.css'
 import { WhereAsk } from './WhereAsk'
 import { Actions, FileGlyph, Head, Pane, StateTile } from './parts'
 import { useArrival } from './useArrival'
-import { useRoom } from './useRoom'
+import { inFull, only, useRoom } from './useRoom'
 import { revealLabel, shortFolder } from './where'
 
 /** "big10g.bin", "Site photos", "3 files", "3 items": what was delivered, all of the send */
@@ -61,13 +61,15 @@ function DocCard({ item }: { item: FileItem }) {
   )
 }
 
-/** Its sizes: as large as fits over the words, or none at all */
-const SIZES = ['large', 'small', 'compact', 'smallest', 'none'] as const
-const nothingScrolls = (hero: HTMLElement) => {
-  const body = hero.parentElement
-  return !body || body.scrollHeight <= body.clientHeight + 1
-}
-const everythingBeside = (hero: HTMLElement) => (hero.parentElement ? [hero.parentElement, ...[...hero.parentElement.children].filter((x) => x !== hero)] : [])
+/** Its sizes: as large as fits over the words, or none at all. With a question under them
+    (`asks`) everything moves closer before it goes (`snug`), and once more after (`close`), and at
+    last the choice is small rows (`tight`); those at once in a short window (Mission 11 §9). */
+const SIZES = ['large', 'small', 'compact', 'smallest', 'none']
+const SIZES_ASKED = ['large', 'small', 'compact', 'smallest', 'snug', 'none', 'close', 'tight']
+const SHORT_ASKED = ['tight']
+const theBody = (hero: HTMLElement) => hero.parentElement ?? hero
+const nothingScrolls = (hero: HTMLElement) => theBody(hero).scrollHeight <= theBody(hero).clientHeight + 1
+const everythingBeside = (hero: HTMLElement) => [theBody(hero), ...[...theBody(hero).children].filter((x) => x !== hero)]
 
 /** The success screen's one object (the owner's option A): what went, a
     round dark tick on its corner, the soft light under it. An image is its
@@ -75,11 +77,12 @@ const everythingBeside = (hero: HTMLElement) => (hero.parentElement ? [hero.pare
     its page stands there till then, and the words under it don't move when
     the one takes the other's place. Several items are the first one's card
     with cards stacked behind. Pressed, it opens (`open`: one safe file). */
-function SuccessHero({ p, r, open }: { p: Session['payload']; r?: TransferResult; open?: () => void }) {
+function SuccessHero({ p, r, open, asks }: { p: Session['payload']; r?: TransferResult; open?: () => void; asks?: boolean }) {
   const { world, dispatch } = usePortal()
   const reduced = useReducedMotionPref()
+  const short = useShort(SHORT_CARD)
   const hero = useRef<HTMLDivElement>(null)
-  useRoom(hero, SIZES, nothingScrolls, everythingBeside)
+  useRoom(hero, !asks ? SIZES : short ? SHORT_ASKED : SIZES_ASKED, nothingScrolls, everythingBeside, theBody)
   const first = p.items[0]
   const image = first?.kind === 'file' && isImageName(first.name)
   const path = image ? r?.firstPath : undefined
@@ -138,17 +141,54 @@ function SuccessHero({ p, r, open }: { p: Session['payload']; r?: TransferResult
 }
 
 /** The moment's words: the big "Received" or "Sent", what (one line), then
-    its size, who, and where it was saved */
-function SuccessWords({ word, p, line }: { word: string; p: Session['payload']; line?: ReactNode }) {
+    its size, who, and where it was saved. The name opens the file as its picture
+    does: that isn't drawn where there's no room for it. */
+function SuccessWords({ word, p, open, children }: { word: string; p: Session['payload']; open?: () => void; children: ReactNode }) {
   const what = deliveredWhat(p)
+  const name = itemCount(p) === 1 ? <FileName name={what} className={s.successName} before={9} /> : <span className={s.successName}>{what}</span>
   return (
     <div className={s.successWords}>
       <h2 className={s.title} data-big="">
         {word}
       </h2>
-      {itemCount(p) === 1 ? <FileName name={what} className={s.successName} before={9} /> : <span className={s.successName}>{what}</span>}
-      {line && <p className={s.successLine}>{line}</p>}
+      {open ? (
+        <button type="button" className={s.successOpen} aria-label={`Open ${what}`} onClick={open}>
+          {name}
+        </button>
+      ) : (
+        name
+      )}
+      {children}
     </div>
+  )
+}
+
+/** "1.2 GB from Desk PC · saved in sam/Downloads". With a question under it it's one line
+    whatever is chosen: only its words change, and nothing moves under the pointer. Where they're
+    saved comes first: without room for both it's only that. */
+function SavedLine({ session }: { session: Session }) {
+  const side = useSide()
+  const line = useRef<HTMLParagraphElement>(null)
+  useRoom(line, ['all', 'where'], inFull, only)
+  const { name } = usePeer(session.peer)
+  const ask = session.putAway
+  const at = session.result?.savedTo
+  const from = `${formatBytes(session.payload.totalBytes)} from ${name}`
+  if (!ask)
+    return (
+      <p className={s.successLine}>
+        {from} · saved in <span title={at}>{shortFolder(at, side)}</span>
+      </p>
+    )
+  return (
+    <p ref={line} className={s.successLine} data-asks={ask.many ? 'many' : 'first'}>
+      <span className={s.lineFrom} data-ellipsis="">
+        {from}
+      </span>
+      <span className={s.lineDot}> · </span>
+      <span className={s.lineSaved}>saved in </span>
+      <FileName name={shortFolder(at, side)} title={at} before={8} className={s.linePath} />
+    </p>
   )
 }
 
@@ -176,40 +216,28 @@ function ShowKey({ path }: { path?: string }) {
     only), "Received", the name and where it was saved, what there is to say
     or to ask about it; Done, Copy, Show in Finder / File Explorer (Mission 11 §4). */
 export function DoneInView({ session }: { session: Session }) {
-  const side = useSide()
   const { world, dispatch } = usePortal()
-  const from = usePeer(session.peer)
-  const short = useShort(SHORT_CARD)
   const p = session.payload
   const r = session.result
   const ask = session.putAway
   const copied = world.copied?.id === session.id ? world.copied : undefined
-  const open = r?.openPath
-  // In a folder of its own, that one is named too: "sam/Downloads/From Desk PC, 22 Dec"
-  const parts = ask && (ask.chosen === 'together' || ask.chosen === 'numbered') && !ask.moving ? 3 : 2
+  const path = r?.openPath
+  const open = path ? () => dispatch({ type: 'openFile', path }) : undefined
   return (
     <Pane>
-      {!(short && ask) && <SuccessHero key={session.id} p={p} r={r} open={open ? () => dispatch({ type: 'openFile', path: open }) : undefined} />}
-      <SuccessWords
-        word="Received"
-        p={p}
-        line={
-          // (short of room, the question's own line says where they go)
-          !(short && ask && !ask.many) && (
-            <>
-              {formatBytes(p.totalBytes)} from {from.name} · saved in <span title={r?.savedTo}>{shortFolder(r?.savedTo, side, parts)}</span>
-            </>
-          )
-        }
-      />
+      <SuccessHero key={session.id} p={p} r={r} open={open} asks={!!ask} />
+      <SuccessWords word="Received" p={p} open={open}>
+        <SavedLine session={session} />
+      </SuccessWords>
       <DoneNotes result={r} said={copied?.said} />
-      {ask && <WhereAsk id={session.id} ask={ask} small={short} />}
+      {ask && <WhereAsk id={session.id} ask={ask} />}
       <Actions>
         <ShowKey path={r?.revealPath ?? r?.savedTo} />
         <AnswerKey done={!!copied?.fresh} said="Copied" icon={<CopyIcon />} onClick={() => dispatch({ type: 'copyReceived', id: session.id })}>
           Copy
         </AnswerKey>
-        <Key onClick={() => dispatch({ type: 'dismiss', id: session.id })}>Done</Key>
+        {/* (Done without choosing is an answer too: it isn't asked again) */}
+        <Key onClick={() => dispatch({ type: 'dismiss', id: session.id, asked: ask && !ask.many && !ask.answered })}>Done</Key>
       </Actions>
     </Pane>
   )
@@ -225,7 +253,11 @@ export function DoneOutView({ session }: { session: Session }) {
   return (
     <Pane>
       <SuccessHero key={session.id} p={p} r={r} />
-      <SuccessWords word="Sent" p={p} line={`${formatBytes(p.totalBytes)} to ${peer.name}`} />
+      <SuccessWords word="Sent" p={p}>
+        <p className={s.successLine}>
+          {formatBytes(p.totalBytes)} to {peer.name}
+        </p>
+      </SuccessWords>
       <DoneNotes result={r} />
       <Actions>
         <Key variant="ink" lit onClick={() => dispatch({ type: 'dismiss', id: session.id })}>

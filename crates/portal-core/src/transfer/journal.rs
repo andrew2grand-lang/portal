@@ -219,6 +219,9 @@ pub struct InState {
     /// 012 – from …"): removed again if nothing was saved in it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub made_dir: bool,
+    /// …or the one folder for more than fifty at once (Mission 11 §4.5).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_folder: bool,
     /// Received files (staging paths) that are bundle streams, unpacked when
     /// everything has arrived (Mission 08 §1.5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -720,6 +723,7 @@ mod tests {
             pause_rev: 0,
             keep_dates: false,
             made_dir: false,
+            own_folder: false,
             bundles: Vec::new(),
             began: None,
             late: LeftOut::default(),

@@ -574,6 +574,9 @@ impl Node {
             self.say("error", "Couldn’t save the settings", Some(e.to_string()), Some(Tone::Err));
             return;
         }
+        if patch.receive_mode.is_some() || patch.receive_dir.is_some() {
+            self.answered_in_settings();
+        }
         match patch.clipboard_sync {
             Some(true) => {
                 let ids: Vec<DeviceId> =

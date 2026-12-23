@@ -65,6 +65,7 @@ impl Node {
             s.receive_mode.unwrap_or_default() == ReceiveMode::Loose && from.state.receive_dir == s.receive_dir;
         let keep_many = straight && s.many == Many::Folder;
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        let into = t.own_folders_in_all().into_iter().next();
         t.link_kind = Some(kind);
         // Running again: the checkpoints it saves aren't paused, and know the
         // presses made since the last run began.
@@ -95,6 +96,7 @@ impl Node {
             journal: self.journal.clone(),
             first: std::mem::take(&mut t.fresh),
             keep_many,
+            into,
             from,
             write_limit: self.cfg.fault_write_limit,
             stall: self.cfg.stall,
@@ -181,6 +183,9 @@ impl Node {
         let (name, pct, bytes, total) = (t.peer_name.clone(), t.percent(), t.moved_bytes(), t.total());
         let (peer, dir) = (t.peer.clone(), t.dir);
         let (manual, rev, tell) = (t.manual, t.manual_rev, std::mem::take(&mut t.tell_pause));
+        if let Some(reason) = t.ended_there.take() {
+            return self.paused_ended_there(tid, reason);
+        }
         if let Some(who) = manual {
             // A person paused it (Mission 07 §4.4.1): expected, so no notice;
             // it waits for Resume, here or there, and nothing else.
@@ -689,6 +694,7 @@ impl Node {
     pub(super) fn resume_tick(&mut self) {
         self.check_expiry();
         self.drop_gone_offers();
+        self.answer_held();
         let due: Vec<DeviceId> = self
             .transfers
             .iter()
@@ -825,15 +831,20 @@ impl Node {
             }
             _ => return,
         };
+        // Only a transfer that's still under way answers; one that ended here
+        // (cancelled, failed, done) answers from its note in the journal.
+        let ours =
+            find(&self.transfers, tid).filter(|t| t.peer == peer && t.active()).map(|t| (t.dir, t.phase, t.link));
+        // Not (or no longer) here: say how it ended, on whichever link it was asked.
+        // Nobody here asks again about it, and that link may be the one in use next.
+        let Some(ours) = ours else {
+            return self.tell_ending(link, tid, from.is_none());
+        };
         // Asked on another link than the one the two talk on (or on one that
         // has closed since): it's asked again there
         if !self.talks_on(link) {
             return;
         }
-        // Only a transfer that's still under way answers; one that ended here
-        // (cancelled, failed, done) answers from its note in the journal.
-        let ours =
-            find(&self.transfers, tid).filter(|t| t.peer == peer && t.active()).map(|t| (t.dir, t.phase, t.link));
         // Paused by a person (here or there): not yet, and say so
         if let Some(t) = find(&self.transfers, tid).filter(|t| t.peer == peer && t.active() && t.manual.is_some()) {
             if t.phase == TransferPhase::Paused && t.pause_here {
@@ -843,21 +854,21 @@ impl Node {
         }
         match (ours, from) {
             // Sender, and it asks its person something: not yet.
-            (Some((Direction::Out, TransferPhase::Paused, _)), Some(_))
+            ((Direction::Out, TransferPhase::Paused, _), Some(_))
                 if find(&self.transfers, tid).is_some_and(|t| t.asks.is_some()) =>
             {
                 link.try_send(Msg::Hold { tid, on: true });
             }
             // Sender: the receiver is ready.
-            (Some((Direction::Out, TransferPhase::Paused, _)), Some((start, have))) => {
+            ((Direction::Out, TransferPhase::Paused, _), Some((start, have))) => {
                 self.look_at_source(tid, Look::GoOn { link: link.id(), start, have })
             }
             // Sender, still winding down a run on a link the receiver has left.
-            (Some((Direction::Out, TransferPhase::Running, Some(old))), Some((start, have))) if old != link.id() => {
+            ((Direction::Out, TransferPhase::Running, Some(old)), Some((start, have))) if old != link.id() => {
                 self.answered_elsewhere(tid, link.id(), start, have)
             }
             // Receiver: the sender is back and asking.
-            (Some((Direction::In, TransferPhase::Paused, _)), None) => {
+            ((Direction::In, TransferPhase::Paused, _), None) => {
                 if let Some(t) = find_mut(&mut self.transfers, tid) {
                     t.wait_ask = None;
                     // (whatever its person there was asked, it goes on now)
@@ -865,7 +876,7 @@ impl Node {
                 }
                 self.peer_back(&peer)
             }
-            (Some((Direction::In, TransferPhase::Running, Some(old))), None) if old != link.id() => {
+            ((Direction::In, TransferPhase::Running, Some(old)), None) if old != link.id() => {
                 // It has left the old link: pausing restarts from here.
                 self.end_run_on(Some(old));
             }
@@ -873,7 +884,7 @@ impl Node {
             // went missing, so repeat it. Otherwise it's out of date and the
             // two sides are out of step: a fresh connection resumes from
             // what's really on disk.
-            (Some((Direction::In, TransferPhase::Running, Some(_))), None) => {
+            ((Direction::In, TransferPhase::Running, Some(_)), None) => {
                 let Some(t) = find(&self.transfers, tid) else { return };
                 if t.progress.started.load(std::sync::atomic::Ordering::Relaxed) {
                     let name = t.peer_name.clone();
@@ -890,7 +901,7 @@ impl Node {
             }
             // Sender that never heard the accept (the link dropped as it came,
             // Mission 08 §1.3, 12:52): the receiver's resume is that accept.
-            (Some((Direction::Out, TransferPhase::Offered, _)), Some((start, have))) => {
+            ((Direction::Out, TransferPhase::Offered, _), Some((start, have))) => {
                 let name = link.info().hello.name.clone();
                 self.say(
                     "accept",
@@ -900,9 +911,7 @@ impl Node {
                 );
                 self.look_at_source(tid, Look::GoOn { link: link.id(), start, have });
             }
-            (Some(_), _) => {}
-            // Not (or no longer) here: say how it ended.
-            (None, _) => self.tell_ending(link, tid, from.is_none()),
+            _ => {}
         }
     }
 
@@ -1163,6 +1172,9 @@ impl Node {
                 Ok(placed) => Ok(recv::Received::of(&left.state, placed)),
                 Err(undone) => {
                     recv::cleanup(&left.state.staging);
+                    if left.state.made_dir {
+                        let _ = std::fs::remove_dir(&left.state.receive_dir); // (only an empty one goes)
+                    }
                     Err(match undone {
                         Undone::Cancelled => Failure::CancelledHere,
                         Undone::Failed(f) => f,

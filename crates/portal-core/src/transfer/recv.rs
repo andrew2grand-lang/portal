@@ -21,7 +21,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use unicode_normalization::UnicodeNormalization;
 
 use super::finish::{self, Placed, Undone};
-use super::journal::{InState, Journal, Partial};
+use super::journal::{InState, Journal, Partial, Saved};
 use super::put_away::{self, Thing};
 use super::{CHECKPOINT_EVERY, Failure, LISTED, Progress, REPORT_EVERY};
 use crate::fsafe::{self, Rename, Target};
@@ -37,8 +37,10 @@ pub struct RecvCtx {
     pub journal: Journal,
     /// The first run since Ithmo was opened (see `Began`).
     pub first: bool,
-    /// Straight into the folder, but more than fifty at once into one of their own (Mission 11 §4.5).
+    /// Straight into the folder, but more than fifty at once into one of their own (Mission 11 §4.5):
+    /// a new one, or the one that an earlier part of the same send is in.
     pub keep_many: bool,
+    pub into: Option<PathBuf>,
     /// The transfer so far: fresh, left by the last run, or read back by `restore`.
     pub from: Carried,
     /// Fault injection for tests: writing beyond this many bytes fails as "disk full".
@@ -98,7 +100,7 @@ impl Received {
         Received {
             summary,
             things: placed.saved.iter().map(|p| Thing::landed(p)).collect(),
-            own_folder: None,
+            own_folder: state.own_folder.then(|| state.receive_dir.clone()),
             folder_name: put_away::free_name(&state.receive_dir, &folder_name),
             saved_in: state.receive_dir.clone(),
             saved: placed.saved,
@@ -347,7 +349,7 @@ async fn receive(
     wtx: mpsc::Sender<WriteCmd>,
     mut erx: mpsc::Receiver<WriteEvent>,
 ) -> Result<Received, Failure> {
-    let RecvCtx { link, mut inbound, mut cancel, progress, journal, first, from, stall, keep_many, .. } = ctx;
+    let RecvCtx { link, mut inbound, mut cancel, progress, journal, first, from, stall, keep_many, into, .. } = ctx;
     let (finish_delay, move_delay, may_grow) = (ctx.finish_delay, ctx.move_delay, ctx.may_grow);
     let Carried { state, hasher, stamp } = from;
     let tid = state.tid;
@@ -432,19 +434,29 @@ async fn receive(
             journal.let_go(tid);
             let mut state = state;
             // Many at once go into one folder, if the person has said so: never loose, not for a moment
-            let many = keep_many && state.offer.items.len() > put_away::MANY;
-            let name = || put_away::folder_name(&state.peer_name, portal_sys::host::today());
-            let own = many.then(|| put_away::make_folder(&state.receive_dir, &name()).ok()).flatten();
-            if let Some(folder) = &own {
-                state.receive_dir = folder.clone();
-            }
-            match (finish::place(&state, &note, &stop, slow), own) {
-                (Ok(placed), own) => Ok(Received { own_folder: own, ..Received::of(&state, placed) }),
-                (Err(e), own) => {
-                    own.map(std::fs::remove_dir);
-                    Err(e)
+            let into = into.filter(|dir| dir.is_dir());
+            if keep_many && !state.own_folder && (into.is_some() || state.offer.items.len() > put_away::MANY) {
+                let (made, name) = (into.is_none(), put_away::folder_name(&state.peer_name, portal_sys::host::today()));
+                if let Some(folder) = into.or_else(|| put_away::make_folder(&state.receive_dir, &name).ok()) {
+                    let belong = |s: &mut InState| {
+                        (s.receive_dir, s.made_dir, s.own_folder) = (folder.clone(), made, true);
+                    };
+                    // It's saved before anything is in it: however this goes on, or after a crash, it's
+                    // this one, and it goes again if nothing comes of it. (With what's known to be on the
+                    // drive: `state` counts files that haven't been flushed.)
+                    if let Some(Saved::In(mut saved)) = journal.load(tid) {
+                        belong(&mut saved);
+                        let _ = journal.save(Saved::In(saved));
+                        journal.idle(tid);
+                    }
+                    belong(&mut state);
                 }
             }
+            let placed = finish::place(&state, &note, &stop, slow);
+            if placed.is_err() && state.own_folder && state.made_dir {
+                let _ = std::fs::remove_dir(&state.receive_dir); // (only an empty one goes)
+            }
+            placed.map(|placed| Received::of(&state, placed))
         };
         let failed = |_| Err(Undone::Failed(Failure::Io("finishing".into())));
         tokio::task::spawn_blocking(put).await.unwrap_or_else(failed)

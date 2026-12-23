@@ -207,6 +207,8 @@ export interface CorePutAway {
   many: boolean
   /** What was pressed last; while it's `moving`, they're on their way there */
   chosen: CorePlace
+  /** Somebody has pressed one of them here */
+  answered: boolean
   /** "From Desk PC, 22 Dec": the folder they'd be together in, or are in */
   folder: string
   /** The folder they're loose in: "Downloads" */
