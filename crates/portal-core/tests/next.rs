@@ -335,3 +335,58 @@ async fn two_crashes_in_a_row_while_listing_and_the_third_try_is_the_persons() {
     mac.core.send_again(t.id).await.unwrap();
     pc.wait_for_within(Duration::from_secs(30), "it arrived", |_| got(&pc_r, "next.txt")).await;
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ends {
+    Cancel,
+    Disconnect,
+    Remove,
+}
+
+/// Cancelled while the files are still being listed: it goes at once, with what waited to go along, and
+/// nothing of it is offered later (Mission 11 §13). Disconnect and Remove are the same.
+async fn ended_while_listing(how: Ends) {
+    let takes = Duration::from_millis(1500);
+    let mut mac = start("MacBook Pro", |c| c.fault_plan_delay = Some(takes)).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    pair(&mut mac, &mut pc).await;
+    always_between(&mac, &pc).await;
+    let (pc_id, pc_r) = (pc.id().await, pc.received());
+    pc.wait_for("it takes files", |s| s.peers.iter().any(|p| p.incoming == Incoming::Always)).await;
+    mac.core.send(&pc_id, vec![file(&mac, "first.txt", 3000, 8)]).await.unwrap();
+    mac.wait_for("listing", listing).await;
+    mac.core.send_many(vec![pc_id.clone()], vec![file(&mac, "second.txt", 3000, 9)]).await;
+    mac.wait_for("waiting", |s| s.next.len() == 1).await;
+    match how {
+        Ends::Cancel => mac.cancel().await,
+        Ends::Disconnect => mac.core.set_connected(&pc_id, false).await,
+        Ends::Remove => mac.core.remove_peer(&pc_id).await,
+    }
+    let s = mac.core.snapshot().await.unwrap();
+    assert!(s.transfers.is_empty() && s.next.is_empty(), "{how:?}: it goes at once: {:?} {:?}", s.transfers, s.next);
+    if how == Ends::Disconnect {
+        mac.core.set_connected(&pc_id, true).await;
+    }
+    // Long after the listing, and once more after a start
+    tokio::time::sleep(takes * 2).await;
+    for again in [true, false] {
+        let s = mac.core.snapshot().await.unwrap();
+        assert!(s.transfers.is_empty() && s.next.is_empty(), "{how:?}: {:?} {:?}", s.transfers, s.next);
+        assert!(pc.core.snapshot().await.unwrap().transfers.is_empty(), "{how:?}: it was offered");
+        assert!(!got(&pc_r, "first.txt") && !got(&pc_r, "second.txt"), "{how:?}: it was sent");
+        if again {
+            mac.core.shutdown_for(Stopped::Quit).await;
+            mac = reopen_listing(mac, Duration::ZERO).await;
+            tokio::time::sleep(takes).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn cancelled_while_its_being_listed_nothing_is_offered_later() {
+    tokio::join!(
+        ended_while_listing(Ends::Cancel),
+        ended_while_listing(Ends::Disconnect),
+        ended_while_listing(Ends::Remove)
+    );
+}

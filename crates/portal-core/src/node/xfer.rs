@@ -1102,6 +1102,15 @@ impl Node {
     pub(super) fn cmd_cancel(&mut self, tid: TransferId) {
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         match t.phase {
+            // Its files are still being listed, and nobody has heard of it: it goes, with what waited to go
+            // along (`on_planned` finds it gone), and isn't in what's next any more
+            TransferPhase::Preparing => {
+                let peer = t.peer.clone();
+                self.say("cancel", "Cancelled before anything was offered", None, None);
+                self.remove_transfer(tid);
+                self.forget_waiting(&peer);
+                self.save_next(None);
+            }
             TransferPhase::Paused => return self.cancel_paused(tid),
             TransferPhase::Running => {
                 t.cancelled_here = true;
