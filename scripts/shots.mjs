@@ -8,19 +8,31 @@
 // Usage: npm run dev, then
 //   npm run shots                     → docs/screens/m09/, light and dark
 //   npm run shots -- --out=dir --only=online,shelf --os=mac --sizes=default --themes=dark
-// (sizes: default 552 × 780, short 552 × 600 as on the owner's Send board 3, min 420 × 560)
+// (sizes: default 552 × 780, short 552 × 600 as on the owner's Send board 3, min 420 × 560, and
+// tall 568 × 1061, wide 1280 × 720, full 1920 × 1040)
 // (--themes: the window's appearance, light and/or dark (Mission 09 §8); the
 // system's appearance is set to match, and each file name ends in its theme)
-// Uses the installed Google Chrome (no Playwright browser download).
-import { mkdirSync, readFileSync } from 'node:fs'
-import { chromium } from 'playwright'
+// (--scale=2: with the detail of a Mac's screen)
+//
+//   npm run shots -- --look --out=dir --os=mac --engine=webkit --scale=2
+//   npm run shots -- --look --out=dir --os=win --engine=msedge
+// --look: what somebody looks at with their own eyes (Mission 11 §1.7; LOOK, below), as contact
+// sheets of 12 in dir/sheets and, at 1×, pictures of their own in dir/edges. CI makes them on
+// demand (ui.yml, "Contact sheets").
+//
+// Uses the installed Google Chrome (no Playwright browser download) unless --engine says otherwise.
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { chromium, webkit } from 'playwright'
+import { contactSheet } from './contact-sheet.mjs'
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
 const base = process.env.PORTAL_URL ?? 'http://localhost:5180/'
 const out = arg('out', 'docs/screens/m09')
 const only = arg('only', '').split(',').filter(Boolean)
 const oses = arg('os', 'mac,win').split(',')
-const SIZES = { default: [552, 780], short: [552, 600], min: [420, 560] }
+const engine = arg('engine', 'chrome')
+const scale = Number(arg('scale', '1'))
+const SIZES = { default: [552, 780], short: [552, 600], min: [420, 560], tall: [568, 1061], wide: [1280, 720], full: [1920, 1040] }
 const sizes = arg('sizes', 'default,min').split(',')
 const themes = arg('themes', 'light,dark').split(',')
 mkdirSync(out, { recursive: true })
@@ -178,21 +190,69 @@ const cases = [
     }),
   ],
   ['accept-window', 'offer-in&view=accept', null, [440, 560]],
+  // The notes at the window's foot: the three tips, and "Not shared"
+  ['tip-send', 'online', async (p) => p.waitForTimeout(500)],
+  ['tip-clipboard', 'online&clip=history', steps(press('Clipboard'), async (p) => p.waitForTimeout(1200))],
+  ['tip-shelf', 'online&shelf=1', steps(press('Shelf'), async (p) => p.waitForTimeout(1200))],
+  ['note-private', 'online', async (p) => {
+    await p.evaluate(() => window.__mock.copyPrivate())
+    await p.waitForTimeout(600)
+  }],
+  // What a transfer says while the connection is gone (Mission 11 §2.8), and the note about its speed
+  ...['reconnecting', 'looking', 'asleep', 'offline'].map((as) => [`sending-${as}`, 'sending&still=1', async (p) => {
+    await p.evaluate((how) => window.__mock.drop(how), as)
+    await p.waitForTimeout(1400)
+  }]),
+  ['speed', 'sending&still=1', press('About this speed')],
 ]
 
-const browser = await chromium.launch({ channel: 'chrome' })
+/** The screens that fill the window: a list, a grid, a picture, a page */
+const FILLING = [
+  'ready-six', 'ready-many', 'sending', 'many-sending', 'many-mixed', 'done-in-photo', 'done-in-three', 'clipboard-seven',
+  'shelf-board', 'shelf-edit', 'settings', 'settings-devices', 'help', 'history-board', 'first-run', 'online',
+]
+/** Thin edges: a file card's, a tile's, a page's */
+const EDGES = [
+  'done-in-photo', 'done-in-pdf', 'done-in-folder', 'done-in-three', 'done-out-three', 'ready-six', 'ready-many', 'ready-folders',
+  'shelf-board', 'shelf-edit', 'home-two', 'home-six', 'send-away',
+]
+/** What somebody looks at (--look). The pop-up's messages, small and open, get a group of their own
+    here when they come (Mission 11 §7). */
+const LOOK = [
+  { group: 'states', names: cases.map(([name]) => name), sizes: ['default'], themes: ['light', 'dark'], scale },
+  { group: 'filling', names: FILLING, sizes: ['min', 'tall', 'wide', 'full'], themes: ['dark'], scale },
+  // A sheet is shrunk, and thin edges are the first to go: these as pictures of their own, at 1×
+  { group: 'edges', names: EDGES, sizes: ['default'], themes: ['light', 'dark'], scale: 1, alone: true },
+]
+/** How a sheet of 12 is laid out, so that it's about as wide as high: [columns, a picture's width] */
+const SHEET = { default: [4, 552], short: [4, 552], min: [6, 420], tall: [6, 568], wide: [3, 800], full: [3, 800] }
+const ON_A_SHEET = 12
+
+const look = process.argv.includes('--look')
+const sets = look ? LOOK : [{ names: cases.map(([name]) => name), sizes, themes, scale }]
+for (const { names = [] } of sets) for (const name of names) if (!cases.some(([n]) => n === name)) throw new Error(`no such case: ${name}`)
+
+const browser = engine === 'webkit' ? await webkit.launch() : await chromium.launch(engine === 'chromium' ? {} : { channel: engine })
 let failures = 0
 let taken = 0
 const jobs = []
-for (const [name, query, act, own] of cases) {
-  if (only.length && !only.includes(name)) continue
-  for (const theme of themes)
-    for (const os of oses) for (const size of own ? ['default'] : sizes) jobs.push({ name, query, act, own, os, size, theme })
+for (const { group, names, sizes, themes, scale, alone } of sets) {
+  const dir = !look ? out : alone ? `${out}/${group}` : `${out}/pictures/${group}`
+  mkdirSync(dir, { recursive: true })
+  for (const [name, query, act, own] of cases) {
+    if (!names.includes(name) || (only.length && !only.includes(name))) continue
+    for (const theme of themes)
+      for (const os of oses)
+        for (const size of own ? ['default'] : sizes)
+          jobs.push({ name, query, act, own, os, size, theme, scale, group: alone ? '' : group, file: `${dir}/${name}-${os}-${own ? own.join('x') : size}-${theme}.png` })
+  }
 }
 // Several pages at once (one at a time took a minute and a half per ten)
-async function shoot({ name, query, act, own, os, size, theme }) {
+async function shoot({ name, query, act, own, os, size, theme, scale, file }) {
   const [width, height] = own ?? SIZES[size]
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: theme })
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: theme })
+  // A tip comes by the clock, so it would be in some pictures and not in others: it has its own
+  if (!name.startsWith('tip-')) await page.addInitScript(() => localStorage.setItem('ithmo.tips.seen', '["send","clipboard","shelf"]'))
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
@@ -200,7 +260,6 @@ async function shoot({ name, query, act, own, os, size, theme }) {
   await page.locator('main').waitFor({ timeout: 60_000 })
   await page.waitForTimeout(1300)
   if (act) await act(page).catch((e) => errors.push(`couldn't: ${String(e.message).split('\n')[0]}`))
-  const file = `${out}/${name}-${os}-${own ? `${width}x${height}` : size}-${theme}.png`
   // The pointer off the window, so no hover state from the last click shows
   // (Review 07 read a hovered tab as selected)
   await page.mouse.move(0, height - 1)
@@ -213,12 +272,37 @@ async function shoot({ name, query, act, own, os, size, theme }) {
   }
   await page.close()
 }
+// (the sheets need the jobs again, so the queue is a copy)
 const queue = [...jobs]
 await Promise.all(
   Array.from({ length: Number(arg('jobs', '6')) }, async () => {
     while (queue.length) await shoot(queue.shift()).catch((e) => (failures++, console.log(`✗ ${String(e.message).split('\n')[0]}`)))
   }),
 )
+// The sheets: one kind of picture each (a size, a theme), 12 at a time
+let sheets = 0
+if (look) {
+  mkdirSync(`${out}/sheets`, { recursive: true })
+  const kinds = new Map()
+  for (const job of jobs.filter((j) => j.group && existsSync(j.file))) {
+    const kind = [job.group, job.os, SIZES[job.size].join('x'), job.theme].join('-')
+    kinds.set(kind, [...(kinds.get(kind) ?? []), job])
+  }
+  for (const [kind, all] of kinds) {
+    const [cols, width] = SHEET[all[0].size]
+    const count = Math.ceil(all.length / ON_A_SHEET)
+    for (let i = 0; i < count; i++) {
+      await contactSheet(browser, `${out}/sheets/${kind}-${String(i + 1).padStart(2, '0')}.png`, {
+        pics: all.slice(i * ON_A_SHEET, (i + 1) * ON_A_SHEET).map(({ file, name, own, size }) => ({ file, name, wide: (own ?? SIZES[size])[0] })),
+        cols,
+        width,
+        scale,
+        title: `${kind.replaceAll('-', ' · ')} · ${engine} · ${i + 1} of ${count}`,
+      })
+      sheets++
+    }
+  }
+}
 await browser.close()
-console.log(`${taken} screenshots in ${out}${failures ? `, ${failures} with errors` : ''}`)
+console.log(`${taken} screenshots in ${out}${sheets ? `, on ${sheets} sheets` : ''}${failures ? `, ${failures} with errors` : ''}`)
 process.exit(failures ? 1 : 0)

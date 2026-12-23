@@ -61,7 +61,7 @@ export function AddMenu() {
         onClick={() => setOpen((o) => !o)}
       />
       {open && (
-        <div ref={menu} id={id} role="menu" aria-label="Add more" className={m.menu} onKeyDown={onKey}>
+        <div ref={menu} id={id} role="menu" aria-label="Add more" data-menu="Add more" className={m.menu} onKeyDown={onKey}>
           <button type="button" role="menuitem" className={m.item} onClick={() => choose(false)}>
             <FilePlusIcon aria-hidden />
             Add files

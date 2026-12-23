@@ -65,7 +65,7 @@ export function More({ label, items, size = 'md' }: { label: string; items: More
         <DotsThreeIcon weight="bold" aria-hidden />
       </button>
       {open && (
-        <div ref={menu} id={id} role="menu" aria-label={label} className={s.menu} onKeyDown={onKey}>
+        <div ref={menu} id={id} role="menu" aria-label={label} data-menu={label} className={s.menu} onKeyDown={onKey}>
           {items.map((item) => (
             <button
               key={item.label}

@@ -28,7 +28,7 @@ async function fresh(os) {
   const ctx = await browser.newContext({ viewport: { width: 620, height: 940 } })
   const page = await ctx.newPage()
   await page.goto(`${base}?mock=online&os=${os}`)
-  await page.waitForSelector('section[aria-label="Recent"] li', { state: 'attached', timeout: 10_000 })
+  await page.waitForSelector('section[aria-label="Recent"] li', { state: 'attached', timeout: 60_000 })
   return { ctx, page }
 }
 

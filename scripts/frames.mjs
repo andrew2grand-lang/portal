@@ -1,190 +1,558 @@
-// Mission 10 §1.1: a screen is in its final layout from its first frame.
+// One thing on screen at a time, always in one place (Mission 11 §1.4).
 //
-// The owner's beta.3 frames showed the old and the new screen side by side,
-// squeezed to half width each, for the length of the screen-change animation.
-// Stills can't catch that, so this steps through the screen changes of the real
-// window against the mock core and, on EVERY animation frame, checks:
-//   1. once a screen has appeared, the card (the stage's white card) keeps its
-//      box: it may change size in the very frame a new screen mounts (that IS
-//      the new screen's layout) but never after it, so nothing settles, grows
-//      or shrinks later (the "window of a screen" = from the frame a new layer
-//      first exists until the next new layer; compared per card element:
-//      Settings' bare card and the stage card are different elements);
-//   2. every screen layer in the card, the leaving one and the arriving one,
-//      fills the card exactly (layout box, so the slide and fade don't count):
-//      two screens never share the card's row or column.
+// The owner's recordings showed what stills can't: tips that slide in from the right and stretch,
+// a send that jumps through four screens when a file is added, two screens side by side for the
+// length of an animation (Mission 10 §1.1). So this makes those things happen in the real window,
+// against the mock core, and records EVERY animation frame: the stage's screens, the notes, the
+// menus, popovers and sheets (each under its own name, a `data-…` attribute) and what stands in the
+// window (titles, lines, keys, tiles, the progress bar), with place, size and opacity. Each step of
+// a case is judged from the last frame before it to the next still one (frame-judge.mjs):
+//   1. two screens, or two notes, are never both there for longer than one cross-fade (250 ms);
+//   2. what's there before and after keeps its x and its width, held against where it rests, and
+//      what comes or goes does so in its place ("tile moved", "orb moved", "part moved"; what may
+//      move after all: MAY_MOVE, below);
+//   3. from one screen to another there's no third one, and where a send should stay one screen
+//      (`stays`) no other comes at all;
+//   4. what a step expects is there at the end of it, and what it closes is gone.
+// Text is where its words are, not the box around them; with other words it's another thing.
+// And as before (Mission 10 §1.1), while it records:
+//   5. the card (the stage's white card) may change size in the frame a new screen comes, never
+//      after it, and every screen in it, the one leaving too, fills it exactly.
 //
-// It runs each change twice: as is, and with the page's CSP changed the way
-// Tauri changes it at build time when index.html holds an inline <style> (a
-// nonce in style-src, which makes browsers ignore 'unsafe-inline'). That was the
-// cause: motion's popLayout pins the leaving screen with a <style> it injects
-// at run time, and under that CSP it's blocked. The layout must not depend on it.
+// The mock says what happens through `window.__mock` (src/dev/mockHandle.ts): a drop and a return,
+// a transfer's end, a second computer.
 //
-// Usage: node scripts/with-dev-server.mjs scripts/frames.mjs [--os=mac,win]
-//   [--engine=chromium|webkit|msedge|chrome] [--themes=light,dark]
-//   [--only=case,case] [--csp=both|on|off]
-// CI: Chrome on Linux is enough for layout (the engines agree on this);
-// the Mac and Windows skins are the `os` parameter. On this Mac: --engine=chrome
-// (the installed Chrome; no browser is downloaded).
+// Half the runs have the page's CSP the way Tauri writes it at build time when index.html holds an
+// inline <style> (a nonce in style-src, which makes browsers ignore 'unsafe-inline'). That was what
+// put two screens side by side: motion's popLayout pins the leaving screen with a <style> it adds
+// while running, and that CSP blocks it. The layout must not depend on it.
+//
+// Usage: node scripts/with-dev-server.mjs scripts/frames.mjs [--engine=chromium|webkit|msedge|chrome]
+//   [--os=mac,win] [--part=1/4] [--only=case,case] [--jobs=4]
+// Each case runs four times: both skins at both sizes, light and dark, with and without that CSP,
+// paired so that each of the four is there twice (the geometry depends on none of them together).
+// On this Mac: --engine=chrome (the installed Chrome) or --engine=webkit; no browser is downloaded.
 import { chromium, webkit } from 'playwright'
+import { judge, longestGap } from './frame-judge.mjs'
+import { ledger, partOf } from './known-failures.mjs'
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
 const base = process.env.PORTAL_URL ?? 'http://localhost:5180/'
 const oses = arg('os', 'mac,win').split(',')
-const themes = arg('themes', 'light,dark').split(',')
 const engine = arg('engine', 'chromium')
 const only = arg('only', '')
-const cspModes = { both: [false, true], on: [true], off: [false] }[arg('csp', 'both')]
-const SIZES = [
-  [552, 780],
-  [420, 560],
+const jobs = Number(arg('jobs', '4'))
+
+/** The default window and the smallest one, each run with the other theme and the other CSP */
+const RUNS = [
+  { os: 'mac', size: [552, 780], theme: 'light', csp: false },
+  { os: 'mac', size: [420, 560], theme: 'dark', csp: true },
+  { os: 'win', size: [552, 780], theme: 'dark', csp: true },
+  { os: 'win', size: [420, 560], theme: 'light', csp: false },
 ]
 
-const tab = (p, name) => p.getByRole('tab', { name, exact: true }).or(p.getByRole('button', { name, exact: true })).first().click()
-const press = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
-const settle = (p, ms = 750) => p.waitForTimeout(ms)
+/** What may change its place or its width, because the brief asks for it, and only in the steps
+    that name it (`mayMove`). Nothing else may. */
+const MAY_MOVE = {
+  /** §3.3: Show all folds the percentage, the orb and the numbers into one line above the bar; Hide unfolds them */
+  meter: '[role="progressbar"] *',
+  /** §7.1: the pop-up opens from its small form, and closes to it */
+  popup: '[data-popup], [data-popup] *',
+}
 
-// [name, mock scenario, extra query, steps]: every screen change of the window
-const CASES = [
-  ['tabs', 'online', '&devices=2', async (p) => { for (const t of ['Clipboard', 'Shelf', 'Send', 'Shelf', 'Clipboard', 'Send']) { await tab(p, t); await settle(p) } }],
-  ['tabs-quick', 'online', '&devices=2', async (p) => { for (const t of ['Clipboard', 'Shelf', 'Send', 'Clipboard']) { await tab(p, t); await p.waitForTimeout(120) } await settle(p) }],
-  ['transfer-tabs', 'sending', '&devices=2', async (p) => { for (const t of ['Clipboard', 'Send', 'Shelf', 'Send']) { await tab(p, t); await settle(p) } }],
-  ['paused-tabs', 'paused-in', '&devices=2', async (p) => { for (const t of ['Shelf', 'Send', 'Clipboard', 'Send']) { await tab(p, t); await settle(p) } }],
-  ['offer-accept', 'offer-in', '&devices=2', async (p) => { await press(p, 'Accept'); await p.waitForTimeout(5200) }],
-  ['instant', 'instant', '&devices=2', async (p) => { await p.waitForTimeout(300); await press(p, 'Accept'); await settle(p, 1500) }],
-  ['done', 'done-in', '&devices=2', async (p) => { await tab(p, 'Clipboard'); await settle(p); await tab(p, 'Send'); await settle(p) }],
-  ['settings', 'online', '&devices=2', async (p) => { await press(p, 'Settings'); await settle(p); await press(p, 'Advanced'); await settle(p); await press(p, 'History'); await settle(p) }],
-  ['help', 'online', '&devices=2', async (p) => { await press(p, 'Settings'); await settle(p); await press(p, 'Help'); await settle(p) }],
-  ['details', 'sending', '&devices=2', async (p) => { await press(p, 'Details'); await settle(p) }],
-  ['pairing', 'nearby', '', async (p) => { await press(p, 'Pair'); await settle(p, 2200) }],
-  ['searching', 'searching', '', async (p) => { await settle(p, 1500) }],
-  // Mission 10 §10: Ready to send as a grid appears, its thumbnails arrive, items go
-  ['ready-grid', 'online', '&devices=2&pick=mixed', async (p) => { await press(p, 'Add files'); await settle(p, 3200) }],
-  ['ready-grid-remove', 'online', '&devices=2&pick=mixed', async (p) => {
-    await press(p, 'Add files')
-    await settle(p, 3000)
-    for (let i = 0; i < 3; i++) { await p.locator('button[aria-label^="Remove "]').first().click({ force: true }); await settle(p, 450) }
-  }],
-  ['ready-grid-many', 'online', '&devices=2&pick=many', async (p) => { await press(p, 'Add files'); await settle(p, 3600) }],
-  ['ready-grid-tabs', 'online', '&devices=2&pick=mixed', async (p) => {
-    await press(p, 'Add files')
-    await settle(p, 2600)
-    for (const t of ['Clipboard', 'Send', 'Shelf', 'Send']) { await tab(p, t); await settle(p) }
-  }],
-  ['ready-list', 'online', '&devices=2&pick=mixed&ready=list', async (p) => { await press(p, 'Add files'); await settle(p, 3200) }],
-  ['launch', 'online', '&devices=2', async () => {}],
-]
+/* ---- The cases ------------------------------------------------------------- */
 
-const RECORDER = () => {
-  const frames = (window.__frames = [])
-  window.__violations = []
-  const t0 = performance.now()
-  const known = new WeakSet()
-  let epoch = null // { card, box } from the frame a new screen layer first existed
-  const tick = () => {
-    const card = document.querySelector('[data-stage-card]')
-    if (card) {
-      const c = { w: card.clientWidth, h: card.clientHeight }
-      const layers = [...card.querySelectorAll(':scope > [data-stage-view]')]
-      const views = layers.map((v) => ({
-        w: v.offsetWidth,
-        h: v.offsetHeight,
-        pos: getComputedStyle(v).position,
-      }))
-      // Before the stylesheet applies (dev server only: Vite injects CSS from
-      // script) or before the card has a size, there is nothing to judge.
-      const styled = layers.length > 0 && views.every((v) => v.pos === 'absolute' || v.pos === 'static') && c.h > 100
-      const fresh = layers.filter((v) => !known.has(v))
-      layers.forEach((v) => known.add(v))
-      frames.push({ t: Math.round(performance.now() - t0), card: c, views })
-      if (styled) {
-        if (fresh.length || !epoch || epoch.card !== card) epoch = { card, box: c }
-        else if (Math.abs(epoch.box.w - c.w) > 0.5 || Math.abs(epoch.box.h - c.h) > 0.5)
-          window.__violations.push({
-            t: Math.round(performance.now() - t0),
-            why: `the card changed size after the new screen's first frame: ${epoch.box.w}×${epoch.box.h} → ${c.w}×${c.h}`,
-          })
-        for (const v of views) {
-          if (Math.abs(v.w - c.w) > 1 || Math.abs(v.h - c.h) > 1)
-            window.__violations.push({
-              t: Math.round(performance.now() - t0),
-              why: `a screen is ${v.w}×${v.h} in a card of ${c.w}×${c.h} (${views.length} screens, ${views.map((x) => x.pos).join('/')})`,
-            })
+const FILES = ['Harbour at dusk.jpg', 'Budget 2027.xlsx', 'Site photos']
+const key = (p, name) => p.getByRole('button', { name, exact: true }).first()
+const press = (t, name) => t.change(name, () => key(t.page, name).click())
+
+/** Each tab in turn, each to rest */
+const tabs = async (t, ...names) => {
+  for (const name of names) await press(t, name)
+}
+
+/** Files are added to a send: dropped on the window, which every version takes. Where the app then
+    shows its list and wants Send pressed (until §3.2), it's pressed: that's what it takes a person. */
+const addFiles = async (t) => {
+  await t.mock('dropFiles', FILES)
+  await t.still()
+  const send = t.page.locator('[data-main-keys] button').filter({ hasText: /^Send/ }).first()
+  if (!(await send.count())) return
+  await t.page.waitForFunction((b) => !b.disabled, await send.elementHandle(), { timeout: 2500 }).catch(() => {})
+  if (await send.isEnabled()) await send.click()
+}
+
+/** Opens something, and closes it with Esc */
+const openClose = async (t, thing, open) => {
+  await t.change(`“${thing.name}” opens`, open, { expects: thing })
+  await t.change(`“${thing.name}” closes`, () => t.page.keyboard.press('Escape'), { gone: thing })
+}
+const note = (name) => ({ kind: 'note', name })
+const menu = (name) => ({ kind: 'menu', name })
+const popover = (name) => ({ kind: 'popover', name })
+const sheet = { kind: 'sheet', name: 'shown-as' }
+/** The tip has come (or didn't, in a good while: then the step says so) */
+const tipComes = (t, name) => t.page.waitForSelector(`[data-note="${name}"]`, { timeout: 3000 }).catch(() => {})
+/** Puts a tip away before the next one is due. A press does it (case 'tip-put-away' says when it
+    doesn't); here it's pressed until it's gone, because what follows is about something else */
+const putAway = async (t, name) => {
+  await tipComes(t, name)
+  for (let i = 0; i < 10 && (await t.page.locator(`[data-note="${name}"]`).count()); i++) {
+    await t.page.keyboard.press('Shift')
+    await t.page.waitForTimeout(400)
+  }
+}
+/** Opens one place, and the next the moment the first one's tip is there: within the tip's first
+    0.6 s a press doesn't close it. In the page itself, so that no computer is too slow for it */
+const hurry = (t, first, next) =>
+  t.page.evaluate(
+    ([first, next]) =>
+      new Promise((done) => {
+        const open = (name) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === name).click()
+        const look = () => {
+          if (!document.querySelector('[data-note]')) return requestAnimationFrame(look)
+          open(next)
+          done()
         }
-      }
+        open(first)
+        look()
+      }),
+    [first, next],
+  )
+/** Right-clicks a list's first row, where it shows one (the smallest window has no Recent) */
+const rowMenu = async (t, list) => {
+  const row = t.page.locator(list).first()
+  if (await row.isVisible()) await openClose(t, menu('right-click'), () => row.click({ button: 'right' }))
+}
+
+// [name, mock scenario and query, steps, options]. Options: `tips`: first-time tips show (otherwise
+// they've been seen, so that none comes or goes by the clock in a case about something else);
+// `ready`: what to wait for instead of the stage's card.
+const CASES = [
+  // Every screen change of the window
+  ['tabs', 'online&devices=2', (t) => tabs(t, 'Clipboard', 'Shelf', 'Send', 'Shelf', 'Clipboard', 'Send')],
+  ['tabs-quick', 'online&devices=2', async (t) => {
+    for (const name of ['Clipboard', 'Shelf', 'Send', 'Clipboard']) await t.change(name, () => key(t.page, name).click(), { quick: 120 })
+    await t.change('at rest', () => {})
+  }],
+  ['transfer-tabs', 'sending&long=1&devices=2', (t) => tabs(t, 'Clipboard', 'Send', 'Shelf', 'Send')],
+  ['paused-tabs', 'paused-in&devices=2', (t) => tabs(t, 'Shelf', 'Send', 'Clipboard', 'Send')],
+  ['offer-accept', 'offer-in&devices=2', async (t) => {
+    await press(t, 'Accept')
+    await t.mock('set', { bytes: 600_000_000 })
+    await t.change('it arrives', () => t.page.waitForSelector('[data-stage-view*="-done-"]', { timeout: 8000 }))
+  }],
+  ['instant', 'instant&devices=2', (t) =>
+    t.change('Accept, and it was there at once', () => key(t.page, 'Accept').click().then(() => t.page.waitForSelector('[data-stage-view*="-done-"]', { timeout: 8000 })), { via: '-transfer-' })],
+  ['done', 'done-in&devices=2', (t) => tabs(t, 'Clipboard', 'Send')],
+  ['settings', 'online&devices=2', (t) => tabs(t, 'Settings', 'Advanced', 'Back', 'Done', 'History', 'History')],
+  ['help', 'online&devices=2', (t) => tabs(t, 'Settings', 'Help')],
+  ['details', 'sending&long=1&devices=2', (t) => tabs(t, 'Details', 'Details')],
+  ['pairing', 'nearby', async (t) => {
+    await press(t, 'Pair')
+    await t.change('its code shows there', () => t.page.waitForTimeout(1600))
+  }],
+  ['searching', 'searching', (t) => t.change('it looks', () => t.page.waitForTimeout(900))],
+  // Mission 10 §10: Ready to send as a grid appears, its thumbnails arrive, items go
+  ['ready-grid', 'online&devices=2&pick=mixed', async (t) => {
+    await press(t, 'Add files')
+    await t.change('it counts, and the pictures come', () => t.page.waitForTimeout(2200))
+  }],
+  ['ready-grid-remove', 'online&devices=2&pick=mixed', async (t) => {
+    await press(t, 'Add files')
+    await t.change('it counts, and the pictures come', () => t.page.waitForTimeout(2200))
+    for (let i = 0; i < 3; i++) await t.change('one goes', () => t.page.locator('button[aria-label^="Remove "]').first().click({ force: true }))
+  }],
+  ['ready-grid-many', 'online&devices=2&pick=many', async (t) => {
+    await press(t, 'Add files')
+    await t.change('it counts, and the pictures come', () => t.page.waitForTimeout(2400))
+  }],
+  ['ready-grid-tabs', 'online&devices=2&pick=mixed', async (t) => {
+    await press(t, 'Add files')
+    await t.change('it counts, and the pictures come', () => t.page.waitForTimeout(1800))
+    await tabs(t, 'Clipboard', 'Send', 'Shelf', 'Send')
+  }],
+  ['ready-list', 'online&devices=2&pick=mixed&ready=list', async (t) => {
+    await press(t, 'Add files')
+    await t.change('it counts', () => t.page.waitForTimeout(2200))
+  }],
+  ['launch', 'online&devices=2', async () => {}],
+
+  // The notes at the bottom (§8.1): the first time each place opens, one at a time, in one place
+  ['first-tip', 'online&devices=2&history=0', (t) => t.change('the tip of somebody who has sent nothing yet', () => tipComes(t, 'tip-send'), { expects: note('tip-send') }), { tips: true }],
+  ['tips', 'online&devices=2', async (t) => {
+    await putAway(t, 'tip-send')
+    await t.change('Clipboard, and its tip', () => key(t.page, 'Clipboard').click().then(() => tipComes(t, 'tip-clipboard')), { expects: note('tip-clipboard') })
+    await t.change('it goes', () => putAway(t, 'tip-clipboard'), { gone: note('tip-clipboard') })
+    await t.change('Shelf, and its tip', () => key(t.page, 'Shelf').click().then(() => tipComes(t, 'tip-shelf')), { expects: note('tip-shelf') })
+  }, { tips: true }],
+  // Once it has been there for a moment, any press puts it away, whatever else goes on in the window
+  ['tip-put-away', 'online&devices=2&shelf=1', async (t) => {
+    await key(t.page, 'Shelf').click()
+    await tipComes(t, 'tip-shelf')
+    await t.page.waitForTimeout(1000)
+    await t.change('a press, right after some news from the core', async () => {
+      await t.mock('renew')
+      await t.page.waitForTimeout(150) // (the window is drawn with it, and sooner than anybody presses)
+      await t.page.keyboard.press('Shift')
+    }, { gone: note('tip-shelf') })
+  }, { tips: true }],
+  ['tip-replaced', 'online&devices=2', (t) =>
+    t.change('Clipboard, then Shelf in a hurry', () => hurry(t, 'Clipboard', 'Shelf').then(() => tipComes(t, 'tip-shelf')), { via: 'clipboard', expects: note('tip-shelf'), gone: note('tip-clipboard') }), { tips: true }],
+  ['note-over-tip', 'online&devices=2', async (t) => {
+    await key(t.page, 'Shelf').click()
+    await tipComes(t, 'tip-shelf')
+    await t.still()
+    await t.change('“Not shared” takes its place', () => t.mock('copyPrivate').then(() => tipComes(t, 'private-1')), { expects: note('private-1'), gone: note('tip-shelf') })
+  }, { tips: true }],
+  // …the questions above the stage: the next one when the first is answered
+  ['asks-in-turn', 'online&devices=3', async (t) => {
+    await t.change('the first question', () => t.mock('asks'))
+    await t.change('the next one takes its place', () => key(t.page, 'Not now').click())
+  }],
+  // …the update's line, in the same place
+  ['update-notice', 'online&update=failed&devices=2', (t) => t.change('OK puts it away', () => key(t.page, 'OK').click(), { gone: { kind: 'notice', name: 'update' } })],
+  // …and what the window's foot says: one message, then the next
+  ['messages', 'online&devices=2&clip=history', async (t) => {
+    await key(t.page, 'Clipboard').click()
+    await t.still()
+    const first = { kind: 'message', name: 'On the clipboard again, ready to paste.' }
+    await t.change('a message', () => key(t.page, 'Copy').click(), { expects: first })
+    await t.change('the next one takes its place', () => key(t.page, 'Send clipboard').click(), { gone: first })
+  }],
+
+  // A send is one screen until it ends (§3.1). Files are added to it, whatever it's doing
+  ['add-while-sending', 'sending&long=1&devices=2', async (t) => {
+    await t.mock('tickOnly')
+    await t.change('three more', () => addFiles(t), { stays: true })
+  }],
+  ['add-while-reconnecting', 'sending&long=1&devices=2', async (t) => {
+    await t.mock('tickOnly')
+    await t.mock('drop')
+    await t.still()
+    await t.change('three more', () => addFiles(t), { stays: true })
+  }],
+  ['add-while-paused', 'paused-here&devices=2', async (t) => {
+    await t.mock('tickOnly')
+    await t.change('three more', () => addFiles(t), { stays: true })
+  }],
+  // The connection goes, and is there again
+  ...['reconnecting', 'looking', 'asleep', 'offline'].map((as) => [
+    `drop-${as}`,
+    'sending&long=1&devices=2',
+    async (t) => {
+      await t.change('the connection goes', () => t.mock('drop', as), { stays: true })
+      await t.change('it’s back', () => t.mock('back'), { stays: true })
+    },
+  ]),
+  ['drop-receiving', 'receiving&long=1&devices=2', async (t) => {
+    await t.change('the connection goes', () => t.mock('drop'), { stays: true })
+    await t.change('it’s back', () => t.mock('back'), { stays: true })
+  }],
+  ['drop-blip', 'sending&long=1&devices=2', (t) => t.change('gone and back within two seconds', () => t.mock('blip'), { stays: true })],
+  // One ends, the next to the same computer starts: still one send. (The receiving side's own case
+  // comes with §3.2: today nothing tells it that more is coming.)
+  ['next-starts', 'next&long=1&devices=2', (t) => t.change('it ends, and the next one starts', () => t.mock('finish'), { stays: true })],
+  // A second computer: the screen changes once, straight to the list of transfers, and once back
+  ['second-joins', 'sending&long=1&devices=2', async (t) => {
+    await t.change('a second computer’s transfer starts', () => t.mock('join'))
+    await t.change('the first one ends', () => t.mock('finish'))
+  }],
+  ['second-joins-added', 'sending&long=1&devices=2', async (t) => {
+    await t.mock('accepts')
+    await t.change('three more, for both computers', () => addFiles(t))
+  }],
+
+  // Menus, popovers and sheets come in their place and go, and nothing else moves
+  ['menus-clipboard', 'online&devices=2&clip=history', async (t) => {
+    await key(t.page, 'Clipboard').click()
+    await t.still()
+    await openClose(t, menu('More clipboard options'), () => key(t.page, 'More clipboard options').click())
+    await openClose(t, popover('share-clipboard'), () => key(t.page, 'Change').click())
+    // …and the same card from the switch's words, which the smallest window has no room for
+    const words = t.page.locator('button[aria-haspopup="dialog"]').first()
+    if (await words.isVisible()) await openClose(t, popover('share-clipboard'), () => words.click())
+  }],
+  ['menus-rows', 'online&devices=2&shelf=1', async (t) => {
+    await rowMenu(t, 'section[aria-label="Recent"] li')
+    await key(t.page, 'History').click()
+    await t.still()
+    await rowMenu(t, 'ul[aria-label="History"] li')
+    await key(t.page, 'Shelf').click()
+    await t.still()
+    await rowMenu(t, '[data-stage-view="shelf"] li')
+  }],
+  ['menu-add', 'online&devices=2&pick=mixed', async (t) => {
+    await key(t.page, 'Add files').click()
+    await t.page.waitForSelector('button[aria-label="Add more"]', { timeout: 8000 })
+    await t.page.waitForTimeout(1800)
+    await openClose(t, menu('Add more'), () => key(t.page, 'Add more').click())
+  }],
+  ['settings-menu-sheet', 'online&devices=2', async (t) => {
+    await key(t.page, 'Settings').click()
+    await t.still()
+    await openClose(t, sheet, () => key(t.page, 'Change').click())
+    await t.change('Devices', () => t.page.getByRole('tab', { name: 'Devices' }).click())
+    const more = t.page.locator('button[aria-haspopup="menu"]').first()
+    await openClose(t, menu(await more.getAttribute('aria-label')), () => more.click())
+    await t.change('Received files', () => t.page.getByRole('tab', { name: 'Received files' }).click())
+  }],
+  ['speed', 'sending&long=1&devices=2', (t) => openClose(t, popover('speed'), () => t.page.locator('[data-stage-view] button[aria-haspopup="dialog"]').click())],
+  ['welcome-sheet', 'first-run', (t) => openClose(t, sheet, () => key(t.page, 'Change').click()), { ready: 'text=Get started' }],
+]
+
+/** §7: the pop-up's cases go here, with it: it comes, opens, closes (`mayMove: ['popup']`) and goes;
+    a message is replaced by the next; one comes while the window is open. */
+const POPUP_CASES = []
+
+const ALL = [...CASES, ...POPUP_CASES]
+
+/* ---- The recorder ------------------------------------------------------------ */
+
+/** Runs inside the page, every frame */
+const RECORDER = (groups) => {
+  /** What has a name of its own: where the name is */
+  const NAMED = { screen: 'data-stage-view', note: 'data-note', notice: 'data-notice', message: 'data-message', menu: 'data-menu', popover: 'data-popover', sheet: 'data-sheet' }
+  const named = Object.values(NAMED).map((a) => `[${a}]`)
+  /** What stands in the window. Not what's in a list: rows come, go and close up (the list itself
+      is followed); not what's in a line of text, or in something that has its own name: it moves with it */
+  const inside = ['li *', 'p *', ...named.filter((n) => n !== '[data-stage-view]').map((n) => `${n} *`)].join(', ')
+  const PARTS = ['h1', 'h2', 'h3', 'p', 'button', 'input', 'textarea', 'canvas', 'ul', 'ol', 'section', 'header', '[role="progressbar"]', '[role="group"]', '[data-main-keys]']
+    .map((s) => `${s}:not(${inside})`)
+    .join(', ')
+  /** What moved is said by its kind, so that one known failure doesn't cover another */
+  const KINDS = { tile: '[role="checkbox"]', orb: '[role="progressbar"] canvas' }
+  const kindOf = (el) => Object.keys(KINDS).find((k) => el.matches(KINDS[k])) ?? 'part'
+  /** These are as wide as their words: with other words it's another thing ("6 items", "5 items") */
+  const TEXT = 'h1, h2, h3, p'
+  const BY_WORDS = `${TEXT}, button:not([role])`
+  const times = []
+  const things = []
+  const steps = []
+  const layout = []
+  const known = new Map()
+  const t0 = performance.now()
+  let changed = { ms: t0, frame: 0 }
+  let began = t0
+  let stop = false
+
+  const wordsOf = (el) => (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ')
+  const describe = (el, kind) => {
+    const what = kind !== 'part' ? kind : el.matches('button') ? 'key' : (el.getAttribute('role') ?? el.tagName.toLowerCase())
+    const text = wordsOf(el)
+    return `the ${what}${text ? ` “${text.length > 40 ? `${text.slice(0, 38)}…` : text}”` : ''}`
+  }
+  /** Where it is. Text: where its words are, not the box around them, which nobody sees, nor the
+      spinner in front of them */
+  const range = document.createRange()
+  const rect = (el, text) => {
+    if (!text) return el.getBoundingClientRect()
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!n.data.trim()) continue
+      range.selectNodeContents(n)
+      const r = range.getBoundingClientRect()
+      if (!r.width) continue
+      left = Math.min(left, r.left)
+      top = Math.min(top, r.top)
+      right = Math.max(right, r.right)
+      bottom = Math.max(bottom, r.bottom)
     }
-    if (!window.__stop) requestAnimationFrame(tick)
+    return right > left ? { x: left, y: top, width: right - left, height: bottom - top } : { x: 0, y: 0, width: 0, height: 0 }
+  }
+  const meet = (el, kind, name) => {
+    const thing = {
+      id: things.length,
+      kind,
+      name,
+      say: kind in NAMED ? `the ${kind} “${name}”` : describe(el, kind),
+      groups: Object.keys(groups).filter((g) => el.matches(groups[g])),
+      track: [],
+    }
+    things.push(thing)
+    known.set(el, thing)
+    return thing
+  }
+  const follow = (frame, now) => {
+    const moves = () => {
+      changed = { ms: now, frame }
+    }
+    const opacity = new Map()
+    // its own times that of everything it's in
+    const seen = (el) => {
+      if (!el) return 1
+      let o = opacity.get(el)
+      if (o === undefined) {
+        const cs = getComputedStyle(el)
+        o = cs.visibility === 'hidden' || cs.display === 'none' ? 0 : Number(cs.opacity) * seen(el.parentElement)
+        opacity.set(el, o)
+      }
+      return o
+    }
+    const write = (thing, x, y, w, h, o) => {
+      const last = thing.track.at(-1)
+      if (last && [x, y, w, h, o].every((v, i) => Math.abs(v - last[i + 1]) < 0.01)) return
+      if (last && (Math.abs(o - last[5]) > 0.01 || Math.max(...[x, y, w, h].map((v, i) => Math.abs(v - last[i + 1]))) > 0.5)) moves()
+      thing.track.push([frame, x, y, w, h, o])
+    }
+    const here = new Set()
+    const look = (el, kind, name) => {
+      let thing = known.get(el)
+      if (!thing) moves()
+      if (!thing || thing.name !== name) {
+        // (other words, other thing: a number that counts isn't a movement, and doesn't keep a step waiting)
+        thing?.track.push([frame, 0, 0, 0, 0, 0])
+        thing = meet(el, kind, name)
+      }
+      const r = rect(el, !(kind in NAMED) && el.matches(TEXT))
+      here.add(el)
+      // (words for a screen reader only are a pixel wide)
+      write(thing, r.x, r.y, r.width, r.height, r.width > 1 && r.height > 1 ? seen(el) : 0)
+    }
+    for (const kind in NAMED) for (const el of document.querySelectorAll(`[${NAMED[kind]}]`)) look(el, kind, el.getAttribute(NAMED[kind]))
+    for (const el of document.querySelectorAll(PARTS)) if (!here.has(el)) look(el, kindOf(el), el.matches(BY_WORDS) ? wordsOf(el) : '')
+    for (const [el, thing] of known) {
+      if (here.has(el)) continue
+      write(thing, 0, 0, 0, 0, 0)
+      known.delete(el)
+    }
+  }
+
+  // The card and the screens in it (Mission 10 §1.1)
+  const met = new WeakSet()
+  let epoch = null // { card, box, above } from the frame a new screen first existed, or a notice came or went above it
+  const fits = (now) => {
+    const card = document.querySelector('[data-stage-card]')
+    if (!card) return
+    const c = { w: card.clientWidth, h: card.clientHeight }
+    const layers = [...card.querySelectorAll(':scope > [data-stage-view]')]
+    const views = layers.map((v) => ({ w: v.offsetWidth, h: v.offsetHeight, pos: getComputedStyle(v).position }))
+    // Before the stylesheet applies (dev server only: Vite injects CSS from
+    // script) or before the card has a size, there is nothing to judge.
+    if (!layers.length || c.h <= 100 || !views.every((v) => v.pos === 'absolute' || v.pos === 'static')) return
+    const above = document.querySelectorAll('[data-notice]').length
+    const fresh = layers.some((v) => !met.has(v)) || epoch?.above !== above
+    layers.forEach((v) => met.add(v))
+    const wrong = (why) => layout.push(`${steps.at(-1)?.say ?? 'at first'}, after ${Math.round(now - began)} ms: ${why}`)
+    if (fresh || !epoch || epoch.card !== card) epoch = { card, box: c, above }
+    else if (Math.abs(epoch.box.w - c.w) > 0.5 || Math.abs(epoch.box.h - c.h) > 0.5)
+      wrong(`the card changed size after the new screen's first frame: ${epoch.box.w}×${epoch.box.h} → ${c.w}×${c.h}`)
+    for (const v of views)
+      if (Math.abs(v.w - c.w) > 1 || Math.abs(v.h - c.h) > 1)
+        wrong(`a screen is ${v.w}×${v.h} in a card of ${c.w}×${c.h} (${views.length} screens, ${views.map((x) => x.pos).join('/')})`)
+  }
+
+  const tick = () => {
+    if (stop) return
+    const now = performance.now()
+    times.push(now - t0)
+    follow(times.length - 1, now)
+    fits(now)
+    requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
+
+  const now = () => ({ ms: performance.now(), frame: times.length })
+  window.__film = {
+    begin(step) {
+      began = performance.now()
+      steps.push({ ...step, from: Math.max(times.length - 1, 0), to: 0 })
+    },
+    /** Done what the step does: what comes of it is still to come */
+    acted() {
+      changed = now()
+    },
+    /** Nothing has moved, come or gone for a quarter of a second (on a busy computer: for some frames) */
+    still: () => now().ms - changed.ms > 250 && now().frame - changed.frame > 8,
+    end() {
+      steps.at(-1).to = times.length - 1
+    },
+    done() {
+      stop = true
+      return { times, things, steps, layout }
+    },
+  }
 }
+const RECORD = `(${RECORDER.toString()})(${JSON.stringify(MAY_MOVE)})`
+
+/* ---- The run ------------------------------------------------------------------ */
 
 const launcher = engine === 'webkit' ? webkit : chromium
 const channel = engine === 'msedge' || engine === 'chrome' ? engine : undefined
 const browser = await launcher.launch({ channel })
 console.log(`engine: ${engine} ${browser.version()}`)
 
-let failed = 0
-let checked = 0
-for (const os of oses) {
-  for (const theme of themes) {
-    for (const [w, h] of SIZES) {
-      for (const csp of cspModes) {
-        for (const [name, scenario, extra, steps] of CASES) {
-          if (only && !only.split(',').includes(name)) continue
-          // at launch the dev server injects its CSS from script, which a nonce'd CSP blocks:
-          // only the plain run means anything there (the build links its stylesheet)
-          if (name === 'launch' && csp) continue
-          const label = `${name} · ${os} ${theme} ${w}×${h}${csp ? ' · nonce CSP' : ''}`
-          const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: theme })
-          try {
-            if (name === 'launch') {
-              // the first paint: record from the moment the page starts
-              await page.addInitScript(`(${RECORDER.toString()})()`)
-            }
-            await page.goto(`${base}?mock=${scenario}&os=${os}${extra}`)
-            if (name !== 'launch') {
-              await page.waitForSelector('[data-stage-card]', { timeout: 20000 }) // starting isn't what's measured here
-              await page.waitForTimeout(900)
-            }
-            if (csp) {
-              // what Tauri does to the CSP when index.html has an inline <style>
-              await page.evaluate(() => {
-                const m = document.createElement('meta')
-                m.httpEquiv = 'Content-Security-Policy'
-                m.content = "style-src 'self' 'unsafe-inline' 'nonce-tauri-build-time'"
-                document.head.appendChild(m)
-              })
-            }
-            if (name !== 'launch') await page.evaluate(`(${RECORDER.toString()})()`)
-            await steps(page)
-            // The recorder counts frames from the moment the card exists. At launch a slow computer
-            // (Edge on a CI runner, the dev server) can mount it well after the page's load event:
-            // wait for it, then record a fixed stretch, so what is judged is the first paint and
-            // not the runner's speed ("only 1 frames recorded" on Windows CI, 2026-12-20).
-            if (name === 'launch') await page.waitForSelector('[data-stage-card]', { timeout: 20000 })
-            await page.waitForTimeout(name === 'launch' ? 1200 : 200)
-            await page.evaluate(() => { window.__stop = true })
-            const frames = await page.evaluate(() => window.__frames.length)
-            const violations = await page.evaluate(() => window.__violations)
-            checked++
-            if (frames < 5) {
-              failed++
-              console.log(`✗ ${label}: only ${frames} frames recorded`)
-            } else if (violations.length) {
-              failed++
-              console.log(`✗ ${label}: ${violations.length} bad frames of ${frames}; first: t=${violations[0].t} ms, ${violations[0].why}`)
-            } else if (process.env.FRAMES_VERBOSE) console.log(`✓ ${label}: ${frames} frames`)
-          } catch (e) {
-            failed++
-            console.log(`✗ ${label}: ${String(e).split('\n')[0]}`)
-          } finally {
-            await page.close()
-          }
-        }
-      }
+// What fails today and is on the list (scripts/known-failures.mjs) is said and not counted
+const names = ALL.map(([name]) => name)
+const book = ledger('frames', { cases: names, verbose: !!process.env.FRAMES_VERBOSE })
+const mine = partOf(names, arg('part', '')).filter((name) => !only || only.split(',').includes(name))
+
+async function run([name, state, steps, { tips = false, ready = '[data-stage-card]' } = {}], { os, size: [w, h], theme, csp }) {
+  const where = { engine: engine === 'webkit' ? 'webkit' : 'chromium', os, size: `${w}×${h}`, theme, csp: csp ? 'nonce CSP' : '' }
+  const launch = name === 'launch'
+  const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: theme })
+  const problems = []
+  let sure = true
+  try {
+    if (!tips) await page.addInitScript(() => localStorage.setItem('ithmo.tips.seen', '["send","clipboard","shelf"]'))
+    // the first paint: record from the moment the page starts
+    if (launch) await page.addInitScript(RECORD)
+    await page.goto(`${base}?mock=${state}&os=${os}`)
+    // (the recorder counts from the moment the card is there: at launch a slow computer can mount it
+    // well after the page has loaded; "only 1 frames recorded" on Windows CI, 2026-12-20)
+    await page.waitForSelector(ready, { timeout: 60000 })
+    if (!launch) {
+      await page.waitForTimeout(900) // starting isn't what's measured here
+      // What Tauri does to the CSP when index.html has an inline <style>. Not at launch: the dev server
+      // adds its CSS from script, which that CSP blocks (the build links its stylesheet)
+      if (csp)
+        await page.evaluate(() => {
+          const m = document.createElement('meta')
+          m.httpEquiv = 'Content-Security-Policy'
+          m.content = "style-src 'self' 'unsafe-inline' 'nonce-tauri-build-time'"
+          document.head.appendChild(m)
+        })
+      await page.evaluate(RECORD)
+      await page.waitForTimeout(50)
+    } else await page.waitForTimeout(1200)
+    const still = async () => {
+      await page.evaluate(() => window.__film.acted())
+      await page.waitForFunction(() => window.__film.still(), null, { timeout: 8000 })
     }
+    await steps({
+      page,
+      still,
+      mock: (what, ...args) => page.evaluate(([what, args]) => window.__mock[what](...args), [what, args]),
+      /** One step: from the last frame before it to the next still one (`quick`: only this long) */
+      async change(say, act, { quick, ...step } = {}) {
+        await page.evaluate((step) => window.__film.begin(step), { say, ...step })
+        await act()
+        if (quick) await page.waitForTimeout(quick)
+        else await still()
+        await page.evaluate(() => window.__film.end())
+      },
+    })
+    const film = await page.evaluate(() => window.__film.done())
+    if (film.times.length < 5) problems.push({ what: 'recorded', text: `only ${film.times.length} frames` })
+    if (film.layout.length) problems.push({ what: 'layout', text: `${film.layout.length} bad frames of ${film.times.length}; first: ${film.layout[0]}` })
+    for (const step of film.steps) problems.push(...judge(film, step))
+    // A film with gaps shows what's wrong in it, not that nothing is: what a gap this long can hide
+    // is a note leaving, or a screen (0.12 s)
+    sure = longestGap(film) < 100
+  } catch (e) {
+    problems.push({ what: 'error', text: String(e).split('\n')[0] })
+  } finally {
+    await page.close()
   }
+  book.run(name, where, problems, { sure })
 }
+
+const queue = ALL.filter(([name]) => mine.includes(name)).flatMap((c) => RUNS.filter((r) => oses.includes(r.os)).map((r) => [c, r]))
+await Promise.all(
+  Array.from({ length: jobs }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) await run(...next)
+  }),
+)
 await browser.close()
-console.log(failed ? `${failed} of ${checked} screen-change runs broke the layout` : `all ${checked} screen-change runs kept their layout, frame by frame`)
-process.exit(failed ? 1 : 0)
+process.exit(book.done() ? 1 : 0)

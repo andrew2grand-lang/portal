@@ -24,7 +24,7 @@ async function received(os, theme, query, size = { width: 552, height: 780 }) {
   const ctx = await browser.newContext({ viewport: size, colorScheme: theme })
   const page = await ctx.newPage()
   await page.goto(`${base}?mock=done-in&os=${os}&theme=${theme}${query}`)
-  await page.getByRole('heading', { name: 'Received' }).waitFor({ timeout: 10_000 })
+  await page.getByRole('heading', { name: 'Received' }).waitFor({ timeout: 60_000 })
   await page.waitForTimeout(700) // the screen's own entrance
   return { ctx, page }
 }

@@ -31,6 +31,8 @@ preview here again.
 | §1.2 the preview answers like the core | done: one table asked of both | `src/dev/mockAnswers.test.ts`, `src-tauri/tests/answers.rs`; what it caught is below |
 | §1.3 an id per kind of thing | done, in the window and in the core; every command that takes an id looked at | `src/engine/ids.typetest.ts` (the old mix-up doesn't compile), `ids.rs` tests (what's written stays what it was) |
 | §1.1 every key in the real app | being written by a helper on the branch `mission-11-e2e`; runs on GitHub's Windows, Linux and Mac | |
+| §1.4 frames | the check is done; 23 of its 44 cases are on the list until §2.8, §3 and §8.1 are (DECISIONS 618, 619) | `scripts/frames.mjs`, `frame-judge.test.ts` (28); Chrome and WebKit on this Mac, Edge and CI from this push on |
+| §1.7 sizes and holes | the check is done (`overlap.mjs`, `hole.test.ts`), and so are the contact sheets (`gh workflow run ui.yml -f run=sheets`); the first full look comes after §10 | 3,563 layouts in Chrome, 2,993 in WebKit on this Mac; 21 states with a hole and the wide window are listed under §9 |
 | §1.5 greys and edges | done (DECISIONS 614) | `tokens.neutral.test.ts` (53; 30 of 42 failed first) |
 | §1.6 old parts | done: what's still to go is on its list `NOT_YET` (DECISIONS 617) | `scripts/old-parts.test.ts` (20) |
 | §2.3 quiet scanning | done: one planner decides everything that's sent (`node/effort.rs`); a sweep only while a person looks; no Try now anywhere | `effort.rs` tests, `tests/reconnect.rs` (counts the packets: four broadcasts in 16 s, no sweep), `tests/discovery.rs`; loopback |
@@ -48,6 +50,7 @@ preview here again.
 | §4.2 Copy | done: from the delivery's own files, a picture as file and as picture, answered on the key | `crates/portal-core/tests/copy.rs` (7), `clip.rs` and `portal-sys` clipboard tests (a private pasteboard here; the real clipboard on GitHub's Windows and Mac), `scripts/received.mjs`; pressing it in the real app comes with §1.1. **Nobody has pasted a delivery yet: it's in the owner's test round** |
 | §4.3 the file stands out | done: one page and one folder on Received, Sent and in the grid (DECISIONS 615) | `FileArt.test.tsx` (8), `drawn-edges.mjs` (148 edges were too weak), `picture-arrives.mjs` (43 cases), Chrome and WebKit on this Mac; looked at beside refs 01, 07 and 10 |
 | §4 Received, the rest (4.1, 4.4, 4.5) | not started | |
+| §5.3 the grid's keys | the check is done and finds eight things wrong; the fix comes with §5 | `scripts/ready-grid.mjs` |
 | §5 grid (5.1–5.4) | not started | |
 | §6 Shelf | not started | |
 | §7.3 dictation and the old copy | done: what was there before a private copy is no new copy, and "Not shared" waits until the copy has stayed (DECISIONS 610, 611) | `tests/dictation.rs` (6, all seen to fail first), `node/before.rs` tests (7), `tests/clipboard.rs` (29); made-up clipboards on this Mac, **untested with a real dictation app** |
@@ -86,6 +89,15 @@ finished took it off the screen without a word; "Pair with That device first." L
 (§1.3) found two more, both in History: a file whose name had to change here (a character Windows doesn't allow, an accent a Mac
 writes as two characters, a package kept as `.tar`) had no place in its line, so Show found nothing; and of two files with one name from
 two folders, the second had none, so Send again said "Moved or deleted".
+
+**The look checks** (§1.4, §5.3, §1.7; on `dc32db8`, Chrome and WebKit, this Mac), what the owner saw, now on record:
+23 of 44 changes of screen go wrong (files added during a send bring another screen, sometimes a third; every drop puts another screen
+up and the return does it again; the computers' tiles trade places; the orb jumps with each digit; two tips stand side by side; the first
+tip never comes). In the grid no ring shows until a tile has been clicked, and Page Up and Down do nothing. 21 states leave more than a
+third of the card empty in a tall window. A private copy's note lies over the main keys. The full list: `scripts/known-failures.mjs`.
+
+**The dark values and drawings** (§1.5, §4.3, §10): 30 of 42 checks of greys and edges failed; 148 edges were too weak to be seen (1.00–1.49 : 1); the
+window flashed in 5 of 7 ways to open it.
 
 ## Causes found (Mission 11)
 

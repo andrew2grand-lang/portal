@@ -20,6 +20,7 @@ export function ClipSyncAsk() {
       {name && (
         <motion.div
           key={`clip-ask-${asking?.id}`}
+          data-notice={`clip-ask-${asking?.id}`}
           className={s.notice}
           role="status"
           initial={t.initial}

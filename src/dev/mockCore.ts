@@ -4,6 +4,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
 import type { CoreClip, CoreEta, CoreHistoryEntry, CoreEvent, CoreLogLine, CorePairAction, CorePairing, CorePeer, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
+import { installMockHandle } from './mockHandle'
 import { scenarioList } from './scenarioList'
 import type { Scenario } from './scenarioList'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from '../engine/ids'
@@ -880,6 +881,7 @@ export function installMockCore(scenario: string, os: Os) {
     push(pr.step === 'asked' ? { ...snap, pairing: null } : { ...snap, pairing: { ...pr, failed } })
   }, 1000)
   const setTransfers = (f: (ts: CoreTransfer[]) => CoreTransfer[]) => push({ ...snap, transfers: f(snap.transfers) })
+  installMockHandle({ snap: () => snap, push, transfer: (over) => baseTransfer(os, over) })
   // Files waiting for a busy device start when its transfer ends (the core's queue)
   let nextIds = 100
   const shelfTexts = new Map<string, string>()

@@ -1,32 +1,49 @@
-// Mission 04 §1.5: no text overlaps or is cut off, in any state, at any size.
+// Mission 04 §1.5: no text overlaps or is cut off, in any state, at any size;
+// and nothing leaves a hole (Mission 11 §1.7, §9).
 //
 // Walks every state of the real window against the mock core (the dev
-// server's /?mock=…), at 420×560 (the minimum, Mission 07 §4.1), 420×780,
-// 552×560, 552×780, 800×900 and 1280×900, light (and dark when asked), with
-// 1 and with 6 paired devices, and asserts:
+// server's /?mock=…): every scenario of src/dev/scenarioList.ts and the cases
+// below, light and dark, with 1 and with 6 paired devices, at the brief's five
+// sizes (420×560, the smallest; 552×780, where it opens; 568×1061, tall;
+// 1280×720 and 1920×1040, wide) and, in light only, at four in between, and
+// asserts:
 //   - no two visible pieces of text overlap (their line boxes, not their
 //     elements' boxes);
 //   - no text is cut off: by an ancestor that clips without scrolling, by the
 //     window's edge, or by an ellipsis or line clamp that hides part of it.
-//     (Text below the fold of a scrolling area isn't cut off: it scrolls.)
+//     (Text below the fold of a scrolling area isn't cut off: it scrolls.);
+//   - no hole: an empty area over a third of the card (hole.mjs), on a screen
+//     that has something to fill it (MAY_BE_EMPTY lists the ones that haven't).
+//     What stands in the middle, with as much room on both sides, leaves none.
+//     In a wide window the card is the column in its middle, at most 720 px
+//     (§9): beside it there's nothing, on purpose;
+//   - nothing outside the column: words, bars and keys never stretch across a
+//     monitor (the grid of what's ready to send does use the width);
+//   - no note over a key (§8.1): a tip or "Not shared" floats over the window's
+//     foot, and may lie over the drop area or the end of a list, never over
+//     any other key. A note comes by itself a moment after a place opens, so
+//     these cases (NOTES) are opened anew at each size; the others have none.
 //
 // Left out, decided up front:
 //   - aria-hidden subtrees (decoration: the glow, icons, the orb);
 //   - visually hidden text (.sr-only and anything 1×1 with clip);
 //   - invisible elements (display none, visibility hidden, opacity 0);
 //   - anything mid-animation: each check waits until the text's boxes are
-//     the same twice in a row.
+//     the same twice in a row, with frames drawn in between.
 //
 // Usage: node scripts/with-dev-server.mjs scripts/overlap.mjs [--os=mac|win]
 //   [--engine=chromium|webkit|msedge|chrome] [--themes=light,dark]
-//   [--only=scenario,scenario] [--shots=dir]
+//   [--part=1/4] [--only=case,case] [--sizes=552x780,…] [--shots=dir]
+//   [--devices=1,6] [--jobs=4] (pages at once; 1 on a computer that's short of memory)
 // CI: the Mac chrome in WebKit on a macOS runner, the Windows chrome in Edge
-// on a Windows runner, light theme (the themes change colours, not sizes;
-// both pass locally), main and manual runs only.
+// on a Windows runner, main and manual runs only.
 // --shots: one picture per state at the default window size (552×780): the
-// Mac chrome light with one device, the Windows chrome dark with six.
+// Mac chrome light with one device, the Windows chrome dark with six; and one
+// of everything it finds wrong that isn't known yet (wrong-….jpg).
 import { chromium, webkit } from 'playwright'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { inTheMiddle, largestHole } from './hole.mjs'
+import { ledger, partOf } from './known-failures.mjs'
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
 const base = process.env.PORTAL_URL ?? 'http://localhost:5180/'
@@ -34,17 +51,28 @@ const oses = arg('os', 'mac,win').split(',')
 const engine = arg('engine', 'chromium')
 const only = arg('only', '')
 const shots = arg('shots', '')
+/** The brief's five (Mission 11 §1.7), in each theme */
 const SIZES = [
-  // Mission 07 §4.1: no mini mode; the minimum, narrow and tall, wide and short
   [420, 560],
+  [552, 780],
+  [568, 1061],
+  [1280, 720],
+  [1920, 1040],
+]
+/** In between, as before: narrow and tall, wide and short, … (in one theme: the themes change colours, not sizes) */
+const BETWEEN = [
   [420, 780],
   [552, 560],
-  [552, 780],
   [800, 900],
   [1280, 900],
 ]
-const THEMES = arg('themes', 'light').split(',')
-const DEVICES = [1, 6]
+const THEMES = arg('themes', 'light,dark').split(',')
+const DEVICES = arg('devices', '1,6').split(',').map(Number)
+/** An empty area larger than this part of the card is a hole */
+const HOLE = 1 / 3
+/** A card wider than this holds one column in its middle, this wide (§9) */
+const WIDE = 800
+const COLUMN = 720
 
 const pick = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
 // [name, query, optional interaction]: every state the window can be in
@@ -75,6 +103,8 @@ const CASES = [
     await pick(p, 'Pair another computer')
   }],
   ['online', 'online'],
+  // Nothing sent or received yet: no Recent, so the drop area has all the room (Mission 11 §9)
+  ['online-nothing-yet', 'online&history=0'],
   ['online-ethernet', 'online-ethernet'],
   ['connecting', 'connecting'],
   ['offline', 'offline'],
@@ -84,6 +114,11 @@ const CASES = [
   ['offer-in', 'offer-in'],
   ['offer-out', 'offer-out'],
   ['sending', 'sending'],
+  // Its list opened, once it folds (Mission 11 §3.3); until then it's always open
+  ['sending-open', 'sending', async (p) => {
+    const all = p.getByRole('button', { name: /^Show all/ })
+    if (await all.count()) await all.first().click()
+  }],
   ['receiving', 'receiving'],
   ['stalled', 'stalled'],
   ['cancel-ask', 'sending', (p) => pick(p, 'Cancel')],
@@ -390,6 +425,39 @@ const CASES = [
   ['next', 'next'],
   ['nearby-three', 'nearby&devices=3'],
 ]
+// Every scenario the mock has, also one that gets no case of its own above
+const scenarios = [...readFileSync(new URL('../src/dev/scenarioList.ts', import.meta.url), 'utf8').matchAll(/^\s+'([a-z0-9-]+)',?$/gm)].map((m) => m[1])
+for (const name of scenarios) if (!CASES.some(([n]) => n === name)) CASES.push([name, name])
+
+/** The notes at the window's foot, by where they come: [name, query, the tip not seen yet, how]. Each opened anew at each size. */
+const NOTES = [
+  ['note-send', 'online', 'send'],
+  // Somebody who has sent nothing yet: there's no Recent to lie over
+  ['note-send-first', 'online&history=0', 'send'],
+  ['note-clipboard', 'online&clip=history', 'clipboard', (p) => pick(p, 'Clipboard')],
+  ['note-shelf', 'online&shelf=1', 'shelf', (p) => pick(p, 'Shelf')],
+  // "Not shared": a copy from a private app, whatever is on screen
+  ['note-private', 'online', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
+  ['note-private-ready', 'online&pick=mixed', '', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2200)
+    await p.evaluate(() => window.__mock.copyPrivate())
+  }],
+  ['note-private-sending', 'sending', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
+]
+
+/** Screens that may have a large empty area, and why: they have nothing that could fill it. The others
+    have (§9): the send screen its drop area, a send its open list, and what's one picture and its words
+    can stand in the middle. `screen` is the stage's own name for it (data-stage-view). Never when there's
+    more to see than shows: a list that scrolls beside an empty area could have had it. */
+const MAY_BE_EMPTY = [
+  { is: ({ screen }) => ['searching', 'nearby', 'add'].includes(screen), why: 'it looks for computers: what it has found is all there is' },
+  { is: ({ ready }) => ready, why: 'what’s ready to send starts at the top, as in any folder: few items, few tiles' },
+  { is: ({ going, rows }) => going && rows < 2, why: '§9: with its list closed a send stays at the top, and its keys at the bottom' },
+  { is: ({ asks }) => asks, why: 'a question about what’s coming: as many rows as it has, and its keys at the bottom like a send’s' },
+  { is: ({ screen }) => ['sessions', 'history', 'shelf', 'clipboard', 'details', 'help', 'doctor'].includes(screen), why: 'a list is as long as what’s in it' },
+  { is: ({ screen }) => ['settings', 'about', 'advanced', 'connect'].includes(screen), why: 'a page of settings is as long as its rows' },
+]
 
 const launcher = engine === 'webkit' ? webkit : chromium
 const channel = engine === 'msedge' || engine === 'chrome' ? engine : undefined
@@ -535,6 +603,18 @@ function measure() {
       }
     }
   }
+  // A note over a key (Mission 11 §8.1). It may lie over the drop area and over the end of a list
+  for (const note of document.querySelectorAll('[data-note-kind]')) {
+    if (hidden(note)) continue
+    const n = note.getBoundingClientRect()
+    for (const key of document.querySelectorAll('button, a[href], input, textarea, [role="checkbox"], [role="switch"], [role="tab"]')) {
+      if (note.contains(key) || hidden(key) || key.closest('li') || /(^|\s)_drop_/.test(key.className)) continue
+      const k = key.getBoundingClientRect()
+      const w = Math.min(n.right, k.right) - Math.max(n.left, k.left)
+      const h = Math.min(n.bottom, k.bottom) - Math.max(n.top, k.top)
+      if (w > 2 && h > 2) problems.push(`note over a key: ${label(note)} × ${key.getAttribute('aria-label') ?? label(key)}`)
+    }
+  }
   // A segmented control hugs its options (Mission 05 §1.7): a track stretched
   // past its last option leaves an empty, clickable-looking stretch
   for (const g of document.querySelectorAll('[role="radiogroup"]')) {
@@ -552,75 +632,215 @@ function measure() {
   return { problems: [...new Set(problems)], signature: runs.map((r) => r.rects.map((x) => `${x.x | 0},${x.y | 0},${x.width | 0}`).join(';')).join('|') }
 }
 
-/** Until the text stops moving. An empty page isn't settled: it hasn't
-    rendered yet (a cold dev server takes a few seconds for the first one). */
-async function settled(page) {
-  let last = null
-  for (let i = 0; i < 40; i++) {
-    // Never mid-crossfade: the screen going out has left (a slow CI machine
-    // once measured Send and Clipboard on screen together, as in decision 467)
-    const views = await page.evaluate(() => [...document.querySelectorAll('div')].filter((d) => [...d.classList].some((c) => /^_view_/.test(c))).length)
-    const { signature } = await page.evaluate(measure)
-    if (views <= 1 && signature && signature === last) return
-    last = signature
-    await page.waitForTimeout(250)
+/** Runs in the page: the card, and everything in it that can be seen: words, pictures, whatever has a
+    face, an edge or a shadow of its own, and a list's rows as a whole. What's larger than a hole, and no
+    key, is the ground things stand on: a frame around nothing is as empty as no frame. (The welcome has
+    no card: its page.) `solid`: words, keys, fields, rows, pictures and bars; not the glow under a key,
+    which reaches beyond it, nor a line around a group. */
+function seenInCard(HOLE) {
+  const card = document.querySelector('[data-stage-card]') ?? document.querySelector('[class*="_welcome_"]')
+  if (!card) return null
+  const c = card.getBoundingClientRect()
+  const ground = getComputedStyle(card).backgroundColor
+  const screen = [...card.querySelectorAll('[data-stage-view]')].at(-1)?.getAttribute('data-stage-view') ?? 'welcome'
+  const key = (name) => [...card.querySelectorAll('button')].some((b) => b.textContent.trim() === name)
+  /** A transfer that isn't over: it moves, waits for an answer, or is paused */
+  const going = !!card.querySelector('[role="progressbar"]') || (screen.startsWith('session') && key('Cancel'))
+  const things = []
+  let more = false
+  const words = (el) => (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40)
+  const clear = (colour) => colour === ground || /^rgba\(.*, 0\)$|\/ 0\)$/.test(colour)
+  const painted = (cs) =>
+    !clear(cs.backgroundColor) ||
+    cs.backgroundImage !== 'none' ||
+    cs.boxShadow !== 'none' ||
+    ['Top', 'Right', 'Bottom', 'Left'].some((side) => parseFloat(cs[`border${side}Width`]) > 0 && !clear(cs[`border${side}Color`]))
+  const range = document.createRange()
+  /** `view`: the part of the card this can be seen in (a scrolling area shows only what's in it) */
+  const look = (el, view) => {
+    const cs = getComputedStyle(el)
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05 || el.classList.contains('sr-only')) return
+    const add = (r, solid) => {
+      const [x, y] = [Math.max(r.left, view.left), Math.max(r.top, view.top)]
+      const [w, h] = [Math.min(r.right, view.right) - x, Math.min(r.bottom, view.bottom) - y]
+      if (w > 1 && h > 1) things.push({ x, y, w, h, solid: solid && !el.closest('ul[class*="_grid_"]'), say: `<${el.tagName.toLowerCase()}> “${words(el)}”` })
+    }
+    const r = el.getBoundingClientRect()
+    // What's as large as a hole is no thing but the ground others stand on; except the drop area (a key),
+    // and a transfer's open list, which takes the room there is however few its rows (§9)
+    const fills = el.closest('button') || (going && (el.matches('ul, ol') || el.querySelector(':scope > ul, :scope > ol')))
+    const isGround = el === card || (r.width * r.height > HOLE * c.width * c.height && !fills)
+    const drawn = /^(svg|IMG|CANVAS|INPUT|TEXTAREA|LI)$/.test(el.tagName)
+    if (!isGround && (drawn || painted(cs))) add(r, el.matches('button, input, textarea, li, img, canvas, [class*="_bar_"]'))
+    if (el.tagName === 'svg') return
+    if (/auto|scroll/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 8) more = true
+    if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible')
+      view = { left: Math.max(view.left, r.left), top: Math.max(view.top, r.top), right: Math.min(view.right, r.right), bottom: Math.min(view.bottom, r.bottom) }
+    for (const n of el.childNodes) {
+      if (n.nodeType === 1) look(n, view)
+      else if (n.nodeType === 3 && n.data.trim()) {
+        range.selectNodeContents(n)
+        for (const line of range.getClientRects()) add(line, true)
+      }
+    }
+  }
+  look(card, c)
+  return {
+    card: { x: c.x, y: c.y, w: c.width, h: c.height },
+    things,
+    more,
+    screen,
+    ready: !!card.querySelector('[aria-label="Send list"]'),
+    going,
+    asks: key('Accept'),
+    rows: card.querySelectorAll('li').length,
   }
 }
 
-let failures = 0
-let checked = 0
-const jobs = []
-for (const os of oses) for (const [name, query, act] of CASES) {
-  if (only && !only.split(',').includes(name)) continue
-  for (const devices of DEVICES) for (const theme of THEMES) jobs.push({ os, name, query, act, devices, theme })
-}
+/** Until the text stops moving. An empty page isn't settled: it hasn't
+    rendered yet (a cold dev server takes a few seconds for the first one).
+    Two looks are at least two frames apart: a slow computer that has drawn
+    nothing in between would see the same thing twice, in the middle of a move. */
+const settled = (page) =>
+  page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done))
+    let last = null
+    for (const t0 = performance.now(); performance.now() - t0 < 10_000; ) {
+      const { signature } = window.__measure()
+      // Never mid-crossfade: the screen going out has left (a slow CI machine
+      // once measured Send and Clipboard on screen together, as in decision 467)
+      if (document.querySelectorAll('[data-stage-view]').length <= 1 && signature && signature === last) return
+      last = signature
+      await new Promise((done) => setTimeout(done, 100))
+      await frame()
+      await frame()
+    }
+  }).catch(() => {}) // (it reloaded, or broke: what's measured next says so)
 
-async function run(job) {
-  const { os, name, query, act, devices, theme } = job
-  // Opened at the normal size, where every state is reached
-  const page = await browser.newPage({ viewport: { width: 552, height: 780 }, colorScheme: theme })
-  const errors = []
+// What fails today and is on the list (scripts/known-failures.mjs) is said and not counted
+const names = [...CASES, ...NOTES].map(([name]) => name)
+const book = ledger('overlap', { cases: names, picked: !!only || !!arg('sizes', '') })
+const mine = partOf(names, arg('part', '')).filter((name) => !only || only.split(',').includes(name))
+const sizesWanted = arg('sizes', '').split(',').filter(Boolean)
+const wanted = ([w, h]) => !sizesWanted.length || sizesWanted.includes(`${w}x${h}`)
+/** Which states were empty for a reason that's on the MAY_BE_EMPTY list: [reason, states] */
+const wereEmpty = new Map()
+/** 'cut off (ellipsis): <p> “…”': the first words say which promise is broken */
+const problem = (line) => {
+  const [, what, text] = /^([a-z' -]+?)(?:: | (?=\())(.*)$/s.exec(line) ?? [null, 'error', line]
+  return { what, text }
+}
+const ENGINE = engine === 'webkit' ? 'webkit' : 'chromium'
+const at = (os, theme, devices, [w, h]) => ({ engine: ENGINE, os, theme, devices: `${devices} device${devices > 1 ? 's' : ''}`, size: `${w}×${h}` })
+
+/** Opens a state at a size. still=1: simulated transfers hold where they start (they'd finish mid-check otherwise).
+    `tip`: the one first-time tip that may come; the others have been seen (a tip comes and goes by the clock).
+    `context`: a browser of its own for each queue, whose pages come one after the other, so that the dev server's
+    files are fetched once and not for each of 500 pages; each page still starts with nothing remembered */
+async function open(context, { os, query, act, devices, tip }, [width, height], errors) {
+  const page = await context.newPage()
+  await page.setViewportSize({ width, height })
   page.on('pageerror', (e) => errors.push(e.message))
+  await page.addInitScript(`window.__measure = ${measure.toString()}`)
+  await page.addInitScript((seen) => {
+    localStorage.clear()
+    localStorage.setItem('ithmo.tips.seen', JSON.stringify(seen))
+  }, ['send', 'clipboard', 'shelf'].filter((t) => t !== tip))
+  const url = `${base}?mock=${query}&os=${os}&devices=${devices}&still=1`
   // One more try when the dev server is slow to answer (it is when other work
   // runs alongside); a second timeout is a real failure
-  // still=1: simulated transfers hold where they start (they'd finish mid-check otherwise)
-  const url = `${base}?mock=${query}&os=${os}&devices=${devices}&still=1&theme=${theme}`
   await page.goto(url).catch(() => page.goto(url))
   // The window, rendered (not the empty page before the app has loaded)
-  await page.waitForFunction(() => document.body.innerText.trim().length > 0, null, { timeout: 20_000 }).catch(() => {})
+  await page.waitForFunction(() => document.body.innerText.trim().length > 0, null, { timeout: 60_000 }).catch(() => {})
   await page.waitForTimeout(400)
   if (act) {
     await settled(page)
     // A step that can't be done is a problem for this state, not the end of the run
     await act(page).catch((e) => errors.push(`couldn't get to this state: ${String(e.message ?? e).split('\n')[0]}`))
   }
-  for (const [w, h] of SIZES) {
-    await page.setViewportSize({ width: w, height: h })
-    await settled(page)
-    // A page that throws (or reloads) mid-measure is a problem for this
-    // layout, said with the error, not the end of the whole run
-    const { problems } = await page.evaluate(measure).catch((e) => ({ problems: [`couldn't measure: ${String(e.message ?? e).split('\n')[0]}`] }))
-    checked++
-    const where = `${name} · ${os} · ${theme} · ${devices} device${devices > 1 ? 's' : ''} · ${w}×${h}`
-    if (problems.length || errors.length) {
-      failures++
-      console.log(`✗ ${where}\n  ${[...errors.map((e) => `error: ${e}`), ...problems].join('\n  ')}`)
-    }
-    const pictured = (os === 'mac' && theme === 'light' && devices === 1) || (os === 'win' && theme === 'dark' && devices === 6)
-    if (shots && w === 552 && pictured) {
-      await page.screenshot({ path: `${shots}/m05-${name}-${os}-${theme}-${devices}dev.jpg`, type: 'jpeg', quality: 80 })
-    }
-  }
-  await page.close()
+  return page
 }
 
+// A page that throws (or reloads) mid-measure is a problem for this
+// layout, said with the error, not the end of the whole run
+const measured = (page) => page.evaluate(() => window.__measure().problems).catch((e) => [`couldn't measure: ${String(e.message ?? e).split('\n')[0]}`])
+
+/** How a screen uses the card's room: its largest empty area, if it's a hole, and in a wide window
+    what reaches furthest out of the column in the middle */
+async function roomIn(page, name) {
+  const seen = await page.evaluate(seenInCard, HOLE).catch(() => null)
+  if (!seen) return []
+  const { card, things } = seen
+  const wide = card.w > WIDE
+  const area = wide ? { ...card, x: card.x + (card.w - COLUMN) / 2, w: COLUMN } : card
+  const problems = []
+  const hole = largestHole(things, area)
+  if (hole.share > HOLE && !inTheMiddle(things, area, hole)) {
+    const reason = !seen.more && MAY_BE_EMPTY.find((s) => s.is(seen))?.why
+    if (reason) wereEmpty.set(reason, (wereEmpty.get(reason) ?? new Set()).add(name))
+    else problems.push({ what: 'hole', text: `${Math.round(hole.w)}×${Math.round(hole.h)} px with nothing in it, ${Math.round(hole.share * 100)} % of the card, at ${Math.round(hole.x)}, ${Math.round(hole.y)}${seen.more ? ', while something here scrolls' : ''}` })
+  }
+  if (wide) {
+    const out = (t) => Math.max(area.x - t.x, t.x + t.w - area.x - area.w)
+    const furthest = things.filter((t) => t.solid).reduce((a, b) => (!a || out(b) > out(a) ? b : a), null)
+    if (furthest && out(furthest) > 2)
+      problems.push({ what: 'outside the column', text: `${furthest.say} goes from x ${Math.round(furthest.x)} to ${Math.round(furthest.x + furthest.w)}, the column in the card's middle from ${Math.round(area.x)} to ${Math.round(area.x + area.w)}` })
+  }
+  return problems
+}
+
+/** One state: opened once at the size Ithmo opens at, where every state is reached, then at every size */
+async function run(context, [name, query, act], os, devices) {
+  const errors = []
+  const page = await open(context, { os, query, act, devices }, [552, 780], errors)
+  for (const size of [...SIZES, ...BETWEEN].filter(wanted)) {
+    await page.setViewportSize({ width: size[0], height: size[1] })
+    await settled(page)
+    const room = await roomIn(page, name)
+    for (const theme of SIZES.includes(size) ? THEMES : THEMES.slice(0, 1)) {
+      if (theme !== THEMES[0]) {
+        await page.emulateMedia({ colorScheme: theme })
+        await page.waitForFunction((t) => matchMedia(`(prefers-color-scheme: ${t})`).matches, theme)
+      }
+      const wrong = book.run(name, at(os, theme, devices, size), [...errors.map((e) => `error: ${e}`), ...(await measured(page))].map(problem).concat(room))
+      if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${theme}-${devices}dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
+      const pictured = (os === 'mac' && theme === 'light' && devices === 1) || (os === 'win' && theme === 'dark' && devices === 6)
+      if (shots && size[0] === 552 && size[1] === 780 && pictured) {
+        await page.screenshot({ path: `${shots}/m05-${name}-${os}-${theme}-${devices}dev.jpg`, type: 'jpeg', quality: 80 })
+      }
+    }
+    if (THEMES.length > 1) await page.emulateMedia({ colorScheme: THEMES[0] })
+  }
+}
+
+/** A note, where it comes at this size (if it comes: whether it should is frames.mjs's to say) */
+async function runNote(context, [name, query, tip, act], os, size) {
+  const errors = []
+  const page = await open(context, { os, query, act, devices: 1, tip }, size, errors)
+  const came = await page.waitForSelector('[data-note-kind]', { timeout: 2500 }).then(() => true, () => false)
+  if (came) await settled(page)
+  const wrong = book.run(name, at(os, THEMES[0], 1, size), [...errors.map((e) => `error: ${e}`), ...(came ? await measured(page) : [])].map(problem))
+  if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${THEMES[0]}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
+}
+
+const jobs = oses.flatMap((os) => [
+  ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => DEVICES.map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
+  ...NOTES.filter(([name]) => mine.includes(name)).flatMap((c) => SIZES.filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runNote(context, c, os, size)])),
+])
 // A few pages at once
-const queue = [...jobs]
 await Promise.all(
-  Array.from({ length: 4 }, async () => {
-    for (let job = queue.shift(); job; job = queue.shift()) await run(job)
+  Array.from({ length: Number(arg('jobs', '4')) }, async () => {
+    const context = await browser.newContext({ colorScheme: THEMES[0] })
+    for (let job = jobs.shift(); job; job = jobs.shift()) {
+      const [name, where, look] = job
+      // (a page that never came is that state's problem, not the end of the run)
+      await look(context).catch((e) => book.run(name, where, [{ what: 'error', text: String(e.message ?? e).split('\n')[0] }]))
+      for (const page of context.pages()) await page.close()
+    }
+    await context.close()
   }),
 )
 await browser.close()
-console.log(`\n${checked} layouts checked (${jobs.length} states × ${SIZES.length} sizes), ${failures} with problems`)
-process.exit(failures ? 1 : 0)
+// (said, so that nobody has to wonder what the list hides)
+if (wereEmpty.size) console.log(`\nOver a third empty somewhere, for a reason:\n${[...wereEmpty].map(([why, states]) => `  ${why}\n    ${[...states].join(', ')}`).join('\n')}`)
+process.exit(book.done() ? 1 : 0)
