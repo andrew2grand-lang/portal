@@ -622,9 +622,8 @@ pub fn portal_save_technical_log(app: AppHandle) -> Result<String, String> {
 /// "Report a problem" (Mission 11 §11.2): what's in the box, which begins with
 /// what Ithmo filled in (`about`: names are hidden in that part), and, with
 /// `log`, the end of the technical log, every name, address and file name in it
-/// hidden, as a text file in Downloads. Returns
-/// its path, or what to tell the person. The log's times are UTC;
-/// `utc_offset_min` is this computer's clock.
+/// hidden, as a text file in Downloads. Returns its path, or what to tell the
+/// person. The log's times are UTC; `utc_offset_min` is this computer's clock.
 #[tauri::command]
 pub async fn portal_save_report(
     app: AppHandle,

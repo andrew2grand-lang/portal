@@ -523,7 +523,7 @@ const WORDERS: &[(&str, &str, &str)] = &[
 /// follow it: the file, and what it says. How its sentences get into `says.txt`:
 const WORDED_ELSEWHERE: &[(&str, &str)] = &[
     // by WORDERS
-    ("src/node/clip.rs", "clip::private_words(source)"),
+    ("src/node/clip.rs", "clip::private_words(app)"),
     ("src/node/mod.rs", "advice"),
     ("src/node/xfer.rs", "msg.clone()"),
     // by who calls the function this is in (`calls` reads those too)
@@ -1002,6 +1002,9 @@ fn strings(source: &str) -> Vec<String> {
 
 /// The technical log of this test program, as the app writes it to its file
 static WRITTEN: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+fn written() -> String {
+    String::from_utf8(WRITTEN.lock().unwrap().clone()).unwrap()
+}
 
 struct ToLog;
 impl std::io::Write for ToLog {
@@ -1063,8 +1066,17 @@ async fn a_report_of_a_real_session_tells_everything_but_names() {
     // A clipboard, a private copy, the Shelf
     mac.core.set_clip_sync(&pc.id().await, true).await;
     mac.wait_for("shared", |s| s.peers.iter().any(|p| p.clip.as_ref().is_some_and(|c| c.mine))).await;
+    clip.set_front(Some("com.weaver.vault"), Some("Weaver Vault"));
     clip.copy_private_from("org.nspasteboard.ConcealedType", Some("Weaver Vault"));
-    mac.wait_for("the private copy", |s| s.clip_notice.is_some()).await;
+    // (said once it has stayed there for a while)
+    let not_sent = || written().contains("Vault marked this copy as private");
+    for _ in 0..100 {
+        if not_sent() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(not_sent(), "the private copy:\n{}", written());
     mac.core.shelf_add("Zebedee’s number", "Weaver 07700 900123", true).await.unwrap();
     // Another name, and the connection lost and found
     mac.core.update_settings(SettingsPatch { device_name: Some("Zebedee".into()), ..SettingsPatch::default() }).await;
@@ -1072,7 +1084,7 @@ async fn a_report_of_a_real_session_tells_everything_but_names() {
     mac.wait_for("connected again", paired_online).await;
     pc.wait_for("the new name", |s| s.peers.iter().any(|p| p.name == "Zebedee")).await;
 
-    let log = String::from_utf8(WRITTEN.lock().unwrap().clone()).unwrap();
+    let log = written();
     let unknown: Vec<&str> = log.lines().filter(|l| l.contains(" portal") && !report::knows(l)).collect();
     assert!(unknown.is_empty(), "these aren’t in src/report/says.txt:\n  {}", unknown.join("\n  "));
     assert!(log.lines().count() > 25, "{log}");
