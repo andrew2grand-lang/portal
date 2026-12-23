@@ -146,9 +146,11 @@ async fn what_waits_for_a_yes_is_joined_by_what_comes_after() {
     };
     mac.core.send(&pc_id, vec![first.clone()]).await.unwrap();
     mac.wait_for("blocked", blocked(1)).await;
-    // (one of them twice: it still goes once)
-    mac.core.send_many(vec![pc_id], vec![second.clone(), first.clone()]).await;
+    mac.core.send_many(vec![pc_id.clone()], vec![second.clone()]).await;
     mac.wait_for("both are blocked", blocked(2)).await;
+    // (one of them once more: it still goes once)
+    mac.core.send_many(vec![pc_id], vec![first.clone()]).await;
+    mac.wait_for("still those two", |s| blocked(2)(s) && !s.transfers.is_empty()).await;
 
     pc.core.set_incoming(&mac_id, Incoming::Always).await;
     pc.wait_for("received", |s| phase(s) == Some(TransferPhase::Done)).await;
