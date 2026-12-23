@@ -19,7 +19,7 @@ import type { DeviceId, TransferId } from '../engine/ids'
 import { answerNote, askedStill, busyNote, closeKind, closeNote, putNote } from '../engine/notes'
 import { NOT_THIS_TIME, aboutKind, filesNote, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
-import { looksForComputers, sending, targets } from '../engine/views'
+import { looksForComputers, screenName, sending, targets } from '../engine/views'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
 import { LINKS, reportForm } from '../links'
@@ -29,6 +29,7 @@ import { appendLog, buildWorld, defaultUi, earlierOf, historyEntry, keepItems, R
 import { errText, forPerson } from './errors'
 import { fromCore } from './messages'
 import type { CoreUi, LogRun } from './buildWorld'
+import { OPENS, watchPresses, whileWorking } from './working'
 import { moments } from './moment'
 import type { Shown } from './moment'
 import { glideFor, newNumbers } from './numbers'
@@ -169,6 +170,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
       const asking = {
         wants_to_send: value.transfers.some((t) => t.direction === 'in' && t.phase === 'offered' && !t.accepting),
         wants_to_pair: !!value.pairing && !value.pairing.mine && value.pairing.step === 'asked',
+        pairing_locked: value.me.pairingLocked,
+        transfer: value.transfers.some((t) => !!t.asks),
       }
       setUi((u) => {
         const notes = askedStill(u.notes, asking)
@@ -290,10 +293,17 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     else say(words.said.text, words.said.more)
   }, [note, say])
 
+  useEffect(() => watchPresses(), [])
+
   const looking = looksForComputers(world)
   useEffect(() => {
     core.looking(looking).catch((e: unknown) => console.error('looking', e))
   }, [looking])
+
+  const screen = screenName(world)
+  useEffect(() => {
+    core.screen(screen).catch((e: unknown) => console.error('screen', e))
+  }, [screen])
 
   /** Sends the paths to the chosen devices: one transfer each. Which didn't get them, and why, is a note;
       true if any did. `only`: to these (the ones that didn't take them before); `listed`: they're on the
@@ -521,7 +531,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             .catch(report)
           return
         case 'chooseReceiveDir':
-          void open({ directory: true, multiple: false, defaultPath: latest.current.settings.receiveDir || undefined })
+          void whileWorking(open({ directory: true, multiple: false, defaultPath: latest.current.settings.receiveDir || undefined }), OPENS)
             .then((dir) => (typeof dir === 'string' ? core.saveSettings({ receiveDir: dir }) : undefined))
             .catch(report)
           return
@@ -555,7 +565,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           core.saveSettings({ appearance: a.value }).catch(report)
           return
         case 'pickFiles':
-          void open({ multiple: true, directory: !!a.folders })
+          void whileWorking(open({ multiple: true, directory: !!a.folders }), OPENS)
             .then((picked) => takePaths(picked === null ? [] : Array.isArray(picked) ? picked : [picked]))
             .catch(report)
           return
@@ -585,10 +595,10 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           void core.openFile(a.path).catch(report)
           return
         case 'reveal':
-          if (a.path) void revealItemInDir(a.path).catch(report)
+          if (a.path) void whileWorking(revealItemInDir(a.path), OPENS).catch(report)
           return
         case 'openUrl':
-          void openUrl(a.url).catch(report)
+          void whileWorking(openUrl(a.url), OPENS).catch(report)
           return
         case 'checkUpdates':
           void core.checkUpdates().catch(report)

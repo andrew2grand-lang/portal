@@ -153,6 +153,8 @@ jobs:
       # What failed or needs a decision, in a note over the foot: its words, its keys, how long it stays (Mission 11 §7.2)
       - run: node scripts/with-dev-server.mjs scripts/window-note.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/slow-keys.mjs --engine=webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   # The same for the Windows window, in Edge (the WebView2 engine) on Windows
   look-win:
@@ -196,6 +198,8 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # What failed or needs a decision, in a note over the foot: its words, its keys, how long it stays (Mission 11 §7.2)
       - run: node scripts/with-dev-server.mjs scripts/window-note.mjs --engine=msedge
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/slow-keys.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   overlap-win:

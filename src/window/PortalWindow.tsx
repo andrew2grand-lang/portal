@@ -13,11 +13,9 @@ import {
   PlusIcon,
 } from '@phosphor-icons/react'
 import { EdgeGlow } from '../components/EdgeGlow/EdgeGlow'
-import { NotesProvider, useNotes } from '../components/BottomNote/BottomNote'
 import { Key } from '../components/Key/Key'
 import { ModeSwitch } from '../components/ModeSwitch/ModeSwitch'
 import { usePortal } from '../engine/context'
-import { TIP_MS, keysUnderNote, loadSeen, markSeen, nextTip, tipScreen } from '../engine/tips'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
 import { arrivalFor, busyWith, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
@@ -29,7 +27,7 @@ import { ClipSyncAsk } from './ClipSyncAsk'
 import { ClipSyncSwitch } from './ClipSyncSwitch'
 import { UpdateNotice } from './UpdateNotice'
 import { PairingLocked } from './stage/Connection'
-import { WindowContext, useSide } from './WindowContext'
+import { WindowContext } from './WindowContext'
 import { WindowNote } from './WindowNote'
 import { isLaptop, peerState } from './deviceWords'
 import type { Presence } from './deviceWords'
@@ -51,6 +49,8 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
   const { world, dispatch } = usePortal()
   const page = world.panel ? pages[world.panel] : undefined
   const view = viewFor(world)
+  // The share card at the clipboard switch: its own key opens it, and the Clipboard tip's
+  const [choosing, setChoosing] = useState(false)
   const standalone = view === 'pairing' || view === 'owner' || view === 'add'
   // Mission 07 §4.6: an update waiting to be installed is a dot on the gear, not a banner
   const updateReady = world.update?.state === 'ready' || world.update?.state === 'available'
@@ -69,8 +69,6 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
 
   return (
     <WindowContext value={side}>
-      <NotesProvider>
-      <Tips />
       <AppWindow
         side={side}
         native={native}
@@ -100,7 +98,7 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
         {page ? <PageHeader title={page.title} back={page.back} /> : <DeviceHeader />}
         {/* Pairing, "Is this your computer?" and the pairing list stand alone
             (the owner's boards 1 and 6): no places switch over them */}
-        {!page && !standalone && <Places side={side} />}
+        {!page && !standalone && <Places side={side} choosing={choosing} setChoosing={setChoosing} />}
         {/* Anything that asks for a decision, between the switch and the
             stage. When the window is short this part scrolls, so the
             stage keeps room to work in (Mission 04 §1.5). */}
@@ -114,45 +112,13 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
           </div>
         )}
         <Stage />
-        <WindowNote />
+        <WindowNote onChoose={() => setChoosing(true)} />
         <Foot />
         {/* Over whatever is there, which stays where it is (Mission 11 §11.2) */}
         <ReportSheet />
       </AppWindow>
-      </NotesProvider>
     </WindowContext>
   )
-}
-
-/** First-time tips (Mission 10 §2): one small note the first time Send,
-    Clipboard or Shelf opens, a moment after it is up, when nothing else is going
-    on. It goes away when something takes the window (a transfer, a pairing). */
-function Tips() {
-  const { world } = usePortal()
-  const side = useSide()
-  const notes = useNotes()
-  const view = viewFor(world)
-  const screen = tipScreen(world, view)
-  const quiet = world.ready && world.firstRun !== 'welcome' && !world.pairing && world.sessions.length === 0 && world.notes.length === 0
-  useEffect(() => {
-    if (!screen || !quiet) {
-      notes.dismissKind('tip')
-      return
-    }
-    const timer = window.setTimeout(() => {
-      // not over an open menu or dialog (a right-click menu, the clipboard choice)
-      if (document.querySelector('[role="menu"], [role="dialog"]')) return
-      // …and never over the main keys (the smallest window has them where the pop-up floats)
-      const keys = [...document.querySelectorAll('[data-main-keys]')].map((el) => el.getBoundingClientRect())
-      if (keysUnderNote(keys, window.innerHeight)) return
-      const tip = nextTip(world, view, side, loadSeen())
-      if (!tip) return
-      notes.show({ key: `tip-${tip.id}`, kind: 'tip', title: 'Tip', text: tip.text, ms: TIP_MS })
-      markSeen(tip.id)
-    }, 700)
-    return () => window.clearTimeout(timer)
-  }, [screen, quiet, side]) // eslint-disable-line react-hooks/exhaustive-deps
-  return null
 }
 
 /** "Settings" and Done; on its pages, the page's name and Back */
@@ -178,7 +144,7 @@ function PageHeader({ title, back }: { title: string; back?: Panel }) {
 
 /** The segmented switch: a sunken tray, the place you're in a raised white
     cap. It replaces the title bar's Clipboard and Shelf keys. */
-function Places({ side }: { side: Side }) {
+function Places({ side, choosing, setChoosing }: { side: Side; choosing: boolean; setChoosing: (open: boolean) => void }) {
   const { world, dispatch } = usePortal()
   const paired = world.peers.filter((p) => p.paired)
   const here = !world.panel ? 'send' : world.panel === 'clipboard' ? 'clipboard' : world.panel === 'shelf' ? 'shelf' : null
@@ -211,7 +177,7 @@ function Places({ side }: { side: Side }) {
         </button>
       </div>
       {/* Mission 10 §3.1: the clipboard switch, on every tab, at the right end */}
-      <ClipSyncSwitch />
+      <ClipSyncSwitch open={choosing} setOpen={setChoosing} />
       {world.dev.projectTab && (
         <ModeSwitch
           id={side}

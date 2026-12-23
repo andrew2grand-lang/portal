@@ -18,6 +18,12 @@
   "args": {}
  },
  {
+  "cmd": "portal_screen",
+  "args": {
+   "name": "session: in transfer"
+  }
+ },
+ {
   "cmd": "portal_looking",
   "args": {
    "on": true
@@ -1034,5 +1040,19 @@
  {
   "cmd": "portal_login_item_available",
   "args": {}
+ },
+ {
+  "cmd": "portal_pressed",
+  "args": {
+   "key": "send",
+   "failed": null
+  }
+ },
+ {
+  "cmd": "portal_pressed",
+  "args": {
+   "key": "send",
+   "failed": "It isn’t connected."
+  }
  }
 ]

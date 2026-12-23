@@ -1102,7 +1102,7 @@ async fn a_report_of_a_real_session_tells_everything_but_names() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    let (head, lines) = text.split_once("THE TECHNICAL LOG, THE LAST 15 MINUTES\n").unwrap();
+    let (head, _) = text.split_once("THE TECHNICAL LOG, THE LAST 15 MINUTES\n").unwrap();
     let hidden = "Sending to Computer B was slow: 64 MB/s over Wi-Fi.";
     assert!(head.contains(&format!("WHAT HAPPENED\n{hidden} {typed}\n\nTHE COMPUTERS\n")), "{head}");
     assert!(!head.replace(typed, "").contains("Files"), "{head}");

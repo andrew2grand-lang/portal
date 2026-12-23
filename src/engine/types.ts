@@ -380,6 +380,8 @@ export type UpdateState =
   | 'upToDate'
   /** No feed has anything published yet (before the first stable release) */
   | 'nothingYet'
+  /** There's a newer version, but this Mac's macOS is too old for it */
+  | 'needsNewer'
   | 'available'
   | 'downloading'
   | 'ready'
@@ -399,6 +401,8 @@ export interface UpdateInfo {
   peer?: string
   /** Failed: what happened, in plain words */
   message?: string
+  /** Too new for this Mac: what it needs, "macOS 14" */
+  needs?: string
   /** Later was pressed for this version */
   dismissed: boolean
   /** Restart was pressed: the window shows the download and install */

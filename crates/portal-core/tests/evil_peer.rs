@@ -62,6 +62,7 @@ async fn attack(path: Vec<String>) -> (tempfile::TempDir, Option<Msg>) {
         app: "x".into(),
         port: 1,
         can: vec![],
+        now: None,
     };
     let (events_tx, mut events) = mpsc::channel(64);
     let link = link::handshake(tls, true, hello, events_tx).await.unwrap();

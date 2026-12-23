@@ -82,6 +82,8 @@ export interface MockHandle {
   asks(): void
   /** What the window has asked the core and the system for, the last 300 */
   calls: { cmd: string; args: unknown }[]
+  /** Every answer takes this long from now on (ms) */
+  slow: number
 }
 
 /** A state stays this long before the next one (ms): a change of screens, 0.4 s, and a bit */
@@ -301,6 +303,7 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
     asks: () => change((s) => ({ peers: s.peers.map((p) => (p.paired && p.clip ? { ...p, clip: { ...p.clip, ask: true } } : p)) })),
 
     calls: [],
+    slow: 0,
   }
 }
 

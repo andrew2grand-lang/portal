@@ -104,7 +104,7 @@ export function IdleView() {
             </span>
           </span>
           {/* Mission 09 §3.2: clicking the tile opens the file picker too */}
-          <span className={s.dropTitle}>Drop or click to choose</span>
+          <span className={s.dropTitle} data-drop-words="">Drop or click to choose</span>
         </span>
       </button>
       {/* Mission 07 §4.2: what waits for a busy computer, one line each */}

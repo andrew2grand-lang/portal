@@ -131,6 +131,7 @@ const CASES = [
   ['disconnected', 'disconnected'],
   ['incompatible', 'incompatible'],
   ['incompatible-self', 'incompatible-self&update=ready'],
+  ['incompatible-self-old-mac', 'incompatible-self&update=old-mac'],
   ['offer-in', 'offer-in'],
   // Mission 11 §3: one Sending screen for all of it. How it goes is said in the list of scenarios;
   // here what's on it: 427 items, one with a long name, its list opened (a page over the card in a
@@ -336,6 +337,8 @@ const CASES = [
     await p.getByRole('button', { name: 'More clipboard options' }).click()
   }],
   ['settings', 'online&update=ready', (p) => pick(p, 'Settings')],
+  // Mission 11 §12.6: where the offer would be, what the update needs
+  ['settings-old-mac', 'online&update=old-mac', (p) => pick(p, 'Settings')],
   // Mission 05 §4: received files in an Ithmo folder, one for each computer
   ['settings-folders', 'online', async (p) => {
     await pick(p, 'Settings')
@@ -929,12 +932,12 @@ async function run(context, [name, query, act], os, devices) {
   }
 }
 
-/** A note, where it comes at this size, and it has to come. (A tip: if it comes; whether it should is frames.mjs's to say) */
+/** A note or a tip, where it comes at this size: it has to come */
 async function runNote(context, [name, query, tip, act], os, size) {
   const errors = []
   const page = await open(context, { os, query, act, devices: 1, tip }, size, errors)
   const came = await page.waitForSelector('[data-note-kind]', { timeout: 2500 }).then(() => true, () => false)
-  if (!came && !tip) errors.push('the note never came')
+  if (!came) errors.push('it never came')
   if (came) await settled(page)
   const wrong = book.run(name, at(os, THEMES[0], 1, size), [...errors.map((e) => `error: ${e}`), ...(came ? await measured(page) : [])].map(problem))
   if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${THEMES[0]}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })

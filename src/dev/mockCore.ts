@@ -806,6 +806,8 @@ function updateFor(kind: string | null): CoreUpdate {
       return { ...base, ...next, state: 'ready' }
     case 'available':
       return { ...base, ...next, state: 'available' }
+    case 'old-mac':
+      return { ...base, version: next.version, state: 'needsNewer', needs: 'macOS 14' }
     case 'waiting':
       return { ...base, ...next, state: 'waiting', peer: 'Desk PC', requested: true }
     case 'downloading':
@@ -1140,6 +1142,11 @@ export function installMockCore(scenario: string, os: Os) {
     }
   }, 100)
   mockWindows('main')
+  // `window.__mock.slow = 1500`: from then on every answer takes that long (scripts/slow-keys.mjs)
+  const inTime = (answer: () => unknown) => {
+    const ms = window.__mock?.slow ?? 0
+    return ms > 0 ? new Promise<void>((done) => window.setTimeout(done, ms)).then(answer) : answer()
+  }
   mockIPC(
     (cmd, args) => {
       const a = (args ?? {}) as Record<string, unknown>
@@ -1147,6 +1154,7 @@ export function installMockCore(scenario: string, os: Os) {
       const calls = window.__mock?.calls
       calls?.push({ cmd, args: a })
       if (calls && calls.length > 300) calls.shift()
+      return inTime(() => {
       // `&fail=portal_save_settings`: that command fails, as beta.1's Settings did
       if (params.get('fail')?.split(',').includes(cmd)) throw `invalid args \`patch\` for command \`${cmd}\`: missing field \`clearReceiveNote\``
       checkIds(cmd, a)
@@ -1700,6 +1708,7 @@ export function installMockCore(scenario: string, os: Os) {
         default:
           return null
       }
+      })
     },
     { shouldMockEvents: true },
   )

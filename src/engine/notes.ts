@@ -73,9 +73,14 @@ export interface Asking {
   wants_to_send: boolean
   /** …or to pair */
   wants_to_pair: boolean
+  /** Pairing is locked (until it's allowed again) */
+  pairing_locked: boolean
+  /** A transfer can't go on by itself: what was said about it is over once it does */
+  transfer: boolean
 }
 
-/** A question can be answered elsewhere: on its own screen, in the small accept window, on the other computer.
+/** A question can be answered elsewhere: on its own screen, in the small accept window, on the other computer;
+    and what stood in the way can be gone.
     Once the core has it no more its note goes. (Not before it has been seen there: the note can be quicker
     than the news it's about.) */
 export function askedStill(list: Note[], there: Asking): Note[] {

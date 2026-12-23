@@ -568,10 +568,16 @@
 
 .dropTitle {
   position: relative;
+  transition: opacity 0.16s ease-out;
   color: var(--text-2);
   font-size: var(--text-base);
   font-weight: var(--weight-semibold);
   line-height: var(--leading-snug);
+}
+
+/* A tip lies over them (useFreeSpot.ts) */
+.dropTitle[data-under] {
+  opacity: 0;
 }
 
 /* A short area: a step smaller (board 3), then smaller again; each step

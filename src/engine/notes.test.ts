@@ -99,7 +99,7 @@ describe('what the screen says already', () => {
 })
 
 describe('a question that was answered elsewhere', () => {
-  const none = { wants_to_send: false, wants_to_pair: false }
+  const none = { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false }
   it('goes once the core doesn’t have it any more, not before it has said so', () => {
     const list = [note(1, 'wants_to_send'), note(2, 'setting')]
     // The note can be quicker than the news it's about
@@ -114,8 +114,19 @@ describe('a question that was answered elsewhere', () => {
     expect(ids(askedStill(seen, { ...none, wants_to_pair: true }))).toEqual([1])
     expect(ids(askedStill(seen, { ...none, wants_to_send: true }))).toEqual([])
   })
+  // The walk through the real app, 23 Dec
+  it('“Pairing is locked” goes when it’s allowed again, not up when the line over the stage goes', () => {
+    const seen = askedStill([note(1, 'pairing_locked')], { ...none, pairing_locked: true })
+    expect(ids(seen)).toEqual([1])
+    expect(ids(askedStill(seen, none))).toEqual([])
+  })
+  it('“The transfer can’t go on yet” goes when it goes on; what else is said about a transfer stays', () => {
+    const seen = askedStill([note(1, 'transfer')], { ...none, transfer: true })
+    expect(ids(askedStill(seen, none))).toEqual([])
+    expect(ids(askedStill([note(2, 'transfer')], none))).toEqual([2])
+  })
   it('leaves the list as it is when nothing changes (no needless drawing)', () => {
     const list = [note(1, 'setting')]
-    expect(askedStill(list, { wants_to_send: true, wants_to_pair: false })).toBe(list)
+    expect(askedStill(list, { ...none, wants_to_send: true })).toBe(list)
   })
 })

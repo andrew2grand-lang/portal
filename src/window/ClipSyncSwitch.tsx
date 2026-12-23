@@ -6,16 +6,18 @@
    device"). A real switch with a label for a keyboard and a screen reader, and
    the second line is a button. */
 import { CaretDownIcon, ClipboardIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect } from 'react'
 import { SyncToggle } from '../components/SyncToggle/SyncToggle'
 import { usePortal } from '../engine/context'
 import { syncSwitch } from '../engine/clipboard'
 import { ShareCard } from './stage/Clipboard'
 import s from './ClipSyncSwitch.module.css'
 
-export function ClipSyncSwitch() {
+/** `open`: the choice is up (the Clipboard tip opens it too, so it's the window that knows) */
+export function ClipSyncSwitch({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
   const { world, dispatch } = usePortal()
-  const [open, setOpen] = useState(false)
+  // It goes with the switch: Settings has none
+  useEffect(() => () => setOpen(false), [setOpen])
   const c = world.clipboard
   const paired = world.peers.filter((p) => p.paired)
   const st = syncSwitch(paired, c?.paused !== undefined, c?.paused)
@@ -37,7 +39,7 @@ export function ClipSyncSwitch() {
         className={s.who}
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
       >
         <span className={s.label}>
           <span className={s.labelLong}>Clipboard sync</span>

@@ -9,7 +9,7 @@ import { APP_NAME } from '../../platform'
 import { TextField } from '../../components/TextField/TextField'
 import { unknownPeer, usePortal } from '../../engine/context'
 import type { Action, Peer } from '../../engine/types'
-import { restartLabel } from '../../engine/updates'
+import { restartLabel, updateLine } from '../../engine/updates'
 import { nearbyRows } from '../../engine/views'
 import { kindWords } from '../deviceWords'
 import { DeviceIcon } from '../PortalWindow'
@@ -564,7 +564,9 @@ export function IncompatibleView() {
         title={here ? 'Update this computer' : peer.outdated === 'neither' ? `${peer.name} isn’t compatible` : `${peer.name} needs an update`}
         sub={
           here
-            ? `To use ${APP_NAME} with ${peer.name}.`
+            ? world.update?.state === 'needsNewer'
+              ? updateLine(world.update)
+              : `To use ${APP_NAME} with ${peer.name}.`
             : peer.outdated === 'neither'
               ? 'It can’t connect to this version. Details has more.'
               : 'To work with this one.'

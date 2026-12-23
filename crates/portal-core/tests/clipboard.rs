@@ -8,7 +8,8 @@ use common::Transfers;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{TestNode, pair, start};
+use common::relay::{Relay, Shape};
+use common::{TestNode, pair, pair_via, start};
 use portal_core::clip::{self, Contents, MemoryClipboard, Read};
 use portal_core::events::{Event, TransferPhase};
 use portal_core::news::News;
@@ -65,10 +66,12 @@ async fn text_sent_from_one_computer_is_ready_to_paste_on_the_other() {
 
     let said = mac.core.send_clipboard(None).await.unwrap().said;
     // Both test computers run this OS, so the paste key is this OS's.
-    let paste = match std::env::consts::OS {
-        "windows" => "with Ctrl+V",
-        "macos" => "with ⌘V",
-        _ => "as usual",
+    let paste = if cfg!(windows) {
+        "with Ctrl+V"
+    } else if cfg!(target_os = "macos") {
+        "with ⌘V"
+    } else {
+        "as usual"
     };
     assert_eq!(said, format!("Sent to Desk PC (text, 13 bytes). Paste it there {paste}."));
     let got = arrives(&pc_clip, holds(&text("meeting notes"))).await;
@@ -270,6 +273,7 @@ async fn fake_mac(
         app: "test".into(),
         port: 1,
         can: vec![],
+        now: None,
     };
     let (tx, rx) = tokio::sync::mpsc::channel(64);
     let link = portal_core::net::link::handshake(tls, true, hello, tx).await.unwrap();
@@ -860,3 +864,77 @@ fn png_of(n: u32) -> Vec<u8> {
     drop(w);
     out
 }
+
+/// A picture that can't be squeezed any smaller, `mb` megabytes of it.
+fn picture(mb: usize) -> Contents {
+    let mut x = 7u32;
+    let png = std::iter::repeat_with(|| {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x as u8
+    });
+    Contents { png: Some(png.take(mb * 1024 * 1024).collect()), ..Default::default() }
+}
+
+/// The Mac and the PC with a network of `rate` bytes a second between them: every connection goes
+/// through it (each is known to the other only by the relay's address).
+async fn through(rate: u64) -> (TestNode, Arc<MemoryClipboard>, TestNode, Arc<MemoryClipboard>, Relay) {
+    let (mac_clip, pc_clip) = (Arc::new(MemoryClipboard::default()), Arc::new(MemoryClipboard::default()));
+    let (a, b) = (mac_clip.clone(), pc_clip.clone());
+    let mut mac = start("MacBook Pro", move |c| c.clipboard = a).await;
+    let relay = Relay::start(mac.addr().parse().unwrap(), Shape { rate, ..Default::default() }).await;
+    let deaf = |c: &mut portal_core::Config| {
+        c.port = common::free_tcp_port();
+        c.fault_listen_after = Some(Duration::from_secs(3600));
+    };
+    let mut pc = start("Desk PC", |c| c.clipboard = b.clone()).await;
+    pair_via(&mut mac, &mut pc, &relay.addr.to_string()).await;
+    pc.core.shutdown().await;
+    common::set_known_addrs(pc.dir.path(), &[relay.addr.to_string()]);
+    let mut pc = common::start_in("Desk PC", pc.dir, |c| {
+        deaf(c);
+        c.clipboard = b;
+    })
+    .await;
+    pc.wait_for("back through the relay", common::paired_online).await;
+    mac.wait_for("the PC", common::paired_online).await;
+    (mac, mac_clip, pc, pc_clip, relay)
+}
+
+/// Review of Mission 11 §12.5: whoever got a large copy never spoke, so the one that sent it took
+/// the connection for dead after ten quiet seconds, and the rest of the picture was dropped. "Sent",
+/// it said.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_picture_on_a_slow_network_arrives_on_the_connection_it_set_out_on() {
+    let (mac, mac_clip, pc, pc_clip, _relay) = through(2_000_000).await;
+    let before = mac.core.link_stats().await.since;
+    tokio::time::sleep(Duration::from_secs(8)).await; // (nobody has said anything for a while)
+    let shot = picture(16);
+    mac_clip.copy(shot.clone());
+    mac.core.send_clipboard(Some(vec![pc.id().await])).await.unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(40);
+    while !matches!(pc_clip.current(), Read::Contents { contents, .. } if contents.png == shot.png) {
+        assert!(std::time::Instant::now() < until, "it never came");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(before, mac.core.link_stats().await.since, "the connection was fine");
+}
+
+/// …and when the connection really goes under a copy, it goes again on the next one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_whose_connection_breaks_goes_again() {
+    let (mut mac, mac_clip, pc, pc_clip, _relay) = through(2_000_000).await;
+    let shot = picture(6);
+    mac_clip.copy(shot.clone());
+    mac.core.send_clipboard(Some(vec![pc.id().await])).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    pc.core.fault_drop_links().await;
+    let until = std::time::Instant::now() + Duration::from_secs(25);
+    while !matches!(pc_clip.current(), Read::Contents { contents, .. } if contents.png == shot.png) {
+        assert!(std::time::Instant::now() < until, "it never came: {:#?}", mac.drain_logs());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1.is_empty(), "nothing to say");
+}
+

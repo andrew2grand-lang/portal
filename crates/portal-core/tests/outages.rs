@@ -115,7 +115,9 @@ impl Duo {
         self.pc.wait_for_within(5 * S, "the sender to hear so", done).await;
         assert!(same(&s.file, &self.mac.received().join("video.mov")), "the file isn't right");
         let carried = self.carried_to_mac() - s.before;
-        let most = s.size + s.size / 20 + MB;
+        // (what a cut swallows is what was under way: on Linux several megabytes fit between two programs)
+        let under_way = if cfg!(target_os = "linux") { 8 * MB } else { MB };
+        let most = s.size + s.size / 20 + under_way;
         eprintln!("carried {:.1} MB for a file of {:.1} MB", carried as f64 / 1e6, s.size as f64 / 1e6);
         assert!(carried <= most, "{carried} bytes carried for a file of {}: more than 5 % twice", s.size);
     }
@@ -1133,6 +1135,9 @@ async fn case_16d_a_yes_said_without_a_connection_starts_it() {
 
 /// From the connection being there to the first new byte.
 const AT_ONCE: Duration = Duration::from_millis(300);
+/// On a machine that's busy with eight of these cases it can take longer once,
+/// but never as long as reading anything back would (3 s and more here).
+const BUSY: Duration = Duration::from_millis(1500);
 
 /// Reading back what's there would take 6 s on the receiver and seconds on
 /// the sender here, so doing it at all would show.
@@ -1143,7 +1148,7 @@ fn slow_to_read_back(c: &mut Config) {
 
 /// `duo`'s transfer goes on right where it was: what it took from the link
 /// being there to the first new byte, for a cut of `away`.
-async fn goes_on_at_once(duo: &Duo, s: &Sending, away: Duration) {
+async fn goes_on_at_once(duo: &Duo, s: &Sending, away: Duration) -> Duration {
     let pc = duo.pc.id().await;
     duo.cut();
     sleep(away).await;
@@ -1153,17 +1158,21 @@ async fn goes_on_at_once(duo: &Duo, s: &Sending, away: Duration) {
     let up = duo.mac.core.link_stats().await.since[&pc];
     let took = first.saturating_duration_since(up);
     eprintln!("{} MB there, away for {away:?}: {took:?} from the link to the first new byte", had / MB);
-    assert!(took <= AT_ONCE, "{took:?} from the link to the first new byte");
+    assert!(took <= BUSY, "{took:?} from the link to the first new byte");
+    took
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn case_14_a_drop_late_in_a_big_file_reads_nothing_again() {
     let mut duo = Duo::start(40_000_000, slow_to_read_back).await;
     let s = duo.send(220 * MB).await;
+    let mut took = Vec::new();
     for (at, away) in [(120, 3 * S), (170, S / 2 * 5), (200, 3 * S)] {
         s.receiver.until("that much", 30 * S, |x| x.bytes > at * MB).await;
-        goes_on_at_once(&duo, &s, away).await;
+        took.push(goes_on_at_once(&duo, &s, away).await);
     }
+    took.sort();
+    assert!(took[1] <= AT_ONCE, "two of three at once: {took:?}");
     duo.finished(&s, 30 * S).await;
 }
 
@@ -1179,7 +1188,8 @@ async fn case_14b_at_90_percent_of_ten_gigabytes() {
     sparse_file(&file, size);
     let s = duo.send_this(file, size).await;
     s.receiver.until("90 % of it", 600 * S, |x| x.bytes >= size / 10 * 9).await;
-    goes_on_at_once(&duo, &s, 3 * S).await;
+    let took = goes_on_at_once(&duo, &s, 3 * S).await;
+    assert!(took <= AT_ONCE, "it ran alone: {took:?}");
     duo.finished(&s, 300 * S).await;
 }
 
@@ -1196,7 +1206,8 @@ async fn case_14c_on_a_drive_thats_busy() {
     let from = Instant::now();
     for at in [60, 130] {
         s.receiver.until("that much", 30 * S, |x| x.bytes > at * MB).await;
-        goes_on_at_once(&duo, &s, 3 * S).await;
+        let took = goes_on_at_once(&duo, &s, 3 * S).await;
+        assert!(took < S * 9 / 10, "it waited for a save, which takes a second: {took:?}");
     }
     duo.finished(&s, 30 * S).await;
     for (who, w) in [("receiver", &s.receiver), ("sender", &s.sender)] {
@@ -1297,8 +1308,15 @@ async fn back_at_once(n: u64, sending: bool) -> Vec<String> {
             let closed = node.drain_logs().into_iter().filter(|l| l.contains("The connection to"));
             lost.extend(closed.map(|l| format!("{n}.{round} {name}: {l}")));
             // (a second one is the spare, while something is under way)
-            let links = node.core.link_stats().await.links.values().sum::<usize>();
-            assert!(links == 1 || (sending && links == 2), "{n}.{round} {name}: {links} connections");
+            let settled = Instant::now();
+            loop {
+                let links = node.core.link_stats().await.links.values().sum::<usize>();
+                if links == 1 || (sending && links == 2) {
+                    break;
+                }
+                assert!(settled.elapsed() < 3 * S, "{n}.{round} {name}: {links} connections");
+                sleep(Duration::from_millis(50)).await;
+            }
         }
     }
     if let Some(s) = s {

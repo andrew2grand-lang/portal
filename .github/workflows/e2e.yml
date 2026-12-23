@@ -123,14 +123,17 @@ jobs:
   # Mission 10 §1.0: the real built app opens whatever appearance was saved, sets
   # aside a saved one the last run stopped inside, and a copy of Ithmo that
   # has frozen (SIGSTOP; NtSuspendProcess on Windows) never keeps a new launch
-  # from opening (e2e/launch.mjs). No WebDriver; the app's own launch log is the
+  # from opening (e2e/launch.mjs). On Windows also, Mission 11 §12.1: its WebView2
+  # ends with it, what an older one left goes, and it writes its own firewall rules.
+  # macOS 15 is the oldest GitHub has (§12.6; check.yml says why not 14): there the
+  # window is drawn by that system's own WebKit. No WebDriver; the app's own launch log is the
   # evidence. GitHub's computers only (it ends Ithmo processes).
   launch:
     name: Opens whatever was saved, and past a frozen copy (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.mac && '[{"name":"macOS","runner":"macos-latest","app":"target/debug/Ithmo"}]' || '[{"name":"Windows","runner":"windows-latest","app":"target/debug/Ithmo.exe"},{"name":"Linux","runner":"ubuntu-24.04","app":"target/debug/Ithmo"}]') }}
+        include: ${{ fromJSON(inputs.mac && '[{"name":"macOS","runner":"macos-latest","app":"target/debug/Ithmo"},{"name":"macOS 15","runner":"macos-15","app":"target/debug/Ithmo"}]' || '[{"name":"Windows","runner":"windows-latest","app":"target/debug/Ithmo.exe"},{"name":"Linux","runner":"ubuntu-24.04","app":"target/debug/Ithmo"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -158,6 +161,11 @@ jobs:
       - name: Launch checks (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a node e2e/launch.mjs "$PWD/${{ matrix.app }}"
+      # A Windows test program can't run these, and Macs are few: so here, beside the Mac's own run
+      # in check.yml (Mission 11 §12.6: an update this Mac is too old for is never put in)
+      - name: The update check against a feed of its own
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo test -p portal-app --locked --test updater
       - name: The app's own log (on failure)
         if: failure()
         shell: bash

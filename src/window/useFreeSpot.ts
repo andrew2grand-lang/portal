@@ -2,7 +2,7 @@
    looked at before it's first drawn, and again whenever what's under it changes. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import { freeSpot } from './freeSpot'
+import { INSET, freeSpot, tipSpot } from './freeSpot'
 import type { Box, Under } from './freeSpot'
 
 /** Everything that can be pressed or typed in */
@@ -63,6 +63,12 @@ function makeRoom(view: HTMLElement | null, note: Box | null) {
   }
 }
 
+/** The drop area's words, when the tip would cut them in half: gone while it's there, not half there */
+function hush(view: HTMLElement | null, note: Box | null) {
+  const words = view?.querySelector<HTMLElement>('[data-drop-words]')
+  words?.toggleAttribute('data-under', !!note && !empty(common(boxOf(words), note)))
+}
+
 export interface Spot {
   /** Changes when it has to stand elsewhere: it goes, and comes again there */
   seat: number
@@ -72,33 +78,61 @@ export interface Spot {
   settle: (note: HTMLElement) => void
 }
 
-/** `host`: the note's frame in the window; `on`: what's showing (null: nothing) and `where`: the screen's name */
-export function useFreeSpot(host: RefObject<HTMLElement | null>, on: number | null, where: string): Spot {
+/** `host`: the note's frame in the window; `on`: what's showing (null: nothing) and `where`: the screen's name;
+    `inDrop`: it belongs in the drop area, where there's room (the tip on Send) */
+export function useFreeSpot(host: RefObject<HTMLElement | null>, on: number | string | null, where: string, inDrop = false): Spot {
   const [seat, setSeat] = useState(0)
   const [hidden, setHidden] = useState(false)
   const note = useRef<HTMLElement | null>(null)
   /** Its size, also while it's away: that's how it's known when there's room for it again */
   const size = useRef<{ width: number; height: number } | null>(null)
-  const at = useRef(0)
+  const at = useRef({ bottom: 0, middle: 0 })
   /** (when its own words change it grows upwards: what it covers then is looked at again) */
   const watch = useRef<ResizeObserver | null>(null)
 
-  /** The lower edge of its place now, and what it would cover there */
+  /** The lower edge of its place now, and what it would cover there. (Its frame is set on the way: how wide it can
+      be says how tall it is) */
   const look = useCallback(() => {
-    if (note.current?.isConnected) size.current = { width: note.current.offsetWidth, height: note.current.offsetHeight }
+    const frame = host.current
     const { card, view } = screen()
-    const frame = host.current && boxOf(host.current)
-    if (!card || !view || !frame || !size.current) return null
+    if (!card || !view || !frame) return null
+    const measure = (within: Box | null) => {
+      frame.style.setProperty('--from-left', within ? `${within.left}px` : '')
+      frame.style.setProperty('--tip-side', within ? '0px' : '')
+      frame.style.setProperty('--from-right', within ? `${document.documentElement.clientWidth - within.right}px` : '')
+      if (note.current?.isConnected) size.current = { width: note.current.offsetWidth, height: note.current.offsetHeight }
+      return boxOf(frame)
+    }
     const foot = document.querySelector('[data-foot]')
-    const area = { left: frame.left, right: frame.right, top: boxOf(card).top, bottom: Math.min(boxOf(card).bottom, foot ? boxOf(foot).top - OVER_FOOT : Infinity) }
-    const { width, height } = size.current
-    const bottom = freeSpot(size.current, area, thingsUnder(view, card))
-    const left = (area.left + area.right - width) / 2
-    return { bottom, view, box: { left, right: left + width, top: bottom - height, bottom } }
-  }, [host])
+    const area = (b: Box): Box => ({ left: b.left, right: b.right, top: boxOf(card).top, bottom: Math.min(boxOf(card).bottom, foot ? boxOf(foot).top - OVER_FOOT : Infinity) })
+    const place = (b: Box, bottom: number) => {
+      const { width, height } = size.current ?? { width: 0, height: 0 }
+      const left = (b.left + b.right - width) / 2
+      return { bottom, middle: left + width / 2, view, box: { left, right: left + width, top: bottom - height, bottom } }
+    }
+    const things = thingsUnder(view, card)
+    const drop = inDrop ? view.querySelector<HTMLElement>('[data-drop]:not([hidden])') : null
+    const words = drop?.querySelector('[data-drop-words]')
+    if (drop && words) {
+      const rise = new DOMMatrixReadOnly(getComputedStyle(view).transform).m42
+      const still = (el: Element) => {
+        const b = boxOf(el)
+        return { ...b, top: b.top - rise, bottom: b.bottom - rise }
+      }
+      const d = still(drop)
+      const b = measure({ ...d, left: d.left + INSET, right: d.right - INSET })
+      if (!size.current) return null
+      const { bottom, inDrop } = tipSpot(size.current, d, still(words), area(b), things)
+      if (inDrop) return place(b, bottom)
+    }
+    const b = measure(null)
+    if (!size.current) return null
+    return place(b, freeSpot(size.current, area(b), things))
+  }, [host, inDrop])
 
-  const put = useCallback((bottom: number) => {
-    at.current = bottom
+  const put = useCallback(({ bottom, middle, view, box }: { bottom: number; middle: number; view: HTMLElement; box: Box }) => {
+    at.current = { bottom, middle }
+    hush(view, box)
     host.current?.style.setProperty('--at', `${Math.round(window.innerHeight - bottom)}px`)
   }, [host])
 
@@ -108,7 +142,7 @@ export function useFreeSpot(host: RefObject<HTMLElement | null>, on: number | nu
     watch.current?.observe(el)
     const spot = look()
     if (!spot) return
-    put(spot.bottom)
+    put(spot)
     makeRoom(spot.view, spot.box)
   }, [look, put])
 
@@ -121,8 +155,8 @@ export function useFreeSpot(host: RefObject<HTMLElement | null>, on: number | nu
     const covered = [...document.querySelectorAll(POPOVERS)].map(boxOf).some((b) => !empty(b) && !empty(common(b, spot.box)))
     setHidden(covered)
     if (covered) return
-    if (along) put(spot.bottom)
-    else if (Math.abs(spot.bottom - at.current) > 2) setSeat((n) => n + 1)
+    if (along) put(spot)
+    else if (Math.abs(spot.bottom - at.current.bottom) > 2 || Math.abs(spot.middle - at.current.middle) > 2) setSeat((n) => n + 1)
     makeRoom(spot.view, spot.box)
   }, [look, put])
 
@@ -153,6 +187,7 @@ export function useFreeSpot(host: RefObject<HTMLElement | null>, on: number | nu
       watch.current?.disconnect()
       window.removeEventListener('resize', along)
       makeRoom(screen().view, null)
+      hush(screen().view, null)
     }
   }, [on, again])
 

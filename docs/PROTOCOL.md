@@ -31,7 +31,7 @@ A control message is a JSON object with a `t` field naming its type (snake_case)
 {"t":"hello","proto":4,"id":"<32 hex>","name":"MacBook Pro","os":"macos","role":"both","app":"0.4.0","port":47920}
 ```
 
-Optional `can` (Mission 11): a list of what this side can do that older versions can't. `"move"`: it keeps two links to one device for a moment and moves a running transfer from one to the other (§5), and it understands that a file it holds a part of won't be continued (§7). `"grow"`: files can join a transfer that's under way (§6.9). Absent: `[]`.
+Optional `can` (Mission 11): a list of what this side can do that older versions can't. `"move"`: it keeps two links to one device for a moment and moves a running transfer from one to the other (§5), and it understands that a file it holds a part of won't be continued (§7). `"grow"`: files can join a transfer that's under way (§6.9). Absent: `[]`. Optional `now` (Mission 11): the sender's clock in unix ms, only for the technical log.
 
 A device that speaks another `proto` gets `{"t":"error","code":"incompatible_version","msg":…}` and is disconnected. Version 4 is this document (Mission 05 added §5's liveness, §7's `hold` and `kept`, §6's `queue_head`, §11 the Shelf and §12 pictures). There is no negotiation and no fallback.
 
