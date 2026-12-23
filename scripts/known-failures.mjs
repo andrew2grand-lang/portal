@@ -119,6 +119,58 @@ export const KNOWN = [
     why: 'the grid doesn’t know these keys: the list scrolls away and the ring stays where it was',
     section: '§5.3',
   },
+
+  /* ---- overlap.mjs ---- */
+  {
+    check: 'overlap',
+    case: 'online-nothing-yet',
+    what: 'hole',
+    why: 'the drop area stops at 320 px (Stage.module.css), and with nothing sent or received yet there’s no Recent under it to take the rest of a tall window',
+    section: '§9',
+  },
+  {
+    check: 'overlap',
+    case: ['sending', 'sending-open', 'send-more-one', 'next', 'receiving', 'offer-out', 'stalled', 'cancel-ask'],
+    what: 'hole',
+    why: 'a send’s open list is as high as its rows, not as the room there is: a tall window is empty under it (and in a wide and short one the words hang on the left, with the middle empty beside them)',
+    section: '§9',
+  },
+  {
+    check: 'overlap',
+    case: ['done-in', 'done-in-folder', 'done-in-pdf', 'done-in-photo', 'done-in-portrait', 'done-in-three', 'done-in-word', 'done-out', 'done-out-photo', 'done-out-three'],
+    what: 'hole',
+    why: 'Received and Sent stand at the top, and the rest is empty down to the keys: the picture and its words belong in the middle of the free space',
+    section: '§9',
+  },
+  {
+    check: 'overlap',
+    case: 'done-which',
+    what: 'hole',
+    when: { os: 'mac' },
+    why: 'the same, with the list of what was left out open (on Windows it’s longer: some names had to be changed there)',
+    section: '§9',
+  },
+  {
+    check: 'overlap',
+    case: 'pairing-paired',
+    what: 'hole',
+    why: '“Paired with …” stands at the top with the rest empty under it, while the pairing screens before it stand in the middle',
+    section: '§9',
+  },
+  {
+    check: 'overlap',
+    case: '*',
+    what: 'outside the column',
+    why: 'in a wide window everything goes from one edge to the other: there’s no column of 720 px in the card’s middle yet',
+    section: '§9',
+  },
+  {
+    check: 'overlap',
+    case: ['note-private', 'note-private-ready', 'note-private-sending'],
+    what: 'note over a key',
+    why: '“Not shared” never looks at what’s under it (PrivateCopyNote), as the tips do: it lies over Add files and Add folder, over Clear and Send, and over Cancel and Pause',
+    section: '§8.1',
+  },
 ]
 
 /** One line per case and per place: what the lists in an entry are short for */
