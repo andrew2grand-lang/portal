@@ -59,6 +59,8 @@ const write = (text) => async (p) => {
   await p.getByRole('textbox', { name: 'Text to keep' }).fill(text)
   await p.waitForTimeout(500)
 }
+/** …more than it takes: a picture of a text that fits would say nothing */
+const tooLong = (p) => p.getByText('That’s too long for the Shelf.').last().waitFor({ timeout: 3000 })
 const NOTE = `Harbour walk, Sunday
 
 Train at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.
@@ -194,11 +196,11 @@ const cases = [
   })],
   // Mission 11 §6 (ref 04): the box that grows, and its page
   ['shelf-lines', 'online&shelf=1', steps(press('Shelf'), write(NOTE))],
-  ['shelf-too-long', 'online&shelf=1', steps(press('Shelf'), write(NOTE.repeat(200)))],
+  ['shelf-too-long', 'online&shelf=1', steps(press('Shelf'), write(NOTE.repeat(300)), tooLong)],
   ['shelf-page', 'online&shelf=1', steps(press('Shelf'), press('Open as a page'))],
   ['shelf-page-written', 'online&shelf=1', steps(press('Shelf'), write(NOTE), press('Open as a page'))],
   ['shelf-page-private', 'online&shelf=1', steps(press('Shelf'), press('Private'), write('hunter2 is the password'), press('Open as a page'))],
-  ['shelf-page-too-long', 'online&shelf=1', steps(press('Shelf'), write(NOTE.repeat(200)), press('Open as a page'))],
+  ['shelf-page-too-long', 'online&shelf=1', steps(press('Shelf'), write(NOTE.repeat(300)), press('Open as a page'), tooLong)],
   ['shelf-item', 'online&shelf=long', steps(press('Shelf'), press('Open this item'))],
   ['shelf-item-asks', 'online&shelf=long', steps(press('Shelf'), press('Open this item'), async (p) => {
     await p.keyboard.type(' and the tide table')

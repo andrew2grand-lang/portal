@@ -93,6 +93,8 @@ const onItem = async (p, name = 'Open this item') => {
   await pick(p, name)
   await p.waitForTimeout(400)
 }
+/** …and it says that it's more than it takes */
+const tooLong = (p) => p.getByText('That’s too long for the Shelf.').last().waitFor({ timeout: 3000 })
 const SOME_LINES = 'Harbour walk, Sunday\n\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n\n'
 // [name, query, optional interaction]: every state the window can be in
 const CASES = [
@@ -419,7 +421,7 @@ const CASES = [
   // full, private and with too much; an item on it, asked about, its Remove pressed once, and a private one
   ['shelf-two-lines', 'online&shelf=1', (p) => onShelf(p, 'Bring the thick coats\nand the old map')],
   ['shelf-many-lines', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(3))],
-  ['shelf-too-long', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(700))],
+  ['shelf-too-long', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(700)).then(() => tooLong(p))],
   ['shelf-page', 'online&shelf=1', (p) => onPage(p)],
   ['shelf-page-full', 'online&shelf=1', (p) => onPage(p, SOME_LINES.repeat(12))],
   ['shelf-page-private', 'online&shelf=1', async (p) => {
@@ -427,7 +429,7 @@ const CASES = [
     await pick(p, 'Private')
     await onPage(p, 'hunter2 is the password')
   }],
-  ['shelf-page-too-long', 'online&shelf=1', (p) => onPage(p, SOME_LINES.repeat(700))],
+  ['shelf-page-too-long', 'online&shelf=1', (p) => onPage(p, SOME_LINES.repeat(700)).then(() => tooLong(p))],
   ['shelf-item', 'online&shelf=long', (p) => onItem(p)],
   ['shelf-item-asks', 'online&shelf=long', async (p) => {
     await onItem(p)
