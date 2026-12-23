@@ -1605,7 +1605,7 @@
 }
 .setTabs {
   flex: none;
-  padding: 12px var(--window-pad);
+  padding: 12px max(var(--window-pad), calc((100% - var(--column)) / 2));
 }
 /* The main switch's raised-tray style, a little smaller */
 .tabTray {
@@ -1650,7 +1650,7 @@
   gap: var(--space-3);
   min-height: 0;
   --gap: var(--space-3);
-  padding: 2px var(--stage-margin) var(--space-4);
+  padding: 2px max(var(--stage-margin), calc((100% - var(--column)) / 2)) var(--space-4);
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-mask: linear-gradient(180deg, #000 calc(100% - 14px), transparent);

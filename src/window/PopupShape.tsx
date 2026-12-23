@@ -122,7 +122,7 @@ function Piece({ kind, className, style, children }: WordsProps) {
       data-piece={kind}
       data-going={present ? undefined : ''}
       initial={{ opacity: 0 }}
-      animate={{ opacity: 1, transition: pop.wordsCome }}
+      animate={{ opacity: 1, transition: kind === 'keys' ? pop.keysCome : pop.wordsCome }}
       exit={{ opacity: 0, transition: pop.wordsGo }}
     >
       {children}
