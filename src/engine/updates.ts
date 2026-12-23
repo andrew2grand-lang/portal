@@ -40,8 +40,17 @@ export function restartLabel(u: UpdateInfo): string {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+/** "at 14:05", "yesterday at 14:05", "on 21 Dec at 14:05": a time alone would be today's */
+function when(at: number, now: number): string {
+  const d = new Date(at)
+  const time = `at ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const days = Math.round((new Date(now).setHours(12, 0, 0, 0) - new Date(at).setHours(12, 0, 0, 0)) / 86_400_000)
+  if (days <= 0) return time
+  return days === 1 ? `yesterday ${time}` : `on ${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`
+}
+
 /** One sentence on where updates stand, said plainly */
-export function updateLine(u: UpdateInfo): string {
+export function updateLine(u: UpdateInfo, now = Date.now()): string {
   const next = `${APP_NAME} ${u.version ?? ''}`.trim()
   switch (u.state) {
     case 'idle':
@@ -50,10 +59,8 @@ export function updateLine(u: UpdateInfo): string {
       return 'Checking for updates…'
     case 'upToDate': {
       // With test builds on, the beta feed answered: say so (beta.2)
-      const what = u.testBuilds ? 'You’re on the latest test build.' : 'Up to date.'
-      if (!u.checkedAt) return what
-      const d = new Date(u.checkedAt)
-      return `${what} Checked at ${pad(d.getHours())}:${pad(d.getMinutes())}.`
+      const what = u.testBuilds ? 'You have the newest test version.' : 'Up to date.'
+      return u.checkedAt ? `${what} Checked ${when(u.checkedAt, now)}.` : what
     }
     case 'nothingYet':
       // Nothing published on the feeds checked yet: not an error (beta.2)

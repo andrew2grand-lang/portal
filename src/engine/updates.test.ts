@@ -47,9 +47,13 @@ describe('Settings → About', () => {
     expect(updateLine(u({ state: 'failed', message: 'Couldn’t reach the update server.' }))).toBe(
       'Couldn’t reach the update server.',
     )
-    expect(updateLine(u({ state: 'upToDate', checkedAt: new Date(2026, 10, 2, 9, 5).getTime() }))).toBe(
-      'Up to date. Checked at 09:05.',
-    )
+  })
+  it('says the day too when it wasn’t today: a time alone would be today’s', () => {
+    const checked = u({ state: 'upToDate', checkedAt: new Date(2026, 10, 2, 9, 5).getTime() })
+    const on = (day: number, hour: number) => updateLine(checked, new Date(2026, 10, day, hour).getTime())
+    expect(on(2, 23)).toBe('Up to date. Checked at 09:05.')
+    expect(on(3, 0)).toBe('Up to date. Checked yesterday at 09:05.')
+    expect(on(4, 8)).toMatch(/^Up to date\. Checked on .*2.* at 09:05\.$/)
   })
 })
 
@@ -65,8 +69,8 @@ describe('About when nothing is published yet (beta.2)', () => {
     expect(updateLine(u({ state: 'nothingYet' }))).toBe('No updates yet.')
     expect(noticeFor(u({ state: 'nothingYet' }))).toBeNull()
   })
-  it('with test builds on and nothing newer: on the latest test build', () => {
-    expect(updateLine(u({ state: 'upToDate', testBuilds: true }))).toBe('You’re on the latest test build.')
+  it('with test builds on and nothing newer: the newest test version', () => {
+    expect(updateLine(u({ state: 'upToDate', testBuilds: true }))).toBe('You have the newest test version.')
     expect(updateLine(u({ state: 'upToDate', testBuilds: false }))).toBe('Up to date.')
   })
   it('a newer beta is offered as any update is', () => {
