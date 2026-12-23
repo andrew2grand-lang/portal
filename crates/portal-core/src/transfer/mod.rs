@@ -158,6 +158,8 @@ pub struct ProgressState {
     /// Sender: files that were still being changed when they had been read to
     /// their end. (The receiver says so in its report; an older version doesn't.)
     changing: Mutex<Vec<Vec<String>>>,
+    /// Sender: this file is only in the cloud, and is being fetched.
+    fetching: Mutex<Option<String>>,
 }
 
 impl ProgressState {
@@ -175,6 +177,14 @@ impl ProgressState {
 
     pub fn take_notes(&self) -> Vec<String> {
         std::mem::take(&mut *self.notes.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    pub fn set_fetching(&self, name: Option<&str>) {
+        *self.fetching.lock().unwrap_or_else(|e| e.into_inner()) = name.map(str::to_owned);
+    }
+
+    pub fn fetching(&self) -> Option<String> {
+        self.fetching.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn note_changing(&self, path: &[String]) {

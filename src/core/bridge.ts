@@ -274,6 +274,8 @@ export interface CoreTransfer {
   shown: CoreShown | null
   /** It can't go on by itself: what it asks the person here (§2.7) */
   asks?: CoreAsks | null
+  /** Sender, waiting: for this file, which is only in the cloud (§13.7) */
+  cloud?: string | null
   /** Mission 08 §2.3: a person on the other computer cancelled it */
   cancelledBy?: string | null
   /** False while the percentage is a guess */

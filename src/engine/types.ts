@@ -258,6 +258,8 @@ export interface Session {
   asks?: Asks
   /** The other computer asks the person there */
   waitingThere?: boolean
+  /** It waits for this file, which is only in the cloud and is being fetched */
+  cloud?: string
   /** Cancelled by a person on the other computer (Mission 08 §2.3) */
   cancelledBy?: string
   /** The percentage is known for sure (false: don't show one) */

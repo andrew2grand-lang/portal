@@ -155,6 +155,37 @@ pub struct Faults {
     pub rate: Option<u64>,
     /// Re-read the part the receiver already has at most this many bytes per second.
     pub hash_rate: Option<u64>,
+    pub cloud: Option<Arc<InCloud>>,
+}
+
+/// Fault injection for tests: the file of this name is only in the cloud. It's
+/// here after so long, once, or it doesn't come at all.
+#[derive(Debug)]
+pub struct InCloud {
+    pub file: String,
+    pub takes: Duration,
+    pub comes: bool,
+    pub came: AtomicBool,
+}
+
+impl InCloud {
+    fn has(&self, src: &Path) -> bool {
+        src.file_name().is_some_and(|n| *n == *self.file) && !self.came.load(Ordering::SeqCst)
+    }
+
+    fn fetch(&self) -> std::io::Result<()> {
+        std::thread::sleep(self.takes);
+        self.came.store(self.comes, Ordering::SeqCst);
+        if self.comes { Ok(()) } else { Err(std::io::Error::other("no network")) }
+    }
+}
+
+/// Reads until all of it is here. (Some systems fetch the whole file for its
+/// first byte, others only what's read.)
+fn read_through(src: &Path) -> std::io::Result<()> {
+    let (mut file, mut buf) = (std::fs::File::open(src)?, vec![0u8; CHUNK]);
+    while file.read(&mut buf)? > 0 && portal_sys::fs::only_in_cloud(src) {}
+    Ok(())
 }
 
 pub struct SendCtx {
@@ -268,10 +299,12 @@ impl Run {
         let (tid, link) = (self.tid, self.link.clone());
         let (tx, rx) = mpsc::channel::<ReadItem>(8);
         let (notes, hash_rate, keepalive) = (self.progress.clone(), faults.hash_rate, self.stall / 4);
+        let cloud = faults.cloud.clone();
         let (list, info) = (planned.clone(), link.info());
         let knows = Knows { left_out: info.can_move, again: info.can_grow };
         std::thread::spawn(move || {
-            let reader = Reader { knows, here, keepalive, hash_rate, notes: &notes, trail: &trail, tx };
+            let cloud = cloud.as_deref();
+            let reader = Reader { knows, here, keepalive, hash_rate, cloud, notes: &notes, trail: &trail, tx };
             reader.all(&list.files, start)
         });
         let dirs: Vec<_> = planned.dirs.iter().skip(start.dirs as usize).cloned().collect();
@@ -479,6 +512,7 @@ struct Reader<'a> {
     /// The receiver hears at least this often that this side is still there.
     keepalive: Duration,
     hash_rate: Option<u64>,
+    cloud: Option<&'a InCloud>,
     notes: &'a Progress,
     trail: &'a Trail,
     tx: mpsc::Sender<ReadItem>,
@@ -587,9 +621,29 @@ impl Reader<'_> {
         })
     }
 
+    /// One that's only in the cloud has to come first, and whoever reads it waits
+    /// until the system has fetched it, however long that takes (Mission 11
+    /// §13.7). The person here reads which one it is. If it doesn't come, without
+    /// a network say, it's left out like one that can't be read. True: it was
+    /// fetched. (`name`: what goes; for something in a bundle, the bundle.)
+    fn fetch(&self, src: &Path, name: &str) -> Result<bool, Stop> {
+        let made_up = self.cloud.filter(|c| c.has(src));
+        if made_up.is_none() && !portal_sys::fs::only_in_cloud(src) {
+            return Ok(false);
+        }
+        self.notes.set_fetching(Some(name));
+        let came = self.meanwhile(|| made_up.map_or_else(|| read_through(src), InCloud::fetch));
+        self.notes.set_fetching(None);
+        came?.map(|()| true).map_err(|e| {
+            tracing::info!("{} didn't come from the cloud: {e}", src.display());
+            Stop::Unreadable
+        })
+    }
+
     /// Its hash, and whether it's still what was read.
     fn file(&self, idx: u64, f: &PlannedFile, mut from: u64, prefix: Option<B32>) -> Result<([u8; 32], bool), Stop> {
         let shown = f.rel.join("/");
+        self.fetch(&f.src, f.name())?;
         let trouble = |e: std::io::Error| match e.kind() {
             std::io::ErrorKind::UnexpectedEof => Stop::Cut,
             _ => Stop::Failed(Failure::ReadFailed(format!("{shown}: {e}"))),
@@ -690,7 +744,16 @@ impl Reader<'_> {
         let layout = match self.trail.layout(idx).filter(|_| from > 0) {
             Some(layout) => layout,
             None => {
-                let layout = list()?.map_err(|_| Stop::Unreadable)?;
+                let mut layout = list()?.map_err(|_| Stop::Unreadable)?;
+                let mut fetched = false;
+                for e in &layout.entries {
+                    if let super::bundle::Kind::File { src, .. } = &e.kind {
+                        fetched |= self.fetch(src, f.name())?;
+                    }
+                }
+                if fetched {
+                    layout = list()?.map_err(|_| Stop::Unreadable)?;
+                }
                 self.trail.begins(idx, layout.clone());
                 layout
             }
@@ -923,7 +986,9 @@ mod tests {
         let said = notes.clone();
         let reader = std::thread::spawn(move || {
             let (here, keepalive, knows) = ("this Mac", Duration::from_secs(9), Knows { left_out: true, again: true });
-            Reader { knows, here, keepalive, hash_rate: rate, notes: &notes, trail: &trail, tx }.all(&files, start)
+            let reader =
+                Reader { knows, here, keepalive, hash_rate: rate, cloud: None, notes: &notes, trail: &trail, tx };
+            reader.all(&files, start)
         });
         let (mut bytes, mut hashes) = (Vec::new(), Vec::new());
         while let Some(item) = rx.blocking_recv() {
@@ -947,8 +1012,17 @@ mod tests {
         let reader = std::thread::spawn(move || {
             let (knows, keepalive) = (Knows { left_out: true, again }, Duration::from_secs(9));
             let (notes, trail) = (Progress::default(), Trail::default());
-            Reader { knows, here: "this Mac", keepalive, hash_rate: None, notes: &notes, trail: &trail, tx }
-                .all(&[file], Start::default());
+            Reader {
+                knows,
+                here: "this Mac",
+                keepalive,
+                hash_rate: None,
+                cloud: None,
+                notes: &notes,
+                trail: &trail,
+                tx,
+            }
+            .all(&[file], Start::default());
         });
         let (mut got, mut began, mut pieces) = (Vec::new(), 0, 0);
         let mut size = 0;

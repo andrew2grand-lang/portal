@@ -88,6 +88,7 @@ pub fn picture_of(path: &std::path::Path) -> Option<Picture> {
 fn worth_a_picture(path: &std::path::Path) -> bool {
     path.file_name().is_some_and(|n| crate::preview::is_image_name(&n.to_string_lossy()))
         && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= crate::thumbs::MAX_FILE_BYTES)
+        && !portal_sys::fs::only_in_cloud(path)
 }
 
 /// The longest side of such a bitmap: a 12-megapixel photo stays as it is, and
@@ -884,7 +885,10 @@ mod not_shared_tests {
         let told = [password_manager("com.bitwarden.desktop").expect("it is one")];
         assert!(!gate.allow(app, &told, t0 + MIN * 100));
         assert!(gate.allow(Some("keepass.exe"), &told, t0), "another one is news");
-        assert_eq!([password_manager("KeePass.exe").as_deref(), password_manager("firefox.exe").as_deref()], [Some("keepass"), None]);
+        assert_eq!(
+            [password_manager("KeePass.exe").as_deref(), password_manager("firefox.exe").as_deref()],
+            [Some("keepass"), None]
+        );
     }
 
     #[test]

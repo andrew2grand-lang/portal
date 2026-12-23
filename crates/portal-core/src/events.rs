@@ -191,6 +191,10 @@ pub struct TransferView {
     /// It can't go on by itself: what it asks the person here (Mission 11 §2.7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asks: Option<Asks>,
+    /// Sender, `Waiting`: for this file, which is only in the cloud and is being
+    /// fetched (Mission 11 §13.7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<String>,
     /// The percentage is known for sure (a sender after a crash only knows
     /// once the receiver says what it kept).
     pub percent_known: bool,

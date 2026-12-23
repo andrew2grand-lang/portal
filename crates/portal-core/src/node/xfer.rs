@@ -96,6 +96,8 @@ pub(super) struct Transfer {
     /// The other computer asks the person there (an older version: it was quit
     /// or crashed, and waits for its Continue).
     pub waiting_there: bool,
+    /// The file it waits for here, because it's only in the cloud.
+    pub cloud: crate::transfer::shown::FromCloud,
     /// Loaded at the start and not run since; its last run ended in a crash.
     pub from_before: bool,
     pub crashed: bool,
@@ -257,6 +259,7 @@ impl Transfer {
             asks: None,
             gone_from: None,
             waiting_there: false,
+            cloud: Default::default(),
             from_before: false,
             crashed: false,
             fresh: true,
@@ -468,6 +471,7 @@ impl Transfer {
             },
             paused_since_ms: self.paused_at.filter(|_| self.phase == TransferPhase::Paused).map(|s| s * 1000),
             asks: self.asks.clone().filter(|_| self.phase == TransferPhase::Paused),
+            cloud: self.cloud.name().filter(|_| self.phase == TransferPhase::Running).map(str::to_owned),
             percent_known: self.percent_known,
             paused_by: self.manual.filter(|_| self.phase == TransferPhase::Paused),
             can_send_again: self.dir == Direction::Out

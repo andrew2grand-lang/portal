@@ -126,8 +126,12 @@ impl Node {
     /// Sender: streams the planned files from `start` over `link`.
     pub(super) fn spawn_send(&mut self, tid: TransferId, link: &Link, start: Start, bytes: u64) {
         let here = self.this_computer();
-        let faults =
-            send::Faults { cut_at: self.cut.clone(), rate: self.cfg.fault_rate, hash_rate: self.cfg.fault_hash_rate };
+        let faults = send::Faults {
+            cut_at: self.cut.clone(),
+            rate: self.cfg.fault_rate,
+            hash_rate: self.cfg.fault_hash_rate,
+            cloud: self.cfg.fault_cloud.clone(),
+        };
         let stall = self.cfg.stall;
         let kind = self.link_kind(&link.info().remote, Some(link.info().local.ip()), None);
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };

@@ -23,6 +23,12 @@ pub struct PlannedFile {
     pub bundle: Option<Box<super::bundle::Layout>>,
 }
 
+impl PlannedFile {
+    pub fn name(&self) -> &str {
+        self.rel.last().map_or("", String::as_str)
+    }
+}
+
 /// A folder that travels whole (an app, a framework…), at `rel`.
 fn bundle_file(src: &Path, rel: Vec<String>, meta: &Metadata, skipped: &mut Vec<SkipNote>) -> Option<PlannedFile> {
     match super::bundle::layout(src, &rel) {

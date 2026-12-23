@@ -246,6 +246,32 @@ pub fn own(options: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
     options
 }
 
+/// Is this file only in the cloud, whoever's it is? What's in it has to be
+/// fetched before it can be read, and reading it waits for that. By what the
+/// system says about the file alone: asking doesn't fetch it.
+pub fn only_in_cloud(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| {
+        #[cfg(target_os = "macos")]
+        let flags = std::os::macos::fs::MetadataExt::st_flags(&m);
+        #[cfg(windows)]
+        let flags = std::os::windows::fs::MetadataExt::file_attributes(&m);
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let flags = 0;
+        m.is_file() && says_cloud(flags)
+    })
+}
+
+fn says_cloud(flags: u32) -> bool {
+    // A Mac: SF_DATALESS. Windows: what's in it is fetched when it's read, or
+    // when it's opened, or it's offline (what older providers say).
+    let cloud = match () {
+        _ if cfg!(target_os = "macos") => 0x4000_0000,
+        _ if cfg!(windows) => 0x0040_0000 | 0x0004_0000 | 0x0000_1000,
+        _ => 0,
+    };
+    flags & cloud != 0
+}
+
 /// Hides a folder in Explorer (Windows). Dot-names are already hidden on macOS.
 pub fn hide(path: &Path) {
     #[cfg(windows)]
@@ -464,5 +490,35 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(keeps_links(dir.path()));
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing of it is left");
+    }
+}
+
+#[cfg(test)]
+mod cloud {
+    use super::*;
+
+    #[test]
+    fn a_file_thats_only_in_the_cloud_is_known_by_its_flags() {
+        assert!(!says_cloud(0));
+        if cfg!(target_os = "macos") {
+            assert!(says_cloud(0x4000_0000 | 0x20)); // (compressed, too)
+            assert!(!says_cloud(0x20 | 0x8000)); // compressed, hidden
+        }
+        if cfg!(windows) {
+            for one in [0x0040_0000, 0x0004_0000, 0x1000] {
+                assert!(says_cloud(one | 0x20), "{one:#x}");
+            }
+            assert!(!says_cloud(0x20 | 0x2 | 0x0008_0000)); // an archive, hidden, always kept here
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "a").unwrap();
+        assert!(!only_in_cloud(&file) && !only_in_cloud(dir.path()) && !only_in_cloud(&dir.path().join("none")));
+        // (this one can be set by hand)
+        #[cfg(windows)]
+        {
+            let set = std::process::Command::new("attrib").arg("+O").arg(&file).status().unwrap();
+            assert!(set.success() && only_in_cloud(&file));
+        }
     }
 }

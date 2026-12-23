@@ -553,6 +553,14 @@ impl Node {
                 self.dirty = true;
                 self.say_shown(tid, was, shown);
             }
+            let Some(t) = super::xfer::find_mut(&mut self.transfers, tid) else { continue };
+            if t.cloud.look(shown, t.progress.fetching(), now) {
+                self.dirty = true;
+                if let Some(file) = t.cloud.name() {
+                    let text = format!("“{file}” is only in the cloud; it goes on once it’s here");
+                    self.say("stream", text, None, None);
+                }
+            }
         }
     }
 

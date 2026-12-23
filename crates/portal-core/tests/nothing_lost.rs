@@ -14,6 +14,7 @@ use common::{TestNode, Transfers, pair_ours, start, start_in};
 use portal_core::events::{Asks, Snapshot, TransferPhase, TransferView};
 use portal_core::node::Config;
 use portal_core::transfer::journal::Stopped;
+use portal_core::transfer::send::InCloud;
 use portal_core::transfer::shown::Shown;
 
 const MB: usize = 1024 * 1024;
@@ -500,6 +501,59 @@ async fn a_bundle_goes_as_it_is_when_its_turn_comes() {
     for t in [&sent, &got] {
         assert!(!notes(t).iter().any(|n| n.contains("changing")), "{:?}", notes(t));
     }
+}
+
+// ---- a file that's only in the cloud ------------------------------------------
+
+/// The Mac sends two pictures and a film; one of the pictures is only in the cloud.
+async fn one_is_in_the_cloud(takes: Duration, comes: bool) -> Two {
+    let cloud = InCloud { file: "IMG_2042.jpg".into(), takes, comes, came: AtomicBool::new(false) };
+    // (nobody may wait for longer than this without hearing anything)
+    let short = Duration::from_secs(4);
+    let on_mac = |c: &mut Config| (c.stall, c.fault_cloud) = (short, Some(Arc::new(cloud)));
+    let two = Two::with(on_mac, |c| c.stall = short).await;
+    for (name, len) in [("IMG_2041.jpg", 2000), ("IMG_2042.jpg", 3000), ("film.mov", 9000)] {
+        two.file(name, &noise(len, len as u32));
+    }
+    two.send(["IMG_2041.jpg", "IMG_2042.jpg", "film.mov"].map(|n| two.out().join(n)).to_vec()).await;
+    two
+}
+
+#[tokio::test]
+async fn a_file_from_the_cloud_is_named_while_it_comes_and_nothing_times_out() {
+    let mut two = one_is_in_the_cloud(Duration::from_secs(9), true).await;
+    let s = two.mac.wait_for("it says which one", |s| s.transfer().is_some_and(|t| t.cloud.is_some())).await;
+    assert_eq!((view(&s).shown, view(&s).cloud.as_deref()), (Some(Shown::Waiting), Some("IMG_2042.jpg")));
+    let there = two.pc.wait_for("the other side waits", |s| view(s).shown == Some(Shown::Waiting)).await;
+    assert_eq!(view(&there).cloud, None, "it only waits for the Mac");
+    let (sent, got) = two.both_done().await;
+    assert_eq!((sent.cloud, got.result.unwrap().files), (None, 3));
+    assert_eq!(sent.result.unwrap().kept_bytes, 0, "it went through in one go");
+}
+
+#[tokio::test]
+async fn one_that_comes_soon_enough_shows_nothing() {
+    let two = one_is_in_the_cloud(Duration::from_secs(3), true).await;
+    loop {
+        let s = two.mac.core.snapshot().await.unwrap();
+        assert!(view(&s).cloud.is_none() && view(&s).shown != Some(Shown::Waiting), "{:?}", view(&s));
+        if over(&s) {
+            assert_eq!(view(&s).phase, TransferPhase::Done);
+            return;
+        }
+        tokio::time::sleep(50 * MS).await;
+    }
+}
+
+#[tokio::test]
+async fn one_that_doesnt_come_is_left_out_by_name() {
+    let mut two = one_is_in_the_cloud(Duration::from_secs(1), false).await;
+    let (sent, got) = two.both_done().await;
+    for t in [sent, got] {
+        let r = t.result.unwrap();
+        assert_eq!((r.files, r.skipped, r.skipped_items[0].path.as_str()), (2, 1, "IMG_2042.jpg"));
+    }
+    assert_eq!(files_in(&two.pc.received()), ["IMG_2041.jpg", "film.mov"]);
 }
 
 // ---- more than one offer can name ---------------------------------------------

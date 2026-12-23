@@ -110,6 +110,8 @@ pub struct Config {
     /// Fault injection for tests: re-read a resumed file's first part at
     /// most this many bytes per second.
     pub fault_hash_rate: Option<u64>,
+    /// Fault injection for tests: this file of a send is only in the cloud.
+    pub fault_cloud: Option<Arc<crate::transfer::send::InCloud>>,
     /// Fault injection for tests: the receiver's check of what already
     /// arrived (before it continues a paused transfer) takes this much
     /// longer, like a slow disk.
@@ -212,6 +214,7 @@ impl Config {
             fault_cut_at: None,
             fault_rate: None,
             fault_hash_rate: None,
+            fault_cloud: None,
             fault_restore_delay: None,
             stall: crate::transfer::STALL,
             reach_grace: reach::GRACE,

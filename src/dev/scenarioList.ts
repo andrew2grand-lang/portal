@@ -46,6 +46,7 @@ export const scenarioList = [
       moves; the connection is gone; still, after a minute; it said goodbye; this
       computer has no network */
   'waiting',
+  'from-cloud',
   'reconnecting',
   'reconnecting-in',
   'looking',

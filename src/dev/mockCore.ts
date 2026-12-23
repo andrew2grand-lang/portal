@@ -378,6 +378,8 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     // Mission 11 §2.8. A link that has only gone quiet is still there; one that's closed is held
     case 'waiting':
       return [{ ...moving, shown: 'waiting' }]
+    case 'from-cloud':
+      return [{ ...moving, shown: 'waiting', cloud: 'IMG_2042 the whole family by the lake at sunset.heic' }]
     case 'reconnecting':
       return [{ ...held, shown: 'reconnecting' }]
     case 'reconnecting-in':
@@ -513,7 +515,7 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
     detail,
     tone,
   })
-  const out = !['receiving', 'next', 'offer-in', 'instant', 'reconnecting-in', 'asks-twice-in', 'waiting-there', 'done-in', 'cancelled-in'].includes(s)
+  const out = !['receiving', 'next', 'offer-in', 'instant', 'reconnecting-in', 'asks-twice-in', 'asks-away', 'waiting-there', 'done-in', 'cancelled-in'].includes(s)
   const offer = out ? line(9000, 'offer', `Offered 3 items to ${peerName}`, '632.5 MB') : line(9000, 'offer', `${peerName} offers 3 items`, '632.5 MB')
   const accepted = out ? line(8000, 'accept', `${peerName} accepted; sending`, '1 MiB chunks') : line(8000, 'accept', 'Accepted here')
   const pause = line(6000, 'pause', `Lost the connection to ${peerName} at 44 %; it continues when ${peerName} is back`, '280 MB of 632.5 MB', 'warn')
@@ -523,6 +525,7 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
     case 'next':
     case 'many-sending':
     case 'waiting':
+    case 'from-cloud':
     case 'finishing':
       return [offer, accepted]
     case 'added':
