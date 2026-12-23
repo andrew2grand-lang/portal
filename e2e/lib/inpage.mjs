@@ -77,7 +77,7 @@ export function inPage() {
     if (el.closest('[aria-label="Places"]')) return 'Places'
     if (el.closest('[data-picker]')) return 'Computers'
     // What failed or needs a decision stands in a note, with keys of its own. (A first-time tip looks the same)
-    const note = el.closest('[data-note]')
+    const note = el.closest('[data-note-kind="note"]')
     if (note) return el.getAttribute('aria-label') === 'Dismiss' ? 'Note' : `Note “${tidy(note.querySelector('[data-note-title]')?.textContent)}”`
     if (el.closest('[data-note-kind]')) return 'Pop-up'
     const view = el.closest('[data-stage-view]')
@@ -270,11 +270,11 @@ export function inPage() {
     },
 
     /** What the window says didn't work, if it says so now (in a note, or on the screen) */
-    warnings: () => [...document.querySelectorAll('[data-note] [role="alert"], [role="status"][data-tone="warn"]')].filter(shown).map((el) => tidy(el.innerText)),
+    warnings: () => [...document.querySelectorAll('[data-note-kind="note"] [role="alert"], [role="status"][data-tone="warn"]')].filter(shown).map((el) => tidy(el.innerText)),
 
     /** The note over the window's foot: `{ title, line, keys, more }`; null when there's none */
     note() {
-      const it = last('[data-note]')
+      const it = last('[data-note-kind="note"]')
       if (!it) return null
       const words = (part) => tidy(it.querySelector(part)?.textContent)
       return { title: words('[data-note-title]'), line: words('[data-note-line]'), keys: [...it.querySelectorAll('[data-note-keys] button')].map((k) => tidy(k.textContent)), more: words('[data-note-more]') }

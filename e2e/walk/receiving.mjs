@@ -61,10 +61,10 @@ export async function receiving(t) {
       })
     else
       await check(`Received, ${what}: only a picture, and nothing to open`, async () => {
-        const key = (await page.keys()).find((k) => /^Open/.test(k.name))
+        const key = (await page.keys()).find((k) => /^Received/.test(k.place) && /^Open/.test(k.name))
         if (key) throw new Error(`there’s “${key.name}”`)
       })
-    await check(`Received, ${what}: Copy`, () => (clipboard ? copies(t, on('Copy'), saved) : page.press(on('Copy'), 'it says why it can’t', () => page.says('no clipboard support'))))
+    await check(`Received, ${what}: Copy`, () => (clipboard ? copies(t, on('Copy'), saved) : page.press(on('Copy'), 'it says that it can’t', () => page.says('It wasn’t copied.'))))
     await check(`Received, ${what}: Done`, () => page.press(on('Done'), 'back to the Send screen; the files stay', async () => (await idle()) && !(await t.transfer(studio)) && saved.every((s, i) => same(paths[i], s))))
     await t.home()
   }

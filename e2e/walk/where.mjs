@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, readFileSync, renameSync, unlinkSync } from
 import { basename, join } from 'node:path'
 import { holds, same } from '../lib/files.mjs'
 import { until } from '../lib/wait.mjs'
-import { clipped, copies, opens, received, SHOW, shows } from './common.mjs'
+import { clipped, closesNote, copies, opens, received, SHOW, shows } from './common.mjs'
 
 const on = (name, role) => ({ name, place: 'Received', ...(role && { role }) })
 const FIRST = 'Where should files go from now on?'
@@ -225,8 +225,13 @@ export async function takenAndGone(t) {
     await received(t, studio, files.file('here and gone.txt'))
     renameSync(join(arrivals, 'here and gone.txt'), join(t.root, 'put elsewhere.txt'))
     const words = `It isn’t in ${where} any more. It may have been moved or deleted.`
-    const foot = () => page.exec('return document.querySelector("[data-message]")?.dataset.message')
-    await page.press({ name: 'Open here and gone.txt', place: 'Received, the picture' }, 'it isn’t there any more, and the window’s foot says so', async () => (await foot()) === words)
+    const not = 'That file didn’t open'
+    await page.press({ name: 'Open here and gone.txt', place: 'Received, the picture' }, 'it isn’t there any more, and a note says so', () => page.notes(not, words))
+    if (!t.system.folders) await closesNote(t)
+    else {
+      await page.press({ name: 'Open the folder', place: `Note “${not}”` }, 'the file manager shows the folder where it was', async () => (await t.system.folders()).some((f) => basename(f.path) === where), { ms: 20_000 })
+      await t.system.closeFolders()
+    }
     await page.press(on('Copy'), 'it isn’t there any more, and under its name it says so', async () => (await page.line(words))?.says === words)
   })
   await t.home()

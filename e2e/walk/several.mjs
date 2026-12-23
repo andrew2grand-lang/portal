@@ -186,7 +186,12 @@ export async function knocking(t) {
     await sleep(1500)
     if ((await page.snap()).pairing) throw new Error('somebody can still ask to pair')
     await attic.order('stop-pairing').catch(() => {})
-    await page.press('Allow pairing again', 'it’s open again, and the words are gone', async () => !(await locked()) && !(await page.says('Pairing is locked')) && page.on(`Send to ${studio.name}`))
+    await page.press('Allow pairing again', 'it’s open again, and the words are gone', async () => !(await locked()) && !(await page.has('Allow pairing again')) && page.on(`Send to ${studio.name}`))
+  })
+  await check('Pairing is allowed again: nothing says any more that it’s locked', async () => {
+    await sleep(1000)
+    const note = await page.note()
+    if (note?.title === 'Pairing is locked') throw new Error(`a note still says “${note.title}”: ${note.line}`)
   })
   await o?.end()
 }

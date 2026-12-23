@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
-import { closesNote, triesAgain } from './common.mjs'
+import { closesNote } from './common.mjs'
 import { closeWindow } from './window.mjs'
 
 const SCREEN = 'Copy here, paste there'
@@ -67,9 +67,9 @@ export async function clipboard(t) {
     if (t.clipboard) await goes()
   })
   if (!t.clipboard) {
-    await check('Send clipboard: a note says that it can’t', async () => {
-      await page.press(on('Send clipboard'), 'a note says that it can’t', () => page.notes('Clipboard not sent'))
-      await triesAgain(t, 'Clipboard not sent', 'portal_send_clipboard')
+    await check('Send clipboard: a note says that there’s nothing to send', async () => {
+      await page.press(on('Send clipboard'), 'a note says that there’s nothing to send', () => page.notes('The clipboard is empty'))
+      await closesNote(t)
     })
     return t.home()
   }

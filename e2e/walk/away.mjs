@@ -200,10 +200,12 @@ export async function away(t) {
       renameSync(elsewhere, path)
       await arrived(studio, id, [path])
       await until('it says Sent', () => page.on('Sent'))
-      if (await page.note()) {
-        t.checks.note('the note “The transfer can’t go on yet” still stands there once it has gone on by itself, and all of it was sent')
-        await closesNote(t)
-      }
+    })
+    await check('What was offered went on by itself: the note that it can’t go on yet goes, too', async () => {
+      const note = await page.note()
+      if (!note) return
+      await closesNote(t)
+      throw new Error(`it’s all sent, and the note still says “${note.title}”: ${note.line}`)
     })
   }
   await afterwards()
