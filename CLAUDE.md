@@ -32,9 +32,11 @@ If a task seems to need any of these, stop and ask in one short message instead 
   `docs/design/THEMES.md` says how to switch back.
 - **The approved new design is in `docs/design/restyle/`** (boards 01–11, as HTML
   with exact values and as PNG, and the brief `RESTYLE.md`; 09–11 are round 2 from
-  Mission 07): Portal's white theme and keycaps, light only. Check every design change against it. It replaced the
-  cream pass in `docs/design/ithmo-calm/`, kept as a record on the `design-pass`
-  branch.
+  Mission 07): Portal's white theme and keycaps. Its boards are light; dark came with
+  Mission 09 and got its present values in Mission 11 (`tokens.css` has both, and a test
+  holds that dark greys have no colour of their own). Check every design change against
+  it, in light and dark. It replaced the cream pass in `docs/design/ithmo-calm/`, kept as
+  a record on the `design-pass` branch.
 - **All colours, glows, radii and sizes live in the one tokens file**,
   `src/styles/tokens.css`. Components read its semantic tokens and never hard-code
   them.
@@ -57,9 +59,12 @@ If a task seems to need any of these, stop and ask in one short message instead 
 
 - Work happens on **`main`** (the restyle was merged into it at Mission 07's first CI
   milestone). Keep **`design-pass`** as it is (the cream attempt: pushed, never
-  merged). The repo is public, so Actions minutes are free; a push starts the cheap
-  checks (`ui.yml`, and `check.yml` for Rust changes); the heavy suites run on
-  `main` and on demand. Check CI at a mission's milestones, not after every push.
+  merged). The repo is public, so Actions minutes are free, but GitHub has few Macs: a
+  push runs Linux and Windows only (`ui.yml`, and `check.yml` for Rust changes); the
+  browser suites run on `main` and on demand (`gh workflow run ui.yml --ref <branch>`).
+  **Everything that needs a Mac is started by hand, once, for a branch that's ready to be
+  merged, one branch at a time** (`gh workflow run mac.yml --ref <branch>`), and nothing is
+  merged before it's green. Collect small fixes: a push cancels the run before it.
 - **For tweaking, run the real app with `npm run tauri dev`.** It compiles the Rust
   part once; after that every design edit shows up live in the real window. Quit the
   installed Ithmo first: both are the same app, and the second one to open hands
@@ -75,9 +80,17 @@ If a task seems to need any of these, stop and ask in one short message instead 
 - Browser preview: `npm run dev`, then `http://localhost:5180/?mock=<scenario>&os=mac|win`
   (scenarios in `src/dev/scenarioList.ts`; `&devices=3`, `&clip=history`, `&shelf=1`,
   `&update=ready` add to them).
-- `npm test` (UI tests, including the old-name guard), `node scripts/overlap.mjs --engine=chrome`
-  (nothing overlaps or is cut off, at six sizes from the 420 × 560 minimum),
-  `npm run shots` (screenshots in `docs/screens/m09/`).
+- `npm test` (UI tests, including the old-name guard). Against the preview, with
+  `--engine=chrome|webkit|msedge` and `--only=<case>`: `overlap.mjs` (nothing overlaps, is
+  cut off or leaves a hole, from 420 × 560 to 1920 × 1040), `frames.mjs` (every frame of a
+  change of screens), `slow-keys.mjs` (every key shows something within a tenth of a
+  second), and one for each part with rules of its own (`popup`, `window-note`,
+  `ready-grid`, `long-list`…). The real app is pressed by `e2e/` on GitHub's computers only.
+- Pictures to look at: `gh workflow run ui.yml --ref <branch> -f run=sheets`, or
+  `npm run shots` here (`docs/screens/m09/` unless `--out` says otherwise).
+- Nothing in Ithmo, and no test on this Mac, asks the system about the desktop: which windows
+  there are, whether the screen is locked, how long nobody has touched it, whether the
+  display is kept on (the owner's decision, DECISIONS 657; `scripts/old-parts.test.ts`).
 - **Screenshots stay out of git.** `docs/screens/` is in `.gitignore`: commit a handful only
   when the owner asks, and never rewrite history to remove old ones. `docs/screens/legacy/`
   stays tracked (the saved old look). Commit by naming paths, not `git add -A docs`.

@@ -90,17 +90,13 @@ const sheet = { kind: 'sheet', name: 'shown-as' }
 /** The tip has come (or didn't, in a good while: then the step says so) */
 const tipComes = (t, name) => t.page.waitForSelector(`[data-note="${name}"]`, { timeout: 3000 }).catch(() => {})
 const noteComes = tipComes
-/** Puts a tip away before the next one is due. A press does it (case 'tip-put-away' says when it
-    doesn't); here it's pressed until it's gone, because what follows is about something else */
+/** Puts a tip away with its × */
 const putAway = async (t, name) => {
   await tipComes(t, name)
-  for (let i = 0; i < 10 && (await t.page.locator(`[data-note="${name}"]`).count()); i++) {
-    await t.page.keyboard.press('Shift')
-    await t.page.waitForTimeout(400)
-  }
+  await t.page.locator(`[data-note="${name}"]`).getByRole('button', { name: 'Dismiss' }).click()
 }
-/** Opens one place, and the next the moment the first one's tip is there: within the tip's first
-    0.6 s a press doesn't close it. In the page itself, so that no computer is too slow for it */
+/** Opens one place, and the next the moment the first one's tip is there. In the page itself, so that
+    no computer is too slow for it */
 const hurry = (t, first, next) =>
   t.page.evaluate(
     ([first, next]) =>
@@ -200,15 +196,16 @@ const CASES = [
     await t.change('it goes', () => putAway(t, 'tip-clipboard'), { gone: note('tip-clipboard') })
     await t.change('Shelf, and its tip', () => key(t.page, 'Shelf').click().then(() => tipComes(t, 'tip-shelf')), { expects: note('tip-shelf') })
   }, { tips: true }],
-  // Once it has been there for a moment, any press puts it away, whatever else goes on in the window
+  // Its × puts it away, whatever else goes on in the window; doing what it says does too; any other press doesn't
   ['tip-put-away', 'online&devices=2&shelf=1', async (t) => {
     await key(t.page, 'Shelf').click()
     await tipComes(t, 'tip-shelf')
     await t.page.waitForTimeout(1000)
-    await t.change('a press, right after some news from the core', async () => {
+    await t.page.keyboard.press('Shift')
+    await t.change('its ×, right after some news from the core', async () => {
       await t.mock('renew')
       await t.page.waitForTimeout(150) // (the window is drawn with it, and sooner than anybody presses)
-      await t.page.keyboard.press('Shift')
+      await putAway(t, 'tip-shelf')
     }, { gone: note('tip-shelf') })
   }, { tips: true }],
   ['tip-replaced', 'online&devices=2', (t) =>

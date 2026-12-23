@@ -1,0 +1,214 @@
+//! This version beside the one before it, and after it (Mission 11 §13.9,
+//! §13.10). The PC runs the real core of v0.6.0-beta.4 in a process of its own
+//! (`fixtures/beta4/driven.rs`, built from that tag: `check.yml`, "long
+//! outages"); the outages between the two are cases 12a to 12d of `outages.rs`.
+//!
+//!   ITHMO_BETA4=…/driven cargo test -p portal-core --test old_version -- --ignored
+mod common;
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use common::{TestNode, free_tcp_port, paired_online, start, start_in};
+use portal_core::clip::{Contents, MemoryClipboard, Read};
+use portal_core::events::{Snapshot, TransferPhase};
+use portal_core::node::PairAction;
+
+const NEEDS: &str = "ITHMO_BETA4: fixtures/beta4/driven.rs, built among the examples of the tag v0.6.0-beta.4";
+const LONG: Duration = Duration::from_secs(20);
+
+/// beta.4, running on the data in `dir`.
+struct Old {
+    child: Child,
+    log: PathBuf,
+}
+
+impl Drop for Old {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if std::thread::panicking() {
+            eprintln!("---- beta.4\n{}", std::fs::read_to_string(&self.log).unwrap_or_default());
+        }
+    }
+}
+
+impl Old {
+    async fn open(dir: &Path, port: u16) -> Old {
+        let log = dir.join("driven.log");
+        let program = std::env::var_os("ITHMO_BETA4").expect(NEEDS);
+        let mut c = Command::new(program);
+        c.arg("--data").arg(dir).arg("--receive").arg(dir.join("Received"));
+        c.args(["--name", "Old PC", "--port", &port.to_string()]);
+        c.stdin(Stdio::piped()).stdout(std::fs::File::create(&log).unwrap()).stderr(Stdio::null());
+        let old = Old { child: c.spawn().expect("beta.4 starts"), log };
+        old.says("on port ").await;
+        old
+    }
+
+    fn told(&mut self, line: &str) {
+        writeln!(self.child.stdin.as_mut().unwrap(), "{line}").unwrap();
+    }
+
+    fn all(&self) -> String {
+        std::fs::read_to_string(&self.log).unwrap_or_default()
+    }
+
+    /// Waits for a line that has `what` in it; the rest of that line.
+    async fn says(&self, what: &str) -> String {
+        let began = Instant::now();
+        loop {
+            let all = self.all();
+            if let Some((rest, _)) = all.split_once(what).and_then(|(_, rest)| rest.split_once('\n')) {
+                return rest.to_owned();
+            }
+            assert!(began.elapsed() < LONG, "it never says {what:?}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    async fn quits(mut self) {
+        self.told("quit");
+        let began = Instant::now();
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(began.elapsed() < LONG, "it doesn't quit");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+fn text(s: &str) -> Contents {
+    Contents { text: Some(s.into()), ..Default::default() }
+}
+
+/// This version (the Mac) and beta.4 (the PC), paired, both the same person's.
+async fn both() -> (TestNode, Arc<MemoryClipboard>, Old, tempfile::TempDir, u16) {
+    let clip = Arc::new(MemoryClipboard::default());
+    let mine = clip.clone();
+    let mut mac = start("New Mac", |c| c.clipboard = mine).await;
+    let (dir, port) = (tempfile::tempdir().unwrap(), free_tcp_port());
+    let mut old = Old::open(dir.path(), port).await;
+    mac.core.connect(&format!("127.0.0.1:{port}")).await.unwrap();
+    let id = mac.wait_for("the PC", |s| !s.peers.is_empty()).await.peers[0].id.clone();
+    mac.core.pair(&id).await.unwrap();
+    let code = old.says("PAIR CODE ").await;
+    mac.core.pairing(PairAction::Code(code[..6].to_owned())).await.unwrap();
+    mac.wait_for("paired", paired_online).await;
+    old.says("ONLINE New Mac").await;
+    mac.core.set_yours(&id, true).await;
+    mac.core.set_clip_sync(&id, true).await;
+    mac.core.set_shelf_share(&id, true).await;
+    for line in ["mine", "sync"] {
+        old.told(line);
+        old.says(&format!("told: {line}")).await;
+    }
+    (mac, clip, old, dir, port)
+}
+
+async fn until(what: &str, mut is: impl FnMut() -> bool) {
+    let began = Instant::now();
+    while !is() {
+        assert!(began.elapsed() < LONG, "{what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn on_shelf(s: &Snapshot, what: &str) -> bool {
+    s.shelf.iter().any(|i| i.preview.as_deref() == Some(what))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a core of v0.6.0-beta.4; on main CI"]
+async fn the_clipboard_goes_both_ways_and_a_private_copy_neither() {
+    let (mut mac, clip, mut old, _dir, _) = both().await;
+    let has = |what: &str| matches!(clip.current(), Read::Contents { contents, .. } if contents == text(what));
+    tokio::time::sleep(Duration::from_millis(800)).await; // (what was there before is never sent)
+    clip.copy(text("from the new one"));
+    old.says("CLIP from the new one").await;
+    old.told("copy from the old one");
+    until("the old one's copy never came", || has("from the old one")).await;
+
+    old.told("private hunter2");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(has("from the old one"), "{:?}", clip.current());
+    clip.copy_private_text("hunter3");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!old.all().contains("hunter3"));
+    let s = mac.core.snapshot().await.unwrap();
+    assert!(s.clips.iter().all(|c| !c.preview.contains("hunter")), "{:?}", s.clips);
+    mac.wait_for("still connected", paired_online).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a core of v0.6.0-beta.4; on main CI"]
+async fn the_shelf_goes_both_ways_and_the_lock_with_it() {
+    let (mut mac, _clip, mut old, _dir, _) = both().await;
+    old.told("shelf kept on the old one");
+    mac.wait_for("what the old one keeps", |s| on_shelf(s, "kept on the old one")).await;
+    mac.core.shelf_add("", "kept on the new one", false).await.unwrap();
+    until("the old one never got it", || old.all().contains("kept on the new one")).await;
+    old.told("lock hunter2");
+    let s = mac.wait_for("the locked one", |s| s.shelf.iter().any(|i| i.name == "Locked")).await;
+    let locked = s.shelf.iter().find(|i| i.name == "Locked").unwrap();
+    assert!(locked.private && locked.preview.is_none(), "{locked:?}");
+    // Taken off on one side: gone on both, and it doesn't come back
+    let id = s.shelf.iter().find(|i| i.preview.as_deref() == Some("kept on the old one")).unwrap().id.clone();
+    mac.core.shelf_remove(Some(vec![id])).await;
+    until("the old one still has it", || {
+        old.all().lines().rfind(|l| l.starts_with("SHELF")).is_some_and(|l| !l.contains("kept on the old one"))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!on_shelf(&mac.core.snapshot().await.unwrap(), "kept on the old one"), "it came back");
+}
+
+/// The update itself: beta.4 is in the middle of a send, is closed, and this version opens its data.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a core of v0.6.0-beta.4; on main CI"]
+async fn this_version_opens_what_beta_4_left_and_goes_on() {
+    let (mut mac, _clip, mut old, dir, port) = both().await;
+    let id = mac.core.snapshot().await.unwrap().peers[0].id.clone();
+    old.told("shelf kept on the old one");
+    mac.wait_for("what the old one keeps", |s| on_shelf(s, "kept on the old one")).await;
+    // A folder whose order beta.4 decided: the big ones in the middle
+    let folder = dir.path().join("Holiday");
+    std::fs::create_dir(&folder).unwrap();
+    for (n, mb) in [(1u8, 3usize), (2, 90), (3, 1), (4, 120), (5, 2)] {
+        std::fs::write(folder.join(format!("{n}.bin")), vec![n; mb * 1024 * 1024]).unwrap();
+    }
+    old.told(&format!("send {}", folder.display()));
+    mac.wait_for("the offer", |s| s.transfers.iter().any(|t| t.phase == TransferPhase::Offered)).await;
+    mac.accept(false).await;
+    let begun =
+        |s: &Snapshot| s.transfers.iter().any(|t| t.phase == TransferPhase::Running && t.bytes > 8 * 1024 * 1024);
+    let there = Instant::now();
+    while !begun(&mac.core.snapshot().await.unwrap()) {
+        assert!(there.elapsed() < LONG, "it never moves");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    old.quits().await;
+
+    let mut new = start_in("Old PC", dir, |c| c.port = port).await;
+    let s = new.wait_for("connected again", paired_online).await;
+    assert_eq!(s.me.id, id, "it's the same computer");
+    assert_eq!(s.me.name, "Old PC");
+    assert!(on_shelf(&s, "kept on the old one"), "{:?}", s.shelf);
+    assert!(s.peers.iter().any(|p| p.name == "New Mac" && p.paired && p.yours == Some(true)), "{:?}", s.peers);
+    let done = |s: &Snapshot| s.transfers.iter().any(|t| t.phase == TransferPhase::Done);
+    if !done(&s) {
+        // Whoever closed beta.4 is asked, or it goes on by itself: either way one key at most
+        let paused = s.transfers.iter().find(|t| t.phase == TransferPhase::Paused).map(|t| t.id);
+        if let Some(tid) = paused {
+            new.core.continue_transfer(tid).await.unwrap();
+        }
+        mac.wait_for_within(LONG * 2, "the rest of it", done).await;
+    }
+    for (n, mb) in [(1u8, 3usize), (2, 90), (3, 1), (4, 120), (5, 2)] {
+        let got = std::fs::read(mac.received().join("Holiday").join(format!("{n}.bin"))).unwrap();
+        assert!(got.len() == mb * 1024 * 1024 && got.iter().all(|b| *b == n), "{n}.bin isn't right");
+    }
+    common::assert_nothing_partial(&mac.received()).await;
+}

@@ -44,14 +44,14 @@ pub(crate) fn dpapi(input: &[u8], seal: bool) -> io::Result<Vec<u8>> {
 use std::path::Path;
 
 use windows::Win32::NetworkManagement::WindowsFirewall::{
-    INetFwPolicy2, INetFwRule, NET_FW_ACTION_ALLOW, NET_FW_ACTION_BLOCK, NET_FW_RULE_DIR_IN, NetFwPolicy2,
+    INetFwPolicy2, INetFwRule, INetFwRules, NET_FW_ACTION_ALLOW, NET_FW_ACTION_BLOCK, NET_FW_RULE_DIR_IN, NetFwPolicy2,
 };
 use windows::Win32::Networking::NetworkListManager::{
     INetworkListManager, NLM_ENUM_NETWORK_CONNECTED, NLM_NETWORK_CATEGORY_DOMAIN_AUTHENTICATED,
     NLM_NETWORK_CATEGORY_PRIVATE, NetworkListManager,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IDispatch,
+    CLSCTX_ALL, COINIT, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IDispatch,
 };
 use windows::Win32::System::Ole::IEnumVARIANT;
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
@@ -59,13 +59,13 @@ use windows::Win32::System::Variant::{VARIANT, VT_DISPATCH, VariantClear};
 use windows::core::{Interface, w};
 
 /// COM for the current thread, for as long as this lives.
-struct Com(bool);
+pub(crate) struct Com(bool);
 
 impl Com {
-    fn init() -> Com {
+    pub(crate) fn init(how: COINIT) -> Com {
         // S_OK and S_FALSE need balancing; RPC_E_CHANGED_MODE means the
         // thread already has COM in another mode, which is fine to use.
-        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let hr = unsafe { CoInitializeEx(None, how) };
         Com(hr.is_ok())
     }
 }
@@ -96,7 +96,7 @@ pub struct NetProfile {
 }
 
 pub fn network_profiles() -> io::Result<Vec<NetProfile>> {
-    let _com = Com::init();
+    let _com = Com::init(COINIT_MULTITHREADED);
     let mut out = Vec::new();
     // SAFETY: plain COM calls on interfaces we own; all out-params are checked.
     unsafe {
@@ -147,33 +147,13 @@ pub struct FirewallRules {
 }
 
 pub fn firewall_rules_for(exe: &Path) -> io::Result<FirewallRules> {
-    let _com = Com::init();
-    let want = exe.to_string_lossy().to_lowercase();
+    let _com = Com::init(COINIT_MULTITHREADED);
     let mut out = FirewallRules::default();
-    // SAFETY: COM enumeration; each VARIANT is cleared after use.
+    // SAFETY: plain COM calls on interfaces we own.
     unsafe {
         let policy: INetFwPolicy2 = CoCreateInstance(&NetFwPolicy2, None, CLSCTX_ALL).map_err(to_io_error)?;
         let rules = policy.Rules().map_err(to_io_error)?;
-        let en: IEnumVARIANT = rules._NewEnum().map_err(to_io_error)?.cast().map_err(to_io_error)?;
-        loop {
-            let mut var = [VARIANT::default()];
-            let mut fetched = 0u32;
-            let hr = en.Next(&mut var, &mut fetched);
-            if hr.is_err() || fetched == 0 {
-                break;
-            }
-            let rule: Option<INetFwRule> = if var[0].Anonymous.Anonymous.vt == VT_DISPATCH {
-                let disp: Option<IDispatch> = (*var[0].Anonymous.Anonymous.Anonymous.pdispVal).clone();
-                disp.and_then(|d| d.cast().ok())
-            } else {
-                None
-            };
-            let _ = VariantClear(&mut var[0]);
-            let Some(rule) = rule else { continue };
-            let app = rule.ApplicationName().map(|b| b.to_string().to_lowercase()).unwrap_or_default();
-            if app != want {
-                continue;
-            }
+        for rule in rules_that_name(&rules, exe).map_err(to_io_error)? {
             let enabled = rule.Enabled().map(|b| b.as_bool()).unwrap_or(false);
             let inbound = rule.Direction().map(|d| d == NET_FW_RULE_DIR_IN).unwrap_or(false);
             if !enabled || !inbound {
@@ -189,6 +169,36 @@ pub fn firewall_rules_for(exe: &Path) -> io::Result<FirewallRules> {
         }
     }
     Ok(out)
+}
+
+/// Every rule for this program, in both directions, on or off.
+pub(crate) fn rules_that_name(rules: &INetFwRules, exe: &Path) -> windows::core::Result<Vec<INetFwRule>> {
+    let want = exe.to_string_lossy().to_lowercase();
+    let mut found = Vec::new();
+    // SAFETY: COM enumeration; each VARIANT is cleared after use.
+    unsafe {
+        let en: IEnumVARIANT = rules._NewEnum()?.cast()?;
+        loop {
+            let mut var = [VARIANT::default()];
+            let mut fetched = 0u32;
+            let hr = en.Next(&mut var, &mut fetched);
+            if hr.is_err() || fetched == 0 {
+                break;
+            }
+            let rule: Option<INetFwRule> = if var[0].Anonymous.Anonymous.vt == VT_DISPATCH {
+                let disp: Option<IDispatch> = (*var[0].Anonymous.Anonymous.Anonymous.pdispVal).clone();
+                disp.and_then(|d| d.cast().ok())
+            } else {
+                None
+            };
+            let _ = VariantClear(&mut var[0]);
+            let Some(rule) = rule else { continue };
+            if rule.ApplicationName().is_ok_and(|b| b.to_string().to_lowercase() == want) {
+                found.push(rule);
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// Windows Security → Ransomware protection → Controlled folder access.
@@ -209,36 +219,6 @@ pub fn controlled_folder_access() -> Option<bool> {
         )
     };
     result.is_ok().then_some(value == 1)
-}
-
-/// How "Fix it" for the firewall went.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FirewallFix {
-    Fixed,
-    /// The administrator question was answered No.
-    Declined,
-    Failed(String),
-}
-
-/// Removes inbound Block rules for `exe` and puts Ithmo's Allow rules back,
-/// in an elevated PowerShell (Windows asks for an administrator). Blocks
-/// until it's done.
-pub fn fix_firewall(exe: &Path, name: &str) -> FirewallFix {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let inner = crate::firewall::fix_script(&exe.to_string_lossy(), name);
-    let launcher = crate::firewall::elevated_launcher(&inner);
-    let out = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand"])
-        .arg(crate::firewall::encoded(&launcher))
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-    match out.map(|o| o.status.code()) {
-        Ok(Some(0)) => FirewallFix::Fixed,
-        Ok(Some(1223)) => FirewallFix::Declined,
-        Ok(code) => FirewallFix::Failed(format!("the repair stopped (code {})", code.unwrap_or(-1))),
-        Err(e) => FirewallFix::Failed(format!("PowerShell didn't start ({e})")),
-    }
 }
 
 /// Does the program with this window answer? Asked of Windows itself, so the
@@ -288,43 +268,5 @@ pub fn raise_without_focus(hwnd: isize) {
         for above in [HWND_TOPMOST, HWND_NOTOPMOST] {
             let _ = SetWindowPos(hwnd, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
-    }
-}
-
-#[cfg(test)]
-mod firewall_tests {
-    use super::*;
-
-    fn run(script: &str) -> Option<i32> {
-        std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand"])
-            .arg(crate::firewall::encoded(script))
-            .status()
-            .ok()
-            .and_then(|s| s.code())
-    }
-
-    /// Runs the repair (not elevated: CI runs as an administrator) on a made
-    /// up program path: a Block rule goes, both Allow rules arrive.
-    #[test]
-    #[ignore = "changes Windows Firewall rules; needs an administrator"]
-    fn real_firewall_fix() {
-        let exe = Path::new(r"C:\Ithmo Test\it's ithmo.exe");
-        let quoted = exe.to_string_lossy().replace('\'', "''");
-        let block = format!(
-            "New-NetFirewallRule -DisplayName 'ithmo test block' -Direction Inbound -Action Block -Program '{quoted}' | Out-Null"
-        );
-        assert_eq!(run(&block), Some(0), "made a Block rule");
-        let before = firewall_rules_for(exe).unwrap();
-        assert_eq!(before.block.len(), 1, "{before:?}");
-
-        assert_eq!(run(&crate::firewall::fix_script(&exe.to_string_lossy(), "Ithmo Test")), Some(0));
-        let after = firewall_rules_for(exe).unwrap();
-        let cleanup = format!(
-            "Get-NetFirewallApplicationFilter -Program '{quoted}' | Get-NetFirewallRule | Remove-NetFirewallRule"
-        );
-        run(&cleanup);
-        assert!(after.block.is_empty(), "{after:?}");
-        assert_eq!(after.allow_profiles & 7, 7, "allowed on every profile: {after:?}");
     }
 }

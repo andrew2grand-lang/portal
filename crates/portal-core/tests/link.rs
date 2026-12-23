@@ -36,6 +36,7 @@ fn hello(id: &Identity, name: &str, proto_version: u32) -> Hello {
         app: "test".into(),
         port: 1,
         can: vec![],
+        now: None,
     }
 }
 
@@ -146,9 +147,14 @@ async fn last_words_arrive_behind_file_data_while_the_other_side_keeps_talking()
     let (server_link, _srx, client_link, mut crx) = pair_of_links(&s, &c).await;
     let (sink_tx, mut sink) = mpsc::channel(1);
     client_link.set_sink(Some(sink_tx));
-    // As much as is taken while nobody reads
+    // As much as is taken while nobody reads, up to a megabyte (Linux takes many: more than leaves
+    // in the second that last words get)
     let ms = Duration::from_millis;
-    while tokio::time::timeout(ms(200), server_link.send_data(vec![7; 256 * 1024])).await.is_ok() {}
+    for _ in 0..4 {
+        if tokio::time::timeout(ms(200), server_link.send_data(vec![7; 256 * 1024])).await.is_err() {
+            break;
+        }
+    }
     let talks = client_link.clone();
     let talking = tokio::spawn(async move {
         loop {
@@ -169,6 +175,53 @@ async fn last_words_arrive_behind_file_data_while_the_other_side_keeps_talking()
     let why = tokio::time::timeout(Duration::from_secs(5), reads_on).await.expect("it hears of the close");
     talking.abort();
     assert_eq!(client_link.goodbye(), Some(Some(ByeWhy::Asleep)), "{why}");
+}
+
+/// Two computers that are just there (Mission 11 §12.5): a few bytes every ten seconds, and yet
+/// each knows that the other is there; the moment something begins it's asked often again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_connection_says_next_to_nothing_and_wakes_up_at_once() {
+    let (s, c) = (end(), end());
+    let (server_link, _srx, client_link, _crx) = pair_of_links(&s, &c).await;
+    let asked = || client_link.pings() + server_link.pings();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let before = asked();
+    for _ in 0..23 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let quiet = client_link.quiet_for().max(server_link.quiet_for());
+        assert!(quiet < client_link.alive_within(), "nothing is overdue: {quiet:?}");
+    }
+    // (one side asks, the other answers: 12 messages a minute at most, as §12.5 allows)
+    assert!((1..=2).contains(&(asked() - before)), "{} pings in 23 seconds", asked() - before);
+    assert_eq!(server_link.pings(), 1, "only the side that made the connection asks");
+    assert!(!client_link.is_closed() && !server_link.is_closed());
+    // Ten seconds of silence don't count against it when something begins
+    let before = client_link.pings();
+    client_link.set_busy(true);
+    assert!(client_link.quiet_for() < Duration::from_millis(100));
+    tokio::time::sleep(Duration::from_millis(1700)).await;
+    assert!((3..=6).contains(&(client_link.pings() - before)), "{}", client_link.pings() - before);
+}
+
+/// Review of §12.5: a large copy marks nothing as under way. The side that gets it heard all it wanted
+/// and never spoke, so the one that sent it took the connection for dead and dropped the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_gets_a_lot_on_an_idle_connection_keeps_speaking_up() {
+    let (s, c) = (end(), end());
+    let (server_link, _srx, client_link, _crx) = pair_of_links(&s, &c).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let before = client_link.pings();
+    for _ in 0..40 {
+        let part = Msg::Clip { id: 1, n: 0, of: 1, auto: false, data: "x".repeat(64 * 1024), private: false };
+        server_link.send(part).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(server_link.quiet_for() < Duration::from_millis(500), "{:?}", server_link.quiet_for());
+    }
+    let pings = client_link.pings() - before;
+    assert!((3..=6).contains(&pings), "{pings} pings in 4 seconds of it");
+    assert!(server_link.delivered(Duration::from_secs(5)).await);
+    client_link.close();
+    assert!(!server_link.delivered(Duration::from_secs(5)).await, "it closed before that arrived");
 }
 
 #[tokio::test]

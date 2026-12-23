@@ -61,12 +61,13 @@ preview here again.
 | §7.3 dictation and the old copy | done: what was there before a private copy is no new copy, and "Not shared" waits until the copy has stayed (DECISIONS 610, 611) | `tests/dictation.rs` (6, all seen to fail first), `node/before.rs` tests (7), `tests/clipboard.rs` (29); made-up clipboards on this Mac, **untested with a real dictation app** |
 | §7 pop-up and warnings (7.1, 7.2) | done but for the proof on a real desktop (DECISIONS 644–649, 653, 654): core, shell, page, the note in the window, the two switches. **Open: the walk through the real app has to press it on Windows and macOS** (in the right place, first click, the other app keeps the keyboard, 200 in a row) | `tests/news.rs`, `src-tauri/src/popup/` tests, `scripts/popup.mjs` (271 films) and `window-note.mjs` (43 cases) in Edge and WebKit, all on GitHub's computers |
 | §8.2 where files land | done (DECISIONS 633) | `tests/put_away.rs`, `tests/received.rs`, `scripts/received.mjs`; loopback, this Mac |
-| §8.1 tips | being written on the branch `mission-11-notes` | |
+| §8.1 tips | done (DECISIONS 660) | `tips.test.ts`, `freeSpot.test.ts` (4 for the tip); `frames.mjs`: its last five known cases are off the list; `overlap.mjs`: each tip has to come at all six sizes, over no key |
 | §9 window sizes | done but for the full look (DECISIONS 650–652): the tall window (drop area, rings, Recent), one column in a wide one, remembered size and place, never larger than the screen has room for; short windows came with §3. **Open: Windows at 100–175 %** | `window_place.rs`, `recentRows.test.ts`, `readyLogic.test.ts`; `overlap.mjs`: 4,263 layouts in Edge and as many in WebKit, GitHub's computers |
 | §10 dark | done in the window (DECISIONS 614–616): every value of the pack, our own Wi-Fi symbol in Help, tick boxes that can be seen, the tile in the middle, no flash | `tokens.neutral.test.ts`, `tile-rings.mjs`, `first-paint.mjs`, `windowConfig.test.ts`; the grounds of the real windows are compiled and tested, **not yet looked at in the real app** |
 | §11 Help and Report (11.1–11.2) | written, on the branch `worktree-agent-a56b6913b6509bf58`. Two independent reviews found 23 points, all but one held; being fixed there | `tests/report.rs`, `help.test.ts` |
 | §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log. An arrival brings it in front of the others for real: on Windows for a moment as the topmost, on a Mac once more after it has left the Dock | `window.rs` tests (nothing else may show or hide it); that it stands in front is **not proven on a real computer yet**: pressing ×, − and □ and an arrival in the real app come with §1.1 |
-| §12 a well-behaved app, the rest (12.1–12.3, 12.5–12.7) | 12.2 and 12.3 done (DECISIONS 655, 656). 12.1 and 12.6 begun by a helper, nothing written yet (GitHub has no macOS 14 computers any more, 15 is its oldest). 12.5, 12.7: not started | `instance.rs` and `launch.rs` tests; a frozen copy is replaced, one that answers isn't: the real app on GitHub's Windows, Linux and Mac (`e2e/launch.mjs`) |
+| §12.1 nothing hidden is started · §12.6 macOS 14 | done (DECISIONS 667–672): no PowerShell, taskkill or netsh in Ithmo or its installer, no `scutil` or `sw_vers`; the update feed says the oldest macOS it needs | `e2e/launch.mjs` and `e2e/install.mjs` on GitHub's Windows (beta.4 that hangs, a healthy copy, somebody else's copy), `process.rs`, `firewall.rs`; `old-parts.test.ts` lists every program that's started. **Never run on macOS 14 itself:** GitHub's oldest is 15 |
+| §12.2, §12.3 · §12.5 idle · §12.7 the log | done (DECISIONS 655, 656; 658; 659). Ten minutes of nothing on GitHub's Windows, before and after: the processor 0.29 % and 0.2 % of a core (0.5 allowed), messages 229 and 25 a minute (12 allowed: since then only one side asks, to be measured again), nothing written. The Mac's numbers come with its next run | `instance.rs`, `launch.rs`, `link.rs`, `attempts.rs` tests; `e2e.yml`, "What it costs" |
 | §13 dig · §14 easy to miss | the review of the core (item 12) was begun and has to start again; the rest not started | |
 | §1.7 the full look, twice · fresh eyes | not started | |
 | The other chat's fixes (569–571, 575–578) checked again | at the end | |
@@ -193,11 +194,46 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   listing now takes 3 s), and `stopped.rs`, a second crash that the drive hadn't been told of yet: with DECISIONS 606 it's
   written down before the run begins. **To be confirmed by the next run.**
 
+- `df973bd` (**`main`**, 23 Dec, shortly before midnight): the pop-up, the note in the window, window sizes, the watchdog, the patient move. Before the merge, on
+  this very commit: every core test, the app's own and a start past a frozen copy on a real Mac, on Windows and on Linux; the window in WebKit on a real Mac
+  and in Edge on Windows; every frame; the real app's every key on Windows and Linux. From here on the Macs are started by hand, one branch at a time
+  (DECISIONS 666).
+- What GitHub's machines taught this round: a test that looks at one fixed moment fails there sooner or later. Four were changed to wait for what they mean
+  (`journal.rs`, `put_away.rs`, two in `outages.rs`); none was dropped.
+
+## Found while digging (Mission 11 §13)
+
+Numbers are §13's. What isn't here yet is still to do.
+
+- **2. Silent keys.** Every call a key makes ends in a sentence when it fails: read through, all of `CoreProvider.tsx`. Keys that are merely slow to
+  answer: still to be filmed.
+- **3. What flips quickly.** A computer whose connection broke and was back half a second later said "Connecting…" in between: it doesn't any more
+  (DECISIONS 661; `tests/reach.rs`).
+- **4. Two browser engines.** Everything newer than macOS 14's own WebKit (Safari 17.0) that Ithmo uses has something under it: `field-sizing` (the
+  Shelf's box, which measures itself on `mission-11-shelf`), `text-wrap: pretty` and `balance` (only nicer line breaks), `scrollbar-width` (the older
+  `::-webkit-scrollbar` stands beside it). `safe center` isn't used. `:has()`, container queries, `color-mix()`, `dvh`, `popover` and `inert` are all in 17.0.
+- **9 and 10. Two versions, and updating.** A real beta.4 core runs beside this version in `tests/old_version.rs`: the clipboard, the Shelf with its lock,
+  and this version opening what beta.4 left in the middle of a send. The outages between the two are cases 12a to 12d.
+- **12. The core, read with fresh eyes.** Two independent reviewers, reading only; 21 findings and some small ones.
+  - *The connection (9, all of them held):* a large copy could be cut off while Ithmo said "Sent" (ours, from this mission's quiet connection; fixed before it
+    got anywhere); a dead connection noticed late after a change of network, and shown as alive again by Cancel (the same cause); a laptop's dock not
+    used, and a connection made every ten seconds for good, when the other computer decides (DECISIONS 662); the log's "long gone" never taken back; a
+    paused send or an unanswered offer that kept both computers awake all night; lists that a stranger on the network could fill. More than 4 MB of Shelf
+    text ends the connection again and again: fixed with the Shelf's branch.
+  - *The transfers (12):* being checked and fixed on `mission-11-safe`.
+  - **beta.4 has this one too, likely a crash:** on Windows, opened within a minute of the computer's start (as "Open at login" does), the core took sixty
+    seconds off a clock that starts with the computer. Not tried on a real PC; the line is gone (`node/mod.rs`, `last_doctor`).
+- **The walk through the real app** found what no test had: most news of the pop-up was gone again after 0.3 s (its time was counted from the last look at the
+  one before; `popup/stage.rs`), "The transfer can't go on yet" stayed when it had gone on, and "Pairing is locked" came up when it was allowed again.
+- **GitHub's Windows** found, by chance, that a delivery was thrown away when something had one of its files open for an instant (DECISIONS 665).
+- **Vite's critical warning:** its development server had a hole when it's opened to the network. Ours never is, and nothing of it is in the app. The lock
+  file has the mended version; this Mac's own copy stays until the owner runs `npm ci`.
+
 ## Needs the owner (Mission 11)
 
-**Order from here (the owner, 23 Dec, evening):** `mission-11-together` onto `main`; the walk (`mission-11-e2e`); the Shelf (`mission-11-shelf`) and
-Help and Report (`mission-11-help`), both tested and reviewed again first; the tips (`mission-11-notes`); §12, §13, §14; the two full looks. The pop-up
-asks nothing about the desktop and never waits (DECISIONS 657).
+**Order from here (the owner, 23 Dec):** `mission-11-together` is on `main`. Next `mission-11-notes` (the tips, the calm connection, the log, keys that take a moment),
+then `mission-11-shelf`, `mission-11-help`, `mission-11-safe` (nothing lost at the edges of a transfer), `mission-11-quiet` (§12.1, §12.6) and the walk
+(`mission-11-e2e`); each reviewed, green on Linux and Windows, then once on a Mac. Then the rest of §13 and §14 and the two full looks.
 
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.

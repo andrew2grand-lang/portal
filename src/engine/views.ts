@@ -110,6 +110,13 @@ export function askYours(w: World): Peer | undefined {
   return w.peers.find((p) => p.paired && p.status !== 'revoked' && p.yours === undefined && !w.ownerSkipped.includes(p.id))
 }
 
+/** The page the window shows, for the log: "settings", "session: in transfer, out offer". No names */
+export function screenName(w: World): string {
+  const view = viewFor(w)
+  if (view !== 'session' && view !== 'sessions') return view
+  return `${view}: ${shownSessions(w).slice(0, 4).map((s) => `${s.direction} ${s.phase}`).join(', ')}`
+}
+
 export function viewFor(w: World): ViewKind {
   if (!w.ready) return 'starting'
   if (w.panel) return w.panel

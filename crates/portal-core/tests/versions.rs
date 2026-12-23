@@ -17,7 +17,17 @@ use portal_core::tls;
 use tokio::sync::mpsc;
 
 fn old_hello(proto: u32, id: portal_core::model::DeviceId, name: &str) -> Hello {
-    Hello { proto, id, name: name.into(), os: Os::Windows, role: Role::Both, app: "0.3.1".into(), port: 1, can: vec![] }
+    Hello {
+        proto,
+        id,
+        name: name.into(),
+        os: Os::Windows,
+        role: Role::Both,
+        app: "0.3.1".into(),
+        port: 1,
+        can: vec![],
+        now: None,
+    }
 }
 
 /// The owner's bug: the MacBook Air, still on beta.1, said "My MacBook Neo:

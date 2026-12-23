@@ -16,8 +16,8 @@
 //! copy it names is still running and is this very program, it's asked whether
 //! its window thread answers (`answers`): Windows can say that of any program,
 //! and on a Mac a socket that sleeps until somebody asks does. Silent for longer
-//! than it should be, it's ended (and, on Windows, the WebView2 helpers it
-//! started), and the new launch starts normally. One that answers gets the
+//! than it should be, it's ended (and, on Windows, what's left of its WebView2),
+//! and the new launch starts normally. One that answers gets the
 //! hand-over as before.
 //!
 //! Up to beta.4 the file was a heartbeat, written every second, all day (Mission
@@ -263,13 +263,13 @@ fn decide(identifier: &'static str) {
                     return;
                 }
                 tracing::warn!(target: "launch", "still nothing: ending it and starting fresh");
-                let gone = portal_sys::process::terminate_tree(pid);
+                let gone = portal_sys::process::terminate(pid);
                 tracing::info!(target: "launch", "ended process {pid}: {}", if gone { "gone" } else { "still there" });
                 // Only a copy that is really gone clears the file; one we couldn't end (another
                 // user's, elevated) stays judged by it
                 if gone {
+                    end_webviews_left_behind(identifier);
                     let _ = std::fs::remove_file(file(identifier));
-                    end_orphan_webviews();
                 }
                 return;
             }
@@ -285,7 +285,7 @@ fn decide(identifier: &'static str) {
                     && !portal_sys::process::is_running(b.pid)
                 {
                     tracing::info!(target: "launch", "the last run didn't end cleanly (process {} is gone)", b.pid);
-                    end_orphan_webviews();
+                    end_webviews_left_behind(identifier);
                 }
                 tracing::info!(target: "launch", "single instance: nothing to end");
                 return;
@@ -337,7 +337,10 @@ pub fn watch_handover(identifier: &'static str) {
                     }
                 }
                 // already a restart, or it couldn't start: end the copy here
-                if portal_sys::process::terminate_tree(pid) {
+                // (its file goes last: if the plugin exits this process first, the next launch
+                // still knows that there may be something to clear)
+                if portal_sys::process::terminate(pid) {
+                    end_webviews_left_behind(identifier);
                     let _ = std::fs::remove_file(file(identifier));
                 }
                 return;
@@ -388,40 +391,22 @@ pub fn beat(identifier: &str) {
     }
 }
 
-/// A launch after a crash or an End task (the heartbeat names a process that's gone): the
-/// WebView2 helpers the dead copy left behind can keep holding Ithmo's data folder, and a
-/// new window that attaches to a hung one hangs too ("won't open, even after ending it in
-/// Task Manager", Mission 10 §1.0; plausible, not proven). Only helpers whose command line holds
-/// THIS user's Ithmo data folder, nothing else: other apps (Teams, Widgets) use WebView2 too.
-pub fn end_orphan_webviews() {
+/// After a run that didn't end cleanly (its file names a process that's gone, or that was
+/// just ended for not answering): WebView2 helpers it left behind can keep holding Ithmo's
+/// data folder, and a new window that attaches to a hung one hangs too ("won't open, even
+/// after ending it in Task Manager", Mission 10 §1.0; plausible, not proven). Since Mission 11
+/// §12.1 they end with Ithmo (`webviews.rs`); this is for an older one's, and for a computer
+/// where that didn't work. Only helpers whose command line holds THIS person's Ithmo data
+/// folder and whose Ithmo is gone: other apps (Teams, Widgets) use WebView2 too.
+fn end_webviews_left_behind(identifier: &str) {
     // Windows only; compiled everywhere so a mistake here shows on any machine
     if !cfg!(windows) {
         return;
     }
-    let script = "$p = Join-Path $env:LOCALAPPDATA 'com.ithmo.desktop'; \
-        Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | \
-        Where-Object { $_.CommandLine -like \"*$p*\" } | \
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
-    let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    if let Ok(mut child) = cmd.spawn() {
-        // bounded: a launch never waits on this for long
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while std::time::Instant::now() < until {
-            if child.try_wait().ok().flatten().is_some() {
-                tracing::info!(target: "launch", "looked for WebView2 helpers left behind");
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-        let _ = child.kill();
-    }
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return };
+    let began = Instant::now();
+    let ended = portal_sys::process::end_webviews_left_behind(&PathBuf::from(local).join(identifier));
+    tracing::info!(target: "launch", "WebView2 helpers left behind: {ended} ended, {} ms", began.elapsed().as_millis());
 }
 
 /// A clean exit leaves no file behind (a stale one for a dead process is

@@ -17,34 +17,6 @@
 /** @type {{ check: string, case: string | string[], what?: string | string[], when?: Record<string, string | string[]>, why: string, section: string }[]} */
 export const KNOWN = [
   /* ---- frames.mjs ---- */
-  {
-    check: 'frames',
-    case: 'first-tip',
-    what: 'missing',
-    why: 'with nothing sent yet the Add keys sit where the tip floats, so it keeps being put off (keysUnderNote)',
-    section: '§8.1',
-  },
-  {
-    check: 'frames',
-    case: 'tip-put-away',
-    what: 'still there',
-    why: 'any news from the core starts a note’s clock and its half second of grace again (onClose is a new function each time the window is drawn: BottomNote), so a press soon after is ignored, and 8 seconds can last much longer',
-    section: '§8.1',
-  },
-  {
-    check: 'frames',
-    case: 'tip-replaced',
-    what: 'note moved',
-    why: 'the old note and the new one stand side by side in one row for a moment: both slide and stretch (BottomNote)',
-    section: '§8.1',
-  },
-  {
-    check: 'frames',
-    case: 'asks-in-turn',
-    what: 'notice moved',
-    why: 'the next question comes in under the answered one and jumps up when that one is gone (ClipSyncAsk): the same pattern as the tips',
-    section: '§8.1',
-  },
 
   /* ---- overlap.mjs ---- */
 ]

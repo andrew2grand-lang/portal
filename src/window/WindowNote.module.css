@@ -2,13 +2,14 @@
    to make room for it. Its place is WindowNote.tsx's (`--at`: how far its lower edge is from the window's). */
 .host {
   position: absolute;
-  right: var(--stage-margin);
+  right: var(--from-right, var(--stage-margin));
   bottom: var(--at, 52px);
-  left: var(--stage-margin);
+  left: var(--from-left, var(--stage-margin));
   /* Under the menus of a screen's keys, over everything else in the window */
   z-index: 20;
   display: grid;
   justify-items: center;
+  container: float / inline-size;
   pointer-events: none;
 }
 

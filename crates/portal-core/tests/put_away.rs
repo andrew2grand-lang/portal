@@ -469,8 +469,12 @@ async fn the_last_press_counts_when_the_screen_is_gone_too() {
         let first = two.pc.received().join("IMG_0000.jpg");
         let until = Instant::now() + LONG;
         let line = async |two: &Two| two.pc.core.history().await.last().cloned().unwrap();
-        // (it was in the folder first: then it's loose again, and the folder is gone)
-        while (folder.exists() || line(&two).await.reveal.as_deref() != first.to_str()) && Instant::now() < until {
+        // (it was in the folder first: then it's loose again, and the folder is gone, for good: right at the start
+        // the folder isn't there yet either)
+        let mut so = 0;
+        while so < 25 && Instant::now() < until {
+            let there = !folder.exists() && line(&two).await.reveal.as_deref() == first.to_str();
+            so = if there { so + 1 } else { 0 };
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert_eq!(line(&two).await.reveal.as_deref(), first.to_str(), "left: {leave}");

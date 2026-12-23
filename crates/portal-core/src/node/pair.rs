@@ -475,7 +475,7 @@ impl Node {
                 }
                 if newly_locked {
                     // The one sign someone may be guessing: on screen, in
-                    // Details and as a notification
+                    // Details and in the pop-up
                     self.say(
                         "pair",
                         "Pairing is locked: too many wrong codes",
@@ -562,7 +562,7 @@ impl Node {
         }
         let name = info.hello.name.clone();
         self.say("pair", format!("Paired with {name}"), Some(format!("key {}", &info.peer_fp.to_hex()[..12])), None);
-        // The window shows "Paired with": no notification (Mission 07 §4.6)
+        // The window shows "Paired with": the pop-up doesn't say it too (Mission 07 §4.6)
         // Anything else claiming this id with another key is an impostor.
         self.close_impostors(&info.hello.id);
         self.runs_over(link, addr);

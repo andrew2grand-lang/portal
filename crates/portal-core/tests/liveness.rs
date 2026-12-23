@@ -262,3 +262,27 @@ async fn an_idle_link_survives_a_6s_doze() {
     assert!(dropped.is_empty(), "an idle link was dropped by a 6 s doze: {dropped:?}");
     assert!(common::paired_online(&pc.core.snapshot().await.unwrap()));
 }
+
+/// Review of Mission 11 §12.5: the PC lost its power in the middle of a transfer and was shown as
+/// away; Cancel then made it "connected" again for eight seconds.
+#[tokio::test]
+async fn cancelling_what_went_to_a_dead_computer_doesnt_bring_it_back() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let relay = Relay::start(mac.addr().parse().unwrap(), Shape { delay: Duration::ZERO, rate: 2_000_000 }).await;
+    let pc = pc_through(&mut mac, &relay, pc_only_dials).await;
+    let file = pc.dir.path().join("src/film.mov");
+    write_file(&file, 60 * 1024 * 1024, 5);
+    pc.core.send(&mac.id().await, vec![file.clone()]).await.unwrap();
+    mac.wait_for("offer", |s| phase(s) == Some(TransferPhase::Offered)).await;
+    mac.accept(false).await;
+    mac.wait_for_within(Duration::from_secs(20), "running", running).await;
+    relay.drop_out();
+    let gone = |s: &Snapshot| !s.peers.iter().any(|p| p.paired && p.online);
+    mac.wait_for_within(Duration::from_secs(12), "it to be shown as away", gone).await;
+    mac.cancel().await;
+    let until = Instant::now() + Duration::from_secs(6);
+    while Instant::now() < until {
+        assert!(gone(&mac.core.snapshot().await.unwrap()), "it's there again, says the window");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}

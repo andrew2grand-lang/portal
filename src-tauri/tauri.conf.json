@@ -49,7 +49,7 @@
     ],
     "macOS": {
       "signingIdentity": "-",
-      "minimumSystemVersion": "11.0"
+      "minimumSystemVersion": "14.0"
     },
     "windows": {
       "webviewInstallMode": {

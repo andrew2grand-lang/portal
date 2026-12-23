@@ -77,6 +77,7 @@ async fn connect(sender: &Identity, to: &TestNode) -> Conn {
         app: "test".into(),
         port: 1,
         can: vec![],
+        now: None,
     };
     let (events_tx, events) = mpsc::channel(64);
     let link = link::handshake(tls, true, hello, events_tx).await.unwrap();
