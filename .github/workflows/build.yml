@@ -27,9 +27,20 @@ on:
       - "scripts/ci-signing.mjs"
       - ".github/workflows/build.yml"
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Only the jobs that need a Mac (one branch at a time)
+        type: boolean
+        default: false
+  # (mac.yml: all of a branch's Mac jobs in one run)
+  workflow_call:
+    inputs:
+      mac:
+        type: boolean
+        default: false
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ inputs.mac && 'mac' || 'all' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -61,15 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: macOS (universal)
-            runner: macos-latest
-            args: --target universal-apple-darwin --bundles app,dmg
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-          - name: Windows x64
-            runner: windows-latest
-            args: --bundles nsis
-            rust-targets: ""
+        include: ${{ fromJSON(inputs.mac && '[{"name":"macOS (universal)","runner":"macos-latest","args":"--target universal-apple-darwin --bundles app,dmg","rust-targets":"aarch64-apple-darwin,x86_64-apple-darwin"}]' || '[{"name":"Windows x64","runner":"windows-latest","args":"--bundles nsis","rust-targets":""}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
