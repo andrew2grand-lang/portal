@@ -426,7 +426,8 @@ async fn a_recording_sent_to_an_older_version_is_said_here() {
 async fn a_bundle_goes_as_it_is_when_its_turn_comes() {
     let mut two = Two::with(slow, |_| {}).await;
     let first = two.file("first.mov", &noise(12 * MB, 3));
-    let inside = |n: &str| two.out().join("Big.pages").join(n);
+    let pages = two.out().join("Big.pages");
+    let inside = |n: &str| pages.join(n);
     write_file(&inside("Data/picture.bin"), &noise(13 * MB, 5));
     write_file(&inside("Index.xml"), b"a short one");
     two.send(vec![first, two.out().join("Big.pages")]).await;
