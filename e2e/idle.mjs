@@ -46,7 +46,8 @@ function startedBy(pid) {
   let out = ''
   try {
     out = win
-      ? execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | ForEach-Object { "$($_.ProcessId) $($_.Name)" }`]).toString()
+      ? // (Windows gives numbers out again: whatever is older than this one was started by another)
+        execFileSync('powershell.exe', ['-NoProfile', '-Command', `$began = (Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate; Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | Where-Object { $_.CreationDate -ge $began } | ForEach-Object { "$($_.ProcessId) $($_.Name)" }`]).toString()
       : execFileSync('pgrep', ['-l', '-P', String(pid)]).toString()
   } catch {
     // (pgrep says so when there's none)
@@ -79,7 +80,7 @@ function writes(folder) {
 }
 
 // ---- A first start, only to pair the two ----------------------------------------
-for (const dir of Object.values(folders)) rmSync(dir, { recursive: true, force: true })
+for (const dir of Object.values(folders)) rmSync(dir, { recursive: true, force: true, maxRetries: 40, retryDelay: 500 })
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ithmo-idle-')))
 const line = await relay()
 const dirs = { data: join(root, 'data'), receive: join(root, 'received') }
@@ -155,7 +156,14 @@ const measured = {
 const online = (await studio.status()).peers.some((p) => p.online)
 writeFileSync(result, JSON.stringify(measured, null, 2))
 console.log(JSON.stringify(measured, null, 2))
-child.kill('SIGKILL')
+// (its page's processes go with it, or the next round couldn't clear their folder)
+for (const { pid } of all) {
+  try {
+    process.kill(pid, 'SIGKILL')
+  } catch {
+    // (gone already)
+  }
+}
 await studio.quit()
 line.close()
 if (!online) throw new Error('they weren’t connected any more at the end')

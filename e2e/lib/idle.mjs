@@ -43,7 +43,7 @@ export function table(system, before, after) {
     row('…in the busiest minute', (m) => m.most, ''),
     row('…bytes a minute', (m) => m.bytes, ''),
     row('Written in its own data folder', (m) => files(m.data), 'nothing', 'data'),
-    row('Written by the page’s engine beside it', (m) => files(m.page), ''),
+    row('Files the page’s engine wrote beside it', (m) => Object.keys(m.page).length, ''),
     row('Lines in its log', (m) => m.log.length || 'none', 'a rare one'),
     '',
   ].join('\n')
