@@ -72,7 +72,10 @@ pub fn keeps_links(dir: &Path) -> bool {
         let _ = std::fs::remove_file(&link);
         // (a full or a missing drive says so when it's written to)
         !made.is_err_and(|e| {
-            matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EPERM | libc::EINVAL | libc::ENOSYS))
+            matches!(
+                e.raw_os_error(),
+                Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EPERM | libc::EINVAL | libc::ENOSYS)
+            )
         })
     }
     #[cfg(not(unix))]
@@ -347,9 +350,8 @@ mod imp {
         let mut status = Status { status: 0, information: 0 };
         // SAFETY: the handle belongs to `file`, open for the whole call; there are
         // no parameters, and `status` is what the call writes its result to.
-        let rc = unsafe {
-            NtFlushBuffersFileEx(file.as_raw_handle().cast(), NO_SYNC, std::ptr::null(), 0, &raw mut status)
-        };
+        let rc =
+            unsafe { NtFlushBuffersFileEx(file.as_raw_handle().cast(), NO_SYNC, std::ptr::null(), 0, &raw mut status) };
         if rc >= 0 { Ok(()) } else { Err(io::Error::other(format!("NTSTATUS {rc:#x}"))) }
     }
 

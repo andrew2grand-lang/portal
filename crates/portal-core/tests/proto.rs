@@ -2,8 +2,8 @@
 
 use portal_core::model::{DeviceId, Incoming, Os, Role};
 use portal_core::proto::{
-    self, B32, CancelReason, DeclineReason, DirEntry, ErrorCode, Frame, Hello, ItemKind, LinkName, Msg, Mtime, Offer,
-    Named, OfferItem, Share, SkipNote, SkipReason, Summary, TransferId,
+    self, B32, CancelReason, DeclineReason, DirEntry, ErrorCode, Frame, Hello, ItemKind, LinkName, Msg, Mtime, Named,
+    Offer, OfferItem, Share, SkipNote, SkipReason, Summary, TransferId,
 };
 
 fn id() -> DeviceId {

@@ -14,7 +14,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use portal_sys::fs::{self, Stamp};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -145,6 +145,9 @@ impl Places<'_> {
     }
 }
 
+/// Something else has a file of ours open for a moment (Windows): so long it's waited for.
+const HELD: Duration = Duration::from_secs(10);
+
 enum WriteCmd {
     Dir(PathBuf),
     /// A link inside the folder sent (Mission 08 §1.5).
@@ -238,9 +241,13 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
     (result, carried.map(Box::new))
 }
 
-/// Removes a transfer's staging folder, and `.ithmo-incoming` if it's empty.
+/// Removes a transfer's staging folder, and `.ithmo-incoming` if it's empty. (If
+/// something in it stays open, the next start does.)
 pub fn cleanup(staging: &Path) {
-    let _ = std::fs::remove_dir_all(staging);
+    let _ = fs::patiently(Duration::from_secs(1), || match std::fs::remove_dir_all(staging) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        done => done,
+    });
     if let Some(parent) = staging.parent() {
         let _ = std::fs::remove_dir(parent);
     }
@@ -299,7 +306,7 @@ pub fn restore(state: &mut InState) -> (Option<blake3::Hasher>, Option<String>) 
     let Some(p) = state.partial.as_mut().filter(|p| p.written > 0) else { return (None, None) };
     let path = join(&state.staging, &p.local);
     let verified = (|| -> std::io::Result<Option<blake3::Hasher>> {
-        let mut file = std::fs::File::open(&path)?;
+        let mut file = fs::patiently(Duration::from_secs(2), || std::fs::File::open(&path))?;
         if file.metadata()?.len() < p.written {
             return Ok(None);
         }
@@ -897,9 +904,9 @@ fn writer(
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| Failure::from_io(&e, "creating a folder"))?;
                 }
-                let mut file = fs::own(std::fs::OpenOptions::new().write(true).create(true).truncate(false))
-                    .open(&path)
-                    .map_err(|e| Failure::from_io(&e, "opening a file"))?;
+                let open_it =
+                    || fs::own(std::fs::OpenOptions::new().write(true).create(true).truncate(false)).open(&path);
+                let mut file = fs::patiently(HELD, open_it).map_err(|e| Failure::from_io(&e, "opening a file"))?;
                 file.set_len(keep).map_err(|e| Failure::from_io(&e, "opening a file"))?;
                 file.seek(SeekFrom::Start(keep)).map_err(|e| Failure::from_io(&e, "opening a file"))?;
                 open = Some(OpenFile::new(file, *hasher, path, keep));
@@ -907,7 +914,11 @@ fn writer(
             }
             WriteCmd::Drop { path } => {
                 drop(open.take_if(|f| f.path == path));
-                let _ = std::fs::remove_file(path);
+                // (left in its folder, the part of it would be saved with the others)
+                let _ = fs::patiently(HELD, || match std::fs::remove_file(&path) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    done => done,
+                });
                 Ok(None)
             }
             WriteCmd::Data(chunk) => {
@@ -937,7 +948,8 @@ fn writer(
                     return Err(Failure::Corrupt(name));
                 }
                 if let Some(t) = mtime {
-                    let _ = filetime::set_file_mtime(&path, filetime::FileTime::from_unix_time(t.s, t.ns));
+                    let date = filetime::FileTime::from_unix_time(t.s, t.ns);
+                    let _ = fs::patiently(Duration::from_millis(300), || filetime::set_file_mtime(&path, date));
                 }
                 Ok(None)
             }

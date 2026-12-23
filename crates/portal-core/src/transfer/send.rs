@@ -588,13 +588,7 @@ impl Reader<'_> {
     }
 
     /// Its hash, and whether it's still what was read.
-    fn file(
-        &self,
-        idx: u64,
-        f: &PlannedFile,
-        mut from: u64,
-        prefix: Option<B32>,
-    ) -> Result<([u8; 32], bool), Stop> {
+    fn file(&self, idx: u64, f: &PlannedFile, mut from: u64, prefix: Option<B32>) -> Result<([u8; 32], bool), Stop> {
         let shown = f.rel.join("/");
         let trouble = |e: std::io::Error| match e.kind() {
             std::io::ErrorKind::UnexpectedEof => Stop::Cut,
@@ -691,13 +685,7 @@ impl Reader<'_> {
     /// The same for a bundle: one stream, made as it goes (Mission 08 §1.5).
     /// What's in it was listed when the send began, and that can be an hour ago:
     /// from its start it goes as it is now.
-    fn bundle(
-        &self,
-        idx: u64,
-        f: &PlannedFile,
-        from: u64,
-        prefix: Option<B32>,
-    ) -> Result<([u8; 32], bool), Stop> {
+    fn bundle(&self, idx: u64, f: &PlannedFile, from: u64, prefix: Option<B32>) -> Result<([u8; 32], bool), Stop> {
         let list = || self.meanwhile(|| super::bundle::layout(&f.src, &f.rel).map(|(layout, _)| Arc::new(layout)));
         let layout = match self.trail.layout(idx).filter(|_| from > 0) {
             Some(layout) => layout,
@@ -934,8 +922,7 @@ mod tests {
         let (files, trail, notes) = (files.to_vec(), trail.clone(), Progress::default());
         let said = notes.clone();
         let reader = std::thread::spawn(move || {
-            let (here, keepalive, knows) =
-                ("this Mac", Duration::from_secs(9), Knows { left_out: true, again: true });
+            let (here, keepalive, knows) = ("this Mac", Duration::from_secs(9), Knows { left_out: true, again: true });
             Reader { knows, here, keepalive, hash_rate: rate, notes: &notes, trail: &trail, tx }.all(&files, start)
         });
         let (mut bytes, mut hashes) = (Vec::new(), Vec::new());

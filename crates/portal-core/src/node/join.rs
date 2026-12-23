@@ -25,7 +25,7 @@ use crate::ids::{HistoryId, NextId};
 use crate::model::{DeviceId, Incoming};
 use crate::net::link::Link;
 use crate::news::{Arrived, News};
-use crate::proto::{self, ItemKind, Msg, Offer, OfferItem, TransferId};
+use crate::proto::{self, ItemKind, Msg, Offer, TransferId};
 use crate::transfer::estimate::Amount;
 use crate::transfer::journal::{Joined, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
@@ -298,9 +298,11 @@ impl Node {
         let done = |t: &&Transfer| t.dir == Direction::In && t.phase == TransferPhase::Done && !t.goes_on();
         let Some(t) = find(&self.transfers, tid).filter(done) else { return };
         let parts = t.parts();
-        let offered = |t: &&Transfer| -> Vec<&OfferItem> { t.offer.iter().flat_map(|o| &o.items).collect() };
-        let items = parts.iter().flat_map(|t| offered(t).into_iter().filter(|i| !t.unsaved.contains(&i.name)));
-        let what = Arrived::of(items.map(|i| (&*i.name, i.kind == ItemKind::Folder)));
+        let mut items = Vec::new();
+        for t in &parts {
+            items.extend(t.offer.iter().flat_map(|o| &o.items).filter(|i| !t.unsaved.contains(&i.name)));
+        }
+        let what = Arrived::of(items.iter().map(|i| (&*i.name, i.kind == ItemKind::Folder)));
         // The folder people know, not the one made for this delivery in it
         let dir = &self.store.settings().receive_dir;
         let place = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();

@@ -487,10 +487,11 @@ async fn too_many_added_files_dont_stop_the_send_they_would_join() {
     let many = far_too_many(&two.out().join("many"));
     let id = two.pc.id().await;
     two.mac.core.send_many(vec![id], many).await;
-    two.pc.wait_for_within(LONG, "the film", |s| {
-        s.transfers.iter().any(|t| t.phase == TransferPhase::Done && t.items.iter().any(|i| i.name == "film.mov"))
-    })
-    .await;
+    two.pc
+        .wait_for_within(LONG, "the film", |s| {
+            s.transfers.iter().any(|t| t.phase == TransferPhase::Done && t.items.iter().any(|i| i.name == "film.mov"))
+        })
+        .await;
     let said = |s: &Snapshot| s.transfers.iter().any(|t| t.failure.as_deref() == Some(TOO_MANY));
     two.mac.wait_for_within(LONG, "it says so", said).await;
     assert_eq!(files_in(&two.pc.received()), ["film.mov"]);

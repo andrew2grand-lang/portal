@@ -538,8 +538,8 @@ impl Node {
     /// Resume, or Send again, pressed on a transfer that asks (`heard`: what
     /// came of it, for the window).
     pub(super) fn answer_asks(&mut self, tid: TransferId, heard: Option<oneshot::Sender<Result<(), String>>>) {
-        let gone = find(&self.transfers, tid)
-            .is_some_and(|t| matches!(t.asks, Some(Asks::Gone { .. } | Asks::Away { .. })));
+        let gone =
+            find(&self.transfers, tid).is_some_and(|t| matches!(t.asks, Some(Asks::Gone { .. } | Asks::Away { .. })));
         if gone {
             return self.look_at_source(tid, Look::Back { pressed: true, heard });
         }
@@ -562,12 +562,12 @@ impl Node {
         let (peer, name) = (t.peer.clone(), t.peer_name.clone());
         self.say("resume", format!("Going on with the transfer with {name}"), None, None);
         self.dirty = true;
+        if let Some(link) = self.link_for(&peer) {
+            link.try_send(Msg::Hold { tid, on: false });
+        }
         // All of it had arrived when its folder went: the rest of that is done now
         if let Some(left) = self.being_placed(tid) {
             return self.finish_the_rest(left);
-        }
-        if let Some(link) = self.link_for(&peer) {
-            link.try_send(Msg::Hold { tid, on: false });
         }
         self.peer_back(&peer);
     }
@@ -678,9 +678,7 @@ impl Node {
             }
             Look::Back { pressed, heard } => {
                 let said = match asks.filter(|_| waits.is_some()) {
-                    Some(Asks::Gone { name, .. } | Asks::Away { name }) => {
-                        Err(format!("“{name}” still isn’t there."))
-                    }
+                    Some(Asks::Gone { name, .. } | Asks::Away { name }) => Err(format!("“{name}” still isn’t there.")),
                     // Back, but not as it was
                     Some(asks) if !pressed => {
                         self.ask_person(tid, asks);

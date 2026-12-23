@@ -503,7 +503,20 @@ mod tests {
     /// They're taken, and whatever they'd mean, they're one name in the folder they're put in.
     #[test]
     fn a_colon_or_a_backslash_never_leads_anywhere_else() {
-        let odd = ["a\\..\\..\\b", "..\\up", "C:", "c:Windows", "C:\\x", "\\\\server", "\\", ":", "x:y", "file.txt:stream", "..:", ".\\"];
+        let odd = [
+            "a\\..\\..\\b",
+            "..\\up",
+            "C:",
+            "c:Windows",
+            "C:\\x",
+            "\\\\server",
+            "\\",
+            ":",
+            "x:y",
+            "file.txt:stream",
+            "..:",
+            ".\\",
+        ];
         let base = std::path::Path::new(if cfg!(windows) { r"C:\base\in" } else { "/base/in" });
         for target in [Target::Windows, Target::Mac, Target::Other] {
             for name in odd {

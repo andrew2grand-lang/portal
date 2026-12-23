@@ -22,9 +22,7 @@ use crate::transfer::estimate::{Amount, Estimator, usual};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
 use crate::transfer::plan::{self, Planned};
 use crate::transfer::shown::Shown;
-use crate::transfer::{
-    Failure, LISTED, Progress, ProgressState, SPACE_MARGIN, changing_words, named, recv,
-};
+use crate::transfer::{Failure, LISTED, Progress, ProgressState, SPACE_MARGIN, changing_words, named, recv};
 
 pub(super) struct Transfer {
     pub tid: TransferId,
@@ -489,8 +487,7 @@ pub(super) fn find_mut(list: &mut [Transfer], tid: TransferId) -> Option<&mut Tr
 
 /// An offer names every item in one message, and that can only be so long
 /// (`proto::fits`): some tens of thousands of them.
-pub(super) const TOO_MANY: &str =
-    "That’s too many separate items for one send. Put them in a folder and send that.";
+pub(super) const TOO_MANY: &str = "That’s too many separate items for one send. Put them in a folder and send that.";
 /// Finished transfers kept on screen until dismissed, at most.
 const KEEP_FINISHED: usize = 12;
 /// Offers turned down here, remembered in case the answer didn't arrive.
@@ -635,9 +632,8 @@ impl Node {
         // (it refuses a few names: `fsafe::for_an_older_version`)
         let older = !link.info().can_grow;
         // What waits until that computer takes files from here isn't forgotten for this: they go together
-        let waits = |t: &&mut Transfer| t.peer == peer && t.phase == TransferPhase::Blocked;
         let mut paths = paths;
-        for blocked in self.transfers.iter_mut().filter(waits) {
+        for blocked in self.transfers.iter_mut().filter(|t| t.peer == peer && t.phase == TransferPhase::Blocked) {
             let mut all = std::mem::take(&mut blocked.paths);
             all.extend(paths.into_iter().filter(|p| !all.contains(p)).collect::<Vec<_>>());
             paths = all;
@@ -663,9 +659,8 @@ impl Node {
             }
             let result = plan::plan_with(tid, &paths, skip_junk, links).map_err(|e| e.to_string());
             let result = result.map(|p| if older { p.for_an_older_version() } else { p });
-            let result = result.and_then(|p| {
-                if proto::fits(&Msg::Offer(p.offer.clone())) { Ok(p) } else { Err(TOO_MANY.to_owned()) }
-            });
+            let result = result
+                .and_then(|p| if proto::fits(&Msg::Offer(p.offer.clone())) { Ok(p) } else { Err(TOO_MANY.to_owned()) });
             // Saved before it's offered: the other side may say yes while this
             // app is closed, and it's offered again when it opens (Mission 11 §2.7)
             let saved = match &result {
@@ -1884,7 +1879,9 @@ impl Node {
                 "expired" => format!("It was paused for too long, so {name} removed what had arrived. Send it again."),
                 "unknown" => format!("{name} no longer has this transfer. {nothing} Send it again."),
                 "vanished" => {
-                    format!("What had arrived on {name} went missing before it could be saved. {nothing} Send it again.")
+                    format!(
+                        "What had arrived on {name} went missing before it could be saved. {nothing} Send it again."
+                    )
                 }
                 _ => format!("{name} stopped the transfer ({code}). {nothing}"),
             },
