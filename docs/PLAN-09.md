@@ -20,7 +20,7 @@ Playwright scripts already in the repo (shots, overlap) with the browsers alread
 - CLAUDE.md "This Mac: what to avoid" and brief §0.1: no installing other people's tools, no downloads, no
   Playwright upgrade, nothing that starts automatically, nothing copied into ~/Applications, no in-app update here,
   no probing this Mac (`ioreg`, `pmset`, `system_profiler`), ask before any release build, stop at the first
-  reaction from the security software. Never mention the school in the repo.
+  reaction from the security software. Nothing personal in the repo.
 - "Keep the app simple and uncluttered." Short titles, at most one helper line, no banners; "computer",
   "clipboard", never "copies" or "device" in the UI (Windows wording may say "PC").
 - All colours in `tokens.css`; components use semantic tokens only.

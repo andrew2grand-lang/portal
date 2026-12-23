@@ -425,7 +425,7 @@ documentation (clipboard formats, taskbar overlay icons, `FlashWindowEx`), and t
 (text, 10 bytes)", no "Not sent" before it) carried **no private type at all**: `macos.rs` `read_once` checks
 `pb.types()`, and a test on the real pasteboard shows `types` is already the union of every item's types, so a
 mark on another item wasn't the gap. Fixed by `clip::gate` also treating copies made in a password app as private
-(decision 419). (2) This Mac's 12:35:44 "synced to Katie's MacBook Air (rich text, 344 bytes)" was the
+(decision 419). (2) This Mac's 12:35:44 "synced to Robin's MacBook Air (rich text, 344 bytes)" was the
 password coming back: `node/clip.rs` `on_clip_read` only refused copies still carrying Ithmo's own pasteboard
 marker, so the same words copied again from wherever it was pasted went out. Fixed by the plain-text echo guard
 (decision 420). Tests: `a_copy_made_in_a_password_app_is_private`, `a_received_item_copied_again_as_rich_text_is_not_sent_back`,
@@ -1091,8 +1091,8 @@ The reviewer found path validation, the pairing state machine, constant-time pin
 
 ## Needs the owner
 
-1. **Run the manual checklist** in `docs/MANUAL-TESTS.md` at home, PC on Ethernet and Mac on the router's Wi-Fi (not on school Wi-Fi): install, finding each other in 5 s, the Local Network-off fallback (Connect by IP from the PC), pairing, 10 GB + 5,000 files both ways, sleep / new network / router restart, a Wi-Fi drop mid-transfer, roles, Public network, notifications with the window closed, `Résumé: Q3?.pdf`, and speed against LocalSend. It says exactly what you should see and what to send back if not.
-2. **Installing needs you once per machine.** Mac (no administrator): copy Portal into the Applications folder in your home folder, run one Terminal command (`xattr -dr com.apple.quarantine ~/Applications/Portal.app`), then click Allow when macOS asks about your local network. PC: SmartScreen "More info → Run anyway" and the administrator prompt (it adds the firewall rules). Steps are in `README.md` → Install a test build. If the school has blocked Terminal on the Mac, tell me: there's no other way to open an unsigned app without an administrator.
+1. **Run the manual checklist** in `docs/MANUAL-TESTS.md` at home, PC on Ethernet and Mac on the router's Wi-Fi (not on a managed network's Wi-Fi): install, finding each other in 5 s, the Local Network-off fallback (Connect by IP from the PC), pairing, 10 GB + 5,000 files both ways, sleep / new network / router restart, a Wi-Fi drop mid-transfer, roles, Public network, notifications with the window closed, `Résumé: Q3?.pdf`, and speed against LocalSend. It says exactly what you should see and what to send back if not.
+2. **Installing needs you once per machine.** Mac (no administrator): copy Portal into the Applications folder in your home folder, run one Terminal command (`xattr -dr com.apple.quarantine ~/Applications/Portal.app`), then click Allow when macOS asks about your local network. PC: SmartScreen "More info → Run anyway" and the administrator prompt (it adds the firewall rules). Steps are in `README.md` → Install a test build. If Terminal is blocked on the Mac, tell me: there's no other way to open an unsigned app without an administrator.
 3. **GitHub Actions minutes.** The repo is private: macOS minutes count 10×. One `main` build costs roughly 150–250 of the free 2,000 minutes a month. If builds stop, either run them only on demand (Actions → build → Run workflow) or make the repo public. Your call.
 4. **Allow notifications** when macOS first asks (needed for test 10).
 

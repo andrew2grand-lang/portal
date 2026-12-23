@@ -47,7 +47,7 @@ fn tiny_app(root: &Path) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_app_bundle_arrives_whole_and_runs() {
-    let mut air = start("Katie’s MacBook Air", |_| {}).await;
+    let mut air = start("Robin’s MacBook Air", |_| {}).await;
     let mut neo = start("My MacBook Neo", |_| {}).await;
     common::pair(&mut neo, &mut air).await;
     let air_id = air.id().await;
@@ -98,7 +98,7 @@ async fn an_app_bundle_arrives_whole_and_runs() {
 /// the app still arrives whole.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_bundle_resumes_partway() {
-    let mut air = start("Katie’s MacBook Air", |c| c.fault_cut_at = Some(3 * 1024 * 1024)).await;
+    let mut air = start("Robin’s MacBook Air", |c| c.fault_cut_at = Some(3 * 1024 * 1024)).await;
     let mut neo = start("My MacBook Neo", |_| {}).await;
     common::pair(&mut neo, &mut air).await;
     let air_id = air.id().await;
@@ -126,7 +126,7 @@ async fn a_bundle_resumes_partway() {
 /// folder arrives as a link; one that leaves it is left out and listed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn safe_links_in_a_folder_arrive_as_links() {
-    let mut air = start("Katie’s MacBook Air", |_| {}).await;
+    let mut air = start("Robin’s MacBook Air", |_| {}).await;
     let mut neo = start("My MacBook Neo", |_| {}).await;
     common::pair(&mut neo, &mut air).await;
     let air_id = air.id().await;

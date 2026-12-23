@@ -19,7 +19,7 @@ console.log(`engine: ${engine} ${browser.version()}`)
 const SECOND_LINES = [
   null, // as the app says it
   'Choose computers',
-  'with Katie’s MacBook Pro (16-inch, 2023)',
+  'with Robin’s MacBook Pro (16-inch, 2023)',
 ]
 const HEIGHT = 780
 

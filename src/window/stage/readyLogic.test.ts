@@ -69,14 +69,14 @@ describe('the header’s words', () => {
   })
   it('says what it is waiting for when nothing can take it now', () => {
     expect(readySub({ ...base, busy: ['Desk PC'] })).toBe('112 MB, next for Desk PC')
-    expect(readySub({ ...base, away: ['Katie’s MacBook Air'] })).toBe('112 MB, waiting for Katie’s MacBook Air')
+    expect(readySub({ ...base, away: ['Robin’s MacBook Air'] })).toBe('112 MB, waiting for Robin’s MacBook Air')
     expect(readySub({ ...base, away: ['A', 'B', 'C'] })).toBe('112 MB, waiting for 3 computers')
     expect(readySub({ ...base, away: ['A'], asleep: true })).toBe('112 MB, waiting for a computer')
     expect(readySub({ ...base })).toBe('112 MB, choose a computer to send to')
     expect(readySub({ ...base, paired: false })).toBe('112 MB, pair a computer to send these')
   })
   it('only some away: the sub still says who gets them', () => {
-    expect(readySub({ ...base, to: ['Desk PC'], away: ['Katie’s MacBook Air'] })).toBe('112 MB, ready for Desk PC')
+    expect(readySub({ ...base, to: ['Desk PC'], away: ['Robin’s MacBook Air'] })).toBe('112 MB, ready for Desk PC')
   })
   it('nothing that can be sent says so, instead of "0 B, ready for…"', () => {
     expect(readySub({ ...base, usable: 0, to: ['Desk PC'] })).toBe('None of these can be sent')

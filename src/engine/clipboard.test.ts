@@ -62,7 +62,7 @@ describe('the clipboard switch', () => {
   })
   it('only the chosen computers count, never someone else’s', () => {
     expect(syncSwitch([mine('Desk PC', true), mine('Studio iMac', false)], false).sub).toBe('with Desk PC')
-    expect(syncSwitch([mine('Katie’s Air', true, false)], false).sub).toBe('Choose computers')
+    expect(syncSwitch([mine('Robin’s Air', true, false)], false).sub).toBe('Choose computers')
   })
   it('off says Off (the pause with no end), a timed pause says Paused; both leave the choices alone', () => {
     expect(syncSwitch([mine('Desk PC', true)], true, 0)).toEqual({ show: true, on: false, sub: 'Off' })
