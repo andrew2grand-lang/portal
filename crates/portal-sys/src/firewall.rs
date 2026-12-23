@@ -186,7 +186,9 @@ mod imp {
         let (file, arg) = (HSTRING::from(exe), HSTRING::from(arg));
         let mut how = SHELLEXECUTEINFOW {
             cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-            fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+            // (NO_UI: what goes wrong is said in Ithmo's window, not in a box of the shell's that
+            // waits for somebody to press OK. The question for an administrator comes all the same)
+            fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
             lpVerb: w!("runas"),
             lpFile: PCWSTR(file.as_ptr()),
             lpParameters: PCWSTR(arg.as_ptr()),

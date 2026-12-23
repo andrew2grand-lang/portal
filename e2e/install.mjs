@@ -81,6 +81,7 @@ try {
   check('the new one installs over a copy that hangs', over.code === 0 && print(app) !== oldApp, `exit ${over.code}, ${over.ms} ms; ${oldApp} → ${print(app)}`)
   check('  without half a minute of waiting', over.ms < 25000, `${over.ms} ms`)
   check('  the copy that hung is gone', !running().includes(hung.pid))
+  check('  (ended, not closed: it left its file)', existsSync(mark), mark)
   check('  its two firewall rules are there, and none that blocks', !rulesWrong(rulesFor(app)), rulesWrong(rulesFor(app)))
   check('  “Send with Ithmo” is there for files and folders', verbs().length === 2 && verbs().every((v) => v === `"${app}" --send "%1"`), verbs().join(' | '))
   const first = await start()

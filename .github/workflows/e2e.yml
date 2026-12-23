@@ -161,6 +161,11 @@ jobs:
       - name: Launch checks (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a node e2e/launch.mjs "$PWD/${{ matrix.app }}"
+      # A Windows test program can't run these, and Macs are few: so here, beside the Mac's own run
+      # in check.yml (Mission 11 §12.6: an update this Mac is too old for is never put in)
+      - name: The update check against a feed of its own
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo test -p portal-app --locked --test updater
       - name: The app's own log (on failure)
         if: failure()
         shell: bash
