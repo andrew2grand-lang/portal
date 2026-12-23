@@ -566,6 +566,7 @@ impl Node {
         // Anything else claiming this id with another key is an impostor.
         self.close_impostors(&info.hello.id);
         self.runs_over(link, addr);
+        self.paired_on(link);
         // Its files setting, replacing anything it heard before; and whether
         // this side shares the Shelf (not before "It's mine")
         self.send_status(link);

@@ -189,6 +189,9 @@ pub(super) struct Found {
     repeat: bool,
     /// The clipboard's change count then.
     count: u64,
+    /// Something was copied between the look that found the change and this
+    /// read: what was read is that, and not what was there at the look.
+    newer: bool,
     /// Of a private copy: whose it is.
     from: FromApp,
 }
@@ -300,6 +303,7 @@ impl Node {
         tokio::task::spawn_blocking(move || {
             let count = io.change_count();
             let read = io.read();
+            let newer = matches!(&who, Reader::Watch(seen) if *seen != io.change_count());
             let app = if matches!(read, Read::Contents { .. }) { io.source_app() } else { None };
             // What it was before the gate: which copies carry no private mark.
             let found =
@@ -332,12 +336,12 @@ impl Node {
                     io.type_names().join(", ")
                 );
             }
-            let _ = tx.blocking_send(Internal::ClipRead(who, Found { read, repeat, count, from }));
+            let _ = tx.blocking_send(Internal::ClipRead(who, Found { read, repeat, count, newer, from }));
         });
     }
 
     pub(super) fn on_clip_read(&mut self, who: Reader, found: Found) {
-        let Found { read, repeat, count: read_at, from } = found;
+        let Found { read, repeat, count: read_at, newer, from } = found;
         let (auto, wanted) = match &who {
             Reader::Watch(_) => (true, None),
             Reader::Button(to, _) => (false, to.clone()),
@@ -352,7 +356,9 @@ impl Node {
             return;
         }
         if let Reader::Watch(count) = who {
-            let found = self.clip.found.filter(|(was, _)| *was == count).map(|(_, recent)| recent);
+            // (A copy made in the moment the switch was turned on is one to send. Its own look
+            // comes too, and finds that it was decided on here.)
+            let found = self.clip.found.filter(|(was, _)| *was == count && !newer).map(|(_, recent)| recent);
             if read == Read::Busy {
                 let tries = if self.clip.busy.0 == count { self.clip.busy.1 + 1 } else { 1 };
                 self.clip.busy = (count, tries);

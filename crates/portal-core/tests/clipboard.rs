@@ -719,6 +719,20 @@ async fn a_copy_the_system_reports_twice_is_sent_once() {
 /// is the pause that has no end ("Clipboard sync is off"): nobody's own choice
 /// changes, and it stays off after Ithmo restarts (before, "until Ithmo
 /// restarts" quietly turned it on again).
+/// What's on the clipboard when the switch is turned on isn't sent. A copy made in that very
+/// moment is: it was taken for what had been there, and never went.
+#[tokio::test]
+async fn a_copy_made_while_the_switch_is_turned_on_is_sent() {
+    let (mut mac, mac_clip, pc, pc_clip) = pair_up().await;
+    let pc_id = pc.id().await;
+    mac_clip.copy(text("there before"));
+    tokio::time::sleep(Duration::from_millis(800)).await; // (seen, and not to be sent)
+    mac_clip.copy_at_next_read(text("copied just now"));
+    send_mine(&mut mac, &pc_id, true).await;
+    arrives(&pc_clip, holds(&text("copied just now"))).await;
+    assert_eq!(received(&pc.core.snapshot().await.unwrap()), 1, "once, and nothing else");
+}
+
 #[tokio::test]
 async fn the_master_switch_off_survives_a_restart_and_changes_nobodys_choice() {
     let (mac, _mac_clip, mut pc, _pc_clip) = pair_up().await;
