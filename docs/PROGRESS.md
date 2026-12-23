@@ -195,14 +195,11 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 
 ## Needs the owner (Mission 11)
 
-**0. May tests run on this Mac again? (23 Dec, 19:05.)** From about 18:53 on this Mac's security software has been
-collecting its own logs (seen in the process list; no alert seen, no file missing: the scripts it took on 21 Dec, Ithmo's
-program file and all worktrees are complete). Nothing was installed, built for release or set to start by itself. One thing
-was new here: at 18:43–18:45, and once in the afternoon, a test program asked the system which windows are on screen,
-whether it's locked and how long nobody has touched it (`desktop.rs`, for the pop-up). Whether that has anything to do with
-it isn't known. Since 19:02 nothing runs here but git and editing; that test now runs only on GitHub's computers. **The
-pop-up in the app asks the same three things, only while a message shows or waits.** Until the owner decides, GitHub is the
-checker.
+**Where the work is (23 Dec, 21:00).** Stopped at the owner's word, nothing merged since `c5fc92b`; every branch below is saved as it was.
+`mission-11-together`: the pop-up, the note in the window, window sizes, the watchdog (carry on here: its last checks have to
+run once more, then it goes onto `main`). `mission-11-shelf`: the Shelf's fixes, a quarter done. `mission-11-help`: Help and
+Report, all written, the core's half never compiled. `mission-11-notes`: the tips come next there. `mission-11-e2e`: the walk
+through the real app. §12.1 and §12.6 aren't begun.
 
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.

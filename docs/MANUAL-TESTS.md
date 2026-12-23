@@ -1,6 +1,6 @@
 # Ithmo 0.6.0-beta.5: the test round (Mission 11 §18)
 
-A bit over an hour, on **the PC and the MacBook Air**. This Mac is only for looking: it never updates in the app, and its security software has reacted to Ithmo before. Most important first. Each step: what to do, what you should see, what to send back. If something looks wrong, a screenshot and the time are enough; both logs come at the end anyway.
+A bit over an hour, on **the PC and the MacBook Air**. This Mac is only for looking: it never updates in the app. Most important first. Each step: what to do, what you should see, what to send back. If something looks wrong, a screenshot and the time are enough; both logs come at the end anyway.
 
 1. **Update both (5 min).** Settings → General → **Check for updates** → **Restart Ithmo to update**, on the PC and on the Air. *You should see:* 0.6.0-beta.5 afterwards, on both. **Send back:** if one of them needed the installer.
 2. **The Mac's Wi-Fi, three times (6 min).** Send a 3 GB file to the PC. Turn the Air's Wi-Fi off, wait a few seconds, turn it on. Count from the moment the Wi-Fi symbol is back until the bar moves. *You should see:* under 5 seconds, one calm **Reconnecting…**, no flicker. **Send back:** the three numbers. If one is over 10 seconds: open any website on that Mac and note whether it loads.

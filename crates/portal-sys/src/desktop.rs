@@ -323,11 +323,9 @@ mod tests {
 
     /// Whatever the answers are on this computer: they come, and quickly.
     /// (Twice: the first time a part of the system may have to be loaded.)
-    /// Never on the owner's Mac: a program that asks which windows are there,
-    /// whether the screen is locked and how long nobody has touched it can look
-    /// like spyware to security software. GitHub's computers run it (check.yml).
+    /// On GitHub's computers (check.yml): a real desktop of each system.
     #[test]
-    #[ignore = "asks the system what a pop-up asks: only on GitHub's computers"]
+    #[ignore = "asks the system what a pop-up asks: run it on GitHub's computers"]
     fn the_system_answers() {
         let screen = Area { x: 0.0, y: 0.0, w: 1.0e6, h: 1.0e6 };
         for round in 1..=2 {
