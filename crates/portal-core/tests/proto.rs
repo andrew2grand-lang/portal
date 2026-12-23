@@ -370,7 +370,7 @@ fn beta_4_reads_a_hello_and_a_goodbye_from_this_version_as_before() {
 #[test]
 fn how_far_apart_two_clocks_are_in_words() {
     use portal_core::proto::clock_words;
-    assert_eq!(clock_words(-420), "clocks agree");
+    assert_eq!(clock_words(-420), "same clock");
     assert_eq!(clock_words(2_140), "its clock is 2.1 s ahead");
     assert_eq!(clock_words(-61_000), "its clock is 61.0 s behind");
     assert_eq!(clock_words(i64::MIN), format!("its clock is {:.1} s behind", i64::MIN.unsigned_abs() as f64 / 1000.0));

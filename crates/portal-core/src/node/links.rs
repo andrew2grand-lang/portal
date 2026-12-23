@@ -73,8 +73,9 @@ const DEAF_FOR: Duration = Duration::from_secs(1);
 const SPARE_EVERY: Duration = Duration::from_secs(2);
 /// A computer that's been quiet for this long isn't shown as there any more.
 const OFF_AFTER: Duration = Duration::from_secs(5);
-/// One whose connection broke counts as there for this long.
+/// One whose connection broke counts as there for this long, if it had lasted.
 const DROPPED_FOR: Duration = Duration::from_secs(2);
+const LASTS: Duration = Duration::from_secs(3);
 /// A transfer whose computer was heard this recently is watched ten times a second.
 const WATCHED_FOR: Duration = Duration::from_secs(90);
 /// An offer is said to wait for an answer after this long (§3.1).
@@ -113,6 +114,14 @@ pub(super) struct Lane {
     goodbye: bool,
     /// What happened since nothing comes from it any more, for the log.
     pub(super) away: Option<super::outage::Outage>,
+}
+
+impl Lane {
+    /// Was the link in use one that lasts? One that's closed again at once is
+    /// none: the other side may be turning this computer away every second.
+    fn lasted(&self) -> bool {
+        self.since.is_some_and(|t| t.elapsed() >= LASTS)
+    }
 }
 
 /// What becomes of two links to one computer.
@@ -427,7 +436,9 @@ impl Node {
             return !off;
         }
         // (closed, and this core hasn't been told yet)
-        let just_now = self.peers.get(id).and_then(|p| p.link).is_some_and(|l| self.links.contains_key(&l)) && !off;
+        let just_now = self.peers.get(id).and_then(|p| p.link).is_some_and(|l| self.links.contains_key(&l))
+            && !off
+            && lane.is_some_and(Lane::lasted);
         let dropped = lane.and_then(|l| l.dropped).is_some_and(|t| t.elapsed() < DROPPED_FOR);
         self.wants_link(id) && (just_now || dropped)
     }
@@ -457,7 +468,7 @@ impl Node {
         let shown = !lane.off;
         if self.link_for(id).is_none() {
             if let Some(lane) = self.lanes.get_mut(id) {
-                lane.dropped = (shown && !goodbye).then(Instant::now);
+                lane.dropped = (shown && !goodbye && lane.lasted()).then(Instant::now);
             }
             self.went_away(id, since);
             if goodbye {
