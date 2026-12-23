@@ -615,7 +615,8 @@ const CASES = [
     if ((await focused(page)) !== 'Note') no(`back in the text, the keyboard is on “${await focused(page)}”`)
     // A double click on Cancel was one press too many
     await key(page, 'Cancel').dblclick()
-    await question.waitFor({ timeout: 1000 }).catch(() => no('a double click on Cancel left without an answer'))
+    await page.waitForTimeout(400) // (a page that leaves is still there for a moment)
+    if (!(await question.count())) return no('a double click on Cancel left without an answer')
     // Typing on is an answer too
     await text(page).click()
     if (await question.count()) no('it still asks when somebody is back in the text')
