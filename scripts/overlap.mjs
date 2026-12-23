@@ -75,6 +75,22 @@ const WIDE = 800
 const COLUMN = 720
 
 const pick = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
+/** One of Help's topics with every answer in it open, down to its last one (§11.1) */
+const helpOn = (topic) => async (p) => {
+  await pick(p, 'Settings')
+  await p.waitForTimeout(500)
+  await pick(p, 'Help')
+  await p.waitForTimeout(500)
+  const section = p.getByRole('region', { name: topic })
+  for (const question of await section.locator('button[aria-expanded]').all()) await question.click()
+  await section.locator('button').last().scrollIntoViewIfNeeded()
+}
+/** The ⓘ beside a speed, and the report from there (§11.2) */
+const speedNote = (p) => pick(p, 'About this speed')
+const report = async (p) => {
+  await speedNote(p)
+  await pick(p, 'Seems far too slow? Report it')
+}
 // [name, query, optional interaction]: every state the window can be in
 const CASES = [
   ['searching', 'searching'],
@@ -285,6 +301,28 @@ const CASES = [
     await p.waitForTimeout(500)
     await pick(p, 'Help')
   }],
+  ['help-getting-started', 'online', helpOn('Getting started')],
+  ['help-sending', 'online', helpOn('Sending files')],
+  ['help-clipboard', 'online', helpOn('Clipboard')],
+  ['help-shelf', 'online', helpOn('Shelf')],
+  ['help-speed', 'online', helpOn('Connection and speed')],
+  ['help-privacy', 'online', helpOn('Privacy')],
+  ['help-report', 'online', helpOn('Report a problem')],
+  // Report a problem, over whatever is there; saved; and when it can't be
+  ['report', 'sending&items=427&done=58', report],
+  ['report-saved', 'sending', async (p) => {
+    await report(p)
+    await pick(p, 'Save report')
+  }],
+  ['report-fails', 'failed&report=fails', async (p) => {
+    await pick(p, 'Report a problem')
+    await pick(p, 'Save report')
+  }],
+  ['about', 'online', async (p) => {
+    await pick(p, 'Settings')
+    await p.waitForTimeout(500)
+    await pick(p, 'About')
+  }],
   ['clipboard-more', 'online', async (p) => {
     await pick(p, 'Clipboard')
     await p.waitForTimeout(400)
@@ -444,6 +482,17 @@ const NOTES = [
     await p.evaluate(() => window.__mock.copyPrivate())
   }],
   ['note-private-sending', 'sending', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
+]
+
+/** What a new size closes, like the ⓘ's note: its line is another one in a short window. So these are
+    opened anew at each size: [name, query, what has to be there then, steps].
+    The ⓘ stands where the line ends: far left before a speed is known */
+const ANEW = [
+  ['speed-note', 'sending&items=427&done=58', '[data-popover="speed"]', async (p) => {
+    await p.evaluate(() => window.__mock.says({ speed: 118e6, eta: { kind: 'under_a_minute' } }))
+    await speedNote(p)
+  }],
+  ['speed-note-left', 'sending', '[data-popover="speed"]', speedNote],
 ]
 
 /** Screens that may have a large empty area, and why: they have nothing that could fill it. The others
@@ -718,7 +767,7 @@ const settled = (page) =>
   }).catch(() => {}) // (it reloaded, or broke: what's measured next says so)
 
 // What fails today and is on the list (scripts/known-failures.mjs) is said and not counted
-const names = [...CASES, ...NOTES].map(([name]) => name)
+const names = [...CASES, ...NOTES, ...ANEW].map(([name]) => name)
 const book = ledger('overlap', { cases: names, picked: !!only || !!arg('sizes', '') })
 const mine = partOf(names, arg('part', '')).filter((name) => !only || only.split(',').includes(name))
 const sizesWanted = arg('sizes', '').split(',').filter(Boolean)
@@ -823,9 +872,20 @@ async function runNote(context, [name, query, tip, act], os, size) {
   if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${THEMES[0]}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
 }
 
+/** What closes on a new size, opened at this one */
+async function runAnew(context, [name, query, there, act], os, size) {
+  const errors = []
+  const page = await open(context, { os, query, act, devices: 1 }, size, errors)
+  await settled(page)
+  if (!(await page.locator(there).count())) errors.push(`${there} isn’t there`)
+  const wrong = book.run(name, at(os, THEMES[0], 1, size), [...errors.map((e) => `error: ${e}`), ...(await measured(page))].map(problem))
+  if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${THEMES[0]}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
+}
+
 const jobs = oses.flatMap((os) => [
   ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => DEVICES.map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
   ...NOTES.filter(([name]) => mine.includes(name)).flatMap((c) => SIZES.filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runNote(context, c, os, size)])),
+  ...ANEW.filter(([name]) => mine.includes(name)).flatMap((c) => [...SIZES, ...BETWEEN].filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runAnew(context, c, os, size)])),
 ])
 // A few pages at once
 await Promise.all(

@@ -87,6 +87,12 @@ const note = (name) => ({ kind: 'note', name })
 const menu = (name) => ({ kind: 'menu', name })
 const popover = (name) => ({ kind: 'popover', name })
 const sheet = { kind: 'sheet', name: 'shown-as' }
+const report = { kind: 'sheet', name: 'report' }
+/** What the keyboard is on: a key's or a box's name */
+const focused = (t) => t.page.evaluate(() => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.labels?.[0]?.textContent ?? document.activeElement?.textContent ?? '').trim())
+const same = (what, is, wanted) => {
+  if (JSON.stringify(is) !== JSON.stringify(wanted)) throw new Error(`${what}: ${JSON.stringify(is)}, not ${JSON.stringify(wanted)}`)
+}
 /** The tip has come (or didn't, in a good while: then the step says so) */
 const tipComes = (t, name) => t.page.waitForSelector(`[data-note="${name}"]`, { timeout: 3000 }).catch(() => {})
 /** Puts a tip away before the next one is due. A press does it (case 'tip-put-away' says when it
@@ -321,6 +327,57 @@ const CASES = [
     await t.change('Received files', () => t.page.getByRole('tab', { name: 'Received files' }).click())
   }],
   ['speed', 'sending&long=1&devices=2', (t) => openClose(t, popover('speed'), () => t.page.locator('[data-stage-view] button[aria-haspopup="dialog"]').click())],
+  // Report a problem (§11.2): over the send, which stays as it is under it. No trip to Help
+  ['report', 'sending&long=1&devices=2', async (t) => {
+    const open = async (say) => {
+      await t.change('“speed” opens', () => key(t.page, 'About this speed').click(), { expects: popover('speed'), stays: true })
+      await t.change(say, () => key(t.page, 'Seems far too slow? Report it').click(), { expects: report, gone: popover('speed'), stays: true })
+    }
+    await open('“report” opens')
+    await t.change('“report” closes', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    await open('…and again')
+    await t.change('Save report', () => key(t.page, 'Save report').click(), { expects: report, stays: true })
+    await t.change('Done', () => key(t.page, 'Done').click(), { gone: report, stays: true })
+  }],
+  // Its keyboard: ready to write after what's there, round and round in the sheet, back where it was.
+  // A click beside it takes nothing away that somebody wrote
+  ['report-keyboard', 'sending&long=1&devices=2', async (t) => {
+    await key(t.page, 'About this speed').click()
+    await key(t.page, 'Seems far too slow? Report it').click()
+    await t.still()
+    same('it opens on', await focused(t), 'What happened?')
+    const box = t.page.getByRole('textbox', { name: 'What happened?' })
+    const known = await box.inputValue()
+    if (!/^Sending to .+ was slow: \d+(\.\d)? MB\/s over Wi-Fi\.$/.test(known)) throw new Error(`it opens with “${known}”`)
+    await t.page.keyboard.type(' Since today.')
+    same('typed at the end of it', await box.inputValue(), `${known} Since today.`)
+    const round = []
+    for (let i = 0; i < 5; i++) {
+      await t.page.keyboard.press('Tab')
+      round.push(await focused(t))
+    }
+    same('Tab goes to', round, ['Add the technical logNames, addresses and file names are hidden.', 'Cancel', 'Save report', 'Close', 'What happened?'])
+    await t.page.keyboard.press('Shift+Tab')
+    same('Shift and Tab goes to', await focused(t), 'Close')
+    await t.change('a click beside it', () => t.page.mouse.click(8, 200), { expects: report, stays: true })
+    same('what was typed is still there', await box.inputValue(), `${known} Since today.`)
+    await t.change('Esc closes it, and only it', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    same('and the keyboard is back at', await focused(t), 'About this speed')
+  }],
+  // The other ways in: the screen under it is still the one it was
+  ['report-elsewhere', 'failed&devices=2', async (t) => {
+    await openClose(t, report, () => key(t.page, 'Report a problem').click())
+    await t.change('Details', () => key(t.page, 'Details').click())
+    await openClose(t, report, () => key(t.page, 'Report a problem').click())
+    await t.change('Settings', () => key(t.page, 'Settings').click())
+    await t.change('About', () => key(t.page, 'About').click())
+    await openClose(t, report, () => key(t.page, 'Report a problem').click())
+    await t.change('Back', () => key(t.page, 'Back').click())
+    await t.change('Help', () => key(t.page, 'Help').click())
+    await key(t.page, 'How do I report it?').click()
+    await t.still()
+    await openClose(t, report, () => key(t.page, 'Report a problem').click())
+  }],
   ['welcome-sheet', 'first-run', (t) => openClose(t, sheet, () => key(t.page, 'Change').click()), { ready: 'text=Get started' }],
 ]
 

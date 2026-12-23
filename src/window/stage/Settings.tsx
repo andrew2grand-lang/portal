@@ -6,7 +6,7 @@ import { Key } from '../../components/Key/Key'
 import { Switch } from '../../components/Switch/Switch'
 import { TextField } from '../../components/TextField/TextField'
 import { usePortal } from '../../engine/context'
-import type { Appearance, ClipboardInfo, Incoming, Peer, UpdateInfo } from '../../engine/types'
+import type { Appearance, ClipboardInfo, Incoming, Peer, SettingsTab, UpdateInfo } from '../../engine/types'
 import { acceleratorFrom, shortcutLabel } from '../../engine/shortcut'
 import { restartLabel, updateLine } from '../../engine/updates'
 import { APP_NAME } from '../../platform'
@@ -17,10 +17,9 @@ import { presenceOf, statusWord } from '../deviceWords'
 import s from './Stage.module.css'
 import { shortFolder } from './where'
 import { PairingLocked } from './Connection'
-import { FeedbackKeys, LOG_HOLDS } from './Feedback'
+import { LOG_HOLDS } from './Feedback'
 import { ClearShelf } from './Shelf'
 import { OpenAtLoginRow } from './OpenAtLoginRow'
-import { LINKS } from '../../links'
 
 /* Settings (board 11, Mission 07 §3.2): "Settings" and Done above a tab
    switch, General · Devices · Received files · Clipboard, in the main
@@ -30,8 +29,7 @@ import { LINKS } from '../../links'
 
 // The owner's rule (Mission 08): the Clipboard tab held one row, the
 // shortcut; it's in General now
-type Tab = 'general' | 'devices' | 'received'
-const TABS: { id: Tab; label: string }[] = [
+const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'general', label: 'General' },
   { id: 'devices', label: 'Devices' },
   { id: 'received', label: 'Received files' },
@@ -39,7 +37,7 @@ const TABS: { id: Tab; label: string }[] = [
 
 /** The tab last shown, while the app runs: About, Advanced or Pair another
     computer and back land where you were */
-const remembered: { tab: Tab } = { tab: 'general' }
+const remembered: { tab: SettingsTab } = { tab: 'general' }
 
 /** A Settings page: Esc closes it (like Done or Back) */
 function SetPage({ onClose, children }: { onClose: () => void; children: ReactNode }) {
@@ -64,8 +62,9 @@ function SetCard({ title, children, label }: { title?: string; children: ReactNo
 }
 
 export function SettingsView() {
-  const { dispatch } = usePortal()
-  const [tab, setTab] = useState<Tab>(remembered.tab)
+  const { world, dispatch } = usePortal()
+  // (one of Help's answers opens it at the tab it names)
+  const [tab, setTab] = useState<SettingsTab>(world.settingsTab ?? remembered.tab)
   const id = useId()
   useEffect(() => {
     remembered.tab = tab
@@ -148,11 +147,9 @@ function General() {
         <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'help' })}>
           Help
         </Key>
-        {LINKS.confirmed && (
-          <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'about' })}>
-            About
-          </Key>
-        )}
+        <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'about' })}>
+          About
+        </Key>
         <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'advanced' })}>
           Advanced
         </Key>
@@ -538,21 +535,28 @@ function spelledOut(accelerator: string): string {
     .join(' + ')
 }
 
-/* ---- About: the version and updates; feedback once it works ----------------- */
+/* ---- About: what this is, and what to do when it doesn't work ------------------ */
 
 export function AboutView() {
-  const { dispatch } = usePortal()
+  const { world, dispatch } = usePortal()
+  const { appVersion, osVersion } = world.settings
   return (
     <SetPage onClose={() => dispatch({ type: 'openPanel', panel: 'settings' })}>
       <div className={s.setScroll} data-page="">
-        {/* Feedback by email waits for the address (Mission 07 §1.6); until
-            then the technical log is saved from Advanced. The version and
-            updates are in General (the owner's round) */}
-        {LINKS.confirmed && (
-          <SetCard title="Feedback">
-            <FeedbackKeys />
-          </SetCard>
-        )}
+        {/* (updates are in General: the owner's round) */}
+        <SetCard label={`About ${APP_NAME}`}>
+          <div className={s.setRow}>
+            <div className={s.setText}>
+              <p className={s.setLabel}>
+                {APP_NAME} {appVersion}
+              </p>
+              <p className={s.setSub}>{osVersion}</p>
+            </div>
+            <Key size="sm" onClick={() => dispatch({ type: 'openReport' })}>
+              Report a problem
+            </Key>
+          </div>
+        </SetCard>
       </div>
     </SetPage>
   )

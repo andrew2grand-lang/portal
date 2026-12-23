@@ -9,6 +9,7 @@ import { Orb } from '../../components/Orb/Orb'
 import { orbSpeed } from '../../components/Orb/speed'
 import { useLive } from '../../engine/context'
 import { etaWords, formatSpeed, ofTotal, overLink } from '../../engine/format'
+import { slowWords } from '../../engine/report'
 import type { TransferState } from '../../engine/transferState'
 import type { Link, Session } from '../../engine/types'
 import { SpeedInfo, SpeedInfoPicture } from './SpeedInfo'
@@ -68,7 +69,7 @@ export function Meter({ session, state, name, link, folded = false }: { session:
       </span>
       <motion.span>{rest}</motion.span>
       {/* Mission 10 §4: what the speed depends on, and a way to report a bad one */}
-      {live && (seen ? <SpeedInfo link={link} /> : <SpeedInfoPicture />)}
+      {live && (seen ? <SpeedInfo link={link} about={() => slowWords({ direction: session.direction, name, rate: rate.get(), link })} /> : <SpeedInfoPicture />)}
     </>
   )
   return (

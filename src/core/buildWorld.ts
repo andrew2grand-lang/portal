@@ -3,14 +3,16 @@
 import { deviceId, historyId } from '../engine/ids'
 import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
 import { genericDoctor } from '../engine/words'
-import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, Session, UpdateInfo, World } from '../engine/types'
+import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Session, SettingsTab, UpdateInfo, World } from '../engine/types'
 import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
 export interface CoreUi {
   panel: Panel | null
-  /** Help opened from a "How … works" link: the section to show first */
-  helpTopic?: string
+  /** Settings opened at one of its tabs */
+  settingsTab?: SettingsTab
+  /** "Report a problem", while it's open */
+  report?: ReportState
   connect: { busy: boolean; error?: string }
   dev: DevState
   mode: Mode
@@ -327,7 +329,8 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     })),
     searchStartedAt: now - (snap?.searchMs ?? 0),
     panel: ui.panel,
-    helpTopic: ui.helpTopic,
+    settingsTab: ui.settingsTab,
+    report: ui.report,
     pairing: pairing && {
       peer: pairing.peerId,
       peerAddr: pairing.peerAddr,

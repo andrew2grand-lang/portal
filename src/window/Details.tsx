@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { CaretDownIcon, CheckCircleIcon, CopyIcon, DownloadSimpleIcon, EnvelopeSimpleIcon, TerminalIcon, WarningIcon } from '@phosphor-icons/react'
+import { CaretDownIcon, CheckCircleIcon, LifebuoyIcon, TerminalIcon, WarningIcon } from '@phosphor-icons/react'
 import { Switch } from '../components/Switch/Switch'
-import { LINKS } from '../links'
 import { LOG_HOLDS } from './stage/Feedback'
 import { Key } from '../components/Key/Key'
 import { useReducedMotionPref, usePortal } from '../engine/context'
@@ -169,19 +168,22 @@ export function DetailsView() {
           ))}
         </ol>
       )}
-      <Actions>
-        <Key icon={<CopyIcon />} title="The full log, with every technical detail, for support" onClick={() => dispatch({ type: 'copyTechnicalLog' })}>
-          Copy technical log
+      {/* The report is for everybody (Mission 11 §11.2); the whole log, with its names, for whoever was asked for it */}
+      <Actions
+        footnote={
+          <span className={s.logKeys}>
+            <button type="button" className={st.quietLink} title="The full log, with every technical detail, for support" onClick={() => dispatch({ type: 'copyTechnicalLog' })}>
+              Copy technical log
+            </button>
+            <button type="button" className={st.quietLink} title={LOG_HOLDS} onClick={() => dispatch({ type: 'saveTechnicalLog' })}>
+              Save technical log
+            </button>
+          </span>
+        }
+      >
+        <Key icon={<LifebuoyIcon />} onClick={() => dispatch({ type: 'openReport' })}>
+          Report a problem
         </Key>
-        {LINKS.confirmed ? (
-          <Key icon={<EnvelopeSimpleIcon />} onClick={() => dispatch({ type: 'sendFeedback', withLog: true })}>
-            Send feedback
-          </Key>
-        ) : (
-          <Key icon={<DownloadSimpleIcon />} title={LOG_HOLDS} onClick={() => dispatch({ type: 'saveTechnicalLog' })}>
-            Save technical log
-          </Key>
-        )}
       </Actions>
     </Pane>
   )

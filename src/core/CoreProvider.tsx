@@ -10,7 +10,7 @@ import { PortalContext } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
 import { resetTips } from '../engine/tips'
-import type { Action, QueuedItem } from '../engine/types'
+import type { Action, QueuedItem, ReportState } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
 import { isImageName } from '../engine/fileKinds'
@@ -19,7 +19,7 @@ import { names } from '../engine/words'
 import { looksForComputers, sending, targets } from '../engine/views'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
-import { feedbackMail, LINKS } from '../links'
+import { LINKS, reportForm } from '../links'
 import { core, EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreEvent, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 import { appendLog, buildWorld, defaultUi, earlierOf, historyEntry, keepItems, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent } from './buildWorld'
@@ -75,7 +75,7 @@ const failWords: Partial<Record<Action['type'], string>> = {
   dismissClipNotice: 'Couldn’t dismiss that. Try again.',
   copyTechnicalLog: 'Couldn’t copy the technical log. Try again.',
   saveTechnicalLog: 'Couldn’t save the technical log. Try again.',
-  sendFeedback: 'Couldn’t save the technical log. Try again.',
+  showReport: 'Couldn’t show that in its folder. Try again.',
   fixFirewall: 'Couldn’t fix the firewall rule. Try again.',
 }
 const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e))
@@ -391,7 +391,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           void core.saveSettings({ sendTo: a.ids }).catch(report)
           return
         case 'openPanel':
-          patchUi({ panel: a.panel, helpTopic: a.topic, connect: { busy: false } })
+          patchUi({ panel: a.panel, settingsTab: a.tab, connect: { busy: false } })
           // History: its whole list, from the core (Send shows the newest few)
           if (a.panel === 'history') core.history().then((list) => patchUi({ history: list.map(historyEntry) }), report)
           // Pair another computer: look again, so every computer nearby shows (Mission 05 §1.8)
@@ -546,20 +546,34 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             (e) => sayClip(false, `The technical log wasn’t copied: ${String(e)}`),
           )
           return
-        case 'sendFeedback': {
-          // The log as a file to attach (a mailto link can't attach it), shown
-          // in Finder / Explorer; then the mail, once the address is confirmed
-          const me = latest.current.settings
-          const mail = feedbackMail({ version: me.appVersion, os: me.osVersion, withLog: a.withLog })
-          const saved = a.withLog || !mail ? core.saveTechnicalLog() : Promise.resolve('')
-          saved.then(
+        case 'openReport':
+          patchUi({ report: { about: a.about ?? '' } })
+          return
+        case 'closeReport':
+          patchUi({ report: undefined })
+          return
+        case 'saveReport': {
+          if (!latest.current.report || latest.current.report.saving) return
+          setUi((u) => (u.report ? { ...u, report: { ...u.report, saving: true, error: undefined } } : u))
+          // (closed meanwhile, or another one opened: then it's nobody's news)
+          const done = (p: Partial<ReportState>) => setUi((u) => (u.report?.saving ? { ...u, report: { ...u.report, ...p, saving: false } } : u))
+          core.saveReport(a.what, a.log, -new Date().getTimezoneOffset()).then(
             (path) => {
-              if (path) void revealItemInDir(path).catch(report)
-              if (mail) void openUrl(mail).catch(report)
-              else sayClip(true, `Feedback by email isn’t set up yet. The technical log is saved in Downloads${path ? `: ${path.split(/[\\/]/).pop()}` : ''}.`)
+              done({ path })
+              const form = reportForm()
+              if (form) void openUrl(form).catch(report)
             },
-            (e) => sayClip(false, `The technical log wasn’t saved: ${String(e)}`),
+            (e) => {
+              console.error('saveReport', e)
+              done({ error: `Couldn’t save the report. ${String(e)}` })
+            },
           )
+          return
+        }
+        case 'showReport': {
+          const path = latest.current.report?.path
+          patchUi({ report: undefined })
+          if (path) void revealItemInDir(path).catch(report)
           return
         }
         case 'saveTechnicalLog':

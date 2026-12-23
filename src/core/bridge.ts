@@ -65,7 +65,7 @@ export interface CoreMe {
   kind?: CoreKind
   kindChoice?: CoreKindChoice
   kindReason?: CoreKindReason
-  /** For Send feedback: "0.4.0", "macOS 15.1 (24B83)" */
+  /** "0.4.0", "macOS 15.1 (24B83)": Settings → About, and a report */
   appVersion: string
   osVersion: string
   addresses: CoreAddress[]
@@ -90,6 +90,8 @@ export interface CorePeer {
   outdated?: 'self' | 'peer' | 'neither' | null
   /** Its app version ("0.6.0-beta.3"), when it sent one */
   theirApp?: string | null
+  /** Its system ("macOS 15.1 (24B83)"), when it said (paired, from 0.6.0-beta.5 on): for a report */
+  theirSystem?: string | null
   /** Laptop or desktop, when it said (Mission 09 §2.3); older versions don't */
   kind?: CoreKind | null
   revoked: boolean
@@ -549,6 +551,11 @@ export const core = {
   openReceived: () => invoke<void>('portal_open_received'),
   /** Saves the technical log in Downloads; its path */
   saveTechnicalLog: () => invoke<string>('portal_save_technical_log'),
+  /** "Report a problem": what the person wrote, and (or not) the last 15 minutes of the log
+      with every name, address and file name hidden. A text file in Downloads: its path.
+      The log's times are UTC; the report has them as this computer's clock shows them, so
+      many minutes ahead of it. */
+  saveReport: (what: string, log: boolean, utcOffsetMin: number) => invoke<string>('portal_save_report', { what, log, utcOffsetMin }),
   clearClips: () => invoke<void>('portal_clear_clips'),
   removeClip: (id: ClipId) => invoke<void>('portal_remove_clip', { id }),
   shelfAdd: (name: string, text: string, isPrivate: boolean) => invoke<void>('portal_shelf_add', { name, text, private: isPrivate }),

@@ -200,3 +200,11 @@
   outline: 2px solid var(--text-send);
   outline-offset: 2px;
 }
+
+/* Under Report a problem: the whole log, quieter */
+.logKeys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px var(--space-5);
+}

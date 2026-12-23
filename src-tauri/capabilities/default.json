@@ -36,9 +36,6 @@
         },
         {
           "url": "https://ithmo.com/*"
-        },
-        {
-          "url": "mailto:feedback@ithmo.com*"
         }
       ]
     }

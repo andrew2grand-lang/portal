@@ -1,84 +1,131 @@
-/* Help's words (Mission 10 §6): seven topics, each a short list of questions that
-   open to a two- or three-line answer. Short sentences. help.test.ts keeps them
-   short, current and right for each system. */
+/* Help's words (Mission 10 §6, Mission 11 §11.1): seven topics, each a short list of
+   questions. An answer's first line says what to do (the window draws it in the strongest
+   text colour); why comes second, only where it's needed. Where an answer sends you
+   somewhere, a key goes there. help.test.ts keeps all of it short, current and right for
+   each system. */
 import { APP_NAME } from '../platform'
+import type { Panel, SettingsTab } from './types'
 
 export const HELP_TOPIC_IDS = ['Getting started', 'Sending files', 'Clipboard', 'Shelf', 'Connection and speed', 'Privacy', 'Report a problem'] as const
 export type HelpTopicId = (typeof HELP_TOPIC_IDS)[number]
 
+/** A key under an answer: to a screen of Ithmo's, to a page of the system's settings, or
+    one that does it right there */
+export type HelpKey = { label: string } & ({ panel: Panel; tab?: SettingsTab } | { url: string } | { does: 'tips' | 'report' })
+
 export interface HelpQuestion {
   q: string
-  /** The answer, a short paragraph or two */
-  a: string[]
-  /** A key under the answer: Show tips again, or the report keys */
-  action?: 'showTips' | 'report'
+  /** What to do, or the answer in one line */
+  a: string
+  /** Why, or what else there is to know */
+  why?: string
+  keys?: HelpKey[]
 }
 export interface HelpTopic {
   title: HelpTopicId
   questions: HelpQuestion[]
 }
 
+const DEVICES: HelpKey = { label: 'Open Settings → Devices', panel: 'settings', tab: 'devices' }
+const CLIPBOARD: HelpKey = { label: 'Open Clipboard', panel: 'clipboard' }
+const REPORT: HelpKey = { label: 'Report a problem', does: 'report' }
+
 export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
   const mac = side === 'mac'
-  const paste = mac ? '⌘V' : 'Ctrl+V'
   return [
     {
       title: 'Getting started',
       questions: [
         {
           q: 'How do I pair my other computer?',
-          a: [`Open ${APP_NAME} on both computers, on the same Wi-Fi. Press Pair beside the other one, then type the six digits it shows. A code works once, for two minutes.`],
+          a: `Open ${APP_NAME} on both, on the same Wi-Fi, and press Pair beside the other one.`,
+          why: 'Then type the six digits it shows.',
         },
-        { q: 'How do I add another computer later?', a: ['Press the + beside your computers at the top. Or use Settings → Devices → Pair another computer.'] },
+        { q: 'How do I add another computer later?', a: 'Press the + beside your computers at the top.', keys: [{ label: 'Pair another computer', panel: 'add' }] },
         {
           q: 'Is it my computer or someone else’s?',
-          a: [`Right after pairing, ${APP_NAME} asks. Your own computers get files, your clipboard (if you share it) and the Shelf. Someone else’s gets files only.`],
+          a: `Say which when ${APP_NAME} asks, right after pairing. Settings → Devices changes it.`,
+          why: 'Your own get files, the clipboard and the Shelf. Someone else’s gets files only.',
+          keys: [DEVICES],
         },
-        { q: 'How do I update?', a: [`Open Settings: Check for updates is at the top. When one is ready, press Restart ${APP_NAME}.`] },
-        { q: 'How do I see the tips again?', a: ['The small tips show once on each screen. This brings them back.'], action: 'showTips' },
+        {
+          q: 'How do I update?',
+          a: 'Open Settings and press Check for updates, at the top.',
+          why: `When one is ready, press Restart ${APP_NAME}.`,
+          keys: [{ label: 'Open Settings', panel: 'settings', tab: 'general' }],
+        },
+        { q: 'How do I see the tips again?', a: 'Press Show tips again. Each shows once more.', keys: [{ label: 'Show tips again', does: 'tips' }] },
       ],
     },
     {
       title: 'Sending files',
       questions: [
-        { q: 'How do I send files?', a: ['Drop files or folders on the window, or press Add files or Add folder, then Send. With several computers, press the ones to send to at the top.', 'Drop more while it sends: they go with it.'] },
+        {
+          q: 'How do I send files?',
+          a: 'Drop files or folders on the window, or press Add files, then press Send.',
+          why: 'With several computers, pick them at the top. What you add while it sends goes with it.',
+        },
         {
           q: `Can I send from outside ${APP_NAME}?`,
-          a: [
-            mac
-              ? `In Finder, right-click files and choose Quick Actions → Send with ${APP_NAME}. Or drop them on the ${APP_NAME} icon in the menu bar.`
-              : `In File Explorer, right-click files and choose Send with ${APP_NAME}. On Windows 11 it’s under “Show more options”.`,
-          ],
+          a: mac ? `Yes. In Finder, right-click files and choose Quick Actions → Send with ${APP_NAME}.` : `Yes. In File Explorer, right-click files and choose Send with ${APP_NAME}.`,
+          why: mac ? `Or drop them on the ${APP_NAME} icon in the menu bar.` : 'On Windows 11 it’s under “Show more options”.',
         },
-        { q: 'Who can send files to me?', a: ['A new pairing asks first. Settings → Devices sets each computer to Ask, Always accept or Never.'] },
-        { q: 'Where do received files go?', a: [`Into Downloads, unless you change it in Settings → Received files. There you can also pick an ${APP_NAME} folder, or a new folder each time.`] },
+        {
+          q: 'Who can send files to me?',
+          a: 'Only computers you paired with, and a new one asks you first.',
+          why: 'Settings → Devices sets each one to Ask, Always accept or Never.',
+          keys: [DEVICES],
+        },
+        {
+          q: 'Where do received files go?',
+          a: 'Into Downloads, unless you change it in Settings → Received files.',
+          keys: [{ label: 'Open Settings → Received files', panel: 'settings', tab: 'received' }],
+        },
         {
           q: 'Can I pause or cancel?',
-          a: ['Pause keeps what arrived. The computer that paused it resumes it; either can cancel. If the connection drops, it continues by itself.'],
+          a: 'Yes. Press Pause, then Resume when you’re ready. Cancel ends it for good.',
+          why: 'Only the computer that paused it can resume it, within 24 hours.',
         },
-        { q: 'Where did my transfers go?', a: ['History, beside Details at the bottom, lists what was sent and received here. Removing a row never deletes the files.'] },
+        {
+          q: 'Where did my transfers go?',
+          a: 'Open History, at the bottom of the window.',
+          why: 'Removing a row there never deletes the files.',
+          keys: [{ label: 'Open History', panel: 'history' }],
+        },
       ],
     },
     {
       title: 'Clipboard',
       questions: [
-        { q: 'How does it work?', a: [`Copy on one computer and paste on another. It goes by itself to the computers you chose, ready to paste with ${paste}.`] },
+        {
+          q: 'How does it work?',
+          a: `Copy on one computer, then paste on the other with ${mac ? '⌘V' : 'Ctrl+V'}.`,
+          why: 'Clipboard sync, beside the tabs, turns it on or off.',
+        },
         {
           q: 'How do I choose who gets it?',
-          a: ['The Clipboard sync switch beside the tabs turns sharing on or off. Press the line under it to pick the computers.'],
+          a: 'Open Clipboard, press Change and switch on the computers you want.',
+          why: 'Someone else’s computer only gets what you send by hand.',
+          keys: [CLIPBOARD],
         },
-        { q: 'Can I send just once?', a: ['Yes. Open Clipboard and press Send clipboard.'] },
-        { q: 'What’s in Recent?', a: ['The last 7 things copied here or received, each for a day, on this computer only. Copy puts one back; the bookmark keeps it on the Shelf.'] },
+        { q: 'Can I send just once?', a: 'Yes. Open Clipboard and press Send clipboard.', keys: [CLIPBOARD] },
+        {
+          q: 'What’s in Recent?',
+          a: 'The last 7 things copied here or received. Press Copy to use one again.',
+          why: 'Each stays for a day, on this computer only.',
+        },
       ],
     },
     {
       title: 'Shelf',
       questions: [
-        { q: 'What is the Shelf?', a: ['A place to keep things on purpose, like text you’ll want again. It’s kept on your own computers only.'] },
-        { q: 'What does the lock do?', a: ['A locked item stays hidden as dots until you press the eye. It goes only to your own computers.'] },
+        { q: 'What is the Shelf?', a: 'A place to keep text you’ll want again.', why: 'It stays on your own computers.', keys: [{ label: 'Open the Shelf', panel: 'shelf' }] },
+        { q: 'What does the lock do?', a: 'It hides an item as dots until you press the eye.' },
         {
           q: 'How do I remove something?',
-          a: ['Press ×. It turns red and says Remove; press it again to remove the item.', 'Clear Shelf is in Settings → Advanced.'],
+          a: 'Press × and then the red Remove.',
+          why: 'Settings → Advanced can clear all of it.',
+          keys: [{ label: 'Open Settings → Advanced', panel: 'advanced' }],
         },
       ],
     },
@@ -87,46 +134,64 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
       questions: [
         {
           q: 'No computers found?',
-          a: [
-            `Make sure ${APP_NAME} is open on the other computer and both are on the same Wi-Fi. Then press Look again.`,
-            ...(mac ? [`On a Mac, ${APP_NAME} needs Local Network: System Settings → Privacy & Security → Local Network.`] : []),
-          ],
+          a: `Open ${APP_NAME} on the other computer, on the same Wi-Fi, then press Look again.`,
+          ...(mac
+            ? {
+                why: `On a Mac, also turn on ${APP_NAME} under Local Network in System Settings.`,
+                keys: [{ label: 'Open Local Network', url: 'x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork' }],
+              }
+            : { why: 'Still nothing? The Connection check says why.', keys: [{ label: 'Connection check', panel: 'doctor' as const }] }),
         },
-        { q: 'A computer says “Asleep or off”. What now?', a: [`${APP_NAME} can’t find it right now. Open ${APP_NAME} there. It connects by itself and keeps trying.`] },
+        { q: 'A computer says “Asleep or off”. What now?', a: `Wake it, and make sure ${APP_NAME} is open there.`, why: 'It then connects by itself. There is nothing to press.' },
         {
           q: 'My network keeps computers apart.',
-          a: ['Guest, school and office Wi-Fi often do. Use Settings → Advanced → Connect by IP with the address the other computer shows.'],
+          a: 'Use Connect by IP, with the address the other computer shows.',
+          why: 'Guest, school and office Wi-Fi often do this.',
+          keys: [{ label: 'Connect by IP', panel: 'connect' }],
         },
         {
           q: 'Why is it slow?',
-          a: [`It depends on your Wi-Fi: the router, how far away it is and what else is using the network. ${APP_NAME} sends as fast as your network allows.`, 'If it seems far too slow, see “How do I report it?” under Report a problem.'],
+          a: 'Move closer to the router, or plug one computer in with a network cable.',
+          why: `${APP_NAME} sends as fast as your network allows. Walls, distance and other devices slow Wi-Fi down.`,
+          keys: [REPORT],
         },
-        { q: 'The Wi-Fi dropped during a send.', a: ['It continues by itself when both computers can see each other again. Nothing is sent twice.'] },
+        {
+          q: 'The Wi-Fi dropped during a send.',
+          a: 'Nothing to do. It carries on by itself once both computers are back on the network.',
+          why: 'Also after a restart, for up to 24 hours. Nothing is sent twice.',
+        },
       ],
     },
     {
       title: 'Privacy',
       questions: [
-        { q: 'Does anything go through a server?', a: ['No. Everything goes straight between your paired computers, encrypted.'] },
-        {
-          q: 'What is never sent?',
-          a: [`Anything an app marks as private, as password managers do. ${APP_NAME} tells you with a small “Not shared” note when it keeps a copy here.`],
-        },
-        { q: 'Who can pair with my computer?', a: ['Only someone you give the code to. After ten wrong codes, pairing locks until you press Allow pairing again.'] },
+        { q: 'Does anything go through a server?', a: 'No. Everything goes straight between your paired computers, encrypted.' },
+        { q: 'What is never sent?', a: 'Anything an app marks as private, as password managers do.', why: 'A small “Not shared” note tells you when a copy stays here.' },
+        { q: 'Who can pair with my computer?', a: 'Only someone you give the code to.', why: 'After ten wrong codes, pairing locks until you press Allow pairing again.' },
       ],
     },
     {
       title: 'Report a problem',
       questions: [
-        { q: 'Something doesn’t work.', a: ['Details, at the bottom of the window, says what happened in plain words. Settings → Advanced has the connection check.'] },
+        {
+          q: 'Something doesn’t work.',
+          a: 'Open Details: it says what happened, in plain words.',
+          why: 'The Connection check tests the way between your computers.',
+          keys: [
+            { label: 'Open Details', panel: 'details' },
+            { label: 'Connection check', panel: 'doctor' },
+          ],
+        },
         {
           q: 'How do I report it?',
-          a: ['Press Send feedback, with the technical log ticked. The log holds names and addresses, so it’s saved in Downloads for you to send.'],
-          action: 'report',
+          a: `Press Report a problem, then send the saved file to whoever gave you ${APP_NAME}.`,
+          why: 'Names, addresses and file names are hidden in it.',
+          keys: [REPORT],
         },
         {
           q: `What does ${APP_NAME} run on?`,
-          a: [mac ? 'macOS 11 Big Sur and later, Apple silicon and Intel.' : 'Windows 10 and 11, 64-bit. Windows 11 on ARM runs it through its built-in emulation.'],
+          a: mac ? 'macOS 11 Big Sur and later, on Apple silicon and Intel.' : 'Windows 10 and 11, 64-bit.',
+          ...(mac ? {} : { why: 'Windows 11 on ARM runs it through its built-in emulation.' }),
         },
       ],
     },
@@ -138,6 +203,6 @@ export function searchHelp(topics: HelpTopic[], query: string): HelpTopic[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return topics
   return topics
-    .map((t) => ({ ...t, questions: t.questions.filter((q) => words.every((w) => `${t.title} ${q.q} ${q.a.join(' ')}`.toLowerCase().includes(w))) }))
+    .map((t) => ({ ...t, questions: t.questions.filter((x) => words.every((w) => `${t.title} ${x.q} ${x.a} ${x.why ?? ''}`.toLowerCase().includes(w))) }))
     .filter((t) => t.questions.length > 0)
 }

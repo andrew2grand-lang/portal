@@ -92,6 +92,19 @@ export interface Peer extends Device {
 /** About and Advanced are Settings' two pages (the restyle: Help · About ·
     Advanced keys at its foot); window state only, never sent to the core */
 export type Panel = 'settings' | 'about' | 'advanced' | 'connect' | 'doctor' | 'clipboard' | 'shelf' | 'add' | 'details' | 'help' | 'history'
+/** Settings' three tabs, for whatever opens it at one of them (Help's keys do) */
+export type SettingsTab = 'general' | 'devices' | 'received'
+
+/** The "Report a problem" sheet: open, then saved */
+export interface ReportState {
+  /** What Ithmo knows already: in the text box when it opens */
+  about: string
+  saving?: boolean
+  /** Couldn't be saved, in plain words */
+  error?: string
+  /** The saved report */
+  path?: string
+}
 
 export type CheckStatus = 'pass' | 'fail' | 'likely' | 'unknown'
 
@@ -155,7 +168,7 @@ export interface SettingsState {
   /** Who typed the last wrong code, and when ("14:02") */
   pairingLockedBy?: string
   pairingLockedAt?: string
-  /** For Send feedback */
+  /** Settings → About */
   appVersion: string
   osVersion: string
   openAtLogin: boolean
@@ -460,8 +473,10 @@ export interface World {
   /** When the search for other computers (re)started, epoch ms */
   searchStartedAt: number
   panel: Panel | null
-  /** Help opened from a "How … works" link: the section to show first */
-  helpTopic?: string
+  /** Settings opened at one of its tabs (from one of Help's answers) */
+  settingsTab?: SettingsTab
+  /** "Report a problem", open over whatever screen is there */
+  report?: ReportState
   pairing: PairingState | null
   settings: SettingsState
   doctor: DoctorCheck[]
@@ -565,7 +580,14 @@ export type Action =
   /** Where files and the clipboard go (remembered) */
   | { type: 'setTarget'; ids: DeviceId[] }
   | { type: 'dev'; patch: Partial<DevState> }
-  | { type: 'openPanel'; panel: Panel | null; topic?: string }
+  | { type: 'openPanel'; panel: Panel | null; tab?: SettingsTab }
+  /* Report a problem (Mission 11 §11.2): a sheet over whatever is there. `about` is what
+     Ithmo knows already */
+  | { type: 'openReport'; about?: string }
+  | { type: 'saveReport'; what: string; log: boolean }
+  /** Shows the saved one in Finder or File Explorer, and closes the sheet */
+  | { type: 'showReport' }
+  | { type: 'closeReport' }
   | { type: 'pair'; id: DeviceId }
   /** Show code, Ignore, Cancel, OK, Allow pairing again */
   | { type: 'pairing'; action: 'showCode' | 'ignore' | 'cancel' | 'dismiss' | 'allowAgain' }
@@ -620,8 +642,6 @@ export type Action =
   /* Details */
   | { type: 'copyTechnicalLog' }
   | { type: 'saveTechnicalLog' }
-  /** Settings → About and Details (Mission 04 §5) */
-  | { type: 'sendFeedback'; withLog: boolean }
   | { type: 'clearClips' }
   | { type: 'setShortcut'; shortcut: string }
   | { type: 'setClipSync'; id: DeviceId; on: boolean }

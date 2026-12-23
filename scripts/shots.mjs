@@ -142,8 +142,18 @@ const cases = [
     await p.waitForTimeout(400)
   })],
   ['help', 'online', steps(press('Settings'), tab('General'), press('Help'))],
+  // Every answer of the topic people come for (Mission 11 §11.1)
+  ['help-speed', 'online', steps(press('Settings'), tab('General'), press('Help'), async (p) => {
+    const section = p.getByRole('region', { name: 'Connection and speed' })
+    for (const question of await section.locator('button[aria-expanded]').all()) await question.click()
+    await section.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  })],
+  ['about', 'online', steps(press('Settings'), tab('General'), press('About'))],
   // Details: the bar at the bottom of the window (decision 474)
   ['details', 'online', press('Details')],
+  // Report a problem (§11.2), from the ⓘ beside a speed, and saved
+  ['report', 'sending&still=1', steps(press('About this speed'), press('Seems far too slow? Report it'))],
+  ['report-saved', 'sending&still=1', steps(press('About this speed'), press('Seems far too slow? Report it'), press('Save report'))],
   [
     'add',
     'online&devices=2',

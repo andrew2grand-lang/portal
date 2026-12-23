@@ -628,6 +628,40 @@ pub fn portal_save_technical_log(app: AppHandle) -> Result<String, String> {
     Ok(path.display().to_string())
 }
 
+/// "Report a problem" (Mission 11 §11.2): what the person wrote and, with
+/// `log`, the last quarter of an hour of the technical log, every name,
+/// address and file name in it hidden, as a text file in Downloads. Returns
+/// its path, or what to tell the person. The log's times are UTC;
+/// `utc_offset_min` is this computer's clock.
+#[tauri::command]
+pub async fn portal_save_report(
+    app: AppHandle,
+    bridge: State<'_, Bridge>,
+    what: String,
+    log: bool,
+    utc_offset_min: i32,
+) -> Result<String, String> {
+    use portal_core::report;
+    use tauri::Manager;
+
+    let log = log.then(|| {
+        let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+        report::read_log(&dir, &[crate::OLD_LOG_FILE, crate::LOG_FILE]).map_err(|e| e.to_string())
+    });
+    let saved = async {
+        let text = bridge.core.report(&what, log, utc_offset_min).await.map_err(std::io::Error::other)?;
+        let dir = app.path().download_dir().map_err(std::io::Error::other)?;
+        report::save(&dir, &report::name(now_ms(), utc_offset_min), &text)
+    };
+    match saved.await {
+        Ok(path) => Ok(path.display().to_string()),
+        Err(e) => {
+            tracing::warn!(target: "portal", "error Couldn’t save the report ({e})");
+            Err(report::why_not(&e).to_owned())
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn portal_clear_clips(bridge: State<'_, Bridge>) -> Result<(), String> {
     bridge.core.clear_clips().await;
