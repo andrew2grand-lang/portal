@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { feedFor, runsOn } from './feed.mjs'
 import { keyId } from './updater-key.mjs'
 
 const REPO = 'andrew2grand-lang/ithmo-releases'
@@ -77,7 +78,8 @@ for (const f of [dmg, exe]) {
 // release must be signed with the key the version before it trusts, or the
 // copies people have installed refuse it. This catches switching the signing
 // secrets one release too early, and forgetting to switch them after.
-const trustedAt = (ref) => keyId(JSON.parse(run('git', ['show', `${ref}:src-tauri/tauri.conf.json`])).plugins.updater.pubkey)
+const configAt = (ref) => JSON.parse(run('git', ['show', `${ref}:src-tauri/tauri.conf.json`]))
+const trustedAt = (ref) => keyId(configAt(ref).plugins.updater.pubkey)
 let before = null
 try {
   before = run('git', ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', `${tag}^`], { stdio: ['ignore', 'pipe', 'ignore'] }).trim()
@@ -113,21 +115,8 @@ for (const [name, from] of Object.entries(assets)) copyFileSync(from, join(out, 
 const url = (name) => `https://github.com/${REPO}/releases/download/${tag}/${name}`
 const mac = { signature: readFileSync(macSig, 'utf8').trim(), url: url(`Ithmo_${version}_universal.app.tar.gz`) }
 const win = { signature: readFileSync(exeSig, 'utf8').trim(), url: url(`Ithmo_${version}_x64-setup.exe`) }
-const latest = {
-  version,
-  notes: plain,
-  pub_date: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
-  // One universal Mac build serves both chips; the -app/-nsis keys are what
-  // the updater looks for first (by installer type).
-  platforms: {
-    'darwin-aarch64': mac,
-    'darwin-x86_64': mac,
-    'darwin-aarch64-app': mac,
-    'darwin-x86_64-app': mac,
-    'windows-x86_64': win,
-    'windows-x86_64-nsis': win,
-  },
-}
+const config = configAt(tag)
+const latest = feedFor({ version, notes: plain, date: new Date(), mac, win }, config)
 // A beta's feed file is beta.json: the stable feed's name never appears on a pre-release
 const feedName = beta ? 'beta.json' : 'latest.json'
 writeFileSync(join(out, feedName), JSON.stringify(latest, null, 2) + '\n')
@@ -140,9 +129,10 @@ const sums = Object.keys(assets)
   .map((n) => `${sha256(join(out, n))}  ${n}`)
   .join('\n')
 writeFileSync(join(out, 'SHA256SUMS.txt'), sums + '\n')
-const pubkey = JSON.parse(run('git', ['show', `${tag}:src-tauri/tauri.conf.json`])).plugins.updater.pubkey
-const keyPrint = createHash('sha256').update(pubkey).digest('hex').slice(0, 32)
+const keyPrint = createHash('sha256').update(config.plugins.updater.pubkey).digest('hex').slice(0, 32)
 const howToCheck = [
+  runsOn(config),
+  '',
   '## Check your download',
   '',
   'On a Mac: `shasum -a 256 Ithmo_*.dmg`. On Windows (PowerShell): `Get-FileHash .\\Ithmo_*.exe`. The result should match:',

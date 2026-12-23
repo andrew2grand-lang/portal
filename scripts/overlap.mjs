@@ -115,6 +115,7 @@ const CASES = [
   ['disconnected', 'disconnected'],
   ['incompatible', 'incompatible'],
   ['incompatible-self', 'incompatible-self&update=ready'],
+  ['incompatible-self-old-mac', 'incompatible-self&update=old-mac'],
   ['offer-in', 'offer-in'],
   // Mission 11 §3: one Sending screen for all of it. How it goes is said in the list of scenarios;
   // here what's on it: 427 items, one with a long name, its list opened (a page over the card in a
@@ -298,6 +299,8 @@ const CASES = [
     await p.getByRole('button', { name: 'More clipboard options' }).click()
   }],
   ['settings', 'online&update=ready', (p) => pick(p, 'Settings')],
+  // Mission 11 §12.6: where the offer would be, what the update needs
+  ['settings-old-mac', 'online&update=old-mac', (p) => pick(p, 'Settings')],
   // Mission 05 §4: received files in an Ithmo folder, one for each computer
   ['settings-folders', 'online', async (p) => {
     await pick(p, 'Settings')

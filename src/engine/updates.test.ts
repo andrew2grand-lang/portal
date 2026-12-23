@@ -73,3 +73,14 @@ describe('About when nothing is published yet (beta.2)', () => {
     expect(updateLine(u({ state: 'available', version: '0.5.0-beta.2', testBuilds: true }))).toContain('0.5.0-beta.2 is available')
   })
 })
+
+// Mission 11 §12.6: Ithmo needs macOS 14, and an update that couldn't open here is never put in
+describe('an update this Mac is too old for', () => {
+  const old = u({ state: 'needsNewer', version: '0.7.0', needs: 'macOS 14' })
+  it('says what it needs, where the offer would be', () => {
+    expect(updateLine(old)).toBe('Ithmo 0.7.0 is out. This update needs macOS 14.')
+  })
+  it('is no banner: nobody asked, and nothing went wrong', () => {
+    expect(noticeFor(old)).toBeNull()
+  })
+})

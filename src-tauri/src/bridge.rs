@@ -319,17 +319,16 @@ pub async fn portal_resume(bridge: State<'_, Bridge>, transfer_id: TransferId) -
 }
 
 /// The doctor's "Fix it" for Windows Firewall: removes Block rules for this
-/// program and puts the Allow rules back, elevated (Windows asks first).
+/// program and puts the Allow rules back. Ithmo does it itself, started once
+/// more as an administrator for only that (Windows asks first).
 #[tauri::command]
 pub async fn portal_fix_firewall(app: AppHandle, bridge: State<'_, Bridge>) -> Result<String, String> {
     #[cfg(windows)]
     {
-        use portal_sys::windows::{FirewallFix, fix_firewall};
+        use portal_sys::firewall::{FirewallFix, fix};
         let exe =
             std::env::current_exe().map_err(|e| format!("Couldn’t find {} itself ({e}).", app.package_info().name))?;
-        let name = app.package_info().name.clone();
-        let outcome =
-            tauri::async_runtime::spawn_blocking(move || fix_firewall(&exe, &name)).await.map_err(|e| e.to_string())?;
+        let outcome = tauri::async_runtime::spawn_blocking(move || fix(&exe)).await.map_err(|e| e.to_string())?;
         // The doctor looks at the rules again on its next round.
         bridge.core.retry_discovery().await;
         match outcome {
@@ -727,7 +726,6 @@ pub async fn portal_shelf_put_received(bridge: State<'_, Bridge>, id: ClipId) ->
 pub async fn portal_save_clip_image(bridge: State<'_, Bridge>, id: ClipId, name: String) -> Result<String, String> {
     bridge.core.save_clip_image(id, &name).await
 }
-
 
 /// ✕ on files waiting for a busy device.
 #[tauri::command]
