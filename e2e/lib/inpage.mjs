@@ -39,6 +39,8 @@ export function inPage() {
 
   /** What a screen reader calls it, near enough; of several lines (a choice and what it means), the first */
   const nameOf = (el) => {
+    // (a computer's tile: its name, without what it's doing right now)
+    if (el.getAttribute('role') === 'checkbox' && el.closest('[data-picker]')) return el.title
     const by = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => tidy(document.getElementById(id)?.textContent))
     const label = by.join(' ').trim() || tidy(el.getAttribute('aria-label'))
     if (label) return label
@@ -60,6 +62,11 @@ export function inPage() {
 
   /** The part of the window it's in: the same key in another place is another key */
   const placeOf = (el) => {
+    const label = window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label ?? 'main'
+    const card = el.closest('[role="group"][aria-label]:has(textarea)')
+    return `${label === 'main' ? '' : `Small window “${label}”, `}${partOf(el)}${card ? `, ${nameOf(card)}` : ''}`
+  }
+  const partOf = (el) => {
     const dialog = el.closest('[role="dialog"]')
     if (dialog) return `“${nameOf(dialog) || heading(dialog)}”`
     const menu = el.closest('[role="menu"]')
@@ -157,11 +164,11 @@ export function inPage() {
     asked: (cmd) => asked.filter((a) => a.cmd === cmd).map((a) => a.args),
     forget: () => void (asked.length = 0),
 
-    /** Every key on screen now. Under an open dialog nothing counts but the dialog; with a menu
-        open, only what's still free. */
+    /** Every key on screen now. Under an open dialog nothing counts but the dialog; with a menu or
+        a small card open (they go with the next press beside them), only what's still free. */
     keys() {
       const dialog = last('[role="dialog"][aria-modal="true"]')
-      const menu = last('[role="menu"]')
+      const menu = last('[role="menu"], [role="dialog"]:not([aria-modal="true"])')
       const view = [...document.querySelectorAll('[data-stage-view]')].at(-1)
       e2e.found = []
       const keys = []
@@ -208,6 +215,21 @@ export function inPage() {
       }
       return out
     },
+
+    /** What's written there that is no key itself: a row, to press with the right button. The last
+        one with these words, scrolled into sight. */
+    words(text) {
+      const el = [...document.body.querySelectorAll('*')].filter((n) => tidy(n.textContent).includes(text) && !n.closest('[role="status"]') && shown(n)).at(-1)
+      if (!el) return null
+      el.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+      const r = el.getBoundingClientRect()
+      const [x, y] = [r.left + Math.min(r.width / 2, 60), r.top + r.height / 2]
+      const top = document.elementFromPoint(x, y)
+      return top && (el.contains(top) || top.contains(el)) ? { x, y } : { by: describe(top) }
+    },
+
+    /** What the window says didn't work, if it says so now (at its foot, or on the screen) */
+    warning: () => tidy([...document.querySelectorAll('[role="status"] [data-tone="warn"], [role="status"][data-tone="warn"]')].find(shown)?.textContent) || null,
 
     /** The screen in words, for the report */
     heading: () => heading([...document.querySelectorAll('[data-stage-view]')].at(-1) ?? document.body) || heading(document.body),

@@ -62,6 +62,8 @@ export async function looking(t) {
   const address = { name: 'The other computer’s IP address', role: 'field' }
 
   await check('Looking for computers: Connect by IP, and back', async () => {
+    // (it says so after 15 seconds, and a slow computer needs that long for the welcome)
+    if ((await page.heading()) === NONE) await page.press('Look again', 'it looks once more', () => page.on(LOOKING))
     await page.press({ name: 'Connect by IP', place: LOOKING }, 'it asks for the address', connecting)
     await page.press({ name: 'Cancel', place: 'Connect by IP' }, 'back to looking', () => page.on(/^(Looking for|No computers)/))
   })
@@ -69,17 +71,17 @@ export async function looking(t) {
     await none()
     await page.press('Look again', 'it looks once more', () => page.on(LOOKING))
   })
-  await check('No computers found: Copy the download link', async () => {
-    await none()
-    if (clipboard) await t.system.copy({ text: 'something else' })
-    await page.press('Copy the download link', 'the link is on the clipboard', async () =>
-      clipboard ? (await t.system.clipboard()).text === DOWNLOAD && page.says('Download link copied') : page.says(/clipboard|copied/i),
-    )
-  })
+  if (clipboard)
+    await check('No computers found: Copy the download link', async () => {
+      await none()
+      await t.system.copy({ text: 'something else' })
+      await page.press('Copy the download link', 'the link is on the clipboard', async () => (await t.system.clipboard()).text === DOWNLOAD && page.says('Download link copied'))
+    })
   await check('Connect by IP: an address that doesn’t answer is said', async () => {
+    await none()
     await page.press({ name: 'Connect by IP', place: NONE }, 'it asks for the address', connecting)
     await page.fill(address, '127.0.0.1:9', 'Connect lights up', async () => (await page.has({ name: 'Connect', place: 'Connect by IP' }))?.off === false)
-    await page.press({ name: 'Connect', place: 'Connect by IP' }, 'it says that nobody answered', () => page.says(/No answer|didn’t answer|Couldn’t reach/), { ms: 20_000 })
+    await page.press({ name: 'Connect', place: 'Connect by IP' }, 'it says that nobody answered', () => page.says('Nothing answered at 127.0.0.1.'), { ms: 20_000 })
   })
   await check('Connect by IP: the other computer’s address finds it', async () => {
     await page.fill(address, studio.address, 'Enter connects: the computer is on the list', () => page.has({ name: 'Pair', place: LOOKING }), { enter: true, ms: 20_000 })
@@ -88,7 +90,7 @@ export async function looking(t) {
 }
 
 export async function pairing(t) {
-  const { page, check, studio, clipboard } = t
+  const { page, check, studio } = t
   const code = { name: `Code shown on ${studio.name}`, role: 'field' }
   const type = `Type the code shown on ${studio.name}`
   const pair = () => page.press({ name: 'Pair', place: LOOKING }, 'the other computer is asked', async () => (await page.on(`Asking ${studio.name} to pair`)) && studio.event('pairing', (p) => p.step === 'asked', 5000))
@@ -132,28 +134,30 @@ export async function pairing(t) {
     await page.press(done, 'the core knows it as this person’s own', async () => (await t.peer(studio)).yours === true && page.on(`Send to ${studio.name}`))
     await studio.order('yours')
   })
-  if (clipboard)
-    await check('Share your clipboard with it? Yes', async () => {
-      await page.press({ name: 'Yes', place: 'Window' }, 'copies made here go there', async () => {
-        const { clip } = await t.peer(studio)
-        return clip.mine && !clip.ask
-      })
-    })
+  await check('Share your clipboard with it? Yes', () =>
+    page.press({ name: 'Yes', place: 'Window' }, 'copies made here go there', async () => {
+      const { clip } = await t.peer(studio)
+      return clip.mine && !clip.ask && !(await page.has({ name: 'Yes', place: 'Window' }))
+    }),
+  )
 }
 
-/** The first time on each screen a small tip comes up at the bottom, a moment later (Mission 10 §2) */
-export async function tips(t) {
-  const { page, check, clipboard } = t
+/** The first time on a screen a small tip comes up at the bottom, a moment later (Mission 10 §2) */
+export async function firstTip(t, name, screen, words) {
+  const { page } = t
   const note = { name: 'Dismiss', place: 'Pop-up' }
-  const places = [
-    ...(clipboard ? [['Clipboard', 'Copy here, paste there', 'Copy something here and paste it on']] : []),
+  await page.press({ name, place: 'Places' }, 'this screen opens', () => page.on(screen))
+  await until('the tip is there', () => page.says(words))
+  await page.press(note, 'the tip goes', async () => !(await page.has(note)) && !(await page.says(words)))
+}
+
+/** (Send's own comes up once there's something in Recent, so that it never lies over Add files:
+    help.mjs has it) */
+export async function tips(t) {
+  for (const [name, screen, words] of [
+    ['Clipboard', 'Copy here, paste there', 'Copy something here and paste it on'],
     ['Shelf', 'Shelf', 'Keep things you’ll want on all your computers.'],
-    ['Send', /^Send to /, /You can also (right-click a file|drop files)/],
-  ]
-  for (const [name, screen, words] of places)
-    await check(`${name}: it opens, and its first tip goes with its ×`, async () => {
-      await page.press({ name, place: 'Places' }, 'this screen opens', () => page.on(screen))
-      await until('the tip is there', () => page.says(words))
-      await page.press(note, 'the tip goes', async () => !(await page.has(note)) && !(await page.says(words)))
-    })
+  ])
+    await t.check(`${name}: it opens, and its first tip goes with its ×`, () => firstTip(t, name, screen, words))
+  await t.home()
 }

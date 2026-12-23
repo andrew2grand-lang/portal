@@ -39,9 +39,16 @@ async function windows() {
     if (said.failed) throw new Error(`Windows, asked for “${what}”: ${said.failed}`)
     return said
   }
-  // (the only window with this title that has a size: there are helpers of the framework's, too)
+  // (with this title and a size: there are helpers of the framework's, too. Ithmo's small window has
+  // the same title as the big one, which is the one that's there first)
   const all = async () => (await ask('windows')).windows
-  const named = async (title) => (await all()).find((w) => w.Title === title && !w.Tool && w.W > 100)
+  let main
+  const named = async (title) => {
+    const some = (await all()).filter((w) => w.Title === title && !w.Tool && w.W > 100)
+    if (title !== MAIN) return some[0]
+    main ??= some[0]?.Handle
+    return some.find((w) => w.Handle === main)
+  }
   return {
     name: 'File Explorer',
     ask,
@@ -57,6 +64,7 @@ async function windows() {
       await ask('restore', { handle: (await named(title)).Handle })
     },
     clipboard: () => ask('clipboard'),
+    /** Somebody copies this: `{ text }`, `{ textOf: a file }` or `{ files }`; `private`: as a password manager does */
     copy: (what) => ask('copy', what),
     folders: async () => (await ask('folders')).folders,
     selected: async () => (await ask('folders')).folders.flatMap((f) => f.selected),
@@ -124,6 +132,8 @@ async function macos(pid) {
     /** Its picture in the Dock */
     restore: (title = MAIN) => ask('restore', { title }),
     light: (which, title = MAIN) => ask('light', { title, which }),
+    /** Out of full screen, as ⌃⌘F does: its own buttons are off the screen there */
+    leaveFull: (title = MAIN) => ask('leave full screen', { title }),
     async clipboard() {
       const c = await ask('clipboard')
       return { ...c, files: real(c.files) }

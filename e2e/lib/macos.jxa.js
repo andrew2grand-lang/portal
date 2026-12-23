@@ -16,6 +16,8 @@ const attribute = (w, name) => {
   }
 }
 const pasteboard = () => $.NSPasteboard.generalPasteboard
+/** What a password manager puts beside a password: keep it out of histories */
+const SECRET = 'org.nspasteboard.ConcealedType'
 
 const can = {
   windows({ pid }) {
@@ -40,6 +42,10 @@ const can = {
     program(pid).windows.whose({ name: title })[0].attributes.byName('AXMinimized').value = false
     return {}
   },
+  'leave full screen'({ pid, title }) {
+    program(pid).windows.whose({ name: title })[0].attributes.byName('AXFullScreen').value = false
+    return {}
+  },
   /** The menu bar's icon: opens its menu, and picks a line of it */
   tray({ pid, pick }) {
     const p = program(pid)
@@ -56,12 +62,14 @@ const can = {
   },
   clipboard() {
     const files = ObjC.deepUnwrap(pasteboard().propertyListForType('NSFilenamesPboardType'))
-    return { files: files ?? [], text: ObjC.unwrap(pasteboard().stringForType('public.utf8-plain-text')) ?? null, kinds: ObjC.deepUnwrap(pasteboard().types) }
+    const kinds = ObjC.deepUnwrap(pasteboard().pasteboardItems.valueForKey('types')) ?? []
+    return { files: files ?? [], text: ObjC.unwrap(pasteboard().stringForType('public.utf8-plain-text')) ?? null, secret: kinds.flat().includes(SECRET) }
   },
-  copy({ text, files }) {
+  copy({ text, textOf, files, private: secret }) {
     void pasteboard().clearContents // (without brackets: that's how this bridge calls it)
     if (files) pasteboard().writeObjects($(files.map((f) => $.NSURL.fileURLWithPath(f))))
-    else pasteboard().setStringForType($(text), 'public.utf8-plain-text')
+    else pasteboard().setStringForType(textOf ? $.NSString.stringWithContentsOfFileEncodingError(textOf, $.NSUTF8StringEncoding, null) : $(text), 'public.utf8-plain-text')
+    if (secret) pasteboard().setStringForType($(''), SECRET)
     return {}
   },
   folders() {

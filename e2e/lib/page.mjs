@@ -132,6 +132,18 @@ export class Page {
     )
   }
 
+  /** Waits for it; when it never comes, what the window said meanwhile is part of the reason */
+  async #comesTo(what, happened, ms) {
+    let said
+    const ask = async () => {
+      said ??= await this.#ask('warning').catch(() => null)
+      return happened()
+    }
+    await until(what, ask, ms).catch((e) => {
+      throw new Error(said ? `${e.message}; the window says: “${said}”` : e.message)
+    })
+  }
+
   /**
    * Presses a key as a person does, and waits for what it should do.
    * @param want what to press (see `find`)
@@ -151,10 +163,22 @@ export class Page {
     }
     await this.#ask('forget')
     await this.#driver.press(at.x, at.y, button)
-    await until(`pressing “${this.#ledger.id(key)}”: ${what}`, happened, ms)
+    await this.#comesTo(`pressing “${this.#ledger.id(key)}”: ${what}`, happened, ms)
     this.#ledger.checked(key, what)
     await this.look().catch(() => {}) // (the window may be gone: that can be what the key does)
     return key
+  }
+
+  /** The right mouse button, on what's written there (a row): its menu opens */
+  async menu(text) {
+    const at = await until(`“${text}” is on screen`, async () => {
+      const it = await this.#ask('words', text)
+      if (it?.by) throw new Error(`${it.by} is on top of it`)
+      return it
+    })
+    await this.#driver.press(at.x, at.y, 2)
+    await until('its menu opens', async () => (await this.keys()).some((k) => k.role === 'menuitem'))
+    return this.look()
   }
 
   /** Types into a field, over what's there */
@@ -170,12 +194,22 @@ export class Page {
     if (text) await this.#driver.type(text)
     else if (!this.#driver.hovers) await this.#driver.type('')
     if (enter) await this.#driver.key('Enter')
-    await until(`typing into “${this.#ledger.id(key)}”: ${what}`, happened, ms)
+    await this.#comesTo(`typing into “${this.#ledger.id(key)}”: ${what}`, happened, ms)
     this.#ledger.checked(key, what)
     await this.look()
   }
 
   key = (key, mods) => this.#driver.key(key, mods)
+
+  /** Goes on in another of Ithmo's windows (the small one that asks: "accept"), then comes back */
+  async inside(label, fn) {
+    await until(`the window “${label}” is open`, () => this.#driver.enter(label), 20_000)
+    try {
+      return await fn()
+    } finally {
+      await until('back in the main window', () => this.#driver.enter('main'), 20_000)
+    }
+  }
 
   /** The small pop-up at the bottom (a first-time tip, "Not shared") lies over keys for a few
       seconds. A person closes it, or it's gone with whatever they do next. */

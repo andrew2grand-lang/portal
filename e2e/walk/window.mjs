@@ -2,7 +2,7 @@
    pressed, and the system is asked what became of the window. On Windows they're the page's; on a
    Mac the real traffic lights, pressed from outside. */
 import { mac, win } from '../lib/app.mjs'
-import { until } from '../lib/wait.mjs'
+import { sleep, until } from '../lib/wait.mjs'
 
 const LIGHTS = { Minimise: ['AXMinimizeButton'], Maximise: ['AXFullScreenButton', 'AXZoomButton'], Close: ['AXCloseButton'] }
 
@@ -30,10 +30,14 @@ const does = {
       const w = await t.system.window()
       return w.shown && w.large && w.w > before.w
     })
-    await press(t, 'Maximise', 'pressed again, it’s as it was', async () => {
+    const asItWas = async () => {
       const w = await t.system.window()
       return w.shown && !w.large && Math.abs(w.w - before.w) < 4
-    })
+    }
+    if (win) return press(t, 'Maximise', 'pressed again, it’s as it was', asItWas)
+    await sleep(1500) // (macOS takes no other order while the window grows)
+    await t.system.leaveFull()
+    await until('out of full screen, it’s as it was', asItWas, 15_000)
   },
   async Close(t) {
     await press(t, 'Close', 'the window goes, and Ithmo stays', async () => {

@@ -6,6 +6,8 @@
 param([string]$Program = 'Ithmo')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# What a password manager puts beside a password: keep it out of histories
+$SECRET = 'ExcludeClipboardContentFromMonitorProcessing'
 [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -122,14 +124,19 @@ function Answer($ask) {
     'clipboard' {
       $files = @([System.Windows.Forms.Clipboard]::GetFileDropList() | ForEach-Object { [string]$_ })
       $text = if ([System.Windows.Forms.Clipboard]::ContainsText()) { [System.Windows.Forms.Clipboard]::GetText() } else { $null }
-      return @{ files = $files; text = $text; image = [System.Windows.Forms.Clipboard]::ContainsImage() }
+      return @{ files = $files; text = $text; secret = [System.Windows.Forms.Clipboard]::ContainsData($SECRET) }
     }
     'copy' {
       if ($ask.files) {
         $list = New-Object System.Collections.Specialized.StringCollection
         $ask.files | ForEach-Object { [void]$list.Add([string]$_) }
         [System.Windows.Forms.Clipboard]::SetFileDropList($list)
-      } else { [System.Windows.Forms.Clipboard]::SetText([string]$ask.text) }
+        return @{}
+      }
+      $data = New-Object System.Windows.Forms.DataObject
+      $data.SetText($(if ($ask.textOf) { [IO.File]::ReadAllText([string]$ask.textOf) } else { [string]$ask.text }))
+      if ($ask.private) { $data.SetData($SECRET, (New-Object System.IO.MemoryStream (, [byte[]](0, 0, 0, 0)))) }
+      [System.Windows.Forms.Clipboard]::SetDataObject($data, $true)
       return @{}
     }
     'folders' {

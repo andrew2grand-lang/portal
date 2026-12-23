@@ -1,0 +1,154 @@
+/* Receiving: the question, one file, several, a folder; what the keys on Received really do;
+   stopped, paused, and too big for this computer. */
+import { basename, join } from 'node:path'
+import { symlinkSync } from 'node:fs'
+import { same } from '../lib/files.mjs'
+import { sleep, until } from '../lib/wait.mjs'
+import { incoming, MB, nothingLeft, received, SHOW, shows, SLOW } from './common.mjs'
+
+/** Copy: what's on the system's clipboard then are these files, where they were saved */
+export async function copies(t, want, paths) {
+  await t.page.press(want, 'the clipboard holds these files, where they were saved', async () => {
+    const { files } = await t.system.clipboard()
+    if (JSON.stringify([...files].sort()) !== JSON.stringify([...paths].sort())) throw new Error(`the clipboard holds ${JSON.stringify(files)}`)
+    return true
+  })
+}
+
+export async function receiving(t) {
+  const { page, check, studio, files, clipboard, system } = t
+  const asks = new RegExp(`^${studio.name} wants to send you `)
+  const idle = () => page.on(`Send to ${studio.name}`)
+  const there = (fits) => studio.event('transfer', fits, 5000)
+
+  await check('Files are offered: what, how much and where to; Decline', async () => {
+    await incoming(t, studio, files.file('not this.txt', 1200))
+    if (!(await page.says('not this.txt')) || !(await page.says('saves to'))) throw new Error('it doesn’t say what, or where it goes')
+    await page.press({ name: 'Decline', place: asks }, 'nothing comes, and the other computer is told', async () => (await idle()) && there((x) => x.phase === 'declined'))
+  })
+  await t.home()
+  await check('Files are offered: always accept from this computer, on and off', async () => {
+    await incoming(t, studio, files.file('nor this.txt'))
+    const always = { name: `Always accept from ${studio.name}`, role: 'switch' }
+    for (const [is, words] of [
+      ['always', 'its files come without a question from now on'],
+      ['ask', 'its files are asked about again'],
+    ])
+      await page.press(always, words, async () => (await t.peer(studio)).incoming === is)
+    await page.press({ name: 'Decline', place: asks }, 'nothing comes, and the other computer is told', async () => (await idle()) && there((x) => x.phase === 'declined'))
+  })
+  await t.home()
+
+  for (const [what, make] of [
+    ['one file', () => [files.file('invitation.txt', 700)]],
+    ['several files', () => [files.file('one.png', 90_000), files.file('two.pdf', 800_000), files.file('drei – ä.txt', 40)]],
+    ['a folder', () => [files.folder('From Studio', { 'readme.txt': 200, 'pictures/a.jpg': 1_200_000, 'pictures/none.txt': 0 })]],
+  ]) {
+    let paths
+    let saved
+    const arrived = await check(`Received, ${what}: it’s all there`, async () => {
+      paths = make()
+      const result = await received(t, studio, ...paths)
+      saved = paths.map((p) => join(result.savedTo, basename(p)))
+      for (const [i, p] of paths.entries()) if (!same(p, saved[i])) throw new Error(`${basename(p)} isn’t the same in ${result.savedTo}`)
+      if (!result.savedTo.startsWith(t.received)) throw new Error(`it went to ${result.savedTo}`)
+    })
+    if (!arrived) {
+      await t.home()
+      continue
+    }
+    const on = (name) => ({ name, place: 'Received' })
+    await check(`Received, ${what}: ${SHOW}`, () => shows(t, on(SHOW), saved[0]))
+    if (paths.length === 1 && what !== 'a folder')
+      await check(`Received, ${what}: Open`, async () => {
+        const running = async () => (system.picker ? (await system.ask('programs')).names : [])
+        const before = await running()
+        await page.press(
+          on('Open'),
+          'the program for such files opens, with this one',
+          async () => {
+            const [asked] = await page.asked('portal_open_file')
+            if (asked?.path !== saved[0]) throw new Error(`it opens ${JSON.stringify(asked)}`)
+            return !system.picker || (await running()).some((p) => !before.includes(p))
+          },
+          { ms: 20_000 },
+        )
+      })
+    else if (await page.has(on('Open'))) throw new Error('Open is offered for more than one file')
+    if (clipboard) await check(`Received, ${what}: Copy`, () => copies(t, on('Copy'), saved))
+    await check(`Received, ${what}: Done`, () => page.press(on('Done'), 'back to the Send screen; the files stay', async () => (await idle()) && !(await t.transfer(studio)) && saved.every((s, i) => same(paths[i], s))))
+    await t.home()
+  }
+
+  await check('Received: what was left out is named', async () => {
+    const folder = files.folder('Linked', { 'real.txt': 100 })
+    symlinkSync(files.file('elsewhere.txt'), join(folder, 'shortcut.txt'))
+    await received(t, studio, folder)
+    await page.press({ name: /^Show the \d+ items? left out$/, place: 'Received' }, 'it says which, and why', () => page.says('shortcut.txt'))
+  })
+  await t.home()
+
+  // ---- Under way ---------------------------------------------------------
+  const under = `Receiving from ${studio.name}`
+  const phase = async () => (await t.transfer(studio))?.phase
+  const bytes = async () => (await t.transfer(studio)).bytes
+  const moves = async () => {
+    const now = await bytes()
+    return until('it moves on', async () => (await bytes()) > now, 6000)
+  }
+  const big = files.file('concert.mov', 70 * MB)
+  const start = async () => {
+    if ((await phase()) === 'running' && (await page.on(under).catch(() => false))) return
+    await t.home()
+    studio.line.rate = SLOW
+    await incoming(t, studio, big)
+    await page.press({ name: 'Accept', place: asks }, 'they start to arrive', async () => (await page.on(under)) && (await bytes()) > 0, { ms: 15_000 })
+  }
+  const cancelled = async () => (await page.on('Cancelled')) && (await there((x) => x.phase === 'cancelled')) && nothingLeft(t.received)
+
+  await check('Receiving: Pause, then Resume', async () => {
+    await start()
+    await page.press({ name: 'Pause', place: under }, 'nothing moves, and the other computer knows who paused', async () => {
+      if (!(await page.on('Paused')) || !(await there((x) => x.pausedBy === 'there'))) return false
+      const now = await bytes()
+      await sleep(1200)
+      return (await bytes()) === now
+    }, { ms: 15_000 })
+    await page.press({ name: 'Resume', place: 'Paused' }, 'it goes on', async () => (await page.on(under)) && moves(), { ms: 15_000 })
+  })
+  await check('Receiving: Cancel asks first; Stop receiving stops it on both computers', async () => {
+    await start()
+    await page.press({ name: 'Cancel', place: under }, 'it asks first', () => page.has('Stop receiving'))
+    await page.press({ name: 'Keep receiving', place: under }, 'it goes on', async () => (await page.has('Pause')) && moves(), { ms: 15_000 })
+    await page.press({ name: 'Cancel', place: under }, 'it asks first', () => page.has('Stop receiving'))
+    await page.press({ name: 'Stop receiving', place: under }, 'it’s cancelled here and there, and nothing of it is left', cancelled, { ms: 15_000 })
+    await page.press({ name: 'OK', place: 'Cancelled' }, 'back to the Send screen', idle)
+  })
+  await t.home()
+  await check('Receiving, paused: Stop receiving', async () => {
+    await start()
+    await page.press({ name: 'Pause', place: under }, 'nothing moves', () => page.on('Paused'))
+    await page.press({ name: 'Cancel', place: 'Paused' }, 'it asks first', () => page.has('Stop receiving'))
+    await page.press({ name: 'Stop receiving', place: 'Paused' }, 'it’s cancelled here and there, and nothing of it is left', cancelled, { ms: 15_000 })
+  })
+  await t.home()
+  await check('Receiving: the other computer cancels, and it says so', async () => {
+    await start()
+    await studio.order('cancel')
+    const by = `Cancelled by ${studio.name}`
+    await until('it says by whom', () => page.on(by))
+    nothingLeft(t.received)
+    await page.press({ name: 'OK', place: by }, 'back to the Send screen', idle)
+  })
+  studio.line.rate = Infinity
+  await t.home()
+
+  await check('Too big for this computer: it says so before anything comes', async () => {
+    await studio.send(files.huge('everything.bin', 8e12))
+    await until('it asks, or says that there’s no room', async () => /wants to send you|Transfer stopped/.test(await page.heading()))
+    if (await page.has({ name: 'Accept', place: asks })) await page.press({ name: 'Accept', place: asks }, 'it says that there isn’t enough space', () => page.on('Transfer stopped'))
+    if (!(await page.says(/not enough space/i))) throw new Error('it doesn’t say why')
+    await page.press({ name: 'OK', place: 'Transfer stopped' }, 'back to the Send screen', idle)
+  })
+  await t.home()
+}

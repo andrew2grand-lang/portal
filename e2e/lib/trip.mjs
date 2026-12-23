@@ -93,6 +93,17 @@ export class Trip {
     return this.system.window ? (await this.system.window())?.shown : true
   }
 
+  /** To one of the places at the top, without a word about it (that the keys work is a check of its own) */
+  async go(name, heading) {
+    await until(`“${name}” is up`, async () => {
+      if (await this.page.on(heading).catch(() => false)) return true
+      const key = await this.page.has({ name, place: 'Places' })
+      if (key) await this.page.tidy(key)
+      else await this.page.key('Escape')
+      return false
+    })
+  }
+
   /** Back to where everything starts: the Send screen, nothing open, nothing under way. After a
       check that failed halfway, the next one still finds its way. */
   async home(screen = /^Send to /) {

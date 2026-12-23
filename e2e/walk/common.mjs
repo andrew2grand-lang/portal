@@ -1,0 +1,119 @@
+/* What several parts of the walk do: put files on the send list and send them, see where they
+   arrived, and press the keys that open something of the system's. */
+import { existsSync, readdirSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { win } from '../lib/app.mjs'
+import { same } from '../lib/files.mjs'
+import { until } from '../lib/wait.mjs'
+
+export const MB = 1_000_000
+/** (Linux wears the Mac's clothes: nobody's Ithmo runs there) */
+export const SHOW = win ? 'Show in File Explorer' : 'Show in Finder'
+/** Slow enough to press a few keys while it moves */
+export const SLOW = 3 * MB
+
+/** The files are on the send list, handed over as "Send with Ithmo" does */
+export async function list(t, ...paths) {
+  await t.handOver(...paths)
+  await until(`${paths.length} on the send list, counted`, async () => (await t.page.on(paths.length === 1 ? '1 item' : `${paths.length} items`)) && !(await t.page.says('Counting')), 15_000)
+}
+
+/** On the send list, then sent with the big key: the other computer is asked */
+export async function offer(t, who, ...paths) {
+  await list(t, ...paths)
+  who.now()
+  let there
+  await t.page.press({ name: `Send to ${who.name}` }, 'the other computer is asked', async () => {
+    there ??= await who.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
+    return t.page.on(`Waiting for ${who.name} to accept`)
+  })
+  return there
+}
+
+/** It's under way: at the pace the line allows */
+export async function moving(t, who, ...paths) {
+  const { id } = await offer(t, who, ...paths)
+  who.line.rate = SLOW
+  await who.order('accept')
+  await until('it’s on its way', async () => (await t.page.on(`Sending to ${who.name}`)) && (await t.transfer(who)).bytes > 0, 15_000)
+  return id
+}
+
+/** Everything arrived there, whole */
+export async function arrived(who, id, paths, ms = 60_000) {
+  const { result } = await who.event('transfer', (x) => x.id === id && x.phase === 'done', ms)
+  for (const path of paths) if (!same(path, join(result.savedTo, basename(path)))) throw new Error(`${basename(path)} isn’t the same there (${result.savedTo})`)
+  return result
+}
+
+/** What came before it was stopped is gone */
+export const nothingLeft = (folder) => {
+  const parts = join(folder, '.ithmo-incoming')
+  if (existsSync(parts) && readdirSync(parts).length) throw new Error(`parts of it are still in ${parts}`)
+  return true
+}
+
+/** The other computer sends these; the window shows its question */
+export async function incoming(t, who, ...paths) {
+  await who.send(...paths)
+  await until('it asks whether to take them', () => t.page.on(new RegExp(`^${who.name} wants to send you `)), 15_000)
+}
+
+/** The same, answered with Accept, and all there */
+export async function received(t, who, ...paths) {
+  await incoming(t, who, ...paths)
+  await t.page.press({ name: 'Accept' }, 'they arrive', () => t.page.on('Received'), { ms: 60_000 })
+  return (await t.transfer(who)).result
+}
+
+/** Show in File Explorer / Finder: the system was told the right path, and has it selected */
+export async function shows(t, want, path) {
+  await t.page.press(
+    want,
+    'the file manager opens, with exactly this selected',
+    async () => {
+      const asked = await t.page.asked('plugin:opener|reveal_item_in_dir')
+      const told = asked.flatMap((a) => a.paths ?? [a.path])
+      if (told.length !== 1 || told[0] !== path) throw new Error(`the system was told to show ${JSON.stringify(told)}, not ${path}`)
+      if (!t.system.selected) return true
+      const chosen = await t.system.selected()
+      if (!chosen.includes(path)) throw new Error(`${t.system.name} has selected ${JSON.stringify(chosen)}`)
+      return true
+    },
+    { ms: 20_000 },
+  )
+  if (t.system.closeFolders) await t.system.closeFolders()
+}
+
+/** Add files, Add folder, Change…: the system's own dialog opens. (Nothing is chosen in it: the
+    walk's files come by "Send with Ithmo".) */
+export async function picks(t, want, folders) {
+  const { page, system } = t
+  if (!system.picker) return
+  await page.press(
+    want,
+    `the system’s dialog for choosing ${folders ? 'a folder' : 'files'} opens`,
+    async () => {
+      const [asked] = await page.asked('plugin:dialog|open')
+      if (!asked) throw new Error('nobody asked the system for it')
+      if (!!asked.options.directory !== folders) throw new Error(`asked for ${JSON.stringify(asked.options)}`)
+      return system.picker()
+    },
+    { ms: 15_000 },
+  )
+  await system.closePicker()
+  await until('the dialog is closed', async () => !(await system.picker()))
+}
+
+/** Sent and arrived, without a look at every step (that's in sending.mjs): the other computer
+    takes everything by itself */
+export async function quickly(t, who, ...paths) {
+  const { page } = t
+  await who.order('incoming always')
+  await list(t, ...paths)
+  who.now()
+  await page.press({ name: `Send to ${who.name}` }, 'they go, and arrive', async () => who.event('transfer', (x) => x.direction === 'in' && x.phase === 'done', 20_000))
+  await until('it says Sent', () => page.on('Sent'))
+  await t.home()
+  await who.order('incoming ask')
+}

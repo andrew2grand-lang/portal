@@ -20,6 +20,11 @@ import { writeFileSync } from 'node:fs'
 import { exceptions, expected } from './expected.mjs'
 import { Trip } from './lib/trip.mjs'
 import { sleep } from './lib/wait.mjs'
+import { clipboard } from './walk/clipboard.mjs'
+import { history, recent } from './walk/history.mjs'
+import { receiving } from './walk/receiving.mjs'
+import { next, sending, sendList, turnedDown } from './walk/sending.mjs'
+import { shelf } from './walk/shelf.mjs'
 import { looking, pairing, tips, welcome } from './walk/start.mjs'
 import { tray } from './walk/window.mjs'
 
@@ -34,7 +39,7 @@ if (!app || !peerProgram) {
 }
 
 /** The walk, in the order a person would come by */
-const parts = { welcome, looking, pairing, tips, tray }
+const parts = { welcome, looking, pairing, tips, sendList, sending, turnedDown, next, receiving, recent, history, shelf, clipboard, tray }
 
 async function walk(t) {
   await t.begin()

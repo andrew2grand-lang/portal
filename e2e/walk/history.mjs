@@ -1,0 +1,82 @@
+/* What was sent and received: Recent on the Send screen, and History. */
+import { existsSync, unlinkSync } from 'node:fs'
+import { until } from '../lib/wait.mjs'
+import { list, quickly } from './common.mjs'
+
+export async function recent(t) {
+  const { page, check, studio, files } = t
+  const kept = () => page.invoke('portal_history')
+  const offRecent = (what) => ({ name: `Remove ${what} from Recent` })
+  const gone = (what, count) => async () => !(await page.has(offRecent(what))) && (await kept()).length === count
+
+  await check('Recent: × takes one off the Send screen; the other stays, and both stay in History', async () => {
+    await quickly(t, studio, files.file('first.txt'), files.file('second.txt'))
+    await quickly(t, studio, files.file('third.txt'), files.folder('Fourth', { 'a.txt': 10 }))
+    const { length } = await kept()
+    await page.press(offRecent('2 files'), 'it’s gone from here, and still in History', gone('2 files', length))
+    if (!(await page.has(offRecent('2 items')))) throw new Error('the other one went too')
+    await page.press(offRecent('2 items'), 'it’s gone from here, and still in History', gone('2 items', length))
+    if (await page.says('See all')) throw new Error('an older one came up in its place')
+  })
+  await check('Recent: one file, with × and with the right mouse button', async () => {
+    await quickly(t, studio, files.file('fifth.txt'))
+    await quickly(t, studio, files.file('sixth.txt'))
+    const { length } = await kept()
+    await page.press(offRecent('fifth.txt'), 'it’s gone from here, and still in History', gone('fifth.txt', length))
+    await page.menu('sixth.txt')
+    await page.press({ name: 'Remove', role: 'menuitem' }, 'it’s gone from here, and still in History', gone('sixth.txt', length))
+  })
+  await check('Recent: See all opens History', async () => {
+    await quickly(t, studio, files.file('seventh.txt'))
+    await page.press('See all', 'History opens, with this one', async () => (await page.on('History')) && page.says('seventh.txt'))
+  })
+  await t.home()
+  await check('A send that can’t start says why; OK puts the words away', async () => {
+    const path = files.file('vanished.txt')
+    await list(t, path)
+    unlinkSync(path)
+    const ok = { name: 'OK', place: '1 item' }
+    await page.press({ name: `Send to ${studio.name}` }, 'it says that this file isn’t there', () => page.has(ok))
+    await page.press(ok, 'the words are gone', async () => !(await page.has(ok)))
+  })
+  await t.home()
+}
+
+export async function history(t) {
+  const { page, check, studio, files, received } = t
+  const kept = () => page.invoke('portal_history')
+  const off = (what) => ({ name: `Remove ${what} from history` })
+  const names = (e) => e.items.map((i) => i.name).join(', ')
+
+  await check('History: its key at the foot opens and closes it', async () => {
+    const key = { name: 'History', place: 'Window' }
+    await page.press(key, 'it opens', () => page.on('History'))
+    await page.press(key, 'it closes', () => page.on(`Send to ${studio.name}`))
+    await page.press(key, 'it opens', () => page.on('History'))
+    await page.press({ name: 'Close', place: 'History' }, 'it closes', () => page.on(`Send to ${studio.name}`))
+    await page.press(key, 'it opens', () => page.on('History'))
+  })
+  await check('History: × and the right mouse button take one off; the files stay', async () => {
+    const before = await kept()
+    await page.press({ ...off('seventh.txt'), nth: 0 }, 'only this one is gone', async () => {
+      const now = await kept()
+      return now.length === before.length - 1 && !now.some((e) => names(e) === 'seventh.txt')
+    })
+    await page.menu('sixth.txt')
+    await page.press({ name: 'Remove from history', role: 'menuitem' }, 'only this one is gone', async () => {
+      const now = await kept()
+      return now.length === before.length - 2 && !now.some((e) => names(e) === 'sixth.txt')
+    })
+    for (const what of ['2 files', '2 items']) await page.press({ ...off(what), nth: 0 }, 'only this one is gone', async () => !(await page.has({ ...off(what), nth: 0 })))
+    if (!existsSync(files.root) || !existsSync(received)) throw new Error('files went with it')
+  })
+  await check('History: Clear all, and Undo', async () => {
+    const before = await kept()
+    await page.press({ name: 'Clear all', place: 'History' }, 'nothing is left', async () => (await kept()).length === 0 && page.says('Nothing in History.'))
+    await page.press({ name: 'Undo', place: 'History' }, 'all of it is back', async () => (await kept()).length === before.length && !(await page.has('Undo')))
+    await page.press({ name: 'Clear all', place: 'History' }, 'nothing is left', async () => (await kept()).length === 0)
+    await until('Undo goes after a few seconds', async () => !(await page.has('Undo')), 12_000)
+    if ((await kept()).length) throw new Error('something came back')
+  })
+  await t.home()
+}
