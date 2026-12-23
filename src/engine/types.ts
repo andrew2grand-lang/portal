@@ -97,8 +97,10 @@ export type SettingsTab = 'general' | 'devices' | 'received'
 
 /** The "Report a problem" sheet: open, then saved */
 export interface ReportState {
-  /** What Ithmo knows already: in the text box when it opens */
+  /** What Ithmo filled in: its names are hidden in the file */
   about: string
+  /** What the text box opens with: that, and what was typed and not saved the last time */
+  words: string
   saving?: boolean
   /** Couldn't be saved, in plain words */
   error?: string
@@ -620,7 +622,8 @@ export type Action =
   | { type: 'saveReport'; what: string; log: boolean }
   /** Shows the saved one in Finder or File Explorer, and closes the sheet */
   | { type: 'showReport' }
-  | { type: 'closeReport' }
+  /** `words`: what's in the box, kept for the next time */
+  | { type: 'closeReport'; words: string }
   | { type: 'pair'; id: DeviceId }
   /** Show code, Ignore, Cancel, OK, Allow pairing again */
   | { type: 'pairing'; action: 'showCode' | 'ignore' | 'cancel' | 'dismiss' | 'allowAgain' }

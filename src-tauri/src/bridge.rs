@@ -642,9 +642,10 @@ pub fn portal_save_technical_log(app: AppHandle) -> Result<String, String> {
     Ok(path.display().to_string())
 }
 
-/// "Report a problem" (Mission 11 §11.2): what the person wrote and, with
-/// `log`, the last quarter of an hour of the technical log, every name,
-/// address and file name in it hidden, as a text file in Downloads. Returns
+/// "Report a problem" (Mission 11 §11.2): what's in the box, which begins with
+/// what Ithmo filled in (`about`: names are hidden in that part), and, with
+/// `log`, the end of the technical log, every name, address and file name in it
+/// hidden, as a text file in Downloads. Returns
 /// its path, or what to tell the person. The log's times are UTC;
 /// `utc_offset_min` is this computer's clock.
 #[tauri::command]
@@ -652,6 +653,7 @@ pub async fn portal_save_report(
     app: AppHandle,
     bridge: State<'_, Bridge>,
     what: String,
+    about: String,
     log: bool,
     utc_offset_min: i32,
 ) -> Result<String, String> {
@@ -663,7 +665,7 @@ pub async fn portal_save_report(
         report::read_log(&dir, &[crate::OLD_LOG_FILE, crate::LOG_FILE]).map_err(|e| e.to_string())
     });
     let saved = async {
-        let text = bridge.core.report(&what, log, utc_offset_min).await.map_err(std::io::Error::other)?;
+        let text = bridge.core.report(&what, &about, log, utc_offset_min).await.map_err(std::io::Error::other)?;
         let dir = app.path().download_dir().map_err(std::io::Error::other)?;
         report::save(&dir, &report::name(now_ms(), utc_offset_min), &text)
     };

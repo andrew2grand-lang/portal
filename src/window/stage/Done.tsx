@@ -7,6 +7,7 @@ import { FileName } from '../../components/FileName/FileName'
 import { FolderArt } from '../../components/FolderArt/FolderArt'
 import { AnswerKey } from '../../components/Key/AnswerKey'
 import { Key } from '../../components/Key/Key'
+import { opensSheet } from '../../components/Sheet/opensSheet'
 import { formatBytes } from '../../engine/format'
 import { usePeer, usePortal, useReducedMotionPref } from '../../engine/context'
 import type { FileItem, Session, TransferResult } from '../../engine/types'
@@ -316,7 +317,7 @@ export function FailedView({ session }: { session: Session }) {
       </Actions>
       {/* Mission 11 §11.2. Not after a cancel: somebody wanted that */}
       {!session.cancelled && (
-        <button type="button" className={s.quietLink} onClick={() => dispatch({ type: 'openReport', about: stoppedWords({ direction: session.direction, name: peer.name, failure: session.failure }) })}>
+        <button type="button" className={s.quietLink} onClick={opensSheet(() => dispatch({ type: 'openReport', about: stoppedWords({ direction: session.direction, name: peer.name, failure: session.failure }) }))}>
           Report a problem
         </button>
       )}

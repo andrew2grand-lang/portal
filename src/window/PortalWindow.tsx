@@ -83,7 +83,7 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
                 size="sm"
                 icon={<GearSixIcon />}
                 aria-label="Settings"
-                title={updateReady ? 'Settings · an update is ready (About)' : 'Settings'}
+                title={updateReady ? 'Settings · an update is ready (General)' : 'Settings'}
                 aria-pressed={false}
                 onClick={() => dispatch({ type: 'openPanel', panel: 'settings' })}
               />

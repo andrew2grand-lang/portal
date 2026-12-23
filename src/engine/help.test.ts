@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'vitest'
 import { HELP_TOPIC_IDS, helpTopics, searchHelp } from './help'
 import type { HelpQuestion } from './help'
+import type { UpdateInfo } from './types'
+import { restartLabel } from './updates'
 
 const SIDES = ['mac', 'win'] as const
 const all = helpTopics
@@ -115,6 +117,21 @@ describe('true for this version', () => {
   })
   it('and nothing waits for longer than 24 hours, as the transfer’s own screen says (decision 405)', () => {
     for (const q of [/pause or cancel/, /Wi-Fi dropped/]) expect(whole(about('win', q))).toMatch(/24 hours/)
+  })
+  it('the key to paste with is the one of the computer it’s pasted on, whichever Help is read on', () => {
+    for (const side of SIDES) expect(about(side, /^How does it work/).a).toMatch(/⌘V on a Mac, Ctrl\+V on a PC/)
+  })
+  it('names only what’s there: with one computer there’s no + at the top, and no digits before Show code', () => {
+    const add = about('mac', /add another computer/)
+    expect(whole(add)).not.toMatch(/\+/)
+    expect(add.keys).toEqual([{ label: 'Pair another computer', panel: 'add' }])
+    expect(whole(about('win', /pair my other/))).toMatch(/Show code/)
+  })
+  it('calls the key that installs an update what it’s called', () => {
+    expect(whole(about('mac', /How do I update/))).toContain(`${restartLabel({ state: 'ready' } as UpdateInfo)}.`)
+  })
+  it('knows that where files go can be chosen when they arrive, too (§8.2)', () => {
+    expect(whole(about('mac', /received files go/))).toMatch(/or where you chose/)
   })
   it('a report hides names, and says who to send it to', () => {
     // (the same words as beside the switch in the sheet)

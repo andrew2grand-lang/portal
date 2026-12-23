@@ -115,7 +115,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   copyTechnicalLog: [[]],
   openReceived: [[]],
   saveTechnicalLog: [[]],
-  saveReport: [['Sending to Desk PC was slow: 12 MB/s over Wi-Fi.', true, 60], ['', false, -300]],
+  saveReport: [['Sending to Desk PC was slow: 12 MB/s over Wi-Fi. Since today.', 'Sending to Desk PC was slow: 12 MB/s over Wi-Fi.', true, 60], ['', '', false, -300]],
   clearClips: [[]],
   removeClip: [[clipId(1)]],
   shelfAdd: [['Wi-Fi password', 'correct horse', true], ['', 'text', false]],

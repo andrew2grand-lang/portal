@@ -55,7 +55,7 @@ const RUNS = [
     that name it (`mayMove`). Nothing else may. */
 const MAY_MOVE = {
   /** §3.3: Show all folds the percentage, the orb and the numbers into one line above the bar; Hide unfolds them */
-  meter: '[role="progressbar"] *',
+  meter: '[data-meter] *',
   /** §3.2, §2.8: the keys at the foot, when there are others: Cancel's question, somebody else's pause (Cancel alone) */
   keys: '[data-main-keys] button',
   /** §7.1: the pop-up opens from its small form, and closes to it */
@@ -373,8 +373,65 @@ const CASES = [
     same('Shift and Tab goes to', await focused(t), 'Close')
     await t.change('a click beside it', () => t.page.mouse.click(8, 200), { expects: report, stays: true })
     same('what was typed is still there', await box.inputValue(), `${known} Since today.`)
+    // Nothing behind it can be reached, by a screen reader either; on Windows the window's own three keys can
+    const reach = () => t.page.evaluate(() => {
+      const free = (el) => !!el && !el.closest('[inert]')
+      const own = [...document.querySelectorAll('header [data-close]')].map((x) => x.parentElement)[0]
+      const box = own?.getBoundingClientRect()
+      return {
+        screen: free(document.querySelector('[data-stage-card]')),
+        gear: free(document.querySelector('button[aria-label="Settings"]')),
+        window: !own || (free(own) && own.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))),
+      }
+    })
+    same('within reach while it’s open', await reach(), { screen: false, gear: false, window: true })
+    // A key that belongs to the input method isn't for the sheet: the Mac's engine sends the Esc that ends composing like this
+    await t.page.evaluate(() => {
+      const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      Object.defineProperty(esc, 'keyCode', { value: 229 })
+      document.activeElement.dispatchEvent(esc)
+    })
+    await t.still()
+    same('after the input method’s Esc', await box.inputValue(), `${known} Since today.`)
     await t.change('Esc closes it, and only it', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
     same('and the keyboard is back at', await focused(t), 'About this speed')
+    same('within reach afterwards', await reach(), { screen: true, gear: true, window: true })
+    // What was typed is there again, also from another place, until a report is saved
+    await key(t.page, 'Details').click()
+    await t.still()
+    await key(t.page, 'Report a problem').click()
+    await t.still()
+    same('opened again', await box.inputValue(), `${known} Since today.`)
+    await key(t.page, 'Save report').click()
+    await t.still()
+    await key(t.page, 'Done').click()
+    await t.still()
+    same('and the keyboard is back at', await focused(t), 'Report a problem')
+    await key(t.page, 'Report a problem').click()
+    await t.still()
+    same('after it was saved', await box.inputValue(), '')
+  }],
+  // A picture of the problem, dropped on it: that's not for the other computer
+  ['report-drop', 'sending&long=1&devices=2', async (t) => {
+    await key(t.page, 'About this speed').click()
+    await key(t.page, 'Seems far too slow? Report it').click()
+    await t.still()
+    await t.change('a drop on the report', () => addFiles(t), { expects: report, stays: true })
+    await t.page.waitForTimeout(700)
+    await t.change('Esc', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    same('files that joined the send', await t.page.getByText('3 more items', { exact: true }).count(), 0)
+    await t.change('the same drop without it', () => addFiles(t).then(() => added(t)), { stays: true })
+  }],
+  // A long log takes a moment: the key says so. Closed meanwhile, the window's foot says where it is
+  ['report-slow', 'sending&long=1&devices=2&report=slow', async (t) => {
+    await key(t.page, 'About this speed').click()
+    await key(t.page, 'Seems far too slow? Report it').click()
+    await t.still()
+    await t.change('Save report', () => key(t.page, 'Save report').click(), { expects: report, stays: true })
+    same('the key says', await focused(t), engine === 'webkit' ? 'What happened?' : 'Saving…')
+    if (!(await key(t.page, 'Saving…').count())) throw new Error('nothing says that it saves')
+    await t.change('Esc', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    await t.page.getByText(/^“Ithmo report .+\.txt” is in Downloads\.$/).waitFor({ timeout: 4000 })
   }],
   // The other ways in: the screen under it is still the one it was
   ['report-elsewhere', 'failed&devices=2', async (t) => {
@@ -409,11 +466,11 @@ const RECORDER = (groups) => {
   /** What stands in the window. Not what's in a list: rows come, go and close up (the list itself
       is followed); not what's in a line of text, or in something that has its own name: it moves with it */
   const inside = ['li *', 'p *', ...named.filter((n) => n !== '[data-stage-view]').map((n) => `${n} *`)].join(', ')
-  const PARTS = ['h1', 'h2', 'h3', 'p', 'button', 'input', 'textarea', 'canvas', 'ul', 'ol', 'section', 'header', '[role="progressbar"]', '[role="group"]', '[data-main-keys]']
+  const PARTS = ['h1', 'h2', 'h3', 'p', 'button', 'input', 'textarea', 'canvas', 'ul', 'ol', 'section', 'header', '[data-meter]', '[role="progressbar"]', '[role="group"]', '[data-main-keys]']
     .map((s) => `${s}:not(${inside})`)
     .join(', ')
   /** What moved is said by its kind, so that one known failure doesn't cover another */
-  const KINDS = { tile: '[role="checkbox"]', orb: '[role="progressbar"] canvas' }
+  const KINDS = { tile: '[role="checkbox"]', orb: '[data-meter] canvas' }
   const kindOf = (el) => Object.keys(KINDS).find((k) => el.matches(KINDS[k])) ?? 'part'
   /** These are as wide as their words: with other words it's another thing ("6 items", "5 items") */
   const TEXT = 'h1, h2, h3, p'

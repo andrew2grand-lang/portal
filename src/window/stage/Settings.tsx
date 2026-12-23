@@ -558,7 +558,7 @@ export function AboutView() {
               </p>
               <p className={s.setSub}>{osVersion}</p>
             </div>
-            <Key size="sm" onClick={() => dispatch({ type: 'openReport' })}>
+            <Key size="sm" onClick={opensSheet(() => dispatch({ type: 'openReport' }))}>
               Report a problem
             </Key>
           </div>

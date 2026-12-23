@@ -47,6 +47,9 @@ pub const FIRST_LINE: &str = "Ithmo report, format 1";
 pub struct Known {
     /// This computer first, then the ones it's paired with: "Computer A", "B" …
     pub computers: Vec<String>,
+    /// What else one of those is called, and its place in that list: by
+    /// itself, or before somebody gave it another name
+    pub also: Vec<(String, usize)>,
     /// Others it has seen: they get a letter when they turn up
     pub others: Vec<String>,
     /// Folders it has sent or received
@@ -355,6 +358,7 @@ impl Core {
     pub async fn report(
         &self,
         what: &str,
+        about: &str,
         log: Option<Result<String, String>>,
         utc_offset_min: i32,
     ) -> crate::Result<String> {
@@ -364,6 +368,7 @@ impl Core {
         let folders = |name: &str, folder: bool| folder.then(|| name.to_owned());
         let known = Known {
             computers: std::iter::once(now.me.name.clone()).chain(paired).collect(),
+            also: Vec::new(),
             others: now
                 .peers
                 .iter()
@@ -380,6 +385,7 @@ impl Core {
                 .collect(),
             user: dirs::home_dir().and_then(|h| Some(h.file_name()?.to_string_lossy().into_owned())),
         };
+        let _ = about;
         let (what, at_ms) = (what.to_owned(), crate::util::now_ms());
         // (a second of work for a long log: not where the transfers run)
         tokio::task::spawn_blocking(move || Report { what: &what, now: &now, known, log, at_ms, utc_offset_min }.text())

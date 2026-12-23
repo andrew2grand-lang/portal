@@ -4,6 +4,7 @@ import { CaretDownIcon, CheckCircleIcon, LifebuoyIcon, TerminalIcon, WarningIcon
 import { Switch } from '../components/Switch/Switch'
 import { LOG_HOLDS } from './stage/Feedback'
 import { Key } from '../components/Key/Key'
+import { opensSheet } from '../components/Sheet/opensSheet'
 import { useReducedMotionPref, usePortal } from '../engine/context'
 import { Actions, Head, Pane } from './stage/parts'
 import { targets } from './stage/where'
@@ -181,7 +182,7 @@ export function DetailsView() {
           </span>
         }
       >
-        <Key icon={<LifebuoyIcon />} onClick={() => dispatch({ type: 'openReport' })}>
+        <Key icon={<LifebuoyIcon />} onClick={opensSheet(() => dispatch({ type: 'openReport' }))}>
           Report a problem
         </Key>
       </Actions>

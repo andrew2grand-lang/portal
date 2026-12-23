@@ -8,6 +8,7 @@ import { CheckIcon, FolderOpenIcon, XIcon } from '@phosphor-icons/react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Key } from '../components/Key/Key'
 import { Switch } from '../components/Switch/Switch'
+import { composing } from '../engine/composing'
 import { usePortal } from '../engine/context'
 import { fileName } from '../engine/report'
 import type { ReportState, Side } from '../engine/types'
@@ -28,7 +29,7 @@ export function ReportSheet() {
             side={side}
             form={reportForm()}
             report={world.report}
-            onClose={() => dispatch({ type: 'closeReport' })}
+            onClose={(words) => dispatch({ type: 'closeReport', words })}
             onSave={(what, log) => dispatch({ type: 'saveReport', what, log })}
             onShow={() => dispatch({ type: 'showReport' })}
           />
@@ -43,18 +44,23 @@ interface CardProps {
   /** The page a finished report goes to, once there is one (src/links.ts) */
   form: string | null
   report: ReportState
-  onClose: () => void
+  /** With what's in the box: it's there again the next time, until a report is saved */
+  onClose: (words: string) => void
   onSave: (what: string, log: boolean) => void
   onShow: () => void
 }
 
+/** What the core takes of what's written (`MOST_WORDS`) */
+const MOST = 4000
+
 export function ReportCard({ side, form, report, onClose, onSave, onShow }: CardProps) {
   const id = useId()
   const sheet = useRef<HTMLDivElement>(null)
-  const [what, setWhat] = useState(report.about)
+  const [what, setWhat] = useState(report.words)
   const [log, setLog] = useState(true)
   const saved = report.path
-  useKeysInside(sheet, onClose)
+  const close = () => onClose(what)
+  useKeysInside(sheet, close)
   // It opens ready to write, after what's there already. Once it's saved, the other
   // sheet is a new one to a screen reader, which then reads out what it says.
   useEffect(() => {
@@ -68,8 +74,8 @@ export function ReportCard({ side, form, report, onClose, onSave, onShow }: Card
   const parts = { ref: sheet, className: s.sheet, 'data-sheet': 'report', role: 'dialog', 'aria-modal': true, tabIndex: -1, 'aria-labelledby': `${id}-t` } as const
 
   return (
-    // A click beside it closes it, but never takes away what somebody wrote
-    <div className={s.scrim} onMouseDown={(e) => e.target === e.currentTarget && (saved || what === report.about) && onClose()}>
+    // A click beside it closes it, but not while somebody is writing
+    <div className={s.scrim} onMouseDown={(e) => e.target === e.currentTarget && (saved || what === report.words) && close()}>
       {saved ? (
         <div key="saved" {...parts} data-saved="" aria-describedby={`${id}-d`}>
           <span className={s.tick} aria-hidden>
@@ -82,7 +88,7 @@ export function ReportCard({ side, form, report, onClose, onSave, onShow }: Card
             “{fileName(saved)}” is in Downloads. {form ? 'Add it to the page that just opened.' : `Send it to whoever gave you ${APP_NAME}.`}
           </p>
           <div className={s.keys}>
-            <Key onClick={onClose}>Done</Key>
+            <Key onClick={close}>Done</Key>
             <Key variant="ink" lit icon={<FolderOpenIcon />} onClick={onShow}>
               {revealLabel[side]}
             </Key>
@@ -94,7 +100,7 @@ export function ReportCard({ side, form, report, onClose, onSave, onShow }: Card
             <h2 id={`${id}-t`} className={s.title}>
               Report a problem
             </h2>
-            <Key size="sm" icon={<XIcon />} aria-label="Close" title="Close" onClick={onClose} />
+            <Key size="sm" icon={<XIcon />} aria-label="Close" title="Close" onClick={close} />
           </div>
           <div className={s.ask}>
             <label className={s.label} htmlFor={`${id}-what`}>
@@ -104,7 +110,8 @@ export function ReportCard({ side, form, report, onClose, onSave, onShow }: Card
               id={`${id}-what`}
               className={s.what}
               rows={3}
-              maxLength={4000}
+              maxLength={MOST}
+              readOnly={report.saving}
               value={what}
               onChange={(e) => setWhat(e.target.value)}
               onKeyDown={(e) => {
@@ -114,6 +121,7 @@ export function ReportCard({ side, form, report, onClose, onSave, onShow }: Card
                 save()
               }}
             />
+            {what.length >= MOST && <p className={s.label}>That’s as much as fits.</p>}
           </div>
           <Switch checked={log} onChange={setLog} sub="Names, addresses and file names are hidden.">
             Add the technical log
@@ -124,9 +132,10 @@ export function ReportCard({ side, form, report, onClose, onSave, onShow }: Card
             </p>
           )}
           <div className={s.keys}>
-            <Key onClick={onClose}>Cancel</Key>
-            <Key variant="ink" lit onClick={save}>
-              {form ? 'Send report' : 'Save report'}
+            <Key onClick={close}>Cancel</Key>
+            {/* (not greyed out while it saves: the keyboard would lose its place) */}
+            <Key variant="ink" lit aria-busy={report.saving || undefined} onClick={save}>
+              {report.saving ? 'Saving…' : form ? 'Send report' : 'Save report'}
             </Key>
           </div>
         </div>
@@ -136,18 +145,32 @@ export function ReportCard({ side, form, report, onClose, onSave, onShow }: Card
 }
 
 /** The keyboard stays in the sheet while it's open: Tab goes round in it, Esc closes it and
-    nothing under it. Afterwards it's back at what opened it. */
+    nothing under it. Afterwards it's back at what opened it. A screen reader can't get to what's
+    behind it either; on Windows the window's own −, □ and × aren't behind it (AppWindow). */
 function useKeysInside(sheet: RefObject<HTMLDivElement | null>, onClose: () => void) {
   useEffect(() => {
+    // (first of all: what's out of reach loses the focus)
     const before = document.activeElement
+    const over = sheet.current?.closest(`.${s.over}`)
+    const bar = over?.closest('section')?.querySelector('header')
+    const behind = () => [
+      ...[...(over?.parentElement?.children ?? [])].filter((e) => e !== over),
+      ...[...(bar?.children ?? [])].filter((e) => !e.querySelector('[data-close]')),
+    ]
+    const shut = () => behind().forEach((e) => e.toggleAttribute('inert', true))
+    shut()
+    // (a transfer can bring another screen under it)
+    const more = new MutationObserver(shut)
+    for (const e of [over?.parentElement, bar]) if (e) more.observe(e, { childList: true })
     return () => {
-      if (before instanceof HTMLElement && before.isConnected) before.focus()
+      more.disconnect()
+      behind().forEach((e) => e.toggleAttribute('inert', false))
+      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })
     }
-  }, [])
+  }, [sheet])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // (Esc and Tab while a character is being put together belong to that)
-      if (e.isComposing || (e.key !== 'Escape' && e.key !== 'Tab')) return
+      if (composing(e) || (e.key !== 'Escape' && e.key !== 'Tab')) return
       e.preventDefault()
       e.stopPropagation()
       if (e.key === 'Escape') return onClose()

@@ -20,3 +20,26 @@ export function stoppedWords({ failure, ...way }: Way & { failure?: string }): s
 
 /** "Ithmo report 22 Dec.txt", from its whole path on either system */
 export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
+
+/** What somebody typed in a report that wasn't saved, and what Ithmo had filled in before it.
+    For the next time it's opened; in memory only, and gone once a report is saved. */
+export interface Kept {
+  about: string
+  typed: string
+}
+
+/** What the box opens with: what Ithmo knows now, else what it knew then, and after it what was
+    typed. The two stay apart all the way to the file: Ithmo's part has names, which are hidden
+    there; what somebody typed stays as they typed it. */
+export function opensWith(about: string, kept?: Kept | null): { about: string; words: string } {
+  const [first, typed] = [about || (kept?.about ?? ''), kept?.typed ?? '']
+  return { about: first, words: first + (first && /^\S/.test(typed) ? ' ' : '') + typed }
+}
+
+/** What's left when it's closed without a report. Nothing typed since it opened: what there was. */
+export function keeps(words: string, opened: { about: string; words: string }, kept?: Kept | null): Kept | null {
+  if (words.trim() === opened.words.trim()) return kept ?? null
+  const about = words.startsWith(opened.about) ? opened.about : ''
+  const typed = words.slice(about.length)
+  return typed.trim() ? { about, typed } : null
+}

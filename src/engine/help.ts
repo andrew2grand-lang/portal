@@ -39,9 +39,9 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
         {
           q: 'How do I pair my other computer?',
           a: `Open ${APP_NAME} on both, on the same Wi-Fi, and press Pair beside the other one.`,
-          why: 'Then type the six digits it shows.',
+          why: 'Press Show code there and type that code here.',
         },
-        { q: 'How do I add another computer later?', a: 'Press the + beside your computers at the top.', keys: [{ label: 'Pair another computer', panel: 'add' }] },
+        { q: 'How do I add another computer later?', a: 'Press Pair another computer.', keys: [{ label: 'Pair another computer', panel: 'add' }] },
         {
           q: 'Is it my computer or someone else’s?',
           a: `Say which when ${APP_NAME} asks, right after pairing. Settings → Devices changes it.`,
@@ -51,7 +51,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
         {
           q: 'How do I update?',
           a: 'Open Settings and press Check for updates, at the top.',
-          why: `When one is ready, press Restart ${APP_NAME}.`,
+          why: `When one is ready, press Restart ${APP_NAME} to update.`,
           keys: [{ label: 'Open Settings', panel: 'settings', tab: 'general' }],
         },
         { q: 'How do I see the tips again?', a: 'Press Show tips again. Each shows once more.', keys: [{ label: 'Show tips again', does: 'tips' }] },
@@ -78,7 +78,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
         },
         {
           q: 'Where do received files go?',
-          a: 'Into Downloads, unless you change it in Settings → Received files.',
+          a: 'Into Downloads, or where you chose. Settings → Received files shows it.',
           keys: [{ label: 'Open Settings → Received files', panel: 'settings', tab: 'received' }],
         },
         {
@@ -99,8 +99,8 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
       questions: [
         {
           q: 'How does it work?',
-          a: `Copy on one computer, then paste on the other with ${mac ? '⌘V' : 'Ctrl+V'}.`,
-          why: 'Clipboard sync, beside the tabs, turns it on or off.',
+          a: 'Copy on one computer, paste on the other: ⌘V on a Mac, Ctrl+V on a PC.',
+          why: 'Clipboard sync turns it on or off.',
         },
         {
           q: 'How do I choose who gets it?',

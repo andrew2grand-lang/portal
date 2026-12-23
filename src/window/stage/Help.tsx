@@ -6,6 +6,7 @@ import { ArchiveIcon, CaretRightIcon, ClipboardIcon, LifebuoyIcon, LockSimpleIco
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Key } from '../../components/Key/Key'
+import { opensSheet } from '../../components/Sheet/opensSheet'
 import { TextField } from '../../components/TextField/TextField'
 import { WifiIcon } from '../../components/WifiIcon/WifiIcon'
 import { usePortal } from '../../engine/context'
@@ -81,7 +82,7 @@ export function HelpView() {
                         {x.keys && (
                           <div className={s.helpKeys}>
                             {x.keys.map((k) => (
-                              <Key key={k.label} size="sm" onClick={() => press(k)}>
+                              <Key key={k.label} size="sm" onClick={opensSheet(() => press(k))}>
                                 {k.label}
                               </Key>
                             ))}

@@ -1,7 +1,9 @@
 /* "Report a problem" (Mission 11 §11.2): what's in the text box when the sheet opens, where
    Ithmo knows it already, and what happens with the finished report. */
 import { describe, expect, it } from 'vitest'
-import { fileName, slowWords, stoppedWords } from './report'
+import { composing } from './composing'
+import { fileName, keeps, opensWith, slowWords, stoppedWords } from './report'
+import type { Kept } from './report'
 
 describe('what Ithmo already knows', () => {
   it('a slow transfer: which way, how fast and over what', () => {
@@ -22,5 +24,46 @@ describe('the saved report', () => {
   it('is called by its name, wherever it is', () => {
     expect(fileName('/Users/sam/Downloads/Ithmo report 22 Dec.txt')).toBe('Ithmo report 22 Dec.txt')
     expect(fileName('C:\\Users\\sam\\Downloads\\Ithmo report 22 Dec (2).txt')).toBe('Ithmo report 22 Dec (2).txt')
+  })
+})
+
+// Nothing somebody typed is lost by Esc, ×, Cancel or a transfer that takes the screen
+describe('what was typed and not saved', () => {
+  const slow = 'Sending to Desk PC was slow: 12 MB/s over Wi-Fi.'
+  /** Opened, changed to these words, and closed without a report */
+  const closed = (about: string, words: string, kept: Kept | null = null) => keeps(words, opensWith(about, kept), kept)
+
+  it('is there the next time, after what Ithmo filled in then', () => {
+    const kept = closed(slow, `${slow} Since today.`)
+    expect(opensWith('', kept)).toEqual({ about: slow, words: `${slow} Since today.` })
+    // …and still is after another look at it
+    expect(closed('', `${slow} Since today.`, kept)).toBe(kept)
+  })
+  it('Ithmo’s own words alone are nothing typed: the next, other problem doesn’t open with them', () => {
+    expect(closed(slow, slow)).toBeNull()
+    expect(closed(slow, `${slow} `)).toBeNull()
+    expect(opensWith('', closed(slow, slow))).toEqual({ about: '', words: '' })
+  })
+  it('what Ithmo knows now comes before it, instead of what it knew then', () => {
+    const kept = closed(slow, `${slow}\nSince today.`)
+    const stopped = 'Sending to Desk PC stopped.'
+    expect(opensWith(stopped, kept)).toEqual({ about: stopped, words: `${stopped}\nSince today.` })
+    expect(opensWith(stopped, closed('', 'It’s stuck.'))).toEqual({ about: stopped, words: `${stopped} It’s stuck.` })
+  })
+  it('with Ithmo’s sentence changed, all of it is somebody’s own', () => {
+    expect(closed(slow, 'Desk PC is slow in the evening.')).toEqual({ about: '', typed: 'Desk PC is slow in the evening.' })
+  })
+  it('taken out again, nothing is left of it', () => {
+    const kept = closed(slow, `${slow} Since today.`)
+    expect(closed('', slow, kept)).toBeNull()
+    expect(closed('', '', kept)).toBeNull()
+  })
+})
+
+describe('a key that belongs to the input method', () => {
+  it('is known by its old code too: the Mac’s engine says it isn’t composing any more on the Esc that ended it', () => {
+    expect(composing({ isComposing: true, keyCode: 27 })).toBe(true)
+    expect(composing({ isComposing: false, keyCode: 229 })).toBe(true)
+    expect(composing({ isComposing: false, keyCode: 27 })).toBe(false)
   })
 })

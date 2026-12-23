@@ -2,6 +2,7 @@
    Devices are keyed by id; this computer is one of them (Mission 04 §3). */
 import { deviceId, historyId } from '../engine/ids'
 import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
+import type { Kept } from '../engine/report'
 import { genericDoctor } from '../engine/words'
 import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Session, SettingsTab, UpdateInfo, World } from '../engine/types'
 import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
@@ -13,6 +14,8 @@ export interface CoreUi {
   settingsTab?: SettingsTab
   /** "Report a problem", while it's open */
   report?: ReportState
+  /** What was typed in one that was closed without saving */
+  reportKept?: Kept | null
   connect: { busy: boolean; error?: string }
   dev: DevState
   mode: Mode

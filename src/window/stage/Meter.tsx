@@ -78,11 +78,6 @@ export function Meter({ session, state, name, link, folded = false }: { session:
       data-meter=""
       data-folded={folded ? '' : undefined}
       data-dim={state.dim ? '' : undefined}
-      role="progressbar"
-      aria-label={out ? `Sending to ${name}` : `Receiving from ${name}`}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={known ? at.said : undefined}
     >
       <span className={t.digits} data-some={at.some ? '' : undefined} data-full={at.full ? '' : undefined} data-unknown={known ? undefined : ''} aria-hidden>
         <motion.span>{percent}</motion.span>
@@ -101,7 +96,15 @@ export function Meter({ session, state, name, link, folded = false }: { session:
           </motion.span>
         </AnimatePresence>
       </span>
-      <div className={t.bar} aria-hidden>
+      {/* The bar alone: what's inside a progress bar is decoration to a screen reader, and the ⓘ is a key */}
+      <div
+        className={t.bar}
+        role="progressbar"
+        aria-label={out ? `Sending to ${name}` : `Receiving from ${name}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={known ? at.said : undefined}
+      >
         <motion.span className={t.fill} style={{ scaleX: progress }} />
       </div>
       <p className={t.under} aria-hidden={folded || undefined}>

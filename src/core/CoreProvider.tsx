@@ -10,6 +10,7 @@ import { PortalContext } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
 import { resetTips } from '../engine/tips'
+import { fileName, keeps, opensWith } from '../engine/report'
 import type { Action, QueuedItem, ReportState } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
@@ -554,25 +555,30 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           )
           return
         case 'openReport':
-          patchUi({ report: { about: a.about ?? '' } })
+          setUi((u) => ({ ...u, report: opensWith(a.about ?? '', u.reportKept) }))
           return
         case 'closeReport':
-          patchUi({ report: undefined })
+          // Esc, × or Cancel: what was typed is there the next time, until a report is saved
+          setUi((u) => ({ ...u, report: undefined, reportKept: u.report && !u.report.path ? keeps(a.words, u.report, u.reportKept) : u.reportKept }))
           return
         case 'saveReport': {
           if (!latest.current.report || latest.current.report.saving) return
           setUi((u) => (u.report ? { ...u, report: { ...u.report, saving: true, error: undefined } } : u))
-          // (closed meanwhile, or another one opened: then it's nobody's news)
-          const done = (p: Partial<ReportState>) => setUi((u) => (u.report?.saving ? { ...u, report: { ...u.report, ...p, saving: false } } : u))
-          core.saveReport(a.what, a.log, -new Date().getTimezoneOffset()).then(
+          // Closed meanwhile (or another one opened): then the window's foot says how it went
+          const done = (p: Partial<ReportState>, foot: string) => {
+            if (!latest.current.report?.saving) sayClip(!p.error, foot)
+            setUi((u) => ({ ...u, ...(p.path ? { reportKept: null } : {}), report: u.report?.saving ? { ...u.report, ...p, saving: false } : u.report }))
+          }
+          core.saveReport(a.what, latest.current.report.about, a.log, -new Date().getTimezoneOffset()).then(
             (path) => {
-              done({ path })
+              done({ path }, `“${fileName(path)}” is in Downloads.`)
               const form = reportForm()
               if (form) void openUrl(form).catch(report)
             },
             (e) => {
               console.error('saveReport', e)
-              done({ error: `Couldn’t save the report. ${String(e)}` })
+              const error = `Couldn’t save the report. ${String(e)}`
+              done({ error }, error)
             },
           )
           return
@@ -865,6 +871,9 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   // Native drag and drop: hover state for the drop zone; dropped paths join the send, or the send list
   useEffect(() => {
     const off = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      // A picture of the problem, dropped on the report: that isn't for the other computer. It takes
+      // text only, so nothing happens; unseen under the sheet the file would have joined the send
+      if (latest.current.report && payload.type !== 'leave') return
       if (payload.type === 'enter' || payload.type === 'over') {
         if (!latest.current.dragOver) patchUi({ dragOver: true })
       } else if (payload.type === 'leave') {

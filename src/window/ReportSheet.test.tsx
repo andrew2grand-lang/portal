@@ -6,7 +6,7 @@ import { ReportCard } from './ReportSheet'
 
 const nothing = () => {}
 const html = (report: Partial<Parameters<typeof ReportCard>[0]['report']> = {}, more: { side?: 'mac' | 'win'; form?: string | null } = {}) =>
-  renderToStaticMarkup(<ReportCard side={more.side ?? 'mac'} form={more.form ?? null} report={{ about: '', ...report }} onClose={nothing} onSave={nothing} onShow={nothing} />)
+  renderToStaticMarkup(<ReportCard side={more.side ?? 'mac'} form={more.form ?? null} report={{ about: '', words: report.about ?? '', ...report }} onClose={nothing} onSave={nothing} onShow={nothing} />)
 const words = (h: string) => h.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|')
 
 describe('writing a report', () => {
@@ -33,7 +33,25 @@ describe('writing a report', () => {
     expect(words(h)).toContain('|Send report|')
     expect(words(h)).not.toContain('Save report')
   })
-  it('when it couldn’t be saved, says so there, and what was typed stays', () => {
+  it('opens with what was typed the last time, too', () => {
+    expect(html({ about: 'It was slow.', words: 'It was slow. Since today.' })).toMatch(/It was slow\. Since today\.<\/textarea>/)
+  })
+  it('while it saves, the key says so and nothing more can be typed: it wouldn’t be in the report', () => {
+    const h = html({ saving: true })
+    expect(words(h)).toContain('|Saving…|')
+    expect(words(h)).not.toContain('Save report')
+    expect(h).toMatch(/<textarea[^>]*readOnly/i)
+    const key = h.match(/<button[^>]*aria-busy="true"[^>]*>/)?.[0]
+    expect(key).toBeTruthy()
+    // (greyed out it would lose the keyboard)
+    expect(key).not.toMatch(/disabled/)
+    expect(html()).not.toMatch(/aria-busy="true"|readOnly/i)
+  })
+  it('says when no more fits, instead of cutting it off without a word', () => {
+    expect(words(html({ words: 'x'.repeat(4000) }))).toContain('|That’s as much as fits.|')
+    expect(words(html({ words: 'x'.repeat(3999) }))).not.toContain('as much as fits')
+  })
+  it('when it couldn’t be saved, says so there', () => {
     const h = html({ about: 'It stopped.', error: 'Couldn’t save the report. Try again.' })
     expect(h).toMatch(/role="alert"[^>]*>Couldn’t save the report\. Try again\.</)
     expect(h).toMatch(/It stopped\.<\/textarea>/)
