@@ -23,6 +23,10 @@
     { "cmd": "portal_copy_received", "args": { "transferId": "$noTransfer" }, "refused": "That isn’t here to copy any more." },
     { "cmd": "portal_copy_received", "args": { "transferId": "$computer" }, "refusedWith": "expected a transfer's id" },
 
+    { "cmd": "portal_put_away", "args": { "transferId": "$inHistory", "place": "loose" }, "refused": "That isn’t here any more." },
+    { "cmd": "portal_put_away", "args": { "transferId": "$noTransfer", "place": "together" }, "refused": "That isn’t here any more." },
+    { "cmd": "portal_put_away", "args": { "transferId": "$computer", "place": "loose" }, "refusedWith": "expected a transfer's id" },
+
     { "cmd": "portal_history_send_again", "args": { "id": "$received" }, "refused": "That isn’t in History any more." },
     { "cmd": "portal_history_send_again", "args": { "id": "$noLine" }, "refused": "That isn’t in History any more." },
     { "cmd": "portal_history_send_again", "args": { "id": "$inHistory" }, "refused": "Only what was sent from here can be sent again." },

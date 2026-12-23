@@ -134,7 +134,8 @@ async fn crashed(node: TestNode) -> TestNode {
     let saved: Vec<(PathBuf, Vec<u8>)> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .map(|p| (p.clone(), std::fs::read(p).unwrap()))
+        // (one that's being written has a name of its own until it's whole, and may be gone by now)
+        .filter_map(|p| Some((p.clone(), std::fs::read(p).ok()?)))
         .collect();
     assert!(!saved.is_empty(), "a saved state");
     node.core.shutdown().await;

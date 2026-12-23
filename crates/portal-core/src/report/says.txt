@@ -142,6 +142,7 @@ saved Putting the rest of what came from {computer} in its place
 saved Moved {what} of a delivery to {place}
 saved Finished moving {what} of a delivery
 saved Couldn’t move a delivery
+saved some of a delivery is still to be put in its place: the next start tries again
 history Couldn’t <add this to History|change the history|clear the history|save where a delivery is now>
 log {file} changed since it was chosen; sending it as it is now
 
@@ -188,6 +189,7 @@ cancel Cancelled; nothing was kept
 cancel Cancelled; the partial files were removed
 cancel Cancelled; the partial files on {computer} were removed
 cancel Cancelled by {computer}
+cancel Took back what was waiting
 cancel Cancelled by {computer}; the partial files were removed
 cancel Cancelled the paused transfer; <partial files removed|nothing more will be sent>
 cancel The paused transfer with {computer} ended: <files from it are now set to Never|removed from paired devices>

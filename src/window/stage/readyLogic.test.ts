@@ -2,18 +2,7 @@
    Columns for a width, the header's words, the one-row cut with "+3 more",
    the arrow keys, what gets focus after a removal, and what a tile shows. */
 import { describe, expect, it } from 'vitest'
-import {
-  LAYOUT_ANIMATE_MAX,
-  columnsFor,
-  focusAfterRemove,
-  itemsTitle,
-  moveFocus,
-  readySub,
-  rowCut,
-  sendWords,
-  splitExtension,
-  tileLook,
-} from './readyLogic'
+import { columnsFor, focusAfterRemove, itemsTitle, moveFocus, placeOf, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView } from './readyLogic'
 
 describe('splitExtension: a long name keeps its ending', () => {
   // "black-noisy-backgro…" told nobody what kind of file it was (the fresh-eyes review)
@@ -69,14 +58,14 @@ describe('the header’s words', () => {
   })
   it('says what it is waiting for when nothing can take it now', () => {
     expect(readySub({ ...base, busy: ['Desk PC'] })).toBe('112 MB, next for Desk PC')
-    expect(readySub({ ...base, away: ['Katie’s MacBook Air'] })).toBe('112 MB, waiting for Katie’s MacBook Air')
+    expect(readySub({ ...base, away: ['Robin’s MacBook Air'] })).toBe('112 MB, waiting for Robin’s MacBook Air')
     expect(readySub({ ...base, away: ['A', 'B', 'C'] })).toBe('112 MB, waiting for 3 computers')
     expect(readySub({ ...base, away: ['A'], asleep: true })).toBe('112 MB, waiting for a computer')
     expect(readySub({ ...base })).toBe('112 MB, choose a computer to send to')
     expect(readySub({ ...base, paired: false })).toBe('112 MB, pair a computer to send these')
   })
   it('only some away: the sub still says who gets them', () => {
-    expect(readySub({ ...base, to: ['Desk PC'], away: ['Katie’s MacBook Air'] })).toBe('112 MB, ready for Desk PC')
+    expect(readySub({ ...base, to: ['Desk PC'], away: ['Robin’s MacBook Air'] })).toBe('112 MB, ready for Desk PC')
   })
   it('nothing that can be sent says so, instead of "0 B, ready for…"', () => {
     expect(readySub({ ...base, usable: 0, to: ['Desk PC'] })).toBe('None of these can be sent')
@@ -140,6 +129,17 @@ describe('moveFocus: arrow keys between tiles', () => {
     expect(moveFocus('Home', 4, 7, 3)).toBe(0)
     expect(moveFocus('End', 1, 7, 3)).toBe(6)
   })
+  it('Page Down and Page Up go by the rows in view, in the same column, and stop at the ends', () => {
+    expect(moveFocus('PageDown', 1, 100, 3, 4)).toBe(13)
+    expect(moveFocus('PageUp', 13, 100, 3, 4)).toBe(1)
+    // near the end: the last row, or the last tile where that row has none in this column
+    expect(moveFocus('PageDown', 91, 101, 3, 4)).toBe(100)
+    expect(moveFocus('PageDown', 95, 100, 3, 4)).toBe(99)
+    expect(moveFocus('PageDown', 99, 100, 3, 4)).toBe(99)
+    expect(moveFocus('PageUp', 4, 100, 3, 4)).toBe(1)
+    // a window so small that not one row is wholly in view
+    expect(moveFocus('PageDown', 0, 100, 3, 0)).toBe(3)
+  })
   it('other keys are not movement', () => {
     expect(moveFocus('a', 1, 7, 3)).toBeNull()
     expect(moveFocus('Delete', 1, 7, 3)).toBeNull()
@@ -191,9 +191,62 @@ describe('tileLook: what a tile shows', () => {
   })
 })
 
-describe('the grid closes its gap smoothly, but not with hundreds of tiles', () => {
-  it('the layout animation is for a few tiles', () => {
-    expect(LAYOUT_ANIMATE_MAX).toBeGreaterThanOrEqual(24)
-    expect(LAYOUT_ANIMATE_MAX).toBeLessThanOrEqual(120)
+describe('tilesInView: only the rows in view exist, and two more on each side (Mission 11 §5.4)', () => {
+  // three across, a row every 134 px, 400 px in view
+  it('at the top: four rows are touched, and two more', () => {
+    expect(tilesInView(5000, 3, 0, 400, 134)).toEqual({ first: 0, end: 15 })
+  })
+  it('in the middle', () => {
+    expect(tilesInView(5000, 3, 134 * 100 + 60, 400, 134)).toEqual({ first: 98 * 3, end: 106 * 3 })
+  })
+  it('at the end, with a row that isn’t full', () => {
+    expect(tilesInView(500, 3, 134 * 163, 536, 134)).toEqual({ first: 161 * 3, end: 500 })
+  })
+  it('a few items, and none', () => {
+    expect(tilesInView(4, 3, 0, 400, 134)).toEqual({ first: 0, end: 4 })
+    expect(tilesInView(0, 3, 0, 400, 134)).toEqual({ first: 0, end: 0 })
+  })
+  it('never more than a screenful and a bit, however many there are', () => {
+    for (let top = 0; top < 200_000; top += 997) {
+      const { first, end } = tilesInView(5000, 3, top, 400, 134)
+      expect(end - first).toBeLessThanOrEqual(8 * 3)
+      expect(first % 3).toBe(0)
+    }
+  })
+})
+
+describe('placeOf: every tile on whole pixels, in the middle of its column', () => {
+  it('the default window: three columns of 168', () => {
+    expect([0, 1, 2, 3].map((i) => placeOf(i, 3, 504, 134))).toEqual([
+      { x: 0, y: 0, w: 168 },
+      { x: 168, y: 0, w: 168 },
+      { x: 336, y: 0, w: 168 },
+      { x: 0, y: 134, w: 168 },
+    ])
+  })
+  it('a width that doesn’t divide: whole numbers all the same, and nothing overlaps', () => {
+    for (let width = 300; width < 2000; width += 7) {
+      const cols = columnsFor(width)
+      const row = Array.from({ length: cols }, (_, i) => placeOf(i, cols, width, 134))
+      for (const { x, w } of row) expect([x % 1, w % 2]).toEqual([0, 0])
+      for (let i = 1; i < cols; i++) expect(row[i].x).toBeGreaterThanOrEqual(row[i - 1].x + row[i - 1].w)
+      expect(row.at(-1)!.x + row.at(-1)!.w).toBeLessThanOrEqual(width)
+    }
+  })
+})
+
+describe('scrollTo: the row of the current tile is wholly in view, over the fade at the foot', () => {
+  const at = (index: number, top: number) => scrollFor(index, 3, { top, height: 400, pitch: 134, cell: 120, above: 12, fade: 44 })
+  it('nothing moves while it’s in view', () => {
+    expect(at(0, 0)).toBe(0)
+    expect(at(4, 0)).toBe(0)
+  })
+  it('down: just as far as needed', () => {
+    // the third row ends at 12 + 268 + 120; with the fade there have to be 444
+    expect(at(6, 0)).toBe(44)
+  })
+  it('up: the first row brings the space above it along', () => {
+    expect(at(0, 500)).toBe(0)
+    expect(at(3, 500)).toBe(134)
   })
 })

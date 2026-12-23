@@ -11,7 +11,6 @@ import { WifiIcon } from '../../components/WifiIcon/WifiIcon'
 import { usePortal } from '../../engine/context'
 import { helpTopics, searchHelp } from '../../engine/help'
 import type { HelpKey, HelpTopicId } from '../../engine/help'
-import { resetTips } from '../../engine/tips'
 import { useSide } from '../WindowContext'
 import s from './Stage.module.css'
 import { Head, Pane } from './parts'
@@ -46,7 +45,7 @@ export function HelpView() {
     else if ('url' in k) dispatch({ type: 'openUrl', url: k.url })
     else if (k.does === 'report') dispatch({ type: 'openReport' })
     else {
-      resetTips()
+      dispatch({ type: 'showTipsAgain' })
       setTipsBack(true)
     }
   }

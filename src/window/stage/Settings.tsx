@@ -3,10 +3,12 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { DotsThreeIcon, DownloadSimpleIcon, FolderOpenIcon, PlusIcon } from '@phosphor-icons/react'
 import { Choice } from '../../components/Choice/Choice'
 import { Key } from '../../components/Key/Key'
+import { Places } from '../../components/Places/Places'
+import { opensSheet } from '../../components/Sheet/opensSheet'
 import { Switch } from '../../components/Switch/Switch'
 import { TextField } from '../../components/TextField/TextField'
 import { usePortal } from '../../engine/context'
-import type { Appearance, ClipboardInfo, Incoming, Peer, SettingsTab, UpdateInfo } from '../../engine/types'
+import type { Appearance, ClipboardInfo, Incoming, Peer, SettingsState, SettingsTab, UpdateInfo } from '../../engine/types'
 import { acceleratorFrom, shortcutLabel } from '../../engine/shortcut'
 import { restartLabel, updateLine } from '../../engine/updates'
 import { APP_NAME } from '../../platform'
@@ -15,7 +17,7 @@ import { KindSheet } from '../KindSheet'
 import { DeviceIcon } from '../PortalWindow'
 import { presenceOf, statusWord } from '../deviceWords'
 import s from './Stage.module.css'
-import { shortFolder } from './where'
+import { receiveWays, shortFolder } from './where'
 import { PairingLocked } from './Connection'
 import { LOG_HOLDS } from './Feedback'
 import { ClearShelf } from './Shelf'
@@ -204,7 +206,7 @@ function ShowsAsRow() {
           {world.settings.deviceName} · {form === 'laptop' ? 'Laptop' : 'Desktop'}
         </span>
       </span>
-      <Key size="sm" onClick={() => setOpen(true)}>
+      <Key size="sm" onClick={opensSheet(() => setOpen(true))}>
         Change
       </Key>
       {open && <KindSheet onClose={() => setOpen(false)} />}
@@ -418,18 +420,20 @@ function MoreMenu({ label, items }: { label: string; items: { label: string; not
 
 /* ---- Received files ---------------------------------------------------------- */
 
-const receiveOptions: { value: 'loose' | 'app_folder' | 'numbered'; label: string }[] = [
-  { value: 'loose', label: 'Straight in' },
-  { value: 'app_folder', label: `${APP_NAME} folder` },
-  { value: 'numbered', label: 'New folder each time' },
+const manyOptions: { value: SettingsState['many']; label: string }[] = [
+  { value: 'ask', label: 'Ask me' },
+  { value: 'folder', label: 'One folder' },
+  { value: 'loose', label: 'Loose' },
 ]
 
-/** The folder with Change…, and the three ways to receive (Mission 05 §4) */
+/** The folder with Change…, and the three ways to receive (Mission 05 §4), as
+    the pictures the first delivery asks with (Mission 11 §8.2) */
 function ReceivedFiles() {
   const side = useSide()
   const { world, dispatch } = usePortal()
   const st = world.settings
   const folder = shortFolder(st.receiveDir, side)
+  const into = shortFolder(st.receiveDir, side, 1)
   // Mission 08 §4.10: each option with an example of where a file lands
   const other = world.peers.find((p) => p.paired)?.name ?? 'MacBook Air'
   const sep = side === 'win' ? '\\' : '/'
@@ -454,15 +458,17 @@ function ReceivedFiles() {
         </Key>
       </div>
       <div className={s.setRow}>
-        <Choice
-          id="receive-mode"
-          label="Received files"
-          size="sm"
-          value={st.receiveMode}
-          options={receiveOptions}
-          onChange={(receiveMode) => dispatch({ type: 'saveSettings', patch: { receiveMode } })}
-        />
+        <Places label="Received files" value={st.receiveMode} options={receiveWays('Straight in')} onChange={(receiveMode) => dispatch({ type: 'saveSettings', patch: { receiveMode } })} />
       </div>
+      {st.receiveMode === 'loose' && (
+        <div className={s.setRow}>
+          <div className={s.setText}>
+            <p className={s.setLabel}>More than 50 at once</p>
+            <p className={s.setSub}>So a big delivery doesn’t fill {into === 'Downloads' ? 'your Downloads' : into}</p>
+          </div>
+          <Choice id="many" label="More than 50 at once" size="sm" value={st.many} options={manyOptions} onChange={(many) => dispatch({ type: 'saveSettings', patch: { many } })} />
+        </div>
+      )}
       {st.receiveMode === 'app_folder' && (
         <Switch
           checked={st.folderPerDevice}

@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { IthmoTile } from '../components/IthmoTile/IthmoTile'
 import { Key } from '../components/Key/Key'
+import { opensSheet } from '../components/Sheet/opensSheet'
 import { usePortal } from '../engine/context'
 import { APP_NAME } from '../platform'
 import { KindSheet } from './KindSheet'
@@ -38,7 +39,7 @@ export function Welcome() {
               <b>{world.me.name}</b> · {form === 'laptop' ? 'Laptop' : 'Desktop'}
             </span>
           </p>
-          <button type="button" className={s.change} onClick={() => setChanging(true)}>
+          <button type="button" className={s.change} onClick={opensSheet(() => setChanging(true))}>
             Change
           </button>
         </div>

@@ -1,0 +1,508 @@
+//! Where a delivery is, once it has landed (Mission 11 §4.5, §8.2). Received
+//! asks two things at most, never both: whether more than fifty at once stay
+//! loose or go into one folder, and, with the first delivery ever, where files
+//! go from now on. What's pressed happens at once, the last press counts, and
+//! everything that speaks of the delivery follows: "saved in …", Show, Copy
+//! (what's on the clipboard already, too), Recent and History.
+//!
+//! Nothing waits for an answer: they are where Settings says until somebody
+//! presses, and what was chosen is carried out also when the screen is gone.
+//! The moving itself is `transfer/put_away.rs`; one move of a delivery begins
+//! when the one before it is over and saved.
+
+use std::path::{Path, PathBuf};
+
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+use super::trust::default_dir;
+use super::xfer::{Transfer, find, find_mut, numbered_folder, plural};
+use super::{Internal, Node, SettingsPatch};
+use crate::events::{Direction, Place, PutAwayView, TakenName, Tone, TransferPhase};
+use crate::ids::HistoryId;
+use crate::model::DeviceId;
+use crate::proto::TransferId;
+use crate::store::{Many, ReceiveMode};
+use crate::transfer::LISTED;
+use crate::transfer::put_away::{self, Finished, MANY, Moved, Thing};
+
+/// The answer to Copy: what couldn't be copied, or why nothing was.
+type Copied = oneshot::Sender<Result<Option<String>, String>>;
+
+pub struct PutAway {
+    /// Who it came from: the device, and what it's called.
+    peer: DeviceId,
+    from: String,
+    /// All there is, of every part of the send, and its lines in History.
+    things: Vec<Thing>,
+    lines: Vec<HistoryId>,
+    /// What's asked on Received (None: Settings has decided).
+    asks: Option<Asks>,
+    /// Somebody has pressed one of the pictures.
+    answered: bool,
+    /// The folder they're loose in, and the Ithmo folder.
+    base: PathBuf,
+    app: PathBuf,
+    /// What a folder of their own is called, or would be.
+    name: String,
+    /// Where they are…
+    place: Place,
+    dir: PathBuf,
+    /// …and where they were pressed to. (They may be on their way.)
+    wanted: Place,
+    moving: Option<Place>,
+    /// The last move is still being saved; then its note goes.
+    saving: Option<JoinHandle<()>>,
+    /// The folders made for this delivery, which go when they're empty.
+    made: Vec<(Place, PathBuf)>,
+    /// These had to get a number where they are now.
+    numbered: Vec<TakenName>,
+    note: Option<String>,
+    /// Copy was pressed while they move: answered once they're there.
+    copy: Vec<Copied>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Asks {
+    /// More than fifty at once: these, this time.
+    Many,
+    /// The first delivery ever: all from now on.
+    First,
+}
+
+/// Where they're to go: worked out where nothing waits for the drive.
+enum Goal {
+    Folder(PathBuf),
+    /// A new one of their own in here, by this name.
+    Own(PathBuf, String),
+    /// The next numbered one in here, for things from this computer.
+    Numbered(PathBuf, String),
+}
+
+impl Goal {
+    /// The folder, and whether it was made for them.
+    fn reach(self) -> std::io::Result<(PathBuf, bool)> {
+        match self {
+            Goal::Folder(dir) => {
+                let made = !dir.is_dir();
+                std::fs::create_dir_all(&dir).map(|()| (dir, made))
+            }
+            Goal::Own(base, name) => put_away::make_folder(&base, &name).map(|dir| (dir, true)),
+            Goal::Numbered(base, from) => {
+                numbered_folder(&base, &from).map(|dir| (dir, true)).ok_or_else(|| std::io::ErrorKind::Other.into())
+            }
+        }
+    }
+}
+
+/// What came of a move, and its note.
+pub(super) struct Outcome {
+    things: Vec<Thing>,
+    note: PathBuf,
+    /// The folder they went to, whether it was made for them, and what moved.
+    went: Result<(PathBuf, bool, Moved), String>,
+}
+
+/// "Downloads", of the whole path.
+fn name_of(dir: &Path) -> String {
+    dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned()
+}
+
+impl From<ReceiveMode> for Place {
+    fn from(m: ReceiveMode) -> Self {
+        match m {
+            ReceiveMode::Loose => Place::Loose,
+            ReceiveMode::AppFolder => Place::AppFolder,
+            ReceiveMode::Numbered => Place::Numbered,
+        }
+    }
+}
+
+impl PutAway {
+    pub fn view(&self) -> Option<PutAwayView> {
+        self.asks.map(|asks| PutAwayView {
+            many: asks == Asks::Many,
+            chosen: self.wanted,
+            answered: self.answered,
+            folder: self.name.clone(),
+            loose: name_of(&self.base),
+            moving: self.moving.is_some(),
+            note: self.note.clone(),
+        })
+    }
+
+    pub fn is_moving(&self) -> bool {
+        self.moving.is_some()
+    }
+
+    /// All of it is where it's wanted. (One that stayed is tried again when that's pressed again.)
+    fn there(&self) -> bool {
+        self.place == self.wanted && self.things.iter().all(|t| t.at.parent() == Some(&self.dir))
+    }
+
+    /// For Copy: many together are copied as their folder, and what isn't in it beside it.
+    pub fn whole(&self) -> Vec<PathBuf> {
+        let folder = (self.place == Place::Together).then_some(&self.dir);
+        let outside = |t: &&Thing| folder.is_none_or(|f| t.at.parent() != Some(f));
+        folder.cloned().into_iter().chain(self.things.iter().filter(outside).map(|t| t.at.clone())).collect()
+    }
+
+    /// Copy has to wait: they're on their way.
+    pub fn copy_later(&mut self, reply: Copied) -> Option<Copied> {
+        if self.moving.is_none() {
+            return Some(reply);
+        }
+        self.copy.push(reply);
+        None
+    }
+
+    /// The receive folder for this way of receiving, chosen on Received.
+    fn dir_for(&self, mode: ReceiveMode) -> &PathBuf {
+        if mode == ReceiveMode::AppFolder { &self.app } else { &self.base }
+    }
+
+    /// What didn't go along, if anything: "2 files stayed in Downloads."
+    fn left_behind(&self, stayed: &[PathBuf], gone: usize) -> Option<String> {
+        if gone == self.things.len() {
+            return Some(crate::open::not_there_words(&self.things.iter().map(|t| t.at.clone()).collect::<Vec<_>>()));
+        }
+        let folders = self.things.iter().any(Thing::is_folder);
+        let some =
+            |n: usize| plural(n as u64, if folders { "item" } else { "file" }, if folders { "items" } else { "files" });
+        let stayed = stayed.first().map(|first| {
+            let place = name_of(first.parent().unwrap_or(first));
+            format!("{} stayed in {place}.", some(stayed.len()))
+        });
+        let gone = (gone > 0).then(|| match gone {
+            1 => format!("{} wasn’t there any more.", some(1)),
+            n => format!("{} weren’t there any more.", some(n)),
+        });
+        let said: Vec<_> = [stayed, gone].into_iter().flatten().collect();
+        (!said.is_empty()).then(|| said.join(" "))
+    }
+}
+
+/// What Settings says to do with many at once when that's where they're put.
+fn every_time(place: Place) -> Many {
+    if place == Place::Together { Many::Folder } else { Many::Loose }
+}
+
+/// Where things lie loose with this receive folder, and where the Ithmo folder
+/// is, or would be: in a folder that somebody chose, one inside it.
+fn loose_and_app(mode: ReceiveMode, now: &Path) -> (PathBuf, PathBuf) {
+    match mode {
+        ReceiveMode::AppFolder if now == default_dir(mode) => (default_dir(ReceiveMode::Loose), now.to_owned()),
+        ReceiveMode::AppFolder => (now.to_owned(), now.to_owned()),
+        _ => (now.to_owned(), now.join(crate::consts::APP_NAME)),
+    }
+}
+
+impl Transfer {
+    /// It asks where files go from now on, and nobody has said yet.
+    fn asks_first(&self) -> bool {
+        self.put_away.as_ref().is_some_and(|p| p.asks == Some(Asks::First) && !p.answered)
+    }
+}
+
+impl Node {
+    /// A send is over, all parts of it: is there something to ask about where it is?
+    pub(super) fn ask_where(&mut self, tid: TransferId) {
+        let over = |t: &&Transfer| {
+            t.dir == Direction::In && t.phase == TransferPhase::Done && !t.goes_on() && t.put_away.is_none()
+        };
+        let Some(t) = find(&self.transfers, tid).filter(over) else { return };
+        let (things, lines, mut own) = (t.things_in_all(), t.lines_in_all(), t.own_folders_in_all());
+        own.dedup(); // (a later part goes into the first one's)
+        let (peer, from, name) = (t.peer.clone(), t.peer_name.clone(), t.folder_name.clone());
+        let Some(dir) = things.first().and_then(|t| t.at.parent()).map(Path::to_owned) else { return };
+        let s = self.store.settings();
+        let mode = s.receive_mode.unwrap_or_default();
+        let (base, app) = loose_and_app(mode, &s.receive_dir);
+        let many = things.len() > MANY && mode == ReceiveMode::Loose && s.many != Many::Loose;
+        // (somebody may have chosen another folder while it came)
+        let within = |t: &Thing| t.at.parent().is_some_and(|p| p == base || own.iter().any(|o| p == o));
+        // One such question at a time, also when two deliveries came at once
+        let first = !s.place_asked && !self.transfers.iter().any(Transfer::asks_first);
+        let asks = match s.many {
+            Many::Ask if many && things.iter().all(within) => Some(Asks::Many),
+            Many::Folder if many && things.iter().all(within) => None,
+            _ if first && own.is_empty() => Some(Asks::First),
+            // (a big first part in its folder, and no more than that to say)
+            _ if own.is_empty() => return,
+            _ => None,
+        };
+        let place = if own.is_empty() { mode.into() } else { Place::Together };
+        let mut made: Vec<_> = own.iter().map(|f| (Place::Together, f.clone())).collect();
+        if place == Place::Numbered {
+            made.push((place, dir.clone()));
+        }
+        let name = own.first().map_or(name, |f| name_of(f));
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        t.put_away = Some(PutAway {
+            peer,
+            from,
+            things,
+            lines,
+            asks,
+            answered: false,
+            base,
+            app,
+            name,
+            place,
+            dir: own.into_iter().next().unwrap_or(dir),
+            wanted: if asks.is_none() { Place::Together } else { place },
+            moving: None,
+            saving: None,
+            made,
+            numbered: Vec::new(),
+            note: None,
+            copy: Vec::new(),
+        });
+        self.dirty = true;
+        // (with the setting, a send that was many only in all its parts isn't there yet)
+        if asks.is_none() {
+            self.put_there(tid);
+        }
+    }
+
+    /// One of the pictures on Received was pressed.
+    pub(super) fn cmd_put_away(&mut self, tid: TransferId, place: Place) -> Result<(), String> {
+        let put = find_mut(&mut self.transfers, tid).and_then(|t| t.put_away.as_mut());
+        let Some(put) = put else { return Err("That isn’t here any more.".into()) };
+        let mode = match (put.asks, place) {
+            (Some(Asks::Many), Place::Loose | Place::Together) => None,
+            (Some(Asks::First), Place::Loose) => Some(ReceiveMode::Loose),
+            (Some(Asks::First), Place::AppFolder) => Some(ReceiveMode::AppFolder),
+            (Some(Asks::First), Place::Numbered) => Some(ReceiveMode::Numbered),
+            _ => return Err("That can’t be chosen here.".into()),
+        };
+        // "Do this whenever more than 50 arrive" is ticked: it means what's chosen last
+        let ticked = self.store.settings().many == every_time(put.wanted);
+        let many = (mode.is_none() && ticked).then(|| every_time(place));
+        (put.wanted, put.answered) = (place, true);
+        // The first delivery ever: this is how it's done from now on
+        let receive_dir = mode.map(|m| put.dir_for(m).clone());
+        if mode.is_some() || many.is_some() {
+            self.cmd_settings(SettingsPatch { receive_mode: mode, receive_dir, many, ..Default::default() });
+        }
+        self.dirty = true;
+        self.put_there(tid);
+        Ok(())
+    }
+
+    /// Where files go was chosen in Settings: Received doesn't ask about it any
+    /// more. (What's pressed on Received is the setting. More than fifty at once
+    /// is about these: that's still asked.)
+    pub(super) fn answered_in_settings(&mut self) {
+        let s = self.store.settings();
+        let (mode, dir) = (s.receive_mode.unwrap_or_default(), s.receive_dir.clone());
+        for p in self.transfers.iter_mut().filter_map(|t| t.put_away.as_mut()) {
+            if p.asks == Some(Asks::First) && (p.wanted != mode.into() || *p.dir_for(mode) != dir) {
+                p.asks = None;
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// Of a delivery on screen, or of one that has left it while it was still moving.
+    pub(super) fn put_away_of(&mut self, tid: TransferId) -> Option<&mut PutAway> {
+        match find_mut(&mut self.transfers, tid).and_then(|t| t.put_away.as_mut()) {
+            Some(p) => Some(p),
+            None => self.leaving.get_mut(&tid),
+        }
+    }
+
+    /// Its screen is gone. If its things are on their way somewhere, they still
+    /// end where they were pressed to last.
+    pub(super) fn left_screen(&mut self, t: Transfer) {
+        if let Some(p) = t.put_away.filter(|p| p.moving.is_some()) {
+            self.leaving.insert(t.tid, p);
+        }
+    }
+
+    /// Brings them to where they're wanted, unless they're there or on their way.
+    fn put_there(&mut self, tid: TransferId) {
+        let slow = self.cfg.fault_put_away_delay;
+        let Some(p) = self.put_away_of(tid).filter(|p| p.moving.is_none() && !p.there()) else { return };
+        (p.moving, p.note) = (Some(p.wanted), None);
+        let (wanted, many, saving) = (p.wanted, p.asks != Some(Asks::First), p.saving.take());
+        let (peer, from, base, name) = (p.peer.clone(), p.from.clone(), p.base.clone(), p.name.clone());
+        let (mut things, lines) = (p.things.clone(), p.lines.clone());
+        let before = p.made.iter().find(|(place, _)| *place == wanted).map(|(_, dir)| dir.clone());
+        let made: Vec<PathBuf> = p.made.iter().map(|(_, dir)| dir.clone()).collect();
+        let goal = match wanted {
+            Place::Loose if many => Goal::Folder(base),
+            Place::Loose | Place::AppFolder => Goal::Folder(self.receive_dir_for(Some(peer))),
+            Place::Together => Goal::Own(base, name),
+            Place::Numbered => Goal::Numbered(self.store.settings().receive_dir.clone(), from),
+        };
+        let (note, internal) = (self.journal.moving_note(tid), self.internal_tx.clone());
+        let work = move || {
+            // (the one they were in a moment ago may still hold something)
+            let there = before.filter(|dir| dir.is_dir()).map(|dir| (dir, false));
+            let went = there.map_or_else(|| goal.reach(), Ok).and_then(|(dir, new)| {
+                let mut made = made;
+                made.extend(new.then(|| dir.clone()));
+                let moved = put_away::bring(&mut things, &dir, &made, &lines, &note, slow)?;
+                Ok((dir, new, moved))
+            });
+            let outcome = Outcome { things, note, went: went.map_err(|e| e.to_string()) };
+            let _ = internal.blocking_send(Internal::PutAway(tid, Box::new(outcome)));
+        };
+        tokio::spawn(async move {
+            // (its note says what the one before it said, until History is on the drive)
+            if let Some(saving) = saving {
+                let _ = saving.await;
+            }
+            let _ = tokio::task::spawn_blocking(work).await;
+        });
+    }
+
+    pub(super) fn on_put_away(&mut self, tid: TransferId, outcome: Outcome) {
+        let Outcome { things, note, went } = outcome;
+        let Some(p) = self.put_away_of(tid) else { return };
+        let (goal, lines) = (p.moving.take().unwrap_or(p.wanted), p.lines.clone());
+        let before = p.numbered.clone();
+        let (moved, what, why, tone) = match went {
+            Err(e) => {
+                p.note = Some(match p.things.len() {
+                    // (nobody pressed anything: Settings says so)
+                    _ if p.asks.is_none() => {
+                        format!("They couldn’t be kept in one folder: they’re loose in {}.", name_of(&p.base))
+                    }
+                    1 => "It couldn’t be moved. It’s where it was.".into(),
+                    _ => "They couldn’t be moved. They’re where they were.".into(),
+                });
+                (Vec::new(), "Couldn’t move a delivery".to_owned(), Some(e), Some(Tone::Warn))
+            }
+            Ok((dir, new, Moved { moved, stayed, gone })) => {
+                p.things = things;
+                p.note = p.left_behind(&stayed, gone);
+                if new {
+                    p.made.retain(|(place, _)| *place != goal);
+                    p.made.push((goal, dir.clone()));
+                }
+                if !moved.is_empty() {
+                    (p.place, p.dir) = (goal, dir);
+                }
+                let numbered = p.things.iter().filter_map(Thing::numbered);
+                p.numbered = numbered.map(|(name, saved_as)| TakenName { name, saved_as }).collect();
+                if p.place == Place::Together {
+                    p.name = name_of(&p.dir);
+                }
+                let n = plural(moved.len() as u64, "item", "items");
+                let left = (!stayed.is_empty()).then(|| format!("{} stayed", stayed.len()));
+                (moved, format!("Moved {n} of a delivery to {}", name_of(&p.dir)), left, None)
+            }
+        };
+        // Pressed again meanwhile? Else it's where it could be brought to
+        let again = p.wanted != goal;
+        if !again && p.asks != Some(Asks::First) {
+            p.wanted = p.place;
+        }
+        let copies = std::mem::take(&mut p.copy);
+        let (dir, together, numbered) = (p.dir.display().to_string(), p.place == Place::Together, p.numbered.clone());
+        let unasked = p.asks.is_none().then(|| p.note.clone()).flatten();
+        if let Some(r) = find_mut(&mut self.transfers, tid).and_then(|t| t.result.as_mut()) {
+            let now = |was: Option<String>| {
+                let to = moved.iter().find(|(from, _)| was.as_deref().is_some_and(|w| from == Path::new(w)));
+                to.map(|(_, to)| to.display().to_string()).or(was)
+            };
+            (r.open, r.first) = (now(r.open.take()), now(r.first.take()));
+            r.reveal = if together { Some(dir.clone()) } else { r.first.clone() };
+            r.saved_to = Some(dir);
+            r.taken = r.taken.saturating_sub(before.len() as u64) + numbered.len() as u64;
+            r.taken_names.retain(|n| !before.contains(n));
+            r.taken_names.extend(numbered.into_iter().take(LISTED));
+            r.notes.extend(unasked.filter(|n| !r.notes.contains(n)));
+        }
+        let saving = self.tell_history(&moved, &lines, move || put_away::settle(&note, None));
+        if let Some(p) = self.put_away_of(tid) {
+            p.saving = Some(saving);
+        }
+        self.say("saved", what, why, tone);
+        self.dirty = true;
+        if again {
+            self.put_there(tid);
+            // (Copy waits for where they end)
+            if let Some(p) = self.put_away_of(tid) {
+                p.copy.extend(copies);
+            }
+            return;
+        }
+        for reply in copies {
+            self.cmd_copy_received(tid, reply);
+        }
+        // What was copied before is on the clipboard by where it was: put there again
+        self.copy_follows(tid);
+        self.leaving.remove(&tid);
+    }
+
+    /// Where a delivery's things are now, in its own lines of History (and in
+    /// those that Undo may still put back); `then`, once that's on the drive.
+    fn tell_history(
+        &mut self,
+        moved: &[(PathBuf, PathBuf)],
+        lines: &[HistoryId],
+        then: impl FnOnce() + Send + 'static,
+    ) -> JoinHandle<()> {
+        if !moved.is_empty() {
+            if let Some((_, gone)) = &mut self.history_undo {
+                crate::history::moved_in(gone, lines, moved);
+            }
+            if let Err(e) = self.history.moved(lines, moved) {
+                self.say("history", "Couldn’t save where a delivery is now", Some(e.to_string()), Some(Tone::Dim));
+            }
+        }
+        let (saves, history) = (self.saves.clone(), self.history.path().to_owned());
+        tokio::task::spawn_blocking(move || {
+            saves.written(&history);
+            then();
+        })
+    }
+
+    /// At the start: a move that was under way when Ithmo went down is finished.
+    pub(super) fn finish_moves(&self) {
+        let (journal, internal) = (self.journal.clone(), self.internal_tx.clone());
+        tokio::task::spawn_blocking(move || {
+            for note in journal.moving_left() {
+                let done = put_away::finish(&note);
+                let _ = internal.blocking_send(Internal::MoveFinished(note, done));
+            }
+        });
+    }
+
+    pub(super) fn on_move_finished(&mut self, note: PathBuf, done: Finished) {
+        let Finished { moved, lines, left } = done;
+        if !moved.is_empty() {
+            let n = plural(moved.len() as u64, "item", "items");
+            self.say("saved", format!("Finished moving {n} of a delivery"), None, Some(Tone::Dim));
+        }
+        if left.is_some() {
+            // (its drive isn't there, or something has one of them open)
+            self.tech("saved", "some of a delivery is still to be put in its place: the next start tries again");
+        }
+        self.tell_history(&moved, &lines, move || put_away::settle(&note, left.as_ref()));
+        self.dirty = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_things_lie_loose_and_where_the_ithmo_folder_is() {
+        use ReceiveMode::{AppFolder, Loose, Numbered};
+        let (downloads, apart) = (default_dir(Loose), default_dir(AppFolder));
+        for (mode, now) in [(Loose, &downloads), (AppFolder, &apart), (Numbered, &downloads)] {
+            assert_eq!(loose_and_app(mode, now), (downloads.clone(), apart.clone()), "{mode:?}");
+        }
+        // One of the person's own
+        let own = Path::new("/Users/sam/Desktop/From the PC").to_owned();
+        for mode in [Loose, Numbered] {
+            assert_eq!(loose_and_app(mode, &own), (own.clone(), own.join("Ithmo")));
+        }
+        assert_eq!(loose_and_app(AppFolder, &own), (own.clone(), own), "it's all in one place already");
+    }
+}

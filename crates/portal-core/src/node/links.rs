@@ -34,8 +34,9 @@
 //!   in use; but if it still comes after a while, that one was never heard of
 //!   over there.
 //! - Nothing said on a link that's closed here decides anything, and a question
-//!   about a transfer is answered only on the link in use (`talks_on`): it's
-//!   asked again there.
+//!   about a transfer that's under way is answered only on the link in use
+//!   (`talks_on`): it's asked again there. That one is over is said on any
+//!   link: nobody asks again about it from here.
 //! - While there are two, the report is repeated every second, so one that came
 //!   too early, or got lost, is made good.
 //!

@@ -246,10 +246,16 @@ pub fn fix_firewall(exe: &Path, name: &str) -> FirewallFix {
 /// keyboard. A hidden one is shown by the window's owner (`tao`), never here:
 /// it keeps a note of its own of what's shown, and one that it knows nothing of
 /// ignored ×, while − and □ hid it (Mission 11 §12.4).
+///
+/// Windows doesn't let a program in the background put its window above the one
+/// somebody works in: with `HWND_TOP` it stayed behind that. It does let it
+/// make the window one of those that are always on top, and then not any more,
+/// which leaves it above all the ordinary ones.
 pub fn raise_without_focus(hwnd: isize) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        HWND_TOP, IsIconic, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow,
+        HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SetWindowPos, ShowWindow,
     };
     let hwnd = HWND(hwnd as *mut core::ffi::c_void);
     // SAFETY: plain Win32 calls on a window handle Tauri gave us.
@@ -257,7 +263,9 @@ pub fn raise_without_focus(hwnd: isize) {
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
-        let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        for above in [HWND_TOPMOST, HWND_NOTOPMOST] {
+            let _ = SetWindowPos(hwnd, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
     }
 }
 

@@ -23,6 +23,7 @@ import { LINKS, reportForm } from '../links'
 import { core, EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreEvent, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 import { appendLog, buildWorld, defaultUi, earlierOf, historyEntry, keepItems, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent } from './buildWorld'
+import { errText, forPerson } from './errors'
 import type { CoreUi, LogRun } from './buildWorld'
 import { moments } from './moment'
 import type { Shown } from './moment'
@@ -78,7 +79,6 @@ const failWords: Partial<Record<Action['type'], string>> = {
   showReport: 'Couldn’t show that in its folder. Try again.',
   fixFirewall: 'Couldn’t fix the firewall rule. Try again.',
 }
-const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e))
 
 function systemTheme(): 'light' | 'dark' {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
@@ -334,8 +334,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
 
   /** Adds paths to the send list (once each), then asks the core what they hold */
   const queuePaths = useCallback((paths: string[]) => {
-    const fresh = [...new Set(paths)].filter((p) => !latest.current.queue.some((q) => q.path === p))
+    const there = new Set(latest.current.queue.map((q) => q.path))
+    const fresh = [...new Set(paths)].filter((p) => !there.has(p))
     if (!fresh.length) return
+    /** Where each is in the core's answer: 5,000 files are looked up, not searched for (Mission 11 §5.4) */
+    const place = new Map(fresh.map((p, i) => [p, i]))
     const added: QueuedItem[] = fresh.map((path) => ({ path, name: path.split(/[\\/]/).filter(Boolean).pop() ?? path, kind: null }))
     setUi((u) => ({ ...u, queue: [...u.queue, ...added] }))
     core.describe(fresh).then(
@@ -343,8 +346,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         setUi((u) => ({
           ...u,
           queue: u.queue.map((q) => {
-            const i = fresh.indexOf(q.path)
-            if (i < 0) return q
+            const i = place.get(q.path)
+            if (i === undefined) return q
             const d = found[i]
             return d
               ? { ...q, name: d.name, kind: d.folder ? 'folder' : 'file', bytes: d.bytes, count: d.folder ? d.files : undefined }
@@ -381,7 +384,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
 
   const dispatch = useCallback(
     (a: Action) => {
-      const report = (e: unknown) => fail(failWords[a.type] ?? 'That didn’t work. Try again.', a.type, e)
+      const report = (e: unknown) => fail(forPerson(e) ?? failWords[a.type] ?? 'That didn’t work. Try again.', a.type, e)
       switch (a.type) {
         case 'setMode':
           patchUi({ mode: a.mode })
@@ -484,6 +487,10 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           resetTips()
           patchUi({ panel: null, welcomeDone: false })
           core.saveSettings({ firstRun: 'welcome' }).catch(report)
+          return
+        case 'showTipsAgain':
+          resetTips()
+          core.saveSettings({ placeAsked: false }).catch(report)
           return
         case 'setAppearance':
           core.saveSettings({ appearance: a.value }).catch(report)
@@ -760,6 +767,9 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             (e: unknown) => patchUi({ copied: { id: a.id, at: Date.now(), fresh: false, said: String(e) } }),
           )
           return
+        case 'putAway':
+          core.putAway(a.id, a.place).catch(report)
+          return
         case 'clipNotNow':
           void core.clipNotNow(a.id).catch(report)
           return
@@ -817,6 +827,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           void core.unqueueNext(a.id).catch(report)
           return
         case 'dismiss':
+          if (a.asked) core.saveSettings({ placeAsked: true }).catch(report)
           void core.dismiss(a.id).catch(report)
           return
         case 'dev':

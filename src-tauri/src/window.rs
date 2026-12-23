@@ -56,8 +56,12 @@ pub fn bring_forward(app: &AppHandle, why: &'static str) {
     because(why);
     #[cfg(target_os = "macos")]
     {
+        let in_the_dock = w.is_minimized().unwrap_or(false);
         let _ = w.unminimize();
         crate::macos::order_front_without_focus(&w);
+        if in_the_dock {
+            once_out_of_the_dock(app);
+        }
     }
     #[cfg(windows)]
     {
@@ -83,6 +87,26 @@ pub fn bring_forward(app: &AppHandle, why: &'static str) {
     if !focused(app) {
         let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
     }
+}
+
+/// A minimised window takes a moment to come out of the Dock, and lands behind
+/// the program that's in front, whatever was asked of it on the way.
+#[cfg(target_os = "macos")]
+fn once_out_of_the_dock(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for wait in [350, 450] {
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                // (closed or minimised again meanwhile: that was the person)
+                let Some(w) = main_window(&handle) else { return };
+                if w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true) {
+                    crate::macos::order_front_without_focus(&w);
+                }
+            });
+        }
+    });
 }
 
 /// Off the screen; Ithmo goes on in the menu bar or beside the clock.

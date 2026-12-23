@@ -527,7 +527,7 @@ async fn after_a_private_copy_the_previous_copy_is_not_sent_again() {
     assert_eq!(s.clips.len(), 2, "B sent once: {:?}", s.clips.iter().map(|c| &c.summary).collect::<Vec<_>>());
 }
 
-/// §1.1 (school Mac 12:35:44): what arrived from another computer went back
+/// §1.1 (the owner’s Mac 12:35:44): what arrived from another computer went back
 /// to it 17 s later as rich text. Whatever arrived is never sent back out,
 /// in any form: compared on its plain text, not on one format's bytes.
 #[tokio::test]

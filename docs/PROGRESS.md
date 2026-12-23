@@ -51,20 +51,21 @@ preview here again.
 | §3.3 a list that opens and closes | done (DECISIONS 627, 629) | `scripts/long-list.mjs` with 5,000 items: open in 26–44 ms (allowed 100), 2.2 ms of a frame for news of how far it got (allowed 4), at most 10 rows in the page, no hole while scrolling (Chrome, this Mac, a development build beside other work; WebKit and Edge in CI) |
 | §3.6 the pause mark | done: two bars of 5 × 24 in the orb's place | `Meter.tsx`; ref 02 |
 | §3.7 several at once | done: Pause or Resume and × on every row, numbers on one line | `Transfer.test.tsx`; ref 03 |
-| §3.8 cancelled means nothing is kept | done on every path of the brief's list (DECISIONS 622) | `tests/nothing_kept.rs`: each of six moments cancelled by either side, a crash while things go into place, a full disk, the 24 hours; nothing in the folder, no hidden folder, nothing in History, and the next send works; loopback |
+| §3.8 cancelled means nothing is kept | done on every path of the brief's list (DECISIONS 622, 641–643) | `tests/nothing_kept.rs`: each of six moments cancelled by either side, a crash while things go into place, a full disk, the 24 hours; nothing in the folder, no hidden folder, nothing in History, and the next send works; loopback |
 | §4.2 Copy | done: from the delivery's own files, a picture as file and as picture, answered on the key | `crates/portal-core/tests/copy.rs` (7), `clip.rs` and `portal-sys` clipboard tests (a private pasteboard here; the real clipboard on GitHub's Windows and Mac), `scripts/received.mjs`; pressing it in the real app comes with §1.1. **Nobody has pasted a delivery yet: it's in the owner's test round** |
 | §4.3 the file stands out | done: one page and one folder on Received, Sent and in the grid (DECISIONS 615) | `FileArt.test.tsx` (8), `drawn-edges.mjs` (148 edges were too weak), `picture-arrives.mjs` (43 cases), Chrome and WebKit on this Mac; looked at beside refs 01, 07 and 10 |
-| §4 Received, the rest (4.1, 4.4, 4.5) | not started | |
-| §5.3 the grid's keys | the check is done and finds eight things wrong; the fix comes with §5 | `scripts/ready-grid.mjs` |
-| §5 grid (5.1–5.4) | not started | |
+| §4 Received, the rest (4.1, 4.4, 4.5) | done (DECISIONS 630–635). Four independent reviews of the first version found 45 points, checked by four sceptics; all that held are fixed, each with a test | `tests/put_away.rs` (27: there and back, twice in a row, left in the middle, Copy meanwhile, a slow drive, a crash, two parts of one send, a name that's taken, a folder of one's own), `transfer/put_away.rs` tests (51, 427 and 5,000 things there and back twice; dates before 1970; a drive that's away), `Done.test.tsx`, `scripts/received.mjs` (Chrome and WebKit), 504 layouts; loopback, this Mac |
+| §5.3 the grid's keys | done (DECISIONS 639) | `scripts/ready-grid.mjs`: the eight faults it knew are off its list; Chrome and WebKit, this Mac |
+| §5 the grid, the rest (5.1, 5.2, 5.4) | done (DECISIONS 638, 640) | `scripts/grid-speed.mjs` (427 and 5,000 photos), `readyLogic.test.ts`, `menuPlace.test.ts`, `ReadyGrid.test.tsx`, `tests/pick_speed.rs`; this Mac |
 | §6 Shelf | not started | |
 | §7.3 dictation and the old copy | done: what was there before a private copy is no new copy, and "Not shared" waits until the copy has stayed (DECISIONS 610, 611) | `tests/dictation.rs` (6, all seen to fail first), `node/before.rs` tests (7), `tests/clipboard.rs` (29); made-up clipboards on this Mac, **untested with a real dictation app** |
 | §7 pop-up and warnings (7.1, 7.2) | not started | |
-| §8 tips, where files land (8.1–8.2) | not started | |
+| §8.2 where files land | done (DECISIONS 633) | `tests/put_away.rs`, `tests/received.rs`, `scripts/received.mjs`; loopback, this Mac |
+| §8.1 tips | not started | |
 | §9 window sizes | not started | |
 | §10 dark | done in the window (DECISIONS 614–616): every value of the pack, our own Wi-Fi symbol in Help, tick boxes that can be seen, the tile in the middle, no flash | `tokens.neutral.test.ts`, `tile-rings.mjs`, `first-paint.mjs`, `windowConfig.test.ts`; the grounds of the real windows are compiled and tested, **not yet looked at in the real app** |
 | §11 Help and Report (11.1–11.2) | not started | |
-| §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log | `window.rs` tests (nothing else may show or hide it); pressing ×, − and □ in the real app on Windows and macOS comes with §1.1 |
+| §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log. An arrival brings it in front of the others for real: on Windows for a moment as the topmost, on a Mac once more after it has left the Dock | `window.rs` tests (nothing else may show or hide it); that it stands in front is **not proven on a real computer yet**: pressing ×, − and □ and an arrival in the real app come with §1.1 |
 | §12 a well-behaved app, the rest (12.1–12.3, 12.5–12.7) | not started | |
 | §13 dig · §14 easy to miss | not started | |
 | §1.7 the full look, twice · fresh eyes | not started | |
@@ -103,6 +104,10 @@ third of the card empty in a tall window. A private copy's note lies over the ma
 
 **The dark values and drawings** (§1.5, §4.3, §10): 30 of 42 checks of greys and edges failed; 148 edges were too weak to be seen (1.00–1.49 : 1); the
 window flashed in 5 of 7 ways to open it.
+
+**The walk through the real app** (§1.1, on §3's code): Cancel did nothing on "… doesn’t accept files from this PC", and the files went
+when the other computer allowed them; a send right after a cancel could be turned down as "busy"; a cancel right behind a pause could be lost
+on the other side. All three are mended, each with a test that failed first (`tests/two_links.rs`, `tests/incoming.rs`).
 
 ## Causes found (Mission 11)
 
@@ -425,7 +430,7 @@ documentation (clipboard formats, taskbar overlay icons, `FlashWindowEx`), and t
 (text, 10 bytes)", no "Not sent" before it) carried **no private type at all**: `macos.rs` `read_once` checks
 `pb.types()`, and a test on the real pasteboard shows `types` is already the union of every item's types, so a
 mark on another item wasn't the gap. Fixed by `clip::gate` also treating copies made in a password app as private
-(decision 419). (2) This Mac's 12:35:44 "synced to Katie's MacBook Air (rich text, 344 bytes)" was the
+(decision 419). (2) This Mac's 12:35:44 "synced to Robin's MacBook Air (rich text, 344 bytes)" was the
 password coming back: `node/clip.rs` `on_clip_read` only refused copies still carrying Ithmo's own pasteboard
 marker, so the same words copied again from wherever it was pasted went out. Fixed by the plain-text echo guard
 (decision 420). Tests: `a_copy_made_in_a_password_app_is_private`, `a_received_item_copied_again_as_rich_text_is_not_sent_back`,
@@ -1091,8 +1096,8 @@ The reviewer found path validation, the pairing state machine, constant-time pin
 
 ## Needs the owner
 
-1. **Run the manual checklist** in `docs/MANUAL-TESTS.md` at home, PC on Ethernet and Mac on the router's Wi-Fi (not on school Wi-Fi): install, finding each other in 5 s, the Local Network-off fallback (Connect by IP from the PC), pairing, 10 GB + 5,000 files both ways, sleep / new network / router restart, a Wi-Fi drop mid-transfer, roles, Public network, notifications with the window closed, `Résumé: Q3?.pdf`, and speed against LocalSend. It says exactly what you should see and what to send back if not.
-2. **Installing needs you once per machine.** Mac (no administrator): copy Portal into the Applications folder in your home folder, run one Terminal command (`xattr -dr com.apple.quarantine ~/Applications/Portal.app`), then click Allow when macOS asks about your local network. PC: SmartScreen "More info → Run anyway" and the administrator prompt (it adds the firewall rules). Steps are in `README.md` → Install a test build. If the school has blocked Terminal on the Mac, tell me: there's no other way to open an unsigned app without an administrator.
+1. **Run the manual checklist** in `docs/MANUAL-TESTS.md` at home, PC on Ethernet and Mac on the router's Wi-Fi (not on a managed network's Wi-Fi): install, finding each other in 5 s, the Local Network-off fallback (Connect by IP from the PC), pairing, 10 GB + 5,000 files both ways, sleep / new network / router restart, a Wi-Fi drop mid-transfer, roles, Public network, notifications with the window closed, `Résumé: Q3?.pdf`, and speed against LocalSend. It says exactly what you should see and what to send back if not.
+2. **Installing needs you once per machine.** Mac (no administrator): copy Portal into the Applications folder in your home folder, run one Terminal command (`xattr -dr com.apple.quarantine ~/Applications/Portal.app`), then click Allow when macOS asks about your local network. PC: SmartScreen "More info → Run anyway" and the administrator prompt (it adds the firewall rules). Steps are in `README.md` → Install a test build. If Terminal is blocked on the Mac, tell me: there's no other way to open an unsigned app without an administrator.
 3. **GitHub Actions minutes.** The repo is private: macOS minutes count 10×. One `main` build costs roughly 150–250 of the free 2,000 minutes a month. If builds stop, either run them only on demand (Actions → build → Run workflow) or make the repo public. Your call.
 4. **Allow notifications** when macOS first asks (needed for test 10).
 

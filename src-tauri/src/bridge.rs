@@ -390,6 +390,17 @@ pub async fn portal_copy_received(
     bridge.core.copy_received(transfer_id).await
 }
 
+/// One of the pictures on Received: many at once loose or together, or, with
+/// the first delivery ever, where files go from now on (Mission 11 §4.5, §8.2).
+#[tauri::command]
+pub async fn portal_put_away(
+    bridge: State<'_, Bridge>,
+    transfer_id: TransferId,
+    place: portal_core::events::Place,
+) -> Result<(), String> {
+    bridge.core.put_away(transfer_id, place).await
+}
+
 /// Mission 08 §2.6: "Not now" to "Send your copies to <device>?".
 #[tauri::command]
 pub async fn portal_clip_not_now(bridge: State<'_, Bridge>, peer_id: DeviceId) -> Result<(), String> {
@@ -585,9 +596,12 @@ pub async fn portal_open_file(app: AppHandle, bridge: State<'_, Bridge>, path: S
         .transfers
         .iter()
         .any(|t| t.result.as_ref().and_then(|r| r.open.as_deref()) == Some(path.as_str()));
-    let p = std::path::Path::new(&path);
-    if !offered || !p.is_file() || !portal_core::open::safe_to_open(&path) {
-        return Err("That file can’t be opened from here. Use Show in folder.".into());
+    if !offered || !portal_core::open::safe_to_open(&path) {
+        return Err("That file can’t be opened from here.".into());
+    }
+    let there = std::path::PathBuf::from(&path);
+    if !there.is_file() {
+        return Err(portal_core::open::not_there_words(&[there]));
     }
     app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
 }

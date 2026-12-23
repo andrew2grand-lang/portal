@@ -59,6 +59,10 @@ pub struct SettingsPatch {
     pub folder_per_device: Option<bool>,
     /// Mission 05 §4: how received files are put away, and their dates.
     pub receive_mode: Option<crate::store::ReceiveMode>,
+    /// More than fifty at once (Mission 11 §4.5)
+    pub many: Option<crate::store::Many>,
+    /// Off: Received asks once more where files go (Help → Show tips again).
+    pub place_asked: Option<bool>,
     pub keep_dates: Option<bool>,
     /// Mission 08 §2.4 and §2.5.
     pub bring_forward: Option<bool>,
@@ -540,6 +544,13 @@ impl Node {
                     }
                 }
                 s.receive_mode = Some(m);
+                s.place_asked = true;
+            }
+            if let Some(asked) = patch.place_asked {
+                s.place_asked = asked;
+            }
+            if let Some(m) = patch.many {
+                s.many = m;
             }
             if let Some(k) = patch.keep_dates {
                 s.keep_dates = k;
@@ -563,6 +574,9 @@ impl Node {
         if let Err(e) = result {
             self.say("error", "Couldn’t save the settings", Some(e.to_string()), Some(Tone::Err));
             return;
+        }
+        if patch.receive_mode.is_some() || patch.receive_dir.is_some() {
+            self.answered_in_settings();
         }
         match patch.clipboard_sync {
             Some(true) => {
@@ -601,7 +615,7 @@ impl Node {
 }
 
 /// The folder a way of receiving starts with: Downloads, or Downloads/Ithmo.
-fn default_dir(m: crate::store::ReceiveMode) -> std::path::PathBuf {
+pub(super) fn default_dir(m: crate::store::ReceiveMode) -> std::path::PathBuf {
     match m {
         crate::store::ReceiveMode::AppFolder => crate::store::default_receive_dir(),
         _ => crate::store::downloads_dir(),

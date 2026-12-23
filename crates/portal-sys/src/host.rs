@@ -12,6 +12,27 @@ pub fn os_version() -> String {
     imp::os_version().unwrap_or_else(|| std::env::consts::OS.to_owned())
 }
 
+/// The day it is here: (year, month 1 to 12, day).
+pub fn today() -> (i32, u32, u32) {
+    #[cfg(windows)]
+    {
+        // SAFETY: takes nothing and returns a plain struct.
+        let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        (i32::from(now.wYear), u32::from(now.wMonth), u32::from(now.wDay))
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: `time` and `localtime_r` only write to what they're given here.
+        let day = unsafe {
+            let now = libc::time(std::ptr::null_mut());
+            let mut day: libc::tm = std::mem::zeroed();
+            libc::localtime_r(&now, &mut day);
+            day
+        };
+        (day.tm_year + 1900, day.tm_mon as u32 + 1, day.tm_mday as u32)
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     pub fn computer_name() -> Option<String> {

@@ -352,6 +352,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       skipJunk: me?.skipJunk ?? true,
       folderPerDevice: me?.folderPerDevice ?? false,
       receiveMode: me?.receiveMode ?? 'loose',
+      many: me?.many ?? 'ask',
       keepDates: me?.keepDates ?? false,
       bringForward: me?.bringForward ?? true,
       edgeLight: me?.edgeLight ?? true,
@@ -452,6 +453,7 @@ export function sessionOf(t: CoreTransfer): Session {
       ? {
           savedTo: t.result.savedTo ?? undefined,
           revealPath: t.result.reveal ?? undefined,
+          firstPath: t.result.first ?? undefined,
           openPath: t.result.open ?? undefined,
           files: t.result.files,
           renamed: t.result.renamed,
@@ -460,9 +462,12 @@ export function sessionOf(t: CoreTransfer): Session {
           keptBytes: t.result.keptBytes ?? 0,
           skippedItems: t.result.skippedItems ?? [],
           renamedItems: t.result.renamedItems ?? [],
+          taken: t.result.taken,
+          takenNames: t.result.takenNames,
           notes: t.result.notes,
         }
       : undefined,
+    putAway: t.putAway ? { ...t.putAway, note: t.putAway.note ?? undefined } : undefined,
     failure: t.failure ?? undefined,
     asks: t.asks ?? undefined,
     waitingThere: (t.phase === 'paused' && t.shown === 'waiting') || undefined,

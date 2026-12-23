@@ -16,3 +16,11 @@ export function splitName(name: string, before = 5): [string, string] {
   const at = all.length - Math.min(Math.floor(all.length / 2), type + before)
   return [all.slice(0, at).join(''), all.slice(at).join('')]
 }
+
+/** The same inside a sentence: at most `most` letters of it, its end always there */
+export function shortName(name: string, most = 56): string {
+  const all = letters(name)
+  if (all.length <= most) return name
+  const [, end] = splitName(name, 9)
+  return `${all.slice(0, most - letters(end).length - 1).join('')}…${end}`
+}

@@ -77,9 +77,10 @@ const BRAND_AND_STATUS = [
 /** … and the glows and the progress of a transfer, the same in both themes */
 const GLOW_AND_PROGRESS = ['glow-*', 'key-lit-*', 'ithmo-tile-glow', 'progress-fill', 'gradient-outline']
 /** Colours that aren't the brand's but are meant, and are the same in both themes: Apple's green
-    for a switch that's on, red for Remove, the blue-to-violet tile of a note, and the systems' own
-    window buttons. No grey can hide here: each has to be a real colour (the second test). */
-const MEANT = ['sync-on', 'key-remove-*', 'note-tile', 'traffic-*', 'caption-close-hover']
+    for a switch that's on, red for Remove, the blue-to-violet tile of a note, the systems' own
+    window buttons, and the sky and the hill in the little photos of the pictures of where files
+    land. No grey can hide here: each has to be a real colour (the second test). */
+const MEANT = ['sync-on', 'key-remove-*', 'note-tile', 'traffic-*', 'caption-close-hover', 'place-sky', 'place-hill']
 
 const LISTED = [...BRAND_AND_STATUS, ...GLOW_AND_PROGRESS, ...MEANT]
 const fits = (pattern: string, name: string) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern)

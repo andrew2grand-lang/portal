@@ -170,4 +170,33 @@ describe('the thumbnail loader', () => {
     expect(t.get('a')).toBeUndefined()
     expect(t.get('b')).toBe('data:b')
   })
+
+  it('show: what’s in view comes first, whatever was waiting before it, and what left isn’t asked for', async () => {
+    const m = manual()
+    const t = createThumbLoader(m.fetchOne, { concurrency: 2 })
+    t.show(['1', '2', '3', '4', '5', '6'])
+    expect(m.started).toEqual(['1', '2'])
+    // Scrolled on: 5 and 6 are in view now, 7 and 8 just below; 4 just above
+    t.show(['5', '6', '7', '8', '4'])
+    await m.settle('1')
+    await m.settle('2')
+    expect(m.started).toEqual(['1', '2', '5', '6'])
+    for (const p of ['5', '6', '7', '8', '4']) await m.settle(p)
+    expect(m.started).toEqual(['1', '2', '5', '6', '7', '8', '4'])
+    expect(t.stats()).toEqual({ inFlight: 0, queued: 0, kept: 7 })
+    // Nothing in view at the end: only so many are kept
+    t.show([])
+    t.trim()
+    expect(t.stats().kept).toBe(0)
+  })
+
+  it('show again and again, as while scrolling, asks for each once', async () => {
+    const m = manual()
+    const t = createThumbLoader(m.fetchOne, { concurrency: 3 })
+    for (let top = 0; top < 20; top++) {
+      t.show(Array.from({ length: 6 }, (_, i) => `${top + i}`))
+      for (const p of [...m.pending.keys()]) await m.settle(p)
+    }
+    expect(new Set(m.started).size).toBe(m.started.length)
+  })
 })

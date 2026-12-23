@@ -7,20 +7,42 @@
 import { formatBytes, plural } from '../../engine/format'
 import { isImageName, officeKind } from '../../engine/fileKinds'
 import { names } from '../../engine/words'
+import { rowsInView } from './rowLogic'
 
 /** The least width a column needs, when the token can't be read (tests):
     3 across in the default window, 2 in the smallest. tokens.css `--ready-cell-min` */
 export const CELL_MIN_FALLBACK = 144
 export const MIN_COLUMNS = 2
 
-/** Up to this many tiles the grid closes a gap with a layout animation; with
-    hundreds of photos it just closes (500 animated boxes would stutter) */
-export const LAYOUT_ANIMATE_MAX = 60
-
 /** Tiles across for a grid `width` px wide: as many cells as fit, never fewer than 2 */
 export function columnsFor(width: number, cellMin = CELL_MIN_FALLBACK): number {
   if (!Number.isFinite(width) || width <= 0 || cellMin <= 0) return MIN_COLUMNS
   return Math.max(MIN_COLUMNS, Math.floor(width / cellMin))
+}
+
+/** Which tiles exist in the page (Mission 11 §5.4): those in the rows in view,
+    and two more rows on each side, so 5,000 items cost as much as 50. `top` and
+    `height`: what's in view of the grid; `pitch`: from one row to the next */
+export function tilesInView(count: number, cols: number, top: number, height: number, pitch: number): { first: number; end: number } {
+  const { first, end } = rowsInView(Math.ceil(count / cols), top, height, pitch)
+  return { first: first * cols, end: Math.min(count, end * cols) }
+}
+
+/** Where a tile's cell stands, and how wide it is. Whole pixels, and an even
+    width, so that the tile in its middle is sharp whatever the window's width */
+export function placeOf(index: number, cols: number, width: number, pitch: number): { x: number; y: number; w: number } {
+  const column = width / cols
+  const w = 2 * Math.floor(column / 2)
+  return { x: Math.floor((index % cols) * column + (column - w) / 2), y: Math.floor(index / cols) * pitch, w }
+}
+
+/** Where the list has to stand so that this tile's row is wholly in view: as it
+    is, or as little further as will do. `above`: the space over the first row;
+    `fade`: what's faded at the foot */
+export function scrollFor(index: number, cols: number, at: { top: number; height: number; pitch: number; cell: number; above: number; fade: number }): number {
+  const row = Math.floor(index / cols) * at.pitch
+  if (row < at.top) return row
+  return Math.max(at.top, at.above + row + at.cell + at.fade - at.height)
 }
 
 /** The header: "6 items" */
@@ -86,12 +108,22 @@ export function rowCut(total: number, cols: number): { shown: number; more: numb
   return { shown, more: Math.max(0, total - shown) }
 }
 
-/** An arrow key's new place in the grid; null when the key isn't a movement.
-    Down from a column with no tile under it goes to the last tile. */
-export function moveFocus(key: string, index: number, count: number, cols: number): number | null {
+/** A key's new place in the grid; null when the key isn't a movement. Down from
+    a column with no tile under it goes to the last tile. `rows`: how many are
+    wholly in view, for Page Up and Page Down */
+export function moveFocus(key: string, index: number, count: number, cols: number, rows = 1): number | null {
   if (count <= 0) return null
   const last = count - 1
+  const page = Math.max(1, rows) * cols
   switch (key) {
+    case 'PageUp':
+      return index >= page ? index - page : index % cols
+    case 'PageDown': {
+      if (index + page <= last) return index + page
+      // the last row, in the same column if there's a tile
+      const there = Math.floor(last / cols) * cols + (index % cols)
+      return Math.max(index, Math.min(last, there))
+    }
     case 'ArrowLeft':
       return Math.max(0, index - 1)
     case 'ArrowRight':

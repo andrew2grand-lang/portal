@@ -62,7 +62,7 @@ off together with an iPhone app, which has to use Network framework anyway.
 ## What it would gain
 
 - **Works where the router keeps devices apart.** School, guest and office
-  Wi-Fi often isolate clients; the owner's school Mac is on such a network. Over
+  Wi-Fi often isolate clients; the owner's Mac can be on such a network. Over
   AWDL two Macs in the same room find each other with no network at all, as
   AirDrop does. This is the bigger win.
 - **Speed: possibly, not certainly.** AWDL skips the router hop, which helps

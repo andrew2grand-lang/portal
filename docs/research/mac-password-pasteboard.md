@@ -3,7 +3,7 @@
 **Question:** which pasteboard types do Apple's Passwords app, Keychain Access and Safari write for each way of
 copying a password, and which carry a private mark that Ithmo recognises?
 
-## What the owner's logs show (Katie's MacBook Air, macOS 26.5.2, 5 Dec)
+## What the owner's logs show (Robin's MacBook Air, macOS 26.5.2, 5 Dec)
 
 - 12:35:27 a 10-byte **plain text** copy synced with **no "Not sent" line** before it: no private type on it.
   The owner says it was a password copied in the Passwords app. The log doesn't say which way it was copied.
