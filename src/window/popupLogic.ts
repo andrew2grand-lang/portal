@@ -114,6 +114,9 @@ export interface Natural {
   title: number
   line: number
   keys: number
+  /** The name in the title, if there is one, so that it can be cut: how far each letter of its first
+      part reaches, the dots, and what always stays: its end, and the words after it */
+  name?: { letters: number[]; dots: number; rest: number }
 }
 
 export interface Layout {
@@ -124,6 +127,9 @@ export interface Layout {
       it's a pixel more than they need: browsers round, and would cut them for a fraction of one */
   title: [number, number]
   line: number
+  /** A name that's too long for one of the two: how much of its first part shows, small and open, and
+      of the dots after it. Whole letters, so the dots are right behind the last one */
+  name?: { head: [number, number]; dots: [number, number] }
   /** Where the keys begin when it's open */
   keysX: number
   /** How far open it is (0 to 1) when there's room for the line, and for the keys */
@@ -132,21 +138,32 @@ export interface Layout {
 }
 
 const even = (n: number) => 2 * Math.ceil(n / 2 - 0.001)
-const most = (needs: number, room: number) => (needs <= room ? needs + 1 : room)
+const most = (needs: number, room: number) => Math.min(needs + 1, room)
 /** The least room to the edge at which the line and the keys begin to show */
 const LINE_AIR = 8
 const KEYS_AIR = 2
 /** Before that the shape isn't high enough for a second line */
 const HIGH_ENOUGH = 0.6
 
-export function layout({ title, line, keys }: Natural, s: Sizes): Layout {
+/** The title in this much room: a name gives way, in whole letters, and nothing else does */
+function fit({ title, name }: Natural, room: number) {
+  const cut = title > room && !!name
+  if (!cut) return { cut, width: Math.min(title, room), head: name?.letters.at(-1) ?? 0, dots: 0 }
+  const head = name.letters.findLast((reach) => reach + name.dots + name.rest <= room) ?? 0
+  return { cut, width: Math.min(head + name.dots + name.rest, room), head, dots: name.dots }
+}
+
+export function layout(natural: Natural, s: Sizes): Layout {
+  const { line, keys } = natural
   const roomSmall = s.max - s.x - s.end
-  const small = even(s.x + Math.min(title, roomSmall) + s.end)
+  const inSmall = fit(natural, roomSmall)
+  const small = even(s.x + inSmall.width + s.end)
   // The keys are always whole; the words have what's left
   const after = keys ? s.gap + keys + s.keysEnd : s.endOpen
   const room = s.maxOpen - s.xOpen - after
+  const inOpen = fit(natural, room / s.grow)
   const lineOpen = Math.min(line, room)
-  const open = even(s.xOpen + Math.max(Math.min(title * s.grow, room), lineOpen) + after)
+  const open = even(s.xOpen + Math.max(inOpen.width * s.grow, lineOpen) + after)
   // Everything in it stands at its place from the left edge and moves on by `shift` as it opens; the
   // right edge gets there first
   const shift = s.xOpen - s.x
@@ -155,8 +172,9 @@ export function layout({ title, line, keys }: Natural, s: Sizes): Layout {
   return {
     small,
     open,
-    title: [most(title, roomSmall), most(title, room / s.grow)],
+    title: [most(inSmall.width, roomSmall), most(inOpen.width, room / s.grow)],
     line: most(line, room),
+    name: inSmall.cut || inOpen.cut ? { head: [inSmall.head, inOpen.head], dots: [inSmall.dots, inOpen.dots] } : undefined,
     keysX: open - s.keysEnd - keys,
     lineFrom: from(HIGH_ENOUGH, (s.x + lineOpen + LINE_AIR - small) / gains),
     keysFrom: from(0, 1 - (s.keysEnd - KEYS_AIR) / gains),

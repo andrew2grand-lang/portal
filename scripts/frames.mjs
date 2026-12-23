@@ -58,8 +58,6 @@ const MAY_MOVE = {
   meter: '[role="progressbar"] *',
   /** §3.2, §2.8: the keys at the foot, when there are others: Cancel's question, somebody else's pause (Cancel alone) */
   keys: '[data-main-keys] button',
-  /** §7.1: the pop-up opens from its small form, and closes to it */
-  popup: '[data-popup], [data-popup] *',
 }
 
 /* ---- The cases ------------------------------------------------------------- */
@@ -336,11 +334,8 @@ const CASES = [
   ['welcome-sheet', 'first-run', (t) => openClose(t, sheet, () => key(t.page, 'Change').click()), { ready: 'text=Get started' }],
 ]
 
-/** §7: the pop-up's cases go here, with it: it comes, opens, closes (`mayMove: ['popup']`) and goes;
-    a message is replaced by the next; one comes while the window is open. */
-const POPUP_CASES = []
-
-const ALL = [...CASES, ...POPUP_CASES]
+// (Ithmo's pop-up over the desktop is a page of its own, and so is its film: popup.mjs)
+const ALL = CASES
 
 /* ---- The recorder ------------------------------------------------------------ */
 

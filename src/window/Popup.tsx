@@ -13,7 +13,7 @@ import { pop } from '../styles/motion'
 import { EMPTY, onePress, spoken, step, urgent } from './popupLogic'
 import type { Happens, Stage } from './popupLogic'
 import { PopupRuler, PopupShape } from './PopupShape'
-import { usePopupLayout } from './usePopupLayout'
+import { fetchLetters, usePopupLayout } from './usePopupLayout'
 import s from './Popup.module.css'
 
 /** How long a key looks pressed when the app says it was (ms) */
@@ -67,6 +67,7 @@ export function Popup() {
       // An event that came meanwhile is newer than the answer
       if (first && !heard && !over) tell(first)
     }
+    fetchLetters()
     quietly(start())
     return () => {
       over = true

@@ -1,5 +1,5 @@
 /** A name's letters as a person counts them: an accent or an emoji of several parts is one */
-function letters(name: string): string[] {
+export function letters(name: string): string[] {
   if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(name)].map((x) => x.segment)
   return [...name]
 }

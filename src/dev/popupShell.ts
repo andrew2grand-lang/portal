@@ -13,6 +13,8 @@ import { LONG, MESSAGES } from './popupMessages'
 export interface PopupHandle {
   /** What the page has said, oldest first */
   calls: { cmd: string; args: Record<string, unknown> }[]
+  /** Every message it knows by its name */
+  names: string[]
   /** Shows one (by its name in popupMessages.ts, or any other message); its id */
   show(what: string | CoreMessage, dark?: boolean | null): number
   /** The one that's there opens, gets small, or goes */
@@ -139,6 +141,7 @@ export function installPopupShell(q: URLSearchParams) {
 
   window.__popup = {
     calls,
+    names: Object.keys(known),
     show,
     open,
     leave,

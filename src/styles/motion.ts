@@ -31,8 +31,9 @@ export const pop = {
   show: { duration: 0.14, ease: 'easeOut' },
   hideKeys: { duration: 0.06, ease: 'easeOut' },
   hideLine: { duration: 0.1, ease: 'easeOut' },
-  /** Other words in the same place */
-  words: { duration: 0.2 },
+  /** Other words in the same place: the old ones go, and the new ones come once it's wide enough for them */
+  wordsGo: { duration: 0.1 },
+  wordsCome: { duration: 0.16, delay: 0.18 },
   /** With reduced motion everything only fades */
   fade: { duration: 0.16 },
 } satisfies Record<string, Transition | number>
