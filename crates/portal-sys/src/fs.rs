@@ -2,6 +2,7 @@
 
 use std::io;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// Moves `from` to `to`, failing with [`io::ErrorKind::AlreadyExists`] instead of
 /// replacing anything already at `to`. Works for files and directories on the
@@ -9,8 +10,33 @@ use std::path::Path;
 ///
 /// `std::fs::rename` silently replaces existing files on both macOS and
 /// Windows, so received files must never be moved into place with it.
-pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
-    imp::rename_noreplace(from, to)
+///
+/// For up to `patience` it waits for something that has the file, or one in the
+/// folder, open: on Windows that refuses a move, and a virus scanner, the
+/// search index or an open Explorer window looks at a new file for a moment.
+pub fn rename_noreplace(from: &Path, to: &Path, patience: Duration) -> io::Result<()> {
+    patiently(patience, || imp::rename_noreplace(from, to))
+}
+
+/// Tries again, less and less often, while the answer is that something else
+/// has it open. (Elsewhere than on Windows that's no reason to refuse a move.)
+fn patiently<T>(patience: Duration, mut what: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let (began, mut wait) = (Instant::now(), Duration::from_millis(10));
+    loop {
+        match what() {
+            Err(e) if held(&e) && began.elapsed() < patience => {
+                std::thread::sleep(wait);
+                wait = (wait * 2).min(Duration::from_millis(250));
+            }
+            done => return done,
+        }
+    }
+}
+
+/// 5: access denied (also for a folder with something open in it), 32: in use
+/// by another program, 33: a part of it is, 303: it's just being deleted.
+fn held(e: &io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33 | 303))
 }
 
 /// Every extended attribute of `path` (name, value), not following a link
@@ -111,20 +137,9 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// Renames `tmp` over `path`. Windows refuses that while another program (a
-/// virus scanner, a backup) has the old file open, usually for a moment: it's
-/// asked again for up to a third of a second.
+/// virus scanner, a backup) has the old file open, usually for a moment.
 fn put_in_place(tmp: &Path, path: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    for wait in [10, 20, 40, 80, 160] {
-        match std::fs::rename(tmp, path) {
-            // (5: access denied; 32: in use by another program)
-            Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) => {
-                std::thread::sleep(std::time::Duration::from_millis(wait));
-            }
-            done => return done,
-        }
-    }
-    std::fs::rename(tmp, path)
+    patiently(Duration::from_millis(300), || std::fs::rename(tmp, path))
 }
 
 /// What a file looks like from outside. Two equal stamps: nobody has touched
