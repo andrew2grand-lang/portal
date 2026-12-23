@@ -96,27 +96,33 @@ export async function clipboard(t) {
     await page.invoke('portal_shelf_remove', { ids: null })
   })
 
-  await check('Too big for a clipboard: it says so; Dismiss, or Send as file', async () => {
-    const big = (letter) => {
-      const path = join(t.root, `big ${letter}.txt`)
-      writeFileSync(path, letter.repeat(9 * 1024 * 1024))
-      return path
-    }
-    const said = () => page.says('Too big for the clipboard.')
-    await system.copy({ textOf: big('a') })
-    await until('it says that this is too big', said, 15_000)
-    await page.press(on('Dismiss'), 'the words go', async () => !(await said()) && !(await page.snap()).clipNotice)
-    await system.copy({ textOf: big('b') })
-    await until('it says that this is too big', said, 15_000)
-    studio.now()
-    let offered
-    await page.press(on('Send as file'), 'the other computer is asked to take it as a file', async () => {
-      offered ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 8000)
-      return JSON.stringify(offered).includes('Clipboard text.txt')
-    }, { ms: 12_000 })
-    await studio.order('decline')
-  })
-  await t.home()
+  // (it's said on every screen: in the card on this one, above the card on the others)
+  for (const [where, place, letters] of [
+    ['here', SCREEN, 'ab'],
+    ['on the Send screen', 'Window', 'cd'],
+  ]) {
+    await check(`Too big for a clipboard: it says so ${where}; Dismiss, or Send as file`, async () => {
+      const said = () => page.says('Too big for the clipboard.')
+      const copied = async (letter) => {
+        const path = join(t.root, `big ${letter}.txt`)
+        writeFileSync(path, letter.repeat(9 * 1024 * 1024))
+        await system.copy({ textOf: path })
+        await until('it says that this is too big', said, 15_000)
+      }
+      if (place !== SCREEN) await t.home()
+      await copied(letters[0])
+      await page.press({ name: 'Dismiss', place }, 'the words go', async () => !(await said()) && !(await page.snap()).clipNotice)
+      await copied(letters[1])
+      studio.now()
+      let offered
+      await page.press({ name: 'Send as file', place }, 'the other computer is asked to take it as a file', async () => {
+        offered ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 8000)
+        return JSON.stringify(offered).includes('Clipboard text.txt')
+      }, { ms: 12_000 })
+      await studio.order('decline')
+    })
+    await t.home()
+  }
   await t.go('Clipboard', SCREEN)
 
   await check('Files copied in the file manager: Send clipboard offers to send them', async () => {
