@@ -48,9 +48,9 @@ describe('laptop or desktop icon', () => {
     expect(isLaptop(d({ form: 'laptop', kind: 'pc', name: 'Desk PC' }))).toBe(true)
   })
   it('without it (an older version), guesses from the name, then the system, as before', () => {
-    expect(isLaptop(d({ name: 'Katie’s MacBook Air' }))).toBe(true)
+    expect(isLaptop(d({ name: 'Robin’s MacBook Air' }))).toBe(true)
     expect(isLaptop(d({ name: 'Studio iMac' }))).toBe(false)
-    expect(isLaptop(d({ kind: 'pc', name: 'Andrey_ROG' }))).toBe(false)
+    expect(isLaptop(d({ kind: 'pc', name: 'Robin1_ROG' }))).toBe(false)
     expect(isLaptop(d({ kind: 'mac', name: 'Work' }))).toBe(true)
   })
 })

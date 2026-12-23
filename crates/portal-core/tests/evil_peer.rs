@@ -152,7 +152,8 @@ async fn dot_dot_paths_are_refused_and_nothing_is_written() {
         }
         nothing_escaped(victim.path());
         let staging = victim.path().join("Received/.ithmo-incoming");
-        let clean = || !staging.exists() || std::fs::read_dir(&staging).unwrap().next().is_none();
+        // (it may go this very moment)
+        let clean = || std::fs::read_dir(&staging).map_or(true, |mut left| left.next().is_none());
         for _ in 0..50 {
             if clean() {
                 break;

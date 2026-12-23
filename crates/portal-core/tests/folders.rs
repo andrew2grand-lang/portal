@@ -50,7 +50,7 @@ fn per_device(on: bool) -> SettingsPatch {
 }
 
 #[tokio::test]
-async fn one_folder_by_default_and_the_first_arrival_says_so() {
+async fn one_folder_by_default() {
     let mut mac = start("MacBook Pro", |_| {}).await;
     let mut pc = start("Desk PC", |_| {}).await;
     pair(&mut mac, &mut pc).await;
@@ -58,11 +58,7 @@ async fn one_folder_by_default_and_the_first_arrival_says_so() {
 
     let first = send(&mut mac, &mut pc, "a.txt").await;
     assert_eq!(first.saved_to.as_deref().map(PathBuf::from), Some(pc.received()));
-    assert!(first.first_arrival, "the first files this computer received");
     assert!(pc.received().join("a.txt").is_file());
-
-    let second = send(&mut mac, &mut pc, "b.txt").await;
-    assert!(!second.first_arrival);
 }
 
 #[tokio::test]

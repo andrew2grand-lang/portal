@@ -52,7 +52,7 @@ const RECORD = () => {
       const name = place.querySelector('[aria-label]')?.getAttribute('aria-label') ?? 'Received'
       // The screen itself slides in: where things are on it is what counts
       const pane = place.closest('[class*="paneBody"]')?.getBoundingClientRect()
-      const words = place.closest('[class*="moment"]')?.querySelectorAll('h2, h2 ~ *') ?? []
+      const words = place.closest('[class*="paneBody"]')?.querySelectorAll('[class*="successWords"] > *') ?? []
       const badge = place.querySelector('[class*="successBadge"]')
       const b = badge && box(badge, pane)
       const glow = place.parentElement.querySelector('[class*="successGlow"]')

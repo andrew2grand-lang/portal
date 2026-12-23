@@ -1,6 +1,6 @@
 //! What the core tells its UI. Serialised to the webview as camelCase JSON.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId, as_text};
 use crate::model::{ClipTo, DeviceId, DeviceKind, Incoming, KindChoice, KindReason, Os};
@@ -73,15 +73,25 @@ pub struct ListedItem {
     pub why: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+/// Something had that name already.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TakenName {
+    pub name: String,
+    pub saved_as: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResultView {
     /// Receiver: the folder files were saved to.
     pub saved_to: Option<String>,
-    /// The first item on this computer: received, where it was saved (Show
-    /// in Finder); sent, where it was sent from. The success screen asks
-    /// for its picture after the finish (the owner's success screen).
+    /// Received: what Show in Finder shows, the first item or the folder
+    /// they're together in. Sent: the first item, where it was sent from.
     pub reveal: Option<String>,
+    /// The first item on this computer: the success screen asks for its
+    /// picture after the finish (the owner's success screen).
+    pub first: Option<String>,
     /// Receiver: one file that's safe to Open (a document, image or media;
     /// never an app, installer, script, shortcut or archive: `open.rs`).
     pub open: Option<String>,
@@ -97,11 +107,32 @@ pub struct ResultView {
     pub skipped_items: Vec<ListedItem>,
     /// Which names changed, to what, and why (the first 50).
     pub renamed_items: Vec<ListedItem>,
+    /// Receiver: so many of the names were taken there, and which (the first 50).
+    pub taken: u64,
+    pub taken_names: Vec<TakenName>,
     /// Plain sentences for the done screen.
     pub notes: Vec<String>,
-    /// Receiver: the first files this computer ever received (the done
-    /// screen offers Change folder too).
-    pub first_arrival: bool,
+}
+
+impl ResultView {
+    /// What an earlier part of the same send had to say is said at its end too.
+    pub fn after(mut self, mut before: ResultView) -> ResultView {
+        self.renamed += before.renamed;
+        self.skipped += before.skipped;
+        self.long_paths += before.long_paths;
+        self.taken += before.taken;
+        before.skipped_items.append(&mut self.skipped_items);
+        before.renamed_items.append(&mut self.renamed_items);
+        before.taken_names.append(&mut self.taken_names);
+        before.notes.extend(self.notes.drain(..).filter(|n| !before.notes.contains(n)).collect::<Vec<_>>());
+        self.skipped_items = before.skipped_items;
+        self.renamed_items = before.renamed_items;
+        self.taken_names = before.taken_names;
+        self.notes = before.notes;
+        // (one file that can be opened: not when others came before it)
+        self.open = None;
+        self
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -144,6 +175,9 @@ pub struct TransferView {
     /// that says something about a transfer says it from this.
     pub shown: Option<crate::transfer::shown::Shown>,
     pub result: Option<ResultView>,
+    /// Receiver: what Received asks about where it is (Mission 11 §4.5, §8.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub put_away: Option<PutAwayView>,
     pub failure: Option<String>,
     /// Receiver: the folder its files are (or will be) saved in.
     pub save_to: Option<String>,
@@ -160,6 +194,40 @@ pub struct TransferView {
     /// Paused by a person (Mission 07 §4.4.1): here, or on the other
     /// computer. Either side's Resume continues it; nothing else does.
     pub paused_by: Option<PausedBy>,
+}
+
+/// Where a delivery can be put, once it's there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    /// Beside each other in the folder.
+    Loose,
+    /// Many at once, in one folder named after the computer and the day.
+    Together,
+    /// In the Ithmo folder.
+    AppFolder,
+    /// In a new folder for each delivery.
+    Numbered,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PutAwayView {
+    /// More than fifty at once: loose, or together. Else the first delivery
+    /// ever: loose, in the Ithmo folder or numbered, from now on.
+    pub many: bool,
+    /// What was pressed last; while it's `moving`, they're on their way there.
+    pub chosen: Place,
+    /// Somebody has pressed one of them here.
+    pub answered: bool,
+    /// "From Desk PC, 22 Dec": the folder they'd be together in, or are in.
+    pub folder: String,
+    /// "Downloads": the folder they're loose in, by its name.
+    pub loose: String,
+    pub moving: bool,
+    /// "2 files stayed in Downloads."
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -454,6 +522,8 @@ pub struct Me {
     pub folder_per_device: bool,
     /// How received files are put away (Mission 05 §4), and their dates.
     pub receive_mode: crate::store::ReceiveMode,
+    /// More than fifty at once (Mission 11 §4.5)
+    pub many: crate::store::Many,
     pub keep_dates: bool,
     /// What changed about received files with the update, said once.
     pub receive_note: Option<String>,

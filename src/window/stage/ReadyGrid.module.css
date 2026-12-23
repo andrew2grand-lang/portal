@@ -45,18 +45,20 @@
 }
 
 .scroller {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   /* Room above for the × on the first row's corners, below for the fade */
   padding: var(--space-3) var(--stage-pad) var(--space-5);
   overflow-y: auto;
   overscroll-behavior: contain;
-  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
-  mask: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
+  /* (read by ReadyGrid.tsx too: the tile the keyboard is on stands over it) */
+  --fade: 18px;
+  -webkit-mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
+  mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
 }
 .scroller[data-more] {
-  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 44px), transparent);
-  mask: linear-gradient(180deg, #000 calc(100% - 44px), transparent);
+  --fade: 44px;
 }
 /* A short window has room for one row: the fade is short and the padding small, so that row's
    name isn't half faded (the fresh-eyes review). The hairline over the keys still says "more". */
@@ -66,8 +68,7 @@
     padding-bottom: var(--space-2);
   }
   .scroller[data-more] {
-    -webkit-mask: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
-    mask: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
+    --fade: 16px;
   }
 }
 /* More below: a line over the keys, so what is cut off reads as "scroll" */
@@ -93,16 +94,17 @@
   flex: 1 0 auto;
 }
 
+/* Each cell stands where ReadyGrid.tsx puts it, on whole pixels: only those in view exist */
 .grid {
-  display: grid;
-  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
-  gap: var(--ready-row-gap) 0;
+  position: relative;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .cell {
+  position: absolute;
   display: flex;
+  height: var(--ready-cell-h);
   flex-direction: column;
   align-items: center;
   gap: 7px;
@@ -138,8 +140,15 @@
 .tile[data-picture]::after {
   box-shadow: var(--ready-photo-edge);
 }
-.tile:focus-visible {
-  box-shadow: var(--focus-ring);
+/* The current tile, as the app knows it (useTileKeys.ts), whatever the browser says of the focus */
+.tile[data-current] {
+  box-shadow: var(--ready-ring);
+}
+@media (forced-colors: active) {
+  .tile[data-current] {
+    outline: 3px solid;
+    outline-offset: 2px;
+  }
 }
 .tile[data-unusable] {
   color: var(--text-2);
@@ -300,8 +309,9 @@
   flex: none;
 }
 
-/* The × on a tile's top-right corner: on hover, and when the tile has keyboard
-   focus (Delete does the same). Always in the layout, only its opacity changes. */
+/* The × on a tile's top-right corner: where the pointer is, else on the current tile (Delete does the
+   same); one at a time. While keys are used it's the current tile's, wherever the pointer lies.
+   Always in the layout, only its opacity changes. */
 .remove {
   position: absolute;
   top: -7px;
@@ -324,12 +334,16 @@
     opacity var(--dur-fast) var(--ease-out),
     transform var(--dur-fast) var(--ease-out);
 }
+.grid[data-keys] .remove {
+  pointer-events: none;
+}
 .remove svg {
   width: 11px;
   height: 11px;
 }
-.tileWrap:hover .remove,
-.tileWrap:focus-within .remove {
+.grid:not([data-keys]) .tileWrap:hover .remove,
+.grid[data-keys] .tile[data-current] ~ .remove,
+.grid:not([data-keys], :has(.tileWrap:hover)) .tile[data-current] ~ .remove {
   opacity: 1;
   transform: none;
 }
@@ -341,6 +355,44 @@
 }
 .remove:active {
   transform: scale(0.92);
+}
+
+/* "Add more", after the last item (§5.1, ref 07) */
+.addTile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  cursor: pointer;
+}
+.addBox {
+  display: grid;
+  place-items: center;
+  width: var(--ready-tile-w);
+  height: var(--ready-tile-h);
+  border: 1.5px dashed var(--ready-add-line);
+  border-radius: var(--radius-ready-tile);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.addBox svg {
+  width: 20px;
+  height: 20px;
+}
+.addTile:hover .addBox,
+.addTile[aria-expanded='true'] .addBox {
+  background: var(--row-hover);
+}
+.addTile:focus-visible {
+  outline: none;
+}
+.addTile:focus-visible .addBox {
+  box-shadow: var(--ready-ring);
 }
 
 .more {

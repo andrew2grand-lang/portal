@@ -95,6 +95,10 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_copy_received" => {
             arg::<TransferId>(cmd, args, "transferId")?;
         }
+        "portal_put_away" => {
+            arg::<TransferId>(cmd, args, "transferId")?;
+            arg::<portal_core::events::Place>(cmd, args, "place")?;
+        }
         "portal_clip_not_now" => {
             arg::<DeviceId>(cmd, args, "peerId")?;
         }
@@ -228,6 +232,7 @@ const COMMANDS: &[&str] = &[
     "portal_take_staged",
     "portal_history",
     "portal_copy_received",
+    "portal_put_away",
     "portal_clip_not_now",
     "portal_history_send_again",
     "portal_history_remove",

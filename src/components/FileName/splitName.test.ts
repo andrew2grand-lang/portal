@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { splitName } from './splitName'
+import { shortName, splitName } from './splitName'
 
 describe('a name that can be shortened in its middle', () => {
   it('keeps its type, and a few letters before it', () => {
@@ -24,5 +24,19 @@ describe('a name that can be shortened in its middle', () => {
     expect(splitName('Holidays 👍🏽 yes.txt', 5)).toEqual(['Holidays ', '👍🏽 yes.txt'])
     // (an accent written as a letter of its own, as a Mac does)
     expect(splitName('A long resume\u0301.pdf', 1)).toEqual(['A long resum', 'e\u0301.pdf'])
+  })
+})
+
+describe('shortName', () => {
+  it('leaves a name that fits as it is', () => {
+    expect(shortName('3gb (2).bin')).toBe('3gb (2).bin')
+    expect(shortName('x'.repeat(56))).toBe('x'.repeat(56))
+  })
+  it('keeps the end of a long one, and never says more than asked', () => {
+    const long = `${'The minutes of the meeting about the kitchen '.repeat(5)}(2).pdf`
+    const short = shortName(long)
+    expect(short).toHaveLength(56)
+    expect(short.startsWith('The minutes of the meeting')).toBe(true)
+    expect(short.endsWith('…tchen (2).pdf')).toBe(true)
   })
 })

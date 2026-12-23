@@ -326,6 +326,11 @@ async fn someone_who_asks_each_time_is_asked_for_them_too() {
     let mut two = Two::new().await;
     let (mac_id, pc_id) = (two.mac.id().await, two.pc.id().await);
     let (on_mac, on_pc) = (watch(&two.mac.core), watch(&two.pc.core));
+    // Both names are taken there already
+    for name in ["film.mov", "notes.txt"] {
+        std::fs::create_dir_all(two.pc.received()).unwrap();
+        std::fs::write(two.pc.received().join(name), "another one").unwrap();
+    }
     two.film().await;
     two.pc.core.set_incoming(&mac_id, Incoming::Ask).await;
     two.mac.wait_for("knows", |s| s.peers.iter().any(|p| p.id == pc_id && p.accepts == Some(Incoming::Ask))).await;
@@ -337,9 +342,15 @@ async fn someone_who_asks_each_time_is_asked_for_them_too() {
     assert_eq!(view(&s).items[0].name, "notes.txt");
     two.pc.accept(false).await;
     let (sent, got) = two.both_done().await;
-    two.arrived(&["film.mov", "notes.txt"]);
+    let there: BTreeSet<_> = files_in(&two.pc.received()).into_iter().collect();
+    assert_eq!(there, ["film (2).mov", "film.mov", "notes (2).txt", "notes.txt"].map(String::from).into());
     let first = Some(EarlierView { items: 1, files: 1, bytes: 24 * MB as u64 });
     assert_eq!((sent.earlier, got.earlier), (first, first));
+    // …also what the first part had to say; and there's no one file to open
+    let result = got.result.clone().unwrap();
+    let taken: Vec<_> = result.taken_names.iter().map(|t| (&*t.name, &*t.saved_as)).collect();
+    assert_eq!((result.taken, taken), (2, vec![("film.mov", "film (2).mov"), ("notes.txt", "notes (2).txt")]));
+    assert_eq!((result.open, result.notes), (None, vec![]));
     on_mac.over_once("the Mac").await;
     on_pc.over_once("the PC").await;
     // Copy takes both

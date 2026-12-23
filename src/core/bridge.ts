@@ -48,7 +48,9 @@ export interface CoreMe {
   firstRun?: 'welcome' | 'done'
   /** "A folder for each device" */
   folderPerDevice: boolean
-  receiveMode: 'loose' | 'app_folder' | 'numbered'
+  receiveMode: CoreReceiveMode
+  /** More than fifty at once, straight into the folder (Mission 11 §4.5) */
+  many: CoreMany
   keepDates: boolean
   /** Mission 08 §2.4 and §2.5 */
   bringForward?: boolean
@@ -173,6 +175,8 @@ export interface CoreListedItem {
 export interface CoreResult {
   savedTo: string | null
   reveal: string | null
+  /** The first item on this computer: the success screen's picture */
+  first: string | null
   /** One file that's safe to Open (documents, images, media; never apps or scripts) */
   open?: string | null
   files: number
@@ -186,9 +190,32 @@ export interface CoreResult {
   skippedItems: CoreListedItem[]
   /** Which names changed, to what, and why (the first 50) */
   renamedItems: CoreListedItem[]
+  /** Receiver: names that were taken there, and what each is saved as (the first 50) */
+  taken: number
+  takenNames: { name: string; savedAs: string }[]
   notes: string[]
-  /** The first files this computer ever received (the done screen offers Change folder) */
-  firstArrival: boolean
+}
+
+export type CoreReceiveMode = 'loose' | 'app_folder' | 'numbered'
+export type CoreMany = 'ask' | 'folder' | 'loose'
+/** Where a delivery can be put, once it's there */
+export type CorePlace = CoreReceiveMode | 'together'
+
+/** What Received asks (Mission 11 §4.5, §8.2) */
+export interface CorePutAway {
+  /** More than fifty at once: loose or together. Else the first delivery ever: where files go from now on */
+  many: boolean
+  /** What was pressed last; while it's `moving`, they're on their way there */
+  chosen: CorePlace
+  /** Somebody has pressed one of them here */
+  answered: boolean
+  /** "From Desk PC, 22 Dec": the folder they'd be together in, or are in */
+  folder: string
+  /** The folder they're loose in: "Downloads" */
+  loose: string
+  moving: boolean
+  /** "2 files stayed in Downloads." */
+  note?: string | null
 }
 
 export interface CoreTransfer {
@@ -221,6 +248,8 @@ export interface CoreTransfer {
   failure: string | null
   /** Receiver: the folder its files are (or will be) saved in */
   saveTo: string | null
+  /** Receiver, done: what Received asks about where it is */
+  putAway?: CorePutAway | null
   /** How it's going, as shown (Mission 11 §2.8); null once it's over */
   shown: CoreShown | null
   /** It can't go on by itself: what it asks the person here (§2.7) */
@@ -323,7 +352,10 @@ export interface SettingsPatch {
   firstRun?: 'welcome' | 'done'
   folderPerDevice?: boolean
   /** Mission 05 §4: how received files are put away, and their dates */
-  receiveMode?: 'loose' | 'app_folder' | 'numbered'
+  receiveMode?: CoreReceiveMode
+  many?: CoreMany
+  /** false: Received asks once more where files go (Help → Show tips again) */
+  placeAsked?: boolean
   keepDates?: boolean
   bringForward?: boolean
   edgeLight?: boolean
@@ -519,6 +551,8 @@ export const core = {
   historySendAgain: (id: HistoryId) => invoke<void>('portal_history_send_again', { id }),
   /** Mission 08 §6.1: a delivery's files on the clipboard, as files */
   copyReceived: (id: TransferId) => invoke<string | null>('portal_copy_received', { transferId: id }),
+  /** One of the pictures on Received: this delivery goes there, and with the first one ever, all after it */
+  putAway: (id: TransferId, place: CorePlace) => invoke<void>('portal_put_away', { transferId: id, place }),
   /** Mission 08 §2.6: "Not now" to "Send your copies to <device>?" */
   clipNotNow: (peerId: DeviceId) => invoke<void>('portal_clip_not_now', { peerId }),
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */

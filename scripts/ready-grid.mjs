@@ -9,9 +9,10 @@
 //      others only slide; none changes size; the grid settles in the layout a
 //      fresh grid of the rest would have.
 // With 500 photos:
-//   3. Thumbnails are asked for only for tiles in or near the view, never more than
-//      three at once, and the ones kept are bounded; the page's memory stays small;
-//      no long task blocks the page while the list is scrolled from the top to the end.
+//   3. Only the tiles in view exist, and two rows beside them (Mission 11 §5.4), from the top to
+//      the end; thumbnails are asked for only for those, never more than three at once, and the
+//      ones kept are bounded; the page's memory stays small; no long task blocks the page while
+//      the list is scrolled. (How fast it opens: grid-speed.mjs.)
 // Keyboard and the ×:
 //   4. Arrow keys move between tiles (one tile is in the tab order), Home and End
 //      jump, Delete removes the focused tile and focus stays in the grid; the × is
@@ -88,7 +89,7 @@ const LOOKS = () => {
     const wrap = tile.closest('[class*="tileWrap"]') ?? tile
     // (its × has its own promises)
     const drawn = [wrap, ...wrap.children].filter((el) => el.tagName !== 'BUTTON')
-    return { name: tile.getAttribute('aria-label').replace(/, [^,]*$/, ''), look: drawn.flatMap((el) => [of(el), of(el, '::before'), of(el, '::after')]).join('\n') }
+    return { i: Number(tile.dataset.index), name: tile.getAttribute('aria-label').replace(/, [^,]*$/, ''), look: drawn.flatMap((el) => [of(el), of(el, '::before'), of(el, '::after')]).join('\n') }
   })
 }
 
@@ -163,7 +164,7 @@ for (const os of oses) {
       const xs = after.map((f) => f.boxes.find((b) => b.i === 1)?.x).filter((x) => x !== undefined)
       const distinct = new Set(xs)
       check({ ...at, size: `${w}×${h}` }, `the gap closes smoothly (a neighbour slides over several frames)`, distinct.size >= 4, `${distinct.size} different places on the way: ${[...distinct].slice(0, 6).join(', ')}`)
-      const names = await page.locator('[class*="cell"] [class*="_name_"]').allTextContents()
+      const names = await page.locator('li[aria-posinset] [class*="_name_"]').allTextContents()
       check({ ...at, size: `${w}×${h}` }, `the right one went`, !names.includes('IMG_2041.HEIC') && names.length === 5, names.join(', '))
       await page.evaluate(() => { window.__stop = true })
       await page.close()
@@ -225,11 +226,14 @@ for (const os of oses) {
       const ringed = async () => {
         await page.waitForTimeout(250)
         const now = await page.evaluate(LOOKS)
-        return now.flatMap((t, i) => (rest.has(t.name) && rest.get(t.name) !== t.look ? [i] : []))
+        // (one that wasn't there at rest, out of view then, is held against what most look like)
+        const looks = now.map((t) => t.look)
+        const most = looks.toSorted((a, b) => looks.filter((x) => x === b).length - looks.filter((x) => x === a).length)[0]
+        return now.flatMap((t) => ((rest.get(t.name) ?? most) !== t.look ? [t.i] : []))
       }
       const press = (k) => page.keyboard.press(k)
       const places = (list) => (list.length ? `the ring is on ${list.map((i) => `tile ${i + 1}`).join(' and ')}` : 'no tile has a ring')
-      const remove = (i) => page.locator('[class*="tileWrap"]').nth(i).locator('button').evaluate((el) => Number(getComputedStyle(el).opacity))
+      const remove = (i) => page.locator('[class*="tileWrap"]', { has: tile(i) }).locator('button').evaluate((el) => Number(getComputedStyle(el).opacity))
 
       await grid()
       await press('ArrowRight')
@@ -285,7 +289,7 @@ for (const os of oses) {
       ring = await ringed()
       check(at, `…also in a browser that doesn’t show the focus then`, ring.includes(1), places(ring))
 
-      await grid('many', 500)
+      await grid('many', 12)
       await tile(0).click()
       await press('PageDown')
       ring = await ringed()
@@ -358,7 +362,8 @@ for (const os of oses) {
       const before = await heap()
       const clickedAt = await page.evaluate(() => performance.now())
       await add.click()
-      await page.locator('[class*="tileWrap"]').nth(499).waitFor({ timeout: 20000 })
+      await page.getByRole('heading', { name: '500 items' }).waitFor({ timeout: 20000 })
+      await page.locator('[data-index="0"]').waitFor({ timeout: 5000 })
       await page.waitForTimeout(3500)
       const first = await page.evaluate(() => ({ asked: window.__asked.thumbs, imgs: document.querySelectorAll('img[class*="photo"]').length, tiles: document.querySelectorAll('[data-index]').length }))
       // scroll the whole list, the way a wheel does, a row at a time
@@ -366,10 +371,22 @@ for (const os of oses) {
       const scrollFrom = await page.evaluate(() => performance.now())
       const total = await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)
       const t0 = Date.now()
+      /** The most tiles there ever were, and whether a row in view was ever missing */
+      let most = 0
+      let bare = 0
       for (let y = 0; y <= total + 400; y += 160) {
         await scroller.evaluate((el, top) => el.scrollTo({ top }), y)
         await page.waitForTimeout(40)
+        const seen = await scroller.evaluate((el) => {
+          const v = el.getBoundingClientRect()
+          const tiles = [...el.querySelectorAll('[data-index]')]
+          const rows = new Set(tiles.map((t) => t.getBoundingClientRect()).filter((r) => r.bottom > v.top + 20 && r.top < v.bottom - 60).map((r) => Math.round(r.top)))
+          return { tiles: tiles.length, rows: rows.size, want: Math.floor((v.height - 80) / 134) }
+        })
+        most = Math.max(most, seen.tiles)
+        if (seen.rows < seen.want) bare++
       }
+      const lastOne = await page.locator('[data-index="499"]').count()
       await page.waitForTimeout(1500)
       const end = await page.evaluate(() => ({
         asked: window.__asked.thumbs,
@@ -393,11 +410,12 @@ for (const os of oses) {
         continue
       }
       again = false
-      check(at, `500 tiles in the grid`, first.tiles === 500, `${first.tiles}`)
+      check(at, `only the tiles in view exist, and two rows beside them`, first.tiles >= 9 && Math.max(first.tiles, most) <= 27, `${first.tiles} at the top, ${most} at most on the way`)
+      check(at, `…and every row in view does, all the way to the last one`, bare === 0 && lastOne === 1, bare ? `${bare} times a row was missing` : 'the last one isn’t there')
       check(at, `at first only the tiles in view ask for a thumbnail`, first.asked > 0 && first.asked <= 40, `${first.asked} asked`)
       check(at, `never more than 3 thumbnails at once`, end.peak <= 3, `peak ${end.peak}`)
       check(at, `scrolling to the end asked for the tiles it passed, each once`, end.asked === end.distinct && end.distinct <= 500, `${end.asked} asked, ${end.distinct} different`)
-      check(at, `the pictures kept are bounded (not 500 in the page)`, end.imgs <= 220, `${end.imgs} pictures in the page`)
+      check(at, `the pictures in the page are those of the tiles there`, end.imgs <= 27, `${end.imgs} pictures in the page`)
       check(at, `scrolling 500 photos never blocks the page (no task over 100 ms)`, worst < 100, `${scrolling.length} long tasks, the worst ${worst} ms, over ${took} ms`)
       check(at, `adding 500 photos blocks the page for under half a second at a time (dev build, one-off)`, Math.max(0, ...adding) < 500, adding.join(', ') + ' ms')
       if (before && after) check(at, `the page's memory stays small`, after - before < 60 * 1024 * 1024, `${Math.round((after - before) / 1048576)} MB more JS heap`)

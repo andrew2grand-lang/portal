@@ -322,6 +322,7 @@ mod tests {
             pause_rev: 0,
             keep_dates: true,
             made_dir: false,
+            own_folder: false,
             bundles: Vec::new(),
             began: None,
             late: Default::default(),

@@ -126,6 +126,9 @@ jobs:
       # the Shelf's box grows calmly, and nothing typed there is lost, whichever way somebody leaves (Mission 11 §6)
       - run: node scripts/with-dev-server.mjs scripts/shelf-note.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      # 427 photos and 5,000 files chosen: how soon they're there, and how smooth it is (Mission 11 §5.4)
+      - run: node scripts/with-dev-server.mjs scripts/grid-speed.mjs --engine=webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # a page and a folder have an edge of a whole pixel, a picture takes its page's place without
       # a blink, and no window opens with a flash (Mission 11 §4.3, §5.4, §10)
       - run: node scripts/with-dev-server.mjs scripts/drawn-edges.mjs --engine=webkit
@@ -164,6 +167,9 @@ jobs:
       - run: node scripts/with-dev-server.mjs scripts/long-list.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/shelf-note.mjs --engine=msedge
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      # 427 photos and 5,000 files chosen: how soon they're there, and how smooth it is (Mission 11 §5.4)
+      - run: node scripts/with-dev-server.mjs scripts/grid-speed.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/drawn-edges.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}

@@ -38,8 +38,17 @@ const HEIGHTS = [780, 620, 560]
 const SCENES = [
   { name: 'Received', query: 'mock=done-in&got=pdf&os=mac', heights: HEIGHTS, on: '--surface-card', want: ['page'] },
   { name: 'Received', query: 'mock=done-in&got=folder&os=win', heights: HEIGHTS, on: '--surface-card', want: ['folder'] },
+  { name: 'Received, asking', query: 'mock=done-first&os=win', heights: [780], on: '--surface-card', want: ['place-app_folder', 'place-numbered'], whole: true },
   { name: 'Sent', query: 'mock=done-out&got=word&os=mac', heights: [780], on: '--surface-card', want: ['page'], whole: true },
   { name: 'the send list', query: 'mock=online&pick=names&os=win', heights: [1100], on: '--ready-tile-bg', steps: addFiles, want: ['page', 'folder'] },
+]
+
+/** Its sides, from this far down (px); which way is inside has to be said */
+const PLACE = (top) => [
+  ['left', (top + 30) / 64, 39 / 136, 1],
+  ['right', (top + 30) / 64, 97 / 136, -1],
+  ['top', 44 / 136, top / 64, 1],
+  ['bottom', 0.4, (top + 41) / 64, -1],
 ]
 
 /** Where each kind of drawing has a side to look at: how far along it, and where its edge begins
@@ -58,6 +67,10 @@ const SIDES = {
     ['shoulder', 0.78, 6 / 44],
     ['bottom', 0.35, 1],
   ],
+  // The folder in the pictures of where files land: 58 × 41 in the middle of its 136 × 64
+  'place-app_folder': PLACE(17),
+  // (its left and right side lie on the folders behind it)
+  'place-numbered': PLACE(18).slice(2),
 }
 
 /** In the page: every drawing that's wholly in view, with its box, and the colour they lie on.
@@ -93,9 +106,9 @@ const MEASURE = async ({ src, drawings, ground, sides, dpr }) => {
   const on = lum(...[1, 3, 5].map((i) => parseInt(ground.slice(i, i + 2), 16)))
   return drawings.map((d) => ({
     ...d,
-    sides: sides[d.kind].map(([side, along, from]) => {
+    sides: (sides[d.kind] ?? []).map(([side, along, from, way]) => {
       const across = side === 'left' || side === 'right'
-      const inward = from === 1 ? -1 : 1
+      const inward = way ?? (from === 1 ? -1 : 1)
       const line = Math.floor((across ? d.y + d.h * along : d.x + d.w * along) * dpr)
       const edge = (across ? d.x + d.w * from : d.y + d.h * from) * dpr
       const get = (k) => (across ? at(k, line) : at(line, k))

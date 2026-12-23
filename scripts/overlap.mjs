@@ -153,6 +153,21 @@ const CASES = [
   ...['photo', 'portrait', 'pdf', 'word', 'folder', 'three'].map((g) => [`done-in-${g}`, `done-in&got=${g}`]),
   ['done-out-photo', 'done-out&got=photo'],
   ['done-out-three', 'done-out&got=three'],
+  // Mission 11 §4: names that were taken there; what Received asks, and what was chosen
+  ['done-in-taken', 'done-in&got=pdf&taken=1'],
+  ['done-in-taken-three', 'done-in&got=three&taken=3'],
+  ['done-many', 'done-many'],
+  ['done-many-together', 'done-many&put=together'],
+  ['done-many-stayed', 'done-many&put=together&stayed=1'],
+  ['done-first', 'done-first'],
+  ['done-first-photo', 'done-first&got=photo&put=numbered'],
+  ['done-first-stayed', 'done-first&put=numbered&stayed=1'],
+  // …in a folder of one's own with a name in one long word, from a computer with such a name
+  ['done-first-long', 'done-first&dir=Files_from_other_computers&peer=DESKTOP-4F7K2Q_Marketing_Department'],
+  ['done-many-long', 'done-many&put=together&dir=Files_from_other_computers&peer=DESKTOP-4F7K2Q_Marketing_Department'],
+  // …with the question about the clipboard over them, as right after pairing
+  ['done-first-notice', 'done-first&clip=request'],
+  ['done-many-notice', 'done-many&clip=request&put=together'],
   // The owner's History fix: a ✕ on each row, Clear all, Undo
   ['history', 'online', async (p) => {
     const seeAll = p.getByRole('button', { name: 'See all', exact: true })
@@ -389,14 +404,15 @@ const CASES = [
   ['many-sending', 'many-sending'],
   ['many-mixed', 'many-mixed'],
   ['many-offers', 'many-offers'],
-  // Review 04: what was left out or renamed, opened
-  ['done-which', 'done-in', async (p) => {
-    for (const s of await p.locator('summary').all()) await s.click()
+  // Mission 11 §4.4: which items were left out, in a card
+  ['done-which', 'done-in', (p) => pick(p, 'Show the 2 items left out')],
+  ['done-which-names', 'done-in&got=three&taken=3', (p) => pick(p, 'Show the names that were taken')],
+  ['done-which-sixty', 'done-in&got=three&taken=60', (p) => pick(p, 'Show the names that were taken')],
+  // Mission 11 §3.2, §9: a short window has a + beside the keys, with its menu
+  ['sending-add', 'sending&devices=3', async (p) => {
+    const add = p.locator('[data-add-menu] > button')
+    if (await add.count()) await add.click()
   }],
-  // Review 04: more files while transfers run (the send list over them), and
-  // the strip that offers it
-  ['send-more', 'many-sending', (p) => pick(p, 'Add files')],
-  ['send-more-one', 'sending&devices=3'],
   // Mission 05 §3.2: the Shelf's private text, Reveal, remove and Clear
   ['shelf-private', 'online', async (p) => {
     await pick(p, 'Shelf')

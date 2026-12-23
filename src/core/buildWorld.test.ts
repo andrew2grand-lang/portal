@@ -21,7 +21,7 @@ const me = {
   sendTo: [] as DeviceId[],
   clipboardShortcut: null,
   appearance: 'system' as const,
-  folderPerDevice: false, receiveMode: 'loose' as const, keepDates: false, receiveNote: null,
+  folderPerDevice: false, receiveMode: 'loose' as const, many: 'ask' as const, keepDates: false, receiveNote: null,
   pairingLocked: false,
   appVersion: '0.4.0',
   osVersion: 'macOS 15.1',
@@ -397,7 +397,7 @@ describe('transfers', () => {
     expect(w(transfer({ phase: 'blocked', block: 'not_accepted' })).sessions[0].block).toBe('not-accepted')
     const skippedItems = [{ path: 'Docs/link.txt', why: 'a link (shortcut): links aren’t sent' }]
     const renamedItems = [{ path: 'Docs/a:b.txt', why: 'saved as “a_b.txt”: ‘:’ isn’t allowed in Windows names' }]
-    const result = { savedTo: '/d', reveal: '/d/Photos', files: 13, bytes: 1000, renamed: 1, skipped: 1, longPaths: 0, keptBytes: 400, skippedItems, renamedItems, notes: ['1 name changed'], firstArrival: false }
+    const result = { savedTo: '/d', reveal: '/d/Photos', first: '/d/Photos', files: 13, bytes: 1000, renamed: 1, skipped: 1, longPaths: 0, keptBytes: 400, skippedItems, renamedItems, taken: 0, takenNames: [], notes: ['1 name changed'] }
     const done = w(transfer({ phase: 'done', elapsedMs: 4000, result })).sessions[0]
     expect(done.elapsed).toBe(4)
     expect(done.result?.revealPath).toBe('/d/Photos')

@@ -6,12 +6,15 @@ mod common;
 
 use std::time::Duration;
 
-use common::{TestNode, start_in};
+use common::{TestNode, Transfers, start_in};
+use portal_core::events::TransferPhase;
 use portal_core::identity::Identity;
 use portal_core::model::{Incoming, Os, Role};
 use portal_core::net::dial;
 use portal_core::net::link::{self, Inbound, Link, LinkEvent};
-use portal_core::proto::{self, CAN_MOVE, Hello, ItemKind, Msg, Offer, OfferItem, TransferId};
+use portal_core::proto::{
+    self, CAN_MOVE, CancelReason, DeclineReason, Hello, ItemKind, Msg, Offer, OfferItem, TransferId,
+};
 use portal_core::store::{Store, TrustedPeer};
 use portal_core::tls;
 use tokio::sync::mpsc;
@@ -236,4 +239,94 @@ async fn a_question_on_another_connection_doesnt_close_the_one_in_use() {
     sleep(A_MOMENT).await;
     assert!(used.is_open(), "the one in use stays");
     assert_eq!(s.open().await, 2);
+}
+
+/// …and about one that has ended here, on that other connection: it hears so at once, on that
+/// one. When both dial each other in the same instant, that connection may be the one they'll
+/// use in a moment, and nobody here asks again about something that's over. (As it was: no
+/// answer; a cancel made just as the other computer came back was never heard there.)
+#[tokio::test]
+async fn a_question_about_one_thats_over_is_answered_on_any_connection() {
+    let s = Script::new(true).await;
+    let _used = s.connect().await;
+    let mut other = s.connect().await;
+    let tid = TransferId::from_number(0xabc);
+    let ends = |m: &Msg| matches!(m, Msg::Cancel { tid: of, .. } if *of == tid);
+    other.link.try_send(Msg::ResumeFrom { tid, dirs: 0, file: 0, offset: 0, bytes: 0, prefix: None });
+    assert!(other.hears(ends).await, "from the computer that receives");
+    other.link.try_send(Msg::ResumeAsk { tid });
+    assert!(other.hears(ends).await, "and from the one that sends");
+}
+
+fn offer_of(tid: TransferId, len: u64) -> Msg {
+    let item = OfferItem { name: format!("{tid}.bin"), kind: ItemKind::File, bytes: len, files: 1 };
+    Msg::Offer(Offer {
+        tid,
+        items: vec![item],
+        total_bytes: len,
+        file_count: 1,
+        dir_count: 0,
+        skipped: vec![],
+        sender_role: Role::Both,
+    })
+}
+
+/// Cancelled over there, and something else sent right after it. On a full line the word of the
+/// cancel comes behind the data, the new offer before that: it waits for the old one to be over.
+/// (As it was: "busy with another transfer".)
+#[tokio::test]
+async fn a_new_send_right_behind_a_cancel_isnt_turned_down() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let [first, second, third] = [1, 2, 3].map(TransferId::from_number);
+    let yes = |tid| move |m: &Msg| matches!(m, Msg::Accept { tid: of } if *of == tid);
+    c.link.send(offer_of(first, 1 << 22)).await.unwrap();
+    assert!(c.hears(yes(first)).await, "the first is under way");
+    // One that's withdrawn before its turn never shows
+    c.link.send(offer_of(third, 5)).await.unwrap();
+    c.link.send(Msg::Cancel { tid: third, reason: CancelReason::User }).await.unwrap();
+    c.link.send(offer_of(second, 5)).await.unwrap();
+    let said = |m: &Msg| matches!(m, Msg::Decline { .. } | Msg::Accept { .. });
+    assert!(!c.hears_within(A_MOMENT, said).await, "it waits");
+    c.link.send(Msg::Cancel { tid: first, reason: CancelReason::User }).await.unwrap();
+    assert!(c.hears(yes(second)).await, "and goes on once the first is over");
+    let on_screen: Vec<_> = s.node.core.snapshot().await.unwrap().transfers.iter().map(|t| t.id).collect();
+    assert_eq!(on_screen, [second]);
+}
+
+/// …but not for ever: the first one isn't over at all.
+#[tokio::test]
+async fn a_second_send_beside_one_thats_under_way_is_turned_down_after_a_while() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let [first, second] = [1, 2].map(TransferId::from_number);
+    c.link.send(offer_of(first, 1 << 22)).await.unwrap();
+    assert!(c.hears(|m| matches!(m, Msg::Accept { .. })).await);
+    c.link.send(offer_of(second, 5)).await.unwrap();
+    let busy = |m: &Msg| matches!(m, Msg::Decline { tid, reason: DeclineReason::Busy } if *tid == second);
+    assert!(c.hears_within(ms(8000), busy).await);
+}
+
+/// Paused over there and then cancelled, before it has come to a stop here. (As it was: "Paused
+/// by Script", with what had arrived, until the next offer from there.) The core is kept busy so
+/// that the cancel is there when the run has just stopped; which of the two it looks at first is
+/// up to it, so this is played a few times.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_right_behind_a_pause_is_heard() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    for round in 1..=12 {
+        let tid = TransferId::from_number(round);
+        c.link.send(offer_of(tid, 1 << 22)).await.unwrap();
+        assert!(c.hears(|m| matches!(m, Msg::Accept { tid: of } if *of == tid)).await, "round {round}");
+        s.node.core.fault_busy(ms(30)).await;
+        c.link.send(Msg::Pause { tid, on: true, rev: 1 }).await.unwrap();
+        s.node.core.fault_busy(ms(90)).await;
+        sleep(ms(70)).await;
+        c.link.send(Msg::Cancel { tid, reason: CancelReason::User }).await.unwrap();
+        sleep(A_MOMENT).await;
+        let now = s.node.core.snapshot().await.unwrap();
+        let t = now.transfer().expect("it’s on the screen");
+        assert_eq!((t.phase, t.cancelled_by.as_deref()), (TransferPhase::Cancelled, Some("Script")), "round {round}");
+    }
 }
