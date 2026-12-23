@@ -1,0 +1,144 @@
+// The Windows installer, for real (Mission 11 §12.1): over the version before it, over copies that run,
+// hang or belong to somebody else on the same computer, and off again. It starts no PowerShell, taskkill
+// or netsh any more, so this shows that what those did is still done.
+//
+//   node e2e/install.mjs <the new setup.exe> <0.6.0-beta.4's setup.exe>
+//
+// Only on GitHub's computers: it installs, ends processes and makes an account.
+import { spawn } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { addRule, freeze, ps, rulesFor, rulesWrong, webviews } from './windows.mjs'
+
+if (process.env.GITHUB_ACTIONS !== 'true' || process.platform !== 'win32') {
+  console.error('e2e/install.mjs runs only on GitHub Actions, on Windows (it installs Ithmo and ends processes)')
+  process.exit(2)
+}
+const [setup, before] = process.argv.slice(2).map((p) => resolve(p))
+if (!setup || !before) {
+  console.error('usage: node e2e/install.mjs <new setup.exe> <old setup.exe>')
+  process.exit(2)
+}
+const ID = 'com.ithmo.desktop'
+const dir = join(process.env.ProgramFiles, 'Ithmo')
+const app = join(dir, 'Ithmo.exe')
+const logFile = join(process.env.LOCALAPPDATA, ID, 'logs', 'ithmo.log')
+const mark = join(tmpdir(), `${ID}.alive`)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+const results = []
+const check = (name, ok, detail = '') => {
+  results.push({ name, ok, detail })
+  console.log(`${ok ? '✓' : '✗'} ${name}${detail ? `: ${detail}` : ''}`)
+}
+async function until(fn, ms, step = 250) {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    const v = fn()
+    if (v) return v
+    await sleep(step)
+  }
+  return fn()
+}
+const logSize = () => (existsSync(logFile) ? statSync(logFile).size : 0)
+const logFrom = (offset) => (existsSync(logFile) ? readFileSync(logFile).subarray(offset).toString('utf8') : '')
+const print = (p) => (existsSync(p) ? createHash('sha256').update(readFileSync(p)).digest('hex').slice(0, 12) : 'not there')
+const running = () => ps(`(Get-Process -Name Ithmo -ErrorAction SilentlyContinue).Id -join ' '`).split(' ').filter(Boolean).map(Number)
+const endAll = () => ps(`Get-Process -Name Ithmo, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force`)
+
+async function start() {
+  const offset = logSize()
+  const child = spawn(app, [], { stdio: 'ignore', cwd: dir })
+  const ok = await until(() => /launch: ready/.test(logFrom(offset)), 90000)
+  return { pid: child.pid, ok: !!ok, offset }
+}
+
+/** Runs an installer. Its code (null: it never ended), and how long it took. */
+async function install(file, ...how) {
+  const began = Date.now()
+  const child = spawn(file, how, { stdio: 'ignore' })
+  const code = await Promise.race([new Promise((r) => child.on('exit', r)), sleep(120000).then(() => null)])
+  if (code === null) child.kill()
+  return { code, ms: Date.now() - began }
+}
+
+const verbs = () => ps(`foreach ($k in '*', 'Directory') { (Get-ItemProperty -LiteralPath "HKCU:\\Software\\Classes\\$k\\shell\\Ithmo\\command" -ErrorAction SilentlyContinue).'(default)' }`).split(/\r?\n/).filter(Boolean)
+
+try {
+  // 1. Over beta.4, which hangs together with its WebView2: what the owner's PC met (Mission 10 §1.0)
+  const old = await install(before, '/S')
+  check('0.6.0-beta.4 installs', old.code === 0 && existsSync(app), `exit ${old.code}, ${old.ms} ms`)
+  const oldApp = print(app)
+  addRule(app, 'Ithmo', 'Block') // Cancel was pressed on Windows' question once
+  const hung = await start()
+  check('  and opens', hung.ok)
+  const left = webviews().find((w) => w.browser)
+  check('  its browser process is found', !!left, `process ${left?.pid}`)
+  freeze(left.pid)
+  freeze(hung.pid)
+  const over = await install(setup, '/S')
+  check('the new one installs over a copy that hangs', over.code === 0 && print(app) !== oldApp, `exit ${over.code}, ${over.ms} ms; ${oldApp} → ${print(app)}`)
+  check('  without half a minute of waiting', over.ms < 25000, `${over.ms} ms`)
+  check('  the copy that hung is gone', !running().includes(hung.pid))
+  check('  its two firewall rules are there, and none that blocks', !rulesWrong(rulesFor(app)), rulesWrong(rulesFor(app)))
+  check('  “Send with Ithmo” is there for files and folders', verbs().length === 2 && verbs().every((v) => v === `"${app}" --send "%1"`), verbs().join(' | '))
+  const first = await start()
+  check('it opens, also with the old one’s hanging WebView2 still about', first.ok, /WebView2 helpers left behind.*/.exec(logFrom(first.offset))?.[0] ?? 'the log says nothing about helpers')
+  check('  which is gone now', !webviews().some((w) => w.pid === left.pid))
+
+  // 2. Over a copy that runs and is well: it's asked to close, as when Windows shuts down
+  const well = await install(setup, '/P')
+  check('it installs over a copy that runs', well.code === 0 && !running().includes(first.pid), `exit ${well.code}, ${well.ms} ms`)
+  check('  which could end in good order', !existsSync(mark), existsSync(mark) ? `left its mark: ${readFileSync(mark, 'utf8').trim()}` : '')
+  check('  at once', well.ms < 25000, `${well.ms} ms`)
+
+  // 3. Over the copy of somebody else who uses this computer too
+  const who = 'ithmo-other'
+  const word = `${randomBytes(12).toString('base64url')}aA1!`
+  ps(`New-LocalUser -Name '${who}' -Password (ConvertTo-SecureString '${word}' -AsPlainText -Force) | Out-Null; Add-LocalGroupMember -SID S-1-5-32-545 -Member '${who}'`)
+  try {
+    const startTheirs = async () => {
+      const id = Number(
+        ps(
+          `$c = New-Object Management.Automation.PSCredential('${who}', (ConvertTo-SecureString '${word}' -AsPlainText -Force)); (Start-Process -FilePath '${app}' -Credential $c -LoadUserProfile -WorkingDirectory 'C:\\' -PassThru).Id`,
+        ),
+      )
+      await sleep(8000)
+      const owner = running().includes(id) ? ps(`(Get-CimInstance Win32_Process -Filter "ProcessId=${id}" | Invoke-CimMethod -MethodName GetOwner).User`) : 'nobody: it ended'
+      check('somebody else’s copy is running', owner === who, `process ${id}, of ${owner}`)
+      return id
+    }
+    const theirs = await startTheirs()
+    const shared = await install(setup, '/S')
+    check('it installs over somebody else’s copy', shared.code === 0 && !running().includes(theirs), `exit ${shared.code}, ${shared.ms} ms`)
+    const stuck = await startTheirs()
+    freeze(stuck)
+    const past = await install(setup, '/S')
+    check('it installs over somebody else’s copy that hangs', past.code === 0 && !running().includes(stuck), `exit ${past.code}, ${past.ms} ms`)
+  } finally {
+    endAll()
+    ps(`Remove-LocalUser -Name '${who}'`)
+  }
+
+  // 4. Off again, with a copy running
+  const last = await start()
+  check('it still opens after all that', last.ok)
+  spawn(join(dir, 'uninstall.exe'), ['/S'], { stdio: 'ignore' })
+  check('it uninstalls while it runs', !!(await until(() => !existsSync(app), 60000)) && !running().includes(last.pid))
+  await sleep(2000)
+  check('  its firewall rules are gone', rulesFor(app).length === 0, `${rulesFor(app).length} left`)
+  check('  “Send with Ithmo” is gone', verbs().length === 0)
+} catch (e) {
+  check('the whole walk', false, e.stderr?.toString() || e.stack || String(e))
+} finally {
+  try {
+    endAll()
+  } catch {}
+  rmSync(mark, { force: true })
+}
+writeFileSync('e2e-install-results.json', JSON.stringify(results, null, 2))
+const failed = results.filter((r) => !r.ok)
+console.log(failed.length ? `${failed.length} of ${results.length} checks failed` : `all ${results.length} checks passed`)
+process.exit(failed.length ? 1 : 0)

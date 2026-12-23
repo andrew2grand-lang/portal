@@ -8,10 +8,11 @@
 //
 // Only on GitHub's computers: it ends Ithmo processes and writes settings in the
 // real profile (CLAUDE.md, "This Mac": never on someone's own).
-import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { addRule, freeze as freezeOnWindows, removeRules, rulesFor, rulesWrong, webviewFolder, webviews } from './windows.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true') {
   console.error('e2e/launch.mjs runs only on GitHub Actions (it ends Ithmo processes and writes its settings)')
@@ -86,11 +87,8 @@ function alive(pid) {
   }
 }
 function freeze(pid) {
-  if (win) {
-    const ps =
-      `$p = Get-Process -Id ${pid}; Add-Type -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);' -Name Nt -Namespace W; [void][W.Nt]::NtSuspendProcess($p.Handle)`
-    execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps])
-  } else process.kill(pid, 'SIGSTOP')
+  if (win) freezeOnWindows(pid)
+  else process.kill(pid, 'SIGSTOP')
 }
 const pidsIn = (text) => [...text.matchAll(/launch: process (\d+) starting/g)].map((m) => Number(m[1]))
 const save = (appearance) => {
@@ -162,6 +160,87 @@ try {
     const text = () => logFrom(second.offset)
     const ok = await until(() => /ending it and starting fresh/.test(text()) && /launch: ready/.test(text()), 90000, 500)
     check('a launch made soon after the freeze waits, ends the stuck copy and opens', !!ok && /looking again/.test(text()) && !alive(frozenPid), tail(text()))
+  }
+
+  // ---- Windows, Mission 11 §12.1 ----
+  if (win) {
+    // 5. Ithmo is ended (End task, a crash) while its WebView2 hangs: nothing of it stays behind. A
+    //    browser process that hangs can't notice by itself that Ithmo has gone.
+    killAll()
+    await sleep(1500)
+    {
+      const { child, offset } = start()
+      check('a copy to be ended opens', await ready(offset))
+      const before = webviews()
+      const browser = before.find((w) => w.browser)
+      check('  its WebView2 helpers are found', !!browser && before.length > 1, `${before.length}, the browser process ${browser?.pid}`)
+      if (browser) freezeOnWindows(browser.pid)
+      process.kill(child.pid) // only Ithmo itself, at once (Node does no less on Windows)
+      const began = Date.now()
+      const gone = await until(() => webviews().length === 0, 8000, 100)
+      check('  Ithmo ended, its WebView2 hanging: all of its helpers end with it', !!gone, gone ? `within ${Date.now() - began} ms` : `left: ${JSON.stringify(webviews())}`)
+      for (const w of webviews()) kill(w.pid)
+    }
+
+    // 6. What an older version left behind goes at the next start; what isn't Ithmo's, or somebody's
+    //    own, never. The helpers are played by copies of Node under WebView2's name.
+    {
+      const dir = mkdtempSync(join(tmpdir(), 'ithmo-helpers-'))
+      const helper = join(dir, 'msedgewebview2.exe')
+      copyFileSync(process.execPath, helper)
+      const waits = ['-e', 'setTimeout(() => {}, 600000)', '--']
+      const orphan = (folder) =>
+        Number(
+          execFileSync(process.execPath, ['-e', `const c = require('node:child_process').spawn(${JSON.stringify(helper)}, ${JSON.stringify([...waits, `--user-data-dir=${folder}`])}, { detached: true, stdio: 'ignore' }); c.unref(); console.log(c.pid)`]).toString(),
+        )
+      const ours = join(webviewFolder(), 'EBWebView')
+      const left = orphan(ours)
+      const teams = orphan(join(process.env.LOCALAPPDATA, 'Somebody else', 'EBWebView'))
+      const alike = orphan(join(`${webviewFolder()}2`, 'EBWebView'))
+      const held = spawn(helper, [...waits, `--user-data-dir=${ours}`], { stdio: 'ignore' })
+      await sleep(500)
+      check('four helpers to choose from are running', [left, teams, alike, held.pid].every(alive))
+      const { offset } = start() // (the copy before this one was ended: its file names a process that's gone)
+      const ok = await ready(offset)
+      const said = /WebView2 helpers left behind.*/.exec(logFrom(offset))?.[0] ?? 'the log says nothing about them'
+      check('a helper left behind by an earlier run is ended at the next start', ok && !alive(left), said)
+      check('  not one of another program', alive(teams))
+      check('  not one whose folder only begins like ours', alive(alike))
+      check('  not one whose program is still running', alive(held.pid))
+      const took = Number(/(\d+) ms/.exec(said)?.[1] ?? NaN)
+      check('  and looking for them takes no time worth mentioning', took < 500, said)
+      for (const pid of [left, teams, alike, held.pid]) kill(pid)
+      killAll()
+    }
+
+    // 7. "Fix it" for the firewall is Ithmo itself, started as an administrator (as GitHub's account
+    //    is) for only that: no window, no second copy, nothing in the log
+    {
+      const exe = resolve(app)
+      const other = 'C:\\Somewhere else\\Ithmo.exe'
+      const mark = join(tmpdir(), `${ID}.alive`) // what a running copy writes about itself
+      rmSync(mark, { force: true })
+      const logBefore = logSize()
+      const run = (...args) => spawnSync(app, args, { timeout: 30000 }).status
+      try {
+        removeRules(exe)
+        addRule(exe, 'Ithmo', 'Block')
+        addRule(other, 'Ithmo', 'Allow')
+        check('a rule that blocks Ithmo is there', rulesFor(exe).some((r) => !r.allow))
+        check('anything else beside the argument: refused', run('--allow-in-firewall', other) === 87 && rulesFor(exe).some((r) => !r.allow))
+        const code = run('--allow-in-firewall')
+        check('Ithmo lets itself through the firewall and ends', code === 0 && !rulesWrong(rulesFor(exe)), `exit ${code}; ${rulesWrong(rulesFor(exe)) || 'its two rules'}`)
+        check('  a second time leaves the same two', run('--allow-in-firewall') === 0 && !rulesWrong(rulesFor(exe)), rulesWrong(rulesFor(exe)))
+        check('  another program’s rule of the same name is still there', rulesFor(other).length === 1)
+        check('  it opened no window, wrote no log and left no file', logSize() === logBefore && !existsSync(mark))
+        const forgot = run('--forget-in-firewall')
+        check('Ithmo takes its rules away again', forgot === 0 && rulesFor(exe).length === 0 && rulesFor(other).length === 1, `exit ${forgot}; ${rulesFor(exe).length} left`)
+      } finally {
+        killAll()
+        removeRules(exe)
+        removeRules(other)
+      }
+    }
   }
 } finally {
   killAll()
