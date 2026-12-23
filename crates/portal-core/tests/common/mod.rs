@@ -86,8 +86,19 @@ pub fn free_udp_port() -> u16 {
     std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
+/// One that nothing else gets by chance: below those a system hands out by itself
+/// (another test's connection took one of these just before it was used), and
+/// never the same twice in one test program.
 pub fn free_tcp_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let begins = std::process::id().wrapping_mul(97);
+    loop {
+        let n = begins.wrapping_add(NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+        let port = 20_000 + (n % 12_000) as u16;
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 /// Rewrites every paired device's last-known addresses in a stopped core's data folder.

@@ -13,6 +13,7 @@ pub mod identity;
 pub mod ids;
 pub mod model;
 pub mod net;
+pub mod news;
 pub mod node;
 pub mod open;
 pub mod pairing;

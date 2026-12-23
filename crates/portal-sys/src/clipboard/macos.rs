@@ -15,13 +15,14 @@ pub fn change_count() -> u64 {
     autoreleasepool(|_| NSPasteboard::generalPasteboard().changeCount() as u64)
 }
 
-pub fn read() -> Read {
+/// `marked`: also what an app marked private.
+pub fn read(marked: bool) -> Read {
     // The types are checked before the data is read: if the pasteboard
     // changed in between (a password manager copying, say), what was read
     // might belong to an item whose private mark wasn't seen. Read again.
     for _ in 0..3 {
         let before = NSPasteboard::generalPasteboard().changeCount();
-        let read = read_from(&NSPasteboard::generalPasteboard());
+        let read = read_from(&NSPasteboard::generalPasteboard(), marked);
         if NSPasteboard::generalPasteboard().changeCount() == before {
             return read;
         }
@@ -29,18 +30,20 @@ pub fn read() -> Read {
     Read::Empty
 }
 
-/// The plain text, whatever private marks the item carries (Put on Shelf only).
-pub fn read_marked_text() -> Option<String> {
-    // SAFETY: the AppKit type constant is always a valid NSString.
+fn types(pb: &NSPasteboard) -> Vec<String> {
+    pb.types().map(|a| a.iter().map(|t| t.to_string()).collect()).unwrap_or_default()
+}
+
+pub fn is_marked() -> bool {
     autoreleasepool(|_| {
-        unsafe { NSPasteboard::generalPasteboard().stringForType(NSPasteboardTypeString) }.map(|s| s.to_string())
+        types(&NSPasteboard::generalPasteboard()).iter().any(|t| MAC_PRIVATE_TYPES.contains(&t.as_str()))
     })
 }
 
-fn read_from(pb: &NSPasteboard) -> Read {
+fn read_from(pb: &NSPasteboard, marked: bool) -> Read {
     autoreleasepool(|_| {
-        let types: Vec<String> = pb.types().map(|a| a.iter().map(|t| t.to_string()).collect()).unwrap_or_default();
-        if let Some(marker) = types.iter().find(|t| MAC_PRIVATE_TYPES.contains(&t.as_str())) {
+        let types = types(pb);
+        if let Some(marker) = types.iter().find(|t| !marked && MAC_PRIVATE_TYPES.contains(&t.as_str())) {
             // The source's bundle id is metadata, never the content
             let source = pb.stringForType(&NSString::from_str(MAC_SOURCE_TYPE)).map(|s| s.to_string());
             return Read::Private { marker: marker.clone(), source };
@@ -68,6 +71,23 @@ pub fn source_app() -> Option<String> {
     autoreleasepool(|_| {
         let app = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication()?;
         app.bundleIdentifier().map(|s| s.to_string())
+    })
+}
+
+/// The app with this id, by the name the Dock has for it; else the frontmost one.
+pub fn app_called(id: Option<&str>) -> Option<String> {
+    use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+    autoreleasepool(|_| {
+        let running = id.and_then(|id| {
+            NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(id)).firstObject()
+        });
+        let app = match (running, id) {
+            (Some(app), _) => app,
+            (None, None) => NSWorkspace::sharedWorkspace().frontmostApplication()?,
+            // (it isn't open any more: whoever is in front now didn't copy it)
+            (None, Some(_)) => return None,
+        };
+        app.localizedName().map(|s| s.to_string())
     })
 }
 
@@ -227,7 +247,7 @@ mod tests {
         let picture = super::super::Picture { formats: vec![("public.png".into(), png.clone())] };
         put_files(&own.0, std::slice::from_ref(&path), Some(&picture)).unwrap();
 
-        let Read::Files(back) = read_from(&own.0) else { panic!("read back, it's files") };
+        let Read::Files(back) = read_from(&own.0, false) else { panic!("read back, it's files") };
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].canonicalize().unwrap(), path.canonicalize().unwrap());
         // SAFETY: the AppKit type constants are always valid NSStrings.
@@ -266,7 +286,7 @@ mod tests {
         std::fs::create_dir(&paths[2]).unwrap();
         let own = Own::new();
         put_files(&own.0, &paths, None).unwrap();
-        assert_eq!(read_from(&own.0), Read::Files(paths));
+        assert_eq!(read_from(&own.0, false), Read::Files(paths));
         assert_eq!(own.0.pasteboardItems().unwrap().len(), 3);
         // SAFETY: as above.
         assert_eq!(unsafe { own.data(NSPasteboardTypeTIFF) }, None);
@@ -343,7 +363,7 @@ mod tests {
         for ty in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"] {
             assert!(names.iter().any(|n| n == ty), "{ty} in {names:?}");
         }
-        assert!(matches!(super::super::read(), Read::Private { .. }));
+        assert!(matches!(super::super::read(), Read::Private { .. }) && super::super::is_marked());
 
         // A password manager's copy is never read.
         autoreleasepool(|_| unsafe {

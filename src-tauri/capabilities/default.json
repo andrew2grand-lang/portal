@@ -17,7 +17,6 @@
     "core:window:allow-set-focus",
     "core:window:allow-start-dragging",
     "dialog:allow-open",
-    "notification:default",
     "autostart:allow-enable",
     "autostart:allow-disable",
     "autostart:allow-is-enabled",

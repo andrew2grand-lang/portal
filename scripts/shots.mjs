@@ -220,6 +220,12 @@ const cases = [
     await p.waitForTimeout(600)
   }],
   ['speed', 'sending&still=1', press('About this speed')],
+  // Ithmo's pop-up over the desktop (Mission 11 §7.1, ref 11): every message, small and open; the longest
+  // ones; and one where it stands, above somebody's page
+  ['popup', 'popup&view=popup&msg=all', null, [820, 1660]],
+  ['popup-long', 'popup&view=popup&msg=long', null, [820, 880]],
+  ['popup-small', 'popup&view=popup&msg=not_shared&still=1', null, [560, 170]],
+  ['popup-open', 'popup&view=popup&msg=arrived&still=1&open=1', null, [560, 170]],
 ]
 
 /** The screens that fill the window: a list, a grid, a picture, a page */
@@ -230,12 +236,14 @@ const FILLING = [
 /** Thin edges: a file card's, a tile's, a page's */
 const EDGES = [
   'done-in-photo', 'done-in-pdf', 'done-in-folder', 'done-in-three', 'done-out-three', 'ready-six', 'ready-many', 'ready-folders',
-  'shelf-board', 'shelf-edit', 'home-two', 'home-six', 'send-away',
+  'shelf-board', 'shelf-edit', 'home-two', 'home-six', 'send-away', 'popup', 'popup-long',
 ]
-/** What somebody looks at (--look). The pop-up's messages, small and open, get a group of their own
-    here when they come (Mission 11 §7). */
+/** The pop-up's pages are not the window's: pictures of their own, not on its sheets */
+const POPUP = ['popup', 'popup-long', 'popup-small', 'popup-open']
+/** What somebody looks at (--look) */
 const LOOK = [
-  { group: 'states', names: cases.map(([name]) => name), sizes: ['default'], themes: ['light', 'dark'], scale },
+  { group: 'states', names: cases.map(([name]) => name).filter((name) => !POPUP.includes(name)), sizes: ['default'], themes: ['light', 'dark'], scale },
+  { group: 'popup', names: POPUP, sizes: ['default'], themes: ['light', 'dark'], scale, alone: true },
   { group: 'filling', names: FILLING, sizes: ['min', 'tall', 'wide', 'full'], themes: ['dark'], scale },
   // A sheet is shrunk, and thin edges are the first to go: these as pictures of their own, at 1×
   { group: 'edges', names: EDGES, sizes: ['default'], themes: ['light', 'dark'], scale: 1, alone: true },

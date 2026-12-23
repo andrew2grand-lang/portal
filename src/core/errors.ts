@@ -8,6 +8,6 @@ export const errText = (e: unknown): string => (e instanceof Error ? e.message :
 /** The core's own sentence, if it is one */
 export function forPerson(e: unknown): string | undefined {
   const text = errText(e)?.trim() ?? ''
-  const sentence = /^[“‘\p{Lu}\d].*[.!?]$/su.test(text)
+  const sentence = /^(?:[“‘\p{Lu}\d]|macOS ).*[.!?]$/su.test(text)
   return sentence && !/\bos error\b|\binvalid args\b|Error\b/.test(text) ? text : undefined
 }

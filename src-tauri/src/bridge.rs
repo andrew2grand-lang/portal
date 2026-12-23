@@ -16,10 +16,6 @@ use tokio::sync::mpsc;
 pub const EVENT: &str = "portal:event";
 const LOG_HISTORY: usize = 500;
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
-}
-
 pub struct Bridge {
     pub core: Core,
     logs: Mutex<VecDeque<LogLine>>,
@@ -40,7 +36,7 @@ impl Bridge {
 }
 
 /// Forwards core events to every window (keeping recent log lines for windows
-/// that open later), and keeps the tray and notifications in step.
+/// that open later), and keeps the tray and the pop-up in step.
 pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>) {
     use std::sync::atomic::Ordering;
 
@@ -48,8 +44,6 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
     use tauri::Manager;
 
     let mut last_tray_progress = std::time::Instant::now();
-    // The "Not shared" notice already handled (Mission 10 §3.2)
-    let mut last_private: Option<u64> = None;
     while let Some(event) = events.recv().await {
         match &event {
             Event::Log(line) => {
@@ -58,19 +52,8 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
                 }
             }
             Event::Snapshot(s) => {
-                // A private app's copy stayed here: with the window open the window says so
-                // (a small pop-up); with it closed, Ithmo's own overlay does. Never a system
-                // notification. Only a fresh one: an old notice isn't news after a start.
-                if let Some(n) = &s.clip_notice
-                    && n.kind == portal_core::events::ClipNoticeKind::Private
-                    && last_private != Some(n.id)
-                {
-                    last_private = Some(n.id);
-                    if now_ms().saturating_sub(n.at_ms) < 5000 {
-                        // whether the window is showing is asked on the window thread, inside
-                        crate::overlay::show_private(&app, n.app.clone());
-                    }
-                }
+                crate::popup::ON.store(s.me.show_popups, Ordering::SeqCst);
+                crate::popup::follow(&app, s);
                 crate::updates::on_snapshot(&app, s);
                 crate::shell::apply_appearance(&app, s.me.appearance);
                 let offer =
@@ -91,29 +74,10 @@ pub async fn forward(app: AppHandle, mut events: mpsc::UnboundedReceiver<Event>)
                     let _ = app.run_on_main_thread(move || crate::tray::progress(&app2, id, done, total));
                 }
             }
-            Event::Notice(n) => {
-                // Only when the window can't already show it.
-                let app2 = app.clone();
-                let (title, body) = (n.title.clone(), n.body.clone());
-                let delivery = n.kind == portal_core::events::NoticeKind::Received;
-                let offer = n.kind == portal_core::events::NoticeKind::Offer;
-                let _ = app.run_on_main_thread(move || {
-                    // Mission 08 §2.4: the window itself comes forward (no
-                    // focus taken), so no system notification on top of it.
-                    if (delivery || offer) && crate::shell::BRING_FORWARD.load(Ordering::SeqCst) {
-                        crate::window::bring_forward(&app2, if offer { "somebody asks" } else { "something arrived" });
-                        return;
-                    }
-                    if !(crate::window::visible(&app2) && crate::window::focused(&app2)) {
-                        // On the Mac a click on the notification only activates
-                        // the app (decision 50), so activation shows the latest
-                        // delivery (`lib.rs` `on_activate`).
-                        if delivery {
-                            crate::shell::DELIVERY_PENDING.store(true, std::sync::atomic::Ordering::SeqCst);
-                        }
-                        crate::notify::show(&app2, &title, &body);
-                    }
-                });
+            // Said by the app itself, in the window or outside it: the window never gets this as it is
+            Event::News(news) => {
+                crate::popup::tell(&app, (**news).clone());
+                continue;
             }
         }
         if let Err(e) = app.emit(EVENT, &event) {
@@ -606,6 +570,19 @@ pub async fn portal_open_file(app: AppHandle, bridge: State<'_, Bridge>, path: S
     app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// "Send anyway" on a private copy (Mission 11 §7.2): the one with this change
+/// count, if it's still on the clipboard, to this person's own computers.
+#[tauri::command]
+pub async fn portal_send_private(bridge: State<'_, Bridge>, count: u64) -> Result<String, String> {
+    bridge.core.send_private(count).await.map(|sent| sent.said)
+}
+
+/// "Put on Shelf", for what's on the clipboard now (`count`: only that copy).
+#[tauri::command]
+pub async fn portal_clip_to_shelf(bridge: State<'_, Bridge>, count: Option<u64>) -> Result<(), String> {
+    bridge.core.clip_to_shelf(count).await
+}
+
 /// Details → Copy technical log. Automatic clipboard sync doesn't carry it.
 #[tauri::command]
 pub async fn portal_copy_technical_log(app: AppHandle, bridge: State<'_, Bridge>) -> Result<(), String> {
@@ -667,7 +644,7 @@ pub async fn portal_save_report(
     let saved = async {
         let text = bridge.core.report(&what, &about, log, utc_offset_min).await.map_err(std::io::Error::other)?;
         let dir = app.path().download_dir().map_err(std::io::Error::other)?;
-        report::save(&dir, &report::name(now_ms(), utc_offset_min), &text)
+        report::save_as_of_now(&dir, &text, utc_offset_min)
     };
     match saved.await {
         Ok(path) => Ok(path.display().to_string()),
@@ -763,11 +740,6 @@ pub async fn portal_save_clip_image(bridge: State<'_, Bridge>, id: ClipId, name:
     bridge.core.save_clip_image(id, &name).await
 }
 
-#[tauri::command]
-pub async fn portal_dismiss_clip_notice(bridge: State<'_, Bridge>) -> Result<(), String> {
-    bridge.core.dismiss_clip_notice().await;
-    Ok(())
-}
 
 /// ✕ on files waiting for a busy device.
 #[tauri::command]

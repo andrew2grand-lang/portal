@@ -8,7 +8,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use common::{TestNode, ask_and_show, pair_step, paired_online, shown_code, start, start_in};
-use portal_core::events::{Event, NoticeKind, PairStep, Snapshot};
+use portal_core::events::{Event, PairStep, Snapshot};
+use portal_core::news::News;
 use portal_core::identity::Identity;
 use portal_core::model::{DeviceId, Os, Role};
 use portal_core::net::link::{self, Link, LinkEvent};
@@ -83,10 +84,12 @@ async fn the_right_code_pairs_both_and_both_say_so() {
     pc.wait_for("pc paired", paired_online).await;
     mac.wait_for("mac paired", paired_online).await;
     for (n, other) in [(&mut pc, "MacBook Pro"), (&mut mac, "Desk PC")] {
-        let (logs, notices) = n.drain_logs_keeping(|e| matches!(e, Event::Notice(x) if x.kind == NoticeKind::Paired));
+        let (logs, notices) = n.drain_logs_keeping(
+            |e| matches!(e, Event::News(n) if !matches!(**n, News::WantsToPair { .. })),
+        );
         assert!(logs.iter().any(|l| l.contains(&format!("Paired with {other}"))), "{logs:#?}");
-        // Mission 07 §4.6: the window says "Paired with"; no notification
-        assert!(notices.is_empty(), "no notification for a pairing just made");
+        // Mission 07 §4.6: the window says "Paired with"; nothing else does
+        assert!(notices.is_empty(), "{notices:?}");
     }
 }
 

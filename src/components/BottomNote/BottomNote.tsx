@@ -1,9 +1,8 @@
-/* One small pop-up at the bottom of the window (Mission 10 §2 and §3.2): a
-   first-time tip, or "Not shared" when a private app's copy wasn't sent. It
+/* One small pop-up at the bottom of the window (Mission 10 §2): a first-time tip. It
    dims nothing, blocks nothing and never takes the keyboard. At most one at a
    time: the newest replaces the one showing. It closes on ×, on any action
-   in the window, or after its time. The same look for both (refs/03). */
-import { LightbulbIcon, LockSimpleIcon, XIcon } from '@phosphor-icons/react'
+   in the window, or after its time (refs/03). */
+import { LightbulbIcon, XIcon } from '@phosphor-icons/react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -14,7 +13,7 @@ export interface NoteSpec {
   /** Replaces the note showing with this key too (the same tip again) */
   key: string
   /** The icon and what counts as "a tip" when a screen changes */
-  kind: 'tip' | 'private'
+  kind: 'tip'
   title: string
   text: string
   /** How long it stays when nobody acts (ms) */
@@ -85,7 +84,7 @@ function BottomNote({ note, onClose }: { note: NoteSpec | null; onClose: () => v
             transition={{ duration: reduced ? 0.15 : 0.32, ease: easeOut }}
           >
             <span className={s.icon} aria-hidden>
-              {note.kind === 'private' ? <LockSimpleIcon /> : <LightbulbIcon />}
+              <LightbulbIcon />
             </span>
             <p className={s.words}>
               <span className={s.title}>{note.title}</span>

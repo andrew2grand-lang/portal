@@ -10,16 +10,23 @@
 //! the owner met on the PC after the Appearance freeze ("won't open at all,
 //! even after ending it in Task Manager").
 //!
-//! So the running copy keeps a small heartbeat file (its process id, when its
-//! window thread last proved it was alive, and whether it is still starting),
-//! written every second by the watchdog (`launch.rs`). A new launch reads it
-//! before the plugin runs. If the copy it names is still running, is this very
-//! program, and its window thread has been silent longer than it should be,
-//! the new launch ends it (and, on Windows, the WebView2 helpers it started)
-//! and starts normally. A healthy copy's file is fresh, so the plugin hands
-//! over as before.
+//! So the running copy keeps a small file (its process id, whether it is still
+//! starting, and when its window thread last got a step further), written when
+//! one of them changes. A new launch reads it before the plugin runs. If the
+//! copy it names is still running and is this very program, it's asked whether
+//! its window thread answers (`answers`): Windows can say that of any program,
+//! and on a Mac a socket that sleeps until somebody asks does. Silent for longer
+//! than it should be, it's ended (and, on Windows, the WebView2 helpers it
+//! started), and the new launch starts normally. One that answers gets the
+//! hand-over as before.
+//!
+//! Up to beta.4 the file was a heartbeat, written every second, all day (Mission
+//! 11 §12.2). A copy of that kind is still judged by it, and one that nobody
+//! could ask still writes it.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use crate::launch::now_secs;
 
@@ -40,6 +47,8 @@ pub struct Beat {
     /// When the window thread last proved it was alive (seconds since 1970)
     pub alive_at: u64,
     pub phase: Phase,
+    /// It's running and can be asked: its file says nothing about how it is now
+    pub asked: bool,
 }
 
 impl Beat {
@@ -48,7 +57,7 @@ impl Beat {
             Phase::Starting => "starting",
             Phase::Running => "running",
         };
-        format!("{} {} {phase}\n", self.pid, self.alive_at)
+        format!("{} {} {phase}{}\n", self.pid, self.alive_at, if self.asked { " ask" } else { "" })
     }
 
     pub fn parse(text: &str) -> Option<Beat> {
@@ -60,7 +69,7 @@ impl Beat {
             "running" => Phase::Running,
             _ => return None,
         };
-        Some(Beat { pid, alive_at, phase })
+        Some(Beat { pid, alive_at, phase, asked: parts.next() == Some("ask") })
     }
 
     fn stale_after(&self) -> u64 {
@@ -109,7 +118,102 @@ pub fn verdict(beat: Option<&Beat>, now: u64, me: u32, running: impl Fn(u32) -> 
     Verdict::Start
 }
 
-/// The heartbeat file: in the temporary folder (per user on both systems), named
+/// What a new launch has found out by asking, over several questions.
+#[derive(Default)]
+struct Asking {
+    /// Since the first of these questions nothing has come back (seconds since 1970)
+    silent_since: Option<u64>,
+}
+
+impl Asking {
+    /// The copy as it is now: what it answered stands in for what its file says.
+    fn learn(&mut self, beat: Beat, now: impl Fn() -> u64, ask: impl FnOnce() -> Option<bool>) -> Beat {
+        if !beat.asked || beat.phase != Phase::Running {
+            return beat;
+        }
+        let asked_at = now();
+        let alive_at = match ask() {
+            Some(false) => *self.silent_since.get_or_insert(asked_at.saturating_sub(1)),
+            // It answers; or nobody can say (it's just ending): never a reason to end it
+            Some(true) | None => {
+                self.silent_since = None;
+                now()
+            }
+        };
+        Beat { alive_at, ..beat }
+    }
+
+    /// The running copy, if its file names one, as it is at this moment.
+    fn look(&mut self, identifier: &str) -> Option<Beat> {
+        let beat = Beat::parse(&std::fs::read_to_string(file(identifier)).ok()?)?;
+        let there = beat.pid != std::process::id() && portal_sys::process::is_running(beat.pid);
+        if !there || !runs_this_program(beat.pid) {
+            return Some(beat);
+        }
+        Some(self.learn(beat, now_secs, || answers(identifier, beat.pid)))
+    }
+}
+
+/// How long the window thread of a running copy has for its answer.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(3);
+
+/// Does it answer? None: it can't be asked.
+#[cfg(windows)]
+fn answers(identifier: &str, pid: u32) -> Option<bool> {
+    // The hand-over's own window (tauri-plugin-single-instance): it belongs to the window thread
+    portal_sys::windows::window_answers(&format!("{identifier}-sic"), &format!("{identifier}-siw"), pid, ANSWERS_WITHIN)
+}
+
+#[cfg(unix)]
+fn answers(identifier: &str, _pid: u32) -> Option<bool> {
+    use std::io::Read;
+    let mut there = std::os::unix::net::UnixStream::connect(socket(identifier)).ok()?;
+    there.set_read_timeout(Some(ANSWERS_WITHIN)).ok()?;
+    Some(there.read(&mut [0]).is_ok_and(|n| n == 1))
+}
+
+/// Where a running copy can be asked: beside its file, for this user only.
+#[cfg(unix)]
+fn socket(identifier: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("{identifier}.ask"))
+}
+
+/// From now on this copy can be asked whether its window thread answers. The
+/// thread for it sleeps until somebody does. False: it can't be.
+#[cfg(unix)]
+fn can_be_asked(app: &tauri::AppHandle, identifier: &str) -> bool {
+    use std::io::Write;
+    let path = socket(identifier);
+    // (one that a crash left behind: nobody listens there any more)
+    let _ = std::fs::remove_file(&path);
+    let listener = match std::os::unix::net::UnixListener::bind(&path) {
+        Ok(listener) => listener,
+        Err(e) => {
+            tracing::warn!(target: "launch", "nobody can ask whether this copy answers: {e}");
+            return false;
+        }
+    };
+    let app = app.clone();
+    let spawned = std::thread::Builder::new().name("ithmo-answers".into()).spawn(move || {
+        for mut somebody in listener.incoming().flatten() {
+            let (tx, answer) = std::sync::mpsc::channel();
+            let asked = app.run_on_main_thread(move || {
+                let _ = tx.send(());
+            });
+            if asked.is_ok() && answer.recv_timeout(ANSWERS_WITHIN).is_ok() {
+                let _ = somebody.write_all(b"y");
+            }
+        }
+    });
+    spawned.is_ok()
+}
+
+#[cfg(windows)]
+fn can_be_asked(_app: &tauri::AppHandle, _identifier: &str) -> bool {
+    true
+}
+
+/// The file: in the temporary folder (per user on both systems), named
 /// for the app so two builds don't share one.
 pub fn file(identifier: &str) -> PathBuf {
     std::env::temp_dir().join(format!("{identifier}.alive"))
@@ -121,19 +225,16 @@ fn runs_this_program(pid: u32) -> bool {
     canon(theirs) == canon(mine)
 }
 
-/// Is another copy of Ithmo running and answering? (The heartbeat names a live process of this
-/// program that is not us and has proved itself alive lately.)
+/// Is another copy of Ithmo running? (The file names a live process of this program that is
+/// not us. Whether it answers isn't asked: it writes to the log either way.)
 pub fn copy_running(identifier: &str) -> bool {
     let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
-    matches!(
-        verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, runs_this_program),
-        Verdict::Start
-    ) && beat.is_some_and(|b| b.pid != std::process::id() && portal_sys::process::is_running(b.pid) && runs_this_program(b.pid))
+    beat.is_some_and(|b| b.pid != std::process::id() && portal_sys::process::is_running(b.pid) && runs_this_program(b.pid))
 }
 
 /// Before the single-instance plugin: ends a copy that has stopped answering.
-/// A running copy that has only just gone quiet (3 to 8 s) is looked at again every
-/// second for up to 12 s: handing over to it would be swallowed (macOS: the socket
+/// A running copy that has only just gone quiet (3 to 8 s) is looked at again a second
+/// later, for up to 12 s: handing over to it would be swallowed (macOS: the socket
 /// accepts for a frozen process) or wait forever (Windows), and ending it too early
 /// could end one that is only busy.
 pub fn before_start(identifier: &'static str) {
@@ -147,14 +248,15 @@ pub fn before_start(identifier: &'static str) {
 }
 
 fn decide(identifier: &'static str) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let mut asking = Asking::default();
     loop {
-        let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
+        let beat = asking.look(identifier);
         match verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, runs_this_program) {
             Verdict::TakeOver { pid, silent } => {
                 tracing::warn!(target: "launch", "the running Ithmo (process {pid}) has not answered for {silent} s: checking again before ending it");
-                std::thread::sleep(std::time::Duration::from_secs(2));
-                let again = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
+                std::thread::sleep(Duration::from_secs(2));
+                let again = asking.look(identifier);
                 if !beat.as_ref().is_some_and(|first| still_stuck(first, again.as_ref())) {
                     // answered again, or its file is gone (it ended, or another launch ended it)
                     tracing::info!(target: "launch", "it {}: not ending it", if again.is_some() { "answered again" } else { "is already gone" });
@@ -171,9 +273,9 @@ fn decide(identifier: &'static str) {
                 }
                 return;
             }
-            Verdict::Hesitate { silent } if std::time::Instant::now() < deadline => {
+            Verdict::Hesitate { silent } if Instant::now() < deadline => {
                 tracing::info!(target: "launch", "the running Ithmo has been quiet for {silent} s: looking again");
-                std::thread::sleep(std::time::Duration::from_secs(1));
+                std::thread::sleep(Duration::from_secs(1));
             }
             _ => {
                 // The last run left a heartbeat but its process is gone: it was ended, or crashed.
@@ -195,10 +297,10 @@ fn decide(identifier: &'static str) {
 static ID: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
 /// This process got past the single-instance check and is the one that runs.
-static PRIMARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PRIMARY: AtomicBool = AtomicBool::new(false);
 
 pub fn primary() {
-    PRIMARY.store(true, std::sync::atomic::Ordering::SeqCst);
+    PRIMARY.store(true, Ordering::SeqCst);
 }
 
 /// Set in the environment of a launch that started itself again after ending a
@@ -213,12 +315,13 @@ const RELAUNCHED: &str = "ITHMO_RELAUNCHED";
 /// plugin would otherwise exit this process once the handover returns).
 pub fn watch_handover(identifier: &'static str) {
     let spawned = std::thread::Builder::new().name("ithmo-handover".into()).spawn(move || {
-        for _ in 0..90 {
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            if PRIMARY.load(std::sync::atomic::Ordering::SeqCst) {
+        let (began, mut asking) = (Instant::now(), Asking::default());
+        while began.elapsed() < Duration::from_secs(90) {
+            std::thread::sleep(Duration::from_secs(1));
+            if PRIMARY.load(Ordering::SeqCst) {
                 return;
             }
-            let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
+            let beat = asking.look(identifier);
             let me = std::process::id();
             if let Verdict::TakeOver { pid, silent } = verdict(beat.as_ref(), now_secs(), me, portal_sys::process::is_running, runs_this_program) {
                 tracing::warn!(target: "launch", "this launch was waiting on process {pid}, silent for {silent} s");
@@ -246,22 +349,37 @@ pub fn watch_handover(identifier: &'static str) {
     }
 }
 
-static PHASE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RUNNING: AtomicBool = AtomicBool::new(false);
+/// Another launch can ask this copy whether it answers.
+static ASKED: AtomicBool = AtomicBool::new(false);
 
-/// The start is over: the window thread now answers every second. The running
-/// beat is written at once, not at the next tick: a copy that froze a moment
-/// later must not look like one still starting (45 s) to the next launch.
-pub fn running() {
-    PHASE.store(true, std::sync::atomic::Ordering::SeqCst);
-    if let Some(id) = ID.get() {
+/// The start is over: from now on the window thread has to answer. That's written
+/// at once: a copy that froze a moment later must not look like one still starting
+/// (45 s) to the next launch.
+pub fn running(app: &tauri::AppHandle) {
+    let Some(id) = ID.get() else { return };
+    ASKED.store(can_be_asked(app, id), Ordering::SeqCst);
+    RUNNING.store(true, Ordering::SeqCst);
+    beat(id);
+}
+
+/// The start got one step further (`launch::step`). Later steps are no news here.
+pub fn step() {
+    if let Some(id) = ID.get().filter(|_| PRIMARY.load(Ordering::SeqCst) && !RUNNING.load(Ordering::SeqCst)) {
         beat(id);
     }
 }
 
-/// One heartbeat: written by the watchdog every second.
+/// It runs and nobody can ask it: only its file can say that it's well.
+pub fn has_to_beat() -> bool {
+    RUNNING.load(Ordering::SeqCst) && !ASKED.load(Ordering::SeqCst)
+}
+
+/// Writes down how this copy is.
 pub fn beat(identifier: &str) {
-    let phase = if PHASE.load(std::sync::atomic::Ordering::SeqCst) { Phase::Running } else { Phase::Starting };
-    let beat = Beat { pid: std::process::id(), alive_at: crate::launch::alive_at(), phase };
+    let phase = if RUNNING.load(Ordering::SeqCst) { Phase::Running } else { Phase::Starting };
+    let (pid, asked) = (std::process::id(), ASKED.load(Ordering::SeqCst));
+    let beat = Beat { pid, alive_at: crate::launch::alive_at(), phase, asked };
     let path = file(identifier);
     // written whole or not at all: a reader never sees an empty file (it would read as "no copy")
     let tmp = path.with_extension("alive.tmp");
@@ -320,7 +438,69 @@ mod tests {
     const IT: u32 = 200;
 
     fn beat(alive_at: u64, phase: Phase) -> Beat {
-        Beat { pid: IT, alive_at, phase }
+        Beat { pid: IT, alive_at, phase, asked: false }
+    }
+
+    /// What a launch at `began` makes of a running copy that can be asked: each question
+    /// takes three seconds without an answer, and none with one.
+    fn asked(answers: &[Option<bool>]) -> Vec<Verdict> {
+        let (clock, mut asking) = (std::cell::Cell::new(9000), Asking::default());
+        let written = Beat { asked: true, ..beat(1000, Phase::Running) };
+        let ask = |a: &Option<bool>| {
+            let now = asking.learn(written, || clock.get(), || {
+                if *a == Some(false) {
+                    clock.set(clock.get() + 3);
+                }
+                *a
+            });
+            let v = verdict(Some(&now), clock.get(), ME, |_| true, |_| true);
+            clock.set(clock.get() + 1);
+            v
+        };
+        answers.iter().map(ask).collect()
+    }
+
+    /// The file is hours old: that says nothing about a copy that can be asked (Mission 11 §12.2).
+    #[test]
+    fn a_copy_that_can_be_asked_is_judged_by_its_answer_not_by_its_file() {
+        assert_eq!(asked(&[Some(true)]), [Verdict::Start]);
+        assert_eq!(asked(&[None]), [Verdict::Start], "nobody can say: never a reason to end it");
+        let silent = [Verdict::Hesitate { silent: 4 }, Verdict::Hesitate { silent: 8 }, Verdict::TakeOver { pid: IT, silent: 12 }];
+        assert_eq!(asked(&[Some(false); 3]), silent);
+        // Busy for some seconds, or only just awake
+        let back = [Verdict::Hesitate { silent: 4 }, Verdict::Hesitate { silent: 8 }, Verdict::Start];
+        assert_eq!(asked(&[Some(false), Some(false), Some(true)]), back);
+        let anew = [Verdict::Hesitate { silent: 4 }, Verdict::Start, Verdict::Hesitate { silent: 4 }];
+        assert_eq!(asked(&[Some(false), Some(true), Some(false)]), anew, "counted from the start again");
+    }
+
+    #[test]
+    fn one_that_is_still_starting_or_older_is_judged_by_its_file_as_before() {
+        let mut asking = Asking::default();
+        for b in [beat(1000, Phase::Running), Beat { asked: true, ..beat(1000, Phase::Starting) }] {
+            assert_eq!(asking.learn(b, || 9000, || panic!("not asked")), b);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_question_nobody_answers_is_a_no_and_one_nobody_hears_is_none() {
+        let id = format!("ithmo-test-{}", std::process::id());
+        assert_eq!(answers(&id, 1), None, "nobody there");
+        let listener = std::os::unix::net::UnixListener::bind(socket(&id)).unwrap();
+        // A frozen process: the system takes the call, and nobody ever speaks
+        let began = Instant::now();
+        assert_eq!(answers(&id, 1), Some(false));
+        assert!(began.elapsed() >= ANSWERS_WITHIN);
+        std::thread::spawn(move || {
+            use std::io::Write;
+            // (the first one has hung up by now)
+            for mut s in listener.incoming().flatten().take(2) {
+                let _ = s.write_all(b"y");
+            }
+        });
+        assert_eq!(answers(&id, 1), Some(true));
+        let _ = std::fs::remove_file(socket(&id));
     }
 
     fn decide(b: Option<Beat>, now: u64, running: bool, ours: bool) -> Verdict {
@@ -352,7 +532,7 @@ mod tests {
         // the id was reused by some other program: never end it
         assert_eq!(decide(Some(beat(1000, Phase::Running)), 9000, true, false), Verdict::Start);
         // our own id (a restart reusing it)
-        let own = Beat { pid: ME, alive_at: 1000, phase: Phase::Running };
+        let own = Beat { pid: ME, ..beat(1000, Phase::Running) };
         assert_eq!(verdict(Some(&own), 9000, ME, |_| true, |_| true), Verdict::Start);
         // no file at all
         assert_eq!(decide(None, 9000, true, true), Verdict::Start);
@@ -381,7 +561,7 @@ mod tests {
         assert!(still_stuck(&first, Some(&beat(1000, Phase::Running))), "no sign of life: still stuck");
         assert!(!still_stuck(&first, Some(&beat(1012, Phase::Running))), "it answered: leave it");
         assert!(!still_stuck(&first, None), "the file is gone: it ended itself");
-        let other = Beat { pid: 999, alive_at: 1000, phase: Phase::Running };
+        let other = Beat { pid: 999, ..first };
         assert!(!still_stuck(&first, Some(&other)), "another process now: not the one we judged");
     }
 
@@ -392,10 +572,12 @@ mod tests {
 
     #[test]
     fn the_file_round_trips_and_garbage_is_ignored() {
-        let b = Beat { pid: 4242, alive_at: 1_700_000_000, phase: Phase::Running };
+        let b = Beat { pid: 4242, ..beat(1_700_000_000, Phase::Running) };
         assert_eq!(Beat::parse(&b.render()), Some(b));
-        let s = Beat { pid: 7, alive_at: 5, phase: Phase::Starting };
+        let s = Beat { pid: 7, ..beat(5, Phase::Starting) };
         assert_eq!(Beat::parse(&s.render()), Some(s));
+        let a = Beat { asked: true, ..b };
+        assert_eq!(Beat::parse(&a.render()), Some(a));
         for bad in ["", "x", "1 2", "1 2 sleeping", "a b running", "1 2 running extra"] {
             let parsed = Beat::parse(bad);
             if bad == "1 2 running extra" {

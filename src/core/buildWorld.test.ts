@@ -60,7 +60,7 @@ const reach = (state: 'connecting' | 'unreachable') => ({
   step: 'trying_known' as const,
 })
 
-const snap = (peers: CorePeer[], searchMs = 0): CoreSnapshot => ({ me, peers, searchMs, pairing: null, transfers: [], doctor: [], clips: [], next: [], shelf: [], clipNotice: null, history: [], historyCount: 0 })
+const snap = (peers: CorePeer[], searchMs = 0): CoreSnapshot => ({ me, peers, searchMs, pairing: null, transfers: [], doctor: [], clips: [], next: [], shelf: [], history: [], historyCount: 0 })
 const world = (s: CoreSnapshot) => buildWorld(s, [], defaultUi(), 1_000_000)
 const status = (s: CoreSnapshot) => world(s).focus?.status
 

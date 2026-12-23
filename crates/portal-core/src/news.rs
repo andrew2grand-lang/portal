@@ -1,0 +1,513 @@
+//! What Ithmo says outside its window (Mission 11 §7.1), as data: what
+//! happened and to what, and in one place its words, its icon, its keys and
+//! how long it stays. The shell decides where it shows (Ithmo's own pop-up, or
+//! a note in the window when Ithmo is in front) and when; the page only draws.
+//!
+//! Small, it's the title: two or three words. Open, there's one line more and
+//! at most two keys. Short, plain, nobody's fault.
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::DeviceId;
+use crate::preview::is_image_name;
+use crate::proto::TransferId;
+
+/// Something worth saying to somebody who isn't looking at Ithmo.
+#[derive(Clone, Debug, PartialEq)]
+pub enum News {
+    /// A private copy stayed on this computer. `count`: the clipboard's change
+    /// count, so that Send anyway means this copy and no other.
+    NotShared {
+        app: Option<String>,
+        count: u64,
+    },
+    /// Send clipboard, from the shortcut or the menu: it went to these. `files`:
+    /// so many were on it, and are on their way as a transfer.
+    ClipboardSent {
+        to: Vec<String>,
+        files: Option<u64>,
+    },
+    /// …or it didn't, and what helps.
+    ClipboardNotSent {
+        why: String,
+        help: Help,
+    },
+    /// All of a send is here. `asks`: more than fifty at once, loose in the
+    /// folder (§4.5).
+    Arrived {
+        transfer: TransferId,
+        from: String,
+        what: Arrived,
+        place: String,
+        asks: bool,
+    },
+    WantsToSend {
+        transfer: TransferId,
+        from: String,
+        laptop: bool,
+        what: String,
+    },
+    WantsToPair {
+        peer: DeviceId,
+        from: String,
+        laptop: bool,
+    },
+    Stopped {
+        transfer: TransferId,
+        why: String,
+    },
+    /// A copy that didn't sync by itself. `file`: it's too big for that, and can go as a file.
+    NotSynced {
+        why: String,
+        file: bool,
+    },
+    ShelfFull {
+        why: String,
+    },
+    PairingLocked {
+        why: String,
+    },
+    /// "Put on Shelf" was pressed, and it's there.
+    OnShelf,
+    /// A key was pressed and it didn't work: "Not copied", and why.
+    NotDone {
+        what: String,
+        why: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Help {
+    /// It's text: it can wait on the Shelf until the other computer is there.
+    PutOnShelf,
+    /// It's marked private (`News::NotShared`).
+    SendAnyway {
+        count: u64,
+    },
+    Open,
+}
+
+/// What arrived, in the words of a title.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Arrived {
+    One { name: String, folder: bool },
+    Several { count: u64, kind: Several },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Several {
+    Photos,
+    Files,
+    /// Folders are among them.
+    Items,
+}
+
+impl Arrived {
+    /// Of these things, by name, and whether each is a folder.
+    pub fn of<'a>(items: impl IntoIterator<Item = (&'a str, bool)>) -> Self {
+        let items: Vec<_> = items.into_iter().collect();
+        if let [(name, folder)] = items[..] {
+            return Arrived::One { name: name.to_owned(), folder };
+        }
+        let kind = match () {
+            _ if items.iter().any(|(_, folder)| *folder) => Several::Items,
+            _ if items.iter().all(|(name, _)| is_image_name(name)) => Several::Photos,
+            _ => Several::Files,
+        };
+        Arrived::Several { count: items.len() as u64, kind }
+    }
+
+    /// How many things.
+    pub fn count(&self) -> u64 {
+        match self {
+            Arrived::One { .. } => 1,
+            Arrived::Several { count, .. } => *count,
+        }
+    }
+
+    fn title(&self) -> Title {
+        match self {
+            Arrived::One { name, .. } => Title { name: Some(name.clone()), words: "arrived".into() },
+            Arrived::Several { count, kind } => {
+                let (one, more) = match kind {
+                    Several::Photos => ("photo", "photos"),
+                    Several::Files => ("file", "files"),
+                    Several::Items => ("item", "items"),
+                };
+                Title::of(format!("{count} {} arrived", if *count == 1 { one } else { more }))
+            }
+        }
+    }
+
+    fn icon(&self) -> Icon {
+        match self {
+            Arrived::One { folder: true, .. } | Arrived::Several { kind: Several::Items, .. } => Icon::Folder,
+            Arrived::One { name, .. } if is_image_name(name) => Icon::Photo,
+            Arrived::Several { kind: Several::Photos, .. } => Icon::Photo,
+            _ => Icon::File,
+        }
+    }
+}
+
+/// What the pop-up, or the note in the window, shows.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Message {
+    pub kind: Kind,
+    pub icon: Icon,
+    pub title: Title,
+    /// Open, it adds this.
+    pub line: String,
+    /// At most two, the main one last.
+    pub keys: Vec<Key>,
+    /// It has a × of its own (one that nobody has to answer, with a key on it).
+    pub close: bool,
+    /// So long (ms); none: until it's answered, or taken back.
+    pub stays: Option<u64>,
+}
+
+/// One of a kind shows at a time: a newer one takes the older one's place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    NotShared,
+    ClipboardSent,
+    ClipboardNotSent,
+    Arrived,
+    WantsToSend,
+    WantsToPair,
+    Stopped,
+    NotSynced,
+    ShelfFull,
+    PairingLocked,
+    NotDone,
+}
+
+impl Kind {
+    /// Somebody waits for an answer: it stays until there is one, and news waits for it.
+    pub fn asks(self) -> bool {
+        matches!(self, Kind::WantsToSend | Kind::WantsToPair)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Icon {
+    Lock,
+    Ok,
+    Warn,
+    Photo,
+    File,
+    Folder,
+    Laptop,
+    Desktop,
+}
+
+/// "Anna’s laptop" and "wants to send": where there's no room, the name gives way.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Title {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub words: String,
+}
+
+impl Title {
+    fn of(words: impl Into<String>) -> Self {
+        Self { name: None, words: words.into() }
+    }
+
+    fn who(name: &str, words: &str) -> Self {
+        Self { name: Some(name.to_owned()), words: words.to_owned() }
+    }
+
+    /// The whole of it, for a screen reader and the log.
+    pub fn whole(&self) -> String {
+        self.name.as_ref().map_or_else(|| self.words.clone(), |n| format!("{n} {}", self.words))
+    }
+}
+
+/// What a key does. The same ones in the pop-up and in the window's note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Does {
+    SendAnyway,
+    PutOnShelf,
+    SendAsFile,
+    SendClipboard,
+    Copy,
+    Show,
+    LeaveThem,
+    OneFolder,
+    Decline,
+    Accept,
+    Ignore,
+    Open,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Key {
+    pub does: Does,
+    pub label: &'static str,
+    /// The one most people will want.
+    pub main: bool,
+}
+
+fn key(does: Does) -> Key {
+    let label = match does {
+        Does::SendAnyway => "Send anyway",
+        Does::PutOnShelf => "Put on Shelf",
+        Does::SendAsFile => "Send as file",
+        Does::SendClipboard => "Send it now",
+        Does::Copy => "Copy",
+        Does::Show => "Show",
+        Does::LeaveThem => "Leave them",
+        Does::OneFolder => "One folder",
+        Does::Decline => "Decline",
+        Does::Accept => "Accept",
+        Does::Ignore => "Ignore",
+        Does::Open => "Open",
+    };
+    Key { does, label, main: false }
+}
+
+fn main_key(does: Does) -> Key {
+    Key { main: true, ..key(does) }
+}
+
+/// "Desk PC", "Desk PC and Studio", "3 computers"
+fn names(list: &[String]) -> String {
+    match list {
+        [] => "nobody".into(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        more => format!("{} computers", more.len()),
+    }
+}
+
+/// The first sentence, without its full stop: there's one line for it. ("Desk
+/// PC ran out of space. Your files are still on this Mac; …")
+fn one_line(why: &str) -> String {
+    let end = why.match_indices(". ").map(|(at, _)| at).find(|at| !why[..*at].ends_with(|c: char| c.is_ascii_digit()));
+    end.map_or(why, |at| &why[..at]).trim_end_matches('.').to_owned()
+}
+
+impl News {
+    pub fn kind(&self) -> Kind {
+        match self {
+            News::NotShared { .. } => Kind::NotShared,
+            // (good news about what's on the clipboard, both: one takes the other's place)
+            News::ClipboardSent { .. } | News::OnShelf => Kind::ClipboardSent,
+            News::ClipboardNotSent { .. } => Kind::ClipboardNotSent,
+            News::Arrived { .. } => Kind::Arrived,
+            News::WantsToSend { .. } => Kind::WantsToSend,
+            News::WantsToPair { .. } => Kind::WantsToPair,
+            News::Stopped { .. } => Kind::Stopped,
+            News::NotSynced { .. } => Kind::NotSynced,
+            News::ShelfFull { .. } => Kind::ShelfFull,
+            News::PairingLocked { .. } => Kind::PairingLocked,
+            News::NotDone { .. } => Kind::NotDone,
+        }
+    }
+
+    /// The words, all of them in this one place.
+    pub fn message(&self) -> Message {
+        let computer = |laptop: bool| if laptop { Icon::Laptop } else { Icon::Desktop };
+        let app = crate::consts::APP_NAME;
+        let (icon, title, line, keys, close, stays) = match self {
+            News::NotShared { app, .. } => {
+                let who = app.as_deref().unwrap_or("That app");
+                let line = format!("{who} marks copies as private");
+                (Icon::Lock, Title::of("Not shared"), line, vec![key(Does::SendAnyway)], true, Some(5000))
+            }
+            News::ClipboardSent { to, files } => {
+                let title = match files {
+                    None => "Clipboard sent".to_owned(),
+                    Some(1) => "Sending 1 file".into(),
+                    Some(n) => format!("Sending {n} files"),
+                };
+                (Icon::Ok, Title::of(title), format!("To {}", names(to)), vec![], false, Some(2500))
+            }
+            News::ClipboardNotSent { why, help } => {
+                let help = key(match help {
+                    Help::PutOnShelf => Does::PutOnShelf,
+                    Help::SendAnyway { .. } => Does::SendAnyway,
+                    Help::Open => Does::Open,
+                });
+                (Icon::Warn, Title::of("Clipboard not sent"), one_line(why), vec![help], true, Some(8000))
+            }
+            News::Arrived { what, asks: true, .. } => {
+                let keys = vec![key(Does::LeaveThem), main_key(Does::OneFolder)];
+                (what.icon(), what.title(), "Keep them together in one folder?".into(), keys, false, Some(20_000))
+            }
+            News::Arrived { from, what, place, .. } => {
+                let keys = vec![key(Does::Copy), main_key(Does::Show)];
+                (what.icon(), what.title(), format!("From {from} · in {place}"), keys, false, Some(8000))
+            }
+            News::WantsToSend { from, laptop, what, .. } => {
+                let keys = vec![key(Does::Decline), main_key(Does::Accept)];
+                (computer(*laptop), Title::who(from, "wants to send"), what.clone(), keys, false, None)
+            }
+            News::WantsToPair { from, laptop, .. } => {
+                let keys = vec![key(Does::Ignore), main_key(Does::Open)];
+                let line = format!("Open {app} to show the code");
+                (computer(*laptop), Title::who(from, "wants to pair"), line, keys, false, None)
+            }
+            News::Stopped { why, .. } => {
+                (Icon::Warn, Title::of("Transfer stopped"), one_line(why), vec![key(Does::Open)], true, Some(8000))
+            }
+            News::NotSynced { why, file } => {
+                let help = key(if *file { Does::SendAsFile } else { Does::SendClipboard });
+                (Icon::Warn, Title::of("Not synced"), one_line(why), vec![help], true, Some(8000))
+            }
+            News::ShelfFull { why } => {
+                (Icon::Warn, Title::of("Shelf full"), one_line(why), vec![key(Does::Open)], true, Some(8000))
+            }
+            News::PairingLocked { why } => {
+                (Icon::Warn, Title::of("Pairing is locked"), one_line(why), vec![key(Does::Open)], true, Some(8000))
+            }
+            News::OnShelf => {
+                let line = "Your other computers have it there too".into();
+                (Icon::Ok, Title::of("On the Shelf"), line, vec![], false, Some(2500))
+            }
+            News::NotDone { what, why } => {
+                (Icon::Warn, Title::of(what.clone()), one_line(why), vec![key(Does::Open)], true, Some(8000))
+            }
+        };
+        Message { kind: self.kind(), icon, title, line, keys, close, stays }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn arrived(what: Arrived, asks: bool) -> News {
+        News::Arrived {
+            transfer: TransferId::from_number(1),
+            from: "Desk PC".into(),
+            what,
+            place: "Downloads".into(),
+            asks,
+        }
+    }
+
+    /// The brief's table, row by row: (small, open, keys, how long)
+    #[test]
+    fn every_message_says_what_the_table_says() {
+        let several = |count, kind| Arrived::Several { count, kind };
+        let peer = DeviceId::parse(&"a".repeat(32)).unwrap();
+        let from = || "Anna’s laptop".to_owned();
+        let tid = TransferId::from_number(1);
+        let table = [
+            (
+                News::NotShared { app: Some("Tor Browser".into()), count: 7 },
+                ("Not shared", "Tor Browser marks copies as private", "Send anyway", Some(5000)),
+            ),
+            (
+                News::ClipboardSent { to: vec!["Desk PC".into()], files: None },
+                ("Clipboard sent", "To Desk PC", "", Some(2500)),
+            ),
+            (
+                News::ClipboardSent { to: vec!["Desk PC".into()], files: Some(3) },
+                ("Sending 3 files", "To Desk PC", "", Some(2500)),
+            ),
+            (
+                News::ClipboardNotSent { why: "Desk PC isn’t connected right now.".into(), help: Help::PutOnShelf },
+                ("Clipboard not sent", "Desk PC isn’t connected right now", "Put on Shelf", Some(8000)),
+            ),
+            (
+                News::ClipboardNotSent {
+                    why: "Tor Browser marks copies as private".into(),
+                    help: Help::SendAnyway { count: 7 },
+                },
+                ("Clipboard not sent", "Tor Browser marks copies as private", "Send anyway", Some(8000)),
+            ),
+            (
+                arrived(several(3, Several::Photos), false),
+                ("3 photos arrived", "From Desk PC · in Downloads", "Copy, Show", Some(8000)),
+            ),
+            (
+                arrived(several(427, Several::Files), true),
+                ("427 files arrived", "Keep them together in one folder?", "Leave them, One folder", Some(20_000)),
+            ),
+            (
+                News::WantsToSend { transfer: tid, from: from(), laptop: true, what: "3 files, 24 MB".into() },
+                ("Anna’s laptop wants to send", "3 files, 24 MB", "Decline, Accept", None),
+            ),
+            (
+                News::WantsToPair { peer, from: from(), laptop: true },
+                ("Anna’s laptop wants to pair", "Open Ithmo to show the code", "Ignore, Open", None),
+            ),
+            (
+                News::Stopped { transfer: tid, why: "Desk PC ran out of space. Nothing was saved there.".into() },
+                ("Transfer stopped", "Desk PC ran out of space", "Open", Some(8000)),
+            ),
+            (
+                News::NotSynced { why: "Too big".into(), file: true },
+                ("Not synced", "Too big", "Send as file", Some(8000)),
+            ),
+            (News::NotSynced { why: "Busy".into(), file: false }, ("Not synced", "Busy", "Send it now", Some(8000))),
+            (News::ShelfFull { why: "Full".into() }, ("Shelf full", "Full", "Open", Some(8000))),
+            (News::PairingLocked { why: "Why".into() }, ("Pairing is locked", "Why", "Open", Some(8000))),
+            (News::OnShelf, ("On the Shelf", "Your other computers have it there too", "", Some(2500))),
+            (
+                News::NotDone {
+                    what: "Not copied".into(), why: "It isn’t in Downloads any more. It may have…".into()
+                },
+                ("Not copied", "It isn’t in Downloads any more", "Open", Some(8000)),
+            ),
+        ];
+        for (news, (title, line, keys, stays)) in table {
+            let m = news.message();
+            let labels = m.keys.iter().map(|k| k.label).collect::<Vec<_>>().join(", ");
+            assert_eq!((&*m.title.whole(), &*m.line, &*labels, m.stays), (title, line, keys, stays));
+            // Two keys at most, one of them the main one; who has to be answered has no ×
+            assert!(m.keys.len() <= 2 && m.keys.iter().filter(|k| k.main).count() <= 1, "{m:?}");
+            assert_eq!(m.stays.is_none(), m.kind.asks(), "{m:?}");
+            assert!(!(m.close && m.kind.asks()), "{m:?}");
+        }
+    }
+
+    #[test]
+    fn an_app_nobody_can_name_is_that_app() {
+        let m = News::NotShared { app: None, count: 1 }.message();
+        assert_eq!(m.line, "That app marks copies as private");
+    }
+
+    #[test]
+    fn a_reason_is_one_line() {
+        for (why, line) in [
+            ("Desk PC ran out of space. Nothing was saved.", "Desk PC ran out of space"),
+            ("Cancelled.", "Cancelled"),
+            ("The connection to Desk PC dropped at 44%. Send it again.", "The connection to Desk PC dropped at 44%"),
+            ("Ithmo couldn’t read “v1. 2.txt”", "Ithmo couldn’t read “v1. 2.txt”"),
+        ] {
+            assert_eq!(one_line(why), line);
+        }
+    }
+
+    #[test]
+    fn what_arrived_is_called_what_it_is() {
+        let title = |items: &[(&str, bool)]| Arrived::of(items.iter().copied()).title().whole();
+        let icon = |items: &[(&str, bool)]| Arrived::of(items.iter().copied()).icon();
+        assert_eq!(title(&[("plan.pdf", false)]), "plan.pdf arrived");
+        assert_eq!(title(&[("Site photos", true)]), "Site photos arrived");
+        assert_eq!(title(&[("a.jpg", false), ("b.HEIC", false)]), "2 photos arrived");
+        assert_eq!(title(&[("a.jpg", false), ("b.pdf", false)]), "2 files arrived");
+        assert_eq!(title(&[("a.jpg", false), ("Trip", true)]), "2 items arrived");
+        assert_eq!(
+            [&[("plan.pdf", false)][..], &[("a.jpg", false)], &[("Trip", true)], &[("a.jpg", false), ("b.jpg", false)]]
+                .map(icon),
+            [Icon::File, Icon::Photo, Icon::Folder, Icon::Photo]
+        );
+    }
+
+    #[test]
+    fn sent_to_one_two_or_many() {
+        let to = |n: usize| (0..n).map(|i| format!("PC {i}")).collect::<Vec<_>>();
+        let line = |n| News::ClipboardSent { to: to(n), files: None }.message().line;
+        assert_eq!([line(1), line(2), line(3)], ["To PC 0", "To PC 0 and PC 1", "To 3 computers"]);
+    }
+}

@@ -27,9 +27,12 @@ const LONGEST_FRAME = 50
 
 const seen = (e) => !!e && e[5] > SEEN && e[3] > 0 && e[4] > 0
 const place = (e) => `x ${Math.round(e[1])}, ${Math.round(e[3])} wide`
+/** The height it stands at: a note floats over the window's foot and stands on its lower edge, so one with more to
+    say grows upwards; everything else hangs from its upper one */
+const level = (e, kind) => (kind === 'note' ? e[2] + e[4] : e[2])
 /** By how much two places differ (px), above what's allowed */
 const apart = (a, b, kind) =>
-  Math.max(Math.abs(a[1] - b[1]) - STILL, Math.abs(a[3] - b[3]) - STILL, OWN_PLACE.includes(kind) ? Math.abs(a[2] - b[2]) - RISE : 0)
+  Math.max(Math.abs(a[1] - b[1]) - STILL, Math.abs(a[3] - b[3]) - STILL, OWN_PLACE.includes(kind) ? Math.abs(level(a, kind) - level(b, kind)) - RISE : 0)
 
 /** What a thing was from frame `from` to `to`: [{ at, until, e }], one per change */
 function spans(thing, from, to) {
@@ -118,7 +121,7 @@ export function judge({ times, things }, step) {
       if (!worst || apart(e, rest, kind) > apart(worst, rest, kind)) worst = e
     }
     if (!worst) continue
-    const lower = Math.round(worst[2] - rest[2])
+    const lower = Math.round(level(worst, kind) - level(rest, kind))
     const high = OWN_PLACE.includes(kind) && Math.abs(lower) > RISE ? `, ${Math.abs(lower)} px ${lower > 0 ? 'lower' : 'higher'}` : ''
     if (!moved.has(kind)) moved.set(kind, [])
     moved.get(kind).push(`${t.thing.say} was at ${place(worst)}${high}, and rests at ${place(rest)}`)

@@ -503,6 +503,11 @@ pub fn save(dir: &Path, name: &str, text: &str) -> std::io::Result<PathBuf> {
     save_with(dir, name, |f| f.write_all(text.as_bytes()))
 }
 
+/// The same, called after today
+pub fn save_as_of_now(dir: &Path, text: &str, utc_offset_min: i32) -> std::io::Result<PathBuf> {
+    save(dir, &name(crate::util::now_ms(), utc_offset_min), text)
+}
+
 fn save_with(
     dir: &Path,
     name: &str,
@@ -537,7 +542,7 @@ pub fn why_not(e: &std::io::Error) -> &'static str {
         std::io::ErrorKind::PermissionDenied => "Ithmo isn’t allowed to put files in Downloads.",
         std::io::ErrorKind::ReadOnlyFilesystem => "Downloads is on a disk that can only be read.",
         std::io::ErrorKind::NotFound => "There’s no Downloads folder.",
-        _ => "Try again.",
+        _ => "It couldn’t be written to Downloads.",
     }
 }
 

@@ -23,9 +23,10 @@ use std::time::{Duration, Instant};
 use p256::Scalar;
 
 use super::{Node, Purpose};
-use crate::events::{NoticeKind, PairStep, PairingView, Tone};
+use crate::events::{PairStep, PairingView, Tone};
 use crate::model::DeviceId;
 use crate::net::link::{Link, LinkId};
+use crate::news::News;
 use crate::pairing::{self, MAX_TRIES};
 use crate::proto::{B32, ErrorCode, Msg, Share, StopWhy};
 use crate::spake2::{Keys, Role, Start};
@@ -303,7 +304,7 @@ impl Node {
                 s.step = PairStep::Asked;
                 s.link = Some(link.id());
                 s.started = Instant::now();
-                self.pair_prompt(&info.hello.name, &info.remote.ip().to_string());
+                self.pair_prompt(&info.hello.id, &info.hello.name, &info.remote.ip().to_string());
                 return;
             }
             if s.peer != info.hello.id {
@@ -339,16 +340,12 @@ impl Node {
             return;
         }
         self.pairing = Some(PairSession::new(link, false, PairStep::Asked));
-        self.pair_prompt(&info.hello.name, &info.remote.ip().to_string());
+        self.pair_prompt(&info.hello.id, &info.hello.name, &info.remote.ip().to_string());
     }
 
-    fn pair_prompt(&mut self, name: &str, addr: &str) {
+    fn pair_prompt(&mut self, id: &DeviceId, name: &str, addr: &str) {
         self.say("pair", format!("{name} wants to pair"), Some(addr.to_owned()), None);
-        self.notice(
-            NoticeKind::Pairing,
-            format!("{name} wants to pair"),
-            format!("From {addr}. Open {} to show a code or ignore it.", crate::consts::APP_NAME),
-        );
+        self.news(News::WantsToPair { peer: id.clone(), from: name.to_owned(), laptop: self.is_laptop(id) });
         self.dirty = true;
     }
 
@@ -485,11 +482,7 @@ impl Node {
                         Some(format!("the last from {who}; locked until allowed again in Settings")),
                         Some(Tone::Err),
                     );
-                    self.notice(
-                        NoticeKind::Pairing,
-                        "Pairing is locked".into(),
-                        format!("Too many wrong codes, the last from {who}. Nothing was paired."),
-                    );
+                    self.news(News::PairingLocked { why: format!("Too many wrong codes, the last from {who}") });
                 }
                 self.dirty = true;
             }

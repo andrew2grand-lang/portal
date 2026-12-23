@@ -5,7 +5,6 @@ import { usePortal } from '../../engine/context'
 import { formatBytes, plural } from '../../engine/format'
 import type { HistoryEntry } from '../../engine/types'
 import { FileGlyph, Head, Pane } from './parts'
-import { SendErrors } from './Clipboard'
 import { ago } from './where'
 import s from './Stage.module.css'
 
@@ -55,14 +54,13 @@ function AgeOrRemove({ at, label, onRemove }: { at: number; label: string; onRem
   )
 }
 
-/** Send's Recent (board 01): the newest two, and See all. × or right-click
-    takes that one off the home screen only (the others stay, and it stays in
-    History), and never brings an older one back in its place. Nothing to
-    show: no section. */
-export function Recent() {
+/** Send's Recent (board 01): the newest two, or as many as a tall window has room for (`rows`), and
+    See all. × or right-click takes that one off the home screen only (the others stay, and it stays
+    in History), and never brings an older one back in its place. Nothing to show: no section. */
+export function Recent({ rows = 2 }: { rows?: number }) {
   const { world, dispatch } = usePortal()
   const { open, menu } = useContextMenu()
-  const items = world.recent.slice(0, 2)
+  const items = world.recent.slice(0, rows)
   if (!items.length) return null
   // Only this one goes; nothing older than the oldest row showing slides up into its place
   const oldest = Math.min(...items.map((i) => i.at))
@@ -121,7 +119,6 @@ export function HistoryView() {
           </Key>
         </div>
       )}
-      <SendErrors />
       {list && list.length > 0 && (
         <ul className={s.historyList} aria-label="History">
           {list.map((e) => (

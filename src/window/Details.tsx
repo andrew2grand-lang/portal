@@ -1,31 +1,30 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { CaretDownIcon, CheckCircleIcon, LifebuoyIcon, TerminalIcon, WarningIcon } from '@phosphor-icons/react'
+import { CaretDownIcon, CheckCircleIcon, LifebuoyIcon, TerminalIcon } from '@phosphor-icons/react'
 import { Switch } from '../components/Switch/Switch'
 import { LOG_HOLDS } from './stage/Feedback'
 import { Key } from '../components/Key/Key'
 import { opensSheet } from '../components/Sheet/opensSheet'
 import { useReducedMotionPref, usePortal } from '../engine/context'
+import type { Said } from '../engine/types'
 import { Actions, Head, Pane } from './stage/parts'
-import { targets } from './stage/where'
-import { names } from '../engine/words'
+import { only, useRoom } from './stage/useRoom'
 import st from './stage/Stage.module.css'
 import s from './Details.module.css'
 
-/** The bottom of the window: a small Details button, and the one fixed place
-    where clipboard messages show and fade (Mission 04 §1.5, §4.1). The row
-    keeps its height, so a message never moves anything. */
 /** Where Details remembers whether to show the technical part */
 const TECH_KEY = 'ithmo.details.technical'
 
+/** The bottom of the window: Details, History, and good news for a few seconds, on one line (Mission 11 §7.2). What
+    failed or needs a decision is a note over this row (WindowNote.tsx). The row keeps its height, so nothing here ever
+    moves anything. */
 export function Foot() {
   const { world, dispatch } = usePortal()
   const reduced = useReducedMotionPref()
   const open = world.panel === 'details'
-  const last = world.clipboard?.last
-  const { to } = targets(world)
+  const { said } = world
   return (
-    <div className={s.foot}>
+    <div className={s.foot} data-foot="">
       <button
         type="button"
         className={s.toggle}
@@ -47,38 +46,16 @@ export function Foot() {
       </button>
       <div className={s.message} role="status" aria-live="polite">
         <AnimatePresence initial={false}>
-          {last && (
+          {said && (
             <motion.div
-              key={last.at}
-              data-message={last.text}
-              className={s.messageText}
-              data-tone={last.ok ? 'ok' : 'warn'}
+              key={said.at}
+              className={s.messageBox}
               initial={{ opacity: 0, y: reduced ? 0 : 3 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.25 }}
             >
-              {/* Done or not done, told apart at a glance (Review 04) */}
-              {last.ok ? <CheckCircleIcon weight="fill" className={s.messageIcon} aria-hidden /> : <WarningIcon weight="fill" className={s.messageIcon} aria-hidden />}
-              {last.text}
-              {/* Files copied in Finder or Explorer: one press sends them (Mission 04 §4.2) */}
-              {last.files && to.length > 0 && (
-                <>
-                  {' · '}
-                  <button type="button" className={s.messageAction} onClick={() => dispatch({ type: 'sendPaths', paths: last.files ?? [] })}>
-                    Send {last.files.length === 1 ? 'it' : 'them'} to {to.length > 2 ? `the ${to.length} ticked devices` : names(to.map((p) => p.name))}
-                  </button>
-                </>
-              )}
-              {/* "…paste it into the Shelf's text box": the Shelf is an icon up top, so one press opens it */}
-              {!last.files && /\bShelf\b/.test(last.text) && world.panel !== 'shelf' && (
-                <>
-                  {' · '}
-                  <button type="button" className={s.messageAction} onClick={() => dispatch({ type: 'openPanel', panel: 'shelf' })}>
-                    Open the Shelf
-                  </button>
-                </>
-              )}
+              <GoodNews said={said} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -94,6 +71,25 @@ export function Foot() {
         <CaretDownIcon weight="bold" />
       </button>
     </div>
+  )
+}
+
+const onOneLine = (el: HTMLElement) => el.scrollWidth <= el.clientWidth
+/** "✓ Sent to Desk PC. Paste it there with ⌘V.": on one line, without its second half where there's no room for
+    it. What doesn't fit even so (a long name in a small window) goes in a note */
+function GoodNews({ said }: { said: Said }) {
+  const { dispatch } = usePortal()
+  const line = useRef<HTMLParagraphElement>(null)
+  useRoom(line, ['long', 'short', 'none'], onOneLine, only)
+  useLayoutEffect(() => {
+    if (line.current?.dataset.room === 'none') dispatch({ type: 'saidInNote' })
+  })
+  return (
+    <p ref={line} className={s.messageText} data-message={said.text}>
+      <CheckCircleIcon weight="fill" className={s.messageIcon} aria-hidden />
+      {said.text}
+      {said.more && <span className={s.messageMore}>. {said.more}</span>}
+    </p>
   )
 }
 

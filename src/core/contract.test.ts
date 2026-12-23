@@ -47,6 +47,8 @@ const oneField: { [K in keyof Required<SettingsPatch>]: SettingsPatch[K][] } = {
   keepDates: [true, false],
   clearReceiveNote: [true],
   bringForward: [true, false],
+  showPopups: [true, false],
+  sayNotShared: [true, false],
   edgeLight: [true, false],
 }
 const patches: SettingsPatch[] = [
@@ -106,6 +108,9 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   updateLater: [[]],
   sendText: [[[ID], 'hello', false], [undefined, 'sk_test_123', true]],
   sendClipboard: [[[ID]], []],
+  sendPrivate: [[7]],
+  clipToShelf: [[7], [null]],
+  notePress: [[1, 'send_anyway'], [2, 'put_on_shelf'], [3, 'send_as_file'], [4, 'send_clipboard'], [5, 'copy'], [6, 'show'], [7, 'leave_them'], [8, 'one_folder'], [9, 'decline'], [10, 'accept'], [11, 'ignore'], [12, 'open']],
   setClipSync: [[ID, true], [ID, false]],
   clipSyncOff: [[]],
   pauseClipSync: [[60], []],
@@ -129,7 +134,6 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   copyText: [['https://github.com/andrew2grand-lang/ithmo-releases/releases/latest']],
   shelfPutReceived: [[clipId(1)]],
   saveClipImage: [[clipId(1), 'Clipboard image 2026-11-24 10.00.00']],
-  dismissClipNotice: [[]],
   unqueueNext: [[nextId(1)]],
   shortcut: [[]],
   setShortcut: [['CommandOrControl+Alt+Shift+C']],

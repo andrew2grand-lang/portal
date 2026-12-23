@@ -106,7 +106,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 p.rate / 1e6,
                 p.file
             ),
-            Event::Notice(n) => println!("  notice {}: {}", n.title, n.body),
+            Event::News(n) => {
+                let m = n.message();
+                println!("  news {}: {}", m.title.whole(), m.line);
+            }
             Event::Snapshot(s) => {
                 for p in s.peers.iter().filter(|p| p.paired) {
                     if p.online && online.insert(p.id.to_string()) {

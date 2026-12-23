@@ -11,11 +11,12 @@ use tokio::sync::watch;
 use super::{Internal, Node};
 use crate::consts::{APP_NAME, INCOMING_DIR};
 use crate::events::{
-    AddedView, Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, Notice, NoticeKind, PausedBy,
-    ProgressView, ResultView, TakenName, Tone, TransferPhase, TransferView,
+    AddedView, Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, PausedBy, ProgressView, ResultView,
+    TakenName, Tone, TransferPhase, TransferView,
 };
 use crate::ids::HistoryId;
-use crate::model::{DeviceId, Incoming, Os};
+use crate::model::{DeviceId, DeviceKind, Incoming, Os};
+use crate::news::News;
 use crate::proto::{CancelReason, DeclineReason, ItemKind, Msg, Offer, Summary, TransferId};
 use crate::transfer::estimate::{Amount, Estimator, usual};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
@@ -154,6 +155,8 @@ pub(super) struct Transfer {
     pub asks_there: bool,
     pub asked_more: Option<super::join::AsksForMore>,
     pub gathered: bool,
+    /// That it ended before its time has been said (`say_stopped`).
+    pub told: bool,
     /// What couldn't join follows it as a transfer of its own: it's one send
     /// all the same. So the first says nothing at its end (`followed`: since
     /// when), and the last counts them all.
@@ -268,6 +271,7 @@ impl Transfer {
             asks_there: false,
             asked_more: None,
             gathered: false,
+            told: false,
             followed: None,
             earlier: None,
             offered: None,
@@ -827,11 +831,9 @@ impl Node {
             self.say("accept", format!("Accepted: files from {name} are always accepted"), None, None);
             self.accept_offer(tid, true);
         } else {
-            self.notice(
-                NoticeKind::Offer,
-                format!("{name} wants to send"),
-                format!("{what}, {}", size(offer.total_bytes)),
-            );
+            let laptop = self.is_laptop(&peer);
+            let what = format!("{what}, {}", size(offer.total_bytes));
+            self.news(News::WantsToSend { transfer: tid, from: name.clone(), laptop, what });
         }
     }
 
@@ -1501,7 +1503,6 @@ impl Node {
                 self.journal.remove(tid);
                 let msg = self.failure_text(&f, Direction::Out, &name, percent);
                 self.say("stop", msg.clone(), Some(format!("{} {}", f.code(), f.detail())), Some(Tone::Err));
-                self.notice(NoticeKind::Failed, "Transfer stopped".into(), msg.clone());
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 t.phase = TransferPhase::Failed;
                 t.failure = Some(msg);
@@ -1706,9 +1707,6 @@ impl Node {
                     Some(format!("{}, {receive_dir}", size(bytes))),
                     None,
                 );
-                if find(&self.transfers, tid).is_some_and(|t| t.more.items == 0) {
-                    self.notice_received(tid);
-                }
             }
             Err(_) if t.cancelled_here => {
                 // The connection may have dropped just before Cancel took
@@ -1738,7 +1736,6 @@ impl Node {
                 self.facts.write_denied = matches!(f, Failure::AccessDenied(_));
                 let msg = self.failure_text(&f, Direction::In, &name, percent);
                 self.say("stop", msg.clone(), Some(format!("{} {}", f.code(), f.detail())), Some(Tone::Err));
-                self.notice(NoticeKind::Failed, "Transfer stopped".into(), msg.clone());
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 t.phase = TransferPhase::Failed;
                 t.failure = Some(msg);
@@ -1752,6 +1749,7 @@ impl Node {
         self.peer_back(&peer_id);
         self.note_followed(tid);
         self.ask_where(tid);
+        self.say_arrived(tid);
         self.start_next();
     }
 
@@ -1982,8 +1980,14 @@ impl Node {
         self.cfg.name_rules.unwrap_or_else(crate::fsafe::Target::current)
     }
 
-    pub(super) fn notice(&self, kind: NoticeKind, title: String, body: String) {
-        let _ = self.events.send(Event::Notice(Notice { kind, title, body }));
+    /// Said outside the window, or in it when it's in front (Mission 11 §7).
+    pub(super) fn news(&self, news: News) {
+        let _ = self.events.send(Event::News(Box::new(news)));
+    }
+
+    pub(super) fn is_laptop(&self, id: &DeviceId) -> bool {
+        let here = self.peers.get(id).and_then(|p| p.kind);
+        here.or_else(|| self.store.peer(id)?.kind) == Some(DeviceKind::Laptop)
     }
 
     /// Called every 100 ms while a transfer runs: progress events. (That nothing

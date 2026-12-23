@@ -52,8 +52,8 @@ describe('writing a report', () => {
     expect(words(html({ words: 'x'.repeat(3999) }))).not.toContain('as much as fits')
   })
   it('when it couldn’t be saved, says so there', () => {
-    const h = html({ about: 'It stopped.', error: 'Couldn’t save the report. Try again.' })
-    expect(h).toMatch(/role="alert"[^>]*>Couldn’t save the report\. Try again\.</)
+    const h = html({ about: 'It stopped.', error: 'The report wasn’t saved. There’s no room left on this disk.' })
+    expect(h).toMatch(/role="alert"[^>]*>The report wasn’t saved\. There’s no room left on this disk\.</)
     expect(h).toMatch(/It stopped\.<\/textarea>/)
   })
 })

@@ -3,7 +3,6 @@ import { CoreProvider } from './core/CoreProvider'
 import { DevPanel } from './dev/DevPanel'
 import { APP_NAME, hostSide, inTauri } from './platform'
 import { AcceptWindow } from './window/AcceptWindow'
-import { Overlay } from './window/Overlay'
 import { PortalWindow } from './window/PortalWindow'
 import s from './App.module.css'
 
@@ -12,16 +11,6 @@ const iconDefaults = { weight: 'regular' as const, size: 16, 'aria-hidden': true
 /** In the app (or a browser with ?mock=…): this machine's window, driven by
     the core. In a plain browser: the list of mock scenarios to open. */
 export default function App() {
-  // Ithmo's own corner notice (Mission 10 §3.2): no core, no window chrome. Also in a
-  // browser, for looking at it (?view=overlay&app=Tor%20Browser&theme=dark|light)
-  if (new URLSearchParams(location.search).get('view') === 'overlay') {
-    return (
-      <IconContext value={iconDefaults}>
-        <Overlay />
-      </IconContext>
-    )
-  }
-
   if (inTauri && new URLSearchParams(location.search).get('view') === 'accept') {
     return (
       <IconContext value={iconDefaults}>

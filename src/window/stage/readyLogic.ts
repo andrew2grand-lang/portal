@@ -20,6 +20,12 @@ export function columnsFor(width: number, cellMin = CELL_MIN_FALLBACK): number {
   return Math.max(MIN_COLUMNS, Math.floor(width / cellMin))
 }
 
+/** Tiles across in a wide window (§9), where `most` fit: no more than it takes to see them all at once,
+    and never fewer than fit in the `column` everything else stands in */
+export function columnsWanted(count: number, most: number, rows: number, column: number): number {
+  return Math.max(column, Math.min(most, Math.ceil(count / Math.max(1, rows))))
+}
+
 /** Which tiles exist in the page (Mission 11 §5.4): those in the rows in view,
     and two more rows on each side, so 5,000 items cost as much as 50. `top` and
     `height`: what's in view of the grid; `pitch`: from one row to the next */

@@ -1,10 +1,9 @@
 /* What the window says about the shared clipboard (Mission 03 §4, Mission
    04 §3–4, Mission 08 §2.6, the owner's round), as pure functions. Each
    computer shares its clipboard with the computers it chose; nothing waits
-   for the other side. */
+   for the other side. (What didn't work: noteWords.ts) */
 import { statusSentences } from '../window/deviceWords'
-import { APP_NAME } from '../platform'
-import type { ClipNotice, Peer, Side } from './types'
+import type { Peer } from './types'
 
 /** Where copies go and what never does, said exactly (Mission 04 §4.4) */
 export const PRIVATE_RULE =
@@ -42,17 +41,6 @@ export function clipStatus(paired: Peer[], paused: boolean, until?: number): { t
 }
 
 
-
-/** A copy that wasn't synced, in one sentence (Mission 05 §3.1) */
-export function noticeWords(kind: Exclude<ClipNotice['kind'], 'private'>): { text: string } {
-  switch (kind) {
-    case 'tooBig':
-      return { text: 'Too big for the clipboard.' }
-    case 'unreadable':
-      return { text: 'Couldn’t read that copy. Try Send clipboard.' }
-  }
-}
-
 /** The switch at the right end of Send · Clipboard · Shelf (Mission 10 §3.1): the
     master on/off, with who it goes to under its label. Off is the pause with no
     end (`pausedAt` 0) and a timed pause is "Paused"; neither changes anyone's own
@@ -65,15 +53,3 @@ export function syncSwitch(paired: Peer[], paused: boolean, pausedAt?: number): 
   const sub = !chosen.length ? 'Choose computers' : chosen.length === 1 ? `with ${chosen[0].name}` : `with ${chosen.length} computers`
   return { show: true, on: true, sub }
 }
-
-/** "Not shared": a copy from a private app stayed on this computer (Mission 10 §3.2).
-    A small pop-up, never a system notification. The app's name when we know it;
-    macOS often can't say ("app unknown"). */
-export function privateNote(app: string | undefined, side: Side): { title: string; text: string } {
-  const here = side === 'mac' ? 'this Mac' : 'this PC'
-  return {
-    title: 'Not shared',
-    text: app ? `You copied from ${app}. ${APP_NAME} keeps copies from private apps on ${here}.` : `That copy was marked private, so ${APP_NAME} kept it on ${here}.`,
-  }
-}
-

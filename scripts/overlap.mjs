@@ -19,10 +19,12 @@
 //     (§9): beside it there's nothing, on purpose;
 //   - nothing outside the column: words, bars and keys never stretch across a
 //     monitor (the grid of what's ready to send does use the width);
-//   - no note over a key (§8.1): a tip or "Not shared" floats over the window's
-//     foot, and may lie over the drop area or the end of a list, never over
-//     any other key. A note comes by itself a moment after a place opens, so
-//     these cases (NOTES) are opened anew at each size; the others have none.
+//   - no note over a key (§7.2, §8.1): what failed, or a tip, floats over the
+//     window's foot, and may lie over the drop area or over a list (its rows, and
+//     the one closed row that opens a send's), never over any other key. On a page
+//     that scrolls, what's under it must come out from under it by scrolling. A
+//     note comes by itself, or stands elsewhere on another screen, so these cases
+//     (NOTES) are opened anew at each size; the others have none.
 //
 // Left out, decided up front:
 //   - aria-hidden subtrees (decoration: the glow, icons, the orb);
@@ -73,6 +75,8 @@ const HOLE = 1 / 3
 /** A card wider than this holds one column in its middle, this wide (§9) */
 const WIDE = 800
 const COLUMN = 720
+/** The light under a row of a list reaches this far past its words, on either side */
+const ROW_LIGHT = 8
 
 const pick = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
 /** One of Help's topics with every answer in it open, down to its last one (§11.1) */
@@ -264,16 +268,6 @@ const CASES = [
     await p.waitForTimeout(400)
     await pick(p, 'Send clipboard')
   }],
-  ['clip-private', 'online&clip=private', async (p) => {
-    await pick(p, 'Clipboard')
-    await p.waitForTimeout(400)
-    await pick(p, 'Send clipboard')
-  }],
-  ['clip-files', 'online&clip=files', async (p) => {
-    await pick(p, 'Clipboard')
-    await p.waitForTimeout(400)
-    await pick(p, 'Send clipboard')
-  }],
   ['clip-request', 'online&clip=request'],
   ['clip-sync', 'online&clip=sync'],
   ['clipboard', 'online&clip=history', (p) => pick(p, 'Clipboard')],
@@ -305,8 +299,6 @@ const CASES = [
     await p.waitForTimeout(800)
   }],
   ['clipboard-sync', 'online&clip=sync', (p) => pick(p, 'Clipboard')],
-  ['clipboard-unreadable', 'online&clip=unreadable', (p) => pick(p, 'Clipboard')],
-  ['clipboard-toobig', 'online&clip=toobig', (p) => pick(p, 'Clipboard')],
   ['shelf', 'online&shelf=1', (p) => pick(p, 'Shelf')],
   ['shelf-empty', 'online', (p) => pick(p, 'Shelf')],
   ['shelf-two', 'online&shelf=1&devices=2', (p) => pick(p, 'Shelf')],
@@ -343,8 +335,6 @@ const CASES = [
     await p.waitForTimeout(400)
     await p.getByRole('button', { name: 'More clipboard options' }).click()
   }],
-  // Review 05: a copy that wasn't synced is said in the main window
-  ['clip-notice', 'online&clip=toobig'],
   ['settings', 'online&update=ready', (p) => pick(p, 'Settings')],
   // Mission 05 §4: received files in an Ithmo folder, one for each computer
   ['settings-folders', 'online', async (p) => {
@@ -483,21 +473,73 @@ const CASES = [
 const scenarios = [...readFileSync(new URL('../src/dev/scenarioList.ts', import.meta.url), 'utf8').matchAll(/^\s+'([a-z0-9-]+)',?$/gm)].map((m) => m[1])
 for (const name of scenarios) if (!CASES.some(([n]) => n === name)) CASES.push([name, name])
 
-/** The notes at the window's foot, by where they come: [name, query, the tip not seen yet, how]. Each opened anew at each size. */
+/** What floats over the window's foot, by where it comes: [name, query, the tip not seen yet ('': a note, which has to
+    come), how]. Each opened anew at each size. */
+const sendClip = async (p) => {
+  await pick(p, 'Clipboard')
+  await p.waitForTimeout(400)
+  await pick(p, 'Send clipboard')
+}
 const NOTES = [
-  ['note-send', 'online', 'send'],
+  ['tip-send', 'online', 'send'],
   // Somebody who has sent nothing yet: there's no Recent to lie over
-  ['note-send-first', 'online&history=0', 'send'],
-  ['note-clipboard', 'online&clip=history', 'clipboard', (p) => pick(p, 'Clipboard')],
-  ['note-shelf', 'online&shelf=1', 'shelf', (p) => pick(p, 'Shelf')],
-  // "Not shared": a copy from a private app, whatever is on screen
+  ['tip-send-first', 'online&history=0', 'send'],
+  ['tip-clipboard', 'online&clip=history', 'clipboard', (p) => pick(p, 'Clipboard')],
+  ['tip-shelf', 'online&shelf=1', 'shelf', (p) => pick(p, 'Shelf')],
+  // Mission 11 §7.2: Send clipboard on a private copy (ref 05), from an app with a long name too; and its other answers
+  ['note-private-copy', 'online&clip=private', '', sendClip],
+  ['note-private-copy-long', 'online&clip=private&app=Visual Studio Code Insiders 2027', '', sendClip],
+  ['note-files', 'online&clip=files', '', sendClip],
+  ['note-nobody-there', 'online&clip=many&refuse=portal_send_clipboard:DESKTOP-4F7K2Q_Marketing_Department isn’t connected right now.', '', sendClip],
+  // …the core's messages, whatever is on screen: over Recent, the grid, a send, an offer, what arrived
   ['note-private', 'online', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
+  ['note-private-first', 'online&history=0', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
   ['note-private-ready', 'online&pick=mixed', '', async (p) => {
     await pick(p, 'Add files')
     await p.waitForTimeout(2200)
     await p.evaluate(() => window.__mock.copyPrivate())
   }],
   ['note-private-sending', 'sending', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
+  ['note-private-sending-open', 'sending&items=427', '', async (p) => {
+    await pick(p, 'Show all')
+    await p.waitForTimeout(500)
+    await p.evaluate(() => window.__mock.copyPrivate())
+  }],
+  ['note-private-receiving', 'receiving', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
+  ['note-private-offer', 'offer-in', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
+  ['note-private-arrived', 'done-out', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
+  ['note-private-stopped', 'failed', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
+  ['note-private-history', 'online', '', async (p) => {
+    await pick(p, 'History')
+    await p.waitForTimeout(500)
+    await p.evaluate(() => window.__mock.copyPrivate())
+  }],
+  ['note-private-details', 'online', '', async (p) => {
+    await pick(p, 'Details')
+    await p.waitForTimeout(500)
+    await p.evaluate(() => window.__mock.copyPrivate())
+  }],
+  ['note-private-pairing', 'pairing-type', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
+  // …and with the longest names there can be, two keys, and one more that waits
+  ['note-longest', 'online&note=longest,not_synced', ''],
+  // What didn't work: a setting, on its page; the welcome, which has no foot
+  ['note-setting', 'online&fail=portal_save_settings', '', async (p) => {
+    await pick(p, 'Settings')
+    await p.waitForTimeout(500)
+    await p.getByRole('switch', { name: 'Show pop-ups' }).click({ force: true })
+  }],
+  ['note-not-sent', 'refused&pick=mixed', '', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2200)
+    await p.getByRole('button', { name: /^Send to/ }).click()
+  }],
+]
+
+/** Ithmo's pop-up over the desktop (Mission 11 §7.1): every message, small and open, and the longest ones,
+    as wide as they get. A page of its own, as large as they need it; no card, no window: [name, query, size] */
+const POPUPS = [
+  ['popup', 'popup&view=popup&msg=all', [820, 1820]],
+  ['popup-long', 'popup&view=popup&msg=long', [820, 880]],
 ]
 
 /** What a new size closes, like the ⓘ's note: its line is another one in a short window. So these are
@@ -603,8 +645,8 @@ function measure() {
     for (let j = i + 1; j < runs.length; j++) {
       // A menu over the page's text is on top of it, not overlapping it
       // (the centre check above misses text it covers only in part)
-      // a bottom note floats over anything by design (it closes on the next action)
-      if (runs[i].note || runs[j].note) continue
+      // a note floats over anything by design (its own words don't)
+      if (runs[i].note !== runs[j].note) continue
       if (runs[i].floats !== runs[j].floats && (!runs[i].floats || !runs[j].floats)) continue
       for (const a of runs[i].rects) {
         for (const b of runs[j].rects) {
@@ -668,16 +710,24 @@ function measure() {
       }
     }
   }
-  // A note over a key (Mission 11 §8.1). It may lie over the drop area and over the end of a list
+  // A note over a key (Mission 11 §7.2, §8.1). It may lie over the drop area and over a list; and over what a page
+  // that scrolls can bring out from under it
+  const comesClear = (key, note) => {
+    for (let e = key.parentElement; e && e !== document.body; e = e.parentElement) {
+      if (!/auto|scroll/.test(getComputedStyle(e).overflowY)) continue
+      if (key.getBoundingClientRect().bottom - (e.scrollHeight - e.clientHeight - e.scrollTop) <= note.top) return true
+    }
+    return false
+  }
   for (const note of document.querySelectorAll('[data-note-kind]')) {
     if (hidden(note)) continue
     const n = note.getBoundingClientRect()
     for (const key of document.querySelectorAll('button, a[href], input, textarea, [role="checkbox"], [role="switch"], [role="tab"]')) {
-      if (note.contains(key) || hidden(key) || key.closest('li') || /(^|\s)_drop_/.test(key.className)) continue
+      if (note.contains(key) || hidden(key) || key.matches('li *, [data-drop], [data-list-toggle]')) continue
       const k = key.getBoundingClientRect()
       const w = Math.min(n.right, k.right) - Math.max(n.left, k.left)
       const h = Math.min(n.bottom, k.bottom) - Math.max(n.top, k.top)
-      if (w > 2 && h > 2) problems.push(`note over a key: ${label(note)} × ${key.getAttribute('aria-label') ?? label(key)}`)
+      if (w > 2 && h > 2 && !comesClear(key, n)) problems.push(`note over a key: ${label(note)} × ${key.getAttribute('aria-label') ?? label(key)}`)
     }
   }
   // A segmented control hugs its options (Mission 05 §1.7): a track stretched
@@ -728,7 +778,7 @@ function seenInCard(HOLE) {
     const add = (r, solid) => {
       const [x, y] = [Math.max(r.left, view.left), Math.max(r.top, view.top)]
       const [w, h] = [Math.min(r.right, view.right) - x, Math.min(r.bottom, view.bottom) - y]
-      if (w > 1 && h > 1) things.push({ x, y, w, h, solid: solid && !el.closest('ul[class*="_grid_"]'), say: `<${el.tagName.toLowerCase()}> “${words(el)}”` })
+      if (w > 1 && h > 1) things.push({ x, y, w, h, solid: solid && !el.closest('ul[class*="_grid_"], [role="menu"]'), say: `<${el.tagName.toLowerCase()}> “${words(el)}”` })
     }
     const r = el.getBoundingClientRect()
     // What's as large as a hole is no thing but the ground others stand on; except the drop area (a key),
@@ -783,7 +833,7 @@ const settled = (page) =>
   }).catch(() => {}) // (it reloaded, or broke: what's measured next says so)
 
 // What fails today and is on the list (scripts/known-failures.mjs) is said and not counted
-const names = [...CASES, ...NOTES, ...ANEW].map(([name]) => name)
+const names = [...CASES, ...NOTES, ...POPUPS, ...ANEW].map(([name]) => name)
 const book = ledger('overlap', { cases: names, picked: !!only || !!arg('sizes', '') })
 const mine = partOf(names, arg('part', '')).filter((name) => !only || only.split(',').includes(name))
 const sizesWanted = arg('sizes', '').split(',').filter(Boolean)
@@ -805,7 +855,8 @@ const at = (os, theme, devices, [w, h]) => ({ engine: ENGINE, os, theme, devices
 async function open(context, { os, query, act, devices, tip }, [width, height], errors) {
   const page = await context.newPage()
   await page.setViewportSize({ width, height })
-  page.on('pageerror', (e) => errors.push(e.message))
+  // (WebKit says this whenever what's measured on a change of size changes a size: it's told again a frame later)
+  page.on('pageerror', (e) => !e.message.startsWith('ResizeObserver loop') && errors.push(e.message))
   await page.addInitScript(`window.__measure = ${measure.toString()}`)
   await page.addInitScript((seen) => {
     localStorage.clear()
@@ -848,7 +899,7 @@ async function roomIn(page, name) {
   if (wide) {
     const out = (t) => Math.max(area.x - t.x, t.x + t.w - area.x - area.w)
     const furthest = things.filter((t) => t.solid).reduce((a, b) => (!a || out(b) > out(a) ? b : a), null)
-    if (furthest && out(furthest) > 2)
+    if (furthest && out(furthest) > ROW_LIGHT)
       problems.push({ what: 'outside the column', text: `${furthest.say} goes from x ${Math.round(furthest.x)} to ${Math.round(furthest.x + furthest.w)}, the column in the card's middle from ${Math.round(area.x)} to ${Math.round(area.x + area.w)}` })
   }
   return problems
@@ -878,11 +929,12 @@ async function run(context, [name, query, act], os, devices) {
   }
 }
 
-/** A note, where it comes at this size (if it comes: whether it should is frames.mjs's to say) */
+/** A note, where it comes at this size, and it has to come. (A tip: if it comes; whether it should is frames.mjs's to say) */
 async function runNote(context, [name, query, tip, act], os, size) {
   const errors = []
   const page = await open(context, { os, query, act, devices: 1, tip }, size, errors)
   const came = await page.waitForSelector('[data-note-kind]', { timeout: 2500 }).then(() => true, () => false)
+  if (!came && !tip) errors.push('the note never came')
   if (came) await settled(page)
   const wrong = book.run(name, at(os, THEMES[0], 1, size), [...errors.map((e) => `error: ${e}`), ...(came ? await measured(page) : [])].map(problem))
   if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${THEMES[0]}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
@@ -898,7 +950,18 @@ async function runAnew(context, [name, query, there, act], os, size) {
   if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${THEMES[0]}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
 }
 
+/** The pop-up's messages, in each theme */
+async function runPopup(context, [name, query, size], os, theme) {
+  const errors = []
+  const page = await open(context, { os, query: `${query}&theme=${theme}`, devices: 1 }, size, errors)
+  await page.waitForSelector('[data-popup]')
+  await settled(page)
+  const wrong = book.run(name, at(os, theme, 1, size), [...errors.map((e) => `error: ${e}`), ...(await measured(page))].map(problem))
+  if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${theme}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
+}
+
 const jobs = oses.flatMap((os) => [
+  ...POPUPS.filter(([name]) => mine.includes(name)).flatMap((c) => THEMES.map((theme) => [c[0], at(os, theme, 1, c[2]), (context) => runPopup(context, c, os, theme)])),
   ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => DEVICES.map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
   ...NOTES.filter(([name]) => mine.includes(name)).flatMap((c) => SIZES.filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runNote(context, c, os, size)])),
   ...ANEW.filter(([name]) => mine.includes(name)).flatMap((c) => [...SIZES, ...BETWEEN].filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runAnew(context, c, os, size)])),

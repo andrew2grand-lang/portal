@@ -42,7 +42,7 @@ export function HelpView() {
       return next
     })
   const press = (k: HelpKey) => {
-    if ('panel' in k) dispatch({ type: 'openPanel', panel: k.panel, tab: k.tab })
+    if ('panel' in k) dispatch({ type: 'openPanel', panel: k.panel, topic: k.tab })
     else if ('url' in k) dispatch({ type: 'openUrl', url: k.url })
     else if (k.does === 'report') dispatch({ type: 'openReport' })
     else {

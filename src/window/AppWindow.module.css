@@ -198,6 +198,7 @@
     --window-pad: var(--space-4);
     --stage-margin: 10px;
     --stage-pad: 18px;
+    --stage-side: 18px;
   }
   .shell:not([data-native]) .window {
     height: auto;
