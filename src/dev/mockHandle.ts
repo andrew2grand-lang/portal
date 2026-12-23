@@ -8,7 +8,7 @@
    Reconnecting and a minute before Still looking; here a state stays as long as a whole change of
    screens takes. Dev only: nothing but mockCore.ts loads this file. */
 import { emit } from '@tauri-apps/api/event'
-import type { CoreEta, CoreEvent, CorePeer, CoreReach, CoreSnapshot, CoreTransfer } from '../core/bridge'
+import type { CoreClip, CoreEta, CoreEvent, CoreMessage, CorePeer, CoreReach, CoreSnapshot, CoreTransfer } from '../core/bridge'
 
 /** Each its own kind of id, whatever the core's types make of them: they look alike */
 type PeerId = CorePeer['id']
@@ -21,6 +21,12 @@ export interface MockEnds {
   transfer(over: Partial<CoreTransfer>): CoreTransfer
   /** What a file or folder of this name holds */
   holds(name: string): CoreTransfer['items'][number]
+  /** One of the core's messages for the note in the window (noteSamples.ts), changed by `over` */
+  note(name: string, over?: Partial<CoreMessage>): void
+  /** The clipboard has changed: its new number */
+  copied(): number
+  /** From now on this command says no, in these words (null: not any more) */
+  refuse(cmd: string, why: string | null): void
 }
 
 /** Why the other computer isn't there, as the transfer shows it */
@@ -61,6 +67,17 @@ export interface MockHandle {
   dropFiles(names: string[]): void
   /** Something is copied in an app that keeps it private: the "Not shared" note */
   copyPrivate(app?: string): void
+  /** The core has something to say, and Ithmo is in front: any message of noteSamples.ts */
+  note: MockEnds['note']
+  /** Something else is copied: Send anyway would mean another copy now */
+  copyAgain(): void
+  /** Text is copied, here or on the other computer (it's in Recent then) */
+  copy(where: 'here' | 'there', text?: string): void
+  /** What the core told the system's notifications ("Not synced"): the window hears it too */
+  notice(title: string, body: string): void
+  refuse: MockEnds['refuse']
+  /** The pop-up over the desktop was pressed: the app says where in the window to go */
+  openAt(place: string): void
   /** Every computer of yours has the clipboard's question to ask ("Share your clipboard with …?") */
   asks(): void
   /** What the window has asked the core and the system for, the last 300 */
@@ -261,7 +278,25 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
       void emit('tauri://drag-drop', { paths, position: { x: 200, y: 300 } })
     },
 
-    copyPrivate: (app = 'Passwords') => change((s) => ({ clipNotice: { id: (s.clipNotice?.id ?? 0) + 1, kind: 'private', count: 0, atMs: Date.now(), app } })),
+    copyPrivate: (app = 'Passwords') => core.note('not_shared', { line: `${app} marks copies as private` }),
+
+    note: core.note,
+
+    copyAgain: () => void core.copied(),
+
+    copy(where, text = 'Meeting moved to 4pm, room 2B') {
+      const { me, peers, clips } = core.snap()
+      const from = where === 'here' ? me : peers.find((p) => p.paired)!
+      const id = (Math.max(0, ...clips.map((c) => c.id)) + 1) as CoreClip['id']
+      core.copied()
+      change(() => ({ clips: [{ id, from: from.name, fromId: from.id, atMs: Date.now(), kind: 'text', summary: 'text, 28 bytes', preview: `“${text}”`, copyable: true, pasted: true }, ...clips].slice(0, 7) }))
+    },
+
+    notice: (title, body) => void emit('portal:event', { type: 'notice', kind: 'clipboard', title, body } satisfies CoreEvent),
+
+    refuse: core.refuse,
+
+    openAt: (place) => void emit('portal:open', place),
 
     asks: () => change((s) => ({ peers: s.peers.map((p) => (p.paired && p.clip ? { ...p, clip: { ...p.clip, ask: true } } : p)) })),
 

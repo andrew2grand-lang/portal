@@ -74,7 +74,7 @@ export function worldFor(side: Side, lab: LabSettings): World {
   shelf: [],
     mode: 'project',
     sessions: [],
-    sendErrors: [],
+    notes: [],
     logs: lab.logs[side],
     dev: { open: false, theme: lab.theme, reducedMotion: lab.reducedMotion, projectTab: true },
     appearance: 'system',

@@ -19,7 +19,6 @@ import { isImageName } from '../../engine/fileKinds'
 import type { QueuedItem } from '../../engine/types'
 import { allAsleep, isLaptop } from '../deviceWords'
 import { Actions } from './parts'
-import { SendErrors } from './Clipboard'
 import { LeftOut } from './LeftOut'
 import { WaitingCard } from './WaitingCard'
 import { AddMenu, AddTile } from './AddMenu'
@@ -364,7 +363,6 @@ export function ReadyGrid() {
     <div className={g.notes}>
       {!asleep && <LeftOut busy={busy} away={away} />}
       {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
-      <SendErrors />
     </div>
   )
   return (

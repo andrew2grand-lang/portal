@@ -17,7 +17,6 @@ import { NotesProvider, useNotes } from '../components/BottomNote/BottomNote'
 import { Key } from '../components/Key/Key'
 import { ModeSwitch } from '../components/ModeSwitch/ModeSwitch'
 import { usePortal } from '../engine/context'
-import { privateNote } from '../engine/clipboard'
 import { TIP_MS, keysUnderNote, loadSeen, markSeen, nextTip, tipScreen } from '../engine/tips'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
 import { arrivalFor, busyWith, glowFor, viewFor } from '../engine/views'
@@ -28,9 +27,9 @@ import { Stage } from './stage/Stage'
 import { ClipSyncAsk } from './ClipSyncAsk'
 import { ClipSyncSwitch } from './ClipSyncSwitch'
 import { UpdateNotice } from './UpdateNotice'
-import { ClipNoticeCard } from './stage/Clipboard'
 import { PairingLocked } from './stage/Connection'
 import { WindowContext, useSide } from './WindowContext'
+import { WindowNote } from './WindowNote'
 import { isLaptop, peerState } from './deviceWords'
 import type { Presence } from './deviceWords'
 import s from './PortalWindow.module.css'
@@ -62,6 +61,7 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
       <WindowContext value={side}>
         <AppWindow side={side} native={native} bare>
           <Welcome />
+          <WindowNote />
         </AppWindow>
       </WindowContext>
     )
@@ -70,7 +70,6 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
     <WindowContext value={side}>
       <NotesProvider>
       <Tips />
-      <PrivateCopyNote />
       <AppWindow
         side={side}
         native={native}
@@ -111,11 +110,10 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
             {world.panel !== 'add' && <PairingLocked />}
             <UpdateNotice />
             <ClipSyncAsk />
-            {/* A copy that wasn't synced, said in the window, not only in Clipboard (review 05) */}
-            {world.panel !== 'clipboard' && <ClipNoticeCard />}
           </div>
         )}
         <Stage />
+        <WindowNote />
         <Foot />
       </AppWindow>
       </NotesProvider>
@@ -132,7 +130,7 @@ function Tips() {
   const notes = useNotes()
   const view = viewFor(world)
   const screen = tipScreen(world, view)
-  const quiet = world.ready && world.firstRun !== 'welcome' && !world.pairing && world.sessions.length === 0
+  const quiet = world.ready && world.firstRun !== 'welcome' && !world.pairing && world.sessions.length === 0 && world.notes.length === 0
   useEffect(() => {
     if (!screen || !quiet) {
       notes.dismissKind('tip')
@@ -151,26 +149,6 @@ function Tips() {
     }, 700)
     return () => window.clearTimeout(timer)
   }, [screen, quiet, side]) // eslint-disable-line react-hooks/exhaustive-deps
-  return null
-}
-
-/** "Not shared" (Mission 10 §3.2): a copy from a private app stayed here. The same
-    bottom pop-up as the tips, once per notice, about 6 s; with the window closed
-    the Rust side shows Ithmo's own small overlay instead. */
-function PrivateCopyNote() {
-  const { world } = usePortal()
-  const side = useSide()
-  const notes = useNotes()
-  const n = world.clipboard?.notice
-  const id = n?.kind === 'private' ? n.id : undefined
-  const app = n?.app
-  const at = n?.at ?? 0
-  useEffect(() => {
-    // an old notice the window meets when it opens isn't news
-    if (id === undefined || Date.now() - at > 8000) return
-    const { title, text } = privateNote(app, side)
-    notes.show({ key: `private-${id}`, kind: 'private', title, text, ms: 6000 })
-  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   return null
 }
 

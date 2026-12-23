@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BROWSER_NOTE, PRIVATE_RULE, clipStatus, privateNote, syncSwitch } from './clipboard'
+import { BROWSER_NOTE, PRIVATE_RULE, clipStatus, syncSwitch } from './clipboard'
 import type { Peer } from './types'
 
 const peer = (name: string, mine: boolean, status: Peer['status'] = 'connected'): Peer =>
@@ -71,20 +71,5 @@ describe('the clipboard switch', () => {
   it('the Clipboard screen’s line for the pause with no end says it is off', () => {
     expect(clipStatus([mine('Desk PC', true)], true)).toEqual({ tone: 'off', words: 'Clipboard sync is off' })
     expect(clipStatus([mine('Desk PC', true)], true, Date.UTC(2026, 11, 5, 15, 30)).tone).toBe('waiting')
-  })
-})
-
-/* Mission 10 §3.2: "Not shared", the pop-up when a private app's copy stayed here */
-describe('the Not shared note', () => {
-  it('names the app, and the computer it stays on', () => {
-    expect(privateNote('Tor Browser', 'mac')).toEqual({ title: 'Not shared', text: 'You copied from Tor Browser. Ithmo keeps copies from private apps on this Mac.' })
-    expect(privateNote('KeePassXC', 'win').text).toBe('You copied from KeePassXC. Ithmo keeps copies from private apps on this PC.')
-  })
-  it('without an app (macOS says it is unknown), says it was marked private', () => {
-    expect(privateNote(undefined, 'mac').text).toBe('That copy was marked private, so Ithmo kept it on this Mac.')
-    expect(privateNote(undefined, 'win').text).toBe('That copy was marked private, so Ithmo kept it on this PC.')
-  })
-  it('never says "copies" about the clipboard sync itself, or “device”', () => {
-    expect(privateNote('X', 'mac').text).not.toMatch(/device/i)
   })
 })

@@ -61,13 +61,6 @@ export const KNOWN = [
     why: 'in a wide window everything goes from one edge to the other: there’s no column of 720 px in the card’s middle yet',
     section: '§9',
   },
-  {
-    check: 'overlap',
-    case: ['note-private', 'note-private-ready', 'note-private-sending'],
-    what: 'note over a key',
-    why: '“Not shared” never looks at what’s under it (PrivateCopyNote), as the tips do: it lies over Add files and Add folder, over Clear and Send, and over Cancel and Pause',
-    section: '§8.1',
-  },
 ]
 
 /** One line per case and per place: what the lists in an entry are short for */

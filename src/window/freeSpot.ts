@@ -1,0 +1,40 @@
+/* Where something that floats over the window may stand: a note (Mission 11 §7.2), a tip (§8.1). As low as it
+   can, near the foot, and never over a key: over the drop area, or over the end of a list. Nothing moves to
+   make room for it. */
+
+export interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** What lies under it. A `main` key is never covered; another `key` only where there's no room without */
+export interface Under {
+  box: Box
+  weight: 'main' | 'key'
+}
+
+/** Between it and a key (px) */
+export const GAP = 8
+/** Covering any of a main key is worse than covering all of everything else */
+const NEVER = 1e9
+
+const apart = (a: number, b: number, c: number, d: number) => Math.max(0, Math.min(b, d) - Math.max(a, c))
+
+/** The lower edge of its best place in `area`, where it stands in the middle. Its places are the foot of the
+    area, and right over each key in it: one of these is the lowest there is, so no others are looked at. */
+export function freeSpot({ width, height }: { width: number; height: number }, area: Box, things: Under[]): number {
+  const left = (area.left + area.right - width) / 2
+  const covers = (bottom: number) =>
+    things.reduce((sum, { box, weight }) => {
+      const over = apart(left, left + width, box.left, box.right) * apart(bottom - height, bottom, box.top, box.bottom)
+      return sum + (over && weight === 'main' ? NEVER + over : over)
+    }, 0)
+  const places = [area.bottom, ...things.map((t) => t.box.top - GAP)]
+    .filter((bottom) => bottom <= area.bottom && bottom - height >= area.top)
+    .map((bottom) => ({ bottom, cost: covers(bottom) }))
+    .sort((a, b) => a.cost - b.cost || b.bottom - a.bottom)
+  const [best] = places
+  return best && best.cost < NEVER ? best.bottom : area.bottom
+}

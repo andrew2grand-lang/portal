@@ -76,7 +76,7 @@ const BRAND_AND_STATUS = [
   'pop-light', 'pop-ok', 'pop-warn',
 ]
 /** … and the glows and the progress of a transfer, the same in both themes */
-const GLOW_AND_PROGRESS = ['glow-*', 'key-lit-*', 'ithmo-tile-glow', 'progress-fill', 'gradient-outline']
+const GLOW_AND_PROGRESS = ['glow-*', 'key-lit-*', 'ithmo-tile-glow', 'progress-fill', 'gradient-outline', 'float-light']
 /** Colours that aren't the brand's but are meant, and are the same in both themes: Apple's green
     for a switch that's on, red for Remove, the blue-to-violet tile of a note, the systems' own
     window buttons, and the sky and the hill in the little photos of the pictures of where files
