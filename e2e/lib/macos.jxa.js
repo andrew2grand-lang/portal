@@ -103,6 +103,11 @@ const can = {
     }
     return { levels, picked: true }
   },
+  /** What the menu bar and the Dock leave of the screen, measured from its upper left corner */
+  room() {
+    const [all, free] = [$.NSScreen.mainScreen.frame, $.NSScreen.mainScreen.visibleFrame]
+    return { x: free.origin.x, y: all.size.height - free.origin.y - free.size.height, w: free.size.width, h: free.size.height }
+  },
   clipboard() {
     const files = ObjC.deepUnwrap(pasteboard().propertyListForType('NSFilenamesPboardType'))
     const kinds = ObjC.deepUnwrap(pasteboard().pasteboardItems.valueForKey('types')) ?? []

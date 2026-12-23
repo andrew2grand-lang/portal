@@ -2,8 +2,11 @@
 import { existsSync, unlinkSync } from 'node:fs'
 import { until } from '../lib/wait.mjs'
 import { list, quickly } from './common.mjs'
+import { roomy } from './window.mjs'
 
-export async function recent(t) {
+export const recent = (t) => roomy(t, () => onSend(t))
+
+async function onSend(t) {
   const { page, check, studio, files } = t
   const kept = () => page.invoke('portal_history')
   const offRecent = (what) => ({ name: `Remove ${what} from Recent` })

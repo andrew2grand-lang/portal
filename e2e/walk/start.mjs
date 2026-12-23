@@ -2,7 +2,7 @@
    "Is this your computer?", the question about the clipboard. */
 import { readFileSync } from 'node:fs'
 import { until } from '../lib/wait.mjs'
-import { ownButtons } from './window.mjs'
+import { allOfIt, ownButtons } from './window.mjs'
 
 const links = readFileSync(new URL('../../src/links.ts', import.meta.url), 'utf8')
 const DOWNLOAD = /download: '([^']+)'/.exec(links)[1]
@@ -21,6 +21,7 @@ export async function welcome(t) {
     await until('its window is on screen', () => t.shown(), 30_000)
     await until('it says welcome', () => page.on('Welcome to Ithmo'))
   })
+  await allOfIt(t)
   await ownButtons(t, 'at the first start')
 
   await check('The welcome’s sheet: Desktop, Laptop, and Cancel changes nothing', async () => {

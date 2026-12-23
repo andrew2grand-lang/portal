@@ -379,6 +379,19 @@ export async function several(t) {
   })
   await afterwards()
 
+  const everybody = 'Send to 2 computers'
+  for (const who of both) await choose(who, true)
+  await until('both are chosen', () => page.on(everybody))
+  if (await page.has({ name: 'See all', place: everybody }))
+    await check('Two computers chosen: Recent is there as ever, with × and See all', async () => {
+      const rows = async () => (await page.keys()).filter((k) => /^Remove .+ from Recent$/.test(k.name)).length
+      const before = await rows()
+      await page.press({ name: /^Remove .+ from Recent$/, place: everybody, nth: 0 }, 'this row is gone', async () => (await rows()) === before - 1)
+      await page.press({ name: 'See all', place: everybody }, 'History opens', () => page.on('History'))
+      await page.press({ name: 'Close', place: 'History' }, 'it closes', () => page.on(everybody))
+    })
+  else t.checks.note('with two computers there’s no room for Recent in this window')
+
   if (t.clipboard)
     await check('Someone else’s computer gets the clipboard only by hand', async () => {
       const has = async (who) => (await who.status()).clipboard?.text

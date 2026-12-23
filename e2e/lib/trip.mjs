@@ -209,6 +209,8 @@ export class Trip {
       },
       20_000,
     )
+    // (its keys count also when nothing is pressed here this time)
+    await page.look()
   }
 
   /** What the screen looked like, the words on it and its keys, for whoever looks for the reason */

@@ -67,6 +67,36 @@ async function elsewhere(t) {
   })
 }
 
+/** Recent is on the Send screen only when the window is high enough for it (760 on a Mac). GitHub's
+    Mac has a screen of 768 with a menu bar on it, so there these checks are made in full screen. */
+export async function roomy(t, checks) {
+  const small = mac && (await t.system.window()).h < 760
+  if (!small) return checks()
+  await t.system.light(LIGHTS.Maximise)
+  await until('it fills the screen', async () => (await t.system.window()).large, 15_000)
+  await sleep(1500) // (macOS takes no other order while the window grows)
+  try {
+    return await checks()
+  } finally {
+    await t.show()
+    await t.system.leaveFull()
+    await until('it’s out of full screen', async () => !(await t.system.window()).large, 15_000)
+    await sleep(1500)
+  }
+}
+
+/** What isn't on the screen, or is under the taskbar, nobody can press (the page can't see that) */
+export async function allOfIt(t) {
+  const { system } = t
+  if (!system.room) return
+  await t.check('All of the window is on the screen, above the taskbar or the Dock', async () => {
+    const [w, room] = [await system.window(), await system.room()]
+    const out = { left: room.x - w.x, top: room.y - w.y, right: w.x + w.w - room.x - room.w, bottom: w.y + w.h - room.y - room.h }
+    const [side, most] = Object.entries(out).sort(([, a], [, b]) => b - a)[0]
+    if (most > system.unseen) throw new Error(`${most - system.unseen} pixels at its ${side} can’t be seen: it’s ${w.w - 2 * system.unseen} × ${w.h - system.unseen}, and there’s room for ${room.w} × ${room.h}`)
+  })
+}
+
 /** Each button, after the window came on screen this way. `appears`: how (none: it's there already);
     `from`: where it was before; `byItself`: nobody asked for it, so first of all it has to be in
     front of the others, and the keyboard where it was. */

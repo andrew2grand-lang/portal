@@ -234,6 +234,11 @@ function Answer($ask) {
       $g.Dispose(); $bitmap.Dispose()
       return @{}
     }
+    'room' {
+      # What the taskbar leaves of the screen
+      $a = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+      return @{ x = $a.X; y = $a.Y; w = $a.Width; h = $a.Height }
+    }
     'programs' { return @{ names = @(Get-Process | Select-Object -ExpandProperty ProcessName -Unique) } }
     default { throw "nobody knows how to do '$($ask.do)'" }
   }

@@ -3,6 +3,7 @@
 import { renameSync } from 'node:fs'
 import { sleep, until } from '../lib/wait.mjs'
 import { arrived, coming, list, MB, moving, nothingLeft, offer, picks } from './common.mjs'
+import { roomy } from './window.mjs'
 
 export async function away(t) {
   const { page, check, studio, files } = t
@@ -58,7 +59,7 @@ export async function away(t) {
     await afterwards()
   }
 
-  await check('Nobody’s there: it says so, files can wait on the list, and it’s all back by itself', async () => {
+  const nobody = () => check('Nobody’s there: it says so, files can wait on the list, and it’s all back by itself', async () => {
     const none = 'No computer to send to'
     line.cut()
     await until('it says so', async () => (await page.on(none)) && page.says(`${studio.name} looks asleep or off.`), 60_000)
@@ -75,6 +76,7 @@ export async function away(t) {
     line.heal()
     await until('Send lights up once the other computer is back', async () => (await page.find({ name: `Send to ${studio.name}`, place: '1 item' })).off === false, 60_000)
   })
+  await roomy(t, nobody)
   await afterwards()
   await check('The other computer goes to sleep: it says so, until it wakes', async () => {
     await studio.order('sleep')

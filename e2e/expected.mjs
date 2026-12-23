@@ -10,6 +10,13 @@ const LINUX = ['linux']
     it passes, the run fails until the line is gone from here. */
 export const expected = [
   {
+    check: 'All of the window is on the screen, above the taskbar or the Dock',
+    section: 'new: found by this walk',
+    says: /pixels at its bottom can’t be seen: it’s 552 × 780/,
+    why: 'the window is 780 high whatever the screen is. On GitHub’s (1024 × 768) its foot, with Details and History, is under the taskbar; by the same sum also on a laptop with 1366 × 768, or with 1920 × 1080 at 150 %. (A Mac makes it fit by itself.)',
+    on: WINDOWS,
+  },
+  {
     check: 'What was offered is gone, and Send again is pressed: it says that it still isn’t there',
     section: '§2.7',
     says: /the window says: .*“That didn’t work\. Try again\.”/,
@@ -30,12 +37,15 @@ export const expected = [
       on: WINDOWS,
     })),
   ),
-  ...['after files were offered while it was minimised', 'after files were offered while another program was in front'].map((how) => ({
-    check: `In front of the others, and the keyboard stays where it was, ${how}`,
+  ...[
+    ['while it was minimised', ['win32', 'darwin']],
+    ['while another program was in front', WINDOWS],
+  ].map(([how, on]) => ({
+    check: `In front of the others, and the keyboard stays where it was, after files were offered ${how}`,
     section: '§12.4',
     says: /it’s there, behind “/,
-    why: 'Windows lets no program put its window above the one somebody works in just like that (SetWindowPos with HWND_TOP): it’s there, behind it, and only its key on the taskbar blinks',
-    on: WINDOWS,
+    why: 'Windows lets no program put its window above the one somebody works in just like that (SetWindowPos with HWND_TOP): it’s there, behind it, and only its key on the taskbar blinks. On a Mac it comes out of the Dock behind it (it’s told to come in front while it’s still on its way)',
+    on,
   })),
 ]
 
@@ -52,4 +62,10 @@ export const exceptions = [
     'Settings, Received files · Change…',
   ].map((key) => ({ key, on: LINUX, why: 'it opens the system’s own dialog, which nothing can close there (pressed on Windows and macOS)' })),
   { key: 'Settings, Received files · Open', on: LINUX, why: 'GitHub’s Linux has no file manager to open the folder with (pressed on Windows and macOS)' },
+  // The walk doesn't come by these at all, or only for a moment
+  { key: '<computer> is back · Cancel', rare: true, why: 'it’s there only while what arrived before is read once more, too short to press it on purpose (the same key is pressed on every other screen of a transfer)' },
+  ...['Settings, General', 'Update <this computer>'].flatMap((place) =>
+    ['Restart Ithmo to update', 'Update and restart Ithmo'].map((name) => ({ key: `${place} · ${name}`, rare: true, why: 'only a newer release brings it up, and it would put that in the place of the Ithmo that’s walked through' })),
+  ),
+  ...['Try again', 'OK'].map((name) => ({ key: `Window · ${name}`, rare: true, why: 'only an update that couldn’t be installed brings it up' })),
 ]
