@@ -30,7 +30,7 @@ preview here again.
 | §15.1 plan, pack ignored, checklist | done | `docs/PLAN-11.md`, `.gitignore` |
 | §1.2 the preview answers like the core | done: one table asked of both | `src/dev/mockAnswers.test.ts`, `src-tauri/tests/answers.rs`; what it caught is below |
 | §1.3 an id per kind of thing | done, in the window and in the core; every command that takes an id looked at | `src/engine/ids.typetest.ts` (the old mix-up doesn't compile), `ids.rs` tests (what's written stays what it was) |
-| §1.1 every key in the real app | being written by a helper on the branch `mission-11-e2e`; runs on GitHub's Windows, Linux and Mac | |
+| §1.1 every key in the real app | written, on the branch `mission-11-e2e`: green on Windows and Linux, the Mac not yet on its last commit; it learns Received (§4) now, then it is merged | runs `e2e.yml` on that branch: every key and menu item is booked, none is pressed without a stated effect |
 | §1.4 frames | the check is done; five of its 50 cases are still on the list, all about the notes (§8.1); the eleven about sending came off it with §3 (DECISIONS 618, 619) | `scripts/frames.mjs`, `frame-judge.test.ts` (28); Chrome and WebKit on this Mac, all three engines in CI |
 | §1.7 sizes and holes | the check is done (`overlap.mjs`, `hole.test.ts`), and so are the contact sheets (`gh workflow run ui.yml -f run=sheets`); the first full look comes after §10 | 3,563 layouts in Chrome, 2,993 in WebKit on this Mac; 21 states with a hole and the wide window are listed under §9 |
 | §1.5 greys and edges | done (DECISIONS 614) | `tokens.neutral.test.ts` (53; 30 of 42 failed first) |
@@ -57,17 +57,17 @@ preview here again.
 | §4 Received, the rest (4.1, 4.4, 4.5) | done (DECISIONS 630–635). Four independent reviews of the first version found 45 points, checked by four sceptics; all that held are fixed, each with a test | `tests/put_away.rs` (27: there and back, twice in a row, left in the middle, Copy meanwhile, a slow drive, a crash, two parts of one send, a name that's taken, a folder of one's own), `transfer/put_away.rs` tests (51, 427 and 5,000 things there and back twice; dates before 1970; a drive that's away), `Done.test.tsx`, `scripts/received.mjs` (Chrome and WebKit), 504 layouts; loopback, this Mac |
 | §5.3 the grid's keys | done (DECISIONS 639) | `scripts/ready-grid.mjs`: the eight faults it knew are off its list; Chrome and WebKit, this Mac |
 | §5 the grid, the rest (5.1, 5.2, 5.4) | done (DECISIONS 638, 640) | `scripts/grid-speed.mjs` (427 and 5,000 photos), `readyLogic.test.ts`, `menuPlace.test.ts`, `ReadyGrid.test.tsx`, `tests/pick_speed.rs`; this Mac |
-| §6 Shelf | not started | |
+| §6 Shelf | written, on the branch `worktree-agent-a3abad0e7751b52ef`. Two independent reviews found 22 points, nearly all held; being fixed there (`fix.md` of that helper) | `scripts/shelf-note.mjs`, `Shelf.test.tsx`, `shelfNote.test.ts` |
 | §7.3 dictation and the old copy | done: what was there before a private copy is no new copy, and "Not shared" waits until the copy has stayed (DECISIONS 610, 611) | `tests/dictation.rs` (6, all seen to fail first), `node/before.rs` tests (7), `tests/clipboard.rs` (29); made-up clipboards on this Mac, **untested with a real dictation app** |
-| §7 pop-up and warnings (7.1, 7.2) | not started | |
+| §7 pop-up and warnings (7.1, 7.2) | done but for the proof on a real desktop (DECISIONS 644–649, 653, 654): core, shell, page, the note in the window, the two switches. **Open: the walk through the real app has to press it on Windows and macOS** (in the right place, first click, the other app keeps the keyboard, 200 in a row) | `tests/news.rs`, `src-tauri/src/popup/` tests, `scripts/popup.mjs` (271 films) and `window-note.mjs` (43 cases) in Edge and WebKit, all on GitHub's computers |
 | §8.2 where files land | done (DECISIONS 633) | `tests/put_away.rs`, `tests/received.rs`, `scripts/received.mjs`; loopback, this Mac |
-| §8.1 tips | not started | |
-| §9 window sizes | not started | |
+| §8.1 tips | being written on the branch `mission-11-notes` | |
+| §9 window sizes | done but for the full look (DECISIONS 650–652): the tall window (drop area, rings, Recent), one column in a wide one, remembered size and place, never larger than the screen has room for; short windows came with §3. **Open: Windows at 100–175 %** | `window_place.rs`, `recentRows.test.ts`, `readyLogic.test.ts`; `overlap.mjs`: 4,263 layouts in Edge and as many in WebKit, GitHub's computers |
 | §10 dark | done in the window (DECISIONS 614–616): every value of the pack, our own Wi-Fi symbol in Help, tick boxes that can be seen, the tile in the middle, no flash | `tokens.neutral.test.ts`, `tile-rings.mjs`, `first-paint.mjs`, `windowConfig.test.ts`; the grounds of the real windows are compiled and tested, **not yet looked at in the real app** |
-| §11 Help and Report (11.1–11.2) | not started | |
+| §11 Help and Report (11.1–11.2) | written, on the branch `worktree-agent-a56b6913b6509bf58`. Two independent reviews found 23 points, all but one held; being fixed there | `tests/report.rs`, `help.test.ts` |
 | §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log. An arrival brings it in front of the others for real: on Windows for a moment as the topmost, on a Mac once more after it has left the Dock | `window.rs` tests (nothing else may show or hide it); that it stands in front is **not proven on a real computer yet**: pressing ×, − and □ and an arrival in the real app come with §1.1 |
-| §12 a well-behaved app, the rest (12.1–12.3, 12.5–12.7) | not started | |
-| §13 dig · §14 easy to miss | not started | |
+| §12 a well-behaved app, the rest (12.1–12.3, 12.5–12.7) | 12.2 and 12.3 done (DECISIONS 655, 656). 12.1 and 12.6 begun by a helper, nothing written yet (GitHub has no macOS 14 computers any more, 15 is its oldest). 12.5, 12.7: not started | `instance.rs` and `launch.rs` tests; a frozen copy is replaced, one that answers isn't: the real app on GitHub's Windows, Linux and Mac (`e2e/launch.mjs`) |
+| §13 dig · §14 easy to miss | the review of the core (item 12) was begun and has to start again; the rest not started | |
 | §1.7 the full look, twice · fresh eyes | not started | |
 | The other chat's fixes (569–571, 575–578) checked again | at the end | |
 
@@ -194,6 +194,10 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   written down before the run begins. **To be confirmed by the next run.**
 
 ## Needs the owner (Mission 11)
+
+**Order from here (the owner, 23 Dec, evening):** `mission-11-together` onto `main`; the walk (`mission-11-e2e`); the Shelf (`mission-11-shelf`) and
+Help and Report (`mission-11-help`), both tested and reviewed again first; the tips (`mission-11-notes`); §12, §13, §14; the two full looks. The pop-up
+asks nothing about the desktop and never waits (DECISIONS 657).
 
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.

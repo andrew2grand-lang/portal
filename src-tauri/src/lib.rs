@@ -1,5 +1,5 @@
 //! Thin Tauri bridge over `portal-core`: commands in, events out, plus the
-//! desktop shell (windows, tray, notifications).
+//! desktop shell (windows, tray, the pop-up).
 
 mod badge;
 pub mod bridge;
@@ -11,13 +11,13 @@ mod launch;
 mod login_item;
 #[cfg(target_os = "macos")]
 mod macos;
-mod notify;
-mod overlay;
+mod popup;
 pub(crate) mod send_with;
 mod shell;
 mod tray;
 pub mod updates;
 mod window;
+mod window_place;
 
 // The end-to-end test's way into the page (e2e_remote.rs) can do all the window can: no Ithmo
 // that anybody downloads may have it
@@ -58,7 +58,11 @@ pub(crate) fn driveable(
 
 /// The main window, from its entry in tauri.conf.json ("create": false), built
 /// here so automation can reach it (`driveable`).
-fn main_window(app: &mut tauri::App, appearance: portal_core::model::Appearance) -> tauri::Result<()> {
+fn main_window(
+    app: &mut tauri::App,
+    appearance: portal_core::model::Appearance,
+    data_dir: &std::path::Path,
+) -> tauri::Result<()> {
     let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else {
         return Ok(());
     };
@@ -78,6 +82,7 @@ fn main_window(app: &mut tauri::App, appearance: portal_core::model::Appearance)
     if shell::theme_of(appearance).is_none() && window.theme().is_ok_and(|t| t == tauri::Theme::Dark) {
         let _ = window.set_background_color(Some(shell::opening_ground(appearance, Some(tauri::Theme::Dark))));
     }
+    window_place::put(&window, data_dir);
     Ok(())
 }
 
@@ -165,8 +170,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build());
     // "Open at login": the plugin exists only in a build made on GitHub's computers
     // (login_item.rs, CLAUDE.md "This Mac"). In any other build there is nothing to register a
     // login item with, whatever the window asks for.
@@ -244,10 +248,16 @@ pub fn run() {
             bridge::portal_copy_text,
             bridge::portal_shelf_put_received,
             bridge::portal_save_clip_image,
-            bridge::portal_dismiss_clip_notice,
             bridge::portal_shortcut,
             bridge::portal_set_shortcut,
             bridge::portal_login_item_available,
+            bridge::portal_send_private,
+            bridge::portal_clip_to_shelf,
+            popup::popup_ready,
+            popup::popup_size,
+            popup::popup_gone,
+            popup::popup_press,
+            popup::portal_note_press,
         ])
         // Closing the main window hides it: the app keeps receiving from the
         // menu bar / system tray. "Quit" there is the only real exit.
@@ -266,6 +276,15 @@ pub fn run() {
                 && let WindowEvent::Focused(_) | WindowEvent::Resized(_) = event
             {
                 window::event(window.app_handle(), matches!(event, WindowEvent::Focused(false)));
+                if matches!(event, WindowEvent::Focused(true)) {
+                    popup::window_in_front(window.app_handle());
+                }
+            }
+            if window.label() == shell::MAIN
+                && let WindowEvent::Moved(_) | WindowEvent::Resized(_) = event
+                && let Some(w) = window.app_handle().get_webview_window(shell::MAIN)
+            {
+                window_place::changed(&w);
             }
         })
         .setup(|app| {
@@ -287,7 +306,7 @@ pub fn run() {
             }
             launch::enter(&data_dir, "building the window");
             launch::step("window: building");
-            main_window(app, appearance)?;
+            main_window(app, appearance, &data_dir)?;
             launch::step("window: built");
             shell::launched_in(appearance);
             // The guard covers the native steps that apply the saved appearance (the window's
@@ -319,17 +338,6 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             {
-                // A clicked notification activates the app: show the waiting offer.
-                let handle = app.handle().clone();
-                macos::on_activate(move || {
-                    if shell::OFFER_PENDING.load(Ordering::SeqCst) && !window::visible(&handle) {
-                        shell::open_accept(&handle);
-                    } else if shell::DELIVERY_PENDING.swap(false, Ordering::SeqCst) {
-                        // A click on "Received …" (macOS reports only that the app
-                        // became active): the window, showing the latest delivery.
-                        window::show(&handle, "a notification was clicked");
-                    }
-                });
                 portal_core::net::trigger_local_network_prompt();
                 // Finder → Quick Actions / Services → Send with Ithmo
                 macos::register_services(app.handle());
@@ -346,7 +354,7 @@ pub fn run() {
                 window::show(app.handle(), "Ithmo started");
             }
             window::changed(app.handle());
-            instance::running();
+            instance::running(app.handle());
             #[cfg(all(feature = "e2e-remote", target_os = "macos"))]
             e2e_remote::start(app.handle());
             launch::step("ready");
@@ -355,7 +363,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building the app")
         .run(|app, event| match event {
-            RunEvent::Exit => instance::gone(IDENTIFIER),
+            RunEvent::Exit => {
+                window_place::save();
+                instance::gone(IDENTIFIER);
+            }
             // Last window closed (or hidden): stay alive in the tray.
             RunEvent::ExitRequested { code: None, api, .. } if !shell::QUITTING.load(Ordering::SeqCst) => {
                 api.prevent_exit()

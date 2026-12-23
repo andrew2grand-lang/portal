@@ -99,6 +99,22 @@ const PARTS: Part[] = [
     unlike: ['//! Never a standard Mac or Windows notification', 'use objc2_app_kit::NSApplicationDidBecomeActiveNotification;'],
   },
   {
+    part: 'the corner note',
+    why: 'what Ithmo says outside its window is in its pop-up, low in the middle of the screen (§7.1): the old one was a square box in a corner that nobody could press',
+    in: WINDOW,
+    finds: /\bview=overlay\b|(['"])overlay\1|\bOverlay\b|\boverlayWords\b/,
+    like: ["import { Overlay } from './window/Overlay'", "if (new URLSearchParams(location.search).get('view') === 'overlay') {", '<Overlay />', 'open(`${base}?view=overlay&theme=dark`)'],
+    unlike: ['the OS draws the real traffic lights over this bar (overlay title bar).', 'a layer over the drop area: an overlay slot'],
+  },
+  {
+    part: 'a question about the desktop',
+    why: 'which windows are there, is the screen locked, how long has nobody touched it, does something keep the display on: Ithmo never asks the system any of it (the owner’s decision, DECISIONS 657)',
+    in: RUST,
+    finds: /\bCG(?:WindowList|Session)Copy\w*|\bCGEventSource\w*SinceLast\w*|\bIOPMCopyAssertion\w*|\bGetLastInputInfo\b|\bSHQueryUserNotificationState\b|\bOpenInputDesktop\b|\bWTS(?:Register|Query)Session\w*|\bEnum(?:Desktop|Child|Thread)?Windows\b|\bSCShareableContent\b|ScreenIsLocked/,
+    like: ['CGWindowListCopyWindowInfo(1 | 16, 0)', 'CGSessionCopyCurrentDictionary()', 'CGEventSourceSecondsSinceLastEventType(0, u32::MAX)', 'IOPMCopyAssertionsStatus(&mut status)', 'GetLastInputInfo(&mut last)', 'SHQueryUserNotificationState()', 'OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_SWITCHDESKTOP)', 'EnumWindows(Some(each), LPARAM(0))'],
+    unlike: ['FindWindowExW(None, after, class, PCWSTR::null())', 'IOPMAssertionCreateWithName(kind, level, name, &mut id)', 'NSEvent::mouseLocation()'],
+  },
+  {
     part: 'a window shown past the framework',
     why: 'the framework doesn’t hear of it and still thinks the window is hidden: then × does nothing and − makes it vanish (§12.4)',
     in: RUST,
@@ -119,20 +135,14 @@ const ALLOWED: [string, string, string, string][] = [
   // Only for one that's shown already and minimised: it comes back without taking the keyboard. A
   // hidden one is shown by the framework, in one place (src-tauri/src/window.rs)
   ['a window shown past the framework', 'crates/portal-sys/src/windows.rs', 'let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);', 'brings back a minimised one'],
+  // The pop-up's own window (§7.1): the framework can only show one together with the keyboard, and
+  // never asks or says whether this one is there. It has no buttons and nobody else shows or hides it
+  ['a window shown past the framework', 'crates/portal-sys/src/quiet_window.rs', 'ShowWindow(HWND(window as *mut c_void), SW_SHOWNOACTIVATE)', 'the pop-up comes'],
+  ['a window shown past the framework', 'crates/portal-sys/src/quiet_window.rs', 'ShowWindow(HWND(window as *mut c_void), SW_HIDE)', 'the pop-up goes'],
 ]
 
 /** [the section that takes it out, part, file, text on the line] */
 const NOT_YET: [string, string, string, string][] = [
-  ['§7.1', 'a system notification', 'src-tauri/src/bridge.rs', 'crate::notify::show('],
-  ['§7.1', 'a system notification', 'src-tauri/src/clipboard.rs', 'crate::notify::show('],
-  ['§7.1', 'a system notification', 'src-tauri/src/notify.rs', 'use tauri_plugin_notification::'],
-  ['§7.1', 'a system notification', 'src-tauri/src/notify.rs', 'use tauri_winrt_notification::'],
-  ['§7.1', 'a system notification', 'src-tauri/src/lib.rs', 'tauri_plugin_notification::init()'],
-  ['§7.1', 'a system notification', 'src-tauri/Cargo.toml', 'tauri-plugin-notification ='],
-  ['§7.1', 'a system notification', 'src-tauri/Cargo.toml', 'tauri-winrt-notification ='],
-  ['§7.1', 'a system notification', 'src-tauri/capabilities/default.json', '"notification:default"'],
-  ['§7.1', 'a system notification', 'package.json', '"@tauri-apps/plugin-notification"'],
-
   ['§12.1', 'powershell.exe', 'src-tauri/src/instance.rs', 'Command::new("powershell.exe")'],
   ['§12.1', 'powershell.exe', 'crates/portal-sys/src/windows.rs', 'Command::new("powershell.exe")'],
   ['§12.1', 'powershell.exe', 'crates/portal-sys/src/firewall.rs', '-FilePath powershell.exe -Verb RunAs'],

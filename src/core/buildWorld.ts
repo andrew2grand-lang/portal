@@ -3,14 +3,15 @@
 import { deviceId, historyId } from '../engine/ids'
 import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
 import { genericDoctor } from '../engine/words'
-import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Panel, Peer, Phase, QueuedItem, ReachInfo, Session, UpdateInfo, World } from '../engine/types'
+import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, Said, Session, UpdateInfo, World } from '../engine/types'
 import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
 export interface CoreUi {
   panel: Panel | null
-  /** Help opened from a "How … works" link: the section to show first */
+  /** Help opened from a "How … works" link: the section to show first; Settings: the tab. And when it was asked for */
   helpTopic?: string
+  topicAt?: number
   connect: { busy: boolean; error?: string }
   dev: DevState
   mode: Mode
@@ -21,16 +22,16 @@ export interface CoreUi {
       (no flash of the welcome in between) */
   welcomeDone: boolean
   dragOver: boolean
-  /** Sends that didn't start, in plain words (shown until dismissed) */
-  sendErrors: string[]
+  /** What failed or needs a decision (engine/notes.ts): the first one shows */
+  notes: Note[]
+  /** The good news of the moment, in the foot */
+  said?: Said
   /** The send list (lives here, not in the core, until Send is pressed) */
   queue: QueuedItem[]
   /** Updates, from the shell (null until it answers) */
   update: CoreUpdate | null
   /** The Send clipboard shortcut, from the shell */
   shortcut: CoreShortcut | null
-  /** What the last Send clipboard said (with files: offered, not sent) */
-  clipResult?: { ok: boolean; text: string; at: number; files?: string[] }
   /** Devices whose pairing request was ignored here (this session) */
   ignored?: DeviceId[]
   /** The firewall "Fix it": running, or what it said */
@@ -72,7 +73,7 @@ export function defaultUi(dev?: DevState): CoreUi {
     openAtLoginAvailable: false,
     welcomeDone: false,
     dragOver: false,
-    sendErrors: [],
+    notes: [],
     queue: [],
     update: null,
     shortcut: null,
@@ -288,10 +289,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
             private: c.private ?? false,
             thumb: c.thumb ?? undefined,
           })),
-          last: ui.clipResult,
-          notice: snap.clipNotice
-            ? { id: snap.clipNotice.id, kind: snap.clipNotice.kind === 'too_big' ? 'tooBig' : snap.clipNotice.kind, app: snap.clipNotice.app, count: snap.clipNotice.count, at: snap.clipNotice.atMs }
-            : undefined,
         }
       : undefined,
     shelf: (snap?.shelf ?? []).map((i) => ({
@@ -328,6 +325,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     searchStartedAt: now - (snap?.searchMs ?? 0),
     panel: ui.panel,
     helpTopic: ui.helpTopic,
+    topicAt: ui.topicAt,
     pairing: pairing && {
       peer: pairing.peerId,
       peerAddr: pairing.peerAddr,
@@ -352,6 +350,8 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       many: me?.many ?? 'ask',
       keepDates: me?.keepDates ?? false,
       bringForward: me?.bringForward ?? true,
+      showPopups: me?.showPopups ?? true,
+      sayNotShared: me?.sayNotShared ?? true,
       edgeLight: me?.edgeLight ?? true,
       receiveNote: me?.receiveNote ?? undefined,
       pairingLocked: me?.pairingLocked ?? false,
@@ -373,7 +373,8 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     ignored: ui.ignored ?? [],
     mode: ui.dev.projectTab ? ui.mode : 'files',
     sessions: (snap?.transfers ?? []).map(sessionOf),
-    sendErrors: ui.sendErrors,
+    notes: ui.notes,
+    said: ui.said,
     logs: toLogLines(logs),
     dev: ui.dev,
     appearance: snap?.me.appearance ?? 'system',

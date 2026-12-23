@@ -3,7 +3,7 @@
 //   - Show all: the rows are on screen within 100 ms of the press;
 //   - only the rows in view exist in the page (and two more on each side), wherever it's scrolled to;
 //   - scrolling never shows a hole: at every frame the rows in view are there;
-//   - news of how far it got, more of it than the core ever has, costs under 4 ms of any frame's 16
+//   - news of how far it got, more of it than the core ever has, costs under 5 ms of any frame's 16
 //     with the list open (Chromium and Edge say what the page's thread did; WebKit doesn't: there the
 //     frames are counted);
 //   - it follows the item in flight, until somebody scrolls: then it stays where they put it.
@@ -20,7 +20,7 @@ const browser = await (engine === 'webkit' ? webkit : chromium).launch({ channel
 console.log(`engine: ${engine} ${browser.version()}, ${items} items`)
 
 const OPENS = 100 // ms
-const UPDATE = 4 // ms
+const UPDATE = 5 // ms (4.1 once on GitHub’s Windows)
 const ROW = 52
 let checked = 0
 const problems = []

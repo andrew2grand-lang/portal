@@ -59,12 +59,35 @@
   align-items: stretch;
   gap: var(--pane-gap);
   min-height: 0;
-  padding: var(--stage-pad) var(--stage-pad) var(--space-5);
+  padding: var(--stage-pad) var(--stage-side) var(--space-5);
   overflow-y: auto;
   overscroll-behavior: contain;
   --fade: 18px;
   -webkit-mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
   mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
+}
+/* A note lies over the end of the list: there's that much more to scroll, so that everything on it can be
+   brought out from under, and a key that gets the focus comes into view above it (window/useFreeSpot.ts) */
+[data-note-room]::after {
+  flex: none;
+  height: var(--note-room, 0px);
+  /* (a row of its own, so that it can be scrolled to: as padding it would push the keys under the list out of
+     a small window. The gap before it is taken back) */
+  margin-top: calc(-1 * var(--gap));
+  content: '';
+}
+.paneBody[data-note-room] {
+  --gap: var(--space-4);
+}
+[data-note-room] {
+  scroll-padding-bottom: var(--note-room, 0px);
+}
+/* …and only for that it scrolls at all: no scroll bar, which on Windows would push the page aside */
+[data-only-room] {
+  scrollbar-width: none;
+}
+[data-only-room]::-webkit-scrollbar {
+  display: none;
 }
 /* Content never squashes when the card is short; it scrolls instead */
 .paneBody > * {
@@ -76,7 +99,7 @@
 .paneFooter {
   position: relative;
   flex: none;
-  padding: var(--space-2) var(--stage-pad) var(--space-5);
+  padding: var(--space-2) var(--stage-side) var(--space-5);
 }
 /* More below (Review 07): a longer fade, and a line over the keys, so what's
    cut off reads as "scroll", never as hidden behind the keys */
@@ -87,8 +110,8 @@
   content: '';
   position: absolute;
   top: 0;
-  right: var(--stage-pad);
-  left: var(--stage-pad);
+  right: var(--stage-side);
+  left: var(--stage-side);
   height: 1px;
   background: var(--hairline-strong);
 }
@@ -168,7 +191,7 @@
   align-items: flex-start;
   /* History's Clear all sits beside the ✕ (board 5) */
   gap: var(--space-2);
-  padding: var(--stage-pad) calc(var(--stage-pad) - 4px) var(--space-2) var(--stage-pad);
+  padding: var(--stage-pad) calc(var(--stage-side) - 4px) var(--space-2) var(--stage-side);
 }
 .paneTop > .head {
   flex: 1;
@@ -361,7 +384,7 @@
   flex-direction: column;
   gap: 14px;
   min-height: 0;
-  padding: var(--stage-pad) var(--stage-pad) var(--space-5);
+  padding: var(--stage-pad) var(--stage-side) var(--space-5);
   /* Never clipped: in the tightest window it scrolls */
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -406,7 +429,6 @@
   align-items: center;
   justify-content: center;
   min-height: 112px;
-  max-height: 320px;
   margin: 2px 0 0;
   padding: 0;
   overflow: hidden;
@@ -437,7 +459,8 @@
 /* The group: the tile, then its words; centred in the area. The rings are
    centred on the whole group (not on the tile): the inner one around the
    tile and the words with room to spare, the outer one larger, cropped by
-   the area's edges. Both stay at every size, a step smaller when short. */
+   the area's edges. Both stay at every size, a step smaller when short; in
+   a larger area they grow with it, so that they fill it as evenly (§9). */
 .dropStack {
   --tile: var(--drop-tile);
   --inner: var(--drop-ring-inner);
@@ -466,14 +489,16 @@
   transition: scale var(--dur-glow) var(--ease-out);
 }
 .rings span:nth-child(1) {
-  width: var(--outer);
-  height: var(--outer);
+  --d: max(var(--outer), round(down, min(86cqh, 110cqw), 2px));
+  width: var(--d);
+  height: var(--d);
   border: 1px solid var(--well-ring-outer);
 }
 /* Never cropped: no taller than the area, never smaller than the group */
 .rings span:nth-child(2) {
-  width: max(var(--inner-min), min(var(--inner), calc(100cqh - 14px)));
-  height: max(var(--inner-min), min(var(--inner), calc(100cqh - 14px)));
+  --d: max(var(--inner-min), min(var(--inner), calc(100cqh - 14px)), round(down, min(49cqh, 62cqw), 2px));
+  width: var(--d);
+  height: var(--d);
   border: 1px solid var(--well-ring-inner);
 }
 .drop:hover:not(:disabled) .rings span {
@@ -581,21 +606,6 @@
 .idleKeys > button {
   flex: 1 1 0;
   min-width: max-content;
-}
-
-.sendErrors {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  background: var(--surface-sunken);
-  color: var(--text-1);
-  font-size: var(--text-sm);
-}
-.sendErrors > div {
-  flex: 1;
-  min-width: 0;
 }
 
 /* ---- Items: a sunken well of rows (board 04) ------------------------------- */
@@ -1149,29 +1159,6 @@
   color: var(--text-1);
 }
 
-/* A copy that wasn't synced: said once, with the fix beside it */
-.clipNotice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  background: var(--danger-soft);
-}
-.clipNoticeIcon {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--text-danger);
-}
-.clipNoticeText {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  color: var(--text-1);
-  font-size: var(--text-sm);
-}
-
 /* "? How the Shelf works": the way to Help from a place */
 .helpLink {
   display: inline-flex;
@@ -1556,10 +1543,10 @@
 /* ---- Smaller windows -------------------------------------------------------------- */
 @media (max-width: 520px) {
   .idle {
-    padding: var(--stage-pad) var(--stage-pad) var(--space-4);
+    padding: var(--stage-pad) var(--stage-side) var(--space-4);
   }
   .paneFooter {
-    padding: 0 var(--stage-pad) var(--space-4);
+    padding: 0 var(--stage-side) var(--space-4);
   }
 }
 /* A short window: the card keeps its content in view */
@@ -1573,6 +1560,9 @@
   }
   .idle {
     gap: var(--space-3);
+  }
+  .paneBody[data-note-room] {
+    --gap: var(--space-3);
   }
   .pane[data-align='center'] .paneBody {
     padding-block: var(--space-5);
@@ -1615,7 +1605,7 @@
 }
 .setTabs {
   flex: none;
-  padding: 12px var(--window-pad);
+  padding: 12px max(var(--window-pad), calc((100% - var(--column)) / 2));
 }
 /* The main switch's raised-tray style, a little smaller */
 .tabTray {
@@ -1659,7 +1649,8 @@
   flex-direction: column;
   gap: var(--space-3);
   min-height: 0;
-  padding: 2px var(--stage-margin) var(--space-4);
+  --gap: var(--space-3);
+  padding: 2px max(var(--stage-margin), calc((100% - var(--column)) / 2)) var(--space-4);
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-mask: linear-gradient(180deg, #000 calc(100% - 14px), transparent);

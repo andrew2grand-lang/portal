@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, HGLOBAL, HWND};
+use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardFormatNameW, GetClipboardOwner,
     GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
@@ -14,9 +15,9 @@ use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE,
+    CreateWindowExW, DestroyWindow, GetForegroundWindow, GetWindowThreadProcessId, HWND_MESSAGE, WINDOW_EX_STYLE,
+    WINDOW_STYLE,
 };
 use windows::core::{HSTRING, PWSTR, w};
 
@@ -95,9 +96,49 @@ pub fn source_app() -> Option<String> {
 }
 
 fn owner_app() -> Option<String> {
+    let path = program_of(owner()?)?;
+    path.rsplit('\\').next().filter(|n| !n.is_empty()).map(str::to_owned)
+}
+
+fn owner() -> Option<HWND> {
+    // SAFETY: a query without arguments.
+    unsafe { GetClipboardOwner() }.ok()
+}
+
+/// What the program says it is: many a browser's file is called firefox.exe or
+/// chrome.exe. The clipboard's owner, else the window in front.
+pub fn app_called(_: Option<&str>) -> Option<String> {
+    // SAFETY: a query without arguments (null when no window is in front).
+    let front = || Some(unsafe { GetForegroundWindow() }).filter(|w| !w.is_invalid());
+    let path = program_of(owner().or_else(front)?)?;
+    description(&path).or_else(|| Some(std::path::Path::new(&path).file_stem()?.to_string_lossy().into_owned()))
+}
+
+/// "File description" in a program's properties.
+fn description(path: &str) -> Option<String> {
+    let file = HSTRING::from(path);
+    // SAFETY: `data` has the size that was asked for, and lives as long as what points into it.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&file, None);
+        let mut data = vec![0u8; size as usize];
+        GetFileVersionInfoW(&file, None, size, data.as_mut_ptr().cast()).ok()?;
+        let find = |what: &HSTRING| {
+            let (mut at, mut len) = (std::ptr::null_mut(), 0u32);
+            let found = VerQueryValueW(data.as_ptr().cast(), what, &mut at, &mut len).as_bool() && len > 0;
+            found.then_some((at.cast::<u16>(), len as usize))
+        };
+        let (language, _) = find(&HSTRING::from("\\VarFileInfo\\Translation")).filter(|(_, bytes)| *bytes >= 4)?;
+        let (lang, page) = (language.read_unaligned(), language.add(1).read_unaligned());
+        let (text, letters) = find(&HSTRING::from(format!("\\StringFileInfo\\{lang:04x}{page:04x}\\FileDescription")))?;
+        let units: Vec<u16> = (0..letters).map(|i| text.add(i).read_unaligned()).take_while(|&u| u != 0).collect();
+        Some(String::from_utf16_lossy(&units))
+    }
+}
+
+/// The path of the program a window belongs to.
+fn program_of(hwnd: HWND) -> Option<String> {
     // SAFETY: plain Win32 queries; the process handle is closed before returning.
     unsafe {
-        let hwnd = GetClipboardOwner().ok()?;
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         if pid == 0 {
@@ -109,8 +150,7 @@ fn owner_app() -> Option<String> {
         let named = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
         let _ = CloseHandle(process);
         named.ok()?;
-        let path = String::from_utf16_lossy(&buf[..len as usize]);
-        path.rsplit('\\').next().filter(|n| !n.is_empty()).map(str::to_owned)
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
     }
 }
 
@@ -155,33 +195,33 @@ fn standard_name(fmt: u32) -> String {
     }
 }
 
-/// The plain text, whatever private formats the item carries (Put on Shelf only).
-pub fn read_marked_text() -> Option<String> {
-    let b = {
-        let _open = Open::new(None).ok()?;
-        bytes(u32::from(CF_UNICODETEXT.0))?
+/// `marked`: also what an app marked private.
+/// The format an app marked its copy private with, while the clipboard is open here.
+fn mark() -> Option<String> {
+    let named = WINDOWS_PRIVATE_FORMATS.iter().find(|f| has(format(f))).map(|f| (*f).to_owned());
+    // A DWORD 0 in either means "don't keep or sync this".
+    let opted_out = || {
+        WINDOWS_OPT_OUT_FORMATS.iter().find(|f| {
+            let fmt = format(f);
+            has(fmt) && bytes(fmt).is_some_and(|b| b.len() >= 4 && b[..4] == [0, 0, 0, 0])
+        })
     };
-    let units: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|&u| u != 0).collect();
-    Some(String::from_utf16_lossy(&units))
+    named.or_else(|| opted_out().map(|f| format!("{f} = 0")))
 }
 
-pub fn read() -> Read {
+pub fn is_marked() -> bool {
+    Open::new(None).is_ok_and(|_open| mark().is_some())
+}
+
+pub fn read(marked: bool) -> Read {
     // Copy what's needed while the clipboard is open, and convert after
     // closing it: other apps can't use the clipboard while it's open here.
     let (text, rtf, html, png, dib, ours) = {
         // Another app holds it past the half second: say busy, not empty, so
         // the caller tries again (Mission 05 §1.9).
         let Ok(_open) = Open::new(None) else { return Read::Busy };
-        if let Some(marker) = WINDOWS_PRIVATE_FORMATS.iter().find(|f| has(format(f))) {
-            return Read::Private { marker: (*marker).to_owned(), source: owner_app() };
-        }
-        // A DWORD 0 in either means "don't keep or sync this".
-        let opted_out = WINDOWS_OPT_OUT_FORMATS.iter().find(|f| {
-            let fmt = format(f);
-            has(fmt) && bytes(fmt).is_some_and(|b| b.len() >= 4 && b[..4] == [0, 0, 0, 0])
-        });
-        if let Some(marker) = opted_out {
-            return Read::Private { marker: format!("{marker} = 0"), source: owner_app() };
+        if let Some(marker) = mark().filter(|_| !marked) {
+            return Read::Private { marker, source: owner_app() };
         }
         if has(u32::from(CF_HDROP.0)) {
             return Read::Files(bytes(u32::from(CF_HDROP.0)).map(|b| convert::dropfiles_paths(&b)).unwrap_or_default());
@@ -490,7 +530,7 @@ mod tests {
         let f = super::super::formats();
         assert!(f.names.iter().any(|n| n == "ExcludeClipboardContentFromMonitorProcessing"), "{:?}", f.names);
         assert_eq!((f.can_include_in_history, f.can_upload_to_cloud), (Some(0), Some(0)));
-        assert!(matches!(super::super::read(), Read::Private { .. }));
+        assert!(matches!(super::super::read(), Read::Private { .. }) && super::super::is_marked());
 
         // What password managers set: never read.
         put_as_another_app(&[

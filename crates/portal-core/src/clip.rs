@@ -247,13 +247,23 @@ pub trait ClipboardIo: Send + Sync + std::fmt::Debug {
     fn write(&self, c: &Contents) -> std::io::Result<u64>;
     /// The same, marked private as password managers mark theirs.
     fn write_private(&self, c: &Contents) -> std::io::Result<u64>;
-    /// The text even if it's marked private, with the change count it was
-    /// read at: only for Put on Shelf, on the person's click (Mission 05 §3.1).
-    fn read_marked_text(&self) -> Option<(String, u64)>;
+    /// The contents even if they're marked private, with the change count they
+    /// were read at: only for a key the person pressed about a private copy, Put
+    /// on Shelf (Mission 05 §3.1) or Send anyway (Mission 11 §7.2).
+    fn read_marked(&self) -> Option<(Read, u64)>;
+    /// Is it marked private? Without reading what it is, where the system can say that.
+    fn is_marked(&self) -> bool {
+        matches!(self.read(), Read::Private { .. })
+    }
     /// The app the copy most likely came from (Mission 08 §1.1): on macOS the
     /// frontmost app when it's read, on Windows the clipboard's owner. An id
     /// ("com.apple.Passwords", "keepass.exe"), never anything copied.
     fn source_app(&self) -> Option<String> {
+        None
+    }
+    /// What people call the app a copy came from ("Tor Browser"): the one with
+    /// this id, else the one in front. Asked right after the copy.
+    fn app_called(&self, _id: Option<&str>) -> Option<String> {
         None
     }
     /// Every type or format on it, by name only (for the technical log).
@@ -281,11 +291,17 @@ impl ClipboardIo for SystemClipboard {
     fn write_private(&self, c: &Contents) -> std::io::Result<u64> {
         portal_sys::clipboard::write_private(c)
     }
-    fn read_marked_text(&self) -> Option<(String, u64)> {
-        portal_sys::clipboard::read_marked_text()
+    fn read_marked(&self) -> Option<(Read, u64)> {
+        portal_sys::clipboard::read_marked()
+    }
+    fn is_marked(&self) -> bool {
+        portal_sys::clipboard::is_marked()
     }
     fn source_app(&self) -> Option<String> {
         portal_sys::clipboard::source_app()
+    }
+    fn app_called(&self, id: Option<&str>) -> Option<String> {
+        portal_sys::clipboard::app_called(id)
     }
     fn type_names(&self) -> Vec<String> {
         portal_sys::clipboard::formats().names
@@ -300,10 +316,10 @@ impl ClipboardIo for SystemClipboard {
 pub struct MemoryClipboard(
     std::sync::Mutex<(u64, Read)>,
     std::sync::atomic::AtomicU32,
-    /// The text behind the last private copy (`copy_private_text`), and its count.
-    std::sync::Mutex<Option<(String, u64)>>,
-    /// The app in front (`set_source_app`).
-    std::sync::Mutex<Option<String>>,
+    /// What's behind the last private copy (`copy_private_text`), and its count.
+    std::sync::Mutex<Option<(Contents, u64)>>,
+    /// The app in front (`set_source_app`), and what people call it.
+    std::sync::Mutex<(Option<String>, Option<String>)>,
     /// The picture beside the files (`write_files`), and its count.
     std::sync::Mutex<Option<(Picture, u64)>>,
     /// `mark_late`, in milliseconds.
@@ -316,7 +332,7 @@ impl Default for MemoryClipboard {
             std::sync::Mutex::new((0, Read::Empty)),
             std::sync::atomic::AtomicU32::new(0),
             std::sync::Mutex::new(None),
-            std::sync::Mutex::new(None),
+            std::sync::Mutex::new((None, None)),
             std::sync::Mutex::new(None),
             std::sync::atomic::AtomicU64::new(0),
         )
@@ -344,8 +360,13 @@ impl MemoryClipboard {
     }
     /// A password manager copied `text` (marked private).
     pub fn copy_private_text(&self, text: &str) {
-        let n = self.set(Read::Private { marker: "org.nspasteboard.ConcealedType".into(), source: None });
-        *self.2.lock().unwrap_or_else(|e| e.into_inner()) = Some((text.into(), n));
+        self.copy_private_contents(Contents { text: Some(text.into()), ..Default::default() }, None);
+    }
+    /// The same, whatever it is, copied in `source` (if the mark says).
+    pub fn copy_private_contents(&self, c: Contents, source: Option<&str>) {
+        let source = source.map(Into::into);
+        let n = self.set(Read::Private { marker: "org.nspasteboard.ConcealedType".into(), source });
+        *self.2.lock().unwrap_or_else(|e| e.into_inner()) = Some((c, n));
     }
     /// Files were copied in Finder or Explorer.
     pub fn copy_files(&self, paths: Vec<std::path::PathBuf>) {
@@ -353,7 +374,11 @@ impl MemoryClipboard {
     }
     /// The app the next copies are made in (None: unknown).
     pub fn set_source_app(&self, app: Option<&str>) {
-        *self.3.lock().unwrap_or_else(|e| e.into_inner()) = app.map(Into::into);
+        self.set_front(app, None);
+    }
+    /// …and what people call it.
+    pub fn set_front(&self, app: Option<&str>, called: Option<&str>) {
+        *self.3.lock().unwrap_or_else(|e| e.into_inner()) = (app.map(Into::into), called.map(Into::into));
     }
     pub fn current(&self) -> Read {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
@@ -401,15 +426,20 @@ impl ClipboardIo for MemoryClipboard {
     /// Reads back as private, as the real clipboards do
     fn write_private(&self, c: &Contents) -> std::io::Result<u64> {
         let n = self.set(Read::Private { marker: "org.nspasteboard.ConcealedType".into(), source: None });
-        *self.2.lock().unwrap_or_else(|e| e.into_inner()) = c.text.clone().map(|t| (t, n));
+        *self.2.lock().unwrap_or_else(|e| e.into_inner()) = Some((c.clone(), n));
         Ok(n)
     }
-    fn read_marked_text(&self) -> Option<(String, u64)> {
-        let count = self.change_count();
-        self.2.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(_, n)| *n == count)
+    fn read_marked(&self) -> Option<(Read, u64)> {
+        let (count, there) = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let marked = self.2.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(_, n)| *n == count);
+        Some((marked.map_or(there, |(contents, _)| Read::Contents { contents, ours: false }), count))
     }
     fn source_app(&self) -> Option<String> {
-        self.3.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.3.lock().unwrap_or_else(|e| e.into_inner()).0.clone()
+    }
+    fn app_called(&self, id: Option<&str>) -> Option<String> {
+        let (app, called) = self.3.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        called.filter(|_| id.is_none() || id == app.as_deref())
     }
     /// Reads back as files, picture or not, as the real clipboards do
     fn write_files(&self, paths: &[std::path::PathBuf], picture: Option<&Picture>) -> std::io::Result<u64> {
@@ -420,14 +450,32 @@ impl ClipboardIo for MemoryClipboard {
 }
 
 /// What Send clipboard did.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipSent {
     /// A sentence to show ("Sent to Desk PC. Paste it there with ⌘V.")
     pub said: String,
+    /// The computers it went to, by name…
+    pub to: Vec<String>,
+    /// …too big for a clipboard, as a file.
+    pub as_file: bool,
     /// Files were on the clipboard: nothing was sent, and these can go as a
     /// transfer (Mission 04 §4.2).
     pub files: Vec<std::path::PathBuf>,
+    /// It's marked private: nothing was sent (Mission 11 §7.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private: Option<PrivateCopy>,
+}
+
+/// A copy an app marked private, for the keys that are about it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivateCopy {
+    /// "Tor Browser", where that's known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// The clipboard's change count: a key means this copy and no other.
+    pub count: u64,
 }
 
 /// On screen when a copy was marked private (Mission 04 §4.3). It doesn't say
@@ -437,8 +485,8 @@ pub const PRIVATE_SAID: &str = "The app you copied this from marked it as privat
 /// Details' plain words for a private copy: who marked it, where known
 /// (Mission 08 §1.9: one general sentence; a copy from a browser's password
 /// manager isn't a private window). `marker` goes in the line's technical part.
-pub fn private_words(source: Option<&str>) -> String {
-    match source.and_then(app_name) {
+pub fn private_words(app: Option<&str>) -> String {
+    match app {
         Some(name) => format!("{name} marked this copy as private (for example a password), so it wasn’t sent"),
         None => "The app you copied this from marked it as private (for example a password), so it wasn’t sent".into(),
     }
@@ -449,51 +497,50 @@ pub fn app_label(source: Option<&str>) -> Option<String> {
     source.and_then(app_name).map(str::to_owned)
 }
 
-/// A private copy is noted in the window once per app per this long (Mission 10 §3.2).
-pub const NOTE_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
-/// …and an app that marks this many copies private inside that time is
-/// background noise (a dictation app, Windows' clipboard history) and is
-/// never noted until it has been quiet for that long.
-const NOISY_HITS: usize = 4;
+/// "Not shared" is said once per app per this long (Mission 11 §7.1).
+pub const NOT_SHARED_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 /// Apps that mark nearly every copy private in the background, seen in the
 /// owner's Windows log: a dictation app's helper and Windows' own clipboard
 /// history (`svchost.exe`). Lower case, without `.exe`; a trailing `*` is a prefix.
 pub const BACKGROUND_APPS: &[&str] = &["wispr flow*", "svchost"];
 
-/// When a private copy that wasn't synced gets the "Not shared" note: never a
-/// system notification (Mission 10 §3.2), so a copy from a password manager says why
-/// nothing arrived, but is never nagging. At most once per app per 10 minutes,
-/// never for the background apps, never for an app that keeps marking copies.
+/// When "Not shared" is said about a private copy that stayed on this computer:
+/// about every one, at most once a minute per app; about one from a password
+/// manager only the first time ever, because they do this all day; never about
+/// the background apps (Mission 11 §7.1).
 #[derive(Debug, Default)]
-pub struct PrivateNoteGate {
-    hits: std::collections::HashMap<String, Vec<std::time::Instant>>,
-    shown: std::collections::HashMap<String, std::time::Instant>,
+pub struct NotSharedGate {
+    said: std::collections::HashMap<String, std::time::Instant>,
 }
 
-impl PrivateNoteGate {
-    pub fn allow(&mut self, source: Option<&str>, now: std::time::Instant) -> bool {
-        let key = source.map_or_else(|| "(unknown)".to_owned(), |s| s.to_ascii_lowercase().trim_end_matches(".exe").to_owned());
-        let listed = BACKGROUND_APPS.iter().any(|a| match a.strip_suffix('*') {
+impl NotSharedGate {
+    /// `app`: its id, else what people call it. `told`: the password managers it
+    /// has been said about before (`password_manager`).
+    pub fn allow(&mut self, app: Option<&str>, told: &[String], now: std::time::Instant) -> bool {
+        let key = app.map_or_else(|| "(unknown)".to_owned(), app_key);
+        let background = BACKGROUND_APPS.iter().any(|a| match a.strip_suffix('*') {
             Some(prefix) => key.starts_with(prefix),
             None => key == *a,
         });
-        if listed {
+        if background || told.contains(&key) {
             return false;
         }
-        let hits = self.hits.entry(key.clone()).or_default();
-        hits.retain(|t| now.duration_since(*t) < NOTE_EVERY);
-        hits.push(now);
-        if hits.len() >= NOISY_HITS {
-            return false;
+        let lately = self.said.get(&key).is_some_and(|t| now.saturating_duration_since(*t) < NOT_SHARED_EVERY);
+        if !lately {
+            self.said.insert(key, now);
         }
-        match self.shown.get(&key) {
-            Some(t) if now.duration_since(*t) < NOTE_EVERY => false,
-            _ => {
-                self.shown.insert(key, now);
-                true
-            }
-        }
+        !lately
     }
+}
+
+fn app_key(app: &str) -> String {
+    app.to_ascii_lowercase().trim_end_matches(".exe").to_owned()
+}
+
+/// The name a password manager goes by in the settings, once "Not shared" has
+/// been said about it.
+pub fn password_manager(app: &str) -> Option<String> {
+    private_app(app).then(|| app_key(app))
 }
 
 /// Apps whose copies are private whether or not they mark them (Mission 08
@@ -809,54 +856,44 @@ mod repeat_tests {
 }
 
 #[cfg(test)]
-mod note_gate_tests {
+mod not_shared_tests {
     use super::*;
     use std::time::{Duration, Instant};
 
     const MIN: Duration = Duration::from_secs(60);
 
     #[test]
-    fn the_first_private_copy_from_an_app_is_noted_then_not_again_for_ten_minutes() {
-        let (mut gate, t0) = (PrivateNoteGate::default(), Instant::now());
-        assert!(gate.allow(Some("keepass.exe"), t0));
-        assert!(!gate.allow(Some("keepass.exe"), t0 + 2 * MIN), "once per app per 10 minutes");
-        assert!(!gate.allow(Some("KeePass.exe"), t0 + 9 * MIN), "however the name is cased");
-        assert!(gate.allow(Some("keepass.exe"), t0 + 11 * MIN));
+    fn every_private_copy_is_said_but_once_a_minute_per_app() {
+        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
+        let mut said = |app, at| gate.allow(app, &[], t0 + at);
+        let tor = Some("org.torproject.torbrowser");
+        assert!(said(tor, Duration::ZERO));
+        assert!(!said(tor, MIN / 2));
+        assert!(said(Some("firefox.exe"), MIN / 2), "each app has its own minute");
+        assert!(!said(Some("Firefox.exe"), MIN), "however its name is written");
+        // It goes on for an hour: it never falls silent
+        assert!((1..60).all(|n| said(tor, MIN * n)));
+        assert!(said(None, MIN) && !said(None, MIN + MIN / 2), "one nobody can name is one more");
     }
 
     #[test]
-    fn each_app_has_its_own_ten_minutes() {
-        let (mut gate, t0) = (PrivateNoteGate::default(), Instant::now());
-        assert!(gate.allow(Some("keepass.exe"), t0));
-        assert!(gate.allow(Some("org.torproject.torbrowser"), t0 + MIN));
-        assert!(gate.allow(None, t0 + 2 * MIN), "an app we can't name is one more key");
-        assert!(!gate.allow(None, t0 + 3 * MIN));
+    fn a_password_manager_is_said_once_ever() {
+        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
+        let app = Some("com.bitwarden.desktop");
+        assert!(gate.allow(app, &[], t0));
+        let told = [password_manager("com.bitwarden.desktop").expect("it is one")];
+        assert!(!gate.allow(app, &told, t0 + MIN * 100));
+        assert!(gate.allow(Some("keepass.exe"), &told, t0), "another one is news");
+        assert_eq!([password_manager("KeePass.exe").as_deref(), password_manager("firefox.exe").as_deref()], [Some("keepass"), None]);
     }
 
     #[test]
-    fn apps_that_mark_copies_private_in_the_background_never_get_a_note() {
-        let (mut gate, t0) = (PrivateNoteGate::default(), Instant::now());
+    fn apps_that_mark_copies_private_in_the_background_are_never_said() {
+        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
         // seen in the owner's Windows log: a dictation app and Windows' clipboard history
         for app in ["Wispr Flow Helper.exe", "wispr flow helper.exe", "svchost.exe", "SVCHOST.EXE"] {
-            assert!(!gate.allow(Some(app), t0), "{app}");
+            assert!(!gate.allow(Some(app), &[], t0), "{app}");
         }
-    }
-
-    #[test]
-    fn an_app_that_marks_nearly_every_copy_stops_being_noted_until_it_goes_quiet() {
-        let (mut gate, t0) = (PrivateNoteGate::default(), Instant::now());
-        let at = |s: u64| t0 + Duration::from_secs(s);
-        assert!(gate.allow(Some("mystery.exe"), at(0)), "the first is noted");
-        // it keeps going every few seconds: four in the ten minutes make it background noise
-        for s in [10, 20, 30, 40, 50] {
-            assert!(!gate.allow(Some("mystery.exe"), at(s)));
-        }
-        // even after the ten minutes since the first note, while it is still at it
-        for s in (60..=700).step_by(30) {
-            assert!(!gate.allow(Some("mystery.exe"), at(s)), "still at it at {s} s");
-        }
-        // gone quiet for ten minutes: a copy from it is news again
-        assert!(gate.allow(Some("mystery.exe"), at(700 + 11 * 60)));
     }
 
     #[test]

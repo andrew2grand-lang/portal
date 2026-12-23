@@ -3,8 +3,10 @@
    only. Speaks the same snapshot and commands as src-tauri/src/bridge.rs. */
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
-import type { CoreClip, CoreEta, CoreEvent, CoreHistoryEntry, CoreLogLine, CoreMany, CorePairAction, CorePairing, CorePeer, CorePlace, CoreReceiveMode, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
+import type { CoreClip, CoreClipSent, CoreEta, CoreEvent, CoreHistoryEntry, CoreLogLine, CoreMany, CoreMessage, CorePairAction, CorePairing, CorePeer, CorePlace, CoreReceiveMode, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
 import { installMockHandle } from './mockHandle'
+import { noteSamples } from './noteSamples'
+import type { NoteSample } from './noteSamples'
 import { scenarioList } from './scenarioList'
 import type { Scenario } from './scenarioList'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from '../engine/ids'
@@ -743,7 +745,7 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
   const next: CoreSnapshot['next'] =
     s === 'next' ? waits(['notes.txt', 'plan.pdf'], 0) : s === 'added' || s === 'added-asks' ? waits(['Harbour at dusk.jpg', 'Budget 2027.xlsx', 'More site photos'], 1) : []
   const history = historyFor(s, os, peers)
-  return { doctor, me, peers, pairing, transfers: transfersFor(s, os), searchMs: s === 'searching-long' || new URLSearchParams(window.location.search).get('looked') === '1' ? 16_000 : 0, clips: [], next, shelf: [], clipNotice: null, history: history.slice(0, 3), historyCount: history.length }
+  return { doctor, me, peers, pairing, transfers: transfersFor(s, os), searchMs: s === 'searching-long' || new URLSearchParams(window.location.search).get('looked') === '1' ? 16_000 : 0, clips: [], next, shelf: [], history: history.slice(0, 3), historyCount: history.length }
 }
 
 /** History (Mission 07 §4.4.2): a few deliveries with a paired computer;
@@ -849,6 +851,15 @@ function checkIds(cmd: string, a: Record<string, unknown>) {
     for (const id of [a[key]].flat()) if (typeof id === 'string' && !/^[0-9a-f]{32}$/.test(id)) refuse(key, `invalid device id "${id}"`)
 }
 
+/** Presses these keys, by what's written on them, each as soon as it's there and can be pressed */
+function pressInTurn(names: string[]) {
+  const [name, ...rest] = names
+  const key = [...document.querySelectorAll<HTMLElement>('button, [role="switch"]')].find((b) => [b.textContent?.trim(), b.getAttribute('aria-label')].includes(name))
+  if (!key || (key as HTMLButtonElement).disabled) return void window.setTimeout(() => pressInTurn(names), 100)
+  key.click()
+  if (rest.length) window.setTimeout(() => pressInTurn(rest), 500)
+}
+
 export function installMockCore(scenario: string, os: Os) {
   const s = (scenarioList as readonly string[]).includes(scenario) ? (scenario as Scenario) : 'searching'
   const params = new URLSearchParams(window.location.search)
@@ -871,8 +882,12 @@ export function installMockCore(scenario: string, os: Os) {
   let stagedTaken = false
   let removedShelf: CoreSnapshot['shelf'] = []
   let update = updateFor(params.get('update'))
-  // `&clip=history|sync|asking|request|private|files|taken|paused`: the clipboard's states
+  // `&clip=history|sync|asking|request|private|picture|files|taken|paused`: the clipboard's states
+  // (`private`: a private copy, from `&app=Tor Browser`, or `&app=none`: nobody knows which; `picture`: a private picture)
   const clipKind = params.get('clip')
+  const clipApp = params.get('app') ?? 'Tor Browser'
+  /** The system's own number of the last change to the clipboard: Send anyway means that copy and no other */
+  let clipCount = 41
   const main = snap.peers.find((p) => p.paired) ?? snap.peers[0]
   const setClip = (id: string | undefined, clip: Partial<NonNullable<CorePeer['clip']>>) =>
     (snap = { ...snap, peers: snap.peers.map((p) => (p.id === id ? { ...p, clip: { ...pairedClip, ...p.clip, ...clip } } : p)) })
@@ -920,15 +935,20 @@ export function installMockCore(scenario: string, os: Os) {
             ]
     snap = { ...snap, clips: keepRecent(clips) }
   }
-  // `&clip=toobig|unreadable`: a copy that wasn't synced, with a fix (Mission 05 §3.1)
-  if (clipKind === 'toobig' || clipKind === 'unreadable') {
-    setClip(main?.id, { mine: true })
-    snap = {
-      ...snap,
-      me: { ...snap.me, clipboardSync: true },
-      clipNotice: { id: 1, kind: clipKind === 'toobig' ? 'too_big' : 'unreadable', count: 41, atMs: Date.now() - 2000 },
-    }
+  // `&note=not_shared`, `&note=stopped,not_synced`: the core's messages while Ithmo is in front (noteSamples.ts),
+  // one after the other, once the window has asked how things are
+  const samples = noteSamples(main?.name, clipApp)
+  let noteIds = 0
+  const sayNote = (name: string, over: Partial<CoreMessage> = {}) => {
+    const message = samples[name as NoteSample]
+    if (!message) throw new Error(`There’s no message “${name}” (noteSamples.ts).`)
+    void emit('portal:event', { type: 'note', id: ++noteIds, message: { ...message, ...over } } satisfies CoreEvent)
   }
+  let notesToSay = params.get('note')?.split(',') ?? []
+  // `&refuse=portal_send_clipboard:Desk PC isn’t connected right now.`: that command says no, in these words
+  const refusals = new Map(params.getAll('refuse').map((r) => [r.slice(0, r.indexOf(':')), r.slice(r.indexOf(':') + 1)] as const))
+  // `&press=Clipboard,Send clipboard`: these keys are pressed, one after the other, once they're there
+  const presses = params.get('press')?.split(',') ?? []
   // `&shelf=1`: things kept on the Shelf, shared with the first device (Mission 05 §3.2)
   if (params.get('shelf')) {
     const other = snap.peers.find((p) => p.paired)
@@ -1028,13 +1048,19 @@ export function installMockCore(scenario: string, os: Os) {
       }),
     )
   }
-  installMockHandle({ snap: () => snap, push, transfer: (over) => baseTransfer(os, over), holds })
+  installMockHandle({ snap: () => snap, push, transfer: (over) => baseTransfer(os, over), holds, note: sayNote, copied: () => ++clipCount, refuse: (cmd, why) => (why === null ? refusals.delete(cmd) : refusals.set(cmd, why)) })
   // Files waiting for a busy device start when its transfer ends (the core's queue)
   let nextIds = 100
   const shelfTexts = new Map<string, string>()
   /** What a thing on the Shelf says: its own text, or the preview of one that was there from the start */
   const textOf = (i: CoreSnapshot['shelf'][number]) => shelfTexts.get(i.id) ?? i.preview ?? 'sk_live_51H…demo'
   const NOT_ON_SHELF = 'That item isn’t on the Shelf any more.'
+  const COPIED_SINCE = 'Something else has been copied since.'
+  const keepOnShelf = (over: Partial<CoreSnapshot['shelf'][number]>, text: string) => {
+    const id = shelfId(Math.random().toString(16).slice(2).padEnd(32, '0').slice(0, 32))
+    shelfTexts.set(id, text)
+    push({ ...snap, shelf: [{ id, name: '', preview: null, private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now(), ...over }, ...snap.shelf] })
+  }
   /** Who the clipboard or a text goes to, or why nobody (node/clip.rs, `clip_targets`) */
   const clipTargets = (ids: DeviceId[] | null | undefined) => {
     const paired = snap.peers.filter((p) => p.paired && (!ids?.length || ids.includes(p.id)))
@@ -1124,8 +1150,12 @@ export function installMockCore(scenario: string, os: Os) {
       // `&fail=portal_save_settings`: that command fails, as beta.1's Settings did
       if (params.get('fail')?.split(',').includes(cmd)) throw `invalid args \`patch\` for command \`${cmd}\`: missing field \`clearReceiveNote\``
       checkIds(cmd, a)
+      const refusal = refusals.get(cmd)
+      if (refusal) throw refusal
       switch (cmd) {
         case 'portal_snapshot':
+          notesToSay.forEach((name, i) => window.setTimeout(() => sayNote(name), 120 * (i + 1)))
+          notesToSay = []
           return snap
         case 'portal_logs':
           return logs
@@ -1233,6 +1263,9 @@ export function installMockCore(scenario: string, os: Os) {
               receiveMode: patch.receiveMode ?? snap.me.receiveMode,
               many: patch.many ?? snap.me.many,
               keepDates: patch.keepDates ?? snap.me.keepDates,
+              bringForward: patch.bringForward ?? snap.me.bringForward,
+              showPopups: patch.showPopups ?? snap.me.showPopups,
+              sayNotShared: patch.sayNotShared ?? snap.me.sayNotShared,
             },
           })
           return null
@@ -1471,21 +1504,15 @@ export function installMockCore(scenario: string, os: Os) {
           return null
         case 'portal_shelf_put_received': {
           // As the core does: the text goes on the Shelf (private stays private)
-          const clip = a.id !== undefined ? snap.clips.find((c) => c.id === Number(a.id)) : undefined
-          if (a.id !== undefined && !clip) throw 'Only text goes on the Shelf, and that item isn’t kept any more.'
-          const priv = a.id === undefined || !!clip?.private
-          const text = priv ? 'sk_test_51Hx3…private' : (clip?.preview ?? 'Copied text')
-          const item = { id: shelfId(Math.random().toString(16).slice(2).padEnd(32, '0').slice(0, 32)), name: '', preview: priv ? null : text.replace(/^“(.*)”$/s, '$1').slice(0, 80), private: priv, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now(), kept: a.id !== undefined }
-          shelfTexts.set(item.id, text)
-          push({ ...snap, clipNotice: a.id === undefined ? null : snap.clipNotice, shelf: [item, ...snap.shelf] })
+          const clip = snap.clips.find((c) => c.id === Number(a.id))
+          if (!clip) throw 'Only text goes on the Shelf, and that item isn’t kept any more.'
+          const text = clip.private ? 'sk_test_51Hx3…private' : clip.preview.replace(/^“(.*)”$/s, '$1')
+          keepOnShelf({ preview: clip.private ? null : text.slice(0, 80), private: !!clip.private, kept: true }, text)
           return null
         }
         case 'portal_save_clip_image':
           if (!snap.clips.some((c) => c.id === Number(a.id) && c.kind === 'image')) throw 'That image isn’t kept any more.'
           return os === 'mac' ? '/Users/sam/Downloads/Clipboard image.png' : 'C:\\Users\\Sam\\Downloads\\Clipboard image.png'
-        case 'portal_dismiss_clip_notice':
-          push({ ...snap, clipNotice: null })
-          return null
         case 'portal_unqueue_next': {
           const gone = snap.next.find((n) => n.id === Number(a.id))
           push({ ...snap, next: snap.next.filter((n) => n !== gone) })
@@ -1594,20 +1621,37 @@ export function installMockCore(scenario: string, os: Os) {
           return shortcut
         }
         case 'portal_send_clipboard': {
-          const to = clipTargets(a.peerIds as DeviceId[] | null)
-          if (clipKind === 'private') throw 'The app you copied this from marked it as private, so it wasn’t sent. To send it anyway, paste it into the Shelf’s text box.'
+          const asked = a.peerIds as DeviceId[] | null
+          const to = clipTargets(asked)
+          // (once something else was copied it's no private copy any more: `__mock.copyAgain()`)
+          if ((clipKind === 'private' || clipKind === 'picture') && clipCount === 41) return { said: '', files: [], private: { ...(clipApp !== 'none' && { app: clipApp }), count: clipCount } } satisfies CoreClipSent
           if (clipKind === 'files') {
             const dir = os === 'mac' ? '/Users/sam/Desktop/' : 'C:\\Users\\Sam\\Desktop\\'
-            return { said: '2 files on the clipboard', files: [`${dir}Floor plan.dwg`, `${dir}Site photos`] }
+            return { said: '2 files on the clipboard', files: [`${dir}Floor plan.dwg`, `${dir}Site photos`] } satisfies CoreClipSent
           }
-          const list = to.map((p) => p.name)
-          const joined = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]
+          if (clipKind === 'huge') return { said: `The image is 24 MB, too big for a clipboard, so it’s being sent to ${names(to.map((p) => p.name))} as a file instead (Clipboard image.png).`, files: [] } satisfies CoreClipSent
+          const joined = names(to.map((p) => p.name))
+          const away = snap.peers.filter((p) => p.paired && asked?.includes(p.id) && !p.online).map((p) => p.name)
           logs.push({ atMs: Date.now(), tag: 'clipboard', text: `Clipboard sent to ${joined}`, detail: 'text, 1.2 KB', tone: null })
-          return {
-            said: `Sent to ${joined} (text, 1.2 KB). Paste it there ${to.length > 1 ? 'as usual' : `with ${os === 'mac' ? 'Ctrl+V' : '⌘V'}`}.`,
-            files: [],
-          }
+          const paste = `Paste it there ${to.length > 1 ? 'as usual' : `with ${os === 'mac' ? 'Ctrl+V' : '⌘V'}`}.`
+          const rest = away.length ? ` ${names(away)} ${away.length > 1 ? 'aren’t' : 'isn’t'} connected, so it didn’t go there.` : ''
+          return { said: `Sent to ${joined} (text, 1.2 KB). ${paste}${rest}`, files: [] } satisfies CoreClipSent
         }
+        case 'portal_send_private': {
+          if (Number(a.count) !== clipCount) throw COPIED_SINCE
+          const to = clipTargets(null).filter((p) => p.yours !== false)
+          return `Sent to ${names(to.map((p) => p.name))} (private text, 1.2 KB). Paste it there with ${os === 'mac' ? 'Ctrl+V' : '⌘V'}. It’s marked private there, so clipboard history leaves it.`
+        }
+        case 'portal_clip_to_shelf': {
+          if (a.count !== null && Number(a.count) !== clipCount) throw COPIED_SINCE
+          if (clipKind === 'picture') throw 'Only text goes on the Shelf.'
+          const isPrivate = a.count !== null
+          keepOnShelf({ preview: isPrivate ? null : 'Meeting moved to 4pm, room 2B', private: isPrivate }, isPrivate ? 'sk_test_51Hx3…private' : 'Meeting moved to 4pm, room 2B')
+          return null
+        }
+        // Its key was pressed; what it came to is said like Send clipboard's answer, if there's anything to say
+        case 'portal_note_press':
+          return a.does === 'send_anyway' || a.does === 'send_clipboard' ? `Sent to ${main?.name ?? 'Desk PC'} (text, 1.2 KB). Paste it there with ${os === 'mac' ? 'Ctrl+V' : '⌘V'}.` : null
         case 'portal_send_text':
           if (!String(a.text ?? '').trim()) throw 'Type something to send first.'
           clipTargets(a.peerIds as DeviceId[] | null)
@@ -1651,4 +1695,5 @@ export function installMockCore(scenario: string, os: Os) {
   )
   // (now that there's somebody to tell)
   if (params.get('long') === '1') window.__mock?.long()
+  if (presses.length) pressInTurn(presses)
 }

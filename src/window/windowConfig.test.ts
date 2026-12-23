@@ -68,15 +68,20 @@ describe('the main window, on every system', () => {
     expect(says).toBeGreaterThan(0)
     expect(says).toBeLessThan(main.indexOf('await '))
   })
-  it('starts in the theme its window is drawn in: the computer’s, unless the corner notice was told', () => {
-    expect(startTheme('', true)).toBe('dark')
-    expect(startTheme('', false)).toBe('light')
-    // Settings → Dark on a light computer: the notice's own window doesn't know, its address does
-    expect(startTheme('?view=overlay&app=Tor%20Browser&theme=dark', false)).toBe('dark')
-    expect(startTheme('?view=overlay&theme=light', true)).toBe('light')
-    expect(startTheme('?view=overlay', true)).toBe('dark')
-    // the preview's &theme= sets Appearance, which comes with the first snapshot, not the computer
-    expect(startTheme('?mock=online&theme=dark', false)).toBe('light')
+  it('starts in the theme its window is drawn in: the computer’s', () => {
+    expect(startTheme(true)).toBe('dark')
+    expect(startTheme(false)).toBe('light')
+  })
+  // Mission 11 §7.1: the pop-up stands on the desktop itself, in a window that's see-through
+  it('the pop-up’s page has no ground at all, and says so before it waits for anything', () => {
+    const css = readFileSync('src/styles/base.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/html\[data-view='popup'\] \{\s*background: none !important;\s*\}/)
+    // …after the others, which weigh as much
+    expect(css.indexOf("html[data-view='popup']")).toBeGreaterThan(css.lastIndexOf('html:not([data-theme])'))
+    const main = readFileSync('src/main.tsx', 'utf8')
+    const says = main.indexOf("dataset.view = 'popup'")
+    expect(says).toBeGreaterThan(0)
+    expect(says).toBeLessThan(main.indexOf('await '))
   })
   it('gives every window that shows at once a ground of its own', () => {
     const files = readdirSync('src-tauri/src', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.rs'))

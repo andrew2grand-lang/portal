@@ -1,5 +1,5 @@
 //! Windows of the app: how they look (Appearance), and the compact accept
-//! window that notifications and the tray open. The main window is shown,
+//! window that the pop-up and the tray open. The main window is shown,
 //! brought forward and hidden by `window.rs`, and nowhere else.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,10 +15,6 @@ pub const ACCEPT: &str = "accept";
 pub static QUITTING: AtomicBool = AtomicBool::new(false);
 /// An incoming offer is waiting for an answer (kept current by the bridge).
 pub static OFFER_PENDING: AtomicBool = AtomicBool::new(false);
-
-/// Something arrived while the window was hidden or behind (its notification
-/// was shown): the next activation shows the window, on the done screen.
-pub static DELIVERY_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// What the appearance code needs from the windows. Behind a trait so the
 /// locking rules can be tested against a fake that behaves like the real
@@ -121,7 +117,8 @@ impl Windows for AppWindows<'_> {
         self.0.get_webview_window(MAIN).and_then(|w| w.theme().ok())
     }
     fn paint(&self, rgb: (u8, u8, u8)) {
-        for w in self.0.webview_windows().values() {
+        // (the pop-up has no ground: what's behind it shows)
+        for w in self.0.webview_windows().values().filter(|w| w.label() != crate::popup::LABEL) {
             let _ = w.as_ref().window().set_background_color(Some(tauri::window::Color(rgb.0, rgb.1, rgb.2, 255)));
         }
     }
@@ -215,7 +212,7 @@ pub(crate) fn theme_of(appearance: portal_core::model::Appearance) -> Option<tau
 }
 
 /// Is the app in a fixed dark or light appearance? None: it follows the computer,
-/// so a page that asks the computer (the overlay) gets the same answer.
+/// so a page that asks the computer (the pop-up's) gets the same answer.
 pub fn effective_dark(_app: &AppHandle) -> Option<bool> {
     use portal_core::model::Appearance;
     match APPEARANCE.current() {

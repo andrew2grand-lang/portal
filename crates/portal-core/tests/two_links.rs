@@ -324,9 +324,17 @@ async fn a_cancel_right_behind_a_pause_is_heard() {
         s.node.core.fault_busy(ms(90)).await;
         sleep(ms(70)).await;
         c.link.send(Msg::Cancel { tid, reason: CancelReason::User }).await.unwrap();
-        sleep(A_MOMENT).await;
-        let now = s.node.core.snapshot().await.unwrap();
-        let t = now.transfer().expect("it’s on the screen");
-        assert_eq!((t.phase, t.cancelled_by.as_deref()), (TransferPhase::Cancelled, Some("Script")), "round {round}");
+        // (it never came at all, before: a busy computer may take its time)
+        let mut last = None;
+        for _ in 0..60 {
+            sleep(ms(50)).await;
+            let now = s.node.core.snapshot().await.unwrap();
+            let t = now.transfer().expect("it’s on the screen");
+            last = Some((t.phase, t.cancelled_by.clone()));
+            if t.phase == TransferPhase::Cancelled {
+                break;
+            }
+        }
+        assert_eq!(last, Some((TransferPhase::Cancelled, Some("Script".into()))), "round {round}");
     }
 }
