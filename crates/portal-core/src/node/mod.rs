@@ -2199,7 +2199,8 @@ impl Node {
                         p.system = system.clone();
                     }
                 }
-                self.remember_versions(&link, None, system);
+                // (its hello came before the two were paired, the first time)
+                self.remember_versions(&link, Some(link.info().hello.app.clone()), system);
                 // Kept, so a paired computer that's asleep keeps its icon
                 if self.link_trusted(&link)
                     && let Some(k) = kind

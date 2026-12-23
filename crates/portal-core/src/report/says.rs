@@ -79,8 +79,18 @@ struct Sentence {
     fixed: usize,
 }
 
+impl Sentence {
+    fn of(text: &str) -> Sentence {
+        let pieces = pieces(text);
+        let fixed = pieces.iter().map(|p| if let Piece::Text(t) = p { t.len() } else { 0 }).sum();
+        Sentence { pieces, fixed }
+    }
+}
+
 pub(super) struct Says {
     by_tag: HashMap<String, Vec<Sentence>>,
+    /// Why a transfer stopped, as the window says it: without the technical part
+    reasons: Vec<Sentence>,
     /// Every word in it: Ithmo's own
     words: HashSet<String>,
 }
@@ -93,7 +103,7 @@ const STEPS: u32 = 20_000;
 
 impl Says {
     fn parse(table: &str) -> Says {
-        let mut says = Says { by_tag: HashMap::new(), words: HashSet::new() };
+        let mut says = Says { by_tag: HashMap::new(), reasons: Vec::new(), words: HashSet::new() };
         for line in table.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
             if let Some(words) = line.strip_prefix("+ ") {
                 says.learn(words);
@@ -101,17 +111,19 @@ impl Says {
             }
             let (tag, text) = line.split_once(' ').unwrap_or_else(|| panic!("says.txt: no sentence in {line:?}"));
             for one in either(text) {
-                let pieces = pieces(&one);
-                for p in &pieces {
+                let sentence = Sentence::of(&one);
+                for p in &sentence.pieces {
                     if let Piece::Text(t) = p {
                         says.learn(t);
                     }
                 }
-                let fixed = pieces.iter().map(|p| if let Piece::Text(t) = p { t.len() } else { 0 }).sum();
-                says.by_tag.entry(tag.to_owned()).or_default().push(Sentence { pieces, fixed });
+                says.by_tag.entry(tag.to_owned()).or_default().push(sentence);
+                if tag == "stop" {
+                    says.reasons.push(Sentence::of(split_detail(&one).0));
+                }
             }
         }
-        for sentences in says.by_tag.values_mut() {
+        for sentences in says.by_tag.values_mut().chain([&mut says.reasons]) {
             sentences.sort_by_key(|s| std::cmp::Reverse(s.fixed));
         }
         says
@@ -139,27 +151,12 @@ impl Says {
     /// this the name of a computer? What stands in brackets after a sentence
     /// is its technical part.
     pub fn read<'t>(&self, tag: &str, text: &'t str, known: &dyn Fn(&str) -> bool) -> Option<Vec<Piece<&'t str>>> {
-        let (body, detail) = split_detail(text);
-        for s in self.by_tag.get(tag)? {
-            let has_name = s.pieces.iter().any(|p| matches!(p, Piece::Thing(Thing::Computer | Thing::Computers, ())));
-            for sure in if has_name { &[true, false][..] } else { &[false][..] } {
-                let name = |t: &str| !sure || known(t);
-                if let Some(detail) = detail
-                    && let Some(mut read) = fit_all(&s.pieces, body, &name)
-                {
-                    read.extend([
-                        Piece::Text(" (".into()),
-                        Piece::Thing(Thing::Words, detail),
-                        Piece::Text(")".into()),
-                    ]);
-                    return Some(read);
-                }
-                if let Some(read) = fit_all(&s.pieces, text, &name) {
-                    return Some(read);
-                }
-            }
-        }
-        None
+        find(self.by_tag.get(tag)?, text, known)
+    }
+
+    /// The same for why a transfer stopped, as the window says it.
+    pub fn read_reason<'t>(&self, text: &'t str, known: &dyn Fn(&str) -> bool) -> Option<Vec<Piece<&'t str>>> {
+        find(&self.reasons, text, known)
     }
 
     /// For the tests: every sentence, one way of saying each.
@@ -178,6 +175,26 @@ impl Says {
         all.sort();
         all
     }
+}
+
+fn find<'t>(sentences: &[Sentence], text: &'t str, known: &dyn Fn(&str) -> bool) -> Option<Vec<Piece<&'t str>>> {
+    let (body, detail) = split_detail(text);
+    for s in sentences {
+        let has_name = s.pieces.iter().any(|p| matches!(p, Piece::Thing(Thing::Computer | Thing::Computers, ())));
+        for sure in if has_name { &[true, false][..] } else { &[false][..] } {
+            let name = |t: &str| !sure || known(t);
+            if let Some(detail) = detail
+                && let Some(mut read) = fit_all(&s.pieces, body, &name)
+            {
+                read.extend([Piece::Text(" (".into()), Piece::Thing(Thing::Words, detail), Piece::Text(")".into())]);
+                return Some(read);
+            }
+            if let Some(read) = fit_all(&s.pieces, text, &name) {
+                return Some(read);
+            }
+        }
+    }
+    None
 }
 
 /// "a <b|c> d": "a b d" and "a c d"

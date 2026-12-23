@@ -1066,10 +1066,9 @@ async fn a_report_of_a_real_session_tells_everything_but_names() {
     // A clipboard, a private copy, the Shelf
     mac.core.set_clip_sync(&pc.id().await, true).await;
     mac.wait_for("shared", |s| s.peers.iter().any(|p| p.clip.as_ref().is_some_and(|c| c.mine))).await;
-    clip.set_front(Some("com.weaver.vault"), Some("Weaver Vault"));
     clip.copy_private_from("org.nspasteboard.ConcealedType", Some("Weaver Vault"));
     // (said once it has stayed there for a while)
-    let not_sent = || written().contains("Vault marked this copy as private");
+    let not_sent = || written().contains("marked it as private (for example");
     for _ in 0..100 {
         if not_sent() {
             break;
@@ -1117,9 +1116,11 @@ async fn a_report_of_a_real_session_tells_everything_but_names() {
     for log in [Some(Ok(log.clone())), None] {
         let text = mac.core.report(stopped, stopped, log.clone(), 0).await.unwrap();
         nobody(&text);
-        let said =
-            "Sending to Computer B stopped. Couldn’t read … to …: Permission denied (os error 13). Nothing was sent.\n";
-        assert!(text.contains(&format!("WHAT HAPPENED\n{said}")), "{text}");
+        // (why it stopped is a sentence of the log's: the same file has the same number there)
+        let said = text.split_once("WHAT HAPPENED\n").unwrap().1.lines().next().unwrap();
+        let said: String = said.chars().filter(|c| !c.is_ascii_digit()).collect();
+        let wanted = "Sending to Computer B stopped. Couldn’t read folder /file .jpg: Permission denied (os error ). Nothing was sent.";
+        assert_eq!(said, wanted, "{text}");
         let text = mac.core.report("Sending to Files was so slow!", slow, log, 0).await.unwrap();
         assert!(text.contains("WHAT HAPPENED\nSending to Computer B was so slow!\n"), "{text}");
     }

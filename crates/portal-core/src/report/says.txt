@@ -267,8 +267,10 @@ launch ended process {n}: <gone|still there>
 launch this launch was waiting on process {n}, silent for {n} s
 launch the window thread has not answered for {n} s (last step: {words})
 launch the window thread answered again
+launch nobody can ask whether this copy answers: {words}
 launch couldn't <start the watchdog|start the handover watcher|queue the appearance change>: {words}
 window the window is {words}
+window couldn't keep where the window is: {words}
 log send with: {n} <item|items> staged
 log update check: a feed has nothing published yet (only test builds so far)
 log update check: {words} <None|Some("{version}")>

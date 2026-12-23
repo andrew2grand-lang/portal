@@ -312,6 +312,20 @@ pub(crate) struct Report {
     pub utc_offset_min: i32,
 }
 
+/// What Ithmo filled in, with everything private hidden. "Sending to Desk PC
+/// stopped. Couldn’t read …": why it stopped is a sentence of the log's too, and
+/// is read as one, so that a file in it has the number it has there.
+fn own_words(hider: &mut Hider, text: &str) -> String {
+    const STOPPED: &str = " stopped. ";
+    for (at, _) in text.match_indices(STOPPED) {
+        let (said, why) = text.split_at(at + STOPPED.len());
+        if let Some(read) = SAYS.read_reason(why, &|name| hider.is_computer(name)) {
+            return format!("{} {}", hider.words(said.trim_end(), false), hider.line(&read));
+        }
+    }
+    hider.words(text, false)
+}
+
 /// What stands where the oldest lines didn't fit
 const NOT_ALL: &str = "(the lines before these didn’t fit)\n";
 
@@ -392,7 +406,7 @@ impl Report {
         let (what, about) = (tidy(&self.what), tidy(&self.about));
         let (filled_in, typed) = what.split_at(filled_in(&what, &about));
         let end = filled_in.trim_end().len();
-        let said = hider.words(&filled_in[..end], false) + &filled_in[end..] + typed;
+        let said = own_words(hider, &filled_in[..end]) + &filled_in[end..] + typed;
         said.chars().take(MOST_WORDS).collect()
     }
 
