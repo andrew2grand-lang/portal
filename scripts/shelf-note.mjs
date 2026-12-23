@@ -635,6 +635,18 @@ const CASES = [
     await openItem(page)
     if ((await text(page).inputValue()) !== 'Harbour walk, Saturday\nThe rest as before') no('opened again it isn’t what was saved')
   }, { query: '&shelf=long' }],
+  ['a letter typed and taken back is no change, whatever a text’s lines end with', async (page, no) => {
+    // (kept from the PC's clipboard, a text has Windows' line ends; a field gives back plain ones)
+    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('portal_shelf_add', { name: '', text: 'one\r\ntwo\r\nthree', private: false }))
+    await row(page).getByText('one').waitFor()
+    await openItem(page)
+    await page.keyboard.type('x')
+    if (!(await its(page, 'Copy').isDisabled())) no('Copy can be pressed while something else is on the page')
+    await page.keyboard.press('Backspace')
+    if (await its(page, 'Copy').isDisabled()) no('put back, it still counts as changed: Copy is off')
+    await page.keyboard.press('Escape')
+    await gone(page).catch(() => no('put back, Esc asks “Leave without saving?”'))
+  }],
   ['Esc after a change asks, and nothing goes by accident', async (page, no) => {
     const question = page.getByText('Leave without saving?', { exact: true })
     await openItem(page)

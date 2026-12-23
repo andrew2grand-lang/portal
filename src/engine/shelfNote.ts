@@ -19,6 +19,10 @@ export function tooLong(text: string): boolean {
   return new TextEncoder().encode(text).length > MAX_TEXT
 }
 
+/** A text as a field gives it back, with every line ending in \n. Windows' clipboard has \r\n, and
+    the core keeps a text as it came: the two are the same text, not a change. */
+export const plainLines = (text: string): string => text.replace(/\r\n?/g, '\n')
+
 export interface Note {
   text: string
   private: boolean
@@ -75,7 +79,8 @@ export function noteKept(kept: Note) {
 
 /* ---- A kept item ------------------------------------------------------------ */
 
-export function openChange(id: ShelfId, was: Note) {
+export function openChange(id: ShelfId, kept: Note) {
+  const was = { ...kept, text: plainLines(kept.text) }
   set({ change: { id, text: was.text, private: was.private, was } })
 }
 

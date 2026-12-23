@@ -123,6 +123,14 @@ describe('a kept item that’s being changed', () => {
     writeChange({ private: true })
     expect(isChanged(writing().change)).toBe(true)
   })
+  it('one with Windows’ line ends too: a text field gives back plain ones', () => {
+    openChange(A, { text: 'one\r\ntwo\rthree', private: false })
+    expect(writing().change?.text).toBe('one\ntwo\nthree')
+    writeChange({ text: 'one\ntwo\nthree!' })
+    expect(isChanged(writing().change)).toBe(true)
+    writeChange({ text: 'one\ntwo\nthree' })
+    expect(isChanged(writing().change)).toBe(false)
+  })
   it('leaves a new note’s draft alone, whatever happens to it', () => {
     writeNote({ text: 'half a sentence', private: true })
     openChange(A, was)
