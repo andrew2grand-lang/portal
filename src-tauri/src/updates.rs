@@ -92,6 +92,35 @@ struct Inner {
     /// An install is under way (downloading, checking for a transfer,
     /// installing): a second request leaves it alone.
     installing: bool,
+    /// Something typed on the Shelf isn't kept yet: it's only in the window's
+    /// memory, so a restart would lose it. (The window says that there is
+    /// something, never what.)
+    writing: bool,
+    /// "Restart anyway" was pressed over that note.
+    anyway: bool,
+}
+
+impl Inner {
+    fn writing(&mut self, on: bool) {
+        self.writing = on;
+        // (it was said of the note that was there, not of the next one)
+        if !on {
+            self.anyway = false;
+        }
+    }
+
+    /// Would a restart lose a note that nobody has let go of?
+    fn would_lose_a_note(&self) -> bool {
+        self.writing && !self.anyway
+    }
+
+    /// Not now: what was downloaded stays, and the offer is there again.
+    fn offer_again(&mut self, bytes: Vec<u8>) {
+        self.installing = false;
+        self.bytes = Some(bytes);
+        self.view.requested = false;
+        self.view.state = State::Ready;
+    }
 }
 
 pub struct Updates(Mutex<Inner>);
@@ -276,6 +305,8 @@ impl Updates {
             bytes: None,
             later: None,
             installing: false,
+            writing: false,
+            anyway: false,
         }))
     }
 
@@ -388,9 +419,18 @@ fn updaters(app: &AppHandle, test_builds: bool) -> Result<Vec<Updater>, Error> {
     feeds(test_builds).iter().map(|feed| app.updater_builder().endpoints(vec![feed.parse()?])?.build()).collect()
 }
 
+/// Something typed on the Shelf isn't kept yet, or no more.
+pub fn writing(app: &AppHandle, on: bool) {
+    if let Some(updates) = app.try_state::<Updates>() {
+        updates.lock().writing(on);
+    }
+}
+
 /// "Restart to update" / "Update and restart". During a transfer it waits.
-pub async fn restart(app: &AppHandle) {
+/// `anyway`: the window has asked about a note that isn't kept.
+pub async fn restart(app: &AppHandle, anyway: bool) {
     set(app, |i| {
+        i.anyway = anyway;
         i.view.requested = true;
         i.later = None;
     });
@@ -509,6 +549,13 @@ async fn install_now(app: &AppHandle) {
             i.view.state = State::Waiting { peer };
         });
     }
+    // A note may have been begun while it waited or downloaded. Ithmo never
+    // restarts over one by itself, and it doesn't wait for the note to go
+    // either: somebody who clears it to begin anew would be cut off.
+    if app.try_state::<Updates>().is_some_and(|u| u.lock().would_lose_a_note()) {
+        tracing::info!("update put off: something on the Shelf isn't kept yet");
+        return set(app, |i| i.offer_again(bytes));
+    }
     set(app, |i| i.view.state = State::Installing);
     // Windows: the installer closes this process itself, so stop the core
     // cleanly first. macOS: the new bundle replaces this one on disk (this
@@ -541,5 +588,38 @@ async fn stop_core(app: &AppHandle) {
     if let Some(bridge) = app.try_state::<crate::bridge::Bridge>() {
         let why = portal_core::transfer::journal::Stopped::Update;
         let _ = tokio::time::timeout(Duration::from_secs(4), bridge.core.shutdown_for(why)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Mission 11 §13: an update never loses what's typed on the Shelf.
+    #[test]
+    fn a_note_that_is_not_kept_holds_an_update_unless_somebody_said_anyway() {
+        let updates = Updates::new("0.6.0".into());
+        let mut i = updates.lock();
+        assert!(!i.would_lose_a_note(), "nothing is typed");
+        i.writing(true);
+        assert!(i.would_lose_a_note());
+        i.anyway = true;
+        assert!(!i.would_lose_a_note(), "Restart anyway");
+        // That was about the note that was there. It was kept, and there's another
+        i.writing(false);
+        i.writing(true);
+        assert!(i.would_lose_a_note(), "a new note isn't let go of by an old answer");
+    }
+
+    #[test]
+    fn an_update_that_was_put_off_is_offered_again_as_it_was() {
+        let updates = Updates::new("0.6.0".into());
+        let mut i = updates.lock();
+        i.view.state = State::Waiting { peer: "Desk PC".into() };
+        (i.view.requested, i.installing) = (true, true);
+        i.offer_again(vec![1, 2, 3]);
+        assert_eq!(i.view.state, State::Ready);
+        assert_eq!(i.bytes, Some(vec![1, 2, 3]), "it isn't downloaded again");
+        assert!(!i.installing && !i.view.requested, "nothing is under way: a press starts it");
     }
 }

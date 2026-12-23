@@ -37,6 +37,8 @@ export const KNOWN = {
   goneImage: /^That image isn’t kept any more\.$/,
   onlyText: /^Only text goes on the Shelf/,
   shelfFull: /^The Shelf holds \d+ items\./,
+  /** The lock would have come off a text that nobody here has read */
+  shelfUnread: /^This was changed on another computer\. Look at it again/,
   shelfTooLong: /^(?:Too long for the Shelf|The text must be between)/,
   notNearby: /^That device isn’t nearby any more\.$/,
   notReachable: /^.+ isn’t reachable right now\.$/,
@@ -131,14 +133,15 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   shelfAdd: (_, said, w) => shelfRefused(said, w) ?? ['shelf', 'Not kept on the Shelf', 'Nothing was saved.'],
   shelfPutReceived: (_, said, w) =>
     is('onlyText', said) ? failed('shelf', 'Not kept on the Shelf', 'Only text goes there, and only while it’s in Recent.') : (shelfRefused(said, w) ?? ['shelf', 'Not kept on the Shelf', 'It’s still in Recent.']),
-  shelfEdit: (a, said, w) =>
-    is('goneFromShelf', said)
-      ? failed('shelf', 'Not saved: it’s gone from the Shelf', 'It was removed meanwhile. Keep your text as a new item?', [key('Keep as new', { type: 'shelfAdd', name: '', text: a.text, private: a.private })])
-      : (shelfRefused(said, w) ?? ['shelf', 'Not saved on the Shelf', SAVED]),
-  shelfRename: ['shelf', 'Not saved on the Shelf', SAVED],
+  // (one that's gone is no failure: its page says so, and keeps the text)
+  shelfEdit: (_, said, w) =>
+    is('shelfUnread', said) ? failed('shelf', 'Not saved on the Shelf', said) : (shelfRefused(said, w) ?? ['shelf', 'Not saved on the Shelf', SAVED]),
+  shelfRead: (_, said) =>
+    is('goneFromShelf', said) ? failed('shelf', 'That isn’t on the Shelf any more', 'It was removed here, or on another of your computers.') : ['shelf', 'That couldn’t be opened', 'It’s still on the Shelf.'],
   shelfRemove: (a) => (a.ids ? ['shelf', 'That’s still on the Shelf', 'It couldn’t be removed.'] : ['shelf', 'The Shelf wasn’t cleared', 'It’s all still there.']),
   shelfCopy: (_, said) =>
     is('goneFromShelf', said) ? failed('shelf', 'That isn’t on the Shelf any more', 'It was removed here, or on another of your computers.') : ['shelf', 'Not copied', CLIPBOARD_BUSY],
+  copyPrivate: ['clipboard', 'Not copied', CLIPBOARD_BUSY],
   shelfReveal: ['shelf', 'That couldn’t be shown', 'It’s still on the Shelf.'],
 
   // Computers
@@ -297,6 +300,9 @@ export function notSent(refusals: { id: DeviceId; why: string | undefined }[], p
   if (refusals.length === 1 && is('disconnected', first.why)) return failed('send', title, 'You disconnected from it. Connect, then send it again.', [key('Connect', { type: 'setConnected', id: first.id, value: true })])
   return failed('send', title, first.why ?? 'The files are where they were.', [retry])
 }
+
+/** A change was saved while another computer had changed the same text: both are there */
+export const keptBeside: NoteWords = { kind: 'shelf', icon: 'ok', title: { words: 'This was changed on another computer' }, line: 'Yours is kept beside it.', keys: [], failed: false }
 
 /** Good news that the foot has no room for (a long name in a small window) */
 export const saidNote = ({ text, more }: Pick<Said, 'text' | 'more'>): NoteWords => ({ kind: 'said', icon: 'ok', title: { words: text }, line: more ?? '', keys: [], failed: false })

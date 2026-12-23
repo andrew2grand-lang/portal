@@ -7,6 +7,7 @@ import { Places } from '../../components/Places/Places'
 import { opensSheet } from '../../components/Sheet/opensSheet'
 import { Switch } from '../../components/Switch/Switch'
 import { TextField } from '../../components/TextField/TextField'
+import { composing } from '../../engine/composing'
 import { usePortal } from '../../engine/context'
 import type { Appearance, ClipboardInfo, Incoming, Peer, SettingsState, UpdateInfo } from '../../engine/types'
 import { acceleratorFrom, shortcutLabel } from '../../engine/shortcut'
@@ -14,6 +15,8 @@ import { restartLabel, updateLine } from '../../engine/updates'
 import { APP_NAME } from '../../platform'
 import { useSide } from '../WindowContext'
 import { KindSheet } from '../KindSheet'
+import { NOT_KEPT, RestartAnswers } from '../RestartAsk'
+import { useRestart } from '../useRestart'
 import { DeviceIcon } from '../PortalWindow'
 import { presenceOf, statusWord } from '../deviceWords'
 import s from './Stage.module.css'
@@ -47,7 +50,7 @@ const remembered: { tab: Tab } = { tab: 'general' }
 function SetPage({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) onClose()
+      if (e.key === 'Escape' && !e.defaultPrevented && !composing(e)) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -586,6 +589,7 @@ export function AboutView() {
 
 function Version({ update: u }: { update: UpdateInfo }) {
   const { dispatch } = usePortal()
+  const { asks, restart, answered } = useRestart()
   const busy = ['checking', 'downloading', 'installing'].includes(u.state)
   const offer = u.state === 'ready' || u.state === 'available'
   return (
@@ -599,8 +603,15 @@ function Version({ update: u }: { update: UpdateInfo }) {
             {updateLine(u)}
           </p>
         </div>
-        {offer ? (
-          <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'restartToUpdate' })}>
+        {offer && asks ? (
+          <div className={s.shelfAsk}>
+            <p role="alert">{NOT_KEPT}</p>
+            <div className={s.rowKeys}>
+              <RestartAnswers onAnswered={answered} />
+            </div>
+          </div>
+        ) : offer ? (
+          <Key size="sm" variant="ink" onClick={restart}>
             {restartLabel(u)}
           </Key>
         ) : (

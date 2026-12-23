@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from './ids'
-import { KNOWN, aboutKind, filesNote, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
+import { KNOWN, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
 import type { CanFail, NoteWords } from './noteWords'
 import type { Action, NoteDoes, Peer, World } from './types'
 
@@ -33,11 +33,12 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   historyRemove: { type: 'historyRemove', ids: [historyId('01')] },
   historyUndo: { type: 'historyUndo' },
   shelfAdd: { type: 'shelfAdd', name: '', text: 'hello', private: false },
-  shelfRename: { type: 'shelfRename', id: shelfId('01'), name: 'x' },
-  shelfEdit: { type: 'shelfEdit', id: shelfId('01'), text: 'hello again', private: true },
+  shelfEdit: { type: 'shelfEdit', id: shelfId('01'), text: 'hello again', private: true, seen: { text: 'hello', private: false, stamp: 1 } },
+  shelfRead: { type: 'shelfRead', id: shelfId('01'), answered: () => {} },
   shelfRemove: { type: 'shelfRemove', ids: [shelfId('01')] },
   shelfCopy: { type: 'shelfCopy', id: shelfId('01') },
   shelfReveal: { type: 'shelfReveal', id: shelfId('01') },
+  copyPrivate: { type: 'copyPrivate', text: 'hunter2' },
   setShelfShare: { type: 'setShelfShare', id: B, on: true },
   shelfPutReceived: { type: 'shelfPutReceived', id: clipId(1) },
   saveClipImage: { type: 'saveClipImage', id: clipId(1) },
@@ -98,7 +99,8 @@ const ANSWERS: [Action, string[]][] = [
   [EXAMPLES.saveClipImage, ['That image isn’t kept any more.']],
   [EXAMPLES.shelfAdd, ['The Shelf holds 200 items. Remove one first.', 'Too long for the Shelf (64 KB at most). Send it as a file instead.']],
   [EXAMPLES.shelfPutReceived, ['Only text goes on the Shelf, and that item isn’t kept any more.', 'The Shelf holds 200 items. Remove one first.', 'Too long for the Shelf (64 KB at most). Send it as a file instead.']],
-  [EXAMPLES.shelfEdit, ['That item isn’t on the Shelf any more.', 'The text must be between 1 byte and 64 KB.']],
+  [EXAMPLES.shelfEdit, ['This was changed on another computer. Look at it again before you take the lock off.', 'The text must be between 1 byte and 64 KB.', 'The Shelf holds 200 items. Remove one first.']],
+  [EXAMPLES.shelfRead, ['That item isn’t on the Shelf any more.']],
   [EXAMPLES.shelfCopy, ['That item isn’t on the Shelf any more.']],
   [EXAMPLES.pair, ['That device isn’t nearby any more.', 'Desk PC isn’t reachable right now.', 'Finish the pairing that’s in progress first.']],
   [EXAMPLES.pairCode, ['Type the 6 digits shown on Desk PC.']],
@@ -115,6 +117,7 @@ const every: [string, NoteWords][] = [
     whys.flatMap((why) => (['mac', 'win'] as const).map((side): [string, NoteWords] => [`${a.type} · ${why ?? 'technical'} · ${side}`, said(a, why, world(), side)])),
   ),
   ...['Tor Browser', 'KeePassXC', undefined].map((app): [string, NoteWords] => [`private · ${app}`, privateNote(app, 41)]),
+  ['kept beside', keptBeside],
   ['files', filesNote('2 files on the clipboard', ['/a', '/b'], world())],
   ['nothing ticked', nothingTicked],
   ['start', startNote(true)],
@@ -281,9 +284,9 @@ describe('files that weren’t sent', () => {
 })
 
 describe('one thing after another', () => {
-  it('a changed item that’s gone from the Shelf isn’t lost: it can be kept as a new one', () => {
-    const n = said(EXAMPLES.shelfEdit, 'That item isn’t on the Shelf any more.')
-    expect(does(n, 'Keep as new')).toEqual({ type: 'shelfAdd', name: '', text: 'hello again', private: true })
+  it('a lock that doesn’t come off a text nobody here has read: it says why, and trying again wouldn’t help', () => {
+    const n = said(EXAMPLES.shelfEdit, 'This was changed on another computer. Look at it again before you take the lock off.')
+    expect(n).toMatchObject({ title: { words: 'Not saved on the Shelf' }, line: expect.stringMatching(/^This was changed on another computer/), keys: [] })
   })
   it('the Shelf is full: from Clipboard, one key opens it; on the Shelf itself it’s there already', () => {
     const full = 'The Shelf holds 200 items. Remove one first.'

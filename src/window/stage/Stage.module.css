@@ -21,7 +21,9 @@
   flex: 1;
   display: flex;
   min-width: 0;
+  /* (clip: what's only hidden can still be scrolled, and a key that got the keyboard moved the whole card) */
   overflow: hidden;
+  overflow: clip;
   border-radius: calc(var(--radius-stage) - var(--radius-stage-inset));
   background: var(--surface-card);
   box-shadow: var(--shadow-card);
@@ -1188,43 +1190,7 @@
 }
 
 /* ---- Shelf (board 06) ----------------------------------------------------------- */
-/* The sunken text box, the lock, Add */
-.shelfAdd {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin-top: 2px;
-}
-.sendTextBox {
-  flex: 1;
-  min-width: 0;
-  height: 40px;
-  min-height: 40px;
-  max-height: 140px;
-  padding: 10px 14px;
-  resize: none;
-  field-sizing: content;
-  border: 0;
-  border-radius: var(--radius-field);
-  background: var(--surface-sunken);
-  box-shadow: var(--sunken-shadow);
-  color: var(--text-1);
-  font: inherit;
-  font-size: var(--text-base);
-  line-height: 20px;
-}
-.sendTextBox::placeholder {
-  color: var(--text-3);
-}
-/* Private: hidden while typed, like a password field */
-.sendTextBox[data-secret] {
-  -webkit-text-security: disc;
-}
-.sendTextBox:focus-visible {
-  outline: none;
-  box-shadow: var(--sunken-shadow), var(--focus-ring);
-}
-
+/* (The box to write in and its page: Shelf.module.css) */
 .shelfItems {
   display: flex;
   flex-direction: column;
@@ -1243,34 +1209,12 @@
   flex: 1;
   min-width: 0;
 }
-.shelfTitle {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  min-width: 0;
-  margin: 0;
-  color: var(--text-1);
-  font-size: var(--text-base);
-  font-weight: var(--weight-semibold);
-}
-.shelfTitle svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
-}
 .shelfLine {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.shelfLine[data-secret],
-.shelfBody[data-secret] {
+.shelfLine[data-secret] {
   letter-spacing: 2px;
-}
-.shelfBody {
-  margin: 2px 0 0;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
 }
 .shelfRow .clipMeta {
   margin: 2px 0 0;
@@ -1285,25 +1229,6 @@
 .shelfAsk p {
   margin: 0;
   color: var(--text-1);
-}
-.shelfShared {
-  margin: 0;
-  color: var(--text-3);
-  font-size: var(--text-sm);
-}
-.shelfSharing {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-}
-.shelfFoot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-top: auto;
 }
 
 .undoBar {
@@ -1818,17 +1743,6 @@
 }
 .moreItem:focus-visible {
   box-shadow: var(--focus-inset);
-}
-
-/* Mission 07 §4.3: a Shelf row's ✕ shows on hover or focus (a right-click
-   on the row asks the same) */
-.shelfRemove {
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-.shelfRow:hover .shelfRemove,
-.shelfRow:focus-within .shelfRemove {
-  opacity: 1;
 }
 
 /* The minimum window (420 wide): the four tabs still fit on one line */
@@ -2598,7 +2512,7 @@ button.success:focus-visible {
   gap: 6px;
 }
 
-/* ---- Mission 08 §5: Shelf rows and the edit card ------------------------- */
+/* ---- Mission 08 §5: Shelf rows ------------------------------------------- */
 .shelfOpen {
   display: block;
   width: 100%;
@@ -2621,79 +2535,6 @@ button.success:focus-visible {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: pre-line;
-}
-.shelfEdit {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border-radius: var(--radius-card);
-  background: var(--surface-card);
-  box-shadow: var(--menu-shadow);
-}
-.shelfEditText {
-  width: 100%;
-  min-height: 96px;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: var(--radius-field);
-  background: var(--surface-sunken);
-  box-shadow: var(--sunken-shadow);
-  color: var(--text-1);
-  font: inherit;
-  font-size: var(--text-base);
-  resize: vertical;
-}
-.shelfEditText:focus-visible {
-  box-shadow: var(--sunken-shadow), var(--focus-ring);
-  outline: none;
-}
-.shelfEditFoot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.shelfEditWhere {
-  margin: 0;
-  color: var(--text-3);
-  font-size: var(--text-sm);
-}
-.lockToggle {
-  margin-right: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--surface-sunken);
-  color: var(--text-1);
-  font: inherit;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.lockToggle[aria-pressed='true'] {
-  background: var(--key-ink-face);
-  color: var(--key-ink-text);
-  box-shadow: none;
-}
-.lockToggle {
-  flex: none;
-  align-self: center;
-  min-height: 32px;
-  padding: 0 12px;
-  box-shadow: inset 0 0 0 1px var(--chip-border);
-}
-/* The narrowest window: the lock alone (the toggle is named by its label) */
-@media (max-width: 459.98px) {
-  .lockWord {
-    display: none;
-  }
-}
-.lockToggle:focus-visible {
-  box-shadow: var(--focus-ring);
-  outline: none;
 }
 
 /* ---- Mission 08 review fixes ---------------------------------------------- */
@@ -3004,10 +2845,6 @@ button.success:focus-visible {
   box-shadow: var(--focus-ring);
   outline: none;
 }
-.removeKey {
-  display: inline-flex;
-  flex: none;
-}
 .sendClipKey {
   width: 100%;
 }
@@ -3044,55 +2881,7 @@ button.success:focus-visible {
   opacity: 1;
 }
 
-/* The Shelf (board 4): one sunken bar with the text, the lock and Add */
-.shelfAdd {
-  align-items: center;
-  padding: 5px 5px 5px 2px;
-  border-radius: var(--radius-field);
-  background: var(--surface-sunken);
-  box-shadow: var(--sunken-shadow);
-}
-.shelfAdd:focus-within {
-  box-shadow: var(--sunken-shadow), var(--focus-ring);
-}
-.shelfAdd .sendTextBox,
-.shelfAdd .sendTextBox:focus-visible {
-  height: 32px;
-  min-height: 32px;
-  padding: 6px 12px;
-  background: none;
-  box-shadow: none;
-}
-/* The hint stays on one line, cut with … in a narrow window */
-.shelfAdd .sendTextBox::placeholder {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* The lock: a small keycap, dark with a closed lock when on */
-.shelfAdd .lockToggle,
-.shelfEditFoot .lockToggle {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  min-height: 32px;
-  margin: 0;
-  padding: 0;
-  border-radius: var(--radius-key-sm);
-  background: var(--key-face);
-  box-shadow: var(--key-skirt-edge), 0 1px 0 var(--key-skirt);
-  color: var(--text-1);
-}
-.shelfAdd .lockToggle[aria-pressed='true'],
-.shelfEditFoot .lockToggle[aria-pressed='true'] {
-  background: var(--key-ink-face);
-  box-shadow: var(--key-ink-skirt-edge);
-  color: var(--key-ink-text);
-}
-.lockToggle svg {
-  width: 15px;
-  height: 15px;
-}
+/* The Shelf's rows (board 4) */
 .shelfRow {
   padding: 8px 0;
   border-bottom: 0;
@@ -3118,9 +2907,6 @@ button.success:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.shelfEditRemove {
-  margin-right: auto;
 }
 
 /* History and Send's Recent (board 5): plain rows; on hover or focus a

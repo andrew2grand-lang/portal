@@ -1,110 +1,143 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { EyeIcon, EyeSlashIcon, LockSimpleIcon, LockSimpleOpenIcon, PencilSimpleIcon, TextAlignLeftIcon, XIcon } from '@phosphor-icons/react'
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, useIsPresent } from 'motion/react'
+import { EyeIcon, EyeSlashIcon, LockSimpleIcon, PencilSimpleIcon, TextAlignLeftIcon, XIcon } from '@phosphor-icons/react'
 import { useContextMenu } from '../../components/More/useContextMenu'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
-import { REMOVE_ARMED_MS, removeStep } from '../../engine/shelfRemove'
-import type { RemoveEvent, RemoveState } from '../../engine/shelfRemove'
+import type { ShelfId } from '../../engine/ids'
+import { forgetRead, isChanged, itemIsNow, leaveChange, openChange, pageOf, useWriting, writing } from '../../engine/shelfNote'
 import type { Peer, ShelfItem } from '../../engine/types'
 import { names } from '../../engine/words'
 import { ago } from './where'
-import s from './Stage.module.css'
+import { NoteBox } from './ShelfBox'
+import { NotePage } from './ShelfPage'
+import { RemoveKey } from './ShelfParts'
 import { Head, Pane } from './parts'
+import s from './Stage.module.css'
+import n from './Shelf.module.css'
+
+/** What's open on the page over the Shelf: a kept item's id, or a new note */
+interface Open {
+  id?: ShelfId
+  shown?: boolean
+  caret?: number | null
+}
 
 /** The Shelf (the owner's round, board 4): kept on purpose, on your own
     computers only (the ones marked "It's mine"). One text box with the lock
-    and Add; rows with Copy (a private one as dots, with Reveal). Click an
-    item to edit it; its × removes it (after asking), and right-click has
-    Edit and Remove. Clear Shelf is in Settings → Advanced. */
+    and Add; rows with Copy (a private one as dots, with Reveal). The box's
+    arrows, and a press on an item, open a page as big as the card to write, read
+    and change it on (Mission 11 §6). An item's × removes it (after asking), and
+    right-click has Edit and Remove. Clear Shelf is in Settings → Advanced. */
 export function ShelfView() {
   const { world, dispatch } = usePortal()
   const items = world.shelf
   const yours = world.peers.filter((p) => p.paired && p.yours === true)
   const where = names([world.me.self, ...yours.map((p) => p.name)])
-  return (
-    <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })} closeKey={false}>
-      <Head title="Shelf" sub={yours.length ? `Kept on your computers: ${where}.` : `Kept on ${world.me.self}.`} />
-      <AddBar />
-      {items.length > 0 && (
-        <ul className={s.shelfItems} aria-label="Shelf">
-          {items.map((item) => (
-            <ShelfRow key={item.id} item={item} />
-          ))}
-        </ul>
-      )}
-    </Pane>
-  )
-}
+  // Another tab took the screen in the middle of a change: it's here again.
+  // (Only looked at here: what's being typed is the box's and the page's to
+  // follow, or every letter would draw all the rows again)
+  const [page, setPage] = useState<Open | null>(() => (isChanged(writing().change) ? { id: writing().change!.id } : null))
+  const under = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
+  const arrows = useRef<HTMLButtonElement>(null)
 
-/** The sunken text box, the lock (private, on or off) and Add. ⌘/Ctrl +
-    Return adds, as before. */
-function AddBar() {
-  const narrow = useNarrow()
-  const { dispatch } = usePortal()
-  const [text, setText] = useState('')
-  const [secret, setSecret] = useState(false)
-  const add = () => {
-    if (!text.trim()) return
-    dispatch({ type: 'shelfAdd', name: '', text, private: secret })
-    setText('')
-    setSecret(false)
+  /** The one pressed last: its text may come after another one was pressed */
+  const wanted = useRef<ShelfId | null>(null)
+  const openItem = (item: ShelfItem) => {
+    wanted.current = item.id
+    // (what was read before is asked for again: it may have been changed since)
+    leaveChange()
+    // A private one's text is asked for when somebody presses Reveal, and not
+    // before; one that's readable in its row at the moment is so here too
+    if (item.private && world.revealed?.id !== item.id) return setPage({ id: item.id })
+    dispatch({
+      type: 'shelfRead',
+      id: item.id,
+      answered: (text) => {
+        if (wanted.current !== item.id) return
+        openChange(item.id, { text, private: item.private, stamp: item.stamp })
+        setPage({ id: item.id, shown: item.private })
+      },
+    })
   }
+
+  useEffect(() => forgetRead, [])
+
+  // The keyboard goes back to what the page was opened with, or to the text when that's gone
+  const last = useRef<{ page: Open | null; removed?: boolean }>({ page })
+  useEffect(() => {
+    const { page: was, removed } = last.current
+    last.current = { page }
+    if (page || !was) return
+    const row = was.id && !removed && under.current?.querySelector<HTMLElement>(`[data-item="${was.id}"] button`)
+    ;(row || (was.id ? field.current : arrows.current))?.focus({ preventScroll: true })
+  }, [page])
+  const close = (removed?: boolean) => {
+    // (the core's answer may come when its page has gone and another one is open: that one stays)
+    if (last.current.page !== page) return
+    last.current.removed = removed
+    if (page?.id) leaveChange()
+    setPage(null)
+  }
+
   return (
-    <div className={s.shelfAdd}>
-      <textarea
-        className={s.sendTextBox}
-        aria-label="Text to keep"
-        placeholder={narrow ? 'Type or paste to keep' : 'Type or paste something to keep'}
-        rows={1}
-        value={text}
-        spellCheck={false}
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        data-secret={secret ? '' : undefined}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault()
-            add()
-          }
-        }}
-      />
-      <PrivateToggle on={secret} onChange={setSecret} />
-      {/* Ready as on board 4; with nothing typed it does nothing */}
-      <Key variant="ink" size="sm" onClick={add}>
-        Add
-      </Key>
-    </div>
+    <>
+      <div ref={under} className={n.under} inert={!!page}>
+        <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })} closeKey={false}>
+          <Head title="Shelf" sub={yours.length ? `Kept on your computers: ${where}.` : `Kept on ${world.me.self}.`} />
+          <NoteBox
+            field={field}
+            arrows={arrows}
+            onOpen={(caret) => {
+              wanted.current = null
+              setPage({ caret })
+            }}
+          />
+          {items.length > 0 && (
+            <ul className={s.shelfItems} aria-label="Shelf">
+              {items.map((item) => (
+                <ShelfRow key={item.id} item={item} onOpen={() => openItem(item)} />
+              ))}
+            </ul>
+          )}
+        </Pane>
+      </div>
+      <AnimatePresence>{page && <OpenPage key={page.id ?? 'new'} {...page} onClose={close} />}</AnimatePresence>
+    </>
   )
 }
 
-/** Private, on or off: the lock key (board 4), dark with a closed lock when
-    on; the same in the edit card */
-function PrivateToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      className={s.lockToggle}
-      aria-label="Private"
-      aria-pressed={on}
-      title={on ? 'Private: hidden until revealed, never in clipboard history' : 'Keep it private'}
-      onClick={() => onChange(!on)}
-    >
-      {on ? <LockSimpleIcon weight="fill" aria-hidden /> : <LockSimpleOpenIcon aria-hidden />}
-    </button>
-  )
+/** The page, with what's being written on it. One that's leaving keeps what it
+    showed: by then it's kept, or gone. */
+function OpenPage({ id, ...rest }: Open & { onClose: (removed?: boolean) => void }) {
+  const { world, dispatch } = usePortal()
+  const { shelf } = world
+  const text = useWriting()
+  const here = useIsPresent()
+  const now = useMemo(() => pageOf(id, text, shelf), [id, text, shelf])
+  const [last, setLast] = useState(now)
+  if (here && last !== now) setLast(now)
+  // Changed while it's open (another computer has it too): what it says now is read again
+  const { item, stale } = now
+  const readAgain = useEffectEvent(() => {
+    if (item) dispatch({ type: 'shelfRead', id: item.id, answered: (text) => itemIsNow(item.id, { text, private: item.private, stamp: item.stamp }) })
+  })
+  useEffect(() => {
+    if (here && stale) readAgain()
+  }, [here, stale, item?.stamp])
+  return <NotePage {...(here ? now : last)} {...rest} leaving={!here} />
 }
 
 /** A row (board 4): its icon, the text on one line (a private one as dots),
     then "Private · Desk PC · 2d", "This Mac · yesterday" or "Kept from
     Clipboard · 3d"; Reveal for a private one, × and Copy. × is a double press
     (Mission 10 §5: no "Removed · Undo" row that makes the list jump). Click the
-    text to edit it; right-click for Edit and Remove. */
-function ShelfRow({ item }: { item: ShelfItem }) {
+    text to open it on its page; right-click for Edit and Remove. */
+function ShelfRow({ item, onOpen }: { item: ShelfItem; onOpen: () => void }) {
   const { world, dispatch } = usePortal()
   const { open, menu } = useContextMenu()
-  const [editing, setEditing] = useState(false)
+  const line = useId()
   const remove = () => dispatch({ type: 'shelfRemove', ids: [item.id] })
   const revealed = world.revealed?.id === item.id ? world.revealed.text : undefined
   const hidden = item.private && !revealed
@@ -112,23 +145,13 @@ function ShelfRow({ item }: { item: ShelfItem }) {
   const label = item.private ? 'this private item' : 'this item'
   const self = world.me.self.charAt(0).toUpperCase() + world.me.self.slice(1)
   const where = item.kept ? 'Kept from Clipboard' : item.mine ? self : item.fromName
-  if (editing)
-    return (
-      <ShelfEditCard
-        item={item}
-        onClose={() => setEditing(false)}
-        onRemove={() => {
-          setEditing(false)
-          remove()
-        }}
-      />
-    )
   return (
     <li
       className={s.shelfRow}
+      data-item={item.id}
       onContextMenu={(e) =>
         open(e, [
-          { label: 'Edit', icon: <PencilSimpleIcon aria-hidden />, onSelect: () => setEditing(true) },
+          { label: 'Edit', icon: <PencilSimpleIcon aria-hidden />, onSelect: onOpen },
           { label: 'Remove', icon: <XIcon aria-hidden />, danger: true, onSelect: remove },
         ])
       }
@@ -137,8 +160,8 @@ function ShelfRow({ item }: { item: ShelfItem }) {
         {item.private ? <LockSimpleIcon weight="light" /> : <TextAlignLeftIcon weight="light" />}
       </span>
       <div className={s.shelfText}>
-        <button type="button" className={s.shelfOpen} onClick={() => setEditing(true)} aria-label={`Open ${label}`}>
-          <span className={s.shelfLine} data-secret={hidden ? '' : undefined} data-ellipsis="">
+        <button type="button" tabIndex={0} className={s.shelfOpen} onClick={onOpen} aria-label={`Open ${label}`} aria-describedby={hidden ? undefined : line}>
+          <span id={line} className={s.shelfLine} data-secret={hidden ? '' : undefined} data-ellipsis="">
             {text}
           </span>
         </button>
@@ -158,125 +181,6 @@ function ShelfRow({ item }: { item: ShelfItem }) {
         </Key>
       </div>
       {menu}
-    </li>
-  )
-}
-
-/** × that becomes a red "Remove" on the first press and removes on the second.
-    Pressing anywhere else, Esc, or about 3 s turns it back. The row keeps its
-    height; the key grows to the left, so only the end of a long line is cut
-    shorter (Mission 10 §5). */
-function RemoveKey({ label, onRemove }: { label: string; onRemove: () => void }) {
-  const [state, setState] = useState<RemoveState>('idle')
-  const key = useRef<HTMLSpanElement>(null)
-  const step = (event: RemoveEvent) => {
-    const next = removeStep(state, event)
-    setState(next.state)
-    if (next.remove) onRemove()
-  }
-  useEffect(() => {
-    if (state !== 'armed') return
-    const timer = window.setTimeout(() => setState('idle'), REMOVE_ARMED_MS)
-    const onDown = (e: PointerEvent) => {
-      if (!key.current?.contains(e.target as Node)) setState('idle')
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        setState('idle')
-      }
-    }
-    window.addEventListener('pointerdown', onDown, true)
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pointerdown', onDown, true)
-      window.removeEventListener('keydown', onKey, true)
-    }
-  }, [state])
-  return (
-    <span ref={key} className={s.removeKey} data-armed={state === 'armed' ? '' : undefined}>
-      {state === 'armed' ? (
-        <Key size="sm" variant="remove" icon={<XIcon weight="bold" />} aria-label={`Remove ${label}: press again`} onClick={() => step('press')}>
-          Remove
-        </Key>
-      ) : (
-        <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove from the Shelf" onClick={() => step('press')} />
-      )}
-    </span>
-  )
-}
-
-/** The edit card (Mission 08 §5.2): the whole text to change, its lock, Save
-    or Cancel. Edits reach the computers it's shared with. A private item's
-    text is fetched from the core when the card opens. */
-function ShelfEditCard({ item, onClose, onRemove }: { item: ShelfItem; onClose: () => void; onRemove: () => void }) {
-  const { world, dispatch } = usePortal()
-  const [text, setText] = useState<string | null>(null)
-  const [locked, setLocked] = useState(item.private)
-  const field = useRef<HTMLTextAreaElement>(null)
-  const card = useRef<HTMLLIElement>(null)
-  // The whole text, from the core (Reveal's way), kept here while editing
-  useEffect(() => {
-    dispatch({ type: 'shelfReveal', id: item.id })
-  }, [dispatch, item.id])
-  const fetched = world.revealed?.id === item.id ? world.revealed.text : undefined
-  if (text === null && fetched !== undefined) setText(fetched)
-  // Once the text is in: the whole card in view (Save and Cancel too, at the
-  // smallest window), and the cursor in the text
-  const ready = text !== null
-  useEffect(() => {
-    if (!ready) return
-    card.current?.scrollIntoView({ block: 'nearest' })
-    field.current?.focus({ preventScroll: true })
-  }, [ready])
-  const close = () => {
-    dispatch({ type: 'shelfHide' })
-    onClose()
-  }
-  const save = () => {
-    if (text === null || !text.trim()) return
-    dispatch({ type: 'shelfEdit', id: item.id, text, private: locked })
-    close()
-  }
-  return (
-    <li ref={card} className={s.shelfEdit} role="group" aria-label="Edit on the Shelf">
-      <textarea
-        ref={field}
-        className={s.shelfEditText}
-        value={text ?? ''}
-        disabled={text === null}
-        rows={4}
-        aria-label="Text"
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation()
-            close()
-          } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save()
-        }}
-      />
-      <div className={s.shelfEditFoot}>
-        <PrivateToggle on={locked} onChange={setLocked} />
-        <Key
-          size="sm"
-          variant="danger"
-          className={s.shelfEditRemove}
-          onClick={() => {
-            close()
-            onRemove()
-          }}
-        >
-          Remove
-        </Key>
-        <Key size="sm" onClick={close}>
-          Cancel
-        </Key>
-        <Key size="sm" variant="ink" disabled={!text?.trim()} onClick={save}>
-          Save
-        </Key>
-      </div>
     </li>
   )
 }
@@ -311,19 +215,5 @@ export function ClearShelf({ shared }: { shared: Peer[] }) {
         </Key>
       </div>
     </div>
-  )
-}
-
-/** A window under 460 px wide (the boards' narrow layouts): the Shelf's
-    hint is shortened there, as a textarea's hint can't end in … */
-const NARROW = '(max-width: 459.98px)'
-function useNarrow() {
-  return useSyncExternalStore(
-    (on) => {
-      const mq = window.matchMedia(NARROW)
-      mq.addEventListener('change', on)
-      return () => mq.removeEventListener('change', on)
-    },
-    () => window.matchMedia(NARROW).matches,
   )
 }

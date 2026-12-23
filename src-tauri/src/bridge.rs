@@ -443,10 +443,18 @@ pub async fn portal_update_check(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// "Restart to update" / "Update and restart" (waits for a running transfer).
+/// Something typed on the Shelf isn't kept yet, or no more: yes or no, never
+/// what (it may be private). An update doesn't restart over it by itself.
 #[tauri::command]
-pub async fn portal_update_restart(app: AppHandle) -> Result<(), String> {
-    crate::updates::restart(&app).await;
+pub fn portal_writing(app: AppHandle, on: bool) {
+    crate::updates::writing(&app, on);
+}
+
+/// "Restart to update" / "Update and restart" (waits for a running transfer).
+/// `anyway`: also over a note that isn't kept.
+#[tauri::command]
+pub async fn portal_update_restart(app: AppHandle, anyway: bool) -> Result<(), String> {
+    crate::updates::restart(&app, anyway).await;
     Ok(())
 }
 
@@ -609,7 +617,7 @@ pub async fn portal_clip_to_shelf(bridge: State<'_, Bridge>, count: Option<u64>)
 /// Details → Copy technical log. Automatic clipboard sync doesn't carry it.
 #[tauri::command]
 pub async fn portal_copy_technical_log(app: AppHandle, bridge: State<'_, Bridge>) -> Result<(), String> {
-    bridge.core.copy_text(technical_log(&app)).await
+    bridge.core.copy_text(technical_log(&app), false).await
 }
 
 /// "2026-11-15 19-31 UTC" (the log file's times are UTC too)
@@ -659,7 +667,8 @@ pub async fn portal_shelf_add(
     bridge.core.shelf_add(&name, &text, private).await
 }
 
-/// Renames (or edits) a Shelf item.
+/// Renames (or edits) a Shelf item: only what was changed. `seen`: the version
+/// its page was opened with. What became of it comes back.
 #[tauri::command]
 pub async fn portal_shelf_edit(
     bridge: State<'_, Bridge>,
@@ -667,8 +676,9 @@ pub async fn portal_shelf_edit(
     name: Option<String>,
     text: Option<String>,
     private: Option<bool>,
-) -> Result<(), String> {
-    bridge.core.shelf_edit_card(&id, name, text, private).await
+    seen: Option<portal_core::shelf::Seen>,
+) -> Result<portal_core::shelf::Edited, String> {
+    bridge.core.shelf_edit_page(&id, name, text, private, seen).await
 }
 
 /// ✕ on items (or Clear Shelf: none named), on every device it's shared with.
@@ -703,11 +713,12 @@ pub async fn portal_set_yours(bridge: State<'_, Bridge>, peer: DeviceId, yours: 
     Ok(())
 }
 
-/// Text of the app's own on the clipboard (the download link): automatic
-/// sharing and Recent leave it.
+/// Text of the app's own on the clipboard (the download link, words of a
+/// private note): automatic sharing and Recent leave it. `private`: clipboard
+/// history too.
 #[tauri::command]
-pub async fn portal_copy_text(bridge: State<'_, Bridge>, text: String) -> Result<(), String> {
-    bridge.core.copy_text(text).await
+pub async fn portal_copy_text(bridge: State<'_, Bridge>, text: String, private: bool) -> Result<(), String> {
+    bridge.core.copy_text(text, private).await
 }
 
 #[tauri::command]

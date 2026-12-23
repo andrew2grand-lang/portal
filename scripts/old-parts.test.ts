@@ -75,6 +75,14 @@ const PARTS: Part[] = [
     unlike: ['a link or something else that isn’t sent'],
   },
   {
+    part: 'the Shelf’s edit card',
+    why: 'a kept item opens on the page it can be written on, as large as the Shelf’s card, not in four lines among the rows (§6)',
+    in: WINDOW,
+    finds: /\bShelfEditCard\b|\.shelfEdit(?:Text|Foot|Where|Remove)?(?:\s*[{,:}]|$)|Edit on the Shelf/,
+    like: ['function ShelfEditCard({ item, onClose, onRemove }: {', '.shelfEditText:focus-visible {', '<div className={s.shelfEditFoot}>', '<li ref={card} className={s.shelfEdit} role="group" aria-label="Edit on the Shelf">'],
+    unlike: ["if (item) dispatch({ type: 'shelfEdit', id: item.id, ...note, answered })", 'core.shelfEdit(a.id, null, a.text, a.private).then(', 'shelfEdit: (id: ShelfId, name: string | null, text: string | null) =>'],
+  },
+  {
     part: 'powershell.exe',
     why: 'a hidden PowerShell started by a program without a signature is what antivirus looks for: ask Windows itself (§12.1)',
     in: SHIPPED,

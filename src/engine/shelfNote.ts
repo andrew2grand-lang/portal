@@ -1,0 +1,223 @@
+/* What's being written for the Shelf (Mission 11 §6): a new note, which the small
+   box and its page share, and the change to a kept item. It lives here, above the
+   Shelf's own screen, because that one goes when another tab opens, and nothing
+   typed may go with it. In memory only: it may be private, so it's never stored,
+   logged or sent, not even to the core, until somebody keeps it. */
+import { useSyncExternalStore } from 'react'
+import type { ShelfId } from './ids'
+import type { ShelfEdited, ShelfItem, ShelfSeen } from './types'
+
+/** What the core takes (crates/portal-core/src/shelf.rs), in bytes of UTF-8 */
+export const MAX_TEXT = 64 * 1024
+/** Said where it's typed, before anybody presses the key that would refuse it */
+export const TOO_LONG = 'That’s too long for the Shelf. Send it as a file instead?'
+
+/** More than the Shelf takes. Letters aren't bytes ("é" is two, "語" three), so
+    they're counted, but only where it's close: this is asked at every key. */
+export function tooLong(text: string): boolean {
+  // A letter is one byte at least, and three at most (one of four is two letters here)
+  if (text.length > MAX_TEXT) return true
+  if (text.length * 3 <= MAX_TEXT) return false
+  return new TextEncoder().encode(text).length > MAX_TEXT
+}
+
+/** A text as a field gives it back, with every line ending in \n. Windows' clipboard has \r\n, and
+    the core keeps a text as it came: the two are the same text, not a change. */
+export const plainLines = (text: string): string => text.replace(/\r\n?/g, '\n')
+
+export interface Note {
+  text: string
+  private: boolean
+}
+
+/** A kept item that's being changed, and what it was: the version its page was opened with */
+export interface Change extends Note {
+  id: ShelfId
+  was: ShelfSeen
+  /** The version (its stamp) in which somebody else has written another text, while one was written here */
+  apart?: number
+}
+
+export interface Writing {
+  /** The new note, until it's kept or cleared */
+  note: Note
+  /** Stays when somebody goes to another tab in the middle of it */
+  change: Change | null
+  /** On their way to the core at the moment: the new note, or an item's change. The box and the page show the
+      same note, so they share this: what one of them keeps, the other can't keep again */
+  keeping: readonly Kept[]
+}
+/** Which of them: the new note, or the item that's changed */
+type Kept = ShelfId | 'note'
+
+const EMPTY: Note = { text: '', private: false }
+let now: Writing = { note: EMPTY, change: null, keeping: [] }
+const listeners = new Set<() => void>()
+
+const same = (a: Note, b: Note) => a.text === b.text && a.private === b.private
+
+function set(next: Partial<Writing>) {
+  now = { ...now, ...next }
+  for (const tell of listeners) tell()
+}
+
+export const writing = (): Writing => now
+
+export function subscribeWriting(tell: () => void) {
+  listeners.add(tell)
+  return () => {
+    listeners.delete(tell)
+  }
+}
+
+export const useWriting = (): Writing => useSyncExternalStore(subscribeWriting, writing, writing)
+
+/** Is there something typed that isn't kept yet? (What was only read doesn't count) */
+export const isWriting = (): boolean => !!now.note.text.trim() || isChanged(now.change)
+
+/** `say` hears whether something typed isn't kept yet: at once, then each time that turns. Not what it is */
+export function tellWriting(say: (on: boolean) => void): () => void {
+  let said: boolean | null = null
+  const look = () => {
+    const on = isWriting()
+    if (on !== said) say((said = on))
+  }
+  look()
+  return subscribeWriting(look)
+}
+
+/** Keep it: false when it's on its way already. Every answer, yes or no, has to end it */
+export function beginKeeping(what: Kept = 'note'): boolean {
+  if (now.keeping.includes(what)) return false
+  set({ keeping: [...now.keeping, what] })
+  return true
+}
+export function endKeeping(what: Kept = 'note') {
+  if (now.keeping.includes(what)) set({ keeping: now.keeping.filter((k) => k !== what) })
+}
+
+/* ---- The new note --------------------------------------------------------- */
+
+/** The lock stays as it is while the core is keeping the note: it's kept with the lock it was sent with, and one
+    that was closed a moment later would say it's private when it isn't. */
+export function writeNote(patch: Partial<Note>) {
+  const note = { ...now.note, ...patch, ...(now.keeping.includes('note') && { private: now.note.private }) }
+  if (!same(note, now.note)) set({ note })
+}
+
+/** The core has it. What was typed on in the meantime stays. */
+export function noteKept(kept: Note) {
+  const { note } = now
+  const rest = note.text.startsWith(kept.text) ? note.text.slice(kept.text.length) : note.text
+  set({ note: rest ? { ...note, text: rest } : EMPTY })
+}
+
+/* ---- A kept item ------------------------------------------------------------ */
+
+export function openChange(id: ShelfId, kept: ShelfSeen) {
+  const was = { ...kept, text: plainLines(kept.text) }
+  set({ change: { id, text: was.text, private: was.private, was } })
+}
+
+export function writeChange(patch: Partial<Note>) {
+  const { change } = now
+  if (change && !same({ ...change, ...patch }, change)) set({ change: { ...change, ...patch } })
+}
+
+export const isChanged = (change: Change | null): boolean => !!change && !same(change, change.was)
+const isTyped = (change: Change) => change.text !== change.was.text
+
+/** What the core is told: only what was changed here, and the version it was changed from */
+export const edits = (change: Change): { text: string | null; private: boolean | null; seen: ShelfSeen } => ({
+  text: isTyped(change) ? change.text : null,
+  private: change.private !== change.was.private ? change.private : null,
+  seen: change.was,
+})
+
+/** The core has it as `saved` (or beside the text of another computer). What was typed on in the meantime isn't yet. */
+export function changeSaved(saved: Note, id = now.change?.id, said: ShelfEdited = 'saved') {
+  const { change } = now
+  if (!change || change.id !== id) return
+  if (same(change, saved)) set({ change: null })
+  else if (said === 'saved') set({ change: { ...change, was: { ...change.was, text: saved.text, private: saved.private } } })
+}
+
+/** What the item that's open says by now: it was changed, here or on another computer. With nothing
+    typed here the page follows; a private one goes back to its dots, as its new text is nowhere in the
+    window until somebody asks. Something that was typed stays, and so does every lock. */
+export function itemIsNow(id: ShelfId, kept: ShelfSeen) {
+  const { change } = now
+  if (!change || change.id !== id) return
+  const is = { ...kept, text: plainLines(kept.text) }
+  const typed = isTyped(change)
+  const [retyped, relocked] = [is.text !== change.was.text, is.private !== change.was.private]
+  if (typed && retyped && is.text !== change.text) set({ change: { ...change, apart: is.stamp } })
+  else if (!typed && is.private && (retyped || relocked)) set({ change: null })
+  else set({ change: { id, text: typed ? change.text : is.text, private: relocked ? is.private || (typed && change.private) : change.private, was: is } })
+}
+
+export function leaveChange() {
+  if (now.change) set({ change: null })
+}
+
+/** The Shelf leaves the screen. A change waits for it to come back; what was only read doesn't: it may be
+    private, and by then it may say something else. */
+export function forgetRead() {
+  if (!isChanged(now.change)) leaveChange()
+}
+
+/* ---- Their page --------------------------------------------------------------- */
+
+export interface PageOf {
+  /** A kept item's; none: a new note */
+  id?: ShelfId
+  /** What's kept; none: it isn't on the Shelf any more */
+  item?: ShelfItem
+  /** The text on it; null: a private one that hasn't been revealed */
+  note: Note | null
+  changed: boolean
+  /** The item isn't the version any more that the page knows: it has to be read again */
+  stale: boolean
+  /** …it was, and somebody else has written another text while one was written here */
+  apart: boolean
+}
+
+/** What the page has to show */
+export function pageOf(id: ShelfId | undefined, { note, change }: Writing, shelf: ShelfItem[]): PageOf {
+  if (!id) return { note, changed: false, stale: false, apart: false }
+  const mine = change?.id === id ? change : null
+  const item = shelf.find((i) => i.id === id)
+  const apart = !!mine && !!item && isTyped(mine) && mine.apart === item.stamp
+  const stale = !!mine && !!item && !apart && mine.was.stamp !== item.stamp
+  return { id, item, note: mine && { text: mine.text, private: mine.private }, changed: isChanged(mine), stale, apart }
+}
+
+/** For tests: as when Ithmo has just been opened */
+export function forgetWriting() {
+  set({ note: EMPTY, change: null, keeping: [] })
+}
+
+/* ---- How high the small box is ---------------------------------------------- */
+
+export interface Shape {
+  /** The text has the whole width, and the keys stand under it */
+  tall: boolean
+  /** So many of its lines show */
+  lines: number
+  /** …and there are more */
+  scrolls: boolean
+}
+
+/** From how high the text is beside the keys, and with the whole width (asked
+    only if it's needed), and how many lines may show. Which of the two it gets
+    depends on the first alone: a text that's two lines beside the keys and one
+    above them would go back and forth otherwise. */
+export function shapeOf(beside: number, whole: () => number, line: number, most: number): Shape {
+  if (Math.round(beside / line) <= 1) return { tall: false, lines: 1, scrolls: false }
+  const lines = Math.round(whole() / line)
+  return { tall: true, lines: Math.min(lines, most), scrolls: lines > most }
+}
+
+/** A text longer than this has more lines than may show in a box this wide,
+    whatever its letters: no need to lay it all out to know that */
+export const enoughToMeasure = (width: number, most: number): number => Math.ceil(width / 2) * (most + 1)

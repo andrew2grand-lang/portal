@@ -300,6 +300,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       fromName: i.fromName,
       mine: i.mine,
       at: i.atMs,
+      stamp: i.stamp,
       kept: i.kept ?? false,
     })),
     // Not the ones taken off the home screen, and nothing older than the oldest row that was
