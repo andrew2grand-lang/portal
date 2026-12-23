@@ -1204,7 +1204,8 @@ async fn case_14c_on_a_drive_thats_busy() {
     let from = Instant::now();
     for at in [60, 130] {
         s.receiver.until("that much", 30 * S, |x| x.bytes > at * MB).await;
-        goes_on_at_once(&duo, &s, 3 * S).await;
+        let took = goes_on_at_once(&duo, &s, 3 * S).await;
+        assert!(took < S * 9 / 10, "it waited for a save, which takes a second: {took:?}");
     }
     duo.finished(&s, 30 * S).await;
     for (who, w) in [("receiver", &s.receiver), ("sender", &s.sender)] {
