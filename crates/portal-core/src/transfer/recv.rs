@@ -840,8 +840,10 @@ fn writer(
     let mut open: Option<OpenFile> = None;
     // Small files closed since the last checkpoint and not yet flushed: the
     // journal flushes them before it counts them as done (a power cut could
-    // otherwise leave a "done" file empty, and it's never checked again).
+    // otherwise leave a "done" file empty, and it's never checked again). Those
+    // of the last second are flushed here, before all of it is called received.
     let mut unsynced: Vec<PathBuf> = Vec::new();
+    let mut tid = None;
     while let Some(cmd) = rx.blocking_recv() {
         if abort.load(Ordering::SeqCst) {
             return None;
@@ -936,6 +938,7 @@ fn writer(
                 Ok(None)
             }
             WriteCmd::Checkpoint(mut state) => {
+                tid = Some(state.tid);
                 if let (Some(p), Some(f)) = (state.partial.as_mut(), open.as_ref()) {
                     p.written = f.written;
                     p.hash = B32(*f.hasher.clone().finalize().as_bytes());
@@ -946,7 +949,14 @@ fn writer(
                 Ok(None)
             }
             WriteCmd::Leave { .. } => Ok(None),
-            WriteCmd::Finish => Ok(Some(WriteEvent::Finished)),
+            WriteCmd::Finish => {
+                // (what the last checkpoint counts is flushed with it)
+                if let Some(tid) = tid {
+                    journal.written(tid);
+                }
+                flush_rest(&unsynced);
+                Ok(Some(WriteEvent::Finished))
+            }
         })();
         if let Some((state, untouched)) = leaving {
             return step.is_ok().then(|| carry(state, untouched, open.take()));
@@ -969,6 +979,26 @@ fn writer(
         }
     }
     None
+}
+
+/// Small files aren't flushed one by one: with thousands of them that would take
+/// most of the time. Each is handed to the drive, and then the drive writes down
+/// all it has, once.
+fn flush_rest(files: &[PathBuf]) {
+    #[cfg(test)]
+    tests::FLUSHED.with_borrow_mut(|all| all.extend(files.to_vec()));
+    let mut last = None;
+    for path in files {
+        let file = std::fs::OpenOptions::new().write(true).open(path);
+        match file.and_then(|f| fs::flush_data(&f).map(|()| f)) {
+            Ok(file) => last = Some(file),
+            // (some drives can't; and one that's gone is missed when they're put in place)
+            Err(e) => tracing::warn!("couldn't flush {}: {e}", path.display()),
+        }
+    }
+    if let Some(file) = last {
+        let _ = file.sync_all();
+    }
 }
 
 /// What the next run carries on from (see `WriteCmd::Leave`).
@@ -1006,4 +1036,56 @@ fn long_paths(saved: &[PathBuf]) -> Vec<PathBuf> {
         walk(p, &mut n);
     }
     n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    thread_local! {
+        pub static FLUSHED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Three small files, and everything has arrived: they're on the drive
+    /// before that's said. (Without a checkpoint in between nothing else flushes them.)
+    #[test]
+    fn the_last_small_files_are_flushed_before_all_of_it_is_received() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::new(dir.path(), None);
+        let (commands, todo) = mpsc::channel(32);
+        let (events, mut said) = mpsc::channel(32);
+        let paths: Vec<_> = (0..3).map(|n| dir.path().join(format!("in/{n}.txt"))).collect();
+        for path in &paths {
+            let expect = *blake3::hash(b"small").as_bytes();
+            for cmd in [
+                WriteCmd::Open { path: path.clone() },
+                WriteCmd::Data(b"small".to_vec()),
+                WriteCmd::Close { expect, name: "small".into(), mtime: None },
+            ] {
+                commands.try_send(cmd).ok().unwrap();
+            }
+        }
+        commands.try_send(WriteCmd::Finish).ok().unwrap();
+        writer(todo, events, None, &journal, &AtomicBool::new(false), dir.path());
+        assert!(matches!(said.try_recv(), Ok(WriteEvent::Finished)));
+        assert_eq!(FLUSHED.take(), paths);
+    }
+
+    /// What that costs: `cargo test -p portal-core --lib -- --ignored flushing --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn flushing_five_thousand_small_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for round in 0..3 {
+            let folder = dir.path().join(format!("{round}"));
+            std::fs::create_dir(&folder).unwrap();
+            let paths: Vec<_> = (0..5000).map(|n| folder.join(format!("{n}.txt"))).collect();
+            let began = Instant::now();
+            paths.iter().for_each(|p| std::fs::write(p, [7u8; 2000]).unwrap());
+            let written = began.elapsed();
+            let began = Instant::now();
+            flush_rest(&paths);
+            println!("5,000 files written in {written:?}, flushed in {:?}", began.elapsed());
+        }
+    }
 }

@@ -132,8 +132,9 @@ pub fn xattrs(path: &Path) -> Vec<(String, Vec<u8>)> {
 /// `fsync`: std's `sync_data` is `F_FULLFSYNC` there, which empties the
 /// drive's whole cache and takes milliseconds to seconds, once per file. The
 /// caller follows a batch of these with one full flush (any `F_FULLFSYNC`
-/// covers everything written before it), so the batch is just as safe.
-/// Elsewhere it is `sync_data`.
+/// covers everything written before it), so the batch is just as safe. The
+/// same on Windows, where `sync_data` is `FlushFileBuffers`. Elsewhere it is
+/// `sync_data`.
 pub fn flush_data(file: &std::fs::File) -> io::Result<()> {
     #[cfg(target_vendor = "apple")]
     {
@@ -142,7 +143,9 @@ pub fn flush_data(file: &std::fs::File) -> io::Result<()> {
         let rc = unsafe { libc::fsync(file.as_raw_fd()) };
         if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(windows)]
+    return imp::hand_over(file).or_else(|_| file.sync_data());
+    #[cfg(not(any(target_vendor = "apple", windows)))]
     file.sync_data()
 }
 
@@ -318,6 +321,44 @@ mod imp {
             modified: info.LastWriteTime.into(),
             changed: info.ChangeTime.into(),
         })
+    }
+
+    /// Everything of this file goes from memory to the drive, without the wait
+    /// for the drive to empty its own cache (FLUSH_FLAGS_NO_SYNC, since Windows 8).
+    pub fn hand_over(file: &std::fs::File) -> io::Result<()> {
+        use std::ffi::c_void;
+        use std::os::windows::io::AsRawHandle;
+        #[repr(C)]
+        struct Status {
+            status: isize,
+            information: usize,
+        }
+        #[link(name = "ntdll", kind = "raw-dylib")]
+        unsafe extern "system" {
+            fn NtFlushBuffersFileEx(
+                file: *mut c_void,
+                flags: u32,
+                parameters: *const c_void,
+                size: u32,
+                status: *mut Status,
+            ) -> i32;
+        }
+        const NO_SYNC: u32 = 2;
+        let mut status = Status { status: 0, information: 0 };
+        // SAFETY: the handle belongs to `file`, open for the whole call; there are
+        // no parameters, and `status` is what the call writes its result to.
+        let rc = unsafe {
+            NtFlushBuffersFileEx(file.as_raw_handle().cast(), NO_SYNC, std::ptr::null(), 0, &raw mut status)
+        };
+        if rc >= 0 { Ok(()) } else { Err(io::Error::other(format!("NTSTATUS {rc:#x}"))) }
+    }
+
+    #[test]
+    fn a_file_is_handed_to_the_drive() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = std::fs::File::create(dir.path().join("a.txt")).unwrap();
+        std::io::Write::write_all(&mut file, b"a").unwrap();
+        hand_over(&file).unwrap();
     }
 
     pub fn hide(path: &Path) {
