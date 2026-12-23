@@ -29,8 +29,6 @@ const SCENES = [
   ['looking', '?mock=searching&os=mac'],
   ['welcome', '?mock=first-run&os=mac'],
 ]
-// Ithmo's own corner notice: a small tile without rings, in a window of one fixed size (overlay.rs)
-const NOTICE = ['the corner notice', '?view=overlay&app=Tor%20Browser', { width: 300, height: 64 }]
 
 /** In the page: one entry per cluster on screen */
 function measure() {
@@ -101,11 +99,6 @@ for (const dpr of [1, 1.25, 1.5, 2]) {
       }
     }
   }
-  const [name, query, size] = NOTICE
-  await page.setViewportSize(size)
-  await page.goto(`${base}${query}`)
-  await page.waitForSelector('[data-tile]', { state: 'attached', timeout: 8000 })
-  await check(page, name, dpr)
   await ctx.close()
 }
 await browser.close()

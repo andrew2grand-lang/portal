@@ -1,0 +1,52 @@
+/* What's behind the pop-up in its preview (dev only): a bit of a desktop with somebody's page on it,
+   or the plain ground of ref 11's list */
+.desk {
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(80% 70% at 12% 8%, #3d5a6e, transparent 70%),
+    radial-gradient(70% 60% at 92% 96%, #8a4a22, transparent 66%),
+    linear-gradient(170deg, #1c2a35, #131a20 60%, #1b1714);
+}
+:root[data-theme='light'] .desk {
+  background:
+    radial-gradient(80% 70% at 12% 8%, #d9ecf7, transparent 70%),
+    radial-gradient(70% 60% at 92% 96%, #ffd9bd, transparent 66%),
+    linear-gradient(170deg, #eaf2f6, #dfe6ea 60%, #f3e9e0);
+}
+/* Its lower edge is behind the small one's middle, so both grounds can be seen at once */
+.paper {
+  position: absolute;
+  inset: 0 6% 76px;
+  border-radius: 0 0 12px 12px;
+  background: #ffffff;
+  box-shadow: 0 30px 80px rgb(0 0 0 / 0.4);
+}
+
+.board {
+  display: grid;
+  grid-template-columns: max-content;
+  gap: 24px;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 34px 24px 44px;
+  background: #e8ebf1;
+}
+:root[data-theme='dark'] .board {
+  background: #26292e;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 260px 480px;
+  align-items: center;
+}
+/* A pop-up stands on the lower edge of its window, in the middle: here its window is just its size */
+.still {
+  --popup-foot: 0px;
+
+  position: relative;
+  height: var(--pop-h-open);
+}
+.still:first-child {
+  height: var(--pop-h);
+}
