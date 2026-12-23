@@ -39,6 +39,6 @@ describe('the core’s messages in the window', () => {
   })
   it('only what went wrong is said at once to a screen reader', () => {
     const wrong = Object.entries(samples).filter(([name, m]) => m.kind !== 'clipboard_sent' && note(name as keyof typeof samples).failed).map(([, m]) => m.kind)
-    expect(new Set(wrong)).toEqual(new Set(['clipboard_not_sent', 'stopped', 'not_synced', 'shelf_full', 'pairing_locked']))
+    expect(new Set(wrong)).toEqual(new Set(['clipboard_not_sent', 'stopped', 'not_synced', 'shelf_full', 'pairing_locked', 'not_done']))
   })
 })

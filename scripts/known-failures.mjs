@@ -33,7 +33,7 @@ export const KNOWN = [
   },
   {
     check: 'frames',
-    case: ['tip-replaced', 'note-over-tip'],
+    case: 'tip-replaced',
     what: 'note moved',
     why: 'the old note and the new one stand side by side in one row for a moment: both slide and stretch (BottomNote)',
     section: '§8.1',
