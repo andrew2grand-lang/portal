@@ -59,6 +59,7 @@ async fn a_connection_thats_back_at_once_doesnt_flicker() {
     let mut b = common::start("PC", |_| {}).await;
     common::pair(&mut a, &mut b).await;
     a.wait_for("connected", common::paired_online).await;
+    tokio::time::sleep(Duration::from_millis(3200)).await; // (one that ends at once was none)
     let made = a.core.link_stats().await;
     a.core.fault_drop_links().await;
     let until = tokio::time::Instant::now() + Duration::from_secs(4);

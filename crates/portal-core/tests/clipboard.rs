@@ -66,8 +66,14 @@ async fn text_sent_from_one_computer_is_ready_to_paste_on_the_other() {
 
     let said = mac.core.send_clipboard(None).await.unwrap().said;
     // Both test computers run this OS, so the paste key is this OS's.
-    let paste = if cfg!(windows) { "Ctrl+V" } else { "⌘V" };
-    assert_eq!(said, format!("Sent to Desk PC (text, 13 bytes). Paste it there with {paste}."));
+    let paste = if cfg!(windows) {
+        "with Ctrl+V"
+    } else if cfg!(target_os = "macos") {
+        "with ⌘V"
+    } else {
+        "as usual"
+    };
+    assert_eq!(said, format!("Sent to Desk PC (text, 13 bytes). Paste it there {paste}."));
     let got = arrives(&pc_clip, holds(&text("meeting notes"))).await;
     assert!(matches!(got, Read::Contents { ours: true, .. }), "marked as arrived, so it isn't sent back");
 
