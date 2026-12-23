@@ -307,7 +307,8 @@ const presses = (some) => ({
           window.__popup.press(x, y)
           let down = false
           for (let i = 0; i < 3; i++) down ||= await new Promise((r) => requestAnimationFrame(() => r(!!document.querySelector('[data-down]'))))
-          document.elementFromPoint(x, y).click()
+          // (what's there can be a key's drawing, which has no click() of its own)
+          document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
           return down
         }, [kx, ky])
         if (!down) no(`${name}, “${does}”: it doesn’t look pressed`)
