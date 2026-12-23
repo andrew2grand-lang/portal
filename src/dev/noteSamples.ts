@@ -53,7 +53,6 @@ export function noteSamples(peer = 'Desk PC', app = 'Tor Browser') {
     'not_synced-busy': message('not_synced', 'warn', 'Not synced', 'Couldn’t read that copy', ['send_clipboard'], 8000, true),
     shelf_full: message('shelf_full', 'warn', 'Shelf full', `Items from ${peer} weren’t kept`, ['open'], 8000, true),
     pairing_locked: message('pairing_locked', 'warn', 'Pairing is locked', 'Too many wrong codes, the last from 192.168.1.31', ['open'], 8000, true),
-    while_away: message('while_away', 'file', '5 files arrived', 'While you were away · 2 transfers stopped', ['open*'], 8000),
     not_done: message('not_done', 'warn', 'Not copied', 'It isn’t in Downloads any more', ['open'], 8000, true),
     // The longest it can be: names of thirty letters and more
     longest: message('wants_to_send', 'desktop', ['DESKTOP-4F7K2Q_Marketing_Department_2nd_Floor', 'wants to send'], 'The_Big_Kitchen_Renovation_Estimate_and_Quote_2027.pdf and 426 more, 611 MB', ['decline', 'accept*'], null),

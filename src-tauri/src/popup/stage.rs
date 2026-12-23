@@ -36,15 +36,6 @@ pub struct Point {
     pub y: f64,
 }
 
-/// Is there somebody to see it?
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Presence {
-    Here,
-    /// The screen is locked, nobody has touched the computer for a while, or a
-    /// film, a game or a presentation is on: it waits.
-    Away,
-}
-
 /// What the window has to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
@@ -97,35 +88,15 @@ struct Showing {
 pub struct Stage {
     now: Option<Showing>,
     waiting: VecDeque<News>,
-    /// What came while nobody was there: questions as they are, the rest counted.
-    questions: Vec<News>,
-    arrived: u64,
-    stopped: u64,
-    /// Set when it's that way: `Showing` is only half of the answer.
-    away: bool,
     catching: bool,
     ids: u64,
     ticked: Option<Instant>,
 }
 
-/// These wait for somebody; of the others only what arrived and what stopped is told afterwards.
-fn counts(news: &News) -> (u64, u64) {
-    match news {
-        News::Arrived { what, .. } => (what.count(), 0),
-        News::Stopped { .. } => (0, 1),
-        _ => (0, 0),
-    }
-}
-
 impl Stage {
-    /// Is there anything to look after? (When nothing shows and nothing waits, nothing looks.)
+    /// Is there anything to look after? (When nothing shows, nothing looks.)
     pub fn busy(&self) -> bool {
-        self.now.is_some() || !self.waiting.is_empty() || self.held()
-    }
-
-    /// Something waits for somebody to be there.
-    pub fn held(&self) -> bool {
-        !self.questions.is_empty() || self.arrived + self.stopped > 0
+        self.now.is_some() || !self.waiting.is_empty()
     }
 
     /// Is it on screen, so that the pointer matters?
@@ -133,14 +104,9 @@ impl Stage {
         self.now.is_some()
     }
 
-    /// Something happened. `presence`: right now.
-    pub fn tell(&mut self, news: News, presence: Presence, now: Instant) -> Vec<Act> {
+    /// Something happened.
+    pub fn tell(&mut self, news: News, now: Instant) -> Vec<Act> {
         let kind = news.kind();
-        if presence == Presence::Away || self.away {
-            self.away = true;
-            self.hold(news);
-            return Vec::new();
-        }
         // The same kind: the newer one takes the older one's place, at once and where it stands
         // (not the one somebody is just reading)
         self.waiting.retain(|n| n.kind() != kind || kind.asks());
@@ -158,20 +124,9 @@ impl Stage {
         self.next(now)
     }
 
-    fn hold(&mut self, news: News) {
-        if news.kind().asks() {
-            self.questions.push(news);
-            return;
-        }
-        let (arrived, stopped) = counts(&news);
-        self.arrived += arrived;
-        self.stopped += stopped;
-    }
-
     /// Answered somewhere else, taken back, or out of date: gone from here too.
     pub fn drop_if(&mut self, over: impl Fn(&News) -> bool, now: Instant) -> Vec<Act> {
         self.waiting.retain(|n| !over(n));
-        self.questions.retain(|n| !over(n));
         match &self.now {
             Some(s) if over(&s.news) => self.leave(now),
             _ => Vec::new(),
@@ -190,8 +145,6 @@ impl Stage {
     pub fn hand_over(&mut self, now: Instant) -> (Vec<News>, Vec<Act>) {
         let mut all: Vec<News> = self.now.iter().filter(|s| s.leaving.is_none()).map(|s| s.news.clone()).collect();
         all.extend(self.waiting.drain(..));
-        all.append(&mut self.questions);
-        (self.arrived, self.stopped, self.away) = (0, 0, false);
         (all, self.leave(now))
     }
 
@@ -227,13 +180,10 @@ impl Stage {
         }
     }
 
-    /// Many times a second while it shows; every few seconds while something waits.
-    pub fn tick(&mut self, pointer: Option<Point>, presence: Presence, now: Instant) -> Vec<Act> {
+    /// Many times a second while it shows.
+    pub fn tick(&mut self, pointer: Option<Point>, now: Instant) -> Vec<Act> {
         let passed = self.ticked.replace(now).map_or(Duration::ZERO, |t| now.saturating_duration_since(t));
         let mut acts = Vec::new();
-        if self.away && presence == Presence::Here {
-            acts.extend(self.back(now));
-        }
         let Some(s) = &mut self.now else { return acts };
         // A page that doesn't answer isn't waited for
         let since = s.leaving.or(s.up.is_none().then_some(s.asked));
@@ -276,17 +226,6 @@ impl Stage {
             acts.push(self.catch(caught));
         }
         acts
-    }
-
-    /// Somebody is there again: the questions, then what arrived and stopped, once and together.
-    fn back(&mut self, now: Instant) -> Vec<Act> {
-        self.away = false;
-        self.waiting.extend(self.questions.drain(..));
-        let (files, stopped) = (std::mem::take(&mut self.arrived), std::mem::take(&mut self.stopped));
-        if files + stopped > 0 {
-            self.waiting.push_back(News::WhileAway { files, stopped });
-        }
-        self.next(now)
     }
 
     fn catch(&mut self, on: bool) -> Act {
@@ -398,14 +337,13 @@ mod tests {
         stage: Stage,
         now: Instant,
         pointer: Option<Point>,
-        presence: Presence,
         said: Vec<String>,
     }
 
     impl Play {
         fn new() -> Self {
             let (stage, now) = (Stage::default(), Instant::now());
-            Self { stage, now, pointer: Some(Point { x: 900.0, y: 500.0 }), presence: Presence::Here, said: vec![] }
+            Self { stage, now, pointer: Some(Point { x: 900.0, y: 500.0 }), said: vec![] }
         }
 
         fn act(&mut self, acts: Vec<Act>) {
@@ -429,7 +367,7 @@ mod tests {
         }
 
         fn tell(&mut self, news: News) -> &mut Self {
-            let acts = self.stage.tell(news, self.presence, self.now);
+            let acts = self.stage.tell(news, self.now);
             self.act(acts);
             self
         }
@@ -439,7 +377,7 @@ mod tests {
             let end = self.now + Duration::from_millis(ms);
             while self.now < end {
                 self.now = (self.now + 33 * MS).min(end);
-                let acts = self.stage.tick(self.pointer, self.presence, self.now);
+                let acts = self.stage.tick(self.pointer, self.now);
                 self.act(acts);
             }
             self
@@ -622,29 +560,6 @@ mod tests {
         );
     }
 
-    /// The screen is locked, or a film is on: questions wait, what arrived is said once.
-    #[test]
-    fn what_came_while_nobody_was_there_is_said_together() {
-        let mut p = Play::new();
-        p.presence = Presence::Away;
-        p.tell(arrived(1, 3)).tell(sent()).tell(asks(1)).tell(arrived(2, 2)).tell(stopped(3)).wait(60_000);
-        assert_eq!(p.did(), Vec::<String>::new());
-        assert!(p.stage.busy() && p.stage.held() && !p.stage.showing(), "asked about every few seconds, not more");
-        p.presence = Presence::Here;
-        p.wait(100);
-        assert_eq!(p.did(), ["show Anna’s laptop wants to send"], "the question first; the sent clipboard is old news");
-        let acts = p.stage.drop_if(|n| n.kind().asks(), p.now);
-        p.act(acts);
-        assert_eq!(p.did(), ["leave", "show 5 files arrived"]);
-        assert_eq!(
-            p.stage.now.as_ref().map(|s| s.message.line.clone()).as_deref(),
-            Some("While you were away · 1 transfer stopped")
-        );
-        // From now on as usual
-        p.wait(8100).tell(arrived(4, 1));
-        assert_eq!(p.did(), ["leave", "show 0.pdf arrived"]);
-    }
-
     #[test]
     fn with_ithmo_in_front_nothing_stays_here() {
         let mut p = Play::new();
@@ -657,15 +572,15 @@ mod tests {
     }
 
     #[test]
-    fn a_question_thats_answered_meanwhile_never_shows() {
+    fn a_question_thats_answered_before_its_turn_never_shows() {
         let mut p = Play::new();
-        p.presence = Presence::Away;
-        p.tell(asks(1)).wait(1000);
+        p.tell(asks(1)).tell(asks(2)).wait(1000);
+        let acts = p.stage.drop_if(|n| *n == asks(2), p.now);
+        p.act(acts);
         let acts = p.stage.drop_if(|n| *n == asks(1), p.now);
         p.act(acts);
-        p.presence = Presence::Here;
         p.wait(1000);
-        assert_eq!(p.did(), Vec::<String>::new());
+        assert_eq!(p.did(), ["show Anna’s laptop wants to send", "leave"]);
         assert!(!p.stage.busy());
     }
 
@@ -673,18 +588,18 @@ mod tests {
     #[test]
     fn a_page_that_doesnt_answer_isnt_waited_for() {
         let (mut stage, t0) = (Stage::default(), Instant::now());
-        let show = stage.tell(stopped(1), Presence::Here, t0);
+        let show = stage.tell(stopped(1), t0);
         assert!(matches!(show[..], [Act::Show { id: 1, .. }]));
-        assert!(stage.tell(sent(), Presence::Here, t0).is_empty());
-        assert!(stage.tick(None, Presence::Here, t0 + 2900 * MS).is_empty());
-        let acts = stage.tick(None, Presence::Here, t0 + 3100 * MS);
+        assert!(stage.tell(sent(), t0).is_empty());
+        assert!(stage.tick(None, t0 + 2900 * MS).is_empty());
+        let acts = stage.tick(None, t0 + 3100 * MS);
         assert!(matches!(acts[..], [Act::Catch(false), Act::Show { id: 2, .. }]), "{acts:?}");
         // …nor one that doesn't take it away
         stage.sized(2, 100.0, 200.0, t0 + 3100 * MS);
-        stage.tick(None, Presence::Here, t0 + 3200 * MS);
-        let acts = stage.tick(None, Presence::Here, t0 + 6000 * MS);
+        stage.tick(None, t0 + 3200 * MS);
+        let acts = stage.tick(None, t0 + 6000 * MS);
         assert!(matches!(acts[..], [Act::Leave { id: 2 }]), "{acts:?}");
-        stage.tick(None, Presence::Here, t0 + 9100 * MS);
+        stage.tick(None, t0 + 9100 * MS);
         assert!(!stage.busy());
     }
 }

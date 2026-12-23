@@ -1,8 +1,6 @@
 //! Linux, where Ithmo only runs in the end-to-end test on GitHub's computers:
 //! the page is there and answers, but nobody ever sees its window.
 
-use portal_sys::desktop::Area;
-
 pub struct Window {
     _page: tauri::WebviewWindow,
 }
@@ -17,10 +15,6 @@ pub fn look() -> Option<Look> {
 impl Look {
     pub fn offset_of(&self, _now: Look) -> (f64, f64) {
         (0.0, 0.0)
-    }
-
-    pub fn area(&self) -> Area {
-        Area::default()
     }
 }
 

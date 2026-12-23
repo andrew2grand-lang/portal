@@ -39,7 +39,7 @@ use portal_core::news::{Does, Help, Message, News};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use self::stage::{Act, Point, Presence, Press, Stage};
+use self::stage::{Act, Point, Press, Stage};
 use crate::bridge::Bridge;
 
 pub const LABEL: &str = "popup";
@@ -55,10 +55,6 @@ pub const FOOT: f64 = 60.0;
 /// While it shows, and while it rides up or down.
 const LOOKS: Duration = Duration::from_millis(33);
 const LOOKS_RIDING: Duration = Duration::from_millis(16);
-/// While something waits for somebody to be there.
-const LOOKS_WAITING: Duration = Duration::from_secs(5);
-/// Nobody has touched the computer for this long: there's nobody.
-const NOBODY_AFTER: Duration = Duration::from_secs(120);
 /// So many of the window's notes are known by their number.
 const NOTES_KEPT: usize = 16;
 
@@ -111,7 +107,6 @@ struct Popup {
     /// The pointer was on it when the page last heard of it.
     pointed: bool,
     open: bool,
-    filled: Option<Asked<bool>>,
     #[cfg(target_os = "macos")]
     dock: Option<Asked<portal_sys::desktop::Dock>>,
     /// What stands in the window's note, or did lately.
@@ -176,10 +171,7 @@ fn route(app: &AppHandle, news: News) {
         Where::Note => note(app, news),
         Where::PopUp => {
             let now = Instant::now();
-            let acts = with(|p| {
-                let presence = p.presence();
-                p.stage.tell(news, presence, now)
-            });
+            let acts = with(|p| p.stage.tell(news, now));
             act_on(app, acts);
         }
     }
@@ -321,7 +313,7 @@ fn build(app: &AppHandle) {
 /// Looks after it for as long as it shows or something waits.
 fn look_after(app: &AppHandle) {
     let start = with(|p| {
-        let start = !p.looked_after && p.stage.busy() && (p.ready || p.stage.held());
+        let start = !p.looked_after && p.stage.busy() && p.ready;
         p.looked_after |= start;
         start
     });
@@ -346,14 +338,12 @@ fn look_after(app: &AppHandle) {
     });
 }
 
-/// One look: the pointer, what's at the bottom of the screen, whether anybody is
-/// there. When to look next; None: nothing is left to look after.
+/// One look: the pointer, and what's at the bottom of the screen. When to look next; None: nothing is left to look after.
 fn look(app: &AppHandle) -> Option<Duration> {
     let now = Instant::now();
     let (acts, point) = with(|p| {
-        let presence = if p.stage.held() { p.presence() } else { Presence::Here };
         let at = p.follow_the_desktop(now);
-        let acts = p.stage.tick(at, presence, now);
+        let acts = p.stage.tick(at, now);
         (acts, p.point(at))
     });
     act_on(app, acts);
@@ -368,7 +358,6 @@ fn look(app: &AppHandle) -> Option<Duration> {
         match () {
             _ if p.stage.showing() && p.ride.moving(now) => Some(LOOKS_RIDING),
             _ if p.stage.showing() => Some(LOOKS),
-            _ if p.stage.busy() => Some(LOOKS_WAITING),
             _ => {
                 p.looked_after = false;
                 None
@@ -378,36 +367,20 @@ fn look(app: &AppHandle) -> Option<Duration> {
 }
 
 impl Popup {
-    /// Is anybody there, and free to look?
-    fn presence(&self) -> Presence {
-        use portal_sys::desktop::{locked, show_is_on, untouched_for};
-        let screen = || imp::look().map(|l| l.area()).unwrap_or_default();
-        if locked() || untouched_for() >= NOBODY_AFTER || show_is_on(screen()) {
-            Presence::Away
-        } else {
-            Presence::Here
-        }
-    }
-
     /// A message is about to come up: on the screen the pointer is on, in its place at once.
     fn settle(&mut self, now: Instant) {
         self.home = imp::look();
-        self.filled = None;
         self.ride = place::Ride::at(self.foot(now));
     }
 
     /// What's at the bottom of its screen reaches this far up, in the page's pixels.
     fn foot(&mut self, now: Instant) -> f64 {
         let Some(home) = self.home else { return 0.0 };
-        if self.filled.as_ref().is_none_or(|a| now.saturating_duration_since(a.0) >= Duration::from_secs(1)) {
-            self.filled = Some(Asked(now, portal_sys::desktop::filled(home.area())));
-        }
-        let filled = self.filled.as_ref().is_some_and(|a| a.1);
-        self.foot_of(home, filled, now)
+        self.foot_of(home, now)
     }
 
     #[cfg(target_os = "macos")]
-    fn foot_of(&mut self, home: imp::Look, filled: bool, now: Instant) -> f64 {
+    fn foot_of(&mut self, home: imp::Look, now: Instant) -> f64 {
         if self.dock.as_ref().is_none_or(|a| now.saturating_duration_since(a.0) >= Duration::from_secs(2)) {
             self.dock = Some(Asked(now, portal_sys::desktop::dock()));
         }
@@ -415,8 +388,7 @@ impl Popup {
         match dock {
             // (at a side it takes nothing at the bottom)
             None => 0.0,
-            // Behind an app that fills the screen it hides too
-            Some(d) if d.hides || filled => {
+            Some(d) if d.hides => {
                 let up = imp::look().map_or(f64::MAX, |l| if home.has(l.pointer) { l.up() } else { f64::MAX });
                 self.hiding.foot(d.tile, up, now)
             }
@@ -425,12 +397,12 @@ impl Popup {
     }
 
     #[cfg(windows)]
-    fn foot_of(&mut self, home: imp::Look, filled: bool, _now: Instant) -> f64 {
-        if filled { 0.0 } else { portal_sys::desktop::taskbar_over(home.area()) / home.scale() }
+    fn foot_of(&mut self, home: imp::Look, _now: Instant) -> f64 {
+        portal_sys::desktop::taskbar_over(home.area()) / home.scale()
     }
 
     #[cfg(not(any(target_os = "macos", windows)))]
-    fn foot_of(&mut self, _home: imp::Look, _filled: bool, _now: Instant) -> f64 {
+    fn foot_of(&mut self, _home: imp::Look, _now: Instant) -> f64 {
         0.0
     }
 

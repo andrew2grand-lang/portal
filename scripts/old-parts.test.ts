@@ -107,6 +107,14 @@ const PARTS: Part[] = [
     unlike: ['the OS draws the real traffic lights over this bar (overlay title bar).', 'a layer over the drop area: an overlay slot'],
   },
   {
+    part: 'a question about the desktop',
+    why: 'which windows are there, is the screen locked, how long has nobody touched it, does something keep the display on: Ithmo never asks the system any of it (the owner’s decision, DECISIONS 657)',
+    in: RUST,
+    finds: /\bCG(?:WindowList|Session)Copy\w*|\bCGEventSource\w*SinceLast\w*|\bIOPMCopyAssertion\w*|\bGetLastInputInfo\b|\bSHQueryUserNotificationState\b|\bOpenInputDesktop\b|\bWTS(?:Register|Query)Session\w*|\bEnum(?:Desktop|Child|Thread)?Windows\b|\bSCShareableContent\b|ScreenIsLocked/,
+    like: ['CGWindowListCopyWindowInfo(1 | 16, 0)', 'CGSessionCopyCurrentDictionary()', 'CGEventSourceSecondsSinceLastEventType(0, u32::MAX)', 'IOPMCopyAssertionsStatus(&mut status)', 'GetLastInputInfo(&mut last)', 'SHQueryUserNotificationState()', 'OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_SWITCHDESKTOP)', 'EnumWindows(Some(each), LPARAM(0))'],
+    unlike: ['FindWindowExW(None, after, class, PCWSTR::null())', 'IOPMAssertionCreateWithName(kind, level, name, &mut id)', 'NSEvent::mouseLocation()'],
+  },
+  {
     part: 'a window shown past the framework',
     why: 'the framework doesn’t hear of it and still thinks the window is hidden: then × does nothing and − makes it vanish (§12.4)',
     in: RUST,

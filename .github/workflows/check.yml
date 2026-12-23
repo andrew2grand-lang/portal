@@ -68,10 +68,6 @@ jobs:
       - name: The firewall "Fix it" script on real Windows Firewall rules
         if: ${{ !cancelled() }}
         run: cargo test -p portal-sys --lib --locked -- --ignored real_firewall_fix --nocapture
-      - name: What the pop-up asks the system (is anybody there, what's at the bottom of the screen)
-        if: ${{ !cancelled() }}
-        # (a real desktop of this system)
-        run: cargo test -p portal-sys --lib --locked -- --ignored the_system_answers --nocapture
       # Heavy suites: main and manual runs only (Mission 04 §0, CI budget)
       - name: Two apps opened together connect within 5 s (two peer.rs processes, loopback)
         if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
@@ -106,10 +102,6 @@ jobs:
         if: ${{ !cancelled() }}
         # One at a time: they share the one system clipboard
         run: cargo test -p portal-sys --lib --locked -- --ignored clipboard::macos --nocapture --test-threads=1
-      - name: What the pop-up asks the system (is anybody there, what's at the bottom of the screen)
-        if: ${{ !cancelled() }}
-        # (a real desktop of this system)
-        run: cargo test -p portal-sys --lib --locked -- --ignored the_system_answers --nocapture
       - name: The app's own tests (incl. the updater's, which a Windows test program can't run)
         if: ${{ !cancelled() }}
         run: cargo test -p portal-app --locked

@@ -195,11 +195,9 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 
 ## Needs the owner (Mission 11)
 
-**Where the work is (23 Dec, 21:00).** Stopped at the owner's word, nothing merged since `c5fc92b`; every branch below is saved as it was.
-`mission-11-together`: the pop-up, the note in the window, window sizes, the watchdog (carry on here: its last checks have to
-run once more, then it goes onto `main`). `mission-11-shelf`: the Shelf's fixes, a quarter done. `mission-11-help`: Help and
-Report, all written, the core's half never compiled. `mission-11-notes`: the tips come next there. `mission-11-e2e`: the walk
-through the real app. §12.1 and §12.6 aren't begun.
+**Order from here (the owner, 23 Dec, evening):** `mission-11-together` onto `main`; the walk (`mission-11-e2e`); the Shelf (`mission-11-shelf`) and
+Help and Report (`mission-11-help`), both tested and reviewed again first; the tips (`mission-11-notes`); §12, §13, §14; the two full looks. The pop-up
+asks nothing about the desktop and never waits (DECISIONS 657).
 
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.

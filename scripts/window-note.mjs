@@ -269,7 +269,7 @@ const CASES = [
   }],
 
   // The core's own messages
-  ...['not_shared', 'clipboard_not_sent', 'arrived', 'arrived-many', 'wants_to_send', 'wants_to_pair', 'stopped', 'not_synced', 'not_synced-busy', 'shelf_full', 'pairing_locked', 'while_away'].map((name) => [
+  ...['not_shared', 'clipboard_not_sent', 'arrived', 'arrived-many', 'wants_to_send', 'wants_to_pair', 'stopped', 'not_synced', 'not_synced-busy', 'shelf_full', 'pairing_locked'].map((name) => [
     `the core’s ${name}: its words, and each of its keys`,
     'online',
     async (p) => {

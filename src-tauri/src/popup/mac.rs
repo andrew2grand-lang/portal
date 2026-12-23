@@ -14,7 +14,6 @@ use objc2_app_kit::{
     NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use portal_sys::desktop::Area;
 
 use super::{WINDOW_H, WINDOW_W};
 
@@ -31,8 +30,6 @@ pub struct Look {
     screen: NSRect,
     /// What the Dock takes at the bottom of it, when it's always out.
     dock: f64,
-    /// How high the first screen is (the system counts windows from its top).
-    first: f64,
 }
 
 pub fn look() -> Option<Look> {
@@ -43,7 +40,7 @@ pub fn look() -> Option<Look> {
     let of = |s: &NSScreen| {
         let (all, usable) = (s.frame(), s.visibleFrame());
         let dock = (usable.origin.y - all.origin.y).max(0.0);
-        Look { pointer: (p.x, p.y), screen: all, dock, first: first.frame().size.height }
+        Look { pointer: (p.x, p.y), screen: all, dock }
     };
     let on = screens.iter().map(|s| of(&s)).find(|l| l.has(l.pointer));
     Some(on.unwrap_or_else(|| of(&first)))
@@ -75,12 +72,6 @@ impl Look {
     /// The middle of the screen's bottom edge.
     fn middle(&self) -> (f64, f64) {
         ((self.screen.origin.x + self.screen.size.width / 2.0).round(), self.screen.origin.y)
-    }
-
-    /// The screen, as the system counts windows: from the top.
-    pub fn area(&self) -> Area {
-        let (o, s) = (self.screen.origin, self.screen.size);
-        Area { x: o.x, y: self.first - o.y - s.height, w: s.width, h: s.height }
     }
 }
 

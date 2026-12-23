@@ -21,7 +21,7 @@ const says = (m: CoreMessage) => ({ title: [m.title.name, m.title.words].filter(
 
 describe('the preview’s messages', () => {
   it('reads the core’s table (so that the rest of this file means something)', () => {
-    expect(rows.length).toBeGreaterThanOrEqual(17)
+    expect(rows.length).toBeGreaterThanOrEqual(15)
     expect(rows.filter((r) => PLACEHOLDERS.includes(r.line))).toHaveLength(4)
   })
 
