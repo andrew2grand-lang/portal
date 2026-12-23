@@ -2,14 +2,30 @@
 // rules, who a file belongs to. PowerShell is fine here: this is a test tool on GitHub's computers and
 // ships with nothing. (Ithmo itself starts none: scripts/old-parts.test.ts.)
 import { execFileSync } from 'node:child_process'
+import { readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /** A PowerShell script's output. It stops at the first thing that goes wrong; that a last question found
     nothing isn't one (without the exit it would end with 1). */
 export function ps(script) {
   const all = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; ${script}; exit 0`
-  return execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(all, 'utf16le').toString('base64')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  return execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(all, 'utf16le').toString('base64')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 }).trim()
 }
+/** What a running copy writes about itself. (Windows, and so Ithmo, asks TMP before TEMP; Node the other
+    way round, and Git's shell sets them apart.) */
+export const markFile = () => join(process.env.TMP || tmpdir(), 'com.ithmo.desktop.alive')
+
+/** Starts a program as somebody else who uses this computer. Its id. */
+export function startAs(name, password, exe) {
+  // The program would keep PowerShell's output open for as long as it runs: so the id comes in a file
+  const said = join(tmpdir(), 'ithmo-started-as.txt')
+  rmSync(said, { force: true })
+  const script = `$ErrorActionPreference = 'Stop'; $c = New-Object Management.Automation.PSCredential(${quoted(name)}, (ConvertTo-SecureString ${quoted(password)} -AsPlainText -Force)); (Start-Process -FilePath ${quoted(exe)} -Credential $c -LoadUserProfile -WorkingDirectory 'C:\\' -PassThru).Id | Set-Content -LiteralPath ${quoted(said)}`
+  execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'ignore', timeout: 60_000 })
+  return Number(readFileSync(said, 'utf8').trim())
+}
+
 const list = (script) => {
   const out = ps(`ConvertTo-Json -Compress -InputObject @(${script})`)
   return out ? JSON.parse(out) : []

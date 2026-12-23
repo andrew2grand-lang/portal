@@ -12,7 +12,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { addRule, freeze as freezeOnWindows, removeRules, rulesFor, rulesWrong, webviewFolder, webviews } from './windows.mjs'
+import { addRule, freeze as freezeOnWindows, markFile, removeRules, rulesFor, rulesWrong, webviewFolder, webviews } from './windows.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true') {
   console.error('e2e/launch.mjs runs only on GitHub Actions (it ends Ithmo processes and writes its settings)')
@@ -218,7 +218,8 @@ try {
     {
       const exe = resolve(app)
       const other = 'C:\\Somewhere else\\Ithmo.exe'
-      const mark = join(tmpdir(), `${ID}.alive`) // what a running copy writes about itself
+      const mark = markFile()
+      check('the last copy left its file (so this looks in the right place)', existsSync(mark), mark)
       rmSync(mark, { force: true })
       const logBefore = logSize()
       const run = (...args) => spawnSync(app, args, { timeout: 30000 }).status

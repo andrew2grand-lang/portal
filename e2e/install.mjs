@@ -8,9 +8,8 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { addRule, freeze, ps, rulesFor, rulesWrong, webviews } from './windows.mjs'
+import { addRule, freeze, markFile, ps, rulesFor, rulesWrong, startAs, webviews } from './windows.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true' || process.platform !== 'win32') {
   console.error('e2e/install.mjs runs only on GitHub Actions, on Windows (it installs Ithmo and ends processes)')
@@ -25,7 +24,7 @@ const ID = 'com.ithmo.desktop'
 const dir = join(process.env.ProgramFiles, 'Ithmo')
 const app = join(dir, 'Ithmo.exe')
 const logFile = join(process.env.LOCALAPPDATA, ID, 'logs', 'ithmo.log')
-const mark = join(tmpdir(), `${ID}.alive`)
+const mark = markFile()
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const results = []
@@ -89,6 +88,7 @@ try {
   check('  which is gone now', !webviews().some((w) => w.pid === left.pid))
 
   // 2. Over a copy that runs and is well: it's asked to close, as when Windows shuts down
+  check('a copy that runs says so in its file', existsSync(mark), mark)
   const well = await install(setup, '/P')
   check('it installs over a copy that runs', well.code === 0 && !running().includes(first.pid), `exit ${well.code}, ${well.ms} ms`)
   check('  which could end in good order', !existsSync(mark), existsSync(mark) ? `left its mark: ${readFileSync(mark, 'utf8').trim()}` : '')
@@ -100,11 +100,7 @@ try {
   ps(`New-LocalUser -Name '${who}' -Password (ConvertTo-SecureString '${word}' -AsPlainText -Force) | Out-Null; Add-LocalGroupMember -SID S-1-5-32-545 -Member '${who}'`)
   try {
     const startTheirs = async () => {
-      const id = Number(
-        ps(
-          `$c = New-Object Management.Automation.PSCredential('${who}', (ConvertTo-SecureString '${word}' -AsPlainText -Force)); (Start-Process -FilePath '${app}' -Credential $c -LoadUserProfile -WorkingDirectory 'C:\\' -PassThru).Id`,
-        ),
-      )
+      const id = startAs(who, word, app)
       await sleep(8000)
       const owner = running().includes(id) ? ps(`(Get-CimInstance Win32_Process -Filter "ProcessId=${id}" | Invoke-CimMethod -MethodName GetOwner).User`) : 'nobody: it ended'
       check('somebody else’s copy is running', owner === who, `process ${id}, of ${owner}`)
