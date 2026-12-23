@@ -185,8 +185,9 @@ async fn a_private_copy_that_stays_is_said_after_a_second_and_a_half() {
     assert!(common_now_ms() - first.at_ms < 1000, "its time is when it's said, or the window takes it for an old one");
 
     // Somebody dictates over the password, which then comes back, private as
-    // it was and without its app's name (nine times in the log).
-    for back_after in [ms(500), ms(1000)] {
+    // it was and without its app's name (nine times in the log). So quickly,
+    // sometimes, that no look falls in between.
+    for back_after in [ms(20), ms(500), ms(1000)] {
         t.on_pc.copy_private_from(MARK, Some("dictation.exe"));
         tokio::time::sleep(back_after).await;
         t.on_pc.copy_private_from(MARK, None);

@@ -110,9 +110,13 @@ impl Before {
         self.fresh.take_if(|f| f.over_private);
     }
 
-    /// The private copy that's still there after a while: once for each.
+    /// The private copy that's still there after a while: once for each. One
+    /// from no app that's known, found where a private one was already, is that
+    /// one put back: the dictation in between came and went between two looks.
     pub(super) fn stayed(&mut self, now: Instant) -> Option<Fresh> {
-        self.fresh.take_if(|f| now.saturating_duration_since(f.at) >= STAYED)
+        self.fresh
+            .take_if(|f| now.saturating_duration_since(f.at) >= STAYED)
+            .filter(|f| !f.over_private || f.source.is_some())
     }
 }
 
@@ -183,6 +187,9 @@ mod tests {
         // and once more
         assert_eq!(play(&mut b, t0, &[(40_000, private(None)), (41_000, private(None))]), [false, true]);
         assert_eq!(b.stayed(t0 + 50_000 * MS), None);
+        // both between two looks: all that's found is the password, from nobody knows where
+        play(&mut b, t0, &[(50_000, private(None))]);
+        assert_eq!(b.stayed(t0 + 51_500 * MS), None);
         // another password, a while later, is noted
         play(&mut b, t0, &[(60_000, private(Some("bitwarden.exe")))]);
         assert!(b.stayed(t0 + 61_500 * MS).is_some());
