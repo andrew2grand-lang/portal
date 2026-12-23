@@ -251,6 +251,12 @@ impl LeftOut {
 }
 
 impl InState {
+    /// The folder files are received in, which the hidden one is in.
+    /// (`receive_dir` can be one inside it, made when it's needed.)
+    pub fn base(&self) -> &Path {
+        self.staging.parent().and_then(Path::parent).unwrap_or(&self.staging)
+    }
+
     /// Bytes that have arrived and are kept.
     pub fn bytes(&self) -> u64 {
         self.bytes_done + self.partial.as_ref().map_or(0, |p| p.written)
@@ -504,6 +510,13 @@ impl Journal {
     pub fn moving_left(&self) -> Vec<PathBuf> {
         let all = std::fs::read_dir(&self.dir).into_iter().flatten().flatten().map(|e| e.path());
         all.filter(|p| p.extension().is_some_and(|x| x == "moving")).collect()
+    }
+
+    /// At the start: does something that's saved still need the hidden folder of
+    /// this name? What isn't under way here can be waiting for its drive.
+    pub fn needs(&self, folder: &str) -> bool {
+        let saved = |x: &str| self.dir.join(format!("{folder}.{x}"));
+        saved("finish").exists() || matches!(read(&saved("json")), Some(Saved::In(_)))
     }
 
     pub fn note_place(&self, tid: TransferId, bytes: u64) {

@@ -14,6 +14,7 @@ pub mod recv;
 pub mod send;
 pub mod shown;
 
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -53,6 +54,9 @@ pub enum Failure {
     /// The other side broke the protocol.
     Protocol(String),
     Io(String),
+    /// The receive folder isn't there any more (its drive was pulled out): what
+    /// arrived stays, and it waits for this one (Mission 11 §13).
+    Away(String),
 }
 
 impl Failure {
@@ -67,6 +71,7 @@ impl Failure {
             Failure::ReadFailed(_) => "read_failed",
             Failure::Protocol(_) => "protocol",
             Failure::Io(_) => "io",
+            Failure::Away(_) => "away",
         }
     }
 
@@ -76,7 +81,8 @@ impl Failure {
             | Failure::Corrupt(s)
             | Failure::ReadFailed(s)
             | Failure::Protocol(s)
-            | Failure::Io(s) => s.clone(),
+            | Failure::Io(s)
+            | Failure::Away(s) => s.clone(),
             Failure::CancelledThere { msg, .. } => msg.clone(),
             _ => String::new(),
         }
@@ -90,6 +96,12 @@ impl Failure {
         }
     }
 
+    /// Something went wrong in the folder files are received in, `base`:
+    /// because that isn't there any more?
+    pub(crate) fn unless_away(self, base: &Path) -> Failure {
+        away(base).map_or(self, Failure::Away)
+    }
+
     pub(crate) fn from_io(e: &std::io::Error, what: &str) -> Failure {
         if is_disk_full(e) {
             return Failure::DiskFull;
@@ -99,6 +111,16 @@ impl Failure {
         }
         Failure::Io(format!("{what}: {e}"))
     }
+}
+
+/// This folder can't be reached: it's on a drive that isn't there, or somebody
+/// has moved it away. What of it is missing, by name: "Stick", of
+/// `/Volumes/Stick/Received`. (Asks the drive.)
+pub fn away(dir: &Path) -> Option<String> {
+    // (not allowed to look isn't gone, and a file in its place isn't either)
+    let gone = |p: &Path| std::fs::metadata(p).is_err_and(|e| e.kind() != std::io::ErrorKind::PermissionDenied);
+    let top = dir.ancestors().take_while(|p| gone(p)).last()?;
+    Some(top.file_name().map_or_else(|| top.display().to_string(), |n| n.to_string_lossy().into_owned()))
 }
 
 pub fn is_disk_full(e: &std::io::Error) -> bool {

@@ -502,3 +502,25 @@ async fn added_at_the_very_end_all_arrive_once() {
     };
     tokio::join!(round(0), round(1), round(2), round(3), round(5));
 }
+
+/// Added, and taken off again with × while they're still being listed, when everything else
+/// is out already and the send only waits to hear about them (Mission 11 §13).
+#[tokio::test]
+async fn taken_back_while_theyre_listed_at_the_end_the_send_still_ends() {
+    let on_mac = |c: &mut Config| {
+        slow(c);
+        c.fault_plan_delay = Some(6000 * MS);
+    };
+    let mut two = Two::with(on_mac, |_| {}).await;
+    two.film().await;
+    two.add(vec![two.file("notes.txt", 5000)]).await;
+    let s = two.mac.wait_for("waiting", |s| s.next.len() == 1).await;
+    let all_out = |s: &Snapshot| view(s).bytes >= 24 * MB as u64;
+    two.pc.wait_for("the film is there", all_out).await;
+    tokio::time::sleep(300 * MS).await;
+    assert!(!done(&two.pc.core.snapshot().await.unwrap()), "it waits for the list");
+    two.mac.core.unqueue_next(s.next[0].id).await;
+    two.mac.wait_for_within(Duration::from_secs(3), "sent", done).await;
+    two.pc.wait_for_within(Duration::from_secs(3), "received", done).await;
+    two.arrived(&["film.mov"]);
+}

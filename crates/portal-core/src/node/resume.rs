@@ -13,8 +13,9 @@
 //! restart of the computer (Mission 11 §2.7). Only a pause that a person
 //! pressed waits for a person, and what it can't decide itself, it asks
 //! ([`Asks`]): what's left to send is gone, or changed while Ithmo was closed;
-//! Ithmo closed unexpectedly twice in a row at the same place. Meanwhile the
-//! other side hears `hold`, and shows that it waits for this computer.
+//! the folder it's received in isn't there; Ithmo closed unexpectedly twice in a
+//! row at the same place. Meanwhile the other side hears `hold`, and shows that it
+//! waits for this computer.
 
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -31,7 +32,7 @@ use crate::transfer::journal::{Began, Ending, OutState, Saved, Stopped, now_secs
 use crate::transfer::plan::Planned;
 use crate::transfer::recv::Carried;
 use crate::transfer::send::Start;
-use crate::transfer::{Failure, recv, send};
+use crate::transfer::{Failure, away, recv, send};
 
 /// A question about a paused transfer with no answer is asked again after this long.
 const ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
@@ -52,6 +53,13 @@ pub(super) enum Look {
 pub(super) struct Restored {
     pub from: Box<Carried>,
     pub note: Option<String>,
+}
+
+/// …or why it found nothing.
+pub(super) enum NotRestored {
+    /// The receive folder isn't there: what of it is missing.
+    Away(String),
+    Lost(String),
 }
 
 impl Node {
@@ -312,9 +320,10 @@ impl Node {
             t.waiting_there = true;
             self.dirty = true;
             self.say("resume", format!("Waiting for {name}: somebody has to look at it there"), None, None);
-            // A receiver that already started again on this link stops
-            // quietly (no cancel): dropping its queue pauses it.
-            if dir == Direction::In && phase == TransferPhase::Running {
+            // What already started again on this link stops quietly (no
+            // cancel): dropping its queue pauses it. So does a sender whose
+            // receiver has nowhere to put it any more.
+            if phase == TransferPhase::Running {
                 link.set_sink(None);
             }
             if dir == Direction::In {
@@ -506,6 +515,9 @@ impl Node {
             Asks::Changed { name: file } => {
                 format!("“{file}” changed while {APP_NAME} was closed; it waits for Send again")
             }
+            Asks::Away { name: folder } => {
+                format!("“{folder}” isn’t there, where files are saved; what comes from {name} waits for it")
+            }
         };
         self.say("pause", text, None, Some(Tone::Warn));
         if let Some(link) = self.link_for(&peer) {
@@ -516,7 +528,8 @@ impl Node {
     /// Resume, or Send again, pressed on a transfer that asks (`heard`: what
     /// came of it, for the window).
     pub(super) fn answer_asks(&mut self, tid: TransferId, heard: Option<oneshot::Sender<Result<(), String>>>) {
-        let gone = find(&self.transfers, tid).is_some_and(|t| matches!(t.asks, Some(Asks::Gone { .. })));
+        let gone = find(&self.transfers, tid)
+            .is_some_and(|t| matches!(t.asks, Some(Asks::Gone { .. } | Asks::Away { .. })));
         if gone {
             return self.look_at_source(tid, Look::Back { pressed: true, heard });
         }
@@ -539,10 +552,57 @@ impl Node {
         let (peer, name) = (t.peer.clone(), t.peer_name.clone());
         self.say("resume", format!("Going on with the transfer with {name}"), None, None);
         self.dirty = true;
+        // All of it had arrived when its folder went: the rest of that is done now
+        if let Some(left) = self.being_placed(tid) {
+            return self.finish_the_rest(left);
+        }
         if let Some(link) = self.link_for(&peer) {
             link.try_send(Msg::Hold { tid, on: false });
         }
         self.peer_back(&peer);
+    }
+
+    /// Everything of it has arrived, and it was being put in its place.
+    fn being_placed(&self, tid: TransferId) -> Option<finish::Left> {
+        let note = self.journal.finish_note(tid);
+        note.exists().then(|| finish::left(&note)).flatten()
+    }
+
+    /// The receive folder isn't there: its drive was pulled out, or isn't there
+    /// yet (Mission 11 §13). Nothing is given up: it says which folder is
+    /// missing, and goes on by itself once it's back (`note_places`).
+    pub(super) fn folder_away(&mut self, tid: TransferId, name: String) {
+        let asks = Asks::Away { name };
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        if t.phase == TransferPhase::Running {
+            // It goes on when the sender asks, which is after everything that
+            // was still on its way
+            (t.asks, t.wait_ask) = (Some(asks.clone()), t.link);
+            self.pause(tid);
+        }
+        if find(&self.transfers, tid).is_some_and(|t| t.phase == TransferPhase::Paused) {
+            self.ask_person(tid, asks);
+        }
+    }
+
+    /// Is the receive folder of this one back? One that somebody has deleted is
+    /// made again when they press Resume; a drive can only be put back.
+    fn look_at_folder(&self, tid: TransferId, look: Look) {
+        let (journal, internal) = (self.journal.clone(), self.internal_tx.clone());
+        let pressed = matches!(look, Look::Back { pressed: true, .. });
+        tokio::task::spawn_blocking(move || {
+            let away = match journal.load(tid) {
+                Some(Saved::In(state)) => {
+                    let base = state.base();
+                    if pressed && away(base).is_some() {
+                        let _ = std::fs::create_dir(base);
+                    }
+                    away(base)
+                }
+                _ => None,
+            };
+            let _ = internal.blocking_send(Internal::Looked(tid, look, away.map(|name| Asks::Away { name })));
+        });
     }
 
     /// Looks whether what's left to send is still there: before it begins,
@@ -553,6 +613,9 @@ impl Node {
         else {
             return;
         };
+        if t.dir == Direction::In {
+            return self.look_at_folder(tid, look);
+        }
         let Some(planned) = t.planned.clone() else { return };
         let start = match &look {
             Look::GoOn { start, .. } => *start,
@@ -605,7 +668,9 @@ impl Node {
             }
             Look::Back { pressed, heard } => {
                 let said = match asks.filter(|_| waits.is_some()) {
-                    Some(Asks::Gone { name, .. }) => Err(format!("“{name}” still isn’t there.")),
+                    Some(Asks::Gone { name, .. } | Asks::Away { name }) => {
+                        Err(format!("“{name}” still isn’t there."))
+                    }
                     // Back, but not as it was
                     Some(asks) if !pressed => {
                         self.ask_person(tid, asks);
@@ -638,16 +703,17 @@ impl Node {
     /// what was gone is back (a drive plugged in again).
     pub(super) fn note_places(&mut self) {
         let mut look = Vec::new();
-        for t in self.transfers.iter_mut().filter(|t| t.dir == Direction::Out) {
+        for t in &mut self.transfers {
             let bytes = t.moved_bytes();
             match t.phase {
+                TransferPhase::Running if t.dir == Direction::In => {}
                 TransferPhase::Running if t.noted.is_none_or(|(at, b)| at.elapsed() >= NOTE_EVERY && b != bytes) => {
                     t.noted = Some((std::time::Instant::now(), bytes));
                     let (journal, tid) = (self.journal.clone(), t.tid);
                     tokio::task::spawn_blocking(move || journal.note_place(tid, bytes));
                 }
                 TransferPhase::Paused
-                    if matches!(t.asks, Some(Asks::Gone { .. }))
+                    if matches!(t.asks, Some(Asks::Gone { .. } | Asks::Away { .. }))
                         && t.noted.is_none_or(|(at, _)| at.elapsed() >= ASK_AGAIN) =>
                 {
                     t.noted = Some((std::time::Instant::now(), bytes));
@@ -716,6 +782,14 @@ impl Node {
         let slow = self.cfg.fault_restore_delay;
         let carried = t.carried.take();
         tokio::task::spawn_blocking(move || {
+            // Without its folder nothing is known about what's in it
+            let saved = journal.load(tid);
+            if let Some(Saved::In(state)) = &saved
+                && let Some(name) = away(state.base())
+            {
+                let _ = internal.blocking_send(Internal::Restored(tid, Box::new(Err(NotRestored::Away(name)))));
+                return;
+            }
             // The app stayed open: the check so far is still in memory
             if let Some(from) = carried.filter(|c| c.still_good()) {
                 let _ = internal.blocking_send(Internal::Restored(tid, Box::new(Ok(Restored { from, note: None }))));
@@ -724,19 +798,19 @@ impl Node {
             if let Some(delay) = slow {
                 std::thread::sleep(delay);
             }
-            let restored = match journal.load(tid) {
+            let restored = match saved {
                 Some(Saved::In(state)) => {
                     let mut state = *state;
                     let (hasher, note) = recv::restore(&mut state);
                     Ok(Restored { from: Box::new(Carried::from_disk(state, hasher)), note })
                 }
-                _ => Err("the saved state is missing".to_owned()),
+                _ => Err(NotRestored::Lost("the saved state is missing".to_owned())),
             };
             let _ = internal.blocking_send(Internal::Restored(tid, Box::new(restored)));
         });
     }
 
-    pub(super) fn on_restored(&mut self, tid: TransferId, restored: Result<Restored, String>) {
+    pub(super) fn on_restored(&mut self, tid: TransferId, restored: Result<Restored, NotRestored>) {
         let Some(t) = find_mut(&mut self.transfers, tid).filter(|t| t.phase == TransferPhase::Paused) else {
             return;
         };
@@ -744,11 +818,12 @@ impl Node {
         let (peer, name) = (t.peer.clone(), t.peer_name.clone());
         let r = match restored {
             Ok(r) => r,
-            Err(e) => {
+            Err(NotRestored::Away(folder)) => return self.folder_away(tid, folder),
+            Err(NotRestored::Lost(e)) => {
                 self.say(
                     "resume",
                     format!("Couldn’t continue with {name}: what had arrived couldn’t be read back"),
-                    Some(e.to_string()),
+                    Some(e),
                     Some(Tone::Err),
                 );
                 return self.end_paused(tid, Ending::Cancelled, format!("The part that had arrived from {name} couldn’t be read back, so it was removed. Send it again from {name}."));
@@ -993,7 +1068,8 @@ impl Node {
         }
     }
 
-    /// Every second: a transfer paused for longer than `resume_for` ends.
+    /// Every second: a transfer paused for longer than `resume_for` ends. Not
+    /// one that's all here and only waits for its folder.
     pub(super) fn check_expiry(&mut self) {
         let limit = self.cfg.resume_for.as_secs().max(1);
         let expired: Vec<TransferId> = self
@@ -1001,6 +1077,7 @@ impl Node {
             .iter()
             .filter(|t| t.phase == TransferPhase::Paused)
             .filter(|t| t.paused_at.is_some_and(|at| now_secs().saturating_sub(at) >= limit))
+            .filter(|t| !matches!(t.asks, Some(Asks::Away { .. })) || self.being_placed(t.tid).is_none())
             .map(|t| t.tid)
             .collect();
         for tid in expired {
@@ -1096,8 +1173,11 @@ impl Node {
                 t
             }
             Saved::In(s) => {
-                if let Some(left) = finish::left(&self.journal.finish_note(s.tid)) {
-                    return self.finish_the_rest(left);
+                match self.being_placed(s.tid) {
+                    // It was being taken back, and can't be now: another start does
+                    Some(left) if left.back && left.away().is_some() => return,
+                    Some(left) => return self.finish_the_rest(left),
+                    None => {}
                 }
                 let mut t = Transfer::new(s.tid, Direction::In, s.peer.clone(), s.peer_name.clone());
                 let why = Stopped::of(s.stopped, s.paused_at);
@@ -1155,7 +1235,10 @@ impl Node {
     fn finish_the_rest(&mut self, left: finish::Left) {
         let state = &left.state;
         let (tid, name) = (state.tid, state.peer_name.clone());
-        let mut t = Transfer::new(tid, Direction::In, state.peer.clone(), name.clone());
+        // (it's on screen already if it waited for its folder)
+        let waited = self.transfers.iter().position(|t| t.tid == tid).map(|i| self.transfers.remove(i));
+        let new = || Transfer::new(tid, Direction::In, state.peer.clone(), name.clone());
+        let mut t = waited.unwrap_or_else(new);
         (t.auto_accepted, t.save_to) = (state.auto_accepted, Some(state.receive_dir.clone()));
         t.offer = Some(state.offer.clone());
         t.progress.set(state.offer.total_bytes);
@@ -1170,6 +1253,7 @@ impl Node {
         tokio::task::spawn_blocking(move || {
             let outcome = match left.go_on(&note) {
                 Ok(placed) => Ok(recv::Received::of(&left.state, placed)),
+                Err(Undone::Failed(f @ Failure::Away(_))) => Err(f),
                 Err(undone) => {
                     recv::cleanup(&left.state.staging);
                     if left.state.made_dir {

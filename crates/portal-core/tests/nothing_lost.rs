@@ -1,0 +1,497 @@
+//! Nothing is lost, and nothing is called done that isn't (Mission 11 §13): the
+//! receive folder's drive goes away and comes back, a file goes missing in the
+//! hidden folder, a name one of the two systems can't have, a file that's still
+//! being written, more things than one offer can name.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use common::{TestNode, Transfers, pair_ours, start, start_in};
+use portal_core::events::{Asks, Snapshot, TransferPhase, TransferView};
+use portal_core::node::Config;
+use portal_core::transfer::journal::Stopped;
+use portal_core::transfer::shown::Shown;
+
+const MB: usize = 1024 * 1024;
+const MS: Duration = Duration::from_millis(1);
+const LONG: Duration = Duration::from_secs(60);
+
+fn view(s: &Snapshot) -> TransferView {
+    s.transfer().cloned().expect("a transfer")
+}
+
+fn over(s: &Snapshot) -> bool {
+    s.transfer().is_some_and(|t| {
+        matches!(t.phase, TransferPhase::Done | TransferPhase::Failed | TransferPhase::Cancelled) && t.shown.is_none()
+    })
+}
+
+fn noise(len: usize, seed: u32) -> Vec<u8> {
+    let mut x = seed | 1;
+    let mut next = || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x as u8
+    };
+    (0..len).map(|_| next()).collect()
+}
+
+fn write_file(path: &Path, data: &[u8]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, data).unwrap();
+}
+
+fn slow(c: &mut Config) {
+    c.fault_rate = Some(8 * MB as u64);
+}
+
+/// The PC's receive folder is on a stick.
+fn on_a_stick(c: &mut Config) {
+    c.receive_dir = Some(c.data_dir.join("Volumes/Stick/Received"));
+}
+
+/// Every file under it, by path, but nothing hidden.
+fn files_in(root: &Path) -> Vec<String> {
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            if e.path().is_dir() {
+                walk(&e.path(), root, out);
+            } else {
+                out.push(e.path().strip_prefix(root).unwrap().display().to_string().replace('\\', "/"));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, root, &mut out);
+    out.sort();
+    out
+}
+
+/// The Mac sends to the PC, which takes its files without asking.
+struct Two {
+    mac: TestNode,
+    pc: TestNode,
+}
+
+impl Two {
+    async fn with(on_mac: impl FnOnce(&mut Config), on_pc: impl FnOnce(&mut Config)) -> Two {
+        let mut mac = start("MacBook Pro", on_mac).await;
+        let mut pc = start("Desk PC", on_pc).await;
+        let addr = mac.addr().parse().unwrap();
+        pair_ours(&mut mac, &mut pc, addr).await;
+        Two { mac, pc }
+    }
+
+    fn out(&self) -> PathBuf {
+        self.mac.dir.path().join("out")
+    }
+
+    fn file(&self, name: &str, data: &[u8]) -> PathBuf {
+        let path = self.out().join(name);
+        write_file(&path, data);
+        path
+    }
+
+    async fn send(&self, paths: Vec<PathBuf>) {
+        self.mac.core.send(&self.pc.id().await, paths).await.unwrap();
+    }
+
+    async fn arrived(&mut self, mb: usize) {
+        self.pc.wait_for("bytes", |s| s.transfer().is_some_and(|t| t.bytes >= (mb * MB) as u64)).await;
+    }
+
+    /// How it ended: on the Mac, and on the PC.
+    async fn ends(&mut self) -> (TransferView, TransferView) {
+        let sent = self.mac.wait_for_within(LONG, "it's over", over).await;
+        let got = self.pc.wait_for_within(LONG, "it's over", over).await;
+        (view(&sent), view(&got))
+    }
+
+    async fn both_done(&mut self) -> (TransferView, TransferView) {
+        let (sent, got) = self.ends().await;
+        assert_eq!(sent.phase, TransferPhase::Done, "{:?}", sent.failure);
+        assert_eq!(got.phase, TransferPhase::Done, "{:?}", got.failure);
+        (sent, got)
+    }
+
+    /// The hidden folder of the one transfer that's coming in.
+    fn hidden(&self) -> PathBuf {
+        let area = self.pc.received().join(".ithmo-incoming");
+        std::fs::read_dir(area).unwrap().next().expect("a hidden folder").unwrap().path()
+    }
+}
+
+fn notes(t: &TransferView) -> Vec<String> {
+    t.result.as_ref().map(|r| r.notes.clone()).unwrap_or_default()
+}
+
+// ---- the receive folder isn't there ------------------------------------------
+
+/// A folder that a drive is mounted at: while it's away, nobody can make it.
+struct Stick {
+    volumes: PathBuf,
+    apart: PathBuf,
+}
+
+impl Stick {
+    fn of(node: &TestNode) -> Self {
+        Self { volumes: node.dir.path().join("Volumes"), apart: node.dir.path().join("in a pocket") }
+    }
+
+    fn may_write(&self, on: bool) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = if on { 0o755 } else { 0o555 };
+            std::fs::set_permissions(&self.volumes, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        #[cfg(not(unix))]
+        let _ = on;
+    }
+
+    fn pull_out(&self) {
+        std::fs::rename(self.volumes.join("Stick"), &self.apart).unwrap();
+        self.may_write(false);
+    }
+
+    fn put_back(&self) {
+        self.may_write(true);
+        std::fs::rename(&self.apart, self.volumes.join("Stick")).unwrap();
+    }
+}
+
+impl Drop for Stick {
+    fn drop(&mut self) {
+        // (or the test's folder can't be removed)
+        if self.volumes.is_dir() {
+            self.may_write(true);
+        }
+    }
+}
+
+fn away(s: &Snapshot) -> bool {
+    s.transfer().is_some_and(|t| t.asks == Some(Asks::Away { name: "Stick".into() }))
+}
+
+async fn reopen(node: TestNode, tweak: impl FnOnce(&mut Config)) -> TestNode {
+    let TestNode { dir, name, port, .. } = node;
+    start_in(&name, dir, |c| {
+        c.port = port;
+        tweak(c);
+    })
+    .await
+}
+
+/// It says which folder isn't there, the other computer waits, and nothing is given up for some seconds.
+async fn waits_for_the_stick(two: &mut Two) -> u64 {
+    let s = two.pc.wait_for("it says what's missing", away).await;
+    assert_eq!((view(&s).phase, view(&s).shown), (TransferPhase::Paused, Some(Shown::Asks)));
+    two.mac.wait_for("the Mac waits", |s| view(s).shown == Some(Shown::Waiting)).await;
+    let said = two.pc.core.continue_transfer(view(&s).id).await;
+    assert_eq!(said, Err("“Stick” still isn’t there.".into()));
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let s = two.pc.core.snapshot().await.unwrap();
+    assert!(away(&s) && view(&s).phase == TransferPhase::Paused, "{:?}", view(&s));
+    assert_eq!(view(&two.mac.core.snapshot().await.unwrap()).phase, TransferPhase::Paused);
+    view(&s).bytes
+}
+
+/// The computer starts before the drive is there.
+#[tokio::test]
+async fn a_receive_folder_that_isnt_there_after_a_start_is_waited_for() {
+    let mut two = Two::with(slow, on_a_stick).await;
+    let film = noise(24 * MB, 7);
+    let src = two.file("film.mov", &film);
+    two.send(vec![src]).await;
+    two.arrived(8).await;
+    two.pc.core.shutdown_for(Stopped::Quit).await;
+    let stick = Stick::of(&two.pc);
+    stick.pull_out();
+    two.pc = reopen(two.pc, on_a_stick).await;
+    let had = waits_for_the_stick(&mut two).await;
+    assert!(had >= 7 * MB as u64, "what had arrived still counts: {had}");
+    stick.put_back();
+    let (sent, _) = two.both_done().await;
+    let kept = sent.result.unwrap().kept_bytes;
+    assert!(kept >= 7 * MB as u64, "it wasn't sent again: only {kept} bytes were kept");
+    assert!(std::fs::read(two.pc.dir.path().join("Volumes/Stick/Received/film.mov")).unwrap() == film);
+}
+
+/// The drive is pulled out in the middle.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_receive_folder_that_goes_while_files_arrive_is_waited_for() {
+    let mut two = Two::with(slow, on_a_stick).await;
+    let all: Vec<_> = (0..24u32).map(|n| two.file(&format!("clip {n:02}.mov"), &noise(MB, n + 1))).collect();
+    two.send(all.clone()).await;
+    two.arrived(8).await;
+    let stick = Stick::of(&two.pc);
+    stick.pull_out();
+    waits_for_the_stick(&mut two).await;
+    stick.put_back();
+    let (sent, got) = two.both_done().await;
+    assert!(sent.result.unwrap().kept_bytes >= 6 * MB as u64);
+    assert_eq!(got.result.unwrap().files, 24);
+    let there = two.pc.dir.path().join("Volumes/Stick/Received");
+    for src in all {
+        assert!(std::fs::read(there.join(src.file_name().unwrap())).unwrap() == std::fs::read(&src).unwrap());
+    }
+}
+
+// ---- a file goes missing in the hidden folder --------------------------------
+
+/// Sends a trip and two loose files; `meanwhile` happens to the hidden folder when all of it has arrived.
+async fn with_the_hidden_folder(meanwhile: impl FnOnce(&Path)) -> Two {
+    let mut two = Two::with(|_| {}, |c| c.fault_finish_delay = Some(1500 * MS)).await;
+    for (name, len) in [("Trip/IMG_1.jpg", 2000), ("Trip/IMG_2.jpg", 3000), ("notes.txt", 400), ("film.mov", 5000)] {
+        two.file(name, &noise(len, len as u32));
+    }
+    two.send(["Trip", "notes.txt", "film.mov"].map(|n| two.out().join(n)).to_vec()).await;
+    two.pc.wait_for("all of it", |s| s.transfer().is_some_and(|t| t.bytes == 10_400)).await;
+    tokio::time::sleep(300 * MS).await;
+    meanwhile(&two.hidden());
+    two
+}
+
+#[tokio::test]
+async fn a_file_that_vanished_before_it_was_saved_is_counted_and_said() {
+    let mut two = with_the_hidden_folder(|dir| {
+        std::fs::remove_file(dir.join("notes.txt")).unwrap();
+        std::fs::remove_file(dir.join("Trip/IMG_2.jpg")).unwrap();
+    })
+    .await;
+    let (sent, got) = two.both_done().await;
+    let (s, g) = (sent.result.clone().unwrap(), got.result.clone().unwrap());
+    assert_eq!(((s.files, s.bytes), (g.files, g.bytes)), ((2, 7000), (2, 7000)));
+    let missing = |place: &str| {
+        format!("2 files went missing{place} before they could be saved: “notes.txt” and “Trip/IMG_2.jpg”.")
+    };
+    assert!(notes(&got).contains(&missing("")), "{:?}", notes(&got));
+    assert!(notes(&sent).contains(&missing(" on Desk PC")), "{:?}", notes(&sent));
+    assert_eq!(files_in(&two.pc.received()), ["Trip/IMG_1.jpg", "film.mov"]);
+    // History and Details say the same
+    for node in [&mut two.mac, &mut two.pc] {
+        let h = &node.core.history().await[0];
+        assert_eq!((h.files, h.bytes), (2, 7000), "{}", node.name);
+        let said = node.drain_logs();
+        assert!(!said.iter().any(|l| l.contains("Every file checked")), "{}: {said:#?}", node.name);
+    }
+}
+
+#[tokio::test]
+async fn when_all_of_it_vanished_nothing_is_called_received() {
+    let mut two = with_the_hidden_folder(|dir| {
+        for name in ["notes.txt", "film.mov", "Trip/IMG_1.jpg", "Trip/IMG_2.jpg"] {
+            std::fs::remove_file(dir.join(name)).unwrap();
+        }
+    })
+    .await;
+    let (sent, got) = two.ends().await;
+    assert_eq!((sent.phase, got.phase), (TransferPhase::Failed, TransferPhase::Failed));
+    for t in [&sent, &got] {
+        assert!(t.failure.as_ref().unwrap().contains("went missing before"), "{:?}", t.failure);
+    }
+    assert!(two.pc.core.history().await.is_empty() && two.mac.core.history().await.is_empty());
+}
+
+// ---- names ---------------------------------------------------------------------
+
+/// "A/B test.pdf" in Finder is "A:B test.pdf" on the disk; a badly made zip leaves "\" in names.
+#[cfg(unix)]
+async fn odd_names(the_old_version_receives: bool) {
+    let mut two = Two::with(|_| {}, |c| c.fault_cannot_move = the_old_version_receives).await;
+    let names = ["A:B test.pdf", "N:A/x:y.txt", "back\\slash.txt", "Trip/..\\up.txt", "Trip/C:\\deep\\one.txt"];
+    for (n, name) in names.iter().enumerate() {
+        two.file(name, &noise(1000 + n, n as u32));
+    }
+    two.send(["A:B test.pdf", "N:A", "back\\slash.txt", "Trip"].map(|n| two.out().join(n)).to_vec()).await;
+    let (_, got) = two.both_done().await;
+    let mut want = names.map(str::to_owned);
+    if the_old_version_receives {
+        // (what it would refuse is "_"; it takes a ":" anywhere else)
+        want = ["A_B test.pdf", "N_A/x:y.txt", "back_slash.txt", "Trip/.._up.txt", "Trip/C:_deep_one.txt"]
+            .map(str::to_owned);
+        assert!(got.items.iter().all(|i| !i.name.contains(['\\', ':'])), "{:?}", got.items);
+    }
+    want.sort();
+    assert_eq!(files_in(&two.pc.received()), want);
+    assert_eq!(files_in(two.pc.dir.path()).iter().filter(|f| f.ends_with("one.txt")).count(), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn names_only_a_mac_can_have_arrive() {
+    odd_names(false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_older_version_gets_names_it_takes() {
+    odd_names(true).await;
+}
+
+// ---- a file that changes while it's sent --------------------------------------
+
+const STILL: &str = "“Screen recording.mov” was still changing while it was sent. Send it again when it’s finished.";
+
+#[tokio::test]
+async fn a_file_that_changed_on_the_way_is_sent_again() {
+    let mut two = Two::with(slow, |_| {}).await;
+    let src = two.file("Screen recording.mov", &noise(12 * MB, 3));
+    two.send(vec![src.clone()]).await;
+    two.arrived(4).await;
+    // (longer, and different from its first byte on)
+    let better = noise(13 * MB, 4);
+    std::fs::write(&src, &better).unwrap();
+    let (sent, got) = two.both_done().await;
+    assert!(std::fs::read(two.pc.received().join("Screen recording.mov")).unwrap() == better, "it isn't the last one");
+    for t in [&sent, &got] {
+        assert!(!notes(t).iter().any(|n| n.contains("changing")), "{:?}", notes(t));
+        assert_eq!(t.result.as_ref().unwrap().bytes, 13 * MB as u64);
+    }
+}
+
+/// It grows until it's switched off.
+struct Recording {
+    stop: Arc<AtomicBool>,
+    writer: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Recording {
+    fn into(path: &Path) -> Self {
+        let (stop, path) = (Arc::new(AtomicBool::new(false)), path.to_owned());
+        let switch = stop.clone();
+        let writer = std::thread::spawn(move || {
+            use std::io::Write;
+            let mut n = 0;
+            while !switch.load(Ordering::SeqCst) {
+                n += 1;
+                let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+                file.write_all(&noise(50_000, n)).unwrap();
+                drop(file);
+                std::thread::sleep(30 * MS);
+            }
+        });
+        Self { stop, writer: Some(writer) }
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = self.writer.take().map(|w| w.join());
+    }
+}
+
+async fn a_recording(to_an_older_version: bool) {
+    let mut two = Two::with(slow, |c| c.fault_cannot_move = to_an_older_version).await;
+    let src = two.file("Screen recording.mov", &noise(4 * MB, 3));
+    let after = two.file("zz last.txt", b"it goes on after it");
+    let running = Recording::into(&src);
+    // (smallest first, so it's the last one; and one that joins comes after it)
+    two.send(vec![src.clone(), after]).await;
+    let (sent, got) = two.both_done().await;
+    drop(running);
+    assert!(notes(&sent).iter().any(|n| n == STILL), "{:?}", notes(&sent));
+    if !to_an_older_version {
+        assert!(notes(&got).iter().any(|n| n == STILL), "{:?}", notes(&got));
+        let said = two.pc.drain_logs();
+        assert!(!said.iter().any(|l| l.contains("Every file checked")), "{said:#?}");
+    }
+    // What arrived stays: the beginning of it
+    let there = std::fs::read(two.pc.received().join("Screen recording.mov")).unwrap();
+    assert!(there.len() >= 4 * MB && std::fs::read(&src).unwrap().starts_with(&there), "{} bytes", there.len());
+}
+
+#[tokio::test]
+async fn a_recording_thats_still_running_is_said_on_both_sides() {
+    a_recording(false).await;
+}
+
+#[tokio::test]
+async fn a_recording_sent_to_an_older_version_is_said_here() {
+    a_recording(true).await;
+}
+
+/// Something in an app changes after the send was listed, before its turn.
+#[tokio::test]
+async fn a_bundle_goes_as_it_is_when_its_turn_comes() {
+    let mut two = Two::with(slow, |_| {}).await;
+    let first = two.file("first.mov", &noise(12 * MB, 3));
+    let inside = |n: &str| two.out().join("Big.pages").join(n);
+    write_file(&inside("Data/picture.bin"), &noise(13 * MB, 5));
+    write_file(&inside("Index.xml"), b"a short one");
+    two.send(vec![first, two.out().join("Big.pages")]).await;
+    two.arrived(2).await;
+    write_file(&inside("Index.xml"), b"a much longer one, saved while the others were on their way");
+    std::fs::remove_file(inside("Data/picture.bin")).unwrap();
+    write_file(&inside("Data/another.bin"), &noise(2 * MB, 6));
+    let (sent, got) = two.both_done().await;
+    let there = two.pc.received();
+    if cfg!(unix) {
+        assert_eq!(files_in(&there), ["Big.pages/Data/another.bin", "Big.pages/Index.xml", "first.mov"]);
+        assert!(std::fs::read(there.join("Big.pages/Index.xml")).unwrap().starts_with(b"a much longer one"));
+    }
+    for t in [&sent, &got] {
+        assert!(!notes(t).iter().any(|n| n.contains("changing")), "{:?}", notes(t));
+    }
+}
+
+// ---- more than one offer can name ---------------------------------------------
+
+const TOO_MANY: &str = "That’s too many separate items for one send. Put them in a folder and send that.";
+
+/// So many loose files that their names don't fit into one message: the names
+/// are as long as they may be, and each letter takes more room in the message.
+fn far_too_many(dir: &Path) -> Vec<PathBuf> {
+    let (letter, count) = if cfg!(windows) { ("文", 6200) } else { ("\u{1}", 3100) };
+    std::fs::create_dir_all(dir).unwrap();
+    let long = letter.repeat(230);
+    let files: Vec<_> = (0..count).map(|n| dir.join(format!("{long}{n:05}.txt"))).collect();
+    files.iter().for_each(|f| std::fs::write(f, b"x").unwrap());
+    files
+}
+
+#[tokio::test]
+async fn too_many_separate_things_are_said_before_anything_is_offered() {
+    let mut two = Two::with(|_| {}, |_| {}).await;
+    let many = far_too_many(&two.out().join("many"));
+    let links = two.mac.core.link_stats().await.outages;
+    two.send(many).await;
+    let s = two.mac.wait_for_within(LONG, "it says so", over).await;
+    assert_eq!((view(&s).phase, view(&s).failure.as_deref()), (TransferPhase::Failed, Some(TOO_MANY)));
+    tokio::time::sleep(1500 * MS).await;
+    assert!(two.pc.core.snapshot().await.unwrap().transfers.is_empty(), "it was offered");
+    assert_eq!(two.mac.core.link_stats().await.outages, links, "the connection closed over it");
+    // In a folder they go
+    two.mac.dismiss().await;
+    two.send(vec![two.out().join("many")]).await;
+    two.both_done().await;
+}
+
+/// The same for files that are added to a send: the send itself arrives.
+#[tokio::test]
+async fn too_many_added_files_dont_stop_the_send_they_would_join() {
+    let mut two = Two::with(slow, |_| {}).await;
+    let film = two.file("film.mov", &noise(16 * MB, 3));
+    two.send(vec![film]).await;
+    two.arrived(2).await;
+    let many = far_too_many(&two.out().join("many"));
+    let id = two.pc.id().await;
+    two.mac.core.send_many(vec![id], many).await;
+    two.pc.wait_for_within(LONG, "the film", |s| {
+        s.transfers.iter().any(|t| t.phase == TransferPhase::Done && t.items.iter().any(|i| i.name == "film.mov"))
+    })
+    .await;
+    let said = |s: &Snapshot| s.transfers.iter().any(|t| t.failure.as_deref() == Some(TOO_MANY));
+    two.mac.wait_for_within(LONG, "it says so", said).await;
+    assert_eq!(files_in(&two.pc.received()), ["film.mov"]);
+}

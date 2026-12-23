@@ -330,7 +330,11 @@ export type CoreShown =
 
 /** Closed unexpectedly twice at the same place; what's left to send is gone;
     or the file that was on its way changed while Ithmo was closed */
-export type CoreAsks = { why: 'twice' } | { why: 'gone'; name: string; more: number } | { why: 'changed'; name: string }
+export type CoreAsks =
+  | { why: 'twice' }
+  | { why: 'gone'; name: string; more: number }
+  | { why: 'changed'; name: string }
+  | { why: 'away'; name: string }
 
 /** Time left (`transfer/estimate.rs` `Eta`); `etaWords` says it */
 export type CoreEta =

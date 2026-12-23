@@ -199,7 +199,8 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
     let (etx, erx) = mpsc::channel::<WriteEvent>(64);
     let writer = {
         let (abort, limit, journal) = (abort.clone(), ctx.write_limit, journal.clone());
-        std::thread::spawn(move || writer(wrx, etx, limit, &journal, &abort))
+        let base = ctx.from.state.base().to_owned();
+        std::thread::spawn(move || writer(wrx, etx, limit, &journal, &abort, &base))
     };
     let result = receive(ctx, wtx, erx).await;
     match &result {
@@ -207,6 +208,11 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
         // reaches the drive in its own time: the next run doesn't need it.)
         Err(Failure::Lost) => {
             carried = tokio::task::spawn_blocking(move || writer.join()).await.ok().and_then(|w| w.ok()).flatten();
+        }
+        // What's there stays, and what's saved about it: it's waited for
+        Err(Failure::Away(_)) => {
+            abort.store(true, Ordering::SeqCst);
+            let _ = tokio::task::spawn_blocking(move || drop(writer.join())).await;
         }
         Err(f) => {
             // Stop the writer before deleting anything, or a queued command
@@ -452,7 +458,10 @@ async fn receive(
                     belong(&mut state);
                 }
             }
-            let placed = finish::place(&state, &note, &stop, slow);
+            let placed = finish::place(&state, &note, &stop, slow).map_err(|undone| match undone {
+                Undone::Failed(f) => Undone::Failed(f.unless_away(state.base())),
+                cancelled => cancelled,
+            });
             if placed.is_err() && state.own_folder && state.made_dir {
                 let _ = std::fs::remove_dir(&state.receive_dir); // (only an empty one goes)
             }
@@ -508,7 +517,8 @@ impl Run {
     /// It ends here: the other side hears why (it knows, if that's where it ended).
     fn over(&self, f: Failure) -> Failure {
         let reason = match &f {
-            Failure::CancelledThere { .. } => return f,
+            // (it isn't over: it hears that this computer waits)
+            Failure::CancelledThere { .. } | Failure::Away(_) => return f,
             Failure::CancelledHere => CancelReason::User,
             other => CancelReason::Error { code: other.code().into(), msg: other.detail() },
         };
@@ -797,6 +807,7 @@ fn writer(
     limit: Option<u64>,
     journal: &Journal,
     abort: &AtomicBool,
+    base: &Path,
 ) -> Option<Carried> {
     let mut written = 0u64;
     let mut open: Option<OpenFile> = None;
@@ -922,7 +933,7 @@ fn writer(
             }
             Ok(None) => {}
             Err(f) => {
-                let _ = tx.blocking_send(WriteEvent::Failed(f));
+                let _ = tx.blocking_send(WriteEvent::Failed(f.unless_away(base)));
                 return None;
             }
         }

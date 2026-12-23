@@ -854,7 +854,7 @@ enum Internal {
         Result<crate::transfer::recv::Received, crate::transfer::Failure>,
         Option<Box<crate::transfer::recv::Carried>>,
     ),
-    Restored(crate::proto::TransferId, Box<Result<resume::Restored, String>>),
+    Restored(crate::proto::TransferId, Box<Result<resume::Restored, resume::NotRestored>>),
     /// A delivery was put somewhere else, as asked on Received (`put_away`).
     PutAway(TransferId, Box<put_away::Outcome>),
     /// …one that was under way when Ithmo went down: its note, and what came of it.

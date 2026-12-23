@@ -1600,6 +1600,11 @@ impl Node {
             t.carried = carried;
             return self.pause(tid);
         }
+        if let Err(Failure::Away(folder)) = &outcome
+            && !t.cancelled_here
+        {
+            return self.folder_away(tid, folder.clone());
+        }
         // Ended without saving anything: a numbered folder made for it goes too (§1.3).
         if outcome.is_err()
             && let Some(Saved::In(state)) = self.journal.load(tid)
@@ -1828,6 +1833,8 @@ impl Node {
             Failure::Corrupt(file) => format!("“{file}” arrived damaged and was discarded. {nothing} Try again."),
             Failure::ReadFailed(msg) => format!("Couldn’t read {msg}. Nothing was sent."),
             Failure::Protocol(msg) | Failure::Io(msg) => format!("The transfer stopped: {msg}. {nothing}"),
+            // (it waits for it, so nobody should ever read this: `folder_away`)
+            Failure::Away(folder) => format!("“{folder}” isn’t there any more. {nothing}"),
         }
     }
 
@@ -2080,7 +2087,8 @@ impl Node {
         let keep = self.kept_staging();
         let staging = receive.join(INCOMING_DIR);
         for e in std::fs::read_dir(&staging).into_iter().flatten().flatten() {
-            if !keep.iter().any(|k| k.as_str() == e.file_name().to_string_lossy()) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !keep.contains(&name) && !self.journal.needs(&name) {
                 let path = e.path();
                 let gone = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
                 removed |= gone.is_ok();

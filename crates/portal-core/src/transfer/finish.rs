@@ -8,6 +8,9 @@
 //! down in the middle, the next start does the rest (`Left`). Without the note
 //! it would take what had been moved for missing, receive it again and save it
 //! a second time as "name (2)".
+//!
+//! If the receive folder's drive goes away in the middle, everything stays as it
+//! is, and so does the note: the rest is done when it's back (Mission 11 §13).
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -133,6 +136,9 @@ pub fn place(state: &InState, note: &Path, stop: &AtomicBool, slow: Option<Durat
 impl Left {
     /// Does the rest of it, or takes the rest of it back. Blocking.
     pub fn go_on(&self, note: &Path) -> Result<Placed, Undone> {
+        if let Some(name) = self.away() {
+            return Err(Undone::Failed(Failure::Away(name)));
+        }
         let rename = into_place;
         if self.back {
             let moved = self.moves.iter().map(|(name, to)| (to.clone(), self.state.staging.join(name)));
@@ -140,6 +146,13 @@ impl Left {
             return Err(Undone::Cancelled);
         }
         put(&self.state, Notes::go_on(note), &self.moves, &|| false, &rename)
+    }
+}
+
+impl Left {
+    /// The folder it goes into isn't there.
+    pub fn away(&self) -> Option<String> {
+        super::away(self.state.base())
     }
 }
 
@@ -192,6 +205,12 @@ fn put(
             return undo(&mut notes, moved, Undone::Cancelled);
         }
         let src = staging.join(name);
+        // (what isn't there may only be out of reach)
+        if !there(&src)
+            && let Some(name) = super::away(state.base())
+        {
+            return Err(Undone::Failed(Failure::Away(name)));
+        }
         let (to, saved_as) = if there(&src) {
             let mut n = 1;
             loop {
@@ -203,8 +222,12 @@ fn put(
                     Ok(()) => break (to, candidate),
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 10_000 => n += 1,
                     Err(e) => {
-                        let why = Undone::Failed(Failure::from_io(&e, "moving into place"));
-                        return undo(&mut notes, moved, why);
+                        let why = Failure::from_io(&e, "moving into place").unless_away(state.base());
+                        // (nothing can be taken back now, and its note says how far it got)
+                        if matches!(why, Failure::Away(_)) {
+                            return Err(Undone::Failed(why));
+                        }
+                        return undo(&mut notes, moved, Undone::Failed(why));
                     }
                 }
             }
