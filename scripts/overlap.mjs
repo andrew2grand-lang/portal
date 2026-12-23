@@ -729,7 +729,7 @@ function seenInCard(HOLE) {
     const add = (r, solid) => {
       const [x, y] = [Math.max(r.left, view.left), Math.max(r.top, view.top)]
       const [w, h] = [Math.min(r.right, view.right) - x, Math.min(r.bottom, view.bottom) - y]
-      if (w > 1 && h > 1) things.push({ x, y, w, h, solid: solid && !el.closest('ul[class*="_grid_"]'), say: `<${el.tagName.toLowerCase()}> “${words(el)}”` })
+      if (w > 1 && h > 1) things.push({ x, y, w, h, solid: solid && !el.closest('ul[class*="_grid_"], [role="menu"]'), say: `<${el.tagName.toLowerCase()}> “${words(el)}”` })
     }
     const r = el.getBoundingClientRect()
     // What's as large as a hole is no thing but the ground others stand on; except the drop area (a key),
