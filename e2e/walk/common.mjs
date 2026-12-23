@@ -146,7 +146,7 @@ export async function received(t, who, ...paths) {
     for (it does so without Ithmo, too: system.mjs asks it about a folder of its own). So a folder's
     first time is only looked at, and told in the report; from its second on the file has to be
     selected. */
-const shown = new Set()
+export const shown = new Set()
 
 /** Show in File Explorer / Finder: the system was told the right path, and has it selected */
 export async function shows(t, want, path) {

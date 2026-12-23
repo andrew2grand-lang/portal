@@ -81,7 +81,8 @@ public static class Desk {
     bar.Size = Marshal.SizeOf(bar);
     SHAppBarMessage(0x0A, ref bar);
   }
-  public static void Move(int x, int y) { SetCursorPos(x, y); }
+  // (and a push downwards, as a hand gives it: that's what brings a hidden taskbar out)
+  public static void Move(int x, int y) { SetCursorPos(x, y); mouse_event(0x0001u, 0, 1, 0, UIntPtr.Zero); }
 
   public static List<Win> Of(HashSet<uint> pids) {
     var all = new List<Win>();

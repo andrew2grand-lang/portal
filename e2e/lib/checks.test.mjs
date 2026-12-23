@@ -59,3 +59,16 @@ it('knows which check is on', async () => {
   await c.check('the first', async () => (during = c.now))
   expect([during, c.now]).toEqual(['the first', null])
 })
+
+it('a fault that depends on the moment may pass, and is still one when it fails for its reason only', async () => {
+  const run = async (fails) => {
+    const c = new Checks({ expected: [{ check: 'It stays', section: '§7.1', says: /gone at once/, why: 'x', sometimes: true }], print: () => {} })
+    await c.check('It stays', async () => {
+      if (fails) throw new Error(fails)
+    })
+    return [c.results[0].is, c.problems().length]
+  }
+  expect(await run()).toEqual(['ok', 0])
+  expect(await run('it was gone at once')).toEqual(['expected', 0])
+  expect(await run('it never came')).toEqual(['failed', 1])
+})

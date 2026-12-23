@@ -6,8 +6,17 @@
 const LINUX = ['linux']
 
 /** Faults that are known and not mended yet. The check has to fail, for the reason in `says`; once
-    it passes, the run fails until the line is gone from here. */
+    it passes, the run fails until the line is gone from here (`sometimes`: it depends on the moment, and
+    may pass as well). */
 export const expected = [
+  {
+    check: 'A pop-up stays its time, however long ago the one before it was',
+    section: '§7.1',
+    says: /were gone again at once: “/,
+    why: 'the clock of a pop-up counts from the last time anybody looked, which was while the one before it showed (`ticked` in src-tauri/src/popup/stage.rs isn’t set anew when a message comes). If that’s longer ago than the new one stays, it’s over at its first look, and nobody sees more than a flash. (Only when its page has answered before that look, 33 ms after it came: so not every time.)',
+    on: ['win32', 'darwin'],
+    sometimes: true,
+  },
   {
     check: 'What was offered went on by itself: the note that it can’t go on yet goes, too',
     section: '§7.2',

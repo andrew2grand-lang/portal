@@ -2,13 +2,13 @@
    real, while somebody types in another program. It's pointed at and pressed with the real mouse, and
    where it stands is asked of the system. All along, what's typed has to arrive in the other program,
    and Ithmo mustn't come forward unless a key that says so is pressed. */
-import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { win } from '../lib/app.mjs'
 import { desk, middle } from '../lib/desk.mjs'
 import { same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
-import { clipped } from './common.mjs'
+import { clipped, shown } from './common.mjs'
 import { closeWindow } from './window.mjs'
 
 /** So far above whatever is at the bottom of the screen (§7.1; `ABOVE` in src-tauri/src/popup/place.rs) */
@@ -49,26 +49,51 @@ export async function over(t) {
     for (const what of ['edge', 'middle']) if (Math.abs(is[what] - should[what]) > 1.5) throw new Error(`its ${what === 'edge' ? 'lower edge' : 'middle'} is at ${is[what]}, not at ${should[what]} (${ABOVE} above ${foot}, on a screen of ${screen.w} × ${screen.h})`)
     return true
   }
-  const gone = (ms = 15_000) => until('no pop-up is on screen', async () => !(await d.window()), ms)
+  /** Pop-ups that went as soon as they had come; and when one was on screen last */
+  const flashes = []
+  let lastSeen = Date.now()
+  const gone = (ms = 15_000) =>
+    until('no pop-up is on screen', async () => {
+      if (!(await d.window())) return true
+      lastSeen = Date.now()
+      return false
+    }, ms)
 
   /** `cause` is done, and says when what it's about happened (else: when it began). Then this comes up, small */
   const comes = async (title, cause, { soon } = {}) => {
     ground = { screen: await d.screen(), floor: await d.floor() }
     const { screen } = ground
     await d.move({ x: screen.x + 90, y: screen.y + 260 })
-    const began = Date.now()
-    const since = (await cause()) ?? began
-    const looks = []
-    const pop = await until(`the pop-up “${title}” is on screen`, async () => {
-      d.last = null
-      const p = await d.pop()
-      const saw = p ? `“${p.title}” ${p.there.toFixed(2)}` : d.last ? JSON.stringify(d.last) : 'nothing'
-      if (looks.at(-1)?.saw !== saw) looks.push({ saw, at: Date.now() - began })
-      if (p && !fits(title, p.title)) throw new Error(`it says “${p.title}”`)
-      return p?.there > 0.98 && p
-    }, 15_000).catch(async (e) => {
-      throw new Error(`${e.message}; what was seen: ${looks.slice(-12).map((l) => `after ${l.at} ms ${l.saw}`).join(', ')}; now: ${await d.whatever()}`)
-    })
+    let [began, since, looks, pop] = [0, 0, [], null]
+    const comesUp = () =>
+      until(`the pop-up “${title}” is on screen`, async () => {
+        d.last = null
+        const p = await d.pop()
+        const saw = p ? `“${p.title}” ${p.there.toFixed(2)}` : d.last ? JSON.stringify(d.last) : 'nothing'
+        if (looks.at(-1)?.saw !== saw) looks.push({ saw, at: Date.now() - began })
+        if (p && !fits(title, p.title)) throw new Error(`it says “${p.title}”`)
+        if (saw === 'nothing' && looks.some((l) => l.saw !== 'nothing')) return 'gone'
+        return p?.there > 0.98 && p
+      }, 15_000).catch(async (e) => {
+        throw new Error(`${e.message}; what was seen: ${looks.slice(-12).map((l) => `after ${l.at} ms ${l.saw}`).join(', ')}; now: ${await d.whatever()}`)
+      })
+    for (let times = 1; !pop; times++) {
+      looks = []
+      began = Date.now()
+      since = (await cause()) ?? began
+      const came = await comesUp()
+      if (came !== 'gone') {
+        pop = came
+        break
+      }
+      // It came, and was gone again before anybody could read it. That's told at the end (`flashes`), and
+      // it's caused once more, for all the rest there is to see about it
+      const first = looks.find((l) => l.saw !== 'nothing').at
+      const stayed = looks.at(-1).at - first
+      if (stayed < 1200) flashes.push(`“${title}” was gone again within ${stayed} ms; the pop-up before it was ${((began + first - lastSeen) / 1000).toFixed(1)} s ago`)
+      lastSeen = Date.now()
+      if (times === 3) throw new Error(`it’s gone again as soon as it has come, three times: ${flashes.slice(-3).join('; ')}`)
+    }
     const seen = Date.now()
     if (pop.open || pop.grown > 0.01) throw new Error('it’s open, and nobody pointed at it')
     await stands(pop)
@@ -148,7 +173,7 @@ export async function over(t) {
   // (the Dock is hidden in the rest of the walk, for the room it takes)
   if (!win) await system.hides(false)
   return {
-    ...{ d, set, says, comes, opens, presses, forward, closes, gone, stands, took, CARD },
+    ...{ d, set, says, comes, opens, presses, forward, closes, gone, stands, took, flashes, CARD },
     async end() {
       await d.close()
       await set({ bringForward: true, appearance: 'system' })
@@ -189,6 +214,8 @@ export async function popup(t) {
   }
   /** They arrive, and nobody was asked: when the last of them was put in its place */
   const arrives = async (...paths) => {
+    // (when it's caused a second time, the names are to be free again)
+    for (const p of paths) rmSync(here(basename(p)), { force: true, recursive: true })
     await studio.send(...paths)
     await studio.event('transfer', (x) => x.direction === 'out' && x.phase === 'done', 30_000)
     return Math.max(...paths.map((p) => statSync(here(basename(p))).ctimeMs))
@@ -258,6 +285,7 @@ export async function popup(t) {
     const path = join(t.root, `large ${++n}.txt`)
     writeFileSync(path, String(n % 10).repeat(9 * 1024 * 1024))
     await system.copy({ textOf: path })
+    return Date.now()
   }
   for (const night of [false, true])
     await says('Not synced', {
@@ -317,7 +345,12 @@ export async function popup(t) {
     then: async (pop) => {
       await d.undisturbed()
       await d.rests()
-      await presses(pop, 'Show', `${system.name} opens, with one of them selected`, async () => (await system.selected()).some((p) => /(north|east|south)\.jpg$/.test(p)), 20_000)
+      await presses(pop, 'Show', `${system.name} opens, with one of them selected`, async () => {
+        if ((await system.selected()).some((p) => /(north|east|south)\.jpg$/.test(p))) return true
+        // (the first time File Explorer shows a folder it can leave out the selection: common.mjs)
+        return win && !shown.has(arrivals) && (await system.folders()).some((f) => f.path === arrivals)
+      }, 20_000)
+      shown.add(arrivals)
       if ((await system.window()).front) throw new Error('Ithmo came forward, too')
       await system.closeFolders()
     },
@@ -442,7 +475,7 @@ export async function popup(t) {
       const p = await d.pop()
       return p?.title === 'small 200.txt arrived' && p.there > 0.98 && p
     }, 5000)
-    await o.stands(pop)
+    await o.stands(pop, await d.floor())
     if (!t.running() || !(await page.me())?.id) throw new Error('Ithmo doesn’t answer any more')
     await presses(await o.opens(pop, from, ['Copy', 'Show']), 'Copy', 'the clipboard holds this file, where it was saved', () => clipped(t, [here('small 200.txt')]))
     await d.undisturbed()
@@ -453,6 +486,9 @@ export async function popup(t) {
   await says('Not shared', { night: true, line: app, keys: ['Send anyway', 'Close'], cause: privately, then: async (pop) => (await closes(pop), d.undisturbed()) })
 
   await taken('ask')
+  await check('A pop-up stays its time, however long ago the one before it was', async () => {
+    if (o.flashes.length) throw new Error(`${o.flashes.length} were gone again at once: ${o.flashes.join('; ')}`)
+  })
   for (const [title, all] of Object.entries(o.took)) t.checks.note(`“${title}” was on screen after ${all.join(', ')} ms`)
   await o.end()
 }
