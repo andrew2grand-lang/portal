@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { CorePeer, CoreSnapshot, CoreTransfer } from '../core/bridge'
 import { mockHandle } from './mockHandle'
 
-const peer = (id: string, over: Partial<CorePeer> = {}) => ({ id, name: `Computer ${id}`, paired: true, online: true, link: 'wifi', reach: null, addr: '192.168.1.31:47920', ...over }) as CorePeer
+const peer = (id: string, over: Partial<CorePeer> = {}) => ({ id: id as CorePeer['id'], name: `Computer ${id}`, paired: true, online: true, link: 'wifi', reach: null, addr: '192.168.1.31:47920', ...over }) as CorePeer
 const transfer = (over: Partial<CoreTransfer> = {}) =>
   ({ id: 't1', direction: 'out', peerId: 'b', peerName: 'Computer b', phase: 'running', bytes: 40, totalBytes: 100, fileCount: 3, stalled: false, resuming: false, shown: 'moving', pausedBy: null, pausedSinceMs: null, result: null, ...over }) as CoreTransfer
 
@@ -125,7 +125,7 @@ describe('how a case begins', () => {
 })
 
 describe('one ends, the next begins', () => {
-  const next = [{ id: 7, peerId: 'b', peerName: 'Computer b', names: ['notes.txt'], folders: 0, waitingForPaused: false }]
+  const next = [{ id: 7, peerId: 'b', peerName: 'Computer b', names: ['notes.txt'], folders: 0, waitingForPaused: false }] as CoreSnapshot['next']
   it('done; then what waited for that computer is offered, and it takes it by itself', async () => {
     const { handle, seen, snap } = setUp({ next })
     await handle.finish()
@@ -142,7 +142,7 @@ describe('one ends, the next begins', () => {
     const { handle, seen, snap } = setUp()
     await handle.join()
     expect(seen.map((s) => s.transfers.map((t) => `${t.peerId} ${t.phase}`).join(', '))).toEqual(['b running, c offered', 'b running, c running'])
-    await handle.finish('c')
+    await handle.finish('c' as CorePeer['id'])
     expect(snap().transfers.map((t) => `${t.peerId} ${t.phase}`)).toEqual(['b running', 'c done'])
   })
   it('every computer of yours has the clipboard’s question to ask; one that isn’t paired has none', () => {

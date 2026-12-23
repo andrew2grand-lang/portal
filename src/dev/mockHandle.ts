@@ -10,6 +10,10 @@
 import { emit } from '@tauri-apps/api/event'
 import type { CorePeer, CoreReach, CoreSnapshot, CoreTransfer } from '../core/bridge'
 
+/** Each its own kind of id, whatever the core's types make of them: they look alike */
+type PeerId = CorePeer['id']
+type TransferId = CoreTransfer['id']
+
 /** What the mock core lends: its state now, a way to change it, and a transfer of its own making */
 export interface MockEnds {
   snap(): CoreSnapshot
@@ -28,9 +32,9 @@ export interface MockHandle {
   /** Its link closes and a new one is up within two seconds: the core says nothing about it */
   blip(): Promise<void>
   /** The transfer under way (with that computer) ends well; what waits for that computer starts */
-  finish(peerId?: string): Promise<void>
+  finish(peerId?: PeerId): Promise<void>
   /** A transfer with another connected computer starts beside it */
-  join(peerId?: string): Promise<void>
+  join(peerId?: PeerId): Promise<void>
   /** From now on every computer takes what it's offered by itself, as one of your own does */
   accepts(): void
   /** Changes the transfer under way ("it began a moment ago": `set({ bytes: 0 })`) */
@@ -62,9 +66,9 @@ const active = (t: CoreTransfer) => ['preparing', 'offered', 'running', 'paused'
 
 export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<void>((done) => window.setTimeout(done, ms))): MockHandle {
   const change = (f: (snap: CoreSnapshot) => Partial<CoreSnapshot>) => core.push({ ...core.snap(), ...f(core.snap()) })
-  const patch = <T extends { id: string }>(list: T[], id: string, over: Partial<T>) => list.map((x) => (x.id === id ? { ...x, ...over } : x))
-  const setTransfer = (id: string, over: Partial<CoreTransfer>) => change((s) => ({ transfers: patch(s.transfers, id, over) }))
-  const underWay = (peerId?: string) => {
+  const patch = <T extends { id: string }>(list: T[], id: T['id'], over: Partial<T>) => list.map((x) => (x.id === id ? { ...x, ...over } : x))
+  const setTransfer = (id: TransferId, over: Partial<CoreTransfer>) => change((s) => ({ transfers: patch(s.transfers, id, over) }))
+  const underWay = (peerId?: PeerId) => {
     const t = core.snap().transfers.find((t) => (t.phase === 'running' || t.phase === 'paused') && (!peerId || t.peerId === peerId))
     if (!t) throw new Error('There’s no transfer under way.')
     return t
@@ -85,12 +89,12 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
     shown: t.pausedBy ? t.shown : shown,
   })
   /** What this computer's own network took with it, until it's back */
-  let network: { addresses: CoreSnapshot['me']['addresses']; peers: string[] } | null = null
+  let network: { addresses: CoreSnapshot['me']['addresses']; peers: PeerId[] } | null = null
   let made = 0
-  const offer = (peerId: string, peerName: string) => core.transfer({ id: `0000000000d${String(++made).padStart(5, '0')}`, peerId, peerName, phase: 'offered' })
+  const offer = (peerId: PeerId, peerName: string) => core.transfer({ id: `0000000000d${String(++made).padStart(5, '0')}` as TransferId, peerId, peerName, phase: 'offered' })
   /** How far a transfer is when it starts to move: nothing sent yet, or, with `long()`, just begun with a long one */
   let begins: Partial<CoreTransfer> = {}
-  const starts = (id: string) => setTransfer(id, { phase: 'running', ...begins })
+  const starts = (id: TransferId) => setTransfer(id, { phase: 'running', ...begins })
 
   return {
     async drop(as = 'reconnecting') {
@@ -192,7 +196,7 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
     },
 
     accepts() {
-      const asked = new Set<string>()
+      const asked = new Set<TransferId>()
       window.setInterval(() => {
         for (const t of core.snap().transfers) {
           if (t.direction !== 'out' || t.phase !== 'offered' || asked.has(t.id)) continue
