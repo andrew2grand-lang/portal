@@ -75,6 +75,8 @@ const HOLE = 1 / 3
 /** A card wider than this holds one column in its middle, this wide (§9) */
 const WIDE = 800
 const COLUMN = 720
+/** The light under a row of a list reaches this far past its words, on either side */
+const ROW_LIGHT = 8
 
 const pick = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
 // [name, query, optional interaction]: every state the window can be in
@@ -847,7 +849,7 @@ async function roomIn(page, name) {
   if (wide) {
     const out = (t) => Math.max(area.x - t.x, t.x + t.w - area.x - area.w)
     const furthest = things.filter((t) => t.solid).reduce((a, b) => (!a || out(b) > out(a) ? b : a), null)
-    if (furthest && out(furthest) > 2)
+    if (furthest && out(furthest) > ROW_LIGHT)
       problems.push({ what: 'outside the column', text: `${furthest.say} goes from x ${Math.round(furthest.x)} to ${Math.round(furthest.x + furthest.w)}, the column in the card's middle from ${Math.round(area.x)} to ${Math.round(area.x + area.w)}` })
   }
   return problems
