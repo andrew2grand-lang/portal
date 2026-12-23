@@ -463,6 +463,24 @@ const CASES = [
     await t.change('Esc', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
     await t.page.getByText(/^“Ithmo report .+\.txt” is in Downloads$/).first().waitFor({ timeout: 4000 })
   }],
+  // …or a note why it isn't there. Its key goes back to what was typed
+  ['report-slow-fails', 'failed&devices=2&report=slow-fails', async (t) => {
+    const box = t.page.getByLabel('What happened?')
+    await key(t.page, 'Report a problem').click()
+    await t.still()
+    await box.press('End')
+    await box.pressSequentially(' Twice.')
+    const typed = await box.inputValue()
+    await key(t.page, 'Save report').click()
+    await t.change('Esc', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    const note = t.page.locator('[data-note="log"]')
+    await note.waitFor({ timeout: 4000 })
+    same('the note', await note.locator('[data-note-title], [data-note-line]').allInnerTexts(), ['The report wasn’t saved', 'There’s no room left on this disk.'])
+    await note.getByRole('button', { name: 'Report a problem', exact: true }).click()
+    await t.still()
+    same('what was typed', await box.inputValue(), typed)
+    same('notes that are still there', await note.count(), 0)
+  }],
   // The other ways in: the screen under it is still the one it was
   ['report-elsewhere', 'failed&devices=2', async (t) => {
     await openClose(t, report, () => key(t.page, 'Report a problem').click())
