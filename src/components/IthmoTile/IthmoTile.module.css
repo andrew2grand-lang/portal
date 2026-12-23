@@ -8,6 +8,10 @@
 .root {
   position: relative;
   display: grid;
+  /* The one cell is the box, whatever is in it. Left to size itself it grew to the glow, which is
+     wider and taller than a tile without rings, and everything was centred in that: 9 px too far
+     right and 2 px too low (scripts/tile-rings.mjs). The glow now hangs over the box evenly. */
+  grid-template: var(--box) / var(--box);
   flex: none;
   place-items: center;
   width: var(--box);

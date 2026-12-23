@@ -24,23 +24,29 @@ from Mission 07). It's Portal's original white
 theme and keycaps, calmer and tidier. Screens: `docs/screens/restyle/`, and
 `docs/screens/m07/` from Mission 07.
 
-## Dark (Mission 09, the 7 Dec design)
+## Dark (Mission 09; near-black since Mission 10)
 
 The second token set in `tokens.css`, `:root[data-theme='dark']`, overrides the
 same semantic tokens, so no component knows which theme it's in. **Settings →
 General → Appearance: System / Light / Dark**, default System; with System the
 window follows the computer live (`themeFor` in `src/engine/theme.ts`,
-`useThemeEffect` in `CoreProvider`). The native window's background follows too
-(`shell.rs`, `FIRST_PAINT_LIGHT` / `FIRST_PAINT_DARK`), and `index.html` starts dark
-when the window is dark, so opening never flashes.
+`useThemeEffect` in `CoreProvider`). Opening never flashes: the native window's
+background follows too (`shell.rs`, `FIRST_PAINT_LIGHT` / `FIRST_PAINT_DARK`), the
+page's root has the theme's own ground from the first moment (`base.css`) and is in
+its theme before anything is drawn (`main.tsx`). `scripts/first-paint.mjs` looks at
+the pixels.
 
-The dark rules (brief §8.1): same layout as light; the main action is the one
-white thing on a screen (the ink key turns into a white keycap with dark words,
-`--key-ink-*`); a list's repeated keys (a row's Copy) stay dark (`Key`'s `row`,
-`--key-row-*`); small keys a step lighter (`--key-sm-*`); no yellow, no LED dots,
-no pure black; shadows are black. `src/styles/tokens.test.ts` checks every text
-colour for WCAG AA on the dark card and ground. Screens: `docs/screens/m09/`
-(each file name ends in `-light` or `-dark`; `npm run shots -- --themes=dark`).
+The dark rules: same layout as light; near-black greys **without a tint** (red,
+green and blue within 4 of each other), so only the brand and status colours have
+one; the main action is the one white thing on a screen (the ink key turns into a
+white keycap with dark words, `--key-ink-*`); a list's repeated keys (a row's Copy)
+stay dark (`Key`'s `row`, `--key-row-*`); small keys a step lighter (`--key-sm-*`);
+no yellow, no LED dots; shadows are black. In both themes every edge is a true
+pixel, and a shape a person has to find or press is seen: its edge at least 3:1, or
+its face at least 1.3:1, against what's behind it. `src/styles/tokens.neutral.test.ts`
+checks those; `src/styles/tokens.test.ts` checks every text colour for WCAG AA on the
+dark card and ground. Screens: `docs/screens/m09/` (each file name ends in `-light`
+or `-dark`; `npm run shots -- --themes=dark`).
 
 Small changes are one line in `tokens.css`:
 

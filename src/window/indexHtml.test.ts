@@ -32,6 +32,6 @@ describe('index.html and the CSP', () => {
   // the pre-paint ground that the removed <style> used to give: now in base.css
   it('the dark first paint lives in base.css', () => {
     const css = readFileSync('src/styles/base.css', 'utf8')
-    expect(css).toMatch(/prefers-color-scheme:\s*dark[\s\S]*?data-theme=['"]?light['"]?[\s\S]*?background/)
+    expect(css).toMatch(/prefers-color-scheme:\s*dark[\s\S]*?:not\(\[data-theme\]\)[\s\S]*?background/)
   })
 })

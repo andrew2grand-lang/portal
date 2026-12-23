@@ -2,11 +2,12 @@
    questions that open to a two- or three-line answer. Search keeps working;
    asking for a topic (the speed note's "Report it") opens at it. Show tips again and
    the report keys live in their answers. The words are in engine/help.ts. */
-import { ArchiveIcon, CaretRightIcon, ClipboardIcon, LifebuoyIcon, LockSimpleIcon, MagnifyingGlassIcon, PaperPlaneTiltIcon, RocketLaunchIcon, WifiHighIcon } from '@phosphor-icons/react'
+import { ArchiveIcon, CaretRightIcon, ClipboardIcon, LifebuoyIcon, LockSimpleIcon, MagnifyingGlassIcon, PaperPlaneTiltIcon, RocketLaunchIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Key } from '../../components/Key/Key'
 import { TextField } from '../../components/TextField/TextField'
+import { WifiIcon } from '../../components/WifiIcon/WifiIcon'
 import { usePortal } from '../../engine/context'
 import { helpTopics, searchHelp } from '../../engine/help'
 import type { HelpTopicId } from '../../engine/help'
@@ -21,7 +22,7 @@ const icons: Record<HelpTopicId, ReactNode> = {
   'Sending files': <PaperPlaneTiltIcon />,
   Clipboard: <ClipboardIcon />,
   Shelf: <ArchiveIcon />,
-  'Connection and speed': <WifiHighIcon />,
+  'Connection and speed': <WifiIcon size={16} weight="regular" />,
   Privacy: <LockSimpleIcon />,
   'Report a problem': <LifebuoyIcon />,
 }

@@ -4,8 +4,9 @@
    builds the window, so it was made twice and the app quit) and the minimum
    size. These must agree everywhere. Mission 07 §4.1: no mini mode; the
    minimum is the smallest size the restyled layout works at, 420 × 560. */
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { startTheme } from './startTheme'
 
 const read = (f: string) => JSON.parse(readFileSync(`src-tauri/${f}`, 'utf8')) as { app?: { windows?: Record<string, unknown>[] } }
 const main = (f: string) => read(f).app?.windows?.find((w) => w.label === 'main')
@@ -47,6 +48,45 @@ describe('the main window, on every system', () => {
     expect(rust('FIRST_PAINT_DARK')).toBe(dark)
     // the rule moved from index.html to base.css (Mission 10 §1.1: no inline <style>)
     expect(readFileSync('src/styles/base.css', 'utf8')).toContain(`background: #${dark} !important`)
+  })
+  // Mission 11 §10: on a dark computer the page was dark for one frame, then light (`body` had a colour
+  // of its own, the light one until the app had loaded), then faded back. scripts/first-paint.mjs
+  // looks at the real thing; these hold the parts it is made of.
+  it('has one ground from the first moment to the app: the root’s, in the theme’s own colour', () => {
+    const css = readFileSync('src/styles/base.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const rule = (selector: RegExp) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, sel]) => selector.test(sel.trim())).map(([, , body]) => body)
+    // index.html gives the root the light one inline, for the moment before the stylesheet is there
+    expect(rule(/^html$/).join()).toMatch(/background:\s*var\(--window-first-paint\)\s*!important/)
+    // nothing paints over it, and nothing fades from one ground to another
+    expect(rule(/(^|,\s*)body$/).join()).not.toMatch(/background|transition/)
+  })
+  it('says which theme it is in before it waits for anything, and index.html doesn’t claim one', () => {
+    expect(readFileSync('index.html', 'utf8')).not.toMatch(/<html[^>]*data-theme/)
+    expect(readFileSync('src/styles/base.css', 'utf8')).toMatch(/prefers-color-scheme:\s*dark\)\s*\{\s*html:not\(\[data-theme\]\)/)
+    const main = readFileSync('src/main.tsx', 'utf8')
+    const says = main.indexOf('dataset.theme = startTheme(')
+    expect(says).toBeGreaterThan(0)
+    expect(says).toBeLessThan(main.indexOf('await '))
+  })
+  it('starts in the theme its window is drawn in: the computer’s, unless the corner notice was told', () => {
+    expect(startTheme('', true)).toBe('dark')
+    expect(startTheme('', false)).toBe('light')
+    // Settings → Dark on a light computer: the notice's own window doesn't know, its address does
+    expect(startTheme('?view=overlay&app=Tor%20Browser&theme=dark', false)).toBe('dark')
+    expect(startTheme('?view=overlay&theme=light', true)).toBe('light')
+    expect(startTheme('?view=overlay', true)).toBe('dark')
+    // the preview's &theme= sets Appearance, which comes with the first snapshot, not the computer
+    expect(startTheme('?mock=online&theme=dark', false)).toBe('light')
+  })
+  it('gives every window that shows at once a ground of its own', () => {
+    const files = readdirSync('src-tauri/src', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.rs'))
+    const built = files.flatMap((f) =>
+      [...readFileSync(`src-tauri/src/${f}`, 'utf8').matchAll(/WebviewWindowBuilder::new\([\s\S]*?\.build\(\)/g)].map(([chain]) => ({ f, chain })),
+    )
+    expect(built.length).toBeGreaterThan(1)
+    for (const { f, chain } of built) expect(chain, `${f}: shows at once, white until its page has painted`).toMatch(/\.background_color\(|\.visible\(false\)/)
+    // the main window follows the computer: only once it's built can it say which of the two that is
+    expect(readFileSync('src-tauri/src/lib.rs', 'utf8')).toMatch(/let window = builder\.build\(\)\?;[\s\S]*?shell::opening_ground\(/)
   })
   it('is built by the setup hook (create: false), at least 420 × 560', () => {
     expect(base?.create).toBe(false)

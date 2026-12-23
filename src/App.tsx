@@ -13,7 +13,7 @@ const iconDefaults = { weight: 'regular' as const, size: 16, 'aria-hidden': true
     the core. In a plain browser: the list of mock scenarios to open. */
 export default function App() {
   // Ithmo's own corner notice (Mission 10 §3.2): no core, no window chrome. Also in a
-  // browser, for looking at it (?view=overlay&app=Tor%20Browser&style=a|b|c)
+  // browser, for looking at it (?view=overlay&app=Tor%20Browser&theme=dark|light)
   if (new URLSearchParams(location.search).get('view') === 'overlay') {
     return (
       <IconContext value={iconDefaults}>

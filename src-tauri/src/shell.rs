@@ -45,6 +45,17 @@ pub(crate) fn first_paint(theme: tauri::Theme) -> (u8, u8, u8) {
     if theme == tauri::Theme::Dark { FIRST_PAINT_DARK } else { FIRST_PAINT_LIGHT }
 }
 
+/// What a new window shows until its page has painted: the ground of the appearance that's set, or
+/// under System the one the computer shows now (`computer`; None when no window could say).
+pub(crate) fn opening_ground(
+    appearance: portal_core::model::Appearance,
+    computer: Option<tauri::Theme>,
+) -> tauri::window::Color {
+    let theme = theme_of(appearance).or(computer).unwrap_or(tauri::Theme::Light);
+    let (r, g, b) = first_paint(theme);
+    tauri::window::Color(r, g, b, 255)
+}
+
 impl AppearanceState {
     pub(crate) const fn new() -> Self {
         Self(std::sync::Mutex::new(None))
@@ -285,6 +296,11 @@ pub fn open_accept(app: &AppHandle) {
         return;
     }
     let title = app.package_info().name.clone();
+    // It shows at once, so it needs its ground from the start: without one the web view is white
+    // until the page has painted, on a dark computer too (Mission 11 §10). The main window is always
+    // there to say what the computer shows (hidden or not), and this is the window thread.
+    let appearance = APPEARANCE.current().unwrap_or_default();
+    let computer = app.get_webview_window(MAIN).and_then(|w| w.theme().ok());
     let built = WebviewWindowBuilder::new(app, ACCEPT, WebviewUrl::App("index.html?view=accept".into()))
         .title(title)
         .inner_size(440.0, 560.0)
@@ -294,7 +310,8 @@ pub fn open_accept(app: &AppHandle) {
         .always_on_top(true)
         .center()
         .focused(true)
-        .theme(APPEARANCE.current().and_then(theme_of))
+        .theme(theme_of(appearance))
+        .background_color(opening_ground(appearance, computer))
         .build();
     if let Err(e) = built {
         tracing::warn!("couldn't open the accept window: {e}");
@@ -519,5 +536,16 @@ mod tests {
         });
         h.settle();
         assert_eq!(h.fake.painted.lock().unwrap().len(), 1);
+    }
+
+    /// Mission 11 §10: a window that shows before its page has painted shows this
+    #[test]
+    fn a_new_window_opens_in_the_appearance_that_is_set_else_in_the_computers() {
+        let solid = |(r, g, b): (u8, u8, u8)| tauri::window::Color(r, g, b, 255);
+        assert_eq!(opening_ground(Appearance::System, Some(Theme::Dark)), solid(FIRST_PAINT_DARK));
+        assert_eq!(opening_ground(Appearance::System, Some(Theme::Light)), solid(FIRST_PAINT_LIGHT));
+        assert_eq!(opening_ground(Appearance::Dark, Some(Theme::Light)), solid(FIRST_PAINT_DARK));
+        assert_eq!(opening_ground(Appearance::Light, Some(Theme::Dark)), solid(FIRST_PAINT_LIGHT));
+        assert_eq!(opening_ground(Appearance::System, None), solid(FIRST_PAINT_LIGHT), "nobody could say");
     }
 }

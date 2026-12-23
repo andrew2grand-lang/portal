@@ -2,6 +2,9 @@
 // the window, the logo sat off-centre in its rings). Measures every cluster the app draws, with
 // the breathing animation stopped, at four pixel densities and many window sizes, and checks:
 //   - every ring has the tile's centre, exactly;
+//   - the tile's middle is its box's middle, with rings and without: a card lays the box out, so a
+//     tile off its own middle sits off-centre on the card (Mission 11 §10: a tile without rings sat
+//     up to 10 px too far right, pushed by its glow, and nothing here looked at one);
 //   - every size and offset inside the cluster is a whole, even number of pixels, so the centres
 //     land on pixel boundaries and nothing is left to be rounded differently by a layer;
 //   - the cluster's box is the outermost ring (or the tile), so it takes exactly its room.
@@ -19,24 +22,25 @@ const channel = engine === 'msedge' || engine === 'chrome' ? engine : undefined
 const browser = await launcher.launch({ channel })
 console.log(`engine: ${engine} ${browser.version()}`)
 
-// the scenes that draw a cluster: waiting (every computer asleep), looking, the welcome
+// the scenes that draw a cluster: waiting (every computer asleep; in a short window its tile has no
+// rings), looking, the welcome
 const SCENES = [
   ['waiting', '?mock=offline&os=mac&devices=2&away=1'],
   ['looking', '?mock=searching&os=mac'],
   ['welcome', '?mock=first-run&os=mac'],
 ]
+// Ithmo's own corner notice: a small tile without rings, in a window of one fixed size (overlay.rs)
+const NOTICE = ['the corner notice', '?view=overlay&app=Tor%20Browser', { width: 300, height: 64 }]
 
 /** In the page: one entry per cluster on screen */
 function measure() {
   document.getAnimations().forEach((a) => a.cancel())
   const r = (el) => el.getBoundingClientRect()
-  return [...document.querySelectorAll('[class*="_ring_"]')]
-    .map((ring) => ring.parentElement)
-    .filter((root, i, all) => all.indexOf(root) === i)
-    .map((root) => {
+  // from the tile, not from its rings: a tile without rings is one too
+  return [...document.querySelectorAll('[data-tile]')]
+    .map((tile) => {
+      const root = tile.parentElement
       const rb = r(root)
-      const tile = root.querySelector('[data-tile]')
-      if (!tile) return null
       const tb = r(tile)
       const rings = [...root.querySelectorAll('[class*="_ring_"]')].map((e) => r(e))
       const cx = (b) => b.left + b.width / 2
@@ -47,6 +51,8 @@ function measure() {
       ]
       return {
         box: [rb.width, rb.height],
+        // how far the tile's middle is from its box's, right and down
+        middle: [cx(tb) - cx(rb), cy(tb) - cy(rb)],
         off: Math.max(0, ...rings.map((b) => Math.hypot(cx(b) - cx(tb), cy(b) - cy(tb)))),
         // sizes and offsets from the cluster's own corner, which is what a layer is placed by
         fractional: parts.flatMap(({ what, b }) =>
@@ -58,12 +64,26 @@ function measure() {
         tile: tb.width,
       }
     })
-    .filter(Boolean)
 }
 
 const bad = new Map()
 let clusters = 0
+const seen = new Set()
 const note = (why, at) => bad.set(why, [...(bad.get(why) ?? []), at])
+async function check(page, scene, dpr) {
+  const { width, height } = page.viewportSize()
+  for (const c of await page.evaluate(measure)) {
+    clusters++
+    seen.add(c.rings)
+    const at = `${scene} ${width}×${height} @${dpr}x (tile ${c.tile}, ${c.rings} ring${c.rings === 1 ? '' : 's'})`
+    if (c.off > 0.01) note('a ring is off the tile’s centre', at)
+    if (c.middle.some((v) => Math.abs(v) > 0.01))
+      note('the tile is off its box’s middle', `${at}: ${c.middle.map((v) => Math.round(v * 10) / 10).join(' px right, ')} px down`)
+    if (c.fractional.length) note(`a part is not on whole pixels (${[...new Set(c.fractional)].join(', ')})`, at)
+    if (c.odd.length) note(`a part has an odd size (${[...new Set(c.odd)].join(', ')})`, at)
+    if (!c.boxIsOutermost) note('the box is not the outermost ring', at)
+  }
+}
 
 for (const dpr of [1, 1.25, 1.5, 2]) {
   const ctx = await browser.newContext({ deviceScaleFactor: dpr, viewport: { width: 552, height: 780 } })
@@ -77,20 +97,21 @@ for (const dpr of [1, 1.25, 1.5, 2]) {
       for (let h = 560; h <= 900; h += 17) {
         await page.setViewportSize({ width: w, height: h })
         await page.waitForTimeout(20)
-        for (const c of await page.evaluate(measure)) {
-          clusters++
-          const at = `${scene} ${w}×${h} @${dpr}x (tile ${c.tile}, ${c.rings} ring${c.rings === 1 ? '' : 's'})`
-          if (c.off > 0.01) note('a ring is off the tile’s centre', at)
-          if (c.fractional.length) note(`a part is not on whole pixels (${[...new Set(c.fractional)].join(', ')})`, at)
-          if (c.odd.length) note(`a part has an odd size (${[...new Set(c.odd)].join(', ')})`, at)
-          if (!c.boxIsOutermost) note('the box is not the outermost ring', at)
-        }
+        await check(page, scene, dpr)
       }
     }
   }
+  const [name, query, size] = NOTICE
+  await page.setViewportSize(size)
+  await page.goto(`${base}${query}`)
+  await page.waitForSelector('[data-tile]', { state: 'attached', timeout: 8000 })
+  await check(page, name, dpr)
   await ctx.close()
 }
 await browser.close()
+
+// every form it's drawn in was really there to measure (a check that finds nothing passes too easily)
+for (const n of [0, 1, 2, 3]) if (!seen.has(n)) note('never on screen, so never checked', `a tile with ${n} rings`)
 
 console.log(`${clusters} clusters measured`)
 if (bad.size === 0) {
