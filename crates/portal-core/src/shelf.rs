@@ -9,6 +9,11 @@
 //! - **Removals leave markers** (the record, emptied) for `KEEP_REMOVED`, so a
 //!   device that was away for months can't bring an item back. At most
 //!   `MAX_REMOVED` markers are kept (the oldest go first).
+//! - **Nobody's text goes unseen.** A change made on an item's page names the
+//!   version the page was opened with ([`Seen`]). If that isn't the newest any
+//!   more, [`judge`] says what happens: another text is never overwritten,
+//!   and a lock never comes off by it. (Two computers that change an item
+//!   while they can't reach each other: the newest wins, as above.)
 //! - **No relaying.** An item goes from its origin to the devices that share
 //!   the Shelf with that origin directly, and no further: a device only ever
 //!   sends records whose origin is itself or the device it's talking to (an
@@ -43,6 +48,9 @@ pub const MAX_NAME: usize = 80;
 pub const KEEP_REMOVED_MS: u64 = 400 * 24 * 60 * 60 * 1000;
 /// …and at most this many (about 100 bytes each).
 pub const MAX_REMOVED: usize = 4000;
+/// The Shelf goes out in messages of up to this many bytes: one holds 4 MB
+/// (`proto::MAX_CONTROL_LEN`), a full Shelf is several times that.
+const PIECE: usize = 1024 * 1024;
 /// A stamp further ahead than this (a broken clock) is refused.
 const AHEAD_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -79,6 +87,78 @@ impl ShelfRecord {
     /// Newer than `other` (stamp, then device id to break a tie).
     pub fn newer_than(&self, other: &ShelfRecord) -> bool {
         (self.stamp, &self.by) > (other.stamp, &other.by)
+    }
+}
+
+/// The version of an item that its page was opened with, and what it said. By
+/// this a change is judged when another computer changed the item meanwhile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Seen {
+    pub stamp: u64,
+    pub text: String,
+    pub private: bool,
+}
+
+/// What became of a change to an item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Edited {
+    Saved,
+    /// Its text had been changed on another computer: that one stays, and this
+    /// one is kept as an item of its own.
+    Beside,
+    /// It isn't on the Shelf any more. Nothing was kept.
+    Gone,
+}
+
+/// The same text, whatever its lines end with: a text field gives back `\n`
+/// for Windows' `\r\n` (`plainLines` in the window's `shelfNote.ts`).
+fn same_text(a: &str, b: &str) -> bool {
+    let plain = |t: &str| t.replace("\r\n", "\n").replace('\r', "\n");
+    a == b || plain(a) == plain(b)
+}
+
+impl Seen {
+    /// Only what was changed on the page: what it sends along untouched isn't
+    /// a wish, and mustn't undo what was done elsewhere.
+    pub fn changed(&self, text: Option<String>, private: Option<bool>) -> (Option<String>, Option<bool>) {
+        (text.filter(|t| !same_text(t, &self.text)), private.filter(|p| *p != self.private))
+    }
+}
+
+/// What to do with a change to a version that isn't the newest any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Judged {
+    /// It goes into the item, with this lock.
+    Into { private: bool },
+    /// Both texts are somebody's work: this one becomes an item of its own,
+    /// with this lock.
+    Beside { private: bool },
+    /// It would take the lock off a text that nobody here has read.
+    Unread,
+}
+
+/// `now`: the item as it is; `seen`: as the page was opened; `text` and
+/// `private`: what was changed there ([`Seen::changed`]).
+pub fn judge(now: &ShelfRecord, seen: &Seen, text: Option<&str>, private: Option<bool>) -> Judged {
+    let retyped = !same_text(&now.text, &seen.text);
+    let Some(text) = text else {
+        // Only the lock was turned here
+        return match private {
+            Some(false) if retyped && now.private => Judged::Unread,
+            turned => Judged::Into { private: turned.unwrap_or(now.private) },
+        };
+    };
+    // What was typed under a lock stays under one, and so does what was locked there
+    let here = private.unwrap_or(seen.private);
+    let strict = now.private || here;
+    if retyped && !same_text(text, &now.text) {
+        Judged::Beside { private: strict }
+    } else if now.private != seen.private {
+        Judged::Into { private: strict }
+    } else {
+        Judged::Into { private: here }
     }
 }
 
@@ -191,6 +271,23 @@ impl Shelf {
             }
         }
     }
+}
+
+/// Records in lists that each fit in one message. They're measured as they're
+/// sent: a quote or a line end takes two bytes there, some characters six.
+pub fn pieces(records: Vec<ShelfRecord>) -> Vec<Vec<ShelfRecord>> {
+    let mut all = vec![Vec::new()];
+    let mut full = 0;
+    for r in records {
+        let len = serde_json::to_vec(&r).map_or(0, |b| b.len() + 1);
+        if full + len > PIECE && full > 0 {
+            all.push(Vec::new());
+            full = 0;
+        }
+        full += len;
+        all.last_mut().expect("there's always one").push(r);
+    }
+    all
 }
 
 // ---- at rest ----------------------------------------------------------------
@@ -321,6 +418,53 @@ mod tests {
         assert_eq!(s.accept(&me, &dev('b'), mine, 10), Ok(true));
     }
 
+    /// Every way in which two people can have changed the same item
+    #[test]
+    fn a_change_to_an_older_version_loses_nobodys_text_and_no_lock() {
+        let a = dev('a');
+        let now = |text: &str, private: bool| {
+            let mut r = rec(&a, ID, text, 9);
+            r.private = private;
+            r
+        };
+        let seen = |private: bool| Seen { stamp: 5, text: "old".into(), private };
+        let into = |private| Judged::Into { private };
+        let beside = |private| Judged::Beside { private };
+        for (there, was, text, lock, want, why) in [
+            // The text was changed on both: neither is thrown away
+            (now("theirs", false), seen(false), Some("mine"), None, beside(false), "both typed"),
+            (now("theirs", true), seen(false), Some("mine"), None, beside(true), "locked there"),
+            (now("theirs", false), seen(false), Some("mine"), Some(true), beside(true), "locked here"),
+            (now("theirs", false), seen(true), Some("mine"), None, beside(true), "typed under a lock"),
+            (now("theirs", true), seen(true), Some("mine"), Some(false), beside(true), "still locked there"),
+            (now("mine", false), seen(false), Some("mine"), None, into(false), "both typed the same"),
+            // Only its lock was turned there
+            (now("old", true), seen(false), Some("mine"), None, into(true), "a lock put on there stays"),
+            (now("old", true), seen(false), Some("mine"), Some(false), into(true), "a stale lock isn't a change"),
+            (now("old", false), seen(true), Some("mine"), None, into(true), "typed under a lock"),
+            (now("old", false), seen(true), Some("mine"), Some(false), into(false), "taken off on both"),
+            (
+                now("o\r\nld", true),
+                Seen { text: "o\nld".into(), ..seen(false) },
+                Some("mine"),
+                None,
+                into(true),
+                "line ends",
+            ),
+            // Neither (its name was): what was done here counts
+            (now("old", true), seen(true), Some("mine"), Some(false), into(false), "unlocked here"),
+            // Only the lock was turned here
+            (now("theirs", false), seen(false), None, Some(true), into(true), "locking never harms"),
+            (now("theirs", true), seen(true), None, Some(false), Judged::Unread, "a text nobody here has read"),
+            (now("theirs", false), seen(true), None, Some(false), into(false), "off there already"),
+            (now("theirs", true), seen(false), Some("old"), Some(false), into(true), "nothing was changed here"),
+        ] {
+            let (text, lock) = was.changed(text.map(str::to_owned), lock);
+            assert_eq!(judge(&there, &was, text.as_deref(), lock), want, "{why}");
+        }
+        assert_eq!(seen(true).changed(Some("old".into()), Some(true)), (None, None), "sent, but not changed");
+    }
+
     #[test]
     fn a_full_shelf_refuses_more() {
         let (me, b) = (dev('a'), dev('b'));
@@ -330,6 +474,25 @@ mod tests {
         }
         let r = rec(&b, "ffffffffffffffffffffffffffffffff", "one more", 9_999);
         assert_eq!(s.accept(&me, &b, r, 10_000), Err(Refused::Full));
+    }
+
+    /// 200 notes of 64 KB, of characters that take six times their room on
+    /// the way: every message is well under what one can hold, nothing is left
+    /// out, and the order stays
+    #[test]
+    fn a_full_shelf_goes_out_in_messages_that_fit() {
+        let a = dev('a');
+        for text in ["x".repeat(MAX_TEXT), "\u{1}".repeat(MAX_TEXT), "short".to_owned()] {
+            let all: Vec<ShelfRecord> = (0..MAX_ITEMS).map(|i| rec(&a, &format!("{i:032x}"), &text, 1)).collect();
+            let out = pieces(all.clone());
+            for items in &out {
+                let msg = crate::proto::Msg::Shelf { items: items.clone() };
+                let len = serde_json::to_vec(&msg).unwrap().len();
+                assert!(len < PIECE + 1024, "{len} bytes in one message");
+            }
+            assert!(out.concat() == all, "nothing is missing, and it's in order");
+        }
+        assert_eq!(pieces(Vec::new()).len(), 1, "an empty Shelf says so too");
     }
 
     #[test]

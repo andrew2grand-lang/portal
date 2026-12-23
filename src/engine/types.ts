@@ -424,9 +424,22 @@ export interface ShelfItem {
   fromName: string
   mine: boolean
   at: number
+  /** Its version: another number once it was changed, on whichever computer */
+  stamp: number
   /** Kept from Clipboard's Recent: its row says so */
   kept?: boolean
 }
+
+/** The version of an item that its page was opened with, and what it said: the core judges a change by it */
+export interface ShelfSeen {
+  text: string
+  private: boolean
+  stamp: number
+}
+
+/** What became of a change: saved; kept as an item of its own, beside a text that somebody changed on
+    another computer meanwhile; or nothing, as the item is gone */
+export type ShelfEdited = 'saved' | 'beside' | 'gone'
 
 /** A copy that wasn't synced, said once (Mission 05 §3.1) */
 export interface ClipNotice {
@@ -577,9 +590,9 @@ export type Action =
   /** The Shelf (Mission 05 §3.2). `answered`: the core's yes or no, for whoever
       asked: what was typed may go only once it's kept (Mission 11 §6) */
   | { type: 'shelfAdd'; name: string; text: string; private: boolean; answered?: (ok: boolean) => void }
-  | { type: 'shelfRename'; id: ShelfId; name: string }
-  /** A kept item's page: the whole text, and the lock */
-  | { type: 'shelfEdit'; id: ShelfId; text: string; private: boolean; answered?: (ok: boolean) => void }
+  /** A kept item's page: what was changed on it (null: it wasn't), and the version it was opened with.
+      `answered`: what became of it; null: refused, and nothing was changed */
+  | { type: 'shelfEdit'; id: ShelfId; text: string | null; private: boolean | null; seen: ShelfSeen; answered?: (said: ShelfEdited | null) => void }
   /** A kept item's whole text, for its page. Only whoever asked gets it: a
       private one is nowhere else in the window */
   | { type: 'shelfRead'; id: ShelfId; answered: (text: string) => void }

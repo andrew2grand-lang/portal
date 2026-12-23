@@ -2,6 +2,7 @@
    only ever sends paths and choices; file bytes never pass through it. */
 import { invoke } from '@tauri-apps/api/core'
 import type { ClipId, DeviceId, HistoryId, NextId, ShelfId, TransferId } from '../engine/ids'
+import type { ShelfEdited, ShelfSeen } from '../engine/types'
 
 /** A computer's kind (Mission 09 §2.3); phones and tablets come later */
 export type CoreKind = 'laptop' | 'desktop' | 'phone' | 'tablet' | 'unknown'
@@ -407,6 +408,8 @@ export interface CoreShelfItem {
   fromName: string
   mine: boolean
   atMs: number
+  /** Its version: another number once it was changed, on whichever computer */
+  stamp: number
   /** Kept from Clipboard's Recent */
   kept?: boolean
 }
@@ -586,8 +589,10 @@ export const core = {
   clearClips: () => invoke<void>('portal_clear_clips'),
   removeClip: (id: ClipId) => invoke<void>('portal_remove_clip', { id }),
   shelfAdd: (name: string, text: string, isPrivate: boolean) => invoke<void>('portal_shelf_add', { name, text, private: isPrivate }),
-  shelfEdit: (id: ShelfId, name: string | null, text: string | null, isPrivate: boolean | null = null) =>
-    invoke<void>('portal_shelf_edit', { id, name, text, private: isPrivate }),
+  /** Only what was changed (null: it wasn't). `seen`: the version its page was opened with; if that isn't
+      the newest any more, the core decides, and no text is lost */
+  shelfEdit: (id: ShelfId, name: string | null, text: string | null, isPrivate: boolean | null = null, seen: ShelfSeen | null = null) =>
+    invoke<ShelfEdited>('portal_shelf_edit', { id, name, text, private: isPrivate, seen }),
   shelfRemove: (ids: ShelfId[] | null) => invoke<void>('portal_shelf_remove', { ids }),
   shelfUndo: () => invoke<void>('portal_shelf_undo'),
   shelfCopy: (id: ShelfId) => invoke<void>('portal_shelf_copy', { id }),

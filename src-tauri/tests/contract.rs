@@ -158,6 +158,7 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<Option<String>>(cmd, args, "name")?;
             arg::<Option<String>>(cmd, args, "text")?;
             arg::<Option<bool>>(cmd, args, "private")?;
+            arg::<Option<portal_core::shelf::Seen>>(cmd, args, "seen")?;
         }
         "portal_shelf_remove" => {
             arg::<Option<Vec<ShelfId>>>(cmd, args, "ids")?;

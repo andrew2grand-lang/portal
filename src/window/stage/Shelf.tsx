@@ -1,11 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, useIsPresent } from 'motion/react'
 import { EyeIcon, EyeSlashIcon, LockSimpleIcon, PencilSimpleIcon, TextAlignLeftIcon, XIcon } from '@phosphor-icons/react'
 import { useContextMenu } from '../../components/More/useContextMenu'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
 import type { ShelfId } from '../../engine/ids'
-import { isChanged, leaveChange, openChange, pageOf, useWriting, writing } from '../../engine/shelfNote'
+import { forgetRead, isChanged, itemIsNow, leaveChange, openChange, pageOf, useWriting, writing } from '../../engine/shelfNote'
 import type { Peer, ShelfItem } from '../../engine/types'
 import { names } from '../../engine/words'
 import { ago } from './where'
@@ -46,6 +46,8 @@ export function ShelfView() {
   const wanted = useRef<ShelfId | null>(null)
   const openItem = (item: ShelfItem) => {
     wanted.current = item.id
+    // (what was read before is asked for again: it may have been changed since)
+    leaveChange()
     // A private one's text is asked for when somebody presses Reveal, and not
     // before; one that's readable in its row at the moment is so here too
     if (item.private && world.revealed?.id !== item.id) return setPage({ id: item.id })
@@ -54,11 +56,13 @@ export function ShelfView() {
       id: item.id,
       answered: (text) => {
         if (wanted.current !== item.id) return
-        openChange(item.id, { text, private: item.private })
+        openChange(item.id, { text, private: item.private, stamp: item.stamp })
         setPage({ id: item.id, shown: item.private })
       },
     })
   }
+
+  useEffect(() => forgetRead, [])
 
   // The keyboard goes back to what the page was opened with, or to the text when that's gone
   const last = useRef<{ page: Open | null; removed?: boolean }>({ page })
@@ -105,12 +109,21 @@ export function ShelfView() {
 /** The page, with what's being written on it. One that's leaving keeps what it
     showed: by then it's kept, or gone. */
 function OpenPage({ id, ...rest }: Open & { onClose: (removed?: boolean) => void }) {
-  const { shelf } = usePortal().world
+  const { world, dispatch } = usePortal()
+  const { shelf } = world
   const text = useWriting()
   const here = useIsPresent()
   const now = useMemo(() => pageOf(id, text, shelf), [id, text, shelf])
   const [last, setLast] = useState(now)
   if (here && last !== now) setLast(now)
+  // Changed while it's open (another computer has it too): what it says now is read again
+  const { item, stale } = now
+  const readAgain = useEffectEvent(() => {
+    if (item) dispatch({ type: 'shelfRead', id: item.id, answered: (text) => itemIsNow(item.id, { text, private: item.private, stamp: item.stamp }) })
+  })
+  useEffect(() => {
+    if (here && stale) readAgain()
+  }, [here, stale, item?.stamp])
   return <NotePage {...(here ? now : last)} {...rest} leaving={!here} />
 }
 

@@ -5,7 +5,7 @@
    logged or sent, not even to the core, until somebody keeps it. */
 import { useSyncExternalStore } from 'react'
 import type { ShelfId } from './ids'
-import type { ShelfItem } from './types'
+import type { ShelfEdited, ShelfItem, ShelfSeen } from './types'
 
 /** What the core takes (crates/portal-core/src/shelf.rs), in bytes of UTF-8 */
 export const MAX_TEXT = 64 * 1024
@@ -28,10 +28,12 @@ export interface Note {
   private: boolean
 }
 
-/** A kept item that's being changed, and what it was */
+/** A kept item that's being changed, and what it was: the version its page was opened with */
 export interface Change extends Note {
   id: ShelfId
-  was: Note
+  was: ShelfSeen
+  /** The version (its stamp) in which somebody else has written another text, while one was written here */
+  apart?: number
 }
 
 export interface Writing {
@@ -79,7 +81,7 @@ export function noteKept(kept: Note) {
 
 /* ---- A kept item ------------------------------------------------------------ */
 
-export function openChange(id: ShelfId, kept: Note) {
+export function openChange(id: ShelfId, kept: ShelfSeen) {
   const was = { ...kept, text: plainLines(kept.text) }
   set({ change: { id, text: was.text, private: was.private, was } })
 }
@@ -90,16 +92,45 @@ export function writeChange(patch: Partial<Note>) {
 }
 
 export const isChanged = (change: Change | null): boolean => !!change && !same(change, change.was)
+const isTyped = (change: Change) => change.text !== change.was.text
 
-/** The core has it as `saved`. What was typed on in the meantime isn't yet. */
-export function changeSaved(saved: Note, id = now.change?.id) {
+/** What the core is told: only what was changed here, and the version it was changed from */
+export const edits = (change: Change): { text: string | null; private: boolean | null; seen: ShelfSeen } => ({
+  text: isTyped(change) ? change.text : null,
+  private: change.private !== change.was.private ? change.private : null,
+  seen: change.was,
+})
+
+/** The core has it as `saved` (or beside the text of another computer). What was typed on in the meantime isn't yet. */
+export function changeSaved(saved: Note, id = now.change?.id, said: ShelfEdited = 'saved') {
   const { change } = now
   if (!change || change.id !== id) return
-  set({ change: same(change, saved) ? null : { ...change, was: { text: saved.text, private: saved.private } } })
+  if (same(change, saved)) set({ change: null })
+  else if (said === 'saved') set({ change: { ...change, was: { ...change.was, text: saved.text, private: saved.private } } })
+}
+
+/** What the item that's open says by now: it was changed, here or on another computer. With nothing
+    typed here the page follows; a private one goes back to its dots, as its new text is nowhere in the
+    window until somebody asks. Something that was typed stays, and so does every lock. */
+export function itemIsNow(id: ShelfId, kept: ShelfSeen) {
+  const { change } = now
+  if (!change || change.id !== id) return
+  const is = { ...kept, text: plainLines(kept.text) }
+  const typed = isTyped(change)
+  const [retyped, relocked] = [is.text !== change.was.text, is.private !== change.was.private]
+  if (typed && retyped && is.text !== change.text) set({ change: { ...change, apart: is.stamp } })
+  else if (!typed && is.private && (retyped || relocked)) set({ change: null })
+  else set({ change: { id, text: typed ? change.text : is.text, private: relocked ? is.private || (typed && change.private) : change.private, was: is } })
 }
 
 export function leaveChange() {
   if (now.change) set({ change: null })
+}
+
+/** The Shelf leaves the screen. A change waits for it to come back; what was only read doesn't: it may be
+    private, and by then it may say something else. */
+export function forgetRead() {
+  if (!isChanged(now.change)) leaveChange()
 }
 
 /* ---- Their page --------------------------------------------------------------- */
@@ -112,13 +143,20 @@ export interface PageOf {
   /** The text on it; null: a private one that hasn't been revealed */
   note: Note | null
   changed: boolean
+  /** The item isn't the version any more that the page knows: it has to be read again */
+  stale: boolean
+  /** …it was, and somebody else has written another text while one was written here */
+  apart: boolean
 }
 
 /** What the page has to show */
 export function pageOf(id: ShelfId | undefined, { note, change }: Writing, shelf: ShelfItem[]): PageOf {
-  if (!id) return { note, changed: false }
+  if (!id) return { note, changed: false, stale: false, apart: false }
   const mine = change?.id === id ? change : null
-  return { id, item: shelf.find((i) => i.id === id), note: mine && { text: mine.text, private: mine.private }, changed: isChanged(mine) }
+  const item = shelf.find((i) => i.id === id)
+  const apart = !!mine && !!item && isTyped(mine) && mine.apart === item.stamp
+  const stale = !!mine && !!item && !apart && mine.was.stamp !== item.stamp
+  return { id, item, note: mine && { text: mine.text, private: mine.private }, changed: isChanged(mine), stale, apart }
 }
 
 /** For tests: as when Ithmo has just been opened */

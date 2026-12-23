@@ -48,6 +48,7 @@ use crate::net::link::{self, HandshakeError, Link, LinkEvent, LinkId};
 use crate::net::networks::{NetId, Networks, Place};
 use crate::net::{dial, listen};
 use crate::proto::{ByeWhy, ErrorCode, Hello, Msg, PROTOCOL_VERSION, TransferId};
+use crate::shelf::{Edited, Seen};
 use crate::store::Store;
 use crate::transfer::estimate::Amount;
 use crate::util::now_ms;
@@ -298,7 +299,14 @@ enum Cmd {
     Resume(TransferId),
     UnqueueNext(NextId),
     ShelfAdd(String, String, bool, oneshot::Sender<Result<(), String>>),
-    ShelfEdit(ShelfId, Option<String>, Option<String>, Option<bool>, oneshot::Sender<Result<(), String>>),
+    ShelfEdit(
+        ShelfId,
+        Option<String>,
+        Option<String>,
+        Option<bool>,
+        Option<Seen>,
+        oneshot::Sender<Result<Edited, String>>,
+    ),
     ShelfRemove(Option<Vec<ShelfId>>),
     ShelfUndo(oneshot::Sender<Result<(), String>>),
     ShelfCopy(ShelfId, oneshot::Sender<Result<(), String>>),
@@ -616,19 +624,27 @@ impl Core {
     }
 
     /// Renames or edits a Shelf item.
-    pub async fn shelf_edit(&self, id: &ShelfId, name: Option<String>, text: Option<String>) -> Result<(), String> {
-        self.shelf_edit_card(id, name, text, None).await
+    pub async fn shelf_edit(
+        &self,
+        id: &ShelfId,
+        name: Option<String>,
+        text: Option<String>,
+    ) -> Result<Edited, String> {
+        self.shelf_edit_page(id, name, text, None, None).await
     }
 
-    /// The Shelf's edit card (Mission 08 §5.2): the text, and the lock.
-    pub async fn shelf_edit_card(
+    /// An item's page (Mission 11 §6): only what was changed on it, the text
+    /// or the lock, and the version it was opened with. If another computer
+    /// has changed the item since, neither text is lost.
+    pub async fn shelf_edit_page(
         &self,
         id: &ShelfId,
         name: Option<String>,
         text: Option<String>,
         private: Option<bool>,
-    ) -> Result<(), String> {
-        self.call(|tx| Cmd::ShelfEdit(id.clone(), name, text, private, tx)).await.map_err(|e| e.to_string())?
+        seen: Option<Seen>,
+    ) -> Result<Edited, String> {
+        self.call(|tx| Cmd::ShelfEdit(id.clone(), name, text, private, seen, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// ✕ on one item (Some) or Clear Shelf (None), on every device it's shared with.
@@ -1813,8 +1829,8 @@ impl Node {
                     let _ = tx.blocking_send(Internal::ShelfAdd { name, text, private, reply });
                 });
             }
-            Cmd::ShelfEdit(id, name, text, private, reply) => {
-                let _ = reply.send(self.shelf_edit(&id, name, text, private));
+            Cmd::ShelfEdit(id, name, text, private, seen, reply) => {
+                let _ = reply.send(self.shelf_edit(&id, name, text, private, seen));
             }
             Cmd::ShelfRemove(ids) => self.shelf_remove(ids),
             Cmd::ShelfUndo(reply) => {

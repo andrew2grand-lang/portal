@@ -11,7 +11,7 @@ use crate::ids::ShelfId;
 use crate::model::DeviceId;
 use crate::net::link::Link;
 use crate::proto::Msg;
-use crate::shelf::{self, Refused, Shelf, ShelfFiles, ShelfRecord};
+use crate::shelf::{self, Edited, Judged, Refused, Seen, Shelf, ShelfFiles, ShelfRecord};
 
 /// Undo is offered this long after a removal or Clear Shelf.
 pub const UNDO_FOR: Duration = Duration::from_secs(8);
@@ -126,6 +126,7 @@ impl Node {
                 },
                 mine: &r.origin == me,
                 at_ms: r.added,
+                stamp: r.stamp,
                 kept: r.kept,
             })
             .collect()
@@ -221,7 +222,10 @@ impl Node {
             .into_iter()
             .filter(|r| self.may_have(&to, r))
             .collect();
-        link.try_send(Msg::Shelf { items });
+        // (the other side takes any number of them; so does a version before this one)
+        for items in shelf::pieces(items) {
+            link.try_send(Msg::Shelf { items });
+        }
     }
 
     /// One changed record: to its origin's sharing devices if it's ours, or
@@ -350,27 +354,48 @@ impl Node {
         Ok(())
     }
 
-    /// Renames (or edits) an item, wherever it was added.
+    /// Renames (or edits) an item, wherever it was added. `seen`: the version
+    /// its page was opened with. Whether that's still the newest is known for
+    /// certain only here, so here it's decided what becomes of it.
     pub(super) fn shelf_edit(
         &mut self,
         id: &ShelfId,
         name: Option<String>,
         text: Option<String>,
         private: Option<bool>,
-    ) -> Result<(), String> {
+        seen: Option<Seen>,
+    ) -> Result<Edited, String> {
         let Some(mut r) = self.shelf.shelf.records.get(id).filter(|r| !r.removed).cloned() else {
-            return Err("That item isn’t on the Shelf any more.".into());
+            return Ok(Edited::Gone);
         };
+        if text.as_ref().is_some_and(|t| t.len() > shelf::MAX_TEXT || t.trim().is_empty()) {
+            return Err("The text must be between 1 byte and 64 KB.".into());
+        }
+        let (text, mut private) = match &seen {
+            Some(seen) => seen.changed(text, private),
+            None => (text, private),
+        };
+        if let Some(seen) = seen.filter(|s| s.stamp != r.stamp) {
+            match shelf::judge(&r, &seen, text.as_deref(), private) {
+                Judged::Into { private: lock } => private = Some(lock),
+                Judged::Beside { private } => {
+                    self.shelf_add_as(name.unwrap_or(r.name), text.unwrap_or_default(), private, false)?;
+                    return Ok(Edited::Beside);
+                }
+                Judged::Unread => {
+                    return Err(
+                        "This was changed on another computer. Look at it again before you take the lock off.".into()
+                    );
+                }
+            }
+        }
         if let Some(n) = name {
             r.name = n.trim().chars().take(shelf::MAX_NAME).collect::<String>().replace(['\n', '\r'], " ");
         }
         if let Some(t) = text {
-            if t.len() > shelf::MAX_TEXT || t.trim().is_empty() {
-                return Err("The text must be between 1 byte and 64 KB.".into());
-            }
             r.text = t;
         }
-        // The edit card's lock (Mission 08 §5.2)
+        // The lock on its page (Mission 08 §5.2)
         if let Some(p) = private {
             r.private = p;
         }
@@ -379,7 +404,7 @@ impl Node {
         self.shelf.shelf.apply(r.clone());
         self.save_shelf();
         self.send_shelf_change(&r);
-        Ok(())
+        Ok(Edited::Saved)
     }
 
     /// ✕ (one id) or Clear Shelf (all): removal markers everywhere, and Undo.

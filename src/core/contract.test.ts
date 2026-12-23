@@ -118,7 +118,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   clearClips: [[]],
   removeClip: [[clipId(1)]],
   shelfAdd: [['Wi-Fi password', 'correct horse', true], ['', 'text', false]],
-  shelfEdit: [[SHELF, 'New name', null], [SHELF, null, 'new text'], [SHELF, null, 'new text', true]],
+  shelfEdit: [[SHELF, 'New name', null], [SHELF, null, 'new text'], [SHELF, null, 'new text', true], [SHELF, null, null, false, { text: 'text', private: true, stamp: 1_766_500_000_000 }]],
   shelfRemove: [[[SHELF]], [null]],
   shelfUndo: [[]],
   shelfCopy: [[SHELF]],

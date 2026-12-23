@@ -659,7 +659,8 @@ pub async fn portal_shelf_add(
     bridge.core.shelf_add(&name, &text, private).await
 }
 
-/// Renames (or edits) a Shelf item.
+/// Renames (or edits) a Shelf item: only what was changed. `seen`: the version
+/// its page was opened with. What became of it comes back.
 #[tauri::command]
 pub async fn portal_shelf_edit(
     bridge: State<'_, Bridge>,
@@ -667,8 +668,9 @@ pub async fn portal_shelf_edit(
     name: Option<String>,
     text: Option<String>,
     private: Option<bool>,
-) -> Result<(), String> {
-    bridge.core.shelf_edit_card(&id, name, text, private).await
+    seen: Option<portal_core::shelf::Seen>,
+) -> Result<portal_core::shelf::Edited, String> {
+    bridge.core.shelf_edit_page(&id, name, text, private, seen).await
 }
 
 /// ✕ on items (or Clear Shelf: none named), on every device it's shared with.

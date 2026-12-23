@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PortalContext } from '../../engine/context'
 import { shelfId } from '../../engine/ids'
-import { forgetWriting, openChange, pageOf, writeChange, writeNote, writing } from '../../engine/shelfNote'
+import { forgetWriting, itemIsNow, openChange, pageOf, writeChange, writeNote, writing } from '../../engine/shelfNote'
 import type { ShelfItem, World } from '../../engine/types'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve(null) }))
@@ -17,7 +17,7 @@ const { WindowContext } = await import('../WindowContext')
 
 const PLAN = shelfId('a'.repeat(32))
 const SECRET = shelfId('b'.repeat(32))
-const kept = (id: ShelfItem['id'], over: Partial<ShelfItem>): ShelfItem => ({ id, name: '', private: false, from: 'me', fromName: 'MacBook Air', mine: true, at: Date.now(), ...over })
+const kept = (id: ShelfItem['id'], over: Partial<ShelfItem>): ShelfItem => ({ id, name: '', private: false, from: 'me', fromName: 'MacBook Air', mine: true, at: Date.now(), stamp: 1, ...over })
 const shelf = [kept(PLAN, { preview: 'Harbour walk, Sunday' }), kept(SECRET, { private: true })]
 const LONG = 'a'.repeat(64 * 1024 + 1)
 
@@ -121,7 +121,7 @@ describe('New note, on its page', () => {
 describe('a kept item, on the same page', () => {
   const page = (id: ShelfItem['id'], shown?: boolean, items = shelf) => draw(<NotePage {...pageOf(id, writing(), items)} shown={shown} onClose={() => {}} />)
   it('can be read, copied, removed and changed', () => {
-    openChange(PLAN, { text: 'Harbour walk, Sunday\n\nTake the thick coats', private: false })
+    openChange(PLAN, { text: 'Harbour walk, Sunday\n\nTake the thick coats', private: false, stamp: 1 })
     const { text, keys, off, fields } = page(PLAN)
     expect(text).toContain('Edit note')
     expect(fields).toMatchObject([{ name: 'Note', text: 'Harbour walk, Sunday\n\nTake the thick coats', dots: false }])
@@ -129,16 +129,18 @@ describe('a kept item, on the same page', () => {
     expect(off).toEqual([])
   })
   it('Copy is for what’s kept: not while something else is on the page', () => {
-    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false })
+    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false, stamp: 1 })
     writeChange({ text: 'Harbour walk, Saturday' })
     expect(page(PLAN).off).toEqual(['Copy'])
   })
   it('an empty one can’t be saved', () => {
-    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false })
+    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false, stamp: 1 })
     writeChange({ text: '' })
     expect(page(PLAN).off).toEqual(['Copy', 'Save'])
   })
   it('a private one isn’t there until it’s revealed: only dots, and the key for it', () => {
+    // (the window has just read another one)
+    openChange(PLAN, { text: 'hunter2', private: true, stamp: 1 })
     const { html, text, keys, off, fields } = page(SECRET)
     expect(fields).toEqual([])
     expect(text).toContain('••••••••••')
@@ -148,22 +150,33 @@ describe('a kept item, on the same page', () => {
     expect(html).not.toContain('hunter2')
   })
   it('revealed, it’s a text like any other, and can be hidden again', () => {
-    openChange(SECRET, { text: 'hunter2', private: true })
+    openChange(SECRET, { text: 'hunter2', private: true, stamp: 1 })
     const { keys, off, fields } = page(SECRET, true)
     expect(fields).toMatchObject([{ text: 'hunter2', dots: false }])
     expect(keys).toEqual(['Copy', 'Remove this private item', 'Close', 'Private', 'Hide', 'Cancel', 'Save'])
     expect(off).toEqual([])
   })
   it('unlocked, there’s nothing left to hide', () => {
-    openChange(SECRET, { text: 'hunter2', private: true })
+    openChange(SECRET, { text: 'hunter2', private: true, stamp: 1 })
     writeChange({ private: false })
     const { keys, fields } = page(SECRET)
     expect(fields[0].dots).toBe(false)
     expect(keys).not.toContain('Hide')
     expect(keys).not.toContain('Reveal')
   })
+  it('changed on another computer while something was typed here: it says so before anybody saves', () => {
+    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false, stamp: 1 })
+    writeChange({ text: 'Harbour walk, Saturday' })
+    itemIsNow(PLAN, { text: 'Harbour walk, Monday', private: false, stamp: 2 })
+    const newer = [{ ...shelf[0], stamp: 2 }]
+    const { html, text, fields, off } = page(PLAN, false, newer)
+    expect(text).toContain('This was changed on another computer. Save keeps yours beside it.')
+    expect(html).toMatch(/role="status"/)
+    expect(fields).toMatchObject([{ text: 'Harbour walk, Saturday' }])
+    expect(off).toEqual(['Copy'])
+  })
   it('removed on another computer meanwhile: it says so, and what’s here can be kept again', () => {
-    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false })
+    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false, stamp: 1 })
     const { text, keys, off } = page(PLAN, false, [])
     expect(text).toContain('This isn’t on the Shelf any more.')
     expect(keys).toEqual(['Copy', 'Remove this item', 'Close', 'Private', 'Cancel', 'Keep on Shelf'])
@@ -186,7 +199,7 @@ describe('the Shelf', () => {
     ])
   })
   it('a change that was left unsaved is on its page again when somebody comes back', () => {
-    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false })
+    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false, stamp: 1 })
     writeChange({ text: 'Harbour walk, Saturday' })
     const { html, text, fields } = draw(<ShelfView />)
     expect(text).toContain('Edit note')
@@ -195,12 +208,12 @@ describe('the Shelf', () => {
     expect(html).toMatch(/\binert=""/)
   })
   it('…but dots again, if it’s private', () => {
-    openChange(SECRET, { text: 'hunter2', private: true })
+    openChange(SECRET, { text: 'hunter2', private: true, stamp: 1 })
     writeChange({ text: 'hunter3' })
     expect(draw(<ShelfView />).fields.at(-1)).toMatchObject({ text: 'hunter3', dots: true })
   })
   it('one that was only read isn’t', () => {
-    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false })
+    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false, stamp: 1 })
     const { html, text } = draw(<ShelfView />)
     expect(text).not.toContain('Edit note')
     expect(html).not.toMatch(/\binert=""/)

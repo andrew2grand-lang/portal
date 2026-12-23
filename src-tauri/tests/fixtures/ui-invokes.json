@@ -765,7 +765,8 @@
    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "name": "New name",
    "text": null,
-   "private": null
+   "private": null,
+   "seen": null
   }
  },
  {
@@ -774,7 +775,8 @@
    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "name": null,
    "text": "new text",
-   "private": null
+   "private": null,
+   "seen": null
   }
  },
  {
@@ -783,7 +785,22 @@
    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "name": null,
    "text": "new text",
-   "private": true
+   "private": true,
+   "seen": null
+  }
+ },
+ {
+  "cmd": "portal_shelf_edit",
+  "args": {
+   "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "name": null,
+   "text": null,
+   "private": false,
+   "seen": {
+    "text": "text",
+    "private": true,
+    "stamp": 1766500000000
+   }
   }
  },
  {

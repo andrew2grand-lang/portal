@@ -8,9 +8,12 @@ import { shelfId } from './ids'
 import {
   MAX_TEXT,
   changeSaved,
+  edits,
   enoughToMeasure,
+  forgetRead,
   forgetWriting,
   isChanged,
+  itemIsNow,
   leaveChange,
   noteKept,
   openChange,
@@ -97,7 +100,7 @@ describe('it’s in memory only: it may be private', () => {
     vi.stubGlobal('sessionStorage', { getItem: () => null, setItem, removeItem: vi.fn() })
     const said = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}))
     writeNote({ text: 'hunter2', private: true })
-    openChange(A, { text: 'hunter3', private: true })
+    openChange(A, { text: 'hunter3', private: true, stamp: 1 })
     writeChange({ text: 'hunter4' })
     expect(setItem).not.toHaveBeenCalled()
     for (const spy of said) {
@@ -108,10 +111,10 @@ describe('it’s in memory only: it may be private', () => {
 })
 
 describe('a kept item that’s being changed', () => {
-  const was = { text: 'Flat 3, 18 Example Road', private: false }
+  const was = { text: 'Flat 3, 18 Example Road', private: false, stamp: 1 }
   it('begins as it’s kept: nothing has changed', () => {
     openChange(A, was)
-    expect(writing().change).toEqual({ id: A, ...was, was })
+    expect(writing().change).toEqual({ id: A, text: was.text, private: false, was })
     expect(isChanged(writing().change)).toBe(false)
   })
   it('the text or the lock is a change; put back, it’s none', () => {
@@ -124,7 +127,7 @@ describe('a kept item that’s being changed', () => {
     expect(isChanged(writing().change)).toBe(true)
   })
   it('one with Windows’ line ends too: a text field gives back plain ones', () => {
-    openChange(A, { text: 'one\r\ntwo\rthree', private: false })
+    openChange(A, { text: 'one\r\ntwo\rthree', private: false, stamp: 1 })
     expect(writing().change?.text).toBe('one\ntwo\nthree')
     writeChange({ text: 'one\ntwo\nthree!' })
     expect(isChanged(writing().change)).toBe(true)
@@ -150,16 +153,25 @@ describe('a kept item that’s being changed', () => {
     const sent = { text: 'Flat 4', private: false }
     writeChange({ text: 'Flat 4, second floor' })
     changeSaved(sent)
-    expect(writing().change).toEqual({ id: A, text: 'Flat 4, second floor', private: false, was: sent })
+    expect(writing().change).toEqual({ id: A, text: 'Flat 4, second floor', private: false, was: { ...sent, stamp: 1 } })
   })
   it('an answer about one that’s been left does nothing to the next', () => {
     openChange(A, was)
     leaveChange()
-    openChange(B, { text: 'something else', private: false })
+    openChange(B, { text: 'something else', private: false, stamp: 1 })
     writeChange({ text: 'something else, changed' })
     changeSaved({ text: 'Flat 4', private: false }, A)
     expect(writing().change?.text).toBe('something else, changed')
     expect(isChanged(writing().change)).toBe(true)
+  })
+  it('what was only read is forgotten when the Shelf goes; a change isn’t', () => {
+    openChange(A, was)
+    forgetRead()
+    expect(writing().change).toBeNull()
+    openChange(A, was)
+    writeChange({ text: 'Flat 4' })
+    forgetRead()
+    expect(writing().change?.text).toBe('Flat 4')
   })
   it('nothing open: nothing to change', () => {
     writeChange({ text: 'into the void' })
@@ -168,14 +180,16 @@ describe('a kept item that’s being changed', () => {
 })
 
 describe('what’s on the page', () => {
-  const item = { id: A, name: '', private: true, from: 'x', fromName: 'Desk PC', mine: false, at: 0 }
-  const was = { text: 'hunter2', private: true }
+  const item = { id: A, name: '', private: true, from: 'x', fromName: 'Desk PC', mine: false, at: 0, stamp: 1 }
+  const was = { text: 'hunter2', private: true, stamp: 1 }
+  const note = { text: 'hunter2', private: true }
+  const calm = { stale: false, apart: false }
   it('a new note: the draft, as the small box has it', () => {
     writeNote({ text: 'half a sentence' })
-    expect(pageOf(undefined, writing(), [item])).toEqual({ note: { text: 'half a sentence', private: false }, changed: false })
+    expect(pageOf(undefined, writing(), [item])).toEqual({ note: { text: 'half a sentence', private: false }, changed: false, ...calm })
   })
   it('a kept one that nobody has read yet has no text here', () => {
-    expect(pageOf(A, writing(), [item])).toEqual({ id: A, item, note: null, changed: false })
+    expect(pageOf(A, writing(), [item])).toEqual({ id: A, item, note: null, changed: false, ...calm })
   })
   it('…nor has another one the text of the last', () => {
     openChange(B, was)
@@ -183,13 +197,104 @@ describe('what’s on the page', () => {
   })
   it('read, and changed', () => {
     openChange(A, was)
-    expect(pageOf(A, writing(), [item])).toMatchObject({ note: was, changed: false })
+    expect(pageOf(A, writing(), [item])).toMatchObject({ note, changed: false })
     writeChange({ private: false })
     expect(pageOf(A, writing(), [item])).toMatchObject({ note: { text: 'hunter2', private: false }, changed: true })
   })
   it('one that has gone meanwhile keeps its text here', () => {
     openChange(A, was)
-    expect(pageOf(A, writing(), [])).toEqual({ id: A, item: undefined, note: was, changed: false })
+    expect(pageOf(A, writing(), [])).toEqual({ id: A, item: undefined, note, changed: false, ...calm })
+  })
+})
+
+describe('an item that’s changed on another computer while its page is open', () => {
+  const item = { id: A, name: '', private: false, from: 'x', fromName: 'Desk PC', mine: false, at: 0, stamp: 2 }
+  const open = (over: Partial<{ text: string; private: boolean }> = {}) => openChange(A, { text: 'one', private: false, stamp: 1, ...over })
+  const page = (over: Partial<typeof item> = {}) => pageOf(A, writing(), [{ ...item, ...over }])
+
+  it('has to be read again, once', () => {
+    open()
+    expect(page({ stamp: 1 }).stale).toBe(false)
+    expect(page().stale).toBe(true)
+    itemIsNow(A, { text: 'one', private: false, stamp: 2 })
+    expect(page().stale).toBe(false)
+    // …but not what nobody has revealed
+    leaveChange()
+    expect(page({ private: true }).stale).toBe(false)
+  })
+  it('nobody typed here: the page says what it says now', () => {
+    open()
+    itemIsNow(A, { text: 'two\r\nlines', private: false, stamp: 2 })
+    expect(page()).toMatchObject({ note: { text: 'two\nlines', private: false }, changed: false, apart: false })
+  })
+  it('…a private one goes back to its dots: its new text isn’t here until somebody asks', () => {
+    open({ private: true })
+    itemIsNow(A, { text: 'two', private: true, stamp: 2 })
+    expect(page({ private: true }).note).toBeNull()
+    // locked there, the same text
+    open()
+    itemIsNow(A, { text: 'one', private: true, stamp: 2 })
+    expect(page({ private: true }).note).toBeNull()
+  })
+  it('…but one that was read, and is the same, stays', () => {
+    open({ private: true })
+    itemIsNow(A, { text: 'one', private: true, stamp: 2 })
+    expect(page({ private: true })).toMatchObject({ note: { text: 'one', private: true }, changed: false, stale: false })
+  })
+  it('something typed here stays, and the page knows that there are two', () => {
+    open()
+    writeChange({ text: 'one, mine' })
+    itemIsNow(A, { text: 'one, theirs', private: false, stamp: 2 })
+    expect(page()).toMatchObject({ note: { text: 'one, mine' }, changed: true, apart: true, stale: false })
+    // The core is told which version this was made from
+    expect(edits(writing().change!)).toEqual({ text: 'one, mine', private: null, seen: { text: 'one', private: false, stamp: 1 } })
+    // Taken back, there's only theirs: read again
+    writeChange({ text: 'one' })
+    expect(page()).toMatchObject({ apart: false, stale: true })
+    itemIsNow(A, { text: 'one, theirs', private: false, stamp: 2 })
+    expect(page()).toMatchObject({ note: { text: 'one, theirs' }, changed: false, stale: false })
+  })
+  it('…there’s only one again when both say the same', () => {
+    open()
+    writeChange({ text: 'two' })
+    itemIsNow(A, { text: 'two', private: false, stamp: 2 })
+    expect(page()).toMatchObject({ changed: false, apart: false })
+    writeChange({ text: 'three' })
+    itemIsNow(A, { text: 'four', private: false, stamp: 3 })
+    expect(page({ stamp: 3 }).apart).toBe(true)
+    itemIsNow(A, { text: 'two', private: false, stamp: 4 })
+    expect(page({ stamp: 4 })).toMatchObject({ note: { text: 'three' }, changed: true, apart: false })
+  })
+  it('a lock put on there is on here too, and what was typed under one stays under one', () => {
+    open()
+    writeChange({ text: 'mine' })
+    itemIsNow(A, { text: 'one', private: true, stamp: 2 })
+    expect(writing().change).toMatchObject({ text: 'mine', private: true, was: { private: true, stamp: 2 } })
+    open({ private: true })
+    writeChange({ text: 'mine' })
+    itemIsNow(A, { text: 'one', private: false, stamp: 2 })
+    expect(writing().change).toMatchObject({ text: 'mine', private: true, was: { private: false } })
+  })
+  it('a lock turned here waits to be saved, on the new text too', () => {
+    open()
+    writeChange({ private: true })
+    itemIsNow(A, { text: 'two', private: false, stamp: 2 })
+    expect(edits(writing().change!)).toEqual({ text: null, private: true, seen: { text: 'two', private: false, stamp: 2 } })
+  })
+  it('kept beside the other one it’s over, except for what was typed on meanwhile', () => {
+    open()
+    writeChange({ text: 'mine' })
+    changeSaved({ text: 'mine', private: false }, A, 'beside')
+    expect(writing().change).toBeNull()
+    open()
+    writeChange({ text: 'mine, and more' })
+    changeSaved({ text: 'mine', private: false }, A, 'beside')
+    expect(writing().change).toMatchObject({ text: 'mine, and more', was: { text: 'one', stamp: 1 } })
+  })
+  it('news about another item changes nothing', () => {
+    open()
+    itemIsNow(B, { text: 'two', private: false, stamp: 2 })
+    expect(writing().change?.text).toBe('one')
   })
 })
 

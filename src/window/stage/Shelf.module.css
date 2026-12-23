@@ -289,6 +289,10 @@
   font-size: var(--text-sm);
   line-height: var(--leading-snug);
 }
+/* Something to know; nothing's wrong */
+.says[data-calm] {
+  color: var(--text-2);
+}
 /* (two rows only where the text is so large that one hasn't the room) */
 .foot {
   display: flex;

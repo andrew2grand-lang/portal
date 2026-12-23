@@ -13,8 +13,9 @@ import { motion } from 'motion/react'
 import { EyeIcon, EyeSlashIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
-import { changeSaved, noteKept, openChange, tooLong, writeChange, writeNote, writing } from '../../engine/shelfNote'
+import { changeSaved, edits, noteKept, openChange, tooLong, writeChange, writeNote, writing } from '../../engine/shelfNote'
 import type { Note, PageOf } from '../../engine/shelfNote'
+import type { ShelfEdited } from '../../engine/types'
 import { useSide } from '../WindowContext'
 import { Lock, RemoveKey } from './ShelfParts'
 import { useNarrow } from './useNarrow'
@@ -35,7 +36,7 @@ interface Props extends PageOf {
   onClose: (removed?: boolean) => void
 }
 
-export function NotePage({ id, item, note, changed, shown: readable = false, caret = null, leaving = false, onClose }: Props) {
+export function NotePage({ id, item, note, changed, apart, shown: readable = false, caret = null, leaving = false, onClose }: Props) {
   const { dispatch } = usePortal()
   const side = useSide()
   const narrow = useNarrow()
@@ -48,7 +49,10 @@ export function NotePage({ id, item, note, changed, shown: readable = false, car
   const stayKey = useRef<HTMLButtonElement>(null)
   const since = useRef(0)
 
+  /** The text is the one that was typed here just now */
+  const typed = useRef(false)
   const write = (patch: Partial<Note>) => {
+    typed.current = true
     setAsking(false)
     if (id) writeChange(patch)
     else writeNote(patch)
@@ -104,15 +108,16 @@ export function NotePage({ id, item, note, changed, shown: readable = false, car
     if (item && !changed) return onClose()
     asked.current = true
     // What the core refuses stays here, and so does what was typed on meanwhile
-    const answered = (ok: boolean) => {
+    const answered = (said: ShelfEdited | null) => {
       asked.current = false
-      if (!ok) return
-      if (id) changeSaved(note, id)
+      if (said !== 'saved' && said !== 'beside') return
+      if (id) changeSaved(note, id, said)
       else noteKept(note)
       if (id ? !writing().change : !writing().note.text) onClose()
     }
-    if (item) dispatch({ type: 'shelfEdit', id: item.id, ...note, answered })
-    else dispatch({ type: 'shelfAdd', name: '', ...note, answered })
+    const { change } = writing()
+    if (item && change) dispatch({ type: 'shelfEdit', id: item.id, ...edits(change), answered })
+    else dispatch({ type: 'shelfAdd', name: '', ...note, answered: (ok) => answered(ok ? 'saved' : null) })
   }
 
   /* ---- A private one ---- */
@@ -131,7 +136,7 @@ export function NotePage({ id, item, note, changed, shown: readable = false, car
       id: item.id,
       answered: (text) => {
         if (!alive.current) return
-        openChange(item.id, { text, private: item.private })
+        openChange(item.id, { text, private: item.private, stamp: item.stamp })
         setShown(true)
       },
     })
@@ -150,15 +155,25 @@ export function NotePage({ id, item, note, changed, shown: readable = false, car
     el.focus({ preventScroll: at === end })
     if (at === end) el.scrollTop = id ? 0 : el.scrollHeight
   }, [there]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Writing at the end, the end is in view: WebKit doesn't follow to a new line that's still empty
+  // Writing at the end, the end is in view: WebKit doesn't follow to a new line that's still empty.
+  // (A text that comes from another computer moves nobody away from where they read)
   useLayoutEffect(() => {
     const el = field.current
+    if (!typed.current) return
+    typed.current = false
     if (el && document.activeElement === el && el.selectionEnd === el.value.length) el.scrollTo(0, el.scrollHeight)
   }, [note?.text])
 
   const secret = !!note?.private && !shown
   const label = item?.private ? 'this private item' : 'this item'
-  const says = long ? 'That’s too long for the Shelf.' : gone ? 'This isn’t on the Shelf any more.' : null
+  const says = long
+    ? 'That’s too long for the Shelf.'
+    : gone
+      ? 'This isn’t on the Shelf any more.'
+      : apart
+        ? 'This was changed on another computer. Save keeps yours beside it.'
+        : null
+  const calm = !long && !gone
   const main = item ? 'Save' : 'Keep on Shelf'
   return (
     <motion.div
@@ -228,7 +243,7 @@ export function NotePage({ id, item, note, changed, shown: readable = false, car
           </div>
         )}
         {says && (
-          <p id={why} className={n.says} role="alert">
+          <p id={why} className={n.says} data-calm={calm ? '' : undefined} role={calm ? 'status' : 'alert'}>
             {says}
           </p>
         )}

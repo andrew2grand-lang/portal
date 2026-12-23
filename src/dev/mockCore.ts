@@ -8,6 +8,8 @@ import { installMockHandle } from './mockHandle'
 import { scenarioList } from './scenarioList'
 import type { Scenario } from './scenarioList'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from '../engine/ids'
+import { plainLines } from '../engine/shelfNote'
+import type { ShelfEdited, ShelfSeen } from '../engine/types'
 import type { DeviceId } from '../engine/ids'
 
 export { scenarioList as scenarios }
@@ -964,10 +966,10 @@ export function installMockCore(scenario: string, os: Os) {
       // computer, an address, and one kept from Clipboard. (Their ids are no
       // computer's: as in the core, so that one can't pass for the other.)
       shelf: [
-        { id: shelfId('5a'.repeat(16)), name: '', preview: params.get('shelf') === 'long' ? previewOf(LONG_NOTE) : 'Wi-Fi: Home-5G', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 26 * 3_600_000 },
-        { id: shelfId('5b'.repeat(16)), name: '', preview: null, private: true, fromId: other?.id ?? snap.me.id, fromName: other?.name ?? snap.me.name, mine: !other, atMs: at - 2 * 86_400_000 },
-        { id: shelfId('5c'.repeat(16)), name: '', preview: 'Flat 3, 18 Example Road', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 3 * 86_400_000 },
-        { id: shelfId('5d'.repeat(16)), name: '', preview: 'https://example.com/brief', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 3 * 86_400_000 - 60_000, kept: true },
+        { id: shelfId('5a'.repeat(16)), name: '', preview: params.get('shelf') === 'long' ? previewOf(LONG_NOTE) : 'Wi-Fi: Home-5G', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 26 * 3_600_000, stamp: at },
+        { id: shelfId('5b'.repeat(16)), name: '', preview: null, private: true, fromId: other?.id ?? snap.me.id, fromName: other?.name ?? snap.me.name, mine: !other, atMs: at - 2 * 86_400_000, stamp: at },
+        { id: shelfId('5c'.repeat(16)), name: '', preview: 'Flat 3, 18 Example Road', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 3 * 86_400_000, stamp: at },
+        { id: shelfId('5d'.repeat(16)), name: '', preview: 'https://example.com/brief', private: false, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: at - 3 * 86_400_000 - 60_000, stamp: at, kept: true },
       ],
     }
   }
@@ -1059,6 +1061,9 @@ export function installMockCore(scenario: string, os: Os) {
   /** What a thing on the Shelf says: its own text, or the preview of one that was there from the start */
   const textOf = (i: CoreSnapshot['shelf'][number]) => shelfTexts.get(i.id) ?? i.preview ?? 'sk_live_51H…demo'
   const NOT_ON_SHELF = 'That item isn’t on the Shelf any more.'
+  /** A version newer than anything before it, whatever the clock says */
+  let stamped = Date.now()
+  const stamp = () => (stamped = Math.max(Date.now(), stamped + 1))
   /** Who the clipboard or a text goes to, or why nobody (node/clip.rs, `clip_targets`) */
   const clipTargets = (ids: DeviceId[] | null | undefined) => {
     const paired = snap.peers.filter((p) => p.paired && (!ids?.length || ids.includes(p.id)))
@@ -1458,21 +1463,41 @@ export function installMockCore(scenario: string, os: Os) {
           if (!text.trim()) throw 'Nothing to keep: the text is empty.'
           if (new TextEncoder().encode(text).length > 64 * 1024) throw 'Too long for the Shelf (64 KB at most). Send it as a file instead.'
           if (snap.shelf.length >= 200) throw 'The Shelf holds 200 items. Remove one first.'
-          const item = { id, name: String(a.name ?? ''), preview: a.private ? null : previewOf(text), private: !!a.private, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now() }
+          const item = { id, name: String(a.name ?? ''), preview: a.private ? null : previewOf(text), private: !!a.private, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now(), stamp: stamp() }
           shelfTexts.set(id, text)
           push({ ...snap, shelf: [item, ...snap.shelf] })
           return null
         }
         case 'portal_shelf_edit': {
           const item = snap.shelf.find((i) => i.id === a.id)
-          if (!item) throw NOT_ON_SHELF
-          const text = typeof a.text === 'string' ? a.text : textOf(item)
-          if (!text.trim() || new TextEncoder().encode(text).length > 64 * 1024) throw 'The text must be between 1 byte and 64 KB.'
-          const isPrivate = typeof a.private === 'boolean' ? a.private : item.private
-          shelfTexts.set(item.id, text)
-          const next = { ...item, name: typeof a.name === 'string' ? a.name : item.name, private: isPrivate, preview: isPrivate ? null : previewOf(text) }
+          if (!item) return 'gone' satisfies ShelfEdited
+          let [text, lock] = [a.text as string | null, a.private as boolean | null]
+          if (typeof text === 'string' && (!text.trim() || new TextEncoder().encode(text).length > 64 * 1024)) throw 'The text must be between 1 byte and 64 KB.'
+          // Changed since its page was opened (crates/portal-core/src/shelf.rs, `judge`)
+          const seen = a.seen as ShelfSeen | null | undefined
+          if (seen) {
+            if (text !== null && plainLines(text) === plainLines(seen.text)) text = null
+            if (lock === seen.private) lock = null
+          }
+          if (seen && seen.stamp !== item.stamp) {
+            const retyped = plainLines(textOf(item)) !== plainLines(seen.text)
+            const here = lock ?? seen.private
+            if (text === null) {
+              if (lock === false && retyped && item.private) throw 'This was changed on another computer. Look at it again before you take the lock off.'
+            } else if (retyped && plainLines(textOf(item)) !== plainLines(text)) {
+              const isPrivate = item.private || here
+              const mine = { ...item, id: shelfId(Math.random().toString(16).slice(2).padEnd(32, '0').slice(0, 32)), preview: isPrivate ? null : previewOf(text), private: isPrivate, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now(), stamp: stamp(), kept: false }
+              shelfTexts.set(mine.id, text)
+              push({ ...snap, shelf: [mine, ...snap.shelf] })
+              return 'beside' satisfies ShelfEdited
+            } else lock = item.private !== seen.private ? item.private || here : here
+          }
+          const isPrivate = lock ?? item.private
+          const says = text ?? textOf(item)
+          shelfTexts.set(item.id, says)
+          const next = { ...item, name: typeof a.name === 'string' ? a.name : item.name, private: isPrivate, preview: isPrivate ? null : previewOf(says), stamp: stamp() }
           push({ ...snap, shelf: snap.shelf.map((i) => (i.id === item.id ? next : i)) })
-          return null
+          return 'saved' satisfies ShelfEdited
         }
         case 'portal_shelf_remove': {
           const ids = a.ids as string[] | null
@@ -1503,7 +1528,7 @@ export function installMockCore(scenario: string, os: Os) {
           if (a.id !== undefined && !clip) throw 'Only text goes on the Shelf, and that item isn’t kept any more.'
           const priv = a.id === undefined || !!clip?.private
           const text = priv ? 'sk_test_51Hx3…private' : (clip?.preview ?? 'Copied text')
-          const item = { id: shelfId(Math.random().toString(16).slice(2).padEnd(32, '0').slice(0, 32)), name: '', preview: priv ? null : text.replace(/^“(.*)”$/s, '$1').slice(0, 80), private: priv, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now(), kept: a.id !== undefined }
+          const item = { id: shelfId(Math.random().toString(16).slice(2).padEnd(32, '0').slice(0, 32)), name: '', preview: priv ? null : text.replace(/^“(.*)”$/s, '$1').slice(0, 80), private: priv, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now(), stamp: stamp(), kept: a.id !== undefined }
           shelfTexts.set(item.id, text)
           push({ ...snap, clipNotice: a.id === undefined ? null : snap.clipNotice, shelf: [item, ...snap.shelf] })
           return null

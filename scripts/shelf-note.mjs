@@ -74,6 +74,16 @@ const openItem = async (page, name = 'Open this item') => {
   await sheet(page).waitFor()
   await still(page)
 }
+/** Another computer changes the nth item on the Shelf */
+const elsewhere = (page, n, { text = null, lock = null }) =>
+  page.evaluate(
+    async ([n, text, lock]) => {
+      const { invoke } = window.__TAURI_INTERNALS__
+      const { shelf } = await invoke('portal_snapshot')
+      return invoke('portal_shelf_edit', { id: shelf[n].id, name: null, text, private: lock, seen: null })
+    },
+    [n, text, lock],
+  )
 const focused = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '')
 
 /** What the small box is and has */
@@ -420,6 +430,20 @@ const CASES = [
     await openItem(page, 'Open this private item')
     if ((await text(page).evaluate((el) => getComputedStyle(el).webkitTextSecurity)) !== 'none') no('one that was revealed in its row is dots on its page')
   }],
+  ['…nor when it’s opened again after a look at another tab', async (page, no) => {
+    await openItem(page, 'Open this private item')
+    await its(page, 'Reveal').click()
+    await text(page).waitFor()
+    await key(page, 'Clipboard').click()
+    await toShelf(page)
+    await elsewhere(page, 1, { text: 'hunter3' })
+    await openItem(page, 'Open this private item')
+    if (await text(page).count()) no(`its text is there at once: “${await text(page).inputValue()}”`)
+    if ((await focused(page)) !== 'Reveal') no(`the keyboard is on “${await focused(page)}”`)
+    await its(page, 'Reveal').click()
+    await text(page).waitFor()
+    if ((await text(page).inputValue()) !== 'hunter3') no(`Reveal shows an old text: “${await text(page).inputValue()}”`)
+  }],
   ['too long is said before it’s refused', async (page, no) => {
     const says = page.getByText('That’s too long for the Shelf.', { exact: true })
     const [most, over] = ['a'.repeat(65_536), 'a'.repeat(65_537)]
@@ -635,6 +659,68 @@ const CASES = [
     await openItem(page)
     if ((await text(page).inputValue()) !== 'Harbour walk, Saturday\nThe rest as before') no('opened again it isn’t what was saved')
   }, { query: '&shelf=long' }],
+  ['an item that another computer changes while its page is open', async (page, no) => {
+    const rows = page.locator('ul[aria-label="Shelf"] > li')
+    const count = await rows.count()
+    const beside = sheet(page).getByText('This was changed on another computer. Save keeps yours beside it.', { exact: true })
+    // Only being read: it says what it says now, and nobody is moved
+    await openItem(page)
+    const middle = await text(page).evaluate((el) => (el.scrollTop = 60))
+    const theirs = `Harbour walk, Monday\n${'and a line\n'.repeat(60)}`
+    await elsewhere(page, 0, { text: theirs })
+    await page.waitForFunction((theirs) => document.querySelector('[role="dialog"] textarea')?.value === theirs, theirs).catch(() => no('a page that’s only read still shows the old text'))
+    await still(page)
+    const at = await text(page).evaluate((el) => el.scrollTop)
+    if (!near(at, middle)) no(`the new text took somebody from ${middle} px to ${at}`)
+    if ((await focused(page)) !== 'Note') no(`the keyboard went to “${await focused(page)}”`)
+    // Something typed: it stays, the page says that there are two, and Save keeps both
+    await text(page).fill('Harbour walk, mine')
+    await elsewhere(page, 0, { text: 'Harbour walk, theirs' })
+    await beside.waitFor().catch(() => no('nothing says that it was changed on another computer'))
+    if ((await text(page).inputValue()) !== 'Harbour walk, mine') no('what was typed is gone')
+    await its(page, 'Save').click()
+    await gone(page).catch(() => no('Save doesn’t close it'))
+    await page.getByText('This was changed on another computer. Yours is kept beside it.').waitFor({ timeout: 2000 }).catch(() => no('nobody says that both are there'))
+    const now = await rows.allInnerTexts()
+    if (now.length !== count + 1 || !now[0].startsWith('Harbour walk, mine') || !now[1].startsWith('Harbour walk, theirs')) no(`the Shelf has ${now.slice(0, 2).map((t) => `“${t.split('\n')[0]}”`).join(' and ')}, ${now.length} in all`)
+    // The same when the news comes too late: the core knows
+    await openItem(page)
+    await text(page).fill('Harbour walk, mine again')
+    await page.evaluate(() => {
+      const core = window.__TAURI_INTERNALS__
+      const ask = core.invoke
+      core.invoke = (cmd, ...rest) => (cmd === 'plugin:event|emit' ? Promise.resolve(null) : ask(cmd, ...rest))
+      window.__news = () => (core.invoke = ask)
+    })
+    await elsewhere(page, 0, { text: 'Harbour walk, theirs again' })
+    await page.evaluate(() => window.__news())
+    if (await beside.count()) no('(the news wasn’t held back)')
+    await its(page, 'Save').click()
+    await gone(page).catch(() => no('Save doesn’t close it, with the news on its way'))
+    const both = await rows.allInnerTexts()
+    if (!both[0].startsWith('Harbour walk, mine again') || !both[1].startsWith('Harbour walk, theirs again')) no(`with the news on its way, the Shelf has “${both[0].split('\n')[0]}” and “${both[1].split('\n')[0]}”`)
+    // Only its lock was turned there: saved, and it stays on
+    await openItem(page)
+    await text(page).fill('Harbour walk, saved')
+    await elsewhere(page, 0, { lock: true })
+    await page.waitForFunction(() => document.querySelector('[role="dialog"] button[aria-label="Private"]')?.getAttribute('aria-pressed') === 'true').catch(() => no('the lock put on there isn’t on here'))
+    if (await beside.count()) no('only the lock was turned, and it speaks of two texts')
+    await its(page, 'Save').click()
+    await gone(page)
+    if ((await rows.count()) !== count + 2) no('only the lock was turned, and there are two of it')
+    if (!(await row(page).innerText()).includes('Private')) no('Save took the lock off again')
+    // A private one that somebody has revealed: dots again, and its new text isn't in the window
+    await openItem(page, 'Open this private item')
+    await its(page, 'Reveal').click()
+    await text(page).waitFor()
+    await elsewhere(page, 0, { text: 'hunter3' })
+    await text(page).waitFor({ state: 'detached' }).catch(() => no('a private one that was changed there still shows its old text'))
+    if (await page.evaluate(() => document.documentElement.innerHTML.includes('hunter3'))) no('its new text is in the page before Reveal')
+    if ((await focused(page)) !== 'Reveal') no(`the keyboard is on “${await focused(page)}”`)
+    await page.keyboard.press('Enter')
+    await text(page).waitFor()
+    if ((await text(page).inputValue()) !== 'hunter3') no(`revealed, it says “${await text(page).inputValue()}”`)
+  }, { query: '&shelf=long&two=1' }],
   ['a letter typed and taken back is no change, whatever a text’s lines end with', async (page, no) => {
     // (kept from the PC's clipboard, a text has Windows' line ends; a field gives back plain ones)
     await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('portal_shelf_add', { name: '', text: 'one\r\ntwo\r\nthree', private: false }))

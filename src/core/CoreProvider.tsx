@@ -70,7 +70,6 @@ const failWords: Partial<Record<Action['type'], string>> = {
   retrySearch: 'Couldn’t look again. Try again.',
   shelfAdd: 'Couldn’t change the Shelf. Try again.',
   shelfRead: 'Couldn’t open that item. Try again.',
-  shelfRename: 'Couldn’t change the Shelf. Try again.',
   shelfRemove: 'Couldn’t change the Shelf. Try again.',
   clearClips: 'Couldn’t clear that. Try again.',
   removeClip: 'Couldn’t remove that. Try again.',
@@ -609,22 +608,21 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           )
           return
         case 'shelfEdit':
-          core.shelfEdit(a.id, null, a.text, a.private).then(
-            () => {
-              a.answered?.(true)
-              sayClip(true, 'Saved on the Shelf.')
+          core.shelfEdit(a.id, null, a.text, a.private, a.seen).then(
+            (said) => {
+              a.answered?.(said)
+              if (said === 'saved') sayClip(true, 'Saved on the Shelf.')
+              else if (said === 'beside') sayClip(true, 'This was changed on another computer. Yours is kept beside it.')
+              // (gone: its page says so)
             },
             (e: unknown) => {
-              a.answered?.(false)
+              a.answered?.(null)
               sayClip(false, String(e))
             },
           )
           return
         case 'shelfRead':
           core.shelfReveal(a.id).then((text) => (text === null ? sayClip(false, 'That item isn’t on the Shelf any more.') : a.answered(text)), report)
-          return
-        case 'shelfRename':
-          core.shelfEdit(a.id, a.name, null).catch((e) => sayClip(false, String(e)))
           return
         // Mission 10 §5: no "Removed · Undo" row (it made the list jump); the Shelf's × is a
         // double press, Clear Shelf asks first
