@@ -38,6 +38,7 @@ import {
   splitExtension,
   tileLook,
 } from './readyLogic'
+import { useArrival } from './useArrival'
 import { thumbs, useThumb } from './useThumb'
 import s from './Stage.module.css'
 import g from './ReadyGrid.module.css'
@@ -170,6 +171,7 @@ const Tile = memo(function Tile({ item, index, tabbable, animate, onFocusTile, o
   const wantsPicture = wantsThumb(item)
   const url = useThumb(item.path)
   const picture = wantsPicture && typeof url === 'string' ? url : null
+  const { shows, ...arrival } = useArrival(picture)
   const counting = item.kind === null
   const body = (
     <>
@@ -179,14 +181,13 @@ const Tile = memo(function Tile({ item, index, tabbable, animate, onFocusTile, o
         tabIndex={tabbable ? 0 : -1}
         data-index={index}
         data-shows={look.shows}
-        data-picture={picture ? '' : undefined}
+        data-picture={picture ? shows : undefined}
         data-unusable={item.unusable ? '' : undefined}
         aria-label={`${item.name}, ${spoken(item)}`}
         onFocus={() => onFocusTile(index)}
       >
-        {picture ? (
-          <img className={g.photo} src={picture} alt="" decoding="async" draggable={false} />
-        ) : look.shows === 'folder' ? (
+        {/* A photo's page stands there until its picture covers it */}
+        {shows === 'picture' ? null : look.shows === 'folder' ? (
           <span className={g.holder} aria-hidden>
             <FolderArt className={g.folder} />
             <span className={g.count} data-busy={counting ? '' : undefined}>
@@ -216,6 +217,7 @@ const Tile = memo(function Tile({ item, index, tabbable, animate, onFocusTile, o
             </span>
           </span>
         )}
+        {picture && <img className={g.photo} src={picture} alt="" decoding="async" draggable={false} {...arrival} />}
         {item.unusable && (
           <span className={g.unusable} aria-hidden>
             <WarningIcon weight="fill" />
