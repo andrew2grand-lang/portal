@@ -1,0 +1,254 @@
+/* Ithmo's own pop-up, low in the middle of the desktop (Mission 11 §7.1, ref 11). Its window is
+   see-through and always the same size; the pop-up grows in it, from small to open, and `--at` says
+   how far (0 to 1, set by Popup.tsx on every frame). Everything's size and place follows from that
+   one number, so nothing on it can be ahead of the rest or behind it. The sizes are tokens. */
+
+.page {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  width: var(--popup-window-w);
+  height: var(--popup-window-h);
+  margin-left: calc(var(--popup-window-w) / -2);
+  overflow: clip;
+  /* Only the pop-up itself takes a click: the rest of the window is the desktop's */
+  pointer-events: none;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ---- The shape ---- */
+
+.pop {
+  /* As wide as its words, small and open (both in px, without their unit so that they can glide) */
+  --w: calc((var(--small) + (var(--wide) - var(--small)) * var(--at)) * 1px);
+  position: absolute;
+  /* It grows from its lower edge and its middle: these two never move */
+  bottom: var(--popup-foot);
+  left: 50%;
+  width: var(--w);
+  height: calc(var(--pop-h) + (var(--pop-h-open) - var(--pop-h)) * var(--at));
+  margin-left: calc(var(--w) / -2);
+  border-radius: calc(var(--pop-radius) + (var(--pop-radius-open) - var(--pop-radius)) * var(--at));
+  color: var(--pop-text);
+}
+
+/* The shape, its edge and its shadow; it's the key that opens it, too */
+.face {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: var(--pop-edge-w) solid transparent;
+  border-radius: inherit;
+  background:
+    linear-gradient(var(--pop-bg), var(--pop-bg)) padding-box,
+    var(--pop-edge) border-box,
+    var(--pop-light) border-box;
+  box-shadow: var(--pop-shadow);
+  cursor: default;
+  pointer-events: auto;
+  transition: box-shadow 0.3s;
+}
+.pop[data-open] > .face {
+  box-shadow: var(--pop-shadow-open);
+}
+
+/* What's on it, held inside its edge: nothing is ever seen beyond the shape */
+.inside {
+  position: absolute;
+  inset: 0;
+  border: var(--pop-edge-w) solid transparent;
+  border-radius: inherit;
+  overflow: clip;
+}
+
+/* ---- What's on it: each at its place from the left edge, small and open ---- */
+
+.icon {
+  position: absolute;
+  top: 50%;
+  left: var(--pop-icon-x);
+  width: var(--pop-icon);
+  height: var(--pop-icon);
+  margin-top: calc(var(--pop-icon) / -2);
+  transform: translateX(calc(var(--pop-icon-shift) * var(--at))) scale(calc(1 + (var(--pop-icon-grow) - 1) * var(--at)));
+}
+.icon[data-icon='ok'] {
+  color: var(--pop-ok);
+}
+.icon[data-icon='warn'] {
+  color: var(--pop-warn);
+}
+.drawing {
+  position: absolute;
+  inset: 0;
+}
+.drawing > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The title and the line under it are one block, so they can't run into each other on the way */
+.words {
+  position: absolute;
+  top: 50%;
+  left: var(--pop-words-x);
+  transform: translate(
+    calc((var(--pop-words-x-open) - var(--pop-words-x)) * var(--at)),
+    calc(var(--pop-words-rise) * -1 * var(--at))
+  );
+}
+.title {
+  position: absolute;
+  top: calc(var(--pop-title-line) / -2);
+  left: 0;
+  max-width: calc((var(--most) + (var(--most-open) - var(--most)) * var(--at)) * 1px);
+  transform: scale(calc(1 + (var(--pop-words-grow) - 1) * var(--at)));
+  transform-origin: 0 50%;
+}
+.line {
+  position: absolute;
+  top: calc(var(--pop-title-line) / 2 + 1px);
+  left: 0;
+}
+.titleWords {
+  display: flex;
+  width: max-content;
+  font-size: var(--pop-title-size);
+  font-weight: 620;
+  line-height: var(--pop-title-line);
+  letter-spacing: -0.005em;
+}
+.after {
+  flex: none;
+  white-space: pre;
+}
+.lineWords {
+  width: max-content;
+  color: var(--pop-text-2);
+  font-size: var(--pop-line-size);
+  line-height: var(--pop-line-line);
+  white-space: nowrap;
+}
+.cut {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The keys keep their distance to the words, and the shape's edge passes over them */
+.keys {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--keys-x) * 1px - 2 * var(--pop-edge-w));
+  height: var(--pop-key-h);
+  margin-top: calc(var(--pop-key-h) / -2);
+  transform: translateX(calc((var(--pop-words-x) - var(--pop-words-x-open)) * (1 - var(--at))));
+}
+.keys > .row {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: max-content;
+}
+.key,
+.close {
+  flex: none;
+  height: var(--pop-key-h);
+  margin: 0;
+  border: 0;
+  cursor: default;
+  pointer-events: auto;
+}
+.key {
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+  border-radius: var(--radius-pop-key);
+  background: var(--pop-key-face);
+  box-shadow: var(--pop-key-edge);
+  color: var(--pop-key-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.key[data-main] {
+  background: var(--pop-main-face);
+  box-shadow: var(--pop-main-edge);
+  color: var(--pop-main-text);
+}
+.close {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  padding: 0;
+  background: none;
+  color: var(--pop-text-2);
+  font-size: 12px;
+}
+/* Under the pointer: as the web view knows it, or as the app says it (a window that never has the
+   keyboard may hear nothing of the pointer) */
+.key:is(:hover, [data-hover]) {
+  background: var(--pop-key-hover);
+}
+.key[data-main]:is(:hover, [data-hover]) {
+  background: var(--pop-main-hover);
+}
+.close:is(:hover, [data-hover]) {
+  color: var(--pop-text);
+}
+:is(.key, .close):is(:active, [data-down]) {
+  transform: translateY(1px);
+}
+/* On their way out, or going down with the rest */
+[data-going] button,
+.page[data-leaving] button {
+  pointer-events: none;
+}
+
+/* It never has the keyboard; in a browser's preview it can */
+.face:focus-visible {
+  border-radius: inherit;
+  box-shadow: var(--pop-shadow), var(--focus-ring);
+}
+.key:focus-visible {
+  border-radius: var(--radius-pop-key);
+  box-shadow: var(--pop-key-edge), var(--focus-ring);
+}
+
+/* ---- Measured before anything shows (usePopupLayout.ts) ---- */
+
+.ruler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+}
+.ruler > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+/* Windows' high contrast has no gradients and no shadows: a plain edge round each */
+@media (forced-colors: active) {
+  .face {
+    border-color: CanvasText;
+    background: Canvas;
+  }
+  .key {
+    border: 1px solid ButtonText;
+  }
+  .icon {
+    forced-color-adjust: auto;
+  }
+}

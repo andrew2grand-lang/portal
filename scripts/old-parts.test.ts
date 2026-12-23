@@ -99,6 +99,14 @@ const PARTS: Part[] = [
     unlike: ['//! Never a standard Mac or Windows notification', 'use objc2_app_kit::NSApplicationDidBecomeActiveNotification;'],
   },
   {
+    part: 'the corner note',
+    why: 'what Ithmo says outside its window is in its pop-up, low in the middle of the screen (§7.1): the old one was a square box in a corner that nobody could press',
+    in: WINDOW,
+    finds: /\bview=overlay\b|(['"])overlay\1|\bOverlay\b|\boverlayWords\b/,
+    like: ["import { Overlay } from './window/Overlay'", "if (new URLSearchParams(location.search).get('view') === 'overlay') {", '<Overlay />', 'open(`${base}?view=overlay&theme=dark`)'],
+    unlike: ['the OS draws the real traffic lights over this bar (overlay title bar).', 'a layer over the drop area: an overlay slot'],
+  },
+  {
     part: 'a window shown past the framework',
     why: 'the framework doesn’t hear of it and still thinks the window is hidden: then × does nothing and − makes it vanish (§12.4)',
     in: RUST,
