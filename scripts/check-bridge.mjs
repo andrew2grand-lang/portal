@@ -5,9 +5,10 @@ import { readFileSync } from 'node:fs'
 
 const ts = readFileSync('src/core/bridge.ts', 'utf8')
 const lib = readFileSync('src-tauri/src/lib.rs', 'utf8')
-const rs = readFileSync('src-tauri/src/bridge.rs', 'utf8')
+// (the pop-up's module has the one for a key on the note in the window)
+const rs = ['bridge.rs', 'popup/mod.rs'].map((f) => readFileSync(`src-tauri/src/${f}`, 'utf8')).join('\n')
 
-const registered = new Set([...lib.matchAll(/bridge::(portal_\w+)/g)].map((m) => m[1]))
+const registered = new Set([...lib.matchAll(/(?:bridge|popup)::(portal_\w+)/g)].map((m) => m[1]))
 const rustArgs = new Map(
   [...rs.matchAll(/pub (?:async )?fn (portal_\w+)\(([^)]*)\)/g)].map((m) => [
     m[1],
