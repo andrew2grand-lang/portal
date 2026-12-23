@@ -1651,8 +1651,13 @@ impl Node {
                         ),
                     );
                 }
-                for name in &r.archived {
-                    notes.push(format!("{name} is for a Mac, so it was saved as an archive ({name}.tar)."));
+                for a in &r.archived {
+                    let (name, kept) = (a.at.last().map(String::as_str).unwrap_or_default(), &a.kept);
+                    notes.push(if cfg!(target_os = "macos") {
+                        format!("{name} can’t be unpacked on this drive, so it was saved as an archive ({kept}).")
+                    } else {
+                        format!("{name} is for a Mac, so it was saved as an archive ({kept}).")
+                    });
                 }
                 if s.long_paths > 0 {
                     notes.push(format!(

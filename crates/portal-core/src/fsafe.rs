@@ -392,6 +392,20 @@ impl Namer {
         missing
     }
 
+    /// `name`, or the first one with a number that nothing else in this folder
+    /// has (nor has been `given`).
+    pub fn free_in(&self, dir: &[String], name: &str, given: impl Fn(&str) -> bool) -> String {
+        let taken = |x: &str| given(x) || self.used.get(dir).is_some_and(|names| names.has(x));
+        let mut free = name.to_owned();
+        for n in 2.. {
+            if !taken(&free) {
+                break;
+            }
+            free = numbered_fitting(name, n, false, self.target);
+        }
+        free
+    }
+
     /// The files that came as, or in, this top-level thing, by the path they were sent under.
     pub fn files_of(&self, top: &str) -> Vec<Vec<String>> {
         self.missing(|dir, name| dir.first().map_or(name, String::as_str) != top)
@@ -423,6 +437,11 @@ impl Namer {
         }
         name
     }
+}
+
+/// The same name, for the disk?
+pub fn same(a: &str, b: &str) -> bool {
+    fold(a) == fold(b)
 }
 
 /// Comparison key for collisions: Windows and macOS file systems ignore case

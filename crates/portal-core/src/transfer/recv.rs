@@ -9,7 +9,7 @@
 //! next run carries on: from memory while the app is open (`Carried`), from
 //! the saved state after a restart (`restore`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,7 +20,7 @@ use portal_sys::fs::{self, Stamp};
 use tokio::sync::{mpsc, oneshot, watch};
 use unicode_normalization::UnicodeNormalization;
 
-use super::finish::{self, Placed, Undone};
+use super::finish::{self, Archive, Placed, Undone};
 use super::journal::{InState, Journal, Partial, Saved};
 use super::put_away::{self, Thing};
 use super::{CHECKPOINT_EVERY, Failure, LISTED, Progress, REPORT_EVERY};
@@ -69,8 +69,8 @@ pub struct Received {
     pub numbered: Vec<(String, String)>,
     /// Saved paths longer than 260 characters (Windows).
     pub long: Vec<PathBuf>,
-    /// Bundles kept as `.tar` (not on a Mac), by name (Mission 08 §1.5).
-    pub archived: Vec<String>,
+    /// Bundles kept as `.tar` (not on a Mac; Mission 08 §1.5).
+    pub archived: Vec<Archive>,
     /// The same as `saved`, as they were when they landed (`put_away`).
     pub things: Vec<Thing>,
     /// Many at once, and the setting says one folder: the one made for them.
@@ -120,7 +120,7 @@ impl Received {
     pub fn places(&self) -> Places<'_> {
         Places {
             changed: self.renames.iter().filter(|r| r.from.len() == 1).map(|r| (&*r.from[0], &*r.to[0])).collect(),
-            archived: self.archived.iter().map(String::as_str).collect(),
+            archived: self.archived.iter().filter(|a| a.at.len() == 1).map(|a| (&*a.at[0], &*a.kept)).collect(),
             numbered: self.numbered.iter().map(|(wanted, got)| (&**wanted, &**got)).collect(),
             saved: self.saved.iter().filter_map(|p| Some((p.file_name()?.to_str()?, p.as_path()))).collect(),
         }
@@ -129,7 +129,7 @@ impl Received {
 
 pub struct Places<'a> {
     changed: HashMap<&'a str, &'a str>,
-    archived: HashSet<&'a str>,
+    archived: HashMap<&'a str, &'a str>,
     numbered: HashMap<&'a str, &'a str>,
     saved: HashMap<&'a str, &'a Path>,
 }
@@ -137,11 +137,9 @@ pub struct Places<'a> {
 impl Places<'_> {
     pub fn of(&self, name: &str) -> Option<&Path> {
         // (what's saved is in the short form: é, not e and an accent)
-        let mut here = self.changed.get(name).map_or_else(|| name.nfc().collect(), |n| n.to_string());
-        if self.archived.contains(&*here) {
-            here.push_str(".tar");
-        }
-        let here = self.numbered.get(&*here).copied().unwrap_or(&here);
+        let here: String = self.changed.get(name).map_or_else(|| name.nfc().collect(), |n| n.to_string());
+        let here = self.archived.get(&*here).copied().unwrap_or(&here);
+        let here = self.numbered.get(here).copied().unwrap_or(here);
         self.saved.get(here).copied()
     }
 }
@@ -351,6 +349,7 @@ struct Run {
     /// Something arrived that isn't saved yet
     unsaved: bool,
     may_grow: MayGrow,
+    links: Option<bool>,
 }
 
 async fn receive(
@@ -375,6 +374,7 @@ async fn receive(
         saved: now,
         unsaved: false,
         may_grow,
+        links: None,
     };
     // It goes on: that it runs again, and from where, is written down. After
     // a launch that's on the drive before anything can bring it down
@@ -461,10 +461,7 @@ async fn receive(
                     belong(&mut state);
                 }
             }
-            let placed = finish::place(&mut state, &note, &stop, slow).map_err(|undone| match undone {
-                Undone::Failed(f) => Undone::Failed(f.unless_away(state.base())),
-                cancelled => cancelled,
-            });
+            let placed = finish::place(&mut state, &note, &stop, slow);
             if placed.is_err() && state.own_folder && state.made_dir {
                 let _ = std::fs::remove_dir(&state.receive_dir); // (only an empty one goes)
             }
@@ -705,7 +702,7 @@ impl Run {
         let cmd = match e.link {
             Some(target) => {
                 let inside = e.path.len() > 1 && super::bundle::link_stays_inside(&e.path[1..], &target);
-                if !(cfg!(unix) && inside) {
+                if !(cfg!(unix) && inside && self.keeps_links().await) {
                     self.state.late.notes.push(SkipNote { path: e.path, reason: SkipReason::Symlink });
                     return Ok(());
                 }
@@ -723,6 +720,15 @@ impl Run {
         };
         self.write(cmd).await;
         Ok(())
+    }
+
+    /// Can the drive it's saved on hold links? (Looked at once; exFAT and FAT can't.)
+    async fn keeps_links(&mut self) -> bool {
+        if self.links.is_none() {
+            let dir = self.state.staging.clone();
+            self.links = tokio::task::spawn_blocking(move || fs::keeps_links(&dir)).await.ok();
+        }
+        self.links.unwrap_or(false)
     }
 
     /// Opens the file that's coming: a new one, or the one that was arriving

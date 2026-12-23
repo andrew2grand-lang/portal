@@ -14,13 +14,23 @@ use std::time::{Duration, Instant};
 /// For up to `patience` it waits for something that has the file, or one in the
 /// folder, open: on Windows that refuses a move, and a virus scanner, the
 /// search index or an open Explorer window looks at a new file for a moment.
+///
+/// Some drives can't do it in one step (exFAT, FAT, a few network drives): there
+/// it's `rename_if_free`.
 pub fn rename_noreplace(from: &Path, to: &Path, patience: Duration) -> io::Result<()> {
-    patiently(patience, || imp::rename_noreplace(from, to))
+    patiently(patience, || match imp::rename_noreplace(from, to) {
+        // (what a drive says that doesn't know the wish: it differs)
+        #[cfg(unix)]
+        Err(e) if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EINVAL | libc::ENOSYS)) => {
+            rename_if_free(from, to)
+        }
+        done => done,
+    })
 }
 
 /// Tries again, less and less often, while the answer is that something else
-/// has it open. (Elsewhere than on Windows that's no reason to refuse a move.)
-fn patiently<T>(patience: Duration, mut what: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+/// has it open. (Elsewhere than on Windows that's no reason to refuse.)
+pub fn patiently<T>(patience: Duration, mut what: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let (began, mut wait) = (Instant::now(), Duration::from_millis(10));
     loop {
         match what() {
@@ -35,8 +45,41 @@ fn patiently<T>(patience: Duration, mut what: impl FnMut() -> io::Result<T>) -> 
 
 /// 5: access denied (also for a folder with something open in it), 32: in use
 /// by another program, 33: a part of it is, 303: it's just being deleted.
-fn held(e: &io::Error) -> bool {
+pub fn held(e: &io::Error) -> bool {
     cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33 | 303))
+}
+
+/// Looks whether the name is free, and then renames. In between there's a moment
+/// in which another program could put something there under the very same name,
+/// and that would be replaced. It's as small as it can be: Ithmo asks for names it
+/// has just chosen because they were free, and nobody else knows them.
+#[cfg(unix)]
+fn rename_if_free(from: &Path, to: &Path) -> io::Result<()> {
+    match std::fs::symlink_metadata(to) {
+        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::rename(from, to),
+        Err(e) => Err(e),
+    }
+}
+
+/// Can the drive this folder is on hold links? exFAT and FAT can't. (It makes one
+/// there, and takes it away again.)
+pub fn keeps_links(dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        let link = dir.join(format!(".a-link-{}", std::process::id()));
+        let made = std::os::unix::fs::symlink("nowhere", &link);
+        let _ = std::fs::remove_file(&link);
+        // (a full or a missing drive says so when it's written to)
+        !made.is_err_and(|e| {
+            matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EPERM | libc::EINVAL | libc::ENOSYS))
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        false
+    }
 }
 
 /// Every extended attribute of `path` (name, value), not following a link
@@ -237,7 +280,7 @@ mod imp {
 mod imp {
     use std::io;
     use std::os::windows::ffi::OsStrExt;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
     use windows::core::PCWSTR;
@@ -286,18 +329,90 @@ mod imp {
         }
     }
 
+    /// In the form that may be as long as it likes (`\\?\`). canonicalize() makes
+    /// that, but it asks the drive for it, and some can't say (drives that a
+    /// program makes: in memory, encrypted, over a network). There it's built
+    /// from the path as it's written.
+    fn whole(path: &Path) -> io::Result<PathBuf> {
+        match std::fs::canonicalize(path) {
+            Err(_) if std::fs::symlink_metadata(path).is_ok() => std::path::absolute(path).map(|p| verbatim(&p)),
+            done => done,
+        }
+    }
+
+    /// `C:\a` as `\\?\C:\a`, `\\server\share\a` as `\\?\UNC\server\share\a`.
+    fn verbatim(path: &Path) -> PathBuf {
+        use std::os::windows::ffi::OsStringExt;
+        use std::path::{Component, Prefix};
+        let Some(Component::Prefix(prefix)) = path.components().next() else { return path.to_owned() };
+        let (start, skip) = match prefix.kind() {
+            Prefix::Disk(_) => (r"\\?\", 0),
+            Prefix::UNC(..) => (r"\\?\UNC\", 2),
+            _ => return path.to_owned(), // (it is already)
+        };
+        let rest: Vec<u16> = path.as_os_str().encode_wide().skip(skip).collect();
+        let mut whole = std::ffi::OsString::from(start);
+        whole.push(std::ffi::OsString::from_wide(&rest));
+        whole.into()
+    }
+
+    #[test]
+    fn a_path_in_the_form_without_a_limit() {
+        for (path, want) in [
+            (r"C:\a\b.txt", r"\\?\C:\a\b.txt"),
+            (r"\\server\share\b.txt", r"\\?\UNC\server\share\b.txt"),
+            (r"\\?\C:\a", r"\\?\C:\a"),
+        ] {
+            assert_eq!(verbatim(Path::new(path)), Path::new(want));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+        std::fs::write(&from, "a").unwrap();
+        std::fs::rename(verbatim(&from), verbatim(&to)).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"a");
+    }
+
     pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
-        // canonicalize() returns std's own verbatim (\\?\) form, so long paths
-        // work without building the prefix by hand. The target doesn't exist
-        // yet, so resolve its parent and re-attach the name.
-        let from = std::fs::canonicalize(from)?;
+        // The target doesn't exist yet: its parent does, and the name comes after it.
+        let from = whole(from)?;
         let parent = to.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "target has no parent"))?;
         let name = to.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "target has no name"))?;
-        let to = std::fs::canonicalize(parent)?.join(name);
+        let to = whole(parent)?.join(name);
         let (wf, wt) = (wide(&from), wide(&to));
         // No MOVEFILE_REPLACE_EXISTING: an existing target fails with ERROR_ALREADY_EXISTS.
         // SAFETY: both buffers are NUL-terminated UTF-16 and outlive the call.
         unsafe { MoveFileExW(PCWSTR(wf.as_ptr()), PCWSTR(wt.as_ptr()), MOVE_FILE_FLAGS(0)) }
             .map_err(crate::windows::to_io_error)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// What it does where the drive can't do it in one step.
+    #[test]
+    fn a_plain_rename_only_goes_to_a_name_thats_free() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("new"), "new").unwrap();
+        std::fs::write(at("taken"), "somebody else's").unwrap();
+        std::fs::create_dir(at("folder")).unwrap(); // (an empty one would be replaced)
+        std::fs::create_dir(at("new folder")).unwrap();
+        for (from, to) in [("new", "taken"), ("new folder", "folder")] {
+            assert_eq!(rename_if_free(&at(from), &at(to)).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        }
+        assert_eq!(std::fs::read(at("taken")).unwrap(), b"somebody else's");
+        rename_if_free(&at("new"), &at("free")).unwrap();
+        rename_if_free(&at("new folder"), &at("free folder")).unwrap();
+        assert!(!at("new").exists() && at("free").is_file() && at("free folder").is_dir());
+        assert_eq!(rename_if_free(&at("new"), &at("x")).unwrap_err().kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn this_drive_keeps_links() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(keeps_links(dir.path()));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing of it is left");
     }
 }
