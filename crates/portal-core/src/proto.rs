@@ -111,7 +111,7 @@ pub fn clock_words(ahead_ms: i64) -> String {
     let secs = ahead_ms.unsigned_abs() as f64 / 1000.0;
     match ahead_ms {
         -500..=500 => "clocks agree".into(),
-        1.. => format!("its clock is {secs:.1} s ahead"),
+        501.. => format!("its clock is {secs:.1} s ahead"),
         _ => format!("its clock is {secs:.1} s behind"),
     }
 }
@@ -324,6 +324,10 @@ pub enum Msg {
         /// The network is settling after an outage there: keep this one as the spare.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         spare: bool,
+        /// Is the path of the link this comes on better than that one's, seen
+        /// from there (a cable instead of Wi-Fi)? false: worse. Left out: the same.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        better: Option<bool>,
     },
     /// On the link in use: nothing heard from you on it for this long, longer
     /// than it ever takes here (one direction of a connection can die on its

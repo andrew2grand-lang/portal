@@ -196,6 +196,27 @@ async fn an_idle_connection_says_next_to_nothing_and_wakes_up_at_once() {
     assert!((3..=6).contains(&(client_link.pings() - before)), "{}", client_link.pings() - before);
 }
 
+/// Review of §12.5: a large copy marks nothing as under way. The side that gets it heard all it wanted
+/// and never spoke, so the one that sent it took the connection for dead and dropped the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_gets_a_lot_on_an_idle_connection_keeps_speaking_up() {
+    let (s, c) = (end(), end());
+    let (server_link, _srx, client_link, _crx) = pair_of_links(&s, &c).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let before = client_link.pings();
+    for _ in 0..40 {
+        let part = Msg::Clip { id: 1, n: 0, of: 1, auto: false, data: "x".repeat(64 * 1024), private: false };
+        server_link.send(part).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(server_link.quiet_for() < Duration::from_millis(500), "{:?}", server_link.quiet_for());
+    }
+    let pings = client_link.pings() - before;
+    assert!((3..=6).contains(&pings), "{pings} pings in 4 seconds of it");
+    assert!(server_link.delivered(Duration::from_secs(5)).await);
+    client_link.close();
+    assert!(!server_link.delivered(Duration::from_secs(5)).await, "it closed before that arrived");
+}
+
 #[tokio::test]
 async fn closing_one_side_is_reported_on_the_other() {
     let (s, c) = (end(), end());

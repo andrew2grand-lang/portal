@@ -143,7 +143,7 @@ impl Conn {
     /// "The connection I use has been quiet here for so long."
     fn says_quiet(&self, about: &Conn, quiet: Duration) {
         let (about, ms) = (about.link.info().name, quiet.as_millis() as u64);
-        self.link.try_send(Msg::LinkHeard { about, ms, spare: false });
+        self.link.try_send(Msg::LinkHeard { about, ms, spare: false, better: None });
     }
 
     fn is_open(&self) -> bool {

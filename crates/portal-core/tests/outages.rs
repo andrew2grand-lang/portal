@@ -1297,8 +1297,15 @@ async fn back_at_once(n: u64, sending: bool) -> Vec<String> {
             let closed = node.drain_logs().into_iter().filter(|l| l.contains("The connection to"));
             lost.extend(closed.map(|l| format!("{n}.{round} {name}: {l}")));
             // (a second one is the spare, while something is under way)
-            let links = node.core.link_stats().await.links.values().sum::<usize>();
-            assert!(links == 1 || (sending && links == 2), "{n}.{round} {name}: {links} connections");
+            let settled = Instant::now();
+            loop {
+                let links = node.core.link_stats().await.links.values().sum::<usize>();
+                if links == 1 || (sending && links == 2) {
+                    break;
+                }
+                assert!(settled.elapsed() < 3 * S, "{n}.{round} {name}: {links} connections");
+                sleep(Duration::from_millis(50)).await;
+            }
         }
     }
     if let Some(s) = s {

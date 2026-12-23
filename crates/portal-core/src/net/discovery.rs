@@ -659,7 +659,10 @@ async fn recv_loop(
                 (SocketAddr::V6(SocketAddrV6::new(*v6.ip(), a.port, 0, scope)), Some(scope).filter(|s| *s != 0))
             }
         };
-        if !a.reply && replied.get(&a.id).is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
+        if replied.len() >= 512 {
+            replied.retain(|_, t| t.elapsed() < Duration::from_secs(2));
+        }
+        if !a.reply && replied.len() < 512 && replied.get(&a.id).is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
             replied.insert(a.id.clone(), Instant::now());
             let reply_to = match src {
                 SocketAddr::V4(v4) => SocketAddr::from((*v4.ip(), a.uport)),

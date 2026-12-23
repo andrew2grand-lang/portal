@@ -12,8 +12,15 @@ use crate::net::link::Link;
 use crate::net::networks;
 use crate::proto::{ErrorCode, Msg};
 
-/// Don't keep re-dialling the same better path if it doesn't answer.
+/// Don't keep re-dialling the same better path if it doesn't answer, or the
+/// other side doesn't want it: each time that changes nothing, three times as
+/// long until the next (at most ten minutes), until the network changes.
 const UPGRADE_EVERY: Duration = Duration::from_secs(10);
+const UPGRADE_AT_LEAST: Duration = Duration::from_secs(600);
+
+fn next_upgrade(tried: u32) -> Duration {
+    (UPGRADE_EVERY * 3u32.pow(tried.saturating_sub(1).min(6))).min(UPGRADE_AT_LEAST)
+}
 /// A sighting this recent counts as "found just now".
 const FRESH: Duration = Duration::from_secs(10);
 /// A sign of a computer doesn't start another try at an address where one
@@ -358,10 +365,11 @@ impl Node {
             })
             .collect();
         for (id, fp, addr, kind) in candidates {
-            if self.upgrade_tried.get(&id).is_some_and(|t| now.duration_since(*t) < UPGRADE_EVERY) {
+            let tried = self.upgrade_tried.entry(id.clone()).or_insert((now, 0));
+            if tried.1 > 0 && now.duration_since(tried.0) < next_upgrade(tried.1) {
                 continue;
             }
-            self.upgrade_tried.insert(id.clone(), now);
+            *tried = (now, tried.1 + 1);
             self.tech("link", format!("faster path {addr} ({kind:?}), connecting"));
             self.start_tries(&id, fp, vec![addr], now);
         }
@@ -630,5 +638,16 @@ pub(super) fn default_dir(m: crate::store::ReceiveMode) -> std::path::PathBuf {
     match m {
         crate::store::ReceiveMode::AppFolder => crate::store::default_receive_dir(),
         _ => crate::store::downloads_dir(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_better_path_the_other_side_doesnt_want_is_tried_less_and_less() {
+        let waits: Vec<u64> = (1..=7).map(|n| next_upgrade(n).as_secs()).collect();
+        assert_eq!(waits, [10, 30, 90, 270, 600, 600, 600]);
     }
 }
