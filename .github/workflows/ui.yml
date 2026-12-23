@@ -5,6 +5,8 @@
 # By hand: gh workflow run ui.yml                 every check
 #          gh workflow run ui.yml -f run=sheets   the contact sheets, to look at (§1.7);
 #                                                 gh run download <id> fetches them
+#          gh workflow run ui.yml -f mac=macos-15 every check, the Mac's on the oldest macOS
+#                                                 GitHub has (Mission 11 §12.6: Ithmo needs 14)
 name: ui
 
 on:
@@ -16,6 +18,11 @@ on:
         type: choice
         options: [checks, sheets]
         default: checks
+      mac:
+        description: The Mac to look on
+        type: choice
+        options: [macos-latest, macos-15]
+        default: macos-latest
 
 # A newer push takes the place of an older one of the same branch. A run
 # somebody started by hand is a group of its own: no push cancels it.
@@ -84,7 +91,7 @@ jobs:
   look-mac:
     name: The window on a Mac (WebKit)
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
-    runs-on: macos-latest
+    runs-on: ${{ inputs.mac || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7

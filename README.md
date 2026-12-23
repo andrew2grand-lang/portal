@@ -11,7 +11,7 @@ Download from the releases page: **https://github.com/andrew2grand-lang/ithmo-re
 - Mac (Apple Silicon and Intel): `Ithmo_<version>_universal.dmg`
 - Windows 10 and 11: `Ithmo_<version>_x64-setup.exe`
 
-**Supported systems:** macOS 11 Big Sur and later (one app for Apple Silicon and Intel); Windows 10 and 11 on x64. Windows 11 on ARM runs the x64 app through its built-in emulation; Windows 10 on ARM can't run it. Older systems aren't supported: they no longer get security updates.
+**Supported systems:** macOS 14 Sonoma and later (one app for Apple Silicon and Intel); Windows 10 and 11 on x64. Windows 11 on ARM runs the x64 app through its built-in emulation; Windows 10 on ARM can't run it. Older systems aren't supported: they no longer get security updates.
 
 Ithmo isn't signed by Apple or Microsoft yet, so each computer asks you once whether to open it. Once installed, it keeps itself up to date.
 

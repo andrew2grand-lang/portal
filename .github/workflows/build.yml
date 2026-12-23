@@ -134,6 +134,11 @@ jobs:
           # Mission 05 dropped the old Portal service (decision 268)
           if grep -q "_portal._tcp" <<<"$services"; then echo "::error::the old _portal._tcp service is still declared"; exit 1; fi
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")" = "com.ithmo.desktop"
+          # Mission 11 §12.6: an older Mac says so itself, and the program was built for 14 as well
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")" = "14.0"
+          for arch in arm64 x86_64; do
+            built=$(otool -arch $arch -l "$APP/Contents/MacOS/Ithmo" | awk '/minos/ { print $2 }'); echo "$arch is built for macOS $built"; test "$built" = "14.0"
+          done
           if [ -n "$ITHMO_SIGNED" ]; then
             codesign --verify --deep --strict "$APP"
             sig=$(codesign -dv --verbose=2 "$APP" 2>&1); echo "$sig"; grep -q "Authority=Developer ID Application" <<<"$sig"
