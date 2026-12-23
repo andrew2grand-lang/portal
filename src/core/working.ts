@@ -24,10 +24,11 @@ export function watchPresses(root: Document = document): () => void {
 
 const waiting = new WeakMap<Element, number>()
 
-/** The answer to what a key asked: if it takes longer than a blink, the key shows that it's at work */
-export function whileWorking(answer: Promise<unknown>): void {
+/** The answer to what a key asked: if it takes longer than a blink, the key shows that it's at work, for `most` ms.
+    Gives the answer back */
+export function whileWorking<T>(answer: Promise<T>, most?: number): Promise<T> {
   const key = last && performance.now() - last.at < FROM_IT ? last.key : null
-  if (!key) return
+  if (!key) return answer
   const more = (n: number) => {
     const now = (waiting.get(key) ?? 0) + n
     waiting.set(key, now)
@@ -36,13 +37,22 @@ export function whileWorking(answer: Promise<unknown>): void {
     else key.removeAttribute('aria-busy')
   }
   let shown = false
+  let end = 0
+  const over = () => {
+    window.clearTimeout(timer)
+    window.clearTimeout(end)
+    if (shown) more(-1)
+    shown = false
+  }
   const timer = window.setTimeout(() => {
     shown = true
     more(1)
+    if (most) end = window.setTimeout(over, most)
   }, BLINK)
-  const over = () => {
-    window.clearTimeout(timer)
-    if (shown) more(-1)
-  }
   answer.then(over, over)
+  return answer
 }
+
+/** A window of the system's (its file picker, Finder, a browser): once it's there it speaks for itself, and its
+    answer can take minutes */
+export const OPENS = 3000

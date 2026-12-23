@@ -266,6 +266,7 @@ async fn fake_mac(
         app: "test".into(),
         port: 1,
         can: vec![],
+        now: None,
     };
     let (tx, rx) = tokio::sync::mpsc::channel(64);
     let link = portal_core::net::link::handshake(tls, true, hello, tx).await.unwrap();

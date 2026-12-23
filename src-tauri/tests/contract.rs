@@ -24,6 +24,13 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
     match cmd {
         "portal_snapshot" => {}
         "portal_logs" => {}
+        "portal_pressed" => {
+            arg::<String>(cmd, args, "key")?;
+            arg::<Option<String>>(cmd, args, "failed")?;
+        }
+        "portal_screen" => {
+            arg::<String>(cmd, args, "name")?;
+        }
         "portal_connect" => {
             arg::<String>(cmd, args, "address")?;
         }
@@ -217,6 +224,8 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
 const COMMANDS: &[&str] = &[
     "portal_snapshot",
     "portal_logs",
+    "portal_pressed",
+    "portal_screen",
     "portal_connect",
     "portal_retry",
     "portal_looking",

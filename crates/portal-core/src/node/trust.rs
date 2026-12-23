@@ -319,8 +319,12 @@ impl Node {
         self.facts.known_silent = self.link_for(id).is_none();
         if let Some(name) = self.store.peer(id).map(|p| p.name.clone()) {
             let period = self.reach.period(id).unwrap_or(0);
-            if self.attempt_log.worth(id, period, &super::attempts::reasons(&round.tried), Instant::now()) {
-                self.tech("link", format!("dial {name}: no link ({})", super::attempts::describe(&round.tried)));
+            if let Some(more) =
+                self.attempt_log.worth(id, period, &super::attempts::reasons(&round.tried), Instant::now())
+            {
+                let tried = super::attempts::describe(&round.tried);
+                let since = if more > 0 { format!("; {more} more tries since the last line") } else { String::new() };
+                self.tech("link", format!("dial {name}: no link ({tried}){since}"));
             }
         }
         if self.wants_link(id) && self.link_for(id).is_none() {

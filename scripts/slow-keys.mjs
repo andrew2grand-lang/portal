@@ -49,7 +49,10 @@ const STATES = [
   ['update', 'online&update=ready'],
 ]
 /** Silent for a reason: [state or *, key, why] */
-const FINE = []
+const FINE = [
+  ['settings', '', 'Open at login follows what the system answers'],
+  ['shelf', 'Add', 'nothing is typed yet'],
+]
 
 /** What can be pressed here: name, and which of that name */
 const keysOf = (p) =>
@@ -57,6 +60,8 @@ const keysOf = (p) =>
     const seen = {}
     return [...document.querySelectorAll('button, [role="switch"], [role="radio"], a[href]')]
       .filter((k) => !k.disabled && k.getAttribute('aria-disabled') !== 'true' && !k.closest('[inert]') && k.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) && k.getBoundingClientRect().width > 4)
+      // (the tab that's open and the choice that's made: nothing is to happen)
+      .filter((k) => !(k.getAttribute('role') !== 'switch' && ['aria-pressed', 'aria-checked', 'aria-selected', 'aria-current'].some((a) => ['true', 'page'].includes(k.getAttribute(a)))))
       .map((k) => (k.getAttribute('aria-label') ?? k.textContent).trim().replace(/\s+/g, ' '))
       .map((name) => ({ name, nth: (seen[name] = (seen[name] ?? -1) + 1) }))
       .filter(({ nth }) => nth < 2) // (two rows of a list are enough)

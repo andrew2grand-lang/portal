@@ -174,6 +174,8 @@ pub fn run() {
             bridge::portal_take_staged,
             bridge::portal_snapshot,
             bridge::portal_logs,
+            bridge::portal_pressed,
+            bridge::portal_screen,
             bridge::portal_connect,
             bridge::portal_retry,
             bridge::portal_looking,

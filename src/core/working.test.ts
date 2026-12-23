@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BLINK, watchPresses, whileWorking } from './working'
+import { BLINK, OPENS, watchPresses, whileWorking } from './working'
 
 /** As much of a key as it needs (there's no browser in these tests) */
 class El {
@@ -34,7 +34,7 @@ const el = (id: keyof typeof at) => ({ click: () => click({ target: at[id] }), h
 const works = (id: keyof typeof at) => at[id].hasAttribute('data-working') && at[id].getAttribute('aria-busy') === 'true'
 const later = () => {
   let done = () => {}
-  let failed = (_: unknown) => {}
+  let failed: (why: unknown) => void = () => {}
   const answer = new Promise<void>((yes, no) => {
     done = yes
     failed = no
@@ -80,6 +80,20 @@ describe('a key whose answer takes a moment (Mission 11 §13.2)', () => {
     await two.answer
     await Promise.resolve()
     expect(works('b')).toBe(false)
+  })
+
+  it('a window of the system’s: until it’s surely there, not until somebody closes it', async () => {
+    const picker = later()
+    el('a').click()
+    void whileWorking(picker.answer, OPENS)
+    vi.advanceTimersByTime(BLINK + OPENS - 1)
+    expect(works('a')).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(works('a')).toBe(false)
+    picker.done()
+    await picker.answer
+    await Promise.resolve()
+    expect(works('a')).toBe(false)
   })
 
   it('what the window asks by itself marks no key', () => {

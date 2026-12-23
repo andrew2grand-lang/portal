@@ -99,6 +99,21 @@ pub struct Hello {
     /// an older version sends nothing and is spoken to as before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub can: Vec<String>,
+    /// The sender's clock (unix ms), for the log: two logs of one evening can
+    /// only be laid side by side when it's known how far apart they are
+    /// (Mission 11 §12.7). Older versions leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<u64>,
+}
+
+/// How far the other computer's clock is from this one's, in words.
+pub fn clock_words(ahead_ms: i64) -> String {
+    let secs = ahead_ms.unsigned_abs() as f64 / 1000.0;
+    match ahead_ms {
+        -500..=500 => "clocks agree".into(),
+        1.. => format!("its clock is {secs:.1} s ahead"),
+        _ => format!("its clock is {secs:.1} s behind"),
+    }
 }
 
 /// In `Hello::can`: two links to one computer may be open side by side, and a

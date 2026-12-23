@@ -94,6 +94,7 @@ impl Script {
             app: "test".into(),
             port: 1,
             can: vec![CAN_MOVE.into()],
+            now: None,
         };
         let (events_tx, events) = mpsc::channel(64);
         let link = link::handshake(tls, true, hello, events_tx).await.unwrap();
