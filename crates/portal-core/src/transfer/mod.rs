@@ -181,7 +181,28 @@ impl ProgressState {
 
 pub type Progress = Arc<ProgressState>;
 
-/// Resolves once `cancel` turns true (holds no lock across awaits).
+/// Resolves once `cancel` turns true (holds no lock across awaits). A switch
+/// that's gone isn't a press on it: the core has ended because Ithmo is being
+/// closed, and what was under way goes on at the next start.
 pub(crate) async fn cancelled(cancel: &mut tokio::sync::watch::Receiver<bool>) {
-    let _ = cancel.wait_for(|c| *c).await;
+    if cancel.wait_for(|c| *c).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_a_press_on_cancel_is_one() {
+        let soon = Duration::from_millis(50);
+        let (switch, mut pressed) = tokio::sync::watch::channel(false);
+        switch.send_replace(true);
+        assert!(tokio::time::timeout(soon, cancelled(&mut pressed)).await.is_ok());
+        // The core has ended (Ithmo is being closed), and nobody has pressed it
+        let (switch, mut pressed) = tokio::sync::watch::channel(false);
+        drop(switch);
+        assert!(tokio::time::timeout(soon, cancelled(&mut pressed)).await.is_err());
+    }
 }
