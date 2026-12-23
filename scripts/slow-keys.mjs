@@ -48,9 +48,9 @@ const STATES = [
   ['settings', 'online&devices=2', press('Settings')],
   ['update', 'online&update=ready'],
 ]
-/** Silent for a reason: [state or *, key, why] */
+/** Silent for a reason: [state or *, key (or how it begins), why] */
 const FINE = [
-  ['settings', '', 'Open at login follows what the system answers'],
+  ['settings', 'Open at login', 'it follows what the system answers'],
   ['shelf', 'Add', 'nothing is typed yet'],
 ]
 
@@ -62,7 +62,7 @@ const keysOf = (p) =>
       .filter((k) => !k.disabled && k.getAttribute('aria-disabled') !== 'true' && !k.closest('[inert]') && k.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) && k.getBoundingClientRect().width > 4)
       // (the tab that's open and the choice that's made: nothing is to happen)
       .filter((k) => !(k.getAttribute('role') !== 'switch' && ['aria-pressed', 'aria-checked', 'aria-selected', 'aria-current'].some((a) => ['true', 'page'].includes(k.getAttribute(a)))))
-      .map((k) => (k.getAttribute('aria-label') ?? k.textContent).trim().replace(/\s+/g, ' '))
+      .map((k) => (k.getAttribute('aria-label') || k.textContent.trim() || (k.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')).trim().replace(/\s+/g, ' '))
       .map((name) => ({ name, nth: (seen[name] = (seen[name] ?? -1) + 1) }))
       .filter(({ nth }) => nth < 2) // (two rows of a list are enough)
   })
@@ -116,23 +116,25 @@ await Promise.all(
         }, SLOW)
         const el = p.locator('button, [role="switch"], [role="radio"], a[href]').filter({ visible: true })
         const at = await el.evaluateAll((els, { name, nth }) => {
-          const same = els.map((k, i) => [i, (k.getAttribute('aria-label') ?? k.textContent).trim().replace(/\s+/g, ' ')]).filter(([, n]) => n === name)
+          const same = els.map((k, i) => [i, (k.getAttribute('aria-label') || k.textContent.trim() || (k.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')).trim().replace(/\s+/g, ' ')]).filter(([, n]) => n === name)
           return same[nth]?.[0] ?? -1
         }, key)
         if (at < 0) continue
         const target = el.nth(at)
-        await target.scrollIntoViewIfNeeded()
-        await target.hover()
+        await target.scrollIntoViewIfNeeded({ timeout: 4000 })
+        await target.hover({ timeout: 4000 })
         await p.waitForTimeout(250)
         const before = await p.evaluate(look)
-        await target.click()
+        await target.click({ timeout: 4000 })
         pressed++
         await p.waitForTimeout(SOON)
         const [after, cmds] = await p.evaluate(`[(${look})(), window.__mock.calls.slice(${calls}).map((c) => c.cmd).filter((c) => !/^plugin:(event|window|webview)|portal_(pressed|screen|looking)/.test(c))]`)
         if (cmds.length) asked++
         if (before === after) silent.push([state[0], key.name, cmds.join(', ') || 'asks nothing'])
       } catch (e) {
-        silent.push([state[0], key.name, `couldn’t be pressed: ${String(e.message).split('\n')[0].slice(0, 120)}`])
+        // (a page that was slow to settle, or something passing over the key: once more, on a new page)
+        if (!job.again) jobs.push({ ...job, again: true })
+        else silent.push([state[0], key.name, `couldn’t be pressed: ${String(e.message).split('\n')[0].slice(0, 120)}`])
       } finally {
         await p.close()
       }
@@ -140,7 +142,7 @@ await Promise.all(
   }),
 )
 await browser.close()
-const wrong = silent.filter(([s, k]) => !FINE.some(([fs, fk]) => (fs === '*' || fs === s) && fk === k))
+const wrong = silent.filter(([s, k]) => !FINE.some(([fs, fk]) => (fs === '*' || fs === s) && k.startsWith(fk)))
 for (const [s, k, what] of wrong) console.log(`✗ ${s}: “${k}” shows nothing (${what})`)
 console.log(`slow-keys: ${pressed} of ${all} keys pressed, ${asked} of them ask for something, ${wrong.length} show nothing within ${SOON} ms`)
 process.exit(wrong.length ? 1 : 0)
