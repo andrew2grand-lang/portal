@@ -1,24 +1,196 @@
 // Mission 11 §1.6: parts that were replaced stay gone. The owner chose a Wi-Fi symbol of our own, and
-// met the old one again in Help a mission later: nothing had looked.
+// met the old one again in Help a mission later: nothing had looked. Fails when one of them is found
+// in anything that ships: the window's source, the Rust crates' source, the Tauri and installer configs.
+//
+// What a later part of this mission still takes out is on the list NOT_YET with its section. An entry
+// that's no longer found fails too, so the list empties as the work is done and none is forgotten.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const root = join(import.meta.dirname, '..')
 
-/** Every text file under a path of the repo */
-function files(path: string): string[] {
-  if (statSync(join(root, path)).isDirectory()) return readdirSync(join(root, path)).flatMap((n) => files(join(path, n)))
-  return /\.(ts|tsx)$/.test(path) ? [path] : []
+/** Folders and files that ship (or configure what ships), and among them the window's own */
+const WINDOW = ['src']
+const RUST = ['crates/portal-core/src', 'crates/portal-sys/src', 'crates/portal-scan/src', 'src-tauri/src']
+const SHIPPED = [
+  ...WINDOW,
+  ...RUST,
+  'public',
+  'index.html',
+  'package.json',
+  'crates/portal-core/build.rs',
+  'crates/portal-core/Cargo.toml',
+  'crates/portal-sys/Cargo.toml',
+  'crates/portal-scan/build.rs',
+  'crates/portal-scan/Cargo.toml',
+  'src-tauri/build.rs',
+  'src-tauri/Cargo.toml',
+  'src-tauri/tauri.conf.json',
+  'src-tauri/tauri.macos.conf.json',
+  'src-tauri/tauri.windows.conf.json',
+  'src-tauri/Info.plist',
+  'src-tauri/capabilities',
+  'src-tauri/windows',
+]
+
+/** Never scanned: the old look, kept unchanged on purpose (CLAUDE.md) */
+const FROZEN = ['src/styles/legacy']
+
+interface Part {
+  part: string
+  why: string
+  in: string[]
+  /** Finds it in a line */
+  finds: RegExp
+  /** Lines it must find, so that a rule with nothing left to find is still known to work … */
+  like: string[]
+  /** … and lines it must leave alone */
+  unlike: string[]
 }
 
+const PARTS: Part[] = [
+  {
+    part: 'the icon set’s Wi-Fi symbol',
+    why: 'ours is components/WifiIcon: two arcs and a dot, the one the owner chose',
+    in: WINDOW,
+    finds: /\bWifi(?:High|Low|Medium|None|Slash|X)(?:Icon)?\b/,
+    like: ["import { WifiHighIcon } from '@phosphor-icons/react'", '<WifiSlash size={16} />', 'Icons.WifiXIcon'],
+    unlike: ["import { WifiIcon } from '../../components/WifiIcon/WifiIcon'", '<WifiIcon size={16} weight="regular" />'],
+  },
+  {
+    part: 'Try now',
+    why: 'Ithmo tries by itself, faster than a person can press; each press began the search all over again (§2.8)',
+    in: SHIPPED,
+    finds: /trynow(?!here)|(?<![a-z])(?:re)?try[ _-]now(?!here)/i,
+    like: ['<Key>Try now</Key>', '<Key>Retry now</Key>', 'onClick={onTryNow}', "dispatch({ type: 'tryNow' })", 'pub async fn cmd_try_now(app: AppHandle) {'],
+    unlike: ['// whatever is tried now goes silent in a moment', '// each entry now has a line of its own'],
+  },
+  {
+    part: 'Send something else',
+    why: 'files added during a send join it, from one row that’s always in the same place (§3.2)',
+    in: SHIPPED,
+    finds: /send something else/i,
+    like: ['<span>Send something else: drop it here, or</span>'],
+    unlike: ['a link or something else that isn’t sent'],
+  },
+  {
+    part: 'powershell.exe',
+    why: 'a hidden PowerShell started by a program without a signature is what antivirus looks for: ask Windows itself (§12.1)',
+    in: SHIPPED,
+    finds: /\b(?:powershell|pwsh)\.exe|Command::new\(\s*"(?:powershell|pwsh)\b/i,
+    like: ['let mut cmd = std::process::Command::new("powershell.exe");', 'Command::new("powershell")', 'nsExec::ExecToLog `PowerShell.exe -NoProfile`'],
+    unlike: ['("powershell", TargetOs::Macos, "Call the program directly, or ship a shell script version."),'],
+  },
+  {
+    part: 'a search of the whole network',
+    why: 'only the planner starts one, and only while a person is looking for computers to pair: anywhere else it looks like an attack, and routers answer it by ignoring this computer (§2.3)',
+    in: RUST,
+    finds: /(?:\.|::)(?:maybe_)?sweep\(|\b(?:Cmd|Out)::Sweep\b/,
+    like: ['d.sweep();', 'Discovery::sweep(&d);', 'self.maybe_sweep(now);', 'out.push(Out::Sweep);', 'self.send(Cmd::Sweep);'],
+    unlike: ['d.stop_sweep(),', 'out.push(Out::StopSweep);', 'self.sent.sweeps += 1;'],
+  },
+  {
+    part: 'a system notification',
+    why: 'everything Ithmo says outside its window is in its own pop-up (§7.1); with them go their two crates, the npm package and the permission',
+    in: SHIPPED,
+    finds: /\bnotify::show\(|\btauri[-_](?:plugin|winrt)[-_]notification\b|@tauri-apps\/plugin-notification|"notification:|\b(?:UN|NS)UserNotification/,
+    like: ['crate::notify::show(&app2, &title, &body);', '.plugin(tauri_plugin_notification::init());', 'tauri-winrt-notification = "=0.8.1"', '"notification:default",', '"@tauri-apps/plugin-notification": "2.5.1",', 'UNUserNotificationCenter::currentNotificationCenter()'],
+    unlike: ['//! Never a standard Mac or Windows notification', 'use objc2_app_kit::NSApplicationDidBecomeActiveNotification;'],
+  },
+  {
+    part: 'a window shown past the framework',
+    why: 'the framework doesn’t hear of it and still thinks the window is hidden: then × does nothing and − makes it vanish (§12.4)',
+    in: RUST,
+    finds: /\bShowWindow(?:Async)?\s*\(|\|\s*SWP_(?:SHOW|HIDE)WINDOW\b|\bSWP_(?:SHOW|HIDE)WINDOW\s*[|)]/,
+    like: ['let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);', 'ShowWindowAsync(hwnd, SW_HIDE);', 'SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);', 'SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_SHOWWINDOW);'],
+    unlike: ['let _ = window.show();', 'HWND_TOP, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow,'],
+  },
+]
+
+/** [part, file, text on the line, why there]: the only places one may stay */
+const ALLOWED: [string, string, string, string][] = [
+  // The one planner decides, and its own tests hold when: only while a person looks, once
+  ['a search of the whole network', 'crates/portal-core/src/node/effort.rs', 'out.push(Out::Sweep);', 'decides'],
+  ['a search of the whole network', 'crates/portal-core/src/node/trust.rs', '(Out::Sweep, Some(d)) => {', 'does what the planner says'],
+  ['a search of the whole network', 'crates/portal-core/src/node/trust.rs', 'd.sweep();', 'does what the planner says'],
+  ['a search of the whole network', 'crates/portal-core/src/net/discovery.rs', 'self.send(Cmd::Sweep);', 'sends it'],
+  ['a search of the whole network', 'crates/portal-core/src/net/discovery.rs', '(Cmd::Sweep, Some(_), _) if', 'sends it'],
+  // §12.4: the one place that may show a window without the framework comes here, if it still needs to
+]
+
+/** [the section that takes it out, part, file, text on the line] */
+const NOT_YET: [string, string, string, string][] = [
+  ['§3.2', 'Send something else', 'src/window/stage/parts.tsx', '/** "Send something else: drop it here, or'],
+  ['§3.2', 'Send something else', 'src/window/stage/parts.tsx', '<span>Send something else: drop it here, or</span>'],
+  ['§3.2', 'Send something else', 'src/window/stage/sendMore.ts', 'a way to send something else to the others'],
+
+  ['§7.1', 'a system notification', 'src-tauri/src/bridge.rs', 'crate::notify::show('],
+  ['§7.1', 'a system notification', 'src-tauri/src/clipboard.rs', 'crate::notify::show('],
+  ['§7.1', 'a system notification', 'src-tauri/src/notify.rs', 'use tauri_plugin_notification::'],
+  ['§7.1', 'a system notification', 'src-tauri/src/notify.rs', 'use tauri_winrt_notification::'],
+  ['§7.1', 'a system notification', 'src-tauri/src/lib.rs', 'tauri_plugin_notification::init()'],
+  ['§7.1', 'a system notification', 'src-tauri/Cargo.toml', 'tauri-plugin-notification ='],
+  ['§7.1', 'a system notification', 'src-tauri/Cargo.toml', 'tauri-winrt-notification ='],
+  ['§7.1', 'a system notification', 'src-tauri/capabilities/default.json', '"notification:default"'],
+  ['§7.1', 'a system notification', 'package.json', '"@tauri-apps/plugin-notification"'],
+
+  ['§12.1', 'powershell.exe', 'src-tauri/src/instance.rs', 'Command::new("powershell.exe")'],
+  ['§12.1', 'powershell.exe', 'crates/portal-sys/src/windows.rs', 'Command::new("powershell.exe")'],
+  ['§12.1', 'powershell.exe', 'crates/portal-sys/src/firewall.rs', '-FilePath powershell.exe -Verb RunAs'],
+  // The installer's own, before it writes the files: it ships too
+  ['§12.1', 'powershell.exe', 'src-tauri/windows/hooks.nsh', 'nsExec::ExecToLog /TIMEOUT=15000 `powershell.exe'],
+
+  ['§12.4', 'a window shown past the framework', 'crates/portal-sys/src/windows.rs', 'ShowWindow(hwnd, SW_SHOWNOACTIVATE)'],
+  ['§12.4', 'a window shown past the framework', 'crates/portal-sys/src/windows.rs', '| SWP_SHOWWINDOW);'],
+]
+
+const TEXT = /\.(ts|tsx|js|mjs|css|html|json|rs|toml|plist|nsh|svg)$/
+
+/** Every text file under a path of the repo that ships: a test doesn't */
+function files(path: string): string[] {
+  const abs = join(root, path)
+  if (FROZEN.some((f) => path === f || path.startsWith(`${f}/`))) return []
+  if (statSync(abs).isDirectory()) return readdirSync(abs).flatMap((n) => files(join(path, n)))
+  return TEXT.test(path) && !/\.test\.tsx?$/.test(path) ? [path] : []
+}
+
+/** A file's lines, those of a Rust test module left empty */
+function lines(file: string): string[] {
+  const text = readFileSync(join(root, file), 'utf8')
+  const shipped = file.endsWith('.rs') ? text.replace(/^#\[cfg\(test\)\]\n(?:#\[[^\n]*\]\n)*mod \w+ \{[\s\S]*?^\}$/gm, (m) => m.replace(/[^\n]/g, '')) : text
+  return shipped.split('\n')
+}
+
+const FOUND = PARTS.flatMap(({ part, in: places, finds }) =>
+  places.flatMap(files).flatMap((file) => lines(file).flatMap((text, i) => (finds.test(text) ? [{ part, file, line: i + 1, text: text.trim() }] : []))),
+)
+const is = (f: (typeof FOUND)[number], part: string, file: string, text: string) => f.part === part && f.file === file && f.text.includes(text)
+
 describe('parts that were replaced', () => {
-  it('the Wi-Fi symbol is ours (components/WifiIcon), never the icon set’s', () => {
-    const found = files('src').flatMap((f) =>
-      [...readFileSync(join(root, f), 'utf8').matchAll(/import\s*\{([^}]*)\}\s*from\s*'@phosphor-icons\/react'/g)].flatMap(([, names]) =>
-        names.split(',').map((n) => n.trim()).filter((n) => /^Wifi/.test(n)).map((n) => `${f}: ${n}`),
-      ),
-    )
-    expect(found).toEqual([])
+  it.each(PARTS)('$part: gone from what ships, but for the lines on the two lists', ({ part, why }) => {
+    const left = FOUND.filter((f) => f.part === part)
+      .filter((f) => !ALLOWED.some(([p, file, text]) => is(f, p, file, text)) && !NOT_YET.some(([, p, file, text]) => is(f, p, file, text)))
+      .map((f) => `${f.file}:${f.line}: ${f.text}`)
+    expect(left, why).toEqual([])
+  })
+
+  it.each([...new Set(NOT_YET.map(([section]) => section))])('%s: what it still has to take out is all there (is it done? take the line off NOT_YET)', (done) => {
+    const gone = NOT_YET.filter(([section, part, file, text]) => section === done && !FOUND.some((f) => is(f, part, file, text))).map(([, part, file, text]) => `${part}, ${file}: ${text}`)
+    expect(gone, 'no longer there: take it off the list NOT_YET').toEqual([])
+  })
+
+  it('the places where one may stay are still there', () => {
+    expect(ALLOWED.filter(([part, file, text]) => !FOUND.some((f) => is(f, part, file, text)))).toEqual([])
+  })
+
+  it('an entry on either list stands for one line: a second one like it, in the same file, is new', () => {
+    const entries = [...ALLOWED.map(([part, file, text]) => [part, file, text]), ...NOT_YET.map(([, part, file, text]) => [part, file, text])]
+    expect(entries.filter(([part, file, text]) => FOUND.filter((f) => is(f, part, file, text)).length > 1)).toEqual([])
+  })
+
+  it.each(PARTS)('$part: the rule finds it, and nothing that only looks like it', ({ finds, like, unlike }) => {
+    expect(like.filter((l) => !finds.test(l))).toEqual([])
+    expect(unlike.filter((l) => finds.test(l))).toEqual([])
   })
 })
