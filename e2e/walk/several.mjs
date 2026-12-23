@@ -176,7 +176,7 @@ export async function knocking(t) {
     if (!o) await guess(2)
     else {
       await o.d.works()
-      const pop = await o.opens(await o.comes('Pairing is locked', () => guess(2)), `Too many wrong codes, the last from ${attic.name}`, ['Open', 'Close'])
+      const pop = await o.opens(await o.comes('Pairing is locked', () => guess(2)), new RegExp(`^Too many wrong codes, the last from ${attic.name} `), ['Open', 'Close'])
       await o.forward(pop, 'Open', 'Settings, Devices', async () => (await page.has({ name: 'Devices', role: 'tab', place: 'Settings' }))?.on)
       await page.tidy(await page.find({ name: 'Done', place: 'Settings' }))
     }

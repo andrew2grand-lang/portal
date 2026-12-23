@@ -87,8 +87,12 @@ export async function desk(t) {
         it's always out, else the screen's */
     screen: async () => (win ? system.ask('screen') : (await system.ask('screen')).all),
     async floor() {
-      const [screen, room] = [await self.screen(), await system.room()]
-      return Math.min(screen.y + screen.h, room.y + room.h)
+      const screen = await self.screen()
+      const bottom = screen.y + screen.h
+      // (hidden, a pixel or two of the taskbar stay)
+      if (win) return bottom - (await system.bar()) > 4 ? system.bar() : bottom
+      const room = await system.room()
+      return Math.min(bottom, room.y + room.h)
     },
 
     /** Where the pop-up's window is, as the system says it; null when it isn't on screen */
@@ -103,11 +107,21 @@ export async function desk(t) {
     async pop() {
       const at = await self.window()
       if (!at) return null
-      const pop = await page.askIn('popup', 'pop').catch(() => null)
-      if (!pop) return null
+      // (its page may not be there yet, the first time)
+      const pop = await page.askIn('popup', 'pop').catch((e) => ({ unread: e.message }))
+      self.last = { window: `${at.w} × ${at.h} at ${at.x}, ${at.y}`, page: pop }
+      if (!pop || pop.unread) return null
       const s = at.w / WINDOW.w
       const on = (b) => ({ x: at.x + b.x * s, y: at.y + b.y * s, w: b.w * s, h: b.h * s })
       return { ...pop, scale: s, box: on(pop.box), keys: pop.keys.map((k) => ({ ...k, ...on(k) })) }
+    },
+    /** What there is of it now, for whoever looks for the reason when it isn't seen: Ithmo's windows, and
+        what its page says of itself */
+    async whatever() {
+      const windows = win ? (await system.all()).map((w) => `${w.Title || w.Class} ${w.Visible ? 'shown' : 'hidden'}${w.Tool ? ' tool' : ''} ${w.W} × ${w.H} at ${w.X}, ${w.Y}`) : (await ask('windows')).windows.map((w) => JSON.stringify(w))
+      const its = await page.askIn('popup', 'pop').catch((e) => e.message)
+      const says = await page.driver.execIn('popup', 'return [document.visibilityState, document.body.innerText.slice(0, 200), window.__e2e?.frames?.length].join(" / ")').catch((e) => e.message)
+      return `windows: ${windows.join('; ')} — its page: ${JSON.stringify(its)}; ${says}`
     },
     /** The frames since then on which this showed (`film` in inpage.mjs) */
     async frames(title, since) {

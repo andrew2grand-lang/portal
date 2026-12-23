@@ -58,11 +58,17 @@ export async function over(t) {
     await d.move({ x: screen.x + 90, y: screen.y + 260 })
     const began = Date.now()
     const since = (await cause()) ?? began
+    const looks = []
     const pop = await until(`the pop-up “${title}” is on screen`, async () => {
+      d.last = null
       const p = await d.pop()
+      const saw = p ? `“${p.title}” ${p.there.toFixed(2)}` : d.last ? JSON.stringify(d.last) : 'nothing'
+      if (looks.at(-1)?.saw !== saw) looks.push({ saw, at: Date.now() - began })
       if (p && !fits(title, p.title)) throw new Error(`it says “${p.title}”`)
       return p?.there > 0.98 && p
-    }, 15_000)
+    }, 15_000).catch(async (e) => {
+      throw new Error(`${e.message}; what was seen: ${looks.slice(-12).map((l) => `after ${l.at} ms ${l.saw}`).join(', ')}; now: ${await d.whatever()}`)
+    })
     const seen = Date.now()
     if (pop.open || pop.grown > 0.01) throw new Error('it’s open, and nobody pointed at it')
     await stands(pop)
@@ -446,6 +452,7 @@ export async function popup(t) {
   await t.clear()
   await says('Not shared', { night: true, line: app, keys: ['Send anyway', 'Close'], cause: privately, then: async (pop) => (await closes(pop), d.undisturbed()) })
 
+  await taken('ask')
   for (const [title, all] of Object.entries(o.took)) t.checks.note(`“${title}” was on screen after ${all.join(', ')} ms`)
   await o.end()
 }

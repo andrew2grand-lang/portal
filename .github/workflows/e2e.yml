@@ -25,6 +25,9 @@ on:
         description: Only the walk, and without a Mac (GitHub has few of them), while something is being tried
         type: boolean
         default: false
+      only:
+        description: With `trial`, only these parts of the walk ("welcome looking pairing popup")
+        default: ""
       idle:
         description: Only what Ithmo costs while it does nothing (Mission 11 §12.5), at the two commits below
         type: boolean
@@ -52,8 +55,9 @@ jobs:
       matrix:
         name: ${{ fromJSON(inputs.trial && '["Windows", "Linux"]' || '["Windows", "macOS", "Linux"]') }}
     runs-on: ${{ fromJSON('{"Windows":"windows-latest","macOS":"macos-latest","Linux":"ubuntu-24.04"}')[matrix.name] }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
+      E2E_ONLY: ${{ inputs.only }}
       APP: target/debug/Ithmo${{ matrix.name == 'Windows' && '.exe' || '' }}
       PEER: target/debug/examples/peer${{ matrix.name == 'Windows' && '.exe' || '' }}
     steps:

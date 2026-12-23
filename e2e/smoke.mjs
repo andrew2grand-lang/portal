@@ -64,6 +64,7 @@ async function walk(t) {
   await t.page.invoke('portal_save_settings', { patch: { receiveDir: t.received } })
   t.studio = await t.computer('Studio')
   for (const [name, part] of Object.entries(parts)) {
+    if (only?.length && !only.includes(name)) continue
     console.log(`\n— ${name}`)
     try {
       await part(t)
@@ -76,6 +77,11 @@ async function walk(t) {
     }
   }
 }
+
+/** `E2E_ONLY="welcome looking pairing popup"`: only these parts, while something is being tried. (Then
+    the books aren't complete, and the run says so) */
+const only = process.env.E2E_ONLY?.split(/\s+/).filter(Boolean)
+if (only?.length) console.log(`only these parts: ${only.join(', ')}`)
 
 /** Where it hangs, the results still get written */
 const LONGEST = 50 * 60_000
