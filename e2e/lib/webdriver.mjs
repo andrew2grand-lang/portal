@@ -5,7 +5,7 @@ import { sleep } from './wait.mjs'
 
 const EL = 'element-6066-11e4-a23d-4f5a6e4b5b33'
 /** The keys the walk presses, as WebDriver writes them */
-const KEYS = { Enter: '\uE007', Escape: '\uE00C', Tab: '\uE004', Control: '\uE009', Alt: '\uE00A', Shift: '\uE008', Delete: '\uE017', ArrowDown: '\uE015' }
+const KEYS = { Enter: '\uE007', Escape: '\uE00C', Tab: '\uE004', Control: '\uE009', Alt: '\uE00A', Shift: '\uE008', Delete: '\uE017', ArrowDown: '\uE015', End: '\uE010' }
 
 export async function webdriver(app, args = []) {
   const url = process.env.TAURI_DRIVER ?? 'http://127.0.0.1:4444'

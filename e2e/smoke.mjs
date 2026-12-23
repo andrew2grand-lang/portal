@@ -32,6 +32,7 @@ import { goodbye, guessing, knocking, meeting, parting, several, stranger, versi
 import { shelf } from './walk/shelf.mjs'
 import { menu, small } from './walk/small.mjs'
 import { looking, pairing, tips, welcome } from './walk/start.mjs'
+import { firstDelivery, many, takenAndGone } from './walk/where.mjs'
 import { appearing, quitting, tray } from './walk/window.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true') {
@@ -48,7 +49,9 @@ if (!app || !peerProgram) {
     to pass, and one between `meeting` and `knocking`: several.mjs says why.) */
 const parts = {
   ...{ welcome, looking, pairing, guessing, tips },
-  ...{ sendList, sending, turnedDown, adding, listed, finishing, receiving, away },
+  ...{ sendList, sending, turnedDown, adding, listed, finishing },
+  // (nothing may have arrived before `firstDelivery`)
+  ...{ firstDelivery, receiving, many, takenAndGone, away },
   ...{ recent, history, shelf, clipboard },
   ...{ tray, appearing, small, menu },
   ...{ meeting, help, details, knocking, settings, stranger, several },

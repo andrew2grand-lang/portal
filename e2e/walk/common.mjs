@@ -39,9 +39,9 @@ export async function nothingKept(t, who) {
 export const waits = (t, who) => t.page.says(`Waiting for ${who.name} to accept`)
 
 /** On the send list, then sent with the big key: the other computer is asked. The screen it's on
-    from now on is the same one until it ends. */
+    from now on is the same one until it ends. (Without paths: what's on the list already) */
 export async function offer(t, who, ...paths) {
-  await list(t, ...paths)
+  if (paths.length) await list(t, ...paths)
   who.nothingKept = await nothingKept(t, who)
   who.now()
   let there
@@ -103,6 +103,13 @@ export async function arrived(who, id, paths, ms = 60_000) {
 export const twins = ({ files }) => files.folder('Twins', { 'caf\u00e9.txt': 100, 'cafe\u0301.txt': 200 })
 export const CHANGED = /saved as “caf\u00e9 \(2\)\.txt”: another item in this transfer had the same name/
 
+/** What was left out, or called something else, stands in a card of its own */
+export async function names(t, place, name, card, words) {
+  const done = { name: 'Done', place: card }
+  await t.page.press({ name, place }, 'a card says which, and why', async () => (await t.page.has(done)) && t.page.says(words))
+  await t.page.press(done, 'the card goes', async () => !(await t.page.has(done)) && t.page.on(place))
+}
+
 /** The other computer sends these; the window shows its question */
 export async function incoming(t, who, ...paths) {
   who.nothingKept = await nothingKept(t, who)
@@ -160,6 +167,36 @@ export async function shows(t, want, path) {
     { ms: 20_000 },
   )
   if (system.closeFolders) await system.closeFolders()
+}
+
+/** Are exactly these on the system's clipboard, by where they are? */
+export async function clipped(t, paths) {
+  const { files } = await t.system.clipboard()
+  if (JSON.stringify([...files].sort()) !== JSON.stringify([...paths].sort())) throw new Error(`the clipboard holds ${files.length}: ${JSON.stringify(files).slice(0, 400)}`)
+  return true
+}
+/** Copy: what's on the system's clipboard then are these files, where they were saved */
+export const copies = (t, want, paths) => t.page.press(want, 'the clipboard holds these files, where they were saved', () => clipped(t, paths))
+
+/** What stands on Received is opened, by its picture or by its name. The first time the program for
+    such files has to start; after that it's there already, and that it's this file is what counts. */
+let started = false
+export async function opens(t, want, path) {
+  const { page, system } = t
+  const programs = async () => (system.picker ? (await system.ask('programs')).names : [])
+  const before = await programs()
+  const starts = async () => started || !system.picker || (await programs()).some((p) => !before.includes(p))
+  await page.press(
+    want,
+    'the program for such files opens, with this one',
+    async () => {
+      const asked = await page.asked('portal_open_file')
+      if (asked.length !== 1 || asked[0].path !== path) throw new Error(`it opens ${JSON.stringify(asked)}`)
+      return starts()
+    },
+    { ms: 20_000 },
+  )
+  started = true
 }
 
 /** Add files, Add folder, Change…: the system's own dialog opens. (Nothing is chosen in it: the

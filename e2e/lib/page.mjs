@@ -63,6 +63,10 @@ export class Page {
     return words instanceof RegExp ? words.test(text) : text.includes(words)
   }
 
+  /** The line with these words on the screen, and the whole path of the folder it names:
+      `{ says, path }`; null when it isn't there */
+  line = (words) => this.#ask('line', words)
+
   /** Every key on screen, for the books. Something on top of a key, or something that looks like
       one, only counts when it stays there: screens slide in and out. */
   async look() {

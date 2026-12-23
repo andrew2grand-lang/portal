@@ -5,19 +5,10 @@ import { statSync, symlinkSync } from 'node:fs'
 import { mac } from '../lib/app.mjs'
 import { holds, same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
-import { arrived, cancels, CHANGED, coming, incoming, list, MB, received, SHOW, shows, SLOW, stops, twins } from './common.mjs'
-
-/** Copy: what's on the system's clipboard then are these files, where they were saved */
-export async function copies(t, want, paths) {
-  await t.page.press(want, 'the clipboard holds these files, where they were saved', async () => {
-    const { files } = await t.system.clipboard()
-    if (JSON.stringify([...files].sort()) !== JSON.stringify([...paths].sort())) throw new Error(`the clipboard holds ${JSON.stringify(files)}`)
-    return true
-  })
-}
+import { arrived, cancels, CHANGED, coming, copies, incoming, list, MB, names, opens, received, SHOW, shows, SLOW, stops, twins } from './common.mjs'
 
 export async function receiving(t) {
-  const { page, check, studio, files, clipboard, system } = t
+  const { page, check, studio, files, clipboard } = t
   const asks = new RegExp(`^${studio.name} wants to send you `)
   const idle = () => page.on(`Send to ${studio.name}`)
   const there = (fits) => studio.event('transfer', fits, 5000)
@@ -62,22 +53,17 @@ export async function receiving(t) {
     // (of several the first that came: the smallest)
     const [first] = saved.toSorted((a, b) => statSync(a).size - statSync(b).size)
     await check(`Received, ${what}: ${SHOW}`, () => shows(t, on(SHOW), first))
-    if (paths.length === 1 && what !== 'a folder')
-      await check(`Received, ${what}: Open`, async () => {
-        const running = async () => (system.picker ? (await system.ask('programs')).names : [])
-        const before = await running()
-        await page.press(
-          on('Open'),
-          'the program for such files opens, with this one',
-          async () => {
-            const [asked] = await page.asked('portal_open_file')
-            if (asked?.path !== saved[0]) throw new Error(`it opens ${JSON.stringify(asked)}`)
-            return !system.picker || (await running()).some((p) => !before.includes(p))
-          },
-          { ms: 20_000 },
-        )
+    if (what === 'one file')
+      await check(`Received, ${what}: its picture opens it, and so does its name`, async () => {
+        const open = `Open ${basename(saved[0])}`
+        await opens(t, { name: open, place: 'Received, the picture' }, saved[0])
+        await opens(t, on(open), saved[0])
       })
-    else if (await page.has(on('Open'))) throw new Error('Open is offered for more than one file')
+    else
+      await check(`Received, ${what}: only a picture, and nothing to open`, async () => {
+        const key = (await page.keys()).find((k) => /^Open/.test(k.name))
+        if (key) throw new Error(`there’s “${key.name}”`)
+      })
     await check(`Received, ${what}: Copy`, () => (clipboard ? copies(t, on('Copy'), saved) : page.press(on('Copy'), 'it says why it can’t', () => page.says('no clipboard support'))))
     await check(`Received, ${what}: Done`, () => page.press(on('Done'), 'back to the Send screen; the files stay', async () => (await idle()) && !(await t.transfer(studio)) && saved.every((s, i) => same(paths[i], s))))
     await t.home()
@@ -87,14 +73,14 @@ export async function receiving(t) {
     const folder = files.folder('Linked', { 'real.txt': 100 })
     symlinkSync(files.file('elsewhere.txt'), join(folder, 'shortcut.txt'))
     await received(t, studio, folder)
-    await page.press({ name: /^Show the \d+ items? left out$/, place: 'Received' }, 'it says which, and why', () => page.says('shortcut.txt'))
+    await names(t, 'Received', /^Show the \d+ items? left out$/, '“1 item left out”', 'shortcut.txt')
   })
   await t.home()
   if (!mac)
     await check('Received: a name that was changed is named, and both files are there', async () => {
       const both = twins(t)
       const { savedTo } = await received(t, studio, both)
-      await page.press({ name: /^Show the \d+ changed names?$/, place: 'Received' }, 'it says which, and why', () => page.says(CHANGED))
+      await names(t, 'Received', /^Show the \d+ changed names?$/, '“1 changed name”', CHANGED)
       const inside = (folder) => Object.values(holds(folder)).sort().join()
       if (inside(both) !== inside(join(savedTo, basename(both)))) throw new Error(`they aren’t the same in ${savedTo}`)
     })

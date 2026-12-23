@@ -91,3 +91,49 @@ it('reads a file’s name as one word, although it stands in two pieces', () => 
   vi.stubGlobal('document', { body: { innerText: 'Sending\nfilm of all \nthat.mov\n70 MB\nCosts $& more \n.pdf\nno pieces\nDone' }, querySelectorAll: () => [shown, twice, hidden, alone] })
   expect(__e2e.text()).toBe('Sending\nfilm of all that.mov\n70 MB\nCosts $& more .pdf\nno pieces\nDone')
 })
+
+/** The screen with this heading, and nothing else: its keys are inside the parts of the page (by
+    selector) that are named with them */
+function screen(title, ...keys) {
+  const { __e2e } = (page(element('Send')), window)
+  const heading = element(title, { tagName: 'H2', closest: (within) => (within.includes('[data-stage-view]') ? view : null) })
+  const view = { querySelector: () => null, querySelectorAll: () => [heading] }
+  const drawn = keys.map(([name, ...inside]) => {
+    const key = element(name, {
+      getAttribute: (what) => (what === 'aria-label' ? name : null),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 40, height: 20 }),
+      contains: (other) => other === key,
+      parentElement: null,
+    })
+    key.closest = (part) => (part === '[data-stage-view]' ? view : inside.includes(part) ? element(part) : part.startsWith('button') ? key : null)
+    return key
+  })
+  let at = 0
+  vi.stubGlobal('innerWidth', 500)
+  vi.stubGlobal('innerHeight', 500)
+  vi.stubGlobal('document', {
+    getElementById: () => null,
+    querySelector: () => view,
+    // (what's asked for by its role is a dialog or a menu that's open)
+    querySelectorAll: (what) => (what === '[data-stage-view]' ? [view] : what === 'h2' ? [heading] : what.startsWith('button') ? drawn : []),
+    elementFromPoint: () => drawn[at++],
+  })
+  return __e2e.keys().map(({ place, name }) => `${place} · ${name}`)
+}
+
+it('two keys that do the same are two all the same: the picture and the name of what came, + Add and the tile after the last one', () => {
+  expect(screen('Received', ['Open plan.pdf', '[data-hero]'], ['Open plan.pdf'], ['Done'])).toEqual(['Received, the picture · Open plan.pdf', 'Received · Open plan.pdf', 'Received · Done'])
+  expect(screen('2 items', ['Add more'], ['Remove plan.pdf', '[aria-label="Send list"]'], ['Add more', '[aria-label="Send list"]'])).toEqual(['2 items · Add more', '2 items, the list · Remove plan.pdf', '2 items, the list · Add more'])
+})
+
+it('reads a line in one piece, without what there’s no room for, and the whole path behind its short folder', () => {
+  const { __e2e } = (page(element('Send')), window)
+  const words = (text, more) => ({ nodeType: 1, tagName: 'SPAN', childNodes: [{ nodeType: 3, data: text }], checkVisibility: () => true, ...more })
+  const folder = words('ithmo/Arrivals', { title: '/tmp/ithmo/Arrivals' })
+  const line = (...pieces) => element(pieces.map((n) => n.childNodes[0].data).join(''), { childNodes: pieces, querySelector: () => folder })
+  const [saved, other] = [line(words('700 B from Studio', { checkVisibility: () => false }), words(' · ', { checkVisibility: () => false }), words('saved in '), folder), line(words('Received'))]
+  vi.stubGlobal('Node', { TEXT_NODE: 3 })
+  vi.stubGlobal('document', { querySelectorAll: () => [other, saved] })
+  expect(__e2e.line('saved in')).toEqual({ says: 'saved in ithmo/Arrivals', path: '/tmp/ithmo/Arrivals' })
+  expect(__e2e.line('They go to')).toBe(null)
+})

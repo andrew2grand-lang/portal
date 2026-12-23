@@ -2,11 +2,11 @@
    added on the way, the list of what's sent, a low window, and the very end. From the press on Send
    it's one screen, "Sending to …": what changes on it is the line under the title, the numbers and
    the keys (§3). */
-import { statSync, symlinkSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, statSync, symlinkSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
 import { mac } from '../lib/app.mjs'
-import { arrived, cancels, CHANGED, goes, list, MB, moving, offer, picks, stops, twins, waits } from './common.mjs'
+import { arrived, cancels, CHANGED, goes, list, MB, moving, names, offer, picks, stops, twins, waits } from './common.mjs'
 
 export async function sendList(t) {
   const { page, check, studio, files } = t
@@ -15,15 +15,38 @@ export async function sendList(t) {
     for (const name of ['holiday', 'budget', 'Plans']) if (!(await page.says(name))) throw new Error(`${name} isn’t on it`)
   })
   await check('The send list: a file’s × takes it off', () => page.press('Remove holiday.jpg', 'it’s off the list, the others stay', async () => (await page.on('2 items')) && !(await page.has('Remove holiday.jpg')) && page.has('Remove budget.xlsx')))
-  await check('The send list: + adds more', async () => {
-    const open = () => page.press('Add more', 'its small menu opens', () => page.has({ name: 'Add files', role: 'menuitem' }))
-    await open()
-    await picks(t, { name: 'Add files', role: 'menuitem' }, false)
-    if (!(await page.has({ name: 'Add folder', role: 'menuitem' }))) await open()
-    await picks(t, { name: 'Add folder', role: 'menuitem' }, true)
-    if (await page.has({ name: 'Add folder', role: 'menuitem' })) await page.key('Escape')
-  })
+  for (const [where, place] of [
+    ['+ Add at the top', '2 items'],
+    ['the tile after the last one', '2 items, the list'],
+  ])
+    await check(`The send list: more can be added, by ${where}`, async () => {
+      const open = () => page.press({ name: 'Add more', place }, 'its small menu opens', () => page.has({ name: 'Add files', role: 'menuitem' }))
+      await open()
+      await picks(t, { name: 'Add files', role: 'menuitem' }, false)
+      if (!(await page.has({ name: 'Add folder', role: 'menuitem' }))) await open()
+      await picks(t, { name: 'Add folder', role: 'menuitem' }, true)
+      if (await page.has({ name: 'Add folder', role: 'menuitem' })) await page.key('Escape')
+    })
   await check('The send list: Clear', () => page.press('Clear', 'the list is empty, and it’s the Send screen again', () => page.on(`Send to ${studio.name}`)))
+  await check('A long send list draws only what’s in view: scrolled to, one goes with its ×, the last one with End and Delete; the others are sent', async () => {
+    const photos = [...Array(60).keys()].map((i) => files.file(`photo ${String(i + 1).padStart(2, '0')}.txt`, 200 + i))
+    const off = (n) => `Remove photo ${n}.txt`
+    await list(t, ...photos)
+    if (await page.has(off(31))) throw new Error('one that’s far down is drawn all the same')
+    // (as with the wheel: a bit further each time)
+    const further = () => page.exec('document.querySelector(\'[aria-label="Send list"]\').parentElement.scrollBy({ top: 150, behavior: "instant" })')
+    await until('scrolled down, it’s there', async () => (await page.has(off(31))) ?? (await further(), null), 20_000)
+    await page.press(off(31), 'only this one is off the list', async () => (await page.on('59 items')) && !(await page.has(off(31))) && page.has(off(32)))
+    await page.key('End')
+    await until('End goes to the last one', async () => /^photo 60\.txt/.test((await page.exec('return document.querySelector("[data-current]")?.getAttribute("aria-label")')) ?? ''))
+    await page.key('Delete')
+    await until('Delete takes it off', () => page.on('58 items'))
+    const { id } = await offer(t, studio)
+    await studio.order('accept')
+    const { savedTo } = await arrived(studio, id, photos.filter((_, i) => ![30, 59].includes(i)))
+    for (const i of [30, 59]) if (existsSync(join(savedTo, basename(photos[i])))) throw new Error(`${basename(photos[i])} went along`)
+  })
+  await t.home()
   await check('The Send screen’s own keys open the system’s dialogs', async () => {
     await picks(t, 'Drop or click to choose', false)
     await picks(t, 'Add files', false)
@@ -71,7 +94,7 @@ export async function sending(t) {
     await offer(t, studio, folder)
     await studio.order('accept')
     await until('it says Sent', () => page.on('Sent'), 20_000)
-    await page.press({ name: /^Show the \d+ items? left out$/ }, 'it says which, and why', () => page.says('link.txt'))
+    await names(t, 'Sent', /^Show the \d+ items? left out$/, '“1 item left out”', 'link.txt')
     await done()
   })
   await back()
@@ -80,7 +103,7 @@ export async function sending(t) {
       await offer(t, studio, twins(t))
       await studio.order('accept')
       await until('it says Sent', () => page.on('Sent'), 20_000)
-      await page.press({ name: /^Show the \d+ changed names?$/ }, 'it says which, and why', () => page.says(CHANGED))
+      await names(t, 'Sent', /^Show the \d+ changed names?$/, '“1 changed name”', CHANGED)
       await done()
     })
   await back()

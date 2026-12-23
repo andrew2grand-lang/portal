@@ -3,45 +3,11 @@
 
    `on`: only on these systems (`process.platform`); everywhere when it's left out. */
 
-const WINDOWS = ['win32']
 const LINUX = ['linux']
 
 /** Faults that are known and not mended yet. The check has to fail, for the reason in `says`; once
     it passes, the run fails until the line is gone from here. */
-export const expected = [
-  {
-    check: 'All of the window is on the screen, above the taskbar or the Dock',
-    section: '§9',
-    says: /pixels at its bottom can’t be seen: it’s 552 × 780/,
-    why: 'the window is 780 high whatever the screen is. On GitHub’s (1024 × 768) its foot, with Details and History, is under the taskbar; by the same sum also on a laptop with 1366 × 768, or with 1920 × 1080 at 150 %. (A Mac makes it fit by itself.)',
-    on: WINDOWS,
-  },
-  {
-    check: 'What was offered is gone, and Send again is pressed: it says that it still isn’t there',
-    section: '§2.7',
-    says: /the window says: .*“That didn’t work\. Try again\.”/,
-    why: 'the core says which file still isn’t there, and the window keeps that to itself (the words are only in Details)',
-  },
-  ...[
-    ['Not allowed there (Never): it says where to change that, and Cancel takes it back', /doesn’t accept files from <this computer> · Cancel”: back to the Send screen/],
-    ['One takes nothing from here (Never): its row says so; Cancel', /doesn’t accept files from <this computer> · Cancel”: its row goes/],
-  ].map(([check, says]) => ({
-    check,
-    section: '§3.8',
-    says,
-    why: 'since decision 604 Cancel does nothing for what waits until the other computer takes files from here (`cmd_cancel`: Blocked falls into “it ended just before”). It can’t be got rid of, and it goes there the moment that computer allows it',
-  })),
-  ...[
-    ['while it was minimised', ['win32', 'darwin']],
-    ['while another program was in front', WINDOWS],
-  ].map(([how, on]) => ({
-    check: `In front of the others, and the keyboard stays where it was, after files were offered ${how}`,
-    section: '§12.4',
-    says: /it’s there, behind “/,
-    why: 'Windows lets no program put its window above the one somebody works in just like that (SetWindowPos with HWND_TOP): it’s there, behind it, and only its key on the taskbar blinks. On a Mac it comes out of the Dock behind it (it’s told to come in front while it’s still on its way)',
-    on,
-  })),
-]
+export const expected = []
 
 /** Keys that are on screen in the walk and aren't pressed, each with the reason. `rare`: not on
     screen in every run. The names are as in the report ("place · name (role)", numbers as N). */

@@ -244,6 +244,32 @@ export async function settings(t) {
       is(await where('straight in.txt'), t.received)
     }),
   )
+  await check('Received files: more than 50 at once: One folder, Loose, Ask me, each with as many that come', () =>
+    taking(t, async () => {
+      const pages = [...Array(51).keys()].map((i) => files.file(`page ${String(i + 1).padStart(2, '0')}.txt`, 100 + i))
+      let last
+      for (const [name, many, own, asks] of [
+        ['One folder', 'folder', true, false],
+        ['Loose', 'loose', false, false],
+        ['Ask me', 'ask', false, true],
+      ]) {
+        await t.settings('Received files')
+        await page.press(folder(name, 'radio'), 'the core puts them there', async () => (await page.me()).many === many)
+        await studio.send(...pages)
+        const got = await until('they arrive', async () => {
+          const x = await t.transfer(studio)
+          return x?.direction === 'in' && x.phase === 'done' && x.items.length === pages.length && x.id !== last && x
+        }, 30_000)
+        last = got.id
+        const { savedTo } = got.result
+        if (own ? dirname(savedTo) !== t.received || !basename(savedTo).startsWith(`From ${studio.name}, `) : savedTo !== t.received) throw new Error(`${name}: they went to ${savedTo}`)
+        if ((got.putAway?.many ?? false) !== asks) throw new Error(`${name}: ${asks ? 'it doesn’t ask' : 'it asks all the same'}`)
+        const missing = pages.filter((p) => !existsSync(join(savedTo, basename(p))))
+        // (the third time the names are taken: they have a number then)
+        if (missing.length) throw new Error(`${name}: these aren’t there: ${missing.join(', ')}`)
+      }
+    }),
+  )
   await t.home()
 
   // ---- Advanced ------------------------------------------------------------

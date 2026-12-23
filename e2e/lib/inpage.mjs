@@ -87,7 +87,10 @@ export function inPage() {
     if (rows) return `Several transfers${rows.contains(el) ? `, ${tidy(el.closest('li').querySelector('p')?.textContent)}` : ''}`
     const place = pageTitle() || heading(view ?? document.body) || 'Window'
     const tab = el.getAttribute('role') === 'tab' ? null : view?.querySelector('[role="tab"][aria-selected="true"]')
-    return tab ? `${place}, ${nameOf(tab)}` : place
+    // Two keys on one screen can do the same: what came is opened by its picture and by its name, and
+    // more is added from the top and from the tile after the last one. Each has to be pressed
+    const part = el.closest('[data-hero]') ? ', the picture' : el.closest('[aria-label="Send list"]') ? ', the list' : ''
+    return `${place}${tab ? `, ${nameOf(tab)}` : ''}${part}`
   }
 
   /** What's drawn for it: a switch's own input is invisible, its row is what's pressed */
@@ -273,6 +276,15 @@ export function inPage() {
         if (tail) all = all.replace(`${head.innerText}\n${tail.innerText}`, () => head.textContent + tail.textContent)
       }
       return all
+    },
+
+    /** The line of the screen that has these words, as it's read: in one piece, without what there's
+        no room for. A folder in it stands there in short; `path` is all of it (its title). */
+    line(words) {
+      const it = [...document.querySelectorAll('[data-stage-view] p')].filter((n) => shown(n) && n.textContent.includes(words)).at(-1)
+      if (!it) return null
+      const read = (n) => (n.nodeType === Node.TEXT_NODE ? n.data : n.checkVisibility() ? [...n.childNodes].map(read).join('') : '')
+      return { says: tidy(read(it)), path: it.querySelector('[title]')?.title ?? null }
     },
 
     /** Presses with script events (macOS: no driver there moves a real mouse in the page). The

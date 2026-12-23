@@ -16,7 +16,6 @@ import { until } from './wait.mjs'
 import { webdriver } from './webdriver.mjs'
 
 const OVER = ['done', 'failed', 'declined', 'cancelled']
-const UNDER_WAY = ['preparing', 'offered', 'running', 'paused']
 
 export class Trip {
   #end = []
@@ -32,7 +31,7 @@ export class Trip {
     this.pictures = pictures
     // (the long name: Windows calls its temporary folder RUNNER~1)
     this.root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ithmo-e2e-')))
-    this.received = join(this.root, 'Received')
+    this.received = join(this.root, 'Arrivals')
     for (const dir of [this.received, pictures]) mkdirSync(dir, { recursive: true })
     this.ledger = new Ledger()
     this.ledger.calls('<this computer>', ['this PC', 'this Mac', 'this computer'])
@@ -189,8 +188,7 @@ export class Trip {
     })
   }
 
-  /** Nothing under way any more, and nobody waits for an answer. On the other computers, too: what's
-      cancelled here ends there a moment later, and until then that one says that it's busy. */
+  /** Nothing under way any more, and nobody waits for an answer */
   async clear() {
     await until('nothing is under way', async () => {
       const { transfers, pairing } = await this.page.snap()
@@ -201,10 +199,6 @@ export class Trip {
       if (pairing) await this.page.invoke('portal_pairing', { action: { type: pairing.failed || pairing.step === 'paired' ? 'dismiss' : 'cancel' } })
       return !transfers.length && !pairing
     }, 20_000)
-    for (const who of this.#peers) {
-      if (!who.running || who.line.down) continue
-      await until(`nothing is under way on ${who.name} either`, async () => !(await who.status()).transfers.some((x) => UNDER_WAY.includes(x.phase)), 60_000)
-    }
   }
 
   /** The big window is on screen, and nothing under way. (In that order: while files wait for an

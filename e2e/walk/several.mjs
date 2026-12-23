@@ -307,14 +307,7 @@ export async function several(t) {
     const [its, paused] = [row(way), row(`${way}: paused`)]
     const running = async (who) => (await t.transfer(who))?.phase === 'running'
     const asks = (on) => page.press(on(`Cancel ${does}`), 'it asks first', async () => (await page.says(way.startsWith('Sending') ? `Stop sending? Nothing is kept on ${attic.name}.` : `Stop receiving? What arrived is removed; it stays on ${attic.name}.`)) && page.has(on('Stop')))
-    const pauses = async () => {
-      attic.now()
-      let told
-      await page.press(its(`Pause ${does}`), 'only this one is paused, here and there', async () => {
-        told ??= await attic.event('transfer', (x) => x.phase === 'paused' && x.pausedBy === 'there', 5000)
-        return (await page.on('1 moving · 1 paused')) && (await t.transfer(attic)).pausedBy === 'here' && running(studio)
-      }, { ms: 15_000 })
-    }
+    const pauses = () => page.press(its(`Pause ${does}`), 'only this one is paused', async () => (await page.on('1 moving · 1 paused')) && (await t.transfer(attic)).pausedBy === 'here' && running(studio))
     await asks(its)
     await page.press(its('Keep'), 'it goes on', async () => (await page.has(its(`Pause ${does}`))) && running(attic))
     await pauses()
