@@ -19,6 +19,7 @@
 //     (§9): beside it there's nothing, on purpose;
 //   - nothing outside the column: words, bars and keys never stretch across a
 //     monitor (the grid of what's ready to send does use the width);
+//   - the card stays where it is: nothing in it can move all of it by getting the keyboard;
 //   - no note over a key (§7.2, §8.1): what failed, or a tip, floats over the
 //     window's foot, and may lie over the drop area or over a list (its rows, and
 //     the one closed row that opens a send's), never over any other key. On a page
@@ -98,7 +99,21 @@ const onItem = async (p, name = 'Open this item') => {
   await p.waitForTimeout(400)
 }
 /** …and it says that it's more than it takes */
-const tooLong = (p) => p.getByText('That’s too long for the Shelf.').last().waitFor({ timeout: 3000 })
+const tooLong = (p) => p.getByText('That’s too long for the Shelf. Send it as a file instead?', { exact: true }).last().waitFor({ timeout: 3000 })
+/** Another computer writes a new text into the Shelf's first item */
+const elsewhere = (p, text) =>
+  p.evaluate(async (text) => {
+    const { invoke } = window.__TAURI_INTERNALS__
+    const { shelf } = await invoke('portal_snapshot')
+    await invoke('portal_shelf_edit', { id: shelf[0].id, name: null, text, private: null, seen: null })
+  }, text)
+/** Something is typed on the Shelf and not kept, then the key that restarts Ithmo is pressed (`then`: where it is) */
+const restartAsks = async (p, name, then) => {
+  await onShelf(p, 'Bring the thick coats')
+  await then?.(p)
+  await pick(p, name)
+  await p.getByText('A note on the Shelf isn’t kept yet.', { exact: true }).waitFor({ timeout: 3000 })
+}
 const SOME_LINES = 'Harbour walk, Sunday\n\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n\n'
 // [name, query, optional interaction]: every state the window can be in
 const CASES = [
@@ -442,6 +457,19 @@ const CASES = [
     await p.keyboard.type(' and the tide table')
     await p.keyboard.press('Escape')
   }],
+  // …and somebody else has written another text meanwhile
+  ['shelf-item-two-texts', 'online&shelf=long', async (p) => {
+    await onItem(p)
+    await p.keyboard.type(' and the tide table')
+    await elsewhere(p, 'Harbour walk, Monday')
+    await p.getByText('This was changed on another computer. Save keeps yours beside it.').waitFor({ timeout: 3000 })
+  }],
+  // A question stands above the card: in a short window it makes room for the page
+  ['shelf-item-asked-above', 'online&shelf=long&clip=request', (p) => onItem(p)],
+  // An update would restart over what isn't kept: asked where the key is
+  ['restart-asks-settings', 'online&shelf=1&update=ready', (p) => restartAsks(p, 'Restart Ithmo to update', (p) => pick(p, 'Settings'))],
+  ['restart-asks-notice', 'online&shelf=1&update=failed', (p) => restartAsks(p, 'Try again')],
+  ['restart-asks-incompatible', 'incompatible-self&shelf=1&update=ready', (p) => restartAsks(p, 'Restart Ithmo to update', (p) => pick(p, 'Send'))],
   ['shelf-item-remove', 'online&shelf=long', async (p) => {
     await onItem(p)
     await p.getByRole('dialog').getByRole('button', { name: 'Remove this item' }).click()
@@ -731,6 +759,15 @@ function measure() {
     const last = Math.max(...[...opts].map((o) => o.getBoundingClientRect().right))
     const pad = parseFloat(getComputedStyle(g).paddingRight) || 0
     if (track.right - last - pad > 6) problems.push(`stretched control: ${g.getAttribute('aria-label') ?? 'a choice'} (${Math.round(track.right - last - pad)} px empty)`)
+  }
+  // The card itself never moves: what scrolls is in it. (One that's only cut off can still be moved, by
+  // whatever in it gets the keyboard, and nothing moves it back)
+  const card = document.querySelector('[data-stage-card]')
+  if (card) {
+    card.scrollTop = 9999
+    const by = card.scrollTop
+    card.scrollTop = 0
+    if (by) problems.push(`the card moves: by ${by} px`)
   }
   // A page with no text at all hasn't rendered (a reload mid-check, a crash):
   // it must never pass for want of anything to measure

@@ -364,6 +364,14 @@ const CASES = [
     const page = t.page.getByRole('dialog', { name: 'Edit note' })
     await t.change('a press on it', () => key(t.page, 'Open this item').click().then(() => page.waitFor()), { stays: true })
     await t.change('something is typed', () => t.page.keyboard.type(' and the tide table'), { stays: true })
+    await t.change('another computer writes a new text into it', () =>
+      t.page
+        .evaluate(async () => {
+          const { invoke } = window.__TAURI_INTERNALS__
+          const { shelf } = await invoke('portal_snapshot')
+          await invoke('portal_shelf_edit', { id: shelf[0].id, name: null, text: 'Harbour walk, Monday', private: null, seen: null })
+        })
+        .then(() => page.getByText('This was changed on another computer.').waitFor()), { stays: true })
     await t.change('Esc asks', () => t.page.keyboard.press('Escape').then(() => key(t.page, 'Leave').waitFor()), { stays: true })
     await t.page.waitForTimeout(450) // (at once it would be the second half of a double click)
     await t.change('Leave', () => key(t.page, 'Leave').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })

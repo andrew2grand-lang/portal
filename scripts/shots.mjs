@@ -60,7 +60,7 @@ const write = (text) => async (p) => {
   await p.waitForTimeout(500)
 }
 /** …more than it takes: a picture of a text that fits would say nothing */
-const tooLong = (p) => p.getByText('That’s too long for the Shelf.').last().waitFor({ timeout: 3000 })
+const tooLong = (p) => p.getByText('That’s too long for the Shelf. Send it as a file instead?', { exact: true }).last().waitFor({ timeout: 3000 })
 const NOTE = `Harbour walk, Sunday
 
 Train at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.
@@ -212,6 +212,17 @@ const cases = [
     await p.waitForTimeout(400)
   })],
   ['shelf-item-private', 'online&shelf=1', steps(press('Shelf'), press('Open this private item'))],
+  ['shelf-item-two-texts', 'online&shelf=long', steps(press('Shelf'), press('Open this item'), async (p) => {
+    await p.keyboard.type(' and the tide table')
+    // (another computer writes a new text into the same item)
+    await p.evaluate(async () => {
+      const { invoke } = window.__TAURI_INTERNALS__
+      const { shelf } = await invoke('portal_snapshot')
+      await invoke('portal_shelf_edit', { id: shelf[0].id, name: null, text: 'Harbour walk, Monday', private: null, seen: null })
+    })
+    await p.getByText('This was changed on another computer.').waitFor({ timeout: 3000 })
+  })],
+  ['restart-asks', 'online&shelf=1&update=ready', steps(press('Shelf'), write(NOTE), press('Settings'), press('Restart Ithmo to update'))],
   // Mission 08 §4.7, §6.3: the Clipboard ⋯; files dropped with nothing paired
   ['clipboard-more', 'online', steps(press('Clipboard'), async (p) => {
     await p.getByRole('button', { name: 'More clipboard options' }).click()

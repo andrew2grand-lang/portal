@@ -21,7 +21,9 @@
   flex: 1;
   display: flex;
   min-width: 0;
+  /* (clip: what's only hidden can still be scrolled, and a key that got the keyboard moved the whole card) */
   overflow: hidden;
+  overflow: clip;
   border-radius: calc(var(--radius-stage) - var(--radius-stage-inset));
   background: var(--surface-card);
   box-shadow: var(--shadow-card);
