@@ -7,7 +7,7 @@
    the walk, with other parts between them. */
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
-import { arrived, list, MB, picks, SHOW, shows, SLOW } from './common.mjs'
+import { arrived, list, MB, picks, SHOW, shows, SLOW, waits } from './common.mjs'
 import { closeWindow } from './window.mjs'
 
 const ADD = 'Pair another computer'
@@ -250,7 +250,7 @@ export async function several(t) {
     }, { ms: 15_000 })
     return ids
   }
-  const big = files.file('two of them.mov', 60 * MB)
+  const big = files.file('two of them.mov', 100 * MB)
   const sendBoth = async () => {
     const ids = await askBoth(big)
     for (const who of both) {
@@ -261,9 +261,15 @@ export async function several(t) {
     return ids
   }
 
-  await check('Two are asked: Cancel in one row takes it back there', async () => {
+  await check('Two are asked: Pause waits, too, and Cancel in one row takes it back there', async () => {
     const ids = await askBoth(files.file('for both.txt'))
-    await page.press(row(`Waiting for ${attic.name} to accept`)('Cancel'), 'nothing is offered there any more; the other one is still asked', async () => (await page.on(`Waiting for ${studio.name} to accept`)) && attic.event('transfer', (x) => x.id === ids.Attic && (x.gone || x.phase === 'cancelled'), 5000))
+    const its = row(`Waiting for ${attic.name} to accept`)
+    await page.greyed(its(`Pause sending to ${attic.name}`), 'nothing is on its way yet')
+    let told
+    await page.press(its(`Cancel sending to ${attic.name}`), 'nothing is offered there any more; the other one is still asked', async () => {
+      told ??= await attic.event('transfer', (x) => x.id === ids.Attic && (x.gone || x.phase === 'cancelled'), 5000)
+      return (await page.on(`Sending to ${studio.name}`)) && waits(t, studio)
+    })
   })
   await afterwards()
   for (const first of both)
@@ -294,19 +300,35 @@ export async function several(t) {
   await attic.order('incoming ask')
   await afterwards()
 
-  await check('Two at a time: Cancel asks first in its row; Keep, Stop; the other one goes on', async () => {
-    const ids = await sendBoth()
-    const its = row(`Sending to ${attic.name}`)
-    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')))
-    await page.press(its('Keep'), 'it goes on', async () => (await page.has(its('Cancel'))) && (await t.transfer(attic)).phase === 'running')
-    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')))
-    await page.press(its('Stop'), 'it’s cancelled there, and the other one goes on', async () => (await page.on(`Sending to ${studio.name}`)) && attic.event('transfer', (x) => x.id === ids.Attic && x.phase === 'cancelled', 5000), { ms: 15_000 })
-  })
-  await check('While one is going: Send something else', async () => {
-    await picks(t, { name: 'Add files', place: 'Send something else' }, false)
-    await picks(t, { name: 'Add folder', place: 'Send something else' }, true)
+  /** One row's own keys: Pause and Resume, Cancel with Keep, and Stop at the end, while the other
+      one goes on. `way`: "Sending to Attic", "Receiving from Attic"; `both`: the heading then */
+  const itsKeys = async (way, both) => {
+    const does = way[0].toLowerCase() + way.slice(1)
+    const [its, paused] = [row(way), row(`${way}: paused`)]
+    const running = async (who) => (await t.transfer(who))?.phase === 'running'
+    const asks = (on) => page.press(on(`Cancel ${does}`), 'it asks first', async () => (await page.says(way.startsWith('Sending') ? `Stop sending? Nothing is kept on ${attic.name}.` : `Stop receiving? What arrived is removed; it stays on ${attic.name}.`)) && page.has(on('Stop')))
+    const pauses = () => page.press(its(`Pause ${does}`), 'only this one is paused, here and there', async () => (await page.on('1 moving · 1 paused')) && (await t.transfer(attic)).pausedBy === 'here' && running(studio))
+    await asks(its)
+    await page.press(its('Keep'), 'it goes on', async () => (await page.has(its(`Pause ${does}`))) && running(attic))
+    await pauses()
+    await asks(paused)
+    await page.press(paused('Keep'), 'it stays paused', async () => (await page.has(paused(`Resume ${does}`))) && !(await running(attic)))
+    await page.press(paused(`Resume ${does}`), 'it goes on', async () => (await page.on(both)) && running(attic), { ms: 15_000 })
+    await pauses()
+    await asks(paused)
+    attic.now()
+    let told
+    await page.press(paused('Stop'), 'it’s cancelled there, and the other one goes on', async () => {
+      told ??= await attic.event('transfer', (x) => x.phase === 'cancelled', 5000)
+      return (await page.on(way.replace(attic.name, studio.name))) && running(studio)
+    }, { ms: 15_000 })
+  }
+  await check('Two at a time: Pause and Resume in one row, Cancel asks first; Keep, Stop; the other one goes on', async () => {
+    await sendBoth()
+    await itsKeys(`Sending to ${attic.name}`, 'Sending to 2 computers')
   })
   await check('Both stopped: Send again in one row, Clear in the other', async () => {
+    if (!(await page.on(`Sending to ${studio.name}`).catch(() => false))) throw new Error('nothing is going to Studio any more')
     await studio.order('cancel')
     await until('both rows are there', () => page.on('2 stopped'))
     attic.line.rate = Infinity
@@ -314,7 +336,7 @@ export async function several(t) {
     let again
     await page.press(row(`Cancelled: ${attic.name}`)('Send again'), 'this computer is asked once more', async () => {
       again ??= await attic.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
-      return page.on(`Waiting for ${attic.name} to accept`)
+      return (await page.on(`Sending to ${attic.name}`)) && waits(t, attic)
     })
     await attic.order('accept')
     await arrived(attic, again.id, [big])
@@ -323,20 +345,22 @@ export async function several(t) {
   })
   await afterwards()
 
-  await check('Two at a time, and the next files: they wait for both, and can be taken back', async () => {
+  await check('Two at a time, and files are added: they go to both, and can be taken back', async () => {
     await sendBoth()
-    await list(t, files.file('for both, later.txt'))
-    await page.press({ name: 'Send next to 2 computers' }, 'they wait behind what’s going', async () => (await page.snap()).next.length === 2)
-    await until('both are going on', () => page.on('Sending to 2 computers'))
+    await picks(t, { name: 'Files', place: 'Several transfers' }, false)
+    await picks(t, { name: 'Folder', place: 'Several transfers' }, true)
+    await t.handOver(files.file('for both, later.txt'))
+    await until('they wait behind what’s going', async () => (await page.snap()).next.length === 2 && page.on('Sending to 2 computers'))
     for (const left of [1, 0]) await page.press({ name: 'Don’t send for both, later.txt', place: 'Several transfers', nth: 0 }, 'they’re off again for this computer', async () => (await page.snap()).next.length === left)
   })
   await check('Two at a time, and one loses its connection: its row says so; Keep, Stop', async () => {
     if (!(await page.on('Sending to 2 computers').catch(() => false))) await sendBoth()
     attic.line.cut()
-    const its = row(`Paused: waiting for ${attic.name}`)
-    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')), { ms: 20_000 })
-    await page.press(its('Keep'), 'it waits on', async () => (await page.has(its('Cancel'))) && (await t.transfer(attic)).phase === 'paused')
-    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')))
+    await until('its row says so', async () => (await page.on('1 moving · 1 reconnecting')) && page.says(/\d+% · reconnecting/), 20_000)
+    const [its, cancel] = [row(`Sending to ${attic.name}`), `Cancel sending to ${attic.name}`]
+    await page.press(its(cancel), 'it asks first', () => page.has(its('Stop')))
+    await page.press(its('Keep'), 'it goes on looking', async () => (await page.has(its(cancel))) && (await t.transfer(attic)).shown === 'reconnecting')
+    await page.press(its(cancel), 'it asks first', () => page.has(its('Stop')))
     await page.press(its('Stop'), 'it’s cancelled, and the other one goes on', () => page.on(`Sending to ${studio.name}`))
   })
   attic.line.heal()
@@ -364,18 +388,17 @@ export async function several(t) {
     await page.press(its('Clear'), 'its row goes', async () => !(await t.transfer(studio)) && page.on('Received'))
   })
   await afterwards()
-  await check('Both send at a time, slowly: Cancel in one row; Keep, Stop', async () => {
+  await check('Both send at a time, slowly: the next files for both wait; Pause, Resume, Cancel in one row; Keep, Stop', async () => {
     for (const who of both) who.line.rate = SLOW
-    const second = files.file('two of them, too.mov', 60 * MB)
+    const second = files.file('two of them, too.mov', 100 * MB)
     await bothSend(big, second)
     await page.press(offers(studio)('Accept'), 'it starts to arrive', async () => (await t.transfer(studio)).phase === 'running')
     // (one that's moving and one that asks: the question is a row, too)
     await page.press(offers(attic)('Accept'), 'both arrive at a time', () => page.on('Receiving from 2 computers'), { ms: 15_000 })
-    const its = row(`Receiving from ${attic.name}`)
-    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')))
-    await page.press(its('Keep'), 'it goes on', async () => (await page.has(its('Cancel'))) && (await t.transfer(attic)).phase === 'running')
-    await page.press(its('Cancel'), 'it asks first', () => page.has(its('Stop')))
-    await page.press(its('Stop'), 'it’s cancelled there, and the other one goes on', async () => (await page.on(`Receiving from ${studio.name}`)) && attic.event('transfer', (x) => x.phase === 'cancelled', 5000), { ms: 15_000 })
+    await list(t, files.file('for both, afterwards.txt'))
+    await page.press({ name: 'Send next to 2 computers' }, 'they wait behind what’s coming', async () => (await page.snap()).next.length === 2 && page.on('Receiving from 2 computers'))
+    for (const left of [1, 0]) await page.press({ name: 'Don’t send for both, afterwards.txt', place: 'Several transfers', nth: 0 }, 'they’re off again for this computer', async () => (await page.snap()).next.length === left)
+    await itsKeys(`Receiving from ${attic.name}`, 'Receiving from 2 computers')
   })
   await afterwards()
 

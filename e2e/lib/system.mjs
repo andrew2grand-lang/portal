@@ -93,6 +93,11 @@ async function windows() {
       await sleep(500)
       await ask('work in folder')
     },
+    /** Its lower edge is pushed up by this much */
+    lower: async (px) => {
+      const { Handle: handle, W: w, H: h } = await named(MAIN)
+      await ask('size', { handle, w, h: h - px })
+    },
     /** Its key on the taskbar, when it's minimised */
     async restore(title = MAIN) {
       await ask('restore', { handle: (await named(title)).Handle })
@@ -197,6 +202,10 @@ async function macos(first) {
       await run('open', [homedir()])
       await until('a folder is open in Finder', async () => (await ask('folders')).folders.length, 15_000)
       await ask('work in finder')
+    },
+    lower: async (px) => {
+      const { w, h } = await named(MAIN)
+      await ask('size', { title: MAIN, w, h: h - px })
     },
     /** Its picture in the Dock */
     restore: (title = MAIN) => ask('restore', { title }),

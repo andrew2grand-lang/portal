@@ -1,9 +1,12 @@
-/* Sending: the send list, one file, a folder, a mix; stopped, paused, turned down, too big. */
+/* Sending: the send list, one file, a folder, a mix; stopped, paused, turned down, too big; files
+   added on the way, the list of what's sent, a low window, and the very end. From the press on Send
+   it's one screen, "Sending to …": what changes on it is the line under the title, the numbers and
+   the keys (§3). */
 import { statSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
 import { mac } from '../lib/app.mjs'
-import { arrived, CHANGED, list, MB, moving, nothingLeft, offer, picks, twins } from './common.mjs'
+import { arrived, cancels, CHANGED, goes, list, MB, moving, offer, picks, stops, twins, waits } from './common.mjs'
 
 export async function sendList(t) {
   const { page, check, studio, files } = t
@@ -26,18 +29,23 @@ export async function sendList(t) {
     await picks(t, 'Add files', false)
     await picks(t, 'Add folder', true)
   })
-  // Adding files during a send (Mission 11 §3) and the list that opens then come here
 }
 
 export async function sending(t) {
   const { page, check, studio, files, home } = t
+  const under = `Sending to ${studio.name}`
   const idle = () => page.on(`Send to ${studio.name}`)
   const done = () => page.press({ name: 'Done', place: 'Sent' }, 'back to the Send screen', async () => (await idle()) && !(await t.transfer(studio)))
   const back = home.bind(t)
 
-  await check('Cancel while the other computer is asked', async () => {
+  await check('While nobody there has answered: Pause waits, too, and Cancel takes it back at once', async () => {
     const { id } = await offer(t, studio, files.file('early.txt'))
-    await page.press({ name: 'Cancel', place: `Waiting for ${studio.name} to accept` }, 'nothing is offered there any more', async () => (await idle()) && studio.event('transfer', (x) => x.id === id && (x.gone || x.phase === 'cancelled'), 5000))
+    await page.greyed({ name: 'Pause', place: under }, 'nothing is on its way yet')
+    let told
+    await page.press({ name: 'Cancel', place: under }, 'nothing is offered there any more', async () => {
+      told ??= await studio.event('transfer', (x) => x.id === id && (x.gone || x.phase === 'cancelled'), 5000)
+      return (await idle()) && studio.nothingKept()
+    })
   })
   await back()
 
@@ -78,7 +86,6 @@ export async function sending(t) {
   await back()
 
   // ---- Under way ---------------------------------------------------------
-  const under = `Sending to ${studio.name}`
   const phase = async () => (await t.transfer(studio))?.phase
   const still = async () => {
     const { bytes } = await t.transfer(studio)
@@ -92,13 +99,14 @@ export async function sending(t) {
     return until('it moves on', async () => (await t.transfer(studio)).bytes > bytes, 6000)
   }
   const there = (fits) => studio.event('transfer', fits, 5000)
-  let id
   const big = files.file('film.mov', 70 * MB)
   const start = async () => {
     if ((await phase()) === 'running' && (await page.on(under).catch(() => false))) return
     await back()
-    id = await moving(t, studio, big)
+    await moving(t, studio, big)
   }
+  const both = `Paused here and on ${studio.name}`
+  const pauses = () => page.press({ name: 'Pause', place: under }, 'nothing moves', () => page.on('Paused'))
 
   await check('Sending: about this speed, and where to report it', async () => {
     await start()
@@ -117,30 +125,25 @@ export async function sending(t) {
     await studio.order('pause')
     const paused = `Paused by ${studio.name}`
     await until('it says who paused', () => page.on(paused))
-    if (await page.has('Resume')) throw new Error('Resume is there, and can’t do anything')
-    await page.press({ name: 'Cancel', place: paused }, 'it asks first', () => page.has('Keep it paused'))
+    for (const key of ['Resume', 'Files', 'Folder']) if (await page.has(key)) throw new Error(`${key} is there, and can’t do anything`)
+    await cancels(t, studio, paused)
     await page.press({ name: 'Keep it paused', place: paused }, 'it stays paused', async () => (await page.has('Cancel')) && (await phase()) === 'paused')
     await studio.order('resume')
     await until('it goes on', () => page.on(under))
   })
-  const stops = async (place) => {
-    await page.press({ name: 'Cancel', place }, 'it asks first', () => page.has({ name: 'Stop sending', place }))
-    await page.press({ name: 'Stop sending', place }, 'it’s cancelled here and there, and the part there is gone', async () => (await page.on('Cancelled')) && (await there((x) => x.id === id && x.phase === 'cancelled')) && nothingLeft(studio.receive), { ms: 15_000 })
-  }
   await check('Paused on the other computer: Stop sending', async () => {
     await start()
     await studio.order('pause')
     const paused = `Paused by ${studio.name}`
     await until('it says who paused', () => page.on(paused))
-    await stops(paused)
+    await stops(t, studio, paused)
   })
   await check('Paused on both: Resume here waits for the other one', async () => {
     await start()
-    await page.press({ name: 'Pause', place: under }, 'nothing moves', () => page.on('Paused'))
+    await pauses()
     await studio.order('pause')
-    const both = `Paused here and on ${studio.name}`
     await until('it says so', () => page.on(both))
-    await page.press({ name: 'Cancel', place: both }, 'it asks first', () => page.has('Keep it paused'))
+    await cancels(t, studio, both)
     await page.press({ name: 'Keep it paused', place: both }, 'it stays paused', async () => (await page.has('Resume')) && (await phase()) === 'paused')
     await page.press({ name: 'Resume', place: both }, 'now only the other computer holds it', () => page.on(`Paused by ${studio.name}`))
     await studio.order('resume')
@@ -148,33 +151,32 @@ export async function sending(t) {
   })
   await check('Paused on both: Stop sending', async () => {
     await start()
-    await page.press({ name: 'Pause', place: under }, 'nothing moves', () => page.on('Paused'))
+    await pauses()
     await studio.order('pause')
-    const both = `Paused here and on ${studio.name}`
     await until('it says so', () => page.on(both))
-    await stops(both)
+    await stops(t, studio, both)
   })
   await check('Paused: Cancel asks first', async () => {
     await start()
-    await page.press({ name: 'Pause', place: under }, 'nothing moves', () => page.on('Paused'))
-    await page.press({ name: 'Cancel', place: 'Paused' }, 'it asks first', () => page.has('Keep it paused'))
+    await pauses()
+    await cancels(t, studio, 'Paused')
     await page.press({ name: 'Keep it paused', place: 'Paused' }, 'it stays paused', async () => (await page.has('Resume')) && (await phase()) === 'paused')
-    await stops('Paused')
+    await stops(t, studio, 'Paused')
   })
   await check('Cancelled: OK', () => page.press({ name: 'OK', place: 'Cancelled' }, 'back to the Send screen', async () => (await idle()) && !(await t.transfer(studio))))
   await back()
 
   await check('Sending: Cancel asks first; Stop sending stops it on both computers', async () => {
     await start()
-    await page.press({ name: 'Cancel', place: under }, 'it asks first', () => page.has('Stop sending'))
+    await cancels(t, studio, under)
     await page.press({ name: 'Keep sending', place: under }, 'it goes on', async () => (await page.has('Pause')) && moves(), { ms: 15_000 })
-    await stops(under)
+    await stops(t, studio, under)
   })
   await check('Cancelled: Send again sends the same once more', async () => {
     let again
     await page.press({ name: 'Send again', place: 'Cancelled' }, 'the other computer is asked for the same file', async () => {
       again ??= await there((x) => x.direction === 'in' && x.phase === 'offered')
-      return page.on(`Waiting for ${studio.name} to accept`)
+      return (await page.on(under)) && waits(t, studio)
     })
     studio.line.rate = Infinity
     await studio.order('accept')
@@ -188,8 +190,22 @@ export async function sending(t) {
     await start()
     await studio.order('cancel')
     const by = `Cancelled by ${studio.name}`
-    await until('it says so', () => page.on(by))
+    await until('it says so', async () => (await page.on(by)) && studio.nothingKept())
     await page.press({ name: 'OK', place: by }, 'back to the Send screen', idle)
+  })
+  await back()
+  await check('Add to this send, above the keys: Files, Folder; also while it’s paused here, or on both', async () => {
+    await start()
+    for (const [place, before] of [
+      [under, async () => {}],
+      ['Paused', pauses],
+      [both, () => studio.order('pause')],
+    ]) {
+      await before()
+      await until(`it says “${place}”`, () => page.on(place))
+      await picks(t, { name: 'Files', place }, false)
+      await picks(t, { name: 'Folder', place }, true)
+    }
   })
   studio.line.rate = Infinity
   await back()
@@ -228,7 +244,7 @@ export async function turnedDown(t) {
     let again
     await page.press({ name: 'Send again', place: 'Transfer stopped' }, 'the other computer is asked again', async () => {
       again ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
-      return page.on(`Waiting for ${studio.name} to accept`)
+      return (await page.on(`Sending to ${studio.name}`)) && waits(t, studio)
     })
     await studio.order('accept')
     await arrived(studio, again.id, [path])
@@ -246,30 +262,164 @@ export async function turnedDown(t) {
   await t.home()
 }
 
-/** More files for a computer that's busy: they go next */
-export async function next(t) {
+/** Files added while a send is under way go with it: no list, no second Send (§3.2) */
+export async function adding(t) {
   const { page, check, studio, files } = t
   const under = `Sending to ${studio.name}`
-  await check('While one is going: the next files wait, and can be taken back', async () => {
-    await moving(t, studio, files.file('long film.mov', 90 * MB))
-    for (const [what, ...paths] of [
-      ['afterwards.txt', files.file('afterwards.txt')],
-      ['2 files', files.file('later.txt'), files.file('later still.txt')],
-    ]) {
-      await list(t, ...paths)
-      await page.press({ name: `Send next to ${studio.name}` }, 'they wait behind this one', async () => (await page.on(under)) && (await page.snap()).next.length === 1)
-      await page.press({ name: `Don’t send ${what}` }, 'they’re off again, and the first goes on', async () => (await page.snap()).next.length === 0 && page.on(under))
+  const film = files.file('long film.mov', 90 * MB)
+  const total = async () => (await t.transfer(studio)).totalBytes
+  /** Handed over by "Send with Ithmo": they're counted in on the screen that's there */
+  const add = async (then, ...paths) => {
+    const before = await total()
+    await t.handOver(...paths)
+    const said = `${paths.length} more item${paths.length > 1 ? 's' : ''} added. ${then}`
+    await until(`it says “${said}”`, async () => (await page.on(under)) && (await page.says(said)) && (await total()) > before)
+  }
+  const asked = `${studio.name} will be asked.`
+
+  await check('Added to a send, and somebody there is asked each time: it says so, and × takes them back', async () => {
+    await moving(t, studio, film)
+    const alone = await total()
+    for (const names of [['afterwards.txt'], ['later.txt', 'later still.txt']]) {
+      const them = names.length === 1 ? 'It' : 'They'
+      await add(asked, ...names.map((name) => files.file(name)))
+      await page.press({ name: /^Don’t send the \d+ added items?$/, place: under }, `${them.toLowerCase()} won’t go, and the first goes on`, async () => !(await page.snap()).next.length && (await total()) === alone && !(await page.says('added.')) && page.on(under))
     }
   })
-  await check('While one is going: the next files go by themselves', async () => {
+  await check('Added, and nobody takes them back: they follow by themselves on the same screen, and Sent counts them all', async () => {
     const second = files.file('and then this.txt', 5000)
-    await list(t, second)
-    await page.press({ name: `Send next to ${studio.name}` }, 'they wait behind this one', async () => (await page.snap()).next.length === 1)
+    await add(asked, second)
     studio.line.rate = Infinity
     const { id } = await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered' && JSON.stringify(x).includes('and then this.txt'), 40_000)
+    await until('the same screen waits for the answer', async () => (await page.on(under)) && waits(t, studio))
     await studio.order('accept')
     await arrived(studio, id, [second])
+    await until('Sent counts them all', async () => (await page.on('Sent')) && page.says('2 items'))
+  })
+  await t.home()
+
+  // (from here on Studio takes files by itself)
+  await studio.order('incoming always')
+  await check('Added to a send that nobody has to accept: they join it, and it’s one delivery', async () => {
+    const id = await goes(t, studio, film)
+    const more = [files.file('joined.txt', 3000), files.file('joined, too.jpg', 40_000), files.folder('Joined', { 'a.txt': 10, 'b/c.txt': 20 })]
+    await add('They go next.', ...more)
+    await until('the other computer counts them in, too', () => studio.event('transfer', (x) => x.id === id && x.added?.items === 3, 5000))
+    studio.line.rate = Infinity
+    await arrived(studio, id, [film, ...more])
+    await until('Sent counts them all', async () => (await page.on('Sent')) && page.says('4 items'))
+  })
+  await t.home()
+  await check('Cancel is for all of it: also for what had arrived whole before the added ones began', async () => {
+    const first = 20 * MB
+    await goes(t, studio, files.file('first.mov', first))
+    await add('It goes next.', files.file('second.mov', 60 * MB))
+    await until('the first is there, and the second is on its way', async () => (await t.transfer(studio)).bytes > first + MB && !(await page.says('added.')), 30_000)
+    await stops(t, studio, under)
+  })
+  await t.home()
+  await check('Cancel is for all of it: also for what was added and waits', async () => {
+    await goes(t, studio, film)
+    await add('It goes next.', files.file('never mind.txt'))
+    await stops(t, studio, under)
+    if ((await page.snap()).next.length) throw new Error('what was added still waits')
+  })
+  await studio.order('incoming ask')
+  studio.line.rate = Infinity
+  await t.home()
+}
+
+/** What's sent, as one row that opens to a list (§3.3); and a low window (§9) */
+export async function listed(t) {
+  const { page, check, studio, files } = t
+  const under = `Sending to ${studio.name}`
+  const on = (name, place = under) => ({ name, place })
+  // (the smallest go first: so the film is on its way at once, and stays there)
+  const many = [...Array(11).keys()].map((i) => files.file(`picture ${String(i + 1).padStart(2, '0')}.jpg`, 30_000 + i))
+  many.push(files.file('film of all that.mov', 110 * MB))
+  const rows = () => page.exec('return [...document.querySelectorAll("[role=group] li[aria-posinset]")].map((li) => li.textContent)')
+  const opens = 'the list opens, and follows the one that’s on its way'
+  const isOpen = async () => {
+    const all = await rows()
+    return all.some((r) => /^film of all that\.mov.*Sending$/.test(r)) && all.some((r) => /^picture 11\.jpg.*Done$/.test(r))
+  }
+  const isClosed = async () => !(await rows()).length && page.says('11 of 12 done')
+  const start = async () => {
+    await t.home()
+    await moving(t, studio, ...many)
+    await until('the film is on its way', () => page.says('11 of 12 done'))
+  }
+
+  await check('What’s sent is one row: Show all opens the list, Hide closes it; also while it’s paused', async () => {
+    await start()
+    await page.press(on('Show all'), opens, isOpen)
+    await page.press(on('Hide'), 'it’s one row again', isClosed)
+    await page.press(on('Pause'), 'nothing moves', () => page.on('Paused'))
+    await page.press(on('Show all', 'Paused'), 'the list opens', async () => (await rows()).length > 2)
+    await page.press(on('Hide', 'Paused'), 'it’s one row again', isClosed)
+    await page.press(on('Resume', 'Paused'), 'it goes on', () => page.on(under))
+  })
+  await check('The list that’s left open is open in the next send, too', async () => {
+    await page.press(on('Show all'), opens, isOpen)
+    await stops(t, studio, under)
+    await start()
+    await until('it opens by itself', isOpen)
+    await page.press(on('Hide'), 'it’s one row again', isClosed)
+  })
+  await check('A low window: the list has a page of its own, and + adds', async () => {
+    await start()
+    await t.low(async () => {
+      const page12 = '“12 items”'
+      await until('the add row is one key', async () => (await page.has(on('Add to this send'))) && !(await page.has(on('Files'))))
+      await page.press(on('Show all'), 'the list opens on a page over the card', async () => (await isOpen()) && page.has(on('Hide', page12)))
+      await page.press(on('Hide', page12), 'the page is gone', async () => !(await rows()).length)
+      const plus = () => page.press(on('Add to this send'), 'its small menu opens', () => page.has({ name: 'Add files', role: 'menuitem' }))
+      const menu = (name) => ({ name, role: 'menuitem', place: 'Menu “Add to this send”' })
+      await plus()
+      await picks(t, menu('Add files'), false)
+      if (!(await page.has(menu('Add folder')))) await plus()
+      await picks(t, menu('Add folder'), true)
+      if (await page.has(menu('Add folder'))) await page.key('Escape')
+    })
+    await until('the row is there again', () => page.has(on('Files')))
   })
   studio.line.rate = Infinity
+  await t.home()
+}
+
+/** Everything is there, and it's being checked and put in its place: a cancel still counts (§3.8).
+    (The other computer takes its time over it: a few seconds longer than it needs.) */
+export async function finishing(t) {
+  const { page, check, studio, files } = t
+  const under = `Sending to ${studio.name}`
+  const connected = () => until('they’re connected', async () => (await t.peer(studio)).online, 60_000)
+  await studio.anew('--finishes-after', '6')
+  await connected()
+  await t.home()
+  const finishes = async (name) => {
+    const path = files.file(name, 2 * MB)
+    const { id } = await offer(t, studio, path)
+    await studio.order('accept')
+    await until('it says “Finishing…”', async () => (await page.on(under)) && page.says('Finishing…'), 15_000)
+    return { id, path }
+  }
+  await check('At the very end it says “Finishing…”, and then Sent', async () => {
+    const { id, path } = await finishes('nearly there.pdf')
+    await arrived(studio, id, [path])
+    await until('it says Sent', () => page.on('Sent'))
+  })
+  await t.home()
+  await check('Cancel while it’s finishing: nothing is kept', async () => {
+    await finishes('not after all.pdf')
+    await stops(t, studio, under)
+  })
+  await t.home()
+  await check('Cancelled there while it’s finishing: it says by whom, and nothing is kept', async () => {
+    await finishes('nor this one.pdf')
+    await studio.order('cancel')
+    await until('it says so', async () => (await page.on(`Cancelled by ${studio.name}`)) && studio.nothingKept(), 15_000)
+  })
+  await studio.anew()
+  await connected()
   await t.home()
 }

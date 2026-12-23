@@ -66,6 +66,11 @@ export async function webdriver(app, args = []) {
       }
       return false
     },
+    /** The window is this much lower (Linux: elsewhere the system is asked, system.mjs) */
+    async lower(px) {
+      const { width, height } = await call('GET', on('/window/rect'))
+      await call('POST', on('/window/rect'), { width, height: height - px })
+    },
     picture: async () => Buffer.from(await call('GET', on('/screenshot')), 'base64'),
     async close() {
       await call('DELETE', on('')).catch(() => {})

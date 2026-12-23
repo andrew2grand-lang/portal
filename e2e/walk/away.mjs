@@ -1,14 +1,21 @@
 /* The connection breaks, nobody's there, or Ithmo itself crashes: what it says then, which keys
-   there are, and that it goes on by itself. (What breaks is the relay between the two computers.) */
+   there are, and that it goes on by itself. (What breaks is the relay between the two computers.)
+   A transfer stays on its own screen through all of it: only the line under the title, the numbers
+   and the keys change (§2.8). */
 import { renameSync } from 'node:fs'
+import { join } from 'node:path'
+import { same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
-import { arrived, coming, list, MB, moving, nothingLeft, offer, picks } from './common.mjs'
+import { arrived, cancels, coming, incoming, list, MB, moving, offer, picks, waits } from './common.mjs'
 import { roomy } from './window.mjs'
+
+const LOST = 'Connection lost. Reconnecting…'
 
 export async function away(t) {
   const { page, check, studio, files } = t
   const { line } = studio
   const phase = async () => (await t.transfer(studio))?.phase
+  const shown = async () => (await t.transfer(studio))?.shown
   const connected = () => until('they’re connected again', async () => (await t.peer(studio)).online, 60_000)
   const afterwards = async () => {
     line.rate = Infinity
@@ -18,46 +25,105 @@ export async function away(t) {
   }
 
   const long = files.file('long concert.mov', 60 * MB)
-  for (const [doing, way, stop, begin, all, theirs] of [
-    [
-      'sending',
-      `Sending to ${studio.name}`,
-      'Stop sending',
-      () => moving(t, studio, long),
-      async (id) => {
-        await arrived(studio, id, [long])
-        await until('it says Sent', () => page.on('Sent'))
-      },
-      studio.receive,
-    ],
-    ['receiving', `Receiving from ${studio.name}`, 'Stop receiving', () => coming(t, studio, long), () => until('it all arrives', () => page.on('Received'), 60_000), t.received],
+  const comes = () => until('it all arrives', () => page.on('Received'), 60_000)
+  const goes = async (id) => {
+    await arrived(studio, id, [long])
+    await until('it says Sent', () => page.on('Sent'))
+  }
+  for (const [doing, way, out, begin, all] of [
+    ['sending', `Sending to ${studio.name}`, true, () => moving(t, studio, long), goes],
+    ['receiving', `Receiving from ${studio.name}`, false, () => coming(t, studio, long), comes],
   ]) {
-    const paused = `${way}: paused`
+    const [stop, keep] = out ? ['Stop sending', 'Keep sending'] : ['Stop receiving', 'Keep receiving']
+    /** The same screen, with this line under its title */
+    const says = (words) => async () => (await page.on(way)) && page.says(words)
     const breaks = async () => {
       const id = await begin()
       line.cut()
-      await until('it says that it’s paused', () => page.on(paused), 20_000)
-      await page.press({ name: 'Cancel', place: paused }, 'it asks first', () => page.has({ name: 'Keep waiting', place: paused }))
+      await until(`it says “${LOST}”`, says(LOST), 20_000)
       return id
     }
-    await check(`The connection breaks while ${doing}: it waits, and goes on by itself`, async () => {
+    await check(`The connection breaks while ${doing}: a line says so, and it goes on by itself`, async () => {
       const id = await breaks()
-      await page.press({ name: 'Keep waiting', place: paused }, 'it waits on', async () => (await page.has({ name: 'Cancel', place: paused })) && (await phase()) === 'paused')
+      await cancels(t, studio, way, out)
+      await page.press({ name: keep, place: way }, 'it goes on looking', async () => (await page.has({ name: 'Cancel', place: way })) && (await shown()) === 'reconnecting')
       line.rate = Infinity
       line.heal()
       await all(id)
     })
     await afterwards()
-    await check(`The connection breaks while ${doing}: ${stop}`, async () => {
+    await check(`The connection breaks while ${doing}, and Pause is pressed: once it’s back it’s still paused, until Resume`, async () => {
+      const id = await breaks()
+      await page.press({ name: 'Pause', place: way }, 'it’s paused, connection or not', async () => (await page.on('Paused')) && (await shown()) === 'paused_here')
+      line.heal()
+      await connected()
+      const { bytes } = await t.transfer(studio)
+      await sleep(3000)
+      if (!(await page.on('Paused')) || (await t.transfer(studio)).bytes !== bytes) throw new Error('it went on without anybody')
+      await page.press({ name: 'Resume', place: 'Paused' }, 'it goes on', async () => (await page.on(way)) && (await t.transfer(studio)).bytes > bytes, { ms: 20_000 })
+      line.rate = Infinity
+      await all(id)
+    })
+    await afterwards()
+    await check(`The connection breaks while ${doing}: ${stop}, and once it’s back nothing is kept there either`, async () => {
       await breaks()
-      await page.press({ name: stop, place: paused }, 'it’s cancelled', () => page.on('Cancelled'))
+      await cancels(t, studio, way, out)
+      await page.press({ name: stop, place: way }, 'it’s cancelled', () => page.on('Cancelled'))
       studio.now()
       line.heal()
       await studio.event('transfer', (x) => x.phase === 'cancelled' || x.gone, 60_000)
-      await until('nothing of it is left', () => nothingLeft(theirs))
+      await until('nothing of it is kept', () => studio.nothingKept())
+    })
+    await afterwards()
+    if (!out) continue
+
+    await check('A minute later it’s still looking, and asks whether the other computer is awake', async () => {
+      const id = await breaks()
+      await until('it says so', says(new RegExp(`Still looking for ${studio.name}\\. Is it awake and on the same (Wi-Fi|network)\\?`)), 80_000)
+      line.rate = Infinity
+      line.heal()
+      await all(id)
+    })
+    await afterwards()
+    await check('The other computer goes to sleep in the middle: it says so, and it carries on once it’s awake', async () => {
+      const id = await begin()
+      await studio.order('sleep')
+      await until('it says so', says(`${studio.name} is asleep, or Ithmo is closed there. It carries on when it’s back.`), 20_000)
+      await studio.order('wake')
+      await until('it goes on by itself', async () => (await page.on(way)) && (await shown()) === 'moving', 60_000)
+      line.rate = Infinity
+      await all(id)
     })
     await afterwards()
   }
+
+  const from = `Receiving from ${studio.name}`
+  await check('It answers, but nothing moves: Waiting for it. Then Ithmo is closed there, and opened again: it carries on', async () => {
+    // (it sends the first piece, and takes a quarter of an hour over the next)
+    await studio.anew('--rate', '1000')
+    await connected()
+    await t.home()
+    await incoming(t, studio, long)
+    await page.press({ name: 'Accept' }, 'they start to arrive', async () => (await page.on(from)) && (await t.transfer(studio)).bytes > 0, { ms: 15_000 })
+    await until('it says that it waits', async () => (await page.on(from)) && page.says(`Waiting for ${studio.name}…`), 20_000)
+    await studio.quit()
+    await until('it says that it’s closed there', async () => (await page.on(from)) && page.says(`${studio.name} is asleep, or Ithmo is closed there. It carries on when it’s back.`), 20_000)
+    await studio.anew()
+    await comes()
+  })
+  await studio.anew() // (as it was, however far that came)
+  await afterwards()
+  await check('What’s offered from there is gone when it should begin: somebody has to look there, and it comes once it’s back', async () => {
+    const theirs = files.file('theirs.txt', 4000)
+    await incoming(t, studio, theirs)
+    renameSync(theirs, `${theirs} (elsewhere)`)
+    await page.press({ name: 'Accept' }, 'it waits for the other computer', async () => (await page.on(from)) && page.says(`Waiting for ${studio.name}: somebody has to look at it there.`), { ms: 20_000 })
+    renameSync(`${theirs} (elsewhere)`, theirs)
+    await comes()
+    const { savedTo } = (await t.transfer(studio)).result
+    if (!same(theirs, join(savedTo, 'theirs.txt'))) throw new Error(`it isn’t the same in ${savedTo}`)
+  })
+  await afterwards()
 
   const nobody = () => check('Nobody’s there: it says so, files can wait on the list, and it’s all back by itself', async () => {
     const none = 'No computer to send to'
@@ -93,7 +159,11 @@ export async function away(t) {
     await studio.order('cancel')
     await until('it says by whom', () => page.on(by))
     studio.now()
-    await page.press({ name: 'Send again', place: by }, 'the other computer is asked once more', async () => (await page.on(`Waiting for ${studio.name} to accept`)) && studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000))
+    let again
+    await page.press({ name: 'Send again', place: by }, 'the other computer is asked once more', async () => {
+      again ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
+      return (await page.on(`Sending to ${studio.name}`)) && waits(t, studio)
+    })
     await studio.order('accept')
     await until('it’s on its way', async () => (await page.on(`Sending to ${studio.name}`)) && (await phase()) === 'running', 15_000)
     await studio.order('cancel')
@@ -111,15 +181,15 @@ export async function away(t) {
   const on = `Sending to ${studio.name}`
   const again = { name: 'Send again', place: on }
   let id
-  const waits = await check('What was offered is gone when it should begin: it says what, and waits', async () => {
+  const stays = await check('What was offered is gone when it should begin: it says what, and waits', async () => {
     ;({ id } = await offer(t, studio, path))
     renameSync(path, elsewhere)
     await studio.order('accept')
     await until('it says which file', async () => (await page.on(on)) && page.says(/“moved away\.txt” isn’t on this (PC|Mac|computer) any more\./), 15_000)
-    await page.press({ name: 'Cancel', place: on }, 'it asks first', () => page.has({ name: 'Keep it', place: on }))
+    await cancels(t, studio, on)
     await page.press({ name: 'Keep it', place: on }, 'it waits on', () => page.has(again))
   })
-  if (waits) {
+  if (stays) {
     await check('What was offered is gone, and Send again is pressed: it says that it still isn’t there', () => page.press(again, 'it looks once more, and says that it still isn’t there', () => page.says('still isn’t there')))
     await check('What was offered is back: it goes on', async () => {
       renameSync(elsewhere, path)
@@ -156,7 +226,7 @@ export async function crashing(t) {
       await check(`It crashes once more at the same place while ${doing}: now it asks first; Resume`, async () => {
         await t.crash()
         await until('it says why it waits', async () => (await page.on(way)) && page.says('Ithmo closed unexpectedly twice at this point, so it waits for you.'), 30_000)
-        await page.press({ name: 'Cancel', place: way }, 'it asks first', () => page.has({ name: 'Keep it', place: way }))
+        await cancels(t, studio, way, doing === 'sending')
         await page.press({ name: 'Keep it', place: way }, 'it waits on', () => page.has({ name: 'Resume', place: way }))
         const { bytes } = await t.transfer(studio)
         studio.now()

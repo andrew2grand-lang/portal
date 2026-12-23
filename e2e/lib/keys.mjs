@@ -27,7 +27,7 @@ export class Ledger {
     for (const [word, stand] of this.#names) text = text.replaceAll(word, stand)
     return text
       .replace(/\d+/g, 'N')
-      .replace(/\bN (file|item|folder)s?\b/g, 'N items')
+      .replace(/\bN (added )?(file|item|folder)s?\b/g, (_, added = '') => `N ${added}items`)
       .replace(/(Remove|Don’t send) N items/, '$1 <item>')
   }
 

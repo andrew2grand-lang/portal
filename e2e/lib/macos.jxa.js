@@ -67,6 +67,10 @@ const can = {
     button.click()
     return {}
   },
+  size({ pid, title, w, h }) {
+    program(pid).windows.whose({ name: title })[0].size = [w, h]
+    return {}
+  },
   restore({ pid, title }) {
     program(pid).windows.whose({ name: title })[0].attributes.byName('AXMinimized').value = false
     return {}

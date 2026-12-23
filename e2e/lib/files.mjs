@@ -62,15 +62,20 @@ function write(path, bytes) {
   closeSync(f)
 }
 
-/** What's in a file or a folder, to compare: every file in it by its name and contents. What the
-    system puts into folders by itself doesn't count. */
+/** The names in a folder, without what the system puts there by itself */
+const inside = (folder) => (existsSync(folder) ? readdirSync(folder).filter((n) => !['.DS_Store', 'Thumbs.db', 'desktop.ini'].includes(n)) : []).sort()
+
+/** What's in a file or a folder, to compare: every file in it by its name and contents */
 export function holds(path) {
   if (!existsSync(path)) return null
   if (!statSync(path).isDirectory()) return createHash('sha256').update(readFileSync(path)).digest('hex')
-  const inside = readdirSync(path)
-    .filter((n) => !['.DS_Store', 'Thumbs.db', 'desktop.ini'].includes(n))
-    .sort()
-  return Object.fromEntries(inside.map((n) => [n, holds(join(path, n))]))
+  return Object.fromEntries(inside(path).map((n) => [n, holds(join(path, n))]))
+}
+
+/** Looks into a folder now; what comes back says later what's new there (what's hidden, too) */
+export function whatsNew(folder) {
+  const before = inside(folder)
+  return () => inside(folder).filter((n) => !before.includes(n))
 }
 
 /** Arrived whole? */

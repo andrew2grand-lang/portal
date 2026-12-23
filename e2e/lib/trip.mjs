@@ -96,6 +96,21 @@ export class Trip {
     await this.#ready()
   }
 
+  /** With the window made lower than Ithmo opens it, as by pushing its lower edge up */
+  async low(fn, height = 600) {
+    const inside = () => this.page.exec('return innerHeight')
+    const before = await inside()
+    const by = (px) => (this.system.lower ?? this.#driver.lower)(px)
+    await by(before - height)
+    try {
+      await until('the window is low', async () => Math.abs((await inside()) - height) < 4)
+      return await fn()
+    } finally {
+      await by(height - before)
+      await until('the window is as high as it was', async () => Math.abs((await inside()) - before) < 4)
+    }
+  }
+
   /** Has this build a clipboard? (Not on Linux, where nobody's Ithmo runs.) */
   clipboard = win || mac
 

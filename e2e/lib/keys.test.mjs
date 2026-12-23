@@ -27,6 +27,8 @@ describe('names', () => {
     expect(ids(key('Remove a note.txt from history'), key('Remove 3 files from history'))).toBe(1)
     expect(ids(key('Don’t send a note.txt'), key('Don’t send 2 files'))).toBe(1)
     expect(ids(key('Send to 2 computers'), key('Send to a note.txt'))).toBe(2)
+    expect(ids(key('Don’t send the 1 added item'), key('Don’t send the 3 added items'))).toBe(1)
+    expect(ids(key('Don’t send the 3 added items'), key('Don’t send 3 items'))).toBe(2)
   })
 
   it('a key that answers in its own words for a moment is still that key', () => {

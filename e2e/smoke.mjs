@@ -26,7 +26,7 @@ import { clipboard } from './walk/clipboard.mjs'
 import { details, help } from './walk/help.mjs'
 import { history, recent } from './walk/history.mjs'
 import { receiving } from './walk/receiving.mjs'
-import { next, sending, sendList, turnedDown } from './walk/sending.mjs'
+import { adding, finishing, listed, sending, sendList, turnedDown } from './walk/sending.mjs'
 import { settings } from './walk/settings.mjs'
 import { goodbye, guessing, knocking, meeting, parting, several, stranger, versions } from './walk/several.mjs'
 import { shelf } from './walk/shelf.mjs'
@@ -48,7 +48,7 @@ if (!app || !peerProgram) {
     to pass, and one between `meeting` and `knocking`: several.mjs says why.) */
 const parts = {
   ...{ welcome, looking, pairing, guessing, tips },
-  ...{ sendList, sending, turnedDown, next, receiving, away },
+  ...{ sendList, sending, turnedDown, adding, listed, finishing, receiving, away },
   ...{ recent, history, shelf, clipboard },
   ...{ tray, appearing, small, menu },
   ...{ meeting, help, details, knocking, settings, stranger, several },

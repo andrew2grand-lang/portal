@@ -82,7 +82,6 @@ export function inPage() {
     // is the window's. The welcome has no stage; Settings has its heading above it, beside Done
     const staged = document.querySelector('[data-stage-view]')
     if (!view && staged && !el.parentElement.querySelector(':scope > h2')) return 'Window'
-    if (tidy(el.parentElement.textContent).startsWith('Send something else')) return 'Send something else'
     // Several transfers at a time: a key belongs to its row, whatever the others do meanwhile
     const rows = view?.querySelector('ul[aria-label="Transfers"]')
     if (rows) return `Several transfers${rows.contains(el) ? `, ${tidy(el.closest('li').querySelector('p')?.textContent)}` : ''}`
@@ -265,7 +264,16 @@ export function inPage() {
 
     /** The screen in words, for the report */
     heading: () => pageTitle() || heading([...document.querySelectorAll('[data-stage-view]')].at(-1) ?? document.body) || heading(document.body),
-    text: () => document.body.innerText,
+    /** All that's written there. (A file's name stands in two pieces, so that its end stays in sight
+        where there's no room for all of it: here it's one word again.) */
+    text() {
+      let all = document.body.innerText
+      for (const head of document.querySelectorAll('[data-ellipsis]')) {
+        const tail = head.nextElementSibling
+        if (tail) all = all.replace(`${head.innerText}\n${tail.innerText}`, () => head.textContent + tail.textContent)
+      }
+      return all
+    },
 
     /** Presses with script events (macOS: no driver there moves a real mouse in the page). The
         caller has checked with `aim` that nothing else is on top at this point. */

@@ -6,7 +6,7 @@
 //!       [--send PATH]... [--no-mdns] [--no-broadcast]
 //!       [--loopback] [--udp-port N] [--announce-to ADDR]... [--listen-after SECS]
 //!       [--told-port N] [--rate BYTES] [--never-dials] [--orders]
-//!       [--app VERSION] [--speaks N]
+//!       [--app VERSION] [--speaks N] [--finishes-after SECS]
 //!
 //! --auto          shows a pairing code when asked (printed as `PAIR CODE 048213`,
 //!                 to type in the app) and accepts offers by itself
@@ -20,6 +20,7 @@
 //! --never-dials   no address answers it: only the other side ever connects
 //! --orders        does what it's told on standard input, and tells what happens as JSON
 //! --app, --speaks says it's this version of the app, and speaks this protocol number
+//! --finishes-after checking and saving what has arrived takes this many seconds longer
 //!
 //! Prints `ONLINE <name>` / `OFFLINE <name>` when a paired device connects or drops.
 //!
@@ -90,6 +91,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mut never_dials, mut takes_orders) = (false, false);
     let mut app = env!("CARGO_PKG_VERSION").to_owned();
     let mut speaks: Option<u32> = None;
+    let mut finishes_after: Option<f64> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--name" => name = args.next().ok_or("--name needs a value")?,
@@ -107,6 +109,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--orders" => takes_orders = true,
             "--app" => app = args.next().ok_or("--app needs a value")?,
             "--speaks" => speaks = Some(args.next().ok_or("--speaks needs a value")?.parse()?),
+            "--finishes-after" => finishes_after = Some(args.next().ok_or("--finishes-after needs a value")?.parse()?),
             "--told-port" => told_port = Some(args.next().ok_or("--told-port needs a value")?.parse()?),
             "--rate" => rate = Some(args.next().ok_or("--rate needs a value")?.parse()?),
             "--udp-port" => udp_port = Some(args.next().ok_or("--udp-port needs a value")?.parse()?),
@@ -118,6 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = data.unwrap_or_else(|| std::env::temp_dir().join(format!("portal-peer-{}", name.replace(' ', "-"))));
     let mut cfg = Config::new(&dir, &app);
     cfg.fault_proto = speaks;
+    cfg.fault_finish_delay = finishes_after.map(std::time::Duration::from_secs_f64);
     cfg.device_name = Some(name);
     cfg.port = port;
     cfg.mdns = mdns;

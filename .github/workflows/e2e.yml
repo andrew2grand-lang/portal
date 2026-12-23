@@ -20,6 +20,11 @@ on:
       - "Cargo.lock"
       - ".github/workflows/e2e.yml"
   workflow_dispatch:
+    inputs:
+      trial:
+        description: Only the walk, and without a Mac (GitHub has few of them), while something is being tried
+        type: boolean
+        default: false
 
 concurrency:
   group: e2e-${{ github.ref }}
@@ -34,20 +39,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Windows
-            runner: windows-latest
-            exe: .exe
-          - name: macOS
-            runner: macos-latest
-            features: --features e2e-remote
-          - name: Linux
-            runner: ubuntu-24.04
-    runs-on: ${{ matrix.runner }}
+        name: ${{ fromJSON(inputs.trial && '["Windows", "Linux"]' || '["Windows", "macOS", "Linux"]') }}
+    runs-on: ${{ fromJSON('{"Windows":"windows-latest","macOS":"macos-latest","Linux":"ubuntu-24.04"}')[matrix.name] }}
     timeout-minutes: 60
     env:
-      APP: target/debug/Ithmo${{ matrix.exe }}
-      PEER: target/debug/examples/peer${{ matrix.exe }}
+      APP: target/debug/Ithmo${{ matrix.name == 'Windows' && '.exe' || '' }}
+      PEER: target/debug/examples/peer${{ matrix.name == 'Windows' && '.exe' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -66,7 +63,7 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev webkit2gtk-driver xvfb
       - run: npm ci
       - name: Build the app (debug, no installer)
-        run: npx tauri build --debug --no-bundle ${{ matrix.features }}
+        run: npx tauri build --debug --no-bundle ${{ matrix.name == 'macOS' && '--features e2e-remote' || '' }}
       - name: Build the second computer
         run: cargo build -p portal-core --example peer --locked
       - name: tauri-driver
@@ -142,6 +139,7 @@ jobs:
   # evidence. GitHub's computers only (it ends Ithmo processes).
   launch:
     name: Opens whatever was saved, and past a frozen copy (${{ matrix.name }})
+    if: ${{ !inputs.trial }}
     strategy:
       fail-fast: false
       matrix:

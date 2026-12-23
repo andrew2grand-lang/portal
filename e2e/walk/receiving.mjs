@@ -1,11 +1,11 @@
 /* Receiving: the question, one file, several, a folder; what the keys on Received really do;
-   stopped, paused, and too big for this computer. */
+   stopped, paused, more of it added there, and too big for this computer. */
 import { basename, join } from 'node:path'
 import { symlinkSync } from 'node:fs'
 import { mac } from '../lib/app.mjs'
 import { holds, same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
-import { CHANGED, coming, incoming, MB, nothingLeft, received, SHOW, shows, twins } from './common.mjs'
+import { arrived, cancels, CHANGED, coming, incoming, list, MB, received, SHOW, shows, SLOW, stops, twins } from './common.mjs'
 
 /** Copy: what's on the system's clipboard then are these files, where they were saved */
 export async function copies(t, want, paths) {
@@ -111,7 +111,6 @@ export async function receiving(t) {
     if ((await phase()) === 'running' && (await page.on(under).catch(() => false))) return
     await coming(t, studio, big)
   }
-  const cancelled = async () => (await page.on('Cancelled')) && (await there((x) => x.phase === 'cancelled')) && nothingLeft(t.received)
 
   await check('Receiving: about this speed', async () => {
     await start()
@@ -131,27 +130,67 @@ export async function receiving(t) {
   })
   await check('Receiving: Cancel asks first; Stop receiving stops it on both computers', async () => {
     await start()
-    await page.press({ name: 'Cancel', place: under }, 'it asks first', () => page.has('Stop receiving'))
+    await cancels(t, studio, under, false)
     await page.press({ name: 'Keep receiving', place: under }, 'it goes on', async () => (await page.has('Pause')) && moves(), { ms: 15_000 })
-    await page.press({ name: 'Cancel', place: under }, 'it asks first', () => page.has('Stop receiving'))
-    await page.press({ name: 'Stop receiving', place: under }, 'it’s cancelled here and there, and nothing of it is left', cancelled, { ms: 15_000 })
+    await stops(t, studio, under, false)
     await page.press({ name: 'OK', place: 'Cancelled' }, 'back to the Send screen', idle)
   })
   await t.home()
   await check('Receiving, paused: Stop receiving', async () => {
     await start()
     await page.press({ name: 'Pause', place: under }, 'nothing moves', () => page.on('Paused'))
-    await page.press({ name: 'Cancel', place: 'Paused' }, 'it asks first', () => page.has('Stop receiving'))
-    await page.press({ name: 'Stop receiving', place: 'Paused' }, 'it’s cancelled here and there, and nothing of it is left', cancelled, { ms: 15_000 })
+    await stops(t, studio, 'Paused', false)
   })
   await t.home()
   await check('Receiving: the other computer cancels, and it says so', async () => {
     await start()
     await studio.order('cancel')
     const by = `Cancelled by ${studio.name}`
-    await until('it says by whom', () => page.on(by))
-    nothingLeft(t.received)
+    await until('it says by whom', async () => (await page.on(by)) && studio.nothingKept())
     await page.press({ name: 'OK', place: by }, 'back to the Send screen', idle)
+  })
+  await t.home()
+
+  await check('Receiving several: Show all opens the list, Hide closes it', async () => {
+    await coming(t, studio, files.file('one of three.txt', 200), files.file('two of three.txt', 300), big)
+    const rows = () => page.exec('return document.querySelectorAll("[role=group] li[aria-posinset]").length')
+    await page.press({ name: 'Show all', place: under }, 'the list opens', async () => (await rows()) === 3)
+    await page.press({ name: 'Hide', place: under }, 'it’s one row again', async () => !(await rows()))
+  })
+  await t.home()
+  await check('More is added there: it says so, and Received counts it all', async () => {
+    await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'always' })
+    const more = [files.file('one more.txt', 4000), files.folder('And more', { 'a.txt': 30 })]
+    studio.line.rate = SLOW
+    await studio.send(big)
+    await until('it’s coming, without a question', async () => (await page.on(under)) && (await bytes()) > 0, 15_000)
+    await studio.send(...more)
+    await until('it counts them in', () => page.says('2 more items added. They come next.'))
+    studio.line.rate = Infinity
+    await until('Received counts it all', async () => (await page.on('Received')) && page.says('3 items'), 60_000)
+    const { savedTo } = (await t.transfer(studio)).result
+    for (const path of [big, ...more]) if (!same(path, join(savedTo, basename(path)))) throw new Error(`${basename(path)} isn’t the same in ${savedTo}`)
+  })
+  await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'ask' })
+  await t.home()
+
+  await check('While something comes from there: the next files for there wait, and can be taken back', async () => {
+    await start()
+    for (const names of [['afterwards.txt'], ['later.txt', 'later still.txt']]) {
+      await list(t, ...names.map((name) => files.file(name)))
+      await page.press({ name: `Send next to ${studio.name}` }, 'they wait behind this one', async () => (await page.on(under)) && (await page.snap()).next.length === 1 && page.says(`Next for ${studio.name}:`))
+      await page.press({ name: `Don’t send ${names.length === 1 ? names[0] : `${names.length} files`}`, place: under }, 'they’re off again, and the first comes on', async () => !(await page.snap()).next.length && page.on(under))
+    }
+  })
+  await check('While something comes from there: the next files go by themselves', async () => {
+    await start()
+    const second = files.file('and then this.txt', 5000)
+    await list(t, second)
+    await page.press({ name: `Send next to ${studio.name}` }, 'they wait behind this one', async () => (await page.snap()).next.length === 1)
+    studio.line.rate = Infinity
+    const { id } = await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 40_000)
+    await studio.order('accept')
+    await arrived(studio, id, [second])
   })
   studio.line.rate = Infinity
   await t.home()

@@ -100,6 +100,8 @@ public static class Desk {
 
   // What the taskbar and a dialog's own frame send
   public static void Restore(long h) { PostMessage(new IntPtr(h), 0x0112, new IntPtr(0xF120), IntPtr.Zero); }
+  // (where it is and what's in front stays as it is)
+  public static void Size(long h, int w, int t) { SetWindowPos(new IntPtr(h), IntPtr.Zero, 0, 0, w, t, 0x0016); }
   public static void Close(long h) { PostMessage(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
 
   // How any program has File Explorer show a file
@@ -167,6 +169,7 @@ function Answer($ask) {
   switch ($ask.do) {
     'windows' { return @{ windows = (Windows) } }
     'restore' { [Desk]::Restore([long]$ask.handle); return @{} }
+    'size' { [Desk]::Size([long]$ask.handle, [int]$ask.w, [int]$ask.h); return @{} }
     'close' { [Desk]::Close([long]$ask.handle); return @{} }
     'click' { [Desk]::Click([int]$ask.x, [int]$ask.y, [bool]$ask.right); return @{} }
     'keys' { [Desk]::Keys([int[]]$ask.codes); return @{} }

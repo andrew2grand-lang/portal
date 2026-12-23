@@ -1,8 +1,8 @@
-import { appendFileSync, cpSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
-import { Files, holds, same } from './files.mjs'
+import { Files, holds, same, whatsNew } from './files.mjs'
 import { Ledger } from './keys.mjs'
 
 const made = () => {
@@ -31,4 +31,17 @@ it('makes files of the size it was told, none like another, and tells the books 
   expect(statSync(a).size).toBe(2_500_000)
   expect(holds(a)).not.toBe(holds(b))
   expect(ledger.plain('Remove photo.jpg')).toBe('Remove <item>')
+})
+
+it('says what’s new in a folder since then: also what’s hidden, and an empty folder', () => {
+  const { root: folder } = made()
+  writeFileSync(join(folder, 'there before.txt'), 'x')
+  const since = whatsNew(folder)
+  expect(since()).toEqual([])
+  mkdirSync(join(folder, '.ithmo-incoming'))
+  mkdirSync(join(folder, 'Ithmo 12'))
+  writeFileSync(join(folder, '.DS_Store'), '')
+  expect(since()).toEqual(['.ithmo-incoming', 'Ithmo 12'])
+  // (a folder that isn't there yet has nothing in it)
+  expect(whatsNew(join(folder, 'not yet'))()).toEqual([])
 })

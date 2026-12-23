@@ -1,9 +1,9 @@
 /* What several parts of the walk do: put files on the send list and send them, see where they
-   arrived, and press the keys that open something of the system's. */
-import { existsSync, readdirSync } from 'node:fs'
+   arrived and that nothing is kept of what was cancelled, and press the keys that open something
+   of the system's. */
 import { basename, dirname, join } from 'node:path'
 import { win } from '../lib/app.mjs'
-import { same } from '../lib/files.mjs'
+import { same, whatsNew } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
 
 export const MB = 1_000_000
@@ -18,14 +18,36 @@ export async function list(t, ...paths) {
   await until(`${paths.length} on the send list, counted`, async () => (await t.page.on(paths.length === 1 ? '1 item' : `${paths.length} items`)) && !(await t.page.says('Counting')), 15_000)
 }
 
-/** On the send list, then sent with the big key: the other computer is asked */
+/** Cancelled means that nothing is kept (§3.8). This looks before files go anywhere; what comes back
+    is asked once they were cancelled, by whomever and whenever: there's nothing new in the folder
+    they were going to, nothing hidden, no empty folder, and they're in nobody's History. */
+export async function nothingKept(t, who) {
+  const folders = [who.receive, t.received]
+  const since = folders.map(whatsNew)
+  const listed = async () => `${(await t.page.snap()).historyCount} here, ${(await who.status()).historyCount} there`
+  const before = await listed()
+  return async () => {
+    const left = since.flatMap((news, i) => news().map((name) => join(folders[i], name)))
+    if (left.length) throw new Error(`this is left of it: ${left.join(', ')}`)
+    const now = await listed()
+    if (now !== before) throw new Error(`it’s in History: ${before} before, ${now} now`)
+    return true
+  }
+}
+
+/** The line under "Sending to …" once nobody there has answered for a second */
+export const waits = (t, who) => t.page.says(`Waiting for ${who.name} to accept`)
+
+/** On the send list, then sent with the big key: the other computer is asked. The screen it's on
+    from now on is the same one until it ends. */
 export async function offer(t, who, ...paths) {
   await list(t, ...paths)
+  who.nothingKept = await nothingKept(t, who)
   who.now()
   let there
   await t.page.press({ name: `Send to ${who.name}` }, 'the other computer is asked', async () => {
     there ??= await who.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
-    return t.page.on(`Waiting for ${who.name} to accept`)
+    return (await t.page.on(`Sending to ${who.name}`)) && waits(t, who)
   })
   return there
 }
@@ -35,8 +57,36 @@ export async function moving(t, who, ...paths) {
   const { id } = await offer(t, who, ...paths)
   who.line.rate = SLOW
   await who.order('accept')
-  await until('it’s on its way', async () => (await t.page.on(`Sending to ${who.name}`)) && (await t.transfer(who)).bytes > 0, 15_000)
+  await until('it’s on its way', async () => (await t.page.on(`Sending to ${who.name}`)) && (await t.transfer(who)).bytes > 0 && !(await waits(t, who)), 15_000)
   return id
+}
+
+/** To a computer that takes files by itself: nobody is asked, and it's under way at once */
+export async function goes(t, who, ...paths) {
+  await list(t, ...paths)
+  who.nothingKept = await nothingKept(t, who)
+  who.line.rate = SLOW
+  who.now()
+  await t.page.press({ name: `Send to ${who.name}` }, 'it goes there, and nobody has to answer', async () => (await t.page.on(`Sending to ${who.name}`)) && (await t.transfer(who)).bytes > 0, { ms: 15_000 })
+  return (await t.transfer(who)).id
+}
+
+/** Cancel asks first, and a person reads it. (Pressed again within 0.4 seconds, it was meant once.)
+    `out`: it goes there; else it comes from there */
+export async function cancels(t, who, place, out = true) {
+  const question = out ? `Stop sending? Nothing is kept on ${who.name}.` : `Stop receiving? What arrived is removed; it stays on ${who.name}.`
+  await t.page.press({ name: 'Cancel', place }, 'it asks first', () => t.page.says(question))
+  await sleep(500)
+}
+
+/** Cancel, and Stop */
+export async function stops(t, who, place, out = true) {
+  await cancels(t, who, place, out)
+  let told
+  await t.page.press({ name: out ? 'Stop sending' : 'Stop receiving', place }, 'it’s cancelled here and there, and nothing of it is kept', async () => {
+    told ??= await who.event('transfer', (x) => x.phase === 'cancelled', 5000)
+    return (await t.page.on('Cancelled')) && who.nothingKept()
+  }, { ms: 15_000 })
 }
 
 /** Everything arrived there, whole */
@@ -53,15 +103,9 @@ export async function arrived(who, id, paths, ms = 60_000) {
 export const twins = ({ files }) => files.folder('Twins', { 'caf\u00e9.txt': 100, 'cafe\u0301.txt': 200 })
 export const CHANGED = /saved as “caf\u00e9 \(2\)\.txt”: another item in this transfer had the same name/
 
-/** What came before it was stopped is gone */
-export const nothingLeft = (folder) => {
-  const parts = join(folder, '.ithmo-incoming')
-  if (existsSync(parts) && readdirSync(parts).length) throw new Error(`parts of it are still in ${parts}`)
-  return true
-}
-
 /** The other computer sends these; the window shows its question */
 export async function incoming(t, who, ...paths) {
+  who.nothingKept = await nothingKept(t, who)
   await who.send(...paths)
   await until('it asks whether to take them', () => t.page.on(new RegExp(`^${who.name} wants to send you `)), 15_000)
 }
