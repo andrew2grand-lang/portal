@@ -445,7 +445,9 @@ async fn nasty_names_arrive_safe_for_windows_and_every_rename_is_reported() {
     for (i, n) in names.iter().enumerate() {
         write_file(&root.join(n), 10 + i, i as u8);
     }
-    write_file(&root.join(format!("{}.txt", "長".repeat(120))), 5, 1);
+    // (Linux counts bytes, not characters: 255 of them)
+    let long = format!("{}.txt", "長".repeat(if cfg!(target_os = "linux") { 80 } else { 120 }));
+    write_file(&root.join(&long), 5, 1);
 
     let (sent, got) = send_and_accept(&mut mac, &mut pc, vec![root]).await;
 
@@ -458,7 +460,7 @@ async fn nasty_names_arrive_safe_for_windows_and_every_rename_is_reported() {
             .iter()
             .map(|s| s.to_string())
             .collect();
-    expected.push(format!("{}.txt", "長".repeat(120)));
+    expected.push(long);
     expected.sort();
     assert_eq!(arrived, expected);
     let r = got.transfer().cloned().unwrap().result.unwrap();

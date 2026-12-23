@@ -10,7 +10,7 @@ import s from './AcceptWindow.module.css'
 /** How long to wait for an offer before deciding there's nothing to answer */
 const GRACE_MS = 1500
 
-/** The compact window a notification or the tray opens: the offers, one at a
+/** The compact window the tray opens, or a press on the pop-up: the offers, one at a
     time, oldest first ("1 of 2"). Return accepts, Esc declines. Closes
     itself once nothing waits. */
 export function AcceptWindow() {

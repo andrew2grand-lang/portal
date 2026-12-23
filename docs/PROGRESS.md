@@ -193,6 +193,34 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   listing now takes 3 s), and `stopped.rs`, a second crash that the drive hadn't been told of yet: with DECISIONS 606 it's
   written down before the run begins. **To be confirmed by the next run.**
 
+## Found while digging (Mission 11 §13)
+
+Numbers are §13's. What isn't here yet is still to do.
+
+- **2. Silent keys.** Every call a key makes ends in a sentence when it fails: read through, all of `CoreProvider.tsx`. Keys that are merely slow to
+  answer: still to be filmed.
+- **3. What flips quickly.** A computer whose connection broke and was back half a second later said "Connecting…" in between: it doesn't any more
+  (DECISIONS 661; `tests/reach.rs`).
+- **4. Two browser engines.** Everything newer than macOS 14's own WebKit (Safari 17.0) that Ithmo uses has something under it: `field-sizing` (the
+  Shelf's box, which measures itself on `mission-11-shelf`), `text-wrap: pretty` and `balance` (only nicer line breaks), `scrollbar-width` (the older
+  `::-webkit-scrollbar` stands beside it). `safe center` isn't used. `:has()`, container queries, `color-mix()`, `dvh`, `popover` and `inert` are all in 17.0.
+- **9 and 10. Two versions, and updating.** A real beta.4 core runs beside this version in `tests/old_version.rs`: the clipboard, the Shelf with its lock,
+  and this version opening what beta.4 left in the middle of a send. The outages between the two are cases 12a to 12d.
+- **12. The core, read with fresh eyes.** Two independent reviewers, reading only; 21 findings and some small ones.
+  - *The connection (9, all of them held):* a large copy could be cut off while Ithmo said "Sent" (ours, from this mission's quiet connection; fixed before it
+    got anywhere); a dead connection noticed late after a change of network, and shown as alive again by Cancel (the same cause); a laptop's dock not
+    used, and a connection made every ten seconds for good, when the other computer decides (DECISIONS 662); the log's "long gone" never taken back; a
+    paused send or an unanswered offer that kept both computers awake all night; lists that a stranger on the network could fill. More than 4 MB of Shelf
+    text ends the connection again and again: fixed with the Shelf's branch.
+  - *The transfers (12):* being checked and fixed on `mission-11-safe`.
+  - **beta.4 has this one too, likely a crash:** on Windows, opened within a minute of the computer's start (as "Open at login" does), the core took sixty
+    seconds off a clock that starts with the computer. Not tried on a real PC; the line is gone (`node/mod.rs`, `last_doctor`).
+- **The walk through the real app** found what no test had: most news of the pop-up was gone again after 0.3 s (its time was counted from the last look at the
+  one before; `popup/stage.rs`), "The transfer can't go on yet" stayed when it had gone on, and "Pairing is locked" came up when it was allowed again.
+- **GitHub's Windows** found, by chance, that a delivery was thrown away when something had one of its files open for an instant (DECISIONS 665).
+- **Vite's critical warning:** its development server had a hole when it's opened to the network. Ours never is, and nothing of it is in the app. The lock
+  file has the mended version; this Mac's own copy stays until the owner runs `npm ci`.
+
 ## Needs the owner (Mission 11)
 
 **Order from here (the owner, 23 Dec, evening):** `mission-11-together` onto `main`; the walk (`mission-11-e2e`); the Shelf (`mission-11-shelf`) and

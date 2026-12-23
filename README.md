@@ -86,7 +86,7 @@ Ithmo is SeamDrop's new name. It's a new app to your computers and starts fresh:
 
 - One transfer at a time with each computer (any number with different computers at once).
 - A paused transfer continues for up to 24 hours. Until then, what arrived waits in a hidden `.ithmo-incoming` folder inside the receive folder; it's removed if the transfer is cancelled or runs out of time.
-- Not signed by Apple or Microsoft yet (see Install). Notifications on Windows show only for the installed app.
+- Not signed by Apple or Microsoft yet (see Install).
 - On the Mac the private key is a file only you can read (not the Keychain) until Ithmo has an Apple signature; on Windows it's protected by Windows (DPAPI).
 - Project Send is hidden (a developer setting shows its "coming soon" tab): its scanner works (`portal-scan`) and its screens are designed in the lab; conversion, AI and accounts don't exist yet.
 
@@ -168,7 +168,7 @@ CI: `check.yml` runs the core tests and clippy on Windows for every push that to
 |---|---|
 | `crates/portal-core` | Everything that matters, no Tauri: identity and store, TLS 1.3 with pinned keys (`tls.rs`), protocol (`proto.rs`), pairing (`pairing.rs`), discovery and links (`net/`), transfers (`transfer/`), file-name safety (`fsafe.rs`), connection doctor (`doctor.rs`), and the node that ties it together (`node/`) |
 | `crates/portal-sys` | Small OS wrappers: no-replace rename, DPAPI, Windows Firewall / network profile / Controlled Folder Access probes |
-| `src-tauri` | The desktop shell: commands and events (`bridge.rs`), tray (`tray.rs`), notifications, windows (`shell.rs`), installer hooks (`windows/hooks.nsh`), `Info.plist` |
+| `src-tauri` | The desktop shell: commands and events (`bridge.rs`), tray (`tray.rs`), the pop-up above the Dock or taskbar (`popup/`), the window (`window.rs`, `shell.rs`), installer hooks (`windows/hooks.nsh`), `Info.plist` |
 | `src` | The UI. `core/` talks to Rust; `engine/` is the design's simulated world (Demo mode); `window/` and `components/` are the design |
 | `src/styles/tokens.css` | Every colour, type, spacing, radius, shadow, key and glow token |
 | `crates/portal-scan` | The project scanner: walk (`walk.rs`), tree-sitter parsing (`parse.rs`), snapshot of what's there (`snapshot.rs`), rules (`rules/`, every rule's words in `catalog.rs`), tier and headline (`summary.rs`), PyPI check (`online.rs`); fixtures in `tests/fixtures/{broken,clean}` |

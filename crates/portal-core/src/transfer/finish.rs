@@ -110,6 +110,14 @@ pub fn left(note: &Path) -> Option<Left> {
 }
 
 type Rename<'a> = &'a dyn Fn(&Path, &Path) -> std::io::Result<()>;
+
+/// How long one thing is waited for that something else has open: without its
+/// place everything that has arrived would be given up.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+fn into_place(from: &Path, to: &Path) -> std::io::Result<()> {
+    portal_sys::fs::rename_noreplace(from, to, PATIENCE)
+}
 type Stopped<'a> = &'a dyn Fn() -> bool;
 
 /// Puts it all in place. Blocking. `stop`: somebody cancelled. `slow`: fault
@@ -119,13 +127,13 @@ pub fn place(state: &InState, note: &Path, stop: &AtomicBool, slow: Option<Durat
         slow.into_iter().for_each(std::thread::sleep);
         stop.load(Ordering::SeqCst)
     };
-    put(state, Notes::begin(note, state), &HashMap::new(), &stopped, &portal_sys::fs::rename_noreplace)
+    put(state, Notes::begin(note, state), &HashMap::new(), &stopped, &into_place)
 }
 
 impl Left {
     /// Does the rest of it, or takes the rest of it back. Blocking.
     pub fn go_on(&self, note: &Path) -> Result<Placed, Undone> {
-        let rename = portal_sys::fs::rename_noreplace;
+        let rename = into_place;
         if self.back {
             let moved = self.moves.iter().map(|(name, to)| (to.clone(), self.state.staging.join(name)));
             take_back(moved.filter(|(to, from)| !there(from) && there(to)), &rename);
@@ -371,7 +379,7 @@ mod tests {
             let crash = |from: &Path, to: &Path| {
                 assert!(made.get() < moves, "Ithmo goes down");
                 made.set(made.get() + 1);
-                portal_sys::fs::rename_noreplace(from, to)
+                into_place(from, to)
             };
             let notes = Notes::begin(&self.note(), &self.state);
             let run = || put(&self.state, notes, &HashMap::new(), &|| false, &crash);
@@ -403,7 +411,7 @@ mod tests {
             if calls.get() == 2 {
                 return Err(std::io::Error::other("disk went away"));
             }
-            portal_sys::fs::rename_noreplace(from, to)
+            into_place(from, to)
         };
         let notes = Notes::begin(&c.note(), &c.state);
         let r = put(&c.state, notes, &HashMap::new(), &|| false, &flaky);
@@ -419,7 +427,7 @@ mod tests {
             let made = std::cell::Cell::new(0);
             let rename = |from: &Path, to: &Path| {
                 made.set(made.get() + 1);
-                portal_sys::fs::rename_noreplace(from, to)
+                into_place(from, to)
             };
             let notes = Notes::begin(&c.note(), &c.state);
             let r = put(&c.state, notes, &HashMap::new(), &|| made.get() >= after, &rename);
