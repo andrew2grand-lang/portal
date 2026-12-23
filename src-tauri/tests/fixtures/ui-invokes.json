@@ -700,6 +700,108 @@
   }
  },
  {
+  "cmd": "portal_send_private",
+  "args": {
+   "count": 7
+  }
+ },
+ {
+  "cmd": "portal_clip_to_shelf",
+  "args": {
+   "count": 7
+  }
+ },
+ {
+  "cmd": "portal_clip_to_shelf",
+  "args": {
+   "count": null
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 1,
+   "does": "send_anyway"
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 2,
+   "does": "put_on_shelf"
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 3,
+   "does": "send_as_file"
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 4,
+   "does": "send_clipboard"
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 5,
+   "does": "copy"
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 6,
+   "does": "show"
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 7,
+   "does": "leave_them"
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 8,
+   "does": "one_folder"
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 9,
+   "does": "decline"
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 10,
+   "does": "accept"
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 11,
+   "does": "ignore"
+  }
+ },
+ {
+  "cmd": "portal_note_press",
+  "args": {
+   "id": 12,
+   "does": "open"
+  }
+ },
+ {
   "cmd": "portal_set_clip_sync",
   "args": {
    "peerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -894,10 +996,6 @@
    "id": 1,
    "name": "Clipboard image 2026-11-24 10.00.00"
   }
- },
- {
-  "cmd": "portal_dismiss_clip_notice",
-  "args": {}
  },
  {
   "cmd": "portal_unqueue_next",

@@ -66,8 +66,16 @@ function SetCard({ title, children, label }: { title?: string; children: ReactNo
 }
 
 export function SettingsView() {
-  const { dispatch } = usePortal()
-  const [tab, setTab] = useState<Tab>(remembered.tab)
+  const { world, dispatch } = usePortal()
+  // (a key that sends somebody here can say which tab it means: `topic`)
+  const meant = TABS.find((t) => t.id === world.helpTopic)?.id
+  const [tab, setTab] = useState<Tab>(meant ?? remembered.tab)
+  // …also while Settings is open already
+  const [asked, setAsked] = useState(world.topicAt)
+  if (world.topicAt !== asked) {
+    setAsked(world.topicAt)
+    if (meant) setTab(meant)
+  }
   const id = useId()
   useEffect(() => {
     remembered.tab = tab
@@ -105,7 +113,7 @@ export function SettingsView() {
           ))}
         </div>
       </div>
-      <div className={s.setScroll} id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${current}`}>
+      <div className={s.setScroll} data-note-room="" id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${current}`}>
         {current === 'general' && <General />}
         {current === 'devices' && <Devices />}
         {current === 'received' && <ReceivedFiles />}
@@ -143,6 +151,18 @@ function General() {
         <OpenAtLoginRow on={st.openAtLogin} available={st.openAtLoginAvailable} onChange={(value) => dispatch({ type: 'setOpenAtLogin', value })} />
         <Switch checked={st.bringForward} onChange={(bringForward) => dispatch({ type: 'saveSettings', patch: { bringForward } })}>
           Bring {APP_NAME} forward when something arrives
+        </Switch>
+        {/* Ithmo's own pop-up, and the one for a private copy (Mission 11 §7.1). Off, only somebody who wants to
+            send or to pair still shows there */}
+        <Switch
+          checked={st.showPopups}
+          onChange={(showPopups) => dispatch({ type: 'saveSettings', patch: { showPopups } })}
+          sub={`Small messages at the bottom of the screen while ${APP_NAME}’s window isn’t in front`}
+        >
+          Show pop-ups
+        </Switch>
+        <Switch checked={st.sayNotShared} onChange={(sayNotShared) => dispatch({ type: 'saveSettings', patch: { sayNotShared } })}>
+          Say when a copy isn’t shared
         </Switch>
         {world.clipboard && <ShortcutRow clip={world.clipboard} />}
       </SetCard>
@@ -550,7 +570,7 @@ export function AboutView() {
   const { dispatch } = usePortal()
   return (
     <SetPage onClose={() => dispatch({ type: 'openPanel', panel: 'settings' })}>
-      <div className={s.setScroll} data-page="">
+      <div className={s.setScroll} data-page="" data-note-room="">
         {/* Feedback by email waits for the address (Mission 07 §1.6); until
             then the technical log is saved from Advanced. The version and
             updates are in General (the owner's round) */}
@@ -605,7 +625,7 @@ export function AdvancedView() {
   const st = world.settings
   return (
     <SetPage onClose={() => dispatch({ type: 'openPanel', panel: 'settings' })}>
-      <div className={s.setScroll} data-page="">
+      <div className={s.setScroll} data-page="" data-note-room="">
         <SetCard title="Connection">
           <div className={s.setRow} data-keys="">
             <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'doctor' })}>

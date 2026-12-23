@@ -29,6 +29,15 @@ export const fadeOnly = {
   exit: { opacity: 0 },
 }
 
+/* What floats over the window, a note or a tip (Mission 11 §7.2, §8.1): it fades in 0.16 s and rises 6 px into its
+   place, never from the side and never changing its width. The one before it has gone by then. */
+export const floats = (reduced: boolean) => ({
+  initial: { opacity: 0, y: reduced ? 0 : 6 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0 },
+  transition: { duration: 0.16, ease: 'easeOut' as const },
+})
+
 /* Edge glow: which way the light travels. Clockwise both ways (Mission 06
    §3.10): receiving used to turn the other way (Mission 05 §1.1), which the
    owner didn't like; it keeps its warm colours. */

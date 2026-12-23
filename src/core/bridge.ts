@@ -470,16 +470,6 @@ export interface CoreShelfItem {
   kept?: boolean
 }
 
-/** A copy that wasn't synced, and why (Mission 05 §3.1) */
-export interface CoreClipNotice {
-  id: number
-  kind: 'too_big' | 'unreadable' | 'private'
-  count: number
-  atMs: number
-  /** 'private': the app, when its name is known */
-  app?: string
-}
-
 /** The Send clipboard shortcut (src-tauri/src/clipboard.rs) */
 export interface CoreShortcut {
   /** Accelerator form, e.g. "Control+Alt+Super+C" */
@@ -529,8 +519,6 @@ export interface CoreSnapshot {
   next: CoreNext[]
   /** The Shelf, newest first (Mission 05 §3.2) */
   shelf: CoreShelfItem[]
-  /** The latest copy that wasn't synced */
-  clipNotice: CoreClipNotice | null
   /** The newest few delivered transfers (Mission 07 §4.4.2: Send's Recent) */
   history: CoreHistoryEntry[]
   /** How many History keeps in all */
@@ -564,16 +552,27 @@ export interface CoreLogLine {
   tone: CoreTone | null
 }
 
+/** One of the core's messages, for the note in the window: the app sends it while Ithmo is in front
+    (else it's the pop-up over the desktop). `id` is what `notePress` answers to */
+export interface CoreNote {
+  id: number
+  message: CoreMessage
+}
+
 export type CoreEvent =
   | ({ type: 'snapshot' } & CoreSnapshot)
   | ({ type: 'log' } & CoreLogLine)
   | ({ type: 'progress' } & CoreProgress)
   | ({ type: 'notice' } & CoreNotice)
+  | ({ type: 'note' } & CoreNote)
 
 export const EVENT = 'portal:event'
 export const UPDATE_EVENT = 'portal:update'
 /** Paths from "Send with Ithmo" or a Dock drop are waiting (`takeStaged`) */
 export const STAGED_EVENT = 'portal:staged'
+/** The pop-up over the desktop was pressed: go to this place in the window (`open_at` in src-tauri/src/window.rs) */
+export const OPEN_EVENT = 'portal:open'
+export type CorePlaceToOpen = 'send' | 'clipboard' | 'shelf' | 'devices'
 
 export const core = {
   snapshot: () => invoke<CoreSnapshot>('portal_snapshot'),
@@ -629,6 +628,14 @@ export const core = {
   sendText: (peerIds: DeviceId[] | undefined, text: string, isPrivate: boolean) =>
     invoke<string>('portal_send_text', { peerIds: peerIds ?? null, text, private: isPrivate }),
   sendClipboard: (peerIds?: DeviceId[]) => invoke<CoreClipSent>('portal_send_clipboard', { peerIds: peerIds ?? null }),
+  /** Send anyway (Mission 11 §7.2): the private copy with this change count, to the person's own computers. What
+      was said, or a refusal that's a sentence ("Something else has been copied since.") */
+  sendPrivate: (count: number) => invoke<string>('portal_send_private', { count }),
+  /** Put on Shelf, for what's on the clipboard now: the private copy with this change count (it's kept
+      locked), or (null) whatever text is there. It refuses with a sentence too */
+  clipToShelf: (count: number | null) => invoke<void>('portal_clip_to_shelf', { count }),
+  /** A key of a note that shows one of the core's messages. It may refuse with a sentence */
+  notePress: (id: number, does: CoreDoes) => invoke<string | null>('portal_note_press', { id, does }),
   setClipSync: (peerId: DeviceId, on: boolean) => invoke<void>('portal_set_clip_sync', { peerId, on }),
   clipSyncOff: () => invoke<void>('portal_clip_sync_off'),
   pauseClipSync: (minutes?: number) => invoke<void>('portal_pause_clip_sync', { minutes: minutes ?? null }),
@@ -657,7 +664,6 @@ export const core = {
   copyText: (text: string) => invoke<void>('portal_copy_text', { text }),
   shelfPutReceived: (id: ClipId) => invoke<void>('portal_shelf_put_received', { id }),
   saveClipImage: (id: ClipId, name: string) => invoke<string>('portal_save_clip_image', { id, name }),
-  dismissClipNotice: () => invoke<void>('portal_dismiss_clip_notice'),
   unqueueNext: (id: NextId) => invoke<void>('portal_unqueue_next', { id }),
   shortcut: () => invoke<CoreShortcut>('portal_shortcut'),
   setShortcut: (shortcut: string) => invoke<CoreShortcut>('portal_set_shortcut', { shortcut }),

@@ -431,17 +431,6 @@ export interface ShelfItem {
   kept?: boolean
 }
 
-/** A copy that wasn't synced, said once (Mission 05 §3.1) */
-export interface ClipNotice {
-  id: number
-  kind: 'tooBig' | 'unreadable' | 'private'
-  /** For 'private': the app, when its name is known (Mission 10 §3.2) */
-  app?: string
-  /** The clipboard change it's about (Put on Shelf reads only that one) */
-  count: number
-  at: number
-}
-
 /** The shared clipboard */
 export interface ClipboardInfo {
   /** Copies sync with at least one device right now */
@@ -453,12 +442,57 @@ export interface ClipboardInfo {
   defaultShortcut: string
   shortcutError?: string
   items: ClipItem[]
-  /** What the last Send clipboard said. With files: they were on the
-      clipboard, offered as a transfer ("2 files on the clipboard · Send them
-      to Desk PC"), not sent */
-  last?: { ok: boolean; text: string; at: number; files?: string[] }
-  /** The latest copy that wasn't synced */
-  notice?: ClipNotice
+}
+
+/** Good news, in the window's foot for a few seconds: one line. `more` is said where there's room for it
+    ("Sent to Desk PC" · "Paste it there with ⌘V."); what doesn't fit at all goes in a note */
+export interface Said {
+  text: string
+  more?: string
+  at: number
+}
+
+export type NoteIcon = 'lock' | 'ok' | 'warn' | 'photo' | 'file' | 'folder' | 'laptop' | 'desktop'
+
+/** What a key of a note does. The first three are answered in the note itself: a refusal takes the place of
+    its line. The others are the window's own: the note goes, and what comes of it is said as ever */
+export type NoteDoes =
+  /** A key of the core's own message */
+  | { type: 'core'; does: string }
+  /** Send anyway: the private copy with this change count, and no other */
+  | { type: 'sendPrivate'; count: number }
+  /** Put on Shelf: that private copy, or (null) whatever text is on the clipboard now */
+  | { type: 'clipToShelf'; count: number | null }
+  | Action
+
+export interface NoteKey {
+  label: string
+  /** The one most people will want */
+  main?: boolean
+  does: NoteDoes
+}
+
+/** What failed or needs a decision, in a note over the window's foot (Mission 11 §7.2) */
+export interface Note {
+  id: number
+  /** What it's about: a newer one about the same takes its place, another waits behind it */
+  kind: string
+  icon: NoteIcon
+  /** "Anna’s laptop" and "wants to send": without room for both, the name gives way */
+  title: { name?: string; words: string }
+  /** What to know or do about it ('': the title says it all) */
+  line: string
+  /** At most two. With none it goes by itself */
+  keys: NoteKey[]
+  /** Something went wrong: a screen reader says it at once */
+  failed: boolean
+  /** The core's number, for one of its messages */
+  core?: number
+  /** A key was pressed, and the answer isn't there yet */
+  busy?: boolean
+  /** Somebody waits for an answer, and it has been seen in what the core says: once it isn't any more, it was
+      answered elsewhere */
+  asked?: boolean
 }
 
 /** What Copy did on a finished delivery (Mission 11 §4.2) */
@@ -491,8 +525,10 @@ export interface World {
   /** When the search for other computers (re)started, epoch ms */
   searchStartedAt: number
   panel: Panel | null
-  /** Help opened from a "How … works" link: the section to show first */
+  /** Help opened from a "How … works" link: the section to show first; Settings opened by a note's key: the tab */
   helpTopic?: string
+  /** When it was asked for: the same tab can be meant again */
+  topicAt?: number
   pairing: PairingState | null
   settings: SettingsState
   doctor: DoctorCheck[]
@@ -532,8 +568,10 @@ export interface World {
   mode: Mode
   /** Every transfer on screen, oldest first */
   sessions: Session[]
-  /** What a send that didn't start said, per device (shown until dismissed) */
-  sendErrors: string[]
+  /** What failed or needs a decision: the first one shows, the others wait */
+  notes: Note[]
+  /** The good news of the moment */
+  said?: Said
   logs: LogLine[]
   dev: DevState
   appearance: Appearance
@@ -589,18 +627,22 @@ export type Action =
   /** Put on Shelf: from a not-synced private copy, or a received text */
   | { type: 'shelfPutReceived'; id: ClipId }
   | { type: 'saveClipImage'; id: ClipId }
-  | { type: 'dismissClipNotice' }
   /** ✕ on files waiting for a busy device */
   | { type: 'unqueueNext'; id: NextId }
   /** The same items again, after a stop or a cancel */
   | { type: 'sendAgain'; id: TransferId }
   /** `asked`: where files go from now on was asked there, and nothing else was chosen */
   | { type: 'dismiss'; id: TransferId; asked?: boolean }
-  | { type: 'dismissErrors' }
+  /** A key of the note showing, by its place, and its × */
+  | { type: 'noteKey'; id: number; key: number }
+  | { type: 'noteClose'; id: number }
+  /** The good news doesn't fit in the foot: it goes in a note */
+  | { type: 'saidInNote' }
   | { type: 'setMode'; mode: Mode }
   /** Where files and the clipboard go (remembered) */
   | { type: 'setTarget'; ids: DeviceId[] }
   | { type: 'dev'; patch: Partial<DevState> }
+  /** `topic`: which of Help's topics, or of Settings' tabs, is meant */
   | { type: 'openPanel'; panel: Panel | null; topic?: string }
   | { type: 'pair'; id: DeviceId }
   /** Show code, Ignore, Cancel, OK, Allow pairing again */
@@ -635,6 +677,11 @@ export type Action =
   /** Disconnect (false) or Connect (true) */
   | { type: 'setConnected'; id: DeviceId; value: boolean }
   | { type: 'pickFiles'; folders?: boolean }
+  /** Files that couldn't be read when they were added, or handed over from outside: once more */
+  | { type: 'addPaths'; paths: string[] }
+  | { type: 'takeStaged' }
+  /** The window couldn't read how things are when it opened: it opens again */
+  | { type: 'startAgain' }
   /* The send list: collect, then send in one go */
   | { type: 'unqueue'; path: string }
   | { type: 'clearQueue' }
@@ -650,8 +697,9 @@ export type Action =
   /** The Shelf's text box */
   | { type: 'sendText'; ids?: DeviceId[]; text: string; private?: boolean }
   | { type: 'removeClip'; id: ClipId }
-  /** Files from the clipboard, as a normal transfer to the ticked devices */
-  | { type: 'sendPaths'; paths: string[] }
+  /** Files from the clipboard, as a normal transfer to the ticked devices. `to`: only to these (the ones
+      that didn't take them the first time) */
+  | { type: 'sendPaths'; paths: string[]; to?: DeviceId[] }
   | { type: 'copyClip'; id: ClipId }
   /* Details */
   | { type: 'copyTechnicalLog' }

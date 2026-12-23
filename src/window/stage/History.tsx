@@ -5,7 +5,6 @@ import { usePortal } from '../../engine/context'
 import { formatBytes, plural } from '../../engine/format'
 import type { HistoryEntry } from '../../engine/types'
 import { FileGlyph, Head, Pane } from './parts'
-import { SendErrors } from './Clipboard'
 import { ago } from './where'
 import s from './Stage.module.css'
 
@@ -121,7 +120,6 @@ export function HistoryView() {
           </Key>
         </div>
       )}
-      <SendErrors />
       {list && list.length > 0 && (
         <ul className={s.historyList} aria-label="History">
           {list.map((e) => (

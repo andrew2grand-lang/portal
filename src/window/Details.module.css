@@ -1,21 +1,13 @@
-/* The Details bar (as on the boards): ">_ Details", the one place clipboard
-   messages show, a chevron. It keeps its height, so a message never moves
-   anything. */
+/* The Details bar (as on the boards): ">_ Details", History, good news on one line, a
+   chevron. It keeps its height at every width, so a message never moves anything. */
 .foot {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--space-3);
-  /* Two lines of message, always (about the board's 44 px) */
+  /* About the board's 44 px */
   min-height: calc(var(--text-sm) * var(--leading-body) * 2 + 8px);
   padding: 4px calc(var(--window-pad) - 8px);
-}
-/* Narrow windows: the longest message (a private copy, §4.3) takes three
-   lines, so the bar keeps three */
-@media (max-width: 480px) {
-  .foot {
-    min-height: calc(var(--text-sm) * var(--leading-body) * 3 + 8px);
-  }
 }
 
 .toggle {
@@ -100,32 +92,38 @@
   min-width: 170px;
 }
 
-/* Messages stack in one cell: a new one fades in where the old one fades out */
+/* Good news stacks in one cell: a new one fades in where the old one fades out */
 .message {
   display: grid;
   flex: 1;
   min-width: 0;
 }
-.messageText {
+.messageBox {
   grid-area: 1 / 1;
+  min-width: 0;
+}
+.messageText {
+  overflow: hidden;
   color: var(--text-1);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium, 500);
   line-height: var(--leading-body);
-  text-wrap: pretty;
+  white-space: nowrap;
 }
-/* An icon set into the first line: a tick when it worked, a warning when not */
+/* One line: its second half goes where there's no room for both, and the rest is a note's */
+.messageText:is([data-room='short'], [data-room='none']) .messageMore {
+  display: none;
+}
+.messageText[data-room='none'] {
+  visibility: hidden;
+}
+/* A tick, set into the line */
 .messageIcon {
   width: 15px;
   height: 15px;
   margin-right: 6px;
-  vertical-align: -3px;
-}
-.messageText[data-tone='ok'] .messageIcon {
   color: var(--send);
-}
-.messageText[data-tone='warn'] .messageIcon {
-  color: var(--land);
+  vertical-align: -3px;
 }
 
 /* Details, open: a calm story. Time, then plain words; the technical part
@@ -179,24 +177,4 @@
 }
 .line[data-tone='err'] .text {
   color: var(--text-danger);
-}
-/* "2 files on the clipboard · Send them to Desk PC": the offer is a link-like
-   button inside the message, so the row keeps its height */
-.messageAction {
-  display: inline;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-send);
-  font: inherit;
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-}
-.messageAction:hover {
-  text-decoration: underline;
-}
-.messageAction:focus-visible {
-  border-radius: 3px;
-  outline: 2px solid var(--text-send);
-  outline-offset: 2px;
 }

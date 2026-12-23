@@ -9,7 +9,6 @@ import type { Peer, QueuedItem } from '../../engine/types'
 import { names } from '../../engine/words'
 import { allAsleep, versionAdvice } from '../deviceWords'
 import { Actions, Head, ItemTile, NextList, Pane, StateTile } from './parts'
-import { SendErrors } from './Clipboard'
 import { Recent } from './History'
 import { targets } from './where'
 import { sendListTitle, underWay } from '../../engine/views'
@@ -84,6 +83,7 @@ export function IdleView() {
       <button
         type="button"
         className={s.drop}
+        data-drop=""
         hidden={!!asleep}
         disabled={none}
         data-over={world.dragOver && !none ? '' : undefined}
@@ -107,7 +107,6 @@ export function IdleView() {
       </button>
       {/* Mission 07 §4.2: what waits for a busy computer, one line each */}
       <NextList />
-      <SendErrors />
       <div className={s.idleKeys} data-main-keys="">
         {/* Everyone asleep: files can still be lined up for when one wakes (Mission 09 §4) */}
         <Key size="lg" variant="ink" lit icon={<FileIcon />} disabled={none && !asleep} onClick={() => dispatch({ type: 'pickFiles' })}>
@@ -209,7 +208,6 @@ function QueueView() {
       {/* Mission 09 §4: everyone asleep or off: the card says it (and fills the room) */}
       {asleepNow ? <WaitingCard asleep={asleepNow} /> : <LeftOut busy={busy} away={away} />}
       {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
-      <SendErrors />
       <Actions>
         {paired.length ? (
           <Key variant="ink" lit icon={<ArrowUpRightIcon />} disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>

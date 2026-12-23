@@ -65,6 +65,29 @@
   -webkit-mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
   mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
 }
+/* A note lies over the end of the list: there's that much more to scroll, so that everything on it can be
+   brought out from under, and a key that gets the focus comes into view above it (window/useFreeSpot.ts) */
+[data-note-room]::after {
+  flex: none;
+  height: var(--note-room, 0px);
+  /* (a row of its own, so that it can be scrolled to: as padding it would push the keys under the list out of
+     a small window. The gap before it is taken back) */
+  margin-top: calc(-1 * var(--gap));
+  content: '';
+}
+.paneBody[data-note-room] {
+  --gap: var(--space-4);
+}
+[data-note-room] {
+  scroll-padding-bottom: var(--note-room, 0px);
+}
+/* …and only for that it scrolls at all: no scroll bar, which on Windows would push the page aside */
+[data-only-room] {
+  scrollbar-width: none;
+}
+[data-only-room]::-webkit-scrollbar {
+  display: none;
+}
 /* Content never squashes when the card is short; it scrolls instead */
 .paneBody > * {
   flex-shrink: 0;
@@ -573,21 +596,6 @@
 .idleKeys > button {
   flex: 1 1 0;
   min-width: max-content;
-}
-
-.sendErrors {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  background: var(--surface-sunken);
-  color: var(--text-1);
-  font-size: var(--text-sm);
-}
-.sendErrors > div {
-  flex: 1;
-  min-width: 0;
 }
 
 /* ---- Items: a sunken well of rows (board 04) ------------------------------- */
@@ -1141,29 +1149,6 @@
   color: var(--text-1);
 }
 
-/* A copy that wasn't synced: said once, with the fix beside it */
-.clipNotice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  background: var(--danger-soft);
-}
-.clipNoticeIcon {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--text-danger);
-}
-.clipNoticeText {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  color: var(--text-1);
-  font-size: var(--text-sm);
-}
-
 /* "? How the Shelf works": the way to Help from a place */
 .helpLink {
   display: inline-flex;
@@ -1561,6 +1546,9 @@
     padding-top: var(--space-5);
     gap: var(--space-3);
   }
+  .paneBody[data-note-room] {
+    --gap: var(--space-3);
+  }
   .pane[data-align='center'] .paneBody {
     padding-block: var(--space-5);
   }
@@ -1646,6 +1634,7 @@
   flex-direction: column;
   gap: var(--space-3);
   min-height: 0;
+  --gap: var(--space-3);
   padding: 2px var(--stage-margin) var(--space-4);
   overflow-y: auto;
   overscroll-behavior: contain;

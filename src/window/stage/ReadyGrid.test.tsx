@@ -13,7 +13,7 @@ const photos = (n: number): QueuedItem[] => Array.from({ length: n }, (_, i) => 
 
 function draw(queue: QueuedItem[], status = 'connected') {
   const world = {
-    me: { self: 'this Mac' }, queue, target: ['b'], sessions: [], next: [], previews: {}, sendErrors: [], dev: { reducedMotion: false }, dragOver: false, settings: {},
+    me: { self: 'this Mac' }, queue, target: ['b'], sessions: [], next: [], previews: {}, notes: [], dev: { reducedMotion: false }, dragOver: false, settings: {},
     peers: [{ id: 'b', name: 'Desk PC', os: 'Windows', short: 'PC', self: 'this PC', kind: 'pc', paired: true, status, link: 'wifi', reach: status === 'connected' ? undefined : { state: 'asleep' } }],
   } as unknown as World
   const html = renderToStaticMarkup(
