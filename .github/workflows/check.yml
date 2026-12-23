@@ -12,13 +12,25 @@ on:
       - "Cargo.lock"
       - ".github/workflows/check.yml"
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Only the jobs that need a Mac (one branch at a time)
+        type: boolean
+        default: false
+  # (mac.yml: all of a branch's Mac jobs in one run)
+  workflow_call:
+    inputs:
+      mac:
+        type: boolean
+        default: false
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ inputs.mac && 'mac' || 'all' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   windows-core:
+    if: ${{ !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -76,6 +88,7 @@ jobs:
           cargo test -p portal-core --test launch --locked -- --ignored --nocapture
 
   mac-core:
+    if: ${{ inputs.mac }}
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -109,6 +122,7 @@ jobs:
   # The core knows no system (portal-sys does), and Linux machines are there at
   # once, where a Mac can take an hour: every core test, in three parts.
   linux-core:
+    if: ${{ !inputs.mac }}
     strategy:
       fail-fast: false
       matrix:
@@ -133,7 +147,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.mac && '["macos-latest"]' || '["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:

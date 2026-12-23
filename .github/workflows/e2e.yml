@@ -19,9 +19,20 @@ on:
       - "Cargo.lock"
       - ".github/workflows/e2e.yml"
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Only the jobs that need a Mac (one branch at a time)
+        type: boolean
+        default: false
+  # (mac.yml: all of a branch's Mac jobs in one run)
+  workflow_call:
+    inputs:
+      mac:
+        type: boolean
+        default: false
 
 concurrency:
-  group: e2e-${{ github.ref }}
+  group: e2e-${{ inputs.mac && 'mac' || 'all' }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -30,6 +41,7 @@ permissions:
 jobs:
   smoke:
     name: Real app, every control (${{ matrix.name }})
+    if: ${{ !inputs.mac }}
     strategy:
       fail-fast: false
       matrix:
@@ -118,16 +130,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Windows
-            runner: windows-latest
-            app: target/debug/Ithmo.exe
-          - name: macOS
-            runner: macos-latest
-            app: target/debug/Ithmo
-          - name: Linux
-            runner: ubuntu-24.04
-            app: target/debug/Ithmo
+        include: ${{ fromJSON(inputs.mac && '[{"name":"macOS","runner":"macos-latest","app":"target/debug/Ithmo"}]' || '[{"name":"Windows","runner":"windows-latest","app":"target/debug/Ithmo.exe"},{"name":"Linux","runner":"ubuntu-24.04","app":"target/debug/Ithmo"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:

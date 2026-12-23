@@ -1,0 +1,60 @@
+# Everything that needs a Mac, for one branch, when it's ready to be merged. GitHub has
+# few Macs, so pushes ask for Linux and Windows only, and one branch at a time gets these:
+#   gh workflow run mac.yml --ref <branch>                            the core, the window, the app
+#   …  -f build=true -f scan=true -f phones=true                      where those are touched, too
+# Nothing is merged before this is green.
+name: mac
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: The app as it's installed (universal)
+        type: boolean
+        default: false
+      scan:
+        description: The project scanner
+        type: boolean
+        default: false
+      phones:
+        description: The core for iOS
+        type: boolean
+        default: false
+
+# One after the other, whatever branch: never two that take the Macs from each other
+concurrency:
+  group: the-macs
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+    with:
+      mac: true
+  ui:
+    uses: ./.github/workflows/ui.yml
+    with:
+      mac: true
+  e2e:
+    uses: ./.github/workflows/e2e.yml
+    with:
+      mac: true
+  build:
+    if: inputs.build
+    uses: ./.github/workflows/build.yml
+    with:
+      mac: true
+    secrets: inherit
+  scan:
+    if: inputs.scan
+    uses: ./.github/workflows/scan.yml
+    with:
+      mac: true
+  phones:
+    if: inputs.phones
+    uses: ./.github/workflows/phones.yml
+    with:
+      mac: true

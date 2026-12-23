@@ -58,7 +58,7 @@ describe('the look checks run in CI', () => {
   })
 
   it('a push cancels an older push of its branch, never a run somebody started by hand', () => {
-    expect(yml).toMatch(/^ {2}group: ui-\$\{\{ github\.event_name == 'workflow_dispatch' && github\.run_id \|\| github\.ref \}\}$/m)
+    expect(yml).toMatch(/^ {2}group: ui-\$\{\{ inputs\.mac && 'mac' \|\| 'all' \}\}-\$\{\{ github\.event_name == 'workflow_dispatch' && github\.run_id \|\| github\.ref \}\}$/m)
   })
 
   it('every script it runs is there', () => {
