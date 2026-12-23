@@ -165,6 +165,14 @@
   --item-row: 52px; /* a row of the open list (Rows.tsx reads it) */
   --add-row-h: 44px; /* "Add to this send"; Cancel's question takes its place */
   --way-dim: 0.55; /* the bar while nobody is there to take anything */
+  /* ---- The Shelf: room to write (Mission 11 §6; ref 04). In rem where words are in it ---- */
+  --note-line: 1.3125rem; /* 21: a line in the small box */
+  /* 124: six of them, then it scrolls; four in the smallest window, and two at double text size */
+  --note-lines-max: clamp(2.5rem, 100vh - 18rem - 184px, 7.75rem);
+  --note-page-line: 1.5rem; /* 24: a line on the page */
+  --note-page-pad-y: 18px;
+  --note-page-pad-x: 20px;
+  --note-page-w: 720px; /* a wide window: one column in the middle (§9) */
   --orb-size: 64;
   --code-box-w: 54px;
   --code-box-h: 70px;

@@ -1,0 +1,191 @@
+/* The Shelf's small box (board 4; Mission 11 §6, ref 04). One line as before,
+   with the keys beside it. From the second line on the text has the whole width
+   and the keys stand in a row under it; it grows up to six lines, then it
+   scrolls. The arrows open the same text as a page. */
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, RefObject } from 'react'
+import { ArrowsOutSimpleIcon } from '@phosphor-icons/react'
+import { Key } from '../../components/Key/Key'
+import { usePortal } from '../../engine/context'
+import { enoughToMeasure, noteKept, shapeOf, tooLong, useWriting, writeNote } from '../../engine/shelfNote'
+import type { Note, Shape } from '../../engine/shelfNote'
+import { Lock } from './ShelfParts'
+import { useMore } from './useMore'
+import { useNarrow } from './useNarrow'
+import n from './Shelf.module.css'
+
+interface Props {
+  /** Opens the page, with the cursor where it is in the text */
+  onOpen: (caret: number | null) => void
+  field: RefObject<HTMLTextAreaElement | null>
+  arrows: RefObject<HTMLButtonElement | null>
+}
+
+export function NoteBox({ onOpen, field, arrows }: Props) {
+  const { dispatch } = usePortal()
+  const { note } = useWriting()
+  const narrow = useNarrow()
+  const why = useId()
+  const long = tooLong(note.text)
+  const { box, row, shape, grows } = useShape(field, note)
+  // The browser moves the text up while it's still a line too low for what was
+  // typed; once the box has grown there's nothing to scroll
+  useLayoutEffect(() => {
+    if (!shape.scrolls) field.current?.scrollTo(0, 0)
+  }, [note.text, shape, field])
+  useMore(field, [note.text, shape])
+  const caret = useRef<number | null>(null)
+
+  // Empty again only once the core has it: a text it refuses is still there
+  const asked = useRef(false)
+  const add = () => {
+    if (asked.current || long || !note.text.trim()) return
+    asked.current = true
+    dispatch({
+      type: 'shelfAdd',
+      name: '',
+      ...note,
+      answered: (ok) => {
+        asked.current = false
+        if (ok) noteKept(note)
+      },
+    })
+  }
+
+  return (
+    <div
+      ref={box}
+      className={n.box}
+      data-tall={shape.tall ? '' : undefined}
+      data-scrolls={shape.scrolls ? '' : undefined}
+      data-grows={grows ? '' : undefined}
+      style={{ '--lines': shape.lines, '--beside': shape.beside && `${shape.beside}px`, '--under': shape.under && `${shape.under}px` } as CSSProperties}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+          e.preventDefault()
+          add()
+        }
+      }}
+      onMouseDown={(e) => {
+        // All of the box is the place to write, the room between its keys too
+        if ((e.target as Element).closest('button, textarea')) return
+        e.preventDefault()
+        field.current?.focus({ preventScroll: true })
+      }}
+      onTransitionEnd={(e) => {
+        // Grown past the card's edge (a question stands above the card, or the text is very large): Add stays in view
+        if (e.propertyName === 'height' && document.activeElement === field.current) row.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      }}
+    >
+      <div className={n.paper}>
+        <textarea
+          ref={field}
+          className={n.small}
+          aria-label="Text to keep"
+          aria-invalid={long}
+          aria-describedby={long ? why : undefined}
+          placeholder={narrow ? 'Type or paste to keep' : 'Type or paste something to keep'}
+          rows={1}
+          value={note.text}
+          spellCheck={false}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          data-secret={note.private ? '' : undefined}
+          onChange={(e) => writeNote({ text: e.target.value })}
+          onBlur={(e) => (caret.current = e.target.selectionStart)}
+        />
+      </div>
+      <div ref={row} className={n.row}>
+        <button
+          ref={arrows}
+          type="button"
+          tabIndex={0}
+          className={n.arrows}
+          aria-label="Open as a page"
+          title="Open as a page"
+          onClick={() => {
+            onOpen(caret.current)
+            caret.current = null
+          }}
+        >
+          <ArrowsOutSimpleIcon aria-hidden />
+        </button>
+        {long && (
+          <p id={why} className={n.long} role="alert">
+            That’s too long for the Shelf.
+          </p>
+        )}
+        <Lock on={note.private} onChange={(on) => writeNote({ private: on })} />
+        {/* Ready as on board 4; with nothing typed it does nothing */}
+        <Key variant="ink" size="sm" disabled={long} onClick={add}>
+          Add
+        </Key>
+      </div>
+    </div>
+  )
+}
+
+type Fit = Shape & {
+  /** The room the keys take beside one line, and in a row under more of them (px) */
+  beside?: number
+  under?: number
+}
+
+/** How high the box is for what's in it. The text is measured: `field-sizing`
+    would do it, but not in the WebKit of macOS 14. It's laid out in its own field,
+    at one width and then the other, before anything is drawn. (A copy out of sight
+    isn't the same: how many lines a text of dots has depends in WebKit on how it
+    got into its field.) How many may show is the style's to say. */
+function fit(box: HTMLElement, row: HTMLElement, area: HTMLTextAreaElement): Fit | null {
+  const [keys, whole] = [row.querySelectorAll('button'), box.clientWidth]
+  if (!whole) return null // not on screen
+  const { columnGap, right } = getComputedStyle(row)
+  const room = { beside: [...keys].reduce((w, k) => w + k.offsetWidth, parseFloat(columnGap) * keys.length + parseFloat(right)), under: row.offsetHeight }
+  const cs = getComputedStyle(area)
+  const [line, above] = [parseFloat(cs.lineHeight), parseFloat(cs.paddingTop)]
+  // (a line may miss its last two pixels: there's nothing in them)
+  const most = Math.floor((parseFloat(cs.maxHeight) - above) / line + 0.1)
+  // More than this is never laid out twice, however long it is
+  if (area.value.length > enoughToMeasure(whole, most)) return { tall: true, lines: most, scrolls: true, ...room }
+  const at = area.scrollTop
+  const high = (width: string) => {
+    area.style.cssText = `width: ${width}; height: 0; overflow: hidden`
+    return area.scrollHeight - above
+  }
+  const shape = shapeOf(high(`calc(100% - ${room.beside}px)`), () => high('100%'), line, most)
+  area.style.cssText = ''
+  area.scrollTop = at
+  return { ...shape, ...room }
+}
+
+function useShape(field: RefObject<HTMLTextAreaElement | null>, note: Note) {
+  const box = useRef<HTMLDivElement>(null)
+  const row = useRef<HTMLDivElement>(null)
+  const [shape, setShape] = useState<Fit>({ tall: false, lines: 1, scrolls: false })
+  const look = useEffectEvent(() => {
+    const now = box.current && row.current && field.current && fit(box.current, row.current, field.current)
+    if (now) setShape((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now))
+  })
+  useLayoutEffect(() => look(), [note.text, note.private])
+  useLayoutEffect(() => {
+    const ro = new ResizeObserver(() => look())
+    // The row, and the keys in it: another font (the app's own, a moment after the start), a size of text, what it says
+    for (const el of [box.current, row.current, ...(row.current?.querySelectorAll('button') ?? [])]) if (el) ro.observe(el)
+    void document.fonts?.ready.then(() => look())
+    // A higher window has room for more lines
+    window.addEventListener('resize', look)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', look)
+    }
+  }, [])
+
+  // A draft that was there already is there at once; only what's typed makes it grow
+  const [grows, setGrows] = useState(false)
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setGrows(true))
+    return () => cancelAnimationFrame(id)
+  }, [])
+  return { box, row, shape, grows }
+}
