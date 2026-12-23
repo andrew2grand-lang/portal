@@ -57,7 +57,7 @@ preview here again.
 | §4 Received, the rest (4.1, 4.4, 4.5) | done (DECISIONS 630–635). Four independent reviews of the first version found 45 points, checked by four sceptics; all that held are fixed, each with a test | `tests/put_away.rs` (27: there and back, twice in a row, left in the middle, Copy meanwhile, a slow drive, a crash, two parts of one send, a name that's taken, a folder of one's own), `transfer/put_away.rs` tests (51, 427 and 5,000 things there and back twice; dates before 1970; a drive that's away), `Done.test.tsx`, `scripts/received.mjs` (Chrome and WebKit), 504 layouts; loopback, this Mac |
 | §5.3 the grid's keys | done (DECISIONS 639) | `scripts/ready-grid.mjs`: the eight faults it knew are off its list; Chrome and WebKit, this Mac |
 | §5 the grid, the rest (5.1, 5.2, 5.4) | done (DECISIONS 638, 640) | `scripts/grid-speed.mjs` (427 and 5,000 photos), `readyLogic.test.ts`, `menuPlace.test.ts`, `ReadyGrid.test.tsx`, `tests/pick_speed.rs`; this Mac |
-| §6 Shelf | written, on the branch `worktree-agent-a3abad0e7751b52ef`. Two independent reviews found 22 points, nearly all held; being fixed there (`fix.md` of that helper) | `scripts/shelf-note.mjs`, `Shelf.test.tsx`, `shelfNote.test.ts` |
+| §6 Shelf | done (DECISIONS 673–680). Two independent reviews of the first version found 22 points and a third one, of the mended version, eight more; all fixed but one very rare case (a full Shelf and a text changed on two computers at once: copy yours by hand) | `scripts/shelf-note.mjs` (over 40 cases on each skin), `Shelf.test.tsx`, `shelfNote.test.ts`, `tests/shelf.rs` with two computers; **a private text and the web view's own ⌘Z are still to be tried in the real app** |
 | §7.3 dictation and the old copy | done: what was there before a private copy is no new copy, and "Not shared" waits until the copy has stayed (DECISIONS 610, 611) | `tests/dictation.rs` (6, all seen to fail first), `node/before.rs` tests (7), `tests/clipboard.rs` (29); made-up clipboards on this Mac, **untested with a real dictation app** |
 | §7 pop-up and warnings (7.1, 7.2) | done but for the proof on a real desktop (DECISIONS 644–649, 653, 654): core, shell, page, the note in the window, the two switches. **Open: the walk through the real app has to press it on Windows and macOS** (in the right place, first click, the other app keeps the keyboard, 200 in a row) | `tests/news.rs`, `src-tauri/src/popup/` tests, `scripts/popup.mjs` (271 films) and `window-note.mjs` (43 cases) in Edge and WebKit, all on GitHub's computers |
 | §8.2 where files land | done (DECISIONS 633) | `tests/put_away.rs`, `tests/received.rs`, `scripts/received.mjs`; loopback, this Mac |
@@ -214,12 +214,15 @@ Numbers are §13's. What isn't here yet is still to do.
   `::-webkit-scrollbar` stands beside it). `safe center` isn't used. `:has()`, container queries, `color-mix()`, `dvh`, `popover` and `inert` are all in 17.0.
 - **9 and 10. Two versions, and updating.** A real beta.4 core runs beside this version in `tests/old_version.rs`: the clipboard, the Shelf with its lock,
   and this version opening what beta.4 left in the middle of a send. The outages between the two are cases 12a to 12d.
+- **11. Three computers** (`tests/many.rs`, `everyone_sends_to_everyone_while_one_drops_and_one_restarts`): everything arrives, once; somebody else's computer
+  gets nothing by itself. On the way GitHub's Linux found two faults, both fixed (DECISIONS 681): a copy made in the moment the clipboard switch is turned on
+  was never sent, and a break right after pairing showed the computer as gone for a moment.
 - **12. The core, read with fresh eyes.** Two independent reviewers, reading only; 21 findings and some small ones.
   - *The connection (9, all of them held):* a large copy could be cut off while Ithmo said "Sent" (ours, from this mission's quiet connection; fixed before it
     got anywhere); a dead connection noticed late after a change of network, and shown as alive again by Cancel (the same cause); a laptop's dock not
     used, and a connection made every ten seconds for good, when the other computer decides (DECISIONS 662); the log's "long gone" never taken back; a
     paused send or an unanswered offer that kept both computers awake all night; lists that a stranger on the network could fill. More than 4 MB of Shelf
-    text ends the connection again and again: fixed with the Shelf's branch.
+    text ended the connection again and again (DECISIONS 679).
   - *The transfers (12):* being checked and fixed on `mission-11-safe`.
   - **beta.4 has this one too, likely a crash:** on Windows, opened within a minute of the computer's start (as "Open at login" does), the core took sixty
     seconds off a clock that starts with the computer. Not tried on a real PC; the line is gone (`node/mod.rs`, `last_doctor`).
@@ -231,9 +234,14 @@ Numbers are §13's. What isn't here yet is still to do.
 
 ## Needs the owner (Mission 11)
 
-**Order from here (the owner, 23 Dec):** `mission-11-together` is on `main`. Next `mission-11-notes` (the tips, the calm connection, the log, keys that take a moment),
-then `mission-11-shelf`, `mission-11-help`, `mission-11-safe` (nothing lost at the edges of a transfer), `mission-11-quiet` (§12.1, §12.6) and the walk
-(`mission-11-e2e`); each reviewed, green on Linux and Windows, then once on a Mac. Then the rest of §13 and §14 and the two full looks.
+- **Quit and a note that isn't kept (Shelf):** Quit Ithmo in the menu bar or tray drops it without asking; a restart for an update asks. Should Quit ask too?
+- **A text that's too long for the Shelf** says "Send it as a file instead?" but has no key for it. Should there be one? (A private one must not go that way.)
+- **A macOS older than 14 with beta.4:** it doesn't know the feed's new line, so it would put beta.5 in and then couldn't open it. As far as I know beta.4 is only on
+  your own computers, so nothing was done about it.
+
+**Order from here (the owner, 23 Dec):** `mission-11-together` is on `main`. Next `mission-11-notes` (the tips, the calm connection, the log, keys that take a moment, the Shelf, and nothing
+hidden that's started: `mission-11-shelf` and `mission-11-quiet` are in it), then `mission-11-help`, `mission-11-safe` (nothing lost at the edges of a
+transfer) and the walk (`mission-11-e2e`); each reviewed, green on Linux and Windows, then once on a Mac. Then the rest of §13 and §14 and the two full looks.
 
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.
