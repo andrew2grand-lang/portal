@@ -17,6 +17,8 @@ export interface Under {
 
 /** Between it and a key (px) */
 export const GAP = 8
+/** Between a tip and the drop area's edge, when it stands in it (ref 13) */
+export const INSET = 10
 /** Covering any of a main key is worse than covering all of everything else */
 const NEVER = 1e9
 
@@ -37,4 +39,14 @@ export function freeSpot({ width, height }: { width: number; height: number }, a
     .sort((a, b) => a.cost - b.cost || b.bottom - a.bottom)
   const [best] = places
   return best && best.cost < NEVER ? best.bottom : area.bottom
+}
+
+/** The tip on Send (§8.1): in the lower part of the drop area, under its words; without room there over Recent, if
+    it's there and free; and in a small window over the drop area all the same. Never over a key. */
+export function tipSpot(size: { width: number; height: number }, drop: Box, words: Box, area: Box, things: Under[]): { bottom: number; inDrop: boolean } {
+  const inside = { bottom: drop.bottom - INSET, inDrop: true }
+  if (inside.bottom - size.height >= words.bottom + GAP) return inside
+  const bottom = freeSpot(size, area, things)
+  const overDrop = apart(bottom - size.height, bottom, drop.top, drop.bottom) > 0
+  return overDrop ? inside : { bottom, inDrop: false }
 }

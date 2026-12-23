@@ -1,8 +1,8 @@
-/* Mission 10 §2: no tour. One small tip the first time each screen opens, never
+/* Mission 10 §2, Mission 11 §8.1: no tour. One small tip the first time each screen opens, never
    while something else is going on, at most one per visit, each shown once
    (stored per computer), and "Show tips again" starts them over. */
 import { beforeEach, describe, expect, it } from 'vitest'
-import { keysUnderNote, loadSeen, markSeen, nextTip, resetTips, setTipStore, tipScreen, tipText } from './tips'
+import { TIP_MS, didIt, loadSeen, markSeen, nextTip, resetTips, setTipStore, tipScreen, tipWords, tipsMay } from './tips'
 import type { Peer, World } from './types'
 
 const peer = (name: string, status: Peer['status'] = 'connected'): Peer =>
@@ -10,7 +10,7 @@ const peer = (name: string, status: Peer['status'] = 'connected'): Peer =>
 
 /** A quiet window: Send showing, one computer paired, nothing happening */
 const quiet = (over: Partial<World> = {}): World =>
-  ({ ready: true, firstRun: 'done', panel: null, peers: [peer('Desk PC')], focus: peer('Desk PC'), sessions: [], queue: [], pairing: undefined, connect: { busy: false }, ...over }) as unknown as World
+  ({ ready: true, firstRun: 'done', panel: null, peers: [peer('Desk PC')], focus: peer('Desk PC'), sessions: [], queue: [], notes: [], pairing: undefined, connect: { busy: false }, ...over }) as unknown as World
 
 // a fresh store each time (the window's own is localStorage; plain Node has none)
 beforeEach(() => {
@@ -49,43 +49,51 @@ describe('not over the Send key', () => {
   })
 })
 
-describe('not over the main keys', () => {
-  // the pop-up floats 52 px above the window's foot and is at most about 100 px tall; in the
-  // smallest window (420 × 560) the Add files key sits right there (the fresh-eyes review)
-  it('a key row inside that band stops the tip; one above or in the foot does not', () => {
-    expect(keysUnderNote([{ top: 418, bottom: 458 }], 560)).toBe(true)
-    expect(keysUnderNote([{ top: 495, bottom: 540 }], 560)).toBe(true) // just reaching into it
-    expect(keysUnderNote([{ top: 300, bottom: 340 }], 560)).toBe(false)
-    expect(keysUnderNote([{ top: 515, bottom: 555 }], 560)).toBe(false) // below the pop-up
-    expect(keysUnderNote([], 560)).toBe(false)
+describe('the words (the owner’s, Mission 11 §8.1)', () => {
+  it('Send says how to send from outside the window, on each system', () => {
+    expect(tipWords('send', 'mac', quiet())).toEqual({ title: 'Drop files on the menu bar', text: 'The Ithmo icon at the top of your screen takes files too, even with this window closed.' })
+    expect(tipWords('send', 'win', quiet())).toEqual({ title: 'Right-click to send', text: 'Right-click any file and choose Send with Ithmo. On Windows 11 it’s under Show more options.' })
   })
-  it('the normal window has room: the keys are above the band', () => {
-    expect(keysUnderNote([{ top: 505, bottom: 560 }], 780)).toBe(false)
+  it('Clipboard names the computer, or says “your other computer”, and has a key that opens the choice', () => {
+    expect(tipWords('clipboard', 'mac', quiet())).toEqual({ title: 'Copy here, paste there', text: 'Copy something now, then paste it on Desk PC.', key: 'Choose computers' })
+    const two = quiet({ peers: [peer('Desk PC'), peer('Studio iMac')], focus: undefined })
+    expect(tipWords('clipboard', 'mac', two).text).toBe('Copy something now, then paste it on your other computer.')
+  })
+  it('Shelf explains keeping and the lock', () => {
+    expect(tipWords('shelf', 'win', quiet())).toEqual({ title: 'Keep things for later', text: 'What you put here shows on all your computers. The lock keeps an item private.' })
+  })
+  it('never says “device” or “tour”, and no title is just “Tip”', () => {
+    for (const s of ['send', 'clipboard', 'shelf'] as const)
+      for (const side of ['mac', 'win'] as const) {
+        const { title, text } = tipWords(s, side, quiet())
+        expect(`${title} ${text}`).not.toMatch(/device|tour|^tip/i)
+      }
   })
 })
 
-describe('the words (the owner’s, Mission 10 §2)', () => {
-  it('Send says how to send from outside the window, on each system', () => {
-    expect(tipText('send', 'mac', quiet())).toBe('You can also drop files on the Ithmo icon in the menu bar.')
-    expect(tipText('send', 'win', quiet())).toMatch(/^You can also right-click a file and choose Send with Ithmo/)
-    expect(tipText('send', 'win', quiet())).toMatch(/Show more options/)
+describe('it goes when somebody does what it says', () => {
+  const mine = { id: 'a', fromId: 'me', at: 500 }
+  const w = (over: Partial<World>) => quiet({ me: { id: 'me' }, shelf: [], ...over } as Partial<World>)
+  const clip = (...items: object[]) => w({ clipboard: { items } } as unknown as Partial<World>)
+  it('Clipboard: something is copied here, not what comes from another computer', () => {
+    const before = didIt('clipboard', clip(mine))
+    expect(didIt('clipboard', clip({ id: 'b', fromId: 'me', at: 900 }, mine))).toBeGreaterThan(before)
+    expect(didIt('clipboard', clip({ id: 'b', fromId: 'desk', at: 900 }, mine))).toBe(before)
+    expect(didIt('clipboard', w({}))).toBe(0)
   })
-  it('Clipboard names the computer, or says "your other computer"', () => {
-    expect(tipText('clipboard', 'mac', quiet())).toBe('Copy something here and paste it on Desk PC.')
-    const two = quiet({ peers: [peer('Desk PC'), peer('Studio iMac')], focus: undefined })
-    expect(tipText('clipboard', 'mac', two)).toBe('Copy something here and paste it on your other computer.')
+  it('Shelf: something is put there from here; taking one off is something else', () => {
+    const shelf = (...items: object[]) => w({ shelf: items } as unknown as Partial<World>)
+    const before = didIt('shelf', shelf({ mine: true, at: 500 }))
+    expect(didIt('shelf', shelf({ mine: true, at: 900 }, { mine: true, at: 500 }))).toBeGreaterThan(before)
+    expect(didIt('shelf', shelf({ mine: false, at: 900 }, { mine: true, at: 500 }))).toBe(before)
+    expect(didIt('shelf', shelf())).toBeLessThan(before)
   })
-  it('Shelf explains keeping and the lock', () => {
-    expect(tipText('shelf', 'win', quiet())).toBe('Keep things you’ll want on all your computers. The lock makes an item private.')
-  })
-  it('never says "device" or "tour"', () => {
-    for (const s of ['send', 'clipboard', 'shelf'] as const) for (const side of ['mac', 'win'] as const) expect(tipText(s, side, quiet())).not.toMatch(/device|tour/i)
-  })
+  // (Send: files picked, or a send that starts, are another screen; see above)
 })
 
 describe('when a tip may show', () => {
   it('the first time a screen opens, with its text', () => {
-    expect(nextTip(quiet(), 'idle', 'mac', [])).toEqual({ id: 'send', text: 'You can also drop files on the Ithmo icon in the menu bar.' })
+    expect(nextTip(quiet(), 'idle', 'mac', [])).toMatchObject({ id: 'send', title: 'Drop files on the menu bar' })
   })
   it('each tip shows once', () => {
     expect(nextTip(quiet(), 'idle', 'mac', ['send'])).toBeNull()
@@ -97,6 +105,14 @@ describe('when a tip may show', () => {
     expect(nextTip(quiet({ pairing: { step: 'code' } as never }), 'idle', 'mac', [])).toBeNull()
     expect(nextTip(quiet({ firstRun: 'welcome' }), 'idle', 'mac', [])).toBeNull()
     expect(nextTip(quiet({ ready: false }), 'idle', 'mac', [])).toBeNull()
+  })
+  it('not while something else says something: a warning, a question', () => {
+    expect(tipsMay(quiet())).toBe(true)
+    expect(tipsMay(quiet({ notes: [{ id: 1, kind: 'clipboard' }] as never }))).toBe(false)
+    expect(nextTip(quiet({ notes: [{ id: 1, kind: 'clipboard' }] as never }), 'idle', 'mac', [])).toBeNull()
+  })
+  it('it stays ten seconds', () => {
+    expect(TIP_MS).toBe(10_000)
   })
   it('not before a computer is paired (every tip is about using another computer)', () => {
     expect(nextTip(quiet({ peers: [], focus: undefined }), 'idle', 'mac', [])).toBeNull()

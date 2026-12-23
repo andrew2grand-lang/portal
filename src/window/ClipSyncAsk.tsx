@@ -16,7 +16,9 @@ export function ClipSyncAsk() {
   const t = reduced ? fadeOnly : materialize
   const answer = (on: boolean) => asking && dispatch(on ? { type: 'setClipSync', id: asking.id, on } : { type: 'clipNotNow', id: asking.id })
   return (
-    <AnimatePresence initial={false}>
+    // (`wait`: the answered one has gone before the next comes. Together they'd stand one under the other for a
+    // moment, and the next would jump up)
+    <AnimatePresence mode="wait" initial={false}>
       {name && (
         <motion.div
           key={`clip-ask-${asking?.id}`}
