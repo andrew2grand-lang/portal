@@ -27,18 +27,23 @@ export async function over(t) {
   let dark = false
   const took = {}
 
-  const key = (title, name) => ({ place: name === 'Close' ? 'Pop-up over the desktop' : `Pop-up over the desktop, “${title}”`, name, role: 'button' })
   /** The place beside its keys that opens Ithmo */
   const CARD = '(beside its keys)'
+  /** For the books: whatever arrived, its keys are the same ones; and × and what's beside the keys are on every message */
+  const key = (title, name) => ({ place: ['Close', CARD].includes(name) ? 'Pop-up over the desktop' : `Pop-up over the desktop, “${title.replace(/^.+ arrived$/, '… arrived')}”`, name, role: 'button' })
 
+  /** What this one is about, where the same title comes up more than once */
+  let about = ''
   const shot = async (pop, how) => {
     const at = middle(pop.box)
     const piece = { x: at.x - 330 * pop.scale, y: pop.box.y + pop.box.h - 110 * pop.scale, w: 660 * pop.scale, h: 150 * pop.scale }
-    await system.picture(join(shots, `${pop.title.replace(/[^\p{L}\p{N} .-]+/gu, '')}, ${how}, ${dark ? 'dark' : 'light'}.png`), piece)
+    await system.picture(join(shots, `${`${pop.title}${about}`.replace(/[^\p{L}\p{N} .,-]+/gu, '')}, ${how}, ${dark ? 'dark' : 'light'}.png`), piece)
   }
+  /** The screen and what's at its bottom, looked at before a message comes: some stay for two seconds only */
+  let ground
   /** Its lower edge 48 above what's at the bottom, in the middle of the screen */
-  const stands = async (pop, floor) => {
-    const [screen, foot] = [await d.screen(), floor ?? (await d.floor())]
+  const stands = async (pop, floor = ground.floor) => {
+    const [screen, foot] = [ground.screen, floor]
     const is = { edge: pop.box.y + pop.box.h, middle: middle(pop.box).x }
     const should = { edge: foot - ABOVE * pop.scale, middle: screen.x + screen.w / 2 }
     for (const what of ['edge', 'middle']) if (Math.abs(is[what] - should[what]) > 1.5) throw new Error(`its ${what === 'edge' ? 'lower edge' : 'middle'} is at ${is[what]}, not at ${should[what]} (${ABOVE} above ${foot}, on a screen of ${screen.w} × ${screen.h})`)
@@ -48,7 +53,8 @@ export async function over(t) {
 
   /** `cause` is done, and says when what it's about happened (else: when it began). Then this comes up, small */
   const comes = async (title, cause, { soon } = {}) => {
-    const screen = await d.screen()
+    ground = { screen: await d.screen(), floor: await d.floor() }
+    const { screen } = ground
     await d.move({ x: screen.x + 90, y: screen.y + 260 })
     const began = Date.now()
     const since = (await cause()) ?? began
@@ -57,6 +63,7 @@ export async function over(t) {
       if (p && !fits(title, p.title)) throw new Error(`it says “${p.title}”`)
       return p?.there > 0.98 && p
     }, 15_000)
+    const seen = Date.now()
     if (pop.open || pop.grown > 0.01) throw new Error('it’s open, and nobody pointed at it')
     await stands(pop)
     await shot(pop, 'small')
@@ -65,7 +72,7 @@ export async function over(t) {
       const ms = Math.round(frame.at - since)
       ;(took[ledger.plain(pop.title)] ??= []).push(ms)
       if (soon && ms > SOON) throw new Error(`it was on screen ${ms} ms after what it’s about, not within ${SOON}`)
-    }
+    } else t.checks.note(`the first pop-up since the start, “${pop.title}”, was there ${seen - since} ms after what it’s about at the latest (its window is made then)`)
     await d.film()
     return pop
   }
@@ -113,8 +120,9 @@ export async function over(t) {
   }
 
   /** One message, from its cause to what's done about it: `then` */
-  const says = (title, { night = false, line, keys = [], cause, soon, then }) =>
-    t.check(`Pop-up, ${night ? 'dark' : 'light'}: “${title instanceof RegExp ? title.source : title}”`, async () => {
+  const says = (title, { night = false, of = '', line, keys = [], cause, soon, then }) =>
+    t.check(`Pop-up, ${night ? 'dark' : 'light'}: “${title}”${of && `, ${of}`}`, async () => {
+      about = of && `, ${of}`
       if (dark !== night) await set({ appearance: night ? 'dark' : 'light' })
       dark = night
       try {
@@ -124,6 +132,7 @@ export async function over(t) {
         await d.undisturbed()
         await then(pop)
       } finally {
+        about = ''
         await d.rests()
         await t.clear()
       }
@@ -207,7 +216,7 @@ export async function popup(t) {
   })
   await says('Clipboard sent', { night: true, line: `To ${studio.name}`, cause: sent, then: (pop) => forward(pop, o.CARD, 'Clipboard', () => page.on('Copy here, paste there')) })
   await says('Clipboard not sent', {
-    ...{ line: app, keys: ['Send anyway', 'Close'], cause: () => shortcut({ text: text(), private: true }) },
+    ...{ of: 'a private copy', line: app, keys: ['Send anyway', 'Close'], cause: () => shortcut({ text: text(), private: true }) },
     then: async (pop) => {
       await presses(pop, 'Send anyway', 'it’s on the other computer’s clipboard, marked private there, too', isPrivateThere)
       await d.undisturbed()
@@ -218,13 +227,13 @@ export async function popup(t) {
   const awayLine = `${studio.name} isn’t connected right now`
   let last
   await says('Clipboard not sent', {
-    ...{ line: awayLine, keys: ['Put on Shelf', 'Close'], cause: () => shortcut({ text: (last = text()) }) },
+    ...{ of: 'nobody there', line: awayLine, keys: ['Put on Shelf', 'Close'], cause: () => shortcut({ text: (last = text()) }) },
     then: async (pop) => {
       await presses(pop, 'Put on Shelf', 'it’s on the Shelf, and it says so', async () => (await page.snap()).shelf.some((i) => i.preview === last) && (await d.pop())?.title === 'On the Shelf')
       await d.undisturbed()
     },
   })
-  await says('Clipboard not sent', { night: true, line: awayLine, keys: ['Put on Shelf', 'Close'], cause: () => shortcut({ text: text() }), then: async (pop) => (await closes(pop), d.undisturbed()) })
+  await says('Clipboard not sent', { night: true, of: 'nobody there', line: awayLine, keys: ['Put on Shelf', 'Close'], cause: () => shortcut({ text: text() }), then: async (pop) => (await closes(pop), d.undisturbed()) })
   // The Shelf is full, and the other computer has one more
   await page.invokeAll('portal_shelf_add', [...Array(200 - (await page.snap()).shelf.length).keys()].map((i) => ({ name: '', text: `Kept ${i}`, private: false })))
   await says('Shelf full', {
@@ -337,20 +346,20 @@ export async function popup(t) {
   // ---- Somebody asks, and what stops ----------------------------------------------
   await taken('ask')
   const wants = `${studio.name} wants to send`
-  const question = (night, name, then, before = async () => {}) => {
+  const question = (night, of, name, then, before = async () => {}) => {
     const path = files.file(`question ${++n}.txt`, 2000)
-    return before().then(() => says(wants, { night, line: new RegExp(`^${basename(path)}, `), keys: ['Decline', 'Accept'], soon: true, cause: () => asked(path), then: (pop) => then(pop, basename(path), name) }))
+    return before().then(() => says(wants, { night, of, line: new RegExp(`^${basename(path)}, `), keys: ['Decline', 'Accept'], soon: true, cause: () => asked(path), then: (pop) => then(pop, basename(path), name) }))
   }
-  await question(false, 'Decline', async (pop, _, name) => {
+  await question(false, 'and Decline', 'Decline', async (pop, _, name) => {
     await presses(pop, name, 'nothing comes, and the other computer is told', () => studio.event('transfer', (x) => x.phase === 'declined', 5000))
     await d.undisturbed()
   })
-  await question(true, 'Accept', async (pop, file, name) => {
+  await question(true, 'and Accept', 'Accept', async (pop, file, name) => {
     await presses(pop, name, 'the file is here', () => existsSync(here(file)))
     await d.undisturbed()
   })
-  await question(false, o.CARD, (pop) => forward(pop, o.CARD, 'the question', () => page.on(new RegExp(`^${studio.name} wants to send you `))))
-  await question(false, o.CARD, async (pop, _, name) => {
+  await question(false, 'and Ithmo is behind', o.CARD, (pop) => forward(pop, o.CARD, 'the question', () => page.on(new RegExp(`^${studio.name} wants to send you `))))
+  await question(false, 'and Ithmo is closed', o.CARD, async (pop, _, name) => {
     await d.undisturbed()
     await d.rests()
     await presses(pop, name, 'with Ithmo’s window closed, the small window with the question opens', async () => (await page.driver.enter('accept')) && page.driver.enter('main'))
