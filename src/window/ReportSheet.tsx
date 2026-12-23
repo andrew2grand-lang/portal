@@ -152,19 +152,24 @@ function useKeysInside(sheet: RefObject<HTMLDivElement | null>, onClose: () => v
     // (first of all: what's out of reach loses the focus)
     const before = document.activeElement
     const over = sheet.current?.closest(`.${s.over}`)
+    const body = over?.parentElement
     const bar = over?.closest('section')?.querySelector('header')
-    const behind = () => [
-      ...[...(over?.parentElement?.children ?? [])].filter((e) => e !== over),
-      ...[...(bar?.children ?? [])].filter((e) => !e.querySelector('[data-close]')),
-    ]
-    const shut = () => behind().forEach((e) => e.toggleAttribute('inert', true))
-    shut()
+    // (remembered: when it closes the sheet is out of the page before this is undone)
+    const shut = new Set<Element>()
+    const close = () => {
+      for (const e of [...(body?.children ?? []), ...(bar?.children ?? [])]) {
+        if (e === over || e.querySelector('[data-close]')) continue
+        e.toggleAttribute('inert', true)
+        shut.add(e)
+      }
+    }
+    close()
     // (a transfer can bring another screen under it)
-    const more = new MutationObserver(shut)
-    for (const e of [over?.parentElement, bar]) if (e) more.observe(e, { childList: true })
+    const more = new MutationObserver(close)
+    for (const e of [body, bar]) if (e) more.observe(e, { childList: true })
     return () => {
       more.disconnect()
-      behind().forEach((e) => e.toggleAttribute('inert', false))
+      shut.forEach((e) => e.toggleAttribute('inert', false))
       if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })
     }
   }, [sheet])
