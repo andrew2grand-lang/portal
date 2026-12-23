@@ -171,6 +171,30 @@ async fn last_words_arrive_behind_file_data_while_the_other_side_keeps_talking()
     assert_eq!(client_link.goodbye(), Some(Some(ByeWhy::Asleep)), "{why}");
 }
 
+/// Two computers that are just there (Mission 11 §12.5): a few bytes every ten seconds, and yet
+/// each knows that the other is there; the moment something begins it's asked often again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_connection_says_next_to_nothing_and_wakes_up_at_once() {
+    let (s, c) = (end(), end());
+    let (server_link, _srx, client_link, _crx) = pair_of_links(&s, &c).await;
+    let asked = || client_link.pings() + server_link.pings();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let before = asked();
+    for _ in 0..23 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let quiet = client_link.quiet_for().max(server_link.quiet_for());
+        assert!(quiet < client_link.alive_within(), "nothing is overdue: {quiet:?}");
+    }
+    assert!((1..=4).contains(&(asked() - before)), "{} pings in 23 seconds", asked() - before);
+    assert!(!client_link.is_closed() && !server_link.is_closed());
+    // Ten seconds of silence don't count against it when something begins
+    let before = client_link.pings();
+    client_link.set_busy(true);
+    assert!(client_link.quiet_for() < Duration::from_millis(100));
+    tokio::time::sleep(Duration::from_millis(1700)).await;
+    assert!((3..=6).contains(&(client_link.pings() - before)), "{}", client_link.pings() - before);
+}
+
 #[tokio::test]
 async fn closing_one_side_is_reported_on_the_other() {
     let (s, c) = (end(), end());

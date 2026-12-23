@@ -186,11 +186,11 @@ mod tests {
     }
 
     #[test]
-    fn an_idle_link_is_pinged_once_a_second_and_that_isnt_late() {
+    fn on_an_idle_link_something_comes_every_ten_seconds_and_that_isnt_late() {
         let (mut waits, mut now) = (Waits::default(), Duration::ZERO);
         for _ in 0..60 {
-            now += ms(1040);
-            waits.note(now, ms(1040), Duration::from_secs(1));
+            now += ms(10_040);
+            waits.note(now, ms(10_040), crate::net::link::PING_IDLE);
         }
         assert_eq!(waits.limit(now), QUIET);
     }

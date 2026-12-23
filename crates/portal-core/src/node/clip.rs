@@ -30,8 +30,17 @@ use crate::news::News;
 use crate::proto::Msg;
 use crate::util::now_ms;
 
-/// How often automatic sync looks at the clipboard.
+/// How often automatic sync looks at the clipboard…
 pub(super) const WATCH_EVERY: Duration = Duration::from_millis(500);
+/// …and once nothing has been copied for `STIRRED` (Mission 11 §12.5: with
+/// nothing to do, nothing wakes up more than once a second).
+const WATCH_CALMLY: Duration = Duration::from_secs(1);
+const STIRRED: Duration = Duration::from_secs(120);
+
+/// The time to the next look, `since` the last copy (None: none yet).
+fn next_look(since: Option<Duration>) -> Duration {
+    if since.is_some_and(|s| s < STIRRED) { WATCH_EVERY } else { WATCH_CALMLY }
+}
 /// A copy another app holds (Windows lets one app at a time open the
 /// clipboard) is tried again this many times, a watch tick apart (about 4 s)
 /// before automatic sync gives up on it, and says so (Mission 05 §1.9).
@@ -61,6 +70,8 @@ pub(super) struct ClipState {
     incoming: HashMap<LinkId, Assembly>,
     /// The change count last looked at, and the one our own write made.
     last_seen: u64,
+    /// When the watcher last found something new there.
+    stirred: Option<Instant>,
     ignore: Option<u64>,
     reading: bool,
     next_id: u64,
@@ -1022,6 +1033,11 @@ impl Node {
         }
     }
 
+    /// How long until the next look at the clipboard.
+    pub(super) fn clip_next_look(&self) -> Duration {
+        next_look(self.clip.stirred.map(|t| t.elapsed()))
+    }
+
     pub(super) fn clip_watch(&mut self) {
         if self.clip.reading {
             return;
@@ -1030,6 +1046,7 @@ impl Node {
         if count == self.clip.last_seen {
             return self.private_stayed();
         }
+        self.clip.stirred = Some(Instant::now());
         if self.clip.ignore == Some(count) {
             self.clip.last_seen = count;
             return;
@@ -1154,6 +1171,14 @@ impl Node {
 #[cfg(test)]
 mod recent_tests {
     use super::*;
+
+    #[test]
+    fn the_clipboard_is_looked_at_once_a_second_until_something_is_copied() {
+        assert_eq!(next_look(None), Duration::from_secs(1));
+        assert_eq!(next_look(Some(Duration::from_secs(1))), WATCH_EVERY);
+        assert_eq!(next_look(Some(Duration::from_secs(119))), WATCH_EVERY);
+        assert_eq!(next_look(Some(STIRRED)), Duration::from_secs(1));
+    }
 
     fn entry(id: u64, at_ms: u64) -> Entry {
         Entry {

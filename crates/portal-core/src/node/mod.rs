@@ -1259,7 +1259,10 @@ impl Node {
                     self.look_at_shown();
                 }
                 // Only while automatic clipboard sync is on and someone's there.
-                _ = clip_tick.tick(), if self.clip_watching() => self.clip_watch(),
+                _ = clip_tick.tick(), if self.clip_watching() => {
+                    self.clip_watch();
+                    clip_tick.reset_after(self.clip_next_look());
+                }
             }
             if self.dirty {
                 self.gather_ended();
