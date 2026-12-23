@@ -597,7 +597,8 @@ mod tests {
     fn everything_goes_into_place_and_nothing_is_replaced() {
         let mut c = arrived();
         std::fs::write(c.state.receive_dir.join("notes.txt"), "somebody else's").unwrap();
-        let placed = place(&mut c.state, &c.note(), &AtomicBool::new(false), None).unwrap();
+        let note = c.note();
+        let placed = place(&mut c.state, &note, &AtomicBool::new(false), None).unwrap();
         assert_eq!(c.names(&placed), ["Photos", "notes (2).txt", "film.mov"]);
         assert_eq!(placed.numbered, [("notes.txt".to_owned(), "notes (2).txt".to_owned())]);
         assert_eq!(c.files(), ["Photos/a.jpg", "Photos/b.jpg", "film.mov", "notes (2).txt", "notes.txt"]);
@@ -608,7 +609,7 @@ mod tests {
 
     #[test]
     fn a_failed_move_takes_back_what_was_moved() {
-        let mut c = arrived();
+        let c = arrived();
         let calls = std::cell::Cell::new(0);
         let flaky = |from: &Path, to: &Path| {
             calls.set(calls.get() + 1);
@@ -627,7 +628,7 @@ mod tests {
     #[test]
     fn a_cancel_takes_back_what_was_moved_until_the_last_one_is() {
         for after in 0..=3 {
-            let mut c = arrived();
+            let c = arrived();
             let made = std::cell::Cell::new(0);
             let rename = |from: &Path, to: &Path| {
                 made.set(made.get() + 1);
@@ -648,7 +649,7 @@ mod tests {
     #[test]
     fn after_a_crash_in_the_middle_the_rest_goes_into_place_and_nothing_twice() {
         for moves in 0..3 {
-            let mut c = arrived();
+            let c = arrived();
             std::fs::write(c.state.receive_dir.join("film.mov"), "somebody else's").unwrap();
             c.goes_down_after(moves);
             let left = left(&c.note()).expect("it was being put in place");
@@ -662,7 +663,8 @@ mod tests {
     #[test]
     fn after_a_crash_at_the_very_end_it_only_says_where_everything_is() {
         let mut c = arrived();
-        let placed = place(&mut c.state, &c.note(), &AtomicBool::new(false), None).unwrap();
+        let note = c.note();
+        let placed = place(&mut c.state, &note, &AtomicBool::new(false), None).unwrap();
         assert_eq!(c.goes_on(), Ok(placed));
         assert_eq!(c.files(), ALL);
         // Moved elsewhere by a person since: it's no longer ours to name
@@ -672,7 +674,7 @@ mod tests {
 
     #[test]
     fn after_a_crash_while_it_was_taken_back_the_rest_is_taken_back() {
-        let mut c = arrived();
+        let c = arrived();
         c.goes_down_after(2);
         Notes::go_on(&c.note()).add(&Note::Back);
         assert_eq!(c.goes_on(), Err(Undone::Cancelled));
@@ -699,7 +701,8 @@ mod tests {
         std::fs::remove_file(c.state.staging.join("Photos/a.jpg")).unwrap();
         std::fs::remove_file(c.state.staging.join("film.mov")).unwrap();
         std::fs::write(c.state.staging.join("Photos/.DS_Store"), "the system's own").unwrap();
-        let placed = place(&mut c.state, &c.note(), &AtomicBool::new(false), None).unwrap();
+        let note = c.note();
+        let placed = place(&mut c.state, &note, &AtomicBool::new(false), None).unwrap();
         assert_eq!(c.names(&placed), ["Photos", "notes.txt"]);
         let got = super::super::recv::Received::of(&c.state, placed);
         let there = "Photos/b.jpg".len() + "notes.txt".len();
@@ -719,7 +722,8 @@ mod tests {
         for file in ALL {
             std::fs::remove_file(c.state.staging.join(file)).unwrap();
         }
-        let r = place(&mut c.state, &c.note(), &AtomicBool::new(false), None);
+        let note = c.note();
+        let r = place(&mut c.state, &note, &AtomicBool::new(false), None);
         assert_eq!(r, Err(Undone::Failed(Failure::Vanished)));
     }
 
@@ -727,8 +731,7 @@ mod tests {
     fn a_cancel_while_bundles_are_opened_is_written_down() {
         let c = with_an_app();
         let notes = Notes::begin(&c.note(), &c.state);
-        let rename = portal_sys::fs::rename_noreplace;
-        let r = put(&c.state, notes, &HashMap::new(), &|| true, &rename, true);
+        let r = put(&c.state, notes, &HashMap::new(), &|| true, &into_place, true);
         assert_eq!(r, Err(Undone::Cancelled));
         // Ithmo goes down while the hidden folder is being deleted
         std::fs::remove_file(c.state.staging.join("notes.txt")).unwrap();
@@ -739,7 +742,7 @@ mod tests {
 
     #[test]
     fn a_line_cut_short_is_no_line() {
-        let mut c = arrived();
+        let c = arrived();
         c.goes_down_after(1);
         let mut file = std::fs::OpenOptions::new().append(true).open(c.note()).unwrap();
         file.write_all(br#"{"move":["film.mov","/Rec"#).unwrap();

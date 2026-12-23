@@ -1773,10 +1773,10 @@ impl Node {
                 );
             }
             Err(why) if t.cancelled_here => {
-                self.tell_cancel(tid, &why);
                 // The connection may have dropped just before Cancel took
                 // effect, which keeps the partial files for a resume.
                 let peer = t.peer.clone();
+                self.tell_cancel(tid, &why);
                 self.drop_partial(tid);
                 self.journal.end(tid, &peer, Ending::Cancelled);
                 self.say("cancel", "Cancelled; the partial files were removed", None, None);
