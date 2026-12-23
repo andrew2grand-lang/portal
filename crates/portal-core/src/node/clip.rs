@@ -851,7 +851,7 @@ impl Node {
     }
 
     /// Puts an arrived item on the Shelf (and says so). Private text shows no
-    /// preview, here or in a notification.
+    /// preview, here or in the pop-up.
     fn shelve(
         &mut self,
         from: String,

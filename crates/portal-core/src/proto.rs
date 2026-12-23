@@ -479,7 +479,7 @@ pub enum Msg {
         reason: CancelReason,
     },
     /// Clipboard contents, in parts (`clip::parts`), on the control channel.
-    /// `auto`: sent by automatic sync (no notification on arrival).
+    /// `auto`: sent by automatic sync (nothing is said on arrival).
     Clip {
         id: u64,
         n: u32,
