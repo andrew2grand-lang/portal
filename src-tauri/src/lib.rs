@@ -14,6 +14,8 @@ pub(crate) mod send_with;
 mod shell;
 mod tray;
 pub mod updates;
+#[cfg(windows)]
+mod webviews;
 mod window;
 mod window_place;
 
@@ -131,6 +133,12 @@ fn init_logging(dir: &std::path::Path, rotate: bool) {
 }
 
 pub fn run() {
+    // Started as an administrator only to write its firewall rules ("Fix it", the installer): that
+    // comes before everything else. No log, no look at another copy, no window, no core; then it ends.
+    #[cfg(windows)]
+    if let Some(code) = portal_sys::firewall::do_it_if_asked(portal_core::consts::APP_NAME) {
+        std::process::exit(code);
+    }
     // Logging before anything native, so a start that stops leaves its last step
     // in the log; then the handover check: a copy of Ithmo that has stopped
     // answering is ended here, before the single-instance plugin would hand
@@ -158,6 +166,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    #[cfg(windows)]
+    let builder = builder.plugin(webviews::end_with_ithmo());
     // "Open at login": the plugin exists only in a build made on GitHub's computers
     // (login_item.rs, CLAUDE.md "This Mac"). In any other build there is nothing to register a
     // login item with, whatever the window asks for.
@@ -350,6 +360,8 @@ pub fn run() {
         .run(|app, event| match event {
             RunEvent::Exit => {
                 window_place::save();
+                #[cfg(windows)]
+                webviews::let_go();
                 instance::gone(IDENTIFIER);
             }
             // Last window closed (or hidden): stay alive in the tray.

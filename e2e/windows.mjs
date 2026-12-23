@@ -4,9 +4,10 @@
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 
-/** A PowerShell script's output. It stops at the first thing that goes wrong. */
+/** A PowerShell script's output. It stops at the first thing that goes wrong; that a last question found
+    nothing isn't one (without the exit it would end with 1). */
 export function ps(script) {
-  const all = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; ${script}`
+  const all = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; ${script}; exit 0`
   return execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(all, 'utf16le').toString('base64')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 }
 const list = (script) => {
