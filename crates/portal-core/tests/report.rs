@@ -726,7 +726,7 @@ fn calls(source: &str) -> Vec<Call> {
                     }
                 }
                 "log" => {
-                    let target = args.first().and_then(|a| a.strip_prefix("target: ")).map(|t| literal(t));
+                    let target = args.first().and_then(|a| a.strip_prefix("target: ")).map(literal);
                     let text = literal(&args[usize::from(target.is_some())]);
                     let words = args[1 + usize::from(target.is_some())..].iter().flat_map(|a| strings(a)).collect();
                     // (what goes to "portal" begins with its tag)
