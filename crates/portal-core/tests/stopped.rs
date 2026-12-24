@@ -277,7 +277,9 @@ async fn cancelling_right_after_a_drop_on_a_busy_drive_leaves_nothing() {
     pc.core.cancel(id).await;
     pc.core.snapshot().await.unwrap();
     assert!(asked.elapsed() < Duration::from_millis(200), "the core stood still for {:?}", asked.elapsed());
-    common::assert_nothing_partial(&pc.received()).await;
+    // (what's being saved is waited for first, and the note that it's cancelled: 1.4 s of this drive's own)
+    common::assert_nothing_partial_within(&pc.received(), Duration::from_secs(10)).await;
+    println!("nothing left after {:?}", asked.elapsed());
 }
 
 #[tokio::test]

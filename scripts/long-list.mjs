@@ -71,7 +71,7 @@ for (const [w, h, says] of [[552, 780, 'the default window'], [420, 560, 'the sm
   const cdp = engine === 'webkit' ? undefined : await page.context().newCDPSession(page)
   await cdp?.send('Performance.enable')
   const busy = async () => (cdp ? (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000 : 0)
-  const during = async (updates) => {
+  const during = async (updates, from = 0.3) => {
     const [t0, b0] = [Date.now(), await busy()]
     const frames = await page.evaluate(
       async ([updates, from]) => {
@@ -89,12 +89,15 @@ for (const [w, h, says] of [[552, 780, 'the default window'], [420, 560, 'the sm
         })
         return { count: times.length, longest: Math.max(...times.slice(1).map((t, k) => t - times[k])) }
       },
-      [updates, 0.3],
+      [updates, from],
     )
     return { ...frames, busy: (await busy()) - b0, took: Date.now() - t0 }
   }
-  const quiet = await during(0)
-  const news = await during(60)
+  // (without a graphics card one count of frames can be a fifth off by itself: there the middle one of three counts)
+  const rounds = []
+  for (let r = 0; r < (cdp ? 1 : 3); r++) rounds.push([await during(0), await during(60, 0.3 + r * 0.03)])
+  const middle = (which) => rounds.map((r) => r[which]).sort((a, b) => a.count - b.count)[rounds.length >> 1]
+  const [quiet, news] = [middle(0), middle(1)]
   if (cdp) {
     const each = (news.busy - quiet.busy) / news.count
     check(`${says}: news of how far it got`, each < UPDATE, `${each.toFixed(2)} ms of a frame more than without (at most ${UPDATE}); ${news.count} frames in 1.5 s, ${quiet.count} without`)

@@ -364,8 +364,13 @@ fn names_in(dir: &Path) -> Vec<String> {
 /// Nothing partial in the receive folder: at most an empty staging folder.
 /// Cleanup runs in the receiver's own task, so allow it a moment.
 pub async fn assert_nothing_partial(receive: &Path) {
+    assert_nothing_partial_within(receive, Duration::from_millis(2500)).await;
+}
+
+/// The same, for a test that makes the drive slow itself.
+pub async fn assert_nothing_partial_within(receive: &Path, limit: Duration) {
     let staging = receive.join(".ithmo-incoming");
-    for _ in 0..50 {
+    for _ in 0..limit.as_millis() / 50 {
         if names_in(receive).iter().all(|n| n == ".ithmo-incoming") && names_in(&staging).is_empty() {
             return;
         }
