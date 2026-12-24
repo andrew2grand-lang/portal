@@ -45,6 +45,31 @@ const LOOK = () => {
     now: performance.now(), timeline: document.timeline.currentTime, visible: document.visibilityState, all: document.getAnimations().length,
   }
 }
+/** Everything that happens to a screen's or a sheet's fading */
+const RECORD = () => {
+  const log = (window.__log = [])
+  const its = (el) => /_over_|_view_/.test(String(el.className)) && String(el.className).slice(0, 8)
+  const say = (el, ...what) => log.push([Math.round(performance.now()), its(el), ...what])
+  const { animate } = Element.prototype
+  Element.prototype.animate = function (frames, how) {
+    const a = animate.call(this, frames, how)
+    if (its(this)) {
+      const which = Object.keys(frames).join()
+      say(this, 'animate', which, JSON.stringify(frames[which]), how.duration)
+      a.addEventListener('finish', () => say(this, 'finish event', which))
+      const { cancel } = a
+      a.cancel = () => (say(this, 'cancel', which, a.playState, a.currentTime, String(new Error().stack).split('\n').slice(1, 5).map((l) => l.replace(/https?:.*\//, '')).join(' < ')), cancel.call(a))
+    }
+    return a
+  }
+  new MutationObserver((all) => {
+    for (const m of all) {
+      if (m.type === 'attributes' && its(m.target)) say(m.target, 'style', m.target.getAttribute('style'))
+      for (const n of m.addedNodes) if (n.nodeType === 1) for (const el of [n, ...n.querySelectorAll('*')]) if (its(el)) say(el, 'added', el.getAttribute('style'))
+      for (const n of m.removedNodes) if (n.nodeType === 1 && its(n)) say(n, 'removed')
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })
+}
 const key = (p, name) => p.getByRole('button', { name, exact: true }).first()
 const frames = (p) => p.evaluate(() => new Promise((done) => { let n = 0; const t = performance.now(); const f = () => (++n === 10 ? done(Math.round(performance.now() - t)) : requestAnimationFrame(f)); requestAnimationFrame(f) }))
 
@@ -57,13 +82,13 @@ const SCREENS = {
     await see('one chosen')
   }],
   report: ['sending&long=1&devices=2', async (p, see) => {
-    for (const time of ['first', 'again']) {
+    for (const time of ['first', 'second', 'third', 'again']) {
       await key(p, 'About this speed').click()
       await p.waitForTimeout(450)
       await key(p, 'Seems far too slow? Report it').click()
       await p.waitForTimeout(500)
       await see(`the sheet, ${time}`)
-      if (time === 'first') await p.keyboard.press('Escape')
+      if (time !== 'again') await p.keyboard.press('Escape')
       await p.waitForTimeout(500)
     }
     await key(p, 'Save report').click()
@@ -82,7 +107,7 @@ const SCREENS = {
 
 const count = {}
 const found = {}
-const names = Object.keys(SCREENS)
+const names = Object.keys(SCREENS).filter((n) => arg('only', n) === n)
 let turn = 0
 await Promise.all(Array.from({ length: Number(arg('jobs', '6')) }, async () => {
   const context = await browser.newContext({ colorScheme: 'light' })
@@ -91,6 +116,7 @@ await Promise.all(Array.from({ length: Number(arg('jobs', '6')) }, async () => {
     const [query, steps] = SCREENS[name]
     const page = await context.newPage()
     await page.setViewportSize({ width: 552, height: 780 })
+    await page.addInitScript(RECORD)
     await page.addInitScript(() => localStorage.setItem('ithmo.tips.seen', '["send","clipboard","shelf"]'))
     count[name] = (count[name] ?? 0) + 1
     const see = async (when) => {
@@ -106,6 +132,7 @@ await Promise.all(Array.from({ length: Number(arg('jobs', '6')) }, async () => {
       console.log(`\n=== ${id}; ten frames take ${await frames(page)} ms`)
       console.log(`first: ${JSON.stringify(first)}`)
       if (stuck) console.log(`3 s later: ${JSON.stringify(later)}`)
+      if (stuck) console.log(`what happened:\n${(await page.evaluate(() => window.__log.slice(-40))).map((l) => `  ${l.join(' | ')}`).join('\n')}`)
       if (stuck) {
         await page.setViewportSize({ width: 700, height: 800 })
         await page.waitForTimeout(500)

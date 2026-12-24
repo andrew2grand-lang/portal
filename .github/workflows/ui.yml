@@ -3,13 +3,17 @@ on:
   push:
 jobs:
   stuck:
-    name: What stays invisible (WebKit, Linux)
+    name: What stays invisible (${{ matrix.how }}, ${{ matrix.engine }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        jobs: [4, 8]
+        how: [as now, not twice, released]
+        engine: [webkit]
+        include:
+          - how: released
+            engine: chromium
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -17,5 +21,15 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps webkit
-      - run: node scripts/with-dev-server.mjs scripts/stuck.mjs --engine=webkit --minutes=9 --jobs=${{ matrix.jobs }}
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - if: matrix.how != 'as now'
+        run: sed -i 's#<StrictMode>#<>#; s#</StrictMode>#</>#; s#^import { StrictMode } from .react.$##' src/main.tsx
+      - if: matrix.how != 'released'
+        run: node scripts/with-dev-server.mjs scripts/stuck.mjs --engine=${{ matrix.engine }} --minutes=8 --jobs=8 --only=report
+      - if: matrix.how == 'released'
+        run: |
+          sed -i 's#import.meta.env.DEV . . !popup ? params.get(.mock.)#!popup ? params.get("mock")#' src/main.tsx
+          grep -n 'params.get("mock")' src/main.tsx
+          npx vite build
+          (npx vite preview --port 5180 --strictPort &) ; sleep 4
+          PORTAL_URL=http://localhost:5180/ node scripts/stuck.mjs --engine=${{ matrix.engine }} --minutes=8 --jobs=8 --only=report
