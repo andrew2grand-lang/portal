@@ -20,7 +20,8 @@ const items = Number(arg('items', '5000'))
 const browser = await (engine === 'webkit' ? webkit : chromium).launch({ channel: engine === 'msedge' || engine === 'chrome' ? engine : undefined })
 console.log(`engine: ${engine} ${browser.version()}, ${items} items`)
 
-const OPENS = 100 // ms
+// (WebKit on GitHub's Linux draws without a graphics card, and twice as slowly: the Mac and Edge hold it to the 100)
+const OPENS = engine === 'webkit' && process.platform === 'linux' ? 250 : 100 // ms
 const UPDATE = 5 // ms (4.1 once on GitHub’s Windows)
 const ROW = 52
 let checked = 0
