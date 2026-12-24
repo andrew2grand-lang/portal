@@ -233,6 +233,84 @@ Numbers are §13's. What isn't here yet is still to do.
 - **Vite's critical warning:** its development server had a hole when it's opened to the network. Ours never is, and nothing of it is in the app. The lock
   file has the mended version; this Mac's own copy stays until the owner runs `npm ci`.
 
+## The owner's notes, one by one (Appendix B)
+
+The proof beside each. **Bold: what only the owner's own computers can show**, with the step of the test round (`docs/MANUAL-TESTS.md`).
+
+| # | Note | Section | Proof |
+|---|---|---|---|
+| 1 | Appearance switched many times, also while sending: fine | 0.4 | `e2e/smoke.mjs` (Appearance, each choice in the real app); `launch.rs` tests; `e2e/launch.mjs` (opens in whatever was saved) |
+| 2 | No "Get test builds"; switching screens is smooth | 0.4 | `old-parts.test.ts`; `frames.mjs` (every change of screen, every frame) |
+| 3 | Four keys on Received; Open and Show in Finder overlap | 4.1 | `Received.test.tsx`, `received.mjs`; ref 01 beside it |
+| 4 | Wi-Fi back on, it doesn't continue, "like it's not checking" | 2.1–2.6, 2.9 | `outages.rs` (17 cases, three systems), `addresses.rs`, `netevents.rs`; **the owner’s Wi-Fi: step 2** |
+| 5 | "are we expecting people to press it manually?" Try Now does nothing | 2.3, 2.8 | `reconnect.rs`, `effort.rs`; no Try now anywhere (`old-parts.test.ts`) |
+| 6 | The pause mark is too small and misplaced | 3.6 | `Meter.tsx`, ref 02; `frames.mjs` |
+| 7 | Adding files or a folder while sending or paused jumps through screens | 3.1, 3.2 | `join.rs` (17), `frames.mjs` (26 cases about sending) |
+| 8 | "Send something else" is overcomplicated; it may just add on to the load | 3.2 | `join.rs`; `old-parts.test.ts` (gone) |
+| 9 | Ithmo is under Background processes in Task Manager | 12.4 | `window.rs`, `taskbar.rs`; **the owner’s Task Manager: step 4** |
+| 10 | After End task and reopening it asks to resume instead of carrying on | 2.7 | `stopped.rs` (20), `asks.test.ts`, `outages.rs` 7 |
+| 11 | "back and forth from paused to active, super fast" | 2.5, 2.6, 2.8 | `transferState.test.ts`, `shown.rs`; every outage case counts the changes |
+| 12 | Key sizes are right on both | 0.4 | `overlap.mjs`, both systems |
+| 13 | The file icon is hard to see on a 1080p monitor in dark | 4.3 | `drawn-edges.mjs`, `FileArt.test.tsx`; ref 10 |
+| 14 | The "already existed" note is crooked and on the wrong side | 4.4 | `Received.test.tsx`, `received.mjs` |
+| 15 | The first-run screen is still blue in dark | 10 | `tokens.neutral.test.ts`, `dim-contrast.mjs`; ref 06 |
+| 16 | "these things keep slipping through" | 1 | §1: the preview answers like the core, ids by kind, frames, sizes and holes, greys and edges, old parts, the walk through the real app |
+| 17 | Tips are welcome, but some came from the right and expanded | 8.1 | `tips.test.ts`, `Tip.tsx`; `frames.mjs`, `overlap.mjs`; ref 13 |
+| 18 | The clipboard switch is good | 0.4 | `clip-switch.mjs`, `clip-row.mjs` |
+| 19 | A tall window leaves an empty area; it should adapt | 9 | `hole.mjs` in `overlap.mjs`, `recentRows.test.ts`, `readyLogic.test.ts`; refs 08a–c |
+| 20 | Copying from Tor Browser: no pop-up at all | 7.1 | `popup.mjs` (every message, every frame), `place.rs`, `stage.rs`; **on a real desktop: steps 9 and 10** |
+| 21 | Putting that copy on the Shelf works | 7.2 (kept) | `clipboard.rs`, `window-note.mjs` |
+| 22 | Send clipboard on a private copy: a small warning at the bottom | 7.2 | `window-note.mjs`; ref 05 |
+| 23 | The warning area is too small and cramped | 7.2 | `window-note.mjs`, `overlap.mjs` (over no key, at every size) |
+| 24 | The Shelf's box is one line; long paragraphs don't fit | 6 | `shelf-note.mjs` (the box grows line by line) |
+| 25 | "just like a book in Minecraft": a page as big as the Shelf | 6 | `shelf-note.mjs`, `Shelf.test.tsx`; ref 04 |
+| 26 | Copy on a received picture: "isn't in History any more" | 4.2 | `copy.rs` (7), `ids.typetest.ts`, `mockAnswers.test.ts` |
+| 27 | The Shelf's × works well | 0.4 | `Shelf.test.tsx`, `shelf-note.mjs` |
+| 28 | The grid looks good and is easy to use | 0.4, 5 | `ReadyGrid.test.tsx`, `ready-grid.mjs` |
+| 29 | The + at the top right isn't prominent enough | 5.1 | `ReadyGrid.test.tsx`, `menuPlace.test.ts`; ref 07 |
+| 30 | The folder icon could be nicer | 5.2 | `FolderArt.tsx`; ref 07 |
+| 31 | He likes seeing each item being worked on; the list should collapse | 3.3 | `long-list.mjs` (5,000 items), `Transfer.test.tsx` |
+| 32 | "Slow? Report it" flicks through windows to the bottom of Help | 11.2 | `ReportSheet.test.tsx`, `overlap.mjs` (the report from the ⓘ) |
+| 33 | Help is hard to read, small and not direct | 11.1 | `help.test.ts` (what to do first, 90 letters at most) |
+| 34 | There's no report button yet: think it through | 11.2 | `report.rs`, `report/mod.rs`, `ReportSheet.test.tsx`, `docs/REPORTS.md`; ref 09 |
+| 35 | No order in the files: smaller ones first | 3.4 | `transfer/plan.rs` (3) |
+| 36 | Speed and time switch between seconds and minutes | 3.5 | `transfer/estimate.rs` (12), `speed.rs`, `format.test.ts` |
+| 37 | The grid's keyboard on Windows works | 0.4 | `ready-grid.mjs` |
+| 38 | On the Mac the current file isn't always highlighted; the × stays under the mouse | 5.3 | `ready-grid.mjs` |
+| 39 | 427 photos aren't smooth while they load | 5.4 | `grid-speed.mjs` (427 and 5,000), `pick_speed.rs` |
+| 40 | The keyboard only works after a click | 5.3 | `ready-grid.mjs`; **on a Mac: step 13** |
+| 41 | A list of 400 is very long, and adding more sits at its very bottom | 3.2, 3.3 | `long-list.mjs`; the add row stays in place (`frames.mjs`) |
+| 42 | A cancelled transfer must save nothing | 3.8 | `nothing_kept.rs` (six moments, a crash, a full disk) |
+| 43 | Over 50 items: offer one folder, with a choice in Settings | 4.5 | `put_away.rs` (27), `received.mjs`; ref 12 |
+| 44 | Help's grey answers under white titles; no more content than now | 11.1 | `help.test.ts` (29 questions, 3,000 letters at most) |
+| 45 | The old Wi-Fi symbol is still in Help | 10, 1.6 | `old-parts.test.ts` |
+| 46 | Dark mode works well on both | 0.4 | `tokens.neutral.test.ts`, `first-paint.mjs` |
+| 47 | Finding the technical log in Help is odd | 11.2 | `ReportSheet.test.tsx`; Details has one key |
+| 48 | Help should make clear what to do next | 11.1 | `help.test.ts` (each place that’s named has its key) |
+| 49 | "if you see these patterns may mean something else … put it in there" | 12, 13 | "Found while digging" above |
+| 50 | Task Manager: Ithmo's window was open when it was under Background processes | 12.4 | `window.rs`, `taskbar.rs`; **step 4** |
+| 51 | No email address for reports; people would spam it, so think it through | 11.2 | `old-parts.test.ts` (no address), `docs/REPORTS.md` |
+| 52 | "Send anyway" is probably good, once the pop-up looks right | 7.1, 7.2 | `popup.mjs`, `window-note.mjs`, `clipboard.rs` |
+| 53 | The pop-up is top right and looks 20 years old; it belongs right above the Dock, close to the action | 7.1 | `place.rs`, `popup.mjs`; ref 11 |
+| 54 | macOS 14 as the oldest, once it's tested | 12.6 | `tauri.conf.json`, `macos-14.test.ts`, `updater.rs`; **never run on 14 itself** (GitHub’s oldest is 15) |
+| 55 | Big deliveries: not by default; Settings decides; over 50, offer it in a neat way | 4.5 | `put_away.rs`; Settings → Received files |
+| 56 | People should know the important settings are there, without a setup | 8.2 | `received.mjs` (the first delivery’s choice), the tips’ own keys (`tips.test.ts`) |
+| 57 | Tips more prominent, by colour or some other way | 8.1 | `Tip.tsx`; ref 13 |
+| 58 | Claude Code may run the tests on this Mac again, within the limits | 0.1 | CLAUDE.md, "This Mac" |
+| 59 | The pop-up was "very big and obnoxious": small first, opening into the card when pointed at, with a smooth animation | 7.1 | `popup.mjs` (small first, opens where it stands) |
+| 60 | It sits at the bottom and follows the Dock, hidden or out | 7.1 | `place.rs`, `stage.rs`; **step 10** |
+| 61 | It never competes with Wispr Flow's bar, and nothing has to detect it | 7.1 | `place.rs` (48 above whatever is at the bottom); nothing is looked for; **step 10** |
+| 62 | It's the standard notification for the app | 7.1, 14 | `old-parts.test.ts` (no system notifications left) |
+| 63 | The pause mark: slim, not "two big rectangles" | 3.6 | `Meter.tsx` (two bars of 5 × 24); ref 02 |
+| 64 | First delivery: the real path of where files go; Downloads is the default | 8.2 | `received.mjs`, `Settings.tsx`; ref 12 |
+| 65 | The rings around the drop tile stay as they are in the app; don't take everything from the mockups | 0.4, 17 | `tile-rings.mjs` |
+| 66 | In a tall window the rings fill the drop area nicely | 9 | `tile-rings.mjs`, `readyLogic.test.ts`; ref 08a |
+| 67 | Help's Wi-Fi symbol is the one he chose | 10, 1.6 | `Help.tsx`; `old-parts.test.ts` |
+| 68 | Where a problem report leads: clear up before launch | 11.2, 19 | `docs/REPORTS.md`; "Needs the owner" |
+| 69 | Help and the welcome in dark get another look in the last design pass | 19 | Kept for the last design pass (§19) |
+| 70 | He likes the other new screens as drawn (A, B, D, F, G, H, K, L) | 3, 4.1, 5, 6, 7.2, 8.1, 3.7 | Looked at beside refs 01–13 |
+| 71 | Do Not Disturb never blocks the pop-up: it's part of the app | 7.1 | `popup/`: Ithmo’s own window, no notification of the system |
+
 ## Needs the owner (Mission 11)
 
 - **Quit and a note that isn't kept (Shelf):** Quit Ithmo in the menu bar or tray drops it without asking; a restart for an update asks. Should Quit ask too?
