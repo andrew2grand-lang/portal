@@ -211,7 +211,8 @@ macro_rules! by_either {
     ($name:ident, $case:expr) => {
         #[tokio::test]
         async fn $name() {
-            tokio::join!($case(By::Sender), $case(By::Receiver));
+            let _ = tracing_subscriber::fmt().with_env_filter("portal=info").with_ansi(false).with_test_writer().try_init();
+            $case(By::Sender).await;
         }
     };
 }

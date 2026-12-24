@@ -866,6 +866,11 @@ async fn read_loop(
             let s = inner.sink.lock().unwrap_or_else(|e| e.into_inner());
             (s.to.clone(), s.of)
         };
+        if let Frame::Control(m) = &frame
+            && !matches!(m, Msg::Ping | Msg::Pong | Msg::Progress { .. })
+        {
+            tracing::info!(target: "portal", "WIRE in link {id} from {}: {m:?} (sink {} of {of:?}, gone {:?})", inner.info.hello.name, sink.is_some(), sink.as_ref().map(|s| s.is_closed()));
+        }
         match frame {
             Frame::Data(bytes) => match sink {
                 Some(sink) => {

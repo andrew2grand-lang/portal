@@ -1389,8 +1389,8 @@ impl Node {
     fn say(&self, tag: &str, text: impl Into<String>, detail: Option<String>, tone: Option<Tone>) {
         let line = LogLine { at_ms: now_ms(), tag: tag.into(), text: text.into(), detail, tone };
         match &line.detail {
-            Some(d) => tracing::info!(target: "portal", "{} {} ({d})", line.tag, line.text),
-            None => tracing::info!(target: "portal", "{} {}", line.tag, line.text),
+            Some(d) => tracing::info!(target: "portal", "{:?} {} {} ({d})", self.cfg.device_name, line.tag, line.text),
+            None => tracing::info!(target: "portal", "{:?} {} {}", self.cfg.device_name, line.tag, line.text),
         }
         let _ = self.events.send(Event::Log(line));
     }
@@ -1398,7 +1398,7 @@ impl Node {
     /// Only in the technical log (Copy technical log, the log file): what
     /// would be noise in the story.
     fn tech(&self, tag: &str, text: impl std::fmt::Display) {
-        tracing::info!(target: "portal", "{tag} {text}");
+        tracing::info!(target: "portal", "{:?} {tag} {text}", self.cfg.device_name);
     }
 
     /// What this computer shows as (Mission 09 §2.3): the person's pick, what

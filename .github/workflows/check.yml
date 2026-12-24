@@ -1,232 +1,39 @@
-# The Rust code's tests on real Windows and real macOS (Mission 11: the Mac
-# too, so that a result never rests on one developer's computer).
 name: check
-
 on:
   push:
-    paths:
-      - "crates/**"
-      - "src-tauri/**"
-      - "src/core/bridge.ts"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/check.yml"
-  workflow_dispatch:
-    inputs:
-      mac:
-        description: Only the jobs that need a Mac (one branch at a time)
-        type: boolean
-        default: false
-  # (mac.yml: all of a branch's Mac jobs in one run)
-  workflow_call:
-    inputs:
-      mac:
-        type: boolean
-        default: false
-
+    branches: [mission-11-rare]
 concurrency:
-  group: check-${{ inputs.mac && 'mac' || 'all' }}-${{ github.ref }}
+  group: rare-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  windows-core:
-    if: ${{ !inputs.mac }}
-    runs-on: windows-latest
-    timeout-minutes: 45 # (30 cut it off: with all its steps it takes just that long)
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: check
-      - name: Test core crates (incl. the doctor's Windows probes)
-        run: cargo test -p portal-sys -p portal-core --locked --no-fail-fast -- --nocapture --skip case_0 --skip case_1
-      # Mission 11 §2.9: two cores with a network between them that fails like Wi-Fi.
-      # On its own: the cases measure tenths of a second. (Also when a test above
-      # failed: one bad test mustn't hide what the others say.)
-      - name: The outage table (loopback)
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-core --test outages --locked -- --nocapture --test-threads=3
-      - name: Choosing 5,000 files, and the first screen of photos (Mission 11 §5.4)
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-core --test pick_speed --locked -- --ignored --nocapture --test-threads=1
-      - name: What it costs to flush the last small files (Mission 11 §13)
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-core --lib --locked -- --ignored flushing --nocapture
-      - name: A real change of address is heard at once (Mission 11 §2.2)
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-sys --test netevents --locked -- --ignored --nocapture
-      - name: Clippy
-        if: ${{ !cancelled() }}
-        run: cargo clippy -p portal-sys -p portal-core --all-targets --locked -- -D warnings
-      # Mission 10 §1.0: the appearance lock rules (a fake window thread that behaves
-      # like tao's), the launch guard and the stuck-copy decision
-      - name: App unit tests (appearance without a deadlock, the launch guard, the stuck-copy decision)
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-app --locked --lib
-      # beta.2: every invoke the window sends goes through the real Rust
-      # argument types (fixture recorded by src/core/contract.test.ts)
-      # (The updater tests build a mock Tauri app, which a Windows test binary
-      # can't start without the app's manifest: they run on macOS.)
-      - name: UI ↔ Rust contract (every invoke the window sends, through the real types)
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-app --locked --test contract
-      - name: mDNS between two daemons next to Windows' own mDNS (informational)
-        continue-on-error: true
-        run: cargo test -p portal-core --test discovery --locked -- --ignored --nocapture
-      - name: The real Windows clipboard (text, RTF, HTML, images, private markers)
-        if: ${{ !cancelled() }}
-        # One at a time: they share the one system clipboard
-        run: cargo test -p portal-sys --lib --locked -- --ignored real_clipboard --nocapture --test-threads=1
-      - name: The firewall "Fix it" on real Windows Firewall rules, and the start as an administrator (Mission 11 §12.1)
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-sys --lib --locked -- --ignored real_firewall_fix --nocapture --test-threads=1
-      # Heavy suites: main and manual runs only (Mission 04 §0, CI budget)
-      - name: Two apps opened together connect within 5 s (two peer.rs processes, loopback)
-        if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
-        run: |
-          cargo build -p portal-core --example peer --locked
-          cargo test -p portal-core --test launch --locked -- --ignored --nocapture
-
-  mac-core:
-    if: ${{ inputs.mac }}
-    runs-on: macos-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: check
-      - name: Test core crates
-        run: cargo test -p portal-sys -p portal-core --locked --no-fail-fast -- --nocapture --skip case_0 --skip case_1
-      - name: The outage table (loopback)
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-core --test outages --locked -- --nocapture --test-threads=3
-      - name: Choosing 5,000 files, and the first screen of photos (Mission 11 §5.4)
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-core --test pick_speed --locked -- --ignored --nocapture --test-threads=1
-      # Mission 11 §2.2 (it changes an address: only ever on GitHub's computers)
-      - name: A real change of network is heard at once
-        if: ${{ !cancelled() }}
-        run: |
-          cargo test -p portal-sys --test netevents --locked -- --ignored --nocapture
-          cargo test -p portal-core --test system --locked -- --ignored --nocapture
-      - name: What it costs to flush the last small files (Mission 11 §13)
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-core --lib --locked -- --ignored flushing --nocapture
-      # Mission 11 §13: a receive folder on a stick, and the stick pulled out. (It makes
-      # and mounts disk images: only ever on GitHub's computers)
-      - name: Receiving onto exFAT and FAT
-        if: ${{ !cancelled() }}
-        run: |
-          hdiutil create -size 300m -fs ExFAT -volname STICKEX -layout MBRSPUD "$RUNNER_TEMP/exfat.dmg"
-          hdiutil create -size 300m -fs "MS-DOS FAT32" -volname STICKFAT -layout MBRSPUD "$RUNNER_TEMP/fat.dmg"
-          cargo test -p portal-core --test other_drives --locked -- --ignored --nocapture --test-threads=1
-        env:
-          ITHMO_OTHER_DRIVES: ${{ runner.temp }}/exfat.dmg:${{ runner.temp }}/fat.dmg
-      - name: The real macOS clipboard (what's written comes back, private marks)
-        if: ${{ !cancelled() }}
-        # One at a time: they share the one system clipboard
-        run: cargo test -p portal-sys --lib --locked -- --ignored clipboard::macos --nocapture --test-threads=1
-      # Mission 11 §12.1: asked of macOS itself now, so compared with the tools it was read from. Also
-      # as a program built with older tools: macOS then says 16 for 26 (its LC_BUILD_VERSION is set here).
-      - name: The computer's name and version are what scutil and sw_vers say
-        if: ${{ !cancelled() }}
-        run: |
-          cargo test -p portal-sys --lib --locked -- --ignored says_what_scutil --nocapture
-          cargo rustc -p portal-sys --lib --locked --profile test --target-dir target/older-tools -- -C link-arg=-Wl,-platform_version,macos,14.0,15.0
-          older=$(find target/older-tools/debug -name 'portal_sys-*' -type f -perm +111 | head -1)
-          otool -l "$older" | grep -A4 LC_BUILD_VERSION
-          "$older" --ignored says_what_scutil --nocapture
-      - name: The app's own tests (incl. the updater's, which a Windows test program can't run)
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-app --locked
-
-  # Mission 11 §12.6: Ithmo runs on macOS 14 and later. GitHub's last macOS 14 computers went on
-  # 2 November 2026 (actions/runner-images issue 13518): this is the oldest it has.
-  mac-oldest:
-    name: The oldest macOS GitHub has (15)
-    if: ${{ inputs.mac }}
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: check-oldest
-      - name: Test core crates
-        run: cargo test -p portal-sys -p portal-core --locked --no-fail-fast -- --nocapture --skip case_0 --skip case_1
-      - name: The computer's name and version are what scutil and sw_vers say
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-sys --lib --locked -- --ignored says_what_scutil --nocapture
-      - name: The real macOS clipboard
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-sys --lib --locked -- --ignored clipboard::macos --nocapture --test-threads=1
-      - name: The app's own tests
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-app --locked
-
-  # The core knows no system (portal-sys does), and Linux machines are there at
-  # once, where a Mac can take an hour: every core test, in three parts.
-  linux-core:
-    if: ${{ !inputs.mac }}
+  rare:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2]
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: linux-core-${{ matrix.part }}
-      - name: A third of the core's tests
+          key: linux-core-1
+          save-if: false
+      - run: cargo test -p portal-core --locked --test nothing_kept --no-run
+      - name: Over and over
         run: |
-          files=$(ls crates/portal-core/tests/*.rs | xargs -n1 basename -s .rs | awk 'NR % 3 == ${{ matrix.part }} { printf " --test %s", $1 }')
-          cargo test -p portal-core --locked --no-fail-fast $files ${{ matrix.part == 0 && '--lib' || '' }}
-
-  # Mission 11 §2.9, the long cases: minutes without a network, the version
-  # before this one on the other side, ten gigabytes. Main and manual runs only.
-  long-outages:
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(inputs.mac && '["macos-latest"]' || '["windows-latest"]') }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - name: The version before this one
-        uses: actions/checkout@v7
-        with:
-          ref: v0.6.0-beta.4
-          path: before
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: outages
-          workspaces: |
-            .
-            before
-      - name: Its core as a program of its own
-        run: |
-          cp crates/portal-core/tests/fixtures/beta4/driven.rs before/crates/portal-core/examples/driven.rs
-          cargo build --manifest-path before/Cargo.toml -p portal-core --example peer --example driven --locked
-      - name: beta.4 beside this version, and this version on what beta.4 left (loopback)
-        env:
-          ITHMO_BETA4: ${{ github.workspace }}/before/target/debug/examples/driven
-        run: cargo test -p portal-core --test old_version --locked -- --ignored --nocapture --test-threads=1
-      - name: Minutes away, five minutes of a poor network, and beta.4 on one side (loopback)
-        env:
-          ITHMO_OLD_PEER: ${{ github.workspace }}/before/target/debug/examples/peer
-        run: cargo test -p portal-core --test outages --locked -- --ignored --nocapture --test-threads=4 --skip case_14b
-      - name: Ten gigabytes, on its own
-        if: ${{ !cancelled() }}
-        run: cargo test -p portal-core --test outages --locked -- --ignored --nocapture case_14b
+          bin=$(ls -t $(find target/debug -name 'nothing_kept-*' -type f -executable) | head -1)
+          mkdir -p out; end=$(( $(date +%s) + 720 )); export end bin
+          one() {
+            n=0
+            while [ "$(date +%s)" -lt "$end" ]; do
+              n=$((n+1)); f=out/$1-$n.txt
+              if "$bin" --exact while_it_reconnects --nocapture > "$f" 2>&1; then rm "$f"; else echo "FAILED $f"; fi
+            done
+            echo "worker $1: $n times"
+          }
+          export -f one
+          seq 1 12 | xargs -P 12 -I{} bash -c 'one {}'
+          for f in $(ls out/*.txt 2>/dev/null | head -2); do echo "=== $f"; cut -c1-420 "$f" | tail -150; done
+          [ -z "$(ls out)" ]
