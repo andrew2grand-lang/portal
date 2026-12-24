@@ -203,7 +203,7 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 
 ## Found while digging (Mission 11 §13)
 
-Numbers are §13's. What isn't here yet is still to do.
+Numbers are §13's; all fourteen were looked at.
 
 - **What stays invisible** (24 Dec). WebKit's checks failed now and then with "the sheet never came", an empty card, a × that didn't show; and one picture of the second full
   look had no report sheet, though it was open. Played on some 1,000 pages with a record of every fade: in development React mounts everything twice (`StrictMode`), and when the
@@ -216,9 +216,10 @@ Numbers are §13's. What isn't here yet is still to do.
   walk on GitHub's Windows, which has them off), and the tiles of Ready to send jumped by up to 20 px as their pictures came. One cause, mended at the root (DECISIONS 705).
 - **A cancel that came on the other of two connections** was noted, and the transfer went on waiting for a minute (found by a test that failed once, on Linux): it ends at once
   (`two_links.rs`).
-- **2. Silent keys.** Every call a key makes ends in a sentence when it fails: read through, all of `CoreProvider.tsx`. Keys that are merely slow to
-  answer: still to be filmed.
-- **1. What else only works in the tests?** The walk through the real app books every key and menu item it finds (`e2e/walk`, on `mission-11-e2e`): none is
+- **2. Silent keys.** Every call a key makes ends in a sentence when it fails: read through, all of `CoreProvider.tsx`. Then
+  every key of the preview was pressed with a core that takes 1.5 s to answer (`slow-keys.mjs`, 297 keys): those that showed nothing within a tenth of a second show it now
+  (DECISIONS 664). And what a key means can change under the finger: `double-press.mjs` (DECISIONS 697).
+- **1. What else only works in the tests?** The walk through the real app books every key and menu item it finds (`e2e/walk`): none is
   pressed without a stated effect, and what isn't pressed is on a list with its reason (`e2e/expected.mjs`).
 - **3. What flips quickly.** A computer whose connection broke and was back half a second later said "Connecting…" in between: it doesn't any more
   (DECISIONS 661; `tests/reach.rs`).
@@ -229,6 +230,9 @@ Numbers are §13's. What isn't here yet is still to do.
   mended (DECISIONS 614, 615). Since 24 Dec every state is also laid out at Windows' 125, 150 and 175 % (`ui.yml`).
 - **6. Big numbers.** 5,000 items ready to send (`grid-speed.mjs`), being sent and arriving (`long-list.mjs`), 200 on the Shelf (`tests/shelf.rs`, the walk), and ten
   deliveries of a thousand files in a row that leave nothing in memory (`tests/memory.rs`).
+- **7. Awkward files, 8. awkward places.** Names only a Mac can have, a file that changes while it's sent, one that's open elsewhere, one that's only in the cloud; a receive folder that's gone,
+  full, on a stick that's pulled out or on a drive that can't promise "never over another one": each arrives, waits or says what to do (DECISIONS 689–696; `nothing_lost.rs`,
+  `fsafe_rules.rs`, `nothing_kept.rs`, `other_drives.rs` with exFAT and FAT on GitHub's Mac).
 - **13. A stranger's first five minutes.** Read through, every dead end says what to do: the wrong Wi-Fi, no answer, the firewall's No and Local Network turned off are
   each a line of the Connection check with its key (`doctor.rs`), and the screen that looks for computers leads there.
 - **14. What earlier reviews saw.** "2 items left out" and "1 changed name" open a list with the reason beside each; "Connect by IP" is a key everywhere; the update line
@@ -252,7 +256,8 @@ Numbers are §13's. What isn't here yet is still to do.
   - **beta.4 has this one too, likely a crash:** on Windows, opened within a minute of the computer's start (as "Open at login" does), the core took sixty
     seconds off a clock that starts with the computer. Not tried on a real PC; the line is gone (`node/mod.rs`, `last_doctor`).
 - **The walk through the real app** found what no test had: most news of the pop-up was gone again after 0.3 s (its time was counted from the last look at the
-  one before; `popup/stage.rs`), "The transfer can't go on yet" stayed when it had gone on, and "Pairing is locked" came up when it was allowed again.
+  one before; `popup/stage.rs`), "The transfer can't go on yet" stayed when it had gone on, "Pairing is locked" came up when it was allowed again, and with
+  animations turned off the Shelf's box stayed high after a note was kept (DECISIONS 654, 705).
 - **GitHub's Windows** found, by chance, that a delivery was thrown away when something had one of its files open for an instant (DECISIONS 665).
 - **Vite's critical warning:** its development server had a hole when it's opened to the network. Ours never is, and nothing of it is in the app. The lock
   file has the mended version; this Mac's own copy stays until the owner runs `npm ci`.
