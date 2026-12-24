@@ -20,6 +20,9 @@ on:
         description: Only the jobs that need a Mac (one branch at a time)
         type: boolean
         default: false
+      only:
+        description: Of the window's checks only these ("shelf-note popup"); empty is all
+        default: ""
   # (mac.yml: all of a branch's Mac jobs in one run)
   workflow_call:
     inputs:
@@ -98,7 +101,9 @@ jobs:
     name: The window in WebKit (${{ inputs.mac && 'on a Mac' || 'Linux' }})
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
     runs-on: ${{ inputs.mac && 'macos-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 45
+    timeout-minutes: 75
+    env:
+      ONLY: ${{ inputs.only }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

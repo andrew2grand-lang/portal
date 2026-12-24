@@ -952,7 +952,18 @@ async function open(context, { os, query, act, devices, tip }, [width, height], 
   // runs alongside); a second timeout is a real failure
   await page.goto(url).catch(() => page.goto(url))
   // The window, rendered (not the empty page before the app has loaded)
-  await page.waitForFunction(() => document.body.innerText.trim().length > 0, null, { timeout: 60_000 }).catch(() => {})
+  const drawn = (timeout) => page.waitForFunction(() => document.body.innerText.trim().length > 0, null, { timeout }).then(() => true, () => false)
+  if (!(await drawn(30_000))) {
+    // One page in some thousands on GitHub's Windows: what is it waiting for? It's said, and then it's loaded once more
+    const far = await page.evaluate(() => {
+      const got = performance.getEntriesByType('resource')
+      const asked = [...document.querySelectorAll('script[src], link[href]')].map((x) => x.src ?? x.href)
+      return `${document.readyState}, ${got.length} files, the last ${got.at(-1)?.name.split('/').slice(-2).join('/')} after ${Math.round(got.at(-1)?.responseEnd ?? 0)} of ${Math.round(performance.now())} ms; in the page: ${asked.length}, root ${document.getElementById('root')?.childElementCount}`
+    }).catch((e) => String(e.message).split('\n')[0])
+    console.log(`(${url} hadn’t drawn anything after 30 s: ${far})`)
+    await page.goto(url)
+    await drawn(60_000)
+  }
   await page.waitForTimeout(400)
   if (act) {
     await settled(page)
