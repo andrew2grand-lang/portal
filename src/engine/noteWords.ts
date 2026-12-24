@@ -17,7 +17,9 @@ export type NoteWords = Omit<Note, 'id'>
     Received; and a picture that can't be made, whose icon just stays.) */
 export type CanFail = Exclude<
   Action['type'],
-  | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'saidInNote' | 'startAgain'
+  | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'saidInNote' | 'startAgain' | 'openReport' | 'closeReport'
+  // (that's `reveal`, once the sheet is closed)
+  | 'showReport'
   | 'connect' | 'setShortcut' | 'fixFirewall' | 'copyReceived' | 'preview'
   // (which computers didn't get them, and why: `notSent`)
   | 'sendQueue' | 'sendPaths'
@@ -200,7 +202,8 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   updateLater: ['update', 'The update still waits', 'It couldn’t be put off.'],
   copyTechnicalLog: (a, said) => failed('log', 'The technical log wasn’t copied', said ?? CLIPBOARD_BUSY, [key('Save it instead', { type: 'saveTechnicalLog' }), again(a)]),
   saveTechnicalLog: logNotSaved,
-  sendFeedback: logNotSaved,
+  // (in the sheet while it's open; here when it was closed meanwhile. What was typed is there again)
+  saveReport: (_, said) => failed('log', 'The report wasn’t saved', said ?? 'It couldn’t be written to Downloads.', [key('Report a problem', { type: 'openReport' })]),
 }
 
 /** An action went wrong. `said`: the core's own sentence, if it's one for a person (core/errors.ts) */

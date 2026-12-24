@@ -20,6 +20,7 @@ pub mod pairing;
 pub mod preview;
 pub mod thumbs;
 pub mod proto;
+pub mod report;
 pub mod shelf;
 pub mod spake2;
 pub mod store;

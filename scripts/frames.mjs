@@ -55,7 +55,7 @@ const RUNS = [
     that name it (`mayMove`). Nothing else may. */
 const MAY_MOVE = {
   /** §3.3: Show all folds the percentage, the orb and the numbers into one line above the bar; Hide unfolds them */
-  meter: '[role="progressbar"] *',
+  meter: '[data-meter] *',
   /** §6: from its second line on the text on the Shelf has the whole width, and the arrows stand at the other end of the keys' row */
   writing: 'textarea[aria-label="Text to keep"], button[aria-label="Open as a page"]',
   /** §3.2, §2.8: the keys at the foot, when there are others: Cancel's question, somebody else's pause (Cancel alone) */
@@ -87,6 +87,12 @@ const note = (name) => ({ kind: 'note', name })
 const menu = (name) => ({ kind: 'menu', name })
 const popover = (name) => ({ kind: 'popover', name })
 const sheet = { kind: 'sheet', name: 'shown-as' }
+const report = { kind: 'sheet', name: 'report' }
+/** What the keyboard is on: a key's or a box's name */
+const focused = (t) => t.page.evaluate(() => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.labels?.[0]?.textContent ?? document.activeElement?.textContent ?? '').trim())
+const same = (what, is, wanted) => {
+  if (JSON.stringify(is) !== JSON.stringify(wanted)) throw new Error(`${what}: ${JSON.stringify(is)}, not ${JSON.stringify(wanted)}`)
+}
 /** The tip has come (or didn't, in a good while: then the step says so) */
 const tipComes = (t, name) => t.page.waitForSelector(`[data-note="${name}"]`, { timeout: 3000 }).catch(() => {})
 const noteComes = tipComes
@@ -412,6 +418,141 @@ const CASES = [
     await t.change('Received files', () => t.page.getByRole('tab', { name: 'Received files' }).click())
   }],
   ['speed', 'sending&long=1&devices=2', (t) => openClose(t, popover('speed'), () => t.page.locator('[data-stage-view] button[aria-haspopup="dialog"]').click())],
+  // Report a problem (§11.2): over the send, which stays as it is under it. No trip to Help
+  ['report', 'sending&long=1&devices=2', async (t) => {
+    const open = async (say) => {
+      await t.change('“speed” opens', () => key(t.page, 'About this speed').click(), { expects: popover('speed'), stays: true })
+      await t.change(say, () => key(t.page, 'Seems far too slow? Report it').click(), { expects: report, gone: popover('speed'), stays: true })
+    }
+    await open('“report” opens')
+    await t.change('“report” closes', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    await open('…and again')
+    await t.change('Save report', () => key(t.page, 'Save report').click(), { expects: report, stays: true })
+    await t.change('Done', () => key(t.page, 'Done').click(), { gone: report, stays: true })
+  }],
+  // Its keyboard: ready to write after what's there, round and round in the sheet, back where it was.
+  // A click beside it takes nothing away that somebody wrote
+  ['report-keyboard', 'sending&long=1&devices=2', async (t) => {
+    await key(t.page, 'About this speed').click()
+    await key(t.page, 'Seems far too slow? Report it').click()
+    await t.still()
+    same('it opens on', await focused(t), 'What happened?')
+    const box = t.page.getByRole('textbox', { name: 'What happened?' })
+    const known = await box.inputValue()
+    if (!/^Sending to .+ was slow: \d+(\.\d)? MB\/s over Wi-Fi\.$/.test(known)) throw new Error(`it opens with “${known}”`)
+    await t.page.keyboard.type(' Since today.')
+    same('typed at the end of it', await box.inputValue(), `${known} Since today.`)
+    const round = []
+    for (let i = 0; i < 5; i++) {
+      await t.page.keyboard.press('Tab')
+      round.push(await focused(t))
+    }
+    same('Tab goes to', round, ['Add the technical logNames, addresses and file names are hidden.', 'Cancel', 'Save report', 'Close', 'What happened?'])
+    await t.page.keyboard.press('Shift+Tab')
+    same('Shift and Tab goes to', await focused(t), 'Close')
+    await t.change('a click beside it', () => t.page.mouse.click(8, 200), { expects: report, stays: true })
+    same('what was typed is still there', await box.inputValue(), `${known} Since today.`)
+    // Nothing behind it can be reached, by a screen reader either; on Windows the window's own three keys can
+    const reach = () => t.page.evaluate(() => {
+      const free = (el) => !!el && !el.closest('[inert]')
+      const own = [...document.querySelectorAll('header [data-close]')].map((x) => x.parentElement)[0]
+      const box = own?.getBoundingClientRect()
+      return {
+        screen: free(document.querySelector('[data-stage-card]')),
+        gear: free(document.querySelector('button[aria-label="Settings"]')),
+        window: !own || (free(own) && own.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))),
+      }
+    })
+    same('within reach while it’s open', await reach(), { screen: false, gear: false, window: true })
+    // A key that belongs to the input method isn't for the sheet: the Mac's engine sends the Esc that ends composing like this
+    await t.page.evaluate(() => {
+      const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      Object.defineProperty(esc, 'keyCode', { value: 229 })
+      document.activeElement.dispatchEvent(esc)
+    })
+    await t.still()
+    same('after the input method’s Esc', await box.inputValue(), `${known} Since today.`)
+    await t.change('Esc closes it, and only it', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    same('and the keyboard is back at', await focused(t), 'About this speed')
+    same('within reach afterwards', await reach(), { screen: true, gear: true, window: true })
+    // What was typed is there again, also from another place, until a report is saved
+    await key(t.page, 'Details').click()
+    await t.still()
+    await key(t.page, 'Report a problem').click()
+    await t.still()
+    same('opened again', await box.inputValue(), `${known} Since today.`)
+    await key(t.page, 'Save report').click()
+    await t.still()
+    await key(t.page, 'Done').click()
+    await t.still()
+    same('and the keyboard is back at', await focused(t), 'Report a problem')
+    await key(t.page, 'Report a problem').click()
+    await t.still()
+    same('after it was saved', await box.inputValue(), '')
+  }],
+  // A picture of the problem, dropped on it: that's not for the other computer
+  ['report-drop', 'sending&long=1&devices=2', async (t) => {
+    await key(t.page, 'About this speed').click()
+    await key(t.page, 'Seems far too slow? Report it').click()
+    await t.still()
+    await t.change('a drop on the report', () => addFiles(t), { expects: report, stays: true })
+    await t.page.waitForTimeout(700)
+    await t.change('Esc', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    same('files that joined the send', await t.page.getByText('3 more items', { exact: true }).count(), 0)
+    await t.change('the same drop without it', () => addFiles(t).then(() => added(t)), { stays: true })
+  }],
+  // A long log takes a moment: the key says so. Closed meanwhile, the window's foot says where it is
+  // (a note takes over what it has no room for)
+  ['report-slow', 'sending&long=1&devices=2&report=slow', async (t) => {
+    await key(t.page, 'About this speed').click()
+    await key(t.page, 'Seems far too slow? Report it').click()
+    await t.still()
+    await t.change('Save report', () => key(t.page, 'Save report').click(), { expects: report, stays: true })
+    same('the key says', await focused(t), 'Saving…')
+    await t.change('Esc', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    await t.page.getByText(/^“Ithmo report .+\.txt” is in Downloads$/).first().waitFor({ timeout: 4000 })
+  }],
+  // …or a note why it isn't there. Its key goes back to what was typed
+  ['report-slow-fails', 'failed&devices=2&report=slow-fails', async (t) => {
+    const box = t.page.getByLabel('What happened?')
+    await key(t.page, 'Report a problem').click()
+    await t.still()
+    await box.press('End')
+    await box.pressSequentially(' Twice.')
+    const typed = await box.inputValue()
+    await key(t.page, 'Save report').click()
+    await t.change('Esc', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    const note = t.page.locator('[data-note="log"]')
+    await note.waitFor({ timeout: 4000 })
+    same('the note', await note.locator('[data-note-title], [data-note-line]').allInnerTexts(), ['The report wasn’t saved', 'There’s no room left on this disk.'])
+    await note.getByRole('button', { name: 'Report a problem', exact: true }).click()
+    await t.still()
+    same('what was typed', await box.inputValue(), typed)
+    same('notes that are still there', await note.count(), 0)
+  }],
+  // A note that's there steps aside for it, as for every sheet, and comes back: nothing runs out unseen
+  ['report-note', 'sending&devices=2', async (t) => {
+    await t.mock('copyPrivate')
+    await noteComes(t, 'clipboard')
+    await key(t.page, 'About this speed').click()
+    await t.still()
+    await t.change('the report', () => key(t.page, 'Seems far too slow? Report it').click(), { expects: report, gone: note('clipboard'), stays: true })
+    await t.change('Esc', () => t.page.keyboard.press('Escape').then(() => noteComes(t, 'clipboard')), { expects: note('clipboard'), gone: report, stays: true })
+  }],
+  // The other ways in: the screen under it is still the one it was
+  ['report-elsewhere', 'failed&devices=2', async (t) => {
+    await openClose(t, report, () => key(t.page, 'Report a problem').click())
+    await t.change('Details', () => key(t.page, 'Details').click())
+    await openClose(t, report, () => key(t.page, 'Report a problem').click())
+    await t.change('Settings', () => key(t.page, 'Settings').click())
+    await t.change('About', () => key(t.page, 'About').click())
+    await openClose(t, report, () => key(t.page, 'Report a problem').click())
+    await t.change('Back', () => key(t.page, 'Back').click())
+    await t.change('Help', () => key(t.page, 'Help').click())
+    await key(t.page, 'How do I report it?').click()
+    await t.still()
+    await openClose(t, report, () => key(t.page, 'Report a problem').click())
+  }],
   ['welcome-sheet', 'first-run', (t) => openClose(t, sheet, () => key(t.page, 'Change').click()), { ready: 'text=Get started' }],
 ]
 
@@ -428,11 +569,11 @@ const RECORDER = (groups) => {
   /** What stands in the window. Not what's in a list: rows come, go and close up (the list itself
       is followed); not what's in a line of text, or in something that has its own name: it moves with it */
   const inside = ['li *', 'p *', ...named.filter((n) => n !== '[data-stage-view]').map((n) => `${n} *`)].join(', ')
-  const PARTS = ['h1', 'h2', 'h3', 'p', 'button', 'input', 'textarea', 'canvas', 'ul', 'ol', 'section', 'header', '[role="progressbar"]', '[role="group"]', '[data-main-keys]']
+  const PARTS = ['h1', 'h2', 'h3', 'p', 'button', 'input', 'textarea', 'canvas', 'ul', 'ol', 'section', 'header', '[data-meter]', '[role="progressbar"]', '[role="group"]', '[data-main-keys]']
     .map((s) => `${s}:not(${inside})`)
     .join(', ')
   /** What moved is said by its kind, so that one known failure doesn't cover another */
-  const KINDS = { tile: '[role="checkbox"]', orb: '[role="progressbar"] canvas' }
+  const KINDS = { tile: '[role="checkbox"]', orb: '[data-meter] canvas' }
   const kindOf = (el) => Object.keys(KINDS).find((k) => el.matches(KINDS[k])) ?? 'part'
   /** These are as wide as their words: with other words it's another thing ("6 items", "5 items") */
   const TEXT = 'h1, h2, h3, p'

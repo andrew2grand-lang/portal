@@ -73,7 +73,7 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   clearClips: { type: 'clearClips' },
   copyTechnicalLog: { type: 'copyTechnicalLog' },
   saveTechnicalLog: { type: 'saveTechnicalLog' },
-  sendFeedback: { type: 'sendFeedback', withLog: true },
+  saveReport: { type: 'saveReport', what: 'It stopped.', log: true },
   setClipSync: { type: 'setClipSync', id: B, on: true },
   clipSyncOff: { type: 'clipSyncOff' },
   pauseClipSync: { type: 'pauseClipSync' },

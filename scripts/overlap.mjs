@@ -38,6 +38,7 @@
 //   [--engine=chromium|webkit|msedge|chrome] [--themes=light,dark]
 //   [--part=1/4] [--only=case,case] [--sizes=552x780,…] [--shots=dir]
 //   [--devices=1,6] [--jobs=4] (pages at once; 1 on a computer that's short of memory)
+//   [--scale=1.25] (Windows' own scaling, 125 %: a line one pixel wide is then 0.8 px here, and every edge is rounded elsewhere)
 // CI: the Mac chrome in WebKit on a macOS runner, the Windows chrome in Edge
 // on a Windows runner, main and manual runs only.
 // --shots: one picture per state at the default window size (552×780): the
@@ -71,6 +72,7 @@ const BETWEEN = [
 ]
 const THEMES = arg('themes', 'light,dark').split(',')
 const DEVICES = arg('devices', '1,6').split(',').map(Number)
+const SCALE = Number(arg('scale', '1'))
 /** An empty area larger than this part of the card is a hole */
 const HOLE = 1 / 3
 /** A card wider than this holds one column in its middle, this wide (§9) */
@@ -115,7 +117,24 @@ const restartAsks = async (p, name, then) => {
   await p.getByText('A note on the Shelf isn’t kept yet.', { exact: true }).waitFor({ timeout: 3000 })
 }
 const SOME_LINES = 'Harbour walk, Sunday\n\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n\n'
-// [name, query, optional interaction]: every state the window can be in
+/** One of Help's topics with every answer in it open, down to its last one (§11.1) */
+const helpOn = (topic) => async (p) => {
+  await pick(p, 'Settings')
+  await p.waitForTimeout(500)
+  await pick(p, 'Help')
+  await p.waitForTimeout(500)
+  const section = p.getByRole('region', { name: topic })
+  for (const question of await section.locator('button[aria-expanded]').all()) await question.click()
+  await section.locator('button').last().scrollIntoViewIfNeeded()
+}
+/** The ⓘ beside a speed, and the report from there (§11.2) */
+const speedNote = (p) => pick(p, 'About this speed')
+const report = async (p) => {
+  await speedNote(p)
+  await pick(p, 'Seems far too slow? Report it')
+}
+// [name, query, optional interaction, { alone: with one other computer only }]: every state the window can be in
+// (with more of them Send goes to the others, and there's no page about the one that doesn't fit)
 const CASES = [
   ['searching', 'searching'],
   ['searching-long', 'searching-long'],
@@ -329,6 +348,28 @@ const CASES = [
     await p.waitForTimeout(500)
     await pick(p, 'Help')
   }],
+  ['help-getting-started', 'online', helpOn('Getting started')],
+  ['help-sending', 'online', helpOn('Sending files')],
+  ['help-clipboard', 'online', helpOn('Clipboard')],
+  ['help-shelf', 'online', helpOn('Shelf')],
+  ['help-speed', 'online', helpOn('Connection and speed')],
+  ['help-privacy', 'online', helpOn('Privacy')],
+  ['help-report', 'online', helpOn('Report a problem')],
+  // Report a problem, over whatever is there; saved; and when it can't be
+  ['report', 'sending&items=427&done=58', report],
+  ['report-saved', 'sending', async (p) => {
+    await report(p)
+    await pick(p, 'Save report')
+  }],
+  ['report-fails', 'failed&report=fails', async (p) => {
+    await pick(p, 'Report a problem')
+    await pick(p, 'Save report')
+  }],
+  ['about', 'online', async (p) => {
+    await pick(p, 'Settings')
+    await p.waitForTimeout(500)
+    await pick(p, 'About')
+  }],
   ['clipboard-more', 'online', async (p) => {
     await pick(p, 'Clipboard')
     await p.waitForTimeout(400)
@@ -472,7 +513,7 @@ const CASES = [
   // An update would restart over what isn't kept: asked where the key is
   ['restart-asks-settings', 'online&shelf=1&update=ready', (p) => restartAsks(p, 'Restart Ithmo to update', (p) => pick(p, 'Settings'))],
   ['restart-asks-notice', 'online&shelf=1&update=failed', (p) => restartAsks(p, 'Try again')],
-  ['restart-asks-incompatible', 'incompatible-self&shelf=1&update=ready', (p) => restartAsks(p, 'Restart Ithmo to update', (p) => pick(p, 'Send'))],
+  ['restart-asks-incompatible', 'incompatible-self&shelf=1&update=ready', (p) => restartAsks(p, 'Restart Ithmo to update', (p) => pick(p, 'Send')), { alone: true }],
   ['shelf-item-remove', 'online&shelf=long', async (p) => {
     await onItem(p)
     await p.getByRole('dialog').getByRole('button', { name: 'Remove this item' }).click()
@@ -574,6 +615,17 @@ const NOTES = [
 const POPUPS = [
   ['popup', 'popup&view=popup&msg=all', [820, 1820]],
   ['popup-long', 'popup&view=popup&msg=long', [820, 880]],
+]
+
+/** What a new size closes, like the ⓘ's note: its line is another one in a short window. So these are
+    opened anew at each size: [name, query, what has to be there then, steps].
+    The ⓘ stands where the line ends: far left before a speed is known */
+const ANEW = [
+  ['speed-note', 'sending&items=427&done=58', '[data-popover="speed"]', async (p) => {
+    await p.evaluate(() => window.__mock.says({ speed: 118e6, eta: { kind: 'under_a_minute' } }))
+    await speedNote(p)
+  }],
+  ['speed-note-left', 'sending', '[data-popover="speed"]', speedNote],
 ]
 
 /** Screens that may have a large empty area, and why: they have nothing that could fill it. The others
@@ -866,7 +918,7 @@ const settled = (page) =>
   }).catch(() => {}) // (it reloaded, or broke: what's measured next says so)
 
 // What fails today and is on the list (scripts/known-failures.mjs) is said and not counted
-const names = [...CASES, ...NOTES, ...POPUPS].map(([name]) => name)
+const names = [...CASES, ...NOTES, ...POPUPS, ...ANEW].map(([name]) => name)
 const book = ledger('overlap', { cases: names, picked: !!only || !!arg('sizes', '') })
 const mine = partOf(names, arg('part', '')).filter((name) => !only || only.split(',').includes(name))
 const sizesWanted = arg('sizes', '').split(',').filter(Boolean)
@@ -973,6 +1025,16 @@ async function runNote(context, [name, query, tip, act], os, size) {
   if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${THEMES[0]}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
 }
 
+/** What closes on a new size, opened at this one */
+async function runAnew(context, [name, query, there, act], os, size) {
+  const errors = []
+  const page = await open(context, { os, query, act, devices: 1 }, size, errors)
+  await settled(page)
+  if (!(await page.locator(there).count())) errors.push(`${there} isn’t there`)
+  const wrong = book.run(name, at(os, THEMES[0], 1, size), [...errors.map((e) => `error: ${e}`), ...(await measured(page))].map(problem))
+  if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${THEMES[0]}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
+}
+
 /** The pop-up's messages, in each theme */
 async function runPopup(context, [name, query, size], os, theme) {
   const errors = []
@@ -985,13 +1047,14 @@ async function runPopup(context, [name, query, size], os, theme) {
 
 const jobs = oses.flatMap((os) => [
   ...POPUPS.filter(([name]) => mine.includes(name)).flatMap((c) => THEMES.map((theme) => [c[0], at(os, theme, 1, c[2]), (context) => runPopup(context, c, os, theme)])),
-  ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => DEVICES.map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
+  ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => DEVICES.filter((devices) => !c[3]?.alone || devices === 1).map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
   ...NOTES.filter(([name]) => mine.includes(name)).flatMap((c) => SIZES.filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runNote(context, c, os, size)])),
+  ...ANEW.filter(([name]) => mine.includes(name)).flatMap((c) => [...SIZES, ...BETWEEN].filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runAnew(context, c, os, size)])),
 ])
 // A few pages at once
 await Promise.all(
   Array.from({ length: Number(arg('jobs', '4')) }, async () => {
-    const context = await browser.newContext({ colorScheme: THEMES[0] })
+    const context = await browser.newContext({ colorScheme: THEMES[0], deviceScaleFactor: SCALE })
     for (let job = jobs.shift(); job; job = jobs.shift()) {
       const [name, where, look] = job
       // (a page that never came is that state's problem, not the end of the run)

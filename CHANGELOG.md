@@ -2,6 +2,16 @@
 
 Each version's notes appear in the app's update notice ("What's new: …") and on its release page, so keep them short and in plain words. Ithmo was called SeamDrop up to 0.5 (and Portal before that); the older notes below keep the name they had.
 
+## 0.6.0-beta.5
+- When the Wi-Fi drops, a transfer carries on within seconds of it coming back, also after a restart. One steady screen shows it, and files you add during a send go with it.
+- What Ithmo has to say outside its window is now a small pill above the Dock or the taskbar, with keys that work at one click. It never takes the keyboard from you.
+- Received: open, copy or show what came, and keep a big delivery loose or together in one folder. Copy gives you the real file.
+- The Shelf has room to write: its box grows with your text, and opens as a page.
+- The window remembers its size and place, and uses its room, from tiny to full screen. Dark is really neutral now.
+- Report a problem saves a text file you can read first: names, addresses and file names are hidden in it.
+- × and − work after files arrive, an old copy is never sent again after dictating, and Ithmo does much less while nothing happens.
+- Macs need macOS 14 or later.
+
 ## 0.6.0-beta.4
 - Screens change cleanly again: no more squashed or doubled screens when you switch tabs or a send finishes.
 - One cause of the window locking up when you change Appearance is fixed, and if Ithmo is stuck when you open it, the new copy ends the stuck one and starts.

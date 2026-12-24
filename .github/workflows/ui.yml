@@ -208,14 +208,20 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   overlap-win:
-    name: No overlaps, no holes (Edge on Windows, ${{ matrix.part }})
+    name: No overlaps, no holes (Edge on Windows, ${{ matrix.name }})
     if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        part: [1/2, 2/2]
+        include:
+          - { name: 1/2, args: --part=1/2 }
+          - { name: 2/2, args: --part=2/2 }
+          # Windows at 125, 150 and 175 % (§9): every state in one theme, at the smallest size, where it opens, and wide
+          - { name: 125 %, args: "--scale=1.25 --themes=light --devices=1 --sizes=420x560,552x780,1280x720" }
+          - { name: 150 %, args: "--scale=1.5 --themes=light --devices=1 --sizes=420x560,552x780,1280x720" }
+          - { name: 175 %, args: "--scale=1.75 --themes=light --devices=1 --sizes=420x560,552x780,1280x720" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -223,7 +229,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node scripts/with-dev-server.mjs scripts/overlap.mjs --engine=msedge --os=win --part=${{ matrix.part }}
+      - run: node scripts/with-dev-server.mjs scripts/overlap.mjs --engine=msedge --os=win ${{ matrix.args }}
 
   # Mission 10 §1.1 and 11 §1.4, on every animation frame of every change: a
   # screen is in its final layout from its first frame (with and without the

@@ -109,6 +109,43 @@ async fn an_item_waiting_can_be_taken_off() {
     assert!(!got(&pc_r, "a.txt"), "taken off, so never sent");
 }
 
+/// Mission 11 §13.11: both press Send in the same moment. Each turned the other away as busy, and
+/// both sends failed, with nothing under way at all. One of them waits its turn instead.
+#[tokio::test]
+async fn two_that_press_send_in_the_same_moment_both_get_there() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    pair(&mut mac, &mut pc).await;
+    always_between(&mac, &pc).await;
+    let (mac_id, pc_id) = (mac.id().await, pc.id().await);
+    let (mac_r, pc_r) = (mac.received(), pc.received());
+    let over = |s: &Snapshot| s.next.is_empty() && s.transfers.iter().all(|t| t.phase == TransferPhase::Done);
+    let long = Duration::from_secs(60);
+    for round in 0..8u8 {
+        let (ours, theirs) = (format!("from the Mac {round}.txt"), format!("from the PC {round}.txt"));
+        let what = match round % 2 {
+            0 => file(&mac, &ours, 300_000, round),
+            // …or one of them has more to list, so that the other's offer comes in the middle of it
+            _ => {
+                let folder = mac.dir.path().join("out").join(format!("many {round}"));
+                (0..1500).for_each(|i| write_file(&folder.join(format!("{i}.txt")), 40, i as u8));
+                write_file(&folder.join(&ours), 300_000, round);
+                folder
+            }
+        };
+        let (a, b) = tokio::join!(
+            mac.core.send(&pc_id, vec![what]),
+            pc.core.send(&mac_id, vec![file(&pc, &theirs, 300_000, round)])
+        );
+        assert_eq!((a, b), (Ok(()), Ok(())), "round {round}");
+        let there = |s: &Snapshot| {
+            over(s) && (got(&pc_r, &ours) || got(&pc_r.join(format!("many {round}")), &ours)) && got(&mac_r, &theirs)
+        };
+        mac.wait_for_within(long, "both are there, as the Mac sees it", there).await;
+        pc.wait_for_within(long, "both are there, as the PC sees it", there).await;
+    }
+}
+
 /// The PC queues first, then the Mac, with their clocks this far ahead. (Each
 /// asks its person first, so nothing joins the send that's under way.)
 async fn earliest_goes_first(mac_ahead: Duration, pc_ahead: Duration) {

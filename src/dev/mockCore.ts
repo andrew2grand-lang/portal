@@ -1740,6 +1740,16 @@ export function installMockCore(scenario: string, os: Os) {
           const stamp = `${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-')} UTC`
           return os === 'win' ? `C:\\Users\\Sam\\Downloads\\Ithmo technical log ${stamp}.txt` : `/Users/sam/Downloads/Ithmo technical log ${stamp}.txt`
         }
+        // `&report=fails`: there's no room, or Downloads can't be written to; `&report=slow`: a long log;
+        // `&report=slow-fails`: both
+        case 'portal_save_report': {
+          const [how, full] = [params.get('report') ?? '', 'There’s no room left on this disk.']
+          if (how === 'fails') throw full
+          const name = `Ithmo report ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}.txt`
+          const path = os === 'win' ? `C:\\Users\\Sam\\Downloads\\${name}` : `/Users/sam/Downloads/${name}`
+          if (!how.startsWith('slow')) return path
+          return new Promise((done, not) => window.setTimeout(() => (how === 'slow' ? done(path) : not(full)), 1500))
+        }
         case 'portal_clear_clips':
           push({ ...snap, clips: [] })
           return null

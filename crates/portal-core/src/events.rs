@@ -496,8 +496,8 @@ pub struct Me {
     pub pairing_locked_by: Option<String>,
     /// When (epoch ms)
     pub pairing_locked_at_ms: Option<u64>,
-    /// The app's version and the OS's, for Send feedback ("Ithmo 0.4.0 ·
-    /// macOS 15.1 (24B83)")
+    /// The app's version and the OS's, for a report of a problem ("Ithmo
+    /// 0.4.0", "macOS 15.1 (24B83)")
     pub app_version: String,
     /// The welcome and the tour, until they're finished or skipped (Mission 09)
     pub first_run: crate::model::FirstRun,

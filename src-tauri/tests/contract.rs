@@ -166,6 +166,12 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         }
         "portal_copy_technical_log" => {}
         "portal_save_technical_log" => {}
+        "portal_save_report" => {
+            arg::<String>(cmd, args, "what")?;
+            arg::<String>(cmd, args, "about")?;
+            arg::<bool>(cmd, args, "log")?;
+            arg::<i32>(cmd, args, "utcOffsetMin")?;
+        }
         "portal_clear_clips" => {}
         "portal_shelf_add" => {
             arg::<String>(cmd, args, "name")?;
@@ -284,6 +290,7 @@ const COMMANDS: &[&str] = &[
     "portal_clip_to_shelf",
     "portal_copy_technical_log",
     "portal_save_technical_log",
+    "portal_save_report",
     "portal_clear_clips",
     "portal_shelf_add",
     "portal_shelf_edit",

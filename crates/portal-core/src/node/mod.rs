@@ -22,6 +22,7 @@ mod shelf;
 mod speedline;
 mod system;
 mod trust;
+mod who;
 mod xfer;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -260,6 +261,8 @@ impl Config {
 
 enum Cmd {
     Snapshot(oneshot::Sender<Snapshot>),
+    /// For a report of a problem: answered from memory.
+    Who(oneshot::Sender<crate::report::Who>),
     Connect(String, oneshot::Sender<Result<PeerView, String>>),
     RetryDiscovery,
     NetworkChanged,
@@ -779,6 +782,8 @@ struct Peer {
     their_app: Option<String>,
     /// Laptop or desktop, as it last said (Mission 09 §2.3).
     kind: Option<DeviceKind>,
+    /// The system it runs, as it last said (for a report of a problem).
+    system: Option<String>,
     /// Where it answers UDP questions, when it said.
     uport: Option<u16>,
 }
@@ -795,6 +800,7 @@ impl Peer {
             incompatible: None,
             their_app: None,
             kind: None,
+            system: None,
             uport: None,
         }
     }
@@ -977,7 +983,7 @@ struct Node {
     fail_cap: crate::pairing::FailCap,
     /// The last wrong pairing code: who typed it ("Desk PC (192.168.1.31)") and when
     last_wrong: Option<(String, u64)>,
-    /// Read once at start (Send feedback)
+    /// Read once at start (for a report, and told to paired computers)
     os_version: String,
     reach: reach::Reaches,
     /// Tries under way to each paired device, by address.
@@ -1742,6 +1748,7 @@ impl Node {
             Cmd::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
             }
+            Cmd::Who(reply) => drop(reply.send(self.who())),
             Cmd::Connect(input, reply) => match parse_target(&input, &self.ifaces) {
                 Err(msg) => {
                     let _ = reply.send(Err(msg));
@@ -2225,7 +2232,7 @@ impl Node {
         let name = link.info().hello.name.clone();
         match msg {
             Msg::Addrs { addrs, uport } => self.on_addrs(&peer_id, &link, addrs, uport),
-            Msg::Status { role, name, accepts, kind } => {
+            Msg::Status { role, name, accepts, kind, system } => {
                 if self.trusts(&peer_id) && !self.link_trusted(&link) {
                     return; // not the paired device's key: ignore its claims
                 }
@@ -2237,7 +2244,12 @@ impl Node {
                     if kind.is_some() {
                         p.kind = kind;
                     }
+                    if system.is_some() {
+                        p.system = system.clone();
+                    }
                 }
+                // (its hello came before the two were paired, the first time)
+                self.remember_versions(&link, Some(link.info().hello.app.clone()), system);
                 // Kept, so a paired computer that's asleep keeps its icon
                 if self.link_trusted(&link)
                     && let Some(k) = kind
@@ -2527,6 +2539,7 @@ impl Node {
         let name = hello.name.clone();
         let id = hello.id.clone();
         let trusted = self.link_trusted(&link);
+        self.remember_versions(&link, Some(hello.app.clone()), None);
         // Two links to one computer, and both sides can have two: which one
         // stays is settled between them (Mission 11 §2.5, `links`).
         if old.is_some() && trusted && info.can_move {
