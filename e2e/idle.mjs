@@ -10,10 +10,11 @@
 //
 // Only on GitHub's computers. The processor time is read of processes by their number, which this
 // started or which those started: nothing here ever goes through a list of all that runs.
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { endAtOnce, folders, log, mac, startAlone, startWithWayIn, win } from './lib/app.mjs'
 import { table } from './lib/idle.mjs'
 import { Ledger } from './lib/keys.mjs'
@@ -41,14 +42,18 @@ const MINUTES = 10
 const SETTLES = 120_000
 const [app, peerProgram, commit, result] = args
 
+/** What a program says. (Never waited for with everything else held up: the line between the two computers is in
+    this very process. Stopped for a few seconds, it was an outage to Ithmo, with a second connection and all) */
+const asks = async (program, ...given) => (await promisify(execFile)(program, given)).stdout
+
 /** The processes that this one started, and those that they started: asked for by the number of who started them */
-function startedBy(pid) {
+async function startedBy(pid) {
   let out = ''
   try {
     out = win
       ? // (Windows gives numbers out again: whatever is older than this one was started by another)
-        execFileSync('powershell.exe', ['-NoProfile', '-Command', `$began = (Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate; Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | Where-Object { $_.CreationDate -ge $began } | ForEach-Object { "$($_.ProcessId) $($_.Name)" }`]).toString()
-      : execFileSync('pgrep', ['-l', '-P', String(pid)]).toString()
+        await asks('powershell.exe', '-NoProfile', '-Command', `$began = (Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate; Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | Where-Object { $_.CreationDate -ge $began } | ForEach-Object { "$($_.ProcessId) $($_.Name)" }`)
+      : await asks('pgrep', '-l', '-P', String(pid))
   } catch {
     // (pgrep says so when there's none)
   }
@@ -56,17 +61,24 @@ function startedBy(pid) {
     const [, id, name] = /^(\d+) (.+?)(?:\.exe)?\s*$/.exec(line) ?? []
     return id ? [{ pid: Number(id), what: name }] : []
   })
-  return own.flatMap((p) => [p, ...startedBy(p.pid)])
+  const all = []
+  for (const one of own) all.push(one, ...(await startedBy(one.pid)))
+  return all
 }
 /** Its processor time so far, in seconds; null once it's gone */
-function used(pid) {
+async function used(pid) {
   try {
-    if (win) return Number(execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).TotalProcessorTime.TotalSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)`]).toString())
-    const parts = execFileSync('ps', ['-o', 'time=', '-p', String(pid)]).toString().trim().split(/[:-]/).map(Number)
+    if (win) return Number(await asks('powershell.exe', '-NoProfile', '-Command', `(Get-Process -Id ${pid}).TotalProcessorTime.TotalSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)`))
+    const parts = (await asks('ps', '-o', 'time=', '-p', String(pid))).trim().split(/[:-]/).map(Number)
     return parts.reduce((all, part) => all * 60 + part, 0)
   } catch {
     return null
   }
+}
+const usedBy = async (all) => {
+  const each = []
+  for (const { pid } of all) each.push(await used(pid))
+  return each
 }
 /** What's written in this folder from now on: which files, and how often the system said so */
 function writes(folder) {
@@ -130,9 +142,9 @@ await until('its window is closed', async () => !(await desk.window())?.shown)
 desk.close()
 await sleep(SETTLES)
 
-const all = [{ pid: child.pid, what: 'Ithmo' }, ...startedBy(child.pid)]
+const all = [{ pid: child.pid, what: 'Ithmo' }, ...(await startedBy(child.pid))]
 console.log(`Ithmo and the processes it started: ${all.map((p) => `${p.what} ${p.pid}`).join(', ')}`)
-const before = all.map((p) => used(p.pid))
+const before = await usedBy(all)
 const said = log().length
 const [data, engine] = [writes(folders.data), writes(folders.page)]
 const began = Date.now()
@@ -143,7 +155,7 @@ for (let i = 1; i <= MINUTES; i++) {
   minutes.push(line.pieces - pieces)
 }
 const seconds = (Date.now() - began) / 1000
-const after = all.map((p) => used(p.pid))
+const after = await usedBy(all)
 const measured = {
   commit,
   seconds,
