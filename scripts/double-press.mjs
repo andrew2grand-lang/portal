@@ -1,6 +1,7 @@
 // A press counts once (Mission 11 §13). What a key stands for can change under the finger: a question comes in
 // its place, the next offer takes the first one's. So, in the browser preview, on both skins:
 //   - the small window: Return pressed twice, or held, accepts the first offer and not the next one unread;
+//     and its keys are heard from the moment it shows something;
 //   - the Shelf's ×, by a double click or a held Return: red, and nothing is removed;
 //   - "Clear transfer history": a double click asks, and clears nothing;
 //   - Send, pressed again before the core has answered: everything goes once;
@@ -45,6 +46,20 @@ const CASES = [
     }
     await page.keyboard.up('Enter')
     if ((await told(page, 'portal_accept')).length !== 1) no(`${(await told(page, 'portal_accept')).length} were accepted`)
+  }],
+  ['Esc in the very moment the small window has its keys', 'offer-in&view=accept&still=1', async (page, no) => {
+    await page.addInitScript(() => {
+      new MutationObserver((_, seen) => {
+        if (![...document.querySelectorAll('button')].some((b) => b.textContent.startsWith('Accept'))) return
+        seen.disconnect()
+        window.__pressed = true
+        ;(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      }).observe(document, { childList: true, subtree: true })
+    })
+    await page.reload()
+    await page.waitForFunction(() => window.__pressed)
+    await page.waitForTimeout(150)
+    if ((await told(page, 'portal_decline')).length !== 1) no('nobody hears it')
   }],
   ['the Shelf’s ×', 'online&shelf=1', async (page, no) => {
     await key(page, 'Shelf').click()

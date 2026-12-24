@@ -62,9 +62,13 @@ If a task seems to need any of these, stop and ask in one short message instead 
   merged). The repo is public, so Actions minutes are free, but GitHub has few Macs: a
   push runs Linux and Windows only (`ui.yml`, and `check.yml` for Rust changes); the
   browser suites run on `main` and on demand (`gh workflow run ui.yml --ref <branch>`).
-  **Everything that needs a Mac is started by hand, once, for a branch that's ready to be
-  merged, one branch at a time** (`gh workflow run mac.yml --ref <branch>`), and nothing is
-  merged before it's green. Collect small fixes: a push cancels the run before it.
+  **For the holidays (24 Dec 2026, the owner; DECISIONS 714) the Mac's tests run here first,
+  one heavy job at a time:** the steps of `check.yml`'s `mac-core` and `ui.yml`'s `look-mac`,
+  without the tests marked for GitHub's computers only and without the two in `bundle.rs` that
+  start `xattr`. GitHub's Macs are asked once, before a release
+  (`gh workflow run mac.yml --ref <branch>`: the walk through the real app and macOS 15 are
+  only there). Nothing is merged before it's green. Collect small fixes: a push cancels the
+  run before it.
 - **For tweaking, run the real app with `npm run tauri dev`.** It compiles the Rust
   part once; after that every design edit shows up live in the real window. Quit the
   installed Ithmo first: both are the same app, and the second one to open hands

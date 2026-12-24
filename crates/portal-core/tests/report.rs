@@ -1183,13 +1183,15 @@ async fn a_report_of_a_real_session_tells_everything_but_names() {
     for wanted in [
         "Paired with Computer ",
         "Offered 2 items to Computer B (",
-        "Declined file 1 from Computer B",
         "marked it as private (for example a password), so it wasn’t sent (org.nspasteboard.ConcealedType, from app 1)",
         "private (org.nspasteboard.ConcealedType); app unknown; types none",
         "is now called Computer A",
     ] {
         assert!(lines.contains(wanted), "{wanted}: {lines}");
     }
+    // (which number the file has is up to the tests beside this one: they write into the same log)
+    let declined = |l: &str| l.contains("Declined file ") && l.ends_with(" from Computer B");
+    assert!(lines.lines().any(declined), "{lines}");
 
     // Without the log there’s none of it, and one that can’t be read is said
     let without = mac.core.report("", "", None, 0).await.unwrap();

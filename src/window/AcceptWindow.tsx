@@ -40,7 +40,8 @@ export function AcceptWindow() {
     return () => window.clearTimeout(id)
   }, [offer])
 
-  useEffect(() => {
+  // (as soon as it's drawn, and not a moment later: whoever is quick would press into nothing)
+  useLayoutEffect(() => {
     if (!offer) return
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
