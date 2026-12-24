@@ -98,6 +98,9 @@ function wantsThumb(item: QueuedItem): boolean {
   return item.kind !== 'folder' && !item.unusable && isImageName(item.name)
 }
 
+/** Why it can't go: the core found nothing there that it can read */
+const CANT_READ = 'Ithmo can’t read this one. It may have been moved or deleted, or it isn’t a file or a folder.'
+
 /** "212 files · 611 MB" for a screen reader; "Can’t be sent", "Counting…" */
 function spoken(item: QueuedItem): string {
   if (item.unusable) return 'can’t be sent'
@@ -142,6 +145,7 @@ const Tile = memo(function Tile({ item, index, count, x, y, w, current, ring, on
         data-picture={picture ? shows : undefined}
         data-unusable={item.unusable ? '' : undefined}
         aria-label={`${item.name}, ${spoken(item)}`}
+        title={item.unusable ? CANT_READ : undefined}
         onFocus={() => onTile(index)}
         onClick={() => onTile(index)}
       >

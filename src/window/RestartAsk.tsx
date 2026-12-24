@@ -6,7 +6,7 @@ import { Key } from '../components/Key/Key'
 import type { KeySize } from '../components/Key/Key'
 import { usePortal } from '../engine/context'
 
-export const NOT_KEPT = 'A note on the Shelf isn’t kept yet.'
+export const NOT_KEPT = 'A restart loses the note you typed on the Shelf.'
 
 /** The two answers, the one that loses nothing last and with the keyboard on it */
 export function RestartAnswers({ size = 'sm', lit, onAnswered }: { size?: KeySize; lit?: boolean; onAnswered: () => void }) {

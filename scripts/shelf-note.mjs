@@ -807,7 +807,7 @@ const CASES = [
   ['an item that another computer changes while its page is open', async (page, no) => {
     const rows = page.locator('ul[aria-label="Shelf"] > li')
     const count = await rows.count()
-    const beside = sheet(page).getByText('This was changed on another computer. Save keeps yours beside it.', { exact: true })
+    const beside = sheet(page).getByText('This was changed on another computer. Save keeps both.', { exact: true })
     // Only being read: it says what it says now, and nobody is moved
     await openItem(page)
     const middle = await text(page).evaluate((el) => {

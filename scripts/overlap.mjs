@@ -506,7 +506,7 @@ const CASES = [
     await onItem(p)
     await p.keyboard.type(' and the tide table')
     await elsewhere(p, 'Harbour walk, Monday')
-    await p.getByText('This was changed on another computer. Save keeps yours beside it.').waitFor({ timeout: 3000 })
+    await p.getByText('This was changed on another computer. Save keeps both.').waitFor({ timeout: 3000 })
   }],
   // A question stands above the card: in a short window it makes room for the page
   ['shelf-item-asked-above', 'online&shelf=long&clip=request', (p) => onItem(p)],

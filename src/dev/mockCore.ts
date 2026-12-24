@@ -455,7 +455,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     case 'cancelled':
       return [{ ...base, phase: 'cancelled', bytes: 280_000_000, canSendAgain: true, failure: `You cancelled it. Your files are still on ${me}; nothing was saved on ${peerName}.` }]
     case 'cancelled-in':
-      return [{ ...base, direction: 'in', phase: 'cancelled', bytes: 280_000_000, failure: `You cancelled it. What had arrived from ${peerName} was removed.` }]
+      return [{ ...base, direction: 'in', phase: 'cancelled', bytes: 280_000_000, failure: `You cancelled it. What had arrived was removed. The files are still on ${peerName}.` }]
     // Mission 08 §2.3: cancelled on the other computer, said at once
     case 'cancelled-there':
       return [{ ...base, direction: 'in', phase: 'cancelled', bytes: 280_000_000, cancelledBy: peerName, failure: `Cancelled by ${peerName}. Nothing was saved.` }]
@@ -1445,7 +1445,7 @@ export function installMockCore(scenario: string, os: Os) {
               const out = t.direction === 'out'
               const failure = out
                 ? `You cancelled it. Your files are still on this computer; nothing was saved on ${t.peerName}.`
-                : `You cancelled it. What had arrived from ${t.peerName} was removed.`
+                : `You cancelled it. What had arrived was removed. The files are still on ${t.peerName}.`
               return [{ ...t, phase: 'cancelled' as const, canSendAgain: out, failure }]
             }),
           )

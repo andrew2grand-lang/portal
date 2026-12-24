@@ -177,7 +177,7 @@ describe('a kept item, on the same page', () => {
     itemIsNow(PLAN, { text: 'Harbour walk, Monday', private: false, stamp: 2 })
     const newer = [{ ...shelf[0], stamp: 2 }]
     const { html, text, fields, off } = page(PLAN, false, newer)
-    expect(text).toContain('This was changed on another computer. Save keeps yours beside it.')
+    expect(text).toContain('This was changed on another computer. Save keeps both.')
     expect(html).toMatch(/role="status"/)
     expect(fields).toMatchObject([{ text: 'Harbour walk, Saturday' }])
     expect(off).toEqual(['Copy'])

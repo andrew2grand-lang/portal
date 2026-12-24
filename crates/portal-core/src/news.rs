@@ -327,7 +327,9 @@ impl News {
                     Some(1) => "Sending 1 file".into(),
                     Some(n) => format!("Sending {n} files"),
                 };
-                (Icon::Ok, Title::of(title), format!("To {}", names(to)), vec![], false, Some(2500))
+                // (as files it has only begun: a tick would say that it's there)
+                let icon = if files.is_some() { Icon::File } else { Icon::Ok };
+                (icon, Title::of(title), format!("To {}", names(to)), vec![], false, Some(2500))
             }
             News::ClipboardNotSent { why, help } => {
                 let help = key(match help {
