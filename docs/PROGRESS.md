@@ -4,11 +4,11 @@
 
 Plan: `docs/PLAN-11.md`. Brief, refs, the owner's screenshots and the two computers' logs: `docs/design-refs-11/`
 (git-ignored; quotes here are times and messages only). Started 2026-12-22 on `main`, overnight, nobody watching: nothing
-waits for an answer (see "Needs the owner"), and **nothing is released**. This Mac's rules (CLAUDE.md, "This Mac: what
+waited for an answer (see "Needs the owner"). **0.6.0-beta.5 was published from it on 2026-12-24, 18:22 GMT** (DECISIONS 716). This Mac's rules (CLAUDE.md, "This Mac: what
 to avoid") apply throughout. On 22 Dec the owner allowed `npm ci`, the tests, `npm run dev`, `cargo test` and the browser
 preview here again.
 
-**To carry on from here:** read the plan and the first row below that isn't "done"; re-read that item in the brief first.
+**To carry on from here:** the mission is built and released. What's left is the owner's: the test round (`docs/MANUAL-TESTS.md`, top) and "Needs the owner" below.
 
 ## Skills (Mission 11)
 
@@ -206,6 +206,9 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 - What the last rounds taught: (1) checks ran on a page that mounted everything twice, which no released Ithmo does: it made some fail and hid a real fault (DECISIONS 703); (2) GitHub's Linux
   draws WebKit without a graphics card, so two checks of smooth movement belong to a Mac (DECISIONS 704); (3) one page in some thousands never loads on GitHub's Windows:
   `overlap.mjs` says how far it got and loads it again. **Its cause isn't known**; it's been seen with the development server only.
+- `db9f2c8` (**`main`**, 24 Dec): **0.6.0-beta.5**. On this very commit: Windows and Linux complete; GitHub's Macs: the core on the newest macOS and on macOS 15, the long outages, the window in
+  WebKit, the installer, the iPhone core, a start out of every saved state on both, and the real app's every key (319 of 319 checks). Here: the core, 902 passed. One check of the walk failed once on
+  Linux and passed when repeated: the walk pressed a key as the fifteen seconds of "Looking for your computers" ran out. The walk waits for that now; that change came after the release.
 
 ## Found while digging (Mission 11 §13)
 
@@ -422,8 +425,8 @@ The proof beside each. **Bold: what only the owner's own computers can show**, w
   nowhere for up to ten minutes (then it says it).
 - **Two of your computers with the same receive folder** (on a network drive, say) could take each other's half-finished deliveries for their own leftovers. Nobody does that, I think?
 - **To look at once beta.5 is on your computers:** Task Manager with the window open (the test round, step 4), and a screen reader, if you know somebody who uses one: no test here can hear.
-- **Housekeeping, on your word only (not now, you said):** Vite 8.3.7 is in the lockfile and wants one `npm ci` here; `target/` holds about 35 GB; the helpers' folders under `.claude/worktrees/`; the branches
-  `mission-11-stuck`, `mission-11-less` and `mission-11-rare` on GitHub (experiments); some commits before this mission hold first names from your own logs (names only; taking them out would mean rewriting history).
+- **Housekeeping, on your word only (not now, you said):** Vite 8.3.7 is in the lockfile and wants one `npm ci` here; `target/` holds about 35 GB; the helpers' folders under `.claude/worktrees/`; the fifteen
+  `mission-11-…` branches on GitHub (all in `main` or experiments: `-stuck`, `-less`, `-rare`); some commits before this mission hold first names from your own logs (names only; taking them out would mean rewriting history).
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.
 
