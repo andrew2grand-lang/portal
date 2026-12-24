@@ -102,6 +102,7 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
         {/* Pairing, "Is this your computer?" and the pairing list stand alone
             (the owner's boards 1 and 6): no places switch over them */}
         {!page && !standalone && <Places side={side} choosing={choosing} setChoosing={setChoosing} />}
+        {!page && standalone && <div className={s.noPlaces} />}
         {/* Anything that asks for a decision, between the switch and the
             stage. When the window is short this part scrolls, so the
             stage keeps room to work in (Mission 04 §1.5). */}

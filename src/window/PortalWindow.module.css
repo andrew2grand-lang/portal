@@ -277,6 +277,11 @@
 }
 
 /* ---- Places: the segmented switch ----------------------------------------- */
+/* Without that row (pairing) the card still keeps clear of the panel above it */
+.noPlaces {
+  flex: none;
+  height: var(--space-3);
+}
 .places {
   container: places / inline-size;
   display: flex;

@@ -158,7 +158,7 @@
   --meter-digits-line: 0.5385; /* the digits there, of their size: 28 of 52 px */
   --meter-unit-line: 1.266; /* …and their %, of what that makes of it: 15 px */
   --meter-orb-line: 0.577; /* …and the orb or the pause mark: 30 of 52 px */
-  --meter-orb-left: 6.3125rem; /* the orb, right of two digits and their %: it stands there whatever they say */
+  --meter-orb-left: 6.6875rem; /* the orb, right of two digits and their %, and clear of "100%": it stands there whatever they say */
   --meter-orb-left-line: 3.6875rem;
   --pause-mark-w: 17px; /* two bars of 5 × 24, 7 apart (§3.6) */
   --pause-mark-h: 24px;
@@ -510,6 +510,7 @@
   /* ---- Looking for your computers (Mission 09 §3.1, ref 05) ------------- */
   --looking-rings-h: 196px;
   --looking-rings-h-short: 96px;
+  --looking-rings-fade: 24px; /* the outer ring is larger than this room: it fades out at its edges, instead of being cut */
   --looking-rings-tuck: 26px; /* how far the outer ring runs behind the list */
   --note-bg: rgb(79 107 255 / 0.07);
   --note-ring: inset 0 0 0 1px rgb(79 107 255 / 0.2);
