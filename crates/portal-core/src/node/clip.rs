@@ -30,8 +30,31 @@ use crate::news::News;
 use crate::proto::Msg;
 use crate::util::now_ms;
 
-/// How often automatic sync looks at the clipboard.
+/// How often automatic sync looks at the clipboard…
 pub(super) const WATCH_EVERY: Duration = Duration::from_millis(500);
+/// …and once nothing has been copied for `STIRRED` (Mission 11 §12.5: with
+/// nothing to do, nothing wakes up more than once a second).
+const WATCH_CALMLY: Duration = Duration::from_secs(1);
+const STIRRED: Duration = Duration::from_secs(120);
+
+/// The time to the next look, `since` the last copy (or since Ithmo started, or
+/// was told to share: somebody is about to copy something).
+fn next_look(since: Duration) -> Duration {
+    if since < STIRRED { WATCH_EVERY } else { WATCH_CALMLY }
+}
+
+/// Since when nothing has been copied, and whether to look right now.
+#[derive(Debug)]
+struct Stirred {
+    at: Instant,
+    now: bool,
+}
+
+impl Default for Stirred {
+    fn default() -> Self {
+        Self { at: Instant::now(), now: false }
+    }
+}
 /// A copy another app holds (Windows lets one app at a time open the
 /// clipboard) is tried again this many times, a watch tick apart (about 4 s)
 /// before automatic sync gives up on it, and says so (Mission 05 §1.9).
@@ -55,12 +78,33 @@ struct Own {
     marked: Option<u64>,
 }
 
+/// How long a copy may be on its way before it counts as arrived all the same
+/// (25 MB on a very slow network).
+const ARRIVES_WITHIN: Duration = Duration::from_secs(120);
+
+/// A copy on its way to one computer.
+#[derive(Debug)]
+pub(super) struct Going {
+    id: u64,
+    to: DeviceId,
+    name: String,
+    msgs: Vec<Msg>,
+    /// By itself: only while this clipboard is shared with it.
+    auto: bool,
+    /// How often it has set out, and how often another connection was waited for.
+    sent: u32,
+    waited: u32,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct ClipState {
+    /// The newest copy that went to each computer.
+    going: HashMap<DeviceId, u64>,
     history: VecDeque<Entry>,
     incoming: HashMap<LinkId, Assembly>,
     /// The change count last looked at, and the one our own write made.
     last_seen: u64,
+    stirred: Stirred,
     ignore: Option<u64>,
     reading: bool,
     next_id: u64,
@@ -145,6 +189,9 @@ pub(super) struct Found {
     repeat: bool,
     /// The clipboard's change count then.
     count: u64,
+    /// Something was copied between the look that found the change and this
+    /// read: what was read is that, and not what was there at the look.
+    newer: bool,
     /// Of a private copy: whose it is.
     from: FromApp,
 }
@@ -256,6 +303,7 @@ impl Node {
         tokio::task::spawn_blocking(move || {
             let count = io.change_count();
             let read = io.read();
+            let newer = matches!(&who, Reader::Watch(seen) if *seen != io.change_count());
             let app = if matches!(read, Read::Contents { .. }) { io.source_app() } else { None };
             // What it was before the gate: which copies carry no private mark.
             let found =
@@ -288,12 +336,12 @@ impl Node {
                     io.type_names().join(", ")
                 );
             }
-            let _ = tx.blocking_send(Internal::ClipRead(who, Found { read, repeat, count, from }));
+            let _ = tx.blocking_send(Internal::ClipRead(who, Found { read, repeat, count, newer, from }));
         });
     }
 
     pub(super) fn on_clip_read(&mut self, who: Reader, found: Found) {
-        let Found { read, repeat, count: read_at, from } = found;
+        let Found { read, repeat, count: read_at, newer, from } = found;
         let (auto, wanted) = match &who {
             Reader::Watch(_) => (true, None),
             Reader::Button(to, _) => (false, to.clone()),
@@ -308,7 +356,9 @@ impl Node {
             return;
         }
         if let Reader::Watch(count) = who {
-            let found = self.clip.found.filter(|(was, _)| *was == count).map(|(_, recent)| recent);
+            // (A copy made in the moment the switch was turned on is one to send. Its own look
+            // comes too, and finds that it was decided on here.)
+            let found = self.clip.found.filter(|(was, _)| *was == count && !newer).map(|(_, recent)| recent);
             if read == Read::Busy {
                 let tries = if self.clip.busy.0 == count { self.clip.busy.1 + 1 } else { 1 };
                 self.clip.busy = (count, tries);
@@ -585,7 +635,7 @@ impl Node {
             return self.send_clip_as_file(targets, contents, big);
         }
         let summary = if private { format!("private {}", clip::summary(contents)) } else { clip::summary(contents) };
-        for (_, _, link) in &targets.to {
+        for (to, name, link) in &targets.to {
             self.clip.next_id += 1;
             let mut msgs = clip::parts(self.clip.next_id, contents, auto);
             for m in &mut msgs {
@@ -593,14 +643,8 @@ impl Node {
                     *p = private;
                 }
             }
-            let link = link.clone();
-            tokio::spawn(async move {
-                for m in msgs {
-                    if link.send(m).await.is_err() {
-                        return;
-                    }
-                }
-            });
+            let (id, to, name) = (self.clip.next_id, to.clone(), name.clone());
+            self.clip_goes(Going { id, to, name, msgs, auto, sent: 0, waited: 0 }, link);
         }
         let to_names: Vec<String> = targets.to.iter().map(|t| t.1.clone()).collect();
         let how = if auto { "synced to" } else { "sent to" };
@@ -621,6 +665,53 @@ impl Node {
         let kept = if private { " It’s marked private there, so clipboard history leaves it." } else { "" };
         let said = format!("Sent to {} ({summary}). {paste}{kept}{away}", names(&to_names));
         Ok(ClipSent { said, to: to_names, ..Default::default() })
+    }
+
+    /// Puts a copy on its way, and looks after it until it has arrived.
+    fn clip_goes(&mut self, mut going: Going, link: &Link) {
+        going.sent += 1;
+        self.clip.going.insert(going.to.clone(), going.id);
+        let (link, internal) = (link.clone(), self.internal_tx.clone());
+        tokio::spawn(async move {
+            for m in &going.msgs {
+                if link.send(m.clone()).await.is_err() {
+                    let _ = internal.send(Internal::ClipCut(Box::new(going))).await;
+                    return;
+                }
+            }
+            if !link.delivered(ARRIVES_WITHIN).await {
+                let _ = internal.send(Internal::ClipCut(Box::new(going))).await;
+            }
+        });
+    }
+
+    /// The connection closed before a copy had arrived. It goes again, once, if
+    /// there's another within a few seconds and nothing newer went there; else
+    /// that it didn't arrive is said: whoever copied it was told that it's sent.
+    pub(super) fn on_clip_cut(&mut self, mut going: Going) {
+        let wanted = self.trusts(&going.to) && (!going.auto || self.clip_sync_with(&going.to));
+        if self.clip.going.get(&going.to) != Some(&going.id) || !wanted {
+            return;
+        }
+        if going.sent < 2 {
+            if let Some(link) = self.link_for(&going.to) {
+                self.tech("clipboard", format!("the connection to {} went under a copy: sent again", going.name));
+                return self.clip_goes(going, &link);
+            }
+            if going.waited < 10 {
+                going.waited += 1;
+                let internal = self.internal_tx.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    let _ = internal.send(Internal::ClipCut(Box::new(going))).await;
+                });
+                return;
+            }
+        }
+        self.clip.going.remove(&going.to);
+        let why = format!("The connection to {} went while it was on its way", going.name);
+        self.say("clipboard", format!("A copy didn’t arrive on {}", going.name), Some(why.clone()), Some(Tone::Warn));
+        self.news(News::NotSynced { why, file: false });
     }
 
     /// Over the clipboard limits: the same contents as a file transfer.
@@ -766,7 +857,7 @@ impl Node {
     }
 
     /// Puts an arrived item on the Shelf (and says so). Private text shows no
-    /// preview, here or in a notification.
+    /// preview, here or in the pop-up.
     fn shelve(
         &mut self,
         from: String,
@@ -989,6 +1080,7 @@ impl Node {
     /// From now on: what's on the clipboard at this moment isn't sent. It's
     /// looked at once all the same: a dictation may go back to it.
     fn clip_from_now_on(&mut self) {
+        self.clip.stirred = Stirred { at: Instant::now(), now: true };
         self.clip.found = Some((self.cfg.clipboard.change_count(), false));
         self.clip.last_seen = u64::MAX;
     }
@@ -1022,6 +1114,16 @@ impl Node {
         }
     }
 
+    /// How long until the next look at the clipboard.
+    pub(super) fn clip_next_look(&self) -> Duration {
+        next_look(self.clip.stirred.at.elapsed())
+    }
+
+    /// The next look was booked before this: it's due now (asked once).
+    pub(super) fn clip_look_now(&mut self) -> bool {
+        std::mem::take(&mut self.clip.stirred.now)
+    }
+
     pub(super) fn clip_watch(&mut self) {
         if self.clip.reading {
             return;
@@ -1030,6 +1132,7 @@ impl Node {
         if count == self.clip.last_seen {
             return self.private_stayed();
         }
+        self.clip.stirred.at = Instant::now();
         if self.clip.ignore == Some(count) {
             self.clip.last_seen = count;
             return;
@@ -1154,6 +1257,12 @@ impl Node {
 #[cfg(test)]
 mod recent_tests {
     use super::*;
+
+    #[test]
+    fn the_clipboard_is_looked_at_once_a_second_until_something_is_copied() {
+        assert_eq!(next_look(Duration::from_secs(119)), WATCH_EVERY);
+        assert_eq!(next_look(STIRRED), Duration::from_secs(1));
+    }
 
     fn entry(id: u64, at_ms: u64) -> Entry {
         Entry {

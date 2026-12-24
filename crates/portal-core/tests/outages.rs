@@ -115,7 +115,9 @@ impl Duo {
         self.pc.wait_for_within(5 * S, "the sender to hear so", done).await;
         assert!(same(&s.file, &self.mac.received().join("video.mov")), "the file isn't right");
         let carried = self.carried_to_mac() - s.before;
-        let most = s.size + s.size / 20 + MB;
+        // (what a cut swallows is what was under way: on Linux several megabytes fit between two programs)
+        let under_way = if cfg!(target_os = "linux") { 8 * MB } else { MB };
+        let most = s.size + s.size / 20 + under_way;
         eprintln!("carried {:.1} MB for a file of {:.1} MB", carried as f64 / 1e6, s.size as f64 / 1e6);
         assert!(carried <= most, "{carried} bytes carried for a file of {}: more than 5 % twice", s.size);
     }
@@ -1306,8 +1308,15 @@ async fn back_at_once(n: u64, sending: bool) -> Vec<String> {
             let closed = node.drain_logs().into_iter().filter(|l| l.contains("The connection to"));
             lost.extend(closed.map(|l| format!("{n}.{round} {name}: {l}")));
             // (a second one is the spare, while something is under way)
-            let links = node.core.link_stats().await.links.values().sum::<usize>();
-            assert!(links == 1 || (sending && links == 2), "{n}.{round} {name}: {links} connections");
+            let settled = Instant::now();
+            loop {
+                let links = node.core.link_stats().await.links.values().sum::<usize>();
+                if links == 1 || (sending && links == 2) {
+                    break;
+                }
+                assert!(settled.elapsed() < 3 * S, "{n}.{round} {name}: {links} connections");
+                sleep(Duration::from_millis(50)).await;
+            }
         }
     }
     if let Some(s) = s {

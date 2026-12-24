@@ -62,6 +62,8 @@ export class Trip {
     )
     this.page = new Page(this.#driver, this.ledger)
     this.system = await system(this.#child?.pid)
+    // (who has the keyboard is Ithmo's to say: nobody asks the system what's in front)
+    this.system.focused = async () => (await this.page.ownWindow('main'))?.front === true
     this.#end.push(() => this.system.close())
     const { tray } = this.system
     if (tray) this.system.tray = async (...path) => this.ledger.menu('Beside the clock', await tray.apply(this.system, path), path, this.checks.now)

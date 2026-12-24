@@ -18,6 +18,12 @@
   "args": {}
  },
  {
+  "cmd": "portal_screen",
+  "args": {
+   "name": "session: in transfer"
+  }
+ },
+ {
   "cmd": "portal_looking",
   "args": {
    "on": true
@@ -661,7 +667,27 @@
  },
  {
   "cmd": "portal_update_restart",
-  "args": {}
+  "args": {
+   "anyway": false
+  }
+ },
+ {
+  "cmd": "portal_update_restart",
+  "args": {
+   "anyway": true
+  }
+ },
+ {
+  "cmd": "portal_writing",
+  "args": {
+   "on": true
+  }
+ },
+ {
+  "cmd": "portal_writing",
+  "args": {
+   "on": false
+  }
  },
  {
   "cmd": "portal_update_later",
@@ -899,7 +925,8 @@
    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "name": "New name",
    "text": null,
-   "private": null
+   "private": null,
+   "seen": null
   }
  },
  {
@@ -908,7 +935,8 @@
    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "name": null,
    "text": "new text",
-   "private": null
+   "private": null,
+   "seen": null
   }
  },
  {
@@ -917,7 +945,22 @@
    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "name": null,
    "text": "new text",
-   "private": true
+   "private": true,
+   "seen": null
+  }
+ },
+ {
+  "cmd": "portal_shelf_edit",
+  "args": {
+   "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "name": null,
+   "text": null,
+   "private": false,
+   "seen": {
+    "text": "text",
+    "private": true,
+    "stamp": 1766500000000
+   }
   }
  },
  {
@@ -981,7 +1024,15 @@
  {
   "cmd": "portal_copy_text",
   "args": {
-   "text": "https://github.com/andrew2grand-lang/ithmo-releases/releases/latest"
+   "text": "https://github.com/andrew2grand-lang/ithmo-releases/releases/latest",
+   "private": false
+  }
+ },
+ {
+  "cmd": "portal_copy_text",
+  "args": {
+   "text": "hunter2",
+   "private": true
   }
  },
  {
@@ -1016,5 +1067,19 @@
  {
   "cmd": "portal_login_item_available",
   "args": {}
+ },
+ {
+  "cmd": "portal_pressed",
+  "args": {
+   "key": "send",
+   "failed": null
+  }
+ },
+ {
+  "cmd": "portal_pressed",
+  "args": {
+   "key": "send",
+   "failed": "It isn’t connected."
+  }
  }
 ]

@@ -45,7 +45,7 @@ pub const QUIET: Duration = Duration::from_secs(2);
 pub const QUIET_MOST: Duration = Duration::from_secs(8);
 /// With an older version on the other side: nothing at all read from the peer
 /// for this long closes a busy link (a transfer offered, being set up or
-/// moving). It pings every `PING_EVERY`, so a live peer is never this quiet.
+/// moving). It pings every second, so a live peer is never this quiet.
 pub const SILENCE: Duration = Duration::from_millis(2500);
 /// The same for an idle link (Mission 08 §1.8): a computer dozing for a few
 /// seconds, or a busy Wi-Fi, mustn't flap the status. A new connection from
@@ -59,9 +59,17 @@ pub const IDLE_SILENCE: Duration = Duration::from_secs(20);
 /// with the PC. Silence is then measured from the end of the grace; a dead
 /// peer in steady state is noticed as before.
 pub const GRACE: Duration = Duration::from_secs(4);
-/// Each side pings this often…
-pub const PING_EVERY: Duration = Duration::from_secs(1);
-/// …while something is under way on the link…
+/// With nothing under way a link is pinged only once nothing has arrived for
+/// this long: two computers that are just there send each other a few bytes
+/// every ten seconds, not four times a second (Mission 11 §12.5).
+pub const PING_IDLE: Duration = Duration::from_secs(10);
+/// …and this often from then on, until something arrives. Also while a lot
+/// comes in though nothing is under way (a large copy): the other side hears
+/// nothing meanwhile, and its own questions wait behind what it's sending.
+const PING_AGAIN: Duration = Duration::from_secs(1);
+/// A lot: this many bytes since the watchdog last looked.
+const LIVELY: u64 = 64 * 1024;
+/// Each side pings this often while something is under way on the link…
 const PING_BUSY: Duration = Duration::from_millis(500);
 /// …and while the network is still settling after an outage (`node/links.rs`).
 const PING_CLOSELY: Duration = Duration::from_millis(250);
@@ -75,8 +83,10 @@ const ALIVE: Duration = Duration::from_secs(1);
 /// A closed link's last words get this long to leave and be heard; then the
 /// socket goes, however much the network still owes it.
 const LAST_WORDS: Duration = Duration::from_secs(1);
-/// How often the watchdog looks.
+/// How often the watchdog looks: while something is under way, while nothing
+/// is, and while an answer is due.
 const WATCH_EVERY: Duration = Duration::from_millis(100);
+const WATCH_IDLE: Duration = Duration::from_millis(2500);
 /// The watchdog this late means this computer stalled, not the link.
 const STALLED_HERE: Duration = Duration::from_secs(1);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -95,6 +105,8 @@ pub struct LinkInfo {
     pub id: LinkId,
     /// The peer's hello.
     pub hello: Hello,
+    /// Its clock against ours, in ms (more than 0: ahead), if it said.
+    pub clock: Option<i64>,
     /// Fingerprint of the certificate the peer presented in this session.
     pub peer_fp: Fingerprint,
     /// True if we opened the connection.
@@ -177,6 +189,16 @@ struct Inner {
     /// without a stall of this computer (`now_us`).
     watched: AtomicU64,
     awake: AtomicU64,
+    /// How long it's away between two looks, in µs, and what brings it back early.
+    looks: AtomicU64,
+    stir: tokio::sync::Notify,
+    /// Pings sent and answered so far, and when the first one went that nothing
+    /// has come after yet (`now_us`; before `heard`: nothing is owed).
+    asked: AtomicU64,
+    answered: AtomicU64,
+    asked_at: AtomicU64,
+    /// Bytes since the watchdog last looked.
+    got: AtomicU64,
     /// The reader is handing something on (a full transfer queue: our disk,
     /// not the network), so the quiet isn't the peer's.
     delivering: AtomicBool,
@@ -286,16 +308,26 @@ impl Link {
 
     /// Something is offered, set up or moving on this link.
     pub fn set_busy(&self, busy: bool) {
+        let was_idle = self.inner.is_idle();
         self.inner.busy.store(busy, Ordering::Relaxed);
+        self.inner.stirs(was_idle);
     }
 
     /// Ping often: the network is settling after an outage.
     pub fn watch_closely(&self, closely: bool) {
+        let was_idle = self.inner.is_idle();
         self.inner.closely.store(closely, Ordering::Relaxed);
+        self.inner.stirs(was_idle);
     }
 
-    /// How long the peer has been quiet on this link. Nothing while this
-    /// computer itself is what's slow (a full queue, a stall, just woken).
+    /// Pings sent so far.
+    pub fn pings(&self) -> u64 {
+        self.inner.asked.load(Ordering::Relaxed)
+    }
+
+    /// How long the peer has been quiet on this link; on one with nothing under
+    /// way, how long it has owed an answer. Nothing while this computer itself
+    /// is what's slow (a full queue, a stall, just woken).
     pub fn quiet_for(&self) -> Duration {
         self.inner.quiet_for()
     }
@@ -309,12 +341,34 @@ impl Link {
     /// takes over.
     pub fn alive_within(&self) -> Duration {
         let slack = self.inner.waits().0.slack(Duration::from_micros(now_us()));
-        ALIVE.max(self.inner.ping_every() + ALIVE / 2) + slack
+        ALIVE.max(self.inner.ping_every().min(PING_AGAIN) + ALIVE / 2) + slack
     }
 
     /// Asks for a sign of life now, not at the next ping's turn.
     pub fn ping(&self) {
         self.inner.ping();
+    }
+
+    /// Has everything queued so far arrived? (A ping behind it is answered in
+    /// its turn.) False: the link closed first. After `most` it counts as
+    /// arrived: the link is still there.
+    pub async fn delivered(&self, most: Duration) -> bool {
+        if self.inner.ctrl.send(Msg::Ping).await.is_err() {
+            return false;
+        }
+        let mine = self.inner.asked_one();
+        let mut closed = self.inner.closed.subscribe();
+        let answered = async {
+            while self.inner.answered.load(Ordering::Relaxed) < mine {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = answered => true,
+            _ = closed.wait_for(|c| *c) => self.inner.answered.load(Ordering::Relaxed) >= mine,
+            _ = tokio::time::sleep(most) => true,
+        }
     }
 
     /// After `close`: waits until the reader and the writer have ended and
@@ -344,31 +398,76 @@ impl Link {
 }
 
 impl Inner {
-    fn quiet_for(&self) -> Duration {
-        if self.delivering.load(Ordering::Relaxed) {
-            return Duration::ZERO;
+    fn is_idle(&self) -> bool {
+        !self.busy.load(Ordering::Relaxed) && !self.closely.load(Ordering::Relaxed)
+    }
+
+    /// Something began on a link that nothing was under way on: from here on it
+    /// is asked often, and its quiet counts from now, not from its last word.
+    fn stirs(&self, was_idle: bool) {
+        if !was_idle || self.is_idle() {
+            return;
         }
         let now = now_us();
-        // The watchdog hasn't had its turn for a while: this computer stalled,
-        // and what arrived meanwhile still waits in the socket.
-        if now.saturating_sub(self.watched.load(Ordering::Relaxed)) > STALLED_HERE.as_micros() as u64 {
+        if !self.stalled(now) {
+            self.awake.store(now, Ordering::Relaxed);
+        }
+        self.ping();
+        self.stir.notify_one();
+    }
+
+    /// The watchdog hasn't had its turn for a while: this computer stalled, and
+    /// what arrived meanwhile still waits in the socket.
+    fn stalled(&self, now: u64) -> bool {
+        let late = now.saturating_sub(self.watched.load(Ordering::Relaxed));
+        late > self.looks.load(Ordering::Relaxed) + STALLED_HERE.as_micros() as u64
+    }
+
+    /// Since the last word, or since this computer is awake again.
+    fn silence(&self) -> Duration {
+        let now = now_us();
+        if self.delivering.load(Ordering::Relaxed) || self.stalled(now) {
             return Duration::ZERO;
         }
         let since = self.heard.load(Ordering::Relaxed).max(self.awake.load(Ordering::Relaxed));
         Duration::from_micros(now.saturating_sub(since))
     }
 
+    /// On a link with nothing under way nobody says anything until they're
+    /// asked: only what comes after a question counts.
+    fn quiet_for(&self) -> Duration {
+        let silence = self.silence();
+        if !self.is_idle() {
+            return silence;
+        }
+        let asked = self.asked_at.load(Ordering::Relaxed);
+        if asked <= self.heard.load(Ordering::Relaxed) {
+            return Duration::ZERO;
+        }
+        silence.min(Duration::from_micros(now_us().saturating_sub(asked)))
+    }
+
     /// Bytes arrived. (Thousands of times a second: anything more than a look
     /// at the clock only when they're late.)
-    fn heard_now(&self) {
+    fn heard_now(&self, bytes: u64) {
         let now = now_us();
-        let every = self.ping_every();
-        let since = self.heard.swap(now, Ordering::Relaxed).max(self.awake.load(Ordering::Relaxed));
+        let idle = self.is_idle();
+        let got = self.got.fetch_add(bytes, Ordering::Relaxed);
+        if idle && got < LIVELY && got + bytes >= LIVELY {
+            self.stir.notify_one();
+        }
+        // On an idle link it's the answer to a question that can be late
+        let every = if idle { Duration::ZERO } else { self.ping_every() };
+        let before = self.heard.swap(now, Ordering::Relaxed);
+        let from = if idle { self.asked_at.load(Ordering::Relaxed) } else { before };
+        if idle && from <= before {
+            return;
+        }
+        let since = from.max(self.awake.load(Ordering::Relaxed));
         // (Pings may have just become more frequent, or less)
         let was = Duration::from_micros(self.expected.swap(every.as_micros() as u64, Ordering::Relaxed));
         let (gap, every) = (Duration::from_micros(now.saturating_sub(since)), every.max(was));
-        let stalled = now.saturating_sub(self.watched.load(Ordering::Relaxed)) > STALLED_HERE.as_micros() as u64;
-        if waits::is_late(gap, every) && !stalled {
+        if waits::is_late(gap, every) && !self.stalled(now) {
             self.waits().0.note(Duration::from_micros(now), gap, every);
         }
     }
@@ -379,16 +478,27 @@ impl Inner {
 
     fn ping(&self) {
         if self.ctrl.try_send(Msg::Ping).is_ok() {
-            let mut waits = self.waits();
-            // A quiet link's pings pile up: the first are the ones that count
-            if waits.1.len() < 64 {
-                waits.1.push_back(now_us());
-            }
+            self.asked_one();
         }
+    }
+
+    /// One more ping is on its way: how many there have been.
+    fn asked_one(&self) -> u64 {
+        let now = now_us();
+        if self.asked_at.load(Ordering::Relaxed) <= self.heard.load(Ordering::Relaxed) {
+            self.asked_at.store(now, Ordering::Relaxed);
+        }
+        let mut waits = self.waits();
+        // A quiet link's pings pile up: the first are the ones that count
+        if waits.1.len() < 64 {
+            waits.1.push_back(now);
+        }
+        self.asked.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     /// A ping was answered (they're answered in turn).
     fn ponged(&self) {
+        self.answered.fetch_add(1, Ordering::Relaxed);
         let mut waits = self.waits();
         if let Some(sent) = waits.1.pop_front() {
             waits.0.round_trip(Duration::from_micros(now_us().saturating_sub(sent)));
@@ -401,7 +511,7 @@ impl Inner {
         } else if self.busy.load(Ordering::Relaxed) {
             PING_BUSY
         } else {
-            PING_EVERY
+            PING_IDLE
         }
     }
 }
@@ -471,7 +581,7 @@ fn both_can(mine: &[String], theirs: &[String], what: &str) -> bool {
 pub async fn handshake(
     stream: TlsStream<TcpStream>,
     dialer: bool,
-    mine: Hello,
+    mut mine: Hello,
     events: mpsc::Sender<LinkEvent>,
 ) -> Result<Link, HandshakeError> {
     let (peer_fp, exporter, remote, local) = session_facts(&stream)?;
@@ -480,6 +590,7 @@ pub async fn handshake(
     let (mut rd, wr) = tokio::io::split(stream);
     let mut wr = BufWriter::with_capacity(256 * 1024, wr);
 
+    mine.now = Some(crate::util::now_ms());
     proto::write_frame(&mut wr, &Frame::Control(Msg::Hello(mine))).await?;
     wr.flush().await?;
     let theirs = match tokio::time::timeout(HANDSHAKE_TIMEOUT, proto::read_frame(&mut rd)).await {
@@ -489,6 +600,16 @@ pub async fn handshake(
         Ok(Ok(Frame::Control(Msg::Error { code, msg }))) => return Err(HandshakeError::Remote(code, msg)),
         Ok(Ok(_)) => return Err(crate::Error::Protocol("expected hello".into()).into()),
     };
+    let clock = theirs.now.map(|t| (t as i64).saturating_sub(crate::util::now_ms() as i64));
+    // What a device says about itself is kept and shown: no longer than we'd say it
+    let short = |s: &mut String, most: usize| {
+        if let Some((at, _)) = s.char_indices().nth(most) {
+            s.truncate(at);
+        }
+    };
+    let mut theirs = theirs;
+    short(&mut theirs.app, 40);
+    short(&mut theirs.name, 63);
     if let Err(code) = proto::check_versions(theirs.proto, my_proto) {
         let msg = format!("this device runs protocol {my_proto}, you run {}", theirs.proto);
         let _ = proto::write_frame(&mut wr, &Frame::Control(Msg::Error { code, msg })).await;
@@ -507,6 +628,7 @@ pub async fn handshake(
         can_move: both_can(&my_can, &theirs.can, CAN_MOVE),
         can_grow: both_can(&my_can, &theirs.can, CAN_GROW),
         hello: theirs,
+        clock,
         peer_fp,
         dialer,
         remote,
@@ -531,6 +653,12 @@ pub async fn handshake(
         waits: Default::default(),
         watched: AtomicU64::new(now_us()),
         awake: AtomicU64::new(now_us()),
+        looks: AtomicU64::new(WATCH_EVERY.as_micros() as u64),
+        stir: tokio::sync::Notify::new(),
+        asked: AtomicU64::new(0),
+        answered: AtomicU64::new(0),
+        asked_at: AtomicU64::new(0),
+        got: AtomicU64::new(0),
         delivering: AtomicBool::new(false),
         silent: AtomicBool::new(false),
         busy: AtomicBool::new(false),
@@ -566,8 +694,9 @@ impl AsyncRead for Heard {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
         let before = buf.filled().len();
         let r = Pin::new(&mut self.inner).poll_read(cx, buf);
-        if matches!(r, Poll::Ready(Ok(()))) && buf.filled().len() > before {
-            self.link.heard_now();
+        let got = buf.filled().len() - before;
+        if matches!(r, Poll::Ready(Ok(()))) && got > 0 {
+            self.link.heard_now(got as u64);
         }
         r
     }
@@ -594,32 +723,44 @@ pub fn is_dead(can_move: bool, busy: bool, age: Duration, quiet: Duration) -> bo
 /// it woke: the bytes the peer sent meanwhile are waiting in the socket, and
 /// the reader gets its turn before anything is called dead.
 async fn keep_alive(inner: Arc<Inner>, mut closed: watch::Receiver<bool>) {
-    let mut tick = tokio::time::interval(WATCH_EVERY);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut pinged: Option<Instant> = None;
     let born = Instant::now();
+    // Both sides last heard something at the same moment, so both would ask at
+    // the same moment too, and twice as much be said: the one that made the
+    // link asks, and the other only if it doesn't.
+    let asks_after = if inner.info.dialer { PING_IDLE } else { PING_IDLE + WATCH_IDLE };
     loop {
-        tokio::select! {
-            _ = closed.wait_for(|c| *c) => return,
-            _ = tick.tick() => {}
-        }
         // Over a second late: this computer stalled (a busy moment's
         // jitter is far shorter, and mustn't keep the clock from running).
         let now = now_us();
-        if now.saturating_sub(inner.watched.load(Ordering::Relaxed)) > STALLED_HERE.as_micros() as u64 {
+        if inner.stalled(now) {
             inner.awake.store(now, Ordering::Relaxed);
         }
         inner.watched.store(now, Ordering::Relaxed);
-        if pinged.is_none_or(|at| at.elapsed() >= inner.ping_every()) {
+        let (idle, silence) = (inner.is_idle(), inner.silence());
+        let lively = inner.got.swap(0, Ordering::Relaxed) >= LIVELY;
+        let calm = idle && !lively && silence < asks_after;
+        let turn = if idle { PING_AGAIN } else { inner.ping_every() };
+        if pinged.is_none_or(|at| !calm && at.elapsed() >= turn) {
             pinged = Some(Instant::now());
             inner.ping();
         }
-        let quiet = inner.quiet_for();
-        if is_dead(inner.info.can_move, inner.busy.load(Ordering::Relaxed), born.elapsed(), quiet) {
-            inner.silent_for.store(quiet.as_millis() as u64, Ordering::Relaxed);
+        let look = match (idle, calm) {
+            (_, true) => WATCH_IDLE.min(asks_after - silence),
+            (true, false) => PING_AGAIN,
+            (false, _) => WATCH_EVERY,
+        };
+        inner.looks.store(look.as_micros() as u64, Ordering::Relaxed);
+        if is_dead(inner.info.can_move, inner.busy.load(Ordering::Relaxed), born.elapsed(), silence) {
+            inner.silent_for.store(silence.as_millis() as u64, Ordering::Relaxed);
             inner.silent.store(true, Ordering::Relaxed);
             inner.closed.send_replace(true);
             return;
+        }
+        tokio::select! {
+            _ = closed.wait_for(|c| *c) => return,
+            _ = tokio::time::sleep(look) => {}
+            _ = inner.stir.notified() => {}
         }
     }
 }

@@ -75,12 +75,52 @@ const PARTS: Part[] = [
     unlike: ['a link or something else that isn’t sent'],
   },
   {
+    part: 'the Shelf’s edit card',
+    why: 'a kept item opens on the page it can be written on, as large as the Shelf’s card, not in four lines among the rows (§6)',
+    in: WINDOW,
+    finds: /\bShelfEditCard\b|\.shelfEdit(?:Text|Foot|Where|Remove)?(?:\s*[{,:}]|$)|Edit on the Shelf/,
+    like: ['function ShelfEditCard({ item, onClose, onRemove }: {', '.shelfEditText:focus-visible {', '<div className={s.shelfEditFoot}>', '<li ref={card} className={s.shelfEdit} role="group" aria-label="Edit on the Shelf">'],
+    unlike: ["if (item) dispatch({ type: 'shelfEdit', id: item.id, ...note, answered })", 'core.shelfEdit(a.id, null, a.text, a.private).then(', 'shelfEdit: (id: ShelfId, name: string | null, text: string | null) =>'],
+  },
+  {
     part: 'powershell.exe',
     why: 'a hidden PowerShell started by a program without a signature is what antivirus looks for: ask Windows itself (§12.1)',
     in: SHIPPED,
     finds: /\b(?:powershell|pwsh)\.exe|Command::new\(\s*"(?:powershell|pwsh)\b/i,
     like: ['let mut cmd = std::process::Command::new("powershell.exe");', 'Command::new("powershell")', 'nsExec::ExecToLog `PowerShell.exe -NoProfile`'],
     unlike: ['("powershell", TargetOs::Macos, "Call the program directly, or ship a shell script version."),'],
+  },
+  {
+    part: 'a system tool started for something a call can do',
+    why: 'antivirus looks for these too, each start takes time, and Windows and macOS answer the same questions themselves (§12.1)',
+    in: SHIPPED,
+    finds: /\b(?:Command::new|Exec\w*)\b[^\n]*?["'`/\\](?:taskkill|netsh|wmic|cmd|scutil|sw_vers|osascript)\b/i,
+    like: [
+      "nsExec::ExecToLog /TIMEOUT=15000 'taskkill /F /T /IM \"${MAINBINARYNAME}.exe\"'",
+      "nsExec::ExecToLog 'netsh advfirewall firewall delete rule name=\"${PRODUCTNAME}\"'",
+      `ExecWait '"$SYSDIR\\cmd.exe" /c del'`,
+      'Command::new("wmic").arg("process")',
+      'std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"])',
+      'let out = std::process::Command::new("/usr/bin/sw_vers").arg(flag).output().ok()?;',
+      'Command::new("osascript")',
+    ],
+    unlike: ['("taskkill", TargetOs::Macos, "Use psutil or Popen.terminate()."),', 'nsExec::ExecToLog \'"$INSTDIR\\${MAINBINARYNAME}.exe" --allow-in-firewall\'', 'for cmd in commands { let child = Command::new(cmd)'],
+  },
+  {
+    part: 'a program that’s started',
+    why: 'every one Ithmo starts is on the list ALLOWED, with its reason: a new one is a decision (§12.1)',
+    in: SHIPPED,
+    finds: /\bCommand::new\(|\b(?:nsExec::\w+|ExecWait|ExecShell(?:Wait)?|Exec)\s|\bShellExecute(?:Ex)?[AW]?\(|\bCreateProcess\w*\(/,
+    like: ['let child = Command::new(cmd)', 'nsExec::ExecToLog /TIMEOUT=20000', "ExecWait '$R1'", 'ShellExecuteExW(&mut how)', 'CreateProcessW(None, None)'],
+    unlike: ['use std::process::Command;', '// (it executes nothing)'],
+  },
+  {
+    part: 'a list of the computer’s processes',
+    why: 'one look, on Windows, after a run that didn’t end cleanly, for WebView2 helpers it left behind (the owner’s decision): what else runs here is none of Ithmo’s business',
+    in: RUST,
+    finds: /\bCreateToolhelp32Snapshot\(|\b(?:K32)?EnumProcesses\b|\bNtQuerySystemInformation\b|\bWTSEnumerateProcesses\w*|\bproc_list\w*pids\b|\bKERN_PROC_ALL\b/,
+    like: ['let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)', 'K32EnumProcesses(&mut ids)', 'WTSEnumerateProcessesExW(None)', 'libc::proc_listallpids(ptr, len)'],
+    unlike: ['CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW,', 'libc::proc_pidpath(pid as i32, buf)'],
   },
   {
     part: 'a search of the whole network',
@@ -108,8 +148,8 @@ const PARTS: Part[] = [
   },
   {
     part: 'a question about the desktop',
-    why: 'which windows are there, is the screen locked, how long has nobody touched it, does something keep the display on: Ithmo never asks the system any of it (the owner’s decision, DECISIONS 657)',
-    in: RUST,
+    why: 'which windows are there, is the screen locked, how long has nobody touched it, does something keep the display on: Ithmo never asks the system any of it, and neither does a test (the owner’s decision, DECISIONS 657)',
+    in: [...RUST, 'e2e', '.github'],
     finds: /\bCG(?:WindowList|Session)Copy\w*|\bCGEventSource\w*SinceLast\w*|\bIOPMCopyAssertion\w*|\bGetLastInputInfo\b|\bSHQueryUserNotificationState\b|\bOpenInputDesktop\b|\bWTS(?:Register|Query)Session\w*|\bEnum(?:Desktop|Child|Thread)?Windows\b|\bSCShareableContent\b|ScreenIsLocked/,
     like: ['CGWindowListCopyWindowInfo(1 | 16, 0)', 'CGSessionCopyCurrentDictionary()', 'CGEventSourceSecondsSinceLastEventType(0, u32::MAX)', 'IOPMCopyAssertionsStatus(&mut status)', 'GetLastInputInfo(&mut last)', 'SHQueryUserNotificationState()', 'OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_SWITCHDESKTOP)', 'EnumWindows(Some(each), LPARAM(0))'],
     unlike: ['FindWindowExW(None, after, class, PCWSTR::null())', 'IOPMAssertionCreateWithName(kind, level, name, &mut id)', 'NSEvent::mouseLocation()'],
@@ -132,6 +172,13 @@ const ALLOWED: [string, string, string, string][] = [
   ['a search of the whole network', 'crates/portal-core/src/node/trust.rs', 'd.sweep();', 'does what the planner says'],
   ['a search of the whole network', 'crates/portal-core/src/net/discovery.rs', 'self.send(Cmd::Sweep);', 'sends it'],
   ['a search of the whole network', 'crates/portal-core/src/net/discovery.rs', '(Cmd::Sweep, Some(_), _) if', 'sends it'],
+  // What Ithmo starts: itself, and nothing else
+  ['a program that’s started', 'src-tauri/src/instance.rs', 'std::process::Command::new(exe).args(std::env::args_os().skip(1)).env(RELAUNCHED, "1").spawn()', 'this launch again, once the copy it was waiting on has turned out to hang'],
+  ['a program that’s started', 'crates/portal-sys/src/firewall.rs', 'ShellExecuteExW(&mut how)', '“Fix it” for the firewall: Ithmo itself as an administrator, which only Windows can start'],
+  ['a program that’s started', 'src-tauri/windows/hooks.nsh', '"$INSTDIR\\${MAINBINARYNAME}.exe" ${ARGUMENT}', 'the installer and the uninstaller: Ithmo writes its own firewall rules, and takes them away'],
+  // (The scanner is a tool of its own; the app doesn't have it)
+  ['a program that’s started', 'crates/portal-scan/src/snapshot.rs', 'let child = Command::new(cmd)', 'asks a compiler for its version'],
+  ['a list of the computer’s processes', 'crates/portal-sys/src/process.rs', 'CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)', 'the one look'],
   // Only for one that's shown already and minimised: it comes back without taking the keyboard. A
   // hidden one is shown by the framework, in one place (src-tauri/src/window.rs)
   ['a window shown past the framework', 'crates/portal-sys/src/windows.rs', 'let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);', 'brings back a minimised one'],
@@ -143,11 +190,6 @@ const ALLOWED: [string, string, string, string][] = [
 
 /** [the section that takes it out, part, file, text on the line] */
 const NOT_YET: [string, string, string, string][] = [
-  ['§12.1', 'powershell.exe', 'src-tauri/src/instance.rs', 'Command::new("powershell.exe")'],
-  ['§12.1', 'powershell.exe', 'crates/portal-sys/src/windows.rs', 'Command::new("powershell.exe")'],
-  ['§12.1', 'powershell.exe', 'crates/portal-sys/src/firewall.rs', '-FilePath powershell.exe -Verb RunAs'],
-  // The installer's own, before it writes the files: it ships too
-  ['§12.1', 'powershell.exe', 'src-tauri/windows/hooks.nsh', 'nsExec::ExecToLog /TIMEOUT=15000 `powershell.exe'],
 ]
 
 const TEXT = /\.(ts|tsx|js|mjs|css|html|json|rs|toml|plist|nsh|svg)$/

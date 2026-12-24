@@ -24,6 +24,13 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
     match cmd {
         "portal_snapshot" => {}
         "portal_logs" => {}
+        "portal_pressed" => {
+            arg::<String>(cmd, args, "key")?;
+            arg::<Option<String>>(cmd, args, "failed")?;
+        }
+        "portal_screen" => {
+            arg::<String>(cmd, args, "name")?;
+        }
         "portal_connect" => {
             arg::<String>(cmd, args, "address")?;
         }
@@ -116,7 +123,12 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         }
         "portal_update_status" => {}
         "portal_update_check" => {}
-        "portal_update_restart" => {}
+        "portal_writing" => {
+            arg::<bool>(cmd, args, "on")?;
+        }
+        "portal_update_restart" => {
+            arg::<bool>(cmd, args, "anyway")?;
+        }
         "portal_update_later" => {}
         "portal_send_clipboard" => {
             arg::<Option<Vec<DeviceId>>>(cmd, args, "peerIds")?;
@@ -165,6 +177,7 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<Option<String>>(cmd, args, "name")?;
             arg::<Option<String>>(cmd, args, "text")?;
             arg::<Option<bool>>(cmd, args, "private")?;
+            arg::<Option<portal_core::shelf::Seen>>(cmd, args, "seen")?;
         }
         "portal_shelf_remove" => {
             arg::<Option<Vec<ShelfId>>>(cmd, args, "ids")?;
@@ -182,6 +195,7 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         }
         "portal_copy_text" => {
             arg::<String>(cmd, args, "text")?;
+            arg::<bool>(cmd, args, "private")?;
         }
         "portal_set_shelf_share" => {
             arg::<DeviceId>(cmd, args, "peer")?;
@@ -217,6 +231,8 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
 const COMMANDS: &[&str] = &[
     "portal_snapshot",
     "portal_logs",
+    "portal_pressed",
+    "portal_screen",
     "portal_connect",
     "portal_retry",
     "portal_looking",
@@ -251,6 +267,7 @@ const COMMANDS: &[&str] = &[
     "portal_dismiss",
     "portal_update_status",
     "portal_update_check",
+    "portal_writing",
     "portal_update_restart",
     "portal_update_later",
     "portal_send_clipboard",

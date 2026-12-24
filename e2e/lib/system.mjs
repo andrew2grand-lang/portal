@@ -76,17 +76,17 @@ async function windows() {
     all,
     /** Ithmo was started anew: it has another window now */
     anew: () => (main = undefined),
-    /** The window as a person sees it; null when there's none. `front`: it has the keyboard;
-        `under`: another program's window that lies above it */
+    /** The window as a person sees it; null when there's none. `front`: it has the keyboard */
     async window(title = MAIN) {
       const w = await named(title)
       if (!w) return null
-      return { handle: w.Handle, shown: w.Visible && !w.Cloaked && !w.Minimised, minimised: w.Minimised, large: w.Maximised, front: w.Front, under: w.Under, onTaskbar: w.Visible && !w.Cloaked && !w.Owned, x: w.X, y: w.Y, w: w.W, h: w.H }
+      return { handle: w.Handle, shown: w.Visible && !w.Cloaked && !w.Minimised, minimised: w.Minimised, large: w.Maximised, front: await this.focused?.(), onTaskbar: w.Visible && !w.Cloaked && !w.Owned, x: w.X, y: w.Y, w: w.W, h: w.H }
     },
     /** What the taskbar leaves of the screen. (The window reaches 8 pixels further on three sides than
         anybody sees: that's where it's taken hold of to change its size.) */
     room: () => ask('room'),
     unseen: 8,
+    click: ({ x, y }) => ask('click', { x: Math.round(x), y: Math.round(y) }),
     /** Somebody works in another program now: its window is in front and has the keyboard */
     async elsewhere() {
       await openFolder()
@@ -181,9 +181,9 @@ async function macos(first) {
   }
   // (the small window that asks has the big one's title; it's 440 wide, always)
   const named = async (title) => {
-    const { front, windows: all } = await ask('windows')
+    const { windows: all } = await ask('windows')
     const w = all.find((x) => x.title === title && (title !== MAIN || x.w !== 440))
-    return w && { ...w, front }
+    return w
   }
   // (macOS takes an ä apart, into an a and its dots, wherever it hands a path on. It's the same file)
   const real = (paths) => paths.map((p) => {
@@ -202,10 +202,11 @@ async function macos(first) {
     async window(title = MAIN) {
       const w = await named(title)
       if (!w) return { shown: false, minimised: false, large: false, front: false }
-      return { shown: !w.minimised, minimised: w.minimised === true, large: w.full === true, front: w.front, under: w.under, x: w.x, y: w.y, w: w.w, h: w.h }
+      return { shown: !w.minimised, minimised: w.minimised === true, large: w.full === true, front: await this.focused?.(), x: w.x, y: w.y, w: w.w, h: w.h }
     },
     room: () => ask('room'),
     unseen: 0,
+    click: (at) => ask('click', at),
     async elsewhere() {
       await run('open', [homedir()])
       await until('a folder is open in Finder', async () => (await ask('folders')).folders.length, 15_000)

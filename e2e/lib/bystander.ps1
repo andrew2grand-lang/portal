@@ -17,7 +17,6 @@ using System.Windows.Forms;
 
 public class Bystander : Form {
   [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
-  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   const string LETTERS = "asdf";
   TextBox field = new TextBox();
@@ -75,7 +74,7 @@ public class Bystander : Form {
     if (what == "anew") { typed.Length = 0; field.Clear(); field.Focus(); clicks.Clear(); lost = 0; }
     if (what == "quit") { Close(); return; }
     Console.Out.WriteLine("{\"id\":" + said[0] + ",\"typed\":\"" + typed + "\",\"text\":\"" + field.Text + "\",\"front\":"
-      + (GetForegroundWindow() == Handle && field.Focused ? "true" : "false") + ",\"lost\":" + lost + ",\"clicks\":[" + string.Join(",", clicks.ToArray()) + "]}");
+      + (Form.ActiveForm == this && field.Focused ? "true" : "false") + ",\"lost\":" + lost + ",\"clicks\":[" + string.Join(",", clicks.ToArray()) + "]}");
   }
 }
 '@

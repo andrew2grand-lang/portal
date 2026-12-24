@@ -1,5 +1,6 @@
 /* What the end-to-end test asks macOS itself (e2e/lib/system.mjs): is the window really on screen,
-   what is really on the clipboard, what has Finder selected. It never asks Ithmo.
+   what is really on the clipboard, what has Finder selected. It never asks Ithmo, and it never asks
+   for anybody else's windows, or which one is in front.
 
      osascript -l JavaScript e2e/lib/macos.jxa.js '{"do":"windows","pid":123}'
 
@@ -19,14 +20,6 @@ const attribute = (w, name) => {
 const pasteboard = () => $.NSPasteboard.generalPasteboard
 /** What a password manager puts beside a password: keep it out of histories */
 const SECRET = 'org.nspasteboard.ConcealedType'
-
-/** Whose window lies above Ithmo's, if somebody's does: everything on screen from the front to the
-    back, without the menu bar, the Dock and what else floats */
-const above = (pid) => {
-  const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1 | 16, 0))).filter((w) => w.kCGWindowLayer === 0 && w.kCGWindowBounds.Width > 100)
-  const own = all.findIndex((w) => w.kCGWindowOwnerPID === pid)
-  return own > 0 ? all[0].kCGWindowOwnerName : null
-}
 
 /** A real click there, as with the mouse */
 const click = (x, y) => {
@@ -50,12 +43,10 @@ const panels = (p) => p.windows().flatMap((w) => [...(w.subrole() === 'AXDialog'
 const can = {
   windows({ pid }) {
     const p = program(pid)
-    const under = above(pid)
     return {
-      front: p.frontmost(),
       windows: p.windows().map((w) => {
         const [[x, y], [width, height]] = [w.position(), w.size()]
-        return { title: w.name(), kind: w.subrole(), minimised: attribute(w, 'AXMinimized'), full: attribute(w, 'AXFullScreen'), under, x, y, w: width, h: height }
+        return { title: w.name(), kind: w.subrole(), minimised: attribute(w, 'AXMinimized'), full: attribute(w, 'AXFullScreen'), x, y, w: width, h: height }
       }),
     }
   },
@@ -117,6 +108,10 @@ const can = {
     const { width: w, height: h } = $.NSScreen.mainScreen.frame.size
     return { all: { x: 0, y: 0, w, h } }
   },
+  click({ x, y }) {
+    click(x, y)
+    return {}
+  },
   /** Somebody works in this program now */
   front({ of }) {
     program(of).frontmost = true
@@ -152,6 +147,10 @@ const can = {
     return { folders: finder.finderWindows().map((w) => ({ path: path(w.target()), selected: [] })), selected: finder.selection().map(path) }
   },
   'work in finder'() {
+    // (over all of the screen: whatever is seen then has really come in front of it)
+    const free = $.NSScreen.mainScreen.visibleFrame
+    const top = $.NSScreen.mainScreen.frame.size.height - free.origin.y - free.size.height
+    Application('Finder').finderWindows[0].bounds = { x: free.origin.x, y: top, width: free.size.width, height: free.size.height }
     Application('Finder').activate()
     return {}
   },

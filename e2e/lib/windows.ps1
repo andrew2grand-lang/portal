@@ -1,5 +1,6 @@
 # What the end-to-end test asks Windows itself (e2e/lib/system.mjs): is the window really on
-# screen, what is really on the clipboard, what has File Explorer selected. It never asks Ithmo.
+# screen, what is really on the clipboard, what has File Explorer selected. It never asks Ithmo,
+# and it never asks for anybody else's windows, or which one is in front.
 #
 # One JSON object a line in, one out. Only plain ASCII in this file: Windows PowerShell reads it
 # in the system's old code page.
@@ -27,8 +28,6 @@ public class Win {
   public bool Cloaked { get; set; }
   public bool Owned { get; set; }
   public bool Tool { get; set; }
-  public bool Front { get; set; }
-  public string Under { get; set; }
   public int X { get; set; }
   public int Y { get; set; }
   public int W { get; set; }
@@ -36,18 +35,14 @@ public class Win {
 }
 
 public static class Desk {
-  delegate bool Each(IntPtr h, IntPtr p);
   [StructLayout(LayoutKind.Sequential)] struct Box { public int L, T, R, B; }
-  [StructLayout(LayoutKind.Sequential)] struct Spot { public int X, Y; }
-  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string title);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint which);
-  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box r);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
@@ -57,8 +52,6 @@ public static class Desk {
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
   [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Spot p);
-  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint how);
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern IntPtr ILCreateFromPathW(string path);
   [DllImport("shell32.dll")] static extern void ILFree(IntPtr id);
   [DllImport("shell32.dll")] static extern int SHOpenFolderAndSelectItems(IntPtr folder, uint n, IntPtr[] items, uint flags);
@@ -84,36 +77,30 @@ public static class Desk {
   // (and a push downwards, as a hand gives it: that's what brings a hidden taskbar out)
   public static void Move(int x, int y) { SetCursorPos(x, y); mouse_event(0x0001u, 0, 1, 0, UIntPtr.Zero); }
 
+  // Ithmo's own windows, and the file dialogs it has opened: looked up by the name of their kind, one
+  // after the other. (Never the desktop's list; one of another program's by that name is passed over)
   public static List<Win> Of(HashSet<uint> pids) {
     var all = new List<Win>();
-    var front = GetForegroundWindow();
-    // (Windows lists them from the top one down. What's always on top, like the taskbar, is
-    // nobody's window that somebody works in)
-    string above = null;
-    EnumWindows((h, p) => {
-      uint pid;
-      GetWindowThreadProcessId(h, out pid);
-      var title = new StringBuilder(256);
-      GetWindowText(h, title, 256);
-      Box r;
-      GetWindowRect(h, out r);
-      int cloaked;
-      DwmGetWindowAttribute(h, 14, out cloaked, 4);
-      int how = GetWindowLong(h, -20);
-      if (!pids.Contains(pid)) {
-        if (above == null && title.Length > 0 && IsWindowVisible(h) && !IsIconic(h) && cloaked == 0 && (how & 0x88) == 0 && r.R - r.L > 100) above = title.ToString();
-        return true;
+    foreach (string kind in new[] { "Tauri Window", "Window Class", "#32770" }) {
+      IntPtr h = IntPtr.Zero;
+      for (int i = 0; i < 64 && (h = FindWindowEx(IntPtr.Zero, h, kind, null)) != IntPtr.Zero; i++) {
+        uint pid;
+        GetWindowThreadProcessId(h, out pid);
+        if (!pids.Contains(pid)) continue;
+        var title = new StringBuilder(256);
+        GetWindowText(h, title, 256);
+        Box r;
+        GetWindowRect(h, out r);
+        int cloaked;
+        DwmGetWindowAttribute(h, 14, out cloaked, 4);
+        all.Add(new Win {
+          Handle = h.ToInt64(), Title = title.ToString(), Class = kind,
+          Visible = IsWindowVisible(h), Minimised = IsIconic(h), Maximised = IsZoomed(h), Cloaked = cloaked != 0,
+          Owned = GetWindow(h, 4) != IntPtr.Zero, Tool = (GetWindowLong(h, -20) & 0x80) != 0,
+          X = r.L, Y = r.T, W = r.R - r.L, H = r.B - r.T
+        });
       }
-      var kind = new StringBuilder(256);
-      GetClassName(h, kind, 256);
-      all.Add(new Win {
-        Handle = h.ToInt64(), Title = title.ToString(), Class = kind.ToString(),
-        Visible = IsWindowVisible(h), Minimised = IsIconic(h), Maximised = IsZoomed(h), Cloaked = cloaked != 0,
-        Owned = GetWindow(h, 4) != IntPtr.Zero, Tool = (how & 0x80) != 0, Front = h == front, Under = above,
-        X = r.L, Y = r.T, W = r.R - r.L, H = r.B - r.T
-      });
-      return true;
-    }, IntPtr.Zero);
+    }
     return all;
   }
 
@@ -131,13 +118,6 @@ public static class Desk {
     ILFree(item);
     ILFree(folder);
     if (failed != 0) Marshal.ThrowExceptionForHR(failed);
-  }
-
-  // Which kind of window a click there would reach
-  public static string At(int x, int y) {
-    var kind = new StringBuilder(256);
-    GetClassName(GetAncestor(WindowFromPoint(new Spot { X = x, Y = y }), 2), kind, 256);
-    return kind.ToString();
   }
 
   // On top of the others, then a click on its frame: somebody works there now
@@ -177,8 +157,10 @@ function TrayIcon {
   $root = [System.Windows.Automation.AutomationElement]::RootElement
   $all = [System.Windows.Automation.TreeScope]::Descendants
   $button = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::Button)
-  foreach ($bar in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
-    if ($bar.Current.ClassName -notin 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland') { continue }
+  $named = 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' | ForEach-Object {
+    $root.FindAll([System.Windows.Automation.TreeScope]::Children, (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), $_))
+  }
+  foreach ($bar in $named) {
     foreach ($b in $bar.FindAll($all, $button)) {
       [pscustomobject]@{ bar = $bar.Current.ClassName; name = $b.Current.Name; class = $b.Current.ClassName; at = $b.Current.BoundingRectangle; it = $b }
     }
@@ -234,6 +216,9 @@ function Answer($ask) {
     'reveal' { [Desk]::Reveal([string]$ask.path); return @{} }
     'work in folder' {
       $open = @((New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.FullName -like '*explorer.exe' })
+      # (over all of the screen: whatever is seen then has really come in front of it)
+      $a = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+      [Desk]::Place([long]$open[0].HWND, $a.X, $a.Y, $a.Width, $a.Height)
       [Desk]::WorkIn([long]$open[0].HWND)
       return @{}
     }

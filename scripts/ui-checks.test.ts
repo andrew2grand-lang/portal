@@ -40,8 +40,8 @@ describe('the look checks run in CI', () => {
     expect(new Set(engines('overlap.mjs'))).toEqual(new Set(['msedge', 'webkit']))
   })
 
-  it('drawn edges, a picture’s arrival, the first paint, a very long list, the pop-up, the note: in the engines Ithmo runs in', () => {
-    for (const script of ['drawn-edges.mjs', 'picture-arrives.mjs', 'first-paint.mjs', 'long-list.mjs', 'grid-speed.mjs', 'popup.mjs', 'window-note.mjs']) expect(new Set(engines(script)), script).toEqual(new Set(['msedge', 'webkit']))
+  it('drawn edges, a picture’s arrival, the first paint, a very long list, writing on the Shelf, the pop-up, the note: in the engines Ithmo runs in', () => {
+    for (const script of ['drawn-edges.mjs', 'picture-arrives.mjs', 'first-paint.mjs', 'long-list.mjs', 'grid-speed.mjs', 'shelf-note.mjs', 'popup.mjs', 'window-note.mjs']) expect(new Set(engines(script)), script).toEqual(new Set(['msedge', 'webkit']))
   })
 
   it('a check that’s split is run whole: every part is somebody’s', () => {
@@ -58,7 +58,23 @@ describe('the look checks run in CI', () => {
   })
 
   it('a push cancels an older push of its branch, never a run somebody started by hand', () => {
-    expect(yml).toMatch(/^ {2}group: ui-\$\{\{ github\.event_name == 'workflow_dispatch' && github\.run_id \|\| github\.ref \}\}$/m)
+    expect(yml).toMatch(/^ {2}group: ui-\$\{\{ inputs\.mac && 'mac' \|\| 'all' \}\}-\$\{\{ github\.event_name == 'workflow_dispatch' && github\.run_id \|\| github\.ref \}\}$/m)
+  })
+
+  // GitHub has few Macs, and every branch that asked for them on each push kept the others waiting (DECISIONS 666)
+  it('a push never asks for a Mac, in any workflow; mac.yml starts all of them', () => {
+    const files = ['check', 'ui', 'e2e', 'build', 'scan', 'phones']
+    const all = readFileSync('.github/workflows/mac.yml', 'utf8')
+    for (const f of files) {
+      const text = readFileSync(`.github/workflows/${f}.yml`, 'utf8')
+      const jobs = text.slice(text.indexOf('\njobs:')).split(/\n(?= {2}[\w-]+:\n)/)
+      for (const job of jobs.filter((j) => j.includes('macos-'))) {
+        const byHand = /^ {4}if: .*(?<!!)inputs\.mac\b/m.test(job)
+        const lines = job.split('\n').filter((l) => l.includes('macos-') && !l.trim().startsWith('#'))
+        expect(byHand || lines.every((l) => l.includes('inputs.mac && ')), `${f}: ${job.split(':')[0].trim()}`).toBe(true)
+      }
+      expect(all, f).toContain(`uses: ./.github/workflows/${f}.yml\n    with:\n      mac: true`)
+    }
   })
 
   it('every script it runs is there', () => {

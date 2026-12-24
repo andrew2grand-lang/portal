@@ -22,6 +22,7 @@ fn samples() -> Vec<Msg> {
             app: "0.1.0".into(),
             port: 47920,
             can: vec![],
+            now: None,
         }),
         Msg::Error { code: ErrorCode::IncompatibleVersion, msg: "update".into() },
         Msg::Ping,
@@ -29,9 +30,9 @@ fn samples() -> Vec<Msg> {
         Msg::Bye { why: None },
         Msg::Bye { why: Some(portal_core::proto::ByeWhy::Asleep) },
         Msg::Superseded,
-        Msg::LinkHeard { about: LinkName(7), ms: 2100, spare: false },
+        Msg::LinkHeard { about: LinkName(7), ms: 2100, spare: false, better: None },
         Msg::LinkQuiet { ms: 2100 },
-        Msg::LinkHeard { about: LinkName(u32::MAX), ms: 0, spare: true },
+        Msg::LinkHeard { about: LinkName(u32::MAX), ms: 0, spare: true, better: None },
         Msg::LinkUse { quiet: false },
         Msg::LinkUse { quiet: true },
         Msg::Addrs { addrs: vec!["192.0.2.7:47920".into(), "[fe80::7]:47920".into()], uport: Some(47920) },
@@ -321,6 +322,7 @@ fn beta_4_reads_a_hello_and_a_goodbye_from_this_version_as_before() {
             app: "0.6.0".into(),
             port: 47920,
             can,
+            now: Some(1_766_500_000_000),
         })
     };
     let wire = serde_json::to_string(&hello(vec![CAN_MOVE.into()])).unwrap();
@@ -339,6 +341,7 @@ fn beta_4_reads_a_hello_and_a_goodbye_from_this_version_as_before() {
             app: "0.6.0-beta.4".into(),
             port: 47920,
             can: vec![],
+            now: None,
         })
     );
     for why in [None, Some(ByeWhy::Asleep), Some(ByeWhy::Closed)] {
@@ -353,8 +356,22 @@ fn beta_4_reads_a_hello_and_a_goodbye_from_this_version_as_before() {
         "a reason this version doesn't know is still a goodbye"
     );
     let addrs = Msg::Addrs { addrs: vec!["192.0.2.7:47920".into()], uport: None };
-    for new in [Msg::LinkHeard { about: LinkName(7), ms: 2000, spare: true }, Msg::LinkUse { quiet: true }, addrs] {
+    for new in [
+        Msg::LinkHeard { about: LinkName(7), ms: 2000, spare: true, better: None },
+        Msg::LinkUse { quiet: true },
+        addrs,
+    ] {
         let wire = serde_json::to_string(&new).unwrap();
         assert_eq!(serde_json::from_str::<Older>(&wire).unwrap(), Older::Unknown, "{wire}");
     }
+}
+
+/// Mission 11 §12.7: the log says how far apart the two clocks are.
+#[test]
+fn how_far_apart_two_clocks_are_in_words() {
+    use portal_core::proto::clock_words;
+    assert_eq!(clock_words(-420), "same clock");
+    assert_eq!(clock_words(2_140), "its clock is 2.1 s ahead");
+    assert_eq!(clock_words(-61_000), "its clock is 61.0 s behind");
+    assert_eq!(clock_words(i64::MIN), format!("its clock is {:.1} s behind", i64::MIN.unsigned_abs() as f64 / 1000.0));
 }

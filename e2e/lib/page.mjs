@@ -1,6 +1,7 @@
 /* The window as the walk uses it. A press is what a person does: the key is on screen, nothing is
    on top of it, the mouse goes there; and it isn't done until what it should do has happened.
    `press` can't be called without saying what that is, so no key is ever pressed unchecked. */
+import { mac } from './app.mjs'
 import { inPage } from './inpage.mjs'
 import { sleep, until } from './wait.mjs'
 
@@ -49,6 +50,25 @@ export class Page {
       [cmd, all],
     )
     if (r?.err) throw new Error(`${cmd}, many times: ${r.err}`)
+  }
+
+  /** One of Ithmo's own windows, as Ithmo knows it: `shown`, `front` (it has the keyboard), and where it is on
+      the screen, in the screen's own pixels. Null: there's none by that name */
+  async ownWindow(label) {
+    const said = await this.#driver.execAsync(
+      'const done = arguments[arguments.length - 1]; const [label] = arguments;' +
+        "Promise.all(['is_visible', 'is_focused', 'outer_position', 'outer_size', 'scale_factor'].map((what) => window.__TAURI_INTERNALS__.invoke(`plugin:window|${what}`, { label })))" +
+        '.then((all) => done({ all }), (e) => done({ err: String(e) }))',
+      [label],
+    )
+    if (said?.err) {
+      if (/not found/i.test(said.err)) return null
+      throw new Error(`its window “${label}”: ${said.err}`)
+    }
+    const [visible, front, { x, y }, { width, height }, scale] = said.all
+    // (a Mac counts places on its screen in points)
+    const s = mac ? scale : 1
+    return { shown: visible, front, x: x / s, y: y / s, w: width / s, h: height / s }
   }
 
   snap = () => this.invoke('portal_snapshot')

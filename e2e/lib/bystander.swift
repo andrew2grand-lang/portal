@@ -2,16 +2,12 @@
 // (e2e/lib/desk.mjs, which has it built there): one large window with a text field, in which somebody
 // types all the time. It says what arrived in its field, whether it's still the one that's worked in,
 // and where it was clicked. (Its counterpart on Windows: bystander.ps1. The same orders, the same
-// answers.) It's also the test's hand on the mouse, and says where Ithmo's own pop-up stands: asking
-// that by osascript takes too long for something that's there for two seconds.
-//
-//   bystander <the process of Ithmo's that the test started>
+// answers.) It's also the test's hand on the mouse. It knows its own window and nobody else's.
 //
 // One order a line ("<number> <order> <numbers>"), one JSON object a line back. Places are counted
 // from the screen's upper left corner, down.
 import AppKit
 
-let ithmo = Int(CommandLine.arguments[1])!
 let letters: [(Character, CGKeyCode)] = [("a", 0), ("s", 1), ("d", 2), ("f", 3)]
 var typed = ""
 var clicks: [[Int]] = []
@@ -69,15 +65,6 @@ func type() {
   }
 }
 
-/// Ithmo's own windows that are on screen, and nobody else's
-func windows() -> [[String: Any]] {
-  let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-  return all.filter { $0[kCGWindowOwnerPID as String] as? Int == ithmo }.map { w -> [String: Any] in
-    let at = w[kCGWindowBounds as String] as? [String: Double] ?? [:]
-    return ["x": at["X"] ?? 0, "y": at["Y"] ?? 0, "w": at["Width"] ?? 0, "h": at["Height"] ?? 0, "layer": w[kCGWindowLayer as String] ?? 0]
-  }
-}
-
 func carryOut(_ said: [String]) {
   let numbers = said.dropFirst(2).compactMap(Double.init)
   let at = numbers.count == 2 ? CGPoint(x: numbers[0], y: numbers[1]) : .zero
@@ -103,7 +90,6 @@ func carryOut(_ said: [String]) {
       tell(answer)
     }
     return
-  case "windows": answer["windows"] = windows()
   case "quit": exit(0)
   default: break
   }

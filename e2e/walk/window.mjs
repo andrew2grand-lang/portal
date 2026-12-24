@@ -58,13 +58,18 @@ const away = {
   behind: async () => {},
 }
 
-/** Somebody is at work in another program */
+/** Somebody is at work in another program, whose window fills the screen */
 async function elsewhere(t) {
   await t.system.elsewhere()
-  await until('another program is in front', async () => {
-    const w = await t.system.window()
-    return !w.front && (!w.shown || !!w.under)
-  })
+  await until('Ithmo hasn’t got the keyboard', async () => !(await t.system.window()).front)
+}
+
+/** Is it in front of the others? A real click on its title bar tells: what lies over it would get it. (Nobody
+    asks the system for the windows on the desktop.) */
+async function reached({ system }) {
+  const w = await system.window()
+  await system.click({ x: w.x + w.w / 2, y: w.y + 16 })
+  return until('a click on it reaches it', async () => (await system.window()).front, 2000).catch(() => false)
 }
 
 /** Recent is on the Send screen only when the window is high enough for it (760 on a Mac). GitHub's
@@ -123,19 +128,15 @@ export async function ownButtons(t, how, appears, { from = 'closed', byItself = 
   if (byItself)
     await t.check(`In front of the others, and the keyboard stays where it was, ${how}`, async () => {
       await comes()
-      await until('it’s in front of them', async () => {
-        const { under } = await system.window()
-        if (under) throw new Error(`it’s there, behind “${under}”`)
-        return true
-      })
       await sleep(500)
       if ((await system.window()).front) throw new Error('it took the keyboard away from the program in front')
+      if (!(await reached(t))) throw new Error('it’s there, behind the other program')
     })
   for (const [name, test] of Object.entries(does))
     await t.check(`${name}, ${how}`, async () => {
       if (appears) await comes()
       // (a person can't press what's behind another window: its key on the taskbar brings it out)
-      if (byItself && system.taskbar && (await system.window()).under) await system.taskbar()
+      if (byItself && system.taskbar && !(await reached(t))) await system.taskbar()
       await test(t)
     })
   if (byItself) await system.closeFolders()

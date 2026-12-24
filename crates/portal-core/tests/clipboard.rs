@@ -8,7 +8,8 @@ use common::Transfers;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{TestNode, pair, start};
+use common::relay::{Relay, Shape};
+use common::{TestNode, pair, pair_via, start};
 use portal_core::clip::{self, Contents, MemoryClipboard, Read};
 use portal_core::events::{Event, TransferPhase};
 use portal_core::news::News;
@@ -65,8 +66,14 @@ async fn text_sent_from_one_computer_is_ready_to_paste_on_the_other() {
 
     let said = mac.core.send_clipboard(None).await.unwrap().said;
     // Both test computers run this OS, so the paste key is this OS's.
-    let paste = if cfg!(windows) { "Ctrl+V" } else { "⌘V" };
-    assert_eq!(said, format!("Sent to Desk PC (text, 13 bytes). Paste it there with {paste}."));
+    let paste = if cfg!(windows) {
+        "with Ctrl+V"
+    } else if cfg!(target_os = "macos") {
+        "with ⌘V"
+    } else {
+        "as usual"
+    };
+    assert_eq!(said, format!("Sent to Desk PC (text, 13 bytes). Paste it there {paste}."));
     let got = arrives(&pc_clip, holds(&text("meeting notes"))).await;
     assert!(matches!(got, Read::Contents { ours: true, .. }), "marked as arrived, so it isn't sent back");
 
@@ -266,6 +273,7 @@ async fn fake_mac(
         app: "test".into(),
         port: 1,
         can: vec![],
+        now: None,
     };
     let (tx, rx) = tokio::sync::mpsc::channel(64);
     let link = portal_core::net::link::handshake(tls, true, hello, tx).await.unwrap();
@@ -354,7 +362,7 @@ async fn the_technical_log_copied_here_stays_here() {
     let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
     sync_both(&mut mac, &mut pc).await;
 
-    mac.core.copy_text("Ithmo technical log".into()).await.unwrap();
+    mac.core.copy_text("Ithmo technical log".into(), false).await.unwrap();
     assert!(holds(&text("Ithmo technical log"))(&mac_clip.current()));
     tokio::time::sleep(Duration::from_millis(2000)).await;
     assert_eq!(pc_clip.current(), Read::Empty, "the log isn't synced");
@@ -362,6 +370,23 @@ async fn the_technical_log_copied_here_stays_here() {
     // Sync itself still works afterwards
     mac_clip.copy(text("a real copy"));
     arrives(&pc_clip, holds(&text("a real copy"))).await;
+}
+
+/// Mission 11 §6: words copied with ⌘C or Ctrl+C from a private note on the
+/// Shelf. As an ordinary copy they stood in Recent for a day, and with
+/// automatic sharing on, on the other computer too.
+#[tokio::test]
+async fn words_copied_from_a_private_note_stay_private() {
+    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    sync_both(&mut mac, &mut pc).await;
+    mac.core.copy_text("hunter2".into(), true).await.unwrap();
+    assert!(matches!(mac_clip.current(), Read::Private { .. }), "marked, as password managers mark theirs");
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    assert_eq!(pc_clip.current(), Read::Empty, "it isn't shared");
+    for node in [&mac, &pc] {
+        let s = node.core.snapshot().await.unwrap();
+        assert!(s.clips.is_empty(), "in Recent on {}: {:?}", node.name, s.clips);
+    }
 }
 
 /// Mission 04 §4.1: text typed (or pasted) into the Shelf's box goes like a
@@ -711,6 +736,20 @@ async fn a_copy_the_system_reports_twice_is_sent_once() {
 /// is the pause that has no end ("Clipboard sync is off"): nobody's own choice
 /// changes, and it stays off after Ithmo restarts (before, "until Ithmo
 /// restarts" quietly turned it on again).
+/// What's on the clipboard when the switch is turned on isn't sent. A copy made in that very
+/// moment is: it was taken for what had been there, and never went.
+#[tokio::test]
+async fn a_copy_made_while_the_switch_is_turned_on_is_sent() {
+    let (mut mac, mac_clip, pc, pc_clip) = pair_up().await;
+    let pc_id = pc.id().await;
+    mac_clip.copy(text("there before"));
+    tokio::time::sleep(Duration::from_millis(800)).await; // (seen, and not to be sent)
+    mac_clip.copy_at_next_read(text("copied just now"));
+    send_mine(&mut mac, &pc_id, true).await;
+    arrives(&pc_clip, holds(&text("copied just now"))).await;
+    assert_eq!(received(&pc.core.snapshot().await.unwrap()), 1, "once, and nothing else");
+}
+
 #[tokio::test]
 async fn the_master_switch_off_survives_a_restart_and_changes_nobodys_choice() {
     let (mac, _mac_clip, mut pc, _pc_clip) = pair_up().await;
@@ -856,3 +895,77 @@ fn png_of(n: u32) -> Vec<u8> {
     drop(w);
     out
 }
+
+/// A picture that can't be squeezed any smaller, `mb` megabytes of it.
+fn picture(mb: usize) -> Contents {
+    let mut x = 7u32;
+    let png = std::iter::repeat_with(|| {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x as u8
+    });
+    Contents { png: Some(png.take(mb * 1024 * 1024).collect()), ..Default::default() }
+}
+
+/// The Mac and the PC with a network of `rate` bytes a second between them: every connection goes
+/// through it (each is known to the other only by the relay's address).
+async fn through(rate: u64) -> (TestNode, Arc<MemoryClipboard>, TestNode, Arc<MemoryClipboard>, Relay) {
+    let (mac_clip, pc_clip) = (Arc::new(MemoryClipboard::default()), Arc::new(MemoryClipboard::default()));
+    let (a, b) = (mac_clip.clone(), pc_clip.clone());
+    let mut mac = start("MacBook Pro", move |c| c.clipboard = a).await;
+    let relay = Relay::start(mac.addr().parse().unwrap(), Shape { rate, ..Default::default() }).await;
+    let deaf = |c: &mut portal_core::Config| {
+        c.port = common::free_tcp_port();
+        c.fault_listen_after = Some(Duration::from_secs(3600));
+    };
+    let mut pc = start("Desk PC", |c| c.clipboard = b.clone()).await;
+    pair_via(&mut mac, &mut pc, &relay.addr.to_string()).await;
+    pc.core.shutdown().await;
+    common::set_known_addrs(pc.dir.path(), &[relay.addr.to_string()]);
+    let mut pc = common::start_in("Desk PC", pc.dir, |c| {
+        deaf(c);
+        c.clipboard = b;
+    })
+    .await;
+    pc.wait_for("back through the relay", common::paired_online).await;
+    mac.wait_for("the PC", common::paired_online).await;
+    (mac, mac_clip, pc, pc_clip, relay)
+}
+
+/// Review of Mission 11 §12.5: whoever got a large copy never spoke, so the one that sent it took
+/// the connection for dead after ten quiet seconds, and the rest of the picture was dropped. "Sent",
+/// it said.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_picture_on_a_slow_network_arrives_on_the_connection_it_set_out_on() {
+    let (mac, mac_clip, pc, pc_clip, _relay) = through(2_000_000).await;
+    let before = mac.core.link_stats().await.since;
+    tokio::time::sleep(Duration::from_secs(8)).await; // (nobody has said anything for a while)
+    let shot = picture(16);
+    mac_clip.copy(shot.clone());
+    mac.core.send_clipboard(Some(vec![pc.id().await])).await.unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(40);
+    while !matches!(pc_clip.current(), Read::Contents { contents, .. } if contents.png == shot.png) {
+        assert!(std::time::Instant::now() < until, "it never came");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(before, mac.core.link_stats().await.since, "the connection was fine");
+}
+
+/// …and when the connection really goes under a copy, it goes again on the next one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_whose_connection_breaks_goes_again() {
+    let (mut mac, mac_clip, pc, pc_clip, _relay) = through(2_000_000).await;
+    let shot = picture(6);
+    mac_clip.copy(shot.clone());
+    mac.core.send_clipboard(Some(vec![pc.id().await])).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    pc.core.fault_drop_links().await;
+    let until = std::time::Instant::now() + Duration::from_secs(25);
+    while !matches!(pc_clip.current(), Read::Contents { contents, .. } if contents.png == shot.png) {
+        assert!(std::time::Instant::now() < until, "it never came: {:#?}", mac.drain_logs());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1.is_empty(), "nothing to say");
+}
+

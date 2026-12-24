@@ -9,6 +9,7 @@ import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
 import { PortalContext } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
+import { windowShows } from '../engine/showing'
 import { resetTips } from '../engine/tips'
 import type { Action, Panel, QueuedItem } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
@@ -16,18 +17,20 @@ import { etaWords } from '../engine/format'
 import { isImageName } from '../engine/fileKinds'
 import type { DeviceId, TransferId } from '../engine/ids'
 import { answerNote, askedStill, busyNote, closeKind, closeNote, putNote } from '../engine/notes'
-import { NOT_THIS_TIME, aboutKind, filesNote, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
+import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
-import { looksForComputers, sending, targets } from '../engine/views'
+import { looksForComputers, screenName, sending, targets } from '../engine/views'
+import { isWriting } from '../engine/shelfNote'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
 import { feedbackMail, LINKS } from '../links'
-import { core, EVENT, OPEN_EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
+import { core, EVENT, OPEN_EVENT, SHOWING_EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreDoes, CoreEvent, CorePlaceToOpen, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 import { appendLog, buildWorld, defaultUi, earlierOf, historyEntry, keepItems, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent } from './buildWorld'
 import { errText, forPerson } from './errors'
 import { fromCore } from './messages'
 import type { CoreUi, LogRun } from './buildWorld'
+import { OPENS, watchPresses, whileWorking } from './working'
 import { moments } from './moment'
 import type { Shown } from './moment'
 import { glideFor, newNumbers } from './numbers'
@@ -291,10 +294,17 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     else say(words.said.text, words.said.more)
   }, [note, say])
 
+  useEffect(() => watchPresses(), [])
+
   const looking = looksForComputers(world)
   useEffect(() => {
     core.looking(looking).catch((e: unknown) => console.error('looking', e))
   }, [looking])
+
+  const screen = screenName(world)
+  useEffect(() => {
+    core.screen(screen).catch((e: unknown) => console.error('screen', e))
+  }, [screen])
 
   /** Sends the paths to the chosen devices: one transfer each. Which didn't get them, and why, is a note;
       true if any did. `only`: to these (the ones that didn't take them before); `listed`: they're on the
@@ -443,6 +453,12 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
         }
         case 'startAgain':
+          // What's typed on the Shelf is only in this page's memory: it's shown, and the note with the key stays
+          if (isWriting()) {
+            patchUi({ panel: 'shelf', connect: { busy: false } })
+            say('A note on the Shelf isn’t kept yet')
+            return
+          }
           window.location.reload()
           return
         case 'setMode':
@@ -522,7 +538,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             .catch(report)
           return
         case 'chooseReceiveDir':
-          void open({ directory: true, multiple: false, defaultPath: latest.current.settings.receiveDir || undefined })
+          void whileWorking(open({ directory: true, multiple: false, defaultPath: latest.current.settings.receiveDir || undefined }), OPENS)
             .then((dir) => (typeof dir === 'string' ? core.saveSettings({ receiveDir: dir }) : undefined))
             .catch(report)
           return
@@ -556,7 +572,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           core.saveSettings({ appearance: a.value }).catch(report)
           return
         case 'pickFiles':
-          void open({ multiple: true, directory: !!a.folders })
+          void whileWorking(open({ multiple: true, directory: !!a.folders }), OPENS)
             .then((picked) => takePaths(picked === null ? [] : Array.isArray(picked) ? picked : [picked]))
             .catch(report)
           return
@@ -586,10 +602,10 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           void core.openFile(a.path).catch(report)
           return
         case 'reveal':
-          if (a.path) void revealItemInDir(a.path).catch(report)
+          if (a.path) void whileWorking(revealItemInDir(a.path), OPENS).catch(report)
           return
         case 'openUrl':
-          void openUrl(a.url).catch(report)
+          void whileWorking(openUrl(a.url), OPENS).catch(report)
           return
         case 'checkUpdates':
           void core.checkUpdates().catch(report)
@@ -645,13 +661,33 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
         // The Shelf (Mission 05 §3.2); its messages share the clipboard's line
         case 'shelfAdd':
-          core.shelfAdd(a.name, a.text, a.private).then(() => say(a.private ? 'Kept on the Shelf, private' : 'Kept on the Shelf'), report)
+          core.shelfAdd(a.name, a.text, a.private).then(
+            () => {
+              a.answered?.(true)
+              say(a.private ? 'Kept on the Shelf, private' : 'Kept on the Shelf')
+            },
+            (e: unknown) => {
+              a.answered?.(false)
+              report(e)
+            },
+          )
           return
         case 'shelfEdit':
-          core.shelfEdit(a.id, null, a.text, a.private).then(() => say('Saved on the Shelf'), report)
+          core.shelfEdit(a.id, null, a.text, a.private, a.seen).then(
+            (what) => {
+              a.answered?.(what)
+              if (what === 'saved') say('Saved on the Shelf')
+              else if (what === 'beside') note(keptBeside)
+              // (gone: its page says so)
+            },
+            (e: unknown) => {
+              a.answered?.(null)
+              report(e)
+            },
+          )
           return
-        case 'shelfRename':
-          core.shelfEdit(a.id, a.name, null).catch(report)
+        case 'shelfRead':
+          core.shelfReveal(a.id).then((text) => (text === null ? report('That item isn’t on the Shelf any more.') : a.answered(text)), report)
           return
         // Mission 10 §5: no "Removed · Undo" row (it made the list jump); the Shelf's × is a
         // double press, Clear Shelf asks first
@@ -663,6 +699,12 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           core.shelfCopy(a.id).then(() => say('Copied', priv ? KEPT_OUT : PASTE_IT), report)
           return
         }
+        case 'copyPrivate':
+          core.copyText(a.text, true).then(() => {
+            a.answered?.()
+            say('Copied', KEPT_OUT)
+          }, report)
+          return
         case 'shelfReveal':
           core.shelfReveal(a.id).then((text) => {
             if (text === null) return
@@ -695,7 +737,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           return
         }
         case 'copyDownloadLink':
-          core.copyText(LINKS.download).then(() => say('Download link copied', 'Paste it in a message to the other computer.'), report)
+          core.copyText(LINKS.download, false).then(() => say('Download link copied', 'Paste it in a message to the other computer.'), report)
           return
         case 'shelfPutReceived': {
           const priv = latest.current.clipboard?.items.some((c) => c.id === a.id && c.private)
@@ -742,7 +784,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           )
           return
         case 'restartToUpdate':
-          void core.restartToUpdate().catch(report)
+          void core.restartToUpdate(!!a.anyway).catch(report)
           return
         case 'updateLater':
           void core.updateLater().catch(report)
@@ -878,6 +920,12 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     })
     return () => void off.then((f) => f())
   }, [dispatch])
+
+  // The window was closed or minimised: Windows' web view isn't told (engine/showing.ts)
+  useEffect(() => {
+    const off = listen<boolean>(SHOWING_EVENT, ({ payload }) => windowShows(payload))
+    return () => void off.then((f) => f())
+  }, [])
 
   // Native drag and drop: hover state for the drop zone; dropped paths join the send, or the send list
   useEffect(() => {

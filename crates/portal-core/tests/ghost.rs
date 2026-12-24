@@ -49,6 +49,7 @@ async fn a_ghost_link_opened_before_pairing_never_inherits_trust() {
         app: "x".into(),
         port: 1,
         can: vec![],
+        now: None,
     };
     let (ghost_tx, mut ghost_events) = mpsc::channel(64);
     let ghost = link::handshake(tls_stream, true, hello, ghost_tx).await.unwrap();
@@ -115,6 +116,7 @@ async fn untrusted_connections_from_one_address_are_capped() {
             app: "x".into(),
             port: 1,
             can: vec![],
+            now: None,
         };
         let (tx, rx) = mpsc::channel(8);
         match link::handshake(tls_stream, true, hello, tx).await {

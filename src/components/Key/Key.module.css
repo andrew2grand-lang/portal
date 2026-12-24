@@ -195,6 +195,27 @@
   --key-text: var(--text-danger);
 }
 
+/* High contrast (Windows) draws no shadows, and faces in its own colours: a line says that it's a key, which
+   one has the keyboard, and which one removes something with the next press */
+@media (forced-colors: active) {
+  .key {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+  .key:disabled {
+    outline-color: GrayText;
+  }
+  .key:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+  .key[data-variant='remove'] .face {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}
+
 /* ---- Disabled ------------------------------------------------------------ */
 .key:disabled {
   cursor: not-allowed;
@@ -212,7 +233,10 @@
 .key:disabled .face::before {
   opacity: 0;
 }
-.key:disabled .drop,
 .key:disabled .base {
   opacity: 0;
+}
+/* (its opacity is written on the shadow itself, by Motion) */
+.key:disabled .drop {
+  visibility: hidden;
 }

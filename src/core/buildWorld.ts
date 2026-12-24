@@ -300,6 +300,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       fromName: i.fromName,
       mine: i.mine,
       at: i.atMs,
+      stamp: i.stamp,
       kept: i.kept ?? false,
     })),
     // Not the ones taken off the home screen, and nothing older than the oldest row that was
@@ -487,6 +488,7 @@ export function updateInfo(u: CoreUpdate, auto: boolean, testBuilds = false): Up
     percent: u.state === 'downloading' ? u.percent : undefined,
     peer: u.state === 'waiting' ? u.peer : undefined,
     message: u.state === 'failed' ? u.message : undefined,
+    needs: u.state === 'needsNewer' ? u.needs : undefined,
     dismissed: u.dismissed,
     requested: u.requested,
     auto,

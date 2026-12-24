@@ -1,6 +1,7 @@
 /* A desktop with somebody at work on it, for the pop-up over the desktop (§7.1): another program is in
-   front, with a text field in which somebody types all the time; the real mouse; and where Ithmo's
-   pop-up really stands, asked of the system. Only of Ithmo's own windows and of that program's.
+   front, with a text field in which somebody types all the time; and the real mouse. Where Ithmo's pop-up
+   stands is Ithmo's to say; that it's really there is what the mouse finds: a click on it arrives, and one
+   beside it arrives in that program. Nobody asks the system for the windows on the desktop.
    On GitHub's computers only, like everything here. */
 import { execFile, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -30,7 +31,7 @@ export async function desk(t) {
   const { system, page } = t
   const child = win
     ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Sta', '-File', beside('bystander.ps1')], { stdio: ['pipe', 'pipe', 'inherit'] })
-    : spawn(await program(t), [String(t.pid)], { stdio: ['pipe', 'pipe', 'inherit'] })
+    : spawn(await program(t), [], { stdio: ['pipe', 'pipe', 'inherit'] })
   const answers = new Map()
   let ready
   createInterface({ input: child.stdout }).on('line', (line) => {
@@ -95,12 +96,10 @@ export async function desk(t) {
       return Math.min(bottom, room.y + room.h)
     },
 
-    /** Where the pop-up's window is, as the system says it; null when it isn't on screen */
+    /** Where the pop-up's window is; null when it isn't on screen */
     async window() {
-      const all = win
-        ? (await system.all()).filter((w) => w.Tool && w.Visible).map((w) => ({ x: w.X, y: w.Y, w: w.W, h: w.H }))
-        : (await ask('windows')).windows
-      return all.find((w) => Math.abs(w.w / w.h - WINDOW.w / WINDOW.h) < 0.02 && w.w >= WINDOW.w) ?? null
+      const w = await page.ownWindow('popup')
+      return w?.shown ? w : null
     },
     /** The pop-up as somebody sees it now: what it says, and where it and its keys are on the screen.
         Null: there's none */
@@ -118,7 +117,7 @@ export async function desk(t) {
     /** What there is of it now, for whoever looks for the reason when it isn't seen: Ithmo's windows, and
         what its page says of itself */
     async whatever() {
-      const windows = win ? (await system.all()).map((w) => `${w.Title || w.Class} ${w.Visible ? 'shown' : 'hidden'}${w.Tool ? ' tool' : ''} ${w.W} × ${w.H} at ${w.X}, ${w.Y}`) : (await ask('windows')).windows.map((w) => JSON.stringify(w))
+      const windows = await Promise.all(['main', 'popup'].map(async (label) => `${label} ${JSON.stringify(await page.ownWindow(label).catch((e) => e.message))}`))
       const its = await page.askIn('popup', 'pop').catch((e) => e.message)
       const says = await page.driver.execIn('popup', 'return [document.visibilityState, document.body.innerText.slice(0, 200), window.__e2e?.frames?.length].join(" / ")').catch((e) => e.message)
       return `windows: ${windows.join('; ')} — its page: ${JSON.stringify(its)}; ${says}`

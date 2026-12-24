@@ -19,6 +19,7 @@
 //     (§9): beside it there's nothing, on purpose;
 //   - nothing outside the column: words, bars and keys never stretch across a
 //     monitor (the grid of what's ready to send does use the width);
+//   - the card stays where it is: nothing in it can move all of it by getting the keyboard;
 //   - no note over a key (§7.2, §8.1): what failed, or a tip, floats over the
 //     window's foot, and may lie over the drop area or over a list (its rows, and
 //     the one closed row that opens a send's), never over any other key. On a page
@@ -37,6 +38,7 @@
 //   [--engine=chromium|webkit|msedge|chrome] [--themes=light,dark]
 //   [--part=1/4] [--only=case,case] [--sizes=552x780,…] [--shots=dir]
 //   [--devices=1,6] [--jobs=4] (pages at once; 1 on a computer that's short of memory)
+//   [--scale=1.25] (Windows' own scaling, 125 %: a line one pixel wide is then 0.8 px here, and every edge is rounded elsewhere)
 // CI: the Mac chrome in WebKit on a macOS runner, the Windows chrome in Edge
 // on a Windows runner, main and manual runs only.
 // --shots: one picture per state at the default window size (552×780): the
@@ -70,6 +72,7 @@ const BETWEEN = [
 ]
 const THEMES = arg('themes', 'light,dark').split(',')
 const DEVICES = arg('devices', '1,6').split(',').map(Number)
+const SCALE = Number(arg('scale', '1'))
 /** An empty area larger than this part of the card is a hole */
 const HOLE = 1 / 3
 /** A card wider than this holds one column in its middle, this wide (§9) */
@@ -79,6 +82,41 @@ const COLUMN = 720
 const ROW_LIGHT = 8
 
 const pick = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
+/** The Shelf, with this typed into its box; then, its page */
+const onShelf = async (p, text = '') => {
+  await pick(p, 'Shelf')
+  await p.waitForTimeout(400)
+  await p.getByRole('textbox', { name: 'Text to keep' }).fill(text)
+  await p.waitForTimeout(400)
+}
+const onPage = async (p, text) => {
+  await onShelf(p, text)
+  await pick(p, 'Open as a page')
+}
+/** One of the Shelf's items on its page */
+const onItem = async (p, name = 'Open this item') => {
+  await pick(p, 'Shelf')
+  await p.waitForTimeout(400)
+  await pick(p, name)
+  await p.waitForTimeout(400)
+}
+/** …and it says that it's more than it takes */
+const tooLong = (p) => p.getByText('That’s too long for the Shelf. Send it as a file instead?', { exact: true }).last().waitFor({ timeout: 3000 })
+/** Another computer writes a new text into the Shelf's first item */
+const elsewhere = (p, text) =>
+  p.evaluate(async (text) => {
+    const { invoke } = window.__TAURI_INTERNALS__
+    const { shelf } = await invoke('portal_snapshot')
+    await invoke('portal_shelf_edit', { id: shelf[0].id, name: null, text, private: null, seen: null })
+  }, text)
+/** Something is typed on the Shelf and not kept, then the key that restarts Ithmo is pressed (`then`: where it is) */
+const restartAsks = async (p, name, then) => {
+  await onShelf(p, 'Bring the thick coats')
+  await then?.(p)
+  await pick(p, name)
+  await p.getByText('A note on the Shelf isn’t kept yet.', { exact: true }).waitFor({ timeout: 3000 })
+}
+const SOME_LINES = 'Harbour walk, Sunday\n\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n\n'
 // [name, query, optional interaction]: every state the window can be in
 const CASES = [
   ['searching', 'searching'],
@@ -115,6 +153,7 @@ const CASES = [
   ['disconnected', 'disconnected'],
   ['incompatible', 'incompatible'],
   ['incompatible-self', 'incompatible-self&update=ready'],
+  ['incompatible-self-old-mac', 'incompatible-self&update=old-mac'],
   ['offer-in', 'offer-in'],
   // Mission 11 §3: one Sending screen for all of it. How it goes is said in the list of scenarios;
   // here what's on it: 427 items, one with a long name, its list opened (a page over the card in a
@@ -298,6 +337,8 @@ const CASES = [
     await p.getByRole('button', { name: 'More clipboard options' }).click()
   }],
   ['settings', 'online&update=ready', (p) => pick(p, 'Settings')],
+  // Mission 11 §12.6: where the offer would be, what the update needs
+  ['settings-old-mac', 'online&update=old-mac', (p) => pick(p, 'Settings')],
   // Mission 05 §4: received files in an Ithmo folder, one for each computer
   ['settings-folders', 'online', async (p) => {
     await pick(p, 'Settings')
@@ -402,12 +443,44 @@ const CASES = [
     await p.waitForTimeout(400)
     await p.getByRole('button', { name: /^Remove this/ }).first().click()
   }],
-  // Mission 08 §5.2: the edit card, and the ⋯ menu open
-  ['shelf-edit', 'online&shelf=1', async (p) => {
-    await pick(p, 'Shelf')
-    await p.waitForTimeout(400)
-    await p.getByRole('button', { name: /^Open this item/ }).first().click()
+  // Mission 11 §6: the box with two lines, with more than it shows and with too much; its page, empty,
+  // full, private and with too much; an item on it, asked about, its Remove pressed once, and a private one
+  ['shelf-two-lines', 'online&shelf=1', (p) => onShelf(p, 'Bring the thick coats\nand the old map')],
+  ['shelf-many-lines', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(3))],
+  ['shelf-too-long', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(700)).then(() => tooLong(p))],
+  ['shelf-page', 'online&shelf=1', (p) => onPage(p)],
+  ['shelf-page-full', 'online&shelf=1', (p) => onPage(p, SOME_LINES.repeat(12))],
+  ['shelf-page-private', 'online&shelf=1', async (p) => {
+    await onShelf(p)
+    await pick(p, 'Private')
+    await onPage(p, 'hunter2 is the password')
   }],
+  ['shelf-page-too-long', 'online&shelf=1', (p) => onPage(p, SOME_LINES.repeat(700)).then(() => tooLong(p))],
+  ['shelf-item', 'online&shelf=long', (p) => onItem(p)],
+  ['shelf-item-asks', 'online&shelf=long', async (p) => {
+    await onItem(p)
+    await p.keyboard.type(' and the tide table')
+    await p.keyboard.press('Escape')
+  }],
+  // …and somebody else has written another text meanwhile
+  ['shelf-item-two-texts', 'online&shelf=long', async (p) => {
+    await onItem(p)
+    await p.keyboard.type(' and the tide table')
+    await elsewhere(p, 'Harbour walk, Monday')
+    await p.getByText('This was changed on another computer. Save keeps yours beside it.').waitFor({ timeout: 3000 })
+  }],
+  // A question stands above the card: in a short window it makes room for the page
+  ['shelf-item-asked-above', 'online&shelf=long&clip=request', (p) => onItem(p)],
+  // An update would restart over what isn't kept: asked where the key is
+  ['restart-asks-settings', 'online&shelf=1&update=ready', (p) => restartAsks(p, 'Restart Ithmo to update', (p) => pick(p, 'Settings'))],
+  ['restart-asks-notice', 'online&shelf=1&update=failed', (p) => restartAsks(p, 'Try again')],
+  ['restart-asks-incompatible', 'incompatible-self&shelf=1&update=ready', (p) => restartAsks(p, 'Restart Ithmo to update', (p) => pick(p, 'Send'))],
+  ['shelf-item-remove', 'online&shelf=long', async (p) => {
+    await onItem(p)
+    await p.getByRole('dialog').getByRole('button', { name: 'Remove this item' }).click()
+  }],
+  ['shelf-item-private', 'online&shelf=1', (p) => onItem(p, 'Open this private item')],
+  // The menu of a right click
   ['shelf-more', 'online&shelf=1', async (p) => {
     await pick(p, 'Shelf')
     await p.waitForTimeout(400)
@@ -692,6 +765,15 @@ function measure() {
     const pad = parseFloat(getComputedStyle(g).paddingRight) || 0
     if (track.right - last - pad > 6) problems.push(`stretched control: ${g.getAttribute('aria-label') ?? 'a choice'} (${Math.round(track.right - last - pad)} px empty)`)
   }
+  // The card itself never moves: what scrolls is in it. (One that's only cut off can still be moved, by
+  // whatever in it gets the keyboard, and nothing moves it back)
+  const card = document.querySelector('[data-stage-card]')
+  if (card) {
+    card.scrollTop = 9999
+    const by = card.scrollTop
+    card.scrollTop = 0
+    if (by) problems.push(`the card moves: by ${by} px`)
+  }
   // A page with no text at all hasn't rendered (a reload mid-check, a crash):
   // it must never pass for want of anything to measure
   if (!runs.length && !document.querySelector('button')) problems.push('nothing on screen: the window didn’t render')
@@ -733,13 +815,14 @@ function seenInCard(HOLE) {
     }
     const r = el.getBoundingClientRect()
     // What's as large as a hole is no thing but the ground others stand on; except the drop area (a key),
-    // and a transfer's open list, which takes the room there is however few its rows (§9)
-    const fills = el.closest('button') || (going && (el.matches('ul, ol') || el.querySelector(':scope > ul, :scope > ol')))
+    // a page to write on (§6), and a transfer's open list, which takes the room there is however few its rows (§9)
+    const fills = el.closest('button') || el.matches('textarea') || (going && (el.matches('ul, ol') || el.querySelector(':scope > ul, :scope > ol')))
     const isGround = el === card || (r.width * r.height > HOLE * c.width * c.height && !fills)
     const drawn = /^(svg|IMG|CANVAS|INPUT|TEXTAREA|LI)$/.test(el.tagName)
     if (!isGround && (drawn || painted(cs))) add(r, el.matches('button, input, textarea, li, img, canvas, [class*="_bar_"]'))
     if (el.tagName === 'svg') return
-    if (/auto|scroll/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 8) more = true
+    // (The Shelf's box scrolls from its seventh line on, however much room there is: more of it has a page, §6)
+    if (/auto|scroll/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 8 && !el.matches('textarea')) more = true
     if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible')
       view = { left: Math.max(view.left, r.left), top: Math.max(view.top, r.top), right: Math.min(view.right, r.right), bottom: Math.min(view.bottom, r.bottom) }
     for (const n of el.childNodes) {
@@ -880,12 +963,12 @@ async function run(context, [name, query, act], os, devices) {
   }
 }
 
-/** A note, where it comes at this size, and it has to come. (A tip: if it comes; whether it should is frames.mjs's to say) */
+/** A note or a tip, where it comes at this size: it has to come */
 async function runNote(context, [name, query, tip, act], os, size) {
   const errors = []
   const page = await open(context, { os, query, act, devices: 1, tip }, size, errors)
   const came = await page.waitForSelector('[data-note-kind]', { timeout: 2500 }).then(() => true, () => false)
-  if (!came && !tip) errors.push('the note never came')
+  if (!came) errors.push('it never came')
   if (came) await settled(page)
   const wrong = book.run(name, at(os, THEMES[0], 1, size), [...errors.map((e) => `error: ${e}`), ...(came ? await measured(page) : [])].map(problem))
   if (shots && wrong.length) await page.screenshot({ path: `${shots}/wrong-${name}-${os}-${THEMES[0]}-1dev-${size.join('x')}.jpg`, type: 'jpeg', quality: 80 })
@@ -909,7 +992,7 @@ const jobs = oses.flatMap((os) => [
 // A few pages at once
 await Promise.all(
   Array.from({ length: Number(arg('jobs', '4')) }, async () => {
-    const context = await browser.newContext({ colorScheme: THEMES[0] })
+    const context = await browser.newContext({ colorScheme: THEMES[0], deviceScaleFactor: SCALE })
     for (let job = jobs.shift(); job; job = jobs.shift()) {
       const [name, where, look] = job
       // (a page that never came is that state's problem, not the end of the run)

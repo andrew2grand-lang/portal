@@ -13,9 +13,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from '../engine/ids'
 
 const calls: { cmd: string; args: unknown }[] = []
+const pressed: { key: string; failed: string | null }[] = []
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (cmd: string, args?: unknown) => {
-    calls.push({ cmd, args: args ?? {} })
+    if (cmd === 'portal_pressed') pressed.push(args as (typeof pressed)[number])
+    else calls.push({ cmd, args: args ?? {} })
     return Promise.resolve(null)
   },
 }))
@@ -64,6 +66,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   logs: [[]],
   connect: [['192.168.1.20']],
   retry: [[]],
+  screen: [['session: in transfer']],
   looking: [[true], [false]],
   pair: [[ID]],
   pairing: [
@@ -104,7 +107,8 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   dismiss: [[TID]],
   updateStatus: [[]],
   checkUpdates: [[]],
-  restartToUpdate: [[]],
+  restartToUpdate: [[false], [true]],
+  writing: [[true], [false]],
   updateLater: [[]],
   sendText: [[[ID], 'hello', false], [undefined, 'sk_test_123', true]],
   sendClipboard: [[[ID]], []],
@@ -123,14 +127,14 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   clearClips: [[]],
   removeClip: [[clipId(1)]],
   shelfAdd: [['Wi-Fi password', 'correct horse', true], ['', 'text', false]],
-  shelfEdit: [[SHELF, 'New name', null], [SHELF, null, 'new text'], [SHELF, null, 'new text', true]],
+  shelfEdit: [[SHELF, 'New name', null], [SHELF, null, 'new text'], [SHELF, null, 'new text', true], [SHELF, null, null, false, { text: 'text', private: true, stamp: 1_766_500_000_000 }]],
   shelfRemove: [[[SHELF]], [null]],
   shelfUndo: [[]],
   shelfCopy: [[SHELF]],
   shelfReveal: [[SHELF]],
   setShelfShare: [[ID, true], [ID, false]],
   setYours: [[ID, true], [ID, false]],
-  copyText: [['https://github.com/andrew2grand-lang/ithmo-releases/releases/latest']],
+  copyText: [['https://github.com/andrew2grand-lang/ithmo-releases/releases/latest', false], ['hunter2', true]],
   shelfPutReceived: [[clipId(1)]],
   saveClipImage: [[clipId(1), 'Clipboard image 2026-11-24 10.00.00']],
   unqueueNext: [[nextId(1)]],
@@ -146,10 +150,19 @@ describe('the UI ↔ Rust contract', () => {
     for (const [name, list] of Object.entries(examples) as [keyof Core, unknown[][]][]) {
       for (const args of list) await (core[name] as (...a: unknown[]) => Promise<unknown>)(...args)
     }
+    calls.push(...[null, 'It isn’t connected.'].map((failed) => ({ cmd: 'portal_pressed', args: { key: 'send', failed } })))
     const recorded = JSON.stringify(calls, null, 1) + '\n'
     if (process.env.UPDATE_CONTRACT) writeFileSync(FIXTURE, recorded)
     const saved = readFileSync(FIXTURE, 'utf8')
     expect(saved, `${FIXTURE} is out of date: UPDATE_CONTRACT=1 npx vitest run src/core/contract.test.ts`).toBe(recorded)
+  })
+
+  it('says in the log which key was pressed, never with what', async () => {
+    pressed.length = 0
+    await core.shelfAdd('Wi-Fi password', 'correct horse', true)
+    await core.snapshot()
+    await Promise.resolve()
+    expect(pressed).toEqual([{ key: 'shelf_add', failed: null }])
   })
 
   it('covers every command and every Settings field', () => {

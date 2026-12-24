@@ -16,17 +16,30 @@ on:
         type: choice
         options: [checks, sheets]
         default: checks
+      mac:
+        description: Only the jobs that need a Mac (one branch at a time)
+        type: boolean
+        default: false
+  # (mac.yml: all of a branch's Mac jobs in one run)
+  workflow_call:
+    inputs:
+      run:
+        type: string
+        default: checks
+      mac:
+        type: boolean
+        default: false
 
 # A newer push takes the place of an older one of the same branch. A run
 # somebody started by hand is a group of its own: no push cancels it.
 concurrency:
-  group: ui-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: ui-${{ inputs.mac && 'mac' || 'all' }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
   ui:
     name: Types, lint, unit tests
-    if: inputs.run != 'sheets'
+    if: ${{ (inputs.run != 'sheets') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -48,7 +61,7 @@ jobs:
   # Heavy suites: main and manual runs only (Mission 04 §0, CI budget)
   glow-chromium:
     name: Glow on the compositor (Chromium, Linux)
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -63,7 +76,7 @@ jobs:
 
   glow-edge:
     name: Glow on the compositor (Edge on Windows, the WebView2 engine)
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -82,9 +95,9 @@ jobs:
   # one run says everything. What's still known to be wrong is listed, with the
   # section that fixes it, in scripts/known-failures.mjs.
   look-mac:
-    name: The window on a Mac (WebKit)
+    name: The window in WebKit (${{ inputs.mac && 'on a Mac' || 'Linux' }})
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
-    runs-on: macos-latest
+    runs-on: ${{ inputs.mac && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -93,7 +106,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install webkit
+      - run: npx playwright install --with-deps webkit
         id: ready
       # Mission 11 §1.4: one thing on screen at a time, always in one place, on every frame
       - run: node scripts/with-dev-server.mjs scripts/frames.mjs --engine=webkit --os=mac
@@ -123,6 +136,9 @@ jobs:
       # a send of 5,000 items: its list opens, follows and scrolls as one of five does (Mission 11 §3.3)
       - run: node scripts/with-dev-server.mjs scripts/long-list.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      # the Shelf's box grows calmly, and nothing typed there is lost, whichever way somebody leaves (Mission 11 §6)
+      - run: node scripts/with-dev-server.mjs scripts/shelf-note.mjs --engine=webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # 427 photos and 5,000 files chosen: how soon they're there, and how smooth it is (Mission 11 §5.4)
       - run: node scripts/with-dev-server.mjs scripts/grid-speed.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -140,11 +156,13 @@ jobs:
       # What failed or needs a decision, in a note over the foot: its words, its keys, how long it stays (Mission 11 §7.2)
       - run: node scripts/with-dev-server.mjs scripts/window-note.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/slow-keys.mjs --engine=webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   # The same for the Windows window, in Edge (the WebView2 engine) on Windows
   look-win:
     name: The window on Windows (Edge)
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -169,6 +187,8 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/long-list.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/shelf-note.mjs --engine=msedge
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # 427 photos and 5,000 files chosen: how soon they're there, and how smooth it is (Mission 11 §5.4)
       - run: node scripts/with-dev-server.mjs scripts/grid-speed.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -184,16 +204,24 @@ jobs:
       # What failed or needs a decision, in a note over the foot: its words, its keys, how long it stays (Mission 11 §7.2)
       - run: node scripts/with-dev-server.mjs scripts/window-note.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/slow-keys.mjs --engine=msedge
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   overlap-win:
-    name: No overlaps, no holes (Edge on Windows, ${{ matrix.part }})
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    name: No overlaps, no holes (Edge on Windows, ${{ matrix.name }})
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        part: [1/2, 2/2]
+        include:
+          - { name: 1/2, args: --part=1/2 }
+          - { name: 2/2, args: --part=2/2 }
+          # Windows at 125, 150 and 175 % (§9): every state in one theme, at the smallest size, where it opens, and wide
+          - { name: 125 %, args: "--scale=1.25 --themes=light --devices=1 --sizes=420x560,552x780,1280x720" }
+          - { name: 150 %, args: "--scale=1.5 --themes=light --devices=1 --sizes=420x560,552x780,1280x720" }
+          - { name: 175 %, args: "--scale=1.75 --themes=light --devices=1 --sizes=420x560,552x780,1280x720" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -201,7 +229,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node scripts/with-dev-server.mjs scripts/overlap.mjs --engine=msedge --os=win --part=${{ matrix.part }}
+      - run: node scripts/with-dev-server.mjs scripts/overlap.mjs --engine=msedge --os=win ${{ matrix.args }}
 
   # Mission 10 §1.1 and 11 §1.4, on every animation frame of every change: a
   # screen is in its final layout from its first frame (with and without the
@@ -209,7 +237,7 @@ jobs:
   # glitch), one thing is there at a time, and nothing jumps sideways.
   frames-chromium:
     name: Every frame of every change (Chromium, Linux, ${{ matrix.part }})
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -228,7 +256,7 @@ jobs:
 
   frames-edge:
     name: Every frame of every change (Edge on Windows, ${{ matrix.part }})
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
@@ -246,7 +274,7 @@ jobs:
 
   grid-chromium:
     name: Ready to send, its tiles and its keys (Chromium, Linux)
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -264,7 +292,7 @@ jobs:
   # And Copy on the Received screen: what it does and says (Mission 11 §4).
   browser-markers:
     name: Clipboard markers browsers set, and Copy on Received (Windows)
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -300,13 +328,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: mac
-            runner: macos-latest
-            how: --os=mac --engine=webkit --scale=2
-          - name: win
-            runner: windows-latest
-            how: --os=win --engine=msedge
+        include: ${{ fromJSON(inputs.mac && '[{"name":"mac","runner":"macos-latest","how":"--os=mac --engine=webkit --scale=2"}]' || '[{"name":"mac","runner":"ubuntu-latest","how":"--os=mac --engine=webkit --scale=2"},{"name":"win","runner":"windows-latest","how":"--os=win --engine=msedge"}]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -314,7 +336,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install webkit
+      - run: npx playwright install --with-deps webkit
         if: matrix.name == 'mac'
       - run: node scripts/with-dev-server.mjs scripts/shots.mjs --look --out=look ${{ matrix.how }}
       # (also when a page said something was wrong: the sheets are what one looks at then)

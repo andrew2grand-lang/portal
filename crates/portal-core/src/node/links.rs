@@ -44,6 +44,7 @@
 //! with them the old rules stay (`adopt_link`), only that a silent link never
 //! again turns away the one that works.
 
+use std::cmp::Ordering;
 use std::time::{Duration, Instant};
 
 use super::Node;
@@ -72,6 +73,9 @@ const DEAF_FOR: Duration = Duration::from_secs(1);
 const SPARE_EVERY: Duration = Duration::from_secs(2);
 /// A computer that's been quiet for this long isn't shown as there any more.
 const OFF_AFTER: Duration = Duration::from_secs(5);
+/// One whose connection broke counts as there for this long, if it had lasted.
+const DROPPED_FOR: Duration = Duration::from_secs(2);
+const LASTS: Duration = Duration::from_secs(3);
 /// A transfer whose computer was heard this recently is watched ten times a second.
 const WATCHED_FOR: Duration = Duration::from_secs(90);
 /// An offer is said to wait for an answer after this long (§3.1).
@@ -99,6 +103,8 @@ pub(super) struct Lane {
     said_deaf: bool,
     /// Quiet for `OFF_AFTER`: shown as not there, though the link is still kept.
     off: bool,
+    /// Its last connection broke just now, and it was shown as there until then.
+    dropped: Option<Instant>,
     /// When a spare was last dialled.
     spare: Option<Instant>,
     /// Without any link: when it was last heard, how long its answers took at
@@ -108,6 +114,14 @@ pub(super) struct Lane {
     goodbye: bool,
     /// What happened since nothing comes from it any more, for the log.
     pub(super) away: Option<super::outage::Outage>,
+}
+
+impl Lane {
+    /// Was the link in use one that lasts? One that's closed again at once is
+    /// none: the other side may be turning this computer away every second.
+    fn lasted(&self) -> bool {
+        self.since.is_some_and(|t| t.elapsed() >= LASTS)
+    }
 }
 
 /// What becomes of two links to one computer.
@@ -155,6 +169,18 @@ pub(super) fn keep(t: Two) -> Keep {
     }
 }
 
+/// Is the new one's path the better one? It has two ends, and each side knows
+/// only its own: to a computer with one cable in the wall, a laptop's Wi-Fi and
+/// its dock are the same. `here`: the new one against the one in use by this
+/// side's ranking (the kind, and all of it); `there`: what the other side says
+/// about the kind, if it sees a difference.
+pub(super) fn is_better((kind, all): (Ordering, Ordering), there: Option<bool>) -> bool {
+    match there {
+        Some(better) => better && kind != Ordering::Greater,
+        None => all == Ordering::Less,
+    }
+}
+
 /// Nothing heard on it for so long that it isn't alive.
 fn silent(link: &Link) -> bool {
     link.quiet_for() >= link.alive_within()
@@ -197,6 +223,14 @@ impl Node {
         }
     }
 
+    /// The two computers were paired on this link: it's the one in use from
+    /// now on, and as old as it is. (One that breaks soon after and is back at
+    /// once isn't shown as gone either: `Lane::lasted`.)
+    pub(super) fn paired_on(&mut self, link: &Link) {
+        let born = self.link_born.get(&link.id()).copied();
+        self.lanes.entry(link.info().hello.id.clone()).or_default().since = born;
+    }
+
     /// Since when each computer's link has been in use (`Core::link_stats`).
     pub(super) fn in_use_since(&self) -> std::collections::BTreeMap<DeviceId, Instant> {
         self.lanes.iter().filter_map(|(id, l)| Some((id.clone(), l.since?))).collect()
@@ -221,7 +255,9 @@ impl Node {
     /// Says on `on` that `used` is in use here, and how long it has been quiet.
     fn say_how(&self, id: &DeviceId, used: &Link, on: &Link, quiet: Duration) {
         let spare = self.lanes.get(id).is_some_and(|l| l.settling.is_some());
-        on.try_send(Msg::LinkHeard { about: used.info().name, ms: quiet.as_millis() as u64, spare });
+        let (new, now) = (self.link_rank(on).0, self.link_rank(used).0);
+        let better = (new != now).then_some(new < now);
+        on.try_send(Msg::LinkHeard { about: used.info().name, ms: quiet.as_millis() as u64, spare, better });
     }
 
     /// The same on every link that answers: this side has taken one into use,
@@ -246,7 +282,16 @@ impl Node {
 
     /// `link_heard` on `link`: the other side has it too, and says which one
     /// is in use there, and how long that one has been quiet there.
-    pub(super) fn on_link_heard(&mut self, link: &Link, about: LinkName, quiet: Duration, spare: bool) {
+    /// `better`: seen from there, the path of this one is better than that
+    /// one's (false: worse).
+    pub(super) fn on_link_heard(
+        &mut self,
+        link: &Link,
+        about: LinkName,
+        quiet: Duration,
+        spare: bool,
+        better: Option<bool>,
+    ) {
         let id = link.info().hello.id.clone();
         // (one that's closed here: said before that, and decided since)
         if !self.leads(&id) || !link.info().can_move || link.is_closed() {
@@ -277,7 +322,10 @@ impl Node {
             alive: used.alive_within(),
             settling: (settling || spare) && !another,
             busy,
-            better: self.link_rank(link) < self.link_rank(&used),
+            better: {
+                let (new, now) = (self.link_rank(link), self.link_rank(&used));
+                is_better((new.0.cmp(&now.0), new.cmp(&now)), better.filter(|_| about == used.info().name))
+            },
         };
         match keep(two) {
             Keep::New => {
@@ -358,7 +406,7 @@ impl Node {
         let lane = self.lanes.entry(id.clone()).or_default();
         lane.since = Some(Instant::now());
         (lane.beside, lane.besides, lane.told, lane.spare, lane.deaf) = (None, 0, None, None, None);
-        (lane.said_deaf, lane.off) = (false, false);
+        (lane.said_deaf, lane.off, lane.dropped) = (false, false, None);
         let outage = std::mem::take(&mut lane.outage);
         lane.ended = outage.then_some(link.id());
         self.came_back(id, link, None);
@@ -383,12 +431,34 @@ impl Node {
             || self
                 .transfers
                 .iter()
-                .any(|t| t.active() && t.manual.is_none() && self.silent_for(&t.peer).is_none_or(|s| s < WATCHED_FOR))
+                .any(|t| t.watched() && t.manual.is_none() && self.silent_for(&t.peer).is_none_or(|s| s < WATCHED_FOR))
     }
 
-    /// Is it there, as far as the window shows?
+    /// Is it there, as far as the window shows? A connection that broke a
+    /// moment ago is usually back in half a second: "Connecting…" in between
+    /// would only flicker (Mission 11 §13.3).
     pub(super) fn online(&self, id: &DeviceId) -> bool {
-        self.link_for(id).is_some() && !self.lanes.get(id).is_some_and(|l| l.off)
+        let lane = self.lanes.get(id);
+        let off = lane.is_some_and(|l| l.off);
+        if self.link_for(id).is_some() {
+            return !off;
+        }
+        // (closed, and this core hasn't been told yet)
+        let just_now = self.peers.get(id).and_then(|p| p.link).is_some_and(|l| self.links.contains_key(&l))
+            && !off
+            && lane.is_some_and(Lane::lasted);
+        let dropped = lane.and_then(|l| l.dropped).is_some_and(|t| t.elapsed() < DROPPED_FOR);
+        self.wants_link(id) && (just_now || dropped)
+    }
+
+    /// Those that didn't come back in time are shown as they are from now on.
+    pub(super) fn let_go_of_dropped(&mut self) {
+        for lane in self.lanes.values_mut() {
+            if lane.dropped.is_some_and(|t| t.elapsed() >= DROPPED_FOR) {
+                lane.dropped = None;
+                self.dirty = true;
+            }
+        }
     }
 
     /// A link to it closed. Was that a goodbye (asleep, or closed there)?
@@ -403,7 +473,11 @@ impl Node {
             None => false,
         };
         let (goodbye, since) = (lane.goodbye, lane.heard.unwrap_or_else(Instant::now));
+        let shown = !lane.off;
         if self.link_for(id).is_none() {
+            if let Some(lane) = self.lanes.get_mut(id) {
+                lane.dropped = (shown && !goodbye && lane.lasted()).then(Instant::now);
+            }
             self.went_away(id, since);
             if goodbye {
                 self.went_with_goodbye(id);
@@ -663,6 +737,19 @@ impl Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A laptop gets docked, its Wi-Fi stays on: the computer with one cable in the wall saw no
+    /// difference, kept the Wi-Fi, and both made a connection every ten seconds for good (review).
+    #[test]
+    fn a_path_is_as_good_as_both_its_ends_say() {
+        use Ordering::{Equal, Greater, Less};
+        assert!(is_better((Equal, Equal), Some(true)), "only the laptop can see that it's the dock now");
+        assert!(is_better((Equal, Greater), Some(true)), "…also over the address that's second choice here");
+        assert!(is_better((Less, Less), None), "only this one can");
+        assert!(!is_better((Greater, Greater), Some(true)), "better there, worse here");
+        assert!(!is_better((Less, Less), Some(false)), "better here, worse there");
+        assert!(!is_better((Equal, Equal), None));
+    }
 
     const fn ms(n: u64) -> Duration {
         Duration::from_millis(n)

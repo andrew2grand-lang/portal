@@ -99,6 +99,21 @@ pub struct Hello {
     /// an older version sends nothing and is spoken to as before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub can: Vec<String>,
+    /// The sender's clock (unix ms), for the log: two logs of one evening can
+    /// only be laid side by side when it's known how far apart they are
+    /// (Mission 11 §12.7). Older versions leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<u64>,
+}
+
+/// How far the other computer's clock is from this one's, in words.
+pub fn clock_words(ahead_ms: i64) -> String {
+    let secs = ahead_ms.unsigned_abs() as f64 / 1000.0;
+    match ahead_ms {
+        -500..=500 => "same clock".into(),
+        501.. => format!("its clock is {secs:.1} s ahead"),
+        _ => format!("its clock is {secs:.1} s behind"),
+    }
 }
 
 /// In `Hello::can`: two links to one computer may be open side by side, and a
@@ -309,6 +324,10 @@ pub enum Msg {
         /// The network is settling after an outage there: keep this one as the spare.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         spare: bool,
+        /// Is the path of the link this comes on better than that one's, seen
+        /// from there (a cable instead of Wi-Fi)? false: worse. Left out: the same.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        better: Option<bool>,
     },
     /// On the link in use: nothing heard from you on it for this long, longer
     /// than it ever takes here (one direction of a connection can die on its
@@ -460,7 +479,7 @@ pub enum Msg {
         reason: CancelReason,
     },
     /// Clipboard contents, in parts (`clip::parts`), on the control channel.
-    /// `auto`: sent by automatic sync (no notification on arrival).
+    /// `auto`: sent by automatic sync (nothing is said on arrival).
     Clip {
         id: u64,
         n: u32,

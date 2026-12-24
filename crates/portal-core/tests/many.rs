@@ -349,3 +349,86 @@ async fn automatic_sync_with_two_devices_never_loops() {
     assert_eq!(air_got, ["Desk PC", "Studio Mac"]);
     assert!(holds(&mac.clip, "from the PC") && holds(&pc.clip, "from the PC") && holds(&air.clip, "from the PC"));
 }
+
+/// Mission 11 §13.11: three computers, one of them somebody else's. Everyone
+/// sends to everyone at once; one loses its connections in the middle, and
+/// another one closes for an update and is back. Everything arrives, once, and
+/// what goes by itself stays between the two that belong to one person.
+#[tokio::test]
+async fn everyone_sends_to_everyone_while_one_drops_and_one_restarts() {
+    let slow = |c: &mut portal_core::Config| c.fault_rate = Some(4 * MB as u64);
+    let names = ["Studio Mac", "Desk PC", "Old Laptop"];
+    let mut all = Vec::new();
+    for name in names {
+        all.push(device(name, slow).await);
+    }
+    let mut ids = Vec::new();
+    for d in &all {
+        ids.push(d.node.id().await);
+    }
+    for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+        let (left, right) = all.split_at_mut(j);
+        pair_with(&mut left[i].node, &mut right[0].node).await;
+        always_from(&left[i].node, &right[0].node).await;
+        always_from(&right[0].node, &left[i].node).await;
+    }
+    for i in [0, 1] {
+        all[i].node.core.set_yours(&ids[2], false).await;
+        all[2].node.core.set_yours(&ids[i], false).await;
+    }
+
+    let from = |i: usize| format!("from {}.bin", names[i]);
+    let mut sources = Vec::new();
+    for (i, d) in all.iter().enumerate() {
+        let src = d.node.dir.path().join("out").join(from(i));
+        write_file(&src, 8 * MB, 40 + i as u8);
+        sources.push(std::fs::read(&src).unwrap());
+        let others = ids.iter().filter(|id| **id != ids[i]).cloned().collect();
+        let said = d.node.core.send_many(others, vec![src]).await;
+        assert!(said.iter().all(|(_, r)| r.is_ok()), "{}: {said:?}", names[i]);
+    }
+    let under_way = |s: &Snapshot| s.transfers.iter().any(|t| t.phase == TransferPhase::Running && t.bytes > MB as u64);
+    all[1].node.wait_for("something is on its way", under_way).await;
+    all[2].node.core.fault_drop_links().await;
+    let Device { node: old, clip } = all.remove(1);
+    old.core.shutdown_for(portal_core::transfer::journal::Stopped::Update).await;
+    let (port, same) = (old.port, clip.clone());
+    let node = start_in(names[1], old.dir, move |c| {
+        slow(c);
+        (c.port, c.clipboard) = (port, same);
+    })
+    .await;
+    all.insert(1, Device { node, clip });
+
+    let over = |s: &Snapshot| {
+        s.next.is_empty()
+            && s.transfers.iter().all(|t| t.phase == TransferPhase::Done)
+            && s.peers.iter().filter(|p| p.paired && p.online).count() == 2
+    };
+    for (i, d) in all.iter_mut().enumerate() {
+        let here = d.node.received();
+        let there = |j: usize| std::fs::read(here.join(from(j))).is_ok_and(|b| b == sources[j]);
+        let both = |s: &Snapshot| over(s) && (0..3).filter(|j| *j != i).all(there);
+        d.node.wait_for_within(Duration::from_secs(120), "all of it is here, and nothing waits", both).await;
+        let files: Vec<_> = std::fs::read_dir(&here).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let sent = files.iter().filter(|n| n.to_string_lossy().starts_with("from ")).count();
+        assert_eq!(sent, 2, "{}: each came once: {files:?}", names[i]);
+    }
+
+    // Somebody else's computer gets nothing by itself
+    for (i, j) in [(0, 1), (1, 0), (0, 2), (2, 0)] {
+        all[i].node.core.set_clip_sync(&ids[j], true).await;
+    }
+    all[0].node.core.shelf_add("", "between the two of mine", false).await.unwrap();
+    all[0].clip.copy(text("only for mine"));
+    arrives(&all[1].clip, "only for mine").await;
+    all[1]
+        .node
+        .wait_for("the Shelf's item", |s| {
+            s.shelf.iter().any(|i| i.preview.as_deref() == Some("between the two of mine"))
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let s = all[2].node.core.snapshot().await.unwrap();
+    assert!(s.shelf.is_empty() && !holds(&all[2].clip, "only for mine"), "{:?} {:?}", s.shelf, all[2].clip.current());
+}

@@ -1,6 +1,6 @@
 /* Ithmo's pop-up over the desktop (§7.1), on Windows and macOS: every message that can be caused for
-   real, while somebody types in another program. It's pointed at and pressed with the real mouse, and
-   where it stands is asked of the system. All along, what's typed has to arrive in the other program,
+   real, while somebody types in another program. It's pointed at and pressed with the real mouse, where
+   Ithmo says it stands. All along, what's typed has to arrive in the other program,
    and Ithmo mustn't come forward unless a key that says so is pressed. */
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'

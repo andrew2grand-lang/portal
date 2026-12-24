@@ -262,6 +262,9 @@ fn tell_the_core(app: &AppHandle, on: bool) {
     if SHOWING.swap(on, Ordering::SeqCst) == on {
         return;
     }
+    // The page too: what's revealed there is hidden again. (On Windows a web view hears nothing of it when
+    // its window is closed or minimised; hiding the view itself would open the window white.)
+    let _ = app.emit_to(MAIN, "portal:showing", on);
     if let Some(bridge) = app.try_state::<crate::bridge::Bridge>() {
         let core = bridge.core.clone();
         // (Whatever is true when it gets there: two of these may overtake each other)

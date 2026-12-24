@@ -365,6 +365,8 @@ export type UpdateState =
   | 'upToDate'
   /** No feed has anything published yet (before the first stable release) */
   | 'nothingYet'
+  /** There's a newer version, but this Mac's macOS is too old for it */
+  | 'needsNewer'
   | 'available'
   | 'downloading'
   | 'ready'
@@ -384,6 +386,8 @@ export interface UpdateInfo {
   peer?: string
   /** Failed: what happened, in plain words */
   message?: string
+  /** Too new for this Mac: what it needs, "macOS 14" */
+  needs?: string
   /** Later was pressed for this version */
   dismissed: boolean
   /** Restart was pressed: the window shows the download and install */
@@ -427,9 +431,22 @@ export interface ShelfItem {
   fromName: string
   mine: boolean
   at: number
+  /** Its version: another number once it was changed, on whichever computer */
+  stamp: number
   /** Kept from Clipboard's Recent: its row says so */
   kept?: boolean
 }
+
+/** The version of an item that its page was opened with, and what it said: the core judges a change by it */
+export interface ShelfSeen {
+  text: string
+  private: boolean
+  stamp: number
+}
+
+/** What became of a change: saved; kept as an item of its own, beside a text that somebody changed on
+    another computer meanwhile; or nothing, as the item is gone */
+export type ShelfEdited = 'saved' | 'beside' | 'gone'
 
 /** The shared clipboard */
 export interface ClipboardInfo {
@@ -615,13 +632,19 @@ export type Action =
   | { type: 'chooseTargetShown' }
   | { type: 'shelfHide' }
   | { type: 'resume'; id: TransferId }
-  /** The Shelf (Mission 05 §3.2) */
-  | { type: 'shelfAdd'; name: string; text: string; private: boolean }
-  | { type: 'shelfRename'; id: ShelfId; name: string }
-  /** The Shelf's edit card (Mission 08 §5.2): the whole text, and the lock */
-  | { type: 'shelfEdit'; id: ShelfId; text: string; private: boolean }
+  /** The Shelf (Mission 05 §3.2). `answered`: the core's yes or no, for whoever
+      asked: what was typed may go only once it's kept (Mission 11 §6) */
+  | { type: 'shelfAdd'; name: string; text: string; private: boolean; answered?: (ok: boolean) => void }
+  /** A kept item's page: what was changed on it (null: it wasn't), and the version it was opened with.
+      `answered`: what became of it; null: refused, and nothing was changed */
+  | { type: 'shelfEdit'; id: ShelfId; text: string | null; private: boolean | null; seen: ShelfSeen; answered?: (said: ShelfEdited | null) => void }
+  /** A kept item's whole text, for its page. Only whoever asked gets it: a
+      private one is nowhere else in the window */
+  | { type: 'shelfRead'; id: ShelfId; answered: (text: string) => void }
   | { type: 'shelfRemove'; ids: ShelfId[] | null }
   | { type: 'shelfCopy'; id: ShelfId }
+  /** Words of a private note, copied with the keys. `answered`: they're on the clipboard */
+  | { type: 'copyPrivate'; text: string; answered?: () => void }
   | { type: 'shelfReveal'; id: ShelfId }
   | { type: 'setShelfShare'; id: DeviceId; on: boolean }
   /** Put on Shelf: from a not-synced private copy, or a received text */
@@ -715,5 +738,6 @@ export type Action =
   | { type: 'setClipTo'; id: DeviceId; to: 'clipboard' | 'shelf' }
   /* Updates */
   | { type: 'checkUpdates' }
-  | { type: 'restartToUpdate' }
+  /** `anyway`: also over a note on the Shelf that isn't kept yet */
+  | { type: 'restartToUpdate'; anyway?: boolean }
   | { type: 'updateLater' }

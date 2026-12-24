@@ -22,14 +22,14 @@ on:
   workflow_dispatch:
     inputs:
       trial:
-        description: Only the walk, and without a Mac (GitHub has few of them), while something is being tried
+        description: Only the walk, while something is being tried
         type: boolean
         default: false
       only:
         description: With `trial`, only these parts of the walk ("welcome looking pairing popup")
         default: ""
       idle:
-        description: Only what Ithmo costs while it does nothing (Mission 11 §12.5), at the two commits below
+        description: Only what Ithmo costs while it does nothing (Mission 11 §12.5), at the two commits below (with `mac`, on a Mac)
         type: boolean
         default: false
       before:
@@ -38,9 +38,19 @@ on:
       after:
         description: "…and the one after (a commit or a branch)"
         default: origin/mission-11-calm
+      mac:
+        description: Only the jobs that need a Mac (one branch at a time)
+        type: boolean
+        default: false
+  # (mac.yml: all of a branch's Mac jobs in one run)
+  workflow_call:
+    inputs:
+      mac:
+        type: boolean
+        default: false
 
 concurrency:
-  group: e2e-${{ github.ref }}${{ inputs.idle && '-idle' || '' }}
+  group: e2e-${{ inputs.mac && 'mac' || inputs.idle && 'idle' || 'all' }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -53,8 +63,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: ${{ fromJSON(inputs.trial && '["Windows", "Linux"]' || '["Windows", "macOS", "Linux"]') }}
-    runs-on: ${{ fromJSON('{"Windows":"windows-latest","macOS":"macos-latest","Linux":"ubuntu-24.04"}')[matrix.name] }}
+        name: ${{ fromJSON(inputs.mac && '["macOS"]' || '["Windows", "Linux"]') }}
+    runs-on: ${{ inputs.mac && 'macos-latest' || matrix.name == 'Windows' && 'windows-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 75
     env:
       E2E_ONLY: ${{ inputs.only }}
@@ -161,7 +171,10 @@ jobs:
   # Mission 10 §1.0: the real built app opens whatever appearance was saved, sets
   # aside a saved one the last run stopped inside, and a copy of Ithmo that
   # has frozen (SIGSTOP; NtSuspendProcess on Windows) never keeps a new launch
-  # from opening (e2e/launch.mjs). No WebDriver; the app's own launch log is the
+  # from opening (e2e/launch.mjs). On Windows also, Mission 11 §12.1: its WebView2
+  # ends with it, what an older one left goes, and it writes its own firewall rules.
+  # macOS 15 is the oldest GitHub has (§12.6; check.yml says why not 14): there the
+  # window is drawn by that system's own WebKit. No WebDriver; the app's own launch log is the
   # evidence. GitHub's computers only (it ends Ithmo processes).
   launch:
     name: Opens whatever was saved, and past a frozen copy (${{ matrix.name }})
@@ -169,16 +182,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Windows
-            runner: windows-latest
-            app: target/debug/Ithmo.exe
-          - name: macOS
-            runner: macos-latest
-            app: target/debug/Ithmo
-          - name: Linux
-            runner: ubuntu-24.04
-            app: target/debug/Ithmo
+        include: ${{ fromJSON(inputs.mac && '[{"name":"macOS","runner":"macos-latest","app":"target/debug/Ithmo"},{"name":"macOS 15","runner":"macos-15","app":"target/debug/Ithmo"}]' || '[{"name":"Windows","runner":"windows-latest","app":"target/debug/Ithmo.exe"},{"name":"Linux","runner":"ubuntu-24.04","app":"target/debug/Ithmo"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -206,6 +210,11 @@ jobs:
       - name: Launch checks (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a node e2e/launch.mjs "$PWD/${{ matrix.app }}"
+      # A Windows test program can't run these, and Macs are few: so here, beside the Mac's own run
+      # in check.yml (Mission 11 §12.6: an update this Mac is too old for is never put in)
+      - name: The update check against a feed of its own
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo test -p portal-app --locked --test updater
       - name: The app's own log (on failure)
         if: failure()
         shell: bash
@@ -229,8 +238,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [Windows, macOS]
-    runs-on: ${{ matrix.name == 'Windows' && 'windows-latest' || 'macos-latest' }}
+        name: ${{ fromJSON(inputs.mac && '["macOS"]' || '["Windows"]') }}
+    runs-on: ${{ inputs.mac && 'macos-latest' || 'windows-latest' }}
     timeout-minutes: 100
     defaults:
       run:

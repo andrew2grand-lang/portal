@@ -96,6 +96,30 @@ pub fn portal_logs(bridge: State<'_, Bridge>) -> Vec<LogLine> {
     bridge.logs.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
 }
 
+/// A key in the window was pressed, and what came of it (Mission 11 §12.7).
+#[tauri::command]
+pub fn portal_pressed(key: String, failed: Option<String>) {
+    tracing::info!(target: "key", "{}", pressed_line(&key, failed.as_deref()));
+}
+
+/// The page of the window that's showing from now on (its name only).
+#[tauri::command]
+pub fn portal_screen(name: String) {
+    tracing::info!(target: "screen", "{}", short(&name, 100));
+}
+
+/// One line of at most this many characters, whatever it's given.
+fn short(s: &str, most: usize) -> String {
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).take(most).collect()
+}
+
+fn pressed_line(key: &str, failed: Option<&str>) -> String {
+    match failed {
+        None => format!("{}: done", short(key, 40)),
+        Some(why) => format!("{}: didn't work ({})", short(key, 40), short(why, 200)),
+    }
+}
+
 #[tauri::command]
 pub async fn portal_connect(bridge: State<'_, Bridge>, address: String) -> Result<PeerView, String> {
     bridge.core.connect(&address).await
@@ -295,17 +319,16 @@ pub async fn portal_resume(bridge: State<'_, Bridge>, transfer_id: TransferId) -
 }
 
 /// The doctor's "Fix it" for Windows Firewall: removes Block rules for this
-/// program and puts the Allow rules back, elevated (Windows asks first).
+/// program and puts the Allow rules back. Ithmo does it itself, started once
+/// more as an administrator for only that (Windows asks first).
 #[tauri::command]
 pub async fn portal_fix_firewall(app: AppHandle, bridge: State<'_, Bridge>) -> Result<String, String> {
     #[cfg(windows)]
     {
-        use portal_sys::windows::{FirewallFix, fix_firewall};
+        use portal_sys::firewall::{FirewallFix, fix};
         let exe =
             std::env::current_exe().map_err(|e| format!("Couldn’t find {} itself ({e}).", app.package_info().name))?;
-        let name = app.package_info().name.clone();
-        let outcome =
-            tauri::async_runtime::spawn_blocking(move || fix_firewall(&exe, &name)).await.map_err(|e| e.to_string())?;
+        let outcome = tauri::async_runtime::spawn_blocking(move || fix(&exe)).await.map_err(|e| e.to_string())?;
         // The doctor looks at the rules again on its next round.
         bridge.core.retry_discovery().await;
         match outcome {
@@ -420,10 +443,18 @@ pub async fn portal_update_check(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// "Restart to update" / "Update and restart" (waits for a running transfer).
+/// Something typed on the Shelf isn't kept yet, or no more: yes or no, never
+/// what (it may be private). An update doesn't restart over it by itself.
 #[tauri::command]
-pub async fn portal_update_restart(app: AppHandle) -> Result<(), String> {
-    crate::updates::restart(&app).await;
+pub fn portal_writing(app: AppHandle, on: bool) {
+    crate::updates::writing(&app, on);
+}
+
+/// "Restart to update" / "Update and restart" (waits for a running transfer).
+/// `anyway`: also over a note that isn't kept.
+#[tauri::command]
+pub async fn portal_update_restart(app: AppHandle, anyway: bool) -> Result<(), String> {
+    crate::updates::restart(&app, anyway).await;
     Ok(())
 }
 
@@ -586,7 +617,7 @@ pub async fn portal_clip_to_shelf(bridge: State<'_, Bridge>, count: Option<u64>)
 /// Details → Copy technical log. Automatic clipboard sync doesn't carry it.
 #[tauri::command]
 pub async fn portal_copy_technical_log(app: AppHandle, bridge: State<'_, Bridge>) -> Result<(), String> {
-    bridge.core.copy_text(technical_log(&app)).await
+    bridge.core.copy_text(technical_log(&app), false).await
 }
 
 /// "2026-11-15 19-31 UTC" (the log file's times are UTC too)
@@ -636,7 +667,8 @@ pub async fn portal_shelf_add(
     bridge.core.shelf_add(&name, &text, private).await
 }
 
-/// Renames (or edits) a Shelf item.
+/// Renames (or edits) a Shelf item: only what was changed. `seen`: the version
+/// its page was opened with. What became of it comes back.
 #[tauri::command]
 pub async fn portal_shelf_edit(
     bridge: State<'_, Bridge>,
@@ -644,8 +676,9 @@ pub async fn portal_shelf_edit(
     name: Option<String>,
     text: Option<String>,
     private: Option<bool>,
-) -> Result<(), String> {
-    bridge.core.shelf_edit_card(&id, name, text, private).await
+    seen: Option<portal_core::shelf::Seen>,
+) -> Result<portal_core::shelf::Edited, String> {
+    bridge.core.shelf_edit_page(&id, name, text, private, seen).await
 }
 
 /// ✕ on items (or Clear Shelf: none named), on every device it's shared with.
@@ -680,11 +713,12 @@ pub async fn portal_set_yours(bridge: State<'_, Bridge>, peer: DeviceId, yours: 
     Ok(())
 }
 
-/// Text of the app's own on the clipboard (the download link): automatic
-/// sharing and Recent leave it.
+/// Text of the app's own on the clipboard (the download link, words of a
+/// private note): automatic sharing and Recent leave it. `private`: clipboard
+/// history too.
 #[tauri::command]
-pub async fn portal_copy_text(bridge: State<'_, Bridge>, text: String) -> Result<(), String> {
-    bridge.core.copy_text(text).await
+pub async fn portal_copy_text(bridge: State<'_, Bridge>, text: String, private: bool) -> Result<(), String> {
+    bridge.core.copy_text(text, private).await
 }
 
 #[tauri::command]
@@ -703,7 +737,6 @@ pub async fn portal_shelf_put_received(bridge: State<'_, Bridge>, id: ClipId) ->
 pub async fn portal_save_clip_image(bridge: State<'_, Bridge>, id: ClipId, name: String) -> Result<String, String> {
     bridge.core.save_clip_image(id, &name).await
 }
-
 
 /// ✕ on files waiting for a busy device.
 #[tauri::command]
@@ -742,6 +775,13 @@ pub fn portal_login_item_available() -> bool {
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn a_key_gets_one_short_line_whatever_it_says() {
+        assert_eq!(super::pressed_line("send", None), "send: done");
+        assert_eq!(super::pressed_line("pause", Some("It isn’t\nconnected.")), "pause: didn't work (It isn’t connected.)");
+        assert!(super::pressed_line(&"x".repeat(5000), Some(&"y".repeat(5000))).len() < 300);
+    }
 
     #[test]
     fn stamps_are_utc_dates_and_times() {

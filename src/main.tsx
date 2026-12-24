@@ -1,11 +1,16 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/base.css'
+import { isWriting } from './engine/shelfNote'
 import { startTheme } from './window/startTheme'
+import { stayLoaded } from './window/stayLoaded'
 
 // First of all, before anything is waited for: the page is in its theme before anything is drawn,
 // so opening never flashes (scripts/first-paint.mjs). The app takes over from here (useThemeEffect).
 document.documentElement.dataset.theme = startTheme(window.matchMedia('(prefers-color-scheme: dark)').matches)
+
+// In every window: nothing loads the page again, so nothing that was typed goes with it
+stayLoaded(window, { dev: import.meta.env.DEV, typed: isWriting })
 
 // Ithmo's pop-up over the desktop (Mission 11 §7.1): its page has no ground at all (base.css)
 const params = new URLSearchParams(window.location.search)
