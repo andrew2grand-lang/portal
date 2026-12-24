@@ -123,6 +123,8 @@ export async function shelf(t) {
         offered ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
         return (await page.says('It’s on its way as a file.')) && (await page.has(file))?.off
       })
+      // (Ithmo gave the file its name: in the books it's an item like any other)
+      t.ledger.calls('<item>', [offered.items[0].name])
       if ((await inBox()).text !== long) throw new Error('it’s gone from the box, and nobody has it yet')
       return offered.id
     }

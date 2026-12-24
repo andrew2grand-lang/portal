@@ -15,13 +15,29 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: linux-core-1
           save-if: false
+      - name: The new test on the code as it was
+        if: matrix.part >= 6
+        run: |
+          git checkout 4fb64a6 -- crates/portal-core/src/node/xfer.rs
+          cargo test -p portal-core --locked --test two_links --no-run
+          bad=0; for i in $(seq 1 12); do cargo test -q -p portal-core --locked --test two_links who_asks > one.txt 2>&1 || { bad=$((bad+1)); grep -a "round" one.txt | head -2; }; done
+          echo "OLD CODE: failed $bad of 12"
+      - name: The new test with the fix
+        if: matrix.part < 6
+        run: |
+          bad=0; for i in $(seq 1 12); do cargo test -q -p portal-core --locked --test two_links who_asks > one.txt 2>&1 || { bad=$((bad+1)); tail -30 one.txt; }; done
+          echo "NEW CODE: failed $bad of 12"; [ $bad = 0 ]
       - run: cargo test -p portal-core --locked --test nothing_kept --no-run
+        if: matrix.part < 6
       - name: Over and over
+        if: matrix.part < 6
         run: |
           bin=$(ls -t $(find target/debug -name 'nothing_kept-*' -type f -executable) | head -1)
           mkdir -p out; end=$(( $(date +%s) + 720 )); export end bin

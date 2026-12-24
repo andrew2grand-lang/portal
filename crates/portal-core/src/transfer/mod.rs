@@ -138,7 +138,7 @@ pub fn away(dir: &Path) -> Option<String> {
 /// drive for some seconds after it was pulled out. Whoever took its word would give
 /// up everything that had arrived.
 pub(crate) fn away_by_now(dir: &Path) -> Option<String> {
-    const STILL_ANSWERS: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(5) };
+    const STILL_ANSWERS: Duration = if cfg!(test) { Duration::from_secs(2) } else { Duration::from_secs(5) };
     let began = std::time::Instant::now();
     loop {
         match away(dir) {
