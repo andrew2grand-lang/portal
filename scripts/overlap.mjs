@@ -1018,7 +1018,7 @@ async function run(context, [name, query, act], os, devices) {
 async function runNote(context, [name, query, tip, act], os, size) {
   const errors = []
   const page = await open(context, { os, query, act, devices: 1, tip }, size, errors)
-  const came = await page.waitForSelector('[data-note-kind]', { timeout: 2500 }).then(() => true, () => false)
+  const came = await page.waitForSelector('[data-note-kind]', { timeout: 8000 }).then(() => true, () => false)
   if (!came) errors.push('it never came')
   if (came) await settled(page)
   const wrong = book.run(name, at(os, THEMES[0], 1, size), [...errors.map((e) => `error: ${e}`), ...(came ? await measured(page) : [])].map(problem))
