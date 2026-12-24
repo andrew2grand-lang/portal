@@ -138,7 +138,7 @@ jobs:
         run: |
           cargo test -p portal-sys --lib --locked -- --ignored says_what_scutil --nocapture
           cargo rustc -p portal-sys --lib --locked --profile test --target-dir target/older-tools -- -C link-arg=-Wl,-platform_version,macos,14.0,15.0
-          older=$(find target/older-tools/debug/deps -name 'portal_sys-*' -type f -perm +111 | head -1)
+          older=$(find target/older-tools/debug -name 'portal_sys-*' -type f -perm +111 | head -1)
           otool -l "$older" | grep -A4 LC_BUILD_VERSION
           "$older" --ignored says_what_scutil --nocapture
       - name: The app's own tests (incl. the updater's, which a Windows test program can't run)
