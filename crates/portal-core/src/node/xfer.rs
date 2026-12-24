@@ -1458,7 +1458,13 @@ impl Node {
             }
             // Its run is stopping already (paused, or its link has gone), so it can't
             // hear this: `pause` does, when it has stopped
-            Msg::Cancel { reason, .. } if t.phase == TransferPhase::Running => t.ended_there = Some(reason),
+            Msg::Cancel { reason, .. } if t.phase == TransferPhase::Running => {
+                t.ended_there = Some(reason);
+                // …or it goes on, on another connection than the one this came on (both sides had just
+                // found each other again, twice): it stops for this
+                let runs_on = t.link.filter(|l| *l != link.id());
+                self.end_run_on(runs_on);
+            }
             _ => {}
         }
     }

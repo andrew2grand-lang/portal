@@ -487,6 +487,21 @@ async fn an_offer_that_waits_here_may_come_again_on_another_connection() {
     assert!(other.hears(yes).await, "and is answered where it was made last");
 }
 
+/// Both found each other again at the same moment, and the cancel comes on the other of the two connections.
+/// (As it was: noted, and the transfer stood there "waiting" for a minute.)
+#[tokio::test]
+async fn a_cancel_on_another_connection_ends_it_too() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let tid = TransferId::from_number(1);
+    c.link.send(offer_of(tid, 1 << 22)).await.unwrap();
+    assert!(c.hears(|m| matches!(m, Msg::Accept { .. })).await, "under way");
+    s.shows(SOON, &[(tid, TransferPhase::Running)]).await;
+    let other = s.connect().await;
+    other.link.send(Msg::Cancel { tid, reason: CancelReason::User }).await.unwrap();
+    s.shows(SOON, &[(tid, TransferPhase::Cancelled)]).await;
+}
+
 /// A connection that closes at once: that it closed can be read before the connection itself. (As it was: it
 /// was taken in then, and stayed, "connected", until the next real one.) Which comes first is up to chance,
 /// so this is played a few times.

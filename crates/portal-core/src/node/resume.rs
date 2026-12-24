@@ -788,7 +788,7 @@ impl Node {
     /// Ends a run on a link that isn't in use any more. The link itself is
     /// the business of the side that decides (`links`); with an older version
     /// closing it is how the other side hears.
-    fn end_run_on(&self, link: Option<LinkId>) {
+    pub(super) fn end_run_on(&self, link: Option<LinkId>) {
         match link.and_then(|id| self.links.get(&id)) {
             Some(link) if link.info().can_move => link.set_sink(None),
             Some(link) => link.close(),
