@@ -335,7 +335,7 @@ export async function shelf(t) {
     await opens(false, holds('Meet at 5'))
     await types(text, 'Meet at 7')
     await studio.order('shelf-edit Meet at 6')
-    await until('the page says so, and what was typed is there', async () => (await page.says('This was changed on another computer. Save keeps yours beside it.')) && holds('Meet at 7')())
+    await until('the page says so, and what was typed is there', async () => (await page.says('This was changed on another computer. Save keeps both.')) && holds('Meet at 7')())
     await page.press(edit('Save'), 'both are on the Shelf, here and there, and a note says so', async () => {
       const both = (all) => all.map((i) => i.preview).sort().join() === 'Meet at 6,Meet at 7' && all.find((i) => i.id === id)?.preview === 'Meet at 6'
       return (await closed()) && both(await kept()) && both(await there()) && page.notes('This was changed on another computer', 'Yours is kept beside it.')
