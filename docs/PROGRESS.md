@@ -206,9 +206,10 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 Numbers are §13's. What isn't here yet is still to do.
 
 - **What stays invisible** (24 Dec). WebKit's checks failed now and then with "the sheet never came", an empty card, a × that didn't show; and one picture of the second full
-  look had no report sheet, though it was open. Played some 2,000 times with a record of every fade: in development React mounts everything twice (`StrictMode`), and when the
+  look had no report sheet, though it was open. Played on some 1,000 pages with a record of every fade: in development React mounts everything twice (`StrictMode`), and when the
   computer was busy for longer than the fade lasts, the second mount set it back to invisible for good. A released Ithmo doesn't do that (0 of 280 in WebKit, 0 of 418 in Chromium).
   The window runs without it everywhere now, so the preview shows what people get (DECISIONS 703).
+  (What's left on GitHub's Linux, one page in a hundred at worst: that machine gives WebKit no frame at all for up to nine seconds. The page is right as soon as it gets one.)
 - **A cancel that came on the other of two connections** was noted, and the transfer went on waiting for a minute (found by a test that failed once, on Linux): it ends at once
   (`two_links.rs`).
 - **2. Silent keys.** Every call a key makes ends in a sentence when it fails: read through, all of `CoreProvider.tsx`. Keys that are merely slow to
