@@ -1,0 +1,398 @@
+# Every sentence the technical log can hold, as a report may show it (Mission 11 §11.2).
+#
+# A report shows a line of the log only as it stands here: the words below, and in place of
+# each {thing} its stand-in, or the thing itself where it says nothing about anybody and looks
+# as it should. Of a line that isn't here only the words Ithmo itself uses are shown; the rest
+# is "…". So a new line in the log needs its sentence here, or a report says little about it:
+# `tests/report.rs` compares this list with the source and says which is missing.
+#
+#   {computer}   a computer's name: "Computer B"        {computers}  one or more: "A, B and C"
+#   {file}       a file or folder, or its path in what was sent: "folder 1/file 2.jpg"
+#   {what}       "3 items", or one file
+#   {place}      a folder on this computer: "~/Downloads"   {path}   a file in one
+#   {address}    "address 1:47920"                      {app}    "app 1"
+#   {types}      what a copy holds; {mark}: how an app marks it private (only the systems' own)
+#   {size} {n} {version}   shown, if that's what it is: "3.2 GB", "44", "0.6.0"
+#   {words}      anything else: only Ithmo's own words of it, numbers and stand-ins
+#   {said}       a sentence that somebody was told: the same, and what stands in quotes is a name
+#   $            at the end: nothing in brackets ever comes after it, so brackets there are the name's
+#   <a|b>        one of these
+#
+# The first word is the line's tag; `log` stands for the lines that have none. Whatever stands
+# in brackets after a sentence is taken as {words}, unless it's written out here. `+` lists
+# words that only turn up in {words}.
+
+# ---- Starting, the computer, the network
+start Ithmo started as {computer}
+log Ithmo {version} starting
+kind {words}
+stop the drive was busy: not everything was saved before it closed
+clean Removed unfinished files from an earlier run
+name This computer is now called {computer}$
+twin Another copy of Ithmo is open on this computer
+versions this computer {version} protocol {n}, {computer} {version} protocol {n}
+net The network changed
+net Woke from sleep
+net going to sleep
+net the system doesn't tell of {words}: {words}
+outage {computer}: {words}
+
+# ---- Finding and connecting
+search Looking again
+search Asking every address on this network directly
+found Found {computer} on this network
+found {computer} also at {address} via {words}
+connect Connecting to {address}
+connect Couldn’t connect to {address}
+link Connected to {computer} over <a direct cable|Ethernet|Wi-Fi|the network>
+link {computer} can be reached over <a direct cable|Ethernet|Wi-Fi|the network>; not paired
+link Switched to the direct cable to {computer}
+link The connection to {computer} closed
+link A second connection to {computer} closed ({words})
+link a second connection to {computer} ({address})
+link using the connection to {computer} at {address} from here on: {words}
+link dial {computer}: no link ({words})
+link dial {computer}: no link ({words}); {n} more tries since the last line
+link faster path {address} ({words}), connecting
+link {computer} isn’t reachable; trying again by itself
+link Connecting to {computer} again
+link Disconnected from {computer}; still paired
+link {computer} disconnected from this computer; still paired
+error {computer} reported a problem
+refuse {computer} needs an update to work with this one.
+refuse Update this computer to use Ithmo with {computer}.
+refuse {computer} isn’t compatible with this version.
+refuse incoming from {address}: {words}
+refuse Closed a connection that claimed to be {computer} but had another key
+refuse {computer}’s security key changed since pairing, so it can’t connect. Remove it in Settings and pair again
+
+# ---- Pairing and trust
+pair Asking {computer} to pair
+pair {computer} wants to pair
+pair Paired with {computer}
+pair Pairing requests are allowed again
+pair Ignored a pairing request from {computer}$
+pair Ignored {computer}: too many pairing requests
+pair Turned down a pairing request from {computer}: pairing is locked after too many wrong codes
+pair Cancelled pairing with {computer}$
+pair {computer} cancelled pairing
+pair The code expired (said by {computer})
+pair Wrong code for {computer}
+pair A wrong code was typed on {computer}
+pair Wrong code {n} times on {computer}; nothing was paired
+pair Pairing is locked: too many wrong codes (the last from {computer} ({address}); locked until allowed again in Settings)
+pair Pairing is locked: too many wrong codes
+pair Couldn’t reach {address} to pair
+pair Couldn’t pair: the other computer’s answer wasn’t valid.
+pair Couldn’t check the other computer. Nothing was paired.
+pair The pairing messages arrived out of order. Nothing was paired.
+pair {computer} is someone else’s computer: files, and the clipboard only by hand
+pair {computer} is one of your computers: the Shelf is shared
+pair {computer} is one of your computers: the Shelf is shared once {computer} says the same
+trust {computer} removed this computer. Pair again to send
+trust Removed {computer}
+trust Files from {computer}: <ask every time|always accept|never accept>
+
+# ---- Offers and answers
+offer Offered {what} to {computer}
+offer {computer} offers {what}
+offer {computer} added {what}
+offer {computer} is offered {what} again as soon as it’s there
+accept Accepted: files from {computer} are always accepted
+accept {computer} accepted; sending
+accept {computer} had accepted; sending
+decline Declined {what} from {computer}$
+decline {computer} declined, so nothing was sent
+refuse Refused {what} from {computer}: files from {computer} are set to Never
+refuse {computer} doesn’t accept files from this computer
+refuse {computer} couldn’t take it
+block {computer} doesn’t accept files from this computer, so nothing was sent
+busy {computer} tried to send during another transfer with it
+space Refused {what} from {computer}: not enough free space
+send Nothing to send.
+send Pair with {computer} first. Unpaired devices can’t receive files.
+send Disconnected from {computer}. Press Connect to send to it again.
+send {computer} isn’t connected right now.
+send {words}
+next Added to what goes to {computer}$
+next Next for {computer}: it starts when the current transfer finishes
+next Starting what was next for {computer}$
+next What was next for {computer} couldn’t start ({computer} isn’t connected right now.)
+next What was next for {computer} couldn’t start
+next Nothing of what was added for {computer} can be sent
+next {what} joined what goes to {computer}
+next {computer} can’t take the added files with these: they go on their own after them
+
+# ---- A transfer on its way
+stream receiving, 1 MiB chunks, BLAKE3 per file
+stream its link to {computer} is gone at {n} % ({words})
+stream {computer} answers, but nothing has moved for 5 s ({n} %)
+speed {computer}: {n} MB/s over the last 10 s, at {n} %
+speed done with {computer}: {size} in {n} s; first byte {words} after it started, then {words} until done; over {words}
+speed Average speed {n} MB/s
+skip Left out {file}
+skip …and {n} more left out
+skip Couldn’t read {file} on {words}, so it was left out
+skip {computer} left out {file}
+rename Renamed {file} to {file}
+rename Renamed on {computer}: {file} to {file}
+long {path} is longer than Windows allows by default
+verify Every file checked ✓
+verify Every file checked on {computer} ✓
+sent Sent {what} ({size}) to {computer}
+saved Saved {what} in {place} ({size}, {place})
+saved Putting the rest of what came from {computer} in its place
+saved Moved {what} of a delivery to {place}
+saved Finished moving {what} of a delivery
+saved Couldn’t move a delivery
+saved some of a delivery is still to be put in its place: the next start tries again
+history Couldn’t <add this to History|change the history|clear the history|save where a delivery is now>
+log {file} changed since it was chosen; sending it as it is now
+
+# ---- Paused, reconnecting, going on
+pause Paused
+pause Paused at {n} %
+pause Paused at {n} %, here and on {computer}
+pause {computer} paused the transfer
+pause {computer} paused the transfer at {n} %
+pause Lost the connection to {computer} at {n} %; reconnecting by itself
+pause {computer} is asleep, or Ithmo was closed there; it carries on when it’s back
+pause {words} is offline; it carries on when the network is back
+pause The transfer with {computer} is still paused at {n} %
+pause The transfer with {computer} goes on from {n} % as soon as {computer} is there
+pause Couldn’t save this transfer’s progress, so it can’t continue after a restart
+pause Ithmo closed unexpectedly twice at the same place in the transfer with {computer}; it waits for Resume
+pause “{file}” isn’t on {words} any more; the transfer with {computer} waits for it
+pause “{file}” and {words} aren’t on {words} any more; the transfer with {computer} waits for them
+pause “{file}” changed while Ithmo was closed; it waits for Send again
+resume asking {computer} what already arrived
+resume {size} of {size} are here; asking {computer} to continue from file {n} of {n}
+resume {computer} has {size} of {size}: continuing from {n} % (file {n} of {n})
+resume Connected to {computer} again; carrying on from {n} %
+resume Waiting for {computer}: somebody has to look at it there
+resume {computer} continues the transfer
+resume Resumed here; {computer} still has it paused
+resume Resuming the transfer with {computer}$
+resume {computer} resumed the transfer
+resume {computer} resumed; it’s still paused here
+resume Going on with the transfer with {computer}$
+resume {computer} asked again mid-transfer; reconnecting to pick up from here
+resume {computer} accepts files from this computer now; sending
+resume Couldn’t continue with {computer}: what had arrived couldn’t be read back
+resume “{file}” changed on {words} while the transfer was paused, so it was sent again from the start.
+resume “{file}” changed on disk while paused, so it’s being received again from the start.
+resume The part that had arrived was gone from the receive folder, so it’s being received again.
+
+# ---- Cancelled and stopped
+cancel Withdrew the offer
+cancel {computer} withdrew the offer
+cancel {computer} cancelled the transfer
+cancel {computer} ended the paused transfer
+cancel Cancelled; nothing was kept
+cancel Cancelled; the partial files were removed
+cancel Cancelled; the partial files on {computer} were removed
+cancel Cancelled by {computer}$
+cancel Took back what was waiting
+cancel Cancelled by {computer}; the partial files were removed
+cancel Cancelled the paused transfer; <partial files removed|nothing more will be sent>
+cancel The paused transfer with {computer} ended: <files from it are now set to Never|removed from paired devices>
+expire Paused for more than {words}, so the part that had arrived was removed
+stop Ithmo closed unexpectedly twice while getting files for {computer} ready; it doesn’t try again by itself
+stop Ithmo couldn’t write to {place}: {words}
+stop {computer} ran out of space. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
+stop {words} ran out of space. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Free up space or choose another folder in Settings.
+stop {computer} couldn’t save the files ({words}). <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (cancelled {words})
+stop Ithmo isn’t allowed to write to the receive folder ({words}). <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (access_denied {words})
+stop “{file}” arrived damaged and was discarded. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Try again. (corrupt {file})
+stop A file arrived damaged on {computer} and was discarded ({file}). Try again. (cancelled {file})
+stop Couldn’t read {file} changed while sending. Nothing was sent. (read_failed {file} changed while sending)
+stop Couldn’t read {file}: {words}. Nothing was sent. (read_failed {file}: {words})
+stop Couldn’t read {file}. Nothing was sent. (read_failed {file})
+stop {computer} couldn’t read {file}: {words}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (cancelled {file}: {words})
+stop {computer} couldn’t read {file}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (cancelled {file})
+stop {computer} cancelled. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
+stop Cancelled. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
+stop Cancelled by {computer}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
+stop The connection to {computer} dropped at {n}%. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Send it again <once {computer} shows as connected.|from {computer} once it shows as connected.>
+stop {computer} stopped the transfer ({words}). <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
+stop {computer} no longer has this transfer. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Send it again.
+stop It was paused for too long, so {computer} removed what had arrived. Send it again.
+stop The transfer stopped: {words}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (<protocol|io> {words})
+
+# ---- Keys that were pressed, and the page that's showing (never with what)
+key {words}: done
+key {words}: didn't work ({said})
+screen {words}
+
+# ---- The clipboard and the Shelf
+clipboard <Clipboard|Text|Private text> <synced to|sent to> {computers}
+clipboard <Clipboard|Private text> from {computer}, <ready to paste|on the Shelf>
+clipboard <Sharing|Not sharing> your clipboard with {computer}$
+clipboard Clipboard sync paused {words}
+clipboard Clipboard sync is running again
+clipboard Clipboard sync is running again after the pause
+clipboard Not sent back: it came from {computer}
+clipboard back to what was there before a private copy: not a new copy
+clipboard Couldn’t read that copy: another app kept the clipboard busy. Try Send clipboard
+clipboard A copy was too big to sync by itself; Send clipboard sends it as a file
+clipboard The <image|text> was too big for a clipboard, so it’s going as a file
+clipboard <The app you copied this from|{app}> marked <it|this copy> as private (for example a password), so it wasn’t sent ({mark}<, from {app}|>)
+clipboard Didn’t take the clipboard {computer} shared by itself: <it’s someone else’s computer|sharing is paused here>
+clipboard Refused an incoming clipboard
+clipboard Couldn’t put what {computer} sent on the clipboard. Send it again
+clipboard Couldn’t save the clipboard switch
+clipboard the connection to {computer} went under a copy: sent again
+clipboard A copy didn’t arrive on {computer}
+clipboard Saved a clipboard image as a file ({path})
+clipboard Took an item off the Shelf
+clipboard Cleared the Shelf
+clipboard Cleared {what} from {computer} off the Shelf
+clipread private ({mark}); app {app}; types {types}
+clipread {words}; app {app}; types {types}
+shelf The Shelf is shared with {computer}$
+shelf {computer} stopped sharing the Shelf; its items left this one
+shelf Kept <an item|a private item> on the Shelf
+shelf Removed {what} from the Shelf
+shelf Ignored Shelf items from {computer}: the Shelf isn’t shared with it
+shelf Refused {n} Shelf item(s) from {computer}
+shelf The Shelf is full, so items from {computer} weren’t kept
+shelf Couldn’t <open|save> the Shelf
+error Couldn’t save the <settings|pairing|report>
+error Couldn’t save {words}
+
+# ---- The app around the core: launching, its window, updates
+launch process {n} starting
+launch <setup: begin|window: building|window: built|window: showing|core: starting|core: started|tray: building|tray: built|ready>
+launch appearance: <switching|switched>
+launch starting again
+launch single instance: nothing to end
+launch looked for WebView2 helpers left behind
+launch WebView2 helpers left behind: {n} ended, {n} ms
+launch WebView2 (process {n}) ends with Ithmo
+launch WebView2 (process {n}) can’t be tied to Ithmo: {words}
+launch WebView2 can’t be tied to Ithmo: {words}
+launch WebView2 is still tied to Ithmo: {words}
+launch WebView2 doesn’t say which process it is: {words}
+launch WebView2 couldn’t be asked which process it is: {words}
+launch the last run didn't end cleanly (process {n} is gone)
+launch the last run stopped while {words}; opening in System appearance instead of the saved {words}
+launch the running Ithmo (process {n}) has not answered for {n} s: checking again before ending it
+launch the running Ithmo has been quiet for {n} s: looking again
+launch it <answered again|is already gone>: not ending it
+launch still nothing: ending it and starting fresh
+launch ended process {n}: <gone|still there>
+launch this launch was waiting on process {n}, silent for {n} s
+launch the window thread has not answered for {n} s (last step: {words})
+launch the window thread answered again
+launch nobody can ask whether this copy answers: {words}
+launch couldn't <start the watchdog|start the handover watcher|queue the appearance change>: {words}
+window the window is {words}
+window couldn't keep where the window is: {words}
+log send with: {n} <item|items> staged
+log update check: a feed has nothing published yet (only test builds so far)
+log update check: the feed says {words} for the oldest macOS
+log update check: {words} <None|Some("{version}")>
+log update waits for the transfer with {computers}$
+log update install failed: {words}
+log installed {version}; restarting
+log menu-bar drops: {words}
+log <emit|notification|toast> failed: {words}
+log couldn't <open the accept window|show the Not shared overlay|queue the Not shared overlay>: {words}
+log couldn't register the clipboard shortcut {words}: {words}
+said {words}: {words}
+log couldn't say it: {words}
+log couldn't make the pop-up's window: {words}
+log the pop-up's page didn't hear it: {words}
+log the note didn't reach the window: {words}
+log the window didn't hear where to go: {words}
+log shortcut {words}: {words}
+
+# ---- What only the log file has
+log couldn't save transfer {words}: {words}
+log couldn't save {words}: {words}
+log saving settings: {words}
+log ignoring unreadable {path}: {words}
+log removing unreadable transfer state {path}
+log couldn't roll back {path}
+log couldn't note where a delivery goes: {words}
+log couldn't flush received files to disk; keeping the previous checkpoint
+log saving something panicked; going on with the next
+log identity key unreadable; generating a new key for the same device id
+log discovery is busy: something wasn't sent
+log mDNS: {words}
+log mDNS <unavailable|question|service info|re-register failed>: {words}
+log no IPv6 announce socket: {words}
+log no IPv6 listener on port {n}: {words}
+log port {n} is taken; using a random port
+log listening late on {n}: {words}
+log client TLS config: {words}
+log accept failed: {words}
+
+# ---- As beta.4 said it: a report made right after its update still has such lines
+link Trying {computer} now
+link dial {computer}: also trying {words}; another dial is still waiting
+net Nothing has moved with {computer} for 2 seconds, at {n} %; waiting
+net Moving again with {computer}
+pause Lost the connection to {computer} at {n} %; it continues when {computer} is back
+pause A transfer with {computer} stopped partway when Ithmo last closed; it waits for Resume
+resume {computer} is back; asking what already arrived
+resume {computer} stopped partway there; waiting for someone there to continue
+resume Continuing the transfer with {computer}
+resume Resumed at {size} (nothing sent twice) ({computer} has {size} of {size}, continuing from {n} % (file {n} of {n}))
+resume Resuming at {size} (nothing sent twice) ({size} of {size} here, asking {computer} to continue from file {n} of {n})
+refuse {computer} runs another version of Ithmo, so they can’t connect
+clipboard Clipboard sync with {computer} is on: both agreed
+clipboard Clipboard sync with {computer} is on here; waiting for {computer} to agree
+clipboard Clipboard sync is off on {computer}
+clipboard {computer} asks to sync the clipboard; it stays off unless you agree
+clipboard couldn't note that this was said once: {words}
+clipboard Not sent again: the clipboard went back to the copy before the private one
+
+# ---- Words that only turn up in {words}
+# (why a connection failed, ended or was chosen; the systems' own words for an error)
++ same clock its ahead behind tries since last line
++ about accept add advanced again away blocked cancel check clear clip clipboard clips connect connected
++ connecting continue copy decline declined details disconnected dismiss doctor done edit failed file firewall
++ fix help history idle image in incoming incompatible later log nearby next not note now off offer offline
++ open out owner pair pairing pause paused peer press private put received remove rename report restart resume
++ retry reveal save searching send session sessions set settings share shelf shortcut starting sync technical
++ text to transfer undo unqueue update yours
++ no answer refused no route reset turned down other version handshake timed out more
++ connection reset aborted broken pipe dropped nothing heard for the other side closed the connection it broke gone
++ host is down unreachable network is down can't assign requested address operation timed out not permitted denied
++ permission access is denied no such file or directory os error too many open files resource busy already exists
++ is a directory not found invalid argument the process cannot access the file because it is being used by another process
++ there is not enough space on the disk no space left on device input output error bad data tls protocol certificate
++ address in use not available entity already exists deadlock directory not empty file too large operation interrupted would block
++ invalid data input parameter not a directory connected other error out of memory quota exceeded read-only filesystem or storage medium
++ creating making writing unpacking into finishing writer close slow enough
++ no storage space unexpected end of file unsupported uncategorized error
++ update endpoint did not respond with a successful status code
++ it can’t be reached from here isn’t answering at runs another version turned the connection down something else answered at
++ without a connection since the start it had said goodbye try tries to address addresses the network here changed time times
++ last before the end the router answered of first heard from it after nothing heard ended a connection made here there from
++ it spoke again on the same connection closes decided there the other one is quiet answers has been for longer than better
++ no network at another router reported by the app after about min
+# (numbers' units)
++ bytes KB MB GB TB KB/s MB/s GB/s s ms h min px
+# (what a copy holds, how a computer is reached, what it is)
++ text html rtf png text+html text+rtf text+html+png html+png text+rtf+html text+rtf+html+png image rich private Ithmo's own busy empty files
++ protocol port version key typed by hand dialled incoming broadcast mDNS known address IPv4 IPv6 unknown none middle
++ kind Some None FormFactor kind Laptop Desktop Phone Tablet Unknown reason Battery NoBattery ChassisLaptop ChassisDesktop Guessed Picked
++ cable Cable Ethernet Wifi Other link shortcut skipped system file couldn’t be read not a regular file moved or deleted before its turn
++ aren’t allowed isn’t allowed in Windows names control characters and Windows names can’t end with a dot or a space
++ is a reserved name on Windows the name was too long for another item in this transfer had the same name
++ it was moved or deleted it couldn’t be opened over 260 characters needs free nobody’s choice changes only on this computer
++ switched off for minutes tries left didn’t pass the checks no longer trusted its answer was lost with the connection
++ stayed was already there in here its confirmation didn’t match it will be on again after a restart security key changed
++ this Mac this PC this computer what goes next History other item items hours hour minute second seconds
++ IncompatibleVersion NotPaired KeyChanged RateLimited Protocol Disconnected disconnected on the other side pair first
++ pairing locked busy pairing too many connections key does not match pairing going to sleep
++ User NotAccepting Busy NoSpace needed available NotPaired NoAnswer TimedOut ConnectionRefused HostUnreachable NetworkUnreachable
++ UpToDate Idle Checking NothingYet Available Downloading Ready Waiting Installing Failed
++ in front full size on screen without the keyboard hidden minimised started again somebody asks something arrived closed goes on
++ NotShared ClipboardSent ClipboardNotSent Arrived WantsToSend WantsToPair Stopped NotSynced ShelfFull PairingLocked NotDone
++ Forward There PopUp Note Nowhere pop-up pressed
++ its icon in the Dock its icon beside the clock Open in its menu Send with the small window didn’t open a notification was clicked
++ the tray's view isn't there so the icon won't take drops no tray view found switching the theme System Light Dark
++ sleep network changes disk_full access_denied corrupt read_failed cancelled expired unknown protocol io lost

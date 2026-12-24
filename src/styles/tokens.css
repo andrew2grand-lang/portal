@@ -55,6 +55,7 @@
   --text-md: 0.9375rem; /* 15 */
   --text-key-lg: 0.96875rem; /* 15.5: the large keys */
   --text-lg: 1.0625rem; /* 17: the file in flight */
+  --text-sheet: 1.3125rem; /* 21: a sheet's title */
   --text-xl: 1.375rem; /* 22 */
   --text-h1: 1.625rem; /* 26: a screen's headline */
   --text-2xl: 1.75rem; /* 28: the device name, the Settings title */
@@ -122,6 +123,7 @@
   --radius-devtile: 12px; /* its tiles' icons, and a list row's */
   --radius-pick: 16px; /* a computer's tile to choose (the owner's Send review) */
   --radius-setcard: 20px; /* Settings' cards (board 11) */
+  --radius-sheet: 26px; /* a small sheet over the window (Mission 11 §11.2) */
   --radius-menu: 14px; /* a small menu (⋯) */
   --radius-drop-tile: 22px;
   --radius-check: 6px;
@@ -297,6 +299,11 @@
   --share-card-width: 380px; /* Clipboard's "Share my clipboard with" */
   --check-mark: 24px; /* No computers found: the ? beside each question */
   --key-sm-height: 32px; /* a small key's height (Key.module.css), to line words up with one */
+  /* A small sheet over the window (Mission 11 §11.2) */
+  --sheet-width: 460px;
+  --sheet-pad: 22px;
+  --sheet-gap: 14px;
+  --report-what: 95px; /* "What happened?": three lines */
   /* ---- The success moment (the owner's option A) ---- */
   --success-card-w: 96px;
   --success-card-h: 120px;

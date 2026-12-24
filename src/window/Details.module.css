@@ -178,3 +178,10 @@
 .line[data-tone='err'] .text {
   color: var(--text-danger);
 }
+/* Under Report a problem: the whole log, quieter */
+.logKeys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px var(--space-5);
+}

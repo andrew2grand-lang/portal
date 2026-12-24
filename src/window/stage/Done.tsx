@@ -7,10 +7,12 @@ import { FileName } from '../../components/FileName/FileName'
 import { FolderArt } from '../../components/FolderArt/FolderArt'
 import { AnswerKey } from '../../components/Key/AnswerKey'
 import { Key } from '../../components/Key/Key'
+import { opensSheet } from '../../components/Sheet/opensSheet'
 import { formatBytes } from '../../engine/format'
 import { usePeer, usePortal, useReducedMotionPref } from '../../engine/context'
 import type { FileItem, Session, TransferResult } from '../../engine/types'
 import { isImageName, officeKind } from '../../engine/fileKinds'
+import { stoppedWords } from '../../engine/report'
 import { itemCount } from '../../engine/words'
 import { easeOut } from '../../styles/motion'
 import { SHORT_CARD, useShort } from '../useShort'
@@ -291,6 +293,7 @@ export function DeclinedView({ session }: { session: Session }) {
     sender can send the same items again without picking them again. */
 export function FailedView({ session }: { session: Session }) {
   const { dispatch } = usePortal()
+  const peer = usePeer(session.peer)
   const again = session.canSendAgain && session.direction === 'out'
   return (
     <Pane align="center">
@@ -312,6 +315,12 @@ export function FailedView({ session }: { session: Session }) {
           OK
         </Key>
       </Actions>
+      {/* Mission 11 §11.2. Not after a cancel: somebody wanted that */}
+      {!session.cancelled && (
+        <button type="button" className={s.quietLink} onClick={opensSheet(() => dispatch({ type: 'openReport', about: stoppedWords({ direction: session.direction, name: peer.name, failure: session.failure }) }))}>
+          Report a problem
+        </button>
+      )}
     </Pane>
   )
 }

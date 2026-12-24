@@ -1,16 +1,18 @@
-/* Where Ithmo lives on the web, and where feedback goes: one place
-   (Mission 04 §5). ithmo.com isn't registered yet (Mission 07 §1.6), so
-   nothing opens the site or starts an email to it until `confirmed` is true
-   (the owner switches it; see "Needs the owner" in docs/PROGRESS.md). */
-import { APP_NAME } from './platform'
+/* Where Ithmo lives on the web: one place (Mission 04 §5). ithmo.com isn't
+   registered yet (Mission 07 §1.6), so nothing opens the site until `confirmed` is
+   true (the owner switches it; see "Needs the owner" in docs/PROGRESS.md). There's
+   no email address here or anywhere in the app: a report is a file (Mission 11 §11.2). */
 
 export const LINKS = {
   website: 'https://ithmo.com',
-  feedback: 'feedback@ithmo.com',
   /** Where someone gets Ithmo ("Copy the download link" when no computer is
       found): the latest release for now; the website once it's up, by
       changing this one value */
   download: 'https://github.com/andrew2grand-lang/ithmo-releases/releases/latest',
+  /** The page with the form for reports, like 'https://ithmo.com/report'. Empty until
+      it's there. With it set, Save report becomes Send report; docs/REPORTS.md says
+      what has to be ready first. */
+  reportForm: '',
   confirmed: false,
 } as const
 
@@ -19,21 +21,8 @@ export function websiteLink(confirmed: boolean = LINKS.confirmed): string | null
   return confirmed ? LINKS.website : null
 }
 
-/** A short feedback email (the version and the OS; a mailto link can't
-    attach the log, and long bodies get cut off), or null while the address
-    isn't confirmed */
-export function feedbackMail(
-  about: { version: string; os: string; withLog: boolean },
-  confirmed: boolean = LINKS.confirmed,
-): string | null {
-  if (!confirmed) return null
-  const body = [
-    `${APP_NAME} ${about.version} · ${about.os}`,
-    '',
-    about.withLog ? 'The technical log is attached (Ithmo saved it in Downloads).' : '',
-    '',
-    'What happened:',
-  ].join('\n')
-  const q = new URLSearchParams({ subject: `${APP_NAME} feedback`, body })
-  return `mailto:${LINKS.feedback}?${q.toString().replaceAll('+', '%20')}`
+/** The form for reports, or null while there's none. Only a page of Ithmo's own site:
+    the app may open no other (src-tauri/capabilities/default.json). */
+export function reportForm(address: string = LINKS.reportForm): string | null {
+  return address.startsWith(`${LINKS.website}/`) ? address : null
 }

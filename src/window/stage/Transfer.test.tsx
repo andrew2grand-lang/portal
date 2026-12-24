@@ -70,6 +70,15 @@ describe('a send on its way', () => {
     expect(digits(draw([session()], 0).html)).not.toContain('data-some')
     expect(digits(draw([session()], 1).html)).toContain('data-some')
   })
+  it('only the bar is a progress bar: what’s in one is decoration to a screen reader, and the ⓘ is a key', () => {
+    const { html } = draw([session()])
+    const bars = [...html.matchAll(/<div[^>]*role="progressbar"[^>]*>(.*?)<\/div>/gs)]
+    expect(bars).toHaveLength(1)
+    expect(bars[0][0]).toMatch(/aria-label="Sending to Desk PC"/)
+    expect(bars[0][0]).toMatch(/aria-valuenow="20"/)
+    expect(bars[0][0]).not.toMatch(/aria-hidden/)
+    expect(bars[0][1]).not.toMatch(/<button|<p\b/)
+  })
   it('after a crash it doesn’t claim to know how far it got', () => {
     const { html, text } = draw([session({ percentKnown: false, phase: 'paused', shown: 'reconnecting' })], 0)
     expect(html).toMatch(/digits[^>]*data-unknown/)

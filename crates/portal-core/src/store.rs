@@ -176,6 +176,12 @@ pub struct TrustedPeer {
     /// Laptop or desktop, as it last said over a trusted link (Mission 09 §2.3)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<DeviceKind>,
+    /// Which Ithmo and which system it ran when it was last connected: for a
+    /// report of a problem, when it can't be reached (Mission 11 §11.2)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
     /// The user pressed Disconnect: stay paired, but don't connect (either
     /// way) until they press Connect.
     #[serde(default)]

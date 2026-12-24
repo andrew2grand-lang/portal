@@ -1,0 +1,121 @@
+/* "Report a problem" (Mission 11 §11.2, ref 09): 460 px at most, 22 px inside, 26 px
+   corners, 14 px between its parts; the keys 1 : 1.4 */
+.over {
+  /* over the title bar too, like every sheet */
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+.scrim {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: var(--window-pad);
+  background: var(--sheet-scrim);
+}
+.sheet {
+  /* The green switch, as beside the tabs (ref 09), not Settings' */
+  --toggle-w: 42px;
+  --toggle-h: 26px;
+  --toggle-on: var(--sync-on);
+  --toggle-off: var(--sync-off);
+  --toggle-thumb: var(--sync-thumb);
+  --toggle-thumb-shadow: var(--sync-thumb-shadow);
+  --toggle-track-shadow: 0 0 transparent;
+  --toggle-track-shadow-off: 0 0 transparent;
+
+  display: grid;
+  gap: var(--sheet-gap);
+  width: min(100%, var(--sheet-width));
+  max-height: 100%;
+  padding: var(--sheet-pad);
+  border-radius: var(--radius-sheet);
+  background: var(--sheet-bg);
+  box-shadow: var(--sheet-shadow);
+  overflow: auto;
+}
+/* (it only takes the keyboard so that its words are read out) */
+.sheet:focus {
+  outline: none;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--text-sheet);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-heading);
+  line-height: 1.2;
+}
+.ask {
+  display: grid;
+  gap: 6px;
+}
+.label {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.what {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--report-what);
+  padding: 12px 14px;
+  resize: none;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  box-shadow: var(--sunken-shadow);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+.what:focus-visible {
+  outline: none;
+  box-shadow: var(--sunken-shadow), var(--focus-ring);
+}
+.error {
+  margin: 0;
+  color: var(--text-danger);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+.keys {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: var(--space-2);
+}
+
+/* Saved: a round white tick, in the middle */
+.sheet[data-saved] {
+  justify-items: center;
+  text-align: center;
+}
+.sheet[data-saved] .keys {
+  width: 100%;
+  margin-top: 2px;
+}
+.tick {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-top: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--tickbox-on);
+  color: var(--text-on-ink);
+  font-size: 26px;
+}
+.where {
+  margin: -4px 0 0;
+  color: var(--text-read);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}

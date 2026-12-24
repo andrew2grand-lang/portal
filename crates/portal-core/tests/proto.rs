@@ -41,6 +41,7 @@ fn samples() -> Vec<Msg> {
             name: "Studio".into(),
             accepts: Some(Incoming::Never),
             kind: Some(portal_core::model::DeviceKind::Desktop),
+            system: Some("Windows 11 24H2 (build 26100)".into()),
         },
         Msg::Welcome { paired: false },
         Msg::PairAsk,
@@ -189,6 +190,7 @@ fn files_from_settings_travel_in_fields_mission_01_builds_understand() {
         name: "Desk PC".into(),
         accepts: Some(Incoming::Never),
         kind: None,
+        system: None,
     })
     .unwrap();
     assert_eq!(new["role"], "send", "old builds read Never as a computer set to Send and block before offering");

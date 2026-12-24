@@ -122,6 +122,9 @@
 }
 
 .captions {
+  /* Over a sheet too (ReportSheet: 50): a window can always be put away or closed */
+  position: relative;
+  z-index: 51;
   display: flex;
   align-self: stretch;
   margin-left: auto;

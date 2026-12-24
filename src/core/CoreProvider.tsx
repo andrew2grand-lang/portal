@@ -11,7 +11,8 @@ import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
 import { windowShows } from '../engine/showing'
 import { resetTips } from '../engine/tips'
-import type { Action, Panel, QueuedItem } from '../engine/types'
+import { fileName, keeps, opensWith } from '../engine/report'
+import type { Action, Panel, QueuedItem, ReportState } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
 import { isImageName } from '../engine/fileKinds'
@@ -23,7 +24,7 @@ import { looksForComputers, screenName, sending, targets } from '../engine/views
 import { isWriting } from '../engine/shelfNote'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
-import { feedbackMail, LINKS } from '../links'
+import { LINKS, reportForm } from '../links'
 import { core, EVENT, OPEN_EVENT, SHOWING_EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreDoes, CoreEvent, CorePlaceToOpen, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 import { appendLog, buildWorld, defaultUi, earlierOf, historyEntry, keepItems, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent } from './buildWorld'
@@ -626,20 +627,39 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         case 'copyTechnicalLog':
           core.copyTechnicalLog().then(() => say('Technical log copied', 'Paste it into a message for support.'), report)
           return
-        case 'sendFeedback': {
-          // The log as a file to attach (a mailto link can't attach it), shown
-          // in Finder / Explorer; then the mail, once the address is confirmed
-          const me = latest.current.settings
-          const mail = feedbackMail({ version: me.appVersion, os: me.osVersion, withLog: a.withLog })
-          const saved = a.withLog || !mail ? core.saveTechnicalLog() : Promise.resolve('')
-          saved.then(
+        case 'openReport':
+          setUi((u) => ({ ...u, report: opensWith(a.about ?? '', u.reportKept) }))
+          return
+        case 'closeReport':
+          // Esc, × or Cancel: what was typed is there the next time, until a report is saved
+          setUi((u) => ({ ...u, report: undefined, reportKept: u.report && !u.report.path ? keeps(a.words, u.report, u.reportKept) : u.reportKept }))
+          return
+        case 'saveReport': {
+          if (!latest.current.report || latest.current.report.saving) return
+          setUi((u) => (u.report ? { ...u, report: { ...u.report, saving: true, error: undefined } } : u))
+          // Closed meanwhile (or another one opened): then the window's foot, or a note, says how it went
+          const done = (p: Partial<ReportState>, elsewhere: () => void) => {
+            if (!latest.current.report?.saving) elsewhere()
+            setUi((u) => ({ ...u, ...(p.path ? { reportKept: null } : {}), report: u.report?.saving ? { ...u.report, ...p, saving: false } : u.report }))
+          }
+          core.saveReport(a.what, latest.current.report.hide, a.log, -new Date().getTimezoneOffset()).then(
             (path) => {
-              if (path) void revealItemInDir(path).catch(report)
-              if (mail) void openUrl(mail).catch(report)
-              else say('The technical log is in Downloads', 'Feedback by email isn’t set up yet.')
+              done({ path }, () => say(`“${fileName(path)}” is in Downloads`))
+              const form = reportForm()
+              if (form) void openUrl(form).catch(report)
             },
-            report,
+            (e) => {
+              const words = refused(a, forPerson(e), latest.current, hostSide)
+              log(words.title.words, a.type, e)
+              done({ error: `${words.title.words}. ${words.line}` }, () => note(words))
+            },
           )
+          return
+        }
+        case 'showReport': {
+          const path = latest.current.report?.path
+          patchUi({ report: undefined })
+          if (path) void revealItemInDir(path).catch((e) => fail(refused({ type: 'reveal', path }, forPerson(e), latest.current, hostSide), 'reveal', e))
           return
         }
         case 'saveTechnicalLog':
@@ -930,6 +950,9 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   // Native drag and drop: hover state for the drop zone; dropped paths join the send, or the send list
   useEffect(() => {
     const off = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      // A picture of the problem, dropped on the report: that isn't for the other computer. It takes
+      // text only, so nothing happens; unseen under the sheet the file would have joined the send
+      if (latest.current.report && payload.type !== 'leave') return
       if (payload.type === 'enter' || payload.type === 'over') {
         if (!latest.current.dragOver) patchUi({ dragOver: true })
       } else if (payload.type === 'leave') {
