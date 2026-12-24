@@ -77,10 +77,17 @@ async function click(xpath) {
   }
 }
 async function typeInto(xpath, text) {
-  const el = await find(xpath)
-  await exec(`const n = ${inPage(xpath)}; n.scrollIntoView({ block: 'center' }); n.focus(); if (n.select) n.select()`)
-  await wd('POST', S(`/element/${el}/clear`), {}).catch(() => {})
-  await wd('POST', S(`/element/${el}/value`), { text })
+  // (one screen may still be going as the next one comes: the field that was found then takes nothing)
+  for (const end = Date.now() + 3000; ; await sleep(200)) {
+    const el = await find(xpath)
+    await exec(`const n = ${inPage(xpath)}; n.scrollIntoView({ block: 'center' }); n.focus(); if (n.select) n.select()`)
+    await wd('POST', S(`/element/${el}/clear`), {}).catch(() => {})
+    try {
+      return await wd('POST', S(`/element/${el}/value`), { text })
+    } catch (e) {
+      if (Date.now() > end || !/not interactable|not focusable|stale/i.test(e.message)) throw e
+    }
+  }
 }
 /** Waits for the real core (or a check) to agree */
 async function until(what, pred, timeout = 8000) {
