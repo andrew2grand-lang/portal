@@ -207,11 +207,22 @@ Numbers are §13's. What isn't here yet is still to do.
 
 - **2. Silent keys.** Every call a key makes ends in a sentence when it fails: read through, all of `CoreProvider.tsx`. Keys that are merely slow to
   answer: still to be filmed.
+- **1. What else only works in the tests?** The walk through the real app books every key and menu item it finds (`e2e/walk`, on `mission-11-e2e`): none is
+  pressed without a stated effect, and what isn't pressed is on a list with its reason (`e2e/expected.mjs`).
 - **3. What flips quickly.** A computer whose connection broke and was back half a second later said "Connecting…" in between: it doesn't any more
   (DECISIONS 661; `tests/reach.rs`).
 - **4. Two browser engines.** Everything newer than macOS 14's own WebKit (Safari 17.0) that Ithmo uses has something under it: `field-sizing` (the
   Shelf's box, which measures itself on `mission-11-shelf`), `text-wrap: pretty` and `balance` (only nicer line breaks), `scrollbar-width` (the older
   `::-webkit-scrollbar` stands beside it). `safe center` isn't used. `:has()`, container queries, `color-mix()`, `dvh`, `popover` and `inert` are all in 17.0.
+- **5. Thinner than a pixel.** `scripts/drawn-edges.mjs` measures every edge of the whole app in its own picture at 1×, light and dark: 148 were too weak, all
+  mended (DECISIONS 614, 615). Since 24 Dec every state is also laid out at Windows' 125, 150 and 175 % (`ui.yml`).
+- **6. Big numbers.** 5,000 items ready to send (`grid-speed.mjs`), being sent and arriving (`long-list.mjs`), 200 on the Shelf (`tests/shelf.rs`, the walk), and ten
+  deliveries of a thousand files in a row that leave nothing in memory (`tests/memory.rs`).
+- **13. A stranger's first five minutes.** Read through, every dead end says what to do: the wrong Wi-Fi, no answer, the firewall's No and Local Network turned off are
+  each a line of the Connection check with its key (`doctor.rs`), and the screen that looks for computers leads there.
+- **14. What earlier reviews saw.** "2 items left out" and "1 changed name" open a list with the reason beside each; "Connect by IP" is a key everywhere; the update line
+  says "You have the newest test version" and on which day it was checked. The × is one key on every page and one mark on every note; the grid's and
+  History's stay as the owner wanted them.
 - **9 and 10. Two versions, and updating.** A real beta.4 core runs beside this version in `tests/old_version.rs`: the clipboard, the Shelf with its lock,
   and this version opening what beta.4 left in the middle of a send. The outages between the two are cases 12a to 12d.
 - **11. Three computers** (`tests/many.rs`, `everyone_sends_to_everyone_while_one_drops_and_one_restarts`): everything arrives, once; somebody else's computer
@@ -224,7 +235,8 @@ Numbers are §13's. What isn't here yet is still to do.
     used, and a connection made every ten seconds for good, when the other computer decides (DECISIONS 662); the log's "long gone" never taken back; a
     paused send or an unanswered offer that kept both computers awake all night; lists that a stranger on the network could fill. More than 4 MB of Shelf
     text ended the connection again and again (DECISIONS 679).
-  - *The transfers (12):* being checked and fixed on `mission-11-safe`.
+  - *The transfers (12, all of them held):* fixed on `mission-11-safe`, with files that are only in the cloud. A third reviewer then read the mended version and found ten
+    more, all rare: being mended there.
   - **beta.4 has this one too, likely a crash:** on Windows, opened within a minute of the computer's start (as "Open at login" does), the core took sixty
     seconds off a clock that starts with the computer. Not tried on a real PC; the line is gone (`node/mod.rs`, `last_doctor`).
 - **The walk through the real app** found what no test had: most news of the pop-up was gone again after 0.3 s (its time was counted from the last look at the
