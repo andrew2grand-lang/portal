@@ -1250,7 +1250,11 @@ impl Node {
             {
                 let (n, paths, age) = (t.from_next.take(), t.paths.clone(), t.age());
                 self.remove_transfer(tid);
-                let n = n.unwrap_or_else(|| self.next_up(peer, paths, age));
+                // (with whatever joined it since)
+                let n = match n {
+                    Some(n) => super::next::NextUp { paths, ..n },
+                    None => self.next_up(peer, paths, age),
+                };
                 self.requeue_next(n);
                 self.journal.remove(tid);
                 self.answer_held();
