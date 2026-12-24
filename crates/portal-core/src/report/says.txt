@@ -127,6 +127,7 @@ next {computer} can’t take the added files with these: they go on their own af
 stream receiving, 1 MiB chunks, BLAKE3 per file
 stream its link to {computer} is gone at {n} % ({words})
 stream {computer} answers, but nothing has moved for 5 s ({n} %)
+stream “{file}” is only in the cloud; it goes on once it’s here
 speed {computer}: {n} MB/s over the last 10 s, at {n} %
 speed done with {computer}: {size} in {n} s; first byte {words} after it started, then {words} until done; over {words}
 speed Average speed {n} MB/s
@@ -139,6 +140,12 @@ rename Renamed on {computer}: {file} to {file}
 long {path} is longer than Windows allows by default
 verify Every file checked ✓
 verify Every file checked on {computer} ✓
+verify Every other file checked ✓
+verify Every other file checked on {computer} ✓
+file {n} <file|files> went missing before <it|they> could be saved: {said}.
+file {n} <file|files> went missing on {computer} before <it|they> could be saved: {said}.
+file “{file}” was still changing while it was sent. Send it again when it’s finished.
+file {said} were still changing while they were sent. Send them again when they’re finished.
 sent Sent {what} ({size}) to {computer}
 saved Saved {what} in {place} ({size}, {place})
 saved Putting the rest of what came from {computer} in its place
@@ -165,6 +172,7 @@ pause Ithmo closed unexpectedly twice at the same place in the transfer with {co
 pause “{file}” isn’t on {words} any more; the transfer with {computer} waits for it
 pause “{file}” and {words} aren’t on {words} any more; the transfer with {computer} waits for them
 pause “{file}” changed while Ithmo was closed; it waits for Send again
+pause “{file}” isn’t there, where files are saved; what comes from {computer} waits for it
 resume asking {computer} what already arrived
 resume {size} of {size} are here; asking {computer} to continue from file {n} of {n}
 resume {computer} has {size} of {size}: continuing from {n} % (file {n} of {n})
@@ -193,6 +201,7 @@ cancel Cancelled; the partial files were removed
 cancel Cancelled; the partial files on {computer} were removed
 cancel Cancelled by {computer}$
 cancel Took back what was waiting
+cancel Cancelled before anything was offered
 cancel Cancelled by {computer}; the partial files were removed
 cancel Cancelled the paused transfer; <partial files removed|nothing more will be sent>
 cancel The paused transfer with {computer} ended: <files from it are now set to Never|removed from paired devices>
@@ -216,6 +225,9 @@ stop Cancelled by {computer}. <Your files are still on {words}; nothing was save
 stop The connection to {computer} dropped at {n}%. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Send it again <once {computer} shows as connected.|from {computer} once it shows as connected.>
 stop {computer} stopped the transfer ({words}). <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
 stop {computer} no longer has this transfer. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Send it again.
+stop What had arrived on {computer} went missing before it could be saved. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Send it again.
+stop What had arrived from {computer} went missing before it could be saved. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> Send it again.
+stop “{file}” isn’t there any more. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
 stop It was paused for too long, so {computer} removed what had arrived. Send it again.
 stop The transfer stopped: {words}. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.> (<protocol|io> {words})
 
@@ -315,6 +327,10 @@ log saving settings: {words}
 log ignoring unreadable {path}: {words}
 log removing unreadable transfer state {path}
 log couldn't roll back {path}
+log couldn't flush {path}: {words}
+log {n} of what had arrived isn't there any more, {words} first
+log {file} changed while it was sent; it's sent once more
+log {path} didn't come from the cloud: {words}
 log couldn't note where a delivery goes: {words}
 log couldn't flush received files to disk; keeping the previous checkpoint
 log saving something panicked; going on with the next

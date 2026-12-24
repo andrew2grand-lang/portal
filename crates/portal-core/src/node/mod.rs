@@ -994,6 +994,8 @@ struct Node {
     declined: std::collections::VecDeque<TransferId>,
     /// …and those that wait for the transfer before them to be over.
     held: Vec<xfer::HeldOffer>,
+    /// Deliveries that were finished here without the sender (`say_owed`).
+    owed: Vec<(DeviceId, TransferId)>,
     /// What to send to find computers that are away, and when.
     effort: effort::Effort,
     sent: Sent,
@@ -1207,6 +1209,7 @@ impl Node {
             lanes: HashMap::new(),
             declined: Default::default(),
             held: Vec::new(),
+            owed: Vec::new(),
             attempt_log: Default::default(),
             hourly: Default::default(),
             dial_counts: HashMap::new(),

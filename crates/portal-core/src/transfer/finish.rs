@@ -60,10 +60,15 @@ pub enum Undone {
 enum Note {
     /// The first line: all of it is here.
     Here(Box<InState>),
-    /// This top-level name is about to be moved there.
+    /// This top-level name is about to be moved there…
     Move(String, PathBuf),
+    /// …and it was. (Without this one, something that's neither here nor there
+    /// was never there.)
+    Made(String),
     /// No: what was moved goes back.
     Back,
+    /// All of it is back: whatever has such a name now is somebody else's.
+    TakenBack,
 }
 
 /// The note, one line after the other. It has to outlive Ithmo, not a power
@@ -98,12 +103,21 @@ impl Notes {
     }
 }
 
+/// A move that was noted: where to, and whether it's sure that it was made.
+struct Move {
+    to: PathBuf,
+    made: bool,
+}
+
+type Moves = HashMap<String, Move>;
+
 /// Ithmo went down while a delivery was being put in place: what its note says.
 pub struct Left {
     pub state: InState,
-    moves: HashMap<String, PathBuf>,
+    moves: Moves,
     /// It was being taken back.
     pub back: bool,
+    taken_back: bool,
 }
 
 /// At the start: was this one being put in place? (A line cut short is skipped.)
@@ -111,13 +125,19 @@ pub fn left(note: &Path) -> Option<Left> {
     let text = std::fs::read_to_string(note).ok()?;
     let mut lines = text.lines();
     let Ok(Note::Here(state)) = serde_json::from_str(lines.next()?) else { return None };
-    let mut left = Left { state: *state, moves: HashMap::new(), back: false };
+    let mut left = Left { state: *state, moves: HashMap::new(), back: false, taken_back: false };
     for note in lines.filter_map(|l| serde_json::from_str(l).ok()) {
         match note {
             Note::Move(name, to) => {
-                left.moves.insert(name, to);
+                left.moves.insert(name, Move { to, made: false });
+            }
+            Note::Made(name) => {
+                if let Some(m) = left.moves.get_mut(&name) {
+                    m.made = true;
+                }
             }
             Note::Back => left.back = true,
+            Note::TakenBack => left.taken_back = true,
             Note::Here(_) => {}
         }
     }
@@ -155,21 +175,23 @@ pub fn place(state: &mut InState, note: &Path, stop: &AtomicBool, slow: Option<D
 
 impl Left {
     /// Does the rest of it, or takes the rest of it back. Blocking.
-    pub fn go_on(&self, note: &Path) -> Result<Placed, Undone> {
-        self.go_on_where(note, cfg!(unix))
+    /// `stopped`: somebody cancelled.
+    pub fn go_on(&self, note: &Path, stopped: &dyn Fn() -> bool) -> Result<Placed, Undone> {
+        self.go_on_where(note, stopped, cfg!(unix))
     }
 
-    fn go_on_where(&self, note: &Path, opens: bool) -> Result<Placed, Undone> {
+    fn go_on_where(&self, note: &Path, stopped: Stopped, opens: bool) -> Result<Placed, Undone> {
         if let Some(name) = self.away() {
             return Err(Undone::Failed(Failure::Away(name)));
         }
         let rename = into_place;
         if self.back {
-            let moved = self.moves.iter().map(|(name, to)| (to.clone(), self.state.staging.join(name)));
-            take_back(moved.filter(|(to, from)| !there(from) && there(to)), &rename);
+            if !self.taken_back && take_back(still_moved(&self.moves, &self.state.staging), &rename) {
+                Notes::go_on(note).add(&Note::TakenBack);
+            }
             return Err(Undone::Cancelled);
         }
-        put(&self.state, Notes::go_on(note), &self.moves, &|| false, &rename, opens)
+        put(&self.state, Notes::go_on(note), &self.moves, stopped, &rename, opens)
     }
 }
 
@@ -193,7 +215,7 @@ fn look_for_missing(state: &mut InState) -> Result<(), Undone> {
     if missing.is_empty() {
         return Ok(());
     }
-    if let Some(name) = super::away(state.base()) {
+    if let Some(name) = super::away_by_now(state.base()) {
         return Err(Undone::Failed(Failure::Away(name)));
     }
     tracing::warn!("{} of what had arrived isn't there any more, {:?} first", missing.len(), missing.first());
@@ -232,12 +254,22 @@ fn there(path: &Path) -> bool {
     std::fs::symlink_metadata(path).map_or_else(|e| !matches!(e.kind(), NotFound | NotADirectory), |_| true)
 }
 
-fn take_back(moved: impl IntoIterator<Item = (PathBuf, PathBuf)>, rename: Rename) {
+/// True: all of them are back.
+fn take_back(moved: impl IntoIterator<Item = (PathBuf, PathBuf)>, rename: Rename) -> bool {
+    let mut all = true;
     for (to, from) in moved {
         if rename(&to, &from).is_err() {
             tracing::warn!("couldn't roll back {}", to.display());
+            all = false;
         }
     }
+    all
+}
+
+/// What an earlier try has moved, and is there: (where it is, where it was).
+fn still_moved(moves: &Moves, staging: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let all = moves.iter().map(|(name, m)| (m.to.clone(), staging.join(name)));
+    all.filter(|(to, from)| !there(from) && there(to)).collect()
 }
 
 /// Bundles become folders again, folders get their dates, and each top-level
@@ -247,25 +279,37 @@ fn take_back(moved: impl IntoIterator<Item = (PathBuf, PathBuf)>, rename: Rename
 fn put(
     state: &InState,
     mut notes: Notes,
-    before: &HashMap<String, PathBuf>,
+    before: &Moves,
     stopped: Stopped,
     rename: Rename,
     opens: bool,
 ) -> Result<Placed, Undone> {
     let (staging, receive_dir) = (&state.staging, &state.receive_dir);
-    let mut top = state.namer.top.clone();
-    let archived = open_bundles(state, &mut top, before, stopped, opens).map_err(|why| {
-        let why = match why {
-            Undone::Failed(f) => Undone::Failed(f.unless_away(state.base())),
-            cancelled => cancelled,
-        };
-        // Written down before the hidden folder is deleted: if Ithmo goes down in
-        // the middle of that, the next start mustn't save what's left of it
-        if !matches!(why, Undone::Failed(Failure::Away(_))) {
-            notes.add(&Note::Back);
+    // Written down before the hidden folder is deleted: if Ithmo goes down in the
+    // middle of that, the next start mustn't save what's left of it
+    let undo = |notes: &mut Notes, moved: Vec<(PathBuf, PathBuf)>, why| {
+        notes.add(&Note::Back);
+        // (and what an earlier try had moved, that this one hasn't got to)
+        let earlier = still_moved(before, staging);
+        let earlier = earlier.into_iter().filter(|one| !moved.contains(one)).collect::<Vec<_>>();
+        if take_back(moved.into_iter().rev().chain(earlier), rename) {
+            notes.add(&Note::TakenBack);
         }
-        why
-    })?;
+        Err(why)
+    };
+    // (made again here it would be a folder on another drive)
+    if let Some(name) = super::away(state.base()) {
+        return Err(Undone::Failed(Failure::Away(name)));
+    }
+    let mut top = state.namer.top.clone();
+    let archived = match open_bundles(state, &mut top, before, stopped, rename, opens) {
+        Ok(archived) => archived,
+        Err(Undone::Cancelled) => return undo(&mut notes, Vec::new(), Undone::Cancelled),
+        Err(Undone::Failed(f)) => match f.unless_away(state.base()) {
+            f @ Failure::Away(_) => return Err(Undone::Failed(f)),
+            f => return undo(&mut notes, Vec::new(), Undone::Failed(f)),
+        },
+    };
     let mut placed = Placed { archived, ..Default::default() };
     // A device's own folder may not be there yet (or was removed meanwhile)
     let _ = std::fs::create_dir_all(receive_dir);
@@ -281,11 +325,6 @@ fn put(
     }
     // (where it went, where it came from)
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let undo = |notes: &mut Notes, moved: Vec<(PathBuf, PathBuf)>, why| {
-        notes.add(&Note::Back);
-        take_back(moved.into_iter().rev(), rename);
-        Err(why)
-    };
     'each: for (name, is_dir) in &top {
         if stopped() {
             return undo(&mut notes, moved, Undone::Cancelled);
@@ -293,7 +332,8 @@ fn put(
         let src = staging.join(name);
         // (what isn't there may only be out of reach)
         if !there(&src)
-            && let Some(name) = super::away(state.base())
+            && before.get(name).is_none_or(|m| !there(&m.to))
+            && let Some(name) = super::away_by_now(state.base())
         {
             return Err(Undone::Failed(Failure::Away(name)));
         }
@@ -305,7 +345,10 @@ fn put(
                 let to = receive_dir.join(&candidate);
                 notes.add(&Note::Move(name.clone(), to.clone()));
                 match rename(&src, &to) {
-                    Ok(()) => break (to, candidate),
+                    Ok(()) => {
+                        notes.add(&Note::Made(name.clone()));
+                        break (to, candidate);
+                    }
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 10_000 => n += 1,
                     // Something still has it open: it's waited for as long as nobody cancels
                     Err(e) if portal_sys::fs::held(&e) && began.elapsed() < AT_MOST => {
@@ -329,10 +372,11 @@ fn put(
                 }
             }
         } else {
-            // Moved before Ithmo went down, and perhaps by somebody since; or it's
-            // gone from here
-            let Some(to) = before.get(name).filter(|to| there(to)) else {
-                if !before.contains_key(name) {
+            // Moved before Ithmo went down, and perhaps by somebody since; or it
+            // never was, and is gone from here
+            let earlier = before.get(name);
+            let Some(Move { to, .. }) = earlier.filter(|m| there(&m.to)) else {
+                if !earlier.is_some_and(|m| m.made) {
                     placed.gone.push(name.clone());
                 }
                 continue;
@@ -363,8 +407,9 @@ fn put(
 fn open_bundles(
     state: &InState,
     top: &mut [(String, bool)],
-    before: &HashMap<String, PathBuf>,
+    before: &Moves,
     stopped: Stopped,
+    rename: Rename,
     opens: bool,
 ) -> Result<Vec<Archive>, Undone> {
     let mut archived: Vec<Archive> = Vec::new();
@@ -394,7 +439,7 @@ fn open_bundles(
         }
         let began = Instant::now();
         while there(&file) {
-            match into_place(&file, &archive) {
+            match rename(&file, &archive) {
                 Ok(()) => break,
                 Err(e) if portal_sys::fs::held(&e) && began.elapsed() < AT_MOST => {
                     if stopped() {
@@ -410,7 +455,8 @@ fn open_bundles(
     Ok(archived)
 }
 
-/// False: this drive can't hold it as a folder, so it stays an archive.
+/// False: this drive can't hold it as a folder, or has no room for one beside the
+/// archive (the second needs as much again), so it stays an archive.
 fn open_bundle(file: &Path, local: &[String], staging: &Path) -> Result<bool, Undone> {
     let failed = |e: std::io::Error| Undone::Failed(Failure::from_io(&e, "unpacking"));
     let dir = super::bundle::unpacked_name(file);
@@ -422,8 +468,12 @@ fn open_bundle(file: &Path, local: &[String], staging: &Path) -> Result<bool, Un
         return Ok(true);
     }
     let _ = std::fs::remove_dir_all(&dir);
-    if let Err(e) = super::bundle::unpack(file, &dir) {
-        if e.kind() != std::io::ErrorKind::InvalidData && !portal_sys::fs::keeps_links(staging) {
+    let unpacked = super::bundle::unpack(file, &dir);
+    #[cfg(test)]
+    let unpacked = tests::FULL.get().map_or(unpacked, |code| Err(std::io::Error::from_raw_os_error(code)));
+    if let Err(e) = unpacked {
+        let no_links = || e.kind() != std::io::ErrorKind::InvalidData && !portal_sys::fs::keeps_links(staging);
+        if super::is_disk_full(&e) || no_links() {
             let _ = std::fs::remove_dir_all(&dir);
             return Ok(false);
         }
@@ -439,6 +489,11 @@ mod tests {
     use crate::fsafe::{Namer, Target};
     use crate::model::{DeviceId, Role};
     use crate::proto::{Mtime, Offer, TransferId};
+
+    thread_local! {
+        /// Unpacking finds the drive full: the system's own number for that.
+        pub static FULL: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+    }
 
     struct Case {
         root: tempfile::TempDir,
@@ -531,7 +586,7 @@ mod tests {
 
         /// The next start.
         fn goes_on(&self) -> Result<Placed, Undone> {
-            left(&self.note()).expect("a note").go_on(&self.note())
+            left(&self.note()).expect("a note").go_on(&self.note(), &|| false)
         }
 
         /// Ithmo goes down after this many moves; the last one is noted but not made.
@@ -577,7 +632,7 @@ mod tests {
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
             let placed = match done {
                 Ok(placed) => placed,
-                Err(_) => left(&c.note()).unwrap().go_on_where(&c.note(), false),
+                Err(_) => left(&c.note()).unwrap().go_on_where(&c.note(), &|| false, false),
             }
             .unwrap();
             let kept = c.state.receive_dir.join("Tool.app (2).tar");
@@ -654,7 +709,7 @@ mod tests {
             c.goes_down_after(moves);
             let left = left(&c.note()).expect("it was being put in place");
             assert_eq!((left.state.tid, left.back), (c.state.tid, false));
-            let placed = left.go_on(&c.note()).unwrap();
+            let placed = left.go_on(&c.note(), &|| false).unwrap();
             assert_eq!(c.names(&placed), ["Photos", "notes.txt", "film (2).mov"], "after {moves}");
             assert_eq!(c.files(), ["Photos/a.jpg", "Photos/b.jpg", "film (2).mov", "film.mov", "notes.txt"]);
         }
@@ -689,7 +744,7 @@ mod tests {
         let file = c.state.staging.join("Tool.app");
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir_all(super::super::bundle::unpacked_name(&file).join("Contents")).unwrap();
-        let placed = left(&c.note()).unwrap().go_on_where(&c.note(), true).unwrap();
+        let placed = left(&c.note()).unwrap().go_on_where(&c.note(), &|| false, true).unwrap();
         assert!(c.names(&placed).contains(&"Tool.app".to_owned()) && placed.gone.is_empty(), "{placed:?}");
         assert!(c.state.receive_dir.join("Tool.app/Contents").is_dir());
     }
@@ -714,7 +769,7 @@ mod tests {
         c.goes_down_after(1);
         std::fs::remove_file(c.state.staging.join("film.mov")).unwrap();
         let rest = left(&c.note()).unwrap();
-        let placed = rest.go_on(&c.note()).unwrap();
+        let placed = rest.go_on(&c.note(), &|| false).unwrap();
         assert_eq!((c.names(&placed), &*placed.gone), (named(&["Photos", "notes.txt"]), &*named(&["film.mov"])));
         assert_eq!(super::super::recv::Received::of(&rest.state, placed).summary.files, 3);
         // All of it: nothing is called received
@@ -725,6 +780,123 @@ mod tests {
         let note = c.note();
         let r = place(&mut c.state, &note, &AtomicBool::new(false), None);
         assert_eq!(r, Err(Undone::Failed(Failure::Vanished)));
+    }
+
+    /// Cancelled, everything back, and Ithmo goes down while the hidden folder is being deleted. By
+    /// the next start somebody has put a folder of their own there, by the same name.
+    #[test]
+    fn what_was_taken_back_is_never_looked_for_again() {
+        let c = arrived();
+        let made = std::cell::Cell::new(0);
+        let count = |from: &Path, to: &Path| {
+            made.set(made.get() + 1);
+            into_place(from, to)
+        };
+        let r = put(&c.state, Notes::begin(&c.note(), &c.state), &HashMap::new(), &|| made.get() == 2, &count, true);
+        assert_eq!(r, Err(Undone::Cancelled));
+        std::fs::remove_dir_all(c.state.staging.join("Photos")).unwrap();
+        let theirs = c.state.receive_dir.join("Photos/mine.jpg");
+        std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+        std::fs::write(&theirs, "mine").unwrap();
+        assert_eq!(c.goes_on(), Err(Undone::Cancelled));
+        assert_eq!(std::fs::read(&theirs).unwrap(), b"mine");
+    }
+
+    /// Noted, and Ithmo goes down before it's moved; and then something takes it away.
+    #[test]
+    fn a_move_that_was_only_noted_is_no_proof() {
+        let c = arrived();
+        c.goes_down_after(1);
+        std::fs::remove_file(c.state.staging.join("notes.txt")).unwrap();
+        let placed = c.goes_on().unwrap();
+        assert_eq!(
+            (c.names(&placed), placed.gone.clone()),
+            (vec!["Photos".into(), "film.mov".into()], vec!["notes.txt".to_owned()])
+        );
+        let got = super::super::recv::Received::of(&c.state, placed);
+        assert_eq!((got.summary.files, got.summary.missing.paths), (3, vec![vec!["notes.txt".to_owned()]]));
+    }
+
+    /// After a restart Cancel is for all of it, also for what the first try had moved.
+    #[test]
+    fn a_cancel_after_a_restart_takes_everything_back() {
+        for looks in 0..3 {
+            let c = arrived();
+            c.goes_down_after(2);
+            let looked = std::cell::Cell::new(0);
+            let stopped = || {
+                looked.set(looked.get() + 1);
+                looked.get() > looks
+            };
+            assert_eq!(left(&c.note()).unwrap().go_on(&c.note(), &stopped), Err(Undone::Cancelled));
+            assert!(c.files().iter().all(|f| f.starts_with(".ithmo-incoming")), "after {looks}: {:?}", c.files());
+            assert_eq!(c.files().len(), 4, "after {looks}");
+        }
+    }
+
+    /// One kept as an archive is known by the name it was sent under.
+    #[test]
+    fn an_archive_that_vanished_is_named_too() {
+        let c = with_an_app();
+        let looked = std::cell::Cell::new(0);
+        let stopped = || {
+            looked.set(looked.get() + 1);
+            if looked.get() == 2 {
+                std::fs::remove_file(c.state.staging.join("Tool.app (2).tar")).unwrap();
+            }
+            false
+        };
+        let notes = Notes::begin(&c.note(), &c.state);
+        let placed = put(&c.state, notes, &HashMap::new(), &stopped, &into_place, false).unwrap();
+        let got = super::super::recv::Received::of(&c.state, placed);
+        assert_eq!((got.summary.files, got.summary.missing.paths), (5, vec![vec!["Tool.app".to_owned()]]));
+        assert!(got.archived.is_empty(), "and isn't said to be kept: {:?}", got.archived);
+    }
+
+    /// There's room for the archive, but not for the app beside it.
+    #[test]
+    fn a_drive_that_fills_up_while_unpacking_keeps_the_archive() {
+        let c = with_an_app();
+        FULL.set(Some(if cfg!(windows) { 112 } else { 28 }));
+        let notes = Notes::begin(&c.note(), &c.state);
+        let placed = put(&c.state, notes, &HashMap::new(), &|| false, &into_place, true);
+        FULL.set(None);
+        let placed = placed.unwrap();
+        assert_eq!(placed.archived, [Archive { at: vec!["Tool.app".into()], kept: "Tool.app (2).tar".into() }]);
+        assert_eq!(std::fs::read(c.state.receive_dir.join("Tool.app (2).tar")).unwrap(), b"Tool.app");
+    }
+
+    /// Longer than one wait for it: it's still waited for. And Cancel ends that.
+    #[cfg(windows)]
+    #[test]
+    fn whats_open_for_longer_is_waited_for_until_somebody_cancels() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let short = |from: &Path, to: &Path| portal_sys::fs::rename_noreplace(from, to, Duration::from_millis(200));
+        for cancelled in [false, true] {
+            let c = with_an_app();
+            let open = |name: &str| {
+                std::fs::OpenOptions::new().read(true).share_mode(1).open(c.state.staging.join(name)).unwrap()
+            };
+            // (one in a folder, and a bundle that becomes an archive)
+            let held = [open("Photos/a.jpg"), open("Tool.app")];
+            let began = Instant::now();
+            let closes = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(1500));
+                drop(held);
+            });
+            let stopped = || cancelled && began.elapsed() > Duration::from_millis(500);
+            let notes = Notes::begin(&c.note(), &c.state);
+            let r = put(&c.state, notes, &HashMap::new(), &stopped, &short, false);
+            if cancelled {
+                assert_eq!(r, Err(Undone::Cancelled));
+                assert!(began.elapsed() < Duration::from_millis(1400), "at once: {:?}", began.elapsed());
+                assert!(c.files().iter().all(|f| f.starts_with(".ithmo-incoming")), "{:?}", c.files());
+            } else {
+                assert_eq!(r.unwrap().saved.len(), 5);
+                assert!(began.elapsed() >= Duration::from_millis(1400));
+            }
+            closes.join().unwrap();
+        }
     }
 
     #[test]

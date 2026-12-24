@@ -105,7 +105,12 @@ impl Failure {
     /// Something went wrong in the folder files are received in, `base`:
     /// because that isn't there any more?
     pub(crate) fn unless_away(self, base: &Path) -> Failure {
-        away(base).map_or(self, Failure::Away)
+        let away = match self {
+            Failure::Io(_) | Failure::Vanished => away_by_now(base),
+            // (these have their own reason)
+            _ => away(base),
+        };
+        away.map_or(self, Failure::Away)
     }
 
     pub(crate) fn from_io(e: &std::io::Error, what: &str) -> Failure {
@@ -127,6 +132,20 @@ pub fn away(dir: &Path) -> Option<String> {
     let gone = |p: &Path| std::fs::metadata(p).is_err_and(|e| e.kind() != std::io::ErrorKind::PermissionDenied);
     let top = dir.ancestors().take_while(|p| gone(p)).last()?;
     Some(top.file_name().map_or_else(|| top.display().to_string(), |n| n.to_string_lossy().into_owned()))
+}
+
+/// The same, when something has just gone wrong in it: a system can answer for a
+/// drive for some seconds after it was pulled out. Whoever took its word would give
+/// up everything that had arrived.
+pub(crate) fn away_by_now(dir: &Path) -> Option<String> {
+    const STILL_ANSWERS: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(5) };
+    let began = std::time::Instant::now();
+    loop {
+        match away(dir) {
+            None if began.elapsed() < STILL_ANSWERS => std::thread::sleep(Duration::from_millis(50)),
+            answer => return answer,
+        }
+    }
 }
 
 pub fn is_disk_full(e: &std::io::Error) -> bool {
@@ -246,10 +265,12 @@ pub(crate) fn named(files: &Named) -> Option<String> {
 /// arrived is how they were read, and that may be neither the old nor the new.
 pub(crate) fn changing_words(files: &Named) -> Option<String> {
     let names = named(files)?;
-    Some(if files.count == 1 {
-        format!("{names} was still changing while it was sent. Send it again when it’s finished.")
-    } else {
-        format!("{names} were still changing while they were sent. Send them again when they’re finished.")
+    Some(match files.paths.as_slice() {
+        [one] if files.count == 1 => {
+            let file = one.join("/");
+            format!("“{file}” was still changing while it was sent. Send it again when it’s finished.")
+        }
+        _ => format!("{names} were still changing while they were sent. Send them again when they’re finished."),
     })
 }
 
@@ -265,6 +286,22 @@ pub(crate) async fn cancelled(cancel: &mut tokio::sync::watch::Receiver<bool>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drive_thats_still_answered_for_is_asked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (stick, base) = (dir.path().join("Stick"), dir.path().join("Stick/Received"));
+        std::fs::create_dir_all(&base).unwrap();
+        let broken = || Failure::Io("writing: it broke".into());
+        assert_eq!(broken().unless_away(&base), broken(), "it's there, and stays there");
+        let apart = dir.path().join("in a pocket");
+        let pulled = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            std::fs::rename(stick, apart).unwrap();
+        });
+        assert_eq!(broken().unless_away(&base), Failure::Away("Stick".into()));
+        pulled.join().unwrap();
+    }
 
     #[tokio::test]
     async fn only_a_press_on_cancel_is_one() {

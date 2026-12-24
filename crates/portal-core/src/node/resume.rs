@@ -260,14 +260,14 @@ impl Node {
             &t.peer == peer
                 && t.phase == TransferPhase::Paused
                 && t.asks.is_none()
-                && !t.waiting_there
+                && (!t.waiting_there || t.ask_anyway)
                 && t.manual.is_none()
         }) else {
             return;
         };
         let tid = t.tid;
         let first = t.asked.is_none();
-        t.asked = Some(std::time::Instant::now());
+        (t.asked, t.ask_anyway) = (Some(std::time::Instant::now()), false);
         match t.dir {
             Direction::Out => {
                 link.try_send(Msg::ResumeAsk { tid: t.tid });
@@ -279,6 +279,27 @@ impl Node {
             Direction::In if t.wait_ask == Some(link.id()) => {}
             Direction::In if !t.resuming => self.start_restore(tid),
             Direction::In => {}
+        }
+    }
+
+    /// A connection to `peer` is in use from now on. That it waited over there
+    /// was said on the one before, and may be over by now: it's asked once more. (It
+    /// says so again if it still waits. Until then it's shown as before.) And a
+    /// version that doesn't ask hears how it ended.
+    pub(super) fn after_a_hold(&mut self, peer: &DeviceId) {
+        for t in self.transfers.iter_mut().filter(|t| &t.peer == peer && t.dir == Direction::Out && t.waiting_there) {
+            (t.ask_anyway, t.asked) = (true, None);
+        }
+        self.say_owed(peer);
+    }
+
+    /// Deliveries that ended here without the sender: it may have been told to
+    /// wait, and then it doesn't ask. (Told twice does no harm.)
+    pub(super) fn say_owed(&self, peer: &DeviceId) {
+        let Some(link) = self.link_for(peer) else { return };
+        let over = |tid| find(&self.transfers, tid).is_none_or(|t| !t.active());
+        for (_, tid) in self.owed.iter().filter(|(to, tid)| to == peer && over(*tid)) {
+            self.tell_ending(&link, *tid, true);
         }
     }
 
@@ -645,6 +666,11 @@ impl Node {
     }
 
     pub(super) fn on_looked(&mut self, tid: TransferId, look: Look, asks: Option<Asks>) {
+        if matches!(look, Look::Back { pressed: false, .. })
+            && let Some(t) = find_mut(&mut self.transfers, tid)
+        {
+            t.looking = false;
+        }
         let waits =
             find(&self.transfers, tid).filter(|t| matches!(t.phase, TransferPhase::Offered | TransferPhase::Paused));
         // (changed while Ithmo stayed open: it's sent as it is now, and says so)
@@ -724,11 +750,8 @@ impl Node {
                     let (journal, tid) = (self.journal.clone(), t.tid);
                     tokio::task::spawn_blocking(move || journal.note_place(tid, bytes));
                 }
-                TransferPhase::Paused
-                    if matches!(t.asks, Some(Asks::Gone { .. } | Asks::Away { .. }))
-                        && t.noted.is_none_or(|(at, _)| at.elapsed() >= ASK_AGAIN) =>
-                {
-                    t.noted = Some((std::time::Instant::now(), bytes));
+                _ if t.look_is_due() => {
+                    (t.noted, t.looking) = (Some((std::time::Instant::now(), bytes)), true);
                     look.push(t.tid);
                 }
                 _ => {}
@@ -958,6 +981,10 @@ impl Node {
             ((Direction::In, TransferPhase::Paused, _), None) => {
                 if let Some(t) = find_mut(&mut self.transfers, tid) {
                     t.wait_ask = None;
+                    // (it still waits for something here: said at once)
+                    if t.asks.is_some() {
+                        t.asked = None;
+                    }
                     // (whatever its person there was asked, it goes on now)
                     t.waiting_there = false;
                 }
@@ -1089,7 +1116,7 @@ impl Node {
             .iter()
             .filter(|t| t.phase == TransferPhase::Paused)
             .filter(|t| t.paused_at.is_some_and(|at| now_secs().saturating_sub(at) >= limit))
-            .filter(|t| !matches!(t.asks, Some(Asks::Away { .. })) || self.being_placed(t.tid).is_none())
+            .filter(|t| !matches!(t.asks, Some(Asks::Away { .. })) || !self.journal.finish_note(t.tid).exists())
             .map(|t| t.tid)
             .collect();
         for tid in expired {
@@ -1266,11 +1293,16 @@ impl Node {
         if left.back {
             t.cancelled_here();
         }
+        // (something can be open for minutes: Cancel is for this as well)
+        let (cancel, cancelled) = watch::channel(false);
+        t.cancel = Some(cancel);
+        self.owed.retain(|(_, of)| *of != tid);
+        self.owed.push((state.peer.clone(), tid));
         self.transfers.push(t);
         self.say("saved", format!("Putting the rest of what came from {name} in its place"), None, None);
         let (note, internal) = (self.journal.finish_note(tid), self.internal_tx.clone());
         tokio::task::spawn_blocking(move || {
-            let outcome = match left.go_on(&note) {
+            let outcome = match left.go_on(&note, &|| *cancelled.borrow()) {
                 Ok(placed) => Ok(recv::Received::of(&left.state, placed)),
                 Err(Undone::Failed(f @ Failure::Away(_))) => Err(f),
                 Err(undone) => {
@@ -1330,6 +1362,17 @@ impl Node {
     }
 }
 
+impl Transfer {
+    /// What it waits for may be back: is it time to look? Never while the last look
+    /// hasn't come back (a network drive can take minutes to say that it's away).
+    fn look_is_due(&self) -> bool {
+        self.phase == TransferPhase::Paused
+            && matches!(self.asks, Some(Asks::Gone { .. } | Asks::Away { .. }))
+            && !self.looking
+            && self.noted.is_none_or(|(at, _)| at.elapsed() >= ASK_AGAIN)
+    }
+}
+
 /// "24 hours", "2 seconds"
 fn human(d: std::time::Duration) -> String {
     let s = d.as_secs();
@@ -1357,4 +1400,22 @@ fn restore_pauses(t: &mut Transfer, why: Stopped, pauses: Option<crate::transfer
     t.sync_manual();
     t.manual_mine = t.pause_here;
     t.manual_rev = rev;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_look_at_a_time_for_what_it_waits_for() {
+        let mut t = Transfer::new(TransferId::from_number(1), Direction::In, DeviceId::random(), "Desk PC".into());
+        assert!(!t.look_is_due(), "it waits for nothing");
+        (t.phase, t.asks) = (TransferPhase::Paused, Some(Asks::Away { name: "Stick".into() }));
+        assert!(t.look_is_due());
+        t.looking = true;
+        assert!(!t.look_is_due(), "the last one hangs");
+        let just_now = std::time::Instant::now();
+        (t.looking, t.noted) = (false, Some((just_now, 0)));
+        assert!(!t.look_is_due(), "not again at once");
+    }
 }

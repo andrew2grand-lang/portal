@@ -418,6 +418,7 @@ impl Node {
         self.send_status(link);
         self.shelf_on_link(link);
         self.offers_on_link(id, link);
+        self.after_a_hold(id);
         self.peer_back(id);
         self.tell_next_on_link(id);
         self.start_next();

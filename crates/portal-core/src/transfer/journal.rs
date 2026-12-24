@@ -488,14 +488,19 @@ impl Journal {
         lock(&self.held).remove(&tid);
     }
 
+    /// Received files that couldn't be flushed so far: whoever takes them tries again.
+    pub fn unflushed(&self, tid: TransferId) -> Vec<PathBuf> {
+        lock(&self.held).remove(&tid).unwrap_or_default()
+    }
+
     /// Waits until everything is on the drive (true), or this long: quitting.
     pub fn settle(&self, within: Duration) -> bool {
         self.desk.settle(within)
     }
 
     /// The same for one transfer. Never on the core's task.
-    pub fn written(&self, tid: TransferId) {
-        self.desk.settle_one(&tid, PATIENCE);
+    pub fn written(&self, tid: TransferId) -> bool {
+        self.desk.settle_one(&tid, PATIENCE)
     }
 
     /// Nothing more is written (see `Desk::close`).
@@ -707,7 +712,7 @@ fn is_zero(n: &u64) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::model::Role;
 
@@ -721,7 +726,7 @@ mod tests {
         Saved::Out(Box::new(OutState::offered(&plan, DeviceId::random(), "Desk PC".into(), Vec::new())))
     }
 
-    fn receiving(tid: TransferId, done: u64) -> Box<InState> {
+    pub(crate) fn receiving(tid: TransferId, done: u64) -> Box<InState> {
         Box::new(InState {
             tid,
             peer: DeviceId::random(),

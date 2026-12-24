@@ -137,45 +137,24 @@ fn notes(t: &TransferView) -> Vec<String> {
 
 // ---- the receive folder isn't there ------------------------------------------
 
-/// A folder that a drive is mounted at: while it's away, nobody can make it.
+/// A folder that a drive is mounted at.
 struct Stick {
-    volumes: PathBuf,
+    at: PathBuf,
     apart: PathBuf,
 }
 
 impl Stick {
     fn of(node: &TestNode) -> Self {
-        Self { volumes: node.dir.path().join("Volumes"), apart: node.dir.path().join("in a pocket") }
-    }
-
-    fn may_write(&self, on: bool) {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = if on { 0o755 } else { 0o555 };
-            std::fs::set_permissions(&self.volumes, std::fs::Permissions::from_mode(mode)).unwrap();
-        }
-        #[cfg(not(unix))]
-        let _ = on;
+        Self { at: node.dir.path().join("Volumes/Stick"), apart: node.dir.path().join("in a pocket") }
     }
 
     fn pull_out(&self) {
-        std::fs::rename(self.volumes.join("Stick"), &self.apart).unwrap();
-        self.may_write(false);
+        std::fs::rename(&self.at, &self.apart).unwrap();
     }
 
     fn put_back(&self) {
-        self.may_write(true);
-        std::fs::rename(&self.apart, self.volumes.join("Stick")).unwrap();
-    }
-}
-
-impl Drop for Stick {
-    fn drop(&mut self) {
-        // (or the test's folder can't be removed)
-        if self.volumes.is_dir() {
-            self.may_write(true);
-        }
+        assert!(!self.at.exists(), "nobody made another one in its place");
+        std::fs::rename(&self.apart, &self.at).unwrap();
     }
 }
 
@@ -232,21 +211,73 @@ async fn a_receive_folder_that_isnt_there_after_a_start_is_waited_for() {
 #[tokio::test]
 async fn a_receive_folder_that_goes_while_files_arrive_is_waited_for() {
     let mut two = Two::with(slow, on_a_stick).await;
-    let all: Vec<_> = (0..24u32).map(|n| two.file(&format!("clip {n:02}.mov"), &noise(MB, n + 1))).collect();
+    let all: Vec<_> = (0..44u32).map(|n| two.file(&format!("clip {n:02}.mov"), &noise(MB, n + 1))).collect();
     two.send(all.clone()).await;
     two.arrived(14).await; // (it's saved once a second)
     let stick = Stick::of(&two.pc);
     stick.pull_out();
     waits_for_the_stick(&mut two).await;
     stick.put_back();
+    let moves = |s: &Snapshot| view(s).phase == TransferPhase::Running && view(s).shown == Some(Shown::Moving);
+    two.mac.wait_for("the Mac says that it moves again", moves).await;
     let (sent, got) = two.both_done().await;
     let kept = sent.result.unwrap().kept_bytes;
     assert!(kept >= 5 * MB as u64, "only {kept} bytes were kept");
-    assert_eq!(got.result.unwrap().files, 24);
+    assert_eq!(got.result.unwrap().files, 44);
     let there = two.pc.dir.path().join("Volumes/Stick/Received");
     for src in all {
         assert!(std::fs::read(there.join(src.file_name().unwrap())).unwrap() == std::fs::read(&src).unwrap());
     }
+}
+
+/// Three small things and their contents.
+async fn send_three(two: &Two) {
+    for name in ["a.txt", "Trip/b.jpg", "c.txt"] {
+        two.file(name, name.as_bytes());
+    }
+    two.send(["a.txt", "Trip", "c.txt"].map(|n| two.out().join(n)).to_vec()).await;
+}
+
+fn slowly_into_place(c: &mut Config) {
+    on_a_stick(c);
+    c.fault_move_delay = Some(1200 * MS);
+}
+
+/// Waits until the first of them is in its place.
+async fn first_in_place(received: &Path) {
+    for _ in 0..500 {
+        if !files_in(received).is_empty() {
+            return;
+        }
+        tokio::time::sleep(20 * MS).await;
+    }
+    panic!("nothing got to its place");
+}
+
+/// The drive goes while everything is put in its place. It stays where it had got to, also when Ithmo is
+/// closed and opened again meanwhile, with the drive still away; and the drive comes back while the other
+/// computer isn't there to hear of it. In the end everything is there once, and both sides say so.
+#[tokio::test]
+async fn a_drive_that_goes_while_things_move_into_place_is_waited_for() {
+    let mut two = Two::with(|_| {}, slowly_into_place).await;
+    let received = two.pc.dir.path().join("Volumes/Stick/Received");
+    send_three(&two).await;
+    first_in_place(&received).await;
+    let stick = Stick::of(&two.pc);
+    stick.pull_out();
+    let s = two.pc.wait_for_within(LONG, "it says what's missing", away).await;
+    assert_eq!(view(&s).phase, TransferPhase::Paused);
+    two.mac.wait_for("the Mac waits", |s| view(s).shown == Some(Shown::Waiting)).await;
+    // A start with what had been noted, and no drive
+    two.pc.core.shutdown_for(Stopped::Quit).await;
+    two.pc = reopen(two.pc, slowly_into_place).await;
+    two.pc.wait_for("it still says so", away).await;
+    two.pc.core.shutdown_for(Stopped::Quit).await;
+    stick.put_back();
+    two.pc = reopen(two.pc, slowly_into_place).await;
+    let (sent, got) = two.both_done().await;
+    assert_eq!((sent.result.unwrap().files, got.result.unwrap().files), (3, 3));
+    assert_eq!(files_in(&received), ["Trip/b.jpg", "a.txt", "c.txt"]);
 }
 
 // ---- a file goes missing in the hidden folder --------------------------------

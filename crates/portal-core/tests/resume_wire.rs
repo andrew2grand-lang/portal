@@ -364,6 +364,39 @@ async fn a_saved_state_from_a_moment_before_a_crash_still_resumes() {
     assert_eq!(files_in(&receiver.received()), want);
 }
 
+/// A sender of beta.4 that was told to wait doesn't ask by itself when it's back: it hears how it ended.
+#[tokio::test]
+async fn a_sender_that_was_told_to_wait_hears_how_it_ended() {
+    let (sender, receiver) = setup().await;
+    let TestNode { core, dir, .. } = receiver;
+    core.shutdown().await;
+    let stick = dir.path().join("Stick");
+    let on_the_stick = |c: &mut portal_core::Config| {
+        c.receive_dir = Some(c.data_dir.join("Stick/Received"));
+        c.fault_move_delay = Some(Duration::from_millis(1500));
+    };
+    let mut receiver = start_in("Receiver", dir, on_the_stick).await;
+    let mut c = connect(&sender, &receiver).await;
+    offer_one(&mut c, 5).await;
+    c.link.send_ordered(big(0, 5)).await.unwrap();
+    send_bytes(&c, b"hello").await;
+    finish(&c, 0, b"hello").await;
+    c.link.send_ordered(Msg::Done { tid: TID }).await.unwrap();
+    // (all of it has arrived, and the drive goes before the first thing has moved)
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let apart = receiver.dir.path().join("in a pocket");
+    std::fs::rename(&stick, &apart).unwrap();
+    assert!(next_msg(&mut c, 15, |m| matches!(m, Msg::Hold { on: true, .. })).await.is_some(), "it waits");
+    c.link.close();
+    drop(c);
+    std::fs::rename(&apart, &stick).unwrap();
+    wait_phase(&mut receiver, TransferPhase::Done).await;
+    let mut c = connect(&sender, &receiver).await;
+    let told = next_msg(&mut c, 5, |m| matches!(m, Msg::Complete { tid: TID, .. })).await;
+    assert!(told.is_some(), "without being asked");
+    assert_eq!(std::fs::read(stick.join("Received/big.bin")).unwrap(), b"hello");
+}
+
 /// A size near the largest number there is must not wrap round to a small one and pass for something that fits.
 #[tokio::test]
 async fn a_size_beyond_all_bounds_is_refused_for_lack_of_room() {

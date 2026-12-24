@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 pub fn rename_noreplace(from: &Path, to: &Path, patience: Duration) -> io::Result<()> {
     patiently(patience, || match imp::rename_noreplace(from, to) {
         #[cfg(unix)]
-        Err(e) if cannot(&e) => rename_if_free(from, to),
+        Err(e) if unsupported(&e) => rename_if_free(from, to),
         done => done,
     })
 }
@@ -47,18 +47,26 @@ pub fn held(e: &io::Error) -> bool {
 }
 
 /// What a drive answers that can't do what it's asked. (Which of these differs.)
-#[cfg(unix)]
-fn cannot(e: &io::Error) -> bool {
+pub fn unsupported(e: &io::Error) -> bool {
+    #[cfg(unix)]
     let codes = [libc::ENOTSUP, libc::EOPNOTSUPP, libc::EINVAL, libc::ENOSYS];
+    #[cfg(windows)]
+    let codes = [1, 50]; // (no such function, not supported)
+    #[cfg(not(any(unix, windows)))]
+    let codes = [];
     e.raw_os_error().is_some_and(|code| codes.contains(&code))
 }
 
 /// Looks whether the name is free, and then renames. In between there's a moment
 /// in which another program could put something there under the very same name,
 /// and that would be replaced. It's as small as it can be: Ithmo asks for names it
-/// has just chosen because they were free, and nobody else knows them.
+/// has just chosen because they were free, and nobody else knows them. Ithmo itself
+/// can: two deliveries that end together may both have a "film.mov". So one after
+/// the other.
 #[cfg(unix)]
 fn rename_if_free(from: &Path, to: &Path) -> io::Result<()> {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     match std::fs::symlink_metadata(to) {
         Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::rename(from, to),
@@ -75,7 +83,7 @@ pub fn keeps_links(dir: &Path) -> bool {
         let made = std::os::unix::fs::symlink("nowhere", &link);
         let _ = std::fs::remove_file(&link);
         // (a full or a missing drive says so when it's written to)
-        !made.is_err_and(|e| cannot(&e) || e.raw_os_error() == Some(libc::EPERM))
+        !made.is_err_and(|e| unsupported(&e) || e.raw_os_error() == Some(libc::EPERM))
     }
     #[cfg(not(unix))]
     {
@@ -483,6 +491,27 @@ mod tests {
         rename_if_free(&at("new folder"), &at("free folder")).unwrap();
         assert!(!at("new").exists() && at("free").is_file() && at("free folder").is_dir());
         assert_eq!(rename_if_free(&at("new"), &at("x")).unwrap_err().kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn of_two_at_once_only_one_gets_the_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for round in 0..300 {
+            let at = |name: &str| dir.path().join(format!("{round} {name}"));
+            let both = [at("one"), at("two")];
+            both.iter().for_each(|p| std::fs::write(p, p.to_str().unwrap()).unwrap());
+            let (start, to) = (std::sync::Barrier::new(2), at("film.mov"));
+            let got = std::thread::scope(|s| {
+                let go = |from| {
+                    start.wait();
+                    rename_if_free(from, &to).is_ok()
+                };
+                let ends = both.each_ref().map(|from| s.spawn(move || go(from)));
+                ends.map(|t| t.join().unwrap())
+            });
+            assert_ne!(got[0], got[1], "round {round}");
+            assert_ne!(both[0].exists(), both[1].exists(), "round {round}: the other one still has its own");
+        }
     }
 
     #[test]

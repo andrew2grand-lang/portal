@@ -96,6 +96,10 @@ pub(super) struct Transfer {
     /// The other computer asks the person there (an older version: it was quit
     /// or crashed, and waits for its Continue).
     pub waiting_there: bool,
+    /// …said on a connection that has gone since: asked once more on this one.
+    pub ask_anyway: bool,
+    /// Somebody looks whether what it waits for is back, and hasn't said so yet.
+    pub looking: bool,
     /// The file it waits for here, because it's only in the cloud.
     pub cloud: crate::transfer::shown::FromCloud,
     /// Loaded at the start and not run since; its last run ended in a crash.
@@ -261,6 +265,8 @@ impl Transfer {
             asks: None,
             gone_from: None,
             waiting_there: false,
+            ask_anyway: false,
+            looking: false,
             cloud: Default::default(),
             from_before: false,
             crashed: false,
@@ -328,6 +334,8 @@ impl Transfer {
         self.resuming = false;
         self.asked = None;
         (self.asks, self.gone_from) = (None, None);
+        // (whoever had to look at it there has)
+        self.waiting_there = false;
         (self.from_before, self.crashed) = (false, false);
         self.speed.restart(self.moved_bytes());
         let (at, there) = (self.created.elapsed(), self.there());
@@ -1567,10 +1575,10 @@ impl Node {
                     );
                 }
                 self.record_history(tid, None);
-                let every = every_file(summary.files, &missing, &changing);
+                let checked = checked_words(summary.files, &missing, &changing, Some(&name));
                 self.say_apart([missing, changing]);
-                if let Some(every) = every {
-                    self.say("verify", format!("{every} checked on {name} ✓"), Some("BLAKE3".into()), None);
+                if let Some(words) = checked {
+                    self.say("verify", words, Some("BLAKE3".into()), None);
                 }
                 self.say(
                     "sent",
@@ -1810,11 +1818,10 @@ impl Node {
                         Some(Tone::Dim),
                     );
                 }
-                let every = every_file(files, &missing, &changing);
+                let checked = checked_words(files, &missing, &changing, None);
                 self.say_apart([missing, changing]);
-                if let Some(every) = every {
-                    let n = plural(files, "file", "files");
-                    self.say("verify", format!("{every} checked ✓"), Some(format!("BLAKE3, {n}")), None);
+                if let Some(words) = checked {
+                    self.say("verify", words, Some(format!("BLAKE3, {}", plural(files, "file", "files"))), None);
                 }
                 self.say(
                     "saved",
@@ -1859,6 +1866,7 @@ impl Node {
         }
         self.log_middle_speed(tid);
         self.dirty = true;
+        self.say_owed(&peer_id);
         // The device's slot is free: what it has offered meanwhile, or a transfer
         // paused with it, goes next.
         self.answer_held();
@@ -2299,23 +2307,27 @@ fn moved_words(bytes: u64, kept: u64, secs: f64) -> String {
 /// "2 files went missing on Desk PC before they could be saved: “notes.txt” and
 /// “Trip/IMG_2.jpg”." (`on`: said on the computer they came from.)
 fn missing_words(missing: &Named, on: Option<&str>) -> Option<String> {
-    let place = on.map(|name| format!(" on {name}")).unwrap_or_default();
-    let (they, names) = (if missing.count == 1 { "it" } else { "they" }, named(missing)?);
-    Some(format!(
-        "{} went missing{place} before {they} could be saved: {names}.",
-        plural(missing.count, "file", "files")
-    ))
+    let (n, names) = (missing.count, named(missing)?);
+    let (files, they) = if n == 1 { ("file", "it") } else { ("files", "they") };
+    Some(match on {
+        Some(name) => format!("{n} {files} went missing on {name} before {they} could be saved: {names}."),
+        None => format!("{n} {files} went missing before {they} could be saved: {names}."),
+    })
 }
 
-/// How the line about the check begins. It's never said of a file that isn't
-/// there, or that isn't what it is on the other computer.
-fn every_file(files: u64, missing: &Option<String>, changing: &Option<String>) -> Option<&'static str> {
-    match (missing, changing) {
-        (None, None) => Some("Every file"),
-        // (it may be the only one)
-        (_, Some(_)) if files <= 1 => None,
-        _ => Some("Every other file"),
+/// That they were checked. It's never said of a file that isn't there, or that
+/// isn't what it is on the other computer. (`on`: said where they came from.)
+fn checked_words(files: u64, missing: &Option<String>, changing: &Option<String>, on: Option<&str>) -> Option<String> {
+    // (it may be the only one)
+    if changing.is_some() && files <= 1 {
+        return None;
     }
+    Some(match (missing.is_none() && changing.is_none(), on) {
+        (true, Some(name)) => format!("Every file checked on {name} ✓"),
+        (true, None) => "Every file checked ✓".to_owned(),
+        (false, Some(name)) => format!("Every other file checked on {name} ✓"),
+        (false, None) => "Every other file checked ✓".to_owned(),
+    })
 }
 
 fn skip_reason(r: crate::proto::SkipReason) -> &'static str {
