@@ -192,7 +192,7 @@ const ALLOWED: [string, string, string, string][] = [
 const NOT_YET: [string, string, string, string][] = [
 ]
 
-const TEXT = /\.(ts|tsx|js|mjs|css|html|json|rs|toml|plist|nsh|svg)$/
+const TEXT = /\.(ts|tsx|js|mjs|css|html|json|rs|toml|plist|nsh|svg|swift|ps1|yml)$/
 
 /** Every text file under a path of the repo that ships: a test doesn't */
 function files(path: string): string[] {
