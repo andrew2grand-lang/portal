@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { animate, MotionConfig } from 'motion/react'
 import { listen } from '@tauri-apps/api/event'
@@ -298,7 +298,9 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
     }
   }, [snap, logs, ui, mountedAt, shown])
   const latest = useRef(world)
-  useEffect(() => {
+  // (before the layout effects of what's on the screen: a line in the foot that finds no room for itself asks for a
+  // note at once, and that one is looked for here)
+  useInsertionEffect(() => {
     latest.current = world
   })
   /** What was sent, in the core's words: good news, or not everywhere */
