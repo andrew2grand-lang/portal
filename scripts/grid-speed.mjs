@@ -24,7 +24,8 @@ const TRIES = 3
 /** ms */
 const BUDGETS = { 427: { there: 150, pictures: 1000, frame: 34 }, 5000: { there: 500, pictures: 1000, frame: 34 } }
 // GitHub’s Macs draw without a graphics card: there a frame takes two or three times as long
-if (engine === 'webkit') for (const b of Object.values(BUDGETS)) b.frame = 100
+// (…and GitHub's Linux draws it without a graphics card: the Mac holds it to the 100)
+if (engine === 'webkit') for (const b of Object.values(BUDGETS)) b.frame = process.platform === 'linux' ? 200 : 100
 
 /** In the page: chooses the files, and says when the tiles were there, and the pictures of all those in view */
 const CHOOSE = () =>

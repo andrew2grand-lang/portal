@@ -9,6 +9,12 @@ if (!script) {
   console.error('usage: node scripts/with-dev-server.mjs <script> [args…]')
   process.exit(2)
 }
+// `ONLY="shelf-note popup"`: of a long list only these (ui.yml, `-f only=…`: a Mac is rare, and one that failed is asked again)
+const only = (process.env.ONLY ?? '').split(/[\s,]+/).filter(Boolean)
+if (only.length && !only.some((name) => script.endsWith(`/${name}.mjs`))) {
+  console.log(`${script}: not asked for`)
+  process.exit(0)
+}
 const server = await createServer({ server: { port: 5180, strictPort: false }, logLevel: 'warn' })
 await server.listen()
 const url = server.resolvedUrls.local[0]

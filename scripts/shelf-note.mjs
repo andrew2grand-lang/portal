@@ -771,8 +771,13 @@ const CASES = [
     await small(page).click()
     await type(page, 'one\ntwo\nthree\nfour\nfive')
     await still(page)
-    const [add, card] = [await key(page, 'Add').boundingBox(), await page.locator('[data-stage-card]').boundingBox()]
-    if (add.y + add.height > card.y + card.height - 18) no(`it ends ${Math.round(card.y + card.height - add.y - add.height)} px above the card’s edge, where everything fades`)
+    // (it grows, and then it's scrolled into view: a slow computer rests in between)
+    const above = async () => {
+      const [add, card] = [await key(page, 'Add').boundingBox(), await page.locator('[data-stage-card]').boundingBox()]
+      return Math.round(card.y + card.height - add.y - add.height)
+    }
+    for (let i = 0; i < 20 && (await above()) < 18; i++) await page.waitForTimeout(100)
+    if ((await above()) < 18) no(`it ends ${await above()} px above the card’s edge, where everything fades`)
   }, { query: '&shelf=1&clip=request', size: SMALL }],
   ['what the core refuses is still there', async (page, no) => {
     await newNote(page)
@@ -1062,7 +1067,9 @@ const CASES = [
     await still(page)
     const low = (await box(page)).whole.h
     if (!near(low, 44)) no(`empty again, it’s ${low} px high`)
+    await small(page).click() // (on a Mac a click on a key takes the keyboard away from the box)
     await type(page, 'one\ntwo')
+    if ((await small(page).inputValue()) !== 'one\ntwo') return no('what’s typed isn’t in the box')
     await still(page)
     await page.keyboard.press('ControlOrMeta+a')
     await page.keyboard.press('Backspace')
