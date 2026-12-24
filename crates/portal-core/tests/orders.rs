@@ -12,7 +12,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use common::{TestNode, start};
-use portal_core::events::{Direction, PausedBy, Snapshot, TransferPhase};
+use portal_core::events::{Direction, PairStep, PausedBy, Snapshot, TransferPhase};
 use portal_core::model::Incoming;
 use portal_core::node::PairAction;
 use serde_json::Value;
@@ -161,6 +161,8 @@ fn paired(peer: &mut Peer, mac: &mut TestNode, rt: &tokio::runtime::Runtime) {
     peer.does("show-code");
     let code = peer.event("pairing", |v| v["code"].is_string())["code"].as_str().unwrap().to_owned();
     rt.block_on(async {
+        // (nobody can type it before there's a field for it here, too)
+        mac.wait_for("type it", |s| s.pairing.as_ref().is_some_and(|p| p.step == PairStep::Code)).await;
         mac.core.pairing(PairAction::Code(code)).await.unwrap();
         mac.wait_for("paired", common::paired_online).await;
     });

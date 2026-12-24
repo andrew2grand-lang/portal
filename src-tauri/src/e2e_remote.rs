@@ -45,7 +45,8 @@ pub fn start(app: &AppHandle) {
     let opened = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).and_then(|l| Ok((l.local_addr()?.port(), token()?, l)));
     let (port, token, listener) = match opened {
         Ok(opened) => opened,
-        Err(e) => return tracing::error!(target: "launch", "the end-to-end test can't get in: {e}"),
+        // (for the test's own output: this is in no build that anybody gets, so its log needs no sentence for it)
+        Err(e) => return eprintln!("the end-to-end test can't get in: {e}"),
     };
     println!("e2e-remote {port} {token}");
     let app = app.clone();
