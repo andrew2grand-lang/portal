@@ -1,7 +1,7 @@
 /* Where a note or a tip may stand (Mission 11 §7.2, §8.1): as low as it can, never over a main key, and
    over another key only where there's no room without. */
 import { describe, expect, it } from 'vitest'
-import { GAP, freeSpot } from './freeSpot'
+import { GAP, INSET, freeSpot, tipSpot } from './freeSpot'
 import type { Under } from './freeSpot'
 
 const area = { left: 20, top: 204, right: 532, bottom: 728 }
@@ -47,5 +47,27 @@ describe('where a note stands', () => {
   it('never out of the area at the top, however tall it is', () => {
     expect(spot([main(300, 700)], {}, 129)).toBe(728) // there's no place at all: the foot, as ever
     expect(spot([main(400, 700)], {}, 129)).toBe(400 - GAP)
+  })
+})
+
+/** Send, as measured in the preview: the drop area, its words, and the keys under it */
+describe('where the tip on Send stands (§8.1, ref 13)', () => {
+  const at = (drop: [number, number], words: [number, number], things: Under[], over: Partial<typeof area> = {}, height = 86) =>
+    tipSpot({ width: 446, height }, box(...drop), box(...words, 180, 330), { ...area, ...over }, things)
+  it('in the lower part of the drop area, under its words', () => {
+    expect(at([300, 640], [500, 519], [main(653, 708)])).toEqual({ bottom: 640 - INSET, inDrop: true })
+  })
+  it('no room there, but Recent under the keys: over Recent', () => {
+    expect(at([300, 487], [425, 444], [main(505, 560), key(572, 594)])).toEqual({ bottom: 728, inDrop: false })
+  })
+  it('no room anywhere, in the smallest window: over the drop area all the same, and never over a key', () => {
+    const small = { top: 195, bottom: 508 }
+    expect(at([260, 425], [360, 379], [main(437, 492)], small)).toEqual({ bottom: 425 - INSET, inDrop: true })
+  })
+  it('a drop area lower than the tip is tall: it stands over it, still clear of the keys', () => {
+    const small = { top: 195, bottom: 508 }
+    const { bottom } = at([330, 425], [390, 409], [main(437, 492)], small, 120)
+    expect(bottom).toBe(425 - INSET)
+    expect(bottom - 120).toBeGreaterThanOrEqual(small.top)
   })
 })

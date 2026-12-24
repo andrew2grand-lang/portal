@@ -9,10 +9,12 @@ import { APP_NAME } from '../../platform'
 import { TextField } from '../../components/TextField/TextField'
 import { unknownPeer, usePortal } from '../../engine/context'
 import type { Action, Peer } from '../../engine/types'
-import { restartLabel } from '../../engine/updates'
+import { restartLabel, updateLine } from '../../engine/updates'
 import { nearbyRows } from '../../engine/views'
 import { kindWords } from '../deviceWords'
 import { DeviceIcon } from '../PortalWindow'
+import { NOT_KEPT, RestartAnswers } from '../RestartAsk'
+import { useRestart } from '../useRestart'
 import { useShort } from '../useShort'
 import { useSide } from '../WindowContext'
 import { OwnerAsk } from './Owner'
@@ -554,6 +556,7 @@ export function IncompatibleView() {
   const { peer } = useFocus()
   const { world, dispatch } = usePortal()
   const here = peer.outdated === 'self'
+  const { asks, restart, answered } = useRestart()
   return (
     <Pane align="center">
       <StateTile>
@@ -563,16 +566,22 @@ export function IncompatibleView() {
       <Head
         title={here ? 'Update this computer' : peer.outdated === 'neither' ? `${peer.name} isn’t compatible` : `${peer.name} needs an update`}
         sub={
-          here
-            ? `To use ${APP_NAME} with ${peer.name}.`
-            : peer.outdated === 'neither'
-              ? 'It can’t connect to this version. Details has more.'
-              : 'To work with this one.'
+          asks
+            ? NOT_KEPT
+            : here
+              ? world.update?.state === 'needsNewer'
+                ? updateLine(world.update)
+                : `To use ${APP_NAME} with ${peer.name}.`
+              : peer.outdated === 'neither'
+                ? 'It can’t connect to this version. Details has more.'
+                : 'To work with this one.'
         }
       />
       <Actions>
-        {here && world.update && (world.update.state === 'ready' || world.update.state === 'available') ? (
-          <Key variant="ink" lit onClick={() => dispatch({ type: 'restartToUpdate' })}>
+        {asks ? (
+          <RestartAnswers size="md" lit onAnswered={answered} />
+        ) : here && world.update && (world.update.state === 'ready' || world.update.state === 'available') ? (
+          <Key variant="ink" lit onClick={restart}>
             {restartLabel(world.update)}
           </Key>
         ) : here && world.update ? (
@@ -585,9 +594,11 @@ export function IncompatibleView() {
             {world.update.state === 'checking' ? 'Checking…' : 'Check for updates'}
           </Key>
         ) : null}
-        <Key variant={here && world.update ? 'plain' : 'ink'} lit={!(here && world.update)} onClick={() => dispatch({ type: 'retrySearch' })}>
-          Try again
-        </Key>
+        {!asks && (
+          <Key variant={here && world.update ? 'plain' : 'ink'} lit={!(here && world.update)} onClick={() => dispatch({ type: 'retrySearch' })}>
+            Try again
+          </Key>
+        )}
       </Actions>
     </Pane>
   )

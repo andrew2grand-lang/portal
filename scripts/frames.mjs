@@ -56,6 +56,8 @@ const RUNS = [
 const MAY_MOVE = {
   /** §3.3: Show all folds the percentage, the orb and the numbers into one line above the bar; Hide unfolds them */
   meter: '[role="progressbar"] *',
+  /** §6: from its second line on the text on the Shelf has the whole width, and the arrows stand at the other end of the keys' row */
+  writing: 'textarea[aria-label="Text to keep"], button[aria-label="Open as a page"]',
   /** §3.2, §2.8: the keys at the foot, when there are others: Cancel's question, somebody else's pause (Cancel alone) */
   keys: '[data-main-keys] button',
 }
@@ -88,17 +90,13 @@ const sheet = { kind: 'sheet', name: 'shown-as' }
 /** The tip has come (or didn't, in a good while: then the step says so) */
 const tipComes = (t, name) => t.page.waitForSelector(`[data-note="${name}"]`, { timeout: 3000 }).catch(() => {})
 const noteComes = tipComes
-/** Puts a tip away before the next one is due. A press does it (case 'tip-put-away' says when it
-    doesn't); here it's pressed until it's gone, because what follows is about something else */
+/** Puts a tip away with its × */
 const putAway = async (t, name) => {
   await tipComes(t, name)
-  for (let i = 0; i < 10 && (await t.page.locator(`[data-note="${name}"]`).count()); i++) {
-    await t.page.keyboard.press('Shift')
-    await t.page.waitForTimeout(400)
-  }
+  await t.page.locator(`[data-note="${name}"]`).getByRole('button', { name: 'Dismiss' }).click()
 }
-/** Opens one place, and the next the moment the first one's tip is there: within the tip's first
-    0.6 s a press doesn't close it. In the page itself, so that no computer is too slow for it */
+/** Opens one place, and the next the moment the first one's tip is there. In the page itself, so that
+    no computer is too slow for it */
 const hurry = (t, first, next) =>
   t.page.evaluate(
     ([first, next]) =>
@@ -198,15 +196,16 @@ const CASES = [
     await t.change('it goes', () => putAway(t, 'tip-clipboard'), { gone: note('tip-clipboard') })
     await t.change('Shelf, and its tip', () => key(t.page, 'Shelf').click().then(() => tipComes(t, 'tip-shelf')), { expects: note('tip-shelf') })
   }, { tips: true }],
-  // Once it has been there for a moment, any press puts it away, whatever else goes on in the window
+  // Its × puts it away, whatever else goes on in the window; doing what it says does too; any other press doesn't
   ['tip-put-away', 'online&devices=2&shelf=1', async (t) => {
     await key(t.page, 'Shelf').click()
     await tipComes(t, 'tip-shelf')
     await t.page.waitForTimeout(1000)
-    await t.change('a press, right after some news from the core', async () => {
+    await t.page.keyboard.press('Shift')
+    await t.change('its ×, right after some news from the core', async () => {
       await t.mock('renew')
       await t.page.waitForTimeout(150) // (the window is drawn with it, and sooner than anybody presses)
-      await t.page.keyboard.press('Shift')
+      await putAway(t, 'tip-shelf')
     }, { gone: note('tip-shelf') })
   }, { tips: true }],
   ['tip-replaced', 'online&devices=2', (t) =>
@@ -326,6 +325,56 @@ const CASES = [
   ['second-joins-added', 'sending&long=1&devices=2', async (t) => {
     await t.mock('accepts')
     await t.change('three more, for both computers', () => addFiles(t).then(() => t.page.waitForSelector('[data-stage-view="sessions"]', { timeout: 3000 })))
+  }],
+
+  // The Shelf (§6): its box grows line by line, and the lock and Add only go down with its edge
+  ['shelf-box', 'online&devices=2&shelf=1', async (t) => {
+    await key(t.page, 'Shelf').click()
+    const text = t.page.getByRole('textbox', { name: 'Text to keep' })
+    await text.click()
+    await t.page.keyboard.type('Bring the thick coats')
+    await t.still()
+    /** …and so many lines show (a box that never grew wouldn't move anything either) */
+    const shows = (lines) => t.page.waitForFunction((least) => document.querySelector('textarea[aria-label="Text to keep"]').clientHeight >= least, lines * 21, { timeout: 3000 })
+    const line = (words) => t.page.keyboard.press('Enter').then(() => t.page.keyboard.type(words))
+    await t.change('a second line', () => line('and the old map').then(() => shows(2)), { stays: true, mayMove: ['writing'] })
+    await t.change('a third', () => line('not the new one').then(() => shows(3)), { stays: true })
+    await t.change('a page of it is pasted', () => text.fill('Harbour walk\n\n'.repeat(20)).then(() => shows(4)), { stays: true })
+    await t.change('one line again', () => text.fill('Bring the thick coats'), { stays: true, mayMove: ['writing'] })
+    await t.change('Add', () => key(t.page, 'Add').click(), { stays: true })
+  }],
+  // …the same text as a page over the card, and back; and an item on it, changed, asked about and left
+  ['shelf-page', 'online&devices=2&shelf=1', async (t) => {
+    await key(t.page, 'Shelf').click()
+    await t.page.getByRole('textbox', { name: 'Text to keep' }).fill('Harbour walk\n\nTake the thick coats')
+    await t.still()
+    const page = t.page.getByRole('dialog', { name: 'New note' })
+    await t.change('the arrows', () => key(t.page, 'Open as a page').click().then(() => page.waitFor()), { stays: true })
+    // (as dots a text has no lines in WebKit: the box under the page is one line high again)
+    await t.change('the lock', () => page.getByRole('button', { name: 'Private' }).click(), { stays: true, mayMove: ['writing'] })
+    await t.change('Reveal', () => page.getByRole('button', { name: 'Reveal' }).click(), { stays: true })
+    await t.change('Esc', () => t.page.keyboard.press('Escape').then(() => page.waitFor({ state: 'detached' })), { stays: true })
+  }],
+  ['shelf-item', 'online&devices=2&shelf=long', async (t) => {
+    await key(t.page, 'Shelf').click()
+    await t.still()
+    const page = t.page.getByRole('dialog', { name: 'Edit note' })
+    await t.change('a press on it', () => key(t.page, 'Open this item').click().then(() => page.waitFor()), { stays: true })
+    await t.change('something is typed', () => t.page.keyboard.type(' and the tide table'), { stays: true })
+    await t.change('another computer writes a new text into it', () =>
+      t.page
+        .evaluate(async () => {
+          const { invoke } = window.__TAURI_INTERNALS__
+          const { shelf } = await invoke('portal_snapshot')
+          await invoke('portal_shelf_edit', { id: shelf[0].id, name: null, text: 'Harbour walk, Monday', private: null, seen: null })
+        })
+        .then(() => page.getByText('This was changed on another computer.').waitFor()), { stays: true })
+    await t.change('Esc asks', () => t.page.keyboard.press('Escape').then(() => key(t.page, 'Leave').waitFor()), { stays: true })
+    await t.page.waitForTimeout(450) // (at once it would be the second half of a double click)
+    await t.change('Leave', () => key(t.page, 'Leave').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
+    await t.change('a private one', () => key(t.page, 'Open this private item').click().then(() => page.waitFor()), { stays: true })
+    await t.change('Reveal', () => key(t.page, 'Reveal').click().then(() => page.getByRole('textbox').waitFor()), { stays: true })
+    await t.change('Cancel', () => key(t.page, 'Cancel').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
   }],
 
   // Menus, popovers and sheets come in their place and go, and nothing else moves

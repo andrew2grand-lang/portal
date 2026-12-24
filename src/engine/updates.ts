@@ -58,6 +58,8 @@ export function updateLine(u: UpdateInfo): string {
     case 'nothingYet':
       // Nothing published on the feeds checked yet: not an error (beta.2)
       return 'No updates yet.'
+    case 'needsNewer':
+      return `${next} is out. This update needs ${u.needs}.`
     case 'available':
       return `${next} is available.`
     case 'downloading':

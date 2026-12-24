@@ -410,6 +410,10 @@
     --pick-tile: var(--pick-tile-short);
     --pick-panel-pad: 6px;
   }
+  /* …and a page to write on has all there is: what's asked above it can wait until it's closed */
+  .top:has(~ * [data-needs-room]) {
+    display: none;
+  }
 }
 
 /* An update is ready: a small dot on the gear (Mission 07 §4.6), not a banner */

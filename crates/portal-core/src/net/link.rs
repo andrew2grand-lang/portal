@@ -725,6 +725,10 @@ pub fn is_dead(can_move: bool, busy: bool, age: Duration, quiet: Duration) -> bo
 async fn keep_alive(inner: Arc<Inner>, mut closed: watch::Receiver<bool>) {
     let mut pinged: Option<Instant> = None;
     let born = Instant::now();
+    // Both sides last heard something at the same moment, so both would ask at
+    // the same moment too, and twice as much be said: the one that made the
+    // link asks, and the other only if it doesn't.
+    let asks_after = if inner.info.dialer { PING_IDLE } else { PING_IDLE + WATCH_IDLE };
     loop {
         // Over a second late: this computer stalled (a busy moment's
         // jitter is far shorter, and mustn't keep the clock from running).
@@ -735,14 +739,14 @@ async fn keep_alive(inner: Arc<Inner>, mut closed: watch::Receiver<bool>) {
         inner.watched.store(now, Ordering::Relaxed);
         let (idle, silence) = (inner.is_idle(), inner.silence());
         let lively = inner.got.swap(0, Ordering::Relaxed) >= LIVELY;
-        let calm = idle && !lively && silence < PING_IDLE;
+        let calm = idle && !lively && silence < asks_after;
         let turn = if idle { PING_AGAIN } else { inner.ping_every() };
         if pinged.is_none_or(|at| !calm && at.elapsed() >= turn) {
             pinged = Some(Instant::now());
             inner.ping();
         }
         let look = match (idle, calm) {
-            (_, true) => WATCH_IDLE.min(PING_IDLE - silence),
+            (_, true) => WATCH_IDLE.min(asks_after - silence),
             (true, false) => PING_AGAIN,
             (false, _) => WATCH_EVERY,
         };

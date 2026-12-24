@@ -25,6 +25,8 @@ on:
       - "vite.config.ts"
       - "tsconfig*.json"
       - "scripts/ci-signing.mjs"
+      - "e2e/install.mjs"
+      - "e2e/windows.mjs"
       - ".github/workflows/build.yml"
   workflow_dispatch:
     inputs:
@@ -135,6 +137,11 @@ jobs:
           # Mission 05 dropped the old Portal service (decision 268)
           if grep -q "_portal._tcp" <<<"$services"; then echo "::error::the old _portal._tcp service is still declared"; exit 1; fi
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")" = "com.ithmo.desktop"
+          # Mission 11 §12.6: an older Mac says so itself, and the program was built for 14 as well
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")" = "14.0"
+          for arch in arm64 x86_64; do
+            built=$(otool -arch $arch -l "$APP/Contents/MacOS/Ithmo" | awk '/minos/ { print $2 }'); echo "$arch is built for macOS $built"; test "$built" = "14.0"
+          done
           if [ -n "$ITHMO_SIGNED" ]; then
             codesign --verify --deep --strict "$APP"
             sig=$(codesign -dv --verbose=2 "$APP" 2>&1); echo "$sig"; grep -q "Authority=Developer ID Application" <<<"$sig"
@@ -157,3 +164,20 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: ls target/release/bundle/nsis/*-setup.exe.sig
+      # Mission 11 §12.1: the installer itself, over beta.4 and over copies that run, hang or are
+      # somebody else's, and off again (e2e/install.mjs)
+      - name: Install it over 0.6.0-beta.4, open it, take it off (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 20
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.6.0-beta.4 --repo andrew2grand-lang/ithmo-releases --pattern '*_x64-setup.exe' --dir before
+          node e2e/install.mjs target/release/bundle/nsis/*-setup.exe before/*-setup.exe
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'Windows'
+        with:
+          name: e2e-install
+          path: e2e-install-results.json
+          if-no-files-found: ignore

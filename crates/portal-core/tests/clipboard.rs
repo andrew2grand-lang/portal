@@ -362,7 +362,7 @@ async fn the_technical_log_copied_here_stays_here() {
     let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
     sync_both(&mut mac, &mut pc).await;
 
-    mac.core.copy_text("Ithmo technical log".into()).await.unwrap();
+    mac.core.copy_text("Ithmo technical log".into(), false).await.unwrap();
     assert!(holds(&text("Ithmo technical log"))(&mac_clip.current()));
     tokio::time::sleep(Duration::from_millis(2000)).await;
     assert_eq!(pc_clip.current(), Read::Empty, "the log isn't synced");
@@ -370,6 +370,23 @@ async fn the_technical_log_copied_here_stays_here() {
     // Sync itself still works afterwards
     mac_clip.copy(text("a real copy"));
     arrives(&pc_clip, holds(&text("a real copy"))).await;
+}
+
+/// Mission 11 §6: words copied with ⌘C or Ctrl+C from a private note on the
+/// Shelf. As an ordinary copy they stood in Recent for a day, and with
+/// automatic sharing on, on the other computer too.
+#[tokio::test]
+async fn words_copied_from_a_private_note_stay_private() {
+    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    sync_both(&mut mac, &mut pc).await;
+    mac.core.copy_text("hunter2".into(), true).await.unwrap();
+    assert!(matches!(mac_clip.current(), Read::Private { .. }), "marked, as password managers mark theirs");
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    assert_eq!(pc_clip.current(), Read::Empty, "it isn't shared");
+    for node in [&mac, &pc] {
+        let s = node.core.snapshot().await.unwrap();
+        assert!(s.clips.is_empty(), "in Recent on {}: {:?}", node.name, s.clips);
+    }
 }
 
 /// Mission 04 §4.1: text typed (or pasted) into the Shelf's box goes like a
@@ -719,6 +736,20 @@ async fn a_copy_the_system_reports_twice_is_sent_once() {
 /// is the pause that has no end ("Clipboard sync is off"): nobody's own choice
 /// changes, and it stays off after Ithmo restarts (before, "until Ithmo
 /// restarts" quietly turned it on again).
+/// What's on the clipboard when the switch is turned on isn't sent. A copy made in that very
+/// moment is: it was taken for what had been there, and never went.
+#[tokio::test]
+async fn a_copy_made_while_the_switch_is_turned_on_is_sent() {
+    let (mut mac, mac_clip, pc, pc_clip) = pair_up().await;
+    let pc_id = pc.id().await;
+    mac_clip.copy(text("there before"));
+    tokio::time::sleep(Duration::from_millis(800)).await; // (seen, and not to be sent)
+    mac_clip.copy_at_next_read(text("copied just now"));
+    send_mine(&mut mac, &pc_id, true).await;
+    arrives(&pc_clip, holds(&text("copied just now"))).await;
+    assert_eq!(received(&pc.core.snapshot().await.unwrap()), 1, "once, and nothing else");
+}
+
 #[tokio::test]
 async fn the_master_switch_off_survives_a_restart_and_changes_nobodys_choice() {
     let (mac, _mac_clip, mut pc, _pc_clip) = pair_up().await;

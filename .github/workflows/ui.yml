@@ -136,6 +136,9 @@ jobs:
       # a send of 5,000 items: its list opens, follows and scrolls as one of five does (Mission 11 §3.3)
       - run: node scripts/with-dev-server.mjs scripts/long-list.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      # the Shelf's box grows calmly, and nothing typed there is lost, whichever way somebody leaves (Mission 11 §6)
+      - run: node scripts/with-dev-server.mjs scripts/shelf-note.mjs --engine=webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # 427 photos and 5,000 files chosen: how soon they're there, and how smooth it is (Mission 11 §5.4)
       - run: node scripts/with-dev-server.mjs scripts/grid-speed.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -152,6 +155,8 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # What failed or needs a decision, in a note over the foot: its words, its keys, how long it stays (Mission 11 §7.2)
       - run: node scripts/with-dev-server.mjs scripts/window-note.mjs --engine=webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/slow-keys.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   # The same for the Windows window, in Edge (the WebView2 engine) on Windows
@@ -182,6 +187,8 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/long-list.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/shelf-note.mjs --engine=msedge
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # 427 photos and 5,000 files chosen: how soon they're there, and how smooth it is (Mission 11 §5.4)
       - run: node scripts/with-dev-server.mjs scripts/grid-speed.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -196,6 +203,8 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # What failed or needs a decision, in a note over the foot: its words, its keys, how long it stays (Mission 11 §7.2)
       - run: node scripts/with-dev-server.mjs scripts/window-note.mjs --engine=msedge
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/slow-keys.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   overlap-win:

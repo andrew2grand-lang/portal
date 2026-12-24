@@ -223,6 +223,14 @@ impl Node {
         }
     }
 
+    /// The two computers were paired on this link: it's the one in use from
+    /// now on, and as old as it is. (One that breaks soon after and is back at
+    /// once isn't shown as gone either: `Lane::lasted`.)
+    pub(super) fn paired_on(&mut self, link: &Link) {
+        let born = self.link_born.get(&link.id()).copied();
+        self.lanes.entry(link.info().hello.id.clone()).or_default().since = born;
+    }
+
     /// Since when each computer's link has been in use (`Core::link_stats`).
     pub(super) fn in_use_since(&self) -> std::collections::BTreeMap<DeviceId, Instant> {
         self.lanes.iter().filter_map(|(id, l)| Some((id.clone(), l.since?))).collect()

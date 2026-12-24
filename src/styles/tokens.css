@@ -165,6 +165,13 @@
   --item-row: 52px; /* a row of the open list (Rows.tsx reads it) */
   --add-row-h: 44px; /* "Add to this send"; Cancel's question takes its place */
   --way-dim: 0.55; /* the bar while nobody is there to take anything */
+  /* ---- The Shelf: room to write (Mission 11 §6; ref 04). In rem where words are in it ---- */
+  --shelf-line: 1.3125rem; /* 21: a line in the small box */
+  /* 124: six of them, then it scrolls; four in the smallest window, and two at double text size */
+  --shelf-lines-max: clamp(2.5rem, 100vh - 18rem - 184px, 7.75rem);
+  --shelf-page-line: 1.5rem; /* 24: a line on the page */
+  --shelf-page-pad-y: 18px;
+  --shelf-page-pad-x: 20px;
   --orb-size: 64;
   --code-box-w: 54px;
   --code-box-h: 70px;
@@ -464,6 +471,16 @@
   --float-edge: #cdd2dc;
   --float-light: linear-gradient(90deg, #5e8fff 6%, #a9c0ff 30%, #eceef3 50%, #ffc9a6 70%, #ff9452 94%);
   --float-shadow: 0 2px 6px rgb(20 30 60 / 0.12), 0 18px 40px -12px rgb(20 30 60 / 0.36);
+  /* A first-time tip (Mission 11 §8.1, ref 13): its edge goes from blue to orange, with a glow at both ends, and
+     the bulb's tile has the same two; the light runs round the edge once */
+  --tip-w: 446px;
+  --radius-tip: 20px;
+  --tip-face: #ffffff;
+  --tip-edge: linear-gradient(90deg, #5e8fff 4%, #a9c0ff 30%, #e6e9f0 50%, #ffc9a6 70%, #ff9452 96%);
+  --tip-glow: -50px 16px 54px -34px rgb(79 107 255 / 0.55), 50px 16px 54px -34px rgb(255 138 76 / 0.6);
+  --tip-tile: radial-gradient(95% 95% at 0% 100%, #3f63ff, transparent 66%), radial-gradient(95% 95% at 100% 0%, #ff8640, transparent 64%), #1a1b20;
+  --tip-bulb: #ffffff;
+  --tip-run: conic-gradient(from 0deg, transparent 0deg 200deg, #ff8640 270deg, #3f63ff 335deg, #a9c0ff 354deg, transparent 360deg);
   /* The clipboard switch on every tab (Mission 10 §3.1): Apple's green when on */
   --sync-on: #34c759;
   --sync-off: #bcc2cd; /* 1.3:1 or better on the ground's washes behind it (#c9ced8 was 1.15) */
@@ -865,6 +882,11 @@
   --float-edge: #303033;
   --float-light: linear-gradient(90deg, #5e8fff 6%, #a9c0ff 30%, #3a3a3c 50%, #ffc9a6 70%, #ff9452 94%);
   --float-shadow: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 40px -12px rgb(0 0 0 / 0.6);
+  --tip-face: #101011;
+  --tip-edge: linear-gradient(90deg, #5e8fff 4%, #a9c0ff 30%, #4a4a4c 50%, #ffc9a6 70%, #ff9452 96%);
+  --tip-glow: -56px 14px 60px -34px rgb(94 143 255 / 0.55), 56px 14px 60px -34px rgb(255 148 82 / 0.5);
+  --tip-tile: radial-gradient(95% 95% at 0% 100%, #3f63ff, transparent 66%), radial-gradient(95% 95% at 100% 0%, #ff8640, transparent 64%), #1a1a1b;
+  --tip-run: conic-gradient(from 0deg, transparent 0deg 200deg, #ff9452 270deg, #5e8fff 335deg, #ffffff 354deg, transparent 360deg);
 
   --note-bg: rgb(124 140 255 / 0.1);
   --sync-off: #3a3a3c;

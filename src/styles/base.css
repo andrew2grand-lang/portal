@@ -107,6 +107,20 @@ ol {
   border: 0;
 }
 
+/* A key whose answer takes a moment (core/working.ts): it breathes until it's there */
+[data-working] {
+  cursor: progress;
+  animation: at-work 0.7s ease-in-out infinite alternate;
+}
+@keyframes at-work {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+
 /* Thin, themed scrollbars (log, narrow layouts) */
 * {
   scrollbar-width: thin;
@@ -116,6 +130,9 @@ ol {
 /* Reduced motion (the OS, or the dev panel): no key travel, no pulse, no
    looping CSS animation. The edge light and the orb stop themselves. */
 @media (prefers-reduced-motion: reduce) {
+  [data-working] {
+    opacity: 0.55;
+  }
   *,
   *::before,
   *::after {
@@ -123,6 +140,9 @@ ol {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+:root[data-reduced-motion] [data-working] {
+  opacity: 0.55;
 }
 :root[data-reduced-motion] *,
 :root[data-reduced-motion] *::before,

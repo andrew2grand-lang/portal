@@ -10,6 +10,7 @@ use std::time::Duration;
 use common::{TestNode, pair, start, start_in};
 use portal_core::events::Snapshot;
 use portal_core::ids::ShelfId;
+use portal_core::shelf::{self, Edited, Seen};
 
 async fn share(a: &TestNode, b: &TestNode) {
     a.core.set_shelf_share(&b.id().await, true).await;
@@ -229,11 +230,11 @@ async fn private_items_leave_no_plaintext_in_the_data_folders_or_the_logs() {
     assert!(lines.iter().all(|l| !l.contains("PLAINTEXT_CANARY")), "a log line has the secret");
 }
 
-/// Mission 08 §5.2: the row shows the first two lines; the edit card
+/// Mission 08 §5.2: the row shows the first two lines; the item's page
 /// changes the whole text and the lock, and both reach the computer it's
 /// shared with.
 #[tokio::test]
-async fn the_edit_card_changes_the_text_and_the_lock_everywhere() {
+async fn an_items_page_changes_the_text_and_the_lock_everywhere() {
     let mut a = start("MacBook Pro", |_| {}).await;
     let mut b = start("Desk PC", |_| {}).await;
     pair(&mut a, &mut b).await;
@@ -245,11 +246,117 @@ async fn the_edit_card_changes_the_text_and_the_lock_everywhere() {
     let id = id_of(&b, "first line\nsecond line…").await;
 
     // B locks it and changes the text: A sees a private item with the new text
-    b.core.shelf_edit_card(&id, None, Some("NEW=secret".into()), Some(true)).await.unwrap();
+    b.core.shelf_edit_page(&id, None, Some("NEW=secret".into()), Some(true), None).await.unwrap();
     a.wait_for("private on a", |s| s.shelf.iter().any(|i| i.id == id && i.private && i.preview.is_none())).await;
     assert_eq!(a.core.shelf_reveal(&id).await.as_deref(), Some("NEW=secret"));
 
     // Unlocked again from A: B shows the text in the row
-    a.core.shelf_edit_card(&id, None, None, Some(false)).await.unwrap();
+    a.core.shelf_edit_page(&id, None, None, Some(false), None).await.unwrap();
     b.wait_for("not private on b", |s| has(s, "NEW=secret")).await;
+}
+
+/// What the page of an item is opened with on this computer: its version, and
+/// what it says.
+async fn opened(node: &TestNode, id: &ShelfId) -> Seen {
+    let s = node.core.snapshot().await.unwrap();
+    let item = s.shelf.iter().find(|i| i.id == *id).expect("on the Shelf");
+    let text = node.core.shelf_reveal(id).await.unwrap();
+    Seen { stamp: item.stamp, text, private: item.private }
+}
+
+/// Mission 11 §6: an item's page may stay open for days. What was changed on
+/// the other computer in the meantime was overwritten by Save, on both
+/// computers, and nobody was told.
+#[tokio::test]
+async fn a_text_changed_on_the_other_computer_meanwhile_is_never_overwritten() {
+    let mut a = start("MacBook Pro", |_| {}).await;
+    let mut b = start("Desk PC", |_| {}).await;
+    pair(&mut a, &mut b).await;
+    share(&a, &b).await;
+    a.core.shelf_add("", "the first draft", false).await.unwrap();
+    b.wait_for("b has it", |s| has(s, "the first draft")).await;
+    let id = id_of(&a, "the first draft").await;
+
+    // The page is open on A when B saves another text
+    let seen = opened(&a, &id).await;
+    b.core.shelf_edit_page(&id, None, Some("written on B".into()), None, None).await.unwrap();
+    a.wait_for("B's text on a", |s| has(s, "written on B")).await;
+    let said = a.core.shelf_edit_page(&id, None, Some("written on A".into()), None, Some(seen)).await;
+    assert_eq!(said, Ok(Edited::Beside));
+    for n in [&mut a, &mut b] {
+        n.wait_for("both texts", |s| has(s, "written on A") && has(s, "written on B")).await;
+    }
+
+    // Nobody changed it meanwhile: it's saved, and nothing stands beside it
+    let seen = opened(&a, &id).await;
+    let said = a.core.shelf_edit_page(&id, None, Some("the second draft".into()), None, Some(seen)).await;
+    assert_eq!(said, Ok(Edited::Saved));
+    let s = b.wait_for("saved", |s| has(s, "the second draft")).await;
+    assert_eq!(texts(&s), ["the second draft", "written on A"]);
+}
+
+/// …and when only its lock was turned there, the text is saved and the lock
+/// stays: a stale "not private" took it off again on both computers.
+#[tokio::test]
+async fn a_lock_put_on_at_the_other_computer_meanwhile_stays_on() {
+    let mut a = start("MacBook Pro", |_| {}).await;
+    let mut b = start("Desk PC", |_| {}).await;
+    pair(&mut a, &mut b).await;
+    share(&a, &b).await;
+    a.core.shelf_add("", "TOKEN=one", false).await.unwrap();
+    b.wait_for("b has it", |s| has(s, "TOKEN=one")).await;
+    let id = id_of(&a, "TOKEN=one").await;
+
+    let seen = opened(&a, &id).await;
+    b.core.shelf_edit_page(&id, None, None, Some(true), None).await.unwrap();
+    a.wait_for("locked on a", |s| s.shelf.iter().all(|i| i.private)).await;
+    let said = a.core.shelf_edit_page(&id, None, Some("TOKEN=two".into()), Some(false), Some(seen)).await;
+    assert_eq!(said, Ok(Edited::Saved));
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    while b.core.shelf_reveal(&id).await.as_deref() != Some("TOKEN=two") {
+        assert!(tokio::time::Instant::now() < until, "b never heard the new text");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    for n in [&a, &b] {
+        let s = n.core.snapshot().await.unwrap();
+        assert_eq!(s.shelf.len(), 1, "{}: nothing stands beside it", n.name);
+        assert!(s.shelf[0].private, "{}: the lock came off again", n.name);
+    }
+}
+
+/// …and one that was removed there says so, and nothing is kept behind
+/// anybody's back: the page still has the text.
+#[tokio::test]
+async fn a_change_to_an_item_that_is_gone_says_so() {
+    let mut a = start("MacBook Pro", |_| {}).await;
+    let mut b = start("Desk PC", |_| {}).await;
+    pair(&mut a, &mut b).await;
+    share(&a, &b).await;
+    a.core.shelf_add("", "short-lived", false).await.unwrap();
+    b.wait_for("b has it", |s| has(s, "short-lived")).await;
+    let id = id_of(&a, "short-lived").await;
+    let seen = opened(&a, &id).await;
+    b.core.shelf_remove(Some(vec![id.clone()])).await;
+    a.wait_for("removed on a", |s| s.shelf.is_empty()).await;
+    let said = a.core.shelf_edit_page(&id, None, Some("changed".into()), None, Some(seen)).await;
+    assert_eq!(said, Ok(Edited::Gone));
+    assert!(a.core.snapshot().await.unwrap().shelf.is_empty());
+}
+
+/// More than one message can hold (4 MB, `MAX_CONTROL_LEN`): the Shelf went
+/// out in one piece, so the connection ended right after it came up, every
+/// time, and nothing said why.
+#[tokio::test]
+async fn a_shelf_of_long_notes_reaches_the_other_computer() {
+    let mut a = start("MacBook Pro", |_| {}).await;
+    let mut b = start("Desk PC", |_| {}).await;
+    // (quotes and line ends take two bytes each on the way)
+    let long = "\"a line\"\n".repeat(shelf::MAX_TEXT / 9 - 1);
+    for i in 0..70 {
+        a.core.shelf_add("", &format!("note {i}\n{long}"), false).await.unwrap();
+    }
+    pair(&mut a, &mut b).await;
+    share(&a, &b).await;
+    b.wait_for_within(Duration::from_secs(20), "all of them", |s| s.shelf.len() == 70).await;
+    never(&b, "the connection went", Duration::from_secs(2), |s| s.peers.iter().any(|p| !p.online)).await;
 }

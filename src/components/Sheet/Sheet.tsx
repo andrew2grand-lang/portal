@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { composing } from '../../engine/composing'
 import s from './Sheet.module.css'
 
 interface SheetProps {
@@ -34,7 +35,7 @@ export function Sheet({ title, sub, name, onClose, children, keys }: SheetProps)
     first?.focus({ preventScroll: true })
     // (captured first: a panel behind it stays open)
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || composing(e)) return
       e.preventDefault()
       e.stopPropagation()
       close.current()

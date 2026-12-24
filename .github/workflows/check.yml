@@ -80,9 +80,9 @@ jobs:
         if: ${{ !cancelled() }}
         # One at a time: they share the one system clipboard
         run: cargo test -p portal-sys --lib --locked -- --ignored real_clipboard --nocapture --test-threads=1
-      - name: The firewall "Fix it" script on real Windows Firewall rules
+      - name: The firewall "Fix it" on real Windows Firewall rules, and the start as an administrator (Mission 11 §12.1)
         if: ${{ !cancelled() }}
-        run: cargo test -p portal-sys --lib --locked -- --ignored real_firewall_fix --nocapture
+        run: cargo test -p portal-sys --lib --locked -- --ignored real_firewall_fix --nocapture --test-threads=1
       # Heavy suites: main and manual runs only (Mission 04 §0, CI budget)
       - name: Two apps opened together connect within 5 s (two peer.rs processes, loopback)
         if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
@@ -131,7 +131,42 @@ jobs:
         if: ${{ !cancelled() }}
         # One at a time: they share the one system clipboard
         run: cargo test -p portal-sys --lib --locked -- --ignored clipboard::macos --nocapture --test-threads=1
+      # Mission 11 §12.1: asked of macOS itself now, so compared with the tools it was read from. Also
+      # as a program built with older tools: macOS then says 16 for 26 (its LC_BUILD_VERSION is set here).
+      - name: The computer's name and version are what scutil and sw_vers say
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test -p portal-sys --lib --locked -- --ignored says_what_scutil --nocapture
+          cargo rustc -p portal-sys --lib --locked --profile test --target-dir target/older-tools -- -C link-arg=-Wl,-platform_version,macos,14.0,15.0
+          older=$(find target/older-tools/debug/deps -name 'portal_sys-*' -type f -perm +111 | head -1)
+          otool -l "$older" | grep -A4 LC_BUILD_VERSION
+          "$older" --ignored says_what_scutil --nocapture
       - name: The app's own tests (incl. the updater's, which a Windows test program can't run)
+        if: ${{ !cancelled() }}
+        run: cargo test -p portal-app --locked
+
+  # Mission 11 §12.6: Ithmo runs on macOS 14 and later. GitHub's last macOS 14 computers went on
+  # 2 November 2026 (actions/runner-images issue 13518): this is the oldest it has.
+  mac-oldest:
+    name: The oldest macOS GitHub has (15)
+    if: ${{ inputs.mac }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: check-oldest
+      - name: Test core crates
+        run: cargo test -p portal-sys -p portal-core --locked --no-fail-fast -- --nocapture --skip case_0 --skip case_1
+      - name: The computer's name and version are what scutil and sw_vers say
+        if: ${{ !cancelled() }}
+        run: cargo test -p portal-sys --lib --locked -- --ignored says_what_scutil --nocapture
+      - name: The real macOS clipboard
+        if: ${{ !cancelled() }}
+        run: cargo test -p portal-sys --lib --locked -- --ignored clipboard::macos --nocapture --test-threads=1
+      - name: The app's own tests
         if: ${{ !cancelled() }}
         run: cargo test -p portal-app --locked
 

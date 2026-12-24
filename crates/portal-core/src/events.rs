@@ -440,6 +440,9 @@ pub struct ShelfView {
     pub mine: bool,
     /// When it was added (unix ms).
     pub at_ms: u64,
+    /// Its version: another number once its text, its lock or its name was
+    /// changed, on whichever computer.
+    pub stamp: u64,
     /// Kept from Clipboard's Recent: its row says so (the owner's round).
     pub kept: bool,
 }

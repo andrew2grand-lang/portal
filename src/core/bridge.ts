@@ -2,11 +2,14 @@
    only ever sends paths and choices; file bytes never pass through it. */
 import { invoke as ask } from '@tauri-apps/api/core'
 import type { ClipId, DeviceId, HistoryId, NextId, ShelfId, TransferId } from '../engine/ids'
+import type { ShelfEdited, ShelfSeen } from '../engine/types'
+import { whileWorking } from './working'
 
 /** What the window asks for by itself: everything else is a key somebody pressed */
 const BY_ITSELF = new Set([
   'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail',
   'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available',
+  'portal_writing',
 ])
 
 /** Calls the core. A key's press goes into the log with what came of it (Mission 11 §12.7): its name and, when it
@@ -16,6 +19,7 @@ function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!BY_ITSELF.has(cmd)) {
     const pressed = (failed: string | null) => void ask('portal_pressed', { key: cmd.replace('portal_', ''), failed }).catch(() => {})
     answer.then(() => pressed(null), (e: unknown) => pressed(String(e)))
+    whileWorking(answer)
   }
   return answer
 }
@@ -489,6 +493,8 @@ export interface CoreShelfItem {
   fromName: string
   mine: boolean
   atMs: number
+  /** Its version: another number once it was changed, on whichever computer */
+  stamp: number
   /** Kept from Clipboard's Recent */
   kept?: boolean
 }
@@ -508,6 +514,7 @@ export type CoreUpdateState =
   | { state: 'checking' }
   | { state: 'upToDate' }
   | { state: 'nothingYet' }
+  | { state: 'needsNewer'; needs: string }
   | { state: 'available' }
   | { state: 'downloading'; percent: number }
   | { state: 'ready' }
@@ -593,6 +600,8 @@ export const EVENT = 'portal:event'
 export const UPDATE_EVENT = 'portal:update'
 /** Paths from "Send with Ithmo" or a Dock drop are waiting (`takeStaged`) */
 export const STAGED_EVENT = 'portal:staged'
+/** Somebody can see the window (true), or nobody can any more: closed, or minimised (`tell_the_core` in src-tauri/src/window.rs) */
+export const SHOWING_EVENT = 'portal:showing'
 /** The pop-up over the desktop was pressed: go to this place in the window (`open_at` in src-tauri/src/window.rs) */
 export const OPEN_EVENT = 'portal:open'
 export type CorePlaceToOpen = 'send' | 'clipboard' | 'shelf' | 'devices'
@@ -646,7 +655,10 @@ export const core = {
   dismiss: (transferId: TransferId) => invoke<void>('portal_dismiss', { transferId }),
   updateStatus: () => invoke<CoreUpdate | null>('portal_update_status'),
   checkUpdates: () => invoke<void>('portal_update_check'),
-  restartToUpdate: () => invoke<void>('portal_update_restart'),
+  /** `anyway`: also over a note on the Shelf that isn't kept yet */
+  restartToUpdate: (anyway: boolean) => invoke<void>('portal_update_restart', { anyway }),
+  /** Something typed on the Shelf isn't kept yet, or no more: yes or no, never what. No update restarts over it by itself */
+  writing: (on: boolean) => invoke<void>('portal_writing', { on }),
   updateLater: () => invoke<void>('portal_update_later'),
   /** To these devices, or (none) the remembered choice */
   /** The Shelf's text box: typed text, sent like a copy */
@@ -676,8 +688,10 @@ export const core = {
   clearClips: () => invoke<void>('portal_clear_clips'),
   removeClip: (id: ClipId) => invoke<void>('portal_remove_clip', { id }),
   shelfAdd: (name: string, text: string, isPrivate: boolean) => invoke<void>('portal_shelf_add', { name, text, private: isPrivate }),
-  shelfEdit: (id: ShelfId, name: string | null, text: string | null, isPrivate: boolean | null = null) =>
-    invoke<void>('portal_shelf_edit', { id, name, text, private: isPrivate }),
+  /** Only what was changed (null: it wasn't). `seen`: the version its page was opened with; if that isn't
+      the newest any more, the core decides, and no text is lost */
+  shelfEdit: (id: ShelfId, name: string | null, text: string | null, isPrivate: boolean | null = null, seen: ShelfSeen | null = null) =>
+    invoke<ShelfEdited>('portal_shelf_edit', { id, name, text, private: isPrivate, seen }),
   shelfRemove: (ids: ShelfId[] | null) => invoke<void>('portal_shelf_remove', { ids }),
   shelfUndo: () => invoke<void>('portal_shelf_undo'),
   shelfCopy: (id: ShelfId) => invoke<void>('portal_shelf_copy', { id }),
@@ -686,7 +700,7 @@ export const core = {
   /** "Is this your computer?": yours (files, clipboard, Shelf) or someone else's (files) */
   setYours: (peer: DeviceId, yours: boolean) => invoke<void>('portal_set_yours', { peer, yours }),
   /** Text of the app's own on the clipboard (the download link) */
-  copyText: (text: string) => invoke<void>('portal_copy_text', { text }),
+  copyText: (text: string, isPrivate: boolean) => invoke<void>('portal_copy_text', { text, private: isPrivate }),
   shelfPutReceived: (id: ClipId) => invoke<void>('portal_shelf_put_received', { id }),
   saveClipImage: (id: ClipId, name: string) => invoke<string>('portal_save_clip_image', { id, name }),
   unqueueNext: (id: NextId) => invoke<void>('portal_unqueue_next', { id }),

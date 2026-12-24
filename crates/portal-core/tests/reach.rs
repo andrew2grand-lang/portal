@@ -62,11 +62,14 @@ async fn a_connection_thats_back_at_once_doesnt_flicker() {
     tokio::time::sleep(Duration::from_millis(3200)).await; // (one that ends at once was none)
     let made = a.core.link_stats().await;
     a.core.fault_drop_links().await;
-    let until = tokio::time::Instant::now() + Duration::from_secs(4);
-    while tokio::time::Instant::now() < until {
+    // (without a break at first: it's back within milliseconds here)
+    let dropped = tokio::time::Instant::now();
+    while dropped.elapsed() < Duration::from_secs(4) {
         let s = a.core.snapshot().await.unwrap();
         assert!(common::paired_online(&s) && reach_of(&s).is_none(), "{:?}", s.peers);
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        if dropped.elapsed() > Duration::from_millis(300) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
     assert_ne!(made.since, a.core.link_stats().await.since, "there is another connection now");
 }

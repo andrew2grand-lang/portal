@@ -5,6 +5,7 @@ import { useId, useState } from 'react'
 import { DesktopIcon, LaptopIcon } from '@phosphor-icons/react'
 import { Key } from '../components/Key/Key'
 import { Sheet } from '../components/Sheet/Sheet'
+import { composing } from '../engine/composing'
 import { usePortal } from '../engine/context'
 import { kindReasonLine } from './deviceWords'
 import { useSide } from './WindowContext'
@@ -61,7 +62,7 @@ export function KindSheet({ onClose }: { onClose: () => void }) {
         autoComplete="off"
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          if (e.key === 'Enter' && !composing(e.nativeEvent)) {
             e.preventDefault()
             done()
           }

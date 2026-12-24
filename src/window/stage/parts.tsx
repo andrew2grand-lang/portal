@@ -20,6 +20,7 @@ import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
 import { plural } from '../../engine/format'
 import { isImageName, officeKind } from '../../engine/fileKinds'
+import { composing } from '../../engine/composing'
 import { usePortal } from '../../engine/context'
 import type { DeviceId } from '../../engine/ids'
 import type { CheckStatus, DoctorCheck, FileItem } from '../../engine/types'
@@ -116,7 +117,7 @@ export function Pane({ children, onClose, align = 'start', closeKey = true }: Pa
   useEffect(() => {
     if (!onClose) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) onClose()
+      if (e.key === 'Escape' && !e.defaultPrevented && !composing(e)) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

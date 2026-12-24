@@ -191,7 +191,9 @@ async fn an_idle_connection_says_next_to_nothing_and_wakes_up_at_once() {
         let quiet = client_link.quiet_for().max(server_link.quiet_for());
         assert!(quiet < client_link.alive_within(), "nothing is overdue: {quiet:?}");
     }
-    assert!((1..=4).contains(&(asked() - before)), "{} pings in 23 seconds", asked() - before);
+    // (one side asks, the other answers: 12 messages a minute at most, as §12.5 allows)
+    assert!((1..=2).contains(&(asked() - before)), "{} pings in 23 seconds", asked() - before);
+    assert_eq!(server_link.pings(), 1, "only the side that made the connection asks");
     assert!(!client_link.is_closed() && !server_link.is_closed());
     // Ten seconds of silence don't count against it when something begins
     let before = client_link.pings();

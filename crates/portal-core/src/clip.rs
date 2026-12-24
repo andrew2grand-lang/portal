@@ -325,6 +325,8 @@ pub struct MemoryClipboard(
     std::sync::Mutex<Option<(Picture, u64)>>,
     /// `mark_late`, in milliseconds.
     std::sync::atomic::AtomicU64,
+    /// `copy_at_next_read`.
+    std::sync::Mutex<Option<Contents>>,
 );
 
 impl Default for MemoryClipboard {
@@ -336,6 +338,7 @@ impl Default for MemoryClipboard {
             std::sync::Mutex::new((None, None)),
             std::sync::Mutex::new(None),
             std::sync::atomic::AtomicU64::new(0),
+            std::sync::Mutex::new(None),
         )
     }
 }
@@ -350,6 +353,11 @@ impl MemoryClipboard {
     /// Another app copied `c`.
     pub fn copy(&self, c: Contents) {
         self.set(Read::Contents { contents: c, ours: false });
+    }
+    /// Another app copies `c` just before it's read here the next time: after
+    /// the look that said there's something to read.
+    pub fn copy_at_next_read(&self, c: Contents) {
+        *self.6.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
     }
     /// A password manager copied something (macOS's concealed type).
     pub fn copy_private(&self) {
@@ -413,6 +421,9 @@ impl ClipboardIo for MemoryClipboard {
                 Ok(_) => return Read::Busy,
                 Err(now) => n = now,
             }
+        }
+        if let Some(c) = self.6.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            self.copy(c);
         }
         self.current()
     }
