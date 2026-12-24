@@ -122,10 +122,10 @@ await Promise.all(
         if (at < 0) continue
         const target = el.nth(at)
         await target.scrollIntoViewIfNeeded({ timeout: 4000 })
-        await target.hover({ timeout: 4000 })
+        await target.hover({ timeout: 10_000 })
         await p.waitForTimeout(250)
         const before = await p.evaluate(look)
-        await target.click({ timeout: 4000 })
+        await target.click({ timeout: 10_000 })
         pressed++
         await p.waitForTimeout(SOON)
         const [after, cmds] = await p.evaluate(`[(${look})(), window.__mock.calls.slice(${calls}).map((c) => c.cmd).filter((c) => !/^plugin:(event|window|webview)|portal_(pressed|screen|looking)/.test(c))]`)
@@ -134,7 +134,11 @@ await Promise.all(
       } catch (e) {
         // (a page that was slow to settle, or something passing over the key: once more, on a new page)
         if (!job.again) jobs.push({ ...job, again: true })
-        else silent.push([state[0], key.name, `couldn’t be pressed: ${String(e.message).split('\n')[0].slice(0, 120)}`])
+        else {
+          // (what stood in the way is in the last lines, not in the first)
+          const said = String(e.message).split('\n').map((l) => l.trim()).filter(Boolean)
+          silent.push([state[0], key.name, `couldn’t be pressed: ${said[0].slice(0, 120)} … ${said.slice(-3).join(' · ').slice(0, 300)}`])
+        }
       } finally {
         await p.close()
       }

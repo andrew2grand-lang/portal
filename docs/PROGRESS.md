@@ -255,6 +255,10 @@ Numbers are §13's. What isn't here yet is still to do.
   read out; slow with 5,000 files on the list; pictures that stayed in memory (DECISIONS 697, 698; `double-press.mjs`, `pressing.test.ts`).
   **Left as it is:** a double click on the × of a tile or of a row in History takes the neighbour along (both can be put back). Some commands nobody presses any more (clear and
   remove a copy, save its picture, send a text, send again from History, where one computer's copies go) are still in the core and the bridge.
+- **The connection** (24 Dec, on `5826147`): no way found for two computers of this version to wait for each other for ever. Fixed: an open question between this version and
+  beta.4 that got lost when the connection changed; a connection that closed before it was taken in; an offer that waited here and came again on another connection was turned
+  away; the same copy sent twice could replace a newer one; and what ran on while nothing happened (DECISIONS 699–701; `two_links.rs`, `door.rs`).
+  **Left as it is:** a No to an offer from beta.4 doesn't reach it once the connection has changed (it takes an answer only on the old one): its sender presses Cancel.
 
 ## The full look (§1.7)
 
