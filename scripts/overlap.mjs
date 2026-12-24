@@ -117,7 +117,8 @@ const restartAsks = async (p, name, then) => {
   await p.getByText('A note on the Shelf isn’t kept yet.', { exact: true }).waitFor({ timeout: 3000 })
 }
 const SOME_LINES = 'Harbour walk, Sunday\n\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n\n'
-// [name, query, optional interaction]: every state the window can be in
+// [name, query, optional interaction, { alone: with one other computer only }]: every state the window can be in
+// (with more of them Send goes to the others, and there's no page about the one that doesn't fit)
 const CASES = [
   ['searching', 'searching'],
   ['searching-long', 'searching-long'],
@@ -474,7 +475,7 @@ const CASES = [
   // An update would restart over what isn't kept: asked where the key is
   ['restart-asks-settings', 'online&shelf=1&update=ready', (p) => restartAsks(p, 'Restart Ithmo to update', (p) => pick(p, 'Settings'))],
   ['restart-asks-notice', 'online&shelf=1&update=failed', (p) => restartAsks(p, 'Try again')],
-  ['restart-asks-incompatible', 'incompatible-self&shelf=1&update=ready', (p) => restartAsks(p, 'Restart Ithmo to update', (p) => pick(p, 'Send'))],
+  ['restart-asks-incompatible', 'incompatible-self&shelf=1&update=ready', (p) => restartAsks(p, 'Restart Ithmo to update', (p) => pick(p, 'Send')), { alone: true }],
   ['shelf-item-remove', 'online&shelf=long', async (p) => {
     await onItem(p)
     await p.getByRole('dialog').getByRole('button', { name: 'Remove this item' }).click()
@@ -986,7 +987,7 @@ async function runPopup(context, [name, query, size], os, theme) {
 
 const jobs = oses.flatMap((os) => [
   ...POPUPS.filter(([name]) => mine.includes(name)).flatMap((c) => THEMES.map((theme) => [c[0], at(os, theme, 1, c[2]), (context) => runPopup(context, c, os, theme)])),
-  ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => DEVICES.map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
+  ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => DEVICES.filter((devices) => !c[3]?.alone || devices === 1).map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
   ...NOTES.filter(([name]) => mine.includes(name)).flatMap((c) => SIZES.filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runNote(context, c, os, size)])),
 ])
 // A few pages at once
