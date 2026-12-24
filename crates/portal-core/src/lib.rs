@@ -11,6 +11,7 @@ pub mod fsafe;
 pub mod history;
 pub mod identity;
 pub mod ids;
+pub mod in_time;
 pub mod model;
 pub mod net;
 pub mod news;

@@ -1359,7 +1359,10 @@ async fn with_two_computers_of_one_name_the_others_keep_their_letters() {
 
 /// When the core is stuck a report is needed most. It has what somebody wrote
 /// and the log then, and says that it doesn't know about the computers.
-#[tokio::test(flavor = "multi_thread")]
+///
+/// (One worker, so that the core is always stuck on the one that also drives tokio's clock. With more
+/// it's a matter of luck: once in a while no time ran out before the core was free again.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_report_comes_also_while_the_core_is_stuck() {
     let mac = start("Weaver’s iMac", |_| {}).await;
     mac.core.fault_busy(std::time::Duration::from_secs(9)).await;

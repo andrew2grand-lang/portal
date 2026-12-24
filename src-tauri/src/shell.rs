@@ -277,10 +277,11 @@ pub fn quit(app: &AppHandle) {
 pub async fn quits(app: &AppHandle) {
     QUITTING.store(true, Ordering::SeqCst);
     // A transfer that's running pauses and saves where it got to, so it
-    // continues after the next start (bounded: quitting never hangs).
+    // continues after the next start (bounded: quitting never hangs, not even
+    // while the core is stuck).
     let core = app.try_state::<crate::bridge::Bridge>().map(|bridge| bridge.core.clone());
     if let Some(core) = core {
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(4), core.shutdown()).await;
+        let _ = portal_core::in_time::within(std::time::Duration::from_secs(4), core.shutdown()).await;
     }
     app.exit(0);
 }

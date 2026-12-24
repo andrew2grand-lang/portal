@@ -592,7 +592,7 @@ async fn install_now(app: &AppHandle) {
 async fn stop_core(app: &AppHandle) {
     if let Some(bridge) = app.try_state::<crate::bridge::Bridge>() {
         let why = portal_core::transfer::journal::Stopped::Update;
-        let _ = tokio::time::timeout(Duration::from_secs(4), bridge.core.shutdown_for(why)).await;
+        let _ = portal_core::in_time::within(Duration::from_secs(4), bridge.core.shutdown_for(why)).await;
     }
 }
 

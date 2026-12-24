@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use super::{Cmd, Core, Node};
+use crate::in_time::within;
 use crate::model::DeviceId;
 use crate::net::link::Link;
 use crate::proto::ItemKind;
@@ -30,7 +31,7 @@ impl Core {
         log: Option<Result<String, String>>,
         utc_offset_min: i32,
     ) -> crate::Result<String> {
-        let who = tokio::time::timeout(ANSWERS_WITHIN, self.call(Cmd::Who)).await.ok().and_then(Result::ok);
+        let who = within(ANSWERS_WITHIN, self.call(Cmd::Who)).await.and_then(Result::ok);
         let report = Report {
             what: what.to_owned(),
             about: about.to_owned(),

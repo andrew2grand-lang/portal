@@ -222,6 +222,8 @@ Numbers are §13's; all fourteen were looked at.
   walk on GitHub's Windows, which has them off), and the tiles of Ready to send jumped by up to 20 px as their pictures came. One cause, mended at the root (DECISIONS 705).
 - **A cancel that came on the other of two connections** was noted, and the transfer went on waiting for a minute (found by a test that failed once, on Linux): it ends at once
   (`two_links.rs`).
+- **When the core is stuck, time stands still too** (24 Dec, by a test that failed once here): Quit, the restart for an update and the report gave it four or five seconds, by a clock that could be
+  stuck with it. They have one of their own now (DECISIONS 715).
 - **2. Silent keys.** Every call a key makes ends in a sentence when it fails: read through, all of `CoreProvider.tsx`. Then
   every key of the preview was pressed with a core that takes 1.5 s to answer (`slow-keys.mjs`, 297 keys): those that showed nothing within a tenth of a second show it now
   (DECISIONS 664). And what a key means can change under the finger: `double-press.mjs` (DECISIONS 697).
