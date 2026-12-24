@@ -553,6 +553,9 @@ const WORDERS: &[(&str, &str, &str)] = &[
     ("src/clip.rs", "fn private_words(", "clipboard"),
     ("src/node/mod.rs", "fn update_advice(", "refuse"),
     ("src/node/xfer.rs", "fn failure_text(", "stop"),
+    ("src/node/xfer.rs", "fn checked_words(", "verify"),
+    ("src/node/xfer.rs", "fn missing_words(", "file"),
+    ("src/transfer/mod.rs", "fn changing_words(", "file"),
     ("../../src-tauri/src/bridge.rs", "fn pressed_line(", "key"),
 ];
 /// Places that say what was put into words elsewhere, where this test doesn't
@@ -562,6 +565,7 @@ const WORDED_ELSEWHERE: &[(&str, &str)] = &[
     ("src/node/clip.rs", "clip::private_words(app)"),
     ("src/node/mod.rs", "advice"),
     ("src/node/xfer.rs", "msg.clone()"),
+    ("src/node/xfer.rs", "words"),
     ("../../src-tauri/src/bridge.rs", "pressed_line(&key, failed.as_deref())"),
     // by who calls the function this is in (`calls` reads those too)
     ("src/node/netwatch.rs", "what"),

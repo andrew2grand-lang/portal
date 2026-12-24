@@ -70,7 +70,8 @@ pub fn make(path: &Path) -> Option<String> {
         return None;
     }
     let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+    // (a picture that's only in the cloud isn't fetched for that: its plain icon shows)
+    if !meta.is_file() || meta.len() > MAX_FILE_BYTES || portal_sys::fs::only_in_cloud(path) {
         return None;
     }
     let format = format_for(&name);
@@ -104,7 +105,9 @@ fn render_with_image_crate(path: &Path, format: Format, max_decode_bytes: u64) -
     let mut out = Vec::new();
     match format {
         Format::Jpeg => {
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY).encode_image(&small.to_rgb8()).ok()?;
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)
+                .encode_image(&small.to_rgb8())
+                .ok()?;
         }
         Format::Png => small.to_rgba8().write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?,
     }
@@ -182,7 +185,8 @@ impl ThumbCache {
     /// made on the calling thread: call it from a blocking task.
     pub fn thumbnail(&self, path: &Path) -> Option<Arc<str>> {
         let meta = std::fs::metadata(path).ok()?;
-        let modified_ns = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+        let modified_ns =
+            meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
         let key = Key { path: path.to_path_buf(), modified_ns, len: meta.len() };
         {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -230,7 +234,11 @@ pub(crate) mod tests {
     fn photo(w: u32, h: u32, seed: u32) -> image::RgbImage {
         image::RgbImage::from_fn(w, h, |x, y| {
             let n = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ seed.wrapping_mul(83492791)) % 29;
-            image::Rgb([((x * 255 / w) as u8).wrapping_add(n as u8), ((y * 255 / h) as u8).wrapping_add(seed as u8), (n * 8) as u8])
+            image::Rgb([
+                ((x * 255 / w) as u8).wrapping_add(n as u8),
+                ((y * 255 / h) as u8).wrapping_add(seed as u8),
+                (n * 8) as u8,
+            ])
         })
     }
 
@@ -293,7 +301,9 @@ pub(crate) mod tests {
     fn a_png_keeps_its_see_through_parts() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Logo.png");
-        image::RgbaImage::from_fn(600, 300, |x, _| image::Rgba([20, 90, 200, if x < 300 { 0 } else { 255 }])).save(&path).unwrap();
+        image::RgbaImage::from_fn(600, 300, |x, _| image::Rgba([20, 90, 200, if x < 300 { 0 } else { 255 }]))
+            .save(&path)
+            .unwrap();
         let (kind, img, _) = decode(&make(&path).expect("a thumbnail of a PNG"));
         assert_eq!(kind, "png");
         assert_eq!(img.width().max(img.height()), THUMB_PX);
@@ -322,11 +332,13 @@ pub(crate) mod tests {
         assert_eq!((img.width(), img.height()), (THUMB_PX, THUMB_PX * 3 / 4));
         let phone = dir.path().join("phone.jpg");
         upright_phone_photo(&phone);
-        let img = image::load_from_memory(&render_with_image_crate(&phone, Format::Jpeg, MAX_DECODE_BYTES).unwrap()).unwrap();
+        let img =
+            image::load_from_memory(&render_with_image_crate(&phone, Format::Jpeg, MAX_DECODE_BYTES).unwrap()).unwrap();
         assert!(img.height() > img.width());
         let png = dir.path().join("shot.png");
         image::RgbaImage::from_pixel(800, 400, image::Rgba([30, 60, 90, 255])).save(&png).unwrap();
-        let img = image::load_from_memory(&render_with_image_crate(&png, Format::Png, MAX_DECODE_BYTES).unwrap()).unwrap();
+        let img =
+            image::load_from_memory(&render_with_image_crate(&png, Format::Png, MAX_DECODE_BYTES).unwrap()).unwrap();
         assert_eq!((img.width(), img.height()), (THUMB_PX, THUMB_PX / 2));
     }
 
@@ -460,7 +472,11 @@ pub(crate) mod tests {
         let took = started.elapsed();
         let st = cache.stats();
         let avg = total_len.load(std::sync::atomic::Ordering::Relaxed) / 500;
-        eprintln!("500 photos: {took:?} on 3 threads, {} entries, {} KB cached, {avg} bytes each", st.entries, st.bytes / 1024);
+        eprintln!(
+            "500 photos: {took:?} on 3 threads, {} entries, {} KB cached, {avg} bytes each",
+            st.entries,
+            st.bytes / 1024
+        );
         assert_eq!(st.entries, 500);
         assert!(st.bytes <= CACHE_BYTES);
         assert!(avg < 40 * 1024, "each thumbnail is small: {avg} bytes");

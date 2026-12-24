@@ -65,6 +65,13 @@ describe('what a transfer shows', () => {
     expect(to({ shown: 'waiting', waitingThere: true }).line).toBe('Waiting for Desk PC: somebody has to look at it there.')
   })
 
+  // Mission 11 §13.7: whose cloud it is doesn't matter
+  it('says which file has to come from the cloud first', () => {
+    const s = to({ shown: 'waiting', cloud: 'IMG_2042.jpg' })
+    expect([s.title, s.line, s.row.numbers, s.key]).toEqual(['Sending to Desk PC', 'Downloading “IMG_2042.jpg” from the cloud first.', 'from the cloud first', 'pause'])
+    expect(to({ shown: 'moving', cloud: 'IMG_2042.jpg' }).line).toBeUndefined()
+  })
+
   // Mission 11 §3.1
   it('is the same screen while it’s offered; that it waits for an answer comes after a second', () => {
     const asked = to({ phase: 'offer', shown: undefined })

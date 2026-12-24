@@ -475,6 +475,7 @@ export function sessionOf(t: CoreTransfer): Session {
     putAway: t.putAway ? { ...t.putAway, note: t.putAway.note ?? undefined } : undefined,
     failure: t.failure ?? undefined,
     asks: t.asks ?? undefined,
+    cloud: t.cloud ?? undefined,
     waitingThere: (t.phase === 'paused' && t.shown === 'waiting') || undefined,
     cancelledBy: t.cancelledBy ?? undefined,
     percentKnown: t.percentKnown,

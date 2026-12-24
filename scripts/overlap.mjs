@@ -540,6 +540,7 @@ const CASES = [
   ['asks-twice', 'asks-twice'],
   ['asks-twice-in', 'asks-twice-in'],
   ['waiting-there', 'waiting-there'],
+  ['from-cloud', 'from-cloud'],
   ['next', 'next'],
   ['nearby-three', 'nearby&devices=3'],
 ]

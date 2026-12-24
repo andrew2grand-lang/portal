@@ -75,6 +75,31 @@ fn the_brief_example_arrives_with_a_safe_name_and_reasons() {
     assert!(s.reasons[0].contains(':') && s.reasons[0].contains('?'), "{:?}", s.reasons);
 }
 
+/// The two that would lead to another folder or drive: also at the very start, and more than one.
+#[test]
+fn what_would_lead_elsewhere_is_a_plain_letter_on_windows() {
+    assert_eq!(win("a\\b.txt"), "a_b.txt");
+    assert_eq!(win("C:"), "C_");
+    assert_eq!(win("C:\\Windows\\x"), "C__Windows_x");
+    assert_eq!(win("..\\..\\x"), ".._.._x");
+    assert_eq!(win("\\\\server"), "__server");
+    assert_eq!(win("file.txt:stream"), "file.txt_stream");
+    assert_eq!(win("CON:"), "CON_", "and no device either");
+    assert_eq!(win("..:"), ".._");
+}
+
+/// A Mac keeps them, at the top and inside folders alike ("/" in Finder is ":" on the disk).
+#[cfg(not(windows))]
+#[test]
+fn a_mac_keeps_what_it_can_have() {
+    let mut n = Namer::new(Target::Mac);
+    for path in [["A:B test.pdf", "x"], ["Trip", "C:"], ["back\\slash", "a\\..\\b"]] {
+        let path = path.map(str::to_owned).to_vec();
+        assert_eq!(n.map_file(&path), path);
+    }
+    assert!(n.renames.is_empty(), "{:?}", n.renames);
+}
+
 // ---- Both directions --------------------------------------------------------
 
 #[test]

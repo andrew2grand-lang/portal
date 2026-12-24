@@ -46,6 +46,7 @@ export const scenarioList = [
       moves; the connection is gone; still, after a minute; it said goodbye; this
       computer has no network */
   'waiting',
+  'from-cloud',
   'reconnecting',
   'reconnecting-in',
   'looking',
@@ -56,6 +57,7 @@ export const scenarioList = [
   'asks-changed',
   'asks-twice',
   'asks-twice-in',
+  'asks-away',
   'waiting-there',
   /** Pause pressed (Mission 07 §4.4.1): here, and on the other computer */
   'paused-here',

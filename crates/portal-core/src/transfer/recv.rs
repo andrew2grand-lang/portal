@@ -9,24 +9,26 @@
 //! next run carries on: from memory while the app is open (`Carried`), from
 //! the saved state after a restart (`restore`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use portal_sys::fs::{self, Stamp};
 use tokio::sync::{mpsc, oneshot, watch};
 use unicode_normalization::UnicodeNormalization;
 
-use super::finish::{self, Placed, Undone};
+use super::finish::{self, Archive, Placed, Undone};
 use super::journal::{InState, Journal, Partial, Saved};
 use super::put_away::{self, Thing};
 use super::{CHECKPOINT_EVERY, Failure, LISTED, Progress, REPORT_EVERY};
 use crate::fsafe::{self, Rename, Target};
 use crate::net::link::{Inbound, Link};
-use crate::proto::{B32, CancelReason, DirEntry, Msg, Mtime, Offer, RenameNote, SkipNote, SkipReason, Summary};
+use crate::proto::{
+    B32, CancelReason, DirEntry, Msg, Mtime, Named, Offer, RenameNote, SkipNote, SkipReason, Summary, TransferId,
+};
 
 pub struct RecvCtx {
     pub link: Link,
@@ -69,8 +71,8 @@ pub struct Received {
     pub numbered: Vec<(String, String)>,
     /// Saved paths longer than 260 characters (Windows).
     pub long: Vec<PathBuf>,
-    /// Bundles kept as `.tar` (not on a Mac), by name (Mission 08 §1.5).
-    pub archived: Vec<String>,
+    /// Bundles kept as `.tar` (not on a Mac; Mission 08 §1.5).
+    pub archived: Vec<Archive>,
     /// The same as `saved`, as they were when they landed (`put_away`).
     pub things: Vec<Thing>,
     /// Many at once, and the setting says one folder: the one made for them.
@@ -86,15 +88,22 @@ impl Received {
         let long = if state.target == Target::Windows { long_paths(&placed.saved) } else { Vec::new() };
         let (late, renames) = (&state.late, &state.namer.renames);
         let note = |r: &Rename| RenameNote { from: r.from.clone(), to: r.to.clone(), reason: r.reason.clone() };
+        // (one that was to be kept as an archive has another name by then)
+        let on_top = |a: &&Archive| a.at.len() == 1;
+        let sent_as = |name: &str| placed.archived.iter().filter(on_top).find(|a| a.kept == name).map(|a| &*a.at[0]);
+        let gone = placed.gone.iter().flat_map(|name| state.namer.files_of(sent_as(name).unwrap_or(name)));
+        let missing: Vec<Vec<String>> = state.missing.iter().cloned().chain(gone).collect();
         let summary = Summary {
-            files: state.done - late.files,
-            bytes: state.bytes_done - late.bytes,
+            files: (state.done - late.files).saturating_sub((missing.len() - state.missing.len()) as u64),
+            bytes: state.bytes_done.saturating_sub(late.bytes),
             renamed: renames.len() as u64,
             skipped: (state.offer.skipped.len() + late.notes.len()) as u64,
             long_paths: long.len() as u64,
             saved_in: Some(state.receive_dir.display().to_string()),
             renames: renames.iter().take(LISTED).map(note).collect(),
             skips: late.notes.iter().take(LISTED).cloned().collect(),
+            missing: Named::of(&missing),
+            changing: Named::of(&state.changing),
         };
         let folder_name = put_away::folder_name(&state.peer_name, portal_sys::host::today());
         Received {
@@ -107,7 +116,11 @@ impl Received {
             renames: renames.clone(),
             numbered: placed.numbered,
             long,
-            archived: placed.archived,
+            archived: placed
+                .archived
+                .into_iter()
+                .filter(|a| a.at.len() > 1 || !placed.gone.contains(&a.kept))
+                .collect(),
         }
     }
 
@@ -117,7 +130,7 @@ impl Received {
     pub fn places(&self) -> Places<'_> {
         Places {
             changed: self.renames.iter().filter(|r| r.from.len() == 1).map(|r| (&*r.from[0], &*r.to[0])).collect(),
-            archived: self.archived.iter().map(String::as_str).collect(),
+            archived: self.archived.iter().filter(|a| a.at.len() == 1).map(|a| (&*a.at[0], &*a.kept)).collect(),
             numbered: self.numbered.iter().map(|(wanted, got)| (&**wanted, &**got)).collect(),
             saved: self.saved.iter().filter_map(|p| Some((p.file_name()?.to_str()?, p.as_path()))).collect(),
         }
@@ -126,7 +139,7 @@ impl Received {
 
 pub struct Places<'a> {
     changed: HashMap<&'a str, &'a str>,
-    archived: HashSet<&'a str>,
+    archived: HashMap<&'a str, &'a str>,
     numbered: HashMap<&'a str, &'a str>,
     saved: HashMap<&'a str, &'a Path>,
 }
@@ -134,14 +147,15 @@ pub struct Places<'a> {
 impl Places<'_> {
     pub fn of(&self, name: &str) -> Option<&Path> {
         // (what's saved is in the short form: é, not e and an accent)
-        let mut here = self.changed.get(name).map_or_else(|| name.nfc().collect(), |n| n.to_string());
-        if self.archived.contains(&*here) {
-            here.push_str(".tar");
-        }
-        let here = self.numbered.get(&*here).copied().unwrap_or(&here);
+        let here: String = self.changed.get(name).map_or_else(|| name.nfc().collect(), |n| n.to_string());
+        let here = self.archived.get(&*here).copied().unwrap_or(&here);
+        let here = self.numbered.get(here).copied().unwrap_or(here);
         self.saved.get(here).copied()
     }
 }
+
+/// Something else has a file of ours open for a moment (Windows): so long it's waited for.
+const HELD: Duration = Duration::from_secs(10);
 
 enum WriteCmd {
     Dir(PathBuf),
@@ -199,7 +213,8 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
     let (etx, erx) = mpsc::channel::<WriteEvent>(64);
     let writer = {
         let (abort, limit, journal) = (abort.clone(), ctx.write_limit, journal.clone());
-        std::thread::spawn(move || writer(wrx, etx, limit, &journal, &abort))
+        let base = ctx.from.state.base().to_owned();
+        std::thread::spawn(move || writer(wrx, etx, limit, &journal, &abort, &base, tid))
     };
     let result = receive(ctx, wtx, erx).await;
     match &result {
@@ -207,6 +222,11 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
         // reaches the drive in its own time: the next run doesn't need it.)
         Err(Failure::Lost) => {
             carried = tokio::task::spawn_blocking(move || writer.join()).await.ok().and_then(|w| w.ok()).flatten();
+        }
+        // What's there stays, and what's saved about it: it's waited for
+        Err(Failure::Away(_)) => {
+            abort.store(true, Ordering::SeqCst);
+            let _ = tokio::task::spawn_blocking(move || drop(writer.join())).await;
         }
         Err(f) => {
             // Stop the writer before deleting anything, or a queued command
@@ -230,9 +250,13 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
     (result, carried.map(Box::new))
 }
 
-/// Removes a transfer's staging folder, and `.ithmo-incoming` if it's empty.
+/// Removes a transfer's staging folder, and `.ithmo-incoming` if it's empty. (If
+/// something in it stays open, the next start does.)
 pub fn cleanup(staging: &Path) {
-    let _ = std::fs::remove_dir_all(staging);
+    let _ = fs::patiently(Duration::from_secs(1), || match std::fs::remove_dir_all(staging) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        done => done,
+    });
     if let Some(parent) = staging.parent() {
         let _ = std::fs::remove_dir(parent);
     }
@@ -278,8 +302,12 @@ pub fn restore(state: &mut InState) -> (Option<blake3::Hasher>, Option<String>) 
         let note = (state.bytes() > 0).then(|| {
             "The part that had arrived was gone from the receive folder, so it’s being received again.".to_owned()
         });
+        // From the very start: the sender says once more what it leaves out, too
         state.namer = fsafe::Namer::new(state.target);
         state.dir_times.clear();
+        state.bundles.clear();
+        state.changing.clear();
+        state.late = Default::default();
         (state.dirs, state.done, state.bytes_done, state.partial) = (0, 0, 0, None);
         let _ = std::fs::create_dir_all(&state.staging);
         return (None, note);
@@ -287,7 +315,7 @@ pub fn restore(state: &mut InState) -> (Option<blake3::Hasher>, Option<String>) 
     let Some(p) = state.partial.as_mut().filter(|p| p.written > 0) else { return (None, None) };
     let path = join(&state.staging, &p.local);
     let verified = (|| -> std::io::Result<Option<blake3::Hasher>> {
-        let mut file = std::fs::File::open(&path)?;
+        let mut file = fs::patiently(Duration::from_secs(2), || std::fs::File::open(&path))?;
         if file.metadata()?.len() < p.written {
             return Ok(None);
         }
@@ -325,6 +353,21 @@ struct Current {
     bundle: bool,
 }
 
+impl Current {
+    /// As it's saved (the writer adds the bytes there are, and their hash).
+    fn partial(&self) -> Partial {
+        Partial {
+            idx: self.idx,
+            wire: self.wire.clone(),
+            local: self.local.clone(),
+            size: self.size,
+            mtime: self.mtime,
+            written: 0,
+            hash: B32([0; 32]),
+        }
+    }
+}
+
 /// A receive while it runs. `state` is what has arrived, as it's saved.
 struct Run {
     link: Link,
@@ -342,6 +385,7 @@ struct Run {
     /// Something arrived that isn't saved yet
     unsaved: bool,
     may_grow: MayGrow,
+    links: Option<bool>,
 }
 
 async fn receive(
@@ -366,6 +410,7 @@ async fn receive(
         saved: now,
         unsaved: false,
         may_grow,
+        links: None,
     };
     // It goes on: that it runs again, and from where, is written down. After
     // a launch that's on the drive before anything can bring it down
@@ -376,7 +421,7 @@ async fn receive(
             let journal = journal.clone();
             move || {
                 if first {
-                    journal.written(tid)
+                    journal.written(tid);
                 }
             }
         });
@@ -452,7 +497,7 @@ async fn receive(
                     belong(&mut state);
                 }
             }
-            let placed = finish::place(&state, &note, &stop, slow);
+            let placed = finish::place(&mut state, &note, &stop, slow);
             if placed.is_err() && state.own_folder && state.made_dir {
                 let _ = std::fs::remove_dir(&state.receive_dir); // (only an empty one goes)
             }
@@ -508,7 +553,8 @@ impl Run {
     /// It ends here: the other side hears why (it knows, if that's where it ended).
     fn over(&self, f: Failure) -> Failure {
         let reason = match &f {
-            Failure::CancelledThere { .. } => return f,
+            // (it isn't over: it hears that this computer waits)
+            Failure::CancelledThere { .. } | Failure::Away(_) => return f,
             Failure::CancelledHere => CancelReason::User,
             other => CancelReason::Error { code: other.code().into(), msg: other.detail() },
         };
@@ -527,15 +573,7 @@ impl Run {
     fn to_save(&self) -> Box<InState> {
         let mut s = self.state.clone();
         if let Some(c) = &self.current {
-            s.partial = Some(Partial {
-                idx: c.idx,
-                wire: c.wire.clone(),
-                local: c.local.clone(),
-                size: c.size,
-                mtime: c.mtime,
-                written: 0,
-                hash: B32([0; 32]),
-            });
+            s.partial = Some(c.partial());
         }
         Box::new(s)
     }
@@ -596,24 +634,32 @@ impl Run {
                 }
             }
             Msg::File { idx, path, size, mtime, from, bundle, .. } => {
-                if self.current.is_some() || idx != self.state.done {
+                if self.current.as_ref().is_some_and(|c| c.idx != idx || from > 0) || idx != self.state.done {
                     return Err(protocol("file out of order"));
                 }
                 fsafe::validate_components(&path).map_err(|e| protocol(format!("refused file path: {e}")))?;
+                // It changed while it was sent: once more, from its start
+                if let Some(c) = self.current.take_if(|c| c.idx == idx && from == 0) {
+                    self.state.partial = Some(c.partial());
+                    self.hasher = None;
+                }
                 let name = path.join("/");
                 self.progress.set_current(path.last().map(String::as_str).unwrap_or_default());
                 let local = self.open(idx, &path, from).await?;
                 self.current = Some(Current { idx, size, got: from, name, mtime, wire: path, local, bundle });
             }
-            Msg::FileEnd { idx, blake3, .. } => {
+            Msg::FileEnd { idx, blake3, changing, .. } => {
                 let Some(c) = self.current.take() else { return Err(protocol("file end without a file")) };
                 if c.idx != idx || c.got != c.size {
                     return Err(protocol("file ended early"));
                 }
                 self.state.done += 1;
-                self.state.bytes_done += c.size;
+                self.state.bytes_done = self.state.bytes_done.saturating_add(c.size);
                 if c.bundle {
                     self.state.bundles.push(c.local.clone());
+                }
+                if changing {
+                    self.state.changing.push(c.wire.clone());
                 }
                 let mtime = c.mtime.filter(|_| self.state.keep_dates);
                 self.write(WriteCmd::Close { expect: blake3.0, name: c.name, mtime }).await;
@@ -624,19 +670,21 @@ impl Run {
                 return Ok(false);
             }
             Msg::Skip { idx, path, size, reason, .. } => {
-                if self.current.is_some() || idx != self.state.done {
+                if self.current.as_ref().is_some_and(|c| c.idx != idx) || idx != self.state.done {
                     return Err(protocol("skip out of order"));
                 }
-                // Part of it was here already: gone there meanwhile (Mission 11 §2.7)
-                if let Some(p) = self.state.partial.take_if(|p| p.idx == idx) {
+                // Part of it was here already: gone there meanwhile (Mission 11 §2.7), or
+                // it couldn't be read to its end
+                let coming = self.current.take().map(|c| c.partial());
+                if let Some(p) = coming.or_else(|| self.state.partial.take_if(|p| p.idx == idx)) {
                     self.state.namer.forget(&p.local);
                     self.write(WriteCmd::Drop { path: join(&self.state.staging, &p.local) }).await;
                 }
                 // Counted as moved, so the bar still ends at 100 %.
                 self.state.done += 1;
-                self.state.bytes_done += size;
+                self.state.bytes_done = self.state.bytes_done.saturating_add(size);
                 self.state.late.files += 1;
-                self.state.late.bytes += size;
+                self.state.late.bytes = self.state.late.bytes.saturating_add(size);
                 self.state.late.notes.push(SkipNote { path, reason });
                 self.progress.add_file();
             }
@@ -692,7 +740,7 @@ impl Run {
         let cmd = match e.link {
             Some(target) => {
                 let inside = e.path.len() > 1 && super::bundle::link_stays_inside(&e.path[1..], &target);
-                if !(cfg!(unix) && inside) {
+                if !(cfg!(unix) && inside && self.keeps_links().await) {
                     self.state.late.notes.push(SkipNote { path: e.path, reason: SkipReason::Symlink });
                     return Ok(());
                 }
@@ -710,6 +758,15 @@ impl Run {
         };
         self.write(cmd).await;
         Ok(())
+    }
+
+    /// Can the drive it's saved on hold links? (Looked at once; exFAT and FAT can't.)
+    async fn keeps_links(&mut self) -> bool {
+        if self.links.is_none() {
+            let dir = self.state.staging.clone();
+            self.links = tokio::task::spawn_blocking(move || fs::keeps_links(&dir)).await.ok();
+        }
+        self.links.unwrap_or(false)
     }
 
     /// Opens the file that's coming: a new one, or the one that was arriving
@@ -788,6 +845,19 @@ impl OpenFile {
     }
 }
 
+/// The folder something goes into. Never the receive folder itself: when that
+/// isn't there, its drive is away or somebody has moved it, and it's waited for.
+/// (One made in its place would be another one, on another drive perhaps.)
+fn make_folder(dir: &Path, base: &Path) -> Result<(), Failure> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    if let Some(name) = super::away(base) {
+        return Err(Failure::Away(name));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| Failure::from_io(&e, "creating a folder"))
+}
+
 /// Blocking: writes and hashes, one file at a time, and says where it is for
 /// the checkpoints.
 /// Stops at once when `abort` is set.
@@ -797,12 +867,15 @@ fn writer(
     limit: Option<u64>,
     journal: &Journal,
     abort: &AtomicBool,
+    base: &Path,
+    tid: TransferId,
 ) -> Option<Carried> {
     let mut written = 0u64;
     let mut open: Option<OpenFile> = None;
     // Small files closed since the last checkpoint and not yet flushed: the
     // journal flushes them before it counts them as done (a power cut could
-    // otherwise leave a "done" file empty, and it's never checked again).
+    // otherwise leave a "done" file empty, and it's never checked again). Those
+    // of the last second are flushed here, before all of it is called received.
     let mut unsynced: Vec<PathBuf> = Vec::new();
     while let Some(cmd) = rx.blocking_recv() {
         if abort.load(Ordering::SeqCst) {
@@ -820,13 +893,11 @@ fn writer(
         };
         let step: Result<Option<WriteEvent>, Failure> = (|| match cmd {
             WriteCmd::Dir(path) => {
-                std::fs::create_dir_all(&path).map_err(|e| Failure::from_io(&e, "creating a folder"))?;
+                make_folder(&path, base)?;
                 Ok(None)
             }
             WriteCmd::Link { path, target } => {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|e| Failure::from_io(&e, "creating a folder"))?;
-                }
+                make_folder(path.parent().unwrap_or(base), base)?;
                 #[cfg(unix)]
                 if std::fs::symlink_metadata(&path).is_err() {
                     std::os::unix::fs::symlink(&target, &path).map_err(|e| Failure::from_io(&e, "making a link"))?;
@@ -836,9 +907,7 @@ fn writer(
                 Ok(None)
             }
             WriteCmd::Open { path } => {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|e| Failure::from_io(&e, "creating a folder"))?;
-                }
+                make_folder(path.parent().unwrap_or(base), base)?;
                 // Staging is this transfer's own folder: a file already there
                 // is from before a crash that the saved state doesn't know of.
                 let file = fs::own(std::fs::OpenOptions::new().write(true).create(true).truncate(true))
@@ -848,19 +917,24 @@ fn writer(
                 Ok(None)
             }
             WriteCmd::Reopen { path, keep, hasher } => {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|e| Failure::from_io(&e, "creating a folder"))?;
-                }
-                let mut file = fs::own(std::fs::OpenOptions::new().write(true).create(true).truncate(false))
-                    .open(&path)
-                    .map_err(|e| Failure::from_io(&e, "opening a file"))?;
+                // (it may be the one that's open: Windows opens it once)
+                drop(open.take());
+                make_folder(path.parent().unwrap_or(base), base)?;
+                let open_it =
+                    || fs::own(std::fs::OpenOptions::new().write(true).create(true).truncate(false)).open(&path);
+                let mut file = fs::patiently(HELD, open_it).map_err(|e| Failure::from_io(&e, "opening a file"))?;
                 file.set_len(keep).map_err(|e| Failure::from_io(&e, "opening a file"))?;
                 file.seek(SeekFrom::Start(keep)).map_err(|e| Failure::from_io(&e, "opening a file"))?;
                 open = Some(OpenFile::new(file, *hasher, path, keep));
                 Ok(None)
             }
             WriteCmd::Drop { path } => {
-                let _ = std::fs::remove_file(path);
+                drop(open.take_if(|f| f.path == path));
+                // (left in its folder, the part of it would be saved with the others)
+                let _ = fs::patiently(HELD, || match std::fs::remove_file(&path) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    done => done,
+                });
                 Ok(None)
             }
             WriteCmd::Data(chunk) => {
@@ -881,7 +955,7 @@ fn writer(
                 // Flush big files to disk before they're moved into place; for
                 // thousands of small files a sync each would dominate the time.
                 if file.metadata().map(|m| m.len() >= 8 * 1024 * 1024).unwrap_or(false) {
-                    file.sync_data().ok();
+                    flushed(file.sync_data(), &path)?;
                 } else {
                     unsynced.push(path.clone());
                 }
@@ -890,7 +964,8 @@ fn writer(
                     return Err(Failure::Corrupt(name));
                 }
                 if let Some(t) = mtime {
-                    let _ = filetime::set_file_mtime(&path, filetime::FileTime::from_unix_time(t.s, t.ns));
+                    let date = filetime::FileTime::from_unix_time(t.s, t.ns);
+                    let _ = fs::patiently(Duration::from_millis(300), || filetime::set_file_mtime(&path, date));
                 }
                 Ok(None)
             }
@@ -905,7 +980,15 @@ fn writer(
                 Ok(None)
             }
             WriteCmd::Leave { .. } => Ok(None),
-            WriteCmd::Finish => Ok(Some(WriteEvent::Finished)),
+            WriteCmd::Finish => {
+                // (what the last checkpoint counts is flushed with it; what it
+                // couldn't flush gets another try)
+                journal.written(tid);
+                let mut rest = journal.unflushed(tid);
+                rest.append(&mut unsynced);
+                flush_rest(&rest)?;
+                Ok(Some(WriteEvent::Finished))
+            }
         })();
         if let Some((state, untouched)) = leaving {
             return step.is_ok().then(|| carry(state, untouched, open.take()));
@@ -922,12 +1005,42 @@ fn writer(
             }
             Ok(None) => {}
             Err(f) => {
-                let _ = tx.blocking_send(WriteEvent::Failed(f));
+                let _ = tx.blocking_send(WriteEvent::Failed(f.unless_away(base)));
                 return None;
             }
         }
     }
     None
+}
+
+/// Small files aren't flushed one by one: with thousands of them that would take
+/// most of the time. Each is handed to the drive, and then the drive writes down
+/// all it has, once.
+fn flush_rest(files: &[PathBuf]) -> Result<(), Failure> {
+    let mut last = None;
+    for path in files {
+        let file = std::fs::OpenOptions::new().write(true).open(path);
+        let done = file.and_then(|f| fs::flush_data(&f).map(|()| f));
+        #[cfg(test)]
+        let done = tests::flush(path, done);
+        match done {
+            Ok(file) => last = Some((file, path)),
+            Err(e) => flushed(Err(e), path)?,
+        }
+    }
+    last.map_or(Ok(()), |(file, path)| flushed(file.sync_all(), path))
+}
+
+/// A drive that's full, or broken, says so here at the latest: then nothing is
+/// called received. It's no failure when it can't do this at all, nor when
+/// something has the file open for a moment (Windows): the system writes it down
+/// in its own time. And one that's gone is missed when they're put in place.
+fn flushed(done: std::io::Result<()>, path: &Path) -> Result<(), Failure> {
+    use std::io::ErrorKind::{NotFound, PermissionDenied};
+    let Err(e) = done else { return Ok(()) };
+    tracing::warn!("couldn't flush {}: {e}", path.display());
+    let harmless = fs::unsupported(&e) || fs::held(&e) || matches!(e.kind(), NotFound | PermissionDenied);
+    if harmless { Ok(()) } else { Err(Failure::from_io(&e, "saving")) }
 }
 
 /// What the next run carries on from (see `WriteCmd::Leave`).
@@ -965,4 +1078,135 @@ fn long_paths(saved: &[PathBuf]) -> Vec<PathBuf> {
         walk(p, &mut n);
     }
     n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    thread_local! {
+        static FLUSHED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+        /// What the drive says to each flush: the system's own number.
+        static SAYS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+    }
+
+    pub fn flush(path: &Path, done: std::io::Result<std::fs::File>) -> std::io::Result<std::fs::File> {
+        FLUSHED.with_borrow_mut(|all| all.push(path.to_owned()));
+        SAYS.get().map_or(done, |code| Err(std::io::Error::from_raw_os_error(code)))
+    }
+
+    const TID: TransferId = TransferId::from_number(7);
+
+    /// The end of a delivery whose files these are; what the writer said last.
+    fn finishes(journal: &Journal, dir: &Path) -> Option<WriteEvent> {
+        let (commands, todo) = mpsc::channel(1);
+        let (events, mut said) = mpsc::channel(1);
+        commands.try_send(WriteCmd::Finish).ok().unwrap();
+        writer(todo, events, None, journal, &AtomicBool::new(false), dir, TID);
+        said.try_recv().ok()
+    }
+
+    /// A small file whose flush failed when it was last saved, and nothing was saved since.
+    fn one_that_wasnt_flushed(dir: &Path) -> (Journal, PathBuf) {
+        let (journal, path) = (Journal::new(dir, None), dir.join("in/a.txt"));
+        journal.checkpoint(crate::transfer::journal::tests::receiving(TID, 1), vec![path.clone()]);
+        assert!(journal.written(TID), "it had its try");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "small").unwrap();
+        (journal, path)
+    }
+
+    #[test]
+    fn a_file_whose_flush_failed_is_tried_again_at_the_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let (journal, path) = one_that_wasnt_flushed(dir.path());
+        assert!(matches!(finishes(&journal, dir.path()), Some(WriteEvent::Finished)));
+        assert_eq!(FLUSHED.take(), [path]);
+    }
+
+    /// A drive that's full, or broken, says so when it has to write it down: that isn't "Received".
+    #[test]
+    fn a_flush_that_fails_is_no_received() {
+        let (full, broken, cannot) = if cfg!(windows) { (112, 1117, 50) } else { (28, 5, libc_enotsup()) };
+        for (code, want) in [(full, "full"), (broken, "broken"), (cannot, "fine")] {
+            let dir = tempfile::tempdir().unwrap();
+            let (journal, _) = one_that_wasnt_flushed(dir.path());
+            SAYS.set(Some(code));
+            let said = finishes(&journal, dir.path());
+            SAYS.set(None);
+            let got = match said {
+                Some(WriteEvent::Failed(Failure::DiskFull)) => "full",
+                Some(WriteEvent::Failed(Failure::Io(_))) => "broken",
+                Some(WriteEvent::Finished) => "fine",
+                _ => "something else",
+            };
+            assert_eq!(got, want, "{code}");
+        }
+    }
+
+    /// "Not supported", as this system numbers it.
+    fn libc_enotsup() -> i32 {
+        if cfg!(target_vendor = "apple") { 45 } else { 95 }
+    }
+
+    /// The receive folder is moved away in the middle: it isn't made again, it's missed.
+    #[test]
+    fn a_receive_folder_thats_gone_is_never_made_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("Stick/Received");
+        for cmd in [
+            WriteCmd::Open { path: base.join(".ithmo-incoming/7/a.txt") },
+            WriteCmd::Dir(base.join(".ithmo-incoming/7/Trip")),
+        ] {
+            let (journal, (commands, todo), (events, mut said)) =
+                (Journal::new(dir.path(), None), mpsc::channel(1), mpsc::channel(1));
+            commands.try_send(cmd).ok().unwrap();
+            writer(todo, events, None, &journal, &AtomicBool::new(false), &base, TID);
+            assert!(matches!(said.try_recv(), Ok(WriteEvent::Failed(Failure::Away(name))) if name == "Stick"));
+            assert!(!dir.path().join("Stick").exists());
+        }
+    }
+
+    /// Three small files, and everything has arrived: they're on the drive
+    /// before that's said. (Without a checkpoint in between nothing else flushes them.)
+    #[test]
+    fn the_last_small_files_are_flushed_before_all_of_it_is_received() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::new(dir.path(), None);
+        let (commands, todo) = mpsc::channel(32);
+        let (events, mut said) = mpsc::channel(32);
+        let paths: Vec<_> = (0..3).map(|n| dir.path().join(format!("in/{n}.txt"))).collect();
+        for path in &paths {
+            let expect = *blake3::hash(b"small").as_bytes();
+            for cmd in [
+                WriteCmd::Open { path: path.clone() },
+                WriteCmd::Data(b"small".to_vec()),
+                WriteCmd::Close { expect, name: "small".into(), mtime: None },
+            ] {
+                commands.try_send(cmd).ok().unwrap();
+            }
+        }
+        commands.try_send(WriteCmd::Finish).ok().unwrap();
+        writer(todo, events, None, &journal, &AtomicBool::new(false), dir.path(), TID);
+        assert!(matches!(said.try_recv(), Ok(WriteEvent::Finished)));
+        assert_eq!(FLUSHED.take(), paths);
+    }
+
+    /// What that costs: `cargo test -p portal-core --lib -- --ignored flushing --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn flushing_five_thousand_small_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for round in 0..3 {
+            let folder = dir.path().join(format!("{round}"));
+            std::fs::create_dir(&folder).unwrap();
+            let paths: Vec<_> = (0..5000).map(|n| folder.join(format!("{n}.txt"))).collect();
+            let began = Instant::now();
+            paths.iter().for_each(|p| std::fs::write(p, [7u8; 2000]).unwrap());
+            let written = began.elapsed();
+            let began = Instant::now();
+            flush_rest(&paths).unwrap();
+            println!("5,000 files written in {written:?}, flushed in {:?}", began.elapsed());
+        }
+    }
 }

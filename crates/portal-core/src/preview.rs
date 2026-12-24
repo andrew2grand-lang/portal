@@ -37,7 +37,7 @@ pub fn image_preview(path: &Path) -> Option<String> {
         return None;
     }
     let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_BYTES {
+    if !meta.is_file() || meta.len() > MAX_BYTES || portal_sys::fs::only_in_cloud(path) {
         return None;
     }
     let png = render(path)?;

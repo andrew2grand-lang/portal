@@ -96,7 +96,9 @@ async fn attack(path: Vec<String>) -> (tempfile::TempDir, Option<Msg>) {
 
     link.send_ordered(Msg::File { tid, idx: 0, path, size: 5, mtime: None, from: 0, bundle: false }).await.unwrap();
     link.send_data(b"pwned".to_vec()).await.unwrap();
-    link.send_ordered(Msg::FileEnd { tid, idx: 0, blake3: B32(*blake3::hash(b"pwned").as_bytes()) }).await.unwrap();
+    link.send_ordered(Msg::FileEnd { tid, idx: 0, blake3: B32(*blake3::hash(b"pwned").as_bytes()), changing: false })
+        .await
+        .unwrap();
     link.send_ordered(Msg::Done { tid }).await.unwrap();
 
     let reply = tokio::time::timeout(Duration::from_secs(5), async {
@@ -141,8 +143,8 @@ async fn dot_dot_paths_are_refused_and_nothing_is_written() {
     for path in [
         vec!["..".to_string(), "..".into(), "evil.txt".into()],
         vec!["a/../../evil.txt".to_string()],
-        vec!["a\\..\\..\\evil.txt".to_string()],
-        vec!["C:".to_string(), "evil.txt".into()],
+        vec!["Trip".to_string(), "..".into(), "..".into(), "evil.txt".into()],
+        vec!["Trip".to_string(), "../../evil.txt".into()],
         vec!["".to_string(), "evil.txt".into()],
         vec![".".to_string(), "evil.txt".into()],
     ] {
@@ -164,5 +166,34 @@ async fn dot_dot_paths_are_refused_and_nothing_is_written() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert!(clean(), "staging cleaned");
+    }
+}
+
+/// On Windows a `\` or a `C:` would lead somewhere else; on a Mac they're letters
+/// like any other, so they aren't refused (Mission 11 §13). Wherever this runs, what
+/// comes under such a name lands in the receive folder, as one name for each part.
+#[tokio::test]
+async fn names_that_would_lead_elsewhere_on_windows_land_in_the_folder() {
+    for path in [
+        vec!["a\\..\\..\\evil.txt".to_string()],
+        vec!["..\\..\\..\\evil.txt".to_string()],
+        vec!["C:".to_string(), "evil.txt".into()],
+        vec!["C:\\evil.txt".to_string()],
+        vec!["\\\\server\\share".to_string(), "evil.txt".into()],
+        vec!["Trip".to_string(), "C:evil.txt".into()],
+    ] {
+        let (victim, reply) = attack(path.clone()).await;
+        assert!(matches!(reply, Some(Msg::Complete { .. })), "{path:?}: {reply:?}");
+        let received = victim.path().join("Received");
+        let mut at = received.clone();
+        for part in &path {
+            let part = if cfg!(windows) { part.replace([':', '\\'], "_") } else { part.clone() };
+            at = at.join(part);
+        }
+        assert_eq!(std::fs::read(&at).ok().as_deref(), Some(&b"pwned"[..]), "{path:?} isn't at {at:?}");
+        assert_eq!(at.strip_prefix(&received).unwrap().components().count(), path.len());
+        // …and nowhere else
+        std::fs::remove_file(&at).unwrap();
+        nothing_escaped(victim.path());
     }
 }

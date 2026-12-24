@@ -112,6 +112,8 @@ pub struct Config {
     /// Fault injection for tests: re-read a resumed file's first part at
     /// most this many bytes per second.
     pub fault_hash_rate: Option<u64>,
+    /// Fault injection for tests: this file of a send is only in the cloud.
+    pub fault_cloud: Option<Arc<crate::transfer::send::InCloud>>,
     /// Fault injection for tests: the receiver's check of what already
     /// arrived (before it continues a paused transfer) takes this much
     /// longer, like a slow disk.
@@ -214,6 +216,7 @@ impl Config {
             fault_cut_at: None,
             fault_rate: None,
             fault_hash_rate: None,
+            fault_cloud: None,
             fault_restore_delay: None,
             stall: crate::transfer::STALL,
             reach_grace: reach::GRACE,
@@ -889,7 +892,7 @@ enum Internal {
         Result<crate::transfer::recv::Received, crate::transfer::Failure>,
         Option<Box<crate::transfer::recv::Carried>>,
     ),
-    Restored(crate::proto::TransferId, Box<Result<resume::Restored, String>>),
+    Restored(crate::proto::TransferId, Box<Result<resume::Restored, resume::NotRestored>>),
     /// A delivery was put somewhere else, as asked on Received (`put_away`).
     PutAway(TransferId, Box<put_away::Outcome>),
     /// …one that was under way when Ithmo went down: its note, and what came of it.
@@ -991,6 +994,8 @@ struct Node {
     declined: std::collections::VecDeque<TransferId>,
     /// …and those that wait for the transfer before them to be over.
     held: Vec<xfer::HeldOffer>,
+    /// Deliveries that were finished here without the sender (`say_owed`).
+    owed: Vec<(DeviceId, TransferId)>,
     /// What to send to find computers that are away, and when.
     effort: effort::Effort,
     sent: Sent,
@@ -1204,6 +1209,7 @@ impl Node {
             lanes: HashMap::new(),
             declined: Default::default(),
             held: Vec::new(),
+            owed: Vec::new(),
             attempt_log: Default::default(),
             hourly: Default::default(),
             dial_counts: HashMap::new(),

@@ -212,3 +212,44 @@ async fn this_version_opens_what_beta_4_left_and_goes_on() {
     }
     common::assert_tidied_up(&mac.received()).await;
 }
+
+/// It refuses a "\" in a name and a first one like "A:B.pdf", and everything with it: it gets "_" for those.
+/// And it can't start a file again that changed on the way: that one stays as it was read, and it's said here.
+/// (Mission 11 §13)
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a core of v0.6.0-beta.4; on main CI"]
+async fn names_it_would_refuse_and_a_running_recording_arrive() {
+    let (mut mac, _, old, dir, _) = both().await;
+    let out = mac.dir.path().join("out");
+    std::fs::create_dir_all(out.join("Trip")).unwrap();
+    for name in ["A:B test.pdf", "back\\slash.txt", "Trip/x\\y:z.txt"] {
+        std::fs::write(out.join(name), name).unwrap();
+    }
+    let recording = out.join("Screen recording.mov");
+    std::fs::write(&recording, vec![1; 60_000_000]).unwrap();
+    let (stop, growing) = (Arc::new(std::sync::atomic::AtomicBool::new(false)), recording.clone());
+    let switch = stop.clone();
+    let writer = std::thread::spawn(move || {
+        while !switch.load(std::sync::atomic::Ordering::SeqCst) {
+            let mut file = std::fs::OpenOptions::new().append(true).open(&growing).unwrap();
+            file.write_all(&[2; 1000]).unwrap();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    });
+    let id = mac.core.snapshot().await.unwrap().peers[0].id.clone();
+    let paths = ["A:B test.pdf", "back\\slash.txt", "Trip", "Screen recording.mov"].map(|n| out.join(n));
+    mac.core.send(&id, paths.to_vec()).await.unwrap();
+    let over = |s: &Snapshot| s.transfers.last().is_some_and(|t| t.shown.is_none());
+    let s = mac.wait_for_within(LONG, "it's over", over).await;
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    writer.join().unwrap();
+    let t = s.transfers.last().unwrap();
+    assert_eq!(t.phase, TransferPhase::Done, "{:?}", t.failure);
+    let received = dir.path().join("Received");
+    for name in ["A_B test.pdf", "back_slash.txt", "Trip/x_y:z.txt", "Screen recording.mov"] {
+        assert!(received.join(name).is_file(), "{name}: {}", old.all());
+    }
+    let notes = &t.result.as_ref().unwrap().notes;
+    assert!(notes.iter().any(|n| n.contains("still changing while it was sent")), "{notes:?}");
+}

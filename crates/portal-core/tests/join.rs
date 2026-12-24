@@ -280,8 +280,15 @@ async fn closed_after_they_joined(sender: bool, old_queue: bool) {
     two.film().await;
     two.add(vec![two.file("a.bin", 6 * MB), two.file("b.bin", 6 * MB)]).await;
     two.mac.wait_for("they wait", |s| s.next.len() == 1 && view(s).added.is_some_and(|a| a.bytes > 0)).await;
-    tokio::time::sleep(300 * MS).await;
-    let queue = std::fs::read(two.mac.dir.path().join("next.json")).unwrap();
+    // (it's saved in its own time: on a busy Windows that takes longer)
+    let mut queue = Vec::new();
+    for _ in 0..200 {
+        queue = std::fs::read(two.mac.dir.path().join("next.json")).unwrap_or_default();
+        if String::from_utf8_lossy(&queue).contains("a.bin") {
+            break;
+        }
+        tokio::time::sleep(20 * MS).await;
+    }
     assert!(String::from_utf8_lossy(&queue).contains("a.bin"));
     two.pc.wait_for("they're on their way", |s| view(s).bytes >= 26 * MB as u64).await;
     if sender {
@@ -501,4 +508,26 @@ async fn added_at_the_very_end_all_arrive_once() {
         two.arrived(&all.iter().map(String::as_str).collect::<Vec<_>>());
     };
     tokio::join!(round(0), round(1), round(2), round(3), round(5));
+}
+
+/// Added, and taken off again with × while they're still being listed, when everything else
+/// is out already and the send only waits to hear about them (Mission 11 §13).
+#[tokio::test]
+async fn taken_back_while_theyre_listed_at_the_end_the_send_still_ends() {
+    let on_mac = |c: &mut Config| {
+        slow(c);
+        c.fault_plan_delay = Some(6000 * MS);
+    };
+    let mut two = Two::with(on_mac, |_| {}).await;
+    two.film().await;
+    two.add(vec![two.file("notes.txt", 5000)]).await;
+    let s = two.mac.wait_for("waiting", |s| s.next.len() == 1).await;
+    let all_out = |s: &Snapshot| view(s).bytes >= 24 * MB as u64;
+    two.pc.wait_for("the film is there", all_out).await;
+    tokio::time::sleep(300 * MS).await;
+    assert!(!done(&two.pc.core.snapshot().await.unwrap()), "it waits for the list");
+    two.mac.core.unqueue_next(s.next[0].id).await;
+    two.mac.wait_for_within(Duration::from_secs(3), "sent", done).await;
+    two.pc.wait_for_within(Duration::from_secs(3), "received", done).await;
+    two.arrived(&["film.mov"]);
 }

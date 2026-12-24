@@ -162,7 +162,7 @@ impl Two {
     async fn first_in_place(&self) {
         let folder = self.pc.received();
         let placed = || everything(&folder).iter().any(|f| f.ends_with("notes.txt") && !f.starts_with('.'));
-        for _ in 0..400 {
+        for _ in 0..1000 {
             if placed() {
                 return;
             }
@@ -364,6 +364,32 @@ async fn a_crash_while_it_goes_into_place_leaves_nothing_half_done() {
     want.push(BEFORE.into());
     want.sort();
     assert_eq!(there, want);
+}
+
+/// Closed by a person while it's putting everything in place, and that takes
+/// longer than closing waits: nobody has cancelled anything (Mission 11 §13). The
+/// next start has all of it still, also when the sender isn't there any more.
+#[tokio::test]
+async fn a_quit_while_it_goes_into_place_is_no_cancel() {
+    let mut two = Two::new(By::Receiver, |c| c.fault_move_delay = Some(3600 * MS)).await;
+    two.send().await;
+    two.first_in_place().await;
+    two.mac.core.shutdown_for(Stopped::Quit).await;
+    two.pc.core.shutdown_for(Stopped::Quit).await;
+    tokio::time::sleep(1500 * MS).await; // (a program takes a moment to end)
+    let as_it_was = copy_of(&two.pc);
+    let mut pc = start_in("Desk PC", as_it_was, |c| {
+        (two.on_pc)(c);
+        c.fault_move_delay = None;
+    })
+    .await;
+    let over = |s: &Snapshot| s.transfer().is_some_and(|t| t.shown.is_none());
+    let s = pc.wait_for("it's over", over).await;
+    assert_eq!(phase(&s), Some(TransferPhase::Done), "{:?}", view(&s).failure);
+    let there = everything(&pc.received());
+    for file in ["notes.txt", "Trip/deep/b.jpg", "film.mov"] {
+        assert!(there.iter().any(|f| f.ends_with(file) && !f.starts_with('.')), "{file}: {there:?}");
+    }
 }
 
 #[tokio::test]

@@ -5,6 +5,7 @@
    state it is (`transfer/shown.rs`), steadily; nothing in the window works
    one out by itself. The word "Paused" is only ever about a person who
    pressed Pause. */
+import { shortName } from '../components/FileName/splitName'
 import { APP_NAME } from '../platform'
 import { askWords } from './asks'
 import type { Link, Session } from './types'
@@ -39,7 +40,7 @@ export interface TransferState {
   light: boolean
 }
 
-type Facts = Pick<Session, 'direction' | 'phase' | 'shown' | 'asks' | 'waitingThere' | 'unanswered' | 'linkAtEnd'>
+type Facts = Pick<Session, 'direction' | 'phase' | 'shown' | 'asks' | 'waitingThere' | 'cloud' | 'unanswered' | 'linkAtEnd'>
 
 const KEPT = 'What’s done is kept for 24 hours.'
 /** The network, as the person knows it */
@@ -88,11 +89,12 @@ export function transferState(t: Facts, name: string, self: string): TransferSta
     case 'waiting':
       return {
         ...moving,
-        line: t.waitingThere ? `Waiting for ${name}: somebody has to look at it there.` : `Waiting for ${name}…`,
+        // (for a file that's only in the cloud: the other computer has nothing to do with that)
+        line: t.cloud ? `Downloading “${shortName(t.cloud)}” from the cloud first.` : t.waitingThere ? `Waiting for ${name}: somebody has to look at it there.` : `Waiting for ${name}…`,
         dot: 'orange',
         orb: 'slow',
         numbers: '',
-        row: { title: way, numbers: `waiting for ${name}` },
+        row: { title: way, numbers: t.cloud ? 'from the cloud first' : `waiting for ${name}` },
         light: false,
       }
     case 'reconnecting':
