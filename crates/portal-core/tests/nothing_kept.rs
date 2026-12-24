@@ -212,7 +212,7 @@ macro_rules! by_either {
         #[tokio::test]
         async fn $name() {
             let _ = tracing_subscriber::fmt().with_env_filter("portal=info").with_ansi(false).with_test_writer().try_init();
-            $case(By::Sender).await;
+            tokio::join!($case(By::Sender));
         }
     };
 }
