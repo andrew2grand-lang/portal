@@ -25,6 +25,7 @@ import { TransferItems } from './TransferItems'
 import { cancelQuestion, isMany, keepWords, leaveList, listLeftOpen } from './transferLogic'
 import { useMore } from './useMore'
 import { useTight } from './useTight'
+import { useAsk } from './useAsk'
 import s from './Stage.module.css'
 import t from './Transfer.module.css'
 
@@ -141,52 +142,25 @@ function WayKeys({ session, state, disabled, plus, onCancel, cancelKey }: { sess
   )
 }
 
-/** A second press this soon after the first was meant for the first: it doesn't stop anything */
-const TOO_SOON = 400
-
-/** Cancel asks first (nothing is there to lose before the answer has come: then it just stops) */
+/** Cancel asks first (nothing is there to lose before the answer has come: then it just stops). Not any more once
+    it's over in the core: a Stop then would change nothing, and "Received" would come all the same */
 function useCancel(session: Session) {
   const { dispatch } = usePortal()
-  const [asking, setAsking] = useState(false)
-  const since = useRef(0)
-  const cancelKey = useRef<HTMLButtonElement>(null)
-  const keepKey = useRef<HTMLButtonElement>(null)
-  /** By the keyboard: the focus goes to the key that keeps it, and back */
-  const byKeyboard = useRef(false)
+  const { asking, ask, keep, sure, askKey, keepKey } = useAsk()
   const out = session.direction === 'out'
   const stop = () => dispatch({ type: 'cancel', id: session.id })
-  const cancel = () => {
-    if (session.phase === 'offer') return stop()
-    since.current = performance.now()
-    byKeyboard.current = document.activeElement === cancelKey.current
-    setAsking(true)
-  }
-  const keep = () => setAsking(false)
-  useEffect(() => {
-    if (byKeyboard.current) (asking ? keepKey : cancelKey).current?.focus()
-    if (!asking) {
-      byKeyboard.current = false
-      return
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
-      e.preventDefault()
-      setAsking(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [asking])
+  const cancel = () => (session.phase === 'offer' ? stop() : ask())
   const keys = (
     <Actions>
       <Key key="keep" ref={keepKey} variant="ink" lit onClick={keep}>
         {keepWords(session)}
       </Key>
-      <Key key="stop" onClick={() => performance.now() - since.current > TOO_SOON && stop()}>
+      <Key key="stop" onClick={sure(stop)}>
         {out ? 'Stop sending' : 'Stop receiving'}
       </Key>
     </Actions>
   )
-  return { asking, cancel, cancelKey, keys }
+  return { asking: asking && !session.held, cancel, cancelKey: askKey, keys }
 }
 
 /** A short window: the list on a page over the card (§9) */

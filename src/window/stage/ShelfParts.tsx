@@ -5,6 +5,7 @@ import { LockSimpleIcon, LockSimpleOpenIcon, XIcon } from '@phosphor-icons/react
 import { Key } from '../../components/Key/Key'
 import { REMOVE_ARMED_MS, removeStep } from '../../engine/shelfRemove'
 import type { RemoveEvent, RemoveState } from '../../engine/shelfRemove'
+import { TOO_SOON } from '../../engine/pressing'
 import n from './Shelf.module.css'
 
 /** Private, on or off: the lock key (board 4), dark with a closed lock when on.
@@ -36,7 +37,11 @@ export function Lock({ on, disabled, onChange }: { on: boolean; disabled?: boole
 export function RemoveKey({ label, word, disabled, onRemove }: { label: string; word?: boolean; disabled?: boolean; onRemove: () => void }) {
   const [state, setState] = useState<RemoveState>('idle')
   const key = useRef<HTMLSpanElement>(null)
+  const since = useRef(0)
   const step = (event: RemoveEvent) => {
+    // A double click is one press too many: it's removed on all computers, and there's no Undo
+    if (state === 'armed' && performance.now() - since.current < TOO_SOON) return
+    since.current = performance.now()
     const next = removeStep(state, event)
     setState(next.state)
     if (next.remove) onRemove()

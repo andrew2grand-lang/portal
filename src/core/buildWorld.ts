@@ -228,6 +228,8 @@ function clock(ms: number) {
 /** A run of identical lines in a row (same tag, words and tone), kept as
     one: Details shows "×12, last at 19:31" (Mission 04 §1.6) */
 export interface LogRun {
+  /** Its own number, for as long as it's there: the oldest go, and the others are still the same rows */
+  n: number
   first: CoreLogLine
   latest: CoreLogLine
   count: number
@@ -235,16 +237,17 @@ export interface LogRun {
 
 const same = (a: CoreLogLine, b: CoreLogLine) => a.tag === b.tag && a.text === b.text && a.tone === b.tone
 
+let made = 0
 /** Adds a line: onto the last run when it's the same, else as a new run (the oldest go past `max`) */
 export function appendLog(runs: LogRun[], line: CoreLogLine, max: number): LogRun[] {
   const last = runs.at(-1)
   if (last && same(last.first, line)) return [...runs.slice(0, -1), { ...last, latest: line, count: last.count + 1 }]
-  return [...runs, { first: line, latest: line, count: 1 }].slice(-max)
+  return [...runs, { n: ++made, first: line, latest: line, count: 1 }].slice(-max)
 }
 
 export function toLogLines(runs: LogRun[]): LogLine[] {
-  return runs.map((r, i) => ({
-    id: r.first.atMs * 1000 + (i % 1000),
+  return runs.map((r) => ({
+    id: r.n,
     time: clock(r.first.atMs),
     tag: r.first.tag,
     text: r.first.text,

@@ -85,8 +85,9 @@ export function ShareCard({ onClose, placement }: { onClose: () => void; placeme
   const { world, dispatch } = usePortal()
   const card = useRef<HTMLDivElement>(null)
   const paired = world.peers.filter((p) => p.paired)
+  // (once: the news that comes while it's open mustn't pull the keyboard back)
+  useEffect(() => card.current?.querySelector<HTMLElement>('[role="switch"]:not(:disabled)')?.focus({ preventScroll: true }), [])
   useEffect(() => {
-    card.current?.querySelector<HTMLElement>('input:not(:disabled)')?.focus()
     const onDown = (e: PointerEvent) => {
       const t = e.target as Element
       if (!card.current?.contains(t) && !t.closest?.('[aria-haspopup="dialog"]')) onClose()

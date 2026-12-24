@@ -25,6 +25,7 @@ import { PairingLocked } from './Connection'
 import { LOG_HOLDS } from './Feedback'
 import { ClearShelf } from './Shelf'
 import { OpenAtLoginRow } from './OpenAtLoginRow'
+import { useAsk } from './useAsk'
 
 /* Settings (board 11, Mission 07 §3.2): "Settings" and Done above a tab
    switch, General · Devices · Received files · Clipboard, in the main
@@ -185,26 +186,26 @@ function General() {
 /** Clear history: red, asks first (Mission 07 §4.4.2) */
 function ClearHistory({ count }: { count: number }) {
   const { dispatch } = usePortal()
-  const [asking, setAsking] = useState(false)
+  const { asking, ask, keep, sure, askKey, keepKey } = useAsk()
   // Mission 08 §6.4: what it clears, and how many
   if (!asking)
     return (
-      <Key size="sm" variant="danger" onClick={() => setAsking(true)}>
+      <Key ref={askKey} size="sm" variant="danger" onClick={ask}>
         Clear transfer history ({count})…
       </Key>
     )
   return (
     <div className={s.rowKeys}>
-      <Key size="sm" onClick={() => setAsking(false)}>
+      <Key ref={keepKey} size="sm" onClick={keep}>
         Keep
       </Key>
       <Key
         size="sm"
         variant="danger"
-        onClick={() => {
-          setAsking(false)
+        onClick={sure(() => {
+          keep()
           dispatch({ type: 'clearHistory' })
-        }}
+        })}
       >
         Clear history
       </Key>
@@ -602,7 +603,8 @@ function Version({ update: u }: { update: UpdateInfo }) {
           <p className={s.setLabel}>
             {APP_NAME} {u.current}
           </p>
-          <p className={s.setSub} aria-live="polite">
+          {/* (not each percent of a download) */}
+          <p className={s.setSub} aria-live={u.state === 'downloading' ? 'off' : 'polite'}>
             {updateLine(u)}
           </p>
         </div>

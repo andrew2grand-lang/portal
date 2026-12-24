@@ -246,6 +246,16 @@ Numbers are §13's. What isn't here yet is still to do.
 - **Vite's critical warning:** its development server had a hole when it's opened to the network. Ours never is, and nothing of it is in the app. The lock
   file has the mended version; this Mac's own copy stays until the owner runs `npm ci`.
 
+## Fresh eyes on the code (§15.11)
+
+- **The window** (24 Dec, on `5826147`): fourteen findings. Fixed: files for the big window could end in the small one; a second or a held Return accepted the next offer
+  unread; a drop on the Shelf joined a send that nobody saw there; double clicks that removed a note on all computers, cleared History or the Shelf, or sent everything twice;
+  Connect by IP that took the screen after Cancel; "Stop receiving" that did nothing in the last two seconds; the first answer over newer news; the focus that jumped out of the
+  Shelf's text; Details read out anew with every line past 300; × in the list of several by the keyboard; the clipboard's choice without the keyboard; every percent of a download
+  read out; slow with 5,000 files on the list; pictures that stayed in memory (DECISIONS 697, 698; `double-press.mjs`, `pressing.test.ts`).
+  **Left as it is:** a double click on the × of a tile or of a row in History takes the neighbour along (both can be put back). Some commands nobody presses any more (clear and
+  remove a copy, save its picture, send a text, send again from History, where one computer's copies go) are still in the core and the bridge.
+
 ## The full look (§1.7)
 
 **The first one, 24 Dec, on `60c345a`** (run 51470905723: 460 pictures on 72 sheets). Looked at: every state of Windows in dark at 552 × 780 (1×), six of the Mac's fourteen

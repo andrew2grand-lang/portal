@@ -339,6 +339,8 @@ try {
     await click(button('Remove this private item'))
     await find(button('Remove this private item: press again'))
     if (!(await snap()).shelf.some((i) => i.private)) throw new Error('the first press removed it')
+    // (the second half of a double click doesn't count)
+    await sleep(450)
     await click(button('Remove this private item: press again'))
     await until('the core removed it', async () => !(await snap()).shelf.some((i) => i.private))
     if (/\bUndo\b/.test(await pageText())) throw new Error('an Undo row is on screen')

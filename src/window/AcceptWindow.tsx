@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { usePortal } from '../engine/context'
+import { TOO_SOON } from '../engine/pressing'
+import type { TransferId } from '../engine/ids'
 import { hostSide } from '../platform'
 import stage from './stage/Stage.module.css'
 import { OfferInView } from './stage/Offer'
@@ -18,6 +20,14 @@ export function AcceptWindow() {
   const offers = world.sessions.filter((x) => x.direction === 'in' && x.phase === 'offer')
   const offer = offers[0]
   const shown = useRef(false)
+  // One takes the other's place: a press that comes right then was meant for the one before it
+  const last = useRef<TransferId>(undefined)
+  const since = useRef(-Infinity)
+  useLayoutEffect(() => {
+    if (offer && last.current !== undefined && last.current !== offer.id) since.current = performance.now()
+    if (offer) last.current = offer.id
+  }, [offer])
+  const tooSoon = () => performance.now() - since.current < TOO_SOON
 
   useEffect(() => {
     if (offer) {
@@ -37,10 +47,10 @@ export function AcceptWindow() {
       // Only when no button or box has focus (they handle their own keys)
       const focused = document.activeElement
       if (focused && focused !== document.body && focused.tagName !== 'MAIN') return
-      if (e.key === 'Enter') dispatch({ type: 'accept', id: offer.id })
-      else if (e.key === 'Escape') dispatch({ type: 'decline', id: offer.id })
-      else return
+      if (e.key !== 'Enter' && e.key !== 'Escape') return
       e.preventDefault()
+      if (e.repeat || performance.now() - since.current < TOO_SOON) return
+      dispatch({ type: e.key === 'Enter' ? 'accept' : 'decline', id: offer.id })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -48,7 +58,7 @@ export function AcceptWindow() {
 
   return (
     <WindowContext value={hostSide}>
-      <main className={s.accept} data-os={hostSide}>
+      <main className={s.accept} data-os={hostSide} onClickCapture={(e) => tooSoon() && e.stopPropagation()}>
         <h1 className="sr-only">Incoming files</h1>
         {offers.length > 1 && (
           <p className={s.count} aria-live="polite">

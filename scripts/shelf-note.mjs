@@ -704,7 +704,9 @@ const CASES = [
     // Esc takes only the red back
     await page.keyboard.press('Escape')
     if (!(await sheet(page).getByRole('button', { name: 'Remove this item', exact: true }).count())) no('Esc doesn’t take it back, or closes the page')
-    await remove.click()
+    await remove.dblclick()
+    if ((await rows.count()) !== count) no('a double click removes it')
+    await page.waitForTimeout(450)
     await remove.click()
     await gone(page).catch(() => no('the page is still there'))
     if ((await rows.count()) !== count - 1) no('it’s still on the Shelf')
