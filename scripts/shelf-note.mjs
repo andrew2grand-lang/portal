@@ -973,7 +973,10 @@ const CASES = [
     if (!(await text(page).count())) return no('before the core has answered the change isn’t there')
     await page.evaluate(() => window.__go())
     await gone(page).catch(() => no('it’s saved, and its page stays, as if it were private'))
-    if (!(await row(page).innerText()).includes('X')) no('it isn’t saved')
+    await openItem(page)
+    if (!(await text(page).inputValue()).includes('X')) no('it isn’t saved')
+    await page.keyboard.press('Escape')
+    await gone(page)
   }],
   ['the lock of a note that’s on its way to the core can’t be turned any more', async (page, no) => {
     const lock = key(page, 'Private')
