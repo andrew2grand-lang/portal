@@ -1663,12 +1663,13 @@ export function installMockCore(scenario: string, os: Os) {
         // Mission 10 §10: a thumbnail for the Ready to send grid. Late and out of order, as the
         // real ones are (three at a time, each its own time), so the layout is tried against it.
         // No thumbnail (null: the tile keeps its type icon): HEIC on Windows, a damaged photo.
+        // `&thumbs=late`: after the tiles, however slow the computer is.
         case 'portal_thumbnail': {
           const name = String(a.path ?? '').split(/[\\/]/).pop() ?? ''
           if (!/\.(jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif)$/i.test(name)) return null
           if (/\.(heic|heif)$/i.test(name) && os === 'win') return null
           if (/broken/i.test(name)) return null
-          return new Promise((done) => window.setTimeout(() => done(mockThumbnail(name)), 60 + (hashOf(name) % 240)))
+          return new Promise((done) => window.setTimeout(() => done(mockThumbnail(name)), (params.get('thumbs') === 'late' ? 700 : 60) + (hashOf(name) % 240)))
         }
         case 'plugin:autostart|is_enabled':
           return false

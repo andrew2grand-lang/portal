@@ -32,7 +32,7 @@ jobs:
   windows-core:
     if: ${{ !inputs.mac }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45 # (30 cut it off: with all its steps it takes just that long)
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

@@ -209,6 +209,8 @@ Numbers are §13's. What isn't here yet is still to do.
   look had no report sheet, though it was open. Played on some 1,000 pages with a record of every fade: in development React mounts everything twice (`StrictMode`), and when the
   computer was busy for longer than the fade lasts, the second mount set it back to invisible for good. A released Ithmo doesn't do that (0 of 280 in WebKit, 0 of 418 in Chromium).
   The window runs without it everywhere now, so the preview shows what people get (DECISIONS 703).
+  **That paid off at once:** mounting twice had also hidden a fault everybody would have had. Good news that's too long for the foot of a small window ("“Ithmo report 24 Dec.txt” is
+  in Downloads") goes into a note; it asked for that before the app knew of the line, and only the second round in development found it. In a release it stayed cut off.
   (What's left on GitHub's Linux, one page in a hundred at worst: that machine gives WebKit no frame at all for up to nine seconds. The page is right as soon as it gets one.)
 - **With animations turned off** (Windows: Animation effects; Mac: Reduce motion) things measured themselves too early: the Shelf's box stayed high after a note was kept (found by the
   walk on GitHub's Windows, which has them off), and the tiles of Ready to send jumped by up to 20 px as their pictures came. One cause, mended at the root (DECISIONS 705).

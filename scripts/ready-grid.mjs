@@ -117,12 +117,12 @@ for (const os of oses) {
     // 1 and 2: the boxes, frame by frame, at the default size and at the smallest
     for (const [w, h] of [[552, 780], [420, 560]]) {
       const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: theme })
-      const add = await open(page, `mock=online&os=${os}&pick=mixed`)
+      const add = await open(page, `mock=online&os=${os}&pick=mixed&thumbs=late`)
       const tw = await tokenPx(page, '--ready-tile-w')
       const th = await tokenPx(page, '--ready-tile-h')
       await page.evaluate(`(${RECORDER.toString()})()`)
       await add.click()
-      await page.waitForTimeout(3500) // counted at 1.5 s; thumbnails at 60 to 300 ms after
+      await page.waitForTimeout(3500) // counted at 1.5 s; thumbnails 0.7 to 0.94 s after
       const frames = await page.evaluate(() => window.__tiles)
       const firstWith6 = frames.findIndex((f) => f.boxes.length === 6)
       check({ ...at, size: `${w}×${h}` }, `the grid appears with all 6 tiles at once`, firstWith6 >= 0, `${frames.length} frames`)
@@ -268,7 +268,11 @@ for (const os of oses) {
       await page.mouse.move(box.x + 30, box.y + 40, { steps: 3 })
       // (a slow computer takes longer than the 0.3 s it's meant to; one that never shows it fails here all the same)
       for (let i = 0; i < 20 && (await remove(0)) <= 0.95; i++) await page.waitForTimeout(100)
-      check(at, `the × under the pointer is back when the mouse moves`, (await remove(0)) > 0.95, `opacity ${await remove(0)}`)
+      const under = await page.evaluate(([x, y]) => {
+        const names = (el) => (el ? `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 24)}` : 'nothing')
+        return `${document.querySelector('[data-keys]') ? 'it still goes by the keys' : 'it goes by the mouse'}; there lies ${names(document.elementFromPoint(x, y))}, and the browser thinks the mouse is on ${names([...document.querySelectorAll(':hover')].at(-1))}`
+      }, [box.x + 30, box.y + 40])
+      check(at, `the × under the pointer is back when the mouse moves`, (await remove(0)) > 0.95, `opacity ${await remove(0)}; ${under}`)
 
       await press('Delete')
       ring = await ringed()
