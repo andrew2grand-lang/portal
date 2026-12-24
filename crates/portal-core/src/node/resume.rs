@@ -539,7 +539,7 @@ impl Node {
     fn ask_person(&mut self, tid: TransferId, asks: Asks) {
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         t.asks = Some(asks.clone());
-        (t.asked, t.told) = (None, (None, 0));
+        (t.asked, t.stands_said) = (None, (None, 0));
         let (peer, name) = (t.peer.clone(), t.peer_name.clone());
         self.dirty = true;
         let here = self.this_computer();
@@ -990,7 +990,7 @@ impl Node {
                     t.wait_ask = None;
                     // (it still waits for something here: said at once)
                     if t.asks.is_some() {
-                        (t.asked, t.told) = (None, (None, 0));
+                        (t.asked, t.stands_said) = (None, (None, 0));
                     }
                     // (whatever its person there was asked, it goes on now)
                     t.waiting_there = false;

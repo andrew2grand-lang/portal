@@ -160,7 +160,7 @@ pub(super) struct Transfer {
     pub elsewhere: bool,
     /// What stands here (a pause, a question) was said on this connection, for
     /// this count of changes, so many times.
-    pub told: (Option<(crate::net::link::LinkId, u64)>, u8),
+    pub stands_said: (Option<(crate::net::link::LinkId, u64)>, u8),
     /// How it's going, as shown (Mission 11 §2.8).
     pub showing: crate::transfer::shown::Showing,
     /// What the last run knew when its connection went, so the next one reads
@@ -301,7 +301,7 @@ impl Transfer {
             ended_there: None,
             unsure: None,
             elsewhere: false,
-            told: (None, 0),
+            stands_said: (None, 0),
             showing: Default::default(),
             carried: None,
             trail: Default::default(),
@@ -437,11 +437,11 @@ impl Transfer {
     /// something; not every five seconds until the morning.
     pub(super) fn says_again(&mut self, link: crate::net::link::LinkId) -> bool {
         let what = Some((link, self.manual_rev));
-        if self.told.0 != what {
-            self.told = (what, 0);
+        if self.stands_said.0 != what {
+            self.stands_said = (what, 0);
         }
-        self.told.1 = self.told.1.saturating_add(1);
-        self.told.1 <= SAID_ENOUGH
+        self.stands_said.1 = self.stands_said.1.saturating_add(1);
+        self.stands_said.1 <= SAID_ENOUGH
     }
 
     pub fn active(&self) -> bool {
