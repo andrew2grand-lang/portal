@@ -24,13 +24,14 @@ export function askWords(asks: Asks, self: string): AskWords {
       const many = asks.more > 0
       return {
         line: `“${asks.name}”${many ? ` and ${asks.more} more aren’t` : ' isn’t'} on ${self} any more.`,
-        next: `It carries on by itself when ${many ? 'they’re' : 'it’s'} back.`,
+        // (Send again looks for it once more: beside "by itself" alone nobody knew what the key is for)
+        next: `Once ${many ? 'they’re' : 'it’s'} back it goes on, by itself or with Send again.`,
         key: 'Send again',
       }
     }
     case 'changed':
       return { line: `“${asks.name}” changed while ${APP_NAME} was closed.`, next: 'Send again sends it as it is now.', key: 'Send again' }
     case 'away':
-      return { line: `“${asks.name}” isn’t there, so what arrives can’t be saved.`, next: 'It carries on by itself when it’s back.', key: 'Resume' }
+      return { line: `“${asks.name}” isn’t there, so what arrives can’t be saved.`, next: 'Once it’s back it goes on, by itself or with Resume.', key: 'Resume' }
   }
 }

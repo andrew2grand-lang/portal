@@ -137,7 +137,8 @@ function LookingSheet() {
           </div>
         )}
         {found && <NearbyList />}
-        <PermissionNote side={side} />
+        {/* (a Mac that found one was allowed to look) */}
+        {!(side === 'mac' && found) && <PermissionNote side={side} />}
         <button type="button" className={s.quietLink} onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>
           Connect by IP
         </button>

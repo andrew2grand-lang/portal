@@ -5,7 +5,7 @@ describe('what a transfer asks', () => {
   it('names the file that is gone, and says it goes on by itself', () => {
     expect(askWords({ why: 'gone', name: 'holiday.mov', more: 0 }, 'this Mac')).toEqual({
       line: '“holiday.mov” isn’t on this Mac any more.',
-      next: 'It carries on by itself when it’s back.',
+      next: 'Once it’s back it goes on, by itself or with Send again.',
       key: 'Send again',
     })
     expect(askWords({ why: 'gone', name: 'IMG_1.HEIC', more: 3 }, 'this PC').line).toBe('“IMG_1.HEIC” and 3 more aren’t on this PC any more.')
@@ -17,7 +17,7 @@ describe('what a transfer asks', () => {
   it('names the folder that isn’t there, on the receiver', () => {
     expect(askWords({ why: 'away', name: 'Stick' }, 'this PC')).toEqual({
       line: '“Stick” isn’t there, so what arrives can’t be saved.',
-      next: 'It carries on by itself when it’s back.',
+      next: 'Once it’s back it goes on, by itself or with Resume.',
       key: 'Resume',
     })
   })
