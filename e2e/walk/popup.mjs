@@ -480,9 +480,11 @@ export async function popup(t) {
     const apart = []
     await until('it stands above what’s at the bottom', async () => {
       const [at, floor] = [await d.pop(), await d.floor()]
-      apart.push(`${Math.round(at.box.y + at.box.h)} over ${floor}`)
+      apart.push(`${Math.round(at.box.y + at.box.h)} over ${floor}${win ? ` (${(await system.ask('taskbar')).all.join(', ')})` : ''}`)
       return o.stands(at, floor)
-    }, 3000)
+    }, 3000).catch((e) => {
+      throw new Error(`${e.message}; one look after the other: ${apart.join(', ')}`)
+    })
     if (apart.length > 1) t.checks.note(`the last of the two hundred and what’s at the bottom of the screen, one look after the other: ${apart.join(', ')}`)
     if (!t.running() || !(await page.me())?.id) throw new Error('Ithmo doesn’t answer any more')
     await presses(await o.opens(pop, from, ['Copy', 'Show']), 'Copy', 'the clipboard holds this file, where it was saved', () => clipped(t, [here('small 200.txt')]))

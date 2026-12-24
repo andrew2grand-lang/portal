@@ -1,9 +1,10 @@
 /* Help with its questions, the tips that come back, and Details with the technical log. */
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { win } from '../lib/app.mjs'
+import { mac, win } from '../lib/app.mjs'
 import { until } from '../lib/wait.mjs'
 import { quickly, received, triesAgain } from './common.mjs'
+import { closesReport, opensReport } from './report.mjs'
 import { savesLog } from './settings.mjs'
 import { SHELF_TIP, closesTip, firstTime, tipIsUp } from './start.mjs'
 import { roomy } from './window.mjs'
@@ -40,13 +41,55 @@ export async function help(t) {
     await page.fill(field, 'xylophone', 'it says that there’s nothing', () => page.says('Nothing in Help matches that.'))
     await page.fill(field, '', 'all of them are back', async () => (await questions()).length === all)
   })
-  await check('Help: Save technical log', async () => {
-    await start()
-    const question = 'How do I report it?'
-    await page.press(on(question), 'its answer opens', () => open(question))
-    await savesLog(t, on('Save technical log'))
+  await check('Help: every key under an answer goes where it says', async () => {
+    const at = (tab) => async () => (await page.on('Settings')) && (await page.has({ name: tab, role: 'tab' }))?.on
+    const nearby = () => page.on(/^(Pair another computer|No computers found)$/)
+    const clip = () => page.on('Copy here, paste there')
+    for (const [question, name, goes] of [
+      ['How do I add another computer later?', 'Pair another computer', nearby],
+      ['Is it my computer or someone else’s?', 'Open Settings → Devices', at('Devices')],
+      ['How do I update?', 'Open Settings', at('General')],
+      ['Who can send files to me?', 'Open Settings → Devices', at('Devices')],
+      ['Where do received files go?', 'Open Settings → Received files', at('Received files')],
+      ['Where did my transfers go?', 'Open History', () => page.on('History')],
+      ['How do I choose who gets it?', 'Open Clipboard', clip],
+      ['Can I send just once?', 'Open Clipboard', clip],
+      ['What is the Shelf?', 'Open the Shelf', () => page.on('Shelf')],
+      ['How do I remove something?', 'Open Settings → Advanced', () => page.on('Advanced')],
+      ['My network keeps computers apart.', 'Connect by IP', () => page.on('Connect by IP')],
+      ['Something doesn’t work.', 'Open Details', () => page.on('Details')],
+      ['Something doesn’t work.', 'Connection check', () => page.on('Connection check')],
+      ...(win ? [['No computers found?', 'Connection check', () => page.on('Connection check')]] : []),
+    ]) {
+      await start()
+      await page.press(on(question), 'its answer opens', () => open(question))
+      await page.press(on(name), `“${question}” leads there`, goes)
+    }
   })
-  // Report a problem (Mission 11 §11.2), from here and from the other places it opens from, comes here
+  // (on a Mac; and Linux wears the Mac's clothes, but has nothing that opens such an address: a note says so)
+  if (!win)
+    await check('Help: Open Local Network asks the Mac for its settings, at that page', async () => {
+      const question = 'No computers found?'
+      await start()
+      await page.press(on(question), 'its answer opens', () => open(question))
+      await page.press(on('Open Local Network'), 'the system is asked for its settings', async () => {
+        const [asked] = await page.asked('plugin:opener|open_url')
+        if (!/Privacy_LocalNetwork$/.test(asked?.url)) throw new Error(`it asked for ${JSON.stringify(asked)}`)
+        return true
+      })
+      if (mac) return
+      const not = 'That page didn’t open'
+      if (await until('a note says that it didn’t open', () => page.notes(not), 4000).catch(() => false)) await triesAgain(t, not, 'plugin:opener|open_url')
+    })
+  await check('Help: Report a problem, from both of its answers', async () => {
+    for (const question of ['Why is it slow?', 'How do I report it?']) {
+      await start()
+      await page.press(on(question), 'its answer opens', () => open(question))
+      await opensReport(t, on('Report a problem'))
+      await closesReport(t)
+      await page.on('Help')
+    }
+  })
   const tips = () => check('Help: Show tips again: the tip on Send, and its ×; the one on the Shelf goes once something is kept there', async () => {
     // (it never lies over Add files: at this size there's only room for it under Recent)
     await t.home()

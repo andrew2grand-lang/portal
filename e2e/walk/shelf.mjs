@@ -14,6 +14,8 @@ const MEASURED = `
   const css = getComputedStyle(area), was = area.style.cssText
   const high = (width) => ((area.style.cssText = 'height: 0; overflow: hidden; width: ' + width), area.scrollHeight - parseFloat(css.paddingTop))
   const facts = { text: area.value, tall: 'tall' in box.dataset, style: box.getAttribute('style'), line: css.lineHeight, narrow: high('calc(100% - 157px)'), wide: high('100%') }
+  facts.wideWithoutTransition = high('100%; transition: none')
+  facts.lessMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
   area.style.cssText = was
   window.dispatchEvent(new Event('resize'))
   return facts`
@@ -43,15 +45,12 @@ export async function shelf(t) {
   const closed = async () => !(await page.has({ name: 'Close', place: /^“(New|Edit) note”$/ }))
   const question = 'Leave without saving?'
   const asks = () => page.says(question)
-  /** "Leave" and "Keep editing" stand where the finger just was: right after the question nothing counts */
-  const reads = () => sleep(500)
   /** Whatever a check left open */
   const shut = () =>
     until('no page is open over the Shelf', async () => {
       const key = (await page.has({ name: 'Leave', place: /^“/ })) ?? (await page.has({ name: 'Close', place: /^“(New|Edit) note”$/ }))
       if (!key) return true
       await page.tidy(key)
-      await reads()
       return false
     })
 
@@ -241,6 +240,13 @@ export async function shelf(t) {
       await with_('Not needed any more', secret)
       await removes(on, what)
     })
+  await check('The Shelf: a double click on × leaves it red, and removes nothing', async () => {
+    await with_('Still needed')
+    await page.twice(on('Remove this item'))
+    await until('it’s red', () => page.has(on('Remove this item: press again')), 1000)
+    await until('left alone, it’s an × again', () => page.has(on('Remove this item')), 6000)
+    if (!(await only((a, b) => a.preview === 'Still needed' && b.preview === a.preview))) throw new Error('it was removed')
+  })
   await check('The Shelf: the right mouse button: Edit, Remove', async () => {
     await with_('Umbrella')
     const menu = (name) => ({ name, role: 'menuitem' })
@@ -261,7 +267,6 @@ export async function shelf(t) {
     await page.press(edit('Cancel'), 'it asks', asks)
     await page.press(edit('Keep editing'), 'the question goes, and what was typed is there', async () => !(await asks()) && holds('Something else')())
     await page.press(edit('Cancel'), 'it asks', asks)
-    await reads()
     await page.press(edit('Leave'), 'the page goes, and the item is as it was, here and there', async () => (await closed()) && (await whole(id)) === 'Milk, eggs' && only((a, b) => a.preview === 'Milk, eggs' && b.preview === a.preview))
   })
   await check('An item’s page: with nothing changed Close and Esc close it; with a change Esc asks', async () => {
@@ -352,5 +357,10 @@ export async function shelf(t) {
     await sleep(300)
   })
   await with_().catch(() => {})
+  await check('Files handed over while the Shelf is open: the send list comes, with them on it', async () => {
+    await t.go('Shelf', 'Shelf')
+    await t.handOver(t.files.file('handed over meanwhile.txt'))
+    await until('it’s on the send list', async () => (await page.on('1 item')) && page.says('handed over meanwhile.txt'), 15_000)
+  })
   await t.home()
 }

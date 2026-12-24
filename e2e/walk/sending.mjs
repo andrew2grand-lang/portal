@@ -6,7 +6,11 @@ import { existsSync, statSync, symlinkSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
 import { mac } from '../lib/app.mjs'
+import { closesReport, opensReport, readsWell, savesReport } from './report.mjs'
 import { arrived, cancels, CHANGED, goes, list, MB, moving, names, offer, picks, stops, twins, waits } from './common.mjs'
+
+/** What Ithmo writes into a report from the ⓘ beside a speed */
+export const WAS_SLOW = /^(Sending to|Receiving from) .+ was slow(: [\d.,]+ \S+|,) over .+\.$/
 
 export async function sendList(t) {
   const { page, check, studio, files } = t
@@ -137,9 +141,9 @@ export async function sending(t) {
   await check('Sending: about this speed, and where to report it', async () => {
     await start()
     await page.press('About this speed', 'a small card says what it depends on', () => page.has(/^Seems far too slow/))
-    await page.press(/^Seems far too slow/, 'Help opens at “Report a problem”', async () => (await page.on('Help')) && page.says('Report a problem'))
-    await page.key('Escape')
-    await until('the transfer is on screen again', () => page.on(under))
+    await opensReport(t, /^Seems far too slow/, WAS_SLOW)
+    await closesReport(t)
+    await until('the transfer is on screen', () => page.on(under))
   })
   await check('Sending: Pause, then Resume', async () => {
     await start()
@@ -278,11 +282,14 @@ export async function turnedDown(t) {
     await until('it says Sent', () => page.on('Sent'))
   })
   await t.home()
-  await check('Transfer stopped: OK', async () => {
+  await check('Transfer stopped: Report a problem: a file that says why, and nobody’s name in it; OK', async () => {
     await list(t, files.huge('second archive.bin', 8e12))
     await page.press({ name: `Send to ${studio.name}` }, 'it goes to the other computer', async () => !(await page.on('1 item').catch(() => false)))
     await studio.order('accept').catch(() => {})
     await until('it stops', () => page.on('Transfer stopped'), 20_000)
+    const why = /^Sending to (.+) stopped\. .*enough free space/
+    await opensReport(t, { name: 'Report a problem', place: 'Transfer stopped' }, why)
+    await readsWell(t, await savesReport(t), new RegExp(why.source.replace('(.+)', 'Computer [A-Z]+')))
     await page.press({ name: 'OK', place: 'Transfer stopped' }, 'back to the Send screen', async () => (await idle()) && !(await t.transfer(studio)))
   })
   await t.home()

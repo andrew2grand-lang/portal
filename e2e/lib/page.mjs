@@ -5,11 +5,17 @@ import { mac } from './app.mjs'
 import { inPage } from './inpage.mjs'
 import { sleep, until } from './wait.mjs'
 
+/** No person is faster from one key to the next (ms): a press that comes sooner after a question has come up was
+    meant for what was there before, and Ithmo passes over it (src/engine/pressing.ts) */
+const HAND = 450
+
 const fits = (want, got) => want === undefined || (want instanceof RegExp ? want.test(got) : want === got)
 
 export class Page {
   #driver
   #ledger
+  /** When something was pressed last */
+  #last = 0
 
   constructor(driver, ledger) {
     this.#driver = driver
@@ -132,10 +138,27 @@ export class Page {
 
   keys = () => this.#ask('keys')
 
+  async #presses({ x, y }, button) {
+    await sleep(this.#last + HAND - Date.now())
+    await this.#driver.press(x, y, button)
+    this.#last = Date.now()
+  }
+
   /** Presses it without a word about it: only to get back to a known screen (`Trip.home`) */
   async tidy(key) {
     const at = key.n !== undefined && (await this.#ask('aim', key.n))
-    if (at && !at.by && !at.off) await this.#driver.press(at.x, at.y)
+    if (at && !at.by && !at.off) await this.#presses(at)
+  }
+
+  /** A double click: the second press comes before anybody could have read what came of the first */
+  async twice(want) {
+    const at = await this.#aim(want, await this.find(want))
+    await sleep(this.#last + HAND - Date.now())
+    const began = Date.now()
+    await this.#driver.press(at.x, at.y)
+    await this.#driver.press(at.x, at.y)
+    this.#last = Date.now()
+    if (this.#last - began > 390) throw new Error(`the two presses took ${this.#last - began} ms: that’s no double click`)
   }
 
   /** `want`: a name, or `{ name, role, place, nth }` (names and places may be patterns) */
@@ -223,7 +246,7 @@ export class Page {
       }
       await this.#ask('forget')
       this.#ledger.tried(key)
-      await this.#driver.press(at.x, at.y, button)
+      await this.#presses(at, button)
       // What stands behind words that change (the ⓘ behind a speed) moves with them, now and then
       // just as the mouse gets there: a person presses again, too
       const got = await this.#ask('missed', at.n).catch(() => null)

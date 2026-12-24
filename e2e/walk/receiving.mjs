@@ -5,6 +5,8 @@ import { statSync, symlinkSync } from 'node:fs'
 import { mac } from '../lib/app.mjs'
 import { holds, same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
+import { closesReport, opensReport } from './report.mjs'
+import { WAS_SLOW } from './sending.mjs'
 import { arrived, cancels, CHANGED, coming, copies, incoming, list, MB, names, opens, received, SHOW, shows, SLOW, stops, twins } from './common.mjs'
 
 export async function receiving(t) {
@@ -100,11 +102,14 @@ export async function receiving(t) {
     await coming(t, studio, big)
   }
 
-  await check('Receiving: about this speed', async () => {
+  await check('Receiving: about this speed, and a report from there', async () => {
     await start()
     await page.press({ name: 'About this speed', place: under }, 'a small card says what it depends on', () => page.has(/^Seems far too slow/))
     await page.key('Escape')
     await until('Esc closes it', async () => !(await page.has(/^Seems far too slow/)))
+    await page.press({ name: 'About this speed', place: under }, 'a small card says what it depends on', () => page.has(/^Seems far too slow/))
+    await opensReport(t, /^Seems far too slow/, WAS_SLOW)
+    await closesReport(t)
   })
   await check('Receiving: Pause, then Resume', async () => {
     await start()

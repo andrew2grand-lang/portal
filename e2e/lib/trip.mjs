@@ -186,10 +186,11 @@ export class Trip {
     })
   }
 
-  /** Settings, at this tab (or at Advanced), without a word about it either */
+  /** Settings, at this tab (or at Advanced or About), without a word about it either */
   async settings(at = 'General') {
     const { page } = this
-    const advanced = at === 'Advanced'
+    const pages = ['Advanced', 'About']
+    const deeper = pages.includes(at)
     await until(`Settings is up, at ${at}`, async () => {
       const now = await page.heading()
       if (now === at) return true
@@ -198,13 +199,13 @@ export class Trip {
         const key = await page.has(want)
         return key ? page.tidy(key) : page.key('Escape')
       }
-      if (now === 'Advanced') await step('Back')
+      if (pages.includes(now)) await step('Back')
       else if (now !== 'Settings') await step({ name: 'Settings', place: 'Title bar' })
       else {
-        const tab = { name: advanced ? 'General' : at, role: 'tab' }
+        const tab = { name: deeper ? 'General' : at, role: 'tab' }
         if ((await page.has(tab))?.on) {
-          if (!advanced) return true
-          await step({ name: 'Advanced', role: 'button' })
+          if (!deeper) return true
+          await step({ name: at, role: 'button' })
         } else await step(tab)
       }
       return false
@@ -248,7 +249,7 @@ export class Trip {
           return false
         }
         if (screen.test(await page.heading())) return true
-        const way = (await page.has({ name: 'Clear' })) ?? (await page.has({ name: 'Send', place: 'Places' })) ?? (await page.has({ name: /^(Done|Back)$/, place: /^(Settings|Advanced)$/ }))
+        const way = (await page.has({ name: 'Clear' })) ?? (await page.has({ name: 'Send', place: 'Places' })) ?? (await page.has({ name: /^(Done|Back)$/, place: /^(Settings|Advanced|About)$/ }))
         if (way) await page.tidy(way)
         else await page.key('Escape')
         return false

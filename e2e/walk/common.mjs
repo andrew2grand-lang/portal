@@ -71,12 +71,10 @@ export async function goes(t, who, ...paths) {
   return (await t.transfer(who)).id
 }
 
-/** Cancel asks first, and a person reads it. (Pressed again within 0.4 seconds, it was meant once.)
-    `out`: it goes there; else it comes from there */
+/** Cancel asks first. `out`: it goes there; else it comes from there */
 export async function cancels(t, who, place, out = true) {
   const question = out ? `Stop sending? Nothing is kept on ${who.name}.` : `Stop receiving? What arrived is removed; it stays on ${who.name}.`
   await t.page.press({ name: 'Cancel', place }, 'it asks first', () => t.page.says(question))
-  await sleep(500)
 }
 
 /** Cancel, and Stop */

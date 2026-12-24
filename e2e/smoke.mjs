@@ -26,6 +26,7 @@ import { clipboard } from './walk/clipboard.mjs'
 import { details, help } from './walk/help.mjs'
 import { history, recent } from './walk/history.mjs'
 import { receiving } from './walk/receiving.mjs'
+import { report } from './walk/report.mjs'
 import { adding, finishing, listed, sending, sendList, turnedDown } from './walk/sending.mjs'
 import { settings } from './walk/settings.mjs'
 import { popup } from './walk/popup.mjs'
@@ -55,7 +56,7 @@ const parts = {
   ...{ firstDelivery, receiving, many, takenAndGone, away },
   ...{ recent, history, shelf, clipboard },
   ...{ tray, appearing, small, menu, popup },
-  ...{ meeting, help, details, knocking, settings, stranger, several },
+  ...{ meeting, help, details, report, knocking, settings, stranger, several },
   ...{ parting, crashing, ignoring, remembered, versions, goodbye, quitting },
 }
 
