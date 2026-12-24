@@ -65,7 +65,9 @@ export async function looking(t) {
   const address = { name: 'The other computer’s IP address', role: 'field' }
 
   await check('Looking for computers: Type its address, and back', async () => {
-    if ((await page.heading()) === NONE) await page.press('Look again', 'it looks once more', () => page.on(LOOKING))
+    // (its 15 seconds began when Ithmo started, and could end between two presses here: 15 new ones)
+    await none()
+    await page.press('Look again', 'it looks once more', () => page.on(LOOKING))
     await page.press({ name: 'Type its address', place: LOOKING }, 'it asks for the address', connecting)
     await page.press({ name: 'Cancel', place: 'Type its address' }, 'back to looking', () => page.on(/^(Looking for|No computers)/))
   })
