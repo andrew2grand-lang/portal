@@ -268,7 +268,11 @@ for (const os of oses) {
       await page.mouse.move(box.x + 30, box.y + 40, { steps: 3 })
       // (a slow computer takes longer than the 0.3 s it's meant to; one that never shows it fails here all the same)
       for (let i = 0; i < 20 && (await remove(0)) <= 0.95; i++) await page.waitForTimeout(100)
-      check(at, `the × under the pointer is back when the mouse moves`, (await remove(0)) > 0.95, `opacity ${await remove(0)}`)
+      const under = await page.evaluate(([x, y]) => {
+        const names = (el) => (el ? `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 24)}` : 'nothing')
+        return `${document.querySelector('[data-keys]') ? 'it still goes by the keys' : 'it goes by the mouse'}; there lies ${names(document.elementFromPoint(x, y))}, and the browser thinks the mouse is on ${names([...document.querySelectorAll(':hover')].at(-1))}`
+      }, [box.x + 30, box.y + 40])
+      check(at, `the × under the pointer is back when the mouse moves`, (await remove(0)) > 0.95, `opacity ${await remove(0)}; ${under}`)
 
       await press('Delete')
       ring = await ringed()
