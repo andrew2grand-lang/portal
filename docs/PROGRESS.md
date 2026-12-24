@@ -69,8 +69,8 @@ preview here again.
 | §12.1 nothing hidden is started · §12.6 macOS 14 | done (DECISIONS 667–672): no PowerShell, taskkill or netsh in Ithmo or its installer, no `scutil` or `sw_vers`; the update feed says the oldest macOS it needs | `e2e/launch.mjs` and `e2e/install.mjs` on GitHub's Windows (beta.4 that hangs, a healthy copy, somebody else's copy), `process.rs`, `firewall.rs`; `old-parts.test.ts` lists every program that's started. **Never run on macOS 14 itself:** GitHub's oldest is 15 |
 | §12.2, §12.3 · §12.5 idle · §12.7 the log | done (DECISIONS 655, 656; 658; 659). Ten minutes of nothing on GitHub's Windows: before (`6163141`) the processor 0.29 % of a core and 229 messages a minute; now (`789da01`, measured twice) 0.15 and 0.16 % (0.5 allowed) and 12 messages (12 allowed: a question and an answer every ten seconds), nothing written, no line in the log. The Mac's numbers come with its next run | `instance.rs`, `launch.rs`, `link.rs`, `attempts.rs` tests; `e2e.yml`, "What it costs" |
 | §13 dig · §14 easy to miss | §13: every item looked at, results below; still to come: the walk's list of keys. §14: `old-parts.test.ts` finds none of the old parts, and its list of what's still to go is empty; one function for a transfer's words (§2.8); the rest is in the items above | below; `old-parts.test.ts` |
-| §1.7 the full look, twice · fresh eyes | the first look is done (below): four flaws, all fixed. The second one and the fresh eyes come once everything is together | `shots.mjs --look`, looked at one by one |
-| The other chat's fixes (569–571, 575–578) checked again | at the end | |
+| §1.7 the full look, twice · fresh eyes | done: the first look found four flaws, all fixed (below); fresh eyes on the pictures, once everything was together: DECISIONS 702 | `shots.mjs --look`, looked at one by one |
+| The other chat's fixes (569–571, 575–578) checked again | done on 24 Dec, on `1e8e492`. The switch's look with no computer chosen is the owner's newer answer (DECISIONS 706) | `clip-row`, `clip-switch`, `tile-rings`, `recent-remove`, `dim-contrast` in WebKit on this Mac, in Edge on GitHub’s Windows; `openAtLogin.test.ts`, `OpenAtLoginRow.test.tsx`; `login_item.rs` and `build.rs` are as that chat left them |
 
 ## What the new checks caught on `main` before any fix
 
@@ -421,7 +421,7 @@ The proof beside each. **Bold: what only the owner's own computers can show**, w
 - **Two of your computers with the same receive folder** (on a network drive, say) could take each other's half-finished deliveries for their own leftovers. Nobody does that, I think?
 - **To look at once beta.5 is on your computers:** Task Manager with the window open (the test round, step 4), and a screen reader, if you know somebody who uses one: no test here can hear.
 - **Housekeeping, on your word only (not now, you said):** Vite 8.3.7 is in the lockfile and wants one `npm ci` here; `target/` holds about 35 GB; the helpers' folders under `.claude/worktrees/`; the branches
-  `mission-11-stuck` and `mission-11-less` on GitHub (experiments); some commits before this mission hold first names from your own logs (names only; taking them out would mean rewriting history).
+  `mission-11-stuck`, `mission-11-less` and `mission-11-rare` on GitHub (experiments); some commits before this mission hold first names from your own logs (names only; taking them out would mean rewriting history).
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.
 
