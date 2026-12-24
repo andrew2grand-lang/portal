@@ -310,16 +310,23 @@ impl Node {
             // Who paused it (or that it was resumed while that computer was
             // away): the newer change wins on both sides (Mission 07 §4.4.1)
             // This side's own pause only (Mission 08 §2.2): each side says its own.
-            if t.manual_rev > 0 && t.asked.is_none_or(|a| a.elapsed() >= ASK_AGAIN) {
-                if t.pause_here {
-                    t.asked = Some(std::time::Instant::now());
-                }
-                link.try_send(Msg::Pause { tid: t.tid, on: t.pause_here, rev: t.manual_rev });
-            }
-            if t.asks.is_none() || t.asked.is_some_and(|a| a.elapsed() < ASK_AGAIN) {
+            let (paused, asks) = (t.manual_rev > 0, t.asks.is_some());
+            if !(paused || asks) || t.asked.is_some_and(|a| a.elapsed() < ASK_AGAIN) {
                 continue;
             }
-            t.asked = Some(std::time::Instant::now());
+            // (one that waits for nobody goes on now: `peer_back` asks for it)
+            if asks || t.manual.is_some() {
+                t.asked = Some(std::time::Instant::now());
+            }
+            if !t.says_again(link.id()) {
+                continue;
+            }
+            if paused {
+                link.try_send(Msg::Pause { tid: t.tid, on: t.pause_here, rev: t.manual_rev });
+            }
+            if !asks {
+                continue;
+            }
             link.try_send(Msg::Hold { tid: t.tid, on: true });
             if t.dir == Direction::In {
                 link.try_send(Msg::Kept { tid: t.tid, bytes: t.progress.bytes() });
@@ -532,7 +539,7 @@ impl Node {
     fn ask_person(&mut self, tid: TransferId, asks: Asks) {
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         t.asks = Some(asks.clone());
-        t.asked = None;
+        (t.asked, t.told) = (None, (None, 0));
         let (peer, name) = (t.peer.clone(), t.peer_name.clone());
         self.dirty = true;
         let here = self.this_computer();
@@ -983,7 +990,7 @@ impl Node {
                     t.wait_ask = None;
                     // (it still waits for something here: said at once)
                     if t.asks.is_some() {
-                        t.asked = None;
+                        (t.asked, t.told) = (None, (None, 0));
                     }
                     // (whatever its person there was asked, it goes on now)
                     t.waiting_there = false;
@@ -1374,7 +1381,7 @@ impl Transfer {
 }
 
 /// "24 hours", "2 seconds"
-fn human(d: std::time::Duration) -> String {
+pub(super) fn human(d: std::time::Duration) -> String {
     let s = d.as_secs();
     let (n, unit) = if s >= 3600 && s.is_multiple_of(3600) {
         (s / 3600, "hour")

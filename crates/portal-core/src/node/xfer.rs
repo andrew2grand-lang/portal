@@ -152,8 +152,15 @@ pub(super) struct Transfer {
     pub ended_there: Option<CancelReason>,
     /// Receiver, unanswered offer: the connection changed since it came. The
     /// sender makes its open offers again, so one that isn't was withdrawn
-    /// (Mission 11 §2.5).
+    /// (Mission 11 §2.5). On the sender: offered to an older version on a
+    /// connection that has gone since; it takes no answer on another one.
     pub unsure: Option<Instant>,
+    /// Receiver: it's an older version's offer, and the connection it came on
+    /// has gone. A plain yes on another one isn't heard there.
+    pub elsewhere: bool,
+    /// What stands here (a pause, a question) was said on this connection, for
+    /// this count of changes, so many times.
+    pub told: (Option<(crate::net::link::LinkId, u64)>, u8),
     /// How it's going, as shown (Mission 11 §2.8).
     pub showing: crate::transfer::shown::Showing,
     /// What the last run knew when its connection went, so the next one reads
@@ -215,9 +222,11 @@ impl Node {
 
 /// A transfer that waits for a person is watched closely for this long.
 const WAITS_CLOSELY: Duration = Duration::from_secs(600);
+/// How often a pause or a question is said on one connection without being asked for it.
+const SAID_ENOUGH: u8 = 3;
 
-fn is_watched((phase, paused_by_person): (TransferPhase, bool), since: Duration) -> bool {
-    !(phase == TransferPhase::Offered || paused_by_person) || since < WAITS_CLOSELY
+fn is_watched((phase, for_a_person): (TransferPhase, bool), since: Duration) -> bool {
+    !(phase == TransferPhase::Offered || for_a_person) || since < WAITS_CLOSELY
 }
 
 impl Transfer {
@@ -291,6 +300,8 @@ impl Transfer {
             cancelled_by: None,
             ended_there: None,
             unsure: None,
+            elsewhere: false,
+            told: (None, 0),
             showing: Default::default(),
             carried: None,
             trail: Default::default(),
@@ -407,17 +418,30 @@ impl Transfer {
     /// Holds the one transfer slot (a paused transfer does too).
     /// Notes since when it has been as it is now, for `watched`.
     pub fn stands(&mut self) {
-        let now = (self.phase, self.manual.is_some());
+        let now = (self.phase, self.manual.is_some() || self.asks.is_some() || self.waiting_there);
         if self.stood.0 != now {
             self.stood = (now, Instant::now());
         }
     }
 
     /// Is its connection watched closely? Not for hours while it waits for a
-    /// person: paused by one, or an offer nobody answers (Mission 11 §12.5).
+    /// person: paused by one, or it asks one something (here or there), or an
+    /// offer nobody answers (Mission 11 §12.5).
     /// Whatever they press, the connection is asked at once.
     pub fn watched(&self) -> bool {
         self.active() && is_watched(self.stood.0, self.stood.1.elapsed())
+    }
+
+    /// Shall what stands here (a pause, a question) be said on this connection,
+    /// once more? A few times, in case the other side was in the middle of
+    /// something; not every five seconds until the morning.
+    pub(super) fn says_again(&mut self, link: crate::net::link::LinkId) -> bool {
+        let what = Some((link, self.manual_rev));
+        if self.told.0 != what {
+            self.told = (what, 0);
+        }
+        self.told.1 = self.told.1.saturating_add(1);
+        self.told.1 <= SAID_ENOUGH
     }
 
     pub fn active(&self) -> bool {
@@ -544,6 +568,9 @@ pub(super) struct HeldOffer {
 }
 /// On a new connection the sender makes its open offers again within this.
 const OFFER_AGAIN: Duration = Duration::from_secs(3);
+/// An older version can't answer an offer any more once its connection has gone. If somebody there had just
+/// said yes, it asks for the files on the next one within this; else the offer is over.
+const OLDER_ASKS: Duration = Duration::from_secs(10);
 
 impl Node {
     pub(super) fn this_computer(&self) -> &'static str {
@@ -838,6 +865,24 @@ impl Node {
             .collect();
         for tid in paused {
             self.cancel_paused(tid);
+        }
+        // …and one that nobody has answered here yet was taken back: the word of
+        // it can go with a connection, and an older version doesn't say it again.
+        let unanswered: Vec<TransferId> = self
+            .transfers
+            .iter()
+            .filter(|t| t.peer == peer && t.dir == Direction::In && t.phase == TransferPhase::Offered && !t.setting_up)
+            .map(|t| t.tid)
+            .collect();
+        for tid in unanswered {
+            self.say("cancel", format!("{name} withdrew the offer"), None, None);
+            self.remove_transfer(tid);
+            self.dirty = true;
+        }
+        // The same one again, on another connection than the one it waits on here
+        if let Some(h) = self.held.iter_mut().find(|h| h.offer.tid == offer.tid && h.link != link.id()) {
+            h.link = link.id();
+            return;
         }
         // …and one that's still under way here has ended over there too (a computer
         // sends another one thing at a time): word of it comes behind the data.
@@ -1134,8 +1179,26 @@ impl Node {
         }
         match link.filter(|l| !l.is_closed()) {
             Some(link) => {
+                // To a version that wouldn't hear a yes here: "I have nothing of it yet, go on from
+                // there". It takes that as the yes, on any connection.
+                let nothing_yet = Msg::ResumeFrom {
+                    tid,
+                    dirs: state.dirs,
+                    file: state.done,
+                    offset: state.offset(),
+                    bytes: state.bytes(),
+                    prefix: None,
+                };
                 self.spawn_recv(tid, &link, recv::Carried::from_disk(state, None));
-                link.try_send(Msg::Accept { tid });
+                match find_mut(&mut self.transfers, tid).filter(|t| t.elsewhere) {
+                    Some(t) => {
+                        t.resume_from = Some(nothing_yet.clone());
+                        link.try_send(nothing_yet);
+                    }
+                    None => {
+                        link.try_send(Msg::Accept { tid });
+                    }
+                }
                 self.tech("stream", "receiving, 1 MiB chunks, BLAKE3 per file");
             }
             // The link went while it was being set up: paused, like any
@@ -1300,6 +1363,10 @@ impl Node {
             {
                 let (n, paths, age) = (t.from_next.take(), t.paths.clone(), t.age());
                 self.remove_transfer(tid);
+                // (an older version may be asking about one that's over: it says busy until that's closed)
+                if !link.info().can_move {
+                    self.next.busy_there.insert(peer.clone(), Instant::now());
+                }
                 // (with whatever joined it since)
                 let n = match n {
                     Some(n) => super::next::NextUp { paths, ..n },
@@ -1406,16 +1473,19 @@ impl Node {
                 continue;
             }
             match t.dir {
-                // (an older version would turn down an offer it already shows)
+                // (an older version would turn down an offer it already shows: `drop_gone_offers`)
                 Direction::Out if again || t.link.is_none() => {
                     if let Some(p) = &t.planned {
                         link.try_send(Msg::Offer(p.offer.clone()));
                         t.link = Some(link.id());
                     }
                 }
-                Direction::Out => {}
+                Direction::Out => {
+                    t.unsure.get_or_insert_with(Instant::now);
+                }
                 Direction::In => {
                     t.link = Some(link.id());
+                    t.elsewhere = !again;
                     if again && !t.setting_up {
                         t.unsure = Some(Instant::now());
                     }
@@ -1430,7 +1500,7 @@ impl Node {
         let gone: Vec<(TransferId, String)> = self
             .transfers
             .iter()
-            .filter(|t| t.phase == TransferPhase::Offered && !t.setting_up)
+            .filter(|t| t.dir == Direction::In && t.phase == TransferPhase::Offered && !t.setting_up)
             .filter(|t| t.unsure.is_some_and(|since| since.elapsed() >= OFFER_AGAIN))
             .filter(|t| self.link_for(&t.peer).is_some_and(|l| t.link == Some(l.id())))
             .map(|t| (t.tid, t.peer_name.clone()))
@@ -1440,20 +1510,57 @@ impl Node {
             self.remove_transfer(tid);
             self.dirty = true;
         }
-        // Its computer has been away for as long as anything waits for one:
-        // it asks again if it comes back.
-        let limit = self.cfg.resume_for;
-        let old: Vec<TransferId> = self
+        // One to an older version whose connection went before anybody there
+        // answered: they can't any more, and here it would wait for ever, with
+        // all that comes after it.
+        let deaf: Vec<(TransferId, String)> = self
             .transfers
             .iter()
-            .filter(|t| t.dir == Direction::In && t.phase == TransferPhase::Offered && !t.setting_up)
-            .filter(|t| self.link_for(&t.peer).is_none() && self.silent_for(&t.peer).is_some_and(|s| s >= limit))
-            .map(|t| t.tid)
+            .filter(|t| t.dir == Direction::Out && t.phase == TransferPhase::Offered)
+            .filter(|t| t.unsure.is_some_and(|since| since.elapsed() >= OLDER_ASKS))
+            .filter(|t| self.link_for(&t.peer).is_some_and(|l| t.link != Some(l.id())))
+            .map(|t| (t.tid, t.peer_name.clone()))
             .collect();
-        for tid in old {
-            self.remove_transfer(tid);
-            self.dirty = true;
+        for (tid, name) in deaf {
+            self.say("cancel", format!("The connection to {name} was lost before anybody there answered"), None, None);
+            self.end_offer(tid, format!("The connection to {name} was lost before anybody there answered, so nothing was sent. If {name} still asks about it, close that first. Then send it again."));
         }
+        // Its computer has been away for as long as anything waits for one:
+        // it asks again if it comes back. One of ours is over, too: it would
+        // be looked for every minute, for as long as Ithmo is open.
+        let limit = self.cfg.resume_for;
+        let old: Vec<(TransferId, Direction, String)> = self
+            .transfers
+            .iter()
+            .filter(|t| t.phase == TransferPhase::Offered && !t.setting_up)
+            .filter(|t| self.link_for(&t.peer).is_none() && self.away_for(t) >= limit)
+            .map(|t| (t.tid, t.dir, t.peer_name.clone()))
+            .collect();
+        for (tid, dir, name) in old {
+            if dir == Direction::In {
+                self.remove_transfer(tid);
+                self.dirty = true;
+                continue;
+            }
+            let how_long = super::resume::human(limit);
+            self.say(
+                "expire",
+                format!("No answer from {name} for more than {how_long}: nothing was sent"),
+                None,
+                Some(Tone::Warn),
+            );
+            self.end_offer(tid, format!("{name} has been away for more than {how_long}, so {} stopped waiting for an answer. Nothing was sent. Send it again.", crate::consts::APP_NAME));
+        }
+    }
+
+    /// An offer made here that nobody there can answer any more. (An answer
+    /// that comes all the same hears that it's over.)
+    fn end_offer(&mut self, tid: TransferId, text: String) {
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        (t.phase, t.failure, t.planned) = (TransferPhase::Failed, Some(text), None);
+        let peer = t.peer.clone();
+        self.journal.end(tid, &peer, Ending::Cancelled);
+        self.dirty = true;
     }
 
     /// `cancel` / `complete` about a paused transfer (no run is listening).
@@ -2422,6 +2529,30 @@ mod tests {
         for phase in [TransferPhase::Running, TransferPhase::Preparing, TransferPhase::Paused] {
             assert!(is_watched((phase, false), night), "{phase:?}: it goes on by itself");
         }
+    }
+
+    /// The same for one that asks somebody something, here or there: both computers asked each
+    /// other twice a second for as long as nobody pressed anything.
+    #[test]
+    fn a_question_to_somebody_there_isnt_watched_all_night_either() {
+        let mut t = Transfer::new(TransferId::from_number(1), Direction::Out, DeviceId::random(), "Desk PC".into());
+        t.phase = TransferPhase::Paused;
+        t.stands();
+        let night = Duration::from_secs(8 * 3600);
+        assert!(is_watched(t.stood.0, night), "it goes on by itself once that computer is back");
+        t.waiting_there = true;
+        t.stands();
+        assert!(!is_watched(t.stood.0, night));
+    }
+
+    #[test]
+    fn what_stands_is_said_a_few_times_on_each_connection() {
+        let mut t = Transfer::new(TransferId::from_number(1), Direction::In, DeviceId::random(), "Desk PC".into());
+        let times = |t: &mut Transfer, link| (0..20).filter(|_| t.says_again(link)).count();
+        assert_eq!(times(&mut t, 1), 3);
+        assert_eq!(times(&mut t, 2), 3, "on the next one again");
+        t.manual_rev += 1;
+        assert_eq!(times(&mut t, 2), 3, "and when it has changed");
     }
 
     /// Whole files count as well as bytes: on the sender those the other side

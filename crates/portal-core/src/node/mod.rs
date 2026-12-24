@@ -6,6 +6,7 @@ mod before;
 mod cands;
 mod clip;
 mod connect;
+mod door;
 mod effort;
 mod flights;
 mod join;
@@ -1032,6 +1033,9 @@ struct Node {
     /// channels, and `select!` may take the messages first: they wait here
     /// and are handled once it's adopted (or dropped after a while).
     early: HashMap<LinkId, (Instant, Vec<Msg>)>,
+    /// …and that a link has closed can be quicker than the link itself, too: it
+    /// closes once it's taken in. (It would never close: nobody says it twice.)
+    over_early: HashMap<LinkId, (Instant, String)>,
     /// Keys of paired devices disconnected here: turned away before the hellos.
     turned_away: Arc<RwLock<HashSet<Fingerprint>>>,
     /// About to sleep, or asleep: nobody is let in (`system`).
@@ -1150,7 +1154,7 @@ impl Node {
         let shut: Arc<AtomicBool> = Default::default();
         let accept_task = {
             let (hello, link_tx, internal_tx) = (hello.clone(), link_tx.clone(), internal_tx.clone());
-            let door = Door { turned_away: turned_away.clone(), shut: shut.clone() };
+            let door = door::Door { turned_away: turned_away.clone(), shut: shut.clone(), knocking: Default::default() };
             let (late, loopback) = (cfg.fault_listen_after, cfg.loopback_only);
             tokio::spawn(async move {
                 let listeners = match listeners {
@@ -1227,6 +1231,7 @@ impl Node {
             last_doctor: None,
             link_born: HashMap::new(),
             early: HashMap::new(),
+            over_early: HashMap::new(),
             turned_away,
             shut,
             last_tick: (SystemTime::now(), Instant::now()),
@@ -2051,7 +2056,10 @@ impl Node {
                 self.mark_incompatible(&id, theirs, Some(app));
             }
             Internal::Accepted(Err(e), from) => {
-                self.tech("refuse", format!("incoming from {from}: {e}"));
+                // (a computer that looks for another one at this address tries for as long as that's away)
+                if self.hourly.worth(&format!("incoming {} {e}", from.ip()), Instant::now()) {
+                    self.tech("refuse", format!("incoming from {from}: {e}"));
+                }
             }
             Internal::ClipCut(going) => self.on_clip_cut(*going),
             Internal::Dialed { addr, purpose, result } => self.on_dialed(addr, purpose, result),
@@ -2175,8 +2183,10 @@ impl Node {
             }
             LinkEvent::Msg(id, msg) => self.on_msg(id, msg),
             LinkEvent::Closed(id, reason) => {
-                self.early.remove(&id);
-                let Some(link) = self.links.remove(&id) else { return };
+                let Some(link) = self.links.remove(&id) else {
+                    self.over_early.insert(id, (Instant::now(), reason));
+                    return;
+                };
                 self.link_born.remove(&id);
                 self.ends.remove(&id);
                 self.forget_clip_link(id);
@@ -2332,6 +2342,7 @@ impl Node {
     fn on_tick(&mut self) {
         // Early messages for a link that was never adopted
         self.early.retain(|_, (since, _)| since.elapsed() < EARLY_KEEP);
+        self.over_early.retain(|_, (since, _)| since.elapsed() < EARLY_KEEP);
         // A slot that came free: what's next goes (Mission 05 §1.5).
         self.tell_next_all();
         self.start_next();
@@ -2469,6 +2480,12 @@ impl Node {
             for msg in msgs {
                 self.on_msg(id, msg);
             }
+        }
+        if let Some((_, reason)) = self.over_early.remove(&id)
+            && let Some(name) = self.links.get(&id).map(|l| l.info().hello.name.clone())
+        {
+            self.on_link_event(LinkEvent::Closed(id, reason));
+            return Err(format!("{name} closed the connection at once. Try again."));
         }
         adopted
     }
@@ -2794,21 +2811,13 @@ async fn sockets_closed(accept: Option<tokio::task::JoinHandle<()>>, links: Vec<
     let _ = tokio::time::timeout(within, all).await;
 }
 
-/// Who the accept loop lets in.
-struct Door {
-    /// The keys of paired computers that are disconnected here.
-    turned_away: Arc<RwLock<HashSet<Fingerprint>>>,
-    /// Nobody: this computer is about to sleep, or asleep.
-    shut: Arc<AtomicBool>,
-}
-
 async fn accept_loop(
     listeners: listen::Listeners,
     server_tls: Arc<rustls::ServerConfig>,
     hello: Arc<RwLock<Hello>>,
     link_tx: mpsc::Sender<LinkEvent>,
     internal: mpsc::Sender<Internal>,
-    door: Door,
+    door: door::Door,
 ) {
     loop {
         let (tcp, from) = match listeners.accept().await {
@@ -2822,11 +2831,16 @@ async fn accept_loop(
         if door.shut.load(Ordering::Relaxed) {
             continue; // a connection made now would only go silent in a moment
         }
+        let Some(knock) = door.knocking.enter(from.ip()) else {
+            tracing::debug!("too many at once from {from}, or altogether");
+            continue;
+        };
         let _ = dial::tune(&tcp);
         let (server_tls, link_tx, internal) = (server_tls.clone(), link_tx.clone(), internal.clone());
         let mine = hello.read().unwrap_or_else(|e| e.into_inner()).clone();
         let turned_away = door.turned_away.clone();
         tokio::spawn(async move {
+            let _knock = knock;
             let result = async {
                 let tls = link::accept_tls(tcp, server_tls).await?;
                 // A paired device disconnected here hears so before any hello.

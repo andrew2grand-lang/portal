@@ -82,6 +82,10 @@ struct Own {
 /// (25 MB on a very slow network).
 const ARRIVES_WITHIN: Duration = Duration::from_secs(120);
 
+/// A copy that arrived, with the word of that lost along with the connection, is sent again
+/// within this (`on_clip_cut`).
+const COMES_AGAIN: Duration = Duration::from_secs(30);
+
 /// A copy on its way to one computer.
 #[derive(Debug)]
 pub(super) struct Going {
@@ -102,6 +106,9 @@ pub(super) struct ClipState {
     going: HashMap<DeviceId, u64>,
     history: VecDeque<Entry>,
     incoming: HashMap<LinkId, Assembly>,
+    /// The last copy taken from each computer: its number there, what it was,
+    /// and on which connection it came.
+    took: HashMap<DeviceId, (u64, [u8; 16], LinkId, Instant)>,
     /// The change count last looked at, and the one our own write made.
     last_seen: u64,
     stirred: Stirred,
@@ -797,6 +804,17 @@ impl Node {
                         Some(Tone::Dim),
                     );
                     return;
+                }
+                // The same copy once more, on another connection: it's here already, and
+                // something newer may have been copied since
+                if let Some(print) = clip::fingerprint(&contents) {
+                    let again = |&(was, what, on, at): &(u64, [u8; 16], LinkId, Instant)| {
+                        (was, what) == (id, print) && on != lid && at.elapsed() < COMES_AGAIN
+                    };
+                    if self.clip.took.get(&peer).is_some_and(again) {
+                        return self.tech("clipboard", format!("{from} sent the same copy again: it was here already"));
+                    }
+                    self.clip.took.insert(peer.clone(), (id, print, lid, Instant::now()));
                 }
                 // Incoming always goes to the clipboard (Mission 05 §3.1: the
                 // old "Shelf only" choice is gone; the Shelf is only what you

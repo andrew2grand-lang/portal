@@ -20,6 +20,8 @@ use crate::net::link::Link;
 /// The router is asked no sooner than this after a drop, and this often.
 const ROUTER_AFTER: Duration = Duration::from_secs(2);
 const ROUTER_EVERY: Duration = Duration::from_secs(15);
+/// …and not for ever: by then it's that computer that's off, not the network that's gone.
+const ROUTER_FOR: Duration = Duration::from_secs(600);
 const ROUTER_WAITS: Duration = Duration::from_secs(3);
 /// Nearly every router answers here, if only with "refused".
 const ROUTER_PORT: u16 = 80;
@@ -210,7 +212,9 @@ impl Node {
     pub(super) fn ask_router(&mut self) {
         let now = Instant::now();
         let waits = self.lanes.iter().any(|(id, l)| {
-            l.away.as_ref().is_some_and(|o| now.saturating_duration_since(o.since) >= ROUTER_AFTER)
+            l.away
+                .as_ref()
+                .is_some_and(|o| (ROUTER_AFTER..ROUTER_FOR).contains(&now.saturating_duration_since(o.since)))
                 && self.under_way_with(id)
         });
         let due = self.router_asked.is_none_or(|t| now.saturating_duration_since(t) >= ROUTER_EVERY);

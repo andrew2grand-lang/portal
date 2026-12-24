@@ -371,7 +371,8 @@ async fn a_crash_while_it_goes_into_place_leaves_nothing_half_done() {
 /// next start has all of it still, also when the sender isn't there any more.
 #[tokio::test]
 async fn a_quit_while_it_goes_into_place_is_no_cancel() {
-    let mut two = Two::new(By::Receiver, |c| c.fault_move_delay = Some(3600 * MS)).await;
+    // (the last two of three take longer than both need to close, one after the other: 3.5 s each)
+    let mut two = Two::new(By::Receiver, |c| c.fault_move_delay = Some(6000 * MS)).await;
     two.send().await;
     two.first_in_place().await;
     two.mac.core.shutdown_for(Stopped::Quit).await;

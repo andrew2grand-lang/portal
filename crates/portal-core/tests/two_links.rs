@@ -4,14 +4,17 @@
 
 mod common;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use common::{TestNode, Transfers, start_in};
+use portal_core::clip::{self, Contents, MemoryClipboard, Read};
 use portal_core::events::TransferPhase;
 use portal_core::identity::Identity;
 use portal_core::model::{Incoming, Os, Role};
 use portal_core::net::dial;
 use portal_core::net::link::{self, Inbound, Link, LinkEvent};
+use portal_core::node::Config;
 use portal_core::proto::{
     self, CAN_MOVE, CancelReason, DeclineReason, Hello, ItemKind, Msg, Offer, OfferItem, TransferId,
 };
@@ -44,6 +47,10 @@ struct Conn {
 impl Script {
     /// `decides`: the real one has the smaller id, so it's the one that decides.
     async fn new(decides: bool) -> Script {
+        Script::with(decides, |_| {}).await
+    }
+
+    async fn with(decides: bool, tweak: impl FnOnce(&mut Config)) -> Script {
         let dir = tempfile::tempdir().unwrap();
         let node = Identity::load_or_create(dir.path()).unwrap();
         let me = loop {
@@ -79,10 +86,26 @@ impl Script {
             folder: None,
         };
         Store::open(dir.path()).unwrap().upsert_peer(trusted).unwrap();
-        Script { me, node: start_in("Desk PC", dir, |_| {}).await }
+        Script { me, node: start_in("Desk PC", dir, tweak).await }
     }
 
     async fn connect(&self) -> Conn {
+        self.connect_as(&[CAN_MOVE]).await
+    }
+
+    /// As 0.6.0-beta.4 and older ones do: they can't move to another connection.
+    async fn connect_older(&self) -> Conn {
+        self.connect_as(&[]).await
+    }
+
+    async fn connect_as(&self, can: &[&str]) -> Conn {
+        let mut conn = self.knock(can).await;
+        assert!(conn.hears(|m| matches!(m, Msg::Welcome { paired: true })).await, "taken in");
+        conn
+    }
+
+    /// Connected, and not taken in yet.
+    async fn knock(&self, can: &[&str]) -> Conn {
         let theirs = Identity::load_or_create(self.node.dir.path()).unwrap();
         let tcp = dial::dial(self.node.addr().parse().unwrap(), None, Duration::from_secs(3)).await.unwrap();
         let tls = tls::client_config(&self.me, Some(theirs.fingerprint)).unwrap();
@@ -95,21 +118,43 @@ impl Script {
             role: Role::Both,
             app: "test".into(),
             port: 1,
-            can: vec![CAN_MOVE.into()],
+            can: can.iter().map(|c| c.to_string()).collect(),
             now: None,
         };
         let (events_tx, events) = mpsc::channel(64);
         let link = link::handshake(tls, true, hello, events_tx).await.unwrap();
         let (sink_tx, sink) = mpsc::channel(64);
         link.set_sink(Some(sink_tx));
-        let mut conn = Conn { link, events, sink };
-        assert!(conn.hears(|m| matches!(m, Msg::Welcome { paired: true })).await, "taken in");
-        conn
+        Conn { link, events, sink }
     }
 
     /// Open connections, as the real one counts them.
     async fn open(&self) -> usize {
         self.node.core.link_stats().await.links.values().sum()
+    }
+
+    async fn until_none_is_open(&self, what: &str) {
+        for _ in 0..100 {
+            if self.open().await == 0 {
+                return;
+            }
+            sleep(ms(20)).await;
+        }
+        panic!("still open: {what}");
+    }
+
+    /// Exactly these are on the real one's screen, in such a phase.
+    async fn shows(&self, within: Duration, what: &[(TransferId, TransferPhase)]) {
+        let began = std::time::Instant::now();
+        loop {
+            let now: Vec<_> =
+                self.node.core.snapshot().await.unwrap().transfers.iter().map(|t| (t.id, t.phase)).collect();
+            if now == what {
+                return;
+            }
+            assert!(began.elapsed() < within, "it shows {now:?}, not {what:?}");
+            sleep(ms(20)).await;
+        }
     }
 }
 
@@ -340,4 +385,177 @@ async fn a_cancel_right_behind_a_pause_is_heard() {
         }
         assert_eq!(last, Some((TransferPhase::Cancelled, Some("Script".into()))), "round {round}");
     }
+}
+
+// ---- fresh eyes on the connection (Mission 11 §15.11) ----
+
+const SOON: Duration = ms(3000);
+
+/// 0.6.0-beta.4 takes an answer only on the connection its offer went over, and two and a half
+/// seconds of silence close that one while a person still thinks about it. (As it was: Yes, and
+/// then nothing for a minute.)
+#[tokio::test]
+async fn an_older_version_hears_a_yes_after_its_connection_broke() {
+    let s = Script::new(true).await;
+    s.node.core.set_incoming(&s.me.device_id, Incoming::Ask).await;
+    let first = s.connect_older().await;
+    let tid = TransferId::from_number(1);
+    first.link.send(offer_of(tid, 5)).await.unwrap();
+    s.shows(SOON, &[(tid, TransferPhase::Offered)]).await;
+    first.link.close();
+    s.until_none_is_open("the first").await;
+    let mut second = s.connect_older().await;
+    s.node.core.accept(tid, false).await;
+    let from_the_start =
+        |m: &Msg| matches!(m, Msg::ResumeFrom { tid: of, file: 0, offset: 0, bytes: 0, .. } if *of == tid);
+    assert!(second.hears(from_the_start).await, "it says so in the one way that's heard there");
+}
+
+/// It took its offer back while the two couldn't talk, and sends something else. (As it was: "busy
+/// with another transfer", for as long as the old question stood here.)
+#[tokio::test]
+async fn a_new_offer_takes_the_place_of_one_nobody_answered() {
+    let s = Script::new(true).await;
+    s.node.core.set_incoming(&s.me.device_id, Incoming::Ask).await;
+    let first = s.connect_older().await;
+    let [old, new] = [1, 2].map(TransferId::from_number);
+    first.link.send(offer_of(old, 5)).await.unwrap();
+    s.shows(SOON, &[(old, TransferPhase::Offered)]).await;
+    first.link.close();
+    s.until_none_is_open("the first").await;
+    let mut second = s.connect_older().await;
+    second.link.send(offer_of(new, 5)).await.unwrap();
+    s.shows(SOON, &[(new, TransferPhase::Offered)]).await;
+    assert!(!second.hears_within(A_MOMENT, |m| matches!(m, Msg::Decline { .. })).await);
+}
+
+/// One of ours, to such a version: nobody there can answer it on another connection. (As it was: it
+/// waited until somebody pressed Cancel, and all that came after it with it.)
+#[tokio::test]
+async fn an_offer_an_older_version_cant_answer_any_more_ends() {
+    let s = Script::new(true).await;
+    let tid = offered_to_an_older_one(&s).await;
+    let _second = s.connect_older().await;
+    // (somebody there may have said yes in the last moment: that comes now)
+    sleep(ms(2000)).await;
+    s.shows(ms(0), &[(tid, TransferPhase::Offered)]).await;
+    s.shows(ms(15_000), &[(tid, TransferPhase::Failed)]).await;
+    let now = s.node.core.snapshot().await.unwrap();
+    let why = now.transfer().and_then(|t| t.failure.clone()).unwrap_or_default();
+    assert!(why.contains("nothing was sent") && why.contains("send it again"), "{why}");
+}
+
+/// …and there was a yes, lost with the connection: it goes on.
+#[tokio::test]
+async fn a_yes_that_was_lost_with_the_connection_still_counts() {
+    let s = Script::new(true).await;
+    let tid = offered_to_an_older_one(&s).await;
+    let second = s.connect_older().await;
+    second.link.send(Msg::ResumeFrom { tid, dirs: 0, file: 0, offset: 0, bytes: 0, prefix: None }).await.unwrap();
+    s.shows(SOON, &[(tid, TransferPhase::Running)]).await;
+}
+
+/// The real one has offered something, and the connection it went over has gone.
+async fn offered_to_an_older_one(s: &Script) -> TransferId {
+    let mut first = s.connect_older().await;
+    let file = s.node.dir.path().join("a.txt");
+    std::fs::write(&file, "hello").unwrap();
+    s.node.core.send(&s.me.device_id, vec![file]).await.unwrap();
+    assert!(first.hears(|m| matches!(m, Msg::Offer(_))).await, "it's offered");
+    let tid = s.node.core.snapshot().await.unwrap().transfers[0].id;
+    first.link.close();
+    s.until_none_is_open("the first").await;
+    tid
+}
+
+/// An offer waits here for the one before it to be over; the connection changes, and it's made again on the
+/// new one. (As it was: "busy with another transfer".)
+#[tokio::test]
+async fn an_offer_that_waits_here_may_come_again_on_another_connection() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let [first, second] = [1, 2].map(TransferId::from_number);
+    c.link.send(offer_of(first, 1 << 22)).await.unwrap();
+    assert!(c.hears(|m| matches!(m, Msg::Accept { .. })).await, "the first is under way");
+    c.link.send(offer_of(second, 5)).await.unwrap();
+    sleep(A_MOMENT).await;
+    let mut other = s.connect().await;
+    other.link.send(offer_of(second, 5)).await.unwrap();
+    assert!(!other.hears_within(A_MOMENT, |m| matches!(m, Msg::Decline { .. })).await, "it still waits");
+    c.link.send(Msg::Cancel { tid: first, reason: CancelReason::User }).await.unwrap();
+    let yes = |m: &Msg| matches!(m, Msg::Accept { tid } if *tid == second);
+    assert!(other.hears(yes).await, "and is answered where it was made last");
+}
+
+/// A connection that closes at once: that it closed can be read before the connection itself. (As it was: it
+/// was taken in then, and stayed, "connected", until the next real one.) Which comes first is up to chance,
+/// so this is played a few times.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_that_closed_before_it_was_taken_in_doesnt_stay() {
+    let s = Script::new(true).await;
+    for round in 1..=12 {
+        s.node.core.fault_busy(ms(120)).await;
+        s.knock(&[CAN_MOVE]).await.link.close();
+        sleep(ms(150)).await;
+        s.until_none_is_open(&format!("round {round}")).await;
+    }
+}
+
+/// Resumed here while it's still paused over there: that's said a few times, not once a second all night.
+#[tokio::test]
+async fn what_stands_isnt_said_over_and_over() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let tid = TransferId::from_number(1);
+    c.link.send(offer_of(tid, 1 << 22)).await.unwrap();
+    assert!(c.hears(|m| matches!(m, Msg::Accept { .. })).await);
+    c.link.send(Msg::Pause { tid, on: true, rev: 1 }).await.unwrap();
+    s.shows(SOON, &[(tid, TransferPhase::Paused)]).await;
+    s.node.core.pause(tid).await;
+    s.node.core.resume(tid).await;
+    let (began, mut said) = (std::time::Instant::now(), 0);
+    while began.elapsed() < ms(9000) {
+        said += usize::from(c.hears_within(ms(500), |m| matches!(m, Msg::Pause { on: false, .. })).await);
+    }
+    assert!((1..=4).contains(&said), "said {said} times in nine seconds");
+}
+
+/// A copy had arrived, and only the word of that was lost with the connection: it's sent once more. (As it
+/// was: it took the place of whatever had been copied here since.)
+#[tokio::test]
+async fn a_copy_that_comes_twice_doesnt_replace_a_newer_one() {
+    let clipboard = Arc::new(MemoryClipboard::default());
+    let mine = clipboard.clone();
+    let s = Script::with(true, |c| c.clipboard = mine).await;
+    let text = |t: &str| Contents { text: Some(t.into()), ..Default::default() };
+    let first = s.connect().await;
+    for part in clip::parts(7, &text("one"), false) {
+        first.link.send(part).await.unwrap();
+    }
+    assert!(holds(&clipboard, "one").await, "it arrives");
+    clipboard.copy(text("newer"));
+    first.link.close();
+    s.until_none_is_open("the first").await;
+    let second = s.connect().await;
+    for part in clip::parts(7, &text("one"), false) {
+        second.link.send(part).await.unwrap();
+    }
+    sleep(A_MOMENT).await;
+    assert!(holds(&clipboard, "newer").await, "the newer one stays");
+    // The same words copied over there again are another copy
+    for part in clip::parts(8, &text("one"), false) {
+        second.link.send(part).await.unwrap();
+    }
+    assert!(holds(&clipboard, "one").await);
+}
+
+/// Within two seconds this is on the clipboard.
+async fn holds(clipboard: &MemoryClipboard, words: &str) -> bool {
+    for _ in 0..100 {
+        if matches!(clipboard.current(), Read::Contents { contents, .. } if contents.text.as_deref() == Some(words)) {
+            return true;
+        }
+        sleep(ms(20)).await;
+    }
+    false
 }

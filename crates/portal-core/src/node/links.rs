@@ -430,10 +430,7 @@ impl Node {
     /// for one that's been away for longer has time.)
     pub(super) fn links_need_watching(&self) -> bool {
         self.lanes.values().any(|l| l.settling.is_some())
-            || self
-                .transfers
-                .iter()
-                .any(|t| t.watched() && t.manual.is_none() && self.silent_for(&t.peer).is_none_or(|s| s < WATCHED_FOR))
+            || self.transfers.iter().any(|t| t.watched() && t.manual.is_none() && self.away_for(t) < WATCHED_FOR)
     }
 
     /// Is it there, as far as the window shows? A connection that broke a
@@ -495,6 +492,12 @@ impl Node {
         let closed = self.lanes.get(id).and_then(|l| l.heard).map(|t| t.elapsed());
         let here = open.map(|l| l.quiet_for()).chain(closed).min();
         here.map(|here| here.max(self.quiet_there(id).unwrap_or_default()))
+    }
+
+    /// How long the computer of this transfer has said nothing: never since the
+    /// start counts from when the transfer was begun, or picked up again.
+    pub(super) fn away_for(&self, t: &super::xfer::Transfer) -> Duration {
+        self.silent_for(&t.peer).unwrap_or_else(|| t.age())
     }
 
     /// `link_quiet` on the link in use: it hears nothing from here (or again, with 0).
