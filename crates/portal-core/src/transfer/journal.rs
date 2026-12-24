@@ -299,7 +299,7 @@ pub struct Ended {
 pub enum Saved {
     Out(Box<OutState>),
     In(Box<InState>),
-    Ended(Ended),
+    Ended(Box<Ended>),
 }
 
 impl Saved {
@@ -537,7 +537,7 @@ impl Journal {
 
     /// Replaces a transfer's state with a note of how it ended.
     pub fn end(&self, tid: TransferId, peer: &DeviceId, ending: Ending) {
-        let ended = Saved::Ended(Ended { tid, peer: peer.clone(), ending, at: now_secs() });
+        let ended = Saved::Ended(Box::new(Ended { tid, peer: peer.clone(), ending, at: now_secs() }));
         self.desk.put(tid, Pending::new(Base::New(Arc::new(ended))));
     }
 
