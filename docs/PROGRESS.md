@@ -68,8 +68,8 @@ preview here again.
 | §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log. An arrival brings it in front of the others for real: on Windows for a moment as the topmost, on a Mac once more after it has left the Dock | `window.rs` tests (nothing else may show or hide it); that it stands in front is **not proven on a real computer yet**: pressing ×, − and □ and an arrival in the real app come with §1.1 |
 | §12.1 nothing hidden is started · §12.6 macOS 14 | done (DECISIONS 667–672): no PowerShell, taskkill or netsh in Ithmo or its installer, no `scutil` or `sw_vers`; the update feed says the oldest macOS it needs | `e2e/launch.mjs` and `e2e/install.mjs` on GitHub's Windows (beta.4 that hangs, a healthy copy, somebody else's copy), `process.rs`, `firewall.rs`; `old-parts.test.ts` lists every program that's started. **Never run on macOS 14 itself:** GitHub's oldest is 15 |
 | §12.2, §12.3 · §12.5 idle · §12.7 the log | done (DECISIONS 655, 656; 658; 659). Ten minutes of nothing on GitHub's Windows, before and after: the processor 0.29 % and 0.2 % of a core (0.5 allowed), messages 229 and 25 a minute (12 allowed: since then only one side asks, to be measured again), nothing written. The Mac's numbers come with its next run | `instance.rs`, `launch.rs`, `link.rs`, `attempts.rs` tests; `e2e.yml`, "What it costs" |
-| §13 dig · §14 easy to miss | the review of the core (item 12) was begun and has to start again; the rest not started | |
-| §1.7 the full look, twice · fresh eyes | not started | |
+| §13 dig · §14 easy to miss | §13: every item looked at, results below; still to come: the ten points of the third review of the transfers (`mission-11-safe`) and the walk's list of keys. §14: `old-parts.test.ts` finds none of the old parts, and its list of what's still to go is empty; one function for a transfer's words (§2.8); the rest is in the items above | below; `old-parts.test.ts` |
+| §1.7 the full look, twice · fresh eyes | the first look is done (below): four flaws, all fixed. The second one and the fresh eyes come once everything is together | `shots.mjs --look`, looked at one by one |
 | The other chat's fixes (569–571, 575–578) checked again | at the end | |
 
 ## What the new checks caught on `main` before any fix
@@ -244,6 +244,29 @@ Numbers are §13's. What isn't here yet is still to do.
 - **GitHub's Windows** found, by chance, that a delivery was thrown away when something had one of its files open for an instant (DECISIONS 665).
 - **Vite's critical warning:** its development server had a hole when it's opened to the network. Ours never is, and nothing of it is in the app. The lock
   file has the mended version; this Mac's own copy stays until the owner runs `npm ci`.
+
+## The full look (§1.7)
+
+**The first one, 24 Dec, on `60c345a`** (run 51470905723: 460 pictures on 72 sheets). Looked at: every state of Windows in dark at 552 × 780 (1×), six of the Mac's fourteen
+sheets in light, the screens that fill the window at 420 × 560, 568 × 1061 and 1920 × 1040 in dark, and every message of the pop-up, small and open, in both.
+
+| Screens | What was seen |
+|---|---|
+| Welcome, looking, nearby, none found | **The outer ring was cut off flat** where its room ends: it fades out now. The rest as on the boards |
+| Pairing, "Is this your computer?", Pair another computer | **The card touched the panel above it** (the gap had been the tabs'): 12 px now |
+| Send, one computer and several, waiting for one | fine; the rings fill the drop area evenly, also in the tall window |
+| Ready to send: 1, 6, 9, 500 items, folders, names, nobody there | fine; the last row fades under the keys |
+| Sending, receiving, added files, waiting, reconnecting, asleep, asks | one screen all through. **At 100 % the number ran into the orb**: it stands 6 px further right |
+| …with its list open | **Empty in WebKit for a frame, ten times a second, while small files fly by** (three rows in view): the rows are drawn with the jump now, and `long-list.mjs` looks at every frame |
+| Paused, here, there, both; several at once | fine |
+| Received and Sent: photo, portrait, PDF, Word, folder, three, 427, the first delivery, a taken name | fine beside refs 01, 10, 12 |
+| Stopped, cancelled, declined, not allowed there | fine |
+| Clipboard, its choice of computers, paused, seven copies, a day later | fine |
+| The Shelf, its box, its page, private, too long, two texts, the questions | fine beside ref 04 |
+| Settings (three tabs), Advanced, About, Help, Details, History, the report | fine; the grey answers are gone |
+| Tips, the note in the window, the speed's card | fine beside refs 05 and 13 |
+| The pop-up, 19 messages, small and open | fine beside ref 11 |
+| 420 × 560 and 1920 × 1040 | nothing cut; one column in the middle, the grid over the width |
 
 ## The owner's notes, one by one (Appendix B)
 
