@@ -265,12 +265,17 @@ for (const os of oses) {
       check(at, `while keys are used the × under the pointer is hidden`, (await remove(0)) < 0.05, `opacity ${await remove(0)}`)
       check(at, `while keys are used the tile under the pointer looks like any other`, !ring.includes(0), places(ring))
       const box = await tile(0).boundingBox()
+      await page.evaluate(() => {
+        window.__ev = []
+        for (const t of ['pointermove', 'mousemove', 'pointerdown', 'keydown', 'focusin']) window.addEventListener(t, (e) => window.__ev.push(`${t} ${e.screenX},${e.screenY} client ${e.clientX},${e.clientY} ${e.pointerType ?? ''} ${Math.round(performance.now())}`), true)
+        new MutationObserver(() => window.__ev.push(`data-keys ${!!document.querySelector('[data-keys]')} ${Math.round(performance.now())}`)).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-keys'] })
+      })
       await page.mouse.move(box.x + 30, box.y + 40, { steps: 3 })
       // (a slow computer takes longer than the 0.3 s it's meant to; one that never shows it fails here all the same)
       for (let i = 0; i < 20 && (await remove(0)) <= 0.95; i++) await page.waitForTimeout(100)
       const under = await page.evaluate(([x, y]) => {
         const names = (el) => (el ? `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 24)}` : 'nothing')
-        return `${document.querySelector('[data-keys]') ? 'it still goes by the keys' : 'it goes by the mouse'}; there lies ${names(document.elementFromPoint(x, y))}, and the browser thinks the mouse is on ${names([...document.querySelectorAll(':hover')].at(-1))}`
+        return `${document.querySelector('[data-keys]') ? 'it still goes by the keys' : 'it goes by the mouse'}; there lies ${names(document.elementFromPoint(x, y))}, and the browser thinks the mouse is on ${names([...document.querySelectorAll(':hover')].at(-1))} | ${window.__ev.join(' | ')}`
       }, [box.x + 30, box.y + 40])
       check(at, `the × under the pointer is back when the mouse moves`, (await remove(0)) > 0.95, `opacity ${await remove(0)}; ${under}`)
 
