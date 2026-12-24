@@ -47,7 +47,7 @@ function NoneFound({ onClose }: { onClose?: () => void }) {
       </StateTile>
       <Head title="No computers found" sub={`${APP_NAME} looked for 15 seconds.`} />
       <ul className={s.checks} aria-label="Things to check">
-        {[`Is ${APP_NAME} open on the other computer?`, 'Are both on the same Wi-Fi?', `On a Mac: is ${APP_NAME} allowed to find devices on your network?`].map((q, i) => (
+        {[`Is ${APP_NAME} open on the other computer?`, 'Are both on the same Wi-Fi?', `Is ${APP_NAME} allowed on the network? On a Mac: Local Network. On Windows: the firewall.`].map((q, i) => (
           <li key={q}>
             {/* Mission 09 §1.2: the Wi-Fi question carries the Wi-Fi symbol */}
             <span className={s.checkMark} aria-hidden>
@@ -575,7 +575,7 @@ export function IncompatibleView() {
                 : `To use ${APP_NAME} with ${peer.name}.`
               : peer.outdated === 'neither'
                 ? 'It can’t connect to this version. Details has more.'
-                : 'To work with this one.'
+                : `Open ${APP_NAME} there: Settings, then Check for updates.`
         }
       />
       <Actions>
@@ -624,7 +624,7 @@ export function ConnectView() {
     <Pane onClose={close} closeKey={false}>
       <Head
         title="Connect by IP"
-        sub={`It’s in ${APP_NAME}’s Settings on the other computer.`}
+        sub={`It’s in ${APP_NAME} on the other computer: Settings, then Advanced.`}
       />
       <TextField
         label="The other computer’s IP address"

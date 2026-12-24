@@ -39,7 +39,7 @@ export function TransferList({ sessions }: { sessions: Session[] }) {
       </div>
       {sessions.some((x) => x.direction === 'out' && underWay(x)) && (
         <div className={s.paneFooter} data-main-keys="">
-          <AddRow />
+          <AddRow several={sessions.length > 1} />
         </div>
       )}
     </div>

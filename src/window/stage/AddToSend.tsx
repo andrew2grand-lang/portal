@@ -5,16 +5,23 @@
 import { FilePlusIcon, FolderPlusIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
+import { targets } from '../../engine/views'
 import { AddMenu } from './AddMenu'
 import t from './Transfer.module.css'
 
 const LABEL = 'Add to this send'
 
-export function AddRow({ disabled }: { disabled?: boolean }) {
+/** `several`: there's more than one under way, and what's added goes to the chosen computers, whatever goes there now */
+export function AddRow({ disabled, several }: { disabled?: boolean; several?: boolean }) {
   const { world, dispatch } = usePortal()
+  const { to, busy } = targets(world)
+  const all = [...to, ...busy]
+  const label = !several || !all.length ? LABEL : `Send more to ${all.length > 1 ? `${all.length} computers` : all[0].name}`
+  // (a name can be longer than the row)
+  const words = several && all.length === 1 ? 'Send more' : label
   return (
-    <div className={t.addRow} data-over={world.dragOver ? '' : undefined} role="group" aria-label={LABEL}>
-      <span className={t.addWords}>{LABEL}</span>
+    <div className={t.addRow} data-over={world.dragOver ? '' : undefined} role="group" aria-label={label}>
+      <span className={t.addWords}>{words}</span>
       <Key size="sm" icon={<FilePlusIcon />} disabled={disabled} onClick={() => dispatch({ type: 'pickFiles' })}>
         Files
       </Key>

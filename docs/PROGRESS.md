@@ -260,6 +260,14 @@ Numbers are §13's. What isn't here yet is still to do.
   away; the same copy sent twice could replace a newer one; and what ran on while nothing happened (DECISIONS 699–701; `two_links.rs`, `door.rs`).
   **Left as it is:** a No to an offer from beta.4 doesn't reach it once the connection has changed (it takes an answer only on the old one): its sender presses Cancel.
 
+- **The pictures** (24 Dec, on `841a4f4`; a person with two laptops, a designer, a developer, each with the sheets and nothing else): fixed what DECISIONS 702 lists, and the
+  report sheet that was missing in one picture (below). **Left as it is**, because the brief, a board or the owner's rounds set it, or because it's small:
+  "Send it as a file instead?" has no key; the clipboard switch is on with no computer chosen; "What's done is kept for 24 hours" (and after that?); "Straight in" and
+  "Downloads" for the same thing, "Leave them loose", "Loose" and "Leave them"; an "on" switch is white with a grey knob in dark, the clipboard's is green; greyed keys are
+  nearly black on black in dark; names of computers are cut in narrow tiles ("MacBook P…"), two MacBooks look alike at 420 px; at 420 × 560 an open list takes the whole card;
+  "Connect by IP" means nothing to somebody who isn't technical; Pause stays the bright key while nothing moves; Settings closes with Done, Advanced with Back, Help with ×;
+  a pop-up's reason is cut after about 35 letters when a name in it is very long.
+
 ## The full look (§1.7)
 
 **The first one, 24 Dec, on `60c345a`** (run 51470905723: 460 pictures on 72 sheets). Looked at: every state of Windows in dark at 552 × 780 (1×), six of the Mac's fourteen
