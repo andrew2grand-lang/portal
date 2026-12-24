@@ -200,6 +200,12 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
   (DECISIONS 666).
 - What GitHub's machines taught this round: a test that looks at one fixed moment fails there sooner or later. Four were changed to wait for what they mean
   (`journal.rs`, `put_away.rs`, two in `outages.rs`); none was dropped.
+- `914ddee` (**`main`**, 24 Dec, 05:15): everything but the walk. Before the merge, on its last states: the core on Windows, on Linux, on macOS 26 and on macOS 15; the long outages with
+  the real beta.4 on Windows and on a Mac; onto exFAT and FAT; the window in WebKit on a real Mac (19 of 19 checks), on Linux and in Edge; every frame, every layout, also at 125, 150 and
+  175 %; the real app out of every saved state and past a frozen copy on Windows, Linux and both Macs.
+- What the last rounds taught: (1) checks ran on a page that mounted everything twice, which no released Ithmo does: it made some fail and hid a real fault (DECISIONS 703); (2) GitHub's Linux
+  draws WebKit without a graphics card, so two checks of smooth movement belong to a Mac (DECISIONS 704); (3) one page in some thousands never loads on GitHub's Windows:
+  `overlap.mjs` says how far it got and loads it again. **Its cause isn't known**; it's been seen with the development server only.
 
 ## Found while digging (Mission 11 §13)
 
