@@ -998,7 +998,7 @@ const CASES = [
     await lock.click()
   }],
   ['the question about a restart goes when the note is kept', async (page, no) => {
-    const asks = page.getByText('A note on the Shelf isn’t kept yet.', { exact: true })
+    const asks = page.getByText('A restart loses the note you typed on the Shelf.', { exact: true })
     await small(page).click()
     await type(page, 'hunter2')
     await key(page, 'Try again').click()
@@ -1008,7 +1008,7 @@ const CASES = [
     if (!(await key(page, 'Try again').count())) no('its own key isn’t back')
   }, { query: '&shelf=1&update=failed' }],
   ['with a note that isn’t kept, a restart for an update asks first', async (page, no) => {
-    const asks = page.getByText('A note on the Shelf isn’t kept yet.', { exact: true })
+    const asks = page.getByText('A restart loses the note you typed on the Shelf.', { exact: true })
     const restart = key(page, 'Restart Ithmo to update')
     const told = (cmd) => page.evaluate((cmd) => window.__calls.filter((c) => c.cmd === cmd).map((c) => c.args), cmd)
     const settings = async () => {

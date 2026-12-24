@@ -84,6 +84,8 @@ export interface MockHandle {
   calls: { cmd: string; args: unknown }[]
   /** Every answer takes this long from now on (ms) */
   slow: number
+  /** `&report=slow`: the report is written now, or isn't */
+  reportEnds: () => void
 }
 
 /** A state stays this long before the next one (ms): a change of screens, 0.4 s, and a bit */
@@ -304,6 +306,7 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
 
     calls: [],
     slow: 0,
+    reportEnds: () => {},
   }
 }
 
