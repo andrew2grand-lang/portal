@@ -42,7 +42,7 @@ export interface TransferState {
 
 type Facts = Pick<Session, 'direction' | 'phase' | 'shown' | 'asks' | 'waitingThere' | 'cloud' | 'unanswered' | 'linkAtEnd'>
 
-const KEPT = 'What’s done is kept for 24 hours.'
+const KEPT = 'What’s done is kept for 24 hours, then deleted.'
 /** The network, as the person knows it */
 const over = (link: Link | undefined, wifi: string, wired: string) => (link === undefined || link === 'wifi' ? wifi : wired)
 

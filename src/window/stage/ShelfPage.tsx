@@ -15,12 +15,13 @@ import { Key } from '../../components/Key/Key'
 import { composing } from '../../engine/composing'
 import { usePortal } from '../../engine/context'
 import { TOO_SOON } from '../../engine/pressing'
-import { TOO_LONG, beginKeeping, changeSaved, edits, endKeeping, noteKept, openChange, tooLong, useWriting, writeChange, writeNote, writing } from '../../engine/shelfNote'
+import { AS_FILE, TOO_LONG, beginKeeping, changeSaved, edits, endKeeping, noteKept, openChange, tooLong, useWriting, writeChange, writeNote, writing } from '../../engine/shelfNote'
 import type { Note, PageOf } from '../../engine/shelfNote'
 import type { ShelfEdited } from '../../engine/types'
 import { onHidden } from '../../engine/showing'
 import { useSide } from '../WindowContext'
 import { Lock, RemoveKey } from './ShelfParts'
+import { useAsFile } from './useAsFile'
 import { useLate } from './useLate'
 import { useNarrow } from './useNarrow'
 import { usePrivateCopy } from './usePrivateCopy'
@@ -98,6 +99,7 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
 
   /* ---- Keep it ---- */
   const long = !!note && tooLong(note.text)
+  const file = useAsFile(note, id)
   const gone = !!id && !item
   const ready = !!note?.text.trim() && !long
   const late = useLate(useWriting().keeping.includes(id ?? 'note'))
@@ -124,6 +126,14 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
   useEffect(() => {
     if (note) had.current = true
     else if (had.current && item && !item.private && !leaving) onClose()
+  })
+
+  // It went as a file and has arrived: there's nothing left on it
+  const went = useRef(false)
+  useEffect(() => {
+    if (file.going) went.current = true
+    else if (note?.text) went.current = false
+    else if (went.current && !id && !leaving) onClose()
   })
 
   /* ---- A private one ---- */
@@ -174,13 +184,15 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
   const secret = !!note?.private && !shown
   const label = item?.private ? 'this private item' : 'this item'
   const says = long
-    ? TOO_LONG
+    ? file.going
+      ? AS_FILE
+      : TOO_LONG
     : gone
       ? 'This isn’t on the Shelf any more.'
       : apart
         ? 'This was changed on another computer. Save keeps both.'
         : null
-  const calm = !long && !gone
+  const calm = (!long || file.going) && !gone
   const main = item ? 'Save' : 'Keep on Shelf'
   return (
     <motion.div
@@ -230,7 +242,7 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
             ref={field}
             className={n.text}
             aria-label="Note"
-            aria-invalid={long}
+            aria-invalid={long && !file.going}
             aria-describedby={says ? why : undefined}
             placeholder={id ? undefined : 'Type or paste something to keep'}
             value={note.text}
@@ -296,9 +308,15 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
             <Key key="cancel" onClick={leave}>
               Cancel
             </Key>
-            <Key key="main" variant="ink" lit disabled={!ready || late} title={side === 'mac' ? `${main} (⌘Return)` : `${main} (Ctrl+Enter)`} onClick={keep}>
-              {late ? (item ? 'Saving…' : 'Keeping…') : main}
-            </Key>
+            {file.can ? (
+              <Key key="file" variant="ink" lit disabled={file.going || late} onClick={file.send}>
+                {late ? 'Sending…' : 'Send as a file'}
+              </Key>
+            ) : (
+              <Key key="main" variant="ink" lit disabled={!ready || late} title={side === 'mac' ? `${main} (⌘Return)` : `${main} (Ctrl+Enter)`} onClick={keep}>
+                {late ? (item ? 'Saving…' : 'Keeping…') : main}
+              </Key>
+            )}
           </Foot>
         )}
       </div>

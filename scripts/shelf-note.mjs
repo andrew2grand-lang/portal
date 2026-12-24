@@ -514,23 +514,58 @@ const CASES = [
     if ((await text(page).inputValue()) !== 'hunter3') no(`Reveal shows an old text: “${await text(page).inputValue()}”`)
   }],
   ['too long is said before it’s refused', async (page, no) => {
-    const TOO_LONG = 'That’s too long for the Shelf. Send it as a file instead?'
+    const TOO_LONG = 'That’s too long for the Shelf.'
     const says = page.getByText(TOO_LONG, { exact: true })
     const [most, over] = ['a'.repeat(65_536), 'a'.repeat(65_537)]
     await small(page).fill(most)
     if (await says.count()) no('64 KB is too long already')
     await small(page).fill(over)
     if (!(await says.isVisible())) no('the box doesn’t say so')
+    if (await key(page, 'Add').count()) no('there’s still an Add')
+    if (!(await key(page, 'Send as a file').isEnabled())) no('it can’t be sent as a file')
+    await key(page, 'Private').click()
+    if (await key(page, 'Send as a file').count()) no('a private one can be sent as a file')
     if (!(await key(page, 'Add').isDisabled())) no('Add can be pressed')
+    await key(page, 'Private').click()
     const t0 = Date.now()
     await atTheEnd(small(page))
     await page.keyboard.type('typing on')
     if (Date.now() - t0 > 4000) no(`nine letters took ${Date.now() - t0} ms`)
     await newNote(page)
-    if (!(await sheet(page).getByText(TOO_LONG, { exact: true }).isVisible()) || !(await key(page, 'Keep on Shelf').isDisabled())) no('the page doesn’t say so')
+    if (!(await sheet(page).getByText(TOO_LONG, { exact: true }).isVisible()) || !(await its(page, 'Send as a file').isEnabled())) no('the page doesn’t say so')
     await text(page).fill('short')
     if (await says.count()) no('it still says so when it fits again')
   }],
+  ['too long: it goes as a file, and is gone from the box only once that has arrived', async (page, no) => {
+    const long = `Harbour walk\n${'a'.repeat(65_536)}`
+    const says = page.getByText('It’s on its way as a file.', { exact: true })
+    const sent = () => page.evaluate(() => window.__mock.calls.filter((c) => c.cmd === 'portal_send').map((c) => c.args.paths))
+    const send = async () => {
+      await key(page, 'Send as a file').click()
+      await says.waitFor({ timeout: 2000 })
+    }
+    const inBox = async () => (await small(page).inputValue()) === long
+    await small(page).fill(long)
+    // Somebody there says no: it's still in the box, and can go again
+    await send()
+    if (!(await key(page, 'Send as a file').isDisabled())) no('it can be sent twice')
+    if (!(await inBox())) no('it’s gone, and hasn’t arrived')
+    const [paths] = await sent()
+    if (!/[\\/]Note \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.txt$/.test(paths?.[0])) no(`it was sent as ${paths}`)
+    const written = await page.evaluate(() => window.__mock.calls.find((c) => c.cmd === 'portal_text_file')?.args.text)
+    if (written !== long) no('the file says something else')
+    await page.evaluate(() => window.__mock.set({ phase: 'declined', shown: null }))
+    await says.waitFor({ state: 'detached', timeout: 2000 }).catch(() => no('it was turned down, and it’s still “on its way”'))
+    if (!(await inBox())) no('it was turned down, and it’s gone')
+    // From its page this time, and there it's taken
+    await newNote(page)
+    await its(page, 'Send as a file').click()
+    await says.last().waitFor({ timeout: 2000 })
+    await page.evaluate(() => window.__mock.finish())
+    await gone(page).catch(() => no('it has arrived, and its page is still open'))
+    if (await small(page).inputValue()) no('it has arrived, and it’s still in the box')
+    if (!(await key(page, 'Add').count())) no('Add isn’t back')
+  }, { query: '&shelf=1&still=1' }],
   ['the smallest window has the title, four lines and the keys', async (page, no) => {
     const fits = async (what, main) => {
       const seen = await page.evaluate(() => {
@@ -1001,6 +1036,43 @@ const CASES = [
     await lock.click()
     if ((await lock.getAttribute('aria-pressed')) !== 'true') no('afterwards it doesn’t turn either')
     await lock.click()
+  }],
+  ['Quit asks before a note that isn’t kept is lost, over whatever is there', async (page, no) => {
+    const asks = page.getByRole('dialog', { name: 'Quit Ithmo?' })
+    const quits = () => page.evaluate(() => window.__mock.quits())
+    const told = (cmd) => page.evaluate((cmd) => window.__mock.calls.filter((c) => c.cmd === cmd).length, cmd)
+    const answer = (name) => asks.getByRole('button', { name, exact: true })
+    await small(page).click()
+    await type(page, 'hunter2')
+    // On another screen
+    await key(page, 'Send').click()
+    const heard = await told('portal_writing')
+    await quits()
+    await asks.waitFor({ timeout: 1000 })
+    if (!(await asks.innerText()).includes('That loses the note you typed on the Shelf.')) no('it doesn’t say what would be lost')
+    if ((await focused(page)) !== 'Open the Shelf') no(`the keyboard is on “${await focused(page)}”`)
+    if ((await told('portal_writing')) !== heard + 1) no('the app isn’t told that the window lives')
+    await page.keyboard.press('Escape')
+    await asks.waitFor({ state: 'detached', timeout: 1000 }).catch(() => no('Esc doesn’t close it'))
+    // Pressed twice: it's asked once
+    await quits()
+    await quits()
+    await asks.waitFor({ timeout: 1000 })
+    if ((await asks.count()) !== 1) no(`it’s asked ${await asks.count()} times`)
+    await answer('Open the Shelf').click()
+    await small(page).waitFor()
+    if ((await small(page).inputValue()) !== 'hunter2') no('on the Shelf the note is gone')
+    if (await told('portal_quit')) return no('it quits by itself')
+    await quits()
+    await answer('Quit anyway').click()
+    if ((await told('portal_quit')) !== 1) no('Quit anyway doesn’t quit')
+    if (!(await answer('Quitting…').isDisabled().catch(() => false))) no('nothing says that it’s quitting')
+  }],
+  ['…and with nothing to lose it doesn’t', async (page, no) => {
+    // (kept or cleared in the moment between the press and the question)
+    await page.evaluate(() => window.__mock.quits())
+    await page.waitForFunction(() => window.__mock.calls.some((c) => c.cmd === 'portal_quit'), null, { timeout: 1000 }).catch(() => no('it doesn’t quit'))
+    if (await sheet(page).count()) no('it asks')
   }],
   ['the question about a restart goes when the note is kept', async (page, no) => {
     const asks = page.getByText('A restart loses the note you typed on the Shelf.', { exact: true })

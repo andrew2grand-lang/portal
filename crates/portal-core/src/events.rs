@@ -506,7 +506,7 @@ pub struct Me {
     pub kind_choice: KindChoice,
     pub kind_reason: KindReason,
     pub os_version: String,
-    /// Where the other computer can reach this one (shown for "Connect by IP").
+    /// Where the other computer can reach this one (shown for "Type its address").
     pub addresses: Vec<AddressView>,
 }
 

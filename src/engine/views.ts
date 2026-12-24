@@ -16,7 +16,7 @@ export type ViewKind =
   | 'disconnected'
   | 'incompatible'
   | 'settings'
-  /** Settings' pages: version and updates; Connect by IP and the addresses */
+  /** Settings' pages: version and updates; Type its address and the addresses */
   | 'about'
   | 'advanced'
   | 'connect'

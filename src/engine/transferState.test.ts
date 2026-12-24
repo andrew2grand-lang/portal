@@ -22,10 +22,10 @@ describe('what a transfer shows', () => {
     [t({ shown: 'looking' }), 'Sending to Desk PC', 'Still looking for Desk PC. Is it awake and on the same Wi-Fi?', 'slow', 'pause', 'Reconnecting', 'warn'],
     [t({ shown: 'asleep' }), 'Sending to Desk PC', 'Desk PC is asleep, or Ithmo is closed there. It carries on when it’s back.', 'still', 'pause', 'Asleep or off', 'off'],
     [t({ shown: 'offline' }), 'Sending to Desk PC', 'This Mac is offline. It carries on when the Wi-Fi is back.', 'still', 'pause', 'Offline', 'off'],
-    [t({ shown: 'paused_here' }), 'Paused', 'Sending to Desk PC. What’s done is kept for 24 hours.', 'paused', 'resume', 'Paused', 'warn'],
-    [t({ shown: 'paused_here', direction: 'in' }), 'Paused', 'Receiving from Desk PC. What’s done is kept for 24 hours.', 'paused', 'resume', 'Paused', 'warn'],
-    [t({ shown: 'paused_there' }), 'Paused by Desk PC', 'Only Desk PC can resume it. What’s done is kept for 24 hours.', 'paused', undefined, 'Paused', 'warn'],
-    [t({ shown: 'paused_both' }), 'Paused here and on Desk PC', 'It goes on once both resume. What’s done is kept for 24 hours.', 'paused', 'resume', 'Paused', 'warn'],
+    [t({ shown: 'paused_here' }), 'Paused', 'Sending to Desk PC. What’s done is kept for 24 hours, then deleted.', 'paused', 'resume', 'Paused', 'warn'],
+    [t({ shown: 'paused_here', direction: 'in' }), 'Paused', 'Receiving from Desk PC. What’s done is kept for 24 hours, then deleted.', 'paused', 'resume', 'Paused', 'warn'],
+    [t({ shown: 'paused_there' }), 'Paused by Desk PC', 'Only Desk PC can resume it. What’s done is kept for 24 hours, then deleted.', 'paused', undefined, 'Paused', 'warn'],
+    [t({ shown: 'paused_both' }), 'Paused here and on Desk PC', 'It goes on once both resume. What’s done is kept for 24 hours, then deleted.', 'paused', 'resume', 'Paused', 'warn'],
     [t({ shown: 'asks', asks: { why: 'twice' } }), 'Sending to Desk PC', 'Ithmo closed unexpectedly twice at this point, so it waits for you.', 'still', 'continue', 'Waiting for you', 'warn'],
   ] as const)('%#: %o', (facts, title, line, orb, key, word, presence) => {
     const s = transferState(facts, 'Desk PC', 'this Mac')

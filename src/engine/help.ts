@@ -145,9 +145,9 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
         { q: 'A computer says “Asleep or off”. What now?', a: `Wake it, and make sure ${APP_NAME} is open there.`, why: 'It then connects by itself. There is nothing to press.' },
         {
           q: 'My network keeps computers apart.',
-          a: 'Use your home network, or Connect by IP.',
+          a: 'Use your home network, or press Type its address.',
           why: 'Guest, school and office Wi-Fi often do this.',
-          keys: [{ label: 'Connect by IP', panel: 'connect' }],
+          keys: [{ label: 'Type its address', panel: 'connect' }],
         },
         {
           q: 'Why is it slow?',

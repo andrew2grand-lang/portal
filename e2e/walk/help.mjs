@@ -56,7 +56,7 @@ export async function help(t) {
       ['Can I send just once?', 'Open Clipboard', clip],
       ['What is the Shelf?', 'Open the Shelf', () => page.on('Shelf')],
       ['How do I remove something?', 'Open Settings → Advanced', () => page.on('Advanced')],
-      ['My network keeps computers apart.', 'Connect by IP', () => page.on('Connect by IP')],
+      ['My network keeps computers apart.', 'Type its address', () => page.on('Type its address')],
       ['Something doesn’t work.', 'Open Details', () => page.on('Details')],
       ['Something doesn’t work.', 'Connection check', () => page.on('Connection check')],
       ...(win ? [['No computers found?', 'Connection check', () => page.on('Connection check')]] : []),

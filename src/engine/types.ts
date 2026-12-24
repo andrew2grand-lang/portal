@@ -747,6 +747,9 @@ export type Action =
   | { type: 'openFile'; path: string }
   | { type: 'openUrl'; url: string }
   /** The doctor's "Fix it" for Windows Firewall (asks for an administrator) */
+  /** What's too long for the Shelf goes to the ticked computers as a file (never a private one). `what`: the new
+      note, or the item whose text it is; `answered`: it's on its way, or a note says why not */
+  | { type: 'sendNoteAsFile'; text: string; what: ShelfId | 'note'; answered?: () => void }
   | { type: 'fixFirewall' }
   /* Clipboard */
   | { type: 'sendClipboard'; ids?: DeviceId[] }

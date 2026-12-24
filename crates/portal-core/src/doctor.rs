@@ -218,8 +218,10 @@ pub fn diagnose(f: &Facts) -> Vec<Check> {
         } else if f.host_unreachable {
             let here = crate::node::lan_addresses(&f.ifaces).first().map(|(_, ip)| ip.to_string());
             let fallback = match here {
-                Some(ip) => format!("Until then, on the PC, use Connect by IP and type this Mac’s address: {ip}."),
-                None => "Until then, Connect by IP from the PC to this Mac still works.".into(),
+                Some(ip) => {
+                    format!("Until then, on the PC, press Type its address and enter this Mac’s address: {ip}.")
+                }
+                None => "Until then, the PC can still reach this Mac: press Type its address there.".into(),
             };
             let mut c = check(
                 "local-network",
@@ -350,7 +352,8 @@ pub fn diagnose(f: &Facts) -> Vec<Check> {
             Status::Likely,
             format!("A VPN is on ({})", v.label),
             Some(
-                "A VPN can hide the computers on your network from each other. Pause it, or use Connect by IP.".into(),
+                "A VPN can hide the computers on your network from each other. Pause it, or press Type its address."
+                    .into(),
             ),
         ));
     } else {
@@ -370,7 +373,7 @@ pub fn diagnose(f: &Facts) -> Vec<Check> {
             "isolation",
             Status::Likely,
             "Your network may be keeping devices apart",
-            Some("Guest, school and office Wi-Fi often do. Use your home network, or Connect by IP.".into()),
+            Some("Guest, school and office Wi-Fi often do. Use your home network, or press Type its address.".into()),
         ));
     }
 

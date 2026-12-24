@@ -49,7 +49,7 @@ export async function settings(t) {
     await t.settings()
     for (const [name, shows] of [
       ['Devices', devices('Pair another computer')],
-      ['Received files', folder('Straight in', 'radio')],
+      ['Received files', folder(basename(t.received), 'radio')],
       ['General', general('Check for updates')],
     ])
       await page.press({ name, role: 'tab', place: 'Settings' }, 'its rows are there', async () => (await page.has({ name, role: 'tab' }))?.on && page.has(shows))
@@ -251,7 +251,7 @@ export async function settings(t) {
       await flips(t, one, 'folderPerDevice', 'they’re all in one again')
       await choose('New folder each time', 'numbered')
       is(basename(await where('in a new one.txt')), new RegExp(`^Ithmo \\d{3} – from ${studio.name}$`))
-      await choose('Straight in', 'loose')
+      await choose(basename(t.received), 'loose')
       is(await where('straight in.txt'), t.received)
     }),
   )
@@ -345,8 +345,8 @@ export async function settings(t) {
   await check('Advanced: Connection check, and its keys', async () => {
     await open()
     await page.press(doctor('Try again'), 'it looks once more', async () => (await page.asked('portal_retry')).length === 1 && (await page.on('Connection check')) && (await page.snap()).doctor.length > 0)
-    await page.press(doctor('Connect by IP'), 'it asks for the address', () => page.on('Connect by IP'))
-    await page.press({ name: 'Cancel', place: 'Connect by IP' }, 'it closes', () => page.on(`Send to ${studio.name}`))
+    await page.press(doctor('Type its address'), 'it asks for the address', () => page.on('Type its address'))
+    await page.press({ name: 'Cancel', place: 'Type its address' }, 'it closes', () => page.on(`Send to ${studio.name}`))
     await open()
     await page.press(doctor('Close'), 'it closes', () => page.on(`Send to ${studio.name}`))
   })
@@ -365,9 +365,9 @@ export async function settings(t) {
       }, { ms: 60_000 })
       await page.press(doctor('Close'), 'it closes', () => page.on(`Send to ${studio.name}`))
     })
-  await check('Advanced: Connect by IP: nobody there, and one that’s paired already', async () => {
+  await check('Advanced: Type its address: nobody there, and one that’s paired already', async () => {
     await t.settings('Advanced')
-    await page.press(advanced('Connect by IP'), 'it asks for the address', () => page.on('Connect by IP'))
+    await page.press(advanced('Type its address'), 'it asks for the address', () => page.on('Type its address'))
     const address = { name: 'The other computer’s IP address', role: 'field' }
     await page.fill(address, '127.0.0.1:9', 'it says that nobody answered', () => page.says('Nothing answered at 127.0.0.1.'), { enter: true, ms: 20_000 })
     await page.fill(address, studio.address, 'it says that they’re paired already', () => page.says('already paired'), { enter: true, ms: 20_000 })

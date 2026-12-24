@@ -1113,7 +1113,7 @@ impl Node {
                 state.receive_dir = dir;
                 state.made_dir = true;
             }
-            let made = std::fs::create_dir_all(&state.staging)
+            let made = recv::make_staging(&state.staging)
                 .and_then(|()| std::fs::create_dir_all(&state.receive_dir))
                 .map_err(|e| e.to_string());
             if made.is_ok()

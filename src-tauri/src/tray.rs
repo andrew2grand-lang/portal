@@ -129,7 +129,8 @@ fn on_menu(app: &AppHandle, id: &str) {
         "clip_resume" => {
             spawn(|app| Box::pin(async move { with_core(&app, |c| async move { c.resume_clip_sync().await }).await }))
         }
-        "quit" => shell::quit(app),
+        // (the one in a Mac app's own menu, too)
+        "quit" => crate::quit::pressed(app),
         _ => {}
     }
 }

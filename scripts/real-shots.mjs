@@ -43,7 +43,7 @@ const cases = [
   ['settings-disconnected', 'disconnected', async (p) => p.getByRole('button', { name: 'Settings' }).click()],
   ['incompatible', 'incompatible'],
   ['connect', 'searching', async (p) => {
-    await p.getByRole('button', { name: 'Connect by IP' }).first().click()
+    await p.getByRole('button', { name: 'Type its address' }).first().click()
     await p.getByLabel('IP address').fill('desk-pc')
     await p.getByRole('button', { name: 'Connect', exact: true }).click()
   }],
@@ -96,7 +96,7 @@ const cases = [
     await p.waitForTimeout(1800)
   }],
   ['connect-own', 'searching', async (p) => {
-    await p.getByRole('button', { name: 'Connect by IP' }).first().click()
+    await p.getByRole('button', { name: 'Type its address' }).first().click()
     await p.getByLabel('IP address').fill(await p.locator('dd').first().innerText())
     await p.getByRole('button', { name: 'Connect', exact: true }).click()
   }],

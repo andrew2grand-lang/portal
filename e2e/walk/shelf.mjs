@@ -1,6 +1,8 @@
 /* The Shelf: what's kept on purpose, here and on your other computers (it's shared between one's
    own: each check looks at the second computer's Shelf, too). Its box, its rows, and the page as big
    as the card on which a new note and a kept item are written (§6). */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { mac, win } from '../lib/app.mjs'
 import { sleep, until } from '../lib/wait.mjs'
 import { closesNote, triesAgain } from './common.mjs'
@@ -101,15 +103,39 @@ export async function shelf(t) {
       throw new Error(`${e.message}; ${JSON.stringify(facts)}; measured again it’s ${(await asBefore()) ? 'right' : 'wrong'}`)
     })
   })
-  await check('The Shelf: too long for it: it says so, and Add waits', async () => {
+  await check('The Shelf: too long for it: it says so; private it can’t go anywhere; Send as a file sends it', async () => {
     await with_()
     await types(box, 'x')
     // (letters of two bytes, put in at once: it takes 64 KB)
     await page.exec('window.__e2e.type("é".repeat(33000))')
-    await until('it says so', () => page.says('That’s too long for the Shelf. Send it as a file instead?'))
+    await until('it says so', () => page.says('That’s too long for the Shelf.'))
+    const file = on('Send as a file')
+    await page.press(on('Private'), 'a private one doesn’t go as a file: only Add is there, and it waits', async () => (await page.has(on('Add')))?.off && !(await page.has(file)))
     await page.greyed(on('Add'), 'the text is too long')
+    await page.press(on('Private'), 'it can go as a file again', async () => (await page.has(file))?.off === false)
     if (!(await nothing())) throw new Error('something was kept')
-    await types(box, '')
+    // Turned down over there it's still here; the second time it's taken
+    const long = `x${'é'.repeat(33000)}`
+    const goes = async () => {
+      studio.now()
+      let offered
+      await page.press(file, 'the other computer is asked, and the box says where it is', async () => {
+        offered ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
+        return (await page.says('It’s on its way as a file.')) && (await page.has(file))?.off
+      })
+      if ((await inBox()).text !== long) throw new Error('it’s gone from the box, and nobody has it yet')
+      return offered.id
+    }
+    await goes()
+    await studio.order('decline')
+    await until('turned down, it’s still there, and can go again', async () => (await page.has(file))?.off === false && (await inBox()).text === long)
+    const id = await goes()
+    await studio.order('accept')
+    const { items, result } = await studio.event('transfer', (x) => x.id === id && x.phase === 'done', 30_000)
+    if (readFileSync(join(result.savedTo, items[0].name), 'utf8') !== long) throw new Error('the file says something else')
+    await until('it has arrived, and the box is empty', async () => (await inBox()).text === '')
+    if (!(await nothing())) throw new Error('something was kept on the Shelf')
+    await t.home()
   })
   await check('The Shelf: Private hides it; Ctrl or ⌘ with Enter adds it', async () => {
     await with_()

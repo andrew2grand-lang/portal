@@ -246,6 +246,9 @@ async function macos(first) {
     },
     /** Ithmo's shortcut for Send clipboard, ⌃⌥⌘C, wherever the keyboard is */
     shortcut: () => ask('keys', { key: 'c', held: ['control down', 'option down', 'command down'] }),
+    /** ⌘Q, wherever the keyboard is */
+    quitByKeys: () => ask('keys', { key: 'q', held: ['command down'] }),
+    quitInTheDock: () => ask('quit in the dock'),
     picture: (file, piece) => run('screencapture', ['-x', ...(piece ? ['-R', [piece.x, piece.y, piece.w, piece.h].map(Math.round).join(',')] : []), file]),
     close() {},
   }

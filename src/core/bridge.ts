@@ -605,6 +605,8 @@ export const SHOWING_EVENT = 'portal:showing'
 /** The pop-up over the desktop was pressed: go to this place in the window (`open_at` in src-tauri/src/window.rs) */
 export const OPEN_EVENT = 'portal:open'
 export type CorePlaceToOpen = 'send' | 'clipboard' | 'shelf' | 'devices'
+/** Quit was pressed, and something typed here isn't kept yet: the window asks (src-tauri/src/quit.rs) */
+export const QUIT_EVENT = 'portal:quit'
 
 export const core = {
   snapshot: () => invoke<CoreSnapshot>('portal_snapshot'),
@@ -659,6 +661,8 @@ export const core = {
   restartToUpdate: (anyway: boolean) => invoke<void>('portal_update_restart', { anyway }),
   /** Something typed on the Shelf isn't kept yet, or no more: yes or no, never what. No update restarts over it by itself */
   writing: (on: boolean) => invoke<void>('portal_writing', { on }),
+  /** "Quit anyway": Ithmo ends, and there's no answer */
+  quit: () => invoke<void>('portal_quit'),
   updateLater: () => invoke<void>('portal_update_later'),
   /** To these devices, or (none) the remembered choice */
   /** The Shelf's text box: typed text, sent like a copy */
@@ -709,6 +713,8 @@ export const core = {
   copyText: (text: string, isPrivate: boolean) => invoke<void>('portal_copy_text', { text, private: isPrivate }),
   shelfPutReceived: (id: ClipId) => invoke<void>('portal_shelf_put_received', { id }),
   saveClipImage: (id: ClipId, name: string) => invoke<string>('portal_save_clip_image', { id, name }),
+  /** Text that's too long for the Shelf, as a file to be sent: its path */
+  textFile: (name: string, text: string) => invoke<string>('portal_text_file', { name, text }),
   unqueueNext: (id: NextId) => invoke<void>('portal_unqueue_next', { id }),
   shortcut: () => invoke<CoreShortcut>('portal_shortcut'),
   setShortcut: (shortcut: string) => invoke<CoreShortcut>('portal_set_shortcut', { shortcut }),

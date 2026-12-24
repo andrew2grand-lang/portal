@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PortalContext } from '../../engine/context'
 import { shelfId } from '../../engine/ids'
-import { beginKeeping, forgetWriting, itemIsNow, openChange, pageOf, writeChange, writeNote, writing } from '../../engine/shelfNote'
+import { beginKeeping, fileMade, fileSent, forgetWriting, itemIsNow, openChange, pageOf, writeChange, writeNote, writing } from '../../engine/shelfNote'
 import type { ShelfItem, World } from '../../engine/types'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve(null) }))
@@ -70,10 +70,31 @@ describe('the small box', () => {
   })
   it('says when it’s too long, before anybody presses Add', () => {
     writeNote({ text: LONG })
-    const { text, off, field } = box()
-    expect(text).toContain('That’s too long for the Shelf. Send it as a file instead?')
-    expect(off).toEqual(['Add'])
+    const { text, keys, off, field } = box()
+    expect(text).toContain('That’s too long for the Shelf.')
+    expect(keys).toEqual(['Open as a page', 'Private', 'Send as a file'])
+    expect(off).toEqual([])
     expect(field.wrong).toBe(true)
+  })
+  it('…but a private one never goes as a file', () => {
+    writeNote({ text: LONG, private: true })
+    const { text, keys, off } = box()
+    expect(text).toContain('That’s too long for the Shelf.')
+    expect(keys).toEqual(['Open as a page', 'Private', 'Add'])
+    expect(off).toEqual(['Add'])
+  })
+  it('says that it’s on its way as a file, and doesn’t send it twice', () => {
+    writeNote({ text: LONG })
+    fileMade('Note.txt', LONG, 'note')
+    fileSent()
+    const { text, off, field } = box()
+    expect(text).toContain('It’s on its way as a file.')
+    expect(text).not.toContain('too long')
+    expect(off).toEqual(['Send as a file'])
+    expect(field.wrong).toBe(false)
+    // (another text is another file)
+    writeNote({ text: `${LONG}, and more` })
+    expect(box().off).toEqual([])
   })
   it('while it’s being kept no key flickers, there or on its page', () => {
     writeNote({ text: 'half a sentence' })
@@ -118,10 +139,17 @@ describe('New note, on its page', () => {
   })
   it('too long: said where it’s typed', () => {
     writeNote({ text: LONG })
-    const { text, off, fields } = page()
-    expect(text).toContain('That’s too long for the Shelf. Send it as a file instead?')
-    expect(off).toEqual(['Keep on Shelf'])
+    const { text, keys, off, fields } = page()
+    expect(text).toContain('That’s too long for the Shelf.')
+    expect(keys).toEqual(['Close', 'Private', 'Cancel', 'Send as a file'])
+    expect(off).toEqual([])
     expect(fields[0].wrong).toBe(true)
+  })
+  it('too long and private: it can only be made shorter', () => {
+    writeNote({ text: LONG, private: true })
+    const { keys, off } = page()
+    expect(keys).toEqual(['Close', 'Private', 'Reveal', 'Cancel', 'Keep on Shelf'])
+    expect(off).toEqual(['Keep on Shelf'])
   })
 })
 

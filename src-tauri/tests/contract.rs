@@ -126,6 +126,7 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_writing" => {
             arg::<bool>(cmd, args, "on")?;
         }
+        "portal_quit" => {}
         "portal_update_restart" => {
             arg::<bool>(cmd, args, "anyway")?;
         }
@@ -214,6 +215,10 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<ClipId>(cmd, args, "id")?;
             arg::<String>(cmd, args, "name")?;
         }
+        "portal_text_file" => {
+            arg::<String>(cmd, args, "name")?;
+            arg::<String>(cmd, args, "text")?;
+        }
         "portal_unqueue_next" => {
             arg::<NextId>(cmd, args, "id")?;
         }
@@ -274,6 +279,7 @@ const COMMANDS: &[&str] = &[
     "portal_update_status",
     "portal_update_check",
     "portal_writing",
+    "portal_quit",
     "portal_update_restart",
     "portal_update_later",
     "portal_send_clipboard",
@@ -303,6 +309,7 @@ const COMMANDS: &[&str] = &[
     "portal_set_shelf_share",
     "portal_shelf_put_received",
     "portal_save_clip_image",
+    "portal_text_file",
     "portal_unqueue_next",
     "portal_remove_clip",
     "portal_shortcut",

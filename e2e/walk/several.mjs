@@ -110,10 +110,10 @@ export async function meeting(t) {
     await until('it asks for the code', () => page.on(`Type the code shown on ${attic.name}`))
     return code
   }
-  await check('Pair another computer: Connect by IP finds it', async () => {
+  await check('Pair another computer: Type its address finds it', async () => {
     await nearby(t)
     await lookAgain(t)
-    await page.press({ name: 'Connect by IP', place: ADD }, 'it asks for the address', () => page.on('Connect by IP'))
+    await page.press({ name: 'Type its address', place: ADD }, 'it asks for the address', () => page.on('Type its address'))
     await page.fill({ name: 'The other computer’s IP address', role: 'field' }, attic.address, 'Enter connects: the computer is on the list', () => page.has({ name: 'Pair', place: ADD }), { enter: true, ms: 20_000 })
   })
   await check('Three wrong codes: nobody is paired; Pair again asks once more', async () => {

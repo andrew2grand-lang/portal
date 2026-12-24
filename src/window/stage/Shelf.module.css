@@ -158,6 +158,11 @@
   text-wrap: pretty;
 }
 
+/* …it's on its way as a file: nothing's wrong */
+.long[data-calm] {
+  color: var(--text-2);
+}
+
 /* The lock: a small keycap, dark with a closed lock when on */
 .lock {
   display: grid;

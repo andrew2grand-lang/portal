@@ -1,6 +1,6 @@
 /* The clipboard switch at the right end of Send · Clipboard · Shelf, on every
    tab (Mission 10 §3.1; refs/02). "Clipboard sync" with who it goes to under it,
-   and an Apple-style switch: green when on, grey when off. The switch is the
+   and an Apple-style switch: green when on, grey when off or with nobody chosen. The switch is the
    master on/off and changes nobody's own choice; the label block opens the same
    per-computer choice as Clipboard → Change ("maybe someone wants it with just one
    device"). A real switch with a label for a keyboard and a screen reader, and
@@ -27,8 +27,8 @@ export function ClipSyncSwitch({ open, setOpen }: { open: boolean; setOpen: (ope
       dispatch({ type: 'pauseClipSync' }) // off: the pause with no end; nobody's choice changes
       setOpen(false)
     } else {
-      dispatch({ type: 'resumeClipSync' })
-      // on with nobody chosen: ask who
+      if (c?.paused !== undefined) dispatch({ type: 'resumeClipSync' })
+      // With nobody chosen it goes nowhere yet: ask who. It's on once somebody is
       if (!paired.some((p) => p.yours === true && p.clip?.mine)) setOpen(true)
     }
   }

@@ -44,6 +44,6 @@ export const genericDoctor: DoctorCheck[] = [
     id: 'isolation',
     status: 'likely',
     title: 'Your network may keep devices apart',
-    fix: 'Guest, school and office Wi-Fi often do. Use your home network, or Connect by IP.',
+    fix: 'Guest, school and office Wi-Fi often do. Use your home network, or press Type its address.',
   },
 ]

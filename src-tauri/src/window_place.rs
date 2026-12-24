@@ -21,8 +21,10 @@ const LEAST: (f64, f64) = (420.0, 560.0);
 const TITLE_BAR: f64 = 40.0;
 /// So much may stick out of a screen: Windows counts an edge nobody sees.
 const SLACK: f64 = 12.0;
-/// Written this long after the last change, not at every step of a drag.
+/// Written once it has rested for this long, not at every step of a drag…
 const RESTS: Duration = Duration::from_secs(2);
+/// …and so often it's looked at until then: that's how much later it can be.
+const LOOKS: Duration = Duration::from_millis(250);
 
 /// Where it stands, in the system's own units (a Mac's points, Windows' pixels:
 /// one grid over all screens), and its size in logical pixels.
@@ -137,13 +139,11 @@ pub fn changed(w: &WebviewWindow) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let mut last = Some(p);
-        loop {
-            tokio::time::sleep(RESTS).await;
+        let (mut last, mut rested) = (Some(p), Duration::ZERO);
+        while rested < RESTS {
+            tokio::time::sleep(LOOKS).await;
             let p = *now();
-            if p == std::mem::replace(&mut last, p) {
-                break;
-            }
+            rested = if p == std::mem::replace(&mut last, p) { rested + LOOKS } else { Duration::ZERO };
         }
         let _ = tauri::async_runtime::spawn_blocking(save).await;
     });

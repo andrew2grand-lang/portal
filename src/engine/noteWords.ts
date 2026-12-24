@@ -13,7 +13,7 @@ import { names } from './words'
 export type NoteWords = Omit<Note, 'id'>
 
 /** The actions that ask the core or the system for something, so that they can go wrong. (Not here: what has its
-    own place for that, on its field or on its screen: Connect by IP, the shortcut, the firewall's Fix it, Copy on
+    own place for that, on its field or on its screen: Type its address, the shortcut, the firewall's Fix it, Copy on
     Received; and a picture that can't be made, whose icon just stays.) */
 export type CanFail = Exclude<
   Action['type'],
@@ -70,7 +70,7 @@ const CLIPBOARD_BUSY = 'Another app may be using the clipboard.'
 /** The Shelf refused some text: what's full or too long is so whatever is tried again */
 function shelfRefused(said: string | undefined, w: World): NoteWords | undefined {
   if (is('shelfFull', said)) return failed('shelf', 'The Shelf is full', `It holds ${/\d+/.exec(said)?.[0]} items. Remove one, then keep this.`, w.panel === 'shelf' ? [] : [key('Open the Shelf', openPanel('shelf'))])
-  if (is('shelfTooLong', said)) return failed('shelf', 'Too long for the Shelf', 'It takes up to 64 KB of text. Send it as a file instead.')
+  if (is('shelfTooLong', said)) return failed('shelf', 'Too long for the Shelf', 'It takes up to 64 KB of text.')
 }
 
 /** What's on the clipboard can wait there for a computer that's away: so many are */
@@ -145,6 +145,8 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
     is('goneFromShelf', said) ? failed('shelf', 'That isn’t on the Shelf any more', 'It was removed here, or on another of your computers.') : ['shelf', 'Not copied', CLIPBOARD_BUSY],
   copyPrivate: ['clipboard', 'Not copied', CLIPBOARD_BUSY],
   shelfReveal: ['shelf', 'That couldn’t be shown', 'It’s still on the Shelf.'],
+  // (the file couldn't be made; that it didn't go is `notSent`)
+  sendNoteAsFile: ['send', 'The note wasn’t sent', 'It’s still where you typed it.'],
 
   // Computers
   pair: (a, said) => {

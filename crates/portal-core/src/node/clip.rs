@@ -16,7 +16,7 @@
 //! - The last 10 items received (the Shelf) are kept in memory only.
 
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::before::{Before, FromApp, There};
@@ -41,6 +41,31 @@ const STIRRED: Duration = Duration::from_secs(120);
 /// was told to share: somebody is about to copy something).
 fn next_look(since: Duration) -> Duration {
     if since < STIRRED { WATCH_EVERY } else { WATCH_CALMLY }
+}
+
+/// Text that was sent as a file stays this long, so that History can send it
+/// again.
+const TEXTS_STAY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Where such files are: a folder of Ithmo's own that holds nothing else.
+fn texts_out(data_dir: &Path) -> PathBuf {
+    data_dir.join("texts-out")
+}
+
+/// Takes away those from longer ago than `stay`.
+fn old_texts_go(dir: &Path, stay: Duration) {
+    for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        // (one from the future isn't old: the clock was changed)
+        let old = file.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|e| e > stay));
+        if old {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+}
+
+/// …once when Ithmo starts, for whoever never sends another.
+pub(super) fn tidy_texts(data_dir: &Path) {
+    old_texts_go(&texts_out(data_dir), TEXTS_STAY);
 }
 
 /// Since when nothing has been copied, and whether to look right now.
@@ -1001,6 +1026,31 @@ impl Node {
         Ok(path.display().to_string())
     }
 
+    /// "Send as a file", for text that's too long for the Shelf: a file made
+    /// here, to be sent from here. Its path. (Private text never comes this
+    /// way: the window has no such key for it.)
+    pub(super) fn text_file(&self, name: &str, text: &str) -> Result<String, String> {
+        let dir = texts_out(&self.cfg.data_dir);
+        old_texts_go(&dir, TEXTS_STAY);
+        // The window names it in local time ("Note 2026-12-24 07.15.00"); made
+        // safe here, a .txt, never a path.
+        let target = crate::fsafe::Target::current();
+        let base = name.rsplit(['/', '\\']).next().unwrap_or("").trim().trim_end_matches(".txt");
+        let file = crate::fsafe::sanitize(&format!("{}.txt", if base.is_empty() { "Note" } else { base }), target).name;
+        let mut path = dir.join(&file);
+        let mut n = 2;
+        while path.exists() {
+            path = dir.join(crate::fsafe::numbered_fitting(&file, n, false, target));
+            n += 1;
+        }
+        let made = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text));
+        match made {
+            Ok(()) => Ok(path.display().to_string()),
+            Err(e) if crate::transfer::is_disk_full(&e) => Err("There’s no room left on this disk.".into()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
     /// Copy again (from the history).
     pub(super) fn cmd_copy_clip(&mut self, id: ClipId, reply: tokio::sync::oneshot::Sender<Result<(), String>>) {
         let Some((contents, private)) =
@@ -1275,6 +1325,22 @@ impl Node {
 #[cfg(test)]
 mod recent_tests {
     use super::*;
+
+    /// What was sent as a file doesn't lie around for ever, and it isn't gone
+    /// while History can still send it again.
+    #[test]
+    fn a_text_sent_as_a_file_goes_after_a_week() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Note.txt");
+        std::fs::write(&file, "a long note").unwrap();
+        old_texts_go(dir.path(), TEXTS_STAY);
+        assert!(file.exists(), "it was sent a moment ago");
+        std::thread::sleep(Duration::from_millis(50));
+        old_texts_go(dir.path(), Duration::from_millis(10));
+        assert!(!file.exists(), "its time is over");
+        // (nothing was ever sent so: there's no folder, and that's fine)
+        old_texts_go(&dir.path().join("not there"), TEXTS_STAY);
+    }
 
     #[test]
     fn the_clipboard_is_looked_at_once_a_second_until_something_is_copied() {

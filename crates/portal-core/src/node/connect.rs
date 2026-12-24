@@ -1,4 +1,4 @@
-//! Parsing what people type into "Connect by IP".
+//! Parsing what people type into "Type its address".
 
 use std::net::{IpAddr, Ipv6Addr, SocketAddr, SocketAddrV6};
 

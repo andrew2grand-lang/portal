@@ -313,7 +313,7 @@ log update install failed: {words}
 log installed {version}; restarting
 log menu-bar drops: {words}
 log <emit|notification|toast> failed: {words}
-log couldn't <open the accept window|show the Not shared overlay|queue the Not shared overlay>: {words}
+log couldn't <open the accept window|show the Not shared overlay|queue the Not shared overlay|ask before quitting|put Quit in the menu>: {words}
 log couldn't register the clipboard shortcut {words}: {words}
 said {words}: {words}
 log couldn't say it: {words}
@@ -414,5 +414,6 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + NotShared ClipboardSent ClipboardNotSent Arrived WantsToSend WantsToPair Stopped NotSynced ShelfFull PairingLocked NotDone
 + Forward There PopUp Note Nowhere pop-up pressed
 + its icon in the Dock its icon beside the clock Open in its menu Send with the small window didn’t open a notification was clicked
++ Quit with a note that isn’t kept
 + the tray's view isn't there so the icon won't take drops no tray view found switching the theme System Light Dark
 + sleep network changes disk_full access_denied corrupt read_failed cancelled expired unknown protocol io lost

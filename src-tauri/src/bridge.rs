@@ -444,10 +444,19 @@ pub async fn portal_update_check(app: AppHandle) -> Result<(), String> {
 }
 
 /// Something typed on the Shelf isn't kept yet, or no more: yes or no, never
-/// what (it may be private). An update doesn't restart over it by itself.
+/// what (it may be private). An update doesn't restart over it by itself, and
+/// Quit asks first. (Said once more when the window is asked to ask: it lives.)
 #[tauri::command]
 pub fn portal_writing(app: AppHandle, on: bool) {
     crate::updates::writing(&app, on);
+    crate::quit::heard();
+}
+
+/// "Quit anyway", over a note that isn't kept.
+#[tauri::command]
+pub async fn portal_quit(app: AppHandle) -> Result<(), String> {
+    crate::shell::quits(&app).await;
+    Ok(())
 }
 
 /// "Restart to update" / "Update and restart" (waits for a running transfer).
@@ -776,6 +785,13 @@ pub async fn portal_shelf_put_received(bridge: State<'_, Bridge>, id: ClipId) ->
 #[tauri::command]
 pub async fn portal_save_clip_image(bridge: State<'_, Bridge>, id: ClipId, name: String) -> Result<String, String> {
     bridge.core.save_clip_image(id, &name).await
+}
+
+/// Text that's too long for the Shelf, as a file to be sent: its path. (Never
+/// a private one.)
+#[tauri::command]
+pub async fn portal_text_file(bridge: State<'_, Bridge>, name: String, text: String) -> Result<String, String> {
+    bridge.core.text_file(&name, text).await
 }
 
 /// ✕ on files waiting for a busy device.

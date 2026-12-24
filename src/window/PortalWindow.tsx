@@ -23,6 +23,7 @@ import { arrivalFor, busyWith, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
 import { Welcome } from './Welcome'
 import { Foot } from './Details'
+import { QuitAsk } from './QuitAsk'
 import { ReportSheet } from './ReportSheet'
 import { Stage } from './stage/Stage'
 import { ClipSyncAsk } from './ClipSyncAsk'
@@ -66,6 +67,7 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
         <AppWindow side={side} native={native} bare>
           <Welcome />
           <WindowNote />
+          <QuitAsk />
         </AppWindow>
       </WindowContext>
     )
@@ -120,6 +122,7 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
         <Foot />
         {/* Over whatever is there, which stays where it is (Mission 11 §11.2) */}
         <ReportSheet />
+        <QuitAsk />
       </AppWindow>
     </WindowContext>
   )

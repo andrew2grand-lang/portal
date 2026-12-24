@@ -268,15 +268,19 @@ pub fn open_for_attention(app: &AppHandle, why: &'static str) {
     }
 }
 
+/// Ithmo ends, whatever is typed in its window (`quit::pressed` asks first).
 pub fn quit(app: &AppHandle) {
+    tauri::async_runtime::block_on(quits(app));
+}
+
+/// The same, for whoever may wait for it ("Quit anyway", in the window).
+pub async fn quits(app: &AppHandle) {
     QUITTING.store(true, Ordering::SeqCst);
     // A transfer that's running pauses and saves where it got to, so it
     // continues after the next start (bounded: quitting never hangs).
-    if let Some(bridge) = app.try_state::<crate::bridge::Bridge>() {
-        let core = bridge.core.clone();
-        tauri::async_runtime::block_on(async {
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(4), core.shutdown()).await;
-        });
+    let core = app.try_state::<crate::bridge::Bridge>().map(|bridge| bridge.core.clone());
+    if let Some(core) = core {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(4), core.shutdown()).await;
     }
     app.exit(0);
 }

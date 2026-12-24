@@ -82,7 +82,7 @@ fn a_silent_network_with_a_router_is_flagged_as_likely_isolation_not_certain() {
     let c = diagnose(&f);
     let iso = check(&c, "isolation").unwrap();
     assert_eq!(iso.status, Status::Likely);
-    assert!(iso.fix.as_ref().unwrap().contains("Connect by IP"));
+    assert!(iso.fix.as_ref().unwrap().contains("Type its address"));
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn macos_local_network_denial_is_inferred_from_host_unreachable() {
     assert_eq!(ln.status, Status::Likely);
     assert!(ln.action.as_ref().unwrap().url.starts_with("x-apple.systempreferences:"));
     let fix = ln.fix.as_ref().unwrap();
-    assert!(fix.contains("Connect by IP"), "says the PC can still reach this Mac");
+    assert!(fix.contains("Type its address"), "says the PC can still reach this Mac");
     let ip = f.ifaces[0].v4[0].0.to_string();
     assert!(fix.contains(&format!("this Mac’s address: {ip}")), "and what to type there: {fix}");
 }

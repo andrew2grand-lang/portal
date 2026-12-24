@@ -308,7 +308,7 @@ const CASES = [
         await page.getByRole('button', { name: 'Settings', exact: true }).click()
         await page.getByRole('tab', { name: 'Received files' }).click()
         await asked(page)
-        for (const name of ['Ithmo folder', 'New folder each time', 'Straight in']) {
+        for (const name of ['Ithmo folder', 'New folder each time', 'Downloads']) {
           await page.getByRole('radio', { name, exact: true }).click()
           await chosen(page, name)
         }

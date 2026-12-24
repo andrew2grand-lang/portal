@@ -200,6 +200,32 @@ async fn huge_text_and_big_images_go_as_a_file_instead() {
     assert_eq!(pc_clip.current(), Read::Empty, "the clipboard itself is left alone");
 }
 
+/// "Send as a file" (the owner, 24 Dec): text that's too long for the Shelf
+/// becomes a file, and that one is sent like any other.
+#[tokio::test]
+async fn text_too_long_for_the_shelf_goes_as_a_file() {
+    let (mac, _mac_clip, mut pc, _pc_clip) = pair_up().await;
+    let name = "Note 2026-12-24 07.15.00";
+    let long = "é\n".repeat(40_000);
+    let path = mac.core.text_file(name, long.clone()).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), long);
+    // Twice in the same second: two files, and the first is as it was
+    let other = mac.core.text_file(name, "another".into()).await.unwrap();
+    assert_ne!(path, other);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), long);
+    // Never anywhere else, whatever it's called
+    let out = std::path::Path::new(&path).parent().unwrap();
+    for sly in ["../../sly", "..\\sly", "/sly", ""] {
+        let path = mac.core.text_file(sly, "x".into()).await.unwrap();
+        assert_eq!(std::path::Path::new(&path).parent(), Some(out), "{sly:?} is at {path}");
+    }
+
+    let to = pc.id().await;
+    mac.core.send(&to, vec![path.into()]).await.unwrap();
+    let offer = pc.wait_for("an offer", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Offered)).await;
+    assert_eq!(offer.transfer().cloned().unwrap().items[0].name, format!("{name}.txt"));
+}
+
 /// Mission 08 §2.6 replaces the two-sided consent (decisions 155/180):
 /// pairing is the trust. Each computer has one switch per paired computer,
 /// "Send my copies to <device>"; it decides only what this computer sends,

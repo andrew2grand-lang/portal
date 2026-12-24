@@ -284,10 +284,9 @@ Numbers are §13's; all fourteen were looked at.
 
 - **The pictures** (24 Dec, on `841a4f4`; a person with two laptops, a designer, a developer, each with the sheets and nothing else): fixed what DECISIONS 702 lists, and the
   report sheet that was missing in one picture (below). **Left as it is**, because the brief, a board or the owner's rounds set it, or because it's small:
-  "Send it as a file instead?" has no key; the clipboard switch is on with no computer chosen; "What's done is kept for 24 hours" (and after that?); "Straight in" and
-  "Downloads" for the same thing, "Leave them loose", "Loose" and "Leave them"; an "on" switch is white with a grey knob in dark, the clipboard's is green; greyed keys are
+  (four of these were mended after the owner's answers, DECISIONS 706–709) "Leave them loose", "Loose" and "Leave them"; an "on" switch is white with a grey knob in dark, the clipboard's is green; greyed keys are
   nearly black on black in dark; names of computers are cut in narrow tiles ("MacBook P…"), two MacBooks look alike at 420 px; at 420 × 560 an open list takes the whole card;
-  "Connect by IP" means nothing to somebody who isn't technical; Pause stays the bright key while nothing moves; Settings closes with Done, Advanced with Back, Help with ×;
+  Pause stays the bright key while nothing moves; Settings closes with Done, Advanced with Back, Help with ×;
   a pop-up's reason is cut after about 35 letters when a name in it is very long.
 
 ## The full look (§1.7)
@@ -408,22 +407,20 @@ The proof beside each. **Bold: what only the owner's own computers can show**, w
 
 ## Needs the owner (Mission 11)
 
-- **Quit and a note that isn't kept (Shelf):** Quit Ithmo in the menu bar or tray drops it without asking; a restart for an update asks. Should Quit ask too?
-- **A text that's too long for the Shelf** says "Send it as a file instead?" but has no key for it. Should there be one? (A private one must not go that way.)
-- **A receive folder that somebody deletes during a transfer:** it was made again by itself; now the transfer waits and says so, and Resume makes it. Right so?
-- **A file from iCloud and one from OneDrive** that isn't on the computer yet: please send one of each once. No test ever read a real one.
+- **Answered on 24 Dec** (DECISIONS 706–710): Quit asks before a note is lost; "Send as a file" for what's too long for the Shelf, never for a private one; a receive folder
+  deleted during a transfer is right as it is; the clipboard switch is grey with no computer chosen; "kept for 24 hours, then deleted"; "Type its address"; one name for
+  the folder; no cleaning up and no `npm ci` on this Mac for now. The other small questions below stay as they are.
+- **A file from iCloud and one from OneDrive** that isn't on the computer yet: step 20 of the test round. No test ever read a real one.
 - **A macOS older than 14 with beta.4:** it doesn't know the feed's new line, so it would put beta.5 in and then couldn't open it. As far as I know beta.4 is only on
   your own computers, so nothing was done about it.
 
-- **Questions from fresh eyes on the pictures** (what's there is as the brief, a board or your own rounds set it): the clipboard switch is green and on while no computer is chosen: should it
-  look different then? "What's done is kept for 24 hours": should it say what happens after that? "Connect by IP" means nothing to somebody who isn't technical: "Type its address"? An "on" switch is
-  white with a grey knob in dark, and one of the three took it for off: green like the clipboard's? "Straight in" (Settings) and "Downloads" (the first delivery) are the same thing: one word for both?
+- **A question from fresh eyes on the pictures** that stays as it is: an "on" switch in Settings is white with a grey knob in dark, and one of the three took it for off.
 - **A No to an offer from beta.4** doesn't reach it when the connection changed while the question stood here: its sender has to press Cancel. Gone once all your computers have beta.5.
 - **Two rare things nobody mended:** a whole bundle (an app, a project folder) that's in constant use is sent twice; a delivery on Windows that waits because another program holds a file says so
   nowhere for up to ten minutes (then it says it).
 - **Two of your computers with the same receive folder** (on a network drive, say) could take each other's half-finished deliveries for their own leftovers. Nobody does that, I think?
 - **To look at once beta.5 is on your computers:** Task Manager with the window open (the test round, step 4), and a screen reader, if you know somebody who uses one: no test here can hear.
-- **Housekeeping, on your word only:** Vite 8.3.7 is in the lockfile and wants one `npm ci` here; `target/` holds about 35 GB; the helpers' folders under `.claude/worktrees/`; the branches
+- **Housekeeping, on your word only (not now, you said):** Vite 8.3.7 is in the lockfile and wants one `npm ci` here; `target/` holds about 35 GB; the helpers' folders under `.claude/worktrees/`; the branches
   `mission-11-stuck` and `mission-11-less` on GitHub (experiments); some commits before this mission hold first names from your own logs (names only; taking them out would mean rewriting history).
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.

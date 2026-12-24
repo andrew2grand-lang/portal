@@ -13,6 +13,9 @@ import {
   edits,
   endKeeping,
   enoughToMeasure,
+  fileMade,
+  fileSent,
+  fileStands,
   forgetRead,
   forgetWriting,
   isChanged,
@@ -51,8 +54,8 @@ describe('64 KB, as the core counts them', () => {
     expect(tooLong('🌊'.repeat(16_384))).toBe(false)
     expect(tooLong('🌊'.repeat(16_384) + 'a')).toBe(true)
   })
-  it('says what to do instead, in the brief’s words', () => {
-    expect(TOO_LONG).toBe('That’s too long for the Shelf. Send it as a file instead?')
+  it('says so; what to do instead is a key (the owner, 24 Dec)', () => {
+    expect(TOO_LONG).toBe('That’s too long for the Shelf.')
   })
   it('an ordinary note isn’t counted letter by letter each time one is typed', () => {
     const encode = vi.spyOn(TextEncoder.prototype, 'encode')
@@ -114,6 +117,85 @@ describe('the app is told that something isn’t kept yet, so that an update doe
     stop()
     writeNote({ text: 'more' })
     expect(said).toEqual([[false], [true], [false], [true], [false]])
+  })
+})
+
+describe('too long for the Shelf, and sent as a file', () => {
+  const NAME = 'Note 2026-12-24 07.15.00.txt'
+  const LONG = 'a'.repeat(65_537)
+  const sent = (what: 'note' | typeof A = 'note') => {
+    fileMade(NAME, LONG, what)
+    fileSent()
+  }
+  it('stays where it was typed until the file has arrived, and goes then', () => {
+    writeNote({ text: LONG })
+    sent()
+    expect(writing().asFile).toMatchObject({ name: NAME, going: true })
+    for (const phase of ['preparing', 'offered', 'running', 'paused', 'running']) {
+      fileStands([phase])
+      expect(writing().asFile?.going, phase).toBe(true)
+      expect(writing().note.text).toBe(LONG)
+      expect(isWriting(), 'quitting now would still lose it').toBe(true)
+    }
+    fileStands(['done'])
+    expect(writing().note.text).toBe('')
+    expect(writing().asFile).toBeNull()
+    expect(isWriting()).toBe(false)
+  })
+  it('turned down, stopped or taken back: it’s still there, and can be sent again', () => {
+    for (const over of ['declined', 'failed', 'cancelled', 'blocked']) {
+      writeNote({ text: LONG })
+      sent()
+      fileStands(['offered'])
+      fileStands([over])
+      expect(writing().asFile?.going, over).toBe(false)
+      expect(writing().note.text, over).toBe(LONG)
+      // …and that card is put away
+      fileStands([])
+      expect(writing().asFile, over).toBeNull()
+      expect(writing().note.text, over).toBe(LONG)
+    }
+  })
+  it('no news of it isn’t the end of it', () => {
+    writeNote({ text: LONG })
+    sent()
+    fileStands([])
+    expect(writing().asFile?.going).toBe(true)
+    // (it waits for its turn, then it goes)
+    fileStands(['next'])
+    expect(writing().asFile?.going).toBe(true)
+  })
+  it('it didn’t go, and goes only after “Try again” on the note about it', () => {
+    writeNote({ text: LONG })
+    fileMade(NAME, LONG, 'note')
+    fileStands([])
+    expect(writing().asFile?.going).toBe(false)
+    fileStands(['offered'])
+    expect(writing().asFile?.going).toBe(true)
+  })
+  it('to several computers: once it’s on one of them', () => {
+    writeNote({ text: LONG })
+    sent()
+    fileStands(['running', 'declined'])
+    expect(writing().note.text).toBe(LONG)
+    fileStands(['done', 'declined'])
+    expect(writing().note.text).toBe('')
+  })
+  it('what was typed on in the meantime stays', () => {
+    writeNote({ text: LONG })
+    sent()
+    writeNote({ text: `${LONG} and more` })
+    fileStands(['done'])
+    expect(writing().note.text).toBe(' and more')
+  })
+  it('a kept item’s change stays as it is: the item still says what it said', () => {
+    openChange(A, { text: 'one', private: false, stamp: 1 })
+    writeChange({ text: LONG })
+    writeNote({ text: 'something else' })
+    sent(A)
+    fileStands(['done'])
+    expect(writing().change?.text).toBe(LONG)
+    expect(writing().note.text).toBe('something else')
   })
 })
 

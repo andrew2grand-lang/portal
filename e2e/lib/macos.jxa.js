@@ -129,6 +129,23 @@ const can = {
     const icons = Application('System Events').processes.byName('Dock').lists[0]
     return { top: icons.position()[1], high: icons.size()[1] }
   },
+  /** Quit, in the menu that this program's icon in the Dock has */
+  'quit in the dock'({ pid }) {
+    const icons = Application('System Events').processes.byName('Dock').lists[0].uiElements()
+    const names = ['Ithmo', program(pid).name()]
+    const icon = icons.find((i) => i.subrole() === 'AXApplicationDockItem' && names.includes(i.name()))
+    if (!icon) throw new Error(`it isn’t in the Dock: ${icons.map((i) => i.name()).join(', ')}`)
+    icon.actions.byName('AXShowMenu').perform()
+    for (let i = 0; !icon.menus.length; i++) {
+      if (i === 20) throw new Error('its menu in the Dock doesn’t open')
+      delay(0.1)
+    }
+    const lines = icon.menus[0].menuItems()
+    const quit = lines.find((l) => l.name() === 'Quit')
+    if (!quit) throw new Error(`there’s no Quit in it: ${lines.map((l) => l.name()).join(', ')}`)
+    quit.click()
+    return {}
+  },
   clipboard() {
     const files = ObjC.deepUnwrap(pasteboard().propertyListForType('NSFilenamesPboardType'))
     const kinds = ObjC.deepUnwrap(pasteboard().pasteboardItems.valueForKey('types')) ?? []

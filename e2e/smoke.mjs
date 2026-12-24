@@ -35,7 +35,7 @@ import { shelf } from './walk/shelf.mjs'
 import { menu, small } from './walk/small.mjs'
 import { looking, pairing, tips, welcome } from './walk/start.mjs'
 import { firstDelivery, many, takenAndGone } from './walk/where.mjs'
-import { appearing, quitting, remembered, tray } from './walk/window.mjs'
+import { appearing, losing, quitting, remembered, tray } from './walk/window.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true') {
   console.error('e2e/smoke.mjs runs only on GitHub Actions (it changes Ithmo’s settings, the clipboard and Open at login)')
@@ -57,7 +57,7 @@ const parts = {
   ...{ recent, history, shelf, clipboard },
   ...{ tray, appearing, small, menu, popup },
   ...{ meeting, help, details, report, knocking, settings, stranger, several },
-  ...{ parting, crashing, ignoring, remembered, versions, goodbye, quitting },
+  ...{ parting, crashing, ignoring, remembered, losing, versions, goodbye, quitting },
 }
 
 async function walk(t) {

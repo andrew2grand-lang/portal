@@ -44,12 +44,13 @@ export function clipStatus(paired: Peer[], paused: boolean, until?: number): { t
 /** The switch at the right end of Send · Clipboard · Shelf (Mission 10 §3.1): the
     master on/off, with who it goes to under its label. Off is the pause with no
     end (`pausedAt` 0) and a timed pause is "Paused"; neither changes anyone's own
-    choice. On with nobody chosen says so, and turning it on opens the choice.
-    Hidden while nothing is paired. */
+    choice. With nobody chosen it says so and is grey, not green: nothing goes
+    anywhere yet (the owner, 24 Dec); pressing it opens the choice. Hidden while
+    nothing is paired. */
 export function syncSwitch(paired: Peer[], paused: boolean, pausedAt?: number): { show: boolean; on: boolean; sub: string } {
   if (!paired.length) return { show: false, on: false, sub: '' }
   if (paused) return { show: true, on: false, sub: pausedAt ? 'Paused' : 'Off' }
   const chosen = paired.filter((p) => p.yours === true && p.clip?.mine)
   const sub = !chosen.length ? 'Choose computers' : chosen.length === 1 ? `with ${chosen[0].name}` : `with ${chosen.length} computers`
-  return { show: true, on: true, sub }
+  return { show: true, on: chosen.length > 0, sub }
 }

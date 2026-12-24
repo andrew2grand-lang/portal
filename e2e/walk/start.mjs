@@ -61,13 +61,13 @@ export async function welcome(t) {
 export async function looking(t) {
   const { page, check, studio, clipboard } = t
   const none = () => until('after 15 seconds it says that there are none', () => page.on(NONE), 25_000)
-  const connecting = () => page.on('Connect by IP')
+  const connecting = () => page.on('Type its address')
   const address = { name: 'The other computer’s IP address', role: 'field' }
 
-  await check('Looking for computers: Connect by IP, and back', async () => {
+  await check('Looking for computers: Type its address, and back', async () => {
     if ((await page.heading()) === NONE) await page.press('Look again', 'it looks once more', () => page.on(LOOKING))
-    await page.press({ name: 'Connect by IP', place: LOOKING }, 'it asks for the address', connecting)
-    await page.press({ name: 'Cancel', place: 'Connect by IP' }, 'back to looking', () => page.on(/^(Looking for|No computers)/))
+    await page.press({ name: 'Type its address', place: LOOKING }, 'it asks for the address', connecting)
+    await page.press({ name: 'Cancel', place: 'Type its address' }, 'back to looking', () => page.on(/^(Looking for|No computers)/))
   })
   await check('No computers found: Look again', async () => {
     await none()
@@ -83,13 +83,13 @@ export async function looking(t) {
     await t.system.copy({ text: 'something else' })
     await page.press(key, 'the link is on the clipboard', async () => (await t.system.clipboard()).text === DOWNLOAD && page.says('Download link copied'))
   })
-  await check('Connect by IP: an address that doesn’t answer is said', async () => {
+  await check('Type its address: an address that doesn’t answer is said', async () => {
     await none()
-    await page.press({ name: 'Connect by IP', place: NONE }, 'it asks for the address', connecting)
-    await page.fill(address, '127.0.0.1:9', 'Connect lights up', async () => (await page.has({ name: 'Connect', place: 'Connect by IP' }))?.off === false)
-    await page.press({ name: 'Connect', place: 'Connect by IP' }, 'it says that nobody answered', () => page.says('Nothing answered at 127.0.0.1.'), { ms: 20_000 })
+    await page.press({ name: 'Type its address', place: NONE }, 'it asks for the address', connecting)
+    await page.fill(address, '127.0.0.1:9', 'Connect lights up', async () => (await page.has({ name: 'Connect', place: 'Type its address' }))?.off === false)
+    await page.press({ name: 'Connect', place: 'Type its address' }, 'it says that nobody answered', () => page.says('Nothing answered at 127.0.0.1.'), { ms: 20_000 })
   })
-  await check('Connect by IP: the other computer’s address finds it', async () => {
+  await check('Type its address: the other computer’s address finds it', async () => {
     await page.fill(address, studio.address, 'Enter connects: the computer is on the list', () => page.has({ name: 'Pair', place: LOOKING }), { enter: true, ms: 20_000 })
     if (!(await page.says(studio.name))) throw new Error('its name isn’t there')
   })

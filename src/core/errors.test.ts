@@ -8,7 +8,7 @@ describe('forPerson', () => {
     for (const s of ['“moved away.txt” still isn’t there.', 'Studio isn’t reachable right now.', 'Couldn’t fix it: it was blocked. Try again, or reinstall Ithmo.', '3 of them are gone.']) expect(forPerson(s)).toBe(s)
   })
   it('and the one that begins with a small letter, because the system’s name does', () => {
-    const blocked = 'macOS is blocking Ithmo from your network. Turn Ithmo on in System Settings → Privacy & Security → Local Network, or use Connect by IP on the other computer to reach this Mac instead.'
+    const blocked = 'macOS is blocking Ithmo from your network. Turn Ithmo on in System Settings → Privacy & Security → Local Network, or press Type its address on the other computer to reach this Mac instead.'
     expect(readFileSync('crates/portal-core/src/node/mod.rs', 'utf8')).toContain('"macOS is blocking {APP_NAME} from your network.')
     expect(forPerson(blocked)).toBe(blocked)
     expect(forPerson('macos said no.')).toBeUndefined()

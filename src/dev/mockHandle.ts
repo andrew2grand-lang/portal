@@ -78,6 +78,8 @@ export interface MockHandle {
   refuse: MockEnds['refuse']
   /** The pop-up over the desktop was pressed: the app says where in the window to go */
   openAt(place: string): void
+  /** Quit is pressed beside the clock, and something typed here isn't kept: the app wants it asked */
+  quits(): void
   /** Every computer of yours has the clipboard's question to ask ("Share your clipboard with …?") */
   asks(): void
   /** What the window has asked the core and the system for, the last 300 */
@@ -303,6 +305,8 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
     refuse: core.refuse,
 
     openAt: (place) => void emit('portal:open', place),
+
+    quits: () => void emit('portal:quit'),
 
     asks: () => change((s) => ({ peers: s.peers.map((p) => (p.paired && p.clip ? { ...p, clip: { ...p.clip, ask: true } } : p)) })),
 

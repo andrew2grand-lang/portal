@@ -6,7 +6,7 @@ Each version's notes appear in the app's update notice ("What's new: …") and o
 - When the Wi-Fi drops, a transfer carries on within seconds of it coming back, also after a restart. One steady screen shows it, and files you add during a send go with it.
 - What Ithmo has to say outside its window is now a small pill above the Dock or the taskbar, with keys that work at one click. It never takes the keyboard from you.
 - Received: open, copy or show what came, and keep a big delivery loose or together in one folder. Copy gives you the real file.
-- The Shelf has room to write: its box grows with your text, and opens as a page.
+- The Shelf has room to write: its box grows with your text, and opens as a page. Quit asks before a note is lost.
 - The window remembers its size and place, and uses its room, from tiny to full screen. Dark is really neutral now.
 - Report a problem saves a text file you can read first: names, addresses and file names are hidden in it.
 - × and − work after files arrive, an old copy is never sent again after dictating, and Ithmo does much less while nothing happens.

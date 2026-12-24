@@ -2,7 +2,7 @@
 // tab says who it goes to ("with Desk PC" / "with 2 computers" / "Choose computers" /
 // "Off"), is the master on/off without touching anyone's own choice, opens the
 // per-computer choice from its label (so a clipboard can go to one computer, some, or all),
-// opens it when turned on with nobody chosen, greys someone else's computer, stays in sync
+// is grey with nobody chosen and opens the choice then, greys someone else's computer, stays in sync
 // with the Clipboard screen's own line, works from the keyboard, and is hidden when
 // nothing is paired.
 //
@@ -26,6 +26,8 @@ const settle = (p, ms = 500) => p.waitForTimeout(ms)
 const master = (p) => p.getByRole('switch', { name: 'Clipboard sync', exact: true })
 const label = (p) => p.getByRole('button', { name: /^Clipboard sync/ })
 const popover = (p) => p.getByRole('dialog', { name: 'Share your clipboard with' })
+/** Green (on), or grey */
+const green = async (p) => (await master(p).getAttribute('aria-checked')) === 'true'
 const second = async (p) => (await label(p).locator('[class*="_sub_"]').innerText()).trim()
 const tab = (p, name) => p.getByRole('tab', { name, exact: true }).or(p.getByRole('button', { name, exact: true })).first().click()
 
@@ -59,10 +61,12 @@ for (const os of ['mac', 'win']) {
   for (const i of [0, 1]) if ((await mine.nth(i).getAttribute('aria-checked')) === 'true') await mine.nth(i).click()
   await settle(page, 300)
   ok((await second(page)) === 'Choose computers', `${tag} nobody chosen → "Choose computers" (was ${JSON.stringify(await second(page))})`)
+  ok(!(await green(page)), `${tag} …and the switch is grey, not green`)
   await mine.nth(0).click()
   await settle(page, 300)
   const one = await second(page)
   ok(/^with .+/.test(one) && !/computers$/.test(one), `${tag} one computer → "${one}"`)
+  ok(await green(page), `${tag} …and the switch is green`)
   await mine.nth(1).click()
   await settle(page, 300)
   ok((await second(page)) === 'with 2 computers', `${tag} two computers → "with 2 computers" (was ${JSON.stringify(await second(page))})`)
@@ -82,19 +86,21 @@ for (const os of ['mac', 'win']) {
   await settle(page, 400)
   ok((await second(page)) === 'with 2 computers', `${tag} on again → the same two computers, none re-chosen (was ${JSON.stringify(await second(page))})`)
 
-  // on with nobody chosen opens the choice
+  // with nobody chosen a press opens the choice, and it's green once somebody is chosen
   await label(page).click()
   await popover(page).waitFor()
   for (const i of [0, 1]) if ((await mine.nth(i).getAttribute('aria-checked')) === 'true') await mine.nth(i).click()
   await page.keyboard.press('Escape')
   await settle(page, 300)
-  await master(page).click() // off
-  await settle(page, 300)
-  await master(page).click() // on, nobody chosen
+  await master(page).click()
   await popover(page).waitFor({ timeout: 4000 }).then(
-    () => ok(true, `${tag} turning it on with nobody chosen opens the choice`),
-    () => ok(false, `${tag} turning it on with nobody chosen opens the choice`),
+    () => ok(true, `${tag} a press with nobody chosen opens the choice`),
+    () => ok(false, `${tag} a press with nobody chosen opens the choice`),
   )
+  ok(!(await green(page)), `${tag} …and it stays grey until somebody is chosen`)
+  await mine.nth(0).click()
+  await settle(page, 300)
+  ok(await green(page), `${tag} …then it's green`)
   await page.keyboard.press('Escape')
 
   // keyboard: Tab reaches the label and the switch; Space flips the switch; Enter on the label opens the choice

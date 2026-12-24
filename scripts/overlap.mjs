@@ -101,7 +101,12 @@ const onItem = async (p, name = 'Open this item') => {
   await p.waitForTimeout(400)
 }
 /** …and it says that it's more than it takes */
-const tooLong = (p) => p.getByText('That’s too long for the Shelf. Send it as a file instead?', { exact: true }).last().waitFor({ timeout: 3000 })
+const tooLong = (p) => p.getByText('That’s too long for the Shelf.', { exact: true }).last().waitFor({ timeout: 3000 })
+/** …and it's sent as a file, which nobody has answered yet */
+const asFile = async (p) => {
+  await pick(p, 'Send as a file')
+  await p.getByText('It’s on its way as a file.', { exact: true }).last().waitFor({ timeout: 3000 })
+}
 /** Another computer writes a new text into the Shelf's first item */
 const elsewhere = (p, text) =>
   p.evaluate(async (text) => {
@@ -407,7 +412,7 @@ const CASES = [
   // Measured once the view it replaces has gone (CI's WebKit once caught the
   // crossfade, both headings on screen)
   ['connect', 'searching', async (p) => {
-    await pick(p, 'Connect by IP')
+    await pick(p, 'Type its address')
     await p.getByRole('heading', { name: 'Still looking' }).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {})
   }],
   ['doctor', 'online', async (p) => {
@@ -487,6 +492,9 @@ const CASES = [
   ['shelf-two-lines', 'online&shelf=1', (p) => onShelf(p, 'Bring the thick coats\nand the old map')],
   ['shelf-many-lines', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(3))],
   ['shelf-too-long', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(700)).then(() => tooLong(p))],
+  // (a private one has no key to send it as a file)
+  ['shelf-too-long-private', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(700)).then(() => pick(p, 'Private')).then(() => tooLong(p))],
+  ['shelf-as-a-file', 'online&shelf=1&still=1', (p) => onShelf(p, SOME_LINES.repeat(700)).then(() => asFile(p))],
   ['shelf-page', 'online&shelf=1', (p) => onPage(p)],
   ['shelf-page-full', 'online&shelf=1', (p) => onPage(p, SOME_LINES.repeat(12))],
   ['shelf-page-private', 'online&shelf=1', async (p) => {
@@ -495,7 +503,14 @@ const CASES = [
     await onPage(p, 'hunter2 is the password')
   }],
   ['shelf-page-too-long', 'online&shelf=1', (p) => onPage(p, SOME_LINES.repeat(700)).then(() => tooLong(p))],
+  ['shelf-page-as-a-file', 'online&shelf=1&still=1', (p) => onPage(p, SOME_LINES.repeat(700)).then(() => asFile(p))],
   ['shelf-item', 'online&shelf=long', (p) => onItem(p)],
+  // Quit, with something typed that isn't kept
+  ['quit-asks', 'online&shelf=1', async (p) => {
+    await onShelf(p, 'Bring the thick coats')
+    await p.evaluate(() => window.__mock.quits())
+    await p.getByRole('dialog', { name: 'Quit Ithmo?' }).waitFor({ timeout: 3000 })
+  }],
   ['shelf-item-asks', 'online&shelf=long', async (p) => {
     await onItem(p)
     await p.keyboard.type(' and the tide table')

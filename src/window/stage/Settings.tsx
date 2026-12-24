@@ -481,7 +481,7 @@ function ReceivedFiles() {
         </Key>
       </div>
       <div className={s.setRow}>
-        <Places label="Received files" value={st.receiveMode} options={receiveWays('Straight in')} onChange={(receiveMode) => dispatch({ type: 'saveSettings', patch: { receiveMode } })} />
+        <Places label="Received files" value={st.receiveMode} options={receiveWays(into)} onChange={(receiveMode) => dispatch({ type: 'saveSettings', patch: { receiveMode } })} />
       </div>
       {st.receiveMode === 'loose' && (
         <div className={s.setRow}>
@@ -634,7 +634,7 @@ function Version({ update: u }: { update: UpdateInfo }) {
 
 /* ---- Advanced: tucked away, not removed ---------------------------------- */
 
-/** The connection check, Connect by IP, this computer's addresses (for
+/** The connection check, Type its address, this computer's addresses (for
     networks that hide devices from each other), the technical log */
 export function AdvancedView() {
   const { world, dispatch } = usePortal()
@@ -648,7 +648,7 @@ export function AdvancedView() {
               Connection check
             </Key>
             <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>
-              Connect by IP
+              Type its address
             </Key>
           </div>
         </SetCard>

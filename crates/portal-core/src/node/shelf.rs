@@ -320,7 +320,7 @@ impl Node {
             return Err("Nothing to keep: the text is empty.".into());
         }
         if text.len() > shelf::MAX_TEXT {
-            return Err("Too long for the Shelf (64 KB at most). Send it as a file instead.".into());
+            return Err("Too long for the Shelf (64 KB at most).".into());
         }
         if self.shelf.shelf.live_count() >= shelf::MAX_ITEMS {
             return Err(format!("The Shelf holds {} items. Remove one first.", shelf::MAX_ITEMS));

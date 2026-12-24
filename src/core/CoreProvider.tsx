@@ -22,7 +22,7 @@ import type { Asking } from '../engine/notes'
 import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
 import { looksForComputers, screenName, sending, targets } from '../engine/views'
-import { isWriting } from '../engine/shelfNote'
+import { fileMade, fileSent, fileStands, isWriting, writing } from '../engine/shelfNote'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
 import { LINKS, reportForm } from '../links'
@@ -58,6 +58,12 @@ const KEPT_OUT = 'Clipboard history leaves it out.'
 
 function systemTheme(): 'light' | 'dark' {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+/** "2026-12-24 07.15.00", this computer's time: in the name of a file that's made here */
+function timeInName(d = new Date()): string {
+  const p2 = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}.${p2(d.getMinutes())}.${p2(d.getSeconds())}`
 }
 
 /** Brings a transfer's numbers to where they are now, each in its time (`glideFor`).
@@ -175,6 +181,15 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       const came = seen === null ? undefined : value.clips.find((c) => c.id > seen && c.fromId !== value.me.id)
       if (came) say(`From ${came.from}, ready to paste`)
       lastClip.current = value.clips[0]?.id ?? seen ?? 0
+      // A note that was too long for the Shelf goes from its box once it has arrived as a file
+      const { asFile } = writing()
+      if (asFile) {
+        const has = (names: string[]) => names.includes(asFile.name)
+        fileStands([
+          ...value.transfers.filter((t) => t.direction === 'out' && has(t.items.map((i) => i.name))).map((t) => t.phase),
+          ...value.next.filter((n) => has(n.names)).map(() => 'next'),
+        ])
+      }
       // A question that was answered elsewhere needs no note any more
       const asking = {
         wants_to_send: value.transfers.some((t) => t.direction === 'in' && t.phase === 'offered' && !t.accepting),
@@ -788,16 +803,23 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           core.shelfPutReceived(a.id).then(() => say(priv ? 'Kept on the Shelf, private' : 'Kept on the Shelf'), report)
           return
         }
-        case 'saveClipImage': {
-          const d = new Date()
-          const p2 = (n: number) => String(n).padStart(2, '0')
-          const name = `Clipboard image ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}.${p2(d.getMinutes())}.${p2(d.getSeconds())}`
-          core.saveClipImage(a.id, name).then((path) => {
+        case 'saveClipImage':
+          core.saveClipImage(a.id, `Clipboard image ${timeInName()}`).then((path) => {
             say('The picture is with your received files')
             void revealItemInDir(path).catch(() => {}) // (it's there; the folder just didn't open)
           }, report)
           return
-        }
+        case 'sendNoteAsFile':
+          core
+            .textFile(`Note ${timeInName()}`, a.text)
+            .then(async (path) => {
+              // (known by its name from now on: also when it goes only after a "Try again")
+              fileMade(path.split(/[\\/]/).pop() ?? path, a.text, a.what)
+              if (await sendPaths([path])) fileSent()
+            })
+            .catch(report)
+            .finally(() => a.answered?.())
+          return
         case 'setClipSync':
           void core.setClipSync(a.id, a.on).catch(report)
           return

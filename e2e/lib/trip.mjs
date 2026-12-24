@@ -98,6 +98,8 @@ export class Trip {
   crash = () => this.#anew(() => endAtOnce(this.app))
   /** Somebody quits it, and starts it again later. (`meanwhile`: what happens until then) */
   quitAndStart = (meanwhile) => this.#anew(() => this.system.tray('Quit Ithmo'), meanwhile)
+  /** …it ends in this way */
+  endAndStart = (end) => this.#anew(end)
   async #anew(end, meanwhile = async () => {}) {
     await end()
     await until('it isn’t running any more', () => !this.running(), 15_000)

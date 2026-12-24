@@ -728,8 +728,8 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
             ...(s === 'offline'
               ? [{ id: 'local-network', status: 'pass' as const, title: 'Local network access is on', fix: null, action: null }]
               : [
-                  { id: 'local-network', status: 'likely' as const, title: 'Ithmo may need Local Network access on this Mac', fix: 'Turn Ithmo on in System Settings → Privacy & Security → Local Network. Until then, on the PC, use Connect by IP and type this Mac’s address: 192.168.1.24.', action: { label: 'Open Settings', url: 'x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork' } },
-                  { id: 'isolation', status: 'likely' as const, title: 'Your network may be keeping devices apart', fix: 'Guest, school and office Wi-Fi often do. Use your home network, or Connect by IP.', action: null },
+                  { id: 'local-network', status: 'likely' as const, title: 'Ithmo may need Local Network access on this Mac', fix: 'Turn Ithmo on in System Settings → Privacy & Security → Local Network. Until then, on the PC, press Type its address and enter this Mac’s address: 192.168.1.24.', action: { label: 'Open Settings', url: 'x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork' } },
+                  { id: 'isolation', status: 'likely' as const, title: 'Your network may be keeping devices apart', fix: 'Guest, school and office Wi-Fi often do. Use your home network, or press Type its address.', action: null },
                 ]),
             { id: 'peer-open', status: 'unknown', title: 'Is Ithmo open on the other computer?', fix: 'Open Ithmo there too. It keeps running from the menu bar or system tray.', action: null },
             { id: 'network', status: 'pass', title: 'On Wi-Fi', fix: null, action: null },
@@ -1509,7 +1509,7 @@ export function installMockCore(scenario: string, os: Os) {
           const text = String(a.text)
           // No, as node/shelf.rs says it
           if (!text.trim()) throw 'Nothing to keep: the text is empty.'
-          if (new TextEncoder().encode(text).length > 64 * 1024) throw 'Too long for the Shelf (64 KB at most). Send it as a file instead.'
+          if (new TextEncoder().encode(text).length > 64 * 1024) throw 'Too long for the Shelf (64 KB at most).'
           if (snap.shelf.length >= 200) throw 'The Shelf holds 200 items. Remove one first.'
           const item = { id, name: String(a.name ?? ''), preview: a.private ? null : previewOf(text), private: !!a.private, fromId: snap.me.id, fromName: snap.me.name, mine: true, atMs: Date.now(), stamp: stamp() }
           shelfTexts.set(id, text)
@@ -1765,6 +1765,11 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_writing':
           unkept = !!a.on
           return null
+        // (the real one is gone after this)
+        case 'portal_quit':
+          return null
+        case 'portal_text_file':
+          return os === 'win' ? `C:\\Users\\Sam\\AppData\\Roaming\\com.ithmo.desktop\\texts-out\\${a.name}.txt` : `/Users/sam/Library/Application Support/com.ithmo.desktop/texts-out/${a.name}.txt`
         case 'portal_update_restart': {
           const running = snap.transfers.find((t) => t.phase === 'running')
           // As the shell's last look before it installs: a note that isn't kept puts it off (updates.rs)

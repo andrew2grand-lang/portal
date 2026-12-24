@@ -12,6 +12,7 @@ mod login_item;
 #[cfg(target_os = "macos")]
 mod macos;
 mod popup;
+mod quit;
 pub(crate) mod send_with;
 mod shell;
 mod tray;
@@ -235,6 +236,7 @@ pub fn run() {
             bridge::portal_update_status,
             bridge::portal_update_check,
             bridge::portal_writing,
+            bridge::portal_quit,
             bridge::portal_update_restart,
             bridge::portal_update_later,
             bridge::portal_send_clipboard,
@@ -248,6 +250,7 @@ pub fn run() {
             bridge::portal_open_received,
             bridge::portal_open_file,
             bridge::portal_send_text,
+            bridge::portal_text_file,
             bridge::portal_save_technical_log,
             bridge::portal_save_report,
             bridge::portal_clear_clips,
@@ -276,7 +279,7 @@ pub fn run() {
             popup::portal_note_press,
         ])
         // Closing the main window hides it: the app keeps receiving from the
-        // menu bar / system tray. "Quit" there is the only real exit.
+        // menu bar / system tray. "Quit" is the only real exit (`quit`).
         .on_window_event(|window, event| {
             if let WindowEvent::ThemeChanged(theme) = event {
                 shell::system_theme_changed(window, *theme);
@@ -359,6 +362,11 @@ pub fn run() {
                 macos::register_services(app.handle());
                 // Files dropped on the menu-bar icon (built just above)
                 macos::accept_tray_drops(app.handle());
+                // ⌘Q and the Dock's Quit ask, too, before a note is lost
+                macos::hear_quit(app.handle());
+                if let Err(e) = quit::in_the_menu(app.handle()) {
+                    tracing::warn!("couldn't put Quit in the menu: {e}");
+                }
             }
             // Started by "Send with Ithmo" (Windows) with paths to stage
             let staged = send_with::paths_from_args(&std::env::args().collect::<Vec<_>>());

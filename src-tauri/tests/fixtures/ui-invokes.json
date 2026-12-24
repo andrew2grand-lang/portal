@@ -690,6 +690,10 @@
   }
  },
  {
+  "cmd": "portal_quit",
+  "args": {}
+ },
+ {
   "cmd": "portal_update_later",
   "args": {}
  },
@@ -1064,6 +1068,13 @@
   "args": {
    "id": 1,
    "name": "Clipboard image 2026-11-24 10.00.00"
+  }
+ },
+ {
+  "cmd": "portal_text_file",
+  "args": {
+   "name": "Note 2026-12-24 07.15.00",
+   "text": "a long note"
   }
  },
  {

@@ -60,7 +60,7 @@ const write = (text) => async (p) => {
   await p.waitForTimeout(500)
 }
 /** …more than it takes: a picture of a text that fits would say nothing */
-const tooLong = (p) => p.getByText('That’s too long for the Shelf. Send it as a file instead?', { exact: true }).last().waitFor({ timeout: 3000 })
+const tooLong = (p) => p.getByText('That’s too long for the Shelf.', { exact: true }).last().waitFor({ timeout: 3000 })
 const NOTE = `Harbour walk, Sunday
 
 Train at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.
@@ -181,7 +181,7 @@ const cases = [
     }),
   ],
   ['doctor', 'online', steps(press('Settings'), tab('General'), press('Advanced'), press('Connection check'))],
-  ['connect', 'online', steps(press('Settings'), tab('General'), press('Advanced'), press('Connect by IP'))],
+  ['connect', 'online', steps(press('Settings'), tab('General'), press('Advanced'), press('Type its address'))],
   ['update-ready', 'online&update=ready'],
   // Mission 07: History, Send with Ithmo (staged, the chooser open), the Shelf's ✕ on hover
   // The owner's round: History is the link beside Details, at every size
@@ -211,6 +211,8 @@ const cases = [
   // Mission 11 §6 (ref 04): the box that grows, and its page
   ['shelf-lines', 'online&shelf=1', steps(press('Shelf'), write(NOTE))],
   ['shelf-too-long', 'online&shelf=1', steps(press('Shelf'), write(NOTE.repeat(300)), tooLong)],
+  ['shelf-as-a-file', 'online&shelf=1&still=1', steps(press('Shelf'), write(NOTE.repeat(300)), press('Send as a file'))],
+  ['quit-asks', 'online&shelf=1', steps(press('Shelf'), write(NOTE), (p) => p.evaluate(() => window.__mock.quits()), (p) => p.waitForTimeout(400))],
   ['shelf-page', 'online&shelf=1', steps(press('Shelf'), press('Open as a page'))],
   ['shelf-page-written', 'online&shelf=1', steps(press('Shelf'), write(NOTE), press('Open as a page'))],
   ['shelf-page-private', 'online&shelf=1', steps(press('Shelf'), press('Private'), write('hunter2 is the password'), press('Open as a page'))],

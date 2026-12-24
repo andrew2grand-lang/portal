@@ -57,12 +57,12 @@ describe('the clipboard switch', () => {
   it('says who it goes to: one computer, several, or none chosen yet', () => {
     expect(syncSwitch([mine('Desk PC', true)], false)).toEqual({ show: true, on: true, sub: 'with Desk PC' })
     expect(syncSwitch([mine('Desk PC', true), mine('Studio iMac', true)], false)).toEqual({ show: true, on: true, sub: 'with 2 computers' })
-    // on, but nothing chosen: it says so (and turning it on opens the choice)
-    expect(syncSwitch([mine('Desk PC', false)], false)).toEqual({ show: true, on: true, sub: 'Choose computers' })
+    // nobody chosen: it goes nowhere, so it isn't green (and pressing it opens the choice)
+    expect(syncSwitch([mine('Desk PC', false)], false)).toEqual({ show: true, on: false, sub: 'Choose computers' })
   })
   it('only the chosen computers count, never someone else’s', () => {
     expect(syncSwitch([mine('Desk PC', true), mine('Studio iMac', false)], false).sub).toBe('with Desk PC')
-    expect(syncSwitch([mine('Robin’s Air', true, false)], false).sub).toBe('Choose computers')
+    expect(syncSwitch([mine('Robin’s Air', true, false)], false)).toEqual({ show: true, on: false, sub: 'Choose computers' })
   })
   it('off says Off (the pause with no end), a timed pause says Paused; both leave the choices alone', () => {
     expect(syncSwitch([mine('Desk PC', true)], true, 0)).toEqual({ show: true, on: false, sub: 'Off' })

@@ -71,7 +71,7 @@ Each release lists the SHA-256 checksum of every file (in its notes and in `SHA2
 
 ### If they don't find each other
 
-Both computers must be on the same home network (not a guest, school or office network). If the window says "Still looking", it lists what it checked, often with a button that fixes it (on Windows, **Fix it** repairs a firewall rule). The way round almost anything is **Connect by IP**: in Settings (gear, top right) one computer shows its address under "This computer's addresses"; type that address into Connect by IP on the *other* computer. If the Mac's Local Network permission is off, connect **from the PC to the Mac**.
+Both computers must be on the same home network (not a guest, school or office network). If the window says "Still looking", it lists what it checked, often with a button that fixes it (on Windows, **Fix it** repairs a firewall rule). The way round almost anything is **Type its address**: one computer shows its own under Settings → Advanced, "This computer's addresses"; on the *other* computer press **Type its address** and enter it. If the Mac's Local Network permission is off, connect **from the PC to the Mac**.
 
 ### Coming from SeamDrop
 

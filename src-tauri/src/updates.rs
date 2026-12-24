@@ -426,6 +426,11 @@ pub fn writing(app: &AppHandle, on: bool) {
     }
 }
 
+/// Is there something typed on the Shelf that isn't kept yet?
+pub fn unkept(app: &AppHandle) -> bool {
+    app.try_state::<Updates>().is_some_and(|updates| updates.lock().writing)
+}
+
 /// "Restart to update" / "Update and restart". During a transfer it waits.
 /// `anyway`: the window has asked about a note that isn't kept.
 pub async fn restart(app: &AppHandle, anyway: bool) {

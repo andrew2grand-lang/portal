@@ -35,7 +35,7 @@ describe('the preview’s Shelf', () => {
   it('refuses what the core refuses, and keeps nothing of it', async () => {
     const before = await shelf()
     const said = [await add('  \n '), await add('a'.repeat(64 * 1024 + 1)), await add('語'.repeat(21_846))]
-    expect(said).toEqual(['Nothing to keep: the text is empty.', 'Too long for the Shelf (64 KB at most). Send it as a file instead.', 'Too long for the Shelf (64 KB at most). Send it as a file instead.'])
+    expect(said).toEqual(['Nothing to keep: the text is empty.', 'Too long for the Shelf (64 KB at most).', 'Too long for the Shelf (64 KB at most).'])
     for (const words of said) expect(core).toContain(words!)
     expect(await shelf()).toEqual(before)
   })

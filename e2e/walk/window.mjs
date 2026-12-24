@@ -232,6 +232,58 @@ export async function remembered(t) {
   await t.home()
 }
 
+/** Quit, with something typed on the Shelf that isn't kept: wherever it's pressed, it asks first
+    (src-tauri/src/quit.rs) */
+export async function losing(t) {
+  const { page, system, check, ledger } = t
+  if (!system.tray) return
+  const words = 'Door code for Sunday'
+  const inBox = () => page.exec('return document.querySelector("textarea")?.value ?? null')
+  const its = (name) => ({ name, place: '“Quit Ithmo?”' })
+  const asks = () => until('it asks before it quits', async () => (await t.shown()) && (await page.has(its('Quit anyway'))) && page.says('That loses the note you typed on the Shelf.'), 5000)
+  const stays = async () => {
+    await page.key('Escape')
+    await until('Esc closes the question', async () => !(await page.has(its('Quit anyway'))))
+    await sleep(500)
+    if (!t.running()) throw new Error('it quit all the same')
+  }
+  await t.go('Shelf', 'Shelf')
+  await page.fill({ name: 'Text to keep', role: 'field', place: 'Shelf' }, words, 'what’s typed is there', async () => (await inBox()) === words)
+  await check('Quit beside the clock, with a note that isn’t kept and the window closed: it asks first; Open the Shelf', async () => {
+    await closeWindow(t)
+    await system.tray('Quit Ithmo')
+    await asks()
+    await page.press(its('Open the Shelf'), 'the note is there', async () => (await page.on('Shelf')) && (await inBox()) === words)
+  })
+  if (mac) {
+    await check('⌘Q asks, too', async () => {
+      await system.quitByKeys()
+      await asks()
+      await stays()
+    })
+    await check('Quit in the menu of its icon in the Dock asks, too', async () => {
+      await system.quitInTheDock()
+      await asks()
+      await stays()
+    })
+  }
+  await check('Quit anyway ends it; started again, the box is empty', async () => {
+    await t.endAndStart(async () => {
+      await system.tray('Quit Ithmo')
+      await asks()
+      const key = await page.find(its('Quit anyway'))
+      // (it's gone before the driver has its answer)
+      await page.tidy(key).catch(() => {})
+      await until('it isn’t running any more', () => !t.running(), 15_000)
+      ledger.checked(key, 'Ithmo ends')
+    })
+    await t.go('Shelf', 'Shelf')
+    if (await inBox()) throw new Error(`the box has “${await inBox()}”`)
+  })
+  await until('they’re connected again', async () => (await t.peer(t.studio)).online, 60_000)
+  await t.home()
+}
+
 /** The last thing of all: only this ends it (after × it goes on beside the clock) */
 export async function quitting(t) {
   if (!t.system.tray) return

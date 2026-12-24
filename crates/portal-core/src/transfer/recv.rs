@@ -250,6 +250,25 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
     (result, carried.map(Box::new))
 }
 
+/// Makes a transfer's staging folder, and `.ithmo-incoming` around it. One that's
+/// over takes that one away when it's empty (`cleanup`), and it can do so between
+/// the two: then it's made once more. (As it was: "couldn't write to" the folder,
+/// for something that was sent the moment after a cancel.)
+pub fn make_staging(staging: &Path) -> std::io::Result<()> {
+    use std::io::ErrorKind::{NotFound, PermissionDenied};
+    let mut tries = 0;
+    loop {
+        match std::fs::create_dir_all(staging) {
+            // (Windows says "access denied" about a folder that's just going)
+            Err(e) if tries < 50 && matches!(e.kind(), NotFound | PermissionDenied) => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Removes a transfer's staging folder, and `.ithmo-incoming` if it's empty. (If
 /// something in it stays open, the next start does.)
 pub fn cleanup(staging: &Path) {
@@ -309,7 +328,7 @@ pub fn restore(state: &mut InState) -> (Option<blake3::Hasher>, Option<String>) 
         state.changing.clear();
         state.late = Default::default();
         (state.dirs, state.done, state.bytes_done, state.partial) = (0, 0, 0, None);
-        let _ = std::fs::create_dir_all(&state.staging);
+        let _ = make_staging(&state.staging);
         return (None, note);
     }
     let Some(p) = state.partial.as_mut().filter(|p| p.written > 0) else { return (None, None) };
@@ -1096,6 +1115,34 @@ mod tests {
     }
 
     const TID: TransferId = TransferId::from_number(7);
+
+    /// Something is cancelled, and the next thing is there at once: while the
+    /// one still tidies up, the other makes its folder in the same place.
+    #[test]
+    fn a_folder_for_what_comes_is_made_while_another_is_tidied_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let area = dir.path().join("incoming");
+        let over = AtomicBool::new(false);
+        let failed: Vec<String> = std::thread::scope(|s| {
+            s.spawn(|| {
+                while !over.load(Ordering::Relaxed) {
+                    let _ = std::fs::remove_dir(&area);
+                }
+            });
+            let failed = (0..300)
+                .map(|n| area.join(n.to_string()))
+                .filter_map(|staging| {
+                    let made = make_staging(&staging);
+                    let there = staging.is_dir();
+                    let _ = std::fs::remove_dir(&staging);
+                    (made.is_err() || !there).then(|| format!("{}: {made:?}", staging.display()))
+                })
+                .collect();
+            over.store(true, Ordering::Relaxed);
+            failed
+        });
+        assert!(failed.is_empty(), "{failed:?}");
+    }
 
     /// The end of a delivery whose files these are; what the writer said last.
     fn finishes(journal: &Journal, dir: &Path) -> Option<WriteEvent> {

@@ -36,7 +36,7 @@ function useLookedLong(startedAt: number): boolean {
 }
 
 /** No computers found (the owner's board 6), after 15 seconds of looking:
-    three questions to check, Look again and Connect by IP, and the download
+    three questions to check, Look again and Type its address, and the download
     link for a computer without Ithmo (LINKS.download, one place in code). */
 function NoneFound({ onClose }: { onClose?: () => void }) {
   const { dispatch } = usePortal()
@@ -62,7 +62,7 @@ function NoneFound({ onClose }: { onClose?: () => void }) {
           Look again
         </Key>
         <Key size="lg" onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>
-          Connect by IP
+          Type its address
         </Key>
       </div>
       <p className={s.downloadLine}>
@@ -81,7 +81,7 @@ function useFocus() {
   return { peer: world.focus ?? unknownPeer(), me: world.me }
 }
 
-/** Try again · Connect by IP (· Stop trying, for a paired device). Returns the
+/** Try again · Type its address (· Stop trying, for a paired device). Returns the
     <Actions> element itself (not a wrapper component) so Pane docks it below
     the scroll area. */
 function rescueActions(dispatch: Dispatch<Action>, stop?: Peer, onTry?: () => void) {
@@ -98,7 +98,7 @@ function rescueActions(dispatch: Dispatch<Action>, stop?: Peer, onTry?: () => vo
       >
         Try again
       </Key>
-      <Key onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>Connect by IP</Key>
+      <Key onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>Type its address</Key>
       {/* Not "Stop trying" (review 05: it sounded like unpairing): it stays paired */}
       {stop && (
         <Key icon={<LinkBreakIcon />} onClick={() => dispatch({ type: 'setConnected', id: stop.id, value: false })}>
@@ -140,7 +140,7 @@ function LookingSheet() {
         {/* (a Mac that found one was allowed to look) */}
         {!(side === 'mac' && found) && <PermissionNote side={side} />}
         <button type="button" className={s.quietLink} onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>
-          Connect by IP
+          Type its address
         </button>
       </div>
     </Pane>
@@ -252,7 +252,7 @@ export function AddView() {
       <PairingLocked />
       <NearbyList />
       <Actions>
-        <Key onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>Connect by IP</Key>
+        <Key onClick={() => dispatch({ type: 'openPanel', panel: 'connect' })}>Type its address</Key>
         <Key onClick={close}>Done</Key>
       </Actions>
     </Pane>
@@ -491,7 +491,7 @@ export function OfflineView() {
   const [tried, setTried] = useState(false)
   // Mission 08 §4.9, calm: the header already says "Away"; the card
   // says why in one line, what happens next in another, and Try again; the
-  // checks, Connect by IP and Disconnect are in its ⋯.
+  // checks, Type its address and Disconnect are in its ⋯.
   const elsewhere = world.doctor.some((c) => c.id === 'same-network' && c.status === 'likely')
   const why = elsewhere ? 'Last seen on another network' : 'Not answering right now'
   return (
@@ -500,7 +500,7 @@ export function OfflineView() {
         <DeviceIcon device={peer} />
       </StateTile>
       <Head big title={why} sub={tried ? 'Tried again just now: no answer yet.' : 'It connects by itself when it’s back.'} />
-      {/* One key; the connection check, Connect by IP and Disconnect behind
+      {/* One key; the connection check, Type its address and Disconnect behind
           the ⋯ (the owner's rule: connection checks aren't day to day) */}
       <Actions
         leading={
@@ -508,7 +508,7 @@ export function OfflineView() {
             label="More for this computer"
             items={[
               { label: 'Check connection', onSelect: () => dispatch({ type: 'openPanel', panel: 'doctor' }) },
-              { label: 'Connect by IP', onSelect: () => dispatch({ type: 'openPanel', panel: 'connect' }) },
+              { label: 'Type its address', onSelect: () => dispatch({ type: 'openPanel', panel: 'connect' }) },
               // Not "Stop trying" (review 05: it sounded like unpairing): it stays paired
               { label: 'Disconnect (stays paired)', icon: <LinkBreakIcon aria-hidden />, onSelect: () => dispatch({ type: 'setConnected', id: peer.id, value: false }) },
             ]}
@@ -605,7 +605,7 @@ export function IncompatibleView() {
   )
 }
 
-/** Connect by IP: for networks that hide devices from each other */
+/** Type its address: for networks that hide devices from each other */
 export function ConnectView() {
   const { world, dispatch } = usePortal()
   const [address, setAddress] = useState('')
@@ -623,7 +623,7 @@ export function ConnectView() {
     // Cancel closes it (one way out, Review 07); Esc still works
     <Pane onClose={close} closeKey={false}>
       <Head
-        title="Connect by IP"
+        title="Type its address"
         sub={`It’s in ${APP_NAME} on the other computer: Settings, then Advanced.`}
       />
       <TextField

@@ -8,9 +8,10 @@ import { ArrowsOutSimpleIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { composing } from '../../engine/composing'
 import { usePortal, useReducedMotionPref } from '../../engine/context'
-import { TOO_LONG, beginKeeping, endKeeping, enoughToMeasure, noteKept, shapeOf, tooLong, useWriting, writeNote } from '../../engine/shelfNote'
+import { AS_FILE, TOO_LONG, beginKeeping, endKeeping, enoughToMeasure, noteKept, shapeOf, tooLong, useWriting, writeNote } from '../../engine/shelfNote'
 import type { Note, Shape } from '../../engine/shelfNote'
 import { Lock } from './ShelfParts'
+import { useAsFile } from './useAsFile'
 import { useLate } from './useLate'
 import { useMore } from './useMore'
 import { useNarrow } from './useNarrow'
@@ -34,6 +35,7 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
   const reduced = useReducedMotionPref()
   const why = useId()
   const long = tooLong(note.text)
+  const file = useAsFile(note)
   const { box, row, shape, grows } = useShape(field, note)
   useLayoutEffect(() => {
     const el = field.current
@@ -96,7 +98,7 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
           ref={field}
           className={n.small}
           aria-label="Text to keep"
-          aria-invalid={long}
+          aria-invalid={long && !file.going}
           aria-describedby={long ? why : undefined}
           placeholder={narrow ? 'Type or paste to keep' : 'Type or paste something to keep'}
           rows={1}
@@ -128,15 +130,21 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
           <ArrowsOutSimpleIcon aria-hidden />
         </button>
         {long && (
-          <p id={why} className={n.long} role="alert">
-            {TOO_LONG}
+          <p id={why} className={n.long} data-calm={file.going ? '' : undefined} role={file.going ? 'status' : 'alert'}>
+            {file.going ? AS_FILE : TOO_LONG}
           </p>
         )}
         <Lock on={note.private} disabled={late} onChange={(on) => writeNote({ private: on })} />
         {/* Ready as on board 4; with nothing typed it does nothing */}
-        <Key variant="ink" size="sm" disabled={long || late} onClick={add}>
-          {late ? 'Adding…' : 'Add'}
-        </Key>
+        {file.can ? (
+          <Key key="file" variant="ink" size="sm" disabled={file.going || late || installing} onClick={file.send}>
+            {late ? 'Sending…' : 'Send as a file'}
+          </Key>
+        ) : (
+          <Key key="add" variant="ink" size="sm" disabled={long || late} onClick={add}>
+            {late ? 'Adding…' : 'Add'}
+          </Key>
+        )}
       </div>
     </div>
   )

@@ -43,7 +43,7 @@ pub enum Via {
     Broadcast,
     /// A trusted peer's last-known address answered.
     Known,
-    /// Typed into "Connect by IP".
+    /// Typed into "Type its address".
     Manual,
     /// The peer connected to us.
     Inbound,

@@ -58,7 +58,7 @@ describe('a key that’s refused', () => {
     expect(answerNote([note(1, 'clipboard', { keys: [now, ANYWAY] })], note(1, 'clipboard', { keys: [now, ANYWAY] }), 1, COPIED_SINCE)[0].keys).toEqual([now])
   })
   it('one that can never work with this goes, the other stays', () => {
-    for (const why of ['Only text goes on the Shelf.', 'Too long for the Shelf (64 KB at most). Send it as a file instead.'])
+    for (const why of ['Only text goes on the Shelf.', 'Too long for the Shelf (64 KB at most).'])
       expect(answerNote(list, list[0], 0, why)[0].keys, why).toEqual([ANYWAY])
     // …and one that can, once there's room, stays
     expect(answerNote(list, list[0], 0, 'The Shelf holds 200 items. Remove one first.')[0].keys).toEqual([PUT, ANYWAY])

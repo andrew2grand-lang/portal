@@ -64,6 +64,60 @@ pub fn register_services(app: &tauri::AppHandle) {
     NSUpdateDynamicServices();
 }
 
+// ---- Quit in the Dock's menu (DECISIONS 707) --------------------------------
+
+/// The system's own message "quit" ('aevt', 'quit'): the Dock's menu sends it,
+/// and so does the Mac before it restarts, shuts down or logs out. AppKit's
+/// answer to it ends the app at once.
+const FROM_THE_SYSTEM: u32 = u32::from_be_bytes(*b"aevt");
+const QUIT: u32 = u32::from_be_bytes(*b"quit");
+/// …and in the last three cases it says why ('why?', `kAEQuitReason`).
+const WHY: u32 = u32::from_be_bytes(*b"why?");
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements; no Drop.
+    #[unsafe(super(NSObject))]
+    #[name = "IthmoQuit"]
+    struct QuitHeard;
+
+    impl QuitHeard {
+        #[unsafe(method(quit:reply:))]
+        fn quit(&self, event: &AnyObject, _reply: Option<&AnyObject>) {
+            // SAFETY: `event` is the NSAppleEventDescriptor of the message; the
+            // answer is one more, or nil.
+            let why: Option<Retained<AnyObject>> = unsafe { msg_send![event, attributeDescriptorForKeyword: WHY] };
+            APP.with(|app| {
+                let app = app.borrow();
+                let Some(app) = app.as_ref() else { return };
+                // (Ithmo never holds up a Mac that's being shut down)
+                if why.is_some() { crate::shell::quit(app) } else { crate::quit::pressed(app) }
+            });
+        }
+    }
+);
+
+/// From now on that message comes here. After AppKit has set its own up, which
+/// it has by the time the app is started.
+pub fn hear_quit(app: &tauri::AppHandle) {
+    APP.with(|a| *a.borrow_mut() = Some(app.clone()));
+    let Some(manager) = AnyClass::get(c"NSAppleEventManager") else { return };
+    // SAFETY: plain init of our NSObject subclass; the manager is one for the
+    // whole app and takes an object, the method it has just above, and two
+    // four-letter codes. It doesn't keep the object, so that one is leaked.
+    unsafe {
+        let hears: Retained<QuitHeard> = msg_send![QuitHeard::alloc(), init];
+        let manager: Retained<AnyObject> = msg_send![manager, sharedAppleEventManager];
+        let _: () = msg_send![
+            &*manager,
+            setEventHandler: &*hears,
+            andSelector: sel!(quit:reply:),
+            forEventClass: FROM_THE_SYSTEM,
+            andEventID: QUIT,
+        ];
+        std::mem::forget(hears);
+    }
+}
+
 // ---- Files dropped on the menu-bar icon (Mission 07 §4.4.4, a should-have) --
 
 use objc2::Message;

@@ -24,7 +24,8 @@ func mouse(_ kind: CGEventType, _ at: CGPoint) {
 /// What isn't the text field: it only notes where it was clicked
 final class Paper: NSView {
   override func mouseDown(with event: NSEvent) {
-    let at = CGEvent(source: nil)!.location
+    // (where it was clicked, not where the mouse is by the time this runs)
+    let at = (event.cgEvent ?? CGEvent(source: nil)!).location
     clicks.append([Int(at.x.rounded()), Int(at.y.rounded())])
   }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

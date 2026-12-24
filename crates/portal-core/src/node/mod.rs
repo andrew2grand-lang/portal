@@ -330,6 +330,8 @@ enum Cmd {
     SetYours(DeviceId, bool),
     ShelfPutReceived(ClipId, oneshot::Sender<Result<(), String>>),
     SaveClipImage(ClipId, String, oneshot::Sender<Result<String, String>>),
+    /// A name and a text: the file it can be sent as.
+    TextFile(String, String, oneshot::Sender<Result<String, String>>),
     /// Tests: close every link now, as a network flap would.
     FaultDropLinks,
     /// Tests: how many links and dial attempts there have been, per device.
@@ -394,7 +396,7 @@ impl Core {
         self.call(Cmd::Snapshot).await
     }
 
-    /// "Connect by IP". Returns the device that answered, or a sentence to show.
+    /// "Type its address". Returns the device that answered, or a sentence to show.
     pub async fn connect(&self, input: &str) -> Result<PeerView, String> {
         let input = input.to_owned();
         self.call(|tx| Cmd::Connect(input, tx)).await.map_err(|e| e.to_string())?
@@ -719,6 +721,12 @@ impl Core {
     /// Save as file, for a received image: its path in the received files folder.
     pub async fn save_clip_image(&self, id: ClipId, name: &str) -> Result<String, String> {
         self.call(|tx| Cmd::SaveClipImage(id, name.into(), tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// Text that's too long for the Shelf, as a file to be sent (never private
+    /// text): its path. It stays for a week, to be sent again from History.
+    pub async fn text_file(&self, name: &str, text: String) -> Result<String, String> {
+        self.call(|tx| Cmd::TextFile(name.into(), text, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// ✕ on something waiting to go next to a busy device.
@@ -1146,6 +1154,7 @@ impl Node {
             };
             crate::desk::Saves::later(failed, cfg.fault_slow_saves)
         };
+        clip::tidy_texts(&cfg.data_dir);
         let mut history = crate::history::History::open(&cfg.data_dir);
         history.save_with(saves.clone());
         store.save_with(saves.clone());
@@ -1454,7 +1463,7 @@ impl Node {
     }
 
     /// This computer's Wi-Fi and Ethernet IPv4 addresses: what to type into
-    /// Connect by IP on the other computer.
+    /// Type its address on the other computer.
     fn addresses(&self) -> Vec<AddressView> {
         lan_addresses(&self.ifaces)
             .into_iter()
@@ -1915,6 +1924,9 @@ impl Node {
             Cmd::SaveClipImage(id, name, reply) => {
                 let _ = reply.send(self.save_clip_image(id, &name));
             }
+            Cmd::TextFile(name, text, reply) => {
+                let _ = reply.send(self.text_file(&name, &text));
+            }
             Cmd::FaultDropLinks => {
                 for link in self.links.values() {
                     link.close();
@@ -2146,7 +2158,7 @@ impl Node {
                 }
                 let text = match &failure {
                     _ if local_network_blocked(Os::current(), &addr, &failure) => format!(
-                        "macOS is blocking {APP_NAME} from your network. Turn {APP_NAME} on in System Settings → Privacy & Security → Local Network, or use Connect by IP on the other computer to reach this Mac instead."
+                        "macOS is blocking {APP_NAME} from your network. Turn {APP_NAME} on in System Settings → Privacy & Security → Local Network, or press Type its address on the other computer to reach this Mac instead."
                     ),
                     DialFailure::NoAnswer(..) => format!(
                         "Nothing answered at {}. Check the address, and that {APP_NAME} is open on the other computer.",

@@ -9,8 +9,11 @@ import type { ShelfEdited, ShelfItem, ShelfSeen } from './types'
 
 /** What the core takes (crates/portal-core/src/shelf.rs), in bytes of UTF-8 */
 export const MAX_TEXT = 64 * 1024
-/** Said where it's typed, before anybody presses the key that would refuse it */
-export const TOO_LONG = 'That’s too long for the Shelf. Send it as a file instead?'
+/** Said where it's typed, before anybody presses the key that would refuse it. (In that key's place stands Send as a
+    file then, but not for a private one: it would lie on both computers for everybody to read) */
+export const TOO_LONG = 'That’s too long for the Shelf.'
+/** …and while it's on its way as one */
+export const AS_FILE = 'It’s on its way as a file.'
 
 /** More than the Shelf takes. Letters aren't bytes ("é" is two, "語" three), so
     they're counted, but only where it's close: this is asked at every key. */
@@ -46,12 +49,25 @@ export interface Writing {
   /** On their way to the core at the moment: the new note, or an item's change. The box and the page show the
       same note, so they share this: what one of them keeps, the other can't keep again */
   keeping: readonly Kept[]
+  /** What was too long for the Shelf and was sent as a file. It stays where it was typed until the file has arrived:
+      whoever is asked can say no, and then it isn't lost */
+  asFile: AsFile | null
+}
+interface AsFile {
+  /** The file's name, by which its transfer is known */
+  name: string
+  text: string
+  what: Kept
+  /** It's on its way (or waits its turn) */
+  going: boolean
+  /** The core has said something about it */
+  seen: boolean
 }
 /** Which of them: the new note, or the item that's changed */
-type Kept = ShelfId | 'note'
+export type Kept = ShelfId | 'note'
 
 const EMPTY: Note = { text: '', private: false }
-let now: Writing = { note: EMPTY, change: null, keeping: [] }
+let now: Writing = { note: EMPTY, change: null, keeping: [], asFile: null }
 const listeners = new Set<() => void>()
 
 const same = (a: Note, b: Note) => a.text === b.text && a.private === b.private
@@ -110,6 +126,36 @@ export function noteKept(kept: Note) {
   const { note } = now
   const rest = note.text.startsWith(kept.text) ? note.text.slice(kept.text.length) : note.text
   set({ note: rest ? { ...note, text: rest } : EMPTY })
+}
+
+/* ---- Too long: as a file -------------------------------------------------------- */
+
+/** The file is made. Whether it goes is what the core says next */
+export function fileMade(name: string, text: string, what: Kept) {
+  set({ asFile: { name, text, what, going: false, seen: false } })
+}
+/** It was sent, and no news of it is there yet */
+export function fileSent() {
+  if (now.asFile && !now.asFile.seen) set({ asFile: { ...now.asFile, going: true } })
+}
+
+const OVER = ['failed', 'cancelled', 'declined', 'blocked']
+/** Where the file has got to, by the phases of the transfers that have it ('next': it waits for its turn). As soon as
+    it has arrived on one computer the new note goes from here, like one that's kept. (An item's change doesn't:
+    the item is still what it was) */
+export function fileStands(phases: readonly string[]) {
+  const { asFile } = now
+  if (!asFile) return
+  if (phases.includes('done')) {
+    set({ asFile: null })
+    if (asFile.what === 'note') noteKept({ text: asFile.text, private: false })
+  } else if (!phases.length) {
+    // (put away, or taken back before it began)
+    if (asFile.seen) set({ asFile: null })
+  } else {
+    const going = phases.some((p) => !OVER.includes(p))
+    if (going !== asFile.going || !asFile.seen) set({ asFile: { ...asFile, going, seen: true } })
+  }
 }
 
 /* ---- A kept item ------------------------------------------------------------ */
@@ -194,7 +240,7 @@ export function pageOf(id: ShelfId | undefined, { note, change }: Writing, shelf
 
 /** For tests: as when Ithmo has just been opened */
 export function forgetWriting() {
-  set({ note: EMPTY, change: null, keeping: [] })
+  set({ note: EMPTY, change: null, keeping: [], asFile: null })
 }
 
 /* ---- How high the small box is ---------------------------------------------- */
