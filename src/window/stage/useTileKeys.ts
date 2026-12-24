@@ -90,16 +90,17 @@ export function useTileKeys({
       focus.current = true
       setPlace({ at: next, ring: true, keys: true })
     }
-    /** Where the pointer was: a page that moves under it isn't the pointer moving */
+    /** Where the pointer was in the window: a page that moves under it isn't the pointer moving. (Not where on the
+        screen: one WebKit says 0, 0 all the time) */
     let was = ''
     const onMove = (e: PointerEvent) => {
-      const is = `${e.screenX},${e.screenY}`
+      const is = `${e.clientX},${e.clientY}`
       if (is !== was && was) setPlace((p) => (p.keys ? { ...p, keys: false } : p))
       was = is
     }
     const onDown = (e: PointerEvent) => {
       // (a click says where it is, too: from there the first move counts)
-      was = `${e.screenX},${e.screenY}`
+      was = `${e.clientX},${e.clientY}`
       if (!(e.target as HTMLElement).closest?.(TILE)) setPlace((p) => (p.ring ? { ...p, ring: false } : p))
     }
     window.addEventListener('keydown', onKey)
