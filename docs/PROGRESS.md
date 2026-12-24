@@ -68,7 +68,7 @@ preview here again.
 | §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log. An arrival brings it in front of the others for real: on Windows for a moment as the topmost, on a Mac once more after it has left the Dock | `window.rs` tests (nothing else may show or hide it); that it stands in front is **not proven on a real computer yet**: pressing ×, − and □ and an arrival in the real app come with §1.1 |
 | §12.1 nothing hidden is started · §12.6 macOS 14 | done (DECISIONS 667–672): no PowerShell, taskkill or netsh in Ithmo or its installer, no `scutil` or `sw_vers`; the update feed says the oldest macOS it needs | `e2e/launch.mjs` and `e2e/install.mjs` on GitHub's Windows (beta.4 that hangs, a healthy copy, somebody else's copy), `process.rs`, `firewall.rs`; `old-parts.test.ts` lists every program that's started. **Never run on macOS 14 itself:** GitHub's oldest is 15 |
 | §12.2, §12.3 · §12.5 idle · §12.7 the log | done (DECISIONS 655, 656; 658; 659). Ten minutes of nothing on GitHub's Windows, before and after: the processor 0.29 % and 0.2 % of a core (0.5 allowed), messages 229 and 25 a minute (12 allowed: since then only one side asks, to be measured again), nothing written. The Mac's numbers come with its next run | `instance.rs`, `launch.rs`, `link.rs`, `attempts.rs` tests; `e2e.yml`, "What it costs" |
-| §13 dig · §14 easy to miss | §13: every item looked at, results below; still to come: the ten points of the third review of the transfers (`mission-11-safe`) and the walk's list of keys. §14: `old-parts.test.ts` finds none of the old parts, and its list of what's still to go is empty; one function for a transfer's words (§2.8); the rest is in the items above | below; `old-parts.test.ts` |
+| §13 dig · §14 easy to miss | §13: every item looked at, results below; still to come: the walk's list of keys. §14: `old-parts.test.ts` finds none of the old parts, and its list of what's still to go is empty; one function for a transfer's words (§2.8); the rest is in the items above | below; `old-parts.test.ts` |
 | §1.7 the full look, twice · fresh eyes | the first look is done (below): four flaws, all fixed. The second one and the fresh eyes come once everything is together | `shots.mjs --look`, looked at one by one |
 | The other chat's fixes (569–571, 575–578) checked again | at the end | |
 
@@ -235,8 +235,9 @@ Numbers are §13's. What isn't here yet is still to do.
     used, and a connection made every ten seconds for good, when the other computer decides (DECISIONS 662); the log's "long gone" never taken back; a
     paused send or an unanswered offer that kept both computers awake all night; lists that a stranger on the network could fill. More than 4 MB of Shelf
     text ended the connection again and again (DECISIONS 679).
-  - *The transfers (12, all of them held):* fixed on `mission-11-safe`, with files that are only in the cloud. A third reviewer then read the mended version and found ten
-    more, all rare: being mended there.
+  - *The transfers (12, all of them held):* fixed, with files that are only in the cloud (DECISIONS 689–696). A third reviewer then read the mended version and found ten
+    more, all rare; fixed too, each with a test. **Not proved:** a real stick that's pulled out (GitHub's Mac tries it with made-up drives, `other_drives.rs`), and a real file from
+    iCloud or OneDrive. Still so: Cancel while the drive is away leaves what had been moved to it already.
   - **beta.4 has this one too, likely a crash:** on Windows, opened within a minute of the computer's start (as "Open at login" does), the core took sixty
     seconds off a clock that starts with the computer. Not tried on a real PC; the line is gone (`node/mod.rs`, `last_doctor`).
 - **The walk through the real app** found what no test had: most news of the pop-up was gone again after 0.3 s (its time was counted from the last look at the
@@ -350,12 +351,14 @@ The proof beside each. **Bold: what only the owner's own computers can show**, w
 
 - **Quit and a note that isn't kept (Shelf):** Quit Ithmo in the menu bar or tray drops it without asking; a restart for an update asks. Should Quit ask too?
 - **A text that's too long for the Shelf** says "Send it as a file instead?" but has no key for it. Should there be one? (A private one must not go that way.)
+- **A receive folder that somebody deletes during a transfer:** it was made again by itself; now the transfer waits and says so, and Resume makes it. Right so?
+- **A file from iCloud and one from OneDrive** that isn't on the computer yet: please send one of each once. No test ever read a real one.
 - **A macOS older than 14 with beta.4:** it doesn't know the feed's new line, so it would put beta.5 in and then couldn't open it. As far as I know beta.4 is only on
   your own computers, so nothing was done about it.
 
 **Order from here (the owner, 23 Dec):** `mission-11-together` is on `main`. Next `mission-11-notes` (the tips, the calm connection, the log, keys that take a moment, the Shelf, and nothing
-hidden that's started, Help and Report: `mission-11-shelf`, `mission-11-quiet` and `mission-11-help` are in it), then `mission-11-safe` (nothing lost at the edges of a
-transfer) and the walk (`mission-11-e2e`); each reviewed, green on Linux and Windows, then once on a Mac. Then the rest of §13 and §14 and the two full looks.
+hidden that's started, Help and Report, nothing lost at the edges of a transfer: `mission-11-shelf`, `-quiet`, `-help` and `-safe` are in it), then the walk
+(`mission-11-e2e`); each reviewed, green on Linux and Windows, then once on a Mac. Then the rest of §13 and §14 and the two full looks.
 
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.
