@@ -218,25 +218,6 @@ impl FormFactor {
     }
 }
 
-#[cfg(test)]
-mod kind_tests {
-    use super::*;
-
-    #[test]
-    fn a_pick_wins_then_what_was_found_then_a_guess_by_system() {
-        let found = Some(FormFactor { kind: DeviceKind::Desktop, reason: KindReason::NoBattery });
-        assert_eq!(FormFactor::resolve(KindChoice::Laptop, found, Os::Macos).reason, KindReason::Picked);
-        assert_eq!(FormFactor::resolve(KindChoice::Laptop, found, Os::Macos).kind, DeviceKind::Laptop);
-        assert_eq!(Some(FormFactor::resolve(KindChoice::Auto, found, Os::Macos)), found);
-        assert_eq!(
-            FormFactor::resolve(KindChoice::Auto, None, Os::Macos),
-            FormFactor { kind: DeviceKind::Laptop, reason: KindReason::Guessed }
-        );
-        assert_eq!(FormFactor::resolve(KindChoice::Auto, None, Os::Windows).kind, DeviceKind::Desktop);
-        assert_eq!(FormFactor::resolve(KindChoice::Auto, None, Os::Linux).kind, DeviceKind::Desktop);
-    }
-}
-
 /// Where clipboard items a paired device sends end up here (Mission 04 §4.1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -291,5 +272,24 @@ impl Os {
         } else {
             Os::Other
         }
+    }
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::*;
+
+    #[test]
+    fn a_pick_wins_then_what_was_found_then_a_guess_by_system() {
+        let found = Some(FormFactor { kind: DeviceKind::Desktop, reason: KindReason::NoBattery });
+        assert_eq!(FormFactor::resolve(KindChoice::Laptop, found, Os::Macos).reason, KindReason::Picked);
+        assert_eq!(FormFactor::resolve(KindChoice::Laptop, found, Os::Macos).kind, DeviceKind::Laptop);
+        assert_eq!(Some(FormFactor::resolve(KindChoice::Auto, found, Os::Macos)), found);
+        assert_eq!(
+            FormFactor::resolve(KindChoice::Auto, None, Os::Macos),
+            FormFactor { kind: DeviceKind::Laptop, reason: KindReason::Guessed }
+        );
+        assert_eq!(FormFactor::resolve(KindChoice::Auto, None, Os::Windows).kind, DeviceKind::Desktop);
+        assert_eq!(FormFactor::resolve(KindChoice::Auto, None, Os::Linux).kind, DeviceKind::Desktop);
     }
 }

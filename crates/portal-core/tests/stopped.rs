@@ -224,6 +224,21 @@ fn saved_run(node: &TestNode) -> (serde_json::Value, serde_json::Value) {
     (saved["began"].clone(), saved["paused_at"].clone())
 }
 
+/// Until the sender's note of how far it got (`Journal::note_place`) says so many MB.
+async fn noted(node: &TestNode, mb: usize) {
+    let dir = node.dir.path().join("transfers");
+    let place = || {
+        let mut files = std::fs::read_dir(&dir).unwrap().filter_map(|e| Some(e.ok()?.path()));
+        let file = files.find(|p| p.extension().is_some_and(|x| x == "place"))?;
+        std::fs::read_to_string(file).ok()?.trim().parse::<usize>().ok()
+    };
+    let began = std::time::Instant::now();
+    while place().is_none_or(|bytes| bytes < mb * MB) {
+        assert!(began.elapsed() < Duration::from_secs(5), "{}: no place noted: {:?}", node.name, place());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// Nothing waits for the drive while it runs, but a quit does: what had
 /// arrived stays arrived, and that it was a quit is known too.
 #[tokio::test]
@@ -285,9 +300,9 @@ async fn cancelling_right_after_a_drop_on_a_busy_drive_leaves_nothing() {
 #[tokio::test]
 async fn a_crash_of_the_sender_carries_on_too_and_it_knows_how_far_it_got() {
     let (mut mac, mut pc) = pair_that_crashes().await;
-    let src = start_sending(&mut mac, &mut pc).await;
-    // (its place is noted every two seconds)
-    arrived(&mut pc, 18).await;
+    // (six seconds of it: its place is noted every two, on the core's own beat)
+    let src = start_sending_of(&mut mac, &mut pc, 48).await;
+    noted(&mac, 2).await;
     pc.core.shutdown().await;
     let mut mac = crash(mac, slow).await;
     // The other computer isn't even there yet
