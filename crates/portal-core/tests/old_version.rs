@@ -210,5 +210,5 @@ async fn this_version_opens_what_beta_4_left_and_goes_on() {
         let got = std::fs::read(mac.received().join("Holiday").join(format!("{n}.bin"))).unwrap();
         assert!(got.len() == mb * 1024 * 1024 && got.iter().all(|b| *b == n), "{n}.bin isn't right");
     }
-    common::assert_nothing_partial(&mac.received()).await;
+    common::assert_tidied_up(&mac.received()).await;
 }
