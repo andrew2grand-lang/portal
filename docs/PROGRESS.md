@@ -241,7 +241,7 @@ The proof beside each. **Bold: what only the owner's own computers can show**, w
 |---|---|---|---|
 | 1 | Appearance switched many times, also while sending: fine | 0.4 | `e2e/smoke.mjs` (Appearance, each choice in the real app); `launch.rs` tests; `e2e/launch.mjs` (opens in whatever was saved) |
 | 2 | No "Get test builds"; switching screens is smooth | 0.4 | `old-parts.test.ts`; `frames.mjs` (every change of screen, every frame) |
-| 3 | Four keys on Received; Open and Show in Finder overlap | 4.1 | `Received.test.tsx`, `received.mjs`; ref 01 beside it |
+| 3 | Four keys on Received; Open and Show in Finder overlap | 4.1 | `received.mjs`, `e2e` (Received); ref 01 beside it |
 | 4 | Wi-Fi back on, it doesn't continue, "like it's not checking" | 2.1–2.6, 2.9 | `outages.rs` (17 cases, three systems), `addresses.rs`, `netevents.rs`; **the owner’s Wi-Fi: step 2** |
 | 5 | "are we expecting people to press it manually?" Try Now does nothing | 2.3, 2.8 | `reconnect.rs`, `effort.rs`; no Try now anywhere (`old-parts.test.ts`) |
 | 6 | The pause mark is too small and misplaced | 3.6 | `Meter.tsx`, ref 02; `frames.mjs` |
@@ -252,7 +252,7 @@ The proof beside each. **Bold: what only the owner's own computers can show**, w
 | 11 | "back and forth from paused to active, super fast" | 2.5, 2.6, 2.8 | `transferState.test.ts`, `shown.rs`; every outage case counts the changes |
 | 12 | Key sizes are right on both | 0.4 | `overlap.mjs`, both systems |
 | 13 | The file icon is hard to see on a 1080p monitor in dark | 4.3 | `drawn-edges.mjs`, `FileArt.test.tsx`; ref 10 |
-| 14 | The "already existed" note is crooked and on the wrong side | 4.4 | `Received.test.tsx`, `received.mjs` |
+| 14 | The "already existed" note is crooked and on the wrong side | 4.4 | `received.mjs`, `e2e` (Received) |
 | 15 | The first-run screen is still blue in dark | 10 | `tokens.neutral.test.ts`, `dim-contrast.mjs`; ref 06 |
 | 16 | "these things keep slipping through" | 1 | §1: the preview answers like the core, ids by kind, frames, sizes and holes, greys and edges, old parts, the walk through the real app |
 | 17 | Tips are welcome, but some came from the right and expanded | 8.1 | `tips.test.ts`, `Tip.tsx`; `frames.mjs`, `overlap.mjs`; ref 13 |
