@@ -72,7 +72,7 @@ func type() {
 /// Ithmo's own windows that are on screen, and nobody else's
 func windows() -> [[String: Any]] {
   let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-  return all.filter { $0[kCGWindowOwnerPID as String] as? Int == ithmo }.map { w in
+  return all.filter { $0[kCGWindowOwnerPID as String] as? Int == ithmo }.map { w -> [String: Any] in
     let at = w[kCGWindowBounds as String] as? [String: Double] ?? [:]
     return ["x": at["X"] ?? 0, "y": at["Y"] ?? 0, "w": at["Width"] ?? 0, "h": at["Height"] ?? 0, "layer": w[kCGWindowLayer as String] ?? 0]
   }
