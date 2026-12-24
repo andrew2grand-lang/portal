@@ -38,6 +38,7 @@
 //   [--engine=chromium|webkit|msedge|chrome] [--themes=light,dark]
 //   [--part=1/4] [--only=case,case] [--sizes=552x780,…] [--shots=dir]
 //   [--devices=1,6] [--jobs=4] (pages at once; 1 on a computer that's short of memory)
+//   [--scale=1.25] (Windows' own scaling, 125 %: a line one pixel wide is then 0.8 px here, and every edge is rounded elsewhere)
 // CI: the Mac chrome in WebKit on a macOS runner, the Windows chrome in Edge
 // on a Windows runner, main and manual runs only.
 // --shots: one picture per state at the default window size (552×780): the
@@ -71,6 +72,7 @@ const BETWEEN = [
 ]
 const THEMES = arg('themes', 'light,dark').split(',')
 const DEVICES = arg('devices', '1,6').split(',').map(Number)
+const SCALE = Number(arg('scale', '1'))
 /** An empty area larger than this part of the card is a hole */
 const HOLE = 1 / 3
 /** A card wider than this holds one column in its middle, this wide (§9) */
@@ -990,7 +992,7 @@ const jobs = oses.flatMap((os) => [
 // A few pages at once
 await Promise.all(
   Array.from({ length: Number(arg('jobs', '4')) }, async () => {
-    const context = await browser.newContext({ colorScheme: THEMES[0] })
+    const context = await browser.newContext({ colorScheme: THEMES[0], deviceScaleFactor: SCALE })
     for (let job = jobs.shift(); job; job = jobs.shift()) {
       const [name, where, look] = job
       // (a page that never came is that state's problem, not the end of the run)
