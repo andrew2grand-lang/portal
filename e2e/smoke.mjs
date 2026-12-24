@@ -356,6 +356,7 @@ try {
     await openSettings('General')
     await click(button('Advanced'))
     await click(button('Clear Shelf…'))
+    await sleep(450) // (the second half of a double click clears nothing)
     await click(`//button[normalize-space(.)="Clear Shelf"]`)
     await until('the core cleared it', async () => (await snap()).shelf.length === 0)
     await click(button('Back'))
