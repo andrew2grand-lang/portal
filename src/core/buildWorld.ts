@@ -408,12 +408,12 @@ const phases: Record<CorePhase, Phase> = {
 const ACTIVE: CorePhase[] = ['preparing', 'offered', 'running', 'paused']
 
 /** A transfer's items as the views render them, made once per list */
-const made = new WeakMap<CoreTransfer['items'], FileItem[]>()
+const itemLists = new WeakMap<CoreTransfer['items'], FileItem[]>()
 function itemsOf(items: CoreTransfer['items']): FileItem[] {
-  let list = made.get(items)
+  let list = itemLists.get(items)
   if (!list) {
     list = items.map((i) => ({ name: i.name, kind: i.folder ? 'folder' : 'file', bytes: i.bytes, count: i.folder ? i.files : undefined }))
-    made.set(items, list)
+    itemLists.set(items, list)
   }
   return list
 }

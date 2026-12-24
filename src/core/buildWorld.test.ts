@@ -452,6 +452,18 @@ describe('Details: a calm story (Mission 04 §1.6)', () => {
     const warn: CoreLogLine = { ...sent(at(19, 3), '1 KB'), tone: 'warn' }
     expect(toLogLines(appendLog(appendLog([], sent(at(19, 2), '1 KB'), 300), warn, 300))).toHaveLength(2)
   })
+  // (numbered by their place, every row was a new one with each line past the limit: all of Details was read out again)
+  it('a row keeps its number when the oldest ones go', () => {
+    const line = (i: number) => ({ ...found, text: `line ${i}` })
+    let runs = [1, 2, 3].reduce((r, i) => appendLog(r, line(i), 3), appendLog([], line(0), 3))
+    const before = toLogLines(runs)
+    expect(before.map((l) => l.text)).toEqual(['line 1', 'line 2', 'line 3'])
+    runs = appendLog(runs, line(4), 3)
+    const after = toLogLines(runs)
+    expect(after.map((l) => l.text)).toEqual(['line 2', 'line 3', 'line 4'])
+    expect(after.slice(0, 2).map((l) => l.id)).toEqual(before.slice(1).map((l) => l.id))
+    expect(new Set(after.map((l) => l.id)).size).toBe(3)
+  })
 
   it('repeats take one place, so a burst never pushes the story out', () => {
     let runs = appendLog([], found, 3)
