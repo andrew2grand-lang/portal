@@ -205,6 +205,15 @@ Line numbers are those of `9fe3449`, the last commit before the fixes.
 
 Numbers are §13's. What isn't here yet is still to do.
 
+- **What stays invisible** (24 Dec). WebKit's checks failed now and then with "the sheet never came", an empty card, a × that didn't show; and one picture of the second full
+  look had no report sheet, though it was open. Played on some 1,000 pages with a record of every fade: in development React mounts everything twice (`StrictMode`), and when the
+  computer was busy for longer than the fade lasts, the second mount set it back to invisible for good. A released Ithmo doesn't do that (0 of 280 in WebKit, 0 of 418 in Chromium).
+  The window runs without it everywhere now, so the preview shows what people get (DECISIONS 703).
+  (What's left on GitHub's Linux, one page in a hundred at worst: that machine gives WebKit no frame at all for up to nine seconds. The page is right as soon as it gets one.)
+- **With animations turned off** (Windows: Animation effects; Mac: Reduce motion) things measured themselves too early: the Shelf's box stayed high after a note was kept (found by the
+  walk on GitHub's Windows, which has them off), and the tiles of Ready to send jumped by up to 20 px as their pictures came. One cause, mended at the root (DECISIONS 705).
+- **A cancel that came on the other of two connections** was noted, and the transfer went on waiting for a minute (found by a test that failed once, on Linux): it ends at once
+  (`two_links.rs`).
 - **2. Silent keys.** Every call a key makes ends in a sentence when it fails: read through, all of `CoreProvider.tsx`. Keys that are merely slow to
   answer: still to be filmed.
 - **1. What else only works in the tests?** The walk through the real app books every key and menu item it finds (`e2e/walk`, on `mission-11-e2e`): none is
@@ -260,6 +269,14 @@ Numbers are §13's. What isn't here yet is still to do.
   away; the same copy sent twice could replace a newer one; and what ran on while nothing happened (DECISIONS 699–701; `two_links.rs`, `door.rs`).
   **Left as it is:** a No to an offer from beta.4 doesn't reach it once the connection has changed (it takes an answer only on the old one): its sender presses Cancel.
 
+- **The pictures** (24 Dec, on `841a4f4`; a person with two laptops, a designer, a developer, each with the sheets and nothing else): fixed what DECISIONS 702 lists, and the
+  report sheet that was missing in one picture (below). **Left as it is**, because the brief, a board or the owner's rounds set it, or because it's small:
+  "Send it as a file instead?" has no key; the clipboard switch is on with no computer chosen; "What's done is kept for 24 hours" (and after that?); "Straight in" and
+  "Downloads" for the same thing, "Leave them loose", "Loose" and "Leave them"; an "on" switch is white with a grey knob in dark, the clipboard's is green; greyed keys are
+  nearly black on black in dark; names of computers are cut in narrow tiles ("MacBook P…"), two MacBooks look alike at 420 px; at 420 × 560 an open list takes the whole card;
+  "Connect by IP" means nothing to somebody who isn't technical; Pause stays the bright key while nothing moves; Settings closes with Done, Advanced with Back, Help with ×;
+  a pop-up's reason is cut after about 35 letters when a name in it is very long.
+
 ## The full look (§1.7)
 
 **The first one, 24 Dec, on `60c345a`** (run 51470905723: 460 pictures on 72 sheets). Looked at: every state of Windows in dark at 552 × 780 (1×), six of the Mac's fourteen
@@ -282,6 +299,21 @@ sheets in light, the screens that fill the window at 420 × 560, 568 × 1061 and
 | Tips, the note in the window, the speed's card | fine beside refs 05 and 13 |
 | The pop-up, 19 messages, small and open | fine beside ref 11 |
 | 420 × 560 and 1920 × 1040 | nothing cut; one column in the middle, the grid over the width |
+
+**The second one, 24 Dec, on `841a4f4`** (run 51485707073: 927 pictures on 72 sheets). This time every state of Windows in light and of the Mac in dark at 552 × 780, and
+the screens that fill the window on the Mac, in dark, at 420 × 560, 568 × 1061 and 1920 × 1040.
+
+| Screens | What was seen |
+|---|---|
+| Welcome, looking, nearby, none found, pairing, "Is this your computer?" | fine; what was mended after the first look holds |
+| Pairing is locked | on the Mac the hint about "Allow" was cut off below: it's gone once a computer has been found |
+| Send, Ready to send, waiting for one, 1 to 500 items | fine |
+| Sending, receiving, added, from the cloud, reconnecting, asleep, offline, asks, paused | one screen all through; the keys stay in one place; what's asked says what its key does |
+| Received and Sent, all kinds; the two questions about folders | fine |
+| Stopped, cancelled, declined, not allowed there | fine; a cancel says that the files are still on the other computer |
+| Clipboard, the Shelf and its page, History, Help, Details, Settings, Advanced, About | fine; two sentences on the Shelf's page and before a restart are clearer |
+| **The report sheet, on the Mac in dark** | **it wasn't there, though it was open**: see "What stays invisible" under "Found while digging" |
+| 420 × 560, 568 × 1061, 1920 × 1040 | nothing cut; the list, the grid and the notes have the room |
 
 ## The owner's notes, one by one (Appendix B)
 

@@ -178,7 +178,7 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
     : gone
       ? 'This isn’t on the Shelf any more.'
       : apart
-        ? 'This was changed on another computer. Save keeps yours beside it.'
+        ? 'This was changed on another computer. Save keeps both.'
         : null
   const calm = !long && !gone
   const main = item ? 'Save' : 'Keep on Shelf'

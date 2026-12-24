@@ -46,6 +46,10 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
     else if (document.activeElement === el && el.selectionEnd === el.value.length) el.scrollTo(0, el.scrollHeight)
   }, [note.text, shape, field])
   useMore(field, [note.text, shape])
+  // (with less motion it doesn't grow, it's that high at once: see onTransitionEnd)
+  useLayoutEffect(() => {
+    if (reduced && document.activeElement === field.current) row.current?.scrollIntoView({ block: 'nearest' })
+  }, [reduced, shape.lines])
   const caret = useRef<number | null>(null)
 
   // Empty again only once the core has it: a text it refuses is still there

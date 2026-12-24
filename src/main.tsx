@@ -1,4 +1,3 @@
-import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/base.css'
 import { pressOnce } from './engine/pressing'
@@ -37,16 +36,10 @@ if (glow === 'sending' || glow === 'receiving' || glow === 'working') {
   const preview = import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)
   if (preview) (await import('./dev/popupShell')).installPopupShell(params)
   const Page = preview ? (await import('./dev/PopupPreview')).PopupPreview : (await import('./window/Popup')).Popup
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <Page />
-    </StrictMode>,
-  )
+  createRoot(document.getElementById('root')!).render(<Page />)
 } else {
   const { default: App } = await import('./App.tsx')
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  )
+  // (Without React's StrictMode: while Ithmo is made it mounts everything twice, and on a busy computer a sheet that
+  // fades in stayed invisible then. A released Ithmo mounts once: what's tried out has to be the same.)
+  createRoot(document.getElementById('root')!).render(<App />)
 }

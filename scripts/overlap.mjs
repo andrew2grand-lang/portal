@@ -114,7 +114,7 @@ const restartAsks = async (p, name, then) => {
   await onShelf(p, 'Bring the thick coats')
   await then?.(p)
   await pick(p, name)
-  await p.getByText('A note on the Shelf isn’t kept yet.', { exact: true }).waitFor({ timeout: 3000 })
+  await p.getByText('A restart loses the note you typed on the Shelf.', { exact: true }).waitFor({ timeout: 3000 })
 }
 const SOME_LINES = 'Harbour walk, Sunday\n\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n\n'
 /** One of Help's topics with every answer in it open, down to its last one (§11.1) */
@@ -506,7 +506,7 @@ const CASES = [
     await onItem(p)
     await p.keyboard.type(' and the tide table')
     await elsewhere(p, 'Harbour walk, Monday')
-    await p.getByText('This was changed on another computer. Save keeps yours beside it.').waitFor({ timeout: 3000 })
+    await p.getByText('This was changed on another computer. Save keeps both.').waitFor({ timeout: 3000 })
   }],
   // A question stands above the card: in a short window it makes room for the page
   ['shelf-item-asked-above', 'online&shelf=long&clip=request', (p) => onItem(p)],

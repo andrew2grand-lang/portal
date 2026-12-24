@@ -128,7 +128,9 @@ ol {
 }
 
 /* Reduced motion (the OS, or the dev panel): no key travel, no pulse, no
-   looping CSS animation. The edge light and the orb stop themselves. */
+   looping CSS animation. The edge light and the orb stop themselves.
+   No transition at all, not a very short one: a time of its own, however short, gives one to every
+   property of every element, and what's measured right after a change still has its old size. */
 @media (prefers-reduced-motion: reduce) {
   [data-working] {
     opacity: 0.55;
@@ -136,7 +138,7 @@ ol {
   *,
   *::before,
   *::after {
-    transition-duration: 1ms !important;
+    transition-duration: 0s !important;
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
   }
@@ -147,7 +149,7 @@ ol {
 :root[data-reduced-motion] *,
 :root[data-reduced-motion] *::before,
 :root[data-reduced-motion] *::after {
-  transition-duration: 1ms !important;
+  transition-duration: 0s !important;
   animation-duration: 1ms !important;
   animation-iteration-count: 1 !important;
 }

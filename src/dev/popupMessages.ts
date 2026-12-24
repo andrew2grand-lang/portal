@@ -48,7 +48,7 @@ export const MESSAGES: Record<string, CoreMessage> = {
   on_shelf: message('clipboard_sent', 'ok', 'On the Shelf', 'Your other computers have it there too', [], { stays: 2500 }),
   not_done: message('not_done', 'warn', 'Not copied', 'It isn’t in Downloads any more', [key('open')], closes),
   clipboard_private: message('clipboard_not_sent', 'warn', 'Clipboard not sent', 'Tor Browser marks copies as private', [key('send_anyway')], closes),
-  clipboard_files: message('clipboard_sent', 'ok', 'Sending 3 files', 'To Desk PC', [], { stays: 2500 }),
+  clipboard_files: message('clipboard_sent', 'file', 'Sending 3 files', 'To Desk PC', [], { stays: 2500 }),
   arrived_file: message('arrived', 'file', ['plan.pdf', 'arrived'], 'From Desk PC · in Downloads', copyShow),
   arrived_folder: message('arrived', 'folder', ['Site photos', 'arrived'], 'From Desk PC · in Downloads', copyShow),
   desktop_wants: message('wants_to_send', 'desktop', ['Studio', 'wants to send'], 'Site photos, 1.2 GB', [key('decline'), key('accept', true)], answer),

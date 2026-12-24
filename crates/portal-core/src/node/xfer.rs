@@ -2015,7 +2015,7 @@ impl Node {
                     self.this_computer()
                 )
             }
-            Direction::In => format!("You cancelled it. What had arrived from {name} was removed."),
+            Direction::In => format!("You cancelled it. What had arrived was removed. The files are still on {name}."),
         }
     }
 

@@ -510,6 +510,7 @@ const CASES = [
     await t.change('Save report', () => key(t.page, 'Save report').click(), { expects: report, stays: true })
     same('the key says', await focused(t), 'Saving…')
     await t.change('Esc', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    await t.mock('reportEnds')
     await t.page.getByText(/^“Ithmo report .+\.txt” is in Downloads$/).first().waitFor({ timeout: 4000 })
   }],
   // …or a note why it isn't there. Its key goes back to what was typed
@@ -522,6 +523,7 @@ const CASES = [
     const typed = await box.inputValue()
     await key(t.page, 'Save report').click()
     await t.change('Esc', () => t.page.keyboard.press('Escape'), { gone: report, stays: true })
+    await t.mock('reportEnds')
     const note = t.page.locator('[data-note="log"]')
     await note.waitFor({ timeout: 4000 })
     same('the note', await note.locator('[data-note-title], [data-note-line]').allInnerTexts(), ['The report wasn’t saved', 'There’s no room left on this disk.'])
