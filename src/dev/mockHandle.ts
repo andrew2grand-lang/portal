@@ -228,6 +228,8 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
       await wait(LOOKS)
       const next = offer(t.peerId, t.peerName, {
         direction: t.direction,
+        // (taken by itself: the core says so together with the offer, there's no moment in between)
+        accepting: t.direction === 'in',
         items: more,
         totalBytes: more.reduce((n, i) => n + i.bytes, 0),
         fileCount: more.reduce((n, i) => n + i.files, 0),
