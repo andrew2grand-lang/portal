@@ -34,6 +34,7 @@ describe('names', () => {
   it('a key that answers in its own words for a moment is still that key', () => {
     expect(book().id(key('Copied'))).toBe('Received · Copy')
     expect(book().id(key('Copied files'))).toBe('Received · Copied files')
+    expect(book().id(key('Saving…', { place: '“Edit note”' }))).toBe('“Edit note” · Save')
   })
 
   it('tells a switch and a key with the same words apart, and has a word for a key without any', () => {

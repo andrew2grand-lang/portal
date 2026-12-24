@@ -154,6 +154,9 @@ it('on a Mac the mouse is told where it is on the screen, too: that’s how the 
 it('a note’s keys are that note’s; its × is the same one on every note', () => {
   const note = '[data-note-kind="note"]'
   expect(screen('Send to Studio', ['Try again', note], ['Dismiss', note], ['Add files'])).toEqual(['Note “[data-note-kind="note"]” · Try again', 'Note · Dismiss', 'Send to Studio · Add files'])
+  // (a first-time tip stands where a note would, and isn't one)
+  const tip = '[data-note-kind="tip"]'
+  expect(screen('Send to Studio', ['Choose computers', tip], ['Dismiss', tip])).toEqual(['Tip “[data-note-kind="tip"]” · Choose computers', 'Tip · Dismiss'])
 })
 
 it('reads the pop-up on its own page: its words, its keys and where it stands; the one that only fades away doesn’t count', () => {

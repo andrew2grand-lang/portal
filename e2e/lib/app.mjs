@@ -17,6 +17,9 @@ export const logFile = win
     ? join(homedir(), 'Library/Logs', ID, 'ithmo.log')
     : join(share, ID, 'logs/ithmo.log')
 export const log = () => (existsSync(logFile) ? readFileSync(logFile, 'utf8') : '')
+/** What Ithmo wrote last about its window: "in front", "hidden: closed; Ithmo goes on without it", … It
+    looks at every change, and says so in its log (src-tauri/src/window.rs) */
+export const lastLook = () => log().split(' window: the window is ').slice(1).at(-1)?.split(/[\r\n]/)[0] ?? ''
 
 /** Starts it with the test's own way into the page (macOS; elsewhere the driver starts it) */
 export async function startWithWayIn(app, args = []) {

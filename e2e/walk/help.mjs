@@ -1,10 +1,11 @@
 /* Help with its questions, the tips that come back, and Details with the technical log. */
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { win } from '../lib/app.mjs'
 import { until } from '../lib/wait.mjs'
 import { quickly, received, triesAgain } from './common.mjs'
 import { savesLog } from './settings.mjs'
-import { firstTip } from './start.mjs'
+import { SHELF_TIP, closesTip, firstTime, tipIsUp } from './start.mjs'
 import { roomy } from './window.mjs'
 
 export async function help(t) {
@@ -46,7 +47,7 @@ export async function help(t) {
     await savesLog(t, on('Save technical log'))
   })
   // Report a problem (Mission 11 §11.2), from here and from the other places it opens from, comes here
-  const tips = () => check('Help: Show tips again: the tip on Send, and its ×', async () => {
+  const tips = () => check('Help: Show tips again: the tip on Send, and its ×; the one on the Shelf goes once something is kept there', async () => {
     // (it never lies over Add files: at this size there's only room for it under Recent)
     await t.home()
     await quickly(t, studio, files.file('a line in Recent.txt'))
@@ -55,9 +56,15 @@ export async function help(t) {
     await page.press(on(question), 'its answer opens', () => open(question))
     await page.press(on('Show tips again'), 'it says that they’ll come', () => page.says('They’ll show again.'))
     await page.press(on('Close'), 'Help closes', () => page.on(`Send to ${studio.name}`))
-    await page.tidy(await page.find({ name: 'Shelf', place: 'Places' }))
-    await until('the Shelf is up', () => page.on('Shelf'))
-    await firstTip(t, 'Send', `Send to ${studio.name}`, /You can also (drop files on the|right-click a file)/)
+    // (Linux wears the Mac's clothes)
+    await tipIsUp(t, ...(win
+      ? ['Right-click to send', 'Right-click any file and choose Send with Ithmo. On Windows 11 it’s under Show more options.']
+      : ['Drop files on the menu bar', 'The Ithmo icon at the top of your screen takes files too, even with this window closed.']))
+    await closesTip(t)
+    await firstTime(t, 'Shelf', 'Shelf', ...SHELF_TIP)
+    await page.invoke('portal_shelf_add', { name: '', text: 'Kept for later', private: false })
+    await until('the tip goes: it’s done', async () => !(await page.tip()), 3000)
+    await page.invoke('portal_shelf_remove', { ids: null })
   })
   await roomy(t, tips)
   await t.home()

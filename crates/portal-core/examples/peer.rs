@@ -43,6 +43,8 @@
 //!   copy <text>                 somebody copies this here (it goes by itself while `sync on`)
 //!   sync on|off                 "Send my copies to it"
 //!   shelf <text>                keeps this on the Shelf
+//!   shelf-edit <text>           somebody changes the newest item there: this is its text now
+//!   shelf-clear                 and removes all of them
 //!   sleep, wake                 what the system says before and after it sleeps
 //!   quit
 //!
@@ -367,6 +369,11 @@ async fn carry_out(core: &Core, clipboard: Option<&MemoryClipboard>, line: &str)
         }
         "sync" => core.set_clip_sync(&other(&now)?.id, on_or_off(rest)?).await,
         "shelf" => core.shelf_add("", &text(rest)?, false).await?,
+        "shelf-edit" => {
+            let newest = now.shelf.first().ok_or("There’s nothing on the Shelf.")?;
+            core.shelf_edit(&newest.id, None, Some(text(rest)?)).await?;
+        }
+        "shelf-clear" => core.shelf_remove(None).await,
         "sleep" => core.will_sleep().await,
         "wake" => core.woke().await,
         "quit" => {

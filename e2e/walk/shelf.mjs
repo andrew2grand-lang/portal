@@ -1,8 +1,12 @@
 /* The Shelf: what's kept on purpose, here and on your other computers (it's shared between one's
-   own: each check looks at the second computer's Shelf, too). */
-import { mac } from '../lib/app.mjs'
+   own: each check looks at the second computer's Shelf, too). Its box, its rows, and the page as big
+   as the card on which a new note and a kept item are written (§6). */
+import { mac, win } from '../lib/app.mjs'
 import { sleep, until } from '../lib/wait.mjs'
-import { triesAgain } from './common.mjs'
+import { closesNote, triesAgain } from './common.mjs'
+
+const ITEM = ['this item', false]
+const SECRET = ['this private item', true]
 
 export async function shelf(t) {
   const { page, check, studio, clipboard, system } = t
@@ -16,40 +20,164 @@ export async function shelf(t) {
     return mine.length === 1 && theirs.length === 1 && mine[0].id === theirs[0].id && fits(mine[0], theirs[0])
   }
   const nothing = async () => !(await kept()).length && !(await there()).length
+  /** The field that has the keyboard: what's in it, and is it drawn as dots? */
+  const field = () => page.exec('const f = document.activeElement; return { text: f.value, dots: "secret" in f.dataset }')
+  const holds = (text) => async () => (await field()).text === text
+  const inBox = () => page.exec('const f = document.querySelector("textarea"); return { text: f.value, dots: "secret" in f.dataset }')
+  const types = (where, text) => page.fill(where, text, 'what’s typed is there', holds(text))
 
-  /** The Shelf is open, with nothing on it, or with this one item */
-  const with_ = async (text, secret = false) => {
+  // ---- The page: a new note's, and a kept item's ----
+  const made = (name, role) => ({ name, role, place: '“New note”' })
+  const edit = (name, role) => ({ name, role, place: '“Edit note”' })
+  const [newText, text] = [made('Note', 'field'), edit('Note', 'field')]
+  const closed = async () => !(await page.has({ name: 'Close', place: /^“(New|Edit) note”$/ }))
+  const question = 'Leave without saving?'
+  const asks = () => page.says(question)
+  /** "Leave" and "Keep editing" stand where the finger just was: right after the question nothing counts */
+  const reads = () => sleep(500)
+  /** Whatever a check left open */
+  const shut = () =>
+    until('no page is open over the Shelf', async () => {
+      const key = (await page.has({ name: 'Leave', place: /^“/ })) ?? (await page.has({ name: 'Close', place: /^“(New|Edit) note”$/ }))
+      if (!key) return true
+      await page.tidy(key)
+      await reads()
+      return false
+    })
+
+  /** The Shelf is open, with nothing on it, or with this one item, and nothing in its box */
+  const with_ = async (words, secret = false) => {
     await page.invoke('portal_shelf_remove', { ids: null })
     await t.go('Shelf', 'Shelf')
+    await shut()
     await until('the Shelf is empty, here and there', nothing)
-    if (text === undefined) return null
-    await page.invoke('portal_shelf_add', { name: '', text, private: secret })
+    if ((await inBox()).text) await types(box, '')
+    if ((await page.find(on('Private'))).on) await page.tidy(await page.find(on('Private')))
+    if (words === undefined) return null
+    await page.invoke('portal_shelf_add', { name: '', text: words, private: secret })
     await until('it’s on the Shelf, here and there', () => only(() => true))
     await page.find(on(secret ? 'Open this private item' : 'Open this item'))
     return (await kept())[0].id
   }
+  const opens = (secret, more = async () => true) =>
+    page.press(on(secret ? 'Open this private item' : 'Open this item'), secret ? 'its page opens, without its text' : 'its page opens, with the whole text', async () => (await page.has(edit('Close'))) && more())
+  /** Is this text anywhere in the window, on screen or not? */
+  const anywhere = (words) => page.exec('return document.documentElement.outerHTML.includes(arguments[0]) || [...document.querySelectorAll("textarea, input")].some((f) => f.value.includes(arguments[0]))', [words])
 
+  // ---- The small box ----
+  /** What Ithmo was told last: something is typed here that isn't kept (a restart for an update would ask first) */
+  const unkept = async () => (await page.asked('portal_writing')).at(-1)?.on
   await check('The Shelf: Add keeps what’s typed, here and on your other computer', async () => {
     await with_()
-    await page.fill(box, 'Door code for Saturday', 'what’s typed is there', () => page.exec('return document.activeElement.value === "Door code for Saturday"'))
-    await page.press(on('Add'), 'it’s on the Shelf here and there, and the box is free again', async () => (await only((a, b) => a.preview === 'Door code for Saturday' && b.preview === a.preview && !b.private)) && page.exec('return document.querySelector("textarea").value === ""'))
+    await page.fill(box, 'Door code for Saturday', 'what’s typed is there, and Ithmo knows that it isn’t kept yet', async () => (await holds('Door code for Saturday')()) && (await unkept()) === true)
+    await page.press(on('Add'), 'it’s on the Shelf here and there, and the box is free again', async () => (await only((a, b) => a.preview === 'Door code for Saturday' && b.preview === a.preview && !b.private)) && (await inBox()).text === '' && (await unkept()) === false)
   })
   await check('Kept on the Shelf: the foot of the window says so', async () => {
     await with_()
-    await page.fill(box, 'Umbrella', 'what’s typed is there', () => page.exec('return document.activeElement.value === "Umbrella"'))
+    await types(box, 'Umbrella')
     await page.press(on('Add'), 'it says that it’s kept', () => page.says('Kept on the Shelf'))
+  })
+  await check('The Shelf: several lines: the box grows, and all of them are kept', async () => {
+    await with_()
+    const list = 'Milk\nEggs\nBread'
+    const high = () => page.exec('return document.querySelector("textarea").getBoundingClientRect().height')
+    const before = await high()
+    await page.fill(box, list, 'the box is higher than one line', async () => (await holds(list)()) && (await high()) > before + 20)
+    await page.press(on('Add'), 'all of it is on the Shelf, and the box is one line again', async () => (await only(() => true)) && (await whole((await kept())[0].id)) === list && Math.abs((await high()) - before) < 3)
+  })
+  await check('The Shelf: too long for it: it says so, and Add waits', async () => {
+    await with_()
+    await types(box, 'x')
+    // (letters of two bytes, put in at once: it takes 64 KB)
+    await page.exec('window.__e2e.type("é".repeat(33000))')
+    await until('it says so', () => page.says('That’s too long for the Shelf. Send it as a file instead?'))
+    await page.greyed(on('Add'), 'the text is too long')
+    if (!(await nothing())) throw new Error('something was kept')
+    await types(box, '')
   })
   await check('The Shelf: Private hides it; Ctrl or ⌘ with Enter adds it', async () => {
     await with_()
-    const dots = async () => ({ on: (await page.find(on('Private'))).on, drawn: await page.exec('return "secret" in document.querySelector("textarea").dataset') })
+    const dots = async () => ({ on: (await page.find(on('Private'))).on, drawn: (await inBox()).dots })
     await page.press(on('Private'), 'what’s typed is dots', async () => (await dots()).on && (await dots()).drawn)
     await page.press(on('Private'), 'pressed again, it can be read', async () => !(await dots()).on && !(await dots()).drawn)
     await page.press(on('Private'), 'what’s typed is dots', async () => (await dots()).on)
-    await page.fill(box, 'hunter2-hunter2', 'what’s typed is there', () => page.exec('return document.activeElement.value === "hunter2-hunter2"'))
+    await types(box, 'hunter2-hunter2')
     await page.key('Enter', [mac ? 'Meta' : 'Control'])
     await until('it’s kept as private, here and there', () => only((a, b) => a.private && b.private && !a.preview && !b.preview))
     if (await page.says('hunter2-hunter2')) throw new Error('it can be read on the screen')
   })
+  // With real keys only the driver on Windows undoes and copies as a keyboard does
+  if (win) {
+    await check('The Shelf’s box: Ctrl+Z after a private note was kept doesn’t bring its text back', async () => {
+      const undo = async () => {
+        await page.key('z', ['Control'])
+        await sleep(300)
+        return inBox()
+      }
+      await with_()
+      await types(box, 'only typed')
+      if ((await undo()).text === 'only typed') throw new Error('Ctrl+Z undoes nothing here at all: this check can’t say anything')
+      const back = []
+      for (const [how, add] of [
+        ['Ctrl+Enter', () => page.key('Enter', ['Control'])],
+        ['Add, and a press in the box', async () => page.tidy(await page.find(on('Add')))],
+      ]) {
+        await with_()
+        await page.press(on('Private'), 'the lock is closed', async () => (await page.find(on('Private'))).on === true)
+        await types(box, 'violet-orbit-52')
+        await add()
+        await until('it’s kept as private, and the box is empty', async () => (await only((a, b) => a.private && b.private)) && (await inBox()).text === '')
+        await page.tidy(await page.find(box))
+        for (let times = 1; times <= 3; times++) {
+          const now = await undo()
+          if (now.text) back.push(`kept with ${how}, Ctrl+Z ${times}×: “${now.text}”, ${now.dots ? 'as dots' : 'readable'}`)
+        }
+      }
+      await types(box, '')
+      if (back.length) throw new Error(`it’s back in the box: ${back.join('; ')}`)
+    })
+    await check('The Shelf’s box: Ctrl+C and Ctrl+X in a private note mark the copy as private', async () => {
+      await with_()
+      await page.press(on('Private'), 'the lock is closed', async () => (await page.find(on('Private'))).on === true)
+      for (const [key, words, left] of [
+        ['c', 'copied-in-secret', 'copied-in-secret'],
+        ['x', 'cut-in-secret', ''],
+      ]) {
+        await types(box, words)
+        await page.key('a', ['Control'])
+        await page.key(key, ['Control'])
+        await until(`Ctrl+${key.toUpperCase()}: it’s on the clipboard with the mark that keeps it out of histories`, async () => {
+          const now = await system.clipboard()
+          return now.text === words && now.secret && (await inBox()).text === left
+        })
+      }
+    })
+  }
+
+  // ---- A new note on its page ----
+  await check('The Shelf: Open as a page: the same note; Cancel and Close leave it in the box', async () => {
+    await with_()
+    await types(box, 'Plan for Sunday')
+    for (const out of ['Cancel', 'Close']) {
+      await page.press(on('Open as a page'), 'its page opens, with what was typed and the keyboard in it', async () => (await page.has(newText)) && holds('Plan for Sunday')())
+      await page.press(made(out), 'the page goes, and what was typed is in the box', async () => (await closed()) && (await inBox()).text === 'Plan for Sunday')
+    }
+    if (!(await nothing())) throw new Error('something was kept')
+  })
+  await check('A new note on its page: Private, Reveal, Hide, Keep on Shelf', async () => {
+    await with_()
+    await page.press(on('Open as a page'), 'an empty page opens', async () => (await page.has(newText)) && holds('')())
+    const note = 'Plan for Sunday\nBring the map'
+    await types(newText, note)
+    const dots = () => page.exec('return "secret" in document.querySelector("[role=dialog] textarea").dataset')
+    await page.press(made('Private'), 'the lock is closed, and it’s dots', async () => (await page.find(made('Private'))).on === true && dots())
+    await page.press(made('Reveal'), 'it can be read', async () => !(await dots()))
+    await page.press(made('Hide'), 'it’s dots again', dots)
+    await page.press(made('Keep on Shelf'), 'it’s kept as private, here and there; the page goes, and the box is empty', async () => (await only((a, b) => a.private && b.private)) && (await closed()) && (await inBox()).text === '')
+    if ((await whole((await kept())[0].id)) !== note) throw new Error('it isn’t what was typed')
+  })
+
+  // ---- The rows ----
   await check('The Shelf: Reveal, Hide, and it hides by itself', async () => {
     await with_('hunter2-hunter2', true)
     const read = () => page.says('hunter2-hunter2')
@@ -58,62 +186,147 @@ export async function shelf(t) {
     await page.press(on('Reveal this private item'), 'it can be read', read)
     await until('after a few seconds it’s hidden again', async () => !(await read()), 10_000)
   })
+  /** Copy, in a row or on the item's page */
+  const copies = async (key, words, secret) => {
+    if (!clipboard) {
+      await page.press(key, 'a note says that it can’t', () => page.notes('Not copied'))
+      return triesAgain(t, 'Not copied', 'portal_shelf_copy')
+    }
+    await system.copy({ text: 'something else' })
+    await page.press(key, 'it’s on the clipboard, a private one with the mark that keeps it out of histories', async () => {
+      const now = await system.clipboard()
+      if (now.text !== words) throw new Error(`the clipboard holds ${JSON.stringify(now.text)}`)
+      return now.secret === secret && page.says(secret ? 'Copied. Clipboard history leaves it out.' : 'Copied. Paste it anywhere.')
+    })
+  }
   await check('The Shelf: Copy', async () => {
-    for (const [text, secret, said] of [
-      ['Meet at the north door', false, 'Copied. Paste it anywhere.'],
-      ['swordfish-9', true, 'Copied. Clipboard history leaves it out.'],
+    for (const [words, secret] of [
+      ['Meet at the north door', false],
+      ['swordfish-9', true],
     ]) {
-      await with_(text, secret)
-      if (!clipboard) {
-        await page.press(on('Copy'), 'a note says that it can’t', () => page.notes('Not copied'))
-        await triesAgain(t, 'Not copied', 'portal_shelf_copy')
-      } else
-        await page.press(on('Copy'), 'it’s on the clipboard, a private one with the mark that keeps it out of histories', async () => {
-          const now = await system.clipboard()
-          if (now.text !== text) throw new Error(`the clipboard holds ${JSON.stringify(now.text)}`)
-          return now.secret === secret && page.says(said)
-        })
+      await with_(words, secret)
+      await copies(on('Copy'), words, secret)
     }
   })
-  for (const [what, secret] of [
-    ['this item', false],
-    ['this private item', true],
-  ])
+  /** × or Remove: nothing goes with the first press, and left alone it's what it was */
+  const removes = async (key, what) => {
+    const again = key(`Remove ${what}: press again`)
+    const armed = () => page.press(key(`Remove ${what}`), 'it turns into a red Remove, and nothing is removed yet', async () => !!(await page.has(again)) && only(() => true))
+    await armed()
+    await until('left alone, it’s as it was', () => page.has(key(`Remove ${what}`)), 6000)
+    if (!(await only(() => true))) throw new Error('it was removed by itself')
+    await armed()
+    await page.press(again, 'it’s gone, here and there', nothing)
+    if (await page.says('Undo')) throw new Error('an Undo row came up (Mission 10 §5)')
+  }
+  for (const [what, secret] of [ITEM, SECRET])
     await check(`The Shelf: × of ${what} asks once more, then removes it here and there`, async () => {
       await with_('Not needed any more', secret)
-      const again = on(`Remove ${what}: press again`)
-      await page.press(on(`Remove ${what}`), 'it turns into a red Remove, and nothing is removed yet', async () => !!(await page.has(again)) && only(() => true))
-      await until('left alone, it’s an × again', () => page.has(on(`Remove ${what}`)), 6000)
-      if (!(await only(() => true))) throw new Error('it was removed by itself')
-      await page.press(on(`Remove ${what}`), 'it turns into a red Remove, and nothing is removed yet', () => page.has(again))
-      await page.press(again, 'it’s gone, here and there', nothing)
-      if (await page.says('Undo')) throw new Error('an Undo row came up (Mission 10 §5)')
+      await removes(on, what)
     })
-
-  const card = (name, role) => ({ name, role, place: 'Shelf, Edit on the Shelf' })
-  const text = card('Text', 'field')
-  const closed = async () => !(await page.has(text))
-  await check('The Shelf: a press on an item opens it; Cancel changes nothing, Save does', async () => {
-    const id = await with_('Milk, eggs')
-    await page.press(on('Open this item'), 'its card opens, with the whole text', async () => (await page.has(text)) && page.exec('return document.activeElement.value === "Milk, eggs"'))
-    await page.fill(text, 'Something else', 'the field takes it', () => page.exec('return document.activeElement.value === "Something else"'))
-    await page.press(card('Cancel'), 'the card closes, and it’s as it was', async () => (await closed()) && (await whole(id)) === 'Milk, eggs')
-    await page.press(on('Open this item'), 'its card opens, with the whole text', () => page.has(text))
-    await page.fill(text, 'Milk, eggs, bread', 'the field takes it', () => page.exec('return document.activeElement.value === "Milk, eggs, bread"'))
-    await page.press(card('Private'), 'the lock is closed', async () => (await page.find(card('Private'))).on === true)
-    await page.press(card('Save'), 'it’s kept so, here and there', async () => (await closed()) && (await whole(id)) === 'Milk, eggs, bread' && only((a, b) => a.private && b.private))
-    await page.press(on('Open this private item'), 'its card opens, with the whole text', () => page.exec('return document.activeElement.value === "Milk, eggs, bread"'))
-    await page.press(card('Remove'), 'it’s gone, here and there', async () => (await closed()) && nothing())
-  })
   await check('The Shelf: the right mouse button: Edit, Remove', async () => {
     await with_('Umbrella')
     const menu = (name) => ({ name, role: 'menuitem' })
     await page.menu('Umbrella')
-    await page.press(menu('Edit'), 'its card opens', () => page.has(text))
+    await page.press(menu('Edit'), 'its page opens', () => page.has(text))
     await page.key('Escape')
-    await until('Esc closes the card', closed)
+    await until('Esc closes the page', closed)
     await page.menu('Umbrella')
     await page.press(menu('Remove'), 'it’s gone, here and there', nothing)
+  })
+
+  // ---- A kept item on its page ----
+  await check('An item’s page: Cancel asks before a change is lost: Keep editing, Leave', async () => {
+    const id = await with_('Milk, eggs')
+    await opens(false, holds('Milk, eggs'))
+    await types(text, 'Something else')
+    await page.greyed(edit('Copy'), 'what’s typed isn’t kept yet')
+    await page.press(edit('Cancel'), 'it asks', asks)
+    await page.press(edit('Keep editing'), 'the question goes, and what was typed is there', async () => !(await asks()) && holds('Something else')())
+    await page.press(edit('Cancel'), 'it asks', asks)
+    await reads()
+    await page.press(edit('Leave'), 'the page goes, and the item is as it was, here and there', async () => (await closed()) && (await whole(id)) === 'Milk, eggs' && only((a, b) => a.preview === 'Milk, eggs' && b.preview === a.preview))
+  })
+  await check('An item’s page: with nothing changed Close and Esc close it; with a change Esc asks', async () => {
+    await with_('Milk, eggs')
+    await opens(false, holds('Milk, eggs'))
+    await page.press(edit('Close'), 'it closes at once', closed)
+    await opens(false, holds('Milk, eggs'))
+    await page.key('Escape')
+    await until('Esc closes it at once', closed)
+    await opens(false, holds('Milk, eggs'))
+    await types(text, 'Milk')
+    await page.key('Escape')
+    await until('Esc asks', asks)
+    await page.key('Escape')
+    await until('Esc again: what was typed is there', async () => !(await asks()) && holds('Milk')())
+    await page.press(edit('Close'), 'it asks', asks)
+  })
+  await check('An item’s page: a new text and the lock, Save', async () => {
+    const id = await with_('Milk, eggs')
+    await opens(false, holds('Milk, eggs'))
+    await types(text, 'Milk, eggs, bread')
+    await page.press(edit('Private'), 'the lock is closed', async () => (await page.find(edit('Private'))).on === true)
+    await page.press(edit('Save'), 'it’s kept so, here and there, and the window says so', async () => (await closed()) && (await whole(id)) === 'Milk, eggs, bread' && (await only((a, b) => a.private && b.private)) && page.says('Saved on the Shelf'))
+  })
+  await check('A private item’s page: its text comes with Reveal, and not before; Hide; the lock comes off', async () => {
+    const secret = 'heron-lake-7'
+    const id = await with_(secret, true)
+    await opens(true)
+    await sleep(500)
+    if (await anywhere(secret)) throw new Error('its text is in the window before anybody pressed Reveal')
+    await page.press(edit('Reveal'), 'it can be read, and the keyboard is in it', async () => (await holds(secret)()) && !(await field()).dots)
+    const dots = () => page.exec('return "secret" in document.querySelector("[role=dialog] textarea").dataset')
+    await page.press(edit('Hide'), 'it’s dots', dots)
+    await page.press(edit('Reveal'), 'it can be read', async () => !(await dots()))
+    await page.press(edit('Private'), 'the lock is open', async () => (await page.find(edit('Private'))).on === false)
+    await page.press(edit('Save'), 'it isn’t private any more, here and there', async () => (await closed()) && (await whole(id)) === secret && only((a, b) => a.preview === secret && b.preview === secret && !b.private))
+  })
+  for (const [what, secret] of [ITEM, SECRET])
+    await check(`The page of ${what}: Copy, and Remove after a second press`, async () => {
+      await with_('Bring the umbrella', secret)
+      await opens(secret)
+      await copies(edit('Copy'), 'Bring the umbrella', secret)
+      await removes(edit, what)
+      await until('its page is gone, too', closed)
+    })
+  await check('An item’s page: somewhere else and back in the middle of a change: it’s still there', async () => {
+    const id = await with_('Milk, eggs')
+    await opens(false, holds('Milk, eggs'))
+    await types(text, 'Milk, eggs, tea')
+    await page.press({ name: 'Send', place: 'Places' }, 'the Send screen comes', () => page.on(`Send to ${studio.name}`))
+    await page.press({ name: 'Shelf', place: 'Places' }, 'the page is there, with what was typed', async () => (await page.has(text)) && page.exec('return document.querySelector("[role=dialog] textarea").value === "Milk, eggs, tea"'))
+    await page.press(edit('Save'), 'it’s kept', async () => (await closed()) && (await whole(id)) === 'Milk, eggs, tea')
+  })
+
+  // ---- The other computer has it too, and changes it meanwhile ----
+  await check('An item’s page: changed on the other computer while it’s only read: the page follows', async () => {
+    await with_('Meet at 5')
+    await opens(false, holds('Meet at 5'))
+    await studio.order('shelf-edit Meet at 6')
+    await until('the page says what it is now', holds('Meet at 6'))
+    if (await page.says('This was changed on another computer')) throw new Error('it warns, although nothing was typed here')
+    await page.press(edit('Close'), 'it closes at once', closed)
+  })
+  await check('An item’s page: changed on the other computer while something is typed here: Save keeps both', async () => {
+    const id = await with_('Meet at 5')
+    await opens(false, holds('Meet at 5'))
+    await types(text, 'Meet at 7')
+    await studio.order('shelf-edit Meet at 6')
+    await until('the page says so, and what was typed is there', async () => (await page.says('This was changed on another computer. Save keeps yours beside it.')) && holds('Meet at 7')())
+    await page.press(edit('Save'), 'both are on the Shelf, here and there, and a note says so', async () => {
+      const both = (all) => all.map((i) => i.preview).sort().join() === 'Meet at 6,Meet at 7' && all.find((i) => i.id === id)?.preview === 'Meet at 6'
+      return (await closed()) && both(await kept()) && both(await there()) && page.notes('This was changed on another computer', 'Yours is kept beside it.')
+    })
+    await closesNote(t)
+  })
+  await check('An item’s page: removed on the other computer while something is typed here: it can be kept as a new one', async () => {
+    const id = await with_('Meet at 5')
+    await opens(false, holds('Meet at 5'))
+    await types(text, 'Meet at 8')
+    await studio.order('shelf-clear')
+    await until('the page says so, and what was typed is there', async () => (await page.says('This isn’t on the Shelf any more.')) && holds('Meet at 8')())
+    await page.press(edit('Keep on Shelf'), 'it’s on the Shelf, here and there', async () => (await closed()) && only((a, b) => a.id !== id && a.preview === 'Meet at 8' && b.preview === a.preview))
   })
   await check('The Shelf: what the other computer keeps is here, too', async () => {
     await with_()
@@ -121,7 +334,6 @@ export async function shelf(t) {
     await until('it’s here, with where it’s from', async () => (await page.says('Written on the other one')) && page.says(new RegExp(`${studio.name} · `)))
     await sleep(300)
   })
-  // The Shelf's own page (Mission 11 §6) comes here
   await with_().catch(() => {})
   await t.home()
 }

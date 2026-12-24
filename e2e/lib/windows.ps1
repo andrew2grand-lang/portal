@@ -104,6 +104,19 @@ public static class Desk {
     return all;
   }
 
+  // The windows of this kind that can be seen now: the taskbar, the drawer beside its clock, an open menu.
+  // Looked up by the name of their kind, too
+  public static List<long> Shown(string kind) {
+    var all = new List<long>();
+    IntPtr h = IntPtr.Zero;
+    for (int i = 0; i < 64 && (h = FindWindowEx(IntPtr.Zero, h, kind, null)) != IntPtr.Zero; i++) {
+      int cloaked;
+      DwmGetWindowAttribute(h, 14, out cloaked, 4);
+      if (IsWindowVisible(h) && cloaked == 0) all.Add(h.ToInt64());
+    }
+    return all;
+  }
+
   // What the taskbar and a dialog's own frame send
   public static void Restore(long h) { PostMessage(new IntPtr(h), 0x0112, new IntPtr(0xF120), IntPtr.Zero); }
   public static void Place(long h, int x, int y, int w, int t) { SetWindowPos(new IntPtr(h), IntPtr.Zero, x, y, w, t, 0x0014); }
@@ -154,13 +167,12 @@ function Windows {
 
 # The icon beside the clock, as a screen reader finds it (in the overflow, perhaps)
 function TrayIcon {
-  $root = [System.Windows.Automation.AutomationElement]::RootElement
   $all = [System.Windows.Automation.TreeScope]::Descendants
   $button = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::Button)
-  $named = 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' | ForEach-Object {
-    $root.FindAll([System.Windows.Automation.TreeScope]::Children, (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), $_))
-  }
-  foreach ($bar in $named) {
+  # (the drawer only while it's open: what's in it can't be pressed before)
+  $named = 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' | ForEach-Object { [Desk]::Shown($_) }
+  foreach ($h in $named) {
+    $bar = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$h)
     foreach ($b in $bar.FindAll($all, $button)) {
       [pscustomobject]@{ bar = $bar.Current.ClassName; name = $b.Current.Name; class = $b.Current.ClassName; at = $b.Current.BoundingRectangle; it = $b }
     }
@@ -229,16 +241,15 @@ function Answer($ask) {
     'tray' {
       $icons = @(TrayIcon | ForEach-Object {
           $x = [int]($_.at.X + $_.at.Width / 2); $y = [int]($_.at.Y + $_.at.Height / 2)
-          @{ bar = $_.bar; name = $_.name; class = $_.class; x = $x; y = $y; free = -not $_.it.Current.IsOffscreen -and [Desk]::At($x, $y) -eq $_.bar }
+          @{ bar = $_.bar; name = $_.name; class = $_.class; x = $x; y = $y; free = -not $_.it.Current.IsOffscreen }
         })
       return @{ icons = $icons }
     }
     'menu' {
       # A native menu that's open: its items, and where they are
-      $root = [System.Windows.Automation.AutomationElement]::RootElement
-      $menu = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), '#32768'
       $items = @()
-      foreach ($m in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $menu)) {
+      foreach ($h in [Desk]::Shown('#32768')) {
+        $m = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$h)
         foreach ($i in $m.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
           $r = $i.Current.BoundingRectangle
           $items += @{ name = $i.Current.Name; on = $i.Current.IsEnabled; x = [int]($r.X + $r.Width / 2); y = [int]($r.Y + $r.Height / 2) }

@@ -52,8 +52,9 @@ export class Page {
     if (r?.err) throw new Error(`${cmd}, many times: ${r.err}`)
   }
 
-  /** One of Ithmo's own windows, as Ithmo knows it: `shown`, `front` (it has the keyboard), and where it is on
-      the screen, in the screen's own pixels. Null: there's none by that name */
+  /** One of Ithmo's own windows, as Ithmo knows it: `shown`, `front` (it has the keyboard; on Windows only
+      while that isn't in the page: trip.mjs), and where it is on the screen, in the screen's own pixels.
+      Null: there's none by that name */
   async ownWindow(label) {
     const said = await this.#driver.execAsync(
       'const done = arguments[arguments.length - 1]; const [label] = arguments;' +
@@ -99,6 +100,8 @@ export class Page {
 
   /** What failed or needs a decision: the note over the window's foot, `{ title, line, keys, more }`, or null */
   note = () => this.#ask('note')
+  /** The first-time tip that's up, or null: `{ title, line, keys }` */
+  tip = () => this.#ask('note', 'tip')
 
   /** Is this the note that shows? */
   async notes(title, line) {
@@ -294,13 +297,13 @@ export class Page {
       closes it, or a tip is gone with whatever they do next. */
   async dismissPopup() {
     const gone = async () => !(await this.exec('return !!document.querySelector("[data-note-kind] button")'))
-    const key = await this.has({ name: 'Dismiss', place: /^(Pop-up|Note)$/ })
-    if (!key) return until('the pop-up is gone', gone, 12_000)
+    const key = await this.has({ name: 'Dismiss', place: /^(Tip|Note)$/ })
+    if (!key) return until('what stood there is gone', gone, 12_000)
     const at = await this.#ask('aim', key.n)
-    if (!at || at.by) return until('the pop-up is gone', gone, 12_000)
+    if (!at || at.by) return until('what stood there is gone', gone, 12_000)
     this.#ledger.saw([key], await this.heading())
     await this.#driver.press(at.x, at.y)
-    await until('the pop-up is gone', gone, 3000)
-    this.#ledger.checked(key, 'the pop-up goes')
+    await until('what stood there is gone', gone, 3000)
+    this.#ledger.checked(key, 'it goes')
   }
 }

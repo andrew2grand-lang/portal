@@ -76,10 +76,9 @@ export function inPage() {
     if (el.closest('header')) return 'Title bar'
     if (el.closest('[aria-label="Places"]')) return 'Places'
     if (el.closest('[data-picker]')) return 'Computers'
-    // What failed or needs a decision stands in a note, with keys of its own. (A first-time tip looks the same)
-    const note = el.closest('[data-note-kind="note"]')
-    if (note) return el.getAttribute('aria-label') === 'Dismiss' ? 'Note' : `Note “${tidy(note.querySelector('[data-note-title]')?.textContent)}”`
-    if (el.closest('[data-note-kind]')) return 'Pop-up'
+    // What failed or needs a decision stands in a note, with keys of its own; a first-time tip where a note would
+    for (const [what, note] of [['Note', el.closest('[data-note-kind="note"]')], ['Tip', el.closest('[data-note-kind="tip"]')]])
+      if (note) return el.getAttribute('aria-label') === 'Dismiss' ? what : `${what} “${tidy(note.querySelector('[data-note-title]')?.textContent)}”`
     const view = el.closest('[data-stage-view]')
     // What's around the screen (Details, History, the clipboard switch, what asks for a decision)
     // is the window's. The welcome has no stage; Settings has its heading above it, beside Done
@@ -272,9 +271,9 @@ export function inPage() {
     /** What the window says didn't work, if it says so now (in a note, or on the screen) */
     warnings: () => [...document.querySelectorAll('[data-note-kind="note"] [role="alert"], [role="status"][data-tone="warn"]')].filter(shown).map((el) => tidy(el.innerText)),
 
-    /** The note over the window's foot: `{ title, line, keys, more }`; null when there's none */
-    note() {
-      const it = last('[data-note-kind="note"]')
+    /** The note over the window's foot: `{ title, line, keys, more }`; null when there's none. (`tip`: a first-time tip) */
+    note(kind = 'note') {
+      const it = last(`[data-note-kind="${kind}"]`)
       if (!it) return null
       const words = (part) => tidy(it.querySelector(part)?.textContent)
       return { title: words('[data-note-title]'), line: words('[data-note-line]'), keys: [...it.querySelectorAll('[data-note-keys] button')].map((k) => tidy(k.textContent)), more: words('[data-note-more]') }

@@ -149,22 +149,37 @@ export async function pairing(t) {
   )
 }
 
-/** The first time on a screen a small tip comes up at the bottom, a moment later (Mission 10 §2) */
-export async function firstTip(t, name, screen, words) {
-  const { page } = t
-  const note = { name: 'Dismiss', place: 'Pop-up' }
-  await page.press({ name, place: 'Places' }, 'this screen opens', () => page.on(screen))
-  await until('the tip is there', () => page.says(words))
-  await page.press(note, 'the tip goes', async () => !(await page.has(note)) && !(await page.says(words)))
+/** The first time on a screen a small tip comes up where a note would stand, a moment later (§8.1): what it's
+    about, and what to do */
+export const tipIsUp = (t, title, line) =>
+  until(`the tip “${title}” is there`, async () => {
+    const tip = await t.page.tip()
+    if (tip?.title === title && tip.line === line) return true
+    throw new Error(tip ? `it says “${tip.title}”: ${tip.line}` : 'there’s none')
+  })
+export const closesTip = (t) => t.page.press({ name: 'Dismiss', place: 'Tip' }, 'the tip goes', async () => !(await t.page.tip()))
+/** This screen, for the first time */
+export async function firstTime(t, name, screen, title, line) {
+  await t.page.press({ name, place: 'Places' }, 'this screen opens', () => t.page.on(screen))
+  await tipIsUp(t, title, line)
 }
+export const SHELF_TIP = ['Keep things for later', 'What you put here shows on all your computers. The lock keeps an item private.']
 
 /** (Send's own comes up once there's something in Recent, so that it never lies over Add files:
     help.mjs has it) */
 export async function tips(t) {
-  for (const [name, screen, words] of [
-    ['Clipboard', 'Copy here, paste there', 'Copy something here and paste it on'],
-    ['Shelf', 'Shelf', 'Keep things you’ll want on all your computers.'],
-  ])
-    await t.check(`${name}: it opens, and its first tip goes with its ×`, () => firstTip(t, name, screen, words))
+  const { page, check, studio } = t
+  await check('Clipboard: it opens, and its first tip leads to who it’s shared with', async () => {
+    const title = 'Copy here, paste there'
+    await firstTime(t, 'Clipboard', title, title, `Copy something now, then paste it on ${studio.name}.`)
+    const card = { name: `Share your clipboard with ${studio.name}`, role: 'switch' }
+    await page.press({ name: 'Choose computers', place: `Tip “${title}”` }, 'the tip goes, and the small card with every computer opens', async () => !(await page.tip()) && page.has(card))
+    await page.key('Escape')
+    await until('Esc closes the card', async () => !(await page.has(card)))
+  })
+  await check('Shelf: it opens, and its first tip goes with its ×', async () => {
+    await firstTime(t, 'Shelf', 'Shelf', ...SHELF_TIP)
+    await closesTip(t)
+  })
   await t.home()
 }

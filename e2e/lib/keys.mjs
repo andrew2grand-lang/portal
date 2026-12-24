@@ -2,6 +2,9 @@
    pressed, and what was looked at then. A key that was on screen and never checked fails the
    run, unless the list of exceptions has it, with the reason. */
 
+/** What some keys say for a moment once they’re pressed, and what they’re called */
+const ANSWERS = { Copied: 'Copy', 'Adding…': 'Add', 'Saving…': 'Save', 'Keeping…': 'Keep on Shelf' }
+
 export class Ledger {
   #seen = new Map()
   #checked = new Map()
@@ -32,9 +35,9 @@ export class Ledger {
   }
 
   /** "Received · Copy": where it is and what it's called; what it is, when it isn't a button.
-      (Copy answers in place: it says "Copied" for a moment.) */
+      (Some answer in place, for a moment: Copy says "Copied", Save "Saving…".) */
   id({ place, name, role }) {
-    const called = name === 'Copied' ? 'Copy' : this.plain(name)
+    const called = ANSWERS[name] ?? this.plain(name)
     return `${this.plain(place)} · ${called || '(no name)'}${role === 'button' ? '' : ` (${role})`}`
   }
 

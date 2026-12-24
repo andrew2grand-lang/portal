@@ -61,7 +61,10 @@ export async function settings(t) {
     if (await page.says('Get test builds')) throw new Error('the switch is still on screen')
     if (!(await page.me()).testBuilds) throw new Error('a beta build doesn’t get test builds')
     const before = (await page.invoke('portal_update_status'))?.checkedMs ?? 0
-    await page.press(general('Check for updates'), 'it looked once more', async () => ((await page.invoke('portal_update_status'))?.checkedMs ?? 0) > before, { ms: 30_000 })
+    let now
+    await page.press(general('Check for updates'), 'it looked once more', async () => ((now = await page.invoke('portal_update_status'))?.checkedMs ?? 0) > before, { ms: 30_000 })
+    // (a newer one may be out by the time somebody runs this: then the line is about that)
+    if (now.state === 'upToDate') await until('the line says what was found, and when', () => page.says(/You have the newest test version\. Checked at \d\d:\d\d\./), 3000)
   })
   await check('Shows as: a new name, and the other computer sees it', async () => {
     await t.settings()
