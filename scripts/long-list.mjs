@@ -22,6 +22,8 @@ console.log(`engine: ${engine} ${browser.version()}, ${items} items`)
 
 // (WebKit on GitHub's Linux draws without a graphics card, and twice as slowly: the Mac and Edge hold it to the 100)
 const OPENS = engine === 'webkit' && process.platform === 'linux' ? 250 : 100 // ms
+// (…and its count of frames goes up and down by a fifth with nothing going on: DECISIONS 717)
+const FRAMES = engine === 'webkit' && process.platform === 'linux' ? 0.6 : 0.8 // of those without news
 const UPDATE = 5 // ms (4.1 once on GitHub’s Windows)
 const ROW = 52
 let checked = 0
@@ -110,7 +112,7 @@ for (const [w, h, says] of [[552, 780, 'the default window'], [420, 560, 'the sm
   if (cdp) {
     const each = (news.busy - quiet.busy) / news.count
     check(`${says}: news of how far it got`, each < UPDATE, `${each.toFixed(2)} ms of a frame more than without (at most ${UPDATE}); ${news.count} frames in 1.5 s, ${quiet.count} without`)
-  } else check(`${says}: news of how far it got`, news.count > quiet.count * 0.8, `${news.count} frames while it comes, ${quiet.count} without`)
+  } else check(`${says}: news of how far it got`, news.count > quiet.count * FRAMES, `${news.count} frames while it comes, ${quiet.count} without`)
   await page.waitForTimeout(400)
   const after = await page.evaluate(() => window.__look())
   const now = Number(await page.evaluate(() => /(\d+) of \d+ done/.exec(document.body.innerText)?.[1]))

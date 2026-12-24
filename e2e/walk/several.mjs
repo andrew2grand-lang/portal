@@ -27,7 +27,11 @@ const lookAgain = async (t) => {
 
 /** On a real network computers find each other by themselves; this one doesn't call out, so
     Ithmo looks for it at its address (it lets go of a computer that isn't paired after a while) */
-const near = (t, who) => t.page.invoke('portal_connect', { address: who.address })
+async function near(t, who) {
+  await t.page.invoke('portal_connect', { address: who.address })
+  // (that's answered once the connection stands here: over there it can take a moment longer, and "pair" needs it)
+  await until(`${who.name} sees this computer`, async () => (await who.order('status')).peers.length > 0)
+}
 
 /** A minute after Ignore or Cancel the same computer may ask again */
 let asked = 0
