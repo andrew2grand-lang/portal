@@ -734,7 +734,8 @@ const CASES = [
     if ((await picture(cancel)) === plain) no('nothing shows that Cancel has the keyboard')
   }, { forced: true }],
   ['a full Shelf doesn’t slow the typing down', async (page, no) => {
-    // (every letter drew all the rows again once: a tenth of a second with 200 of them)
+    // (every letter drew all the rows again once: a tenth of a second with 200 of them. GitHub's Windows needs up
+    // to 40 ms for one with none of that)
     await page.evaluate(async () => {
       const add = (i) => window.__TAURI_INTERNALS__.invoke('portal_shelf_add', { name: '', text: `note ${i}`, private: i % 3 === 0 }).catch(() => {})
       for (let i = 0; i < 200; i++) await add(i)
@@ -759,7 +760,7 @@ const CASES = [
     const inBox = await letter('Text to keep')
     await newNote(page)
     const onPage = await letter('Note')
-    for (const [where, ms] of [['in the box', inBox], ['on the page', onPage]]) if (ms > 40) no(`a letter ${where} takes ${Math.round(ms)} ms`)
+    for (const [where, ms] of [['in the box', inBox], ['on the page', onPage]]) if (ms > 60) no(`a letter ${where} takes ${Math.round(ms)} ms`)
   }],
   ['with a question above the card, Add is still in view', async (page, no) => {
     await page.getByText('Share your clipboard with').first().waitFor()
