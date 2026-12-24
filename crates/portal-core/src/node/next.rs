@@ -22,6 +22,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -80,7 +81,13 @@ pub(super) struct Queue {
     pub theirs: HashMap<DeviceId, Theirs>,
     /// What we last told each device: our earliest, and which of theirs goes before it.
     told: HashMap<DeviceId, (Option<u64>, Option<u64>)>,
+    /// An older version turned the last one away as busy: when. (Offered again at once, it was
+    /// turned away once a second for as long as a question stood open there.)
+    pub busy_there: HashMap<DeviceId, Instant>,
 }
+
+/// What's next for an older version that's busy is offered this seldom.
+const OLDER_BUSY: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Theirs {
@@ -276,7 +283,9 @@ impl Node {
             if self.active_with(&peer).is_some() || self.link_for(&peer).is_none() {
                 continue;
             }
-            if self.theirs_first(&peer, &ours) {
+            if self.theirs_first(&peer, &ours)
+                || self.next.busy_there.get(&peer).is_some_and(|t| t.elapsed() < OLDER_BUSY)
+            {
                 continue;
             }
             self.next.items.retain(|n| n.id != ours.id);
@@ -327,6 +336,7 @@ impl Node {
         self.next.items.retain(|n| &n.peer != peer);
         self.next.theirs.remove(peer);
         self.next.told.remove(peer);
+        self.next.busy_there.remove(peer);
         if self.next.items.len() != before {
             self.save_next(None);
             self.dirty = true;

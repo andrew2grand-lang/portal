@@ -32,6 +32,8 @@ const NOTE = 'Harbour walk, Sunday\nTake the thick coats\nThe kiosk opens at 8'
 
 const key = (page, name) => page.getByRole('button', { name, exact: true }).first()
 const small = (page) => page.getByRole('textbox', { name: 'Text to keep' })
+/** The cursor behind the last letter. (Not with End: that's another place on every system) */
+const atTheEnd = (box) => box.evaluate((el) => (el.focus(), el.setSelectionRange(el.value.length, el.value.length)))
 const sheet = (page) => page.getByRole('dialog')
 const text = (page) => sheet(page).getByRole('textbox', { name: 'Note' })
 /** A key of the page: what's under it has a lock and Copy too */
@@ -351,7 +353,7 @@ const CASES = [
     await type(page, 'one\ntwo\nthree\nfour')
     await key(page, 'Private').click()
     await all('locked after it was typed')
-    await small(page).press('End')
+    await atTheEnd(small(page))
     await page.keyboard.type('!')
     await all('typed on')
     await key(page, 'Clipboard').click()
@@ -385,7 +387,7 @@ const CASES = [
     }
     // From the box itself: Esc leaves the Shelf
     typed += ' and more'
-    await small(page).press('End')
+    await atTheEnd(small(page))
     await page.keyboard.type(' and more')
     await page.keyboard.press('Escape')
     await toShelf(page)
@@ -521,7 +523,7 @@ const CASES = [
     if (!(await says.isVisible())) no('the box doesn’t say so')
     if (!(await key(page, 'Add').isDisabled())) no('Add can be pressed')
     const t0 = Date.now()
-    await small(page).press('End')
+    await atTheEnd(small(page))
     await page.keyboard.type('typing on')
     if (Date.now() - t0 > 4000) no(`nine letters took ${Date.now() - t0} ms`)
     await newNote(page)

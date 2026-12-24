@@ -346,7 +346,8 @@ const CASES = [
       if (Math.abs(during.wide - before.wide) > 0.5) no(`the key’s width went from ${before.wide} to ${during.wide} px`)
       if (during.icons !== 1) no(`${during.icons} icons on the key`)
       const stayed = Math.round(after.at - during.at)
-      if (stayed < 1200 || stayed > 2200) no(`it said so for ${stayed} ms, not about 1.5 s`)
+      // (it counts from the press; a slow computer shows it a little later, and takes it away on time)
+      if (stayed < 900 || stayed > 2200) no(`it said so for ${stayed} ms, not about 1.5 s`)
       if (Math.abs(after.wide - before.wide) > 0.5) no('the key isn’t as wide as before')
     },
   },

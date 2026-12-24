@@ -266,7 +266,8 @@ for (const os of oses) {
       check(at, `while keys are used the tile under the pointer looks like any other`, !ring.includes(0), places(ring))
       const box = await tile(0).boundingBox()
       await page.mouse.move(box.x + 30, box.y + 40, { steps: 3 })
-      await page.waitForTimeout(300)
+      // (a slow computer takes longer than the 0.3 s it's meant to; one that never shows it fails here all the same)
+      for (let i = 0; i < 20 && (await remove(0)) <= 0.95; i++) await page.waitForTimeout(100)
       check(at, `the × under the pointer is back when the mouse moves`, (await remove(0)) > 0.95, `opacity ${await remove(0)}`)
 
       await press('Delete')

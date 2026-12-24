@@ -338,7 +338,10 @@ async function shoot({ name, query, act, own, os, size, theme, scale, file }) {
 const queue = [...jobs]
 await Promise.all(
   Array.from({ length: Number(arg('jobs', '6')) }, async () => {
-    while (queue.length) await shoot(queue.shift()).catch((e) => (failures++, console.log(`✗ ${String(e.message).split('\n')[0]}`)))
+    while (queue.length) {
+      const job = queue.shift()
+      await shoot(job).catch((e) => (failures++, console.log(`✗ ${job.file}: ${String(e.message).split('\n')[0]}`)))
+    }
   }),
 )
 // The sheets: one kind of picture each (a size, a theme), 12 at a time

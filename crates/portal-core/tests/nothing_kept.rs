@@ -158,17 +158,21 @@ impl Two {
         self.the_next_one_works().await;
     }
 
-    /// The first of the three is in its place, the other two aren't yet.
+    /// Two of the three are in their place, the film isn't yet.
     async fn first_in_place(&self) {
+        self.in_place("notes.txt").await;
+    }
+
+    async fn in_place(&self, file: &str) {
         let folder = self.pc.received();
-        let placed = || everything(&folder).iter().any(|f| f.ends_with("notes.txt") && !f.starts_with('.'));
+        let placed = || everything(&folder).iter().any(|f| f.ends_with(file) && !f.starts_with('.'));
         for _ in 0..1000 {
             if placed() {
                 return;
             }
             tokio::time::sleep(10 * MS).await;
         }
-        panic!("the first of three never got to its place: {:?}", everything(&folder));
+        panic!("{file} never got to its place: {:?}", everything(&folder));
     }
 
     fn cut(&self) {
@@ -371,9 +375,10 @@ async fn a_crash_while_it_goes_into_place_leaves_nothing_half_done() {
 /// next start has all of it still, also when the sender isn't there any more.
 #[tokio::test]
 async fn a_quit_while_it_goes_into_place_is_no_cancel() {
-    let mut two = Two::new(By::Receiver, |c| c.fault_move_delay = Some(3600 * MS)).await;
+    // (the last two of three take longer than both need to close, one after the other: 3.5 s each)
+    let mut two = Two::new(By::Receiver, |c| c.fault_move_delay = Some(6000 * MS)).await;
     two.send().await;
-    two.first_in_place().await;
+    two.in_place("Trip/deep/b.jpg").await; // (the folder goes first)
     two.mac.core.shutdown_for(Stopped::Quit).await;
     two.pc.core.shutdown_for(Stopped::Quit).await;
     tokio::time::sleep(1500 * MS).await; // (a program takes a moment to end)

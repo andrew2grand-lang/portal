@@ -194,6 +194,7 @@ resume The part that had arrived was gone from the receive folder, so it’s bei
 # ---- Cancelled and stopped
 cancel Withdrew the offer
 cancel {computer} withdrew the offer
+cancel The connection to {computer} was lost before anybody there answered
 cancel {computer} cancelled the transfer
 cancel {computer} ended the paused transfer
 cancel Cancelled; nothing was kept
@@ -206,6 +207,7 @@ cancel Cancelled by {computer}; the partial files were removed
 cancel Cancelled the paused transfer; <partial files removed|nothing more will be sent>
 cancel The paused transfer with {computer} ended: <files from it are now set to Never|removed from paired devices>
 expire Paused for more than {words}, so the part that had arrived was removed
+expire No answer from {computer} for more than {words}: nothing was sent
 stop Ithmo closed unexpectedly twice while getting files for {computer} ready; it doesn’t try again by itself
 stop Ithmo couldn’t write to {place}: {words}
 stop {computer} ran out of space. <Your files are still on {words}; nothing was saved on {computer}.|Nothing was saved.>
@@ -254,6 +256,7 @@ clipboard Refused an incoming clipboard
 clipboard Couldn’t put what {computer} sent on the clipboard. Send it again
 clipboard Couldn’t save the clipboard switch
 clipboard the connection to {computer} went under a copy: sent again
+clipboard {computer} sent the same copy again: it was here already
 clipboard A copy didn’t arrive on {computer}
 clipboard Saved a clipboard image as a file ({path})
 clipboard Took an item off the Shelf
