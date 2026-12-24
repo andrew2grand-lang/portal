@@ -280,8 +280,15 @@ async fn closed_after_they_joined(sender: bool, old_queue: bool) {
     two.film().await;
     two.add(vec![two.file("a.bin", 6 * MB), two.file("b.bin", 6 * MB)]).await;
     two.mac.wait_for("they wait", |s| s.next.len() == 1 && view(s).added.is_some_and(|a| a.bytes > 0)).await;
-    tokio::time::sleep(300 * MS).await;
-    let queue = std::fs::read(two.mac.dir.path().join("next.json")).unwrap();
+    // (it's saved in its own time: on a busy Windows that takes longer)
+    let mut queue = Vec::new();
+    for _ in 0..200 {
+        queue = std::fs::read(two.mac.dir.path().join("next.json")).unwrap_or_default();
+        if String::from_utf8_lossy(&queue).contains("a.bin") {
+            break;
+        }
+        tokio::time::sleep(20 * MS).await;
+    }
     assert!(String::from_utf8_lossy(&queue).contains("a.bin"));
     two.pc.wait_for("they're on their way", |s| view(s).bytes >= 26 * MB as u64).await;
     if sender {
