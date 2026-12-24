@@ -117,12 +117,12 @@ for (const os of oses) {
     // 1 and 2: the boxes, frame by frame, at the default size and at the smallest
     for (const [w, h] of [[552, 780], [420, 560]]) {
       const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: theme })
-      const add = await open(page, `mock=online&os=${os}&pick=mixed`)
+      const add = await open(page, `mock=online&os=${os}&pick=mixed&thumbs=late`)
       const tw = await tokenPx(page, '--ready-tile-w')
       const th = await tokenPx(page, '--ready-tile-h')
       await page.evaluate(`(${RECORDER.toString()})()`)
       await add.click()
-      await page.waitForTimeout(3500) // counted at 1.5 s; thumbnails at 60 to 300 ms after
+      await page.waitForTimeout(3500) // counted at 1.5 s; thumbnails 0.7 to 0.94 s after
       const frames = await page.evaluate(() => window.__tiles)
       const firstWith6 = frames.findIndex((f) => f.boxes.length === 6)
       check({ ...at, size: `${w}×${h}` }, `the grid appears with all 6 tiles at once`, firstWith6 >= 0, `${frames.length} frames`)

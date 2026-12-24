@@ -98,6 +98,8 @@ export function useTileKeys({
       was = is
     }
     const onDown = (e: PointerEvent) => {
+      // (a click says where it is, too: from there the first move counts)
+      was = `${e.screenX},${e.screenY}`
       if (!(e.target as HTMLElement).closest?.(TILE)) setPlace((p) => (p.ring ? { ...p, ring: false } : p))
     }
     window.addEventListener('keydown', onKey)
