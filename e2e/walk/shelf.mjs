@@ -8,6 +8,16 @@ import { closesNote, triesAgain } from './common.mjs'
 const ITEM = ['this item', false]
 const SECRET = ['this private item', true]
 
+/** The empty box as ShelfBox.tsx measures it; then Ithmo is made to measure it again */
+const MEASURED = `
+  const area = document.querySelector('textarea'), box = area.parentElement.parentElement
+  const css = getComputedStyle(area), was = area.style.cssText
+  const high = (width) => ((area.style.cssText = 'height: 0; overflow: hidden; width: ' + width), area.scrollHeight - parseFloat(css.paddingTop))
+  const facts = { text: area.value, tall: 'tall' in box.dataset, style: box.getAttribute('style'), line: css.lineHeight, narrow: high('calc(100% - 157px)'), wide: high('100%') }
+  area.style.cssText = was
+  window.dispatchEvent(new Event('resize'))
+  return facts`
+
 export async function shelf(t) {
   const { page, check, studio, clipboard, system } = t
   const on = (name) => ({ name, place: 'Shelf' })
@@ -83,7 +93,14 @@ export async function shelf(t) {
     const high = () => page.exec('return document.querySelector("textarea").getBoundingClientRect().height')
     const before = await high()
     await page.fill(box, list, 'the box is higher than one line', async () => (await holds(list)()) && (await high()) > before + 20)
-    await page.press(on('Add'), 'all of it is on the Shelf, and the box is one line again', async () => (await only(() => true)) && (await whole((await kept())[0].id)) === list && Math.abs((await high()) - before) < 3)
+    await page.press(on('Add'), 'all of it is on the Shelf, and the box is empty', async () => (await only(() => true)) && (await whole((await kept())[0].id)) === list && (await inBox()).text === '')
+    const asBefore = async () => Math.abs((await high()) - before) < 3
+    await until('the box is one line again', asBefore, 3000).catch(async (e) => {
+      // Which is it: is it measured wrong, or not measured again?
+      const facts = await page.exec(MEASURED)
+      await sleep(500)
+      throw new Error(`${e.message}; ${JSON.stringify(facts)}; measured again it’s ${(await asBefore()) ? 'right' : 'wrong'}`)
+    })
   })
   await check('The Shelf: too long for it: it says so, and Add waits', async () => {
     await with_()

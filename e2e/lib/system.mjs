@@ -154,9 +154,9 @@ async function windows() {
       const levels = []
       for (const line of path) {
         const at = await until(`“${line}” is in the menu`, async () => {
-          const { items } = await ask('menu')
+          const { items, menus } = await ask('menu')
           const it = items.find((i) => i.name === line)
-          if (!it) throw new Error(`these are: ${items.map((i) => i.name).join(', ')}`)
+          if (!it) throw new Error(`these are: ${items.map((i) => i.name).join(', ')} (${menus} menus are open)`)
           // (without the greyed ones and what's between them; those of the menu before are there, too)
           levels.push(items.filter((i) => i.name && i.on && !levels.flat().includes(i.name)).map((i) => i.name))
           return it

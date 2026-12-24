@@ -52,6 +52,11 @@ public static class Desk {
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
   [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr answer);
+  [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr menu, uint item, StringBuilder s, int n, uint flags);
+  [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr menu, uint item, uint flags);
+  [DllImport("user32.dll")] static extern bool GetMenuItemRect(IntPtr h, IntPtr menu, uint item, out Box r);
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern IntPtr ILCreateFromPathW(string path);
   [DllImport("shell32.dll")] static extern void ILFree(IntPtr id);
   [DllImport("shell32.dll")] static extern int SHOpenFolderAndSelectItems(IntPtr folder, uint n, IntPtr[] items, uint flags);
@@ -106,7 +111,7 @@ public static class Desk {
 
   // The windows of this kind that can be seen now: the taskbar, the drawer beside its clock, an open menu.
   // Looked up by the name of their kind, too
-  public static List<long> Shown(string kind) {
+  public static long[] Shown(string kind) {
     var all = new List<long>();
     IntPtr h = IntPtr.Zero;
     for (int i = 0; i < 64 && (h = FindWindowEx(IntPtr.Zero, h, kind, null)) != IntPtr.Zero; i++) {
@@ -114,7 +119,24 @@ public static class Desk {
       DwmGetWindowAttribute(h, 14, out cloaked, 4);
       if (IsWindowVisible(h) && cloaked == 0) all.Add(h.ToInt64());
     }
-    return all;
+    return all.ToArray();
+  }
+
+  // An open menu's lines, asked of the menu itself: name, can it be pressed, and its middle
+  public static object[][] Lines(long window) {
+    var all = new List<object[]>();
+    IntPtr h = new IntPtr(window), menu;
+    SendMessageTimeout(h, 0x01E1, IntPtr.Zero, IntPtr.Zero, 2, 2000, out menu);
+    int n = GetMenuItemCount(menu);
+    for (uint i = 0; i < n; i++) {
+      var s = new StringBuilder(256);
+      GetMenuString(menu, i, s, 256, 0x400);
+      uint state = GetMenuState(menu, i, 0x400);
+      Box r;
+      if ((state & 0x800) != 0 || !GetMenuItemRect(IntPtr.Zero, menu, i, out r)) continue;
+      all.Add(new object[] { s.ToString().Split('\t')[0].Replace("&", ""), (state & 3) == 0, (r.L + r.R) / 2, (r.T + r.B) / 2 });
+    }
+    return all.ToArray();
   }
 
   // What the taskbar and a dialog's own frame send
@@ -247,15 +269,12 @@ function Answer($ask) {
     }
     'menu' {
       # A native menu that's open: its items, and where they are
+      $open = @([Desk]::Shown('#32768'))
       $items = @()
-      foreach ($h in [Desk]::Shown('#32768')) {
-        $m = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$h)
-        foreach ($i in $m.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-          $r = $i.Current.BoundingRectangle
-          $items += @{ name = $i.Current.Name; on = $i.Current.IsEnabled; x = [int]($r.X + $r.Width / 2); y = [int]($r.Y + $r.Height / 2) }
-        }
+      foreach ($h in $open) {
+        foreach ($i in [Desk]::Lines([long]$h)) { $items += @{ name = $i[0]; on = $i[1]; x = $i[2]; y = $i[3] } }
       }
-      return @{ items = $items }
+      return @{ items = $items; menus = $open.Count }
     }
     'picture' {
       # (all of the screen, or a piece of it)
