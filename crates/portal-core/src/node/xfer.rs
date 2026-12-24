@@ -108,6 +108,8 @@ pub(super) struct Transfer {
     /// Started from what was next for this device: refused as busy, it
     /// goes back to the front.
     pub from_next: Option<super::next::NextUp>,
+    /// An offer from the same computer was turned away because of this one.
+    pub crossed: bool,
     /// Paused by a person, here or there (Mission 07 §4.4.1)
     pub manual: Option<PausedBy>,
     /// How many pause and resume changes this side knows of (`Msg::Pause`)
@@ -259,6 +261,7 @@ impl Transfer {
             noted: None,
             percent_known: true,
             from_next: None,
+            crossed: false,
             manual: None,
             manual_rev: 0,
             manual_mine: false,
@@ -800,13 +803,20 @@ impl Node {
         // …and one that's still under way here has ended over there too (a computer
         // sends another one thing at a time): word of it comes behind the data.
         // This one is answered once that's over (`answer_held`).
-        let still = |t: &Transfer| t.dir == Direction::In && t.phase == TransferPhase::Running;
+        // The same while files for it are being listed here: both pressed Send.
+        // Once ours is offered, the two know of each other and one of them waits.
+        let still = |t: &Transfer| match t.dir {
+            Direction::In => t.phase == TransferPhase::Running,
+            Direction::Out => t.phase == TransferPhase::Preparing,
+        };
         if self.active_with(&peer).is_some_and(still) && !self.held.iter().any(|h| h.offer.tid == offer.tid) {
             self.held.push(HeldOffer { since: Instant::now(), link: link.id(), offer });
             return;
         }
         // One transfer at a time per device (any number across devices).
-        if self.active_with(&peer).is_some() {
+        if let Some(t) = self.transfers.iter_mut().find(|t| t.peer == peer && t.active()) {
+            // (ours is on its way to being turned away for the same reason: `Decline`)
+            t.crossed = t.dir == Direction::Out && t.phase == TransferPhase::Offered;
             decline(DeclineReason::Busy);
             self.say("busy", format!("{name} tried to send during another transfer with it"), None, None);
             return;
@@ -1188,8 +1198,9 @@ impl Node {
         let mut at = 0;
         while let Some(h) = self.held.get(at) {
             let link = self.links.get(&h.link).filter(|l| !l.is_closed()).cloned();
-            let under_way = |link: &crate::net::link::Link| self.active_with(&link.info().hello.id).is_some();
-            if h.since.elapsed() < HELD_FOR && link.as_ref().is_some_and(under_way) {
+            let ours = |link: &crate::net::link::Link| self.active_with(&link.info().hello.id);
+            let waits = |t: &Transfer| h.since.elapsed() < HELD_FOR || t.phase == TransferPhase::Preparing;
+            if link.as_ref().and_then(ours).is_some_and(waits) {
                 at += 1;
                 continue;
             }
@@ -1229,13 +1240,20 @@ impl Node {
                 let look = super::resume::Look::GoOn { link: link.id(), start: Default::default(), have: 0 };
                 self.look_at_source(tid, look);
             }
-            // Ours, from what was next, crossed theirs: back to the front,
-            // quietly (theirs goes first).
-            Msg::Decline { tid, reason: DeclineReason::Busy } if tid == t.tid && t.from_next.is_some() => {
-                let n = t.from_next.take().expect("from next");
+            // Ours crossed theirs, because both pressed Send in the same moment
+            // or both had something next: ours waits, quietly. Which of the two
+            // goes first is settled as for everything that waits (`next.rs`).
+            Msg::Decline { tid, reason: DeclineReason::Busy }
+                if tid == t.tid
+                    && t.dir == Direction::Out
+                    && (t.from_next.is_some() || t.crossed || self.held.iter().any(|h| h.link == link.id())) =>
+            {
+                let (n, paths, age) = (t.from_next.take(), t.paths.clone(), t.age());
                 self.remove_transfer(tid);
+                let n = n.unwrap_or_else(|| self.next_up(peer, paths, age));
                 self.requeue_next(n);
                 self.journal.remove(tid);
+                self.answer_held();
             }
             Msg::Decline { tid, reason } if tid == t.tid && t.dir == Direction::Out => {
                 let name = t.peer_name.clone();
