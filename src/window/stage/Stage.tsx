@@ -25,6 +25,7 @@ import { TransferView } from './Transfer'
 import { TransferList } from './TransferList'
 import { ClipboardView } from './Clipboard'
 import { HelpView } from './Help'
+import { useLastFrame } from './lastFrame'
 import { HistoryView } from './History'
 import { ShelfView } from './Shelf'
 import { OwnerAsk } from './Owner'
@@ -116,6 +117,7 @@ export function Stage() {
   const sessions = shownSessions(world)
   const key = stageKey(world)
   const t = reduced ? fadeOnly : materialize
+  useLastFrame(key)
 
   const views = (
     <AnimatePresence mode="sync" initial={false}>
