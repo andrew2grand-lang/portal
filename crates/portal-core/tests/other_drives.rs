@@ -110,7 +110,8 @@ async fn everything_lands_on_a_stick_and_nothing_is_replaced() {
         two.file("notes.txt", b"mine");
         two.file("Trip/a.jpg", &[7; 3000]);
         two.file("film.mov", &vec![9; 9 * MB]);
-        // An app with a link in it, and a folder with one: this drive has no links
+        // An app with a link in it, and a folder with one: these drives have no links, but macOS keeps
+        // them there in a way of its own
         let app = two.file("Tool.app/Contents/MacOS/tool", b"#!/bin/sh");
         std::os::unix::fs::symlink("MacOS/tool", app.parent().unwrap().parent().unwrap().join("link")).unwrap();
         two.file("Plan.pages/Index.xml", b"no links in here");
@@ -122,7 +123,13 @@ async fn everything_lands_on_a_stick_and_nothing_is_replaced() {
         assert_eq!(is("notes (2).txt").as_deref(), Some(&b"mine"[..]), "{name}");
         assert_eq!(is("Trip (2)/a.jpg"), Some(vec![7; 3000]), "{name}");
         assert_eq!(is("film.mov"), Some(vec![9; 9 * MB]), "{name}");
-        assert!(is("Tool.app.tar").is_some_and(|tar| tar.windows(9).any(|w| w == b"#!/bin/sh")), "{name}");
+        // Whole with its link, or as an archive: never an app with a hole in it
+        let tool = Some(&b"#!/bin/sh"[..]);
+        let whole =
+            is("Tool.app/Contents/MacOS/tool").as_deref() == tool && is("Tool.app/Contents/link").as_deref() == tool;
+        let kept = is("Tool.app.tar").is_some_and(|tar| tar.windows(9).any(|w| w == b"#!/bin/sh"));
+        eprintln!("{name}: the app is {}", if whole { "opened, with its link" } else { "kept as an archive" });
+        assert!(whole != kept, "{name}: whole {whole}, an archive {kept}");
         assert!(is("Plan.pages/Index.xml").is_some() || is("Plan.pages.tar").is_some(), "{name}");
         assert!(!two.there.join(".ithmo-incoming").exists(), "{name}: something hidden is left");
         eprintln!("{name}: {:?}", got.result.unwrap().notes);
