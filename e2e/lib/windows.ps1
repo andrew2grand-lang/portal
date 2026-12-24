@@ -73,17 +73,6 @@ public static class Desk {
     GetWindowRect(FindWindow("Shell_TrayWnd", null), out r);
     return r.T;
   }
-  // Every window of the taskbar's kind: its upper and lower edge, and can it be seen
-  public static string[] Bars() {
-    var all = new List<string>();
-    IntPtr h = IntPtr.Zero;
-    for (int i = 0; i < 8 && (h = FindWindowEx(IntPtr.Zero, h, "Shell_TrayWnd", null)) != IntPtr.Zero; i++) {
-      Box r;
-      GetWindowRect(h, out r);
-      all.Add(r.T + "-" + r.B + (IsWindowVisible(h) ? "" : " unseen"));
-    }
-    return all.ToArray();
-  }
   // "Automatically hide the taskbar", as in Windows' settings
   public static void BarHides(bool on) {
     var bar = new Bar { Window = FindWindow("Shell_TrayWnd", null), Value = new IntPtr(on ? 1 : 2) };
@@ -223,7 +212,7 @@ function Answer($ask) {
     'work in' { [Desk]::WorkIn([long]$ask.handle); return @{} }
     'taskbar' {
       if ($null -ne $ask.hides) { [Desk]::BarHides([bool]$ask.hides) }
-      return @{ top = [Desk]::BarTop(); all = @([Desk]::Bars()) }
+      return @{ top = [Desk]::BarTop() }
     }
     'screen' {
       # Its size; with `w` and `h` it gets another one first

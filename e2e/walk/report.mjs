@@ -66,7 +66,7 @@ export async function readsWell(t, text, words, { log = true } = {}) {
   if (log ? count < 20 : !lines.includes('(it wasn’t added)') || count > 1) throw new Error(`the technical log: ${lines.slice(0, 300)}`)
   // Every name this walk has given to a computer or a file, this computer's own things, and where it is
   const { me, peers } = await t.page.snap()
-  const known = [me.name, ...peers.map((p) => p.name), ...t.ledger.names(), basename(homedir()), basename(t.root), '127.0.0.1', ...Object.values(networkInterfaces()).flat().map((n) => n.address)]
+  const known = [me.name, ...peers.map((p) => p.name), ...t.ledger.names('<computer>', '<item>'), basename(homedir()), basename(t.root), '127.0.0.1', ...Object.values(networkInterfaces()).flat().map((n) => n.address)]
   // (a plain word like "photos" is one of Ithmo's own, too)
   const told = [...new Set(known)].filter((n) => n.length > 3 && (/[^a-z]/.test(n) || n === basename(homedir())) && text.includes(n))
   if (told.length) throw new Error(`${told.map((n) => `“${n}” is in it: ${text.split('\n').find((l) => l.includes(n)).slice(0, 200)}`).join('; ')}`)

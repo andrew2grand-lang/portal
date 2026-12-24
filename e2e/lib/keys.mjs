@@ -24,8 +24,8 @@ export class Ledger {
     this.#names.sort(([a], [b]) => b.length - a.length)
   }
 
-  /** All those words */
-  names = () => this.#names.map(([word]) => word)
+  /** The words that stand for one of these */
+  names = (...stands) => this.#names.filter(([, stand]) => stands.includes(stand)).map(([word]) => word)
 
   /** The same words for the same key, whatever it's about this time: one file or many (what came
       together is one row, "Remove 3 files from history") */

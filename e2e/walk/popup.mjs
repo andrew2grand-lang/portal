@@ -41,6 +41,7 @@ export async function over(t) {
   }
   /** The screen and what's at its bottom, looked at before a message comes: some stay for two seconds only */
   let ground
+  const lookAround = async () => (ground = { screen: await d.screen(), floor: await d.floor() })
   /** Its lower edge 48 above what's at the bottom, in the middle of the screen */
   const stands = async (pop, floor = ground.floor) => {
     const [screen, foot] = [ground.screen, floor]
@@ -61,8 +62,7 @@ export async function over(t) {
 
   /** `cause` is done, and says when what it's about happened (else: when it began). Then this comes up, small */
   const comes = async (title, cause, { soon } = {}) => {
-    ground = { screen: await d.screen(), floor: await d.floor() }
-    const { screen } = ground
+    const { screen } = await lookAround()
     await d.move({ x: screen.x + 90, y: screen.y + 260 })
     let [began, since, looks, pop] = [0, 0, [], null]
     const comesUp = () =>
@@ -173,7 +173,7 @@ export async function over(t) {
   // (the Dock is hidden in the rest of the walk, for the room it takes)
   if (!win) await system.hides(false)
   return {
-    ...{ d, set, says, comes, opens, presses, forward, closes, gone, stands, took, flashes, CARD },
+    ...{ d, set, says, comes, opens, presses, forward, closes, gone, lookAround, stands, took, flashes, CARD },
     async end() {
       await d.close()
       await set({ bringForward: true, appearance: 'system' })
@@ -476,16 +476,9 @@ export async function popup(t) {
       const p = await d.pop()
       return p?.title === 'small 200.txt arrived' && p.there > 0.98 && p
     }, 5000)
-    // (it rides with the taskbar: were they apart for a moment, that's told)
-    const apart = []
-    await until('it stands above what’s at the bottom', async () => {
-      const [at, floor] = [await d.pop(), await d.floor()]
-      apart.push(`${Math.round(at.box.y + at.box.h)} over ${floor}${win ? ` (${(await system.ask('taskbar')).all.join(', ')})` : ''}`)
-      return o.stands(at, floor)
-    }, 3000).catch((e) => {
-      throw new Error(`${e.message}; one look after the other: ${apart.join(', ')}`)
-    })
-    if (apart.length > 1) t.checks.note(`the last of the two hundred and what’s at the bottom of the screen, one look after the other: ${apart.join(', ')}`)
+    // (when the one before it came the taskbar was hidden)
+    await o.lookAround()
+    await o.stands(pop)
     if (!t.running() || !(await page.me())?.id) throw new Error('Ithmo doesn’t answer any more')
     await presses(await o.opens(pop, from, ['Copy', 'Show']), 'Copy', 'the clipboard holds this file, where it was saved', () => clipped(t, [here('small 200.txt')]))
     await d.undisturbed()

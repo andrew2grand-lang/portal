@@ -15,7 +15,7 @@ export async function help(t) {
   const field = on('Search Help', 'field')
   /** Is this answer open? */
   const open = (question) => page.exec('return [...document.querySelectorAll("button[aria-expanded]")].find((b) => b.textContent.trim() === arguments[0])?.getAttribute("aria-expanded") === "true"', [question])
-  const questions = () => page.exec('return [...document.querySelectorAll("section[data-topic] button[aria-expanded]")].map((b) => b.textContent.trim())')
+  const questions = () => page.exec('return [...document.querySelectorAll("section[aria-label] li > button[aria-expanded]")].map((b) => b.textContent.trim())')
   const start = async () => {
     await t.settings()
     await page.tidy(await page.find({ name: 'Help', role: 'button', place: 'Settings, General' }))
