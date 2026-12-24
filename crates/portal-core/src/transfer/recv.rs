@@ -250,15 +250,22 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
     (result, carried.map(Box::new))
 }
 
+/// Nobody takes `.ithmo-incoming` away while somebody else is setting up in it.
+static AREA: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Makes a transfer's staging folder, and `.ithmo-incoming` around it. One that's
-/// over takes that one away when it's empty (`cleanup`), and it can do so between
-/// the two: then it's made once more. (As it was: "couldn't write to" the folder,
-/// for something that was sent the moment after a cancel.)
+/// over takes that one away when it's empty (`drop_area`), and could do so between
+/// the two. (As it was: "couldn't write to" the folder, for something that was
+/// sent the moment after a cancel.)
 pub fn make_staging(staging: &Path) -> std::io::Result<()> {
     use std::io::ErrorKind::{NotFound, PermissionDenied};
     let mut tries = 0;
     loop {
-        match std::fs::create_dir_all(staging) {
+        let made = {
+            let _area = AREA.lock().unwrap_or_else(|e| e.into_inner());
+            std::fs::create_dir_all(staging)
+        };
+        match made {
             // (Windows says "access denied" about a folder that's just going)
             Err(e) if tries < 50 && matches!(e.kind(), NotFound | PermissionDenied) => {
                 tries += 1;
@@ -269,6 +276,12 @@ pub fn make_staging(staging: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Takes `.ithmo-incoming` away, if it's empty.
+pub fn drop_area(area: &Path) {
+    let _area = AREA.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = std::fs::remove_dir(area);
+}
+
 /// Removes a transfer's staging folder, and `.ithmo-incoming` if it's empty. (If
 /// something in it stays open, the next start does.)
 pub fn cleanup(staging: &Path) {
@@ -276,8 +289,8 @@ pub fn cleanup(staging: &Path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         done => done,
     });
-    if let Some(parent) = staging.parent() {
-        let _ = std::fs::remove_dir(parent);
+    if let Some(area) = staging.parent() {
+        drop_area(area);
     }
 }
 
@@ -1126,7 +1139,8 @@ mod tests {
         let failed: Vec<String> = std::thread::scope(|s| {
             s.spawn(|| {
                 while !over.load(Ordering::Relaxed) {
-                    let _ = std::fs::remove_dir(&area);
+                    drop_area(&area);
+                    std::thread::yield_now();
                 }
             });
             let failed = (0..300)

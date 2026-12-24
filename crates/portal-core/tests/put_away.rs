@@ -327,7 +327,9 @@ async fn with_one_folder_all_the_parts_are_in_it() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert_eq!((there(&two), two.there()), (first + 20, vec![folder(&two).unwrap()]), "{first}");
-        assert_eq!(ever_loose.await.unwrap(), first == 40, "{first}");
+        // (after forty they lie loose until all sixty are there: that can be over within a millisecond, unseen)
+        let ever_loose = ever_loose.await.unwrap();
+        assert!(first == 40 || !ever_loose, "what followed a big first part was loose");
         let dir = two.pc.received().join(folder(&two).unwrap());
         let said = |s: &Snapshot| s.transfer().and_then(|t| t.result.as_ref()).and_then(|r| r.saved_to.clone());
         two.pc.wait_for("saved in the folder", |s| said(s).as_deref() == dir.to_str()).await;

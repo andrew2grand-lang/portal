@@ -72,7 +72,7 @@ describe('an answer that sends somebody somewhere has a key that goes there', ()
     [/\bOpen (Clipboard|History|Details)\b/, (x) => !!x.keys?.some((k) => 'panel' in k && x.a.toLowerCase().includes(`open ${k.panel}`))],
     [/System Settings|Local Network/, (x) => !!x.keys?.some((k) => 'url' in k)],
     [/Connection check/, (x) => !!x.keys?.some((k) => 'panel' in k && k.panel === 'doctor')],
-    [/Type its address/, (x) => !!x.keys?.some((k) => 'panel' in k && k.panel === 'connect')],
+    [/type its address/i, (x) => !!x.keys?.some((k) => 'panel' in k && k.panel === 'connect')],
     [/Report a problem/, (x) => !!x.keys?.some((k) => 'does' in k && k.does === 'report')],
   ]
   it('every place that’s named', () => {

@@ -106,7 +106,8 @@ export async function shelf(t) {
   await check('The Shelf: too long for it: it says so; private it can’t go anywhere; Send as a file sends it', async () => {
     await with_()
     await types(box, 'x')
-    // (letters of two bytes, put in at once: it takes 64 KB)
+    // (letters of two bytes, put in at once, in place of what's there: it takes 64 KB)
+    const long = 'é'.repeat(33000)
     await page.exec('window.__e2e.type("é".repeat(33000))')
     await until('it says so', () => page.says('That’s too long for the Shelf.'))
     const file = on('Send as a file')
@@ -115,7 +116,6 @@ export async function shelf(t) {
     await page.press(on('Private'), 'it can go as a file again', async () => (await page.has(file))?.off === false)
     if (!(await nothing())) throw new Error('something was kept')
     // Turned down over there it's still here; the second time it's taken
-    const long = `x${'é'.repeat(33000)}`
     const goes = async () => {
       studio.now()
       let offered

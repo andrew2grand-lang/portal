@@ -2343,7 +2343,7 @@ impl Node {
             }
         }
         if keep.is_empty() {
-            let _ = std::fs::remove_dir(&staging);
+            recv::drop_area(&staging);
         }
         if removed {
             self.say("clean", "Removed unfinished files from an earlier run", None, Some(Tone::Dim));

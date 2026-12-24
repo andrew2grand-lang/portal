@@ -279,7 +279,7 @@ describe('a kept item that’s being changed', () => {
     openChange(A, was)
     writeChange({ text: 'Flat 4', private: false })
     leaveChange()
-    expect(writing()).toEqual({ note: { text: 'half a sentence', private: true }, change: null, keeping: [] })
+    expect(writing()).toEqual({ note: { text: 'half a sentence', private: true }, change: null, keeping: [], asFile: null })
   })
   it('once saved it’s over', () => {
     openChange(A, was)

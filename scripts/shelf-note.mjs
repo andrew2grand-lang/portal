@@ -1067,13 +1067,14 @@ const CASES = [
     await answer('Quit anyway').click()
     if ((await told('portal_quit')) !== 1) no('Quit anyway doesn’t quit')
     if (!(await answer('Quitting…').isDisabled().catch(() => false))) no('nothing says that it’s quitting')
-  }],
+    // (a page of its own: the real one would be gone now)
+  }, { query: '&shelf=1&quits=1' }],
   ['…and with nothing to lose it doesn’t', async (page, no) => {
     // (kept or cleared in the moment between the press and the question)
     await page.evaluate(() => window.__mock.quits())
     await page.waitForFunction(() => window.__mock.calls.some((c) => c.cmd === 'portal_quit'), null, { timeout: 1000 }).catch(() => no('it doesn’t quit'))
     if (await sheet(page).count()) no('it asks')
-  }],
+  }, { query: '&shelf=1&quits=2' }],
   ['the question about a restart goes when the note is kept', async (page, no) => {
     const asks = page.getByText('A restart loses the note you typed on the Shelf.', { exact: true })
     await small(page).click()

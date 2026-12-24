@@ -104,7 +104,8 @@ const onItem = async (p, name = 'Open this item') => {
 const tooLong = (p) => p.getByText('That’s too long for the Shelf.', { exact: true }).last().waitFor({ timeout: 3000 })
 /** …and it's sent as a file, which nobody has answered yet */
 const asFile = async (p) => {
-  await pick(p, 'Send as a file')
+  // (with the page open, the box behind it has one too)
+  await p.getByRole('button', { name: 'Send as a file', exact: true }).last().click()
   await p.getByText('It’s on its way as a file.', { exact: true }).last().waitFor({ timeout: 3000 })
 }
 /** Another computer writes a new text into the Shelf's first item */
@@ -915,16 +916,23 @@ function seenInCard(HOLE) {
 /** Until the text stops moving. An empty page isn't settled: it hasn't
     rendered yet (a cold dev server takes a few seconds for the first one).
     Two looks are at least two frames apart: a slow computer that has drawn
-    nothing in between would see the same thing twice, in the middle of a move. */
+    nothing in between would see the same thing twice, in the middle of a move:
+    so nothing may be on its way either (but for what never ends, or takes long,
+    like the orb and a bar). */
 const settled = (page) =>
   page.evaluate(async () => {
     const frame = () => new Promise((done) => requestAnimationFrame(done))
+    const moves = () =>
+      document.getAnimations().some((a) => {
+        const { endTime = 0, iterations } = a.effect?.getComputedTiming() ?? {}
+        return a.playState === 'running' && iterations !== Infinity && endTime <= 2000
+      })
     let last = null
     for (const t0 = performance.now(); performance.now() - t0 < 10_000; ) {
       const { signature } = window.__measure()
       // Never mid-crossfade: the screen going out has left (a slow CI machine
       // once measured Send and Clipboard on screen together, as in decision 467)
-      if (document.querySelectorAll('[data-stage-view]').length <= 1 && signature && signature === last) return
+      if (document.querySelectorAll('[data-stage-view]').length <= 1 && signature && signature === last && !moves()) return
       last = signature
       await new Promise((done) => setTimeout(done, 100))
       await frame()
@@ -975,7 +983,9 @@ async function open(context, { os, query, act, devices, tip }, [width, height], 
       const asked = [...document.querySelectorAll('script[src], link[href]')].map((x) => x.src ?? x.href)
       return `${document.readyState}, ${got.length} files, the last ${got.at(-1)?.name.split('/').slice(-2).join('/')} after ${Math.round(got.at(-1)?.responseEnd ?? 0)} of ${Math.round(performance.now())} ms; in the page: ${asked.length}, root ${document.getElementById('root')?.childElementCount}`
     }).catch((e) => String(e.message).split('\n')[0])
-    console.log(`(${url} hadn’t drawn anything after 30 s: ${far})`)
+    console.log(`(${url} hadn’t drawn anything after 30 s: ${[far, ...errors].join('; ')})`)
+    // (what went wrong is said; what counts is the page that's looked at)
+    errors.length = 0
     await page.goto(url)
     await drawn(60_000)
   }
