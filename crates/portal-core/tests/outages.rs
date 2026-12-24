@@ -620,8 +620,10 @@ async fn ended_hard_at(percent: u64, the_sender: bool) {
     // (counted on the way: what the receiver lost comes first, and isn't new)
     let on_the_way = || to_mac.carried().0 + to_pc.carried().1;
     let at_first = on_the_way();
-    // (at 99 % it may all have been there already)
-    while on_the_way() < at_first + MB / 4 && w.last().unwrap().shown != "done" {
+    // (at 99 % there may be less than that left, or nothing: then it's when all of it is there. The check of
+    // the whole file that follows takes a test build seconds, and is none of this)
+    let all_there = || w.last().is_some_and(|s| s.shown == "done" || s.bytes >= size && s.shown == "moving");
+    while on_the_way() < at_first + MB / 4 && !all_there() {
         assert!(open.elapsed() < 30 * S, "{what}: nothing comes any more");
         sleep(Duration::from_millis(5)).await;
     }
