@@ -87,6 +87,13 @@ const open = async ([, query, act]) => {
   await p.waitForSelector('#root button')
   await p.waitForTimeout(900)
   await act?.(p)
+  // (on a slow computer the screen before it can still be fading out, and its keys count too)
+  for (let [last, same] = [-1, 0], i = 0; same < 3 && i < 40; i++) {
+    const n = await p.locator('button, [role="switch"], [role="radio"], a[href]').filter({ visible: true }).count()
+    same = n === last ? same + 1 : 0
+    last = n
+    await p.waitForTimeout(100)
+  }
   return p
 }
 

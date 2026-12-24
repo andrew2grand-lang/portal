@@ -20,10 +20,11 @@ const items = Number(arg('items', '5000'))
 const browser = await (engine === 'webkit' ? webkit : chromium).launch({ channel: engine === 'msedge' || engine === 'chrome' ? engine : undefined })
 console.log(`engine: ${engine} ${browser.version()}, ${items} items`)
 
-// (WebKit on GitHub's Linux draws without a graphics card, and twice as slowly: the Mac and Edge hold it to the 100)
-const OPENS = engine === 'webkit' && process.platform === 'linux' ? 250 : 100 // ms
-// (…and its count of frames goes up and down by a fifth with nothing going on: DECISIONS 717)
-const FRAMES = engine === 'webkit' && process.platform === 'linux' ? 0.6 : 0.8 // of those without news
+const OPENS = 100 // ms
+const FRAMES = 0.8 // of those without news
+// WebKit on GitHub's Linux draws without a graphics card: the same list opened in 78 ms and in 366. How fast it is
+// is only said there; a Mac and Edge hold it to the limits (DECISIONS 717)
+const TIMED = !(engine === 'webkit' && process.platform === 'linux')
 const UPDATE = 5 // ms (4.1 once on GitHub’s Windows)
 const ROW = 52
 let checked = 0
@@ -69,7 +70,7 @@ for (const [w, h, says] of [[552, 780, 'the default window'], [420, 560, 'the sm
     took.push(await opening())
   }
   const opens = took.sort((a, b) => a - b)[took.length >> 1]
-  check(`${says}: Show all opens it`, opens < OPENS, `${opens.toFixed(0)} ms (at most ${OPENS})`)
+  check(`${says}: Show all opens it`, opens < OPENS || !TIMED, `${opens.toFixed(0)} ms (${TIMED ? `at most ${OPENS}` : 'not held to a limit here'})`)
   await page.waitForTimeout(500)
 
   const seen = await page.evaluate(() => window.__look())
@@ -112,11 +113,16 @@ for (const [w, h, says] of [[552, 780, 'the default window'], [420, 560, 'the sm
   if (cdp) {
     const each = (news.busy - quiet.busy) / news.count
     check(`${says}: news of how far it got`, each < UPDATE, `${each.toFixed(2)} ms of a frame more than without (at most ${UPDATE}); ${news.count} frames in 1.5 s, ${quiet.count} without`)
-  } else check(`${says}: news of how far it got`, news.count > quiet.count * FRAMES, `${news.count} frames while it comes, ${quiet.count} without`)
-  await page.waitForTimeout(400)
-  const after = await page.evaluate(() => window.__look())
-  const now = Number(await page.evaluate(() => /(\d+) of \d+ done/.exec(document.body.innerText)?.[1]))
-  check(`${says}: it follows`, after.covered && after.first <= now && now <= after.last, `item ${now}, rows ${after.first} to ${after.last}`)
+  } else check(`${says}: news of how far it got`, news.count > quiet.count * FRAMES || !TIMED, `${news.count} frames while it comes, ${quiet.count} without${TIMED ? '' : ' (not held to a limit here)'}`)
+  // (it glides there: a slow computer is given three seconds to arrive)
+  let [after, now] = []
+  const arrives = () => after?.covered && after.first <= now && now <= after.last
+  for (let i = 0; i < 30 && !arrives(); i++) {
+    await page.waitForTimeout(i ? 100 : 400)
+    after = await page.evaluate(() => window.__look())
+    now = Number(await page.evaluate(() => /(\d+) of \d+ done/.exec(document.body.innerText)?.[1]))
+  }
+  check(`${says}: it follows`, arrives(), `item ${now}, rows ${after.first} to ${after.last}`)
 
   // Small files fly by: ten rows further each time, and in every frame that's painted the rows in view are there
   const flies = await page.evaluate(async () => {
