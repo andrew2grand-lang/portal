@@ -14,13 +14,20 @@ use std::time::{Duration, Instant};
 /// For up to `patience` it waits for something that has the file, or one in the
 /// folder, open: on Windows that refuses a move, and a virus scanner, the
 /// search index or an open Explorer window looks at a new file for a moment.
+///
+/// Some drives can't do it in one step (exFAT, FAT, a few network drives): there
+/// it's `rename_if_free`.
 pub fn rename_noreplace(from: &Path, to: &Path, patience: Duration) -> io::Result<()> {
-    patiently(patience, || imp::rename_noreplace(from, to))
+    patiently(patience, || match imp::rename_noreplace(from, to) {
+        #[cfg(unix)]
+        Err(e) if unsupported(&e) => rename_if_free(from, to),
+        done => done,
+    })
 }
 
 /// Tries again, less and less often, while the answer is that something else
-/// has it open. (Elsewhere than on Windows that's no reason to refuse a move.)
-fn patiently<T>(patience: Duration, mut what: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+/// has it open. (Elsewhere than on Windows that's no reason to refuse.)
+pub fn patiently<T>(patience: Duration, mut what: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let (began, mut wait) = (Instant::now(), Duration::from_millis(10));
     loop {
         match what() {
@@ -35,8 +42,54 @@ fn patiently<T>(patience: Duration, mut what: impl FnMut() -> io::Result<T>) -> 
 
 /// 5: access denied (also for a folder with something open in it), 32: in use
 /// by another program, 33: a part of it is, 303: it's just being deleted.
-fn held(e: &io::Error) -> bool {
+pub fn held(e: &io::Error) -> bool {
     cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33 | 303))
+}
+
+/// What a drive answers that can't do what it's asked. (Which of these differs.)
+pub fn unsupported(e: &io::Error) -> bool {
+    #[cfg(unix)]
+    let codes = [libc::ENOTSUP, libc::EOPNOTSUPP, libc::EINVAL, libc::ENOSYS];
+    #[cfg(windows)]
+    let codes = [1, 50]; // (no such function, not supported)
+    #[cfg(not(any(unix, windows)))]
+    let codes = [];
+    e.raw_os_error().is_some_and(|code| codes.contains(&code))
+}
+
+/// Looks whether the name is free, and then renames. In between there's a moment
+/// in which another program could put something there under the very same name,
+/// and that would be replaced. It's as small as it can be: Ithmo asks for names it
+/// has just chosen because they were free, and nobody else knows them. Ithmo itself
+/// can: two deliveries that end together may both have a "film.mov". So one after
+/// the other.
+#[cfg(unix)]
+fn rename_if_free(from: &Path, to: &Path) -> io::Result<()> {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    match std::fs::symlink_metadata(to) {
+        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::rename(from, to),
+        Err(e) => Err(e),
+    }
+}
+
+/// Can the drive this folder is on hold links? exFAT and FAT can't. (It makes one
+/// there, and takes it away again.)
+pub fn keeps_links(dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        let link = dir.join(format!(".a-link-{}", std::process::id()));
+        let made = std::os::unix::fs::symlink("nowhere", &link);
+        let _ = std::fs::remove_file(&link);
+        // (a full or a missing drive says so when it's written to)
+        !made.is_err_and(|e| unsupported(&e) || e.raw_os_error() == Some(libc::EPERM))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        false
+    }
 }
 
 /// Every extended attribute of `path` (name, value), not following a link
@@ -89,8 +142,9 @@ pub fn xattrs(path: &Path) -> Vec<(String, Vec<u8>)> {
 /// `fsync`: std's `sync_data` is `F_FULLFSYNC` there, which empties the
 /// drive's whole cache and takes milliseconds to seconds, once per file. The
 /// caller follows a batch of these with one full flush (any `F_FULLFSYNC`
-/// covers everything written before it), so the batch is just as safe.
-/// Elsewhere it is `sync_data`.
+/// covers everything written before it), so the batch is just as safe. The
+/// same on Windows, where `sync_data` is `FlushFileBuffers`. Elsewhere it is
+/// `sync_data`.
 pub fn flush_data(file: &std::fs::File) -> io::Result<()> {
     #[cfg(target_vendor = "apple")]
     {
@@ -99,7 +153,9 @@ pub fn flush_data(file: &std::fs::File) -> io::Result<()> {
         let rc = unsafe { libc::fsync(file.as_raw_fd()) };
         if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(windows)]
+    return imp::hand_over(file).or_else(|_| file.sync_data());
+    #[cfg(not(any(target_vendor = "apple", windows)))]
     file.sync_data()
 }
 
@@ -152,6 +208,14 @@ pub struct Stamp {
     changed: i128,
 }
 
+impl Stamp {
+    /// As long, and written at the same time: only what's said about it (a tag,
+    /// its rights) may be another, or somebody has put its date back.
+    pub fn reads_the_same(&self, other: &Stamp) -> bool {
+        (self.len, self.modified) == (other.len, other.modified)
+    }
+}
+
 pub fn stamp(path: &Path) -> io::Result<Stamp> {
     #[cfg(unix)]
     return Ok(stamp_from(&std::fs::metadata(path)?));
@@ -188,6 +252,32 @@ pub fn own(options: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
         options.share_mode(0x1 | 0x4);
     }
     options
+}
+
+/// Is this file only in the cloud, whoever's it is? What's in it has to be
+/// fetched before it can be read, and reading it waits for that. By what the
+/// system says about the file alone: asking doesn't fetch it.
+pub fn only_in_cloud(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| {
+        #[cfg(target_os = "macos")]
+        let flags = std::os::macos::fs::MetadataExt::st_flags(&m);
+        #[cfg(windows)]
+        let flags = std::os::windows::fs::MetadataExt::file_attributes(&m);
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let flags = 0;
+        m.is_file() && says_cloud(flags)
+    })
+}
+
+fn says_cloud(flags: u32) -> bool {
+    // A Mac: SF_DATALESS. Windows: what's in it is fetched when it's read, or
+    // when it's opened, or it's offline (what older providers say).
+    let cloud = match () {
+        _ if cfg!(target_os = "macos") => 0x4000_0000,
+        _ if cfg!(windows) => 0x0040_0000 | 0x0004_0000 | 0x0000_1000,
+        _ => 0,
+    };
+    flags & cloud != 0
 }
 
 /// Hides a folder in Explorer (Windows). Dot-names are already hidden on macOS.
@@ -237,7 +327,7 @@ mod imp {
 mod imp {
     use std::io;
     use std::os::windows::ffi::OsStrExt;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
     use windows::core::PCWSTR;
@@ -269,6 +359,43 @@ mod imp {
         })
     }
 
+    /// Everything of this file goes from memory to the drive, without the wait
+    /// for the drive to empty its own cache (FLUSH_FLAGS_NO_SYNC, since Windows 8).
+    pub fn hand_over(file: &std::fs::File) -> io::Result<()> {
+        use std::ffi::c_void;
+        use std::os::windows::io::AsRawHandle;
+        #[repr(C)]
+        struct Status {
+            status: isize,
+            information: usize,
+        }
+        #[link(name = "ntdll", kind = "raw-dylib")]
+        unsafe extern "system" {
+            fn NtFlushBuffersFileEx(
+                file: *mut c_void,
+                flags: u32,
+                parameters: *const c_void,
+                size: u32,
+                status: *mut Status,
+            ) -> i32;
+        }
+        const NO_SYNC: u32 = 2;
+        let mut status = Status { status: 0, information: 0 };
+        // SAFETY: the handle belongs to `file`, open for the whole call; there are
+        // no parameters, and `status` is what the call writes its result to.
+        let rc =
+            unsafe { NtFlushBuffersFileEx(file.as_raw_handle().cast(), NO_SYNC, std::ptr::null(), 0, &raw mut status) };
+        if rc >= 0 { Ok(()) } else { Err(io::Error::other(format!("NTSTATUS {rc:#x}"))) }
+    }
+
+    #[test]
+    fn a_file_is_handed_to_the_drive() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = std::fs::File::create(dir.path().join("a.txt")).unwrap();
+        std::io::Write::write_all(&mut file, b"a").unwrap();
+        hand_over(&file).unwrap();
+    }
+
     pub fn hide(path: &Path) {
         use windows::Win32::Storage::FileSystem::{
             FILE_ATTRIBUTE_HIDDEN, FILE_FLAGS_AND_ATTRIBUTES, GetFileAttributesW, SetFileAttributesW,
@@ -286,18 +413,141 @@ mod imp {
         }
     }
 
+    /// In the form that may be as long as it likes (`\\?\`). canonicalize() makes
+    /// that, but it asks the drive for it, and some can't say (drives that a
+    /// program makes: in memory, encrypted, over a network). There it's built
+    /// from the path as it's written.
+    fn whole(path: &Path) -> io::Result<PathBuf> {
+        match std::fs::canonicalize(path) {
+            Err(_) if std::fs::symlink_metadata(path).is_ok() => std::path::absolute(path).map(|p| verbatim(&p)),
+            done => done,
+        }
+    }
+
+    /// `C:\a` as `\\?\C:\a`, `\\server\share\a` as `\\?\UNC\server\share\a`.
+    fn verbatim(path: &Path) -> PathBuf {
+        use std::os::windows::ffi::OsStringExt;
+        use std::path::{Component, Prefix};
+        let Some(Component::Prefix(prefix)) = path.components().next() else { return path.to_owned() };
+        let (start, skip) = match prefix.kind() {
+            Prefix::Disk(_) => (r"\\?\", 0),
+            Prefix::UNC(..) => (r"\\?\UNC\", 2),
+            _ => return path.to_owned(), // (it is already)
+        };
+        let rest: Vec<u16> = path.as_os_str().encode_wide().skip(skip).collect();
+        let mut whole = std::ffi::OsString::from(start);
+        whole.push(std::ffi::OsString::from_wide(&rest));
+        whole.into()
+    }
+
+    #[test]
+    fn a_path_in_the_form_without_a_limit() {
+        for (path, want) in [
+            (r"C:\a\b.txt", r"\\?\C:\a\b.txt"),
+            (r"\\server\share\b.txt", r"\\?\UNC\server\share\b.txt"),
+            (r"\\?\C:\a", r"\\?\C:\a"),
+        ] {
+            assert_eq!(verbatim(Path::new(path)), Path::new(want));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+        std::fs::write(&from, "a").unwrap();
+        std::fs::rename(verbatim(&from), verbatim(&to)).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"a");
+    }
+
     pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
-        // canonicalize() returns std's own verbatim (\\?\) form, so long paths
-        // work without building the prefix by hand. The target doesn't exist
-        // yet, so resolve its parent and re-attach the name.
-        let from = std::fs::canonicalize(from)?;
+        // The target doesn't exist yet: its parent does, and the name comes after it.
+        let from = whole(from)?;
         let parent = to.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "target has no parent"))?;
         let name = to.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "target has no name"))?;
-        let to = std::fs::canonicalize(parent)?.join(name);
+        let to = whole(parent)?.join(name);
         let (wf, wt) = (wide(&from), wide(&to));
         // No MOVEFILE_REPLACE_EXISTING: an existing target fails with ERROR_ALREADY_EXISTS.
         // SAFETY: both buffers are NUL-terminated UTF-16 and outlive the call.
         unsafe { MoveFileExW(PCWSTR(wf.as_ptr()), PCWSTR(wt.as_ptr()), MOVE_FILE_FLAGS(0)) }
             .map_err(crate::windows::to_io_error)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// What it does where the drive can't do it in one step.
+    #[test]
+    fn a_plain_rename_only_goes_to_a_name_thats_free() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("new"), "new").unwrap();
+        std::fs::write(at("taken"), "somebody else's").unwrap();
+        std::fs::create_dir(at("folder")).unwrap(); // (an empty one would be replaced)
+        std::fs::create_dir(at("new folder")).unwrap();
+        for (from, to) in [("new", "taken"), ("new folder", "folder")] {
+            assert_eq!(rename_if_free(&at(from), &at(to)).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        }
+        assert_eq!(std::fs::read(at("taken")).unwrap(), b"somebody else's");
+        rename_if_free(&at("new"), &at("free")).unwrap();
+        rename_if_free(&at("new folder"), &at("free folder")).unwrap();
+        assert!(!at("new").exists() && at("free").is_file() && at("free folder").is_dir());
+        assert_eq!(rename_if_free(&at("new"), &at("x")).unwrap_err().kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn of_two_at_once_only_one_gets_the_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for round in 0..300 {
+            let at = |name: &str| dir.path().join(format!("{round} {name}"));
+            let both = [at("one"), at("two")];
+            both.iter().for_each(|p| std::fs::write(p, p.to_str().unwrap()).unwrap());
+            let (start, to) = (std::sync::Barrier::new(2), at("film.mov"));
+            let got = std::thread::scope(|s| {
+                let go = |from| {
+                    start.wait();
+                    rename_if_free(from, &to).is_ok()
+                };
+                let ends = both.each_ref().map(|from| s.spawn(move || go(from)));
+                ends.map(|t| t.join().unwrap())
+            });
+            assert_ne!(got[0], got[1], "round {round}");
+            assert_ne!(both[0].exists(), both[1].exists(), "round {round}: the other one still has its own");
+        }
+    }
+
+    #[test]
+    fn this_drive_keeps_links() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(keeps_links(dir.path()));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing of it is left");
+    }
+}
+
+#[cfg(test)]
+mod cloud {
+    use super::*;
+
+    #[test]
+    fn a_file_thats_only_in_the_cloud_is_known_by_its_flags() {
+        assert!(!says_cloud(0));
+        if cfg!(target_os = "macos") {
+            assert!(says_cloud(0x4000_0000 | 0x20)); // (compressed, too)
+            assert!(!says_cloud(0x20 | 0x8000)); // compressed, hidden
+        }
+        if cfg!(windows) {
+            for one in [0x0040_0000, 0x0004_0000, 0x1000] {
+                assert!(says_cloud(one | 0x20), "{one:#x}");
+            }
+            assert!(!says_cloud(0x20 | 0x2 | 0x0008_0000)); // an archive, hidden, always kept here
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "a").unwrap();
+        assert!(!only_in_cloud(&file) && !only_in_cloud(dir.path()) && !only_in_cloud(&dir.path().join("none")));
+        // (this one can be set by hand)
+        #[cfg(windows)]
+        {
+            let set = std::process::Command::new("attrib").arg("+O").arg(&file).status().unwrap();
+            assert!(set.success() && only_in_cloud(&file));
+        }
     }
 }

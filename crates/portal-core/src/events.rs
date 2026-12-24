@@ -191,6 +191,10 @@ pub struct TransferView {
     /// It can't go on by itself: what it asks the person here (Mission 11 §2.7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asks: Option<Asks>,
+    /// Sender, `Waiting`: for this file, which is only in the cloud and is being
+    /// fetched (Mission 11 §13.7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<String>,
     /// The percentage is known for sure (a sender after a crash only knows
     /// once the receiver says what it kept).
     pub percent_known: bool,
@@ -264,6 +268,10 @@ pub enum Asks {
     /// The file that was on its way changed while Ithmo was closed: Send again
     /// sends it as it is now.
     Changed { name: String },
+    /// On the receiver: the folder files are saved in isn't there, its drive
+    /// say (Mission 11 §13). What's missing of it, by name. It goes on by itself
+    /// once it's back.
+    Away { name: String },
 }
 
 /// Who pressed Pause.
@@ -488,8 +496,8 @@ pub struct Me {
     pub pairing_locked_by: Option<String>,
     /// When (epoch ms)
     pub pairing_locked_at_ms: Option<u64>,
-    /// The app's version and the OS's, for Send feedback ("Ithmo 0.4.0 ·
-    /// macOS 15.1 (24B83)")
+    /// The app's version and the OS's, for a report of a problem ("Ithmo
+    /// 0.4.0", "macOS 15.1 (24B83)")
     pub app_version: String,
     /// The welcome and the tour, until they're finished or skipped (Mission 09)
     pub first_run: crate::model::FirstRun,

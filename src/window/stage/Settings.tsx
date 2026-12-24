@@ -9,7 +9,7 @@ import { Switch } from '../../components/Switch/Switch'
 import { TextField } from '../../components/TextField/TextField'
 import { composing } from '../../engine/composing'
 import { usePortal } from '../../engine/context'
-import type { Appearance, ClipboardInfo, Incoming, Peer, SettingsState, UpdateInfo } from '../../engine/types'
+import type { Appearance, ClipboardInfo, Incoming, Peer, SettingsState, SettingsTab, UpdateInfo } from '../../engine/types'
 import { acceleratorFrom, shortcutLabel } from '../../engine/shortcut'
 import { restartLabel, updateLine } from '../../engine/updates'
 import { APP_NAME } from '../../platform'
@@ -22,10 +22,10 @@ import { presenceOf, statusWord } from '../deviceWords'
 import s from './Stage.module.css'
 import { receiveWays, shortFolder } from './where'
 import { PairingLocked } from './Connection'
-import { FeedbackKeys, LOG_HOLDS } from './Feedback'
+import { LOG_HOLDS } from './Feedback'
 import { ClearShelf } from './Shelf'
 import { OpenAtLoginRow } from './OpenAtLoginRow'
-import { LINKS } from '../../links'
+import { useAsk } from './useAsk'
 
 /* Settings (board 11, Mission 07 §3.2): "Settings" and Done above a tab
    switch, General · Devices · Received files · Clipboard, in the main
@@ -35,8 +35,7 @@ import { LINKS } from '../../links'
 
 // The owner's rule (Mission 08): the Clipboard tab held one row, the
 // shortcut; it's in General now
-type Tab = 'general' | 'devices' | 'received'
-const TABS: { id: Tab; label: string }[] = [
+const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'general', label: 'General' },
   { id: 'devices', label: 'Devices' },
   { id: 'received', label: 'Received files' },
@@ -44,7 +43,7 @@ const TABS: { id: Tab; label: string }[] = [
 
 /** The tab last shown, while the app runs: About, Advanced or Pair another
     computer and back land where you were */
-const remembered: { tab: Tab } = { tab: 'general' }
+const remembered: { tab: SettingsTab } = { tab: 'general' }
 
 /** A Settings page: Esc closes it (like Done or Back) */
 function SetPage({ onClose, children }: { onClose: () => void; children: ReactNode }) {
@@ -72,7 +71,7 @@ export function SettingsView() {
   const { world, dispatch } = usePortal()
   // (a key that sends somebody here can say which tab it means: `topic`)
   const meant = TABS.find((t) => t.id === world.helpTopic)?.id
-  const [tab, setTab] = useState<Tab>(meant ?? remembered.tab)
+  const [tab, setTab] = useState<SettingsTab>(meant ?? remembered.tab)
   // …also while Settings is open already
   const [asked, setAsked] = useState(world.topicAt)
   if (world.topicAt !== asked) {
@@ -173,11 +172,9 @@ function General() {
         <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'help' })}>
           Help
         </Key>
-        {LINKS.confirmed && (
-          <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'about' })}>
-            About
-          </Key>
-        )}
+        <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'about' })}>
+          About
+        </Key>
         <Key size="sm" onClick={() => dispatch({ type: 'openPanel', panel: 'advanced' })}>
           Advanced
         </Key>
@@ -189,26 +186,26 @@ function General() {
 /** Clear history: red, asks first (Mission 07 §4.4.2) */
 function ClearHistory({ count }: { count: number }) {
   const { dispatch } = usePortal()
-  const [asking, setAsking] = useState(false)
+  const { asking, ask, keep, sure, askKey, keepKey } = useAsk()
   // Mission 08 §6.4: what it clears, and how many
   if (!asking)
     return (
-      <Key size="sm" variant="danger" onClick={() => setAsking(true)}>
+      <Key ref={askKey} size="sm" variant="danger" onClick={ask}>
         Clear transfer history ({count})…
       </Key>
     )
   return (
     <div className={s.rowKeys}>
-      <Key size="sm" onClick={() => setAsking(false)}>
+      <Key ref={keepKey} size="sm" onClick={keep}>
         Keep
       </Key>
       <Key
         size="sm"
         variant="danger"
-        onClick={() => {
-          setAsking(false)
+        onClick={sure(() => {
+          keep()
           dispatch({ type: 'clearHistory' })
-        }}
+        })}
       >
         Clear history
       </Key>
@@ -567,21 +564,28 @@ function spelledOut(accelerator: string): string {
     .join(' + ')
 }
 
-/* ---- About: the version and updates; feedback once it works ----------------- */
+/* ---- About: what this is, and what to do when it doesn't work ------------------ */
 
 export function AboutView() {
-  const { dispatch } = usePortal()
+  const { world, dispatch } = usePortal()
+  const { appVersion, osVersion } = world.settings
   return (
     <SetPage onClose={() => dispatch({ type: 'openPanel', panel: 'settings' })}>
       <div className={s.setScroll} data-page="" data-note-room="">
-        {/* Feedback by email waits for the address (Mission 07 §1.6); until
-            then the technical log is saved from Advanced. The version and
-            updates are in General (the owner's round) */}
-        {LINKS.confirmed && (
-          <SetCard title="Feedback">
-            <FeedbackKeys />
-          </SetCard>
-        )}
+        {/* (updates are in General: the owner's round) */}
+        <SetCard label={`About ${APP_NAME}`}>
+          <div className={s.setRow}>
+            <div className={s.setText}>
+              <p className={s.setLabel}>
+                {APP_NAME} {appVersion}
+              </p>
+              <p className={s.setSub}>{osVersion}</p>
+            </div>
+            <Key size="sm" onClick={opensSheet(() => dispatch({ type: 'openReport' }))}>
+              Report a problem
+            </Key>
+          </div>
+        </SetCard>
       </div>
     </SetPage>
   )
@@ -599,7 +603,8 @@ function Version({ update: u }: { update: UpdateInfo }) {
           <p className={s.setLabel}>
             {APP_NAME} {u.current}
           </p>
-          <p className={s.setSub} aria-live="polite">
+          {/* (not each percent of a download) */}
+          <p className={s.setSub} aria-live={u.state === 'downloading' ? 'off' : 'polite'}>
             {updateLine(u)}
           </p>
         </div>

@@ -158,6 +158,8 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/slow-keys.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/double-press.mjs --engine=webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   # The same for the Windows window, in Edge (the WebView2 engine) on Windows
   look-win:
@@ -205,6 +207,8 @@ jobs:
       - run: node scripts/with-dev-server.mjs scripts/window-note.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/slow-keys.mjs --engine=msedge
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/double-press.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
 
   overlap-win:

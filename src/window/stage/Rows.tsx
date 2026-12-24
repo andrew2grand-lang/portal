@@ -2,8 +2,9 @@
    view exist in the page, two more on each side, so 5,000 of them open as fast
    as five. Rows are known by their place in the list: two photos called
    IMG_0001.JPG from two folders are two rows. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { useReducedMotionPref } from '../../engine/context'
 import type { FileItem } from '../../engine/types'
 import { ROW, rowsInView, topFor } from './rowLogic'
@@ -42,16 +43,20 @@ export function Rows({
     ro.observe(el)
     return () => ro.disconnect()
   }, [look])
-  // The item in flight stays in view. It moves on by one row at a time, or by many: only the short way glides
+  // The item in flight stays in view. It moves on by one row at a time, or by many: only the short way glides.
+  // After a jump the rows of the new place are drawn in the same step: the news of a scroll comes a frame later,
+  // and with small files flying by that was a blank list ten times a second (seen in WebKit, three rows in view)
   const first = useRef(true)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = box.current
     if (!el || follow === undefined || theirs.current || !view.height) return
     const top = topFor(follow, items.length, view.height, view.row)
     const near = Math.abs(top - el.scrollTop) <= 2 * view.row
-    if (Math.abs(top - el.scrollTop) > 1) el.scrollTo({ top, behavior: near && !reduced && !first.current ? 'smooth' : 'auto' })
+    const glides = near && !reduced && !first.current
+    if (Math.abs(top - el.scrollTop) > 1) el.scrollTo({ top, behavior: glides ? 'smooth' : 'auto' })
+    if (!glides) look()
     first.current = false
-  }, [follow, items.length, view.height, view.row, reduced])
+  }, [follow, items.length, view.height, view.row, reduced, look])
   const { first: from, end } = rowsInView(items.length, view.top, view.height, view.row)
   const scrolled = () => {
     theirs.current = true
@@ -63,7 +68,7 @@ export function Rows({
       tabIndex={0}
       role="group"
       aria-label={label}
-      onScroll={look}
+      onScroll={() => flushSync(look)}
       onWheel={scrolled}
       onTouchMove={scrolled}
       onPointerDown={(e) => e.target === e.currentTarget && scrolled()}

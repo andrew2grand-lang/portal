@@ -1,0 +1,129 @@
+// A press counts once (Mission 11 §13). What a key stands for can change under the finger: a question comes in
+// its place, the next offer takes the first one's. So, in the browser preview, on both skins:
+//   - the small window: Return pressed twice, or held, accepts the first offer and not the next one unread;
+//   - the Shelf's ×, by a double click or a held Return: red, and nothing is removed;
+//   - "Clear transfer history": a double click asks, and clears nothing;
+//   - Send, pressed again before the core has answered: everything goes once;
+//   - a file dropped on the Shelf while a send is under way: the window shows the send it joins.
+//
+// Usage: node scripts/with-dev-server.mjs scripts/double-press.mjs [--engine=chrome|webkit|msedge] [--only=words]
+import { chromium, webkit } from 'playwright'
+
+const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
+const base = process.env.PORTAL_URL ?? 'http://localhost:5180/'
+const engine = arg('engine', 'chromium')
+const only = arg('only', '')
+const browser = await (engine === 'webkit' ? webkit : chromium).launch({ channel: engine === 'msedge' || engine === 'chrome' ? engine : undefined })
+console.log(`engine: ${engine} ${browser.version()}`)
+
+const key = (page, name) => page.getByRole('button', { name, exact: true }).first()
+/** The commands the core was given since then, of this kind */
+const told = (page, cmd) => page.evaluate((cmd) => window.__mock.calls.filter((c) => c.cmd === cmd).map((c) => JSON.stringify(c.args)), cmd)
+const PAUSE = 450
+
+const CASES = [
+  ['Return twice in the small window answers one offer', 'many-offers&view=accept', async (page, no) => {
+    await page.getByText(/^1 of 2/).waitFor()
+    await page.waitForTimeout(PAUSE)
+    await page.keyboard.press('Enter')
+    await page.getByText(/^1 of 2/).waitFor({ state: 'detached' })
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(150)
+    if ((await told(page, 'portal_accept')).length !== 1) return no('the second one was accepted before anybody could read it')
+    await page.waitForTimeout(PAUSE)
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(150)
+    if ((await told(page, 'portal_accept')).length !== 2) no('a while later Return doesn’t accept it')
+  }],
+  ['…and so does a Return that’s held down', 'many-offers&view=accept', async (page, no) => {
+    await page.getByText(/^1 of 2/).waitFor()
+    await page.waitForTimeout(PAUSE)
+    await page.keyboard.down('Enter')
+    for (let i = 0; i < 12; i++) {
+      await page.waitForTimeout(60)
+      await page.keyboard.down('Enter')
+    }
+    await page.keyboard.up('Enter')
+    if ((await told(page, 'portal_accept')).length !== 1) no(`${(await told(page, 'portal_accept')).length} were accepted`)
+  }],
+  ['the Shelf’s ×', 'online&shelf=1', async (page, no) => {
+    await key(page, 'Shelf').click()
+    const rows = page.locator('ul[aria-label="Shelf"] > li')
+    await rows.first().waitFor()
+    const count = await rows.count()
+    await key(page, 'Remove this item').dblclick()
+    await key(page, 'Remove this item: press again').waitFor({ timeout: 1000 }).catch(() => no('a double click doesn’t leave it red'))
+    if ((await rows.count()) !== count) return no('a double click removes it')
+    await page.keyboard.press('Escape')
+    await key(page, 'Remove this item').focus()
+    await page.keyboard.down('Enter')
+    for (let i = 0; i < 12; i++) {
+      await page.waitForTimeout(60)
+      await page.keyboard.down('Enter')
+    }
+    await page.keyboard.up('Enter')
+    if ((await rows.count()) !== count) return no('a held Return removes it')
+    await page.waitForTimeout(PAUSE)
+    await key(page, 'Remove this item: press again').click()
+    await page.waitForFunction((n) => document.querySelectorAll('ul[aria-label="Shelf"] > li').length === n, count - 1, { timeout: 2000 }).catch(() => no('and a real second press doesn’t'))
+  }],
+  ['Clear transfer history', 'online', async (page, no) => {
+    await key(page, 'Settings').click()
+    await key(page, 'Advanced').click()
+    const clear = page.getByRole('button', { name: /^Clear transfer history/ })
+    await clear.scrollIntoViewIfNeeded()
+    const { x, y, width, height } = await clear.boundingBox()
+    // (where the key was that asks, the one that clears it is now)
+    for (const part of [0.15, 0.5, 0.85]) {
+      await page.mouse.dblclick(x + width * part, y + height / 2)
+      await page.waitForTimeout(100)
+      if ((await told(page, 'portal_clear_history')).length) return no('a double click clears it')
+      if (await key(page, 'Keep').count()) await key(page, 'Keep').click()
+    }
+  }],
+  ['Send, before the core has answered', 'online&pick=mixed', async (page, no) => {
+    await key(page, 'Add files').click()
+    const send = page.getByRole('button', { name: /^Send to/ }).last()
+    await send.waitFor()
+    await page.waitForTimeout(400)
+    await page.evaluate(() => (window.__mock.slow = 800))
+    await send.click()
+    await page.waitForTimeout(PAUSE)
+    await send.click({ timeout: 1000 }).catch(() => {}) // (it may be greyed by then)
+    await page.waitForTimeout(1200)
+    const sends = await told(page, 'portal_send')
+    if (sends.length !== 1) no(`it went ${sends.length} times`)
+  }],
+  ['a drop on the Shelf while a send is under way', 'sending&shelf=1&still=1', async (page, no) => {
+    await key(page, 'Shelf').click()
+    await page.getByRole('textbox', { name: 'Text to keep' }).waitFor()
+    await page.evaluate(() => window.__mock.dropFiles(['leaflet.pdf']))
+    await page.getByRole('heading', { name: /^Sending to/ }).waitFor({ timeout: 2000 }).catch(() => no('the window says nothing of the send it joined'))
+  }],
+]
+
+const problems = []
+let checked = 0
+for (const os of ['mac', 'win']) {
+  for (const [name, query, run] of CASES) {
+    if (!name.includes(only)) continue
+    checked++
+    const small = query.includes('view=accept')
+    const page = await browser.newPage({ viewport: small ? { width: 440, height: 560 } : { width: 552, height: 780 } })
+    await page.addInitScript(() => localStorage.setItem('ithmo.tips.seen', '["send","clipboard","shelf"]'))
+    try {
+      await page.goto(`${base}?mock=${query}&os=${os}`, { timeout: 60_000 })
+      await page.waitForFunction(() => window.__mock)
+      await page.evaluate(() => (window.__mock.calls = []))
+      await page.waitForTimeout(500)
+      await run(page, (why) => problems.push(`${os}: ${name}: ${why}`))
+    } catch (e) {
+      problems.push(`${os}: ${name}: couldn’t go on: ${String(e.message ?? e).split('\n')[0]}`)
+    }
+    await page.close()
+  }
+}
+await browser.close()
+for (const p of problems) console.log(`✗ ${p}`)
+console.log(problems.length ? `\n${problems.length} of ${checked} cases failed` : `all ${checked} cases hold`)
+process.exit(problems.length ? 1 : 0)

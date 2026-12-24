@@ -96,6 +96,33 @@ pub struct Facts {
     pub settled: bool,
 }
 
+/// Waiting has two reasons on the sender: the other computer, or a file that's
+/// only in the cloud and has to be fetched first (Mission 11 §13.7). Which file
+/// takes the place of the usual line, for as long as that state shows: when it's
+/// here, no other line comes for the moment until bytes move. And one name stays
+/// for as long as a state does.
+#[derive(Debug, Default)]
+pub struct FromCloud(Option<(String, Instant)>);
+
+impl FromCloud {
+    pub fn name(&self) -> Option<&str> {
+        self.0.as_ref().map(|(name, _)| name.as_str())
+    }
+
+    /// `fetching`: the file it waits for right now. True: another line now.
+    pub fn look(&mut self, shown: Shown, fetching: Option<String>, now: Instant) -> bool {
+        let next = match (&self.0, fetching) {
+            _ if shown != Shown::Waiting => None,
+            (Some((name, since)), Some(new)) if *name != new && now.duration_since(*since) >= HOLD => Some((new, now)),
+            (None, Some(new)) => Some((new, now)),
+            (same, _) => same.clone(),
+        };
+        let changed = next.as_ref().map(|n| &n.0) != self.0.as_ref().map(|n| &n.0);
+        self.0 = next;
+        changed
+    }
+}
+
 /// One transfer's state on screen.
 #[derive(Debug, Default)]
 pub struct Showing {
@@ -459,6 +486,23 @@ mod tests {
         assert_eq!(f.states(), [Moving]);
         f.run(5000, true).run(2000, false);
         assert_eq!(f.states(), [Moving, Reconnecting, Moving]);
+    }
+
+    #[test]
+    fn a_file_from_the_cloud_is_named_while_it_waits_and_only_then() {
+        let (mut c, start) = (FromCloud::default(), Instant::now());
+        let mut at = |ms: u32, shown, file: Option<&str>| {
+            let changed = c.look(shown, file.map(str::to_owned), start + MS * ms);
+            (changed, c.name().map(str::to_owned))
+        };
+        let a = || Some("a.jpg".to_owned());
+        assert_eq!(at(0, Moving, Some("a.jpg")), (false, None), "it may come at once");
+        assert_eq!(at(5000, Waiting, Some("a.jpg")), (true, a()));
+        assert_eq!(at(5500, Waiting, Some("b.jpg")), (false, a()), "no flicker from one to the next");
+        assert_eq!(at(5600, Waiting, None), (false, a()), "it's here, and nothing moves yet");
+        assert_eq!(at(6600, Waiting, Some("b.jpg")), (true, Some("b.jpg".to_owned())));
+        assert_eq!(at(7000, Moving, None), (true, None));
+        assert_eq!(at(9000, Waiting, None), (false, None), "it waits for the other computer");
     }
 
     #[test]

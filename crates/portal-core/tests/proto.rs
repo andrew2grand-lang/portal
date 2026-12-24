@@ -2,8 +2,8 @@
 
 use portal_core::model::{DeviceId, Incoming, Os, Role};
 use portal_core::proto::{
-    self, B32, CancelReason, DeclineReason, DirEntry, ErrorCode, Frame, Hello, ItemKind, LinkName, Msg, Mtime, Offer,
-    OfferItem, Share, SkipNote, SkipReason, Summary, TransferId,
+    self, B32, CancelReason, DeclineReason, DirEntry, ErrorCode, Frame, Hello, ItemKind, LinkName, Msg, Mtime, Named,
+    Offer, OfferItem, Share, SkipNote, SkipReason, Summary, TransferId,
 };
 
 fn id() -> DeviceId {
@@ -41,6 +41,7 @@ fn samples() -> Vec<Msg> {
             name: "Studio".into(),
             accepts: Some(Incoming::Never),
             kind: Some(portal_core::model::DeviceKind::Desktop),
+            system: Some("Windows 11 24H2 (build 26100)".into()),
         },
         Msg::Welcome { paired: false },
         Msg::PairAsk,
@@ -80,7 +81,7 @@ fn samples() -> Vec<Msg> {
             from: 0,
             bundle: false,
         },
-        Msg::FileEnd { tid, idx: 0, blake3: B32([9; 32]) },
+        Msg::FileEnd { tid, idx: 0, blake3: B32([9; 32]), changing: false },
         Msg::Done { tid },
         Msg::Complete {
             tid,
@@ -93,6 +94,8 @@ fn samples() -> Vec<Msg> {
                 saved_in: None,
                 renames: vec![],
                 skips: vec![],
+                missing: Named { count: 1, paths: vec![vec!["Photos".into(), "a.jpg".into()]] },
+                changing: Named::default(),
             },
         },
         Msg::Skip {
@@ -189,6 +192,7 @@ fn files_from_settings_travel_in_fields_mission_01_builds_understand() {
         name: "Desk PC".into(),
         accepts: Some(Incoming::Never),
         kind: None,
+        system: None,
     })
     .unwrap();
     assert_eq!(new["role"], "send", "old builds read Never as a computer set to Send and block before offering");

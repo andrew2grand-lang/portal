@@ -22,6 +22,7 @@ mod shelf;
 mod speedline;
 mod system;
 mod trust;
+mod who;
 mod xfer;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -111,6 +112,8 @@ pub struct Config {
     /// Fault injection for tests: re-read a resumed file's first part at
     /// most this many bytes per second.
     pub fault_hash_rate: Option<u64>,
+    /// Fault injection for tests: this file of a send is only in the cloud.
+    pub fault_cloud: Option<Arc<crate::transfer::send::InCloud>>,
     /// Fault injection for tests: the receiver's check of what already
     /// arrived (before it continues a paused transfer) takes this much
     /// longer, like a slow disk.
@@ -213,6 +216,7 @@ impl Config {
             fault_cut_at: None,
             fault_rate: None,
             fault_hash_rate: None,
+            fault_cloud: None,
             fault_restore_delay: None,
             stall: crate::transfer::STALL,
             reach_grace: reach::GRACE,
@@ -257,6 +261,8 @@ impl Config {
 
 enum Cmd {
     Snapshot(oneshot::Sender<Snapshot>),
+    /// For a report of a problem: answered from memory.
+    Who(oneshot::Sender<crate::report::Who>),
     Connect(String, oneshot::Sender<Result<PeerView, String>>),
     RetryDiscovery,
     NetworkChanged,
@@ -776,6 +782,8 @@ struct Peer {
     their_app: Option<String>,
     /// Laptop or desktop, as it last said (Mission 09 §2.3).
     kind: Option<DeviceKind>,
+    /// The system it runs, as it last said (for a report of a problem).
+    system: Option<String>,
     /// Where it answers UDP questions, when it said.
     uport: Option<u16>,
 }
@@ -792,6 +800,7 @@ impl Peer {
             incompatible: None,
             their_app: None,
             kind: None,
+            system: None,
             uport: None,
         }
     }
@@ -883,7 +892,7 @@ enum Internal {
         Result<crate::transfer::recv::Received, crate::transfer::Failure>,
         Option<Box<crate::transfer::recv::Carried>>,
     ),
-    Restored(crate::proto::TransferId, Box<Result<resume::Restored, String>>),
+    Restored(crate::proto::TransferId, Box<Result<resume::Restored, resume::NotRestored>>),
     /// A delivery was put somewhere else, as asked on Received (`put_away`).
     PutAway(TransferId, Box<put_away::Outcome>),
     /// …one that was under way when Ithmo went down: its note, and what came of it.
@@ -974,7 +983,7 @@ struct Node {
     fail_cap: crate::pairing::FailCap,
     /// The last wrong pairing code: who typed it ("Desk PC (192.168.1.31)") and when
     last_wrong: Option<(String, u64)>,
-    /// Read once at start (Send feedback)
+    /// Read once at start (for a report, and told to paired computers)
     os_version: String,
     reach: reach::Reaches,
     /// Tries under way to each paired device, by address.
@@ -985,6 +994,8 @@ struct Node {
     declined: std::collections::VecDeque<TransferId>,
     /// …and those that wait for the transfer before them to be over.
     held: Vec<xfer::HeldOffer>,
+    /// Deliveries that were finished here without the sender (`say_owed`).
+    owed: Vec<(DeviceId, TransferId)>,
     /// What to send to find computers that are away, and when.
     effort: effort::Effort,
     sent: Sent,
@@ -1198,6 +1209,7 @@ impl Node {
             lanes: HashMap::new(),
             declined: Default::default(),
             held: Vec::new(),
+            owed: Vec::new(),
             attempt_log: Default::default(),
             hourly: Default::default(),
             dial_counts: HashMap::new(),
@@ -1739,6 +1751,7 @@ impl Node {
             Cmd::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
             }
+            Cmd::Who(reply) => drop(reply.send(self.who())),
             Cmd::Connect(input, reply) => match parse_target(&input, &self.ifaces) {
                 Err(msg) => {
                     let _ = reply.send(Err(msg));
@@ -2222,7 +2235,7 @@ impl Node {
         let name = link.info().hello.name.clone();
         match msg {
             Msg::Addrs { addrs, uport } => self.on_addrs(&peer_id, &link, addrs, uport),
-            Msg::Status { role, name, accepts, kind } => {
+            Msg::Status { role, name, accepts, kind, system } => {
                 if self.trusts(&peer_id) && !self.link_trusted(&link) {
                     return; // not the paired device's key: ignore its claims
                 }
@@ -2234,7 +2247,12 @@ impl Node {
                     if kind.is_some() {
                         p.kind = kind;
                     }
+                    if system.is_some() {
+                        p.system = system.clone();
+                    }
                 }
+                // (its hello came before the two were paired, the first time)
+                self.remember_versions(&link, Some(link.info().hello.app.clone()), system);
                 // Kept, so a paired computer that's asleep keeps its icon
                 if self.link_trusted(&link)
                     && let Some(k) = kind
@@ -2524,6 +2542,7 @@ impl Node {
         let name = hello.name.clone();
         let id = hello.id.clone();
         let trusted = self.link_trusted(&link);
+        self.remember_versions(&link, Some(hello.app.clone()), None);
         // Two links to one computer, and both sides can have two: which one
         // stays is settled between them (Mission 11 §2.5, `links`).
         if old.is_some() && trusted && info.can_move {

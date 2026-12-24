@@ -92,6 +92,23 @@ export interface Peer extends Device {
 /** About and Advanced are Settings' two pages (the restyle: Help · About ·
     Advanced keys at its foot); window state only, never sent to the core */
 export type Panel = 'settings' | 'about' | 'advanced' | 'connect' | 'doctor' | 'clipboard' | 'shelf' | 'add' | 'details' | 'help' | 'history'
+/** Settings' three tabs, for whatever opens it at one of them (Help's keys do) */
+export type SettingsTab = 'general' | 'devices' | 'received'
+
+/** The "Report a problem" sheet: open, then saved */
+export interface ReportState {
+  /** What Ithmo filled in */
+  about: string
+  /** …now and in a report that wasn't saved: the names in it are hidden in the file */
+  hide: string
+  /** What the text box opens with: that, and what was typed and not saved the last time */
+  words: string
+  saving?: boolean
+  /** Couldn't be saved, in plain words */
+  error?: string
+  /** The saved report */
+  path?: string
+}
 
 export type CheckStatus = 'pass' | 'fail' | 'likely' | 'unknown'
 
@@ -160,7 +177,7 @@ export interface SettingsState {
   /** Who typed the last wrong code, and when ("14:02") */
   pairingLockedBy?: string
   pairingLockedAt?: string
-  /** For Send feedback */
+  /** Settings → About */
   appVersion: string
   osVersion: string
   openAtLogin: boolean
@@ -217,7 +234,11 @@ export interface HistoryEntry {
 /** What a transfer that can't go on by itself asks: Ithmo closed unexpectedly
     twice at the same place; what's left to send is gone; or the file that was
     on its way changed while Ithmo was closed */
-export type Asks = { why: 'twice' } | { why: 'gone'; name: string; more: number } | { why: 'changed'; name: string }
+export type Asks =
+  | { why: 'twice' }
+  | { why: 'gone'; name: string; more: number }
+  | { why: 'changed'; name: string }
+  | { why: 'away'; name: string }
 
 /** One transfer with one device */
 export interface Session {
@@ -254,6 +275,8 @@ export interface Session {
   asks?: Asks
   /** The other computer asks the person there */
   waitingThere?: boolean
+  /** It waits for this file, which is only in the cloud and is being fetched */
+  cloud?: string
   /** Cancelled by a person on the other computer (Mission 08 §2.3) */
   cancelledBy?: string
   /** The percentage is known for sure (false: don't show one) */
@@ -542,7 +565,9 @@ export interface World {
   /** When the search for other computers (re)started, epoch ms */
   searchStartedAt: number
   panel: Panel | null
-  /** Help opened from a "How … works" link: the section to show first; Settings opened by a note's key: the tab */
+  /** "Report a problem", open over whatever screen is there */
+  report?: ReportState
+  /** Settings opened by a note's key, or by one of Help's: the tab */
   helpTopic?: string
   /** When it was asked for: the same tab can be meant again */
   topicAt?: number
@@ -665,8 +690,16 @@ export type Action =
   /** Where files and the clipboard go (remembered) */
   | { type: 'setTarget'; ids: DeviceId[] }
   | { type: 'dev'; patch: Partial<DevState> }
-  /** `topic`: which of Help's topics, or of Settings' tabs, is meant */
+  /** `topic`: which of Settings' tabs is meant */
   | { type: 'openPanel'; panel: Panel | null; topic?: string }
+  /* Report a problem (Mission 11 §11.2): a sheet over whatever is there. `about` is what
+     Ithmo knows already */
+  | { type: 'openReport'; about?: string }
+  | { type: 'saveReport'; what: string; log: boolean }
+  /** Shows the saved one in Finder or File Explorer, and closes the sheet */
+  | { type: 'showReport' }
+  /** `words`: what's in the box, kept for the next time */
+  | { type: 'closeReport'; words: string }
   | { type: 'pair'; id: DeviceId }
   /** Show code, Ignore, Cancel, OK, Allow pairing again */
   | { type: 'pairing'; action: 'showCode' | 'ignore' | 'cancel' | 'dismiss' | 'allowAgain' }
@@ -727,8 +760,6 @@ export type Action =
   /* Details */
   | { type: 'copyTechnicalLog' }
   | { type: 'saveTechnicalLog' }
-  /** Settings → About and Details (Mission 04 §5) */
-  | { type: 'sendFeedback'; withLog: boolean }
   | { type: 'clearClips' }
   | { type: 'setShortcut'; shortcut: string }
   | { type: 'setClipSync'; id: DeviceId; on: boolean }

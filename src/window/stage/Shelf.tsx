@@ -13,6 +13,7 @@ import { NoteBox } from './ShelfBox'
 import { NotePage } from './ShelfPage'
 import { RemoveKey } from './ShelfParts'
 import { Head, Pane } from './parts'
+import { useAsk } from './useAsk'
 import s from './Stage.module.css'
 import n from './Shelf.module.css'
 
@@ -188,11 +189,11 @@ function ShelfRow({ item, onOpen }: { item: ShelfItem; onOpen: () => void }) {
 /** Clear Shelf: red, asks first, and names the devices it clears */
 export function ClearShelf({ shared }: { shared: Peer[] }) {
   const { world, dispatch } = usePortal()
-  const [asking, setAsking] = useState(false)
+  const { asking, ask, keep, sure, askKey, keepKey } = useAsk()
   const where = names([world.me.self, ...shared.map((p) => p.name)])
   if (!asking)
     return (
-      <Key size="sm" variant="danger" onClick={() => setAsking(true)}>
+      <Key ref={askKey} size="sm" variant="danger" onClick={ask}>
         Clear Shelf…
       </Key>
     )
@@ -200,16 +201,16 @@ export function ClearShelf({ shared }: { shared: Peer[] }) {
     <div className={s.shelfAsk}>
       <p>Clear the Shelf on {where}?</p>
       <div className={s.rowKeys}>
-        <Key size="sm" onClick={() => setAsking(false)}>
+        <Key ref={keepKey} size="sm" onClick={keep}>
           Keep
         </Key>
         <Key
           size="sm"
           variant="danger"
-          onClick={() => {
-            setAsking(false)
+          onClick={sure(() => {
+            keep()
             dispatch({ type: 'shelfRemove', ids: null })
-          }}
+          })}
         >
           Clear Shelf
         </Key>

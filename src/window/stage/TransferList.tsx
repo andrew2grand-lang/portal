@@ -3,8 +3,7 @@
    its own Pause or Resume and ×. What a row says comes from the one table
    (`transferState`). Across computers they run side by side; files added here
    go to the ones ticked at the top, as everywhere. */
-import { useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { motion, useTransform } from 'motion/react'
 import { ArrowClockwiseIcon, FolderOpenIcon, PauseIcon, PlayIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
@@ -22,6 +21,7 @@ import { AddRow } from './AddToSend'
 import { Head, NextList } from './parts'
 import { cancelQuestion } from './transferLogic'
 import { revealLabel, shortFolder } from './where'
+import { useAsk } from './useAsk'
 import s from './Stage.module.css'
 import t from './Transfer.module.css'
 
@@ -69,8 +69,8 @@ function TransferRow({ session: x }: { session: Session }) {
   const asked = x.phase === 'offer' && x.direction === 'in'
   const state = underWay(x) && !asked ? transferState(x, peer.name, world.me.self) : undefined
   // "Stop?" belongs to one that's under way: once it's over, the row says so
-  const [wants, setWants] = useState(false)
-  const asking = wants && !!state
+  const stop = useAsk()
+  const asking = stop.asking && !!state && !x.held
   // (the size stays in one piece where the line is broken)
   const what = `${payloadTitle(x.payload)} · ${formatBytes(x.payload.totalBytes).replace(' ', '\u00a0')}`
   const question = cancelQuestion(x, peer.name)
@@ -96,15 +96,15 @@ function TransferRow({ session: x }: { session: Session }) {
       </div>
       {asking ? (
         <div className={s.rowKeys}>
-          <Key size="sm" onClick={() => dispatch({ type: 'cancel', id: x.id })}>
+          <Key size="sm" onClick={stop.sure(() => dispatch({ type: 'cancel', id: x.id }))}>
             Stop
           </Key>
-          <Key size="sm" variant="ink" onClick={() => setWants(false)}>
+          <Key ref={stop.keepKey} size="sm" variant="ink" onClick={stop.keep}>
             Keep
           </Key>
         </div>
       ) : state ? (
-        <WayKeys session={x} state={state} name={peer.name} onCancel={() => (x.phase === 'offer' ? dispatch({ type: 'cancel', id: x.id }) : setWants(true))} />
+        <WayKeys session={x} state={state} name={peer.name} cancelKey={stop.askKey} onCancel={() => (x.phase === 'offer' ? dispatch({ type: 'cancel', id: x.id }) : stop.ask())} />
       ) : (
         <div className={s.rowKeys}>
           <OverKeys session={x} />
@@ -116,7 +116,7 @@ function TransferRow({ session: x }: { session: Session }) {
 
 /** Under way: Pause, or Resume (or what it asks), and × (it asks first). By their
     icons: their names, with the computer's, are for the tooltip and for screen readers */
-function WayKeys({ session: x, state, name, onCancel }: { session: Session; state: TransferState; name: string; onCancel: () => void }) {
+function WayKeys({ session: x, state, name, onCancel, cancelKey }: { session: Session; state: TransferState; name: string; onCancel: () => void; cancelKey: RefObject<HTMLButtonElement | null> }) {
   const { world, dispatch } = usePortal()
   const doing = x.direction === 'out' ? `sending to ${name}` : `receiving from ${name}`
   const words = state.key === 'continue' && x.asks ? askWords(x.asks, world.me.self) : undefined
@@ -135,7 +135,7 @@ function WayKeys({ session: x, state, name, onCancel }: { session: Session; stat
   return (
     <div className={s.rowKeys} data-icons={words ? undefined : ''}>
       {main}
-      <Key size="sm" icon={<XIcon />} aria-label={`Cancel ${doing}`} title="Cancel" disabled={x.held} onClick={onCancel} />
+      <Key ref={cancelKey} size="sm" icon={<XIcon />} aria-label={`Cancel ${doing}`} title="Cancel" disabled={x.held} onClick={onCancel} />
     </div>
   )
 }

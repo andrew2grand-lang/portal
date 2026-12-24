@@ -64,12 +64,12 @@ preview here again.
 | §8.1 tips | done (DECISIONS 660) | `tips.test.ts`, `freeSpot.test.ts` (4 for the tip); `frames.mjs`: its last five known cases are off the list; `overlap.mjs`: each tip has to come at all six sizes, over no key |
 | §9 window sizes | done but for the full look (DECISIONS 650–652): the tall window (drop area, rings, Recent), one column in a wide one, remembered size and place, never larger than the screen has room for; short windows came with §3. **Open: Windows at 100–175 %** | `window_place.rs`, `recentRows.test.ts`, `readyLogic.test.ts`; `overlap.mjs`: 4,263 layouts in Edge and as many in WebKit, GitHub's computers |
 | §10 dark | done in the window (DECISIONS 614–616): every value of the pack, our own Wi-Fi symbol in Help, tick boxes that can be seen, the tile in the middle, no flash | `tokens.neutral.test.ts`, `tile-rings.mjs`, `first-paint.mjs`, `windowConfig.test.ts`; the grounds of the real windows are compiled and tested, **not yet looked at in the real app** |
-| §11 Help and Report (11.1–11.2) | written, on the branch `worktree-agent-a56b6913b6509bf58`. Two independent reviews found 23 points, all but one held; being fixed there | `tests/report.rs`, `help.test.ts` |
+| §11 Help and Report (11.1–11.2) | done (DECISIONS 682–686). Two independent reviews of the first version found 23 points, a third one of the mended version seven more; all fixed. **Open: the form on the website, before launch** | `tests/report.rs` (every line of the log has its sentence, no name comes through), `report/mod.rs`, `help.test.ts`, `report.test.ts`, `ReportSheet.test.tsx`; the real app saves one (`e2e/smoke.mjs`) |
 | §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log. An arrival brings it in front of the others for real: on Windows for a moment as the topmost, on a Mac once more after it has left the Dock | `window.rs` tests (nothing else may show or hide it); that it stands in front is **not proven on a real computer yet**: pressing ×, − and □ and an arrival in the real app come with §1.1 |
 | §12.1 nothing hidden is started · §12.6 macOS 14 | done (DECISIONS 667–672): no PowerShell, taskkill or netsh in Ithmo or its installer, no `scutil` or `sw_vers`; the update feed says the oldest macOS it needs | `e2e/launch.mjs` and `e2e/install.mjs` on GitHub's Windows (beta.4 that hangs, a healthy copy, somebody else's copy), `process.rs`, `firewall.rs`; `old-parts.test.ts` lists every program that's started. **Never run on macOS 14 itself:** GitHub's oldest is 15 |
 | §12.2, §12.3 · §12.5 idle · §12.7 the log | done (DECISIONS 655, 656; 658; 659). Ten minutes of nothing on GitHub's Windows, before and after: the processor 0.29 % and 0.2 % of a core (0.5 allowed), messages 229 and 25 a minute (12 allowed: since then only one side asks, to be measured again), nothing written. The Mac's numbers come with its next run | `instance.rs`, `launch.rs`, `link.rs`, `attempts.rs` tests; `e2e.yml`, "What it costs" |
-| §13 dig · §14 easy to miss | the review of the core (item 12) was begun and has to start again; the rest not started | |
-| §1.7 the full look, twice · fresh eyes | not started | |
+| §13 dig · §14 easy to miss | §13: every item looked at, results below; still to come: the walk's list of keys. §14: `old-parts.test.ts` finds none of the old parts, and its list of what's still to go is empty; one function for a transfer's words (§2.8); the rest is in the items above | below; `old-parts.test.ts` |
+| §1.7 the full look, twice · fresh eyes | the first look is done (below): four flaws, all fixed. The second one and the fresh eyes come once everything is together | `shots.mjs --look`, looked at one by one |
 | The other chat's fixes (569–571, 575–578) checked again | at the end | |
 
 ## What the new checks caught on `main` before any fix
@@ -207,23 +207,37 @@ Numbers are §13's. What isn't here yet is still to do.
 
 - **2. Silent keys.** Every call a key makes ends in a sentence when it fails: read through, all of `CoreProvider.tsx`. Keys that are merely slow to
   answer: still to be filmed.
+- **1. What else only works in the tests?** The walk through the real app books every key and menu item it finds (`e2e/walk`, on `mission-11-e2e`): none is
+  pressed without a stated effect, and what isn't pressed is on a list with its reason (`e2e/expected.mjs`).
 - **3. What flips quickly.** A computer whose connection broke and was back half a second later said "Connecting…" in between: it doesn't any more
   (DECISIONS 661; `tests/reach.rs`).
 - **4. Two browser engines.** Everything newer than macOS 14's own WebKit (Safari 17.0) that Ithmo uses has something under it: `field-sizing` (the
   Shelf's box, which measures itself on `mission-11-shelf`), `text-wrap: pretty` and `balance` (only nicer line breaks), `scrollbar-width` (the older
   `::-webkit-scrollbar` stands beside it). `safe center` isn't used. `:has()`, container queries, `color-mix()`, `dvh`, `popover` and `inert` are all in 17.0.
+- **5. Thinner than a pixel.** `scripts/drawn-edges.mjs` measures every edge of the whole app in its own picture at 1×, light and dark: 148 were too weak, all
+  mended (DECISIONS 614, 615). Since 24 Dec every state is also laid out at Windows' 125, 150 and 175 % (`ui.yml`).
+- **6. Big numbers.** 5,000 items ready to send (`grid-speed.mjs`), being sent and arriving (`long-list.mjs`), 200 on the Shelf (`tests/shelf.rs`, the walk), and ten
+  deliveries of a thousand files in a row that leave nothing in memory (`tests/memory.rs`).
+- **13. A stranger's first five minutes.** Read through, every dead end says what to do: the wrong Wi-Fi, no answer, the firewall's No and Local Network turned off are
+  each a line of the Connection check with its key (`doctor.rs`), and the screen that looks for computers leads there.
+- **14. What earlier reviews saw.** "2 items left out" and "1 changed name" open a list with the reason beside each; "Connect by IP" is a key everywhere; the update line
+  says "You have the newest test version" and on which day it was checked. The × is one key on every page and one mark on every note; the grid's and
+  History's stay as the owner wanted them.
 - **9 and 10. Two versions, and updating.** A real beta.4 core runs beside this version in `tests/old_version.rs`: the clipboard, the Shelf with its lock,
   and this version opening what beta.4 left in the middle of a send. The outages between the two are cases 12a to 12d.
 - **11. Three computers** (`tests/many.rs`, `everyone_sends_to_everyone_while_one_drops_and_one_restarts`): everything arrives, once; somebody else's computer
   gets nothing by itself. On the way GitHub's Linux found two faults, both fixed (DECISIONS 681): a copy made in the moment the clipboard switch is turned on
-  was never sent, and a break right after pairing showed the computer as gone for a moment.
+  was never sent, and a break right after pairing showed the computer as gone for a moment. And the test itself a third one, a real one between two people:
+  both press Send in the same moment, and both sends failed as "busy" (DECISIONS 687).
 - **12. The core, read with fresh eyes.** Two independent reviewers, reading only; 21 findings and some small ones.
   - *The connection (9, all of them held):* a large copy could be cut off while Ithmo said "Sent" (ours, from this mission's quiet connection; fixed before it
     got anywhere); a dead connection noticed late after a change of network, and shown as alive again by Cancel (the same cause); a laptop's dock not
     used, and a connection made every ten seconds for good, when the other computer decides (DECISIONS 662); the log's "long gone" never taken back; a
     paused send or an unanswered offer that kept both computers awake all night; lists that a stranger on the network could fill. More than 4 MB of Shelf
     text ended the connection again and again (DECISIONS 679).
-  - *The transfers (12):* being checked and fixed on `mission-11-safe`.
+  - *The transfers (12, all of them held):* fixed, with files that are only in the cloud (DECISIONS 689–696). A third reviewer then read the mended version and found ten
+    more, all rare; fixed too, each with a test. **Not proved:** a real stick that's pulled out (GitHub's Mac tries it with made-up drives, `other_drives.rs`), and a real file from
+    iCloud or OneDrive. Still so: Cancel while the drive is away leaves what had been moved to it already.
   - **beta.4 has this one too, likely a crash:** on Windows, opened within a minute of the computer's start (as "Open at login" does), the core took sixty
     seconds off a clock that starts with the computer. Not tried on a real PC; the line is gone (`node/mod.rs`, `last_doctor`).
 - **The walk through the real app** found what no test had: most news of the pop-up was gone again after 0.3 s (its time was counted from the last look at the
@@ -232,16 +246,129 @@ Numbers are §13's. What isn't here yet is still to do.
 - **Vite's critical warning:** its development server had a hole when it's opened to the network. Ours never is, and nothing of it is in the app. The lock
   file has the mended version; this Mac's own copy stays until the owner runs `npm ci`.
 
+## Fresh eyes on the code (§15.11)
+
+- **The window** (24 Dec, on `5826147`): fourteen findings. Fixed: files for the big window could end in the small one; a second or a held Return accepted the next offer
+  unread; a drop on the Shelf joined a send that nobody saw there; double clicks that removed a note on all computers, cleared History or the Shelf, or sent everything twice;
+  Connect by IP that took the screen after Cancel; "Stop receiving" that did nothing in the last two seconds; the first answer over newer news; the focus that jumped out of the
+  Shelf's text; Details read out anew with every line past 300; × in the list of several by the keyboard; the clipboard's choice without the keyboard; every percent of a download
+  read out; slow with 5,000 files on the list; pictures that stayed in memory (DECISIONS 697, 698; `double-press.mjs`, `pressing.test.ts`).
+  **Left as it is:** a double click on the × of a tile or of a row in History takes the neighbour along (both can be put back). Some commands nobody presses any more (clear and
+  remove a copy, save its picture, send a text, send again from History, where one computer's copies go) are still in the core and the bridge.
+
+## The full look (§1.7)
+
+**The first one, 24 Dec, on `60c345a`** (run 51470905723: 460 pictures on 72 sheets). Looked at: every state of Windows in dark at 552 × 780 (1×), six of the Mac's fourteen
+sheets in light, the screens that fill the window at 420 × 560, 568 × 1061 and 1920 × 1040 in dark, and every message of the pop-up, small and open, in both.
+
+| Screens | What was seen |
+|---|---|
+| Welcome, looking, nearby, none found | **The outer ring was cut off flat** where its room ends: it fades out now. The rest as on the boards |
+| Pairing, "Is this your computer?", Pair another computer | **The card touched the panel above it** (the gap had been the tabs'): 12 px now |
+| Send, one computer and several, waiting for one | fine; the rings fill the drop area evenly, also in the tall window |
+| Ready to send: 1, 6, 9, 500 items, folders, names, nobody there | fine; the last row fades under the keys |
+| Sending, receiving, added files, waiting, reconnecting, asleep, asks | one screen all through. **At 100 % the number ran into the orb**: it stands 6 px further right |
+| …with its list open | **Empty in WebKit for a frame, ten times a second, while small files fly by** (three rows in view): the rows are drawn with the jump now, and `long-list.mjs` looks at every frame |
+| Paused, here, there, both; several at once | fine |
+| Received and Sent: photo, portrait, PDF, Word, folder, three, 427, the first delivery, a taken name | fine beside refs 01, 10, 12 |
+| Stopped, cancelled, declined, not allowed there | fine |
+| Clipboard, its choice of computers, paused, seven copies, a day later | fine |
+| The Shelf, its box, its page, private, too long, two texts, the questions | fine beside ref 04 |
+| Settings (three tabs), Advanced, About, Help, Details, History, the report | fine; the grey answers are gone |
+| Tips, the note in the window, the speed's card | fine beside refs 05 and 13 |
+| The pop-up, 19 messages, small and open | fine beside ref 11 |
+| 420 × 560 and 1920 × 1040 | nothing cut; one column in the middle, the grid over the width |
+
+## The owner's notes, one by one (Appendix B)
+
+The proof beside each. **Bold: what only the owner's own computers can show**, with the step of the test round (`docs/MANUAL-TESTS.md`).
+
+| # | Note | Section | Proof |
+|---|---|---|---|
+| 1 | Appearance switched many times, also while sending: fine | 0.4 | `e2e/smoke.mjs` (Appearance, each choice in the real app); `launch.rs` tests; `e2e/launch.mjs` (opens in whatever was saved) |
+| 2 | No "Get test builds"; switching screens is smooth | 0.4 | `old-parts.test.ts`; `frames.mjs` (every change of screen, every frame) |
+| 3 | Four keys on Received; Open and Show in Finder overlap | 4.1 | `received.mjs`, `e2e` (Received); ref 01 beside it |
+| 4 | Wi-Fi back on, it doesn't continue, "like it's not checking" | 2.1–2.6, 2.9 | `outages.rs` (17 cases, three systems), `addresses.rs`, `netevents.rs`; **the owner’s Wi-Fi: step 2** |
+| 5 | "are we expecting people to press it manually?" Try Now does nothing | 2.3, 2.8 | `reconnect.rs`, `effort.rs`; no Try now anywhere (`old-parts.test.ts`) |
+| 6 | The pause mark is too small and misplaced | 3.6 | `Meter.tsx`, ref 02; `frames.mjs` |
+| 7 | Adding files or a folder while sending or paused jumps through screens | 3.1, 3.2 | `join.rs` (17), `frames.mjs` (26 cases about sending) |
+| 8 | "Send something else" is overcomplicated; it may just add on to the load | 3.2 | `join.rs`; `old-parts.test.ts` (gone) |
+| 9 | Ithmo is under Background processes in Task Manager | 12.4 | `window.rs`, `taskbar.rs`; **the owner’s Task Manager: step 4** |
+| 10 | After End task and reopening it asks to resume instead of carrying on | 2.7 | `stopped.rs` (20), `asks.test.ts`, `outages.rs` 7 |
+| 11 | "back and forth from paused to active, super fast" | 2.5, 2.6, 2.8 | `transferState.test.ts`, `shown.rs`; every outage case counts the changes |
+| 12 | Key sizes are right on both | 0.4 | `overlap.mjs`, both systems |
+| 13 | The file icon is hard to see on a 1080p monitor in dark | 4.3 | `drawn-edges.mjs`, `FileArt.test.tsx`; ref 10 |
+| 14 | The "already existed" note is crooked and on the wrong side | 4.4 | `received.mjs`, `e2e` (Received) |
+| 15 | The first-run screen is still blue in dark | 10 | `tokens.neutral.test.ts`, `dim-contrast.mjs`; ref 06 |
+| 16 | "these things keep slipping through" | 1 | §1: the preview answers like the core, ids by kind, frames, sizes and holes, greys and edges, old parts, the walk through the real app |
+| 17 | Tips are welcome, but some came from the right and expanded | 8.1 | `tips.test.ts`, `Tip.tsx`; `frames.mjs`, `overlap.mjs`; ref 13 |
+| 18 | The clipboard switch is good | 0.4 | `clip-switch.mjs`, `clip-row.mjs` |
+| 19 | A tall window leaves an empty area; it should adapt | 9 | `hole.mjs` in `overlap.mjs`, `recentRows.test.ts`, `readyLogic.test.ts`; refs 08a–c |
+| 20 | Copying from Tor Browser: no pop-up at all | 7.1 | `popup.mjs` (every message, every frame), `place.rs`, `stage.rs`; **on a real desktop: steps 9 and 10** |
+| 21 | Putting that copy on the Shelf works | 7.2 (kept) | `clipboard.rs`, `window-note.mjs` |
+| 22 | Send clipboard on a private copy: a small warning at the bottom | 7.2 | `window-note.mjs`; ref 05 |
+| 23 | The warning area is too small and cramped | 7.2 | `window-note.mjs`, `overlap.mjs` (over no key, at every size) |
+| 24 | The Shelf's box is one line; long paragraphs don't fit | 6 | `shelf-note.mjs` (the box grows line by line) |
+| 25 | "just like a book in Minecraft": a page as big as the Shelf | 6 | `shelf-note.mjs`, `Shelf.test.tsx`; ref 04 |
+| 26 | Copy on a received picture: "isn't in History any more" | 4.2 | `copy.rs` (7), `ids.typetest.ts`, `mockAnswers.test.ts` |
+| 27 | The Shelf's × works well | 0.4 | `Shelf.test.tsx`, `shelf-note.mjs` |
+| 28 | The grid looks good and is easy to use | 0.4, 5 | `ReadyGrid.test.tsx`, `ready-grid.mjs` |
+| 29 | The + at the top right isn't prominent enough | 5.1 | `ReadyGrid.test.tsx`, `menuPlace.test.ts`; ref 07 |
+| 30 | The folder icon could be nicer | 5.2 | `FolderArt.tsx`; ref 07 |
+| 31 | He likes seeing each item being worked on; the list should collapse | 3.3 | `long-list.mjs` (5,000 items), `Transfer.test.tsx` |
+| 32 | "Slow? Report it" flicks through windows to the bottom of Help | 11.2 | `ReportSheet.test.tsx`, `overlap.mjs` (the report from the ⓘ) |
+| 33 | Help is hard to read, small and not direct | 11.1 | `help.test.ts` (what to do first, 90 letters at most) |
+| 34 | There's no report button yet: think it through | 11.2 | `report.rs`, `report/mod.rs`, `ReportSheet.test.tsx`, `docs/REPORTS.md`; ref 09 |
+| 35 | No order in the files: smaller ones first | 3.4 | `transfer/plan.rs` (3) |
+| 36 | Speed and time switch between seconds and minutes | 3.5 | `transfer/estimate.rs` (12), `speed.rs`, `format.test.ts` |
+| 37 | The grid's keyboard on Windows works | 0.4 | `ready-grid.mjs` |
+| 38 | On the Mac the current file isn't always highlighted; the × stays under the mouse | 5.3 | `ready-grid.mjs` |
+| 39 | 427 photos aren't smooth while they load | 5.4 | `grid-speed.mjs` (427 and 5,000), `pick_speed.rs` |
+| 40 | The keyboard only works after a click | 5.3 | `ready-grid.mjs`; **on a Mac: step 13** |
+| 41 | A list of 400 is very long, and adding more sits at its very bottom | 3.2, 3.3 | `long-list.mjs`; the add row stays in place (`frames.mjs`) |
+| 42 | A cancelled transfer must save nothing | 3.8 | `nothing_kept.rs` (six moments, a crash, a full disk) |
+| 43 | Over 50 items: offer one folder, with a choice in Settings | 4.5 | `put_away.rs` (27), `received.mjs`; ref 12 |
+| 44 | Help's grey answers under white titles; no more content than now | 11.1 | `help.test.ts` (29 questions, 3,000 letters at most) |
+| 45 | The old Wi-Fi symbol is still in Help | 10, 1.6 | `old-parts.test.ts` |
+| 46 | Dark mode works well on both | 0.4 | `tokens.neutral.test.ts`, `first-paint.mjs` |
+| 47 | Finding the technical log in Help is odd | 11.2 | `ReportSheet.test.tsx`; Details has one key |
+| 48 | Help should make clear what to do next | 11.1 | `help.test.ts` (each place that’s named has its key) |
+| 49 | "if you see these patterns may mean something else … put it in there" | 12, 13 | "Found while digging" above |
+| 50 | Task Manager: Ithmo's window was open when it was under Background processes | 12.4 | `window.rs`, `taskbar.rs`; **step 4** |
+| 51 | No email address for reports; people would spam it, so think it through | 11.2 | `old-parts.test.ts` (no address), `docs/REPORTS.md` |
+| 52 | "Send anyway" is probably good, once the pop-up looks right | 7.1, 7.2 | `popup.mjs`, `window-note.mjs`, `clipboard.rs` |
+| 53 | The pop-up is top right and looks 20 years old; it belongs right above the Dock, close to the action | 7.1 | `place.rs`, `popup.mjs`; ref 11 |
+| 54 | macOS 14 as the oldest, once it's tested | 12.6 | `tauri.conf.json`, `macos-14.test.ts`, `updater.rs`; **never run on 14 itself** (GitHub’s oldest is 15) |
+| 55 | Big deliveries: not by default; Settings decides; over 50, offer it in a neat way | 4.5 | `put_away.rs`; Settings → Received files |
+| 56 | People should know the important settings are there, without a setup | 8.2 | `received.mjs` (the first delivery’s choice), the tips’ own keys (`tips.test.ts`) |
+| 57 | Tips more prominent, by colour or some other way | 8.1 | `Tip.tsx`; ref 13 |
+| 58 | Claude Code may run the tests on this Mac again, within the limits | 0.1 | CLAUDE.md, "This Mac" |
+| 59 | The pop-up was "very big and obnoxious": small first, opening into the card when pointed at, with a smooth animation | 7.1 | `popup.mjs` (small first, opens where it stands) |
+| 60 | It sits at the bottom and follows the Dock, hidden or out | 7.1 | `place.rs`, `stage.rs`; **step 10** |
+| 61 | It never competes with Wispr Flow's bar, and nothing has to detect it | 7.1 | `place.rs` (48 above whatever is at the bottom); nothing is looked for; **step 10** |
+| 62 | It's the standard notification for the app | 7.1, 14 | `old-parts.test.ts` (no system notifications left) |
+| 63 | The pause mark: slim, not "two big rectangles" | 3.6 | `Meter.tsx` (two bars of 5 × 24); ref 02 |
+| 64 | First delivery: the real path of where files go; Downloads is the default | 8.2 | `received.mjs`, `Settings.tsx`; ref 12 |
+| 65 | The rings around the drop tile stay as they are in the app; don't take everything from the mockups | 0.4, 17 | `tile-rings.mjs` |
+| 66 | In a tall window the rings fill the drop area nicely | 9 | `tile-rings.mjs`, `readyLogic.test.ts`; ref 08a |
+| 67 | Help's Wi-Fi symbol is the one he chose | 10, 1.6 | `Help.tsx`; `old-parts.test.ts` |
+| 68 | Where a problem report leads: clear up before launch | 11.2, 19 | `docs/REPORTS.md`; "Needs the owner" |
+| 69 | Help and the welcome in dark get another look in the last design pass | 19 | Kept for the last design pass (§19) |
+| 70 | He likes the other new screens as drawn (A, B, D, F, G, H, K, L) | 3, 4.1, 5, 6, 7.2, 8.1, 3.7 | Looked at beside refs 01–13 |
+| 71 | Do Not Disturb never blocks the pop-up: it's part of the app | 7.1 | `popup/`: Ithmo’s own window, no notification of the system |
+
 ## Needs the owner (Mission 11)
 
 - **Quit and a note that isn't kept (Shelf):** Quit Ithmo in the menu bar or tray drops it without asking; a restart for an update asks. Should Quit ask too?
 - **A text that's too long for the Shelf** says "Send it as a file instead?" but has no key for it. Should there be one? (A private one must not go that way.)
+- **A receive folder that somebody deletes during a transfer:** it was made again by itself; now the transfer waits and says so, and Resume makes it. Right so?
+- **A file from iCloud and one from OneDrive** that isn't on the computer yet: please send one of each once. No test ever read a real one.
 - **A macOS older than 14 with beta.4:** it doesn't know the feed's new line, so it would put beta.5 in and then couldn't open it. As far as I know beta.4 is only on
   your own computers, so nothing was done about it.
 
 **Order from here (the owner, 23 Dec):** `mission-11-together` is on `main`. Next `mission-11-notes` (the tips, the calm connection, the log, keys that take a moment, the Shelf, and nothing
-hidden that's started: `mission-11-shelf` and `mission-11-quiet` are in it), then `mission-11-help`, `mission-11-safe` (nothing lost at the edges of a
-transfer) and the walk (`mission-11-e2e`); each reviewed, green on Linux and Windows, then once on a Mac. Then the rest of §13 and §14 and the two full looks.
+hidden that's started, Help and Report, nothing lost at the edges of a transfer: `mission-11-shelf`, `-quiet`, `-help` and `-safe` are in it), then the walk
+(`mission-11-e2e`); each reviewed, green on Linux and Windows, then once on a Mac. Then the rest of §13 and §14 and the two full looks.
 
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.

@@ -23,6 +23,7 @@ import { arrivalFor, busyWith, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
 import { Welcome } from './Welcome'
 import { Foot } from './Details'
+import { ReportSheet } from './ReportSheet'
 import { Stage } from './stage/Stage'
 import { ClipSyncAsk } from './ClipSyncAsk'
 import { ClipSyncSwitch } from './ClipSyncSwitch'
@@ -82,7 +83,7 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
                 size="sm"
                 icon={<GearSixIcon />}
                 aria-label="Settings"
-                title={updateReady ? 'Settings · an update is ready (About)' : 'Settings'}
+                title={updateReady ? 'Settings · an update is ready (General)' : 'Settings'}
                 aria-pressed={false}
                 onClick={() => dispatch({ type: 'openPanel', panel: 'settings' })}
               />
@@ -101,6 +102,7 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
         {/* Pairing, "Is this your computer?" and the pairing list stand alone
             (the owner's boards 1 and 6): no places switch over them */}
         {!page && !standalone && <Places side={side} choosing={choosing} setChoosing={setChoosing} />}
+        {!page && standalone && <div className={s.noPlaces} />}
         {/* Anything that asks for a decision, between the switch and the
             stage. When the window is short this part scrolls, so the
             stage keeps room to work in (Mission 04 §1.5). */}
@@ -116,6 +118,8 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
         <Stage />
         <WindowNote onChoose={() => setChoosing(true)} />
         <Foot />
+        {/* Over whatever is there, which stays where it is (Mission 11 §11.2) */}
+        <ReportSheet />
       </AppWindow>
     </WindowContext>
   )

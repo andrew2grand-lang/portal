@@ -109,6 +109,8 @@ fn start_core(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 /// The log file's name in the OS log folder (see `init_logging`)
 pub(crate) const LOG_FILE: &str = "ithmo.log";
+/// What it's called once it has grown large and a new one was begun
+pub(crate) const OLD_LOG_FILE: &str = "ithmo.old.log";
 
 /// Logs go to stdout and to `ithmo.log` in the OS log folder
 /// (macOS ~/Library/Logs/com.ithmo.desktop, Windows
@@ -127,7 +129,7 @@ fn init_logging(dir: &std::path::Path, rotate: bool) {
     // Only when no other copy is running: a launch that hands over to a running one must not
     // move the file that copy is writing to (its later lines would follow the rename)
     if rotate && std::fs::metadata(&path).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
-        let _ = std::fs::rename(&path, dir.join("ithmo.old.log"));
+        let _ = std::fs::rename(&path, dir.join(OLD_LOG_FILE));
     }
     // The updater plugin logs a 404 as an ERROR before returning it; a feed
     // with nothing published yet isn't one (Mission 08 §1.9): `updates.rs`
@@ -247,6 +249,7 @@ pub fn run() {
             bridge::portal_open_file,
             bridge::portal_send_text,
             bridge::portal_save_technical_log,
+            bridge::portal_save_report,
             bridge::portal_clear_clips,
             bridge::portal_remove_clip,
             bridge::portal_unqueue_next,

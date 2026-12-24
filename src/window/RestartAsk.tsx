@@ -24,7 +24,11 @@ export function RestartAnswers({ size = 'sm', lit, onAnswered }: { size?: KeySiz
       >
         Restart anyway
       </Key>
-      <Key ref={open} size={size} variant="ink" lit={lit} onClick={() => dispatch({ type: 'openPanel', panel: 'shelf' })}>
+      <Key ref={open} size={size} variant="ink" lit={lit} onClick={() => {
+          onAnswered()
+          dispatch({ type: 'openPanel', panel: 'shelf' })
+        }}
+      >
         Open the Shelf
       </Key>
     </>

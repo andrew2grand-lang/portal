@@ -17,7 +17,7 @@ const BY_ITSELF = new Set([
 function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const answer = ask<T>(cmd, args)
   if (!BY_ITSELF.has(cmd)) {
-    const pressed = (failed: string | null) => void ask('portal_pressed', { key: cmd.replace('portal_', ''), failed }).catch(() => {})
+    const pressed = (failed: string | null) => void ask('portal_pressed', { key: cmd.replace('portal_', '').replaceAll('_', ' '), failed }).catch(() => {})
     answer.then(() => pressed(null), (e: unknown) => pressed(String(e)))
     whileWorking(answer)
   }
@@ -91,7 +91,7 @@ export interface CoreMe {
   kind?: CoreKind
   kindChoice?: CoreKindChoice
   kindReason?: CoreKindReason
-  /** For Send feedback: "0.4.0", "macOS 15.1 (24B83)" */
+  /** "0.4.0", "macOS 15.1 (24B83)": Settings → About, and a report */
   appVersion: string
   osVersion: string
   addresses: CoreAddress[]
@@ -278,6 +278,8 @@ export interface CoreTransfer {
   shown: CoreShown | null
   /** It can't go on by itself: what it asks the person here (§2.7) */
   asks?: CoreAsks | null
+  /** Sender, waiting: for this file, which is only in the cloud (§13.7) */
+  cloud?: string | null
   /** Mission 08 §2.3: a person on the other computer cancelled it */
   cancelledBy?: string | null
   /** False while the percentage is a guess */
@@ -334,7 +336,11 @@ export type CoreShown =
 
 /** Closed unexpectedly twice at the same place; what's left to send is gone;
     or the file that was on its way changed while Ithmo was closed */
-export type CoreAsks = { why: 'twice' } | { why: 'gone'; name: string; more: number } | { why: 'changed'; name: string }
+export type CoreAsks =
+  | { why: 'twice' }
+  | { why: 'gone'; name: string; more: number }
+  | { why: 'changed'; name: string }
+  | { why: 'away'; name: string }
 
 /** Time left (`transfer/estimate.rs` `Eta`); `etaWords` says it */
 export type CoreEta =
@@ -679,6 +685,12 @@ export const core = {
   openReceived: () => invoke<void>('portal_open_received'),
   /** Saves the technical log in Downloads; its path */
   saveTechnicalLog: () => invoke<string>('portal_save_technical_log'),
+  /** "Report a problem": what's in the box, which begins with what Ithmo filled in (`about`:
+      names are hidden in that part), and (or not) the end of the log with every name, address
+      and file name hidden. A text file in Downloads: its path.
+      The log's times are UTC; the report has them as this computer's clock shows them, so
+      many minutes ahead of it. */
+  saveReport: (what: string, about: string, log: boolean, utcOffsetMin: number) => invoke<string>('portal_save_report', { what, about, log, utcOffsetMin }),
   clearClips: () => invoke<void>('portal_clear_clips'),
   removeClip: (id: ClipId) => invoke<void>('portal_remove_clip', { id }),
   shelfAdd: (name: string, text: string, isPrivate: boolean) => invoke<void>('portal_shelf_add', { name, text, private: isPrivate }),

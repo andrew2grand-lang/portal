@@ -14,6 +14,7 @@ import { EyeIcon, EyeSlashIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { composing } from '../../engine/composing'
 import { usePortal } from '../../engine/context'
+import { TOO_SOON } from '../../engine/pressing'
 import { TOO_LONG, beginKeeping, changeSaved, edits, endKeeping, noteKept, openChange, tooLong, useWriting, writeChange, writeNote, writing } from '../../engine/shelfNote'
 import type { Note, PageOf } from '../../engine/shelfNote'
 import type { ShelfEdited } from '../../engine/types'
@@ -25,9 +26,6 @@ import { useNarrow } from './useNarrow'
 import { usePrivateCopy } from './usePrivateCopy'
 import s from './Stage.module.css'
 import n from './Shelf.module.css'
-
-/** A second press this soon after the first was meant for the first: it doesn't leave anything */
-const TOO_SOON = 400
 
 interface Props extends PageOf {
   /** A private one that's readable in its row at the moment is here too */

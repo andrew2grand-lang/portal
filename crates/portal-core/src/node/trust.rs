@@ -513,6 +513,7 @@ impl Node {
             name: self.store.settings().device_name.clone(),
             accepts: Some(accepts),
             kind: Some(self.form().kind),
+            system: Some(self.os_version.clone()),
         });
     }
 

@@ -294,8 +294,15 @@ impl Node {
         }
     }
 
-    /// Our offer from the queue crossed theirs and was refused as busy: it
-    /// goes back to the front.
+    /// A send that turned out to have to wait, begun `age` ago.
+    pub(super) fn next_up(&mut self, peer: DeviceId, paths: Vec<PathBuf>, age: std::time::Duration) -> NextUp {
+        self.next_id += 1;
+        let at = self.queue_clock().saturating_sub(age.as_millis() as u64);
+        NextUp::new(NextId(self.next_id), peer, paths, at)
+    }
+
+    /// Our offer crossed theirs and was refused as busy: it goes back to the
+    /// front, or waits from now on.
     pub(super) fn requeue_next(&mut self, n: NextUp) {
         let peer = n.peer.clone();
         self.next.items.push(n);

@@ -232,11 +232,18 @@ pub struct InState {
     /// Left out by the sender on the way.
     #[serde(default, skip_serializing_if = "LeftOut::is_empty")]
     pub late: LeftOut,
+    /// Arrived, and gone from the hidden folder before it could be saved, by the
+    /// path it was sent under (`finish`; Mission 11 §13).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<Vec<String>>,
+    /// Arrived as they were read, but they were still being changed there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changing: Vec<Vec<String>>,
 }
 
 /// What the sender couldn't read when its turn came (Mission 08 §1.3), named
 /// at the end. These files count as received in `done` and `bytes_done`, so the
-/// two still add up to the offer.
+/// two still add up to the offer. (So do those that are `missing`.)
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LeftOut {
     pub notes: Vec<SkipNote>,
@@ -246,14 +253,20 @@ pub struct LeftOut {
 
 impl LeftOut {
     fn is_empty(&self) -> bool {
-        self.notes.is_empty()
+        *self == Self::default()
     }
 }
 
 impl InState {
+    /// The folder files are received in, which the hidden one is in.
+    /// (`receive_dir` can be one inside it, made when it's needed.)
+    pub fn base(&self) -> &Path {
+        self.staging.parent().and_then(Path::parent).unwrap_or(&self.staging)
+    }
+
     /// Bytes that have arrived and are kept.
     pub fn bytes(&self) -> u64 {
-        self.bytes_done + self.partial.as_ref().map_or(0, |p| p.written)
+        self.bytes_done.saturating_add(self.partial.as_ref().map_or(0, |p| p.written))
     }
 
     /// Where the partial file can pick up from (0: from the start).
@@ -286,7 +299,7 @@ pub struct Ended {
 pub enum Saved {
     Out(Box<OutState>),
     In(Box<InState>),
-    Ended(Ended),
+    Ended(Box<Ended>),
 }
 
 impl Saved {
@@ -475,14 +488,19 @@ impl Journal {
         lock(&self.held).remove(&tid);
     }
 
+    /// Received files that couldn't be flushed so far: whoever takes them tries again.
+    pub fn unflushed(&self, tid: TransferId) -> Vec<PathBuf> {
+        lock(&self.held).remove(&tid).unwrap_or_default()
+    }
+
     /// Waits until everything is on the drive (true), or this long: quitting.
     pub fn settle(&self, within: Duration) -> bool {
         self.desk.settle(within)
     }
 
     /// The same for one transfer. Never on the core's task.
-    pub fn written(&self, tid: TransferId) {
-        self.desk.settle_one(&tid, PATIENCE);
+    pub fn written(&self, tid: TransferId) -> bool {
+        self.desk.settle_one(&tid, PATIENCE)
     }
 
     /// Nothing more is written (see `Desk::close`).
@@ -506,6 +524,13 @@ impl Journal {
         all.filter(|p| p.extension().is_some_and(|x| x == "moving")).collect()
     }
 
+    /// At the start: does something that's saved still need the hidden folder of
+    /// this name? What isn't under way here can be waiting for its drive.
+    pub fn needs(&self, folder: &str) -> bool {
+        let saved = |x: &str| self.dir.join(format!("{folder}.{x}"));
+        saved("finish").exists() || matches!(read(&saved("json")), Some(Saved::In(_)))
+    }
+
     pub fn note_place(&self, tid: TransferId, bytes: u64) {
         let (path, tmp) = (place(&self.dir, tid), self.dir.join(format!("{tid}.place.tmp")));
         let _ = std::fs::write(&tmp, bytes.to_string()).and_then(|()| std::fs::rename(&tmp, &path));
@@ -517,7 +542,7 @@ impl Journal {
 
     /// Replaces a transfer's state with a note of how it ended.
     pub fn end(&self, tid: TransferId, peer: &DeviceId, ending: Ending) {
-        let ended = Saved::Ended(Ended { tid, peer: peer.clone(), ending, at: now_secs() });
+        let ended = Saved::Ended(Box::new(Ended { tid, peer: peer.clone(), ending, at: now_secs() }));
         self.desk.put(tid, Pending::new(Base::New(Arc::new(ended))));
     }
 
@@ -687,7 +712,7 @@ fn is_zero(n: &u64) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::model::Role;
 
@@ -701,7 +726,7 @@ mod tests {
         Saved::Out(Box::new(OutState::offered(&plan, DeviceId::random(), "Desk PC".into(), Vec::new())))
     }
 
-    fn receiving(tid: TransferId, done: u64) -> Box<InState> {
+    pub(crate) fn receiving(tid: TransferId, done: u64) -> Box<InState> {
         Box::new(InState {
             tid,
             peer: DeviceId::random(),
@@ -727,6 +752,8 @@ mod tests {
             bundles: Vec::new(),
             began: None,
             late: LeftOut::default(),
+            missing: Vec::new(),
+            changing: Vec::new(),
         })
     }
 

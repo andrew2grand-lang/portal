@@ -1,25 +1,39 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { LINKS, feedbackMail, websiteLink } from './links'
+import { LINKS, reportForm, websiteLink } from './links'
 
 describe('links (Mission 04 §5)', () => {
-  it('keeps the website and the feedback address in one place, not confirmed yet', () => {
+  it('keeps the website in one place, not confirmed yet', () => {
     expect(LINKS.website).toBe('https://ithmo.com')
-    expect(LINKS.feedback).toBe('feedback@ithmo.com')
     expect(LINKS.confirmed).toBe(false)
   })
-  it('opens nothing and mails nothing until confirmed', () => {
+  it('opens nothing until confirmed', () => {
     expect(websiteLink(false)).toBeNull()
-    expect(feedbackMail({ version: '0.4.0', os: 'macOS 15.1 (24B83)', withLog: true }, false)).toBeNull()
-  })
-  it('once confirmed: a short mail with the version and the OS', () => {
     expect(websiteLink(true)).toBe('https://ithmo.com')
-    const url = feedbackMail({ version: '0.4.0', os: 'Windows 11 24H2 (build 26100)', withLog: false }, true)!
-    expect(url.startsWith('mailto:feedback@ithmo.com?')).toBe(true)
-    const q = new URLSearchParams(url.split('?')[1])
-    expect(q.get('subject')).toBe('Ithmo feedback')
-    expect(q.get('body')).toContain('Ithmo 0.4.0 · Windows 11 24H2 (build 26100)')
-    expect(q.get('body')!.length).toBeLessThan(300)
-    const withLog = feedbackMail({ version: '0.4.0', os: 'macOS', withLog: true }, true)!
-    expect(new URLSearchParams(withLog.split('?')[1]).get('body')).toContain('technical log')
+  })
+})
+
+// Mission 11 §11.2. The owner: "people might completely spam if we just put an email address"
+describe('where a report goes', () => {
+  it('nowhere by itself: there’s no form yet, so it’s a file', () => {
+    expect(LINKS.reportForm).toBe('')
+    expect(reportForm()).toBeNull()
+  })
+  it('once the form is up, its address is all the app needs', () => {
+    expect(reportForm('https://ithmo.com/report')).toBe('https://ithmo.com/report')
+  })
+  it('only ever a page of its own, over https', () => {
+    for (const no of ['', ' ', 'http://ithmo.com/report', 'mailto:someone@example.com', 'ithmo.com/report', 'https://example.com/report', 'https://ithmo.com.example.com/report'])
+      expect(reportForm(no), no).toBeNull()
+  })
+  it('no email address and no mail link anywhere in the app', () => {
+    const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'src', 'src-tauri/src', 'src-tauri/capabilities', 'crates', 'index.html', 'accept.html'], { encoding: 'utf8' })
+      .split('\n')
+      // (tests have made-up ones, to see that they're hidden or turned down)
+      .filter((f) => /\.(tsx?|css|html|rs|json)$/.test(f) && !/\.test\.tsx?$|\/tests\/|\/legacy\//.test(f))
+    expect(files.length).toBeGreaterThan(100)
+    const found = files.flatMap((f) => (readFileSync(f, 'utf8').match(/mailto:|[\w.+-]+@[\w-]+\.(?:com|net|org|app|io)\b/g) ?? []).map((m) => `${f}: ${m}`))
+    expect(found).toEqual([])
   })
 })

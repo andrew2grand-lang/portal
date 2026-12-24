@@ -227,12 +227,16 @@ async fn a_1kb_file_finishes_quickly_whichever_side_dialled() {
     let mut times = Vec::new();
     for round in 0..6 {
         let (from, to, to_id) = if round % 2 == 0 { (&a, &mut b, &idb) } else { (&b, &mut a, &ida) };
-        let file = from.dir.path().join(format!("note-{round}.txt"));
+        let name = format!("note-{round}.txt");
+        let file = from.dir.path().join(&name);
         std::fs::write(&file, vec![b'k'; 1024]).unwrap();
-        let before = to.core.snapshot().await.unwrap().history_count;
+        // (this very one: what it has sent itself goes into its History a moment later, too)
+        let here = |s: &Snapshot| {
+            s.transfers.iter().any(|t| t.phase == TransferPhase::Done && t.items.iter().any(|i| i.name == name))
+        };
         let started = Instant::now();
         from.core.send(to_id, vec![file]).await.unwrap();
-        to.wait_for("received", |s| s.history_count > before).await;
+        to.wait_for("received", here).await;
         times.push(started.elapsed());
     }
     eprintln!("1 KB, send → saved: {times:?}");

@@ -11,19 +11,21 @@ import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
 import { windowShows } from '../engine/showing'
 import { resetTips } from '../engine/tips'
-import type { Action, Panel, QueuedItem } from '../engine/types'
+import { fileName, keeps, opensWith } from '../engine/report'
+import type { Action, Panel, QueuedItem, ReportState } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
 import { isImageName } from '../engine/fileKinds'
 import type { DeviceId, TransferId } from '../engine/ids'
 import { answerNote, askedStill, busyNote, closeKind, closeNote, putNote } from '../engine/notes'
+import type { Asking } from '../engine/notes'
 import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
 import { looksForComputers, screenName, sending, targets } from '../engine/views'
 import { isWriting } from '../engine/shelfNote'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
-import { feedbackMail, LINKS } from '../links'
+import { LINKS, reportForm } from '../links'
 import { core, EVENT, OPEN_EVENT, SHOWING_EVENT, STAGED_EVENT, UPDATE_EVENT } from './bridge'
 import type { CoreDoes, CoreEvent, CorePlaceToOpen, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 import { appendLog, buildWorld, defaultUi, earlierOf, historyEntry, keepItems, RECENT_AFTER_KEY, RECENT_HIDDEN_KEY, takeOffRecent } from './buildWorld'
@@ -73,7 +75,9 @@ function goTo(l: Numbers, now: Amounts, still: boolean, seen: Map<Numbers, numbe
 }
 
 /** The real app: the world comes from the Rust core; actions become commands. */
-export function CoreProvider({ children }: { children: ReactNode }) {
+/** `small`: the little window that asks about files. It has the same news, and does nothing else for the app: files
+    that are handed over, a drop, what's on screen and whether anybody looks for computers are the big one's. */
+export function CoreProvider({ children, small = false }: { children: ReactNode; small?: boolean }) {
   const [snap, setSnap] = useState<{ value: CoreSnapshot; at: number } | null>(null)
   /** The newest clipboard item seen (null: no snapshot yet) */
   const lastClip = useRef<number | null>(null)
@@ -102,9 +106,13 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   const patchUi = useCallback((p: Partial<CoreUi>) => setUi((u) => ({ ...u, ...p })), [])
   /** What failed or needs a decision: a note over the foot, until it's dealt with (Mission 11 §7.2) */
   const noteIds = useRef(0)
+  /** What the core has waiting for an answer, by its last news */
+  const asksNow = useRef<Asking>({ wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false })
   const note = useCallback((words: NoteWords, news = false) => {
     const id = ++noteIds.current
-    setUi((u) => ({ ...u, notes: putNote(u.notes, { ...words, id }, news) }))
+    // (what it's about may be there already, and no news comes of it before it's over: a "Send again" that
+    // was refused changes nothing in the core)
+    setUi((u) => ({ ...u, notes: askedStill(putNote(u.notes, { ...words, id }, news), asksNow.current) }))
   }, [])
   /** Good news: one line in the foot, for a few seconds. `more` where there's room for it */
   const saidTimer = useRef(0)
@@ -174,6 +182,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         pairing_locked: value.me.pairingLocked,
         transfer: value.transfers.some((t) => !!t.asks),
       }
+      asksNow.current = asking
       setUi((u) => {
         const notes = askedStill(u.notes, asking)
         return notes === u.notes ? u : { ...u, notes }
@@ -183,9 +192,13 @@ export function CoreProvider({ children }: { children: ReactNode }) {
       if (Math.abs(start - searchAnchor.current) > 1500) searchAnchor.current = start
       setSnap({ value, at: searchAnchor.current + value.searchMs })
     }
+    let newsCame = false
     const unlisten = listen<CoreEvent>(EVENT, ({ payload }) => {
       if (!alive) return
-      if (payload.type === 'snapshot') accept(payload)
+      if (payload.type === 'snapshot') {
+        newsCame = true
+        accept(payload)
+      }
       else if (payload.type === 'log') setLogs((l) => appendLog(l, payload, MAX_LOG))
       else if (payload.type === 'progress') {
         // Nothing here draws the window again: it comes many times a second
@@ -211,7 +224,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     }
     core.updateStatus().then((u) => alive && u && patchUi({ update: u }), unread('Couldn’t read the update state', 'updateStatus'))
     core.shortcut().then((k) => alive && patchUi({ shortcut: k }), unread('Couldn’t read the clipboard shortcut', 'shortcut'))
-    core.snapshot().then((s) => alive && accept(s), unread('Couldn’t read how things are', 'snapshot'))
+    // (news that came before it is newer)
+    core.snapshot().then((s) => alive && !newsCame && accept(s), unread('Couldn’t read how things are', 'snapshot'))
     core.logs().then(
       (history) => alive && setLogs((cur) => [...history.reduce((runs: LogRun[], l) => appendLog(runs, l, MAX_LOG), []), ...cur].slice(-MAX_LOG)),
       unread('Couldn’t read what happened so far', 'logs'),
@@ -298,13 +312,13 @@ export function CoreProvider({ children }: { children: ReactNode }) {
 
   const looking = looksForComputers(world)
   useEffect(() => {
-    core.looking(looking).catch((e: unknown) => console.error('looking', e))
-  }, [looking])
+    if (!small) core.looking(looking).catch((e: unknown) => console.error('looking', e))
+  }, [looking, small])
 
   const screen = screenName(world)
   useEffect(() => {
-    core.screen(screen).catch((e: unknown) => console.error('screen', e))
-  }, [screen])
+    if (!small) core.screen(screen).catch((e: unknown) => console.error('screen', e))
+  }, [screen, small])
 
   /** Sends the paths to the chosen devices: one transfer each. Which didn't get them, and why, is a note;
       true if any did. `only`: to these (the ones that didn't take them before); `listed`: they're on the
@@ -406,6 +420,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     [patchUi, takePaths, fail],
   )
 
+  const sendingQueue = useRef(false)
   /** The dispatcher itself, for a note's key that does something of the window's own */
   const again = useRef<(a: Action) => void>(() => {})
   const dispatch = useCallback(
@@ -480,14 +495,16 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           core.connect(a.address).then(
             (found) => {
               const host = found.addr?.replace(/:\d+$/, '') ?? a.address
+              // Cancelled, and somewhere else by now: the answer doesn't take the screen
+              const there = latest.current.panel === 'connect'
               if (found.paired) {
                 // Nothing to pair: say so, so nobody wonders whether pairing was lost
-                patchUi({ panel: null, connect: { busy: false } })
+                patchUi({ ...(there && { panel: null }), connect: { busy: false } })
                 say(`${found.name} is already paired`, `It’s at ${host}.`)
               } else {
                 // With other devices paired, the list of nearby computers has its Pair key
                 const others = latest.current.peers.some((p) => p.paired)
-                patchUi({ panel: others ? 'add' : null, connect: { busy: false } })
+                patchUi({ ...(there && { panel: others ? 'add' : null }), connect: { busy: false } })
               }
             },
             // (said at the field: it's about what was typed)
@@ -583,10 +600,16 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           patchUi({ queue: [] })
           return
         case 'sendQueue': {
+          // (the list stays until the core has answered: a second press before that would send it all twice)
+          if (sendingQueue.current) return
+          sendingQueue.current = true
           const paths = latest.current.queue.filter((q) => !q.unusable).map((q) => q.path)
           // One transfer per chosen device; the list empties once any has
           // started, with what can't be sent (already said to be left out)
-          void sendPaths(paths, { listed: true }).then((ok) => ok && setUi((u) => ({ ...u, queue: u.queue.filter((q) => !paths.includes(q.path) && !q.unusable) })))
+          const gone = new Set(paths)
+          void sendPaths(paths, { listed: true })
+            .then((ok) => ok && setUi((u) => ({ ...u, queue: u.queue.filter((q) => !gone.has(q.path) && !q.unusable) })))
+            .finally(() => (sendingQueue.current = false))
           return
         }
         case 'addPaths':
@@ -626,20 +649,39 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         case 'copyTechnicalLog':
           core.copyTechnicalLog().then(() => say('Technical log copied', 'Paste it into a message for support.'), report)
           return
-        case 'sendFeedback': {
-          // The log as a file to attach (a mailto link can't attach it), shown
-          // in Finder / Explorer; then the mail, once the address is confirmed
-          const me = latest.current.settings
-          const mail = feedbackMail({ version: me.appVersion, os: me.osVersion, withLog: a.withLog })
-          const saved = a.withLog || !mail ? core.saveTechnicalLog() : Promise.resolve('')
-          saved.then(
+        case 'openReport':
+          setUi((u) => ({ ...u, report: opensWith(a.about ?? '', u.reportKept) }))
+          return
+        case 'closeReport':
+          // Esc, × or Cancel: what was typed is there the next time, until a report is saved
+          setUi((u) => ({ ...u, report: undefined, reportKept: u.report && !u.report.path ? keeps(a.words, u.report, u.reportKept) : u.reportKept }))
+          return
+        case 'saveReport': {
+          if (!latest.current.report || latest.current.report.saving) return
+          setUi((u) => (u.report ? { ...u, report: { ...u.report, saving: true, error: undefined } } : u))
+          // Closed meanwhile (or another one opened): then the window's foot, or a note, says how it went
+          const done = (p: Partial<ReportState>, elsewhere: () => void) => {
+            if (!latest.current.report?.saving) elsewhere()
+            setUi((u) => ({ ...u, ...(p.path ? { reportKept: null } : {}), report: u.report?.saving ? { ...u.report, ...p, saving: false } : u.report }))
+          }
+          core.saveReport(a.what, latest.current.report.hide, a.log, -new Date().getTimezoneOffset()).then(
             (path) => {
-              if (path) void revealItemInDir(path).catch(report)
-              if (mail) void openUrl(mail).catch(report)
-              else say('The technical log is in Downloads', 'Feedback by email isn’t set up yet.')
+              done({ path }, () => say(`“${fileName(path)}” is in Downloads`))
+              const form = reportForm()
+              if (form) void openUrl(form).catch(report)
             },
-            report,
+            (e) => {
+              const words = refused(a, forPerson(e), latest.current, hostSide)
+              log(words.title.words, a.type, e)
+              done({ error: `${words.title.words}. ${words.line}` }, () => note(words))
+            },
           )
+          return
+        }
+        case 'showReport': {
+          const path = latest.current.report?.path
+          patchUi({ report: undefined })
+          if (path) void revealItemInDir(path).catch((e) => fail(refused({ type: 'reveal', path }, forPerson(e), latest.current, hostSide), 'reveal', e))
           return
         }
         case 'saveTechnicalLog':
@@ -865,7 +907,8 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           if (latest.current.previews?.[a.path] !== undefined) return
           setUi((u) => ({ ...u, previews: { ...u.previews, [a.path]: '' } }))
           core.preview(a.path).then(
-            (url) => url && setUi((u) => ({ ...u, previews: { ...u.previews, [a.path]: url } })),
+            // (the last forty of them: each is a picture in memory)
+            (url) => url && setUi((u) => ({ ...u, previews: Object.fromEntries(Object.entries({ ...u.previews, [a.path]: url }).slice(-40)) })),
             () => {},
           )
           return
@@ -907,10 +950,11 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   // choice of where, the chooser opens (Mission 07 §4.4.3). A new send never
   // starts before Send is pressed.
   useEffect(() => {
+    if (small) return
     const off = listen(STAGED_EVENT, () => void takeStaged())
     void takeStaged()
     return () => void off.then((f) => f())
-  }, [takeStaged])
+  }, [takeStaged, small])
 
   // The pop-up over the desktop was pressed: the window goes to what it was about. (One that's there already
   // stays as it is, with what's being typed in it)
@@ -929,20 +973,25 @@ export function CoreProvider({ children }: { children: ReactNode }) {
 
   // Native drag and drop: hover state for the drop zone; dropped paths join the send, or the send list
   useEffect(() => {
+    if (small) return
     const off = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      // A picture of the problem, dropped on the report: that isn't for the other computer. It takes
+      // text only, so nothing happens; unseen under the sheet the file would have joined the send
+      if (latest.current.report && payload.type !== 'leave') return
       if (payload.type === 'enter' || payload.type === 'over') {
         if (!latest.current.dragOver) patchUi({ dragOver: true })
       } else if (payload.type === 'leave') {
         patchUi({ dragOver: false })
       } else if (payload.type === 'drop') {
-        patchUi({ dragOver: false })
+        // (dropped on the Shelf or in Settings they'd join a send that nobody sees there)
+        patchUi({ dragOver: false, panel: null })
         // Mission 08 §6.3: kept even with nothing paired or connected; the
         // send list says what's needed ("Pair a computer to send these")
         takePaths(payload.paths)
       }
     })
     return () => void off.then((f) => f())
-  }, [patchUi, takePaths])
+  }, [patchUi, takePaths, small])
 
   return (
     <PortalContext value={{ world, dispatch, live }}>

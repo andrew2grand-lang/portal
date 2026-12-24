@@ -15,6 +15,8 @@ fn peer(id: &str) -> TrustedPeer {
         paired_at: 1_700_000_000,
         renamed: false,
         kind: None,
+        app: None,
+        system: None,
         disconnected: false,
         clip_sync: false,
         clip_sync_at: 0,

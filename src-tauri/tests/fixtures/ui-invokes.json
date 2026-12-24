@@ -894,6 +894,24 @@
   "args": {}
  },
  {
+  "cmd": "portal_save_report",
+  "args": {
+   "what": "Sending to Desk PC was slow: 12 MB/s over Wi-Fi. Since today.",
+   "about": "Sending to Desk PC was slow: 12 MB/s over Wi-Fi.",
+   "log": true,
+   "utcOffsetMin": 60
+  }
+ },
+ {
+  "cmd": "portal_save_report",
+  "args": {
+   "what": "",
+   "about": "",
+   "log": false,
+   "utcOffsetMin": -300
+  }
+ },
+ {
   "cmd": "portal_clear_clips",
   "args": {}
  },

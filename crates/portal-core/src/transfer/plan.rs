@@ -23,6 +23,12 @@ pub struct PlannedFile {
     pub bundle: Option<Box<super::bundle::Layout>>,
 }
 
+impl PlannedFile {
+    pub fn name(&self) -> &str {
+        self.rel.last().map_or("", String::as_str)
+    }
+}
+
 /// A folder that travels whole (an app, a framework…), at `rel`.
 fn bundle_file(src: &Path, rel: Vec<String>, meta: &Metadata, skipped: &mut Vec<SkipNote>) -> Option<PlannedFile> {
     match super::bundle::layout(src, &rel) {
@@ -105,6 +111,32 @@ fn unique_top_name(name: String, is_dir: bool, taken: &mut HashSet<String>) -> S
         n += 1;
     }
     candidate
+}
+
+impl Planned {
+    /// With names that an older version takes (`fsafe::for_an_older_version`).
+    /// Two that become the same get numbers. It's saved so, and stays so.
+    pub fn for_an_older_version(mut self) -> Planned {
+        let (mut taken, mut named) = (HashSet::new(), HashMap::new());
+        for i in &mut self.offer.items {
+            let mut name = vec![i.name.clone()];
+            fsafe::for_an_older_version(&mut name);
+            let name = unique_top_name(name.remove(0), i.kind == ItemKind::Folder, &mut taken);
+            named.insert(std::mem::replace(&mut i.name, name.clone()), name);
+        }
+        let change = |path: &mut Vec<String>| {
+            if let Some(top) = path.first_mut()
+                && let Some(name) = named.get(top)
+            {
+                top.clone_from(name);
+            }
+            fsafe::for_an_older_version(path);
+        };
+        self.dirs.iter_mut().for_each(|d| change(&mut d.path));
+        self.files.iter_mut().for_each(|f| change(&mut f.rel));
+        self.skipped.iter_mut().for_each(|n| change(&mut n.path));
+        self.counted()
+    }
 }
 
 /// How much of a plan there was before the last files joined it.

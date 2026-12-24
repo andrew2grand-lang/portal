@@ -380,6 +380,8 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     // Mission 11 §2.8. A link that has only gone quiet is still there; one that's closed is held
     case 'waiting':
       return [{ ...moving, shown: 'waiting' }]
+    case 'from-cloud':
+      return [{ ...moving, shown: 'waiting', cloud: 'IMG_2042 the whole family by the lake at sunset.heic' }]
     case 'reconnecting':
       return [{ ...held, shown: 'reconnecting' }]
     case 'reconnecting-in':
@@ -399,6 +401,8 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
       return [{ ...held, shown: 'asks', asks: { why: 'twice' } }]
     case 'asks-twice-in':
       return [{ ...held, direction: 'in', shown: 'asks', asks: { why: 'twice' } }]
+    case 'asks-away':
+      return [{ ...held, direction: 'in', shown: 'asks', asks: { why: 'away', name: 'Photos and films 2026' } }]
     // …and the other computer waits for it
     case 'waiting-there':
       return [{ ...held, direction: 'in', shown: 'waiting' }]
@@ -513,7 +517,7 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
     detail,
     tone,
   })
-  const out = !['receiving', 'next', 'offer-in', 'instant', 'reconnecting-in', 'asks-twice-in', 'waiting-there', 'done-in', 'cancelled-in'].includes(s)
+  const out = !['receiving', 'next', 'offer-in', 'instant', 'reconnecting-in', 'asks-twice-in', 'asks-away', 'waiting-there', 'done-in', 'cancelled-in'].includes(s)
   const offer = out ? line(9000, 'offer', `Offered 3 items to ${peerName}`, '632.5 MB') : line(9000, 'offer', `${peerName} offers 3 items`, '632.5 MB')
   const accepted = out ? line(8000, 'accept', `${peerName} accepted; sending`, '1 MiB chunks') : line(8000, 'accept', 'Accepted here')
   const pause = line(6000, 'pause', `Lost the connection to ${peerName} at 44 %; it continues when ${peerName} is back`, '280 MB of 632.5 MB', 'warn')
@@ -523,6 +527,7 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
     case 'next':
     case 'many-sending':
     case 'waiting':
+    case 'from-cloud':
     case 'finishing':
       return [offer, accepted]
     case 'added':
@@ -1734,6 +1739,16 @@ export function installMockCore(scenario: string, os: Os) {
           // Stamped like the core: now, in UTC
           const stamp = `${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-')} UTC`
           return os === 'win' ? `C:\\Users\\Sam\\Downloads\\Ithmo technical log ${stamp}.txt` : `/Users/sam/Downloads/Ithmo technical log ${stamp}.txt`
+        }
+        // `&report=fails`: there's no room, or Downloads can't be written to; `&report=slow`: a long log;
+        // `&report=slow-fails`: both
+        case 'portal_save_report': {
+          const [how, full] = [params.get('report') ?? '', 'There’s no room left on this disk.']
+          if (how === 'fails') throw full
+          const name = `Ithmo report ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}.txt`
+          const path = os === 'win' ? `C:\\Users\\Sam\\Downloads\\${name}` : `/Users/sam/Downloads/${name}`
+          if (!how.startsWith('slow')) return path
+          return new Promise((done, not) => window.setTimeout(() => (how === 'slow' ? done(path) : not(full)), 1500))
         }
         case 'portal_clear_clips':
           push({ ...snap, clips: [] })

@@ -341,3 +341,54 @@ async fn a_cancel_says_who_cancelled_on_the_other_side() {
         common::assert_nothing_partial(&pc.received()).await;
     }
 }
+
+/// Pause, and Cancel in the same moment: the other side hears it at once,
+/// not when it has heard nothing for a minute.
+#[tokio::test]
+async fn pause_and_cancel_in_the_same_moment_is_a_cancel_on_both_sides() {
+    for by_the_receiver in [true, false] {
+        let (mut mac, mut pc) = pair_up(slow, |_| {}).await;
+        start_sending(&mut mac, &mut pc).await;
+        let t = tid(&mac).await;
+        let node = if by_the_receiver { &pc } else { &mac };
+        tokio::join!(node.core.pause(t), node.core.cancel(t));
+        let cancelled = |s: &Snapshot| phase(s) == Some(TransferPhase::Cancelled);
+        mac.wait_for("cancelled", cancelled).await;
+        pc.wait_for("cancelled", cancelled).await;
+        common::assert_nothing_partial(&pc.received()).await;
+    }
+}
+
+/// Pause, and Resume before the run has stopped: the press counts.
+#[tokio::test]
+async fn pause_and_resume_in_the_same_moment_goes_on() {
+    for by_the_receiver in [true, false] {
+        let (mut mac, mut pc) = pair_up(slow, |_| {}).await;
+        let src = start_sending(&mut mac, &mut pc).await;
+        let t = tid(&mac).await;
+        let node = if by_the_receiver { &pc } else { &mac };
+        tokio::join!(node.core.pause(t), node.core.resume(t));
+        let twenty = Duration::from_secs(20);
+        let done = |s: &Snapshot| phase(s) == Some(TransferPhase::Done);
+        mac.wait_for_within(twenty, "sent", done).await;
+        pc.wait_for_within(twenty, "received", done).await;
+        same(&pc, &src);
+        // …and with one more Pause after it, it's paused
+        if by_the_receiver {
+            let src = start_sending_again(&mut mac, &mut pc).await;
+            let t = tid(&mac).await;
+            tokio::join!(pc.core.pause(t), pc.core.resume(t), pc.core.pause(t));
+            both_paused(&mut pc, &mut mac, Duration::from_secs(2)).await;
+            pc.core.resume(t).await;
+            both_done(&mut mac, &mut pc).await;
+            assert!(src.is_file());
+        }
+    }
+}
+
+/// The same file once more, under a number there.
+async fn start_sending_again(mac: &mut TestNode, pc: &mut TestNode) -> PathBuf {
+    mac.dismiss().await;
+    pc.dismiss().await;
+    start_sending(mac, pc).await
+}

@@ -49,6 +49,8 @@ async fn setup() -> (Identity, TestNode) {
             paired_at: 0,
             renamed: false,
             kind: None,
+            app: None,
+            system: None,
             disconnected: false,
             clip_sync: false,
             clip_sync_at: 0,
@@ -153,7 +155,7 @@ async fn send_bytes(c: &Conn, bytes: &[u8]) {
 
 async fn finish(c: &Conn, idx: u64, content: &[u8]) {
     let hash = B32(*blake3::hash(content).as_bytes());
-    c.link.send_ordered(Msg::FileEnd { tid: TID, idx, blake3: hash }).await.unwrap();
+    c.link.send_ordered(Msg::FileEnd { tid: TID, idx, blake3: hash, changing: false }).await.unwrap();
 }
 
 async fn wait_phase(node: &mut TestNode, p: TransferPhase) {
@@ -360,4 +362,53 @@ async fn a_saved_state_from_a_moment_before_a_crash_still_resumes() {
     wait_phase(&mut receiver, TransferPhase::Done).await;
     let want: Vec<_> = (0..3).map(|i| (format!("Folder/f{i}.bin"), content.clone())).collect();
     assert_eq!(files_in(&receiver.received()), want);
+}
+
+/// A sender of beta.4 that was told to wait doesn't ask by itself when it's back: it hears how it ended.
+#[tokio::test]
+async fn a_sender_that_was_told_to_wait_hears_how_it_ended() {
+    let (sender, receiver) = setup().await;
+    let TestNode { core, dir, .. } = receiver;
+    core.shutdown().await;
+    let stick = dir.path().join("Stick");
+    let on_the_stick = |c: &mut portal_core::Config| {
+        c.receive_dir = Some(c.data_dir.join("Stick/Received"));
+        c.fault_move_delay = Some(Duration::from_millis(1500));
+    };
+    let mut receiver = start_in("Receiver", dir, on_the_stick).await;
+    let mut c = connect(&sender, &receiver).await;
+    offer_one(&mut c, 5).await;
+    c.link.send_ordered(big(0, 5)).await.unwrap();
+    send_bytes(&c, b"hello").await;
+    finish(&c, 0, b"hello").await;
+    c.link.send_ordered(Msg::Done { tid: TID }).await.unwrap();
+    // (all of it has arrived, and the drive goes before the first thing has moved)
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let apart = receiver.dir.path().join("in a pocket");
+    std::fs::rename(&stick, &apart).unwrap();
+    assert!(next_msg(&mut c, 15, |m| matches!(m, Msg::Hold { on: true, .. })).await.is_some(), "it waits");
+    c.link.close();
+    drop(c);
+    std::fs::rename(&apart, &stick).unwrap();
+    wait_phase(&mut receiver, TransferPhase::Done).await;
+    let mut c = connect(&sender, &receiver).await;
+    let told = next_msg(&mut c, 5, |m| matches!(m, Msg::Complete { tid: TID, .. })).await;
+    assert!(told.is_some(), "without being asked");
+    assert_eq!(std::fs::read(stick.join("Received/big.bin")).unwrap(), b"hello");
+}
+
+/// A size near the largest number there is must not wrap round to a small one and pass for something that fits.
+#[tokio::test]
+async fn a_size_beyond_all_bounds_is_refused_for_lack_of_room() {
+    let (sender, mut receiver) = setup().await;
+    let mut c = connect(&sender, &receiver).await;
+    let item = OfferItem { name: "big.bin".into(), kind: ItemKind::File, bytes: u64::MAX - 5, files: 1 };
+    let (total_bytes, skipped, sender_role) = (u64::MAX - 5, vec![], Role::Both);
+    let huge = Offer { tid: TID, items: vec![item], total_bytes, file_count: 1, dir_count: 0, skipped, sender_role };
+    c.link.send(Msg::Offer(huge)).await.unwrap();
+    assert!(next_msg(&mut c, 5, |m| matches!(m, Msg::Decline { .. })).await.is_some(), "refused");
+    wait_phase(&mut receiver, TransferPhase::Failed).await;
+    let s = receiver.core.snapshot().await.unwrap();
+    let why = s.transfer().unwrap().failure.clone().unwrap();
+    assert!(why.contains("Not enough space"), "{why}");
 }

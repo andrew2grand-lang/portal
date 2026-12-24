@@ -14,6 +14,8 @@ const SOFT = 'li, [data-list-toggle], [data-drop], [data-note-room]'
 const MAIN = '[data-main-keys] *, [data-variant="ink"], input:not([type="checkbox"], [type="radio"]), [role="dialog"] :not(textarea)'
 /** Small cards and menus open over the screen */
 const POPOVERS = '[role="menu"], [data-popover]'
+/** Sheets over the whole window (Sheet.tsx, ReportSheet.tsx) */
+const SHEET = '[data-sheet]'
 /** The note's lower edge is this far over the window's foot: on the card's own lower edge */
 const OVER_FOOT = 6
 
@@ -147,7 +149,7 @@ export function useFreeSpot(host: RefObject<HTMLElement | null>, on: number | st
   /** `along`: the window has changed its size, and everything in it goes along, the note too. Otherwise it never
       moves: it goes, and comes again in its new place */
   const again = useCallback((along: boolean) => {
-    if (document.getElementById('root')?.hasAttribute('inert')) return setHidden(true)
+    if (document.querySelector(SHEET) || document.getElementById('root')?.hasAttribute('inert')) return setHidden(true)
     const spot = look()
     if (!spot) return setHidden(false)
     const covered = [...document.querySelectorAll(POPOVERS)].map(boxOf).some((b) => !empty(b) && !empty(common(b, spot.box)))

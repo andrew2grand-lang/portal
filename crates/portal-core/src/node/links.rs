@@ -101,8 +101,9 @@ pub(super) struct Lane {
     deaf: Option<(Duration, Instant)>,
     /// The other side has been told so from here.
     said_deaf: bool,
-    /// Quiet for `OFF_AFTER`: shown as not there, though the link is still kept.
-    off: bool,
+    /// Since when it has been quiet for `OFF_AFTER`: shown as not there, though
+    /// the link is still kept.
+    off: Option<Instant>,
     /// Its last connection broke just now, and it was shown as there until then.
     dropped: Option<Instant>,
     /// When a spare was last dialled.
@@ -406,7 +407,7 @@ impl Node {
         let lane = self.lanes.entry(id.clone()).or_default();
         lane.since = Some(Instant::now());
         (lane.beside, lane.besides, lane.told, lane.spare, lane.deaf) = (None, 0, None, None, None);
-        (lane.said_deaf, lane.off, lane.dropped) = (false, false, None);
+        (lane.said_deaf, lane.off, lane.dropped) = (false, None, None);
         let outage = std::mem::take(&mut lane.outage);
         lane.ended = outage.then_some(link.id());
         self.came_back(id, link, None);
@@ -418,6 +419,7 @@ impl Node {
         self.send_status(link);
         self.shelf_on_link(link);
         self.offers_on_link(id, link);
+        self.after_a_hold(id);
         self.peer_back(id);
         self.tell_next_on_link(id);
         self.start_next();
@@ -439,7 +441,7 @@ impl Node {
     /// would only flicker (Mission 11 §13.3).
     pub(super) fn online(&self, id: &DeviceId) -> bool {
         let lane = self.lanes.get(id);
-        let off = lane.is_some_and(|l| l.off);
+        let off = lane.is_some_and(|l| l.off.is_some());
         if self.link_for(id).is_some() {
             return !off;
         }
@@ -473,7 +475,7 @@ impl Node {
             None => false,
         };
         let (goodbye, since) = (lane.goodbye, lane.heard.unwrap_or_else(Instant::now));
-        let shown = !lane.off;
+        let shown = lane.off.is_none();
         if self.link_for(id).is_none() {
             if let Some(lane) = self.lanes.get_mut(id) {
                 lane.dropped = (shown && !goodbye && lane.lasted()).then(Instant::now);
@@ -561,6 +563,14 @@ impl Node {
                 self.dirty = true;
                 self.say_shown(tid, was, shown);
             }
+            let Some(t) = super::xfer::find_mut(&mut self.transfers, tid) else { continue };
+            if t.cloud.look(shown, t.progress.fetching(), now) {
+                self.dirty = true;
+                if let Some(file) = t.cloud.name() {
+                    let text = format!("“{file}” is only in the cloud; it goes on once it’s here");
+                    self.say("stream", text, None, None);
+                }
+            }
         }
     }
 
@@ -620,9 +630,14 @@ impl Node {
         let quiet = here.max(there.unwrap_or_default());
         let (can_move, leads) = (used.info().can_move, self.leads(id));
         let under_way = self.under_way_with(id);
-        let off = quiet >= OFF_AFTER.max(used.quiet_limit());
         let lane = self.lanes.entry(id.clone()).or_default();
-        if std::mem::replace(&mut lane.off, off) != off {
+        // Once it's off, only a word from it brings it back. How long it has been
+        // quiet can get shorter without one: with the transfer cancelled the link
+        // is an idle one, where only what comes after a question counts; and while
+        // this computer itself stalls nobody is quiet
+        let off = quiet >= OFF_AFTER.max(used.quiet_limit()) || lane.off.is_some_and(|since| !used.heard_since(since));
+        if lane.off.is_some() != off {
+            lane.off = off.then(Instant::now);
             self.dirty = true;
             if off {
                 self.reach.start(id, Instant::now());
@@ -675,7 +690,7 @@ impl Node {
         // Quiet for longer than answers ever take here: a try beside it.
         // (An older version that decides turns a second link away while a
         // transfer runs, and has given this one up in half a second.)
-        if here >= used.quiet_limit() || there.is_some() {
+        if here >= used.quiet_limit() || there.is_some() || off {
             self.note_outage(id);
             self.went_away(id, now.checked_sub(quiet).unwrap_or(now));
             let lane = self.lanes.entry(id.clone()).or_default();

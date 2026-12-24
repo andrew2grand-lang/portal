@@ -641,13 +641,53 @@ fn utc_stamp(t: std::time::SystemTime) -> String {
 /// 2026-11-15 19-31 UTC.txt") and returns its path, for Show in Finder.
 #[tauri::command]
 pub fn portal_save_technical_log(app: AppHandle) -> Result<String, String> {
-    use tauri::Manager;
-
-    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let dir = downloads().map_err(|e| e.to_string())?;
     let path =
         dir.join(format!("{} technical log {}.txt", app.package_info().name, utc_stamp(std::time::SystemTime::now())));
     std::fs::write(&path, technical_log(&app)).map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
+}
+
+/// Downloads, as for files that arrive: where the system has none by that name, the folder in the
+/// person's home. One that isn't there (yet) is made.
+fn downloads() -> std::io::Result<std::path::PathBuf> {
+    let dir = portal_core::store::downloads_dir();
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+/// "Report a problem" (Mission 11 §11.2): what's in the box, which begins with
+/// what Ithmo filled in (`about`: names are hidden in that part), and, with
+/// `log`, the end of the technical log, every name, address and file name in it
+/// hidden, as a text file in Downloads. Returns its path, or what to tell the
+/// person. The log's times are UTC; `utc_offset_min` is this computer's clock.
+#[tauri::command]
+pub async fn portal_save_report(
+    app: AppHandle,
+    bridge: State<'_, Bridge>,
+    what: String,
+    about: String,
+    log: bool,
+    utc_offset_min: i32,
+) -> Result<String, String> {
+    use portal_core::report;
+    use tauri::Manager;
+
+    let log = log.then(|| {
+        let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+        report::read_log(&dir, &[crate::OLD_LOG_FILE, crate::LOG_FILE]).map_err(|e| e.to_string())
+    });
+    let saved = async {
+        let text = bridge.core.report(&what, &about, log, utc_offset_min).await.map_err(std::io::Error::other)?;
+        report::save_as_of_now(&downloads()?, &text, utc_offset_min)
+    };
+    match saved.await {
+        Ok(path) => Ok(path.display().to_string()),
+        Err(e) => {
+            tracing::warn!(target: "portal", "error Couldn’t save the report ({e})");
+            Err(report::why_not(&e).to_owned())
+        }
+    }
 }
 
 #[tauri::command]
@@ -779,7 +819,10 @@ mod tests {
     #[test]
     fn a_key_gets_one_short_line_whatever_it_says() {
         assert_eq!(super::pressed_line("send", None), "send: done");
-        assert_eq!(super::pressed_line("pause", Some("It isn’t\nconnected.")), "pause: didn't work (It isn’t connected.)");
+        assert_eq!(
+            super::pressed_line("pause", Some("It isn’t\nconnected.")),
+            "pause: didn't work (It isn’t connected.)"
+        );
         assert!(super::pressed_line(&"x".repeat(5000), Some(&"y".repeat(5000))).len() < 300);
     }
 

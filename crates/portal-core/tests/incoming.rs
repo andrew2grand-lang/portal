@@ -129,6 +129,36 @@ async fn what_waits_for_a_yes_can_be_taken_back() {
     assert!(pc.core.snapshot().await.unwrap().transfers.is_empty());
 }
 
+/// Something else sent there meanwhile doesn't take the place of what waits already: both wait, both go.
+#[tokio::test]
+async fn what_waits_for_a_yes_is_joined_by_what_comes_after() {
+    let (mut mac, mut pc) = paired().await;
+    let (mac_id, pc_id) = (mac.id().await, pc.id().await);
+    pc.core.set_incoming(&mac_id, Incoming::Never).await;
+    mac.wait_for("mac learns it", |s| s.peers.iter().any(|p| p.accepts == Some(Incoming::Never))).await;
+    let second = mac.dir.path().join("second.txt");
+    std::fs::write(&second, "second").unwrap();
+    let first = file(mac.dir.path());
+    let blocked = |n: usize| {
+        move |s: &Snapshot| {
+            s.transfers.len() == 1 && block(s) == Some(Block::NotAccepted) && s.transfer().unwrap().items.len() == n
+        }
+    };
+    mac.core.send(&pc_id, vec![first.clone()]).await.unwrap();
+    mac.wait_for("blocked", blocked(1)).await;
+    mac.core.send_many(vec![pc_id.clone()], vec![second.clone()]).await;
+    mac.wait_for("both are blocked", blocked(2)).await;
+    // (one of them once more: it still goes once)
+    mac.core.send_many(vec![pc_id], vec![first.clone()]).await;
+    mac.wait_for("still those two", |s| blocked(2)(s) && !s.transfers.is_empty()).await;
+
+    pc.core.set_incoming(&mac_id, Incoming::Always).await;
+    pc.wait_for("received", |s| phase(s) == Some(TransferPhase::Done)).await;
+    for path in [first, second] {
+        assert!(pc.received().join(path.file_name().unwrap()).is_file(), "{path:?}");
+    }
+}
+
 #[tokio::test]
 async fn allowing_files_again_sends_straight_away() {
     let (mut mac, mut pc) = paired().await;

@@ -1,0 +1,163 @@
+20:02:00.250  launch     process 4100 starting
+20:02:04.375  launch     single instance: nothing to end
+20:02:08.500  launch     the last run didn't end cleanly (process 4099 is gone)
+20:02:12.625  launch     looked for WebView2 helpers left behind
+20:02:16.750  launch     setup: begin
+20:02:20.875  launch     window: building
+20:02:25.000  launch     window: built
+20:02:29.125  launch     core: starting
+20:02:33.250  app        Ithmo 0.6.0-beta.5 starting
+20:02:37.375  kind       Some(FormFactor { kind: Laptop, reason: Battery })
+20:02:41.500  start      Ithmo started as Computer A (port 47920, protocol 6, version 0.6.0-beta.5)
+20:02:45.625  launch     core: started
+20:02:49.750  launch     tray: building
+20:02:53.875  launch     tray: built
+20:02:58.000  launch     window: showing
+20:03:02.125  window     the window is in front: Ithmo started
+20:03:06.250  launch     ready
+20:03:10.375  launch     appearance: switching
+20:03:14.500  launch     appearance: switched
+20:03:18.625  launch     warning: the window thread has not answered for 41 s (last step: appearance: switched)
+20:03:22.750  launch     the window thread answered again
+20:03:26.875  window     the window is hidden: closed; Ithmo goes on without it
+20:03:31.000  window     the window is on screen without the keyboard: something arrived
+20:03:35.125  window     the window is minimised
+20:03:39.250  updates    update check: UpToDate None
+20:03:43.375  updates    update check: a feed has nothing published yet (only test builds so far)
+20:03:47.500  updates    update check: Ready Some("0.6.0-beta.6")
+20:03:51.625  updates    update waits for the transfer with Computer B
+20:03:55.750  send_with  send with: 1 item staged
+20:03:59.875  tauri_plugin_updater  error: update endpoint did not respond with a successful status code
+20:04:04.000  mdns_sd    warning: Failed to send on … address 1 (en0) address 2: No route to host (os error 65)
+20:04:08.125  found      Found Computer B on this network (address 3:47920 via broadcast)
+20:04:12.250  found      Computer B also at address 4:47920 via mDNS
+20:04:16.375  found      Computer B also at address 5:47920 via mDNS
+20:04:20.500  found      Found Computer E on this network (address 6:47920 via mDNS)
+20:04:24.625  link       Computer E can be reached over Wi-Fi; not paired (address 6:47920, dialled)
+20:04:28.750  pair       Asking Computer E to pair
+20:04:32.875  pair       Computer E wants to pair (address 6)
+20:04:37.000  pair       Wrong code for Computer E (2 tries left)
+20:04:41.125  pair       Pairing is locked: too many wrong codes (the last from Computer E (address 6); locked until allowed again in Settings)
+20:04:45.250  pair       Paired with Computer F (key …)
+20:04:49.375  pair       Computer F is someone else’s computer: files, and the clipboard only by hand
+20:04:53.500  pair       Computer B is one of your computers: the Shelf is shared
+20:04:57.625  refuse     Computer F needs an update to work with this one. (from address 7:50111, protocol 5, version 0.6.0-beta.1)
+20:05:01.750  versions   this computer 0.6.0-beta.5 protocol 6, Computer F 0.6.0-beta.1 protocol 5
+20:05:05.875  refuse     incoming from address 7:52222: protocol: TLS handshake timed out
+20:05:10.000  link       Connected to Computer B over Wi-Fi (address 3:47920, dialled)
+20:05:14.125  link       Connected to Computer C over the network (address 8:60001, incoming)
+20:05:18.250  link       Connected to Computer D over Ethernet (address 9:47920, dialled)
+20:05:22.375  link       a second connection to Computer B (address 3:50001)
+20:05:26.500  link       using the connection to Computer B at address 3:50001 from here on: it answers, the other one is quiet
+20:05:30.625  link       A second connection to Computer B closed (connection reset)
+20:05:34.750  link       The connection to Computer B closed (nothing heard for 2.5 s)
+20:05:38.875  link       The connection to Computer C closed (the other side closed the connection)
+20:05:43.000  link       Computer B isn’t reachable; trying again by itself (No answer from address 3)
+20:05:47.125  link       Computer B isn’t reachable; trying again by itself (address 3 can’t be reached from here)
+20:05:51.250  link       dial Computer B: no link (address 3:47920 no answer, address 5:47920 no route (65), address 4:47920 host is down (64), address 10:47920 refused (61), +1 more)
+20:05:55.375  net        The network changed (Wi-Fi address 2 → no network)
+20:05:59.500  net        The network changed (Wi-Fi address 2 → Ethernet address 11, Wi-Fi address 2)
+20:06:03.625  net        Woke from sleep (after about 1 min)
+20:06:07.750  net        going to sleep
+20:06:11.875  outage     Computer B: 2 min 45 s without a connection; 140 tries to 2 addresses (no answer 70×, no route (65) 70×); the network here changed 2 times, last 2 min 26 s before the end; the router answered 9 of 10 times; first heard from it after 2 min 43 s; ended: a connection made there, from address 3:51234
+20:06:16.000  search     Asking every address on this network directly
+20:06:20.125  search     Looking again
+20:06:24.250  trust      Files from Computer C: always accept
+20:06:28.375  trust      Removed Computer F (no longer trusted)
+20:06:32.500  name       This computer is now called Computer A
+20:06:36.625  offer      Computer B offers 12 items (88.8 MB)
+20:06:40.750  offer      Computer B offers file 1.pdf (2.6 MB)
+20:06:44.875  accept     Accepted: files from Computer B are always accepted
+20:06:49.000  stream     receiving, 1 MiB chunks, BLAKE3 per file
+20:06:53.125  skip       Computer B left out folder 1/folder 2/folder 3/.DS_Store (system file, skipped)
+20:06:57.250  skip       Left out folder 1/folder 2/file 2.jpg (link (shortcut), skipped)
+20:07:01.375  rename     Renamed file 3.docx to file 4.docx (‘:’ and ‘?’ aren’t allowed in Windows names)
+20:07:05.500  verify     Every file checked ✓ (BLAKE3, 1 file)
+20:07:09.625  saved      Saved file 1.pdf in ~/Downloads (2.6 MB, ~/Downloads)
+20:07:13.750  saved      Saved folder 1 in Downloads/folder 4 (61.0 MB, ~/Downloads/folder 4)
+20:07:17.875  saved      Saved file 5.txt in folder 5/folder 6 (1.0 KB, folder 7/folder 6/folder 5)
+20:07:22.000  long       folder 8/folder 9/file 6.txt is longer than Windows allows by default (over 260 characters)
+20:07:26.125  offer      Offered file 7.docx to Computer B (20.2 KB)
+20:07:30.250  offer      Offered file 8.bin to Computer C (5.0 GB)
+20:07:34.375  offer      Offered 8 items to Computer D (4.1 GB)
+20:07:38.500  accept     Computer B accepted; sending (1 MiB chunks)
+20:07:42.625  next       Added to what goes to Computer B
+20:07:46.750  next       3 more items joined what goes to Computer B (1.0 MB)
+20:07:50.875  offer      Computer B added 3 more items (1.0 MB)
+20:07:55.000  send       folder 1/file 9 changed since it was chosen; sending it as it is now
+20:07:59.125  speed      Computer B: 21.5 MB/s over the last 10 s, at 8 %
+20:08:03.250  pause      Computer B paused the transfer at 59 % (52.4 MB of 88.8 MB)
+20:08:07.375  pause      Paused at 58 % (51.5 MB of 88.8 MB)
+20:08:11.500  pause      Lost the connection to Computer B at 13 %; reconnecting by itself
+20:08:15.625  pause      Computer B is asleep, or Ithmo was closed there; it carries on when it’s back (at 13 %)
+20:08:19.750  pause      This Mac is offline; it carries on when the network is back (at 13 %)
+20:08:23.875  stream     its link to Computer B is gone at 13 % (650.0 MB of 5.0 GB)
+20:08:28.000  stream     Computer B answers, but nothing has moved for 5 s (13 %)
+20:08:32.125  resume     asking Computer B what already arrived
+20:08:36.250  resume     1.8 GB of 5.0 GB are here; asking Computer B to continue from file 7 of 12
+20:08:40.375  resume     Computer B has 1.8 GB of 5.0 GB: continuing from 36 % (file 1 of 1)
+20:08:44.500  resume     Connected to Computer B again; carrying on from 36 %
+20:08:48.625  resume     Computer B resumed the transfer
+20:08:52.750  resume     Resuming the transfer with Computer B
+20:08:56.875  resume     “file 7.docx” changed on this Mac while the transfer was paused, so it was sent again from the start.
+20:09:01.000  pause      “file 10.mov” isn’t on this Mac any more; the transfer with Computer B waits for it
+20:09:05.125  verify     Every file checked on Computer B ✓ (BLAKE3)
+20:09:09.250  sent       Sent 1 file (5.0 GB) to Computer B (3.2 GB in 160.0 s, 20.0 MB/s; 1.8 GB was already there)
+20:09:13.375  speed      done with Computer B: 5.0 GB in 250.25 s; first byte 120 ms after it started, then 250130 ms until done; over Wi-Fi (en0, IPv4)
+20:09:17.500  speed      done with Computer C: 12.0 KB in 0.03 s; first byte none after it started, then none until done; over Wi-Fi ({…}, IPv4)
+20:09:21.625  speed      Average speed 20.5 MB/s (middle 80 %, over 200.0 s)
+20:09:25.750  cancel     Cancelled by Computer B; the partial files were removed
+20:09:29.875  cancel     Cancelled; the partial files on Computer B were removed
+20:09:34.000  stop       Computer B ran out of space. Your files are still on this Mac; nothing was saved on Computer B. (cancelled )
+20:09:38.125  stop       Couldn’t read folder 1/file 9: Permission denied (os error 13). Nothing was sent. (read_failed folder 1/file 9: Permission denied (os error 13))
+20:09:42.250  stop       “file 1.pdf” arrived damaged and was discarded. Nothing was saved. Try again. (corrupt file 1.pdf)
+20:09:42.750  stop       The transfer stopped: writing: Input/output error (os error 5). Nothing was saved. (io writing: Input/output error (os error 5))
+20:09:43.250  stop       Ithmo isn’t allowed to write to the receive folder (creating a folder). Nothing was saved. (access_denied creating a folder)
+20:09:43.750  stop       Computer B couldn’t save the files (moving into place). Your files are still on this Mac; nothing was saved on Computer B. (cancelled moving into place)
+20:09:44.250  stop       The transfer stopped: … (os error 28). Nothing was saved. (io … (os error 28))
+20:09:46.375  error      Couldn’t save History (… (os error 5))
+20:09:50.500  error      Computer B reported a problem (Protocol: Computer D says … from address 3)
+20:09:54.625  clipboard  Clipboard from Computer B, ready to paste (image, 70.5 KB)
+20:09:58.750  clipboard  Clipboard synced to Computer B (rich text, 40 bytes)
+20:10:02.875  clipboard  Clipboard synced to Computer B and Computer C (text, 120 bytes)
+20:10:07.000  clipboard  Clipboard sent to Computer B, Computer C and Computer D (text, 120 bytes)
+20:10:11.125  clipboard  Not sent back: it came from Computer B (image, 70.5 KB)
+20:10:15.250  clipboard  Not sharing your clipboard with Computer B
+20:10:19.375  clipboard  Sharing your clipboard with Computer C
+20:10:23.500  clipboard  Clipboard sync paused (switched off) (only on this computer; nobody’s choice changes)
+20:10:27.625  clipboard  Clipboard sync is running again
+20:10:31.750  clipboard  back to what was there before a private copy: not a new copy
+20:10:35.875  clipread   html+png; app 1; types public.png, Apple PNG pasteboard type, public.html, 2 of its own
+20:10:40.000  clipread   private (org.nspasteboard.ConcealedType); app unknown; types org.nspasteboard.ConcealedType, public.utf8-plain-text, NSStringPboardType
+20:10:44.125  clipread   text+html; app 2; types HTML Format, CF_UNICODETEXT, CF_LOCALE, CF_TEXT, CF_OEMTEXT, 1 of its own
+20:10:48.250  clipread   text; app Ithmo; types CF_UNICODETEXT
+20:10:52.375  clipboard  The app you copied this from marked it as private (for example a password), so it wasn’t sent (org.nspasteboard.ConcealedType)
+20:10:56.500  clipboard  The app you copied this from marked it as private (for example a password), so it wasn’t sent (ExcludeClipboardContentFromMonitorProcessing, from app 3)
+20:11:00.625  clipboard  app 4 marked this copy as private (for example a password), so it wasn’t sent (CanIncludeInClipboardHistory = 0, from app 5)
+20:11:04.750  clipboard  app 2 marked this copy as private (for example a password), so it wasn’t sent (a mark of its own, from app 2)
+20:11:08.875  clipboard  Saved a clipboard image as a file (~/Downloads/file 11.png)
+20:11:13.000  shelf      Kept a private item on the Shelf
+20:11:17.125  shelf      Removed 1 item from the Shelf
+20:11:21.250  shelf      The Shelf is shared with Computer B
+20:11:25.375  link       Trying Computer B now
+20:11:29.500  link       dial Computer B: also trying address 3:47920, address 4:47920; another dial is still waiting
+20:11:33.625  net        Nothing has moved with Computer B for 2 seconds, at 13 %; waiting
+20:11:37.750  net        Moving again with Computer B
+20:11:41.875  pause      Lost the connection to Computer B at 36 %; it continues when Computer B is back (1.8 GB of 5.0 GB)
+20:11:46.000  pause      A transfer with Computer B stopped partway when Ithmo last closed; it waits for Resume
+20:11:50.125  resume     Computer B is back; asking what already arrived
+20:11:54.250  resume     Computer B stopped partway there; waiting for someone there to continue
+20:11:58.375  resume     Computer B continues the transfer
+20:12:02.500  resume     Continuing the transfer with Computer B
+20:12:06.625  resume     Resumed at 1.8 GB (nothing sent twice) (Computer B has 1.8 GB of 5.0 GB, continuing from 36 % (file 1 of 1))
+20:12:10.750  resume     Resuming at 52.4 MB (nothing sent twice) (52.4 MB of 88.8 MB here, asking Computer B to continue from file 7 of 12)
+20:12:14.875  refuse     Computer F runs another version of Ithmo, so they can’t connect (from address 7:50111, protocol 5)
+20:12:19.000  clipboard  Clipboard sync with Computer B is on: both agreed
+20:12:23.125  clipboard  Clipboard sync with Computer B is on here; waiting for Computer B to agree
+20:12:27.250  clipboard  Clipboard sync is off on Computer B
+20:12:31.375  clipboard  Computer B asks to sync the clipboard; it stays off unless you agree
+20:12:35.500  clipboard  Not sent again: the clipboard went back to the copy before the private one (text, 1.1 KB)
+20:12:39.625  clipboard  Not sent: … marked this copy as private, as it does in private windows (… always does) (…, from …)
+20:12:43.750  …          a kind of line that this version doesn’t …, about Computer B, … and “…” at address 3:47920 in …
+20:12:47.875  discovery  warning: mDNS: failed to send to address 1. from address 12
+…

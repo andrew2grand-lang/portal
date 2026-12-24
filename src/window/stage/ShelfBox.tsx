@@ -162,7 +162,9 @@ function fit(box: HTMLElement, row: HTMLElement, area: HTMLTextAreaElement): Fit
   if (area.value.length > enoughToMeasure(whole, most)) return { tall: true, lines: most, scrolls: true, ...room }
   const at = area.scrollTop
   const high = (width: string) => {
-    area.style.cssText = `width: ${width}; height: 0; overflow: hidden`
+    // (with animations turned off everything has a transition of a millisecond, base.css: it would still have its
+    // old height when it's measured, and never get lower again)
+    area.style.cssText = `width: ${width}; height: 0; overflow: hidden; transition: none`
     return area.scrollHeight - above
   }
   const shape = shapeOf(high(`calc(100% - ${room.beside}px)`), () => high('100%'), line, most)

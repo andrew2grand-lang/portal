@@ -14,7 +14,7 @@ export default function App() {
   if (inTauri && new URLSearchParams(location.search).get('view') === 'accept') {
     return (
       <IconContext value={iconDefaults}>
-        <CoreProvider>
+        <CoreProvider small>
           <AcceptWindow />
         </CoreProvider>
       </IconContext>

@@ -704,7 +704,9 @@ const CASES = [
     // Esc takes only the red back
     await page.keyboard.press('Escape')
     if (!(await sheet(page).getByRole('button', { name: 'Remove this item', exact: true }).count())) no('Esc doesn’t take it back, or closes the page')
-    await remove.click()
+    await remove.dblclick()
+    if ((await rows.count()) !== count) no('a double click removes it')
+    await page.waitForTimeout(450)
     await remove.click()
     await gone(page).catch(() => no('the page is still there'))
     if ((await rows.count()) !== count - 1) no('it’s still on the Shelf')
@@ -734,7 +736,8 @@ const CASES = [
     if ((await picture(cancel)) === plain) no('nothing shows that Cancel has the keyboard')
   }, { forced: true }],
   ['a full Shelf doesn’t slow the typing down', async (page, no) => {
-    // (every letter drew all the rows again once: a tenth of a second with 200 of them)
+    // (every letter drew all the rows again once: a tenth of a second with 200 of them. GitHub's Windows needs up
+    // to 40 ms for one with none of that)
     await page.evaluate(async () => {
       const add = (i) => window.__TAURI_INTERNALS__.invoke('portal_shelf_add', { name: '', text: `note ${i}`, private: i % 3 === 0 }).catch(() => {})
       for (let i = 0; i < 200; i++) await add(i)
@@ -759,7 +762,7 @@ const CASES = [
     const inBox = await letter('Text to keep')
     await newNote(page)
     const onPage = await letter('Note')
-    for (const [where, ms] of [['in the box', inBox], ['on the page', onPage]]) if (ms > 40) no(`a letter ${where} takes ${Math.round(ms)} ms`)
+    for (const [where, ms] of [['in the box', inBox], ['on the page', onPage]]) if (ms > 60) no(`a letter ${where} takes ${Math.round(ms)} ms`)
   }],
   ['with a question above the card, Add is still in view', async (page, no) => {
     await page.getByText('Share your clipboard with').first().waitFor()
@@ -973,7 +976,10 @@ const CASES = [
     if (!(await text(page).count())) return no('before the core has answered the change isn’t there')
     await page.evaluate(() => window.__go())
     await gone(page).catch(() => no('it’s saved, and its page stays, as if it were private'))
-    if (!(await row(page).innerText()).includes('X')) no('it isn’t saved')
+    await openItem(page)
+    if (!(await text(page).inputValue()).includes('X')) no('it isn’t saved')
+    await page.keyboard.press('Escape')
+    await gone(page)
   }],
   ['the lock of a note that’s on its way to the core can’t be turned any more', async (page, no) => {
     const lock = key(page, 'Private')
@@ -1043,6 +1049,24 @@ const CASES = [
     await key(page, 'Done').click()
     await toShelf(page)
   }, { query: '&shelf=1&update=ready&again=1' }],
+  ['with reduced motion the box gets lower again, too', async (page, no) => {
+    await small(page).click()
+    await type(page, 'one\ntwo\nthree')
+    await still(page)
+    const high = (await box(page)).whole.h
+    if (high < 44 + 2 * LINE) no(`with three lines it’s ${high} px high`)
+    await key(page, 'Add').click()
+    await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Text to keep"]').value)
+    await still(page)
+    const low = (await box(page)).whole.h
+    if (!near(low, 44)) no(`empty again, it’s ${low} px high`)
+    await type(page, 'one\ntwo')
+    await still(page)
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('Backspace')
+    await still(page)
+    if (!near((await box(page)).whole.h, 44)) no(`with its lines deleted, it’s ${(await box(page)).whole.h} px high`)
+  }, { reduced: true }],
   ['with reduced motion Tab still reaches every key', async (page, no) => {
     await openItem(page)
     await page.keyboard.type('X')
