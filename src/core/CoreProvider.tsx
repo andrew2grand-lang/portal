@@ -18,6 +18,7 @@ import { etaWords } from '../engine/format'
 import { isImageName } from '../engine/fileKinds'
 import type { DeviceId, TransferId } from '../engine/ids'
 import { answerNote, askedStill, busyNote, closeKind, closeNote, putNote } from '../engine/notes'
+import type { Asking } from '../engine/notes'
 import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
 import { looksForComputers, screenName, sending, targets } from '../engine/views'
@@ -105,9 +106,13 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
   const patchUi = useCallback((p: Partial<CoreUi>) => setUi((u) => ({ ...u, ...p })), [])
   /** What failed or needs a decision: a note over the foot, until it's dealt with (Mission 11 §7.2) */
   const noteIds = useRef(0)
+  /** What the core has waiting for an answer, by its last news */
+  const asksNow = useRef<Asking>({ wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false })
   const note = useCallback((words: NoteWords, news = false) => {
     const id = ++noteIds.current
-    setUi((u) => ({ ...u, notes: putNote(u.notes, { ...words, id }, news) }))
+    // (what it's about may be there already, and no news comes of it before it's over: a "Send again" that
+    // was refused changes nothing in the core)
+    setUi((u) => ({ ...u, notes: askedStill(putNote(u.notes, { ...words, id }, news), asksNow.current) }))
   }, [])
   /** Good news: one line in the foot, for a few seconds. `more` where there's room for it */
   const saidTimer = useRef(0)
@@ -177,6 +182,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         pairing_locked: value.me.pairingLocked,
         transfer: value.transfers.some((t) => !!t.asks),
       }
+      asksNow.current = asking
       setUi((u) => {
         const notes = askedStill(u.notes, asking)
         return notes === u.notes ? u : { ...u, notes }

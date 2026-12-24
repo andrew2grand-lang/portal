@@ -125,6 +125,12 @@ describe('a question that was answered elsewhere', () => {
     expect(ids(askedStill(seen, none))).toEqual([])
     expect(ids(askedStill([note(2, 'transfer')], none))).toEqual([2])
   })
+  // The walk again, 24 Dec: "Send again" while the file is still gone. The core has nothing new to say then
+  it('one that comes while what it’s about is there already goes with it, too', () => {
+    const put = askedStill(putNote([], note(1, 'transfer')), { ...none, transfer: true })
+    expect(ids(put)).toEqual([1])
+    expect(ids(askedStill(put, none))).toEqual([])
+  })
   it('leaves the list as it is when nothing changes (no needless drawing)', () => {
     const list = [note(1, 'setting')]
     expect(askedStill(list, { ...none, wants_to_send: true })).toBe(list)

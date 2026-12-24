@@ -1049,6 +1049,24 @@ const CASES = [
     await key(page, 'Done').click()
     await toShelf(page)
   }, { query: '&shelf=1&update=ready&again=1' }],
+  ['with reduced motion the box gets lower again, too', async (page, no) => {
+    await small(page).click()
+    await type(page, 'one\ntwo\nthree')
+    await still(page)
+    const high = (await box(page)).whole.h
+    if (high < 44 + 2 * LINE) no(`with three lines it’s ${high} px high`)
+    await key(page, 'Add').click()
+    await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Text to keep"]').value)
+    await still(page)
+    const low = (await box(page)).whole.h
+    if (!near(low, 44)) no(`empty again, it’s ${low} px high`)
+    await type(page, 'one\ntwo')
+    await still(page)
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('Backspace')
+    await still(page)
+    if (!near((await box(page)).whole.h, 44)) no(`with its lines deleted, it’s ${(await box(page)).whole.h} px high`)
+  }, { reduced: true }],
   ['with reduced motion Tab still reaches every key', async (page, no) => {
     await openItem(page)
     await page.keyboard.type('X')
