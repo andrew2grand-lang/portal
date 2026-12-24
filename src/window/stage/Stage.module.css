@@ -3074,9 +3074,11 @@ button.success:focus-visible {
   height: var(--looking-rings-h);
   margin: calc(var(--space-2) * -1) 0;
   overflow: hidden;
+  mask-image: linear-gradient(transparent, #000 var(--looking-rings-fade), #000 calc(100% - var(--looking-rings-fade)), transparent);
 }
 .lookingRings[data-short] {
   height: var(--looking-rings-h-short);
+  mask-image: none;
 }
 .lookingRings[data-found] {
   margin-bottom: calc(var(--looking-rings-tuck) * -1);

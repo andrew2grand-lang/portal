@@ -6,6 +6,7 @@
 //   - news of how far it got, more of it than the core ever has, costs under 5 ms of any frame's 16
 //     with the list open (Chromium and Edge say what the page's thread did; WebKit doesn't: there the
 //     frames are counted);
+//   - many items at once going by never leave a frame without the rows in view;
 //   - it follows the item in flight, until somebody scrolls: then it stays where they put it.
 // The numbers it prints are of the computer it runs on: CI's are what counts.
 //
@@ -102,6 +103,23 @@ for (const [w, h, says] of [[552, 780, 'the default window'], [420, 560, 'the sm
   const now = Number(await page.evaluate(() => /(\d+) of \d+ done/.exec(document.body.innerText)?.[1]))
   check(`${says}: it follows`, after.covered && after.first <= now && now <= after.last, `item ${now}, rows ${after.first} to ${after.last}`)
 
+  // Small files fly by: ten rows further each time, and in every frame that's painted the rows in view are there
+  const flies = await page.evaluate(async () => {
+    const holes = []
+    let frames = 0
+    for (let i = 1; i <= 40; i++) {
+      window.__mock.progress(0.33 + i * 0.002)
+      for (let f = 0; f < 3; f++) {
+        await new Promise((done) => requestAnimationFrame(done))
+        frames++
+        const l = window.__look()
+        if (!l.covered) holes.push(`rows ${l.from} to ${l.to} drawn, ${l.first} to ${l.last} in view`)
+      }
+    }
+    return { holes, frames }
+  })
+  check(`${says}: no blank frame while many go by`, !flies.holes.length, flies.holes.length ? `${flies.holes.length} of ${flies.frames} frames: ${flies.holes[0]}` : `${flies.frames} frames`)
+
   // A person scrolls: far, and fast
   const box = page.locator('ul:has(> li[aria-posinset])').locator('..')
   await box.hover()
@@ -126,7 +144,7 @@ for (const [w, h, says] of [[552, 780, 'the default window'], [420, 560, 'the sm
   await page.waitForTimeout(200)
   const put = await page.evaluate(() => document.querySelector('li[aria-posinset]').closest('ul').parentElement.scrollTop)
   for (let i = 1; i <= 5; i++) {
-    await page.evaluate((i) => window.__mock.progress(0.33 + i * 0.01), i)
+    await page.evaluate((i) => window.__mock.progress(0.42 + i * 0.01), i)
     await page.waitForTimeout(120)
   }
   await page.waitForTimeout(500)

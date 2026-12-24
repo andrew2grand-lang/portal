@@ -68,8 +68,8 @@ preview here again.
 | §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log. An arrival brings it in front of the others for real: on Windows for a moment as the topmost, on a Mac once more after it has left the Dock | `window.rs` tests (nothing else may show or hide it); that it stands in front is **not proven on a real computer yet**: pressing ×, − and □ and an arrival in the real app come with §1.1 |
 | §12.1 nothing hidden is started · §12.6 macOS 14 | done (DECISIONS 667–672): no PowerShell, taskkill or netsh in Ithmo or its installer, no `scutil` or `sw_vers`; the update feed says the oldest macOS it needs | `e2e/launch.mjs` and `e2e/install.mjs` on GitHub's Windows (beta.4 that hangs, a healthy copy, somebody else's copy), `process.rs`, `firewall.rs`; `old-parts.test.ts` lists every program that's started. **Never run on macOS 14 itself:** GitHub's oldest is 15 |
 | §12.2, §12.3 · §12.5 idle · §12.7 the log | done (DECISIONS 655, 656; 658; 659). Ten minutes of nothing on GitHub's Windows, before and after: the processor 0.29 % and 0.2 % of a core (0.5 allowed), messages 229 and 25 a minute (12 allowed: since then only one side asks, to be measured again), nothing written. The Mac's numbers come with its next run | `instance.rs`, `launch.rs`, `link.rs`, `attempts.rs` tests; `e2e.yml`, "What it costs" |
-| §13 dig · §14 easy to miss | the review of the core (item 12) was begun and has to start again; the rest not started | |
-| §1.7 the full look, twice · fresh eyes | not started | |
+| §13 dig · §14 easy to miss | §13: every item looked at, results below; still to come: the ten points of the third review of the transfers (`mission-11-safe`) and the walk's list of keys. §14: `old-parts.test.ts` finds none of the old parts, and its list of what's still to go is empty; one function for a transfer's words (§2.8); the rest is in the items above | below; `old-parts.test.ts` |
+| §1.7 the full look, twice · fresh eyes | the first look is done (below): four flaws, all fixed. The second one and the fresh eyes come once everything is together | `shots.mjs --look`, looked at one by one |
 | The other chat's fixes (569–571, 575–578) checked again | at the end | |
 
 ## What the new checks caught on `main` before any fix
@@ -207,11 +207,22 @@ Numbers are §13's. What isn't here yet is still to do.
 
 - **2. Silent keys.** Every call a key makes ends in a sentence when it fails: read through, all of `CoreProvider.tsx`. Keys that are merely slow to
   answer: still to be filmed.
+- **1. What else only works in the tests?** The walk through the real app books every key and menu item it finds (`e2e/walk`, on `mission-11-e2e`): none is
+  pressed without a stated effect, and what isn't pressed is on a list with its reason (`e2e/expected.mjs`).
 - **3. What flips quickly.** A computer whose connection broke and was back half a second later said "Connecting…" in between: it doesn't any more
   (DECISIONS 661; `tests/reach.rs`).
 - **4. Two browser engines.** Everything newer than macOS 14's own WebKit (Safari 17.0) that Ithmo uses has something under it: `field-sizing` (the
   Shelf's box, which measures itself on `mission-11-shelf`), `text-wrap: pretty` and `balance` (only nicer line breaks), `scrollbar-width` (the older
   `::-webkit-scrollbar` stands beside it). `safe center` isn't used. `:has()`, container queries, `color-mix()`, `dvh`, `popover` and `inert` are all in 17.0.
+- **5. Thinner than a pixel.** `scripts/drawn-edges.mjs` measures every edge of the whole app in its own picture at 1×, light and dark: 148 were too weak, all
+  mended (DECISIONS 614, 615). Since 24 Dec every state is also laid out at Windows' 125, 150 and 175 % (`ui.yml`).
+- **6. Big numbers.** 5,000 items ready to send (`grid-speed.mjs`), being sent and arriving (`long-list.mjs`), 200 on the Shelf (`tests/shelf.rs`, the walk), and ten
+  deliveries of a thousand files in a row that leave nothing in memory (`tests/memory.rs`).
+- **13. A stranger's first five minutes.** Read through, every dead end says what to do: the wrong Wi-Fi, no answer, the firewall's No and Local Network turned off are
+  each a line of the Connection check with its key (`doctor.rs`), and the screen that looks for computers leads there.
+- **14. What earlier reviews saw.** "2 items left out" and "1 changed name" open a list with the reason beside each; "Connect by IP" is a key everywhere; the update line
+  says "You have the newest test version" and on which day it was checked. The × is one key on every page and one mark on every note; the grid's and
+  History's stay as the owner wanted them.
 - **9 and 10. Two versions, and updating.** A real beta.4 core runs beside this version in `tests/old_version.rs`: the clipboard, the Shelf with its lock,
   and this version opening what beta.4 left in the middle of a send. The outages between the two are cases 12a to 12d.
 - **11. Three computers** (`tests/many.rs`, `everyone_sends_to_everyone_while_one_drops_and_one_restarts`): everything arrives, once; somebody else's computer
@@ -224,7 +235,8 @@ Numbers are §13's. What isn't here yet is still to do.
     used, and a connection made every ten seconds for good, when the other computer decides (DECISIONS 662); the log's "long gone" never taken back; a
     paused send or an unanswered offer that kept both computers awake all night; lists that a stranger on the network could fill. More than 4 MB of Shelf
     text ended the connection again and again (DECISIONS 679).
-  - *The transfers (12):* being checked and fixed on `mission-11-safe`.
+  - *The transfers (12, all of them held):* fixed on `mission-11-safe`, with files that are only in the cloud. A third reviewer then read the mended version and found ten
+    more, all rare: being mended there.
   - **beta.4 has this one too, likely a crash:** on Windows, opened within a minute of the computer's start (as "Open at login" does), the core took sixty
     seconds off a clock that starts with the computer. Not tried on a real PC; the line is gone (`node/mod.rs`, `last_doctor`).
 - **The walk through the real app** found what no test had: most news of the pop-up was gone again after 0.3 s (its time was counted from the last look at the
@@ -232,6 +244,29 @@ Numbers are §13's. What isn't here yet is still to do.
 - **GitHub's Windows** found, by chance, that a delivery was thrown away when something had one of its files open for an instant (DECISIONS 665).
 - **Vite's critical warning:** its development server had a hole when it's opened to the network. Ours never is, and nothing of it is in the app. The lock
   file has the mended version; this Mac's own copy stays until the owner runs `npm ci`.
+
+## The full look (§1.7)
+
+**The first one, 24 Dec, on `60c345a`** (run 51470905723: 460 pictures on 72 sheets). Looked at: every state of Windows in dark at 552 × 780 (1×), six of the Mac's fourteen
+sheets in light, the screens that fill the window at 420 × 560, 568 × 1061 and 1920 × 1040 in dark, and every message of the pop-up, small and open, in both.
+
+| Screens | What was seen |
+|---|---|
+| Welcome, looking, nearby, none found | **The outer ring was cut off flat** where its room ends: it fades out now. The rest as on the boards |
+| Pairing, "Is this your computer?", Pair another computer | **The card touched the panel above it** (the gap had been the tabs'): 12 px now |
+| Send, one computer and several, waiting for one | fine; the rings fill the drop area evenly, also in the tall window |
+| Ready to send: 1, 6, 9, 500 items, folders, names, nobody there | fine; the last row fades under the keys |
+| Sending, receiving, added files, waiting, reconnecting, asleep, asks | one screen all through. **At 100 % the number ran into the orb**: it stands 6 px further right |
+| …with its list open | **Empty in WebKit for a frame, ten times a second, while small files fly by** (three rows in view): the rows are drawn with the jump now, and `long-list.mjs` looks at every frame |
+| Paused, here, there, both; several at once | fine |
+| Received and Sent: photo, portrait, PDF, Word, folder, three, 427, the first delivery, a taken name | fine beside refs 01, 10, 12 |
+| Stopped, cancelled, declined, not allowed there | fine |
+| Clipboard, its choice of computers, paused, seven copies, a day later | fine |
+| The Shelf, its box, its page, private, too long, two texts, the questions | fine beside ref 04 |
+| Settings (three tabs), Advanced, About, Help, Details, History, the report | fine; the grey answers are gone |
+| Tips, the note in the window, the speed's card | fine beside refs 05 and 13 |
+| The pop-up, 19 messages, small and open | fine beside ref 11 |
+| 420 × 560 and 1920 × 1040 | nothing cut; one column in the middle, the grid over the width |
 
 ## The owner's notes, one by one (Appendix B)
 
