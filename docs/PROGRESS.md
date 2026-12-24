@@ -283,6 +283,21 @@ sheets in light, the screens that fill the window at 420 × 560, 568 × 1061 and
 | The pop-up, 19 messages, small and open | fine beside ref 11 |
 | 420 × 560 and 1920 × 1040 | nothing cut; one column in the middle, the grid over the width |
 
+**The second one, 24 Dec, on `841a4f4`** (run 51485707073: 927 pictures on 72 sheets). This time every state of Windows in light and of the Mac in dark at 552 × 780, and
+the screens that fill the window on the Mac, in dark, at 420 × 560, 568 × 1061 and 1920 × 1040.
+
+| Screens | What was seen |
+|---|---|
+| Welcome, looking, nearby, none found, pairing, "Is this your computer?" | fine; what was mended after the first look holds |
+| Pairing is locked | on the Mac the hint about "Allow" was cut off below: it's gone once a computer has been found |
+| Send, Ready to send, waiting for one, 1 to 500 items | fine |
+| Sending, receiving, added, from the cloud, reconnecting, asleep, offline, asks, paused | one screen all through; the keys stay in one place; what's asked says what its key does |
+| Received and Sent, all kinds; the two questions about folders | fine |
+| Stopped, cancelled, declined, not allowed there | fine; a cancel says that the files are still on the other computer |
+| Clipboard, the Shelf and its page, History, Help, Details, Settings, Advanced, About | fine; two sentences on the Shelf's page and before a restart are clearer |
+| **The report sheet, on the Mac in dark** | **it wasn't there, though it was open**: see "What stays invisible" under "Found while digging" |
+| 420 × 560, 568 × 1061, 1920 × 1040 | nothing cut; the list, the grid and the notes have the room |
+
 ## The owner's notes, one by one (Appendix B)
 
 The proof beside each. **Bold: what only the owner's own computers can show**, with the step of the test round (`docs/MANUAL-TESTS.md`).
