@@ -1140,7 +1140,8 @@ mod tests {
             s.spawn(|| {
                 while !over.load(Ordering::Relaxed) {
                     drop_area(&area);
-                    std::thread::yield_now();
+                    // (often enough to fall in between, and the other tests have to live here, too)
+                    std::thread::sleep(Duration::from_micros(100));
                 }
             });
             let failed = (0..300)

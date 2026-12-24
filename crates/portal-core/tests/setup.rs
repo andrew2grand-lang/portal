@@ -214,7 +214,8 @@ async fn unreadable_vanished_and_empty_files_end_cleanly() {
 /// side opened the connection (the Air's slow sends were on a link the other
 /// computer had dialled). Here 20-25 ms; the limit is 0.5 s because a shared
 /// Windows CI machine (Defender scans each new file) took up to 261 ms, and
-/// half a second still catches a one-second delay.
+/// half a second still catches a one-second delay. One of three may take longer
+/// there (0.7 s once, between five of 0.05 to 0.2): a delay of ours is in all.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_1kb_file_finishes_quickly_whichever_side_dialled() {
     let mut a = start("MacBook Air", |_| {}).await;
@@ -240,7 +241,9 @@ async fn a_1kb_file_finishes_quickly_whichever_side_dialled() {
         times.push(started.elapsed());
     }
     eprintln!("1 KB, send → saved: {times:?}");
-    for t in &times {
-        assert!(*t < Duration::from_millis(500), "{times:?}");
+    for side in 0..2 {
+        let mut its: Vec<_> = times.iter().skip(side).step_by(2).collect();
+        its.sort();
+        assert!(*its[1] < Duration::from_millis(500), "{times:?}");
     }
 }

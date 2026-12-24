@@ -158,6 +158,20 @@ impl Script {
     }
 }
 
+impl Script {
+    /// The first one on the real one's screen that's in such a phase, once there is one.
+    async fn until_one_is(&self, phase: TransferPhase) -> TransferId {
+        for _ in 0..200 {
+            let now = self.node.core.snapshot().await.unwrap();
+            if let Some(t) = now.transfers.iter().find(|t| t.phase == phase) {
+                return t.id;
+            }
+            sleep(ms(20)).await;
+        }
+        panic!("none is ever {phase:?}");
+    }
+}
+
 impl Conn {
     /// Such a message comes within two seconds.
     async fn hears(&mut self, what: impl Fn(&Msg) -> bool) -> bool {
@@ -500,6 +514,33 @@ async fn a_cancel_on_another_connection_ends_it_too() {
     let other = s.connect().await;
     other.link.send(Msg::Cancel { tid, reason: CancelReason::User }).await.unwrap();
     s.shows(SOON, &[(tid, TransferPhase::Cancelled)]).await;
+}
+
+/// Cancelled here at the very moment when the other side, on a new connection, asks to go on: the run on the old
+/// one is still winding down, and the question waits for that. (As it was: it was forgotten when the run ended as
+/// cancelled, and over there the transfer stood there "waiting" for a minute.) Which comes first is up to chance,
+/// so this is played a few times.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_asks_to_go_on_hears_that_its_cancelled_meanwhile() {
+    let s = Script::new(false).await;
+    let film = s.node.dir.path().join("film.mov");
+    std::fs::File::create(&film).unwrap().set_len(64 << 20).unwrap();
+    let mut old = s.connect().await;
+    for round in 1..=8 {
+        s.node.core.send(&s.me.device_id, vec![film.clone()]).await.unwrap();
+        let tid = s.until_one_is(TransferPhase::Offered).await;
+        old.link.send(Msg::Accept { tid }).await.unwrap();
+        assert_eq!(s.until_one_is(TransferPhase::Running).await, tid);
+        let mut new = s.connect().await;
+        // (what comes while it's busy waits together, and is looked at in one go)
+        s.node.core.fault_busy(ms(60)).await;
+        new.link.send(Msg::LinkUse { quiet: false }).await.unwrap();
+        new.link.send(Msg::ResumeFrom { tid, dirs: 0, file: 0, offset: 0, bytes: 0, prefix: None }).await.unwrap();
+        s.node.core.cancel(tid).await;
+        let over = |m: &Msg| matches!(m, Msg::Cancel { tid: of, .. } if *of == tid);
+        assert!(new.hears(over).await, "round {round}");
+        old = new;
+    }
 }
 
 /// A connection that closes at once: that it closed can be read before the connection itself. (As it was: it

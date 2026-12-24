@@ -1728,6 +1728,12 @@ impl Node {
                 t.failure = Some(msg);
             }
         }
+        // The other side had asked meanwhile, on another connection, to go on
+        // (`answered_elsewhere`): it's over, and nobody asks a second time
+        let asked = find_mut(&mut self.transfers, tid).and_then(|t| t.pending.take());
+        if let Some(link) = asked.and_then(|(link, ..)| self.links.get(&link)) {
+            self.tell_ending(link, tid, false);
+        }
         self.log_middle_speed(tid);
         self.dirty = true;
         // The device's slot is free: a transfer paused with it goes next, or
@@ -1991,10 +1997,13 @@ impl Node {
     }
 
     /// Its run had stopped for something else (Pause, a moment before) when Cancel
-    /// was pressed, so it told nobody.
+    /// was pressed, so it told nobody; or it said so on a connection that isn't
+    /// the one in use any more, and may never have got there. (Told twice does no
+    /// harm.)
     fn tell_cancel(&self, tid: TransferId, why: &Failure) {
-        let link = find(&self.transfers, tid).and_then(|t| self.link_for(&t.peer));
-        if let Some(link) = link.filter(|_| *why == Failure::Lost) {
+        let Some(t) = find(&self.transfers, tid) else { return };
+        let link = self.link_for(&t.peer).filter(|l| *why == Failure::Lost || t.link != Some(l.id()));
+        if let Some(link) = link {
             link.try_send(Msg::Cancel { tid, reason: CancelReason::User });
         }
     }
