@@ -62,6 +62,7 @@ export class Page {
       while that isn't in the page: trip.mjs), and where it is on the screen, in the screen's own pixels.
       Null: there's none by that name */
   async ownWindow(label) {
+    if (label === 'popup' && this.#driver.panel) return this.#driver.panel()
     const said = await this.#driver.execAsync(
       'const done = arguments[arguments.length - 1]; const [label] = arguments;' +
         "Promise.all(['is_visible', 'is_focused', 'outer_position', 'outer_size', 'scale_factor'].map((what) => window.__TAURI_INTERNALS__.invoke(`plugin:window|${what}`, { label })))" +

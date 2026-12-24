@@ -47,12 +47,15 @@ export async function remote({ port, token }) {
 
   let id = 0
   let label = 'main'
-  const run = async (window, script, args) => {
+  const ask = (window, script) => {
     const n = ++id
-    const answer = await new Promise((done) => {
+    return new Promise((done) => {
       waiting.set(n, done)
-      socket.write(`${JSON.stringify({ id: n, window, script: wrapped(script, args) })}\n`)
+      socket.write(`${JSON.stringify({ id: n, window, script })}\n`)
     })
+  }
+  const run = async (window, script, args) => {
+    const answer = await ask(window, wrapped(script, args))
     if (answer.failed) throw new Error(`in the page: ${answer.failed}`)
     if (!answer.said) throw new Error('in the page: the script came to nothing')
     const { ok, err } = JSON.parse(JSON.parse(answer.said))
@@ -63,6 +66,13 @@ export async function remote({ port, token }) {
 
   return {
     hovers: false,
+    /** Where the pop-up is. Its page was built in one window and moved into a panel, which the framework knows
+        nothing of: Ithmo says it itself. Null: there hasn't been one yet */
+    async panel() {
+      const { said, failed } = await ask('panel', '')
+      if (failed) throw new Error(`its pop-up: ${failed}`)
+      return JSON.parse(said)
+    },
     exec,
     execIn: (window, script, args = []) => run(window, script, args),
     async execAsync(script, args = []) {

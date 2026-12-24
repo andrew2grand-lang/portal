@@ -122,6 +122,13 @@ fn with<T>(f: impl FnOnce(&mut Popup) -> T) -> T {
     POPUP.with(|p| f(&mut p.borrow_mut()))
 }
 
+/// Where the pop-up's panel is: on screen or not, with the keyboard or not, and its place (`mac.rs`).
+/// For the end-to-end test only. Main thread.
+#[cfg(all(feature = "e2e-remote", target_os = "macos"))]
+pub fn stands() -> Option<(bool, bool, [f64; 4])> {
+    with(|p| p.window.as_ref().and_then(imp::Window::stands))
+}
+
 // ---- One route for everything -------------------------------------------------
 
 /// Something happened. From any thread.

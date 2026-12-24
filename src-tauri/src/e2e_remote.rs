@@ -33,7 +33,7 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
 #[derive(serde::Deserialize)]
 struct Ask {
     id: u64,
-    /// "main" or "accept"
+    /// "main", "accept" or "popup"; or "panel": no script then, but where the pop-up's panel is
     window: String,
     script: String,
 }
@@ -96,6 +96,9 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 /// What the script comes to, as JSON; nothing when it threw (the test's scripts catch that
 /// themselves, and return a string).
 fn run(app: &AppHandle, ask: &Ask) -> Result<String, String> {
+    if ask.window == "panel" {
+        return panel(app);
+    }
     let page = app.get_webview_window(&ask.window).ok_or("there’s no such window")?;
     let (tx, rx) = mpsc::channel();
     let answer = move |said| {
@@ -103,4 +106,17 @@ fn run(app: &AppHandle, ask: &Ask) -> Result<String, String> {
     };
     page.eval_with_callback(ask.script.as_str(), answer).map_err(|e| e.to_string())?;
     rx.recv_timeout(ANSWERS_WITHIN).map_err(|_| "the page didn’t answer".to_owned())
+}
+
+/// Where Ithmo's own pop-up is, as JSON; null when there hasn't been one yet.
+fn panel(app: &AppHandle) -> Result<String, String> {
+    let (tx, rx) = mpsc::channel();
+    let look = move || {
+        let _ = tx.send(crate::popup::stands());
+    };
+    app.run_on_main_thread(look).map_err(|e| e.to_string())?;
+    let at = rx.recv_timeout(ANSWERS_WITHIN).map_err(|_| "Ithmo didn’t answer".to_owned())?;
+    let said = at
+        .map(|(shown, front, [x, y, w, h])| json!({ "shown": shown, "front": front, "x": x, "y": y, "w": w, "h": h }));
+    Ok(json!(said).to_string())
 }

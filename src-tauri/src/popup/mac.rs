@@ -133,4 +133,14 @@ impl Window {
     pub fn catch_clicks(&self, on: bool) {
         self.panel.setIgnoresMouseEvents(!on);
     }
+
+    /// Is it on screen, does it have the keyboard, and where is it: from the left, from the top, wide, high (points).
+    /// For the end-to-end test: the window the page was built in says nothing about the panel.
+    #[cfg(feature = "e2e-remote")]
+    pub fn stands(&self) -> Option<(bool, bool, [f64; 4])> {
+        let first = NSScreen::screens(MainThreadMarker::new()?).firstObject()?.frame();
+        let NSRect { origin, size } = self.panel.frame();
+        let top = first.origin.y + first.size.height - origin.y - size.height;
+        Some((self.panel.isVisible(), self.panel.isKeyWindow(), [origin.x, top, size.width, size.height]))
+    }
 }
