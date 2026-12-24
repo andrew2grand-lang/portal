@@ -120,8 +120,9 @@ jobs:
       - run: node scripts/with-dev-server.mjs scripts/ready-grid.mjs --engine=webkit --os=mac
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # Mission 04 §1.5, 11 §1.7: nothing overlaps, is cut off or leaves a hole, in any state, at any size
+      # (on Linux in two jobs of its own, overlap-webkit)
       - run: node scripts/with-dev-server.mjs scripts/overlap.mjs --engine=webkit --os=mac
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && inputs.mac }}
       # the clipboard switch (Mission 10 §3.1) and a dimmed computer's words (AA), in this engine
       - run: node scripts/with-dev-server.mjs scripts/clip-switch.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -213,10 +214,48 @@ jobs:
       # What failed or needs a decision, in a note over the foot: its words, its keys, how long it stays (Mission 11 §7.2)
       - run: node scripts/with-dev-server.mjs scripts/window-note.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+
+  # What its keys do: every one shows something within a tenth of a second, and one press is one press. (Beside the
+  # job above: together they took 20 of its 25 minutes, and a slower computer didn't get to the end.)
+  keys-win:
+    name: Every key answers (Edge on Windows)
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        id: ready
       - run: node scripts/with-dev-server.mjs scripts/slow-keys.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/double-press.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+
+  # The same in WebKit, on Linux. (On a Mac it's a step of look-mac: one job there, whatever it costs.)
+  overlap-webkit:
+    name: No overlaps, no holes (WebKit, Linux, ${{ matrix.part }})
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks') && !inputs.mac }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
+    env:
+      ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps webkit
+      - run: node scripts/with-dev-server.mjs scripts/overlap.mjs --engine=webkit --os=mac --part=${{ matrix.part }}
 
   overlap-win:
     name: No overlaps, no holes (Edge on Windows, ${{ matrix.name }})

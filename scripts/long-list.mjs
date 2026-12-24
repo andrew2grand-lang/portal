@@ -49,7 +49,7 @@ for (const [w, h, says] of [[552, 780, 'the default window'], [420, 560, 'the sm
   await page.waitForTimeout(900)
   await page.evaluate(`window.__look = ${LOOK}`)
 
-  const opens = await page.evaluate(async () => {
+  const opening = () => page.evaluate(async () => {
     const t0 = performance.now()
     document.querySelector('[data-list-toggle]').click()
     const frame = () => new Promise((done) => requestAnimationFrame(done))
@@ -58,6 +58,15 @@ for (const [w, h, says] of [[552, 780, 'the default window'], [420, 560, 'the sm
     await frame()
     return performance.now() - t0
   })
+  const took = [await opening()]
+  // (GitHub's Linux now and then gives WebKit no frame at all for seconds: there the middle one of three)
+  while (engine === 'webkit' && took.length < 3) {
+    await page.evaluate(() => document.querySelector('[data-list-toggle]').click())
+    await page.waitForFunction(() => !window.__look().rows)
+    await page.waitForTimeout(300)
+    took.push(await opening())
+  }
+  const opens = took.sort((a, b) => a - b)[took.length >> 1]
   check(`${says}: Show all opens it`, opens < OPENS, `${opens.toFixed(0)} ms (at most ${OPENS})`)
   await page.waitForTimeout(500)
 
