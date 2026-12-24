@@ -64,7 +64,7 @@ preview here again.
 | §8.1 tips | done (DECISIONS 660) | `tips.test.ts`, `freeSpot.test.ts` (4 for the tip); `frames.mjs`: its last five known cases are off the list; `overlap.mjs`: each tip has to come at all six sizes, over no key |
 | §9 window sizes | done but for the full look (DECISIONS 650–652): the tall window (drop area, rings, Recent), one column in a wide one, remembered size and place, never larger than the screen has room for; short windows came with §3. **Open: Windows at 100–175 %** | `window_place.rs`, `recentRows.test.ts`, `readyLogic.test.ts`; `overlap.mjs`: 4,263 layouts in Edge and as many in WebKit, GitHub's computers |
 | §10 dark | done in the window (DECISIONS 614–616): every value of the pack, our own Wi-Fi symbol in Help, tick boxes that can be seen, the tile in the middle, no flash | `tokens.neutral.test.ts`, `tile-rings.mjs`, `first-paint.mjs`, `windowConfig.test.ts`; the grounds of the real windows are compiled and tested, **not yet looked at in the real app** |
-| §11 Help and Report (11.1–11.2) | written, on the branch `worktree-agent-a56b6913b6509bf58`. Two independent reviews found 23 points, all but one held; being fixed there | `tests/report.rs`, `help.test.ts` |
+| §11 Help and Report (11.1–11.2) | done (DECISIONS 682–686). Two independent reviews of the first version found 23 points, a third one of the mended version seven more; all fixed. **Open: the form on the website, before launch** | `tests/report.rs` (every line of the log has its sentence, no name comes through), `report/mod.rs`, `help.test.ts`, `report.test.ts`, `ReportSheet.test.tsx`; the real app saves one (`e2e/smoke.mjs`) |
 | §12.4 the window that ignored × | done: one place shows and hides the main window (`src-tauri/src/window.rs`), and says each time why in the log. An arrival brings it in front of the others for real: on Windows for a moment as the topmost, on a Mac once more after it has left the Dock | `window.rs` tests (nothing else may show or hide it); that it stands in front is **not proven on a real computer yet**: pressing ×, − and □ and an arrival in the real app come with §1.1 |
 | §12.1 nothing hidden is started · §12.6 macOS 14 | done (DECISIONS 667–672): no PowerShell, taskkill or netsh in Ithmo or its installer, no `scutil` or `sw_vers`; the update feed says the oldest macOS it needs | `e2e/launch.mjs` and `e2e/install.mjs` on GitHub's Windows (beta.4 that hangs, a healthy copy, somebody else's copy), `process.rs`, `firewall.rs`; `old-parts.test.ts` lists every program that's started. **Never run on macOS 14 itself:** GitHub's oldest is 15 |
 | §12.2, §12.3 · §12.5 idle · §12.7 the log | done (DECISIONS 655, 656; 658; 659). Ten minutes of nothing on GitHub's Windows, before and after: the processor 0.29 % and 0.2 % of a core (0.5 allowed), messages 229 and 25 a minute (12 allowed: since then only one side asks, to be measured again), nothing written. The Mac's numbers come with its next run | `instance.rs`, `launch.rs`, `link.rs`, `attempts.rs` tests; `e2e.yml`, "What it costs" |
@@ -216,7 +216,8 @@ Numbers are §13's. What isn't here yet is still to do.
   and this version opening what beta.4 left in the middle of a send. The outages between the two are cases 12a to 12d.
 - **11. Three computers** (`tests/many.rs`, `everyone_sends_to_everyone_while_one_drops_and_one_restarts`): everything arrives, once; somebody else's computer
   gets nothing by itself. On the way GitHub's Linux found two faults, both fixed (DECISIONS 681): a copy made in the moment the clipboard switch is turned on
-  was never sent, and a break right after pairing showed the computer as gone for a moment.
+  was never sent, and a break right after pairing showed the computer as gone for a moment. And the test itself a third one, a real one between two people:
+  both press Send in the same moment, and both sends failed as "busy" (DECISIONS 687).
 - **12. The core, read with fresh eyes.** Two independent reviewers, reading only; 21 findings and some small ones.
   - *The connection (9, all of them held):* a large copy could be cut off while Ithmo said "Sent" (ours, from this mission's quiet connection; fixed before it
     got anywhere); a dead connection noticed late after a change of network, and shown as alive again by Cancel (the same cause); a laptop's dock not
@@ -240,7 +241,7 @@ Numbers are §13's. What isn't here yet is still to do.
   your own computers, so nothing was done about it.
 
 **Order from here (the owner, 23 Dec):** `mission-11-together` is on `main`. Next `mission-11-notes` (the tips, the calm connection, the log, keys that take a moment, the Shelf, and nothing
-hidden that's started: `mission-11-shelf` and `mission-11-quiet` are in it), then `mission-11-help`, `mission-11-safe` (nothing lost at the edges of a
+hidden that's started, Help and Report: `mission-11-shelf`, `mission-11-quiet` and `mission-11-help` are in it), then `mission-11-safe` (nothing lost at the edges of a
 transfer) and the walk (`mission-11-e2e`); each reviewed, green on Linux and Windows, then once on a Mac. Then the rest of §13 and §14 and the two full looks.
 
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by

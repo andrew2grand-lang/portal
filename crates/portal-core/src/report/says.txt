@@ -293,6 +293,7 @@ log update check: a feed has nothing published yet (only test builds so far)
 log update check: the feed says {words} for the oldest macOS
 log update check: {words} <None|Some("{version}")>
 log update waits for the transfer with {computers}$
+log update put off: something on the Shelf isn't kept yet
 log update install failed: {words}
 log installed {version}; restarting
 log menu-bar drops: {words}
