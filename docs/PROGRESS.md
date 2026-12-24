@@ -30,7 +30,7 @@ preview here again.
 | §15.1 plan, pack ignored, checklist | done | `docs/PLAN-11.md`, `.gitignore` |
 | §1.2 the preview answers like the core | done: one table asked of both | `src/dev/mockAnswers.test.ts`, `src-tauri/tests/answers.rs`; what it caught is below |
 | §1.3 an id per kind of thing | done, in the window and in the core; every command that takes an id looked at | `src/engine/ids.typetest.ts` (the old mix-up doesn't compile), `ids.rs` tests (what's written stays what it was) |
-| §1.1 every key in the real app | written, on the branch `mission-11-e2e`: green on Windows and Linux, the Mac not yet on its last commit; it learns Received (§4) now, then it is merged | runs `e2e.yml` on that branch: every key and menu item is booked, none is pressed without a stated effect |
+| §1.1 every key in the real app | done: the walk presses every key and menu item with a second real computer beside it; the list of known faults (`e2e/expected.mjs`) is empty. **Not walked:** a real drop from Finder or Explorer, a restart for a real update, a receive folder that goes missing | `e2e.yml`, run 51495993584: 322 of 322 checks on Windows, 238 of 238 on Linux; it found faults of Ithmo's that no other check had (below, "the walk") |
 | §1.4 frames | the check is done; five of its 50 cases are still on the list, all about the notes (§8.1); the eleven about sending came off it with §3 (DECISIONS 618, 619) | `scripts/frames.mjs`, `frame-judge.test.ts` (28); Chrome and WebKit on this Mac, all three engines in CI |
 | §1.7 sizes and holes | the check is done (`overlap.mjs`, `hole.test.ts`), and so are the contact sheets (`gh workflow run ui.yml -f run=sheets`); the first full look comes after §10 | 3,563 layouts in Chrome, 2,993 in WebKit on this Mac; 21 states with a hole and the wide window are listed under §9 |
 | §1.5 greys and edges | done (DECISIONS 614) | `tokens.neutral.test.ts` (53; 30 of 42 failed first) |
@@ -404,10 +404,16 @@ The proof beside each. **Bold: what only the owner's own computers can show**, w
 - **A macOS older than 14 with beta.4:** it doesn't know the feed's new line, so it would put beta.5 in and then couldn't open it. As far as I know beta.4 is only on
   your own computers, so nothing was done about it.
 
-**Order from here (the owner, 23 Dec):** `mission-11-together` is on `main`. Next `mission-11-notes` (the tips, the calm connection, the log, keys that take a moment, the Shelf, and nothing
-hidden that's started, Help and Report, nothing lost at the edges of a transfer: `mission-11-shelf`, `-quiet`, `-help` and `-safe` are in it), then the walk
-(`mission-11-e2e`); each reviewed, green on Linux and Windows, then once on a Mac. Then the rest of §13 and §14 and the two full looks.
-
+- **Questions from fresh eyes on the pictures** (what's there is as the brief, a board or your own rounds set it): the clipboard switch is green and on while no computer is chosen: should it
+  look different then? "What's done is kept for 24 hours": should it say what happens after that? "Connect by IP" means nothing to somebody who isn't technical: "Type its address"? An "on" switch is
+  white with a grey knob in dark, and one of the three took it for off: green like the clipboard's? "Straight in" (Settings) and "Downloads" (the first delivery) are the same thing: one word for both?
+- **A No to an offer from beta.4** doesn't reach it when the connection changed while the question stood here: its sender has to press Cancel. Gone once all your computers have beta.5.
+- **Two rare things nobody mended:** a whole bundle (an app, a project folder) that's in constant use is sent twice; a delivery on Windows that waits because another program holds a file says so
+  nowhere for up to ten minutes (then it says it).
+- **Two of your computers with the same receive folder** (on a network drive, say) could take each other's half-finished deliveries for their own leftovers. Nobody does that, I think?
+- **To look at once beta.5 is on your computers:** Task Manager with the window open (the test round, step 4), and a screen reader, if you know somebody who uses one: no test here can hear.
+- **Housekeeping, on your word only:** Vite 8.3.7 is in the lockfile and wants one `npm ci` here; `target/` holds about 35 GB; the helpers' folders under `.claude/worktrees/`; the branches
+  `mission-11-stuck` and `mission-11-less` on GitHub (experiments); some commits before this mission hold first names from your own logs (names only; taking them out would mean rewriting history).
 - **An empty file to delete, if you like:** `node_modules/.look.mjs.note` (0 bytes, not in git). A helper of mine made it by
   mistake, and removing files is blocked for me on this Mac. It does nothing, and the next `npm ci` removes it.
 
