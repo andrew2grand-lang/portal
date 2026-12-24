@@ -28,7 +28,7 @@ jobs:
         run: node scripts/with-dev-server.mjs scripts/stuck.mjs --engine=${{ matrix.engine }} --minutes=8 --jobs=8 --only=report
       - if: matrix.how == 'released'
         run: |
-          sed -i 's#import.meta.env.DEV . . !popup ? params.get(.mock.)#!popup ? params.get("mock")#' src/main.tsx
+          sed -i 's#import.meta.env.DEV .. !popup ? params.get(.mock.)#!popup ? params.get("mock")#' src/main.tsx
           grep -n 'params.get("mock")' src/main.tsx
           npx vite build
           (npx vite preview --port 5180 --strictPort &) ; sleep 4
