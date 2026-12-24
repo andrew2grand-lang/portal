@@ -146,13 +146,15 @@ jobs:
       # a blink, and no window opens with a flash (Mission 11 §4.3, §5.4, §10)
       - run: node scripts/with-dev-server.mjs scripts/drawn-edges.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      # (how smoothly it goes: GitHub's Linux draws without a graphics card, so only a Mac can say; Edge has it, too)
       - run: node scripts/with-dev-server.mjs scripts/picture-arrives.mjs --engine=webkit
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && inputs.mac }}
       - run: node scripts/with-dev-server.mjs scripts/first-paint.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # Ithmo's pop-up over the desktop: every message, on every frame, and one press is one press (Mission 11 §7.1)
+      # (how smoothly it goes: GitHub's Linux draws without a graphics card, so only a Mac can say; Edge has it, too)
       - run: node scripts/with-dev-server.mjs scripts/popup.mjs --engine=webkit
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && inputs.mac }}
       # What failed or needs a decision, in a note over the foot: its words, its keys, how long it stays (Mission 11 §7.2)
       - run: node scripts/with-dev-server.mjs scripts/window-note.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
