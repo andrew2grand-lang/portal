@@ -114,7 +114,7 @@ struct Line<'t> {
 
 /// The parts of Ithmo that write to the log; and others that do, which are
 /// named so that somebody knows where a line nobody can read came from
-const OURS: &[&str] = &["portal", "launch", "window", "portal_core", "portal_sys", "portal_app_lib"];
+const OURS: &[&str] = &["portal", "launch", "window", "key", "screen", "portal_core", "portal_sys", "portal_app_lib"];
 const OTHERS: &[&str] =
     &["mdns_sd", "rustls", "tauri", "tauri_plugin_updater", "tao", "wry", "hyper", "reqwest", "tokio"];
 
@@ -130,7 +130,7 @@ impl<'t> Line<'t> {
         let (target, message) = rest.split_once(": ").or_else(|| rest.strip_suffix(':').map(|t| (t, "")))?;
         let (tag, text) = match target {
             "portal" => message.split_once(' ').unwrap_or((message, "")),
-            "launch" | "window" => (target, message),
+            "launch" | "window" | "key" | "screen" => (target, message),
             _ => ("log", message),
         };
         Some(Line { at_ms, level, target, tag, text })
@@ -145,7 +145,7 @@ impl<'t> Line<'t> {
         match self.part() {
             "portal" if SAYS.is_tag(self.tag) => self.tag,
             "portal" => "…",
-            "launch" | "window" => self.tag,
+            "launch" | "window" | "key" | "screen" => self.tag,
             p if OURS.contains(&p) => {
                 let last = self.target.rsplit("::").next().unwrap_or_default();
                 let module = last.bytes().all(|c| c.is_ascii_lowercase() || c == b'_') && last.len() <= 12;
@@ -320,6 +320,7 @@ fn own_words(hider: &mut Hider, text: &str) -> String {
     for (at, _) in text.match_indices(STOPPED) {
         let (said, why) = text.split_at(at + STOPPED.len());
         if let Some(read) = SAYS.read_reason(why, &|name| hider.is_computer(name)) {
+            hider.learn("stop", &read);
             return format!("{} {}", hider.words(said.trim_end(), false), hider.line(&read));
         }
     }
@@ -399,15 +400,24 @@ impl Report {
         out
     }
 
-    /// What's in the box: Ithmo's own part of it with the names hidden, and what
-    /// somebody typed as they typed it.
+    /// What's in the box: Ithmo's own part of it with the names hidden, also
+    /// where it was changed, and what somebody typed as they typed it.
     fn words(&self, hider: &mut Hider) -> String {
         let tidy = |text: &str| text.trim().chars().filter(|c| !c.is_control() || *c == '\n').collect::<String>();
         let (what, about) = (tidy(&self.what), tidy(&self.about));
-        let (filled_in, typed) = what.split_at(filled_in(&what, &about));
-        let end = filled_in.trim_end().len();
-        let said = own_words(hider, &filled_in[..end]) + &filled_in[end..] + typed;
-        said.chars().take(MOST_WORDS).collect()
+        let (own, typed) = what.split_at(filled_in(&what, &about));
+        let end = own.trim_end().len();
+        let said = own_words(hider, &own[..end]) + &own[end..];
+        // Somebody who wrote in front of Ithmo's words, or in the middle of them, hasn't typed the names in them
+        let typed = if own.len() == about.len() {
+            typed.to_owned()
+        } else {
+            for said in about.lines() {
+                own_words(hider, said); // (it learns them)
+            }
+            hider.typed(typed, &about)
+        };
+        (said + &typed).chars().take(MOST_WORDS).collect()
     }
 
     fn computers(&self, hider: &Hider) -> Vec<String> {
@@ -713,6 +723,47 @@ mod tests {
         assert_eq!(part("Sending to Desk PC was very slow"), "Sending to Desk PC was ");
         assert_eq!(part("Slow. Sending to Desk PC"), "");
         assert_eq!(filled_in("Anything", ""), 0);
+    }
+
+    /// Somebody writes in front of it, or in the middle: the names in it are still Ithmo's.
+    #[test]
+    fn names_ithmo_filled_in_are_hidden_wherever_somebody_moved_them() {
+        let about = "Sending to Weaver’s MacBook stopped. Couldn’t read Taxes/2025.pdf: Permission denied (os error 13). Nothing was sent.";
+        let who = |names: &[&str]| Who {
+            computers: names
+                .iter()
+                .map(|n| Machine {
+                    names: vec![(*n).to_owned()],
+                    os: Os::Macos,
+                    kind: None,
+                    app: None,
+                    system: None,
+                    reach: Reach::Away,
+                })
+                .collect(),
+            ..Who::default()
+        };
+        let text = |what: &str, who: Option<Who>| {
+            let (what, about) = (what.to_owned(), about.to_owned());
+            Report { what, about, who, user: None, log: None, at_ms: 0, utc_offset_min: 0 }.text()
+        };
+        // (known as a computer, or not: Ithmo's core may not have answered)
+        for who in [Some(who(&["Home", "Weaver’s MacBook"])), None] {
+            for what in [
+                format!("Second time today. {about}"),
+                about.replace("stopped", "stopped again"),
+                format!("Look:\n{}\nWhy?", about.replace("Sending", "While sending")),
+                "Taxes/2025.pdf doesn’t arrive on Weaver’s MacBook, and Weaver’s Macbook is new".to_owned(),
+            ] {
+                let text = text(&what, who.clone()).to_lowercase();
+                for private in ["weaver", "taxes", "2025.pdf"] {
+                    assert!(!text.contains(private), "{private}: {what}\n{text}");
+                }
+            }
+        }
+        // What was typed after it is somebody's own, as it is
+        let after = text(&format!("{about} Weaver’s is new."), None);
+        assert!(after.contains("Nothing was sent. Weaver’s is new."), "{after}");
     }
 
     #[test]

@@ -6,7 +6,7 @@ import { ReportCard } from './ReportSheet'
 
 const nothing = () => {}
 const html = (report: Partial<Parameters<typeof ReportCard>[0]['report']> = {}, more: { side?: 'mac' | 'win'; form?: string | null } = {}) =>
-  renderToStaticMarkup(<ReportCard side={more.side ?? 'mac'} form={more.form ?? null} report={{ about: '', words: report.about ?? '', ...report }} onClose={nothing} onSave={nothing} onShow={nothing} />)
+  renderToStaticMarkup(<ReportCard side={more.side ?? 'mac'} form={more.form ?? null} report={{ about: '', hide: '', words: report.about ?? '', ...report }} onClose={nothing} onSave={nothing} onShow={nothing} />)
 const words = (h: string) => h.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|')
 
 describe('writing a report', () => {

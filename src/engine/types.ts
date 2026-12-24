@@ -97,8 +97,10 @@ export type SettingsTab = 'general' | 'devices' | 'received'
 
 /** The "Report a problem" sheet: open, then saved */
 export interface ReportState {
-  /** What Ithmo filled in: its names are hidden in the file */
+  /** What Ithmo filled in */
   about: string
+  /** …now and in a report that wasn't saved: the names in it are hidden in the file */
+  hide: string
   /** What the text box opens with: that, and what was typed and not saved the last time */
   words: string
   saving?: boolean

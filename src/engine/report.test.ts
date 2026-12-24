@@ -35,23 +35,29 @@ describe('what was typed and not saved', () => {
 
   it('is there the next time, after what Ithmo filled in then', () => {
     const kept = closed(slow, `${slow} Since today.`)
-    expect(opensWith('', kept)).toEqual({ about: slow, words: `${slow} Since today.` })
+    expect(opensWith('', kept)).toEqual({ about: slow, words: `${slow} Since today.`, hide: slow })
     // …and still is after another look at it
     expect(closed('', `${slow} Since today.`, kept)).toBe(kept)
   })
   it('Ithmo’s own words alone are nothing typed: the next, other problem doesn’t open with them', () => {
     expect(closed(slow, slow)).toBeNull()
     expect(closed(slow, `${slow} `)).toBeNull()
-    expect(opensWith('', closed(slow, slow))).toEqual({ about: '', words: '' })
+    expect(opensWith('', closed(slow, slow))).toEqual({ about: '', words: '', hide: '' })
   })
   it('what Ithmo knows now comes before it, instead of what it knew then', () => {
     const kept = closed(slow, `${slow}\nSince today.`)
     const stopped = 'Sending to Desk PC stopped.'
-    expect(opensWith(stopped, kept)).toEqual({ about: stopped, words: `${stopped}\nSince today.` })
-    expect(opensWith(stopped, closed('', 'It’s stuck.'))).toEqual({ about: stopped, words: `${stopped} It’s stuck.` })
+    expect(opensWith(stopped, kept)).toEqual({ about: stopped, words: `${stopped}\nSince today.`, hide: `${stopped}\n${slow}` })
+    expect(opensWith(stopped, closed('', 'It’s stuck.'))).toEqual({ about: stopped, words: `${stopped} It’s stuck.`, hide: stopped })
   })
-  it('with Ithmo’s sentence changed, all of it is somebody’s own', () => {
-    expect(closed(slow, 'Desk PC is slow in the evening.')).toEqual({ about: '', typed: 'Desk PC is slow in the evening.' })
+  it('with Ithmo’s sentence changed, all of it is kept as it is, and the names in it are still known as Ithmo’s', () => {
+    const kept = closed(slow, `Again. ${slow}`)
+    expect(kept).toEqual({ about: '', typed: `Again. ${slow}`, hide: slow })
+    // …also after the next look at it, and with something new in front
+    expect(opensWith('', kept)).toEqual({ about: '', words: `Again. ${slow}`, hide: slow })
+    const stopped = 'Receiving from Studio Mac stopped.'
+    expect(opensWith(stopped, kept).hide).toBe(`${stopped}\n${slow}`)
+    expect(closed(stopped, `Look: ${stopped} Again. ${slow}`, kept)?.hide).toBe(`${stopped}\n${slow}`)
   })
   it('taken out again, nothing is left of it', () => {
     const kept = closed(slow, `${slow} Since today.`)

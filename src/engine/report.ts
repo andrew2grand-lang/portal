@@ -26,20 +26,24 @@ export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
 export interface Kept {
   about: string
   typed: string
+  /** All that Ithmo had filled in so far. Somebody may have written in front of it or in the middle: the names in
+      it are hidden in the file wherever they still stand */
+  hide: string
 }
 
 /** What the box opens with: what Ithmo knows now, else what it knew then, and after it what was
     typed. The two stay apart all the way to the file: Ithmo's part has names, which are hidden
     there; what somebody typed stays as they typed it. */
-export function opensWith(about: string, kept?: Kept | null): { about: string; words: string } {
+export function opensWith(about: string, kept?: Kept | null): { about: string; words: string; hide: string } {
   const [first, typed] = [about || (kept?.about ?? ''), kept?.typed ?? '']
-  return { about: first, words: first + (first && /^\S/.test(typed) ? ' ' : '') + typed }
+  const hide = [...new Set([first, ...(kept?.hide ?? '').split('\n')])].filter(Boolean).join('\n')
+  return { about: first, words: first + (first && /^\S/.test(typed) ? ' ' : '') + typed, hide }
 }
 
 /** What's left when it's closed without a report. Nothing typed since it opened: what there was. */
-export function keeps(words: string, opened: { about: string; words: string }, kept?: Kept | null): Kept | null {
+export function keeps(words: string, opened: { about: string; words: string; hide: string }, kept?: Kept | null): Kept | null {
   if (words.trim() === opened.words.trim()) return kept ?? null
   const about = words.startsWith(opened.about) ? opened.about : ''
   const typed = words.slice(about.length)
-  return typed.trim() ? { about, typed } : null
+  return typed.trim() ? { about, typed, hide: opened.hide } : null
 }

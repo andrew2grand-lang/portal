@@ -204,12 +204,19 @@ fn no_name_comes_through_in_any_place_of_any_sentence() {
                 for private in ["Computer", "Computers", "File", "What", "Place", "Path", "App", "Types", "Mark"] {
                     message = message.replace(&format!("{{{private}}}"), name);
                 }
-                for (shown, like) in [("Size", "3.2 GB"), ("Number", "7"), ("Version", "0.6.0"), ("Words", in_words)] {
+                let shown = [
+                    ("Size", "3.2 GB"),
+                    ("Number", "7"),
+                    ("Version", "0.6.0"),
+                    ("Words", in_words),
+                    ("Said", in_words),
+                ];
+                for (shown, like) in shown {
                     message = message.replace(&format!("{{{shown}}}"), like);
                 }
                 let log = match message.split_once(' ') {
                     Some(("log", text)) => line("portal_core::node", text),
-                    Some((target @ ("launch" | "window"), text)) => line(target, text),
+                    Some((target @ ("launch" | "window" | "key" | "screen"), text)) => line(target, text),
                     _ => line("portal", &message),
                 };
                 let own = Known { computers: vec!["This one".into(), (*name).to_owned()], ..Known::default() };
@@ -227,6 +234,34 @@ fn no_name_comes_through_in_any_place_of_any_sentence() {
                 }
             }
         }
+    }
+}
+
+/// Mission 11 §12.7: which key was pressed, what came of it, and the page that's showing. They're
+/// Ithmo's own lines, and in what somebody was told a name stands in quotes, whatever it's made of.
+#[test]
+fn a_pressed_key_is_ithmos_own_line_and_the_name_in_its_answer_is_hidden() {
+    let shown = |target: &str, message: &str| report::hide(&line(target, message), &Known::default(), 0, 0);
+    let text = shown("key", "send: done");
+    assert!(text.contains("key") && text.contains("send: done") && !text.contains("other"), "{text}");
+    let text = shown("screen", "settings about");
+    assert!(text.contains("screen") && text.contains("settings about") && !text.contains("other"), "{text}");
+    let text = shown("key", "resume: didn't work (“Page 2025” still isn’t there.)");
+    assert!(text.contains("resume: didn't work (") && !text.contains("Page") && !text.contains("2025"), "{text}");
+}
+
+/// Brackets at the end of a name aren't Ithmo's technical part.
+#[test]
+fn a_names_own_brackets_are_hidden_with_it() {
+    for (message, wanted) in [
+        ("name This computer is now called MacBook (Will Page)", "This computer is now called Computer A"),
+        ("pair Ignored a pairing request from Long (4021)", "Ignored a pairing request from Computer A"),
+        (
+            "saved Moved 60 items of a delivery to Case (4021) (0 stayed)",
+            "Moved 60 items of a delivery to folder 1 (0 stayed)",
+        ),
+    ] {
+        assert_eq!(said(message, &Known::default()), wanted, "{message}");
     }
 }
 

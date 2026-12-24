@@ -45,7 +45,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
         {
           q: 'Is it my computer or someone else’s?',
           a: `Say which when ${APP_NAME} asks, right after pairing. Settings → Devices changes it.`,
-          why: 'Your own get files, the clipboard and the Shelf. Someone else’s gets files only.',
+          why: 'Your own get files, the clipboard and the Shelf. Someone else’s gets files, and a copy only when you send it.',
           keys: [DEVICES],
         },
         {
@@ -137,7 +137,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
           a: `Open ${APP_NAME} on the other computer, on the same Wi-Fi, then press Look again.`,
           ...(mac
             ? {
-                why: `On a Mac, also turn on ${APP_NAME} under Local Network in System Settings.`,
+                why: `On macOS 15 or later, also turn on ${APP_NAME} under Local Network in System Settings.`,
                 keys: [{ label: 'Open Local Network', url: 'x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork' }],
               }
             : { why: 'Still nothing? The Connection check says why.', keys: [{ label: 'Connection check', panel: 'doctor' as const }] }),
@@ -145,7 +145,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
         { q: 'A computer says “Asleep or off”. What now?', a: `Wake it, and make sure ${APP_NAME} is open there.`, why: 'It then connects by itself. There is nothing to press.' },
         {
           q: 'My network keeps computers apart.',
-          a: 'Use Connect by IP, with the address the other computer shows.',
+          a: 'Use your home network. Or try Connect by IP, with the address the other one shows.',
           why: 'Guest, school and office Wi-Fi often do this.',
           keys: [{ label: 'Connect by IP', panel: 'connect' }],
         },

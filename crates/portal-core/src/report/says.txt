@@ -14,6 +14,8 @@
 #   {types}      what a copy holds; {mark}: how an app marks it private (only the systems' own)
 #   {size} {n} {version}   shown, if that's what it is: "3.2 GB", "44", "0.6.0"
 #   {words}      anything else: only Ithmo's own words of it, numbers and stand-ins
+#   {said}       a sentence that somebody was told: the same, and what stands in quotes is a name
+#   $            at the end: nothing in brackets ever comes after it, so brackets there are the name's
 #   <a|b>        one of these
 #
 # The first word is the line's tag; `log` stands for the lines that have none. Whatever stands
@@ -26,7 +28,7 @@ log Ithmo {version} starting
 kind {words}
 stop the drive was busy: not everything was saved before it closed
 clean Removed unfinished files from an earlier run
-name This computer is now called {computer}
+name This computer is now called {computer}$
 twin Another copy of Ithmo is open on this computer
 versions this computer {version} protocol {n}, {computer} {version} protocol {n}
 net The network changed
@@ -69,10 +71,10 @@ pair Asking {computer} to pair
 pair {computer} wants to pair
 pair Paired with {computer}
 pair Pairing requests are allowed again
-pair Ignored a pairing request from {computer}
+pair Ignored a pairing request from {computer}$
 pair Ignored {computer}: too many pairing requests
 pair Turned down a pairing request from {computer}: pairing is locked after too many wrong codes
-pair Cancelled pairing with {computer}
+pair Cancelled pairing with {computer}$
 pair {computer} cancelled pairing
 pair The code expired (said by {computer})
 pair Wrong code for {computer}
@@ -99,7 +101,7 @@ offer {computer} is offered {what} again as soon as it’s there
 accept Accepted: files from {computer} are always accepted
 accept {computer} accepted; sending
 accept {computer} had accepted; sending
-decline Declined {what} from {computer}
+decline Declined {what} from {computer}$
 decline {computer} declined, so nothing was sent
 refuse Refused {what} from {computer}: files from {computer} are set to Never
 refuse {computer} doesn’t accept files from this computer
@@ -112,9 +114,9 @@ send Pair with {computer} first. Unpaired devices can’t receive files.
 send Disconnected from {computer}. Press Connect to send to it again.
 send {computer} isn’t connected right now.
 send {words}
-next Added to what goes to {computer}
+next Added to what goes to {computer}$
 next Next for {computer}: it starts when the current transfer finishes
-next Starting what was next for {computer}
+next Starting what was next for {computer}$
 next What was next for {computer} couldn’t start ({computer} isn’t connected right now.)
 next What was next for {computer} couldn’t start
 next Nothing of what was added for {computer} can be sent
@@ -170,10 +172,10 @@ resume Connected to {computer} again; carrying on from {n} %
 resume Waiting for {computer}: somebody has to look at it there
 resume {computer} continues the transfer
 resume Resumed here; {computer} still has it paused
-resume Resuming the transfer with {computer}
+resume Resuming the transfer with {computer}$
 resume {computer} resumed the transfer
 resume {computer} resumed; it’s still paused here
-resume Going on with the transfer with {computer}
+resume Going on with the transfer with {computer}$
 resume {computer} asked again mid-transfer; reconnecting to pick up from here
 resume {computer} accepts files from this computer now; sending
 resume Couldn’t continue with {computer}: what had arrived couldn’t be read back
@@ -189,7 +191,7 @@ cancel {computer} ended the paused transfer
 cancel Cancelled; nothing was kept
 cancel Cancelled; the partial files were removed
 cancel Cancelled; the partial files on {computer} were removed
-cancel Cancelled by {computer}
+cancel Cancelled by {computer}$
 cancel Took back what was waiting
 cancel Cancelled by {computer}; the partial files were removed
 cancel Cancelled the paused transfer; <partial files removed|nothing more will be sent>
@@ -219,13 +221,13 @@ stop The transfer stopped: {words}. <Your files are still on {words}; nothing wa
 
 # ---- Keys that were pressed, and the page that's showing (never with what)
 key {words}: done
-key {words}: didn't work ({words})
+key {words}: didn't work ({said})
 screen {words}
 
 # ---- The clipboard and the Shelf
 clipboard <Clipboard|Text|Private text> <synced to|sent to> {computers}
 clipboard <Clipboard|Private text> from {computer}, <ready to paste|on the Shelf>
-clipboard <Sharing|Not sharing> your clipboard with {computer}
+clipboard <Sharing|Not sharing> your clipboard with {computer}$
 clipboard Clipboard sync paused {words}
 clipboard Clipboard sync is running again
 clipboard Clipboard sync is running again after the pause
@@ -247,7 +249,7 @@ clipboard Cleared the Shelf
 clipboard Cleared {what} from {computer} off the Shelf
 clipread private ({mark}); app {app}; types {types}
 clipread {words}; app {app}; types {types}
-shelf The Shelf is shared with {computer}
+shelf The Shelf is shared with {computer}$
 shelf {computer} stopped sharing the Shelf; its items left this one
 shelf Kept <an item|a private item> on the Shelf
 shelf Removed {what} from the Shelf
@@ -290,7 +292,7 @@ log send with: {n} <item|items> staged
 log update check: a feed has nothing published yet (only test builds so far)
 log update check: the feed says {words} for the oldest macOS
 log update check: {words} <None|Some("{version}")>
-log update waits for the transfer with {computers}
+log update waits for the transfer with {computers}$
 log update install failed: {words}
 log installed {version}; restarting
 log menu-bar drops: {words}

@@ -297,6 +297,7 @@ impl Hider {
             Thing::Mark => if MARKS.contains(&text) { text } else { "a mark of its own" }.to_owned(),
             Thing::Size | Thing::Number | Thing::Version => text.to_owned(),
             Thing::Words => self.words(text, true),
+            Thing::Said => self.words(text, false),
         }
     }
 
@@ -391,6 +392,49 @@ impl Hider {
         }
         self.around_names(&text[from..], ours, &mut out);
         out.text
+    }
+
+    /// What somebody typed, with some of what Ithmo had filled in (`about`) still
+    /// in it: its names are hidden, wherever they stand now. All the rest is as
+    /// it was typed.
+    pub fn typed(&mut self, text: &str, about: &str) -> String {
+        let filled: HashSet<&str> =
+            self.names_in(about, false).into_iter().map(|(from, to, _)| &about[from..to]).collect();
+        let words: Vec<&str> = about.split_whitespace().collect();
+        let next = |i: usize| words.get(i + 1).copied();
+        let private = words.iter().enumerate().map(|(i, w)| (says::core(w), next(i)));
+        let private: HashSet<String> = private
+            .filter(|(w, next)| !w.is_empty() && !may_stay(w, *next, false))
+            .map(|(w, _)| w.to_lowercase())
+            .collect();
+        // (one nobody knew as a name: each word of it)
+        let without = |part: &str| -> String {
+            let words = part.split_inclusive(char::is_whitespace);
+            words
+                .map(|token| {
+                    let word = says::core(token.trim_end());
+                    if private.contains(&word.to_lowercase()) {
+                        token.replacen(word, LEFT_OUT, 1)
+                    } else {
+                        token.to_owned()
+                    }
+                })
+                .collect()
+        };
+        let (mut out, mut at) = (String::new(), 0);
+        for (from, to, name) in self.names_in(text, false) {
+            if !filled.contains(&text[from..to]) {
+                continue;
+            }
+            out += &without(&text[at..from]);
+            out += &match name {
+                Name::Computer => self.computer(&text[from..to]),
+                Name::File => self.file(&text[from..to]),
+                Name::User => LEFT_OUT.into(),
+            };
+            at = to;
+        }
+        out + &without(&text[at..])
     }
 
     fn around_names(&mut self, text: &str, ours: bool, out: &mut Out) {

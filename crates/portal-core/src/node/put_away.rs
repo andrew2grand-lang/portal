@@ -396,7 +396,8 @@ impl Node {
                     p.name = name_of(&p.dir);
                 }
                 let n = plural(moved.len() as u64, "item", "items");
-                let left = (!stayed.is_empty()).then(|| format!("{} stayed", stayed.len()));
+                // (always said: a folder's own brackets would be taken for it, in a report)
+                let left = Some(format!("{} stayed", stayed.len()));
                 (moved, format!("Moved {n} of a delivery to {}", name_of(&p.dir)), left, None)
             }
         };

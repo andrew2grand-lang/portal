@@ -634,7 +634,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
             if (!latest.current.report?.saving) elsewhere()
             setUi((u) => ({ ...u, ...(p.path ? { reportKept: null } : {}), report: u.report?.saving ? { ...u.report, ...p, saving: false } : u.report }))
           }
-          core.saveReport(a.what, latest.current.report.about, a.log, -new Date().getTimezoneOffset()).then(
+          core.saveReport(a.what, latest.current.report.hide, a.log, -new Date().getTimezoneOffset()).then(
             (path) => {
               done({ path }, () => say(`“${fileName(path)}” is in Downloads`))
               const form = reportForm()

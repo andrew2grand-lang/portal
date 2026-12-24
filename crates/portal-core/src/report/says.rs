@@ -21,6 +21,8 @@ pub(super) enum Thing {
     Number,
     Version,
     Words,
+    /// A sentence somebody was told: what stands in quotes in it is a name
+    Said,
 }
 
 impl Thing {
@@ -40,6 +42,7 @@ impl Thing {
             "n" => Thing::Number,
             "version" => Thing::Version,
             "words" => Thing::Words,
+            "said" => Thing::Said,
             other => panic!("says.txt: there's no {{{other}}}"),
         }
     }
@@ -53,7 +56,7 @@ impl Thing {
             Thing::Number => is_number(text),
             Thing::Version => is_version(text),
             // (a copy can have no type at all)
-            Thing::Words | Thing::Types => true,
+            Thing::Words | Thing::Said | Thing::Types => true,
             _ => !text.is_empty(),
         }
     }
@@ -77,13 +80,16 @@ struct Sentence {
     pieces: Vec<Piece<()>>,
     /// How many letters of it are fixed: of two that fit, the one with more wins
     fixed: usize,
+    /// Nothing in brackets ever comes after it: brackets at the end are the name's
+    closed: bool,
 }
 
 impl Sentence {
     fn of(text: &str) -> Sentence {
+        let (text, closed) = text.strip_suffix('$').map_or((text, false), |t| (t, true));
         let pieces = pieces(text);
         let fixed = pieces.iter().map(|p| if let Piece::Text(t) = p { t.len() } else { 0 }).sum();
-        Sentence { pieces, fixed }
+        Sentence { pieces, fixed, closed }
     }
 }
 
@@ -183,7 +189,7 @@ fn find<'t>(sentences: &[Sentence], text: &'t str, known: &dyn Fn(&str) -> bool)
         let has_name = s.pieces.iter().any(|p| matches!(p, Piece::Thing(Thing::Computer | Thing::Computers, ())));
         for sure in if has_name { &[true, false][..] } else { &[false][..] } {
             let name = |t: &str| !sure || known(t);
-            if let Some(detail) = detail
+            if let Some(detail) = detail.filter(|_| !s.closed)
                 && let Some(mut read) = fit_all(&s.pieces, body, &name)
             {
                 read.extend([Piece::Text(" (".into()), Piece::Thing(Thing::Words, detail), Piece::Text(")".into())]);
