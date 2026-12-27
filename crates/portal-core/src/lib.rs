@@ -5,6 +5,7 @@ pub mod clip;
 pub mod consts;
 mod desk;
 pub mod doctor;
+pub mod draft;
 pub mod error;
 pub mod events;
 pub mod fsafe;

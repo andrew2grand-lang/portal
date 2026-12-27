@@ -40,6 +40,7 @@ pub use pair::PairAction;
 pub use trust::SettingsPatch;
 
 use crate::consts::{APP_NAME, DEFAULT_PORT};
+use crate::draft::{self, Draft, Drafts};
 use crate::events::{AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, Snapshot, Tone};
 use crate::identity::Identity;
 use crate::ids::{ClipId, HistoryId, NextId, ShelfId};
@@ -374,6 +375,7 @@ pub struct Sent {
 #[derive(Clone)]
 pub struct Core {
     tx: mpsc::Sender<Cmd>,
+    drafts: Arc<Drafts>,
 }
 
 impl Core {
@@ -381,9 +383,11 @@ impl Core {
     pub async fn start(cfg: Config) -> crate::Result<(Core, mpsc::UnboundedReceiver<Event>)> {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::channel(64);
+        let data_dir = cfg.data_dir.clone();
         let node = Node::new(cfg, events_tx).await?;
         tokio::spawn(node.run(cmd_rx));
-        Ok((Core { tx: cmd_tx }, events_rx))
+        let drafts = Arc::new(Drafts::open(&data_dir, draft::PAUSE));
+        Ok((Core { tx: cmd_tx, drafts }, events_rx))
     }
 
     async fn call<T>(&self, make: impl FnOnce(oneshot::Sender<T>) -> Cmd) -> crate::Result<T> {
@@ -606,7 +610,10 @@ impl Core {
     /// Stopping for `why` (what was under way goes on by itself at the next
     /// launch, whatever it is).
     pub async fn shutdown_for(&self, why: crate::transfer::journal::Stopped) {
-        let _ = self.call(|done| Cmd::Shutdown(why, done)).await;
+        // (at the same time: what's typed is written down, whatever the rest of it waits for)
+        let drafts = self.drafts.clone();
+        let written = tokio::task::spawn_blocking(move || drafts.close(Duration::from_secs(2)));
+        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, done)), written);
     }
 
     /// History (Mission 07 §4.4.2): every kept entry, newest first, with
@@ -695,6 +702,23 @@ impl Core {
     /// Reveal: a private item's text, for a few seconds on screen.
     pub async fn shelf_reveal(&self, id: &ShelfId) -> Option<String> {
         self.call(|tx| Cmd::ShelfReveal(id.clone(), tx)).await.ok().flatten()
+    }
+
+    /// What was typed for the Shelf and isn't kept on it yet (`crate::draft`).
+    pub fn draft(&self) -> Draft {
+        self.drafts.now()
+    }
+
+    /// That's what's typed there by now, never anything private. False: the
+    /// one before couldn't be written.
+    pub fn keep_draft(&self, draft: Draft) -> bool {
+        self.drafts.keep(draft)
+    }
+
+    /// For tests: waits until it's written, and says whether it is.
+    #[doc(hidden)]
+    pub fn draft_written(&self) -> bool {
+        self.drafts.written(Duration::from_secs(10))
     }
 
     /// "Is this your computer?": yours (files, the clipboard and the Shelf)

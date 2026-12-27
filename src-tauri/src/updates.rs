@@ -92,9 +92,9 @@ struct Inner {
     /// An install is under way (downloading, checking for a transfer,
     /// installing): a second request leaves it alone.
     installing: bool,
-    /// Something typed on the Shelf isn't kept yet: it's only in the window's
-    /// memory, so a restart would lose it. (The window says that there is
-    /// something, never what.)
+    /// Something private typed on the Shelf isn't kept yet: it's only in the
+    /// window's memory, so a restart would lose it (what isn't private is there
+    /// again afterwards). (The window says that there is something, never what.)
     writing: bool,
     /// "Restart anyway" was pressed over that note.
     anyway: bool,
@@ -419,14 +419,14 @@ fn updaters(app: &AppHandle, test_builds: bool) -> Result<Vec<Updater>, Error> {
     feeds(test_builds).iter().map(|feed| app.updater_builder().endpoints(vec![feed.parse()?])?.build()).collect()
 }
 
-/// Something typed on the Shelf isn't kept yet, or no more.
+/// Something typed on the Shelf would be lost, or no more.
 pub fn writing(app: &AppHandle, on: bool) {
     if let Some(updates) = app.try_state::<Updates>() {
         updates.lock().writing(on);
     }
 }
 
-/// Is there something typed on the Shelf that isn't kept yet?
+/// Is there something typed on the Shelf that would be lost?
 pub fn unkept(app: &AppHandle) -> bool {
     app.try_state::<Updates>().is_some_and(|updates| updates.lock().writing)
 }

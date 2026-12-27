@@ -13,7 +13,7 @@ import { restartLabel, updateLine } from '../../engine/updates'
 import { nearbyRows } from '../../engine/views'
 import { kindWords } from '../deviceWords'
 import { DeviceIcon } from '../PortalWindow'
-import { NOT_KEPT, RestartAnswers } from '../RestartAsk'
+import { RestartAnswers, notKept } from '../RestartAsk'
 import { useRestart } from '../useRestart'
 import { useShort } from '../useShort'
 import { useSide } from '../WindowContext'
@@ -568,7 +568,7 @@ export function IncompatibleView() {
         title={here ? 'Update this computer' : peer.outdated === 'neither' ? `${peer.name} isn’t compatible` : `${peer.name} needs an update`}
         sub={
           asks
-            ? NOT_KEPT
+            ? notKept()
             : here
               ? world.update?.state === 'needsNewer'
                 ? updateLine(world.update)

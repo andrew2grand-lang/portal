@@ -326,6 +326,8 @@ log shortcut {words}: {words}
 # ---- What only the log file has
 log couldn't save transfer {words}: {words}
 log couldn't save {words}: {words}
+log couldn't read what was typed on the Shelf before the start: {words}
+log couldn't write down what's typed on the Shelf: {words}
 log saving settings: {words}
 log ignoring unreadable {path}: {words}
 log removing unreadable transfer state {path}

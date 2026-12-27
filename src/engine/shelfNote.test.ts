@@ -9,7 +9,9 @@ import {
   MAX_TEXT,
   TOO_LONG,
   beginKeeping,
+  bringBack,
   changeSaved,
+  draftOf,
   edits,
   endKeeping,
   enoughToMeasure,
@@ -21,6 +23,7 @@ import {
   isChanged,
   isWriting,
   itemIsNow,
+  keepDrafts,
   leaveChange,
   noteKept,
   openChange,
@@ -29,6 +32,7 @@ import {
   subscribeWriting,
   tellWriting,
   tooLong,
+  wouldBeLost,
   writeChange,
   writeNote,
   writing,
@@ -103,19 +107,22 @@ describe('a new note is a draft until it’s kept or cleared', () => {
   })
 })
 
-describe('the app is told that something isn’t kept yet, so that an update doesn’t restart over it', () => {
-  it('no at the start, then yes or no each time it turns, and never what', () => {
+// (Mission 12, item 27, in place of Mission 11 §6 and §13, where every text was: one that isn't private is on this
+// computer while it's typed, so an end takes only a private one with it)
+describe('the app is told that something would be lost, so that nothing ends over it without asking', () => {
+  it('no at the start, then yes or no each time it turns, and never what: only a private one would be', () => {
     const said: unknown[][] = []
     const stop = tellWriting((...words) => said.push(words))
     writeNote({ text: 'h' })
     writeNote({ text: 'hunter2' })
+    expect(said).toEqual([[false]])
     writeNote({ private: true })
     noteKept({ text: 'hunter2', private: true })
-    openChange(A, { text: 'one', private: false, stamp: 1 })
+    openChange(A, { text: 'one', private: true, stamp: 1 })
     writeChange({ text: 'two' })
     leaveChange()
     stop()
-    writeNote({ text: 'more' })
+    writeNote({ text: 'more', private: true })
     expect(said).toEqual([[false], [true], [false], [true], [false]])
   })
 })
@@ -232,16 +239,114 @@ describe('while the core is keeping it', () => {
   })
 })
 
-describe('it’s in memory only: it may be private', () => {
+describe('what isn’t private is on this computer while it’s typed (Mission 12, item 27)', () => {
+  const was = { text: 'Flat 3, 18 Example Road', private: false, stamp: 1 }
+  const NOTHING = { note: '', changes: [] }
+  const stops: (() => void)[] = []
+  afterEach(() => stops.splice(0).forEach((stop) => stop()))
+  /** A core that has it written when it's told to say so */
+  const slow = () => {
+    const [said, answers]: [unknown[], ((ok: boolean) => void)[]] = [[], []]
+    return {
+      said,
+      keep: (draft: unknown) => (said.push(draft), new Promise<boolean>((done) => answers.push(done))),
+      answer: async (ok = true) => {
+        answers.shift()?.(ok)
+        await new Promise((done) => setTimeout(done))
+      },
+    }
+  }
+  it('the note with its line breaks, and an item’s new text with the version it was changed from', () => {
+    writeNote({ text: 'one\n\ntwo' })
+    openChange(A, was)
+    expect(draftOf(writing())).toEqual({ note: 'one\n\ntwo', changes: [] })
+    writeChange({ text: 'Flat 4' })
+    expect(draftOf(writing())).toEqual({ note: 'one\n\ntwo', changes: [{ id: A, text: 'Flat 4', was }] })
+  })
+  it('nothing of a private one: not the note, not a change under a lock, nor one to an item that was private', () => {
+    writeNote({ text: 'hunter2', private: true })
+    for (const [kept, lock] of [[was, true], [{ ...was, private: true }, true], [{ ...was, private: true }, false]] as const) {
+      openChange(A, kept)
+      writeChange({ text: 'hunter3', private: lock })
+      expect(draftOf(writing())).toEqual(NOTHING)
+    }
+  })
+  it('the core hears of every letter, one after the other, and the last is never left out', async () => {
+    const { said, keep, answer } = slow()
+    stops.push(keepDrafts(keep, NOTHING))
+    for (const text of ['M', 'Mi', 'Mil', 'Milk']) writeNote({ text })
+    expect(said).toEqual([{ note: 'M', changes: [] }])
+    await answer()
+    expect(said.slice(1)).toEqual([{ note: 'Milk', changes: [] }])
+    await answer()
+    expect(said).toHaveLength(2)
+  })
+  it.each([
+    ['kept', () => noteKept({ text: 'Milk', private: false })],
+    ['emptied by hand', () => writeNote({ text: '' })],
+    ['locked', () => writeNote({ private: true })],
+  ])('%s: the core hears that there’s nothing any more', async (_, act) => {
+    const { said, keep, answer } = slow()
+    stops.push(keepDrafts(keep, NOTHING))
+    writeNote({ text: 'Milk' })
+    await answer()
+    act()
+    expect(said.at(-1)).toEqual(NOTHING)
+  })
+  it('couldn’t it be written, it would be lost, and is asked about like a private one, until it could', async () => {
+    vi.useFakeTimers()
+    const answers = [true, false, false, true]
+    const keep = vi.fn(() => Promise.resolve(answers.shift() ?? true))
+    stops.push(keepDrafts(keep, NOTHING), () => vi.useRealTimers())
+    writeNote({ text: 'Milk' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wouldBeLost()).toBe(false)
+    // (it's written a moment after it was handed over: so there's one more look)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect([keep.mock.calls.length, wouldBeLost()]).toEqual([2, true])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect([keep.mock.calls.length, wouldBeLost()]).toEqual([3, true])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect([keep.mock.calls.length, wouldBeLost()]).toEqual([4, false])
+    // …and then it's left alone
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(keep).toHaveBeenCalledTimes(4)
+  })
+  it('after a start it’s back in its place, and nobody writes it down again', () => {
+    const draft = { note: 'one\n\ntwo', changes: [{ id: A, text: 'Flat 4', was }] }
+    const { said, keep } = slow()
+    bringBack(draft)
+    stops.push(keepDrafts(keep, draft))
+    expect(writing().note).toEqual({ text: 'one\n\ntwo', private: false })
+    expect(writing().change).toEqual({ id: A, text: 'Flat 4', private: false, was })
+    expect(isChanged(writing().change)).toBe(true)
+    expect(said).toEqual([])
+  })
+  it('what somebody typed before it was back stays, under it', () => {
+    const { said, keep } = slow()
+    writeNote({ text: 'quick' })
+    bringBack({ note: 'one', changes: [] })
+    stops.push(keepDrafts(keep, { note: 'one', changes: [] }))
+    expect(writing().note).toEqual({ text: 'one\nquick', private: false })
+    expect(said).toEqual([{ note: 'one\nquick', changes: [] }])
+  })
+})
+
+describe('a private one is in memory only', () => {
   afterEach(() => vi.unstubAllGlobals())
   it('nothing is written anywhere', () => {
+    const told = vi.fn(() => Promise.resolve(true))
+    const stop = keepDrafts(told)
     const setItem = vi.fn()
     vi.stubGlobal('localStorage', { getItem: () => null, setItem, removeItem: vi.fn() })
     vi.stubGlobal('sessionStorage', { getItem: () => null, setItem, removeItem: vi.fn() })
     const said = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}))
-    writeNote({ text: 'hunter2', private: true })
+    writeNote({ private: true })
+    writeNote({ text: 'hunter2' })
     openChange(A, { text: 'hunter3', private: true, stamp: 1 })
     writeChange({ text: 'hunter4' })
+    stop()
+    expect(told).not.toHaveBeenCalled()
     expect(setItem).not.toHaveBeenCalled()
     for (const spy of said) {
       expect(spy).not.toHaveBeenCalled()
@@ -279,7 +384,7 @@ describe('a kept item that’s being changed', () => {
     openChange(A, was)
     writeChange({ text: 'Flat 4', private: false })
     leaveChange()
-    expect(writing()).toEqual({ note: { text: 'half a sentence', private: true }, change: null, keeping: [], asFile: null })
+    expect(writing()).toMatchObject({ note: { text: 'half a sentence', private: true }, change: null, keeping: [], asFile: null })
   })
   it('once saved it’s over', () => {
     openChange(A, was)
