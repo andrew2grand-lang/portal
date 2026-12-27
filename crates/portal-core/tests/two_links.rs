@@ -11,7 +11,7 @@ use std::time::Duration;
 use common::air::{Air, Front};
 use common::{TestNode, Transfers, free_tcp_port, pair_ours, paired_online, set_known_addrs, start_in, within};
 use portal_core::clip::{self, Contents, MemoryClipboard, Read};
-use portal_core::events::{Event, Snapshot, TransferPhase, WhyAway};
+use portal_core::events::{Event, ReachState, Snapshot, TransferPhase, WhyAway};
 use portal_core::identity::Identity;
 use portal_core::model::{Incoming, Os, Role};
 use portal_core::net::dial;
@@ -88,6 +88,7 @@ impl Script {
             clip_to: Default::default(),
             yours: None,
             folder: None,
+            went: None,
         };
         Store::open(dir.path()).unwrap().upsert_peer(trusted).unwrap();
         Script { me, node: start_in("Desk PC", dir, tweak).await }
@@ -701,6 +702,24 @@ async fn a_goodbye_counts_also_when_somebody_was_let_in_while_it_closed() {
     assert!(!seen.contains(&Some(Shown::Reconnecting)) && !seen.contains(&Some(Shown::Looking)), "{seen:?}");
     let now = s.node.core.snapshot().await.unwrap();
     assert_eq!(now.peers[0].reach.as_ref().map(|r| r.why), Some(WhyAway::Closed));
+}
+
+/// 0.6.0-beta.4 says goodbye without a reason whenever it closes a connection, also one of two, and it's open
+/// all the time. That's no reason: it's looked for, and then it's only not found.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_goodbye_without_a_reason_says_nothing_about_ithmo_there() {
+    let mut s = Script::new(true).await;
+    let c = s.connect_older().await;
+    s.node.wait_for("it's there", paired_online).await;
+    c.link.close();
+    let gone = std::time::Instant::now();
+    let why = |s: &Snapshot| {
+        let reach = s.peers[0].reach.as_ref()?;
+        (reach.state == ReachState::Unreachable).then_some(reach.why)
+    };
+    let now = s.node.wait_for_within(ms(15_000), "why it isn't there", |s| why(s).is_some()).await;
+    assert_eq!(why(&now), Some(WhyAway::NotFound));
+    assert!(gone.elapsed() > ms(9000), "it's looked for first: {:?}", gone.elapsed());
 }
 
 /// …and this version lets nobody in any more once it has said goodbye. Whoever is in the doorway just then
