@@ -152,7 +152,10 @@ fn read(files: &ShelfFiles) -> io::Result<Draft> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Draft::default()),
         Err(e) => return Err(e),
     };
-    let read = files.unseal(SEALED_AS, &sealed).and_then(|b| serde_json::from_slice(&b).map_err(io::Error::other));
+    // (what's wrong with it may be said in its own words, and this ends up in the log: only that it is)
+    let read = files
+        .unseal(SEALED_AS, &sealed)
+        .and_then(|b| serde_json::from_slice(&b).map_err(|_| io::Error::other("it isn't a draft")));
     if read.is_err() {
         // Nobody can open it any more. (With a key of its own that isn't good any more the next one couldn't be either)
         let _ = std::fs::remove_file(&files.data).and_then(|()| std::fs::remove_file(&files.key));
@@ -184,5 +187,22 @@ fn tidy(dir: &Path) {
         if halves.iter().any(|h| e.file_name().to_string_lossy().starts_with(h)) {
             let _ = std::fs::remove_file(e.path());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The error goes into the log, and serde quotes what it stumbled over.
+    #[test]
+    fn a_draft_of_another_shape_is_never_quoted() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = ShelfFiles { data: Drafts::file(dir.path()), key: dir.path().join("draft.key") };
+        let odd = br#"{ "note": "Milk", "changes": "violet-harbour-83" }"#;
+        assert!(serde_json::from_slice::<Draft>(odd).unwrap_err().to_string().contains("violet-harbour-83"));
+        std::fs::write(&files.data, files.seal_as(SEALED_AS, odd.to_vec()).unwrap()).unwrap();
+        let said = read(&files).unwrap_err().to_string();
+        assert_eq!(said, "it isn't a draft");
     }
 }
