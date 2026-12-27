@@ -41,7 +41,9 @@ pub use trust::SettingsPatch;
 
 use crate::consts::{APP_NAME, DEFAULT_PORT};
 use crate::draft::{self, Draft, Drafts};
-use crate::events::{AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, Snapshot, Tone};
+use crate::events::{
+    AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, ReachState, Snapshot, Tone, WhyAway,
+};
 use crate::identity::Identity;
 use crate::ids::{ClipId, HistoryId, NextId, ShelfId};
 use crate::model::{DeviceId, DeviceKind, Fingerprint, FormFactor, Incoming, Os, Role};
@@ -177,6 +179,9 @@ pub struct Config {
     /// Tests: this computer has slept for so many milliseconds in all (its
     /// clock is that much further on than the tests').
     pub fault_slept: Option<Arc<std::sync::atomic::AtomicU64>>,
+    /// Tests: like macOS, the system tells of every real wake; one that only the
+    /// clock knows of is a short one with the lid shut (Mission 12 §21).
+    pub fault_hears_wakes: bool,
     /// Tests: this network's router.
     pub fault_router: Option<SocketAddr>,
     /// Fault injection for tests: whatever is saved takes this much longer to
@@ -242,6 +247,7 @@ impl Config {
             fault_cannot_move: false,
             fault_place: None,
             fault_slept: None,
+            fault_hears_wakes: false,
             fault_router: None,
             fault_slow_saves: None,
         }
@@ -267,6 +273,8 @@ enum Cmd {
     Who(oneshot::Sender<crate::report::Who>),
     Connect(String, oneshot::Sender<Result<PeerView, String>>),
     RetryDiscovery,
+    /// "Try again now" (Mission 12 §5).
+    TryNow(DeviceId),
     NetworkChanged,
     /// The window was opened or closed.
     Showing(bool),
@@ -411,6 +419,11 @@ impl Core {
     /// "Look again": everything starts over, as after a change of network.
     pub async fn retry_discovery(&self) {
         let _ = self.tx.send(Cmd::RetryDiscovery).await;
+    }
+
+    /// "Try again now": this one, whenever its next try would have been.
+    pub async fn try_now(&self, id: &DeviceId) {
+        let _ = self.tx.send(Cmd::TryNow(id.clone())).await;
     }
 
     /// The window is showing, or not any more. While it isn't, and nothing
@@ -863,12 +876,24 @@ impl Peer {
     }
 }
 
+/// How far a try had got when it failed (Mission 12 §2: "reset" of what?).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Got {
+    /// Not even a connection.
+    Nowhere,
+    /// Connected: it broke while the two proved who they are (TLS)…
+    Connected,
+    /// …or after that, while they said hello.
+    Sure,
+}
+
 /// Why a dial failed, kept apart so the doctor can reason about it.
 #[derive(Debug)]
 #[allow(dead_code, reason = "fields are read through Debug in the log and by the doctor")]
 enum DialFailure {
-    /// Connection refused, timed out, or no route, with the system's own error number.
-    NoAnswer(std::io::ErrorKind, Option<i32>),
+    /// Connection refused, timed out, or no route, with the system's own error number, and how
+    /// far it had got.
+    NoAnswer(std::io::ErrorKind, Option<i32>, Got),
     Incompatible {
         theirs: u32,
         app: String,
@@ -880,13 +905,13 @@ enum DialFailure {
 }
 
 impl DialFailure {
-    fn no_answer(e: &std::io::Error) -> Self {
-        DialFailure::NoAnswer(e.kind(), e.raw_os_error())
+    fn no_answer(e: &std::io::Error, got: Got) -> Self {
+        DialFailure::NoAnswer(e.kind(), e.raw_os_error(), got)
     }
 
     /// Nobody answered in time.
     fn timed_out() -> Self {
-        DialFailure::NoAnswer(std::io::ErrorKind::TimedOut, None)
+        DialFailure::NoAnswer(std::io::ErrorKind::TimedOut, None, Got::Nowhere)
     }
 }
 
@@ -897,7 +922,7 @@ impl From<HandshakeError> for DialFailure {
                 DialFailure::Incompatible { theirs, app, name, id }
             }
             HandshakeError::Remote(code, _) => DialFailure::Refused(code),
-            HandshakeError::Io(e) => DialFailure::no_answer(&e),
+            HandshakeError::Io(e) => DialFailure::no_answer(&e, Got::Sure),
             other => DialFailure::NotPortal(other.to_string()),
         }
     }
@@ -1217,7 +1242,7 @@ impl Node {
             })
         };
 
-        let cfg_grace = cfg.reach_grace;
+        let (cfg_grace, loopback_only) = (cfg.reach_grace, cfg.loopback_only);
         let pair_asks = cfg.pair_asks;
         let mut node = Self {
             cfg,
@@ -1253,7 +1278,7 @@ impl Node {
             last_wrong: None,
             os_version: portal_sys::host::os_version(),
             reach: reach::Reaches::new(cfg_grace),
-            effort: effort::Effort::new(Instant::now()),
+            effort: effort::Effort::new(Instant::now()).careful(cfg!(target_os = "macos") && !loopback_only),
             sent: Sent::default(),
             tries: Default::default(),
             lanes: HashMap::new(),
@@ -1604,7 +1629,12 @@ impl Node {
         if !self.wants_link(id) || self.online(id) {
             return None;
         }
-        self.reach.view(id, self.effort.next_try(id))
+        let mut view = self.reach.view(id, self.effort.next_try(id))?;
+        view.why = self.why_away(id);
+        if view.why == WhyAway::OtherNetwork {
+            view.state = ReachState::Unreachable; // (it has been looked for there)
+        }
+        Some(view)
     }
 
     fn link_kind(&self, remote: &SocketAddr, local_ip: Option<IpAddr>, if_hint: Option<u32>) -> LinkKind {
@@ -1807,6 +1837,24 @@ impl Node {
     // ---- inputs ------------------------------------------------------------
 
     fn on_cmd(&mut self, cmd: Cmd) {
+        // Somebody pressed something for these: they don't wait to be shown as there, and
+        // this computer isn't awake only for a moment (Mission 12 §21)
+        let meant: &[DeviceId] = match &cmd {
+            Cmd::Send(id, ..) | Cmd::TryNow(id) | Cmd::Pair(id, _) | Cmd::SetConnected(id, _) => {
+                std::slice::from_ref(id)
+            }
+            Cmd::SendMany(ids, ..) => ids,
+            Cmd::SendClipboard(Some(ids), _) | Cmd::SendText(Some(ids), ..) => ids,
+            Cmd::Settings(patch) => patch.send_to.as_deref().unwrap_or_default(),
+            _ => &[],
+        };
+        let pressed = !meant.is_empty() || matches!(cmd, Cmd::Showing(true) | Cmd::Looking(true) | Cmd::RetryDiscovery);
+        for id in meant.to_vec() {
+            self.show_now(&id);
+        }
+        if pressed && self.half_awake() {
+            self.woke(self.clocks(), true);
+        }
         match cmd {
             Cmd::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
@@ -1884,6 +1932,7 @@ impl Node {
                 self.effort.look(on, Instant::now());
                 self.reach_out();
             }
+            Cmd::TryNow(id) => self.try_now(&id),
             Cmd::RetryDiscovery => {
                 let now = Instant::now();
                 if !self.effort.again(now, self.strangers()) {
@@ -2049,7 +2098,7 @@ impl Node {
         let known_path = peer.paths.iter().any(|p| p.addr == s.addr);
         peer.saw(s.addr, s.via, s.if_index);
         peer.uport = s.uport.or(peer.uport);
-        self.on_sign(&s.id, s.addr);
+        self.on_sign(&s.id, s.addr, s.via != Via::Mdns);
         if new || !known_path {
             let via = match s.via {
                 Via::Mdns => "mDNS",
@@ -2061,7 +2110,7 @@ impl Node {
             let detail = format!("{} via {via}", s.addr);
             if new {
                 self.say("found", format!("Found {} on this network", s.name), Some(detail), None);
-            } else if self.hourly.worth(&format!("found {:?} {}", s.id, s.addr), Instant::now()) {
+            } else if self.hourly.worth(&format!("found {:?} {}", s.id, s.addr), self.clocks().0) {
                 self.tech("found", format!("{} also at {detail}", s.name));
             }
             self.dirty = true;
@@ -2115,7 +2164,7 @@ impl Node {
             Internal::Accepted(Err(HandshakeError::Incompatible { theirs, app, name, id }), from) => {
                 let advice = update_advice(&name, self.behind(Some(&app), theirs));
                 // (it knocks every few minutes for as long as it's there)
-                if self.hourly.worth(&format!("refuse {id:?} {theirs} {app}"), Instant::now()) {
+                if self.hourly.worth(&format!("refuse {id:?} {theirs} {app}"), self.clocks().0) {
                     let detail = format!("from {from}, protocol {theirs}, version {app}");
                     self.say("refuse", advice, Some(detail), Some(Tone::Warn));
                 }
@@ -2123,7 +2172,7 @@ impl Node {
             }
             Internal::Accepted(Err(e), from) => {
                 // (a computer that looks for another one at this address tries for as long as that's away)
-                if self.hourly.worth(&format!("incoming {} {e}", from.ip()), Instant::now()) {
+                if self.hourly.worth(&format!("incoming {} {e}", from.ip()), self.clocks().0) {
                     self.tech("refuse", format!("incoming from {from}: {e}"));
                 }
             }
@@ -2145,7 +2194,7 @@ impl Node {
                 Ok(_) => self.facts.local_dial_ok = Some(Instant::now()),
                 Err(DialFailure::NoAnswer(
                     std::io::ErrorKind::HostUnreachable | std::io::ErrorKind::NetworkUnreachable,
-                    _,
+                    ..,
                 )) => self.facts.host_unreachable = Some(Instant::now()),
                 Err(_) => {}
             }
@@ -2182,9 +2231,7 @@ impl Node {
                 }
                 self.tries.made(&id);
                 self.facts.known_silent = false;
-                if self.adopt(link, Via::Known, Some(addr)).is_ok() {
-                    self.reach.connected(&id);
-                }
+                let _ = self.adopt(link, Via::Known, Some(addr));
             }
             (Purpose::Reconnect(id, number), Err(failure)) => {
                 tracing::debug!("try at {addr} for {id:?} failed: {failure:?}");
@@ -2283,7 +2330,9 @@ impl Node {
                 // A paired device that's gone: connecting to it starts over
                 // (the UI says "Connecting…", not "isn't reachable", at first).
                 if replacement.is_none() && self.link_for(&peer_id).is_none() && self.wants_link(&peer_id) {
-                    self.reach.start(&peer_id, Instant::now());
+                    if !self.went_unseen(&peer_id) {
+                        self.reach.start(&peer_id, Instant::now());
+                    }
                     self.effort.lost(&peer_id, Instant::now());
                     // Asleep, or closed there: no "Connecting…" for something
                     // that has just said it's going
@@ -2424,13 +2473,15 @@ impl Node {
         for (id, why) in self.reach.newly_unreachable() {
             let Some(name) = self.store.peer(&id).filter(|p| p.trusted).map(|p| p.name.clone()) else { continue };
             // (once it's long gone, every wake would say it again)
-            let now = Instant::now();
+            let now = self.clocks().0;
             if self.attempt_log.long_gone(&id, now) && !self.hourly.worth(&format!("away {id:?}"), now) {
                 continue;
             }
             self.say("link", format!("{name} isn’t reachable; trying again by itself"), why, Some(Tone::Warn));
         }
         self.look_at_links();
+        self.show_who_stays();
+        self.send_away_while_half_awake();
         self.reach_out();
         self.upgrade_links();
         self.pairing_tick();
@@ -2439,6 +2490,7 @@ impl Node {
         self.nothing_followed();
         self.note_places();
         self.look_at_shown();
+        self.look_at_why_away();
         self.let_sleep();
         self.mark_busy_links();
         self.let_go_of_dropped();
@@ -2531,7 +2583,7 @@ impl Node {
             // otherwise leave the device marked as being dialled.
             let (addr, e) = failures.pop().unwrap_or_else(|| {
                 let addr = first.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)));
-                (addr, DialFailure::NoAnswer(std::io::ErrorKind::Other, None))
+                (addr, DialFailure::NoAnswer(std::io::ErrorKind::Other, None, Got::Nowhere))
             });
             let _ = internal.send(Internal::Dialed { addr, purpose, result: Err(e) }).await;
         });
@@ -2678,7 +2730,6 @@ impl Node {
                 self.facts.remote_disconnected = None;
                 self.refresh_doctor();
             }
-            self.reach.connected(&id);
             self.attempt_log.forget(&id);
             self.effort.connected(&id, Instant::now());
             self.runs_over(&link, addr);
@@ -2775,17 +2826,24 @@ fn why_failed(f: &DialFailure) -> String {
     use std::io::ErrorKind::*;
     match f {
         // The system's own number too: 60, 61, 64 and 65 tell different stories
-        DialFailure::NoAnswer(kind, number) => {
-            let words = match (kind, number) {
+        DialFailure::NoAnswer(kind, number, got) => {
+            let words: String = match (kind, number) {
                 (ConnectionRefused, _) => "refused".into(),
                 (TimedOut, _) => "no answer".into(),
                 (HostUnreachable | NetworkUnreachable, _) => "no route".into(),
+                // Nobody said which hardware address it has, and for 20 s macOS doesn't ask again
+                (_, Some(64)) if cfg!(target_os = "macos") => "no hardware address".into(),
                 (ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof, _) => "reset".into(),
                 // ("uncategorized error" hides what the system says itself)
                 (_, Some(n)) => system_words(*n),
                 (other, None) => other.to_string().to_lowercase(),
             };
-            number.map_or(words.clone(), |n| format!("{words} ({n})"))
+            let when = match got {
+                Got::Nowhere => "",
+                Got::Connected => " in TLS",
+                Got::Sure => " after TLS",
+            };
+            number.map_or(format!("{words}{when}"), |n| format!("{words}{when} ({n})"))
         }
         DialFailure::Incompatible { .. } => "other version".into(),
         DialFailure::Refused(code) => format!("turned down ({code:?})"),
@@ -2807,8 +2865,8 @@ fn reach_failure(addr: &SocketAddr, f: &DialFailure) -> String {
     use std::io::ErrorKind::*;
     let ip = addr.ip();
     match f {
-        DialFailure::NoAnswer(ConnectionRefused, _) => format!("{APP_NAME} isn’t answering at {ip}"),
-        DialFailure::NoAnswer(HostUnreachable | NetworkUnreachable, _) => format!("{ip} can’t be reached from here"),
+        DialFailure::NoAnswer(ConnectionRefused, ..) => format!("{APP_NAME} isn’t answering at {ip}"),
+        DialFailure::NoAnswer(HostUnreachable | NetworkUnreachable, ..) => format!("{ip} can’t be reached from here"),
         DialFailure::NoAnswer(..) => format!("No answer from {ip}"),
         DialFailure::Incompatible { .. } => format!("It runs another version of {APP_NAME}"),
         DialFailure::Refused(_) => "It turned the connection down".into(),
@@ -2822,7 +2880,7 @@ fn local_network_blocked(os: Os, addr: &SocketAddr, failure: &DialFailure) -> bo
     os == Os::Macos
         && is_local(&addr.ip())
         && !addr.ip().is_loopback()
-        && matches!(failure, DialFailure::NoAnswer(std::io::ErrorKind::HostUnreachable, _))
+        && matches!(failure, DialFailure::NoAnswer(std::io::ErrorKind::HostUnreachable, ..))
 }
 
 /// Private, link-local or unique-local: an address on "your network".
@@ -2849,10 +2907,10 @@ async fn dial_one(
     link_tx: mpsc::Sender<LinkEvent>,
     reached: &AtomicBool,
 ) -> Result<Link, DialFailure> {
-    let tcp = dial::dial(addr, local, DIAL_TIMEOUT).await.map_err(|e| DialFailure::no_answer(&e))?;
+    let tcp = dial::dial(addr, local, DIAL_TIMEOUT).await.map_err(|e| DialFailure::no_answer(&e, Got::Nowhere))?;
     reached.store(true, Ordering::Relaxed);
     let tls = link::connect_tls(tcp, client).await.map_err(|e| match e {
-        crate::Error::Io(io) => DialFailure::no_answer(&io),
+        crate::Error::Io(io) => DialFailure::no_answer(&io, Got::Connected),
         other => DialFailure::NotPortal(other.to_string()),
     })?;
     link::handshake(tls, true, hello, link_tx).await.map_err(DialFailure::from)
@@ -2968,10 +3026,25 @@ mod tests {
     use super::*;
     use std::io::ErrorKind;
 
+    /// 26 Dec: "reset (10053)" could have been anything. The log says how far a try had got.
+    #[test]
+    fn a_failed_try_says_how_far_it_got() {
+        use std::io::ErrorKind::*;
+        let said = |kind, number, got| why_failed(&DialFailure::NoAnswer(kind, number, got));
+        assert_eq!(said(TimedOut, None, Got::Nowhere), "no answer");
+        assert_eq!(said(ConnectionReset, Some(10054), Got::Nowhere), "reset (10054)");
+        assert_eq!(said(ConnectionAborted, Some(10053), Got::Connected), "reset in TLS (10053)");
+        assert_eq!(said(UnexpectedEof, None, Got::Sure), "reset after TLS");
+        let down = std::io::Error::from_raw_os_error(64);
+        if cfg!(target_os = "macos") {
+            assert_eq!(why_failed(&DialFailure::no_answer(&down, Got::Nowhere)), "no hardware address (64)");
+        }
+    }
+
     #[test]
     fn only_no_route_to_a_local_address_on_a_mac_reads_as_the_local_network_permission() {
         let home: SocketAddr = "192.168.1.31:47920".parse().unwrap();
-        let unreachable = DialFailure::NoAnswer(ErrorKind::HostUnreachable, Some(65));
+        let unreachable = DialFailure::NoAnswer(ErrorKind::HostUnreachable, Some(65), Got::Nowhere);
         assert!(local_network_blocked(Os::Macos, &home, &unreachable));
         assert!(!local_network_blocked(Os::Windows, &home, &unreachable), "Windows has no such permission");
         assert!(!local_network_blocked(Os::Macos, &home, &DialFailure::timed_out()));

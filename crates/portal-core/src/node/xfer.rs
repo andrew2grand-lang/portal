@@ -142,6 +142,7 @@ pub(super) struct Transfer {
     pub setting_up: bool,
     /// The last per-transfer speed line (Mission 08 §1.4): when, at what bytes.
     pub speed: super::speedline::SpeedLine,
+    pub pace: super::speedline::Pace,
     /// When the first byte moved (for the final speed line's phases).
     pub first_byte: Option<Instant>,
     /// Mission 08 §2.2: this side's pause (only this side lifts it), the
@@ -166,8 +167,9 @@ pub(super) struct Transfer {
     /// What stands here (a pause, a question) was said on this connection, for
     /// this count of changes, so many times.
     pub stands_said: (Option<(crate::net::link::LinkId, u64)>, u8),
-    /// How it's going, as shown (Mission 11 §2.8).
+    /// How it's going, as shown (Mission 11 §2.8), and that "Try again now" was just pressed.
     pub showing: crate::transfer::shown::Showing,
+    pub trying: bool,
     /// What the last run knew when its connection went, so the next one reads
     /// nothing back (Mission 11 §2.6): on the receiver, and on the sender.
     pub carried: Option<Box<recv::Carried>>,
@@ -303,6 +305,7 @@ impl Transfer {
             wait_ask: None,
             setting_up: false,
             speed: Default::default(),
+            pace: Default::default(),
             first_byte: None,
             pause_here: false,
             pause_there: false,
@@ -314,6 +317,7 @@ impl Transfer {
             elsewhere: false,
             stands_said: (None, 0),
             showing: Default::default(),
+            trying: false,
             carried: None,
             trail: Default::default(),
             joined: None,
@@ -362,6 +366,7 @@ impl Transfer {
         self.waiting_there = false;
         (self.from_before, self.crashed) = (false, false);
         self.speed.restart(self.moved_bytes());
+        self.pace.restart();
         let (at, there) = (self.created.elapsed(), self.there());
         match &mut self.estimate {
             Some(e) => e.again(at, there),
@@ -519,6 +524,7 @@ impl Transfer {
             bytes: self.moved_bytes(),
             elapsed_ms: self.elapsed.map(|d| d.as_millis() as u64),
             link: self.link_kind.map(LinkKind::shown),
+            trying: self.trying && self.active(),
             shown: (self.active() || goes_on).then(|| match self.manual {
                 _ if goes_on => Shown::Moving,
                 Some(who) => who.into(),
@@ -621,6 +627,7 @@ impl Node {
     /// transfer replaces their done screen) and keeping the list short.
     fn add_transfer(&mut self, mut t: Transfer) {
         let peer = t.peer.clone();
+        self.show_now(&peer); // (whoever has something under way is there)
         if let Some(i) = self.transfers.iter().position(|x| x.peer == peer && x.dir == t.dir && x.goes_on()) {
             t.earlier = Some(Box::new(self.transfers.remove(i)));
         }
@@ -1798,6 +1805,28 @@ impl Node {
         self.start_next();
     }
 
+    fn iface_of(&self, ip: std::net::IpAddr) -> Option<&crate::net::iface::Iface> {
+        self.ifaces.iter().find(|i| match ip {
+            std::net::IpAddr::V4(v4) => i.v4.iter().any(|(a, _)| *a == v4),
+            std::net::IpAddr::V6(v6) => i.v6.contains(&v6),
+        })
+    }
+
+    /// One technical line: what the network card says of its connection now, when a
+    /// run begins and when its speed has doubled or halved (Mission 12 §43). Both
+    /// sides write their own. (The system is asked beside the core.)
+    pub(super) fn tell_link_speed(&self, tid: TransferId, what: String) {
+        let Some(t) = find(&self.transfers, tid) else { return };
+        let ip = t.link.and_then(|id| self.links.get(&id)).map(|l| l.info().local.ip());
+        let card = ip.and_then(|ip| self.iface_of(ip)).map(|i| (i.name.clone(), i.index));
+        let (name, over) = (t.peer_name.clone(), over_words(t.link_kind));
+        tokio::task::spawn_blocking(move || {
+            let speed = card.and_then(|(name, index)| portal_sys::linkspeed::link_speed(&name, index));
+            let says = speed.map_or_else(|| "its speed isn't told".to_owned(), |s| s.to_string());
+            tracing::info!(target: "portal", "speed {name}: {what}, over {over} ({says})");
+        });
+    }
+
     /// None of it went (Mission 12 §37): that's said, with the reason, and nothing is called sent,
     /// saved or checked. It isn't in History either: there's nothing that arrived.
     fn nothing_went(&mut self, tid: TransferId, missed: Missed, dir: Direction) {
@@ -1828,22 +1857,9 @@ impl Node {
             None => ("none".into(), "none".into()),
         };
         let via = t.link.and_then(|id| self.links.get(&id)).map_or("unknown".to_owned(), |l| {
-            let kind = match t.link_kind {
-                Some(LinkKind::Cable) => "a direct cable",
-                Some(LinkKind::Ethernet) => "Ethernet",
-                Some(LinkKind::Wifi) => "Wi-Fi",
-                _ => "the network",
-            };
             let ip = l.info().local.ip();
-            let iface = self
-                .ifaces
-                .iter()
-                .find(|i| match ip {
-                    std::net::IpAddr::V4(v4) => i.v4.iter().any(|(a, _)| *a == v4),
-                    std::net::IpAddr::V6(v6) => i.v6.contains(&v6),
-                })
-                .map_or("?".to_owned(), |i| i.name.clone());
-            format!("{kind} ({iface}, {})", if ip.is_ipv6() { "IPv6" } else { "IPv4" })
+            let iface = self.iface_of(ip).map_or("?".to_owned(), |i| i.name.clone());
+            format!("{} ({iface}, {})", over_words(t.link_kind), if ip.is_ipv6() { "IPv6" } else { "IPv4" })
         });
         self.tech(
             "speed",
@@ -2396,6 +2412,7 @@ impl Node {
             t.first_byte = Some(now);
         }
         // Only bytes that moved since this run began count (Mission 10 §1.8).
+        let changed = t.pace.sample(now, bytes);
         let speed_line = t
             .speed
             .sample(now, bytes)
@@ -2412,6 +2429,9 @@ impl Node {
         let file = t.progress.current();
         if let Some(line) = speed_line {
             self.tech("speed", line);
+        }
+        if let Some((from, to)) = changed {
+            self.tell_link_speed(tid, format!("from {from:.1} to {to:.1} MB/s"));
         }
         let Some(shown) = shown else { return };
         let view = ProgressView { id: tid, bytes, total, rate: shown.rate, speed: shown.speed, eta: shown.eta, file };
@@ -2464,6 +2484,16 @@ impl Node {
         if removed {
             self.say("clean", "Removed unfinished files from an earlier run", None, Some(Tone::Dim));
         }
+    }
+}
+
+/// "over Wi-Fi"
+fn over_words(kind: Option<LinkKind>) -> &'static str {
+    match kind {
+        Some(LinkKind::Cable) => "a direct cable",
+        Some(LinkKind::Ethernet) => "Ethernet",
+        Some(LinkKind::Wifi) => "Wi-Fi",
+        _ => "the network",
     }
 }
 

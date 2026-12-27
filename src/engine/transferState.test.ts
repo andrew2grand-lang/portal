@@ -3,7 +3,7 @@ import states from '../../src-tauri/tests/fixtures/states.json'
 import { transferState } from './transferState'
 import type { Shown } from './transferState'
 
-const SHOWN: Shown[] = ['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'offline', 'paused_here', 'paused_there', 'paused_both', 'asks']
+const SHOWN: Shown[] = ['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'closed', 'other_network', 'offline', 'paused_here', 'paused_there', 'paused_both', 'asks']
 type T = Parameters<typeof transferState>[0]
 const t = (over: Partial<T>): T => ({ direction: 'out', phase: 'transfer', shown: 'moving', linkAtEnd: 'wifi', ...over }) as T
 const to = (over: Partial<T>) => transferState(t(over), 'Desk PC', 'this Mac')
@@ -19,8 +19,11 @@ describe('what a transfer shows', () => {
     [t({ direction: 'in' }), 'Receiving from Desk PC', undefined, 'moving', 'pause', 'Receiving', 'active'],
     [t({ shown: 'waiting' }), 'Sending to Desk PC', 'Waiting for Desk PC…', 'slow', 'pause', 'Sending', 'active'],
     [t({ shown: 'reconnecting' }), 'Sending to Desk PC', 'Connection lost. Reconnecting…', 'slow', 'pause', 'Reconnecting', 'warn'],
-    [t({ shown: 'looking' }), 'Sending to Desk PC', 'Still looking for Desk PC. Is it awake and on the same Wi-Fi?', 'slow', 'pause', 'Reconnecting', 'warn'],
-    [t({ shown: 'asleep' }), 'Sending to Desk PC', 'Desk PC is asleep, or Ithmo is closed there. It carries on when it’s back.', 'still', 'pause', 'Asleep or off', 'off'],
+    [t({ shown: 'reconnecting', trying: true }), 'Sending to Desk PC', 'Trying to reach Desk PC…', 'slow', 'pause', 'Reconnecting', 'warn'],
+    [t({ shown: 'looking' }), 'Sending to Desk PC', 'Desk PC can’t be reached. It carries on by itself when it’s back.', 'still', 'pause', 'Not found', 'off'],
+    [t({ shown: 'asleep' }), 'Sending to Desk PC', 'Desk PC is asleep. It carries on by itself when it’s back.', 'still', 'pause', 'Asleep', 'off'],
+    [t({ shown: 'closed' }), 'Sending to Desk PC', 'Ithmo is closed there. It carries on by itself when it’s back.', 'still', 'pause', 'Ithmo is closed there', 'off'],
+    [t({ shown: 'other_network' }), 'Sending to Desk PC', 'Desk PC is on another network. Put both on the same one, and it carries on by itself.', 'still', 'pause', 'On another network', 'off'],
     [t({ shown: 'offline' }), 'Sending to Desk PC', 'This Mac is offline. It carries on when the Wi-Fi is back.', 'still', 'pause', 'Offline', 'off'],
     [t({ shown: 'paused_here' }), 'Paused', 'Sending to Desk PC. What’s done is kept for 24 hours, then deleted.', 'paused', 'resume', 'Paused', 'warn'],
     [t({ shown: 'paused_here', direction: 'in' }), 'Paused', 'Receiving from Desk PC. What’s done is kept for 24 hours, then deleted.', 'paused', 'resume', 'Paused', 'warn'],
@@ -34,7 +37,6 @@ describe('what a transfer shows', () => {
 
   it('speaks of a network where the two are on a cable, not of Wi-Fi', () => {
     expect(to({ shown: 'offline', linkAtEnd: 'ethernet' }).line).toBe('This Mac is offline. It carries on when the network is back.')
-    expect(to({ shown: 'looking', linkAtEnd: 'cable' }).line).toBe('Still looking for Desk PC. Is it awake and on the same network?')
   })
 
   it('says “paused” only when a person pressed Pause, and always then', () => {
@@ -47,11 +49,22 @@ describe('what a transfer shows', () => {
   })
 
   it('has Pause whenever nobody has paused it: a drop never takes a key away', () => {
-    for (const shown of ['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'offline'] as const) expect(to({ shown }).key, shown).toBe('pause')
+    for (const shown of ['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'closed', 'offline'] as const) expect(to({ shown }).key, shown).toBe('pause')
+  })
+
+  // Mission 12 §5: his wish; Mission 11 had taken "Try now" out
+  it('has “Try again now” wherever the other computer doesn’t answer, and nowhere else', () => {
+    expect(SHOWN.filter((shown) => to({ shown, asks: { why: 'twice' } }).again)).toEqual(['reconnecting', 'looking', 'asleep', 'closed', 'other_network'])
+    expect(to({ phase: 'offer', shown: undefined, unanswered: true }).again).toBeFalsy()
+  })
+
+  // The orb turned for a minute and a half for an app that was closed there
+  it('rests the orb once nobody has answered for a while, and at once after a goodbye', () => {
+    expect(SHOWN.filter((shown) => to({ shown, asks: { why: 'twice' } }).orb === 'still')).toEqual(['looking', 'asleep', 'closed', 'other_network', 'offline', 'asks'])
   })
 
   it('keeps the title through every state but a person’s pause: only the line under it changes', () => {
-    for (const shown of ['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'offline', 'asks'] as const) {
+    for (const shown of ['moving', 'waiting', 'reconnecting', 'looking', 'asleep', 'closed', 'offline', 'asks'] as const) {
       expect(to({ shown, asks: { why: 'twice' } }).title, shown).toBe('Sending to Desk PC')
     }
   })

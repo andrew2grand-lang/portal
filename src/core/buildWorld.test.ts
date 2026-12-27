@@ -83,9 +83,9 @@ describe('one device: the screens as before', () => {
     expect(status(snap([peer({ paired: true })]))).toBe('connecting')
     expect(viewFor(world(snap([peer({ paired: true })])))).toBe('connecting')
   })
-  // Mission 09 §4: asleep or off is the Send screen with "Waiting for your
+  // Mission 09 §4: nobody there is the Send screen with "Waiting for your
   // computers" (it was its own "Not answering right now" screen)
-  it('is asleep or off only once the core says the paired device isn’t reachable', () => {
+  it('isn’t there only once the core says the paired device isn’t reachable', () => {
     expect(status(snap([peer({ paired: true, reach: reach('unreachable') })]))).toBe('unreachable')
     expect(viewFor(world(snap([peer({ paired: true, reach: reach('unreachable') })])))).toBe('idle')
     expect(viewFor(world(snap([peer({ paired: true, reach: reach('connecting') })])))).toBe('connecting')
@@ -328,7 +328,7 @@ describe('transfers', () => {
     expect(list(t({ direction: 'in', phase: 'offered' }, 'b1'), t({ direction: 'in', phase: 'offered' }, 'b2'))).toBe('2 waiting for you')
     expect(list(t({ phase: 'offered', unanswered: true }, 'c1'), t({ phase: 'failed' }, 'c2'))).toBe('1 waiting to be accepted')
     // Mission 11 §2.8: “paused” is only a person's pause
-    expect(list(t({}, 'a1'), t(held('reconnecting'), 'a2'), t(held('asleep'), 'a3'), t(held('looking'), 'a4'))).toBe('1 moving · 2 reconnecting · 1 waiting')
+    expect(list(t({}, 'a1'), t(held('reconnecting'), 'a2'), t(held('asleep'), 'a3'), t(held('looking'), 'a4'))).toBe('1 moving · 1 reconnecting · 2 waiting')
     expect(list(t({}, 'a1'), t({ ...held('asks'), asks: { why: 'twice' } }, 'a2'))).toBe('1 moving · 1 waiting for you')
     expect(list(t({}, 'd1'), t({}, 'd2'))).toBe('Sending to 2 computers')
     expect(list(t({ direction: 'in' }, 'e1'), t({ direction: 'in' }, 'e2'))).toBe('Receiving from 2 computers')
@@ -641,9 +641,9 @@ describe('a computer’s kind', () => {
 
 /* Mission 10 §1.3: one state per computer, and "Connecting…" only for a real
    attempt after a sighting, for a few seconds. Otherwise a computer nothing can
-   find reads "Asleep or off", everywhere. (The core's grace period is 20 s: a
+   find reads as not there, everywhere. (The core's grace period was 20 s: a
    computer quit from Task Manager read "Connecting…" for all of it while the
-   others said "Asleep or off".) */
+   others already said that it wasn't there. Since Mission 12 it's 10 s.) */
 describe('"Connecting…" is for a real attempt, not for waiting', () => {
   const lostFor = (ms: number, step: 'looking' | 'trying_known' | 'trying_found', state: 'connecting' | 'unreachable' = 'connecting') => ({
     ...reach(state),
@@ -656,14 +656,19 @@ describe('"Connecting…" is for a real attempt, not for waiting', () => {
     expect(of(lostFor(1_000, 'trying_known'))).toBe('connecting')
     expect(of(lostFor(4_900, 'looking'))).toBe('connecting')
   })
-  it('then Asleep or off, when nothing has found it', () => {
-    expect(of(lostFor(5_100, 'trying_known'))).toBe('unreachable')
+  // Ten seconds, as long as a transfer says that it reconnects (Mission 12 §5; it was five)
+  it('then why it isn’t there, when nothing has found it', () => {
+    expect(of(lostFor(9_900, 'trying_known'))).toBe('connecting')
+    expect(of(lostFor(10_100, 'trying_known'))).toBe('unreachable')
     expect(of(lostFor(12_000, 'looking'))).toBe('unreachable')
     expect(of(lostFor(19_000, 'trying_known'))).toBe('unreachable')
   })
   it('and Connecting… again while an attempt follows a sighting', () => {
     expect(of(lostFor(60_000, 'trying_found'))).toBe('connecting')
-    expect(of(lostFor(60_000, 'trying_found', 'unreachable'))).toBe('connecting')
+  })
+  // Mission 12 §21 (it was Connecting…, Mission 10 §1.3): a shut Mac wakes for a moment every three minutes
+  it('but not for one that’s shown as away: it counts once it has stayed', () => {
+    expect(of(lostFor(60_000, 'trying_found', 'unreachable'))).toBe('unreachable')
   })
   it('with no word from the core yet it stays Connecting…, as before', () => {
     expect(status(snap([peer({ paired: true })]))).toBe('connecting')

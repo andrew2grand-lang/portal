@@ -160,7 +160,8 @@ fn init_logging(dir: &std::path::Path, rotate: bool) {
     let filter = tracing_subscriber::filter::FilterExt::and(filter, webviews::OnlyOnce);
     match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         Ok(file) => {
-            let writer = std::io::stdout.and(std::sync::Mutex::new(file));
+            // (the same line within ten minutes is a count: Mission 12 §42)
+            let writer = std::io::stdout.and(std::sync::Mutex::new(portal_core::calm::Calm::new(file)));
             let lines = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(writer);
             let _ = tracing_subscriber::registry().with(lines.with_filter(filter)).try_init();
         }
@@ -243,6 +244,7 @@ pub fn run() {
             bridge::portal_history_undo,
             bridge::portal_clear_history,
             bridge::portal_resume,
+            bridge::portal_try_now,
             bridge::portal_send_again,
             bridge::portal_fix_firewall,
             bridge::portal_dismiss,
