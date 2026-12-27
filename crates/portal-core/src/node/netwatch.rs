@@ -63,12 +63,12 @@ fn describe(identity: &[(IfaceKind, Ipv4Addr)]) -> String {
     parts.join(", ")
 }
 
-/// How long the computer slept between two ticks, if it did. (Windows'
-/// monotonic clock may run on while it sleeps: then the tick itself is late.)
-pub(super) fn slept(before: (SystemTime, Instant), now: (SystemTime, Instant)) -> Option<Duration> {
-    let wall = now.0.duration_since(before.0).unwrap_or_default();
-    let mono = now.1.duration_since(before.1);
-    wall.max(mono).checked_sub(super::TICK).filter(|gap| *gap >= SLEEP_GAP)
+/// How long the computer slept between two ticks, if it did: how long it had slept
+/// in all then, and now. (Not by the clock on the wall, which can be set, nor by
+/// how late this tick is: a core that was held up for some seconds would take
+/// itself for a Mac with its lid shut, and say goodbye. Mission 12 §21)
+pub(super) fn slept(before: Duration, now: Duration) -> Option<Duration> {
+    now.checked_sub(before).filter(|gap| *gap >= SLEEP_GAP)
 }
 
 impl Node {
@@ -164,8 +164,17 @@ impl Node {
 
     /// The clock on the wall and the one that only runs while the computer does.
     pub(super) fn clocks(&self) -> (SystemTime, Instant) {
+        (SystemTime::now() + self.made_up_sleep(), Instant::now())
+    }
+
+    fn made_up_sleep(&self) -> Duration {
         let slept = self.cfg.fault_slept.as_ref().map(|ms| ms.load(std::sync::atomic::Ordering::Relaxed));
-        (SystemTime::now() + Duration::from_millis(slept.unwrap_or_default()), Instant::now())
+        Duration::from_millis(slept.unwrap_or_default())
+    }
+
+    /// How long this computer has slept in all.
+    pub(super) fn asleep_so_far(&self) -> Duration {
+        portal_sys::clock::asleep_so_far() + self.made_up_sleep()
     }
 
     /// Every tick: did we just wake up?
@@ -182,10 +191,8 @@ impl Node {
             }
         }
         let up = self.stayed_up(now.1) || self.half_awake_for_long(now.1);
-        if up || slept(self.last_tick, now).is_some() {
-            self.woke(now, up); // (the system may not have said so)
-        } else {
-            self.last_tick = now;
+        if up || slept(self.slept, self.asleep_so_far()).is_some() {
+            self.woke(now.1, up); // (the system may not have said so)
         }
     }
 }
@@ -295,24 +302,13 @@ mod tests {
         assert!(no_network(&[wifi(&[], &[])]));
     }
 
+    /// (That a clock was set, or that this core was held up, can't be taken for it any more: neither is asked.)
     #[test]
-    fn sleeping_shows_as_wall_time_passing_without_monotonic_time() {
-        let (wall, mono) = (SystemTime::now(), Instant::now());
-        let later = mono + Duration::from_secs(1);
-        assert_eq!(slept((wall, mono), (wall + Duration::from_secs(1), later)), None, "an ordinary tick");
-        assert_eq!(
-            slept((wall, mono), (wall + Duration::from_secs(601), later)),
-            Some(Duration::from_secs(600)),
-            "ten minutes asleep"
-        );
-        let much_later = mono + Duration::from_secs(601);
-        assert_eq!(
-            slept((wall, mono), (wall + Duration::from_secs(601), much_later)),
-            Some(Duration::from_secs(600)),
-            "…where the monotonic clock runs on (Windows)"
-        );
-        let slow = mono + Duration::from_secs(4);
-        assert_eq!(slept((wall, mono), (wall + Duration::from_secs(4), slow)), None, "a busy moment isn't sleep");
-        assert_eq!(slept((wall, mono), (wall - Duration::from_secs(60), later)), None, "clock set back");
+    fn only_sleeping_is_sleep_and_a_moment_of_it_isnt() {
+        let (before, s) = (Duration::from_secs(86_400), Duration::from_secs);
+        assert_eq!(slept(before, before), None, "an ordinary tick");
+        assert_eq!(slept(before, before + s(600)), Some(s(600)), "ten minutes asleep");
+        assert_eq!(slept(before, before + s(4)), None, "too short to change anything");
+        assert_eq!(slept(before, before - Duration::from_millis(1)), None, "two clocks are never read at once");
     }
 }

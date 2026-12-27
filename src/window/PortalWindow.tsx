@@ -19,7 +19,7 @@ import { core } from '../core/bridge'
 import { usePortal } from '../engine/context'
 import { bringBack, keepDrafts, tellWriting } from '../engine/shelfNote'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
-import { arrivalFor, busyWith, glowFor, viewFor } from '../engine/views'
+import { arrivalFor, busyWith, canGet as canGetNow, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
 import { Welcome } from './Welcome'
 import { Foot } from './Details'
@@ -351,7 +351,7 @@ function DevicePicker({ paired }: { paired: Peer[] }) {
     for (const child of el.children) ro.observe(child)
     return () => ro.disconnect()
   }, [measure, paired.length])
-  const canGet = (p: Peer) => p.status === 'connected' || !!busyWith(world, p.id)
+  const canGet = (p: Peer) => canGetNow(p) || !!busyWith(world, p.id)
   const chosen = paired.filter((p) => canGet(p) && world.target.includes(p.id))
   const toggle = (p: Peer) => {
     if (!canGet(p)) return

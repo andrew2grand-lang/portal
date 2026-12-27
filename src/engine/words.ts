@@ -41,7 +41,7 @@ export const genericDoctor: DoctorCheck[] = [
     id: 'same-network',
     status: 'unknown',
     title: 'Both are on the same network',
-    fix: 'Put both on the same network: Wi-Fi, a hotspot or a cable.',
+    fix: 'Put both on the same network.',
   },
   {
     id: 'isolation',
