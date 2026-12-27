@@ -9,13 +9,13 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
 **To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
 
-1. **`mission-12-all` is where the lanes come together. `a50e5ef` (22:27) has every item of the brief and the repairs of four reviews in it**; 1,300 window tests green. It goes to `main` when its core, window and walk are green.
-   The walk through the real app on Linux, on the state before it: 248 of 248. GitHub's Macs work for the first time since 22:20 (run 52173232748, branch `mission-12-macs-1`).
-   In work: outage case 17 (lane 2: every connection closed for a moment when both come back at once), the 12 points of lane 3's review, one key the walk doesn't press yet (lane 5).
-2. **Reviews:** all five are done, 57 points, each with a decision (`docs/design-refs-12/work/reviews/`, git-ignored, this Mac). Lanes 1, 2, 4 and 5 have worked through theirs, what became of each point stands in their files; lane 3 is at it.
-   The repairs are looked at once more, only they: lanes 1, 2 and 4 since 22:25.
+**The owner, 27 Dec, 22:55: finish the five lanes' current points, save everything, then stop before the review of the whole. Carry on when he says so.**
+
+1. **`mission-12-all` is where the lanes come together** (worktree `m12-merge`). It goes to `main` when its core, window and walk are green.
+2. **Reviews:** all five are done, and so is the second look at the repairs of lanes 1, 2, 4 and 5. Every point with its decision: `docs/design-refs-12/work/reviews/` (git-ignored, this Mac), what became of it: the lanes' files. The lanes are on these last points now; lane 3 is on its first list, and only its repairs still need a second look.
+   **Open and serious:** `outages.rs` case 15 (a file changed during the gap: all bytes come, but it never finishes) and case 17, probably one cause (`node/resume.rs`, lane 2 has it); case 14b took 406 ms instead of 26 to 60. Measured on both states in 52176672480, 52176675492 (before lane 2's repairs), 52176681038, 52176683938 (after).
 3. **No Rust is built on this Mac any more** (11 GB free): `check.yml -f only="…"` on GitHub takes a minute and a half.
-4. Then the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, version, changelog, the last round, and his question.
+4. **After the pause:** the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, version, changelog, the last round, and his question.
 
 The tools (one heavy job at a time, a build folder for each worktree, the quick round, the lanes' common rules, beta.5's core for the old-version tests) are in `docs/design-refs-12/work/`.
 
