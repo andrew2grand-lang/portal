@@ -106,6 +106,29 @@ export async function firstDelivery(t) {
     if (!(await is('loose', arrivals))) throw new Error('Done changed the setting')
   })
   await t.home()
+  // Mission 12 §8: one is picked, and then the next key is Show in Finder: the choice counts all the same
+  for (const [name, mode, folder] of [
+    ['Ithmo folder', 'app_folder', /^Ithmo$/],
+    ['New folder each time', 'numbered', new RegExp(`^Ithmo \\d{3} – from ${studio.name}$`)],
+    ['Loose', 'loose', null],
+  ])
+    await check(`Asked: “${name}”, and then ${SHOW}: the next delivery goes there, too`, async () => {
+      // (the way back to Loose begins with another one)
+      if (mode === 'loose') await page.invoke('portal_save_settings', { patch: { receiveMode: 'numbered' } })
+      await askAgain()
+      const [one, next] = [files.file(`picked and shown, ${mode}.txt`), files.file(`the one after it, ${mode}.txt`)]
+      await received(t, studio, one)
+      await until('it asks', asks)
+      const there = (dir) => (folder ? folder.test(basename(dir)) && dirname(dir) === arrivals : dir === arrivals)
+      await page.press(on(name, 'radio'), 'it’s there', async () => (await isChosen(t, name)) && there((await t.transfer(studio)).result.savedTo))
+      await shows(t, on(SHOW), join((await t.transfer(studio)).result.savedTo, basename(one)))
+      const { savedTo } = await received(t, studio, next)
+      if (!there(savedTo) || !same(next, join(savedTo, basename(next)))) throw new Error(`the next one went to ${savedTo}`)
+      if ((await page.me()).receiveMode !== mode || (await asks())) throw new Error('the choice was lost, or it asks again')
+      await t.system.closeFolders?.()
+    })
+  await page.invoke('portal_save_settings', { patch: { receiveMode: 'loose', receiveDir: arrivals } })
+  await t.home()
   await check('Asked, and chosen in Settings meanwhile: Received doesn’t ask any more', async () => {
     await askAgain()
     const fifth = files.file('fifth of all.txt')
