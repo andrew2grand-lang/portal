@@ -67,6 +67,11 @@ export const scenarioList = [
   /** What it held: `&got=photo|portrait|pdf|word|folder|three`; names that were taken: `&taken=1|3|60` */
   'done-in',
   'done-out',
+  /** Not all of it went, or none of it (Mission 12 §37). `&missed=12`: so many didn’t */
+  'done-part',
+  'done-part-in',
+  'nothing-sent',
+  'nothing-arrived',
   /** What Received asks (Mission 11 §4.5, §8.2): 427 files at once; the first delivery ever.
       `&put=together|app_folder|numbered`: chosen already; `&stayed=1`: not all of it went along;
       `&dir=From the PC`: a receive folder of one's own; `&peer=DESKTOP-4F7K2Q`: from that computer */

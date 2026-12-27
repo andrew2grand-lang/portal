@@ -440,9 +440,9 @@ async fn one_of_several_that_is_gone_is_left_out_by_name_and_the_rest_goes_on() 
     std::fs::rename(&files[0], out.join("elsewhere")).unwrap(); // the one it was in the middle of
     let mut mac = reopen(mac, slow).await;
     both_done(&mut mac, &mut pc).await;
-    let sent = view(&mac.core.snapshot().await.unwrap()).result.unwrap();
-    assert_eq!(sent.skipped, 1);
-    assert_eq!(sent.skipped_items[0].path, "one.bin");
+    // (Mission 12 §37: "Sent 2 of 3", with the one that's missing named)
+    let missed = view(&mac.core.snapshot().await.unwrap()).missed.unwrap();
+    assert_eq!((missed.files, missed.of, &*missed.items[0].path), (1, 3, "one.bin"));
     assert!(!pc.received().join("one.bin").exists(), "no half a file");
     for (n, f) in [("two.bin", &files[1]), ("three.bin", &files[2])] {
         assert!(std::fs::read(pc.received().join(n)).unwrap() == std::fs::read(f).unwrap(), "{n}");

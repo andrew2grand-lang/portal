@@ -476,9 +476,23 @@ pub async fn portal_update_check(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Something typed on the Shelf isn't kept yet, or no more: yes or no, never
-/// what (it may be private). An update doesn't restart over it by itself, and
-/// Quit asks first. (Said once more when the window is asked to ask: it lives.)
+/// What was typed for the Shelf and isn't kept on it yet, from before a start
+/// or before the window was loaded again (Mission 12, item 27).
+#[tauri::command]
+pub fn portal_draft(bridge: State<'_, Bridge>) -> portal_core::draft::Draft {
+    bridge.core.draft()
+}
+
+/// That's what's typed there by now: it's written down, never anything
+/// private. False: the one before couldn't be.
+#[tauri::command]
+pub fn portal_keep_draft(bridge: State<'_, Bridge>, draft: portal_core::draft::Draft) -> bool {
+    bridge.core.keep_draft(draft)
+}
+
+/// Something typed on the Shelf would be lost, or no more: yes or no, never
+/// what (it's private). An update doesn't restart over it by itself, and Quit
+/// asks first. (Said once more when the window is asked to ask: it lives.)
 #[tauri::command]
 pub fn portal_writing(app: AppHandle, on: bool) {
     crate::updates::writing(&app, on);
@@ -566,6 +580,12 @@ pub async fn portal_set_clip_to(
 ) -> Result<(), String> {
     bridge.core.set_clip_to(&peer_id, to).await;
     Ok(())
+}
+
+/// All of an item in Recent, to look at.
+#[tauri::command]
+pub async fn portal_clip_read(bridge: State<'_, Bridge>, id: ClipId) -> Result<portal_core::clip::Whole, String> {
+    bridge.core.clip_read(id).await
 }
 
 /// Copy again, from the received list.

@@ -2,12 +2,12 @@
    added on the way, the list of what's sent, a low window, and the very end. From the press on Send
    it's one screen, "Sending to …": what changes on it is the line under the title, the numbers and
    the keys (§3). */
-import { existsSync, statSync, symlinkSync } from 'node:fs'
+import { existsSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
 import { mac, win } from '../lib/app.mjs'
 import { closesReport, opensReport, readsWell, savesReport } from './report.mjs'
-import { arrived, cancels, CHANGED, goes, list, MB, moving, names, offer, picks, stops, twins, waits } from './common.mjs'
+import { arrived, cancels, CHANGED, forbidden, goes, list, MB, moving, names, offer, picks, stops, twins, waits } from './common.mjs'
 
 /** What Ithmo writes into a report from the ⓘ beside a speed */
 export const WAS_SLOW = /^(Sending to|Receiving from) .+ was slow(: [\d.,]+ \S+|,) over .+\.$/
@@ -167,6 +167,42 @@ export async function sending(t) {
       await names(t, 'Sent', /^Show the \d+ changed names?$/, '“1 changed name”', CHANGED)
       await done()
     })
+  await back()
+  // Mission 12 §37: gone after it was offered, so nobody can read it when its turn comes
+  await check('Not all of it went: Sent counts, two are named with the reason, and the rest in a card', async () => {
+    const folder = files.folder('Half gone', { 'a.txt': 100, 'b.txt': 200, 'c.txt': 300, 'd.txt': 400 })
+    await offer(t, studio, folder)
+    for (const name of ['b.txt', 'c.txt', 'd.txt']) unlinkSync(join(folder, name))
+    await studio.order('accept')
+    await until('it says how many of how many', () => page.on('Sent 1 of 4'), 20_000)
+    if (!(await page.says('It was moved or deleted.'))) throw new Error('it doesn’t say why')
+    await names(t, 'Sent 1 of 4', /^Show all \d+ that didn’t go$/, '“3 files didn’t go”', 'd.txt')
+    await page.press({ name: 'Done', place: 'Sent 1 of 4' }, 'back to the Send screen', async () => (await idle()) && !(await t.transfer(studio)))
+  })
+  await back()
+  await check('Nothing of it went: it’s never called Sent, a report can be made, and Try again sends it', async () => {
+    const file = files.file('not for everybody.txt', 500)
+    await offer(t, studio, file)
+    const allow = forbidden(file)
+    await studio.order('accept')
+    const none = 'Nothing was sent'
+    await until('it says so', () => page.on(none), 20_000)
+    if (!(await page.says('Ithmo isn’t allowed to open it. Allow it, then try again.'))) throw new Error('it doesn’t say why')
+    if (!(await studio.nothingKept())) throw new Error('something is left there')
+    await opensReport(t, { name: 'Report a problem', place: none }, /^Sending to .+ stopped\. Ithmo isn’t allowed to open it\./)
+    await closesReport(t)
+    allow()
+    studio.now()
+    let again
+    await page.press({ name: 'Try again', place: none }, 'the other computer is asked again', async () => {
+      again ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
+      return (await page.on(under)) && waits(t, studio)
+    })
+    await studio.order('accept')
+    await arrived(studio, again.id, [file])
+    await until('it says Sent', () => page.on('Sent'))
+    await done()
+  })
   await back()
 
   // ---- Under way ---------------------------------------------------------

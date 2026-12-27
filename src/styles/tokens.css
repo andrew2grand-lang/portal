@@ -449,27 +449,28 @@
   --pop-keys-end: 10px;
   --pop-key-h: 30px;
   --radius-pop-key: 10px;
-  /* Its colours. The light on its lower edge: blue from the left, orange from the right */
-  --pop-bg: #ffffff;
-  --pop-hair: #cdd2dc; /* the edge above that light: 1.5:1, so a white pop-up ends somewhere on a white page */
-  --pop-mid: #eceef3;
+  /* Its colours, once: it's always dark, whatever Ithmo is (the owner's decision, Mission 12 item 38). The light on its
+     lower edge: blue from the left, orange from the right */
+  --pop-bg: #0b0b0c;
+  --pop-hair: #323235;
+  --pop-mid: #3a3a3c;
   --pop-edge: linear-gradient(180deg, var(--pop-hair) 0%, var(--pop-hair) 40%, transparent 90%);
   --pop-light: linear-gradient(90deg, #5e8fff 6%, #a9c0ff 30%, var(--pop-mid) 50%, #ffc9a6 70%, #ff9452 94%);
-  --pop-shadow: 0 0 0 1px rgb(20 30 60 / 0.06), 0 1px 3px rgb(20 30 60 / 0.14), 0 8px 20px -6px rgb(20 30 60 / 0.3);
-  --pop-shadow-open: 0 0 0 1px rgb(20 30 60 / 0.06), 0 2px 6px rgb(20 30 60 / 0.12), 0 18px 40px -12px rgb(20 30 60 / 0.36);
-  --pop-text: #14161c;
-  --pop-text-2: #5b6270;
-  --pop-ok: #1f9d45;
+  --pop-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 8px 20px -6px rgb(0 0 0 / 0.5);
+  --pop-shadow-open: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 40px -12px rgb(0 0 0 / 0.6);
+  --pop-text: #f7f7f8;
+  --pop-text-2: #b3b3b7;
+  --pop-ok: #34c759;
   --pop-ok-tick: #ffffff;
-  --pop-warn: #b85c00;
-  --pop-key-face: #ffffff;
-  --pop-key-hover: #f3f5f9;
+  --pop-warn: #ffab4a;
+  --pop-key-face: #1d1d1f;
+  --pop-key-hover: #2a2a2c;
   --pop-key-text: var(--pop-text);
-  --pop-key-edge: 0 0 0 1px #e1e4ec, 0 1.5px 0 #d0d5e0;
-  --pop-main-face: #1b1f2a;
-  --pop-main-hover: #2b3142;
-  --pop-main-text: #ffffff;
-  --pop-main-edge: 0 1.5px 0 #05070c;
+  --pop-key-edge: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 1.5px 0 #000000;
+  --pop-main-face: #f7f7f8;
+  --pop-main-hover: #ffffff;
+  --pop-main-text: #131316;
+  --pop-main-edge: 0 1.5px 0 #b9b9bd;
   /* The note over the window's foot: what failed or needs a decision (Mission 11 §7.2, ref 05). A quiet
      edge, and light on its lower side, blue to orange, as on Ithmo's pop-up over the desktop */
   --float-w: 430px;
@@ -869,23 +870,7 @@
   --choice-on-bg: #1f1f1f;
   --choice-on-ring: inset 0 0 0 2px #ededed;
 
-  /* The pop-up over the desktop: near-black, its keys as the app's small ones, the main one white */
-  --pop-bg: #0b0b0c;
-  --pop-hair: #323235;
-  --pop-mid: #3a3a3c;
-  --pop-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 8px 20px -6px rgb(0 0 0 / 0.5);
-  --pop-shadow-open: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 40px -12px rgb(0 0 0 / 0.6);
-  --pop-text: #f7f7f8;
-  --pop-text-2: #b3b3b7;
-  --pop-ok: #34c759;
-  --pop-warn: #ffab4a;
-  --pop-key-face: #1d1d1f;
-  --pop-key-hover: #2a2a2c;
-  --pop-key-edge: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 1.5px 0 #000000;
-  --pop-main-face: #f7f7f8;
-  --pop-main-hover: #ffffff;
-  --pop-main-text: #131316;
-  --pop-main-edge: 0 1.5px 0 #b9b9bd;
+  /* The note over the window's foot: near-black, as the pop-up over the desktop is */
   --float-face: #0b0b0c;
   --float-edge: #303033;
   --float-light: linear-gradient(90deg, #5e8fff 6%, #a9c0ff 30%, #3a3a3c 50%, #ffc9a6 70%, #ff9452 94%);

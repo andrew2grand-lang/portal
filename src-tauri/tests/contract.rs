@@ -124,6 +124,10 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         }
         "portal_update_status" => {}
         "portal_update_check" => {}
+        "portal_draft" => {}
+        "portal_keep_draft" => {
+            arg::<portal_core::draft::Draft>(cmd, args, "draft")?;
+        }
         "portal_writing" => {
             arg::<bool>(cmd, args, "on")?;
         }
@@ -152,6 +156,9 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_set_clip_to" => {
             arg::<DeviceId>(cmd, args, "peerId")?;
             arg::<portal_core::model::ClipTo>(cmd, args, "to")?;
+        }
+        "portal_clip_read" => {
+            arg::<ClipId>(cmd, args, "id")?;
         }
         "portal_copy_clip" => {
             arg::<ClipId>(cmd, args, "id")?;
@@ -281,6 +288,8 @@ const COMMANDS: &[&str] = &[
     "portal_dismiss",
     "portal_update_status",
     "portal_update_check",
+    "portal_draft",
+    "portal_keep_draft",
     "portal_writing",
     "portal_quit",
     "portal_update_restart",
@@ -292,6 +301,7 @@ const COMMANDS: &[&str] = &[
     "portal_pause_clip_sync",
     "portal_resume_clip_sync",
     "portal_set_clip_to",
+    "portal_clip_read",
     "portal_copy_clip",
     "portal_open_received",
     "portal_open_file",
