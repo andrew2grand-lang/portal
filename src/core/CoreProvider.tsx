@@ -217,8 +217,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       if (!alive) return
       if (payload.type === 'told') {
         // The pop-up says that it's there: a window that's opened now shows that, and no bar (Mission 12, item 39)
-        const id = payload.transfer
-        if (id) setShown((prev) => told(prev, id, last?.transfers ?? [], Date.now()))
+        setShown((prev) => told(prev, payload.transfers, last?.transfers ?? [], Date.now()))
       } else if (payload.type === 'snapshot') {
         newsCame = true
         accept(payload)

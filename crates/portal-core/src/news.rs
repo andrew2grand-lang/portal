@@ -54,6 +54,8 @@ pub enum News {
     /// once the last one has it (Mission 12 §11).
     Sent {
         transfer: TransferId,
+        /// The transfer to each of them.
+        each: Vec<TransferId>,
         to: Vec<String>,
         what: Arrived,
         part: Option<Part>,
@@ -477,7 +479,8 @@ mod tests {
 
     fn sent(to: &[&str], what: Arrived, part: Option<Part>) -> News {
         let to = to.iter().map(|t| (*t).into()).collect();
-        News::Sent { transfer: TransferId::from_number(1), to, what, part, moved: Duration::ZERO }
+        let transfer = TransferId::from_number(1);
+        News::Sent { transfer, each: vec![transfer], to, what, part, moved: Duration::ZERO }
     }
 
     /// The brief's table, row by row: (small, open, keys, how long)

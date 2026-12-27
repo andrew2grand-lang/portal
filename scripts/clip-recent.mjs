@@ -18,8 +18,8 @@ const check = (what, is, wanted) => {
 const page = await browser.newPage({ viewport: { width: 552, height: 780 } })
 page.on('pageerror', (e) => problems.push(`the page broke: ${e}`))
 await page.addInitScript(() => localStorage.setItem('ithmo.tips.seen', JSON.stringify(['send', 'clipboard', 'shelf'])))
-const show = async () => {
-  await page.goto(`${base}?mock=online&clip=mixed&os=win&still=1`)
+const show = async (more = '') => {
+  await page.goto(`${base}?mock=online&clip=mixed&os=win&still=1${more}`)
   await page.getByRole('button', { name: 'Clipboard', exact: true }).first().click()
   await page.getByRole('heading', { name: 'Copy here, paste there' }).waitFor()
   await page.waitForTimeout(500)
@@ -40,7 +40,7 @@ const away = () => page.mouse.move(5, 5)
 
 await show()
 check('nothing is open at first', await open(), [])
-await row(MEETING).locator('[class*="clipMeta"]').click()
+await row(MEETING).click({ position: { x: 120, y: 34 } }) // (where it says "From Desk PC")
 check('a press on a row opens it', await open(), [0])
 check('…with all of its text, and its line breaks', await row(MEETING).locator('[class*="clipWhole"]').evaluate((el) => [el.textContent.split('\n').length, getComputedStyle(el).whiteSpace]), [3, 'pre-wrap'])
 await row(FLAT).click({ position: { x: 90, y: 10 } })
@@ -73,6 +73,21 @@ check('Space closes it', await open(), [])
 await key(MEETING, 'Copy').click()
 await page.waitForTimeout(200)
 check('Copy never opens it', await open(), [])
+
+// Some of the words marked: the keyboard closes and opens it all the same
+await row(MEETING).locator('button[aria-expanded]').focus()
+await page.keyboard.press('Enter')
+await page.waitForTimeout(150)
+await row(MEETING).locator('[class*="clipWhole"]').evaluate((el) => getSelection().setBaseAndExtent(el.firstChild, 0, el.firstChild, 7))
+await page.keyboard.press('Enter')
+await page.waitForTimeout(150)
+check('with words marked in it, Enter still closes it', await open(), [])
+// A very long text shows its beginning, and says so
+await show('&book=1')
+await row(FLAT).click({ position: { x: 90, y: 10 } })
+await page.waitForTimeout(200)
+check('of a very long text it says that this is the beginning', [await open(), await row(FLAT).getByText('This is the beginning. Copy gives all of it.').isVisible()], [[2], true])
+await show()
 
 // The bookmark
 await away()

@@ -990,6 +990,8 @@ enum Internal {
     },
     /// Copy on this delivery put its picture there beside its file: at that change, by its fingerprint.
     PictureBeside(TransferId, u64, crate::clip::Print),
+    /// Copy on a delivery is about to put these files there.
+    PuttingFiles(crate::clip::Print),
     ClipCopied(Option<u64>, before::There),
     /// …a delivery, from Received: which one, and where its things were.
     DeliveryCopied(TransferId, Vec<PathBuf>, Option<u64>),
@@ -2152,13 +2154,14 @@ impl Node {
             Internal::ClipWritten { from, from_id, contents, auto, private, written } => {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
+            Internal::PuttingFiles(print) => self.putting_files(print),
             Internal::ClipCopied(count, there) => self.on_clip_copied(count, there),
             Internal::PictureBeside(tid, count, picture) => {
                 let from = xfer::find(&self.transfers, tid).map(|t| t.peer_name.clone());
                 self.on_picture_beside(count, picture, from);
             }
             Internal::DeliveryCopied(tid, copied, count) => {
-                self.on_clip_copied(count, before::There::Copy(before::Parts::files(&copied)));
+                self.on_clip_copied(count, before::There::Copy(before::Parts::of_files(&copied)));
                 self.clip.delivery = count.map(|c| (tid, copied, c));
                 self.copy_follows(tid); // (moved while it was being copied)
             }

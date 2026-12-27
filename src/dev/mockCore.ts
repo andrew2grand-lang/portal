@@ -1130,6 +1130,7 @@ export function installMockCore(scenario: string, os: Os) {
   const clipText = (c: CoreClip) => {
     const words = c.preview.replace(/^“(.*?)…?”$/s, '$1')
     if (words.startsWith('Meeting moved')) return `${words}.\n\nPlease bring the floor plan and the two quotes. Sam has the key to the side door.`
+    if (params.get('book') && words.startsWith('Flat 3')) return `${words}. All of it. `.repeat(4000)
     if (words.startsWith('Harbour walk')) return `${words}\n${'\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n'.repeat(30)}`
     return words
   }
@@ -1869,7 +1870,8 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_clip_read': {
           const clip = snap.clips.find((c) => c.id === Number(a.id) && c.copyable && !c.private)
           if (!clip) throw 'That item isn’t kept any more.'
-          return clip.kind === 'image' ? { text: null, picture: copiedPicture(1280) } : { text: clipText(clip), picture: null }
+          const text = clipText(clip)
+          return clip.kind === 'image' ? { text: null, picture: copiedPicture(1280) } : { text: text.slice(0, 65_536), picture: null, more: text.length > 65_536 }
         }
         case 'portal_copy_technical_log':
         case 'portal_open_received':

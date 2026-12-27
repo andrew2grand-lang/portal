@@ -703,7 +703,7 @@ impl Node {
             .map(|p| {
                 let busy = self.active_with(&p).is_some() && self.trusts(&p);
                 let r = if busy && !paths.is_empty() {
-                    self.queue_next(p.clone(), paths.clone());
+                    self.queue_next(p.clone(), paths.clone(), round);
                     Ok(())
                 } else {
                     self.cmd_send(p.clone(), paths.clone())
@@ -765,6 +765,7 @@ impl Node {
         let links = self.links_mean_the_same(&peer);
         // (that it's being listed is on the drive first: `Saved` in `next`)
         let noted = next.is_some().then(|| (self.saves.clone(), self.next_path()));
+        t.round = next.as_ref().and_then(|n| n.round);
         t.from_next = next;
         self.add_transfer(t);
         if noted.is_some() {
@@ -1421,7 +1422,7 @@ impl Node {
                     && t.dir == Direction::Out
                     && (t.from_next.is_some() || t.crossed || self.held.iter().any(|h| h.link == link.id())) =>
             {
-                let (n, paths, age) = (t.from_next.take(), t.paths.clone(), t.age());
+                let (n, paths, age, round) = (t.from_next.take(), t.paths.clone(), t.age(), t.round);
                 self.remove_transfer(tid);
                 // (an older version may be asking about one that's over: it says busy until that's closed)
                 if !link.info().can_move {
@@ -1430,7 +1431,7 @@ impl Node {
                 // (with whatever joined it since)
                 let n = match n {
                     Some(n) => super::next::NextUp { paths, ..n },
-                    None => self.next_up(peer, paths, age),
+                    None => super::next::NextUp { round, ..self.next_up(peer, paths, age) },
                 };
                 self.requeue_next(n);
                 self.journal.remove(tid);
@@ -2367,6 +2368,8 @@ impl Node {
             if only_at.is_some_and(|at| io.change_count() != at) {
                 return;
             }
+            // (Ithmo may look before it hears that it's done)
+            let _ = tx.blocking_send(Internal::PuttingFiles(crate::clip::files_print(&there)));
             let written = io.write_files(&there, picture.as_ref()).map_err(|e| format!("Couldn’t copy: {e}"));
             // Ours: it isn't sent on to the other computers
             let _ = tx.blocking_send(Internal::DeliveryCopied(tid, copied, written.as_ref().ok().copied()));

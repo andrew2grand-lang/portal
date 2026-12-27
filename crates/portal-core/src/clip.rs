@@ -118,6 +118,51 @@ fn as_png(path: &std::path::Path, max_px: u32) -> Option<Vec<u8>> {
     Some(out.into_inner())
 }
 
+/// Where a Mac asks somebody whether Ithmo may read their files, the first time it does: the
+/// Desktop, Documents, Downloads, iCloud Drive, other clouds, other drives. That question must
+/// never come up because somebody copied a file in Finder. So a picture there is a file like any
+/// other until Send clipboard was pressed on one in the same place and it could be read; for as
+/// long as Ithmo runs, because an update can take the answer back.
+#[derive(Debug)]
+pub struct Places {
+    /// None: no such questions here (Windows).
+    home: Option<std::path::PathBuf>,
+    open: std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>>,
+}
+
+impl Default for Places {
+    fn default() -> Self {
+        let home = std::env::var_os("HOME").filter(|_| cfg!(target_os = "macos")).map(Into::into);
+        Self { home, open: Default::default() }
+    }
+}
+
+impl Places {
+    fn of(&self, path: &std::path::Path) -> Option<std::path::PathBuf> {
+        let home = self.home.as_deref()?;
+        let named = ["Desktop", "Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage"];
+        let named = named.iter().map(|n| home.join(n)).find(|place| path.starts_with(place));
+        named.or_else(|| {
+            let drive = path.strip_prefix("/Volumes").ok()?.components().next()?;
+            Some(std::path::Path::new("/Volumes").join(drive))
+        })
+    }
+
+    /// `picture_file`, unless reading it could bring up that question by itself.
+    pub fn picture_file(&self, path: &std::path::Path, by_hand: bool) -> Option<Contents> {
+        let place = self.of(path);
+        let open = || self.open.lock().unwrap_or_else(|e| e.into_inner());
+        if !by_hand && place.as_ref().is_some_and(|p| !open().contains(p)) {
+            return None;
+        }
+        let picture = picture_file(path)?;
+        if by_hand && let Some(place) = place {
+            open().insert(place);
+        }
+        Some(picture)
+    }
+}
+
 fn worth_a_picture(path: &std::path::Path) -> bool {
     path.file_name().is_some_and(|n| crate::preview::is_image_name(&n.to_string_lossy()))
         && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= crate::thumbs::MAX_FILE_BYTES)
@@ -307,6 +352,10 @@ pub trait ClipboardIo: Send + Sync + std::fmt::Debug {
     fn source_app(&self) -> Option<String> {
         None
     }
+    /// Is that the app that made it, however long ago? (Not on a Mac.)
+    fn knows_whose(&self) -> bool {
+        !cfg!(target_os = "macos")
+    }
     /// What people call the app a copy came from ("Tor Browser"): the one with
     /// this id, else the one in front. Asked right after the copy.
     fn app_called(&self, _id: Option<&str>) -> Option<String> {
@@ -380,6 +429,8 @@ pub struct MemoryClipboard(
     std::sync::Mutex<Option<Contents>>,
     /// `that_tells`.
     std::sync::Mutex<Teller>,
+    /// `slow_to_write`.
+    std::sync::atomic::AtomicU64,
 );
 
 /// Who hears of every change, on a clipboard that tells of them.
@@ -406,6 +457,7 @@ impl Default for MemoryClipboard {
             std::sync::atomic::AtomicU64::new(0),
             std::sync::Mutex::new(None),
             std::sync::Mutex::default(),
+            std::sync::atomic::AtomicU64::new(0),
         )
     }
 }
@@ -430,9 +482,13 @@ impl MemoryClipboard {
         }
         count
     }
-    /// Another app copied `c`.
+    /// Whoever puts files on it hears for this long only that they're there, not that it's done.
+    pub fn slow_to_write(&self, for_ms: u64) {
+        self.8.store(for_ms, std::sync::atomic::Ordering::SeqCst);
+    }
+    /// Another app copied `c`, as a Mac's own apps write it.
     pub fn copy(&self, c: Contents) {
-        self.copy_from_page(c, None);
+        self.set(Read::Contents { contents: c, ours: false, beside: Beside { page: None, native: true } });
     }
     /// The same in a browser, which says what kind of page it's from ("https:"),
     /// or in its own window, where it says nothing.
@@ -549,6 +605,9 @@ impl ClipboardIo for MemoryClipboard {
         let marked = self.2.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(_, n)| *n == count);
         Some((marked.map_or(there, |(contents, _)| plain(contents, false)), count))
     }
+    fn knows_whose(&self) -> bool {
+        self.7.lock().unwrap_or_else(|e| e.into_inner()).tells
+    }
     fn source_app(&self) -> Option<String> {
         self.3.lock().unwrap_or_else(|e| e.into_inner()).0.clone()
     }
@@ -560,6 +619,7 @@ impl ClipboardIo for MemoryClipboard {
     fn write_files(&self, paths: &[std::path::PathBuf], picture: Option<&Picture>) -> std::io::Result<u64> {
         let n = self.set(Read::Files(paths.to_vec()));
         *self.4.lock().unwrap_or_else(|e| e.into_inner()) = picture.cloned().map(|p| (p, n));
+        std::thread::sleep(std::time::Duration::from_millis(self.8.load(std::sync::atomic::Ordering::SeqCst)));
         Ok(n)
     }
 }
@@ -570,7 +630,12 @@ impl ClipboardIo for MemoryClipboard {
 pub struct Whole {
     pub text: Option<String>,
     pub picture: Option<String>,
+    /// The text goes on: this is only its beginning.
+    pub more: bool,
 }
+
+/// So much of a text is shown (8 MB in one piece would stop the window). About twenty pages.
+const SHOWN_TEXT: usize = 64 * 1024;
 
 /// An open row's picture: as wide as the card and 300 px high, twice that for sharp screens.
 const SHOWN: (u32, u32) = (1440, 600);
@@ -580,8 +645,13 @@ impl Whole {
         let words = c.text.clone().or_else(|| c.html.as_deref().map(strip_html));
         let words = words.or_else(|| c.rtf.as_deref().map(strip_rtf)).filter(|t| !t.trim().is_empty());
         match (&c.png, words) {
-            (Some(png), None) => Self { picture: shown(png), text: None },
-            (_, text) => Self { text, picture: None },
+            (Some(png), None) => Self { picture: shown(png), ..Default::default() },
+            (_, None) => Self::default(),
+            (_, Some(mut text)) => {
+                let more = text.len() > SHOWN_TEXT;
+                text.truncate(text.floor_char_boundary(SHOWN_TEXT));
+                Self { text: Some(text), picture: None, more }
+            }
         }
     }
 }
@@ -735,14 +805,14 @@ pub fn private_app(source: &str) -> bool {
 /// type on any item has already made the read `Private`; a copy made in a
 /// password app becomes `Private` here too, whatever it carries, and so does
 /// what may be a password from a browser (Mission 12, item 24).
-pub fn gate(read: Read, source_app: Option<&str>) -> Read {
+pub fn gate(read: Read, made: browser::Made) -> Read {
     let Read::Contents { ours: false, contents, beside } = &read else { return read };
-    let marker = match source_app {
+    let marker = match made.app() {
         Some(app) if private_app(app) => Some(format!("copied in {app}")),
-        app => browser::held_back(app, beside, contents.text.as_deref()),
+        _ => browser::held_back(made, beside, contents.text.as_deref()),
     };
     match marker {
-        Some(marker) => Read::Private { marker, source: source_app.map(Into::into) },
+        Some(marker) => Read::Private { marker, source: made.app().map(Into::into) },
         None => read,
     }
 }
@@ -1071,6 +1141,38 @@ mod picture_tests {
         let small = dib_of(&photo, 20).unwrap();
         assert_eq!(size_of(&small), (10, 20));
         assert_eq!(small.len(), 40 + 10 * 20 * 4);
+    }
+
+    /// Copying a file in Finder never makes macOS ask whether Ithmo may read the Desktop.
+    #[test]
+    fn a_picture_where_a_mac_would_ask_first_isnt_read_by_itself() {
+        let home = tempfile::tempdir().unwrap();
+        let png = portal_sys::clipboard::convert::png_from_rgba(2, 1, &[1, 2, 3, 0, 4, 5, 6, 255]).unwrap();
+        let at = |place: &str| {
+            std::fs::create_dir_all(home.path().join(place)).unwrap();
+            let path = home.path().join(place).join("Screenshot.png");
+            std::fs::write(&path, &png).unwrap();
+            path
+        };
+        let places = Places { home: Some(home.path().into()), open: Default::default() };
+        let asks = ["Desktop", "Documents/Trip", "Downloads", "Library/Mobile Documents/com~apple~CloudDocs"];
+        for place in asks {
+            assert!(places.picture_file(&at(place), false).is_none(), "{place}");
+        }
+        assert!(
+            places.picture_file(&at("Pictures"), false).is_some() && places.picture_file(&at("Work"), false).is_some()
+        );
+        assert_eq!(places.of(std::path::Path::new("/Volumes/USB/a/b.png")), Some("/Volumes/USB".into()));
+        // Somebody presses Send clipboard on one there: from now on that place is open, and no other
+        assert!(places.picture_file(&at("Desktop"), true).is_some());
+        assert!(places.picture_file(&at("Desktop/Today"), false).is_some());
+        assert!(places.picture_file(&at("Downloads"), false).is_none());
+        // (it couldn't be read: the answer was no)
+        assert!(places.picture_file(&home.path().join("Documents/gone.png"), true).is_none());
+        assert!(places.picture_file(&at("Documents"), false).is_none());
+        // Windows has no such questions
+        let windows = Places { home: None, open: Default::default() };
+        assert!(windows.picture_file(&at("Desktop"), false).is_some());
     }
 
     /// Mission 12, item 28: an open row's picture is no larger than it's shown, and all of it.
