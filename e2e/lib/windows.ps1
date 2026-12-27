@@ -355,6 +355,8 @@ function Answer($ask) {
       return @{}
     }
     'dialog key' { DialogKey; return @{} }
+    # What's marked in its list now
+    'dialog marked' { return @{ names = @(DialogItems | Where-Object { $_.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } | ForEach-Object { $_.Current.Name }) } }
     # Typed into its line, and its key isn't pressed
     'dialog type' { [Desk]::Type((Numbered '1148' 'Edit').Current.NativeWindowHandle, [string]$ask.text); return @{} }
     # The keyboard is on this one in its list
