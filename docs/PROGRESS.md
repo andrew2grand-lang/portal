@@ -9,10 +9,11 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
 **To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
 
-1. **`mission-12-all` is where the lanes come together. `c1f5fe7` (22:20) is the first state with every item of the brief in it**; 1,298 window tests green. It goes to `main` when its core, window and walk are green, then `mac.yml` for the first time.
-   Known and in work: an advice in the Connection check (`doctor.rs`, lane 2); the message of a start that gives up lies behind other windows (lane 1).
-2. **Reviews:** 1, 2, 4 and 5 are done, each point with a decision (`docs/design-refs-12/work/reviews/`, git-ignored, this Mac). Lanes 1, 4 and 5 have worked through theirs (what became of each point stands in their files), lane 2 is at it. Lane 3's is running.
-   The repairs are looked at once more, only they.
+1. **`mission-12-all` is where the lanes come together. `a50e5ef` (22:27) has every item of the brief and the repairs of four reviews in it**; 1,300 window tests green. It goes to `main` when its core, window and walk are green.
+   The walk through the real app on Linux, on the state before it: 248 of 248. GitHub's Macs work for the first time since 22:20 (run 52173232748, branch `mission-12-macs-1`).
+   In work: outage case 17 (lane 2: every connection closed for a moment when both come back at once), the 12 points of lane 3's review, one key the walk doesn't press yet (lane 5).
+2. **Reviews:** all five are done, 57 points, each with a decision (`docs/design-refs-12/work/reviews/`, git-ignored, this Mac). Lanes 1, 2, 4 and 5 have worked through theirs, what became of each point stands in their files; lane 3 is at it.
+   The repairs are looked at once more, only they: lanes 1, 2 and 4 since 22:25.
 3. **No Rust is built on this Mac any more** (11 GB free): `check.yml -f only="…"` on GitHub takes a minute and a half.
 4. Then the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, version, changelog, the last round, and his question.
 
@@ -46,8 +47,8 @@ The tools (one heavy job at a time, a build folder for each worktree, the quick 
 | Hour | Where every lane is |
 |---|---|
 | 1 | all five started |
-| 5⅓ | Every item of the brief is built and together on `mission-12-all`; four of five reviews done. (50 minutes of pause in it) |
 | 2¾ | Stage 1 built and merged on `mission-12-all`, not yet on `main`; lanes 1, 4 and 5 built, 2 and 3 on the way; one review done. Stopped by the usage limit |
+| 5½ | Every item of the brief is built and together on `mission-12-all`, all five reviews done, GitHub's Macs started. (50 minutes of pause in it.) **Not as the brief has it for hour 6:** Stage 1 isn't on `main` yet, it waits for its green runs |
 
 ## Checks that failed once (Mission 12): none is forgotten
 
@@ -58,8 +59,11 @@ The tools (one heavy job at a time, a build folder for each worktree, the quick 
 | `frames.mjs`, `note-next`, Edge, `4c84f67` (24 Dec, before this mission) | a wait of 60 s ran out | didn't come back: 0 of 20 in Edge on Windows (`mission-12-rare`, run 52140169878), and green on `main`. GitHub's machine, as far as can be told |
 | `frames.mjs`, `drop-blip`, Edge, `565a93f` | again a page that wasn't ready within 60 s, another case | the check says how far such a page got, and loads it once more; 0 of 10 whole rounds since (run 52143819336) |
 | `overlap.mjs`, `shelf-too-long`, Edge, `565a93f` | one page needed more than 3.4 s for 78 KB of text; it's measured at 14 sizes, so it stood there 14 times | a slow moment; the wait is longer now: 0 of 20 since (run 52143819336) |
-| The walk, "Cancel is for all of it…", Linux, `565a93f` | the second file had gone on its own, so Cancel asked with other words | **open, Ithmo's own:** a file added after 1 s of 7 didn't join the send, and nothing says why. My first explanation (it all lay in Linux's buffers) is measured and wrong: about 3 MB do (`mission-12-rare`, run 52143819336). Lane 3 has it, with item 17 |
+| The walk, "Cancel is for all of it…", Linux, `565a93f` | the second file had gone on its own, so Cancel asked with other words | **Ithmo's own, mended by lane 3 (item 17):** a file added after 1 s of 7 didn't join the send. My first explanation (it all lay in Linux's buffers) is measured and wrong: about 3 MB do (`mission-12-rare`, run 52143819336). Now the send waits until less than 1 MB is unconfirmed before it closes the list; the test was red without it |
 | `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s", and the rest at 7 MB/s; on the merged branch once more, the rest at exactly 7 MB/s (`52149632730`), where eight other runs had 101 to 177 | **GitHub's computers, after all, and this time measured:** both versions by turns on the same computer are equally fast and both have slow rounds (`mission-12-rare`, run 52161624000); on two different computers the slow rounds fell into the same minute (lane 2). The test measures the computer's own speed from now on |
+| `wifi.rs`, a_slow_link_with_latency…, Windows, lane 4's branch | 13.9 of 16 MB/s, 14.4 wanted (run 52167536735) | alone it passed on Windows and Linux; why it was slow isn't known. Watched in the common runs |
+| `outages.rs` case 17, lane 2's branch | 3 of 40 red with item 35, 0 of 40 before it (52169421760, 52169442723) | **Ithmo's own, new in this mission:** open, lane 2 has it |
+| The walk, "It crashes once more at the same place while receiving: now it asks first", Linux, `bde16e6` | the screen said "Received" | once, not since; watched |
 | `next.rs`, who_goes_first…, Windows, `main` at `db26b94` | "timed out waiting for paired; it shows []" | 0 of 30 since, with and without the lanes' changes (52161585584, 52161588860): a slow moment |
 | `outages.rs` case 7c, Windows, `325ffc0` | bytes again after 3.14 s, 3 allowed | 0 of 12 each since (52161591861, 52161595374): a slow moment |
 | The walk, "It answers, but nothing moves…", Windows, `main` at `db26b94` | "closed there" never shown in 20 s | **Ithmo's own, mended by lane 2:** the goodbye was read, the other was dialled again at once, let in by the program that was just ending, and gone 30 ms later without a word. Two tests that were red before |
@@ -108,7 +112,22 @@ GitHub's Windows, Mac and Linux. What no test can hold is on the owner's short l
 
 ## Needs the owner (Mission 12)
 
-Nothing yet.
+Nothing here holds the beta up: the safest choice is built each time.
+
+**To decide, whenever you like:**
+- **Pictures a browser takes itself** (Edge's Web capture) say "Not shared" now, because they come without a page, as a password does. One press sends them. Should they go by themselves?
+- **A picture copied in Desktop, Documents, Downloads or iCloud Drive on a Mac:** macOS asks before an app may read there. Ithmo doesn't bring that question up by itself, so such a picture waits for Send clipboard. Should Ithmo ask once, at a moment of its own?
+- **The Shelf keeps only text,** so pictures in Clipboard's Recent have no bookmark, though the drawing shows one. Should it keep pictures one day?
+- **A computer you disconnected over there** has a word of its own, "Disconnected", beside your four.
+
+**To know:**
+- A private copy that another tool puts back as plain text can't be told from any other text.
+- Ended in Task Manager, Ithmo can't say goodbye: the other computer says "Not found" after 10 seconds, not "closed there".
+- A Mac can't tell how much of one large iCloud film has come: its bar stays at 0 % until the film is there.
+
+**Can't be tried here, so it's in your test round:** a Mac with its lid shut, a real drop of the Wi-Fi, iCloud and OneDrive with real files, the password keys in Edge and Chrome, Wispr Flow, the end of a real Windows session, a phone's folder in "Add files".
+
+**To delete, only when you say so:** the lanes' worktrees in `.claude/worktrees/` with their build folders (`target/lanes`, about 35 GB), and the side branches on GitHub (`mission-12-*-try*`, `-red*`, `-rare`, `-speed*`, `-macs-1` and such).
 
 # Mission 11: bulletproof
 
