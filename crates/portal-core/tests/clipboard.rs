@@ -661,6 +661,7 @@ async fn a_password_copied_from_a_browser_stays_here_and_that_is_said() {
     }
     // It was a mistake, or it's needed there: Send anyway, marked private from then on
     let [News::NotShared { count, .. }] = said({
+        mac_clip.set_front(Some("com.google.Chrome"), Some("Chrome"));
         mac_clip.copy_from_page(text("another one"), None);
         tokio::time::sleep(Duration::from_millis(2600)).await;
         mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1

@@ -535,8 +535,10 @@ pub fn private_words(app: Option<&str>) -> String {
 
 /// The same for one that no app marked (`browser::held_back`).
 pub fn maybe_words(app: Option<&str>) -> String {
-    let from = app.map(|a| format!(" from {a}")).unwrap_or_default();
-    format!("This copy{from} may be a password, so it wasn’t sent")
+    match app {
+        Some(name) => format!("This copy from {name} may be a password, so it wasn’t sent"),
+        None => "This copy may be a password, so it wasn’t sent".into(),
+    }
 }
 
 /// The app's friendly name for the "Not shared" note, when we know it.

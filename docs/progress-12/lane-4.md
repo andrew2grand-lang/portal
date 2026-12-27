@@ -9,9 +9,13 @@ Branch `mission-12-clipboard`. Brief and plan: see `docs/PLAN-12.md`.
 | 24 passwords from browsers | built; real browsers on GitHub's Windows agree; **the Mac run is ready for the main session** | `clip.rs` `gate` knew two things only: a private mark, and a list of password apps. Edge marks nothing on its page with the passwords, and Chrome nothing in its own window | see below |
 
 ### 24, in detail
-- **What the real browsers do** (Edge and Chrome of GitHub's Windows, run 52136415853, `browser-markers`): all seven ways of copying from a
-  web page (a selection, a field, four kinds of Copy key, one in a frame) say which page it was. Their own pages say `edge:` and `chrome:`.
-  Firefox on Windows does the same under another name (`text/x-moz-url-priv`), and says nothing on `about:logins`. So the rule didn't have to be made narrower.
+- **What the real browsers do** (GitHub's Windows, `browser-markers`, runs 52136415853 and 52141025046): Edge and Chrome say the page for all
+  seven ways of copying from one (a selection, a field, four kinds of Copy key, one in a frame), also InPrivate. Their own pages with the passwords
+  say `edge:` and `chrome:`, words from the address bar say nothing, and a link from there goes. Firefox does the same under another name
+  (`text/x-moz-url-priv`), and says nothing on `about:logins`; it says no page for "Copy image" either, so there the rule is narrower: a picture without words goes.
+- **What GitHub's computers don't open:** the key that copies a saved password on Edge's, Chrome's and Firefox's own page (the browser asks for the computer's
+  password first), and the small window under the toolbar key. Those are the same clipboards made up: `real_clipboard` on Windows, a pasteboard of the test's own on
+  a Mac (`a_password_from_a_browser_is_told_by_what_is_beside_it`), and two cores with each of them (`tests/clipboard.rs`). The browsers themselves stay the owner's step 4.
 - **The rule**, in one function: `held_back` in `crates/portal-sys/src/clipboard/browser.rs` (which app, what's beside the copy, which text: private or not, and the words for the log).
 - **Two leaks found on the way:** a password without a mark that a dictation app puts back, or that comes out of Windows' clipboard history,
   is a plain text from another app by then. `node/before.rs` remembers the last 32 that were held back, by their fingerprints.

@@ -59,7 +59,7 @@ const url = `http://127.0.0.1:${port}/framed`
 const profile = () => mkdtempSync(join(tmpdir(), 'markers-'))
 /** `own`: pages of the browser's own; `passwords`: the one with the passwords */
 const configs = [
-  { browser: 'Firefox', mode: 'normal', own: 'about:support', passwords: 'about:logins', open: () => firefox.launchPersistentContext(profile(), { headless: false }) },
+  { browser: 'Firefox', mode: 'normal', own: 'about:mozilla', passwords: 'about:logins', open: () => firefox.launchPersistentContext(profile(), { headless: false }) },
   { browser: 'Firefox', mode: 'private', open: () => firefox.launchPersistentContext(profile(), { headless: false, firefoxUserPrefs: { 'browser.privatebrowsing.autostart': true } }) },
   { browser: 'Edge', mode: 'normal', own: 'edge://version', passwords: 'edge://settings/autofill/passwords', open: () => chromium.launchPersistentContext(profile(), { channel: 'msedge', headless: false }) },
   { browser: 'Edge', mode: 'InPrivate', open: async () => (await chromium.launch({ channel: 'msedge', headless: false })).newContext() },
@@ -151,9 +151,12 @@ for (const { browser, mode, own, passwords, open } of configs) {
         })
         await sys.ask('click', { x: Math.round(at.x), y: Math.round(at.y), right: true })
         await sleep(800)
+        const { change } = await inspect()
         await sys.ask('keys', { codes: [0x59] })
+        await sleep(600)
+        // (two lines with that letter: then it's only marked)
+        if ((await inspect()).change === change) await sys.ask('keys', { codes: [0x0d] })
         await sleep(500)
-        await sys.ask('keys', { codes: [0x1b] })
       })
     if (mode !== 'normal') continue
 
@@ -169,14 +172,15 @@ for (const { browser, mode, own, passwords, open } of configs) {
     })
     // Its own pages
     await copied(which, `${own}, a selection`, false, async () => {
+      // (no click there: what's at that place can be a link)
       await p.goto(own)
-      await work()
+      await p.bringToFront()
       await p.evaluate(() => getSelection().selectAllChildren(document.body))
       await p.keyboard.press(`${HELD}+C`)
     })
     await copied(which, `${passwords}, writeText`, false, async () => {
       await p.goto(passwords)
-      await work()
+      await p.bringToFront()
       return p.evaluate(() => navigator.clipboard.writeText('hunter22').then(() => 'copied', (e) => `refused: ${e}`))
     })
     if (browser === 'Firefox')

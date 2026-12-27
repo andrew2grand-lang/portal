@@ -6,7 +6,7 @@
 //!
 //! Measured with the browsers of GitHub's computers (`scripts/browser-markers.mjs`):
 //! Chrome and Edge do it for every way a page has, its Copy keys included, and so
-//! does Firefox on Windows. Safari doesn't.
+//! does Firefox on Windows, but for a picture's "Copy image". Safari doesn't.
 
 /// Where that address stands on a Mac, and on Windows (Chromium's, Firefox's).
 pub const MAC_PAGE_TYPE: &str = "org.chromium.source-url";
@@ -71,6 +71,8 @@ pub fn held_back(app: Option<&str>, beside: &Beside, text: Option<&str>) -> Opti
         Some(page) => Some(format!("{OWN_PAGE}, {page}")),
         // Nothing says where it's from: a link from the address bar, or a password
         None if beside.native || text.is_some_and(is_web_address) => None,
+        // (measured: Firefox says no page for a picture from one)
+        None if text.is_none() && app == "firefox.exe" => None,
         None => Some(NO_PAGE.to_owned()),
     }
 }
@@ -169,11 +171,11 @@ mod tests {
             "https:// hunter22",
             "https://example.com/ hunter22",
             "https://example.com/\nhunter22",
-            "somebody@example.com",
+            "somebody@mail.example",
             "ftp://example.com",
             "chrome://settings",
             // a name and a password in an address are what this is about
-            "https://somebody:hunter22@example.com/",
+            "https://somebody:hunter22@shop.example/",
         ] {
             assert!(!goes(not_one), "{not_one}");
         }
@@ -216,6 +218,7 @@ mod tests {
         assert_eq!(held_back(firefox, Some("https:"), PASSWORD), None);
         assert_eq!(held_back(firefox, Some("read:"), PASSWORD), None);
         assert_eq!(held_back(firefox, None, Some("https://example.com")), None);
+        assert_eq!(held_back(firefox, None, None), None, "Copy image on a web page: it says no page for that");
     }
 
     /// On a Mac nothing says which app made a copy, only which one is in front
