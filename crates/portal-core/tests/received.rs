@@ -209,8 +209,9 @@ fn picture(px: u32) -> Vec<u8> {
     png
 }
 
-/// Both computers show the same one, the first by its name; and never one of a few pixels, which vanished behind the
-/// tick (637 files, 26 Dec): then the next one, or the drawing (Mission 12 §20). The smallest lands first.
+/// Both computers show the same one, the first that was chosen, whatever it's called; and never one of a few pixels,
+/// which vanished behind the tick (637 files, 26 Dec): then the next one that was chosen, or the drawing (Mission 12
+/// §20). The smallest lands first.
 #[tokio::test]
 async fn both_show_the_same_picture_and_never_one_of_a_few_pixels() {
     let mut mac = start("MacBook Pro", |_| {}).await;
@@ -222,7 +223,7 @@ async fn both_show_the_same_picture_and_never_one_of_a_few_pixels() {
         for many in [false, true] {
             let out = mac.dir.path().join(format!("out {n} {many}"));
             std::fs::create_dir_all(&out).unwrap();
-            let first = format!("A first one {n} {many}.png");
+            let first = format!("Z first one {n} {many}.png");
             let mut names = vec![first.clone()];
             std::fs::write(out.join(&names[0]), picture(px)).unwrap();
             // (the others are larger, so the small one comes first, and lands first)
@@ -233,7 +234,7 @@ async fn both_show_the_same_picture_and_never_one_of_a_few_pixels() {
             mac.core.send(&pc.id().await, names.iter().map(|n| out.join(n)).collect()).await.unwrap();
             let shown = match (px >= 96, many) {
                 (true, _) => Some(first.clone()),
-                (false, true) => Some(format!("IMG_{n}_302.png")),
+                (false, true) => Some(format!("IMG_{n}_900.png")),
                 (false, false) => None,
             };
             for node in [&mut mac, &mut pc] {

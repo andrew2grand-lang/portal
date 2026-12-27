@@ -201,13 +201,18 @@ impl Planned {
         all.files.extend(more.files.iter().map(|f| PlannedFile { rel: in_place(&f.rel), ..f.clone() }));
         all.skipped.extend(more.skipped.iter().map(|n| SkipNote { path: in_place(&n.path), ..n.clone() }));
         all.picked = Vec::new(); // (of two lists at once)
+        let had = self.offer.items.len();
+        let order = in_order(&self.offer).into_iter().chain(in_order(&more.offer).into_iter().map(|at| had + at));
+        all.offer.chosen = chosen(&all.offer.items, order.collect());
         all.counted()
     }
 
     /// As it was before the last ones joined.
     pub fn without_the_last(&self, before: Before) -> Planned {
         let mut p = self.clone();
+        let order = in_order(&self.offer).into_iter().filter(|at| *at < before.items).collect();
         p.offer.items.truncate(before.items);
+        p.offer.chosen = chosen(&p.offer.items, order);
         p.dirs.truncate(before.dirs);
         p.files.truncate(before.files);
         p.skipped.truncate(before.skipped);
@@ -282,7 +287,7 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
     // with the transfer, and what's added later follows it.
     let (mut items, mut dirs, mut files) = (Vec::new(), Vec::new(), Vec::new());
     found.sort_by(smallest_first);
-    let picked = found.iter().map(|f| f.picked).collect();
+    let picked: Vec<usize> = found.iter().map(|f| f.picked).collect();
     for one in found {
         let (name, bytes, before) = (one.name.clone(), one.bytes, files.len());
         let kind = match &one.what {
@@ -298,7 +303,10 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
     }
 
     let (total_bytes, file_count, dir_count) = (0, 0, 0); // (`counted`)
-    let offer = Offer { tid, items, total_bytes, file_count, dir_count, skipped: Vec::new(), sender_role: Role::Both };
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_key(|at| picked[*at]);
+    let (chosen, skipped_there, sender_role) = (chosen(&items, order), Vec::new(), Role::Both);
+    let offer = Offer { tid, items, total_bytes, file_count, dir_count, skipped: skipped_there, sender_role, chosen };
     Ok(Planned { offer, dirs, files, skipped, picked, ends: Vec::new() }.counted())
 }
 
@@ -348,6 +356,30 @@ impl Found {
             }
         }
     }
+}
+
+/// The offer says of so many things in which order they were chosen: what's shown is among the first (`cover`).
+const CHOSEN: usize = 1000;
+
+/// For the offer: these items' places, in the order they were chosen in. Nothing, if that's the order by name.
+fn chosen(items: &[OfferItem], order: Vec<usize>) -> Vec<u32> {
+    if order.is_sorted_by(|a, b| by_name(&items[*a].name, &items[*b].name).is_le()) {
+        return Vec::new();
+    }
+    order.into_iter().take(CHOSEN).map(|at| at as u32).collect()
+}
+
+/// Every item's place, in the order they were chosen in, as the offer says: what it doesn't name follows by name. (So
+/// all of them, where it says nothing: an older version, or that is the order.) Both computers go by this.
+pub fn in_order(offer: &Offer) -> Vec<usize> {
+    let mut left: Vec<Option<&str>> = offer.items.iter().map(|i| Some(i.name.as_str())).collect();
+    // (a number that's no place in the list, or comes twice, says nothing)
+    let named = |at: &u32| left.get_mut(*at as usize)?.take().map(|_| *at as usize);
+    let mut order: Vec<usize> = offer.chosen.iter().filter_map(named).collect();
+    let mut rest: Vec<(usize, &str)> = left.iter().enumerate().filter_map(|(at, name)| Some((at, (*name)?))).collect();
+    rest.sort_by(|a, b| by_name(a.1, b.1));
+    order.extend(rest.into_iter().map(|(at, _)| at));
+    order
 }
 
 fn smallest_first(a: &Found, b: &Found) -> Ordering {
@@ -511,6 +543,33 @@ mod tests {
         let mut seen = tops.clone();
         seen.dedup();
         assert_eq!(seen, ["note.txt", "IMG_2.jpg", "img_3.jpg", "IMG_10.jpg", "Trip", "film.mov"]);
+    }
+
+    /// Mission 12 §20: they go smallest first, and the offer says in which order they were chosen.
+    #[test]
+    fn the_offer_says_what_was_chosen_first() {
+        let dir = made(&[("film.mov", 900), ("a.jpg", 50), ("b.jpg", 20), ("c.txt", 5)]);
+        let plan = |names: &[&str]| {
+            let paths: Vec<PathBuf> = names.iter().map(|n| dir.path().join(n)).collect();
+            plan(TransferId::from_number(1), &paths, true).unwrap()
+        };
+        let chosen = |names: &[&str]| plan(names).offer.chosen;
+        // (in the offer: c.txt, b.jpg, a.jpg, film.mov)
+        assert_eq!(chosen(&["b.jpg", "film.mov", "a.jpg", "c.txt"]), [1, 3, 2, 0]);
+        assert_eq!(chosen(&["c.txt", "b.jpg", "a.jpg", "film.mov"]), [0, 1, 2, 3], "their own order isn't by name");
+        assert!(chosen(&["a.jpg", "b.jpg", "c.txt", "film.mov"]).is_empty(), "by name: nothing to say");
+        assert!(chosen(&["film.mov"]).is_empty());
+
+        // What joins later was chosen later; and without it, it's the offer that it was
+        for first in [["b.jpg", "a.jpg"], ["a.jpg", "b.jpg"]] {
+            let (had, more) = (plan(&first), plan(&["film.mov", "c.txt"]));
+            let all = had.with(&more);
+            let names = |p: &Planned| -> Vec<String> {
+                in_order(&p.offer).into_iter().map(|at| p.offer.items[at].name.clone()).collect()
+            };
+            assert_eq!(names(&all), [first[0], first[1], "film.mov", "c.txt"]);
+            assert_eq!(all.without_the_last(had.size()).offer, had.offer);
+        }
     }
 
     #[test]

@@ -1755,14 +1755,13 @@ impl Node {
                 let renamed_list = renamed_items(&summary.renames);
                 // (both computers show the same one of them: Mission 12 §20)
                 let sources = t.planned.as_ref().map(|p| p.sources()).unwrap_or_default();
-                let went = sources.into_iter().filter(|(name, _)| !missed.has(name));
-                let things: Vec<_> = went.map(|(name, at)| (name.to_owned(), at.to_owned())).collect();
+                let things = cover::things(offer, |name| sources.get(name).copied().filter(|_| !missed.has(name)));
                 t.result = Some(ResultView {
                     saved_to: summary.saved_in.clone(),
                     // What went, on this computer: the success screen's picture
                     reveal: t.paths.first().map(|p| p.display().to_string()),
-                    cover: cover::first(&things).map(|(name, _)| name.clone()),
-                    first: cover::first(&things).map(|(_, at)| at.display().to_string()),
+                    cover: things.first().map(|(name, _)| name.clone()),
+                    first: things.first().map(|(_, at)| at.display().to_string()),
                     open: None,
                     files: summary.files,
                     bytes: summary.bytes,
@@ -2041,17 +2040,16 @@ impl Node {
                 }
                 let receive_dir = r.saved_in.display().to_string();
                 let renames = r.renames.clone();
-                let things: Vec<_> = {
-                    let (places, items) = (r.places(), t.offer.iter().flat_map(|o| &o.items));
-                    let came = items.filter(|i| !missed.has(&i.name));
-                    came.filter_map(|i| Some((i.name.clone(), places.of(&i.name)?.to_owned()))).collect()
+                let things = {
+                    let places = r.places();
+                    cover::things(t.offer.as_ref(), |name| places.of(name).filter(|_| !missed.has(name)))
                 };
                 t.result = Some(ResultView {
                     saved_to: Some(receive_dir.clone()),
-                    reveal: (r.own_folder.as_ref().or(cover::first(&things).map(|(_, at)| at)))
+                    reveal: (r.own_folder.as_ref().or(things.first().map(|(_, at)| at)))
                         .map(|p| p.display().to_string()),
-                    cover: cover::first(&things).map(|(name, _)| name.clone()),
-                    first: cover::first(&things).map(|(_, at)| at.display().to_string()),
+                    cover: things.first().map(|(name, _)| name.clone()),
+                    first: things.first().map(|(_, at)| at.display().to_string()),
                     picture: false, // (`look_for_cover`)
                     open: match (r.saved.as_slice(), s.files) {
                         ([one], 1) if one.is_file() && crate::open::safe_to_open(&one.to_string_lossy()) => {
@@ -2802,6 +2800,7 @@ mod tests {
             dir_count: 0,
             skipped: Vec::new(),
             sender_role: crate::model::Role::Both,
+            chosen: vec![],
         };
         let there = |t: &Transfer| (t.there().bytes, t.there().files);
         let mut out = Transfer::new(tid, Direction::Out, DeviceId::random(), "Desk PC".into());

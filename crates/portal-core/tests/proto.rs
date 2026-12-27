@@ -65,6 +65,7 @@ fn samples() -> Vec<Msg> {
             dir_count: 1,
             skipped: vec![SkipNote::new(vec!["Photos".into(), "link".into()], SkipReason::Symlink)],
             sender_role: Role::Both,
+            chosen: vec![1, 0],
         }),
         Msg::Accept { tid },
         Msg::Decline { tid, reason: DeclineReason::NoSpace { needed: 10, available: 5 } },
@@ -445,6 +446,32 @@ fn beta_5_reads_a_skipped_file_and_a_status_from_this_version_as_before() {
     let later = r#"{"path":["a.pdf"],"reason":"unreadable","why":"eaten_by_the_dog","cloud":"box"}"#;
     let note: SkipNote = serde_json::from_str(later).unwrap();
     assert_eq!((note.why, note.cloud), (Some(NotSent::Other), Some(CloudPlace::Other)));
+}
+
+/// Mission 12 §20: beta.5 reads an offer that says in which order things were chosen as before, and one without it
+/// reads here.
+#[test]
+fn beta_5_reads_an_offer_from_this_version_as_before() {
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    struct Older {
+        tid: TransferId,
+        items: Vec<OfferItem>,
+        total_bytes: u64,
+        file_count: u64,
+        dir_count: u64,
+        skipped: Vec<SkipNote>,
+        sender_role: Role,
+    }
+    let offers = || samples().into_iter().filter_map(|m| if let Msg::Offer(o) = m { Some(o) } else { None });
+    let new = offers().next().unwrap();
+    assert_eq!(new.chosen, [1, 0]);
+    let there: Older = serde_json::from_str(&serde_json::to_string(&Msg::Offer(new.clone())).unwrap()).unwrap();
+    let Offer { tid, items, total_bytes, file_count, dir_count, skipped, sender_role, .. } = new.clone();
+    assert_eq!(there, Older { tid, items, total_bytes, file_count, dir_count, skipped, sender_role });
+    let old = r#"{"t":"offer","tid":9,"items":[{"name":"a.pdf","kind":"file","bytes":5,"files":1}],"total_bytes":5,"file_count":1,"dir_count":0,"skipped":[],"sender_role":"both"}"#;
+    let read: Msg = serde_json::from_str(old).unwrap();
+    assert!(matches!(&read, Msg::Offer(o) if o.chosen.is_empty()));
+    assert_eq!(serde_json::to_string(&read).unwrap(), old, "with nothing new to say: unchanged");
 }
 
 /// Mission 11 §12.7: the log says how far apart the two clocks are.
