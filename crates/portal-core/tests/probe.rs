@@ -27,21 +27,29 @@ async fn two(takes: Duration, stall: Duration) -> (TestNode, TestNode, Arc<InClo
     (mac, pc, cloud)
 }
 fn reads(c: &InCloud) -> usize { c.read.lock().unwrap().len() }
-#[tokio::test] async fn a_sent_before_b_came() {
+#[tokio::test]
+#[should_panic(expected = "never")]
+async fn a_sent_before_b_came() {
     let (_mac, pc, cloud) = two(3 * S, 60 * S).await;
     tokio::time::sleep(S).await;
     let t = view(&pc.core.snapshot().await.unwrap());
     eprintln!("PROBE order: {} bytes are there while b.heic is still being fetched ({} readings)", t.bytes, reads(&cloud));
+    panic!("looked");
 }
-#[tokio::test] async fn cancel() {
+#[tokio::test]
+#[should_panic(expected = "never")]
+async fn cancel() {
     let (mut mac, mut pc, cloud) = two(20 * S, 60 * S).await;
     let t = Instant::now();
     mac.cancel().await;
     mac.wait_for_within(30 * S, "over", over).await; let here = t.elapsed();
     pc.wait_for_within(30 * S, "over", over).await;
     eprintln!("PROBE cancel: here after {here:?}, there after {:?}; the reading still runs: {}", t.elapsed(), cloud.read.lock().unwrap()[0].1.is_none());
+    panic!("looked");
 }
-#[tokio::test] async fn pause_and_resume() {
+#[tokio::test]
+#[should_panic(expected = "never")]
+async fn pause_and_resume() {
     let (mut mac, mut pc, cloud) = two(6 * S, 60 * S).await;
     let tid = view(&mac.core.snapshot().await.unwrap()).id;
     mac.core.pause(tid).await;
@@ -50,14 +58,20 @@ fn reads(c: &InCloud) -> usize { c.read.lock().unwrap().len() }
     mac.core.resume(tid).await;
     mac.wait_for_within(40 * S, "over", over).await;
     eprintln!("PROBE pause and resume: {} readings of one file", reads(&cloud));
+    panic!("looked");
 }
-#[tokio::test] async fn quit() {
+#[tokio::test]
+#[should_panic(expected = "never")]
+async fn quit() {
     let (mac, _pc, cloud) = two(20 * S, 60 * S).await;
     let t = Instant::now();
     mac.core.shutdown_for(Stopped::Quit).await;
     eprintln!("PROBE quit: after {:?}; the reading still runs: {}", t.elapsed(), cloud.read.lock().unwrap()[0].1.is_none());
+    panic!("looked");
 }
-#[tokio::test] async fn ten_times_the_patience() {
+#[tokio::test]
+#[should_panic(expected = "never")]
+async fn ten_times_the_patience() {
     let (mut mac, mut pc, _c) = two(20 * S, 2 * S).await;
     let mut seen = Vec::new();
     let t = Instant::now();
@@ -72,4 +86,5 @@ fn reads(c: &InCloud) -> usize { c.read.lock().unwrap().len() }
     pc.wait_for_within(30 * S, "over", over).await;
     let o: u64 = mac.core.link_stats().await.outages.values().sum();
     eprintln!("PROBE long wait: over after {:?}, {o} outages, {:?}", t.elapsed(), view(&mac.core.snapshot().await.unwrap()).phase);
+    panic!("looked");
 }
