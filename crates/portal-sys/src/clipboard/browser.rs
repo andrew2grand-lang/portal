@@ -50,10 +50,10 @@ const LIKE_FIREFOX: &[&str] = &["firefox.exe", "librewolf.exe", "waterfox.exe", 
 /// manager is one), whoever is in front when a copy is read: on a Mac somebody
 /// can be in the next app by then.
 ///
-/// Each of `BROWSERS` by its own word for them: Chrome, Chromium and Thorium say "chrome:", Yandex' browser says
-/// "browser:", those made of Firefox say "about:" (`BROWSER_PAGES`: other programs have pages of that kind, too).
-/// Most of the others are Chromium with another word in front, and may say "chrome:" as well. "thorium:" is
-/// a guess, and costs nothing: in doubt private wins.
+/// Each of `BROWSERS` by its own word for them: Chrome and Chromium say "chrome:", Yandex' browser says
+/// "browser:", those made of Firefox say "about:" (`BROWSER_PAGES`: other programs have pages of that kind, too),
+/// and the rest are Chromium with their own name there, and may say "chrome:" as well. Measured are only Chrome's
+/// and Edge's; "thorium:" is a guess. A word too many costs nothing: in doubt private wins.
 const OWN_PAGES: &[&str] = &[
     "chrome:",
     "edge:",

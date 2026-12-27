@@ -1410,15 +1410,14 @@ async fn pictures_on_the_desktop_go_by_themselves_once_that_was_opened_also_afte
     assert!(waits(shot("Desktop", 41)).await, "macOS would ask because of a copy in Finder");
     assert!(mac.core.send_clipboard(None).await.unwrap().files.is_empty());
     comes(41).await;
-    for (version, goes) in [("0.6.0-beta.6", true), ("0.6.0-beta.6", true), ("0.6.0-beta.7", false)] {
+    for (version, n, goes) in [("0.6.0-beta.6", 42, true), ("0.6.0-beta.6", 43, true), ("0.6.0-beta.7", 44, false)] {
         mac = opened_as(mac, version, on_mac).await;
         mac.wait_for("connected", common::paired_online).await;
         tokio::time::sleep(Duration::from_millis(800)).await;
-        let n = 42 + u32::from(!goes);
-        assert_eq!(waits(shot("Desktop", n)).await, !goes, "{version}");
+        assert_eq!(waits(shot("Desktop", n)).await, !goes, "{version}, picture {n}");
     }
     // Something arrives in Downloads: Ithmo has put it there itself, and the folder can be read
-    assert!(waits(shot("Downloads", 44)).await);
+    assert!(waits(shot("Downloads", 45)).await);
     let plan = pc.dir.path().join("plan.pdf");
     std::fs::write(&plan, "%PDF").unwrap();
     pc.core.send(&mac.id().await, vec![plan]).await.unwrap();
@@ -1426,9 +1425,9 @@ async fn pictures_on_the_desktop_go_by_themselves_once_that_was_opened_also_afte
     mac.accept(false).await;
     mac.wait_for("saved", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(!waits(shot("Downloads", 45)).await);
-    comes(45).await;
-    assert!(waits(shot("Desktop", 46)).await, "and no other place with it");
+    assert!(!waits(shot("Downloads", 46)).await);
+    comes(46).await;
+    assert!(waits(shot("Desktop", 47)).await, "and no other place with it");
 }
 
 /// "Put on Shelf", for what's on the clipboard: text only, and one marked private stays locked.
