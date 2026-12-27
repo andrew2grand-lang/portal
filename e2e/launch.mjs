@@ -598,6 +598,38 @@ async function oneIthmo() {
       })
     }
 
+    // What's picked in the file dialog while the page has crashed: the one that asked for it isn't there any more.
+    // (Not with a reload from inside: the old page then has a moment left, and Tauri asks for the dialog twice)
+    if (part('picked')) {
+      await nothingRuns()
+      const folder = mkdtempSync(join(tmpdir(), 'ithmo-picked-'))
+      writeFileSync(join(folder, 'plan of the house.txt'), 'x')
+      mkdirSync(join(folder, 'Photos'))
+      startFrom(app, [], reachable)
+      await one({ ms: 60_000 })
+      await sleep(2000)
+      const [asks] = await pages()
+      asks.invoke('portal_pick').catch(() => {})
+      const dialog = async () => (await desk.ask('windows')).windows.find((w) => w.Class === '#32770' && w.Visible)
+      const opened = await until2(dialog, 15_000)
+      const offset = logSize()
+      process.kill(webviews().find((w) => w.type === 'renderer').pid)
+      const again = await until2(() => /the page is loaded again/.test(logFrom(offset)), 15_000)
+      await sleep(2000)
+      await desk.ask('dialog goes to', { path: folder })
+      await until2(async () => (await desk.ask('dialog')).items.length === 2, 10_000)
+      await desk.ask('dialog mark', { names: ['plan of the house.txt', 'Photos'] })
+      await desk.ask('dialog key')
+      let text = ''
+      const there = await until2(async () => {
+        const [page] = await pages()
+        text = (page && (await page.text().catch(() => ''))) ?? ''
+        page?.close()
+        return text.includes('plan of the house') && text.includes('Photos')
+      }, 10_000)
+      check('The page crashes while the file dialog is open: what’s picked then is under Ready to send all the same', opened && again && there && !(await dialog()), `${opened ? '' : 'the dialog didn’t open; '}${again ? '' : 'the page didn’t crash; '}the page: ${text.replace(/\s+/g, ' ').slice(0, 200)}`)
+    }
+
     // …and when the window can't be made at all (its data folder is in the way), and somebody opens it once it can
     if (part('made')) {
       await nothingRuns()
@@ -945,7 +977,7 @@ try {
     }
 
     // ---- Mission 12, item 32: whatever is pressed, one Ithmo runs, and its window opens ----
-    if (['quit', 'together', 'asked', 'taskmanager', 'quiet', 'drawn', 'elsewhere', 'administrator', 'stuck', 'two', 'restart', 'session', 'ending', 'made', 'again', 'older'].some(part)) await oneIthmo()
+    if (['quit', 'together', 'asked', 'taskmanager', 'quiet', 'drawn', 'elsewhere', 'administrator', 'stuck', 'two', 'restart', 'session', 'ending', 'picked', 'made', 'again', 'older'].some(part)) await oneIthmo()
   }
 } finally {
   killAll()

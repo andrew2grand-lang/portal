@@ -115,15 +115,6 @@ async function markedAndAdded(t) {
     await until('the file that was typed is on the send list', async () => (await page.on('1 item')) && (await page.says('may')) && !(await system.picker()), 10_000)
     await t.home()
   })
-  await check('Add files: the page is loaded anew while the dialog is open (its process had crashed): what’s picked then is on the list all the same', async () => {
-    await opens()
-    await page.exec('location.reload()')
-    await until('the page is there again', () => page.on(`Send to ${t.studio.name}`), 15_000)
-    await system.ask('dialog mark', { names: [plan, photos] })
-    await system.ask('dialog key')
-    await until('both are on the send list', async () => (await page.on('2 items')) && !(await system.picker()), 10_000)
-    await t.home()
-  })
   // The keyboard: Enter on a folder opens it, as in every dialog of Windows'. Files among them are added
   await check('Add files: Enter on a marked folder opens it, and Enter with a file and a folder marked adds both', async () => {
     await opens()
