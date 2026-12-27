@@ -8,7 +8,7 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::{TestNode, Transfers, pair_ours, start, start_in};
@@ -16,7 +16,8 @@ use portal_core::clip::{MemoryClipboard, Read};
 use portal_core::events::{Place, PutAwayView, Snapshot, TakenName, TransferPhase, TransferView};
 use portal_core::ids::TransferId;
 use portal_core::model::Incoming;
-use portal_core::node::{Config, SettingsPatch};
+use portal_core::net::networks::{NetId, Place as NetworkPlace};
+use portal_core::node::{Config, FaultPlace, SettingsPatch};
 use portal_core::store::{Many, ReceiveMode};
 
 const LONG: Duration = Duration::from_secs(40);
@@ -883,6 +884,34 @@ async fn every_time_from_now_on_follows_the_last_press() {
     let files = two.files(100..151);
     assert!(two.send(files).await.put_away.is_some_and(|p| p.chosen == Place::Together));
     assert_eq!(two.there().iter().filter(|n| is_the_folder(n) || n.starts_with("From MacBook Pro")).count(), 2);
+}
+
+/// "Let's just not make it every time the network changes": it asks somebody new once, wherever the computer is
+/// by then (Mission 12 §7).
+#[tokio::test]
+async fn another_network_between_two_deliveries_asks_nothing() {
+    let at = |network: &str| NetworkPlace::On(vec![(0, NetId::named(network))]);
+    let place: FaultPlace = Arc::new(Mutex::new(at("home")));
+    let on_pc = place.clone();
+    let mut two = Two::with(|_| {}, |c| c.fault_place = Some(on_pc)).await;
+    two.setting(SettingsPatch { place_asked: Some(false), ..Default::default() }).await;
+    let one = two.files(0..1);
+    let first = two.send(one).await;
+    assert!(first.put_away.is_some_and(|p| !p.many), "somebody new is asked");
+    // (Done without choosing is an answer, too: the window says so)
+    two.setting(SettingsPatch { place_asked: Some(true), ..Default::default() }).await;
+    two.pc.core.dismiss(first.id).await;
+    for network in ["hotspot", "work"] {
+        *place.lock().unwrap() = at(network);
+        let until = Instant::now() + LONG;
+        while !two.pc.drain_logs().iter().any(|l| l.contains("The network changed")) {
+            assert!(Instant::now() < until, "it doesn't notice {network}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let n = two.there().len();
+        let next = two.files(n..n + 1);
+        assert_eq!(two.send(next).await.put_away, None, "{network}");
+    }
 }
 
 /// The first delivery ever: where files go from now on. What's pressed is the

@@ -569,10 +569,10 @@ impl Node {
                     }
                 }
                 s.receive_mode = Some(m);
-                s.place_asked = true;
+                s.ask_place = false;
             }
             if let Some(asked) = patch.place_asked {
-                s.place_asked = asked;
+                s.ask_place = !asked;
             }
             if let Some(m) = patch.many {
                 s.many = m;

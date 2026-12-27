@@ -253,6 +253,16 @@ export interface CorePutAway {
   note?: string | null
 }
 
+/** One thing that was added to a send that's under way. `ends`: where it ends, in bytes of the whole send, once it's a part of that */
+export interface CoreAddedThing {
+  id: number
+  name: string
+  folder: boolean
+  bytes: number
+  files: number
+  ends?: number
+}
+
 export interface CoreTransfer {
   id: TransferId
   direction: CoreDirection
@@ -264,13 +274,24 @@ export interface CoreTransfer {
   accepting?: boolean
   /** The receiver's "Files from <this computer>" is Never */
   block: 'not_accepted' | null
-  items: { name: string; folder: boolean; bytes: number; files: number }[]
+  items: { name: string; folder: boolean; bytes: number; files: number; off?: boolean }[]
   /** With what's `added` */
   totalBytes: number
   fileCount: number
   /** Files added while it's under way, waiting to join it (Mission 11 §3.2).
       `asks`: the other computer asks its person first */
-  added?: { items: number; files: number; bytes: number; asks: boolean } | null
+  added?: {
+    items: number
+    files: number
+    bytes: number
+    asks: boolean
+    /** Each of them, once they're listed: they can be taken off again (Mission 12 §17). On the receiver only when the sender's version can do that */
+    things?: CoreAddedThing[]
+    /** …and those that are a part of the send by now, until the last of them is through */
+    joined?: CoreAddedThing[]
+  } | null
+  /** Sender: the other computer's person took so many of them off */
+  takenOff?: { items: number } | null
   /** What went before it in the same send, as transfers of their own */
   earlier?: { items: number; files: number; bytes: number } | null
   /** Offered a second ago, and a person there has to answer */
@@ -687,6 +708,7 @@ export const core = {
   cancel: (transferId: TransferId) => invoke<void>('portal_cancel', { transferId }),
   continueTransfer: (transferId: TransferId) => invoke<void>('portal_continue', { transferId }),
   sendTheRest: (transferId: TransferId) => invoke<void>('portal_send_the_rest', { transferId }),
+  takeOff: (transferId: TransferId, ids: number[] | null) => invoke<void>('portal_take_off', { transferId, ids }),
   pause: (transferId: TransferId) => invoke<void>('portal_pause', { transferId }),
   resume: (transferId: TransferId) => invoke<void>('portal_resume', { transferId }),
   /** "Try again now" (Mission 12 §5): this computer is tried at once */

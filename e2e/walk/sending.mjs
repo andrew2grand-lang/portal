@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
 import { mac, win } from '../lib/app.mjs'
 import { closesReport, opensReport, readsWell, savesReport } from './report.mjs'
-import { arrived, cancels, CHANGED, forbidden, goes, list, MB, moving, names, offer, picks, stops, twins, waits } from './common.mjs'
+import { arrived, cancels, CHANGED, forbidden, goes, list, MB, moving, names, offer, picks, stops, takesOff, twins, waits } from './common.mjs'
 
 /** What Ithmo writes into a report from the ⓘ beside a speed */
 export const WAS_SLOW = /^(Sending to|Receiving from) .+ was slow(: [\d.,]+ \S+|,) over .+\.$/
@@ -436,7 +436,14 @@ export async function adding(t) {
     for (const names of [['afterwards.txt'], ['later.txt', 'later still.txt']]) {
       const them = names.length === 1 ? 'It' : 'They'
       await add(asked, ...names.map((name) => files.file(name)))
-      await page.press({ name: /^Don’t send the \d+ added items?$/, place: under }, `${them.toLowerCase()} won’t go, and the first goes on`, async () => !(await page.snap()).next.length && (await total()) === alone && !(await page.says('added.')) && page.on(under))
+      await until(`${them.toLowerCase()} can be listed`, async () => (await t.transfer(studio)).added?.things?.length === names.length)
+      if (names.length > 1) {
+        // One of them by its own ×, in the list that opens under the line
+        await page.press({ name: 'Show what was added', place: under }, 'each of them is there', async () => (await page.has({ name: `Remove ${names[0]}`, place: under })) && !!(await page.has({ name: `Remove ${names[1]}`, place: under })))
+        await takesOff(t, under, names[0], async () => (await page.says(`1 more item added. ${asked}`)) && (await page.snap()).next.flatMap((n) => n.names).join() === names[1])
+        await page.press({ name: 'Hide what was added', place: under }, 'the list closes', async () => !(await page.has({ name: `Remove ${names[1]}`, place: under })))
+      }
+      await takesOff(t, under, 'the 1 added item', async () => !(await page.snap()).next.length && (await total()) === alone && !(await page.says('added.')) && page.on(under))
     }
   })
   await check('Added, and nobody takes them back: they follow by themselves on the same screen, and Sent counts them all', async () => {

@@ -451,7 +451,7 @@
   align-items: center;
   gap: 10px;
   min-height: var(--items-added);
-  padding: 8px 10px 8px 20px;
+  padding: 8px 14px 8px 20px;
   border-top: 1px solid var(--divider);
   color: var(--text-2);
   font-size: var(--text-sm);
@@ -466,6 +466,47 @@
   flex: 1;
   min-width: 0;
   text-wrap: pretty;
+}
+/* It opens like the list above it (Mission 12 §17) */
+.addedBox {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+}
+.addedBox[data-open] {
+  flex: 1 1 0;
+}
+.addedToggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+.addedToggle:hover {
+  color: var(--text-1);
+}
+.addedToggle:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.addedToggle svg {
+  width: 11px;
+  height: 11px;
+  transition: rotate var(--dur-fold) var(--ease-in-out);
+}
+.addedToggle[aria-expanded='true'] svg {
+  rotate: 180deg;
 }
 .addedWords strong {
   color: var(--text-1);

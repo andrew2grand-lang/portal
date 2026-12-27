@@ -66,6 +66,9 @@ pub struct ItemView {
     pub folder: bool,
     pub bytes: u64,
     pub files: u64,
+    /// Somebody took it off the send while that went (Mission 12 §17).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
 }
 
 /// One item a done screen can name: "Docs/link.txt", "a link (shortcut)".
@@ -166,6 +169,9 @@ pub struct TransferView {
     /// Files added while it's under way, which wait to join it (Mission 11 §3.2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added: Option<AddedView>,
+    /// Sender: the other computer's person took some of them off (Mission 12 §17).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken_off: Option<TakenOffView>,
     /// What went before it in the same send (or came), as transfers of their
     /// own: "Sent" and "Received" at the end count them all.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -287,7 +293,7 @@ pub struct EarlierView {
     pub bytes: u64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddedView {
     /// Things picked; the rest is known once they're listed.
@@ -296,6 +302,34 @@ pub struct AddedView {
     pub bytes: u64,
     /// The other computer asks its person first.
     pub asks: bool,
+    /// Each of them, once they're listed: they can be taken off again (Mission 12 §17). On the receiver only
+    /// when the sender's version can do that.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub things: Vec<AddedThingView>,
+    /// These were added, too, and are a part of the send by now; the last of them isn't through yet. (With none
+    /// waiting, `items` is 0.)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub joined: Vec<AddedThingView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddedThingView {
+    pub id: u64,
+    pub name: String,
+    pub folder: bool,
+    pub bytes: u64,
+    pub files: u64,
+    /// Where it ends, in bytes of the whole send, once it's a part of that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends: Option<u64>,
+}
+
+/// The other computer's person took so many of the added things off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TakenOffView {
+    pub items: u64,
 }
 
 /// What a transfer that can't go on by itself asks (Mission 11 §2.7).

@@ -279,6 +279,12 @@ function receivesIn(os: Os): string {
   const [home, sep] = os === 'mac' ? ['/Users/sam', '/'] : ['C:\\Users\\Sam', '\\']
   return own ? [home, 'Desktop', own].join(sep) : [home, 'Downloads'].join(sep)
 }
+/** What's added to a send in `added` */
+const MORE = [
+  { name: 'Budget 2027.xlsx', folder: false, bytes: 8_000_000, files: 1 },
+  { name: 'Harbour at dusk.jpg', folder: false, bytes: 60_000_000, files: 1 },
+  { name: 'More site photos', folder: true, bytes: 500_000_000, files: 212 },
+]
 const lastPart = (path: string) => path.split(/[\\/]/).at(-1)!
 
 /** What Settings says of many at once when that's where they're put */
@@ -401,7 +407,20 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   /** …and one whose files come from the cloud first */
   const photos = { ...base, items: [{ name: 'Client photos', folder: true, bytes: 58_800_000, files: 27 }], totalBytes: 58_800_000, fileCount: 27 }
   const fromCloud = { place: os === 'mac' ? ('icloud' as const) : ('one_drive' as const), files: 3, of: 27, bytes: 6_500_000, total: 58_800_000, added: false, over: false }
-  const added = (asks: boolean) => ({ ...moving, totalBytes: base.totalBytes + 568_000_000, added: { items: 3, files: 214, bytes: 568_000_000, asks } })
+  // (`&added=5000`: so many small ones; `&joined=1`: the first is on its way; `&took=1`: the person there took one off)
+  const p = new URLSearchParams(window.location.search)
+  const many = Number(p.get('added') ?? 0)
+  const each = many ? manyItems(many) : MORE
+  const things = each.map((i, n) => ({ ...i, id: n + 1 }))
+  const moreBytes = each.reduce((n, i) => n + i.bytes, 0)
+  const takenOff = p.get('took') ? { items: Number(p.get('took')) } : null
+  const added = (asks: boolean): CoreTransfer => {
+    if (p.has('joined')) {
+      const joined = things.map((t, n) => ({ ...t, ends: base.totalBytes + each.slice(0, n + 1).reduce((sum, i) => sum + i.bytes, 0) }))
+      return { ...moving, items: [...base.items, ...each], totalBytes: base.totalBytes + moreBytes, bytes: base.totalBytes + Math.round(moreBytes / 3), added: { items: 0, files: 0, bytes: 0, asks, things: [], joined }, takenOff }
+    }
+    return { ...moving, totalBytes: base.totalBytes + moreBytes, added: { items: things.length, files: each.reduce((n, i) => n + i.files, 0), bytes: moreBytes, asks, things, joined: [] }, takenOff }
+  }
   switch (s) {
     case 'offer-in':
     case 'instant':
@@ -418,6 +437,8 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     case 'added':
     case 'added-asks':
       return [added(s === 'added-asks')]
+    case 'added-in':
+      return [{ ...added(false), direction: 'in' }]
     case 'finishing':
       return [{ ...base, bytes: base.totalBytes }]
     // Mission 11 §2.8. A link that has only gone quiet is still there; one that's closed is held
@@ -1168,7 +1189,8 @@ export function installMockCore(scenario: string, os: Os) {
   /** What waits for a computer counts in what goes there (node/join.rs, `count_in`) */
   const countIn = (peerId: DeviceId) => {
     const waiting = snap.next.filter((n) => n.peerId === peerId).flatMap((n) => n.names).map(holds)
-    const added = waiting.length ? { items: waiting.length, files: waiting.reduce((n, i) => n + i.files, 0), bytes: waiting.reduce((n, i) => n + i.bytes, 0), asks: s === 'added-asks' } : null
+    const things = waiting.map((i, n) => ({ ...i, id: n + 1 }))
+    const added = waiting.length ? { items: waiting.length, files: waiting.reduce((n, i) => n + i.files, 0), bytes: waiting.reduce((n, i) => n + i.bytes, 0), asks: s === 'added-asks', things, joined: [] } : null
     setTransfers((ts) =>
       ts.map((t) => {
         if (t.peerId !== peerId || t.direction !== 'out' || !ACTIVE.includes(t.phase)) return t
@@ -1720,6 +1742,27 @@ export function installMockCore(scenario: string, os: Os) {
           if (!asks) return null
           if (asks.why === 'gone') throw `“${asks.name}” still isn’t there.`
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
+          return null
+        }
+        case 'portal_take_off': {
+          const t = snap.transfers.find((x) => x.id === tid)
+          const ids = a.ids as number[] | null
+          const off = (x: { id: number }) => !ids || ids.includes(x.id)
+          const { things = [], joined = [] } = t?.added ?? {}
+          const gone = [...things, ...joined.filter((x) => x.ends! > t!.bytes)].filter(off)
+          if (!t?.added || !gone.length) throw 'That isn’t waiting any more.'
+          const left = things.filter((x) => !off(x))
+          const stay = joined.filter((x) => !gone.includes(x))
+          const sum = (of: typeof things, what: 'bytes' | 'files') => of.reduce((n, i) => n + i[what], 0)
+          const names = new Set(gone.map((x) => x.name))
+          push({
+            ...snap,
+            // (on this side they wait as what goes next)
+            next: t.direction === 'out' ? snap.next.map((n) => (n.peerId === t.peerId ? { ...n, names: n.names.filter((x) => !names.has(x)) } : n)).filter((n) => n.names.length) : snap.next,
+            transfers: snap.transfers.map((x) =>
+              x.id !== t.id ? x : { ...x, totalBytes: x.totalBytes - (sum(things, 'bytes') - sum(left, 'bytes')), items: x.items.map((i, at) => (at >= x.items.length - joined.length && names.has(i.name) ? { ...i, off: true } : i)), added: left.length || stay.length ? { ...x.added!, items: left.length, files: sum(left, 'files'), bytes: sum(left, 'bytes'), things: left, joined: stay } : null },
+            ),
+          })
           return null
         }
         case 'portal_send_the_rest': {

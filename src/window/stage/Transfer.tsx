@@ -41,12 +41,20 @@ export function TransferView({ session }: { session: Session }) {
   // list on a page of its own, only when it's asked for
   const [open, setOpen] = useState(listLeftOpen)
   const [page, setPage] = useState(false)
-  const paged = short && page && many
-  const opened = !short && open && many
+  // …and what was added since has a list, too (Mission 12 §17): one of the two at a time
+  const [added, setAdded] = useState(false)
+  const lists = added && !!(session.added?.things.length || session.added?.joined.length)
+  const paged = short && page && (many || lists)
+  const opened = !short && !lists && open && many
   const toggle = () => {
-    if (short) return setPage((p) => !p)
-    setOpen(!open)
-    leaveList(!open)
+    setAdded(false)
+    if (short) return setPage((p) => lists || !p)
+    setOpen(lists || !open)
+    leaveList(lists || !open)
+  }
+  const toggleAdded = () => {
+    setAdded(!lists)
+    if (short) setPage(!lists)
   }
   // Already over in the core; the bar is only filling the rest of its way
   const over = !!session.held
@@ -54,7 +62,7 @@ export function TransferView({ session }: { session: Session }) {
   const adds = out && session.shown !== 'paused_there'
   const ask = useCancel(session)
   const body = useRef<HTMLDivElement>(null)
-  const tight = useTight(body, short || opened)
+  const tight = useTight(body, short || opened || lists)
   useMore(body, [session.added === undefined])
   // Files come from the cloud first (Mission 12 §36): a step of its own, with one key
   const { fromCloud: cloud, asks } = session
@@ -82,9 +90,9 @@ export function TransferView({ session }: { session: Session }) {
       <div ref={body} className={t.body} inert={paged}>
         <WayHead state={state} what={payloadTitle(session.payload)} folder={session.oneFolder && !over ? `${plural(itemCount(session.payload), 'item')}, together in one folder` : undefined} short={short} />
         {out && cloud && !cloud.added && <Steps cloud={cloud} />}
-        <Meter session={session} state={state} name={peer.name} link={session.linkAtEnd ?? peer.link ?? 'wifi'} folded={short || opened || tight} again={state.again && <AgainKey session={session} disabled={over} />} />
+        <Meter session={session} state={state} name={peer.name} link={session.linkAtEnd ?? peer.link ?? 'wifi'} folded={short || opened || (lists && !short) || tight} again={state.again && <AgainKey session={session} disabled={over} />} />
         {/* (what the other computer is still getting ready has no list yet) */}
-        {(out || !first) && <TransferItems session={session} going={state.orb === 'moving' && state.numbers === 'live'} open={opened} onToggle={toggle} />}
+        {(out || !first) && <TransferItems session={session} going={state.orb === 'moving' && state.numbers === 'live'} open={opened} onToggle={toggle} addedOpen={lists && !short} onAdded={toggleAdded} />}
         {!out && <NextList peer={session.peer} />}
       </div>
       <div className={s.paneFooter} data-main-keys="" inert={paged}>
@@ -99,8 +107,19 @@ export function TransferView({ session }: { session: Session }) {
       </div>
       <AnimatePresence>
         {paged && (
-          <ListPage key="page" title={plural(itemCount(session.payload), 'item')} onClose={() => setPage(false)}>
-            <TransferItems session={session} going={state.orb === 'moving' && state.numbers === 'live'} open paged onToggle={() => setPage(false)} />
+          <ListPage key="page" title={lists ? 'Added' : plural(itemCount(session.payload), 'item')} onClose={() => (setPage(false), setAdded(false))}>
+            <TransferItems
+              session={session}
+              going={state.orb === 'moving' && state.numbers === 'live'}
+              open={!lists}
+              paged
+              onToggle={() => (lists ? setAdded(false) : setPage(false))}
+              addedOpen={lists}
+              onAdded={() => {
+                setAdded(!lists)
+                if (lists) setPage(false)
+              }}
+            />
           </ListPage>
         )}
       </AnimatePresence>

@@ -307,6 +307,7 @@ pub async fn portal_describe(
                         folder: i.kind == portal_core::proto::ItemKind::Folder,
                         bytes: i.bytes,
                         files: i.files,
+                        off: false,
                     },
                     cloud: up.map(|c| UpThereView { place: c.place, files: c.files, bytes: c.bytes, room: c.room }),
                 })
@@ -388,6 +389,16 @@ pub async fn portal_continue(bridge: State<'_, Bridge>, transfer_id: TransferId)
 #[tauri::command]
 pub async fn portal_send_the_rest(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
     bridge.core.send_the_rest(transfer_id).await
+}
+
+/// × on something that was added to a send, or on all of it (Mission 12 §17).
+#[tauri::command]
+pub async fn portal_take_off(
+    bridge: State<'_, Bridge>,
+    transfer_id: TransferId,
+    ids: Option<Vec<u64>>,
+) -> Result<(), String> {
+    bridge.core.take_off(transfer_id, ids).await
 }
 
 /// Pause pressed on a transfer, on either side (Mission 07 §4.4.1).

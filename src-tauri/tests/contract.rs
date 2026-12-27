@@ -100,6 +100,10 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_send_the_rest" => {
             arg::<TransferId>(cmd, args, "transferId")?;
         }
+        "portal_take_off" => {
+            arg::<TransferId>(cmd, args, "transferId")?;
+            arg::<Option<Vec<u64>>>(cmd, args, "ids")?;
+        }
         "portal_pause" => {
             arg::<TransferId>(cmd, args, "transferId")?;
         }
@@ -292,6 +296,7 @@ const COMMANDS: &[&str] = &[
     "portal_cancel",
     "portal_continue",
     "portal_send_the_rest",
+    "portal_take_off",
     "portal_pause",
     "portal_resume",
     "portal_try_now",

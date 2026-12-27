@@ -199,6 +199,8 @@ export interface FileItem {
   kind: 'folder' | 'file'
   bytes: number
   count?: number
+  /** Somebody took it off the send while that went (Mission 12 §17) */
+  off?: boolean
 }
 
 export interface Payload {
@@ -285,7 +287,9 @@ export interface Session {
   trying?: boolean
   /** Files added since it began: they wait to go with it (Mission 11 §3.2).
       `asks`: a person there is asked first */
-  added?: { items: number; asks: boolean }
+  added?: { items: number; asks: boolean; things: AddedThing[]; joined: AddedThing[] }
+  /** Sender: the person there took so many of them off (Mission 12 §17) */
+  takenOff?: number
   /** While it comes: more than fifty loose things, and they go into one folder (Mission 12 §15) */
   oneFolder?: boolean
   /** It was offered while another was on screen already: it comes in once it
@@ -355,6 +359,12 @@ export interface TransferResult {
   taken: number
   takenNames: { name: string; savedAs: string }[]
   notes: string[]
+}
+
+/** One thing that was added to a send under way. `ends`: where it ends, in bytes, once it's a part of the send */
+export interface AddedThing extends FileItem {
+  id: number
+  ends?: number
 }
 
 /** Where a delivery can be put, once it's there */
@@ -691,6 +701,8 @@ export type Action =
   | { type: 'continue'; id: TransferId }
   /** What didn’t come from the cloud stays behind */
   | { type: 'sendTheRest'; id: TransferId }
+  /** × on what was added to a send, or on all of it (`null`): it doesn't go, or doesn't come, after all (Mission 12 §17) */
+  | { type: 'takeOff'; id: TransferId; ids: number[] | null }
   | { type: 'pause'; id: TransferId }
   | { type: 'historySendAgain'; id: HistoryId }
   /** Mission 08 §6.1: Copy on a delivery (its id) */

@@ -49,6 +49,8 @@
     { "cmd": "portal_continue", "args": { "transferId": "$received" }, "answer": null },
     { "cmd": "portal_send_the_rest", "args": { "transferId": "$noTransfer" }, "refused": "It isn’t waiting for that any more." },
     { "cmd": "portal_send_the_rest", "args": { "transferId": "$received" }, "refused": "It isn’t waiting for that any more." },
+    { "cmd": "portal_take_off", "args": { "transferId": "$noTransfer", "ids": null }, "refused": "That isn’t waiting any more." },
+    { "cmd": "portal_take_off", "args": { "transferId": "$received", "ids": [7] }, "refused": "That isn’t waiting any more." },
     { "cmd": "portal_send_again", "args": { "transferId": "$noTransfer" }, "refused": "There’s nothing to send again." },
     { "cmd": "portal_send_again", "args": { "transferId": "$received" }, "refused": "There’s nothing to send again." },
     { "cmd": "portal_dismiss", "args": { "transferId": "$noTransfer" }, "answer": null },

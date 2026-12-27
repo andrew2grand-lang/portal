@@ -59,6 +59,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "shelf" => core.shelf_add("", rest, false).await?,
                     "lock" => core.shelf_add("Locked", rest, true).await?,
                     "send" => for id in paired().await? { core.send(&id, vec![rest.into()]).await? },
+                    "add" => for (_, r) in core.send_many(paired().await?, vec![rest.into()]).await { r?; },
                     "quit" => { core.shutdown().await; return Ok(()) }
                     other => println!("log unknown: {other}"),
                 }

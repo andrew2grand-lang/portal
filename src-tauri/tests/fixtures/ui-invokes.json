@@ -574,6 +574,22 @@
   }
  },
  {
+  "cmd": "portal_take_off",
+  "args": {
+   "transferId": "0000000000a1b2c3",
+   "ids": [
+    4294967297
+   ]
+  }
+ },
+ {
+  "cmd": "portal_take_off",
+  "args": {
+   "transferId": "0000000000a1b2c3",
+   "ids": null
+  }
+ },
+ {
   "cmd": "portal_pause",
   "args": {
    "transferId": "0000000000a1b2c3"

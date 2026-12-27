@@ -20,6 +20,7 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   cancel: { type: 'cancel', id: transferId('01') },
   continue: { type: 'continue', id: transferId('01') },
   sendTheRest: { type: 'sendTheRest', id: transferId('01') },
+  takeOff: { type: 'takeOff', id: transferId('01'), ids: null },
   pause: { type: 'pause', id: transferId('01') },
   resume: { type: 'resume', id: transferId('01') },
   tryNow: { type: 'tryNow', id: B },

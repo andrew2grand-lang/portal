@@ -968,6 +968,9 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         case 'sendTheRest':
           void core.sendTheRest(a.id).catch(report)
           return
+        case 'takeOff':
+          void core.takeOff(a.id, a.ids).catch(report)
+          return
         case 'unqueueNext':
           void core.unqueueNext(a.id).catch(report)
           return

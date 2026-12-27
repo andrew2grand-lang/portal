@@ -55,6 +55,7 @@ const parts = {
   ...{ sendList, sending, turnedDown, adding, listed, finishing },
   // (nothing may have arrived before `firstDelivery`)
   ...{ firstDelivery, receiving, many, takenAndGone, away },
+  // (`history` takes off what `recent` has sent: on its own it finds nothing)
   ...{ recent, history, shelf, clipboard },
   ...{ tray, appearing, small, menu, popup },
   ...{ meeting, help, details, report, knocking, settings, stranger, several },

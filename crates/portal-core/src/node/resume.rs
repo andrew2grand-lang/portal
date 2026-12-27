@@ -147,6 +147,7 @@ impl Node {
                 let asks = asks.clone();
                 tokio::spawn(async move { asks.send(Internal::MayGrow(tid, offer, reply)).await });
             }),
+            off: t.off.clone(),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
@@ -201,6 +202,7 @@ impl Node {
             }),
             cloud,
             coming: t.coming.clone(),
+            off: t.off.clone(),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
