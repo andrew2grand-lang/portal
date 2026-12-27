@@ -81,7 +81,11 @@ impl Node {
             self.dirty = true;
         }
         if begins {
-            let words = format!("Getting {} from {} first", plural(now.of, "file", "files"), now.place.name());
+            let from = now.place.name();
+            let words = match now.of {
+                1 => format!("Getting one file from {from} first"),
+                n => format!("Getting {n} files from {from} first"),
+            };
             self.say("cloud", words, Some(size(now.total)), None);
         }
         true
