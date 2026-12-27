@@ -194,7 +194,7 @@ async fn quitting_the_sender_carries_on_by_itself() {
     let s = mac.wait_for("5 MB confirmed", |s| view(s).bytes >= 5 * MB as u64).await;
     let before = view(&s).bytes;
     mac.core.shutdown_for(Stopped::Quit).await;
-    pc.wait_for("knows Ithmo was closed there", |s| view(s).shown == Some(Shown::Asleep)).await;
+    pc.wait_for("knows Ithmo was closed there", |s| view(s).shown == Some(Shown::Closed)).await;
     let mut mac = reopen(mac, slow).await;
     let s = mac.core.snapshot().await.unwrap();
     assert!(view(&s).bytes >= before, "it knows how far it got: {} of {before}", view(&s).bytes);
@@ -502,7 +502,7 @@ async fn an_offer_nobody_has_answered_is_made_again() {
         pc.wait_for("closed there", |s| s.peers.iter().all(|p| !p.online)).await;
         if while_closed {
             pc.accept(false).await;
-            pc.wait_for("waits for it", |s| view(s).shown == Some(Shown::Asleep)).await;
+            pc.wait_for("waits for it", |s| view(s).shown == Some(Shown::Closed)).await;
         }
         let mut mac = reopen(mac, slow).await;
         if !while_closed {
