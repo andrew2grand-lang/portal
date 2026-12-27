@@ -1118,8 +1118,8 @@ struct Node {
     over_early: HashMap<LinkId, (Instant, String)>,
     /// Keys of paired devices disconnected here: turned away before the hellos.
     turned_away: Arc<RwLock<HashSet<Fingerprint>>>,
-    /// About to sleep, or asleep: nobody is let in (`system`).
-    shut: Arc<AtomicBool>,
+    /// About to sleep, asleep, or closing: nobody is let in.
+    shut: door::Shut,
     /// Wall and monotonic time at the last tick (to notice sleep).
     last_tick: (SystemTime, Instant),
 }
@@ -1234,7 +1234,7 @@ impl Node {
         let cloud = crate::transfer::cloud::Cloud::new(cfg.fault_cloud.clone());
         let cut = cfg.fault_cut_at.map(|at| (at, Arc::default()));
         let turned_away: Arc<RwLock<HashSet<Fingerprint>>> = Default::default();
-        let shut: Arc<AtomicBool> = Default::default();
+        let shut = door::Shut::default();
         let accept_task = {
             let (hello, link_tx, internal_tx) = (hello.clone(), link_tx.clone(), internal_tx.clone());
             let door =
@@ -1450,6 +1450,10 @@ impl Node {
     /// to it, which can be after this returns.
     fn stop(&mut self) -> Option<tokio::task::JoinHandle<()>> {
         self.closing_during_outages();
+        if !self.cfg.fault_no_goodbye {
+            self.shut.set(Some(ByeWhy::Closed));
+        }
+        self.tries.network_changed(); // (nor does anybody hear from this one now)
         // The other side needn't look for this one: it was closed, not lost
         for link in self.links.values() {
             if self.cfg.fault_no_goodbye {
@@ -2971,8 +2975,8 @@ async fn accept_loop(
                 continue;
             }
         };
-        if door.shut.load(Ordering::Relaxed) {
-            continue; // a connection made now would only go silent in a moment
+        if door.shut.why().is_some() {
+            continue; // a connection made now would only be gone in a moment
         }
         let Some(knock) = door.knocking.enter(from.ip()) else {
             tracing::debug!("too many at once from {from}, or altogether");
@@ -2981,7 +2985,7 @@ async fn accept_loop(
         let _ = dial::tune(&tcp);
         let (server_tls, link_tx, internal) = (server_tls.clone(), link_tx.clone(), internal.clone());
         let mine = hello.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let turned_away = door.turned_away.clone();
+        let (turned_away, shut) = (door.turned_away.clone(), door.shut.clone());
         tokio::spawn(async move {
             let _knock = knock;
             let result = async {
@@ -2993,7 +2997,11 @@ async fn accept_loop(
                     link::refuse(tls, ErrorCode::Disconnected, "disconnected on the other side").await;
                     return Err(HandshakeError::TurnedAway);
                 }
-                link::handshake(tls, false, mine, link_tx).await
+                let link = link::handshake(tls, false, mine, link_tx).await?;
+                if let Some(why) = shut.why() {
+                    link.close_saying(Some(why)); // (in the doorway when it was shut)
+                }
+                Ok(link)
             }
             .await;
             let _ = internal.send(Internal::Accepted(result, from)).await;

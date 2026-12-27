@@ -19,7 +19,6 @@
 //!   once when somebody presses something.
 
 use std::future::Future;
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime};
 
 use portal_sys::netevents::NetworkEvents;
@@ -167,7 +166,7 @@ impl Node {
 
     fn going_to_sleep(&mut self, told: Told) {
         self.system.asleep = Some(Instant::now());
-        self.shut.store(true, Ordering::Relaxed);
+        self.shut.set(Some(ByeWhy::Asleep));
         self.tech("net", "going to sleep");
         self.tries.network_changed();
         let links = self.open_links();
@@ -219,7 +218,7 @@ impl Node {
         self.last_tick = now;
         let half = self.system.half.take().is_some();
         let slept = self.system.asleep.take().is_some() || gap.is_some() || half;
-        self.shut.store(false, Ordering::Relaxed);
+        self.shut.set(None);
         if !told && gap.is_some() && self.hears_wakes() {
             self.system.half = Some(now.1);
             return self.look_only_for_who_is_waited_for();
@@ -237,7 +236,7 @@ impl Node {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Follows changes and counts the looks.
     fn counted() -> (watch::Sender<()>, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
