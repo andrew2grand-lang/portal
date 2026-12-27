@@ -530,6 +530,11 @@ impl Node {
         self.wants_link(id) && (just_now || dropped)
     }
 
+    /// It's connected, and not shown as there yet (`STAYS`).
+    pub(super) fn arriving(&self, id: &DeviceId) -> bool {
+        self.link_for(id).is_some() && self.lanes.get(id).is_some_and(|l| l.hidden.is_some() && l.off.is_none())
+    }
+
     /// Shown as there from now on: it has stayed, something is under way with
     /// it, or a person has pressed something for it.
     pub(super) fn show_now(&mut self, id: &DeviceId) {

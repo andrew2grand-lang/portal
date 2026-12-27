@@ -562,6 +562,8 @@ impl Node {
         if on == was {
             return;
         }
+        if !on {
+        }
         if on {
             if phase == TransferPhase::Running {
                 // Stop here too, quietly; `pause` says it
