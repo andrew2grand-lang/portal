@@ -181,6 +181,8 @@ pub(super) struct ClipState {
     next_id: u64,
     /// The change the watcher found the clipboard busy for, and how often.
     busy: (u64, u32),
+    /// When "Not shared" is said about a private copy (Mission 11 §7.1).
+    not_shared: clip::NotSharedGate,
     /// Paused here (local only: consent stays as it is).
     pub(super) pause: Option<Pause>,
     /// Fingerprints of what arrived lately and who sent it: never sent back
@@ -256,8 +258,6 @@ pub(super) struct Found {
     read: Read,
     /// What it says, as far as Ithmo could read it: also of one that's private only by Ithmo's own rules.
     parts: Option<Parts>,
-    /// Of one picture file that was copied: the picture (Mission 12, item 19).
-    picture: Option<Contents>,
     /// It repeats the copy decided on before.
     repeat: bool,
     /// The clipboard's change count then.
@@ -374,8 +374,6 @@ impl Node {
     fn read_clipboard(&mut self, who: Reader) {
         let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
         let repeats = self.clip.repeats.clone();
-        // (by itself only while somebody's there it's shared with: a photo takes a moment to read)
-        let goes = matches!(who, Reader::Button(..)) || self.clip_syncing();
         tokio::task::spawn_blocking(move || {
             let count = io.change_count();
             let read = io.read();
@@ -404,10 +402,6 @@ impl Node {
                 }
                 Reader::Button(..) => false,
             };
-            let picture = match &read {
-                Read::Files(paths) if goes && !repeat && paths.len() == 1 => clip::picture_file(&paths[0]),
-                _ => None,
-            };
             // The type names and the app, never the content: what the next
             // test round needs to see which copies carry no private mark.
             if let Some(kind) = found.filter(|_| !repeat) {
@@ -419,13 +413,12 @@ impl Node {
                     io.type_names().join(", ")
                 );
             }
-            let _ =
-                tx.blocking_send(Internal::ClipRead(who, Found { read, parts, picture, repeat, count, newer, from }));
+            let _ = tx.blocking_send(Internal::ClipRead(who, Found { read, parts, repeat, count, newer, from }));
         });
     }
 
     pub(super) fn on_clip_read(&mut self, who: Reader, found: Found) {
-        let Found { read, parts, picture, repeat, count: read_at, newer, from } = found;
+        let Found { read, parts, repeat, count: read_at, newer, from } = found;
         let print = parts.and_then(|p| p.print());
         let read = self.clip.before.still_held(read, parts);
         let (auto, wanted) = match &who {
@@ -488,14 +481,6 @@ impl Node {
                 return self.tech("clipboard", "back to what was there before a private copy: not a new copy");
             }
         }
-        // One picture file goes as the picture it is; other files stay for Send clipboard
-        let (read, print) = match picture {
-            Some(contents) => {
-                let print = clip::fingerprint(&contents);
-                (Read::Contents { contents, ours: false, beside: browser::Beside::default() }, print)
-            }
-            None => (read, print),
-        };
         let answer = |who: Reader, r: Result<ClipSent, String>| {
             if let Reader::Button(_, reply) = who {
                 let _ = reply.send(r);
@@ -514,7 +499,7 @@ impl Node {
                 let private = Some(PrivateCopy { app, count: read_at, guessed });
                 return answer(who, Ok(ClipSent { said, private, ..Default::default() }));
             }
-            // Offered as a transfer; automatic sync leaves them alone
+            // Offered as a transfer; automatic sync leaves files alone
             Read::Files(files) => {
                 if let Reader::Button(_, reply) = who {
                     let said = match files.len() {
@@ -601,7 +586,7 @@ impl Node {
     /// A private copy that's still there was made by a person (§7.3). When
     /// copies go somewhere they're told that this one doesn't: a line in
     /// Details (Mission 07 §4.1), and "Not shared" with the app's name and
-    /// "Send anyway", every time (Mission 12, item 23).
+    /// "Send anyway" (Mission 11 §7.1; how often: `NotSharedGate`).
     fn private_stayed(&mut self) {
         let Some(copy) = self.clip.before.stayed(Instant::now()) else { return };
         if !self.clip_syncing() {
@@ -610,8 +595,14 @@ impl Node {
         let source = copy.source.as_deref();
         let (app, key) = (copy.from.name(source), copy.from.key(source));
         self.say_private(&copy.marker, source, app.as_deref(), Some(Tone::Dim));
-        if !self.store.settings().say_not_shared || clip::in_the_background(key) {
+        let s = self.store.settings();
+        if !s.say_not_shared || !self.clip.not_shared.allow(key, &s.managers_told, Instant::now()) {
             return;
+        }
+        if let Some(manager) = key.and_then(clip::password_manager)
+            && let Err(e) = self.store.update_settings(|s| s.managers_told.push(manager))
+        {
+            self.tech("clipboard", format!("couldn't note that this was said once: {e}"));
         }
         let count = self.clip.last_seen;
         self.news(News::NotShared { app, count, guessed: browser::guessed(&copy.marker) });
@@ -1329,15 +1320,13 @@ impl Node {
 
     pub(super) fn clip_watch(&mut self) {
         self.clip.told.booked = false;
-        // (one that has stayed long enough is said, though another one is there by now)
-        self.private_stayed();
         if self.clip.reading {
             return;
         }
         let told = self.clip.told.heard.count();
         let count = self.cfg.clipboard.change_count();
         if count == self.clip.last_seen {
-            return;
+            return self.private_stayed();
         }
         self.clip.stirred.at = Instant::now();
         if self.clip.ignore == Some(count) {

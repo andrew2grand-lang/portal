@@ -138,8 +138,7 @@ async fn a_send_to_several_computers_is_said_once_when_the_last_one_has_it() {
         r.1.unwrap();
     }
     others[2].wait_for("it asks", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Offered)).await;
-    let done =
-        |n: usize| move |s: &Snapshot| s.transfers.iter().filter(|t| t.phase == TransferPhase::Done).count() == n;
+    let done = |n: usize| move |s: &Snapshot| s.transfers.iter().filter(|t| t.phase == TransferPhase::Done).count() == n;
     mac.wait_for_within(LONG, "two have it", done(2)).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(news(&mut mac), [], "not before the last one has it");
@@ -163,10 +162,7 @@ async fn a_send_to_several_computers_is_said_once_when_the_last_one_has_it() {
     mac.wait_for_within(LONG, "it said no", |s| s.transfers.iter().any(|t| t.phase == TransferPhase::Declined)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let said = lines(news(&mut mac));
-    let want = [
-        ("Transfer stopped", "Old Laptop declined, so nothing was sent"),
-        ("plan.pdf sent", "To Desk PC and Studio iMac"),
-    ];
+    let want = [("Transfer stopped", "Old Laptop declined, so nothing was sent"), ("plan.pdf sent", "To Desk PC and Studio iMac")];
     assert_eq!(said, pairs(want));
 }
 

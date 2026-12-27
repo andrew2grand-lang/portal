@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use portal_core::news::{Does, Kind, Message, News};
+use portal_core::news::{Does, Message, News};
 
 /// Pointed at for this long, it opens (passing by doesn't count)…
 const OPENS_AFTER: Duration = Duration::from_millis(90);
@@ -108,25 +108,15 @@ impl Stage {
     pub fn tell(&mut self, news: News, now: Instant) -> Vec<Act> {
         let kind = news.kind();
         // The same kind: the newer one takes the older one's place, at once and where it stands
-        // (not the one somebody is just reading; but "Not shared" is about what's copied now, and
-        // its key would do nothing any more: Mission 12, item 23)
+        // (not the one somebody is just reading)
         self.waiting.retain(|n| n.kind() != kind || kind.asks());
         if let Some(s) = &mut self.now
             && s.message.kind == kind
             && !kind.asks()
             && s.leaving.is_none()
-            && (s.open.is_none() || kind == Kind::NotShared)
+            && s.open.is_none()
         {
-            let (open, at) = (s.open.is_some(), s.at);
-            let mut acts = self.show(news, now);
-            if open {
-                // (under the same pointer; a press in its first moment was meant for the one before)
-                if let Some(s) = &mut self.now {
-                    s.at = at;
-                }
-                acts.extend(self.open(now));
-            }
-            return acts;
+            return self.show(news, now);
         }
         // A question comes before the news, but behind the questions that wait already
         let at = if kind.asks() { self.waiting.iter().filter(|n| n.kind().asks()).count() } else { self.waiting.len() };
@@ -322,7 +312,7 @@ impl Stage {
 mod tests {
     use super::*;
     use portal_core::ids::TransferId;
-    use portal_core::news::{Arrived, Went};
+    use portal_core::news::Arrived;
 
     const MS: Duration = Duration::from_millis(1);
     /// On it, small and open; beside it.
@@ -340,7 +330,7 @@ mod tests {
         let names: Vec<String> = (0..files).map(|i| format!("{i}.pdf")).collect();
         let what = Arrived::of(names.iter().map(|n| (&**n, false)));
         let (from, place) = ("Desk PC".into(), "Downloads".into());
-        News::Arrived { transfer: TransferId::from_number(n), from, what, place, asks: false, went: Went::default() }
+        News::Arrived { transfer: TransferId::from_number(n), from, what, place, asks: false }
     }
     fn asks(n: u64) -> News {
         let what = "3 files, 24 MB".into();
@@ -418,33 +408,6 @@ mod tests {
         fn did(&mut self) -> Vec<String> {
             std::mem::take(&mut self.said)
         }
-    }
-
-    fn private(count: u64) -> News {
-        News::NotShared { app: Some("Bitwarden".into()), count, guessed: false }
-    }
-
-    /// Mission 12, items 23 and 24: five passwords in ten seconds.
-    #[test]
-    fn not_shared_five_times_is_one_pop_up_that_changes_to_the_newest_copy() {
-        let mut p = Play::new();
-        for n in 1..=5 {
-            p.tell(private(n)).wait(2000);
-        }
-        assert_eq!(p.did(), ["show Not shared"; 5], "it changes where it stands: never two, never gone in between");
-        p.wait(2900);
-        assert_eq!(p.did(), Vec::<String>::new(), "its time began again with the last one");
-        p.wait(200);
-        assert_eq!(p.did(), ["leave"]);
-        // Somebody points at it, and copies one more: it says the newest, and stays open
-        p.wait(1000).tell(private(6)).wait(1000).to(ON).wait(200);
-        p.did();
-        p.tell(private(7));
-        assert_eq!(p.did(), ["show Not shared", "lets it through", "open"]);
-        assert_eq!(p.press(Press::Key(Does::SendAnyway)), None, "that press was meant for the one before");
-        p.wait(500);
-        let Some((News::NotShared { count, .. }, _)) = p.press(Press::Key(Does::SendAnyway)) else { panic!() };
-        assert_eq!(count, 7, "Send anyway means what it names");
     }
 
     #[test]

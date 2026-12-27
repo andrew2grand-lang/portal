@@ -369,7 +369,6 @@ export type CoreNewsKind =
   | 'clipboard_sent'
   | 'clipboard_not_sent'
   | 'arrived'
-  | 'sent'
   | 'wants_to_send'
   | 'wants_to_pair'
   | 'stopped'
@@ -605,8 +604,6 @@ export type CoreEvent =
   | ({ type: 'progress' } & CoreProgress)
   | ({ type: 'notice' } & CoreNotice)
   | ({ type: 'note' } & CoreNote)
-  /** The pop-up says that this transfer is there: its bar's moment is over (moment.ts) */
-  | { type: 'told'; transfer: string | null }
 
 export const EVENT = 'portal:event'
 export const UPDATE_EVENT = 'portal:update'

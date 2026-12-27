@@ -6,8 +6,6 @@
 //! Small, it's the title: two or three words. Open, there's one line more and
 //! at most two keys. Short, plain, nobody's fault.
 
-use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
 
 use crate::model::DeviceId;
@@ -44,15 +42,6 @@ pub enum News {
         what: Arrived,
         place: String,
         asks: bool,
-        went: Went,
-    },
-    /// All of a send is there; to several computers, once the last one has it
-    /// (Mission 12, item 11).
-    Sent {
-        transfer: TransferId,
-        to: Vec<String>,
-        what: Arrived,
-        went: Went,
     },
     WantsToSend {
         transfer: TransferId,
@@ -100,27 +89,7 @@ pub enum Help {
     Open,
 }
 
-/// How it went: so many files are there, so many of it aren't, and its bar moved for so
-/// long (a window that can be seen shows it for a moment: the pop-up waits for that).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Went {
-    pub files: u64,
-    pub missed: u64,
-    pub moved: Duration,
-}
-
-impl Went {
-    /// "25 of 27 sent", "Nothing was sent": in place of the title that says all of it went.
-    fn short_of(&self, word: &str) -> Option<Title> {
-        match (self.files, self.missed) {
-            (_, 0) => None,
-            (0, _) => Some(Title::of(if word == "sent" { "Nothing was sent" } else { "Nothing arrived" })),
-            (files, missed) => Some(Title::of(format!("{files} of {} {word}", files + missed))),
-        }
-    }
-}
-
-/// What arrived, or was sent, in the words of a title.
+/// What arrived, in the words of a title.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Arrived {
     One { name: String, folder: bool },
@@ -158,17 +127,16 @@ impl Arrived {
         }
     }
 
-    /// `word`: "arrived", "sent"
-    fn title(&self, word: &str) -> Title {
+    fn title(&self) -> Title {
         match self {
-            Arrived::One { name, .. } => Title { name: Some(name.clone()), words: word.into() },
+            Arrived::One { name, .. } => Title { name: Some(name.clone()), words: "arrived".into() },
             Arrived::Several { count, kind } => {
                 let (one, more) = match kind {
                     Several::Photos => ("photo", "photos"),
                     Several::Files => ("file", "files"),
                     Several::Items => ("item", "items"),
                 };
-                Title::of(format!("{count} {} {word}", if *count == 1 { one } else { more }))
+                Title::of(format!("{count} {} arrived", if *count == 1 { one } else { more }))
             }
         }
     }
@@ -208,7 +176,6 @@ pub enum Kind {
     ClipboardSent,
     ClipboardNotSent,
     Arrived,
-    Sent,
     WantsToSend,
     WantsToPair,
     Stopped,
@@ -336,7 +303,6 @@ impl News {
             News::ClipboardSent { .. } | News::OnShelf => Kind::ClipboardSent,
             News::ClipboardNotSent { .. } => Kind::ClipboardNotSent,
             News::Arrived { .. } => Kind::Arrived,
-            News::Sent { .. } => Kind::Sent,
             News::WantsToSend { .. } => Kind::WantsToSend,
             News::WantsToPair { .. } => Kind::WantsToPair,
             News::Stopped { .. } => Kind::Stopped,
@@ -374,32 +340,13 @@ impl News {
                 });
                 (Icon::Warn, Title::of("Clipboard not sent"), one_line(why), vec![help], true, Some(8000))
             }
-            // Not all of it, or none: what's missing and why stands on the screen (item 37)
-            News::Arrived { from, went, .. } if went.missed > 0 => {
-                let title = went.short_of("arrived").unwrap_or_else(|| Title::of("Nothing arrived"));
-                (Icon::Warn, title, format!("From {from}"), vec![key(Does::Open)], true, Some(8000))
-            }
-            News::Sent { to, went, .. } if went.missed > 0 => {
-                let title = went.short_of("sent").unwrap_or_else(|| Title::of("Nothing was sent"));
-                (Icon::Warn, title, format!("To {}", names(to)), vec![key(Does::Open)], true, Some(8000))
-            }
-            News::Sent { to, what, .. } => {
-                (Icon::Ok, what.title("sent"), format!("To {}", names(to)), vec![], false, Some(5000))
-            }
             News::Arrived { what, asks: true, .. } => {
                 let keys = vec![key(Does::LeaveThem), main_key(Does::OneFolder)];
-                (
-                    what.icon(),
-                    what.title("arrived"),
-                    "Keep them together in one folder?".into(),
-                    keys,
-                    false,
-                    Some(20_000),
-                )
+                (what.icon(), what.title(), "Keep them together in one folder?".into(), keys, false, Some(20_000))
             }
             News::Arrived { from, what, place, .. } => {
                 let keys = vec![key(Does::Copy), main_key(Does::Show)];
-                (what.icon(), what.title("arrived"), format!("From {from} · in {place}"), keys, false, Some(8000))
+                (what.icon(), what.title(), format!("From {from} · in {place}"), keys, false, Some(8000))
             }
             News::WantsToSend { from, laptop, what, .. } => {
                 let keys = vec![key(Does::Decline), main_key(Does::Accept)];
@@ -446,13 +393,7 @@ mod tests {
             what,
             place: "Downloads".into(),
             asks,
-            went: Went::default(),
         }
-    }
-
-    fn sent(to: &[&str], what: Arrived, (files, missed): (u64, u64)) -> News {
-        let went = Went { files, missed, ..Default::default() };
-        News::Sent { transfer: TransferId::from_number(1), to: to.iter().map(|t| (*t).into()).collect(), what, went }
     }
 
     /// The brief's table, row by row: (small, open, keys, how long)
@@ -497,24 +438,6 @@ mod tests {
             (
                 arrived(several(427, Several::Files), true),
                 ("427 files arrived", "Keep them together in one folder?", "Leave them, One folder", Some(20_000)),
-            ),
-            // Mission 12, item 11: a send that's complete is said, too
-            (
-                sent(&["Desk PC"], Arrived::One { name: "3gb.bin".into(), folder: false }, (1, 0)),
-                ("3gb.bin sent", "To Desk PC", "", Some(5000)),
-            ),
-            (
-                sent(&["Desk PC", "Studio", "MacBook Air"], several(3, Several::Photos), (3, 0)),
-                ("3 photos sent", "To 3 computers", "", Some(5000)),
-            ),
-            // …and what didn't go isn't called sent (item 37)
-            (
-                sent(&["Desk PC"], several(27, Several::Files), (25, 2)),
-                ("25 of 27 sent", "To Desk PC", "Open", Some(8000)),
-            ),
-            (
-                sent(&["Desk PC"], Arrived::One { name: "plan.pdf".into(), folder: false }, (0, 1)),
-                ("Nothing was sent", "To Desk PC", "Open", Some(8000)),
             ),
             (
                 News::WantsToSend { transfer: tid, from: from(), laptop: true, what: "3 files, 24 MB".into() },
@@ -574,7 +497,7 @@ mod tests {
 
     #[test]
     fn what_arrived_is_called_what_it_is() {
-        let title = |items: &[(&str, bool)]| Arrived::of(items.iter().copied()).title("arrived").whole();
+        let title = |items: &[(&str, bool)]| Arrived::of(items.iter().copied()).title().whole();
         let icon = |items: &[(&str, bool)]| Arrived::of(items.iter().copied()).icon();
         assert_eq!(title(&[("plan.pdf", false)]), "plan.pdf arrived");
         assert_eq!(title(&[("Site photos", true)]), "Site photos arrived");

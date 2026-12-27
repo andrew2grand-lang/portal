@@ -1008,8 +1008,10 @@ async fn five_private_copies_in_ten_seconds_are_said_five_times() {
         }
         tokio::time::sleep(Duration::from_millis(600)).await;
         let news = said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1);
-        let counts: Vec<u64> =
-            news.iter().map(|n| if let News::NotShared { count, .. } = n { *count } else { panic!("{n:?}") }).collect();
+        let counts: Vec<u64> = news
+            .iter()
+            .map(|n| if let News::NotShared { count, .. } = n { *count } else { panic!("{n:?}") })
+            .collect();
         assert_eq!(counts.len(), 5, "{mac_clip:?}: {counts:?}");
         assert!(counts.windows(2).all(|c| c[0] < c[1]), "each its own: {counts:?}");
         let older = mac.core.send_private(counts[3]).await.unwrap_err();
@@ -1086,7 +1088,9 @@ async fn one_picture_file_goes_as_a_picture_and_other_files_wait_for_send_clipbo
     arrives(&pc_clip, |r| matches!(r, Read::Contents { contents, .. } if contents.png == Some(png_of(40)))).await;
     mac_clip.copy_files(vec![photo.clone()]);
     let size = |r: &Read| match r {
-        Read::Contents { contents, .. } => contents.png.as_deref().and_then(portal_sys::clipboard::convert::png_size),
+        Read::Contents { contents, .. } => {
+            contents.png.as_deref().and_then(portal_sys::clipboard::convert::png_size)
+        }
         _ => None,
     };
     arrives(&pc_clip, |r| size(r) == Some((64, 48))).await;
@@ -1094,6 +1098,7 @@ async fn one_picture_file_goes_as_a_picture_and_other_files_wait_for_send_clipbo
     assert!(s.clips.iter().all(|c| c.kind == "image"), "{:?}", s.clips);
 
     pc_clip.copy(text("what the PC has now"));
+    arrives(&mac_clip, holds(&text("what the PC has now"))).await;
     for files in [vec![shot.clone(), photo.clone()], vec![plan], vec![large], vec![dir.path().to_path_buf()]] {
         mac_clip.copy_files(files.clone());
         tokio::time::sleep(Duration::from_millis(1300)).await;

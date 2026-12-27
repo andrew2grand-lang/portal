@@ -178,10 +178,6 @@ pub(super) struct Transfer {
     pub gathered: bool,
     /// That it ended before its time has been said (`say_stopped`).
     pub told: bool,
-    /// Sent to several computers in one go, these are one round; and that it's there has been
-    /// said for all of it (`say_sent`).
-    pub round: Option<TransferId>,
-    pub said_sent: bool,
     /// What couldn't join follows it as a transfer of its own: it's one send
     /// all the same. So the first says nothing at its end (`followed`: since
     /// when), and the last counts them all.
@@ -315,8 +311,6 @@ impl Transfer {
             asked_more: None,
             gathered: false,
             told: false,
-            round: None,
-            said_sent: false,
             followed: None,
             earlier: None,
             offered: None,
@@ -653,7 +647,6 @@ impl Node {
         peers: Vec<DeviceId>,
         paths: Vec<PathBuf>,
     ) -> Vec<(DeviceId, Result<(), String>)> {
-        let round = (peers.len() > 1).then(TransferId::random);
         peers
             .into_iter()
             .map(|p| {
@@ -664,10 +657,6 @@ impl Node {
                 } else {
                     self.cmd_send(p.clone(), paths.clone())
                 };
-                let begun = |t: &&mut Transfer| t.peer == p && t.dir == Direction::Out && t.active();
-                if let Some(t) = self.transfers.iter_mut().rev().find(begun).filter(|_| r.is_ok() && !busy) {
-                    t.round = round;
-                }
                 (p, r)
             })
             .collect()
