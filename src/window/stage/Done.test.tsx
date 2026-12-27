@@ -106,6 +106,21 @@ describe('Received', () => {
   })
 })
 
+/* Mission 12 §20 */
+describe('what stands there', () => {
+  const pictures = [{ name: 'icon.png', kind: 'file' as const, bytes: 90 }, { name: 'IMG_2042.jpg', kind: 'file' as const, bytes: 3_000_000 }]
+  const at = '/Users/sam/Downloads/IMG_2042.jpg'
+  const shown = (over: Partial<TransferResult>) => draw({ items: pictures, result: { firstPath: at, ...over }, world: { previews: { [at]: 'data:image/png;base64,AA' } } }).html
+  it('is the one the core names, not the smallest that landed first', () => {
+    expect(shown({ cover: 'IMG_2042.jpg', picture: true })).toContain('data:image/png;base64,AA')
+  })
+  it('is a drawing while nobody knows yet, or for good if they’re all of a few pixels', () => {
+    const html = shown({ cover: 'icon.png', picture: false })
+    expect(html).not.toContain('data:image/png;base64,AA')
+    expect(html).toContain('PNG')
+  })
+})
+
 describe('more than fifty at once', () => {
   const many = (over: Partial<Case> = {}) => draw({ items: files(427), putAway: ask(), ...over })
   // Mission 12 §15 (instead of loose first, and asking: Mission 11 §4.5)

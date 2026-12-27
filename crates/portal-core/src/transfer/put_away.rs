@@ -68,6 +68,11 @@ impl Thing {
         Self { at: path.to_owned(), name, was: Was::of(path) }
     }
 
+    /// Its name when it landed.
+    pub fn landed_as(&self) -> &str {
+        &self.name
+    }
+
     /// (its name when it landed, its name now), if it had to get a number since.
     pub fn numbered(&self) -> Option<(String, String)> {
         let now = self.at.file_name()?.to_string_lossy();

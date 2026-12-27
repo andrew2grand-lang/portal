@@ -234,7 +234,9 @@ const CASES = [
   ['done-in-taken', 'done-in&got=pdf&taken=1'],
   ['done-in-taken-three', 'done-in&got=three&taken=3'],
   ['done-many', 'done-many'],
-  ['done-many-together', 'done-many&put=together'],
+  // Mission 12 §20: its first pictures are of a few pixels: a page stands there, not an empty light
+  ['done-tiny', 'done-in&got=photo&tiny=1'],
+  ['done-many-loose', 'done-many&put=loose'],
   ['done-many-stayed', 'done-many&put=together&stayed=1'],
   ['done-first', 'done-first'],
   ['done-first-photo', 'done-first&got=photo&put=numbered'],

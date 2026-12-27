@@ -340,9 +340,12 @@ export interface TransferResult {
   savedTo?: string
   /** What Show in Finder shows: the first item, or the folder they're together in */
   revealPath?: string
-  /** The first item on this computer: received, where it was saved; sent, where
-      it was sent from (the success screen's picture) */
+  /** Which item the success screen shows, by its name (the same one on both computers), and where it is on this one:
+      received, where it was saved; sent, where it was sent from. `picture`: its own can stand there, it isn't one of
+      a few pixels (Mission 12 §20) */
+  cover?: string
   firstPath?: string
+  picture?: boolean
   /** One received file that's safe to Open (the core decides: never apps, scripts or archives) */
   openPath?: string
   files: number

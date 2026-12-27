@@ -986,6 +986,8 @@ enum Internal {
     Ask(TransferId, crate::transfer::send::Ask),
     /// What joined it is saved with it (or why not).
     JoinedSaved(Vec<NextId>, Option<String>),
+    /// Which one Sent or Received shows, and its picture is large enough for that.
+    Covered(TransferId, crate::transfer::cover::Cover),
     /// The sender's offer grew: may it?
     MayGrow(TransferId, crate::proto::Offer, oneshot::Sender<bool>),
     /// (and, when the connection went, what the next run carries on from)
@@ -2168,6 +2170,7 @@ impl Node {
             }
             Internal::Planned(tid, result, saved) => self.on_planned(tid, result, saved),
             Internal::Sent(tid, outcome) => self.on_sent(tid, outcome),
+            Internal::Covered(tid, cover) => self.on_covered(tid, cover),
             Internal::Listed(peer, things, plan, coming) => self.on_listed(peer, things, plan, coming),
             Internal::Ask(tid, ask) => self.on_ask(tid, ask),
             Internal::JoinedSaved(ids, failed) => self.on_joined_saved(ids, failed),

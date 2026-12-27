@@ -18,6 +18,7 @@ use crate::ids::HistoryId;
 use crate::model::{DeviceId, DeviceKind, Incoming, Os};
 use crate::news::News;
 use crate::proto::{self, CancelReason, DeclineReason, ItemKind, Msg, Offer, Summary, TransferId};
+use crate::transfer::cover::{self, Cover};
 use crate::transfer::estimate::{Amount, Estimator, usual};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
 use crate::transfer::left_out::{self, Missed, Seen};
@@ -1747,11 +1748,16 @@ impl Node {
                 notes.extend(changing.iter().cloned());
                 let kept = t.kept.unwrap_or(0);
                 let renamed_list = renamed_items(&summary.renames);
+                // (both computers show the same one of them: Mission 12 §20)
+                let sources = t.planned.as_ref().map(|p| p.sources()).unwrap_or_default();
+                let went = sources.into_iter().filter(|(name, _)| !missed.has(name));
+                let things: Vec<_> = went.map(|(name, at)| (name.to_owned(), at.to_owned())).collect();
                 t.result = Some(ResultView {
                     saved_to: summary.saved_in.clone(),
                     // What went, on this computer: the success screen's picture
                     reveal: t.paths.first().map(|p| p.display().to_string()),
-                    first: t.paths.first().map(|p| p.display().to_string()),
+                    cover: cover::first(&things).map(|(name, _)| name.clone()),
+                    first: cover::first(&things).map(|(_, at)| at.display().to_string()),
                     open: None,
                     files: summary.files,
                     bytes: summary.bytes,
@@ -1777,6 +1783,7 @@ impl Node {
                         None,
                     );
                 }
+                self.look_for_cover(tid, things);
                 self.record_history(tid, None);
                 let checked = checked_words(summary.files, all, &changing, Some(&name));
                 let sent = find(&self.transfers, tid).map(|t| t.count_words(summary.files)).unwrap_or_default();
@@ -1820,6 +1827,28 @@ impl Node {
             }
         }
         self.after_sent(tid, &peer_id);
+    }
+
+    /// Is the picture of the first one large enough to stand there? Its drawing does until that's known.
+    fn look_for_cover(&self, tid: TransferId, things: Vec<(String, PathBuf)>) {
+        let internal = self.internal_tx.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Some(cover) = cover::of(things).filter(|c| c.picture) {
+                let _ = internal.blocking_send(Internal::Covered(tid, cover));
+            }
+        });
+    }
+
+    pub(super) fn on_covered(&mut self, tid: TransferId, cover: Cover) {
+        // (it may have been put somewhere else meanwhile)
+        let now = self.put_away_of(tid).and_then(|p| p.now_at(&cover.at));
+        let Some(r) = find_mut(&mut self.transfers, tid).and_then(|t| t.result.as_mut()) else { return };
+        if r.cover.as_ref() != Some(&cover.name) {
+            r.first = Some(now.unwrap_or(cover.at).display().to_string());
+            r.cover = Some(cover.name);
+        }
+        r.picture = true;
+        self.dirty = true;
     }
 
     /// It's over on this side, however it ended.
@@ -2007,10 +2036,18 @@ impl Node {
                 }
                 let receive_dir = r.saved_in.display().to_string();
                 let renames = r.renames.clone();
+                let things: Vec<_> = {
+                    let (places, items) = (r.places(), t.offer.iter().flat_map(|o| &o.items));
+                    let came = items.filter(|i| !missed.has(&i.name));
+                    came.filter_map(|i| Some((i.name.clone(), places.of(&i.name)?.to_owned()))).collect()
+                };
                 t.result = Some(ResultView {
                     saved_to: Some(receive_dir.clone()),
-                    reveal: r.own_folder.as_ref().or(r.saved.first()).map(|p| p.display().to_string()),
-                    first: r.saved.first().map(|p| p.display().to_string()),
+                    reveal: (r.own_folder.as_ref().or(cover::first(&things).map(|(_, at)| at)))
+                        .map(|p| p.display().to_string()),
+                    cover: cover::first(&things).map(|(name, _)| name.clone()),
+                    first: cover::first(&things).map(|(_, at)| at.display().to_string()),
+                    picture: false, // (`look_for_cover`)
                     open: match (r.saved.as_slice(), s.files) {
                         ([one], 1) if one.is_file() && crate::open::safe_to_open(&one.to_string_lossy()) => {
                             Some(one.display().to_string())
@@ -2038,6 +2075,7 @@ impl Node {
                     let (places, items) = (r.places(), t.offer.iter().flat_map(|o| &o.items));
                     t.unsaved = items.filter(|i| places.of(&i.name).is_none()).map(|i| i.name.clone()).collect();
                 }
+                self.look_for_cover(tid, things);
                 let line = self.record_history(tid, Some(&r));
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 t.line = line;

@@ -96,9 +96,14 @@ pub struct ResultView {
     /// Received: what Show in Finder shows, the first item or the folder
     /// they're together in. Sent: the first item, where it was sent from.
     pub reveal: Option<String>,
-    /// The first item on this computer: the success screen asks for its
-    /// picture after the finish (the owner's success screen).
+    /// Which item the success screen shows, by its name in `items`, and where it
+    /// is on this computer: the same one on both (`transfer::cover`, Mission 12 §20).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
     pub first: Option<String>,
+    /// …and its own picture is worth asking for. (Looked at after the finish: its
+    /// page stands there until then, and stays if it's a picture of a few pixels.)
+    pub picture: bool,
     /// Receiver: one file that's safe to Open (a document, image or media;
     /// never an app, installer, script, shortcut or archive: `open.rs`).
     pub open: Option<String>,

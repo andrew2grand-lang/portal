@@ -6,7 +6,7 @@ mod common;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use common::{TestNode, pair, start};
+use common::{TestNode, Transfers, pair, start};
 use portal_core::events::{Snapshot, TakenName, TransferPhase};
 use portal_core::model::{FirstRun, Incoming};
 use portal_core::node::SettingsPatch;
@@ -199,4 +199,62 @@ fn the_update_moves_received_files_over_as_the_spec_says() {
         (s.receive_mode, s.receive_dir.clone(), s.folder_per_device),
         (Some(ReceiveMode::AppFolder), default_receive_dir(), true)
     );
+}
+
+/// A picture this wide: its bytes.
+fn picture(px: u32) -> Vec<u8> {
+    let mut png = Vec::new();
+    let img = image::DynamicImage::new_rgb8(px, px.div_ceil(2));
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    png
+}
+
+/// Both computers show the same one, the first by its name; and never one of a few pixels, which vanished behind the
+/// tick (637 files, 26 Dec): then the next one, or the drawing (Mission 12 §20). The smallest lands first.
+#[tokio::test]
+async fn both_show_the_same_picture_and_never_one_of_a_few_pixels() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut pc = start("Desk PC", |_| {}).await;
+    let addr = mac.addr().parse().unwrap();
+    common::pair_ours(&mut mac, &mut pc, addr).await;
+    let large = picture(400);
+    for (n, px) in [1, 16, 95, 96].into_iter().enumerate() {
+        for many in [false, true] {
+            let out = mac.dir.path().join(format!("out {n} {many}"));
+            std::fs::create_dir_all(&out).unwrap();
+            let first = format!("A first one {n} {many}.png");
+            let mut names = vec![first.clone()];
+            std::fs::write(out.join(&names[0]), picture(px)).unwrap();
+            // (the others are larger, so the small one comes first, and lands first)
+            for i in 0..if many { 599 } else { 0 } {
+                names.push(format!("IMG_{n}_{:03}.png", 900 - i));
+                std::fs::write(out.join(names.last().unwrap()), &large).unwrap();
+            }
+            mac.core.send(&pc.id().await, names.iter().map(|n| out.join(n)).collect()).await.unwrap();
+            let shown = match (px >= 96, many) {
+                (true, _) => Some(first.clone()),
+                (false, true) => Some(format!("IMG_{n}_302.png")),
+                (false, false) => None,
+            };
+            for node in [&mut mac, &mut pc] {
+                let looked = |s: &Snapshot| {
+                    let r = s.transfer().filter(|t| t.phase == TransferPhase::Done).and_then(|t| t.result.as_ref());
+                    r.is_some_and(|r| r.picture || shown.is_none())
+                };
+                node.wait_for_within(Duration::from_secs(60), "done", looked).await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let r = node.core.snapshot().await.unwrap().transfers[0].result.clone().unwrap();
+                let name = shown.as_deref().unwrap_or(&first);
+                assert_eq!((r.cover.as_deref(), r.picture), (Some(name), shown.is_some()), "{px} px, many: {many}");
+                let at = r.first.unwrap();
+                assert_eq!(Path::new(&at).file_name().unwrap().to_str(), Some(name), "{}", node.name);
+                assert!(Path::new(&at).is_file(), "{at}");
+                assert!(portal_core::preview::image_preview(Path::new(&at)).is_some());
+            }
+            for node in [&mut mac, &mut pc] {
+                node.dismiss().await;
+                node.wait_for("put away", |s| s.transfers.is_empty()).await;
+            }
+        }
+    }
 }

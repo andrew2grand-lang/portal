@@ -210,8 +210,11 @@ export interface CoreListedItem {
 export interface CoreResult {
   savedTo: string | null
   reveal: string | null
-  /** The first item on this computer: the success screen's picture */
+  /** Which item the success screen shows, by its name in `items`, and where it is on this computer: the same one on
+      both (Mission 12 §20). `picture`: its own picture is large enough to stand there (looked at after the finish) */
+  cover?: string
   first: string | null
+  picture?: boolean
   /** One file that's safe to Open (documents, images, media; never apps or scripts) */
   open?: string | null
   files: number

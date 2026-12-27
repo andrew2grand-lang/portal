@@ -264,6 +264,9 @@ function gotWhat(t: CoreTransfer, os: Os): CoreTransfer {
 }
 
 /** `&taken=1`, `&taken=3`, `&taken=60`: so many of its names were taken there */
+/** `&tiny=1`: the first one is a picture of a few pixels, and so are the others: the drawing stays */
+const tiny = (t: CoreTransfer): CoreTransfer => (t.result && new URLSearchParams(window.location.search).has('tiny') ? { ...t, result: { ...t.result, picture: false } } : t)
+
 function someTaken(t: CoreTransfer): CoreTransfer {
   const n = Number(new URLSearchParams(window.location.search).get('taken') ?? 0)
   if (!n || !t.result || t.direction !== 'in') return t
@@ -337,7 +340,7 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
     .map((t, i) => (called && !i ? { ...t, peerName: called } : t))
     .map((t) => (t.phase === 'done' && !t.putAway ? gotWhat(t, os) : t))
     .map((t, i) => (i === 0 && !t.putAway ? asAsked(t) : t))
-    .map((t) => (t.phase === 'done' ? someTaken(t) : t))
+    .map((t) => (t.phase === 'done' ? tiny(someTaken(t)) : t))
 }
 
 /** `&items=` and `&done=`: the first transfer holds that, and is so far (in %) */

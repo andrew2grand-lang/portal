@@ -485,7 +485,9 @@ export function sessionOf(t: CoreTransfer): Session {
       ? {
           savedTo: t.result.savedTo ?? undefined,
           revealPath: t.result.reveal ?? undefined,
+          cover: t.result.cover,
           firstPath: t.result.first ?? undefined,
+          picture: t.result.picture ?? true,
           openPath: t.result.open ?? undefined,
           files: t.result.files,
           bytes: t.result.bytes + (earlier?.bytes ?? 0),

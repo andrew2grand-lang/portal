@@ -356,7 +356,7 @@ fn smallest_first(a: &Found, b: &Found) -> Ordering {
 
 /// Names the way a person orders them: IMG_2 before IMG_10, and capitals make
 /// no difference (only between names that are the same otherwise).
-fn by_name(a: &str, b: &str) -> Ordering {
+pub(super) fn by_name(a: &str, b: &str) -> Ordering {
     let digits = |s: &str| s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let (mut x, mut y) = (a, b);
     loop {

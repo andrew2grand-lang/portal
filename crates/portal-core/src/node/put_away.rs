@@ -159,6 +159,12 @@ impl PutAway {
         folder.cloned().into_iter().chain(self.things.iter().filter(outside).map(|t| t.at.clone())).collect()
     }
 
+    /// Where the thing is now that landed here.
+    pub fn now_at(&self, landed: &Path) -> Option<PathBuf> {
+        let name = landed.file_name()?.to_string_lossy();
+        self.things.iter().find(|t| t.landed_as() == name).map(|t| t.at.clone())
+    }
+
     /// Copy has to wait: they're on their way.
     pub fn copy_later(&mut self, reply: Copied) -> Option<Copied> {
         if self.moving.is_none() {
