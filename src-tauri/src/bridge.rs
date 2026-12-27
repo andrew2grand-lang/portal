@@ -828,6 +828,13 @@ pub fn portal_login_item_available() -> bool {
     crate::login_item::available()
 }
 
+/// Windows: whether it really starts Ithmo at login, as its own list and Task Manager say (Mission 12,
+/// item 45). None anywhere else: there the plugin knows. Only looked at in a build that can have the switch.
+#[tauri::command]
+pub fn portal_login_item_on() -> Result<Option<bool>, String> {
+    crate::login_item::starts()
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, UNIX_EPOCH};

@@ -8,7 +8,7 @@ import { whileWorking } from './working'
 /** What the window asks for by itself: everything else is a key somebody pressed */
 const BY_ITSELF = new Set([
   'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail',
-  'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available',
+  'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available', 'portal_login_item_on',
   'portal_writing',
 ])
 
@@ -720,4 +720,6 @@ export const core = {
   setShortcut: (shortcut: string) => invoke<CoreShortcut>('portal_set_shortcut', { shortcut }),
   /** Whether this build can have an Open at login switch: only a build made on GitHub's computers */
   loginItemAvailable: () => invoke<boolean>('portal_login_item_available'),
+  /** Windows: does it really start Ithmo at login? null: not on Windows, ask the plugin */
+  loginItemOn: () => invoke<boolean | null>('portal_login_item_on'),
 }

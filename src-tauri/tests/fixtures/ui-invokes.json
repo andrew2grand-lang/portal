@@ -1098,6 +1098,10 @@
   "args": {}
  },
  {
+  "cmd": "portal_login_item_on",
+  "args": {}
+ },
+ {
   "cmd": "portal_pressed",
   "args": {
    "key": "send",

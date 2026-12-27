@@ -250,7 +250,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       (ok) => {
         if (!alive) return
         patchUi({ openAtLoginAvailable: ok })
-        if (ok) isEnabled().then((v) => alive && patchUi({ openAtLogin: v }), unread('Couldn’t read Open at login', 'openAtLogin'))
+        if (ok) core.loginItemOn().then((on) => on ?? isEnabled()).then((v) => alive && patchUi({ openAtLogin: v }), unread('Couldn’t read Open at login', 'openAtLogin'))
       },
       unread('Couldn’t read Open at login', 'openAtLogin'),
     )
@@ -581,7 +581,8 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           // greyed out otherwise; CLAUDE.md, "This Mac")
           if (latest.current.settings.openAtLoginAvailable) {
             void (a.value ? enable() : disable())
-              .then(() => isEnabled())
+              .then(() => core.loginItemOn())
+              .then((on) => on ?? isEnabled())
               .then((v) => patchUi({ openAtLogin: v }))
               .catch(report)
           }
@@ -988,6 +989,17 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
     })
     return () => void off.then((f) => f())
   }, [dispatch])
+
+  // Open at login can be switched off in Task Manager, too: while Settings is open its switch shows what Windows
+  // does now, also when somebody comes back from there (Mission 12, item 45)
+  const showsLogin = ui.panel === 'settings' && ui.openAtLoginAvailable
+  useEffect(() => {
+    if (!showsLogin) return
+    const look = () => void core.loginItemOn().then((on) => on ?? isEnabled()).then((v) => patchUi({ openAtLogin: v }), () => {})
+    look()
+    window.addEventListener('focus', look)
+    return () => window.removeEventListener('focus', look)
+  }, [showsLogin, patchUi])
 
   // The window was closed or minimised: Windows' web view isn't told (engine/showing.ts)
   useEffect(() => {

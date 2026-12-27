@@ -283,6 +283,7 @@ pub fn run() {
             bridge::portal_shortcut,
             bridge::portal_set_shortcut,
             bridge::portal_login_item_available,
+            bridge::portal_login_item_on,
             bridge::portal_send_private,
             bridge::portal_clip_to_shelf,
             popup::popup_ready,

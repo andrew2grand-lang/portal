@@ -230,6 +230,7 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<String>(cmd, args, "shortcut")?;
         }
         "portal_login_item_available" => {}
+        "portal_login_item_on" => {}
         "portal_note_press" => {
             arg::<u64>(cmd, args, "id")?;
             arg::<Does>(cmd, args, "does")?;
@@ -315,6 +316,7 @@ const COMMANDS: &[&str] = &[
     "portal_shortcut",
     "portal_set_shortcut",
     "portal_login_item_available",
+    "portal_login_item_on",
     "portal_note_press",
 ];
 

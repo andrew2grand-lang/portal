@@ -18,6 +18,7 @@ pub mod power;
 pub mod process;
 pub mod secret;
 pub mod sleep;
+pub mod startup;
 pub mod taskbar;
 
 #[cfg(windows)]

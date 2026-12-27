@@ -1677,6 +1677,9 @@ export function installMockCore(scenario: string, os: Os) {
         // (this Mac's own builds): greyed out, "Not available in this build"
         case 'portal_login_item_available':
           return new URLSearchParams(window.location.search).get('autostart') !== 'off'
+        // (not Windows, as far as this goes: the plugin's answer counts)
+        case 'portal_login_item_on':
+          return null
         case 'portal_update_status':
           return update
         case 'portal_shortcut':
