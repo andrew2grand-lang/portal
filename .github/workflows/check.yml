@@ -13,14 +13,14 @@ on:
       - ".github/workflows/check.yml"
   # One or a few test files of the core, now, on a computer of their own (mission 12: five lanes shared one Mac):
   #   gh workflow run check.yml --ref <branch> -f only="two_links report"            (Linux, about four minutes)
-  #   … -f only="clipboard:a_private_copy" -f on=windows-latest                      (after the colon: only these tests)
+  #   … -f only="clipboard:a_private_copy" -f where=windows-latest                    (after the colon: only these tests)
   workflow_dispatch:
     inputs:
       only:
         description: 'Of the core only these test files ("two_links report"; "lib" are its unit tests); empty is all'
         default: ""
-      on:
-        description: …and where
+      where:
+        description: …and on which computer
         type: choice
         options: [ubuntu-latest, windows-latest]
         default: ubuntu-latest
@@ -46,7 +46,7 @@ jobs:
   only:
     name: Only ${{ inputs.only }}
     if: ${{ inputs.only && !inputs.mac }}
-    runs-on: ${{ inputs.on || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.where || 'ubuntu-latest' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -57,7 +57,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           # (the caches that the big jobs keep)
-          shared-key: ${{ inputs.on == 'windows-latest' && 'windows' || 'linux-core-0-linux-core' }}
+          shared-key: ${{ inputs.where == 'windows-latest' && 'windows' || 'linux-core-0-linux-core' }}
           save-if: false
       - env:
           ONLY: ${{ inputs.only }}
