@@ -122,7 +122,10 @@ async fn a_shut_mac_that_wakes_for_a_moment_never_shows_as_there() {
     }
     assert_eq!(*seen.lock().unwrap(), [ASLEEP], "the tile never changes");
     // It was let in and sent away meanwhile, and it looked for nobody itself (863 tries in one night)
-    assert!(b.connections() >= 2, "they were connected underneath");
+    let lines: Vec<String> = b.pc.drain_logs();
+    let n = lines.iter().filter(|l| l.contains("Connected to MacBook Pro")).count();
+    panic!("COUNT {n} connections in three wakes; the PC tried {} times:\n{}", b.pc.core.link_stats().await.sent.tries, lines.join("\n"));
+    #[allow(unreachable_code)]
     assert_eq!(b.mac.core.link_stats().await.sent.tries, tries, "the Mac tried to reach somebody");
     // The lid is opened: the system says so. Now it's there, once it has stayed for five seconds
     b.slept.fetch_add(180_000, Ordering::Relaxed);
