@@ -13,6 +13,7 @@ pub mod fs;
 pub mod host;
 pub mod image;
 pub mod netevents;
+pub mod one;
 pub mod power;
 pub mod process;
 pub mod secret;

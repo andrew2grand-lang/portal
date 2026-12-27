@@ -103,6 +103,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Its icon goes: Ithmo is ending.
+pub fn hide(app: &AppHandle) {
+    if let Some(tray) = app.try_state::<Tray>() {
+        let _ = tray.icon.set_visible(false);
+    }
+}
+
 fn on_menu(app: &AppHandle, id: &str) {
     let spawn = |f: fn(AppHandle) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>| {
         let app = app.clone();

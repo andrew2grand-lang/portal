@@ -151,10 +151,18 @@ pub fn stands() -> Option<(bool, bool, [f64; 4])> {
 
 /// Something happened. From any thread.
 pub fn tell(app: &AppHandle, news: News) {
+    if crate::shell::QUITTING.load(Ordering::SeqCst) {
+        return; // (what's under way stops now, and that's no news)
+    }
     let handle = app.clone();
     if let Err(e) = app.run_on_main_thread(move || route(&handle, news)) {
         tracing::warn!("couldn't say it: {e}");
     }
+}
+
+/// Ithmo is ending: it goes from the screen at once.
+pub fn hide() {
+    with(|p| p.window.iter().for_each(|w| w.hide()));
 }
 
 /// Where it's said. (That the window comes forward as well is `comes_forward`'s.)
@@ -392,6 +400,23 @@ fn build(app: &AppHandle) {
             tracing::warn!("couldn't make the pop-up's window: {e}");
             with(|p| (p.stage, p.building) = (Stage::default(), false));
         }
+    }
+}
+
+/// Windows: nothing draws it any more (`webviews`). It goes; what it has to say stays.
+#[cfg(windows)]
+pub fn take_down(app: &AppHandle) {
+    with(|p| (p.window, p.building, p.ready) = (None, false, false));
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.destroy();
+    }
+}
+
+/// …and there's another one, if something is still to be said.
+#[cfg(windows)]
+pub fn back_again(app: &AppHandle) {
+    if with(|p| p.stage.busy()) {
+        build(app);
     }
 }
 
