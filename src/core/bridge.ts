@@ -108,6 +108,8 @@ export interface CorePeer {
   os: CoreOs
   paired: boolean
   online: boolean
+  /** It's back since a moment, and not shown as there yet: whatever is pressed for it goes (Mission 12 §21) */
+  arriving?: boolean
   link: CoreLink | null
   addr: string | null
   via: CoreVia | null
@@ -150,7 +152,7 @@ export interface CoreClipPeer {
 export interface CoreReach {
   state: 'connecting' | 'unreachable'
   /** Why it isn't there: only what's known (Mission 12 §12) */
-  why?: 'asleep' | 'closed' | 'other_network' | 'not_found'
+  why?: 'asleep' | 'closed' | 'other_network' | 'disconnected' | 'not_found'
   sinceMs: number
   attempts: number
   lastFailure: string | null

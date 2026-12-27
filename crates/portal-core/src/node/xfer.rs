@@ -778,6 +778,7 @@ impl Node {
         let noted = next.is_some().then(|| (self.saves.clone(), self.next_path()));
         t.round = next.as_ref().and_then(|n| n.round);
         t.from_next = next;
+        self.sent_again(&peer, &paths);
         self.add_transfer(t);
         if noted.is_some() {
             self.save_next(None);
@@ -993,7 +994,10 @@ impl Node {
         // Space is reserved across every incoming transfer: what the others
         // still need isn't free for this one.
         let reserved = self.reserved_incoming();
-        let available = self.free_space().map(|free| free.saturating_sub(reserved));
+        let mut available = self.free_space().map(|free| free.saturating_sub(reserved));
+        if let Some(a) = available.as_mut().filter(|a| **a < needed) {
+            *a = a.saturating_add(self.make_room(needed - *a));
+        }
         if let Some(available) = available.filter(|a| *a < needed) {
             decline(DeclineReason::NoSpace { needed, available });
             t.phase = TransferPhase::Failed;

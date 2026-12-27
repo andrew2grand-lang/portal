@@ -231,6 +231,35 @@ async fn what_is_said_of_one_that(went: Went, said: WhyAway) {
     mac.wait_for_within(15 * S, "what it was before", |s| why(s) == Some(said)).await;
 }
 
+/// What the PC said last still counts after this Ithmo was closed and opened again, and until it's been seen:
+/// it's looked for first, and then it's "closed there", not "not found".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_it_said_last_is_remembered_over_a_restart_here() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let port = free_tcp_port();
+    let mut pc = start("Desk PC", |c: &mut Config| c.port = port).await;
+    pair(&mut pc, &mut mac).await;
+    mac.wait_for("both connected", paired_online).await;
+    pc.core.shutdown().await;
+    mac.wait_for("closed there", |s| why(s) == Some(WhyAway::Closed)).await;
+    for time in 1..=2 {
+        mac.core.shutdown().await;
+        mac = start_in("MacBook Pro", mac.dir, |_| {}).await;
+        assert_eq!(why(&mac.core.snapshot().await.unwrap()), None, "it's looked for first");
+        let s = mac.wait_for_within(15 * S, "why it isn't there", |s| why(s).is_some()).await;
+        assert_eq!(why(&s), Some(WhyAway::Closed), "after start {time}");
+    }
+    // Seen again: what it said is over. This time it's ended by force
+    let mut pc = start_in("Desk PC", pc.dir, |c: &mut Config| (c.port, c.fault_no_goodbye) = (port, true)).await;
+    mac.wait_for_within(20 * S, "the PC is there", paired_online).await;
+    pc.wait_for("the Mac too", paired_online).await;
+    pc.core.shutdown().await;
+    mac.core.shutdown().await;
+    let mut mac = start_in("MacBook Pro", mac.dir, |_| {}).await;
+    let s = mac.wait_for_within(15 * S, "why it isn't there", |s| why(s).is_some()).await;
+    assert_eq!(why(&s), Some(WhyAway::NotFound), "nobody said goodbye");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_that_was_quit_is_closed_there() {
     what_is_said_of_one_that(Went::Quit, WhyAway::Closed).await;

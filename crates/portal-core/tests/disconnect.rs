@@ -4,7 +4,7 @@ mod common;
 use std::time::Duration;
 
 use common::{TestNode, free_tcp_port, pair, start, start_in};
-use portal_core::events::Snapshot;
+use portal_core::events::{ReachState, Snapshot, WhyAway};
 
 fn the_peer(s: &Snapshot) -> &portal_core::events::PeerView {
     s.peers.first().expect("a paired device")
@@ -37,6 +37,10 @@ async fn disconnecting_cuts_the_link_keeps_the_pairing_and_nothing_reconnects() 
     let m = mac.wait_for("mac shows it's disconnected", |s| the_peer(s).disconnected && !the_peer(s).online).await;
     assert!(the_peer(&m).paired, "still paired");
     pc.wait_for("pc lost the link", |s| !the_peer(s).online).await;
+    // Its tile says what's known (Mission 12 §12), not that the Mac wasn't found
+    let why = |s: &Snapshot| the_peer(s).reach.as_ref().map(|r| (r.state, r.why));
+    let left = Some((ReachState::Unreachable, WhyAway::Disconnected));
+    pc.wait_for("that it was disconnected there", |s| why(s) == left).await;
     // The PC keeps trying (it doesn't know), and is turned away each time.
     stays_apart(&mut mac, 4).await;
     let p = pc.core.snapshot().await.unwrap();

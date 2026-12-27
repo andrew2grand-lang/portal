@@ -61,6 +61,7 @@ async fn setup() -> (Identity, TestNode) {
             clip_to: Default::default(),
             yours: None,
             folder: None,
+            went: None,
         })
         .unwrap();
     (sender, start_in("Receiver", dir, |_| {}).await)
