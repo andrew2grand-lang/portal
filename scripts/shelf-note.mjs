@@ -1184,6 +1184,8 @@ const CASES = [
     await answer('Go back').click()
     await small(page).waitFor()
     if ((await small(page).inputValue()) !== 'hunter2') no('on the Shelf the note is gone')
+    await page.waitForTimeout(150)
+    if (await small(page).evaluate((el) => el !== document.activeElement || el.selectionEnd !== el.value.length)) no(`after Go back the keyboard isn’t at the end of the note, but on “${await focused(page)}”`)
     if (await told('portal_quit')) return no('it quits by itself')
     await quits()
     await answer('Quit anyway').click()
@@ -1231,6 +1233,8 @@ const CASES = [
     await key(page, 'Go back').click()
     await small(page).waitFor()
     if ((await small(page).inputValue()) !== 'hunter2') no('on the Shelf the note is gone')
+    await page.waitForTimeout(150)
+    if (await small(page).evaluate((el) => el !== document.activeElement || el.selectionEnd !== el.value.length)) no(`after Go back the keyboard isn’t at the end of the note, but on “${await focused(page)}”`)
     // A change to a private item counts too; one that was only read doesn't
     await small(page).fill('')
     await openItem(page, 'Open this private item')

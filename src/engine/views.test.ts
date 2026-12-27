@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { transferId } from './ids'
 import type { Panel, Peer, Session, World } from './types'
-import { looksForComputers, receivedWaits, viewFor } from './views'
+import { looksForComputers, receivedIds, receivedWaits, showsReceived, shownSessions, viewFor } from './views'
 
 const peer = (status: Peer['status'], paired: boolean) => ({ id: 'a', name: 'Desk PC', paired, status, yours: true }) as Peer
 const world = (w: Partial<World>) => ({ ready: true, sessions: [], queue: [], peers: [], ownerSkipped: [], ...w }) as unknown as World
@@ -34,8 +34,26 @@ describe('a delivery that’s done, with a page open', () => {
     expect(viewFor(at(panel, [one('1')]))).toBe(panel)
     expect(receivedWaits(at(panel, [one('1')]))).toBe(true)
   })
-  it('not while another transfer is under way, nor over a pairing; nor what was sent, or failed', () => {
-    expect(receivedWaits(at('settings', [one('1'), one('2', { phase: 'transfer' })]))).toBe(false)
+  // (the review of Mission 12: with another one under way it was shown nowhere, and nothing said so)
+  it.each(PAGES)('%s, while another transfer goes on: it comes all the same, and only it, until it’s put away', (panel) => {
+    const [done, going] = [one('1'), one('2', { phase: 'transfer', direction: 'out' })]
+    expect(receivedWaits(at(panel, [done, going]))).toBe(true)
+    const over = at(null, [done, going], { back: panel })
+    expect([viewFor(over), shownSessions(over)]).toEqual(['session', [done]])
+    // …but for somebody who asks something: that first
+    const asks = one('3', { phase: 'offer' })
+    expect(shownSessions(at(null, [done, going, asks], { back: panel }))).toContain(asks)
+    // On the Send page the other one keeps the screen
+    expect([viewFor(at(null, [done, going])), showsReceived(at(null, [done, going]))]).toEqual(['session', false])
+    expect(shownSessions(at(null, [done, going]))).toEqual([going])
+    // (a note says it there, and its Show brings Received up)
+    expect(showsReceived(at(null, [done, going], { back: 'send' }))).toBe(true)
+  })
+  it('it’s known as long as it’s there, on screen or not: what was there before is never news', () => {
+    const done = one('1')
+    for (const w of [at(null, [done]), at('settings', [done]), at('settings', [done, one('2', { phase: 'transfer', direction: 'out' })])]) expect(receivedIds(w)).toEqual([done.id])
+  })
+  it('not over a pairing; nor what was sent, or failed', () => {
     expect(receivedWaits(at('settings', [one('1')], { pairing: {} as World['pairing'] }))).toBe(false)
     expect(receivedWaits(at('settings', [one('1', { direction: 'out' })]))).toBe(false)
     expect(receivedWaits(at('settings', [one('1', { phase: 'failed' })]))).toBe(false)
@@ -46,6 +64,7 @@ describe('a delivery that’s done, with a page open', () => {
     expect(viewFor(at(null, [one('1')], { back: 'settings', queue }))).toBe('session')
     // (on the Send page itself the list stays, as before)
     expect(viewFor(at(null, [one('1')], { queue }))).toBe('idle')
+    expect([showsReceived(at(null, [one('1')], { queue })), showsReceived(at(null, [one('1')], { queue, back: 'send' }))]).toEqual([false, true])
     expect(viewFor(at(null, [], { back: 'settings', queue }))).toBe('idle')
   })
 })

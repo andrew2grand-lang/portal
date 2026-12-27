@@ -19,9 +19,9 @@ import { isImageName } from '../engine/fileKinds'
 import type { DeviceId, TransferId } from '../engine/ids'
 import { answerNote, askedStill, busyNote, closeKind, closeNote, onScreen, putNote } from '../engine/notes'
 import type { Asking } from '../engine/notes'
-import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
+import { NOT_THIS_TIME, aboutKind, arrivedNote, filesNote, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
-import { looksForComputers, screenName, sending, shownSessions, targets } from '../engine/views'
+import { looksForComputers, receivedIds, screenName, sending, targets } from '../engine/views'
 import { fileMade, fileSent, fileStands, forgetChanges, itemsAre, wouldBeLost, writing } from '../engine/shelfNote'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
@@ -957,15 +957,22 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           void core.unqueueNext(a.id).catch(report)
           return
         case 'showReceived':
-          setUi((u) => (u.panel ? { ...u, panel: null, back: u.panel } : u))
+          // (nothing is said about it any more: it's there)
+          setUi((u) => ({ ...u, panel: null, back: u.panel ?? u.back ?? 'send', notes: closeKind(u.notes, 'arrived') }))
           return
+        case 'sayArrived': {
+          const session = latest.current.sessions.find((s) => s.id === a.id)
+          if (session) note(arrivedNote(session, latest.current), true)
+          return
+        }
         case 'dismiss': {
           if (a.asked) core.saveSettings({ placeAsked: true }).catch(report)
           void core.dismiss(a.id).catch(report)
-          // It came over a page: back there, as it was (with the last of them)
+          setUi((u) => ({ ...u, notes: closeKind(u.notes, 'arrived') }))
+          // It came over a page, or over a transfer: back there, as it was (with the last of them)
           const { back } = latest.current
-          if (!back || shownSessions(latest.current).some((s) => s.id !== a.id)) return
-          patchUi({ panel: back, back: undefined })
+          if (!back || receivedIds(latest.current).some((id) => id !== a.id)) return
+          patchUi({ panel: back === 'send' ? null : back, back: undefined })
           if (back === 'history') core.history().then((list) => patchUi({ history: list.map(historyEntry) }), report)
           return
         }

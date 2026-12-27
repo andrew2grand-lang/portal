@@ -5,7 +5,7 @@
 import { APP_NAME } from '../platform'
 import { revealLabel, shortFolder } from '../window/stage/where'
 import type { DeviceId } from './ids'
-import type { Action, Note, NoteDoes, NoteKey, Said, Side, World } from './types'
+import type { Action, Note, NoteDoes, NoteKey, Said, Session, Side, World } from './types'
 import { targets } from './views'
 import { names } from './words'
 
@@ -17,7 +17,7 @@ export type NoteWords = Omit<Note, 'id'>
     Received; and a picture that can't be made, whose icon just stays.) */
 export type CanFail = Exclude<
   Action['type'],
-  | 'showReceived' | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'startAgain' | 'openReport' | 'closeReport'
+  | 'showReceived' | 'sayArrived' | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'startAgain' | 'openReport' | 'closeReport'
   // (that's `reveal`, once the sheet is closed)
   | 'showReport'
   | 'connect' | 'setShortcut' | 'fixFirewall' | 'copyReceived' | 'preview'
@@ -318,6 +318,22 @@ export const keptBeside: NoteWords = { kind: 'shelf', icon: 'ok', title: { words
 
 /** Good news: where every other message stands, at every size (Mission 12, item 33) */
 export const saidNote = ({ text, more }: Said): NoteWords => ({ kind: 'said', icon: 'ok', title: { words: text }, line: more ?? '', keys: [], failed: false })
+
+/** A delivery is done while another transfer, or a list that's to be sent, has the screen: "3 items arrived" (Mission
+    12, item 10). Show brings Received up, with all it has to say and to ask */
+export function arrivedNote({ payload, peer }: Session, w: World): NoteWords {
+  const n = payload.items.length
+  const [first] = payload.items
+  const from = w.peers.find((p) => p.id === peer)?.name
+  return {
+    kind: 'arrived',
+    icon: first && n === 1 && first.kind === 'folder' ? 'folder' : 'file',
+    title: n === 1 && first ? { name: first.name, words: 'arrived' } : { words: `${n} items arrived` },
+    line: from ? `From ${from}` : '',
+    keys: [{ ...key('Show', { type: 'showReceived' }), main: true }],
+    failed: false,
+  }
+}
 
 /** A key of a note was pressed, and what went wrong is nothing a person can read */
 export const NOT_THIS_TIME = 'That didn’t work this time.'
