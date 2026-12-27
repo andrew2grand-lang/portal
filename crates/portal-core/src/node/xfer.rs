@@ -70,6 +70,8 @@ pub(super) struct Transfer {
     pub resuming: bool,
     /// When this side last asked to continue (asked again until answered).
     pub asked: Option<Instant>,
+    /// Receiver: the sender asked what already arrived while bytes were coming (`resume::out_of_step`).
+    pub asked_amid: Option<super::resume::Amid>,
     /// Receiver: the `resume_from` it sent, repeated if the sender asks again.
     pub resume_from: Option<Msg>,
     /// Sender: the receiver asked to continue on a new link while the run
@@ -282,6 +284,7 @@ impl Transfer {
             paused_at: None,
             paused_for: Duration::ZERO,
             resuming: false,
+            asked_amid: None,
             asked: None,
             resume_from: None,
             pending: None,
@@ -377,7 +380,7 @@ impl Transfer {
         self.phase = TransferPhase::Running;
         self.paused_at = None;
         self.resuming = false;
-        self.asked = None;
+        (self.asked, self.asked_amid) = (None, None);
         (self.asks, self.gone_from) = (None, None);
         // (whoever had to look at it there has)
         self.waiting_there = false;
@@ -996,7 +999,8 @@ impl Node {
         let reserved = self.reserved_incoming();
         let mut available = self.free_space().map(|free| free.saturating_sub(reserved));
         if let Some(a) = available.as_mut().filter(|a| **a < needed) {
-            *a = a.saturating_add(self.make_room(needed - *a));
+            // (what's only kept goes once this is accepted: `make_room`)
+            *a = a.saturating_add(self.kept_in_all());
         }
         if let Some(available) = available.filter(|a| *a < needed) {
             decline(DeclineReason::NoSpace { needed, available });
@@ -1132,6 +1136,9 @@ impl Node {
     /// saved state is flushed to disk, which can take seconds on a busy
     /// Mac), then the receive starts and the sender is told (Mission 08 §1.3).
     fn accept_offer(&mut self, tid: TransferId, auto: bool) {
+        // (this one is among what's reserved)
+        let missing = self.free_space().map_or(0, |free| self.reserved_incoming().saturating_sub(free));
+        self.make_room(missing);
         let peer = find(&self.transfers, tid).map(|t| t.peer.clone());
         let numbered = self.store.settings().receive_mode.unwrap_or_default() == crate::store::ReceiveMode::Numbered;
         let base = self.store.settings().receive_dir.clone();

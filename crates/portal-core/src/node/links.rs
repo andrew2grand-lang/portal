@@ -111,6 +111,9 @@ const CLOSING: Duration = Duration::from_secs(3);
 /// A Mac that's awake only for a moment sends a connection that nothing waits
 /// for away after this long (shorter than what counts as a connection: `effort`).
 const MOMENT: Duration = Duration::from_millis(1500);
+/// Before it's shown as there, something can be pressed for it, once it has been heard from after this
+/// long: longer than that moment, and than the three seconds that another one is awake for.
+const ARRIVING: Duration = Duration::from_secs(3);
 /// An offer is said to wait for an answer after this long (§3.1).
 const UNANSWERED: Duration = Duration::from_secs(1);
 
@@ -359,8 +362,9 @@ impl Node {
             return;
         }
         if !self.leads(&id) {
-            // The one that decides says which link this one takes the place of
-            if self.other_links(&id, link.id()).iter().any(|l| l.info().name == about) {
+            // The one that decides says which link this one takes the place of. (It may have
+            // closed by now: both sides close theirs, and links have no order between them)
+            if link.info().name != about && self.knows(&id, about) {
                 self.lanes.entry(id).or_default().kin = Some(link.id());
             }
             return;
@@ -483,11 +487,12 @@ impl Node {
         lane.since = Some(Instant::now());
         (lane.beside, lane.besides, lane.told, lane.spare, lane.deaf) = (None, 0, None, None, None);
         (lane.said_deaf, lane.off, lane.dropped, lane.kin) = (false, None, None, None);
-        lane.left = false;
+        let pressed = std::mem::take(&mut lane.left);
         let outage = std::mem::take(&mut lane.outage);
         lane.ended = outage.then_some(link.id());
-        // Shown as away: it has to stay first, unless something waits for it
-        let away = self.reach.is_unreachable(id) && !under_way;
+        // Shown as away: it has to stay first, unless something waits for it, or somebody
+        // has just pressed Connect there
+        let away = self.reach.is_unreachable(id) && !under_way && !pressed;
         lane.hidden = away.then(|| lane.hidden.unwrap_or_else(Instant::now));
         if away {
             link.watch_closely(true); // (one that goes silent again within the five seconds hasn't stayed)
@@ -538,7 +543,9 @@ impl Node {
 
     /// It's connected, and not shown as there yet (`STAYS`).
     pub(super) fn arriving(&self, id: &DeviceId) -> bool {
-        self.link_for(id).is_some() && self.lanes.get(id).is_some_and(|l| l.hidden.is_some() && l.off.is_none())
+        let since = self.lanes.get(id).filter(|l| l.off.is_none()).and_then(|l| l.hidden);
+        let Some((link, since)) = self.link_for(id).zip(since) else { return false };
+        since.elapsed() >= ARRIVING && !silent(&link) && link.heard_since(since + ARRIVING)
     }
 
     /// Shown as there from now on: it has stayed, something is under way with
@@ -570,6 +577,8 @@ impl Node {
                 self.lanes.entry(id).or_default().hidden = Some(Instant::now());
             } else if since.elapsed() >= STAYS && link.heard_since(since + STAYS) {
                 self.show_now(&id);
+            } else if since.elapsed() >= ARRIVING {
+                self.dirty = true; // (the window hears of it: `arriving`)
             }
         }
     }
