@@ -16,6 +16,7 @@ import s from './Stage.module.css'
 import { WaitingCard } from './WaitingCard'
 import { LeftOut } from './LeftOut'
 import { ReadyGrid } from './ReadyGrid'
+import { readyNotes } from './readyLogic'
 import { readyLayout } from '../../brand'
 import { useRecentRows } from './useRecentRows'
 
@@ -181,6 +182,12 @@ function QueueView() {
   return (
     <Pane>
       <Head title={queueTitle} sub={summary} />
+      {/* What will happen with them (Mission 12), as over the grid */}
+      {readyNotes(items, world.me.self).map((note) => (
+        <p key={note} className={s.sub}>
+          {note}
+        </p>
+      ))}
       {/* Mission 09 §4: a card per file, its type on the left, its size under its name */}
       <ul className={s.queueItems} aria-label="Send list">
         {items.map((item) => (

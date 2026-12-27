@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId, as_text};
 use crate::model::{ClipTo, DeviceId, DeviceKind, Incoming, KindChoice, KindReason, Os};
 use crate::net::discovery::Via;
+use crate::proto::CloudPlace;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -199,6 +200,10 @@ pub struct TransferView {
     /// fetched (Mission 11 §13.7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cloud: Option<String>,
+    /// Files that are only in the cloud come first, all of them (Mission 12 §36): here, or on the
+    /// computer that sends.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_cloud: Option<FromCloudView>,
     /// The percentage is known for sure (a sender after a crash only knows
     /// once the receiver says what it kept).
     pub percent_known: bool,
@@ -239,6 +244,21 @@ pub struct PutAwayView {
     /// "2 files stayed in Downloads."
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+/// How far that has come: files and bytes, of what's only there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FromCloudView {
+    pub place: CloudPlace,
+    pub files: u64,
+    pub of: u64,
+    pub bytes: u64,
+    pub total: u64,
+    /// Only files that were added: what's under way goes on.
+    pub added: bool,
+    /// On the sender: they're here, and now they're sent.
+    pub over: bool,
 }
 
 /// Files that should have gone and didn't: so many of so many, and which (the first 50), each with the
@@ -282,6 +302,9 @@ pub enum Asks {
     /// The file that was on its way changed while Ithmo was closed: Send again
     /// sends it as it is now.
     Changed { name: String },
+    /// These didn't come from the cloud, each with its reason (the first 50); so many others could go
+    /// (Mission 12 §36). Try again (`Core::continue_transfer`), or `Core::send_the_rest`.
+    Cloud { place: CloudPlace, files: u64, rest: u64, items: Vec<ListedItem> },
     /// On the receiver: the folder files are saved in isn't there, its drive
     /// say (Mission 11 §13). What's missing of it, by name. It goes on by itself
     /// once it's back.

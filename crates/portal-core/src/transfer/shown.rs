@@ -161,6 +161,10 @@ impl Showing {
             self.bytes = f.bytes;
             self.moved = Some(now);
         }
+        // Nothing was meant to move until now: that it doesn't counts from here
+        if f.settled {
+            self.moved = Some(now);
+        }
         // Back only when bytes have been coming for a while, not on the first
         // sign (or when the count is put right as it continues)
         let flowing = since(self.moved) <= BREAK

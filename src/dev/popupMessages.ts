@@ -49,6 +49,8 @@ export const MESSAGES: Record<string, CoreMessage> = {
   arrived_part: message('arrived', 'folder', '25 of 27 arrived', '2 didn’t come: IMG_2042.heic and 1 more', copyShow),
   nothing_sent: message('stopped', 'warn', 'Nothing was sent', 'OneDrive isn’t running on this PC', [key('open')], closes),
   nothing_arrived: message('stopped', 'warn', 'Nothing arrived', 'OneDrive isn’t running on Desk PC', [key('open')], closes),
+  // Mission 12 §36: nothing has gone yet, and somebody has to say what to do
+  cloud_asks: message('stopped', 'warn', '1 file didn’t come from iCloud', 'iCloud didn’t answer', [key('open')], closes),
   not_synced: message('not_synced', 'warn', 'Not synced', 'Too big for the clipboard', [key('send_as_file')], closes),
   not_synced_busy: message('not_synced', 'warn', 'Not synced', 'Couldn’t read that copy', [key('send_clipboard')], closes),
   shelf_full: message('shelf_full', 'warn', 'Shelf full', 'Items from Desk PC weren’t kept', [key('open')], closes),
