@@ -359,8 +359,9 @@ impl Node {
             return;
         }
         if !self.leads(&id) {
-            // The one that decides says which link this one takes the place of
-            if self.other_links(&id, link.id()).iter().any(|l| l.info().name == about) {
+            // The one that decides says which link this one takes the place of. (It may have
+            // closed by now: both sides close theirs, and links have no order between them)
+            if link.info().name != about && self.knows(&id, about) {
                 self.lanes.entry(id).or_default().kin = Some(link.id());
             }
             return;
