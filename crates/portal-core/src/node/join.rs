@@ -20,14 +20,15 @@ use super::next::NextUp;
 use super::put_away::PutAway;
 use super::xfer::{Transfer, find, find_mut, plural, size};
 use super::{Internal, Node};
-use crate::events::{Block, Direction, EarlierView, ResultView, Tone, TransferPhase};
+use crate::events::{Block, Direction, EarlierView, MissedView, ResultView, Tone, TransferPhase};
 use crate::ids::{HistoryId, NextId};
 use crate::model::{DeviceId, Incoming};
 use crate::net::link::Link;
-use crate::news::{Arrived, News};
+use crate::news::{Arrived, News, Part};
 use crate::proto::{self, ItemKind, Msg, Offer, TransferId};
 use crate::transfer::estimate::Amount;
 use crate::transfer::journal::{Joined, OutState, Saved};
+use crate::transfer::left_out::{Missed, Seen};
 use crate::transfer::plan::{self, Planned};
 use crate::transfer::put_away::Thing;
 use crate::transfer::send::Ask;
@@ -300,14 +301,23 @@ impl Node {
         let parts = t.parts();
         let mut items = Vec::new();
         for t in &parts {
-            items.extend(t.offer.iter().flat_map(|o| &o.items).filter(|i| !t.unsaved.contains(&i.name)));
+            let there = |i: &&proto::OfferItem| !t.unsaved.contains(&i.name) && !t.missed.has(&i.name);
+            items.extend(t.offer.iter().flat_map(|o| &o.items).filter(there));
         }
         let what = Arrived::of(items.iter().map(|i| (&*i.name, i.kind == ItemKind::Folder)));
         // The folder people know, not the one made for this delivery in it
         let dir = &self.store.settings().receive_dir;
         let place = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();
         let asks = t.put_away.as_ref().is_some_and(PutAway::asks_about_many);
-        self.news(News::Arrived { transfer: tid, from: t.peer_name.clone(), what, place, asks });
+        // Not all of it came: that's what the title says (Mission 12 §37)
+        let missed = t.missed_in_all();
+        let came = t.with_earlier().files;
+        let part = (!missed.is_empty()).then(|| Part {
+            came,
+            of: came.saturating_add(missed.files),
+            first: missed.first().to_owned(),
+        });
+        self.news(News::Arrived { transfer: tid, from: t.peer_name.clone(), what, place, asks, part });
     }
 
     /// A send that ended before its time takes along what waited to go with it:
@@ -347,7 +357,12 @@ impl Node {
                 TransferPhase::Cancelled if t.cancelled_by.is_some() => t.failure.clone(),
                 _ => None,
             };
-            said.extend(why.map(|why| News::Stopped { transfer: t.tid, why }));
+            let none = !t.missed.is_empty();
+            said.extend(why.map(|why| match t.dir {
+                Direction::Out if none => News::NothingSent { transfer: t.tid, why },
+                Direction::In if none => News::NothingArrived { transfer: t.tid, why },
+                _ => News::Stopped { transfer: t.tid, why },
+            }));
         }
         said.into_iter().for_each(|news| self.news(news));
     }
@@ -424,6 +439,24 @@ impl Transfer {
         let last = self.result.clone()?;
         let before = self.earlier.as_ref().and_then(|e| e.result_in_all());
         Some(before.into_iter().fold(last, ResultView::after))
+    }
+
+    /// What of the whole send should have gone and didn't.
+    pub(super) fn missed_in_all(&self) -> Missed {
+        let before = self.earlier.as_ref().map_or(Missed::default(), |e| e.missed_in_all());
+        before.and(self.missed.clone())
+    }
+
+    /// The same as the window lists it, with the reasons as they read here. (Only once it's over.)
+    pub(super) fn missed_view(&self) -> Option<MissedView> {
+        let missed = Some(self.missed_in_all()).filter(|m| !m.is_empty() && !self.active())?;
+        let here = crate::model::Os::current().this_computer();
+        let seen = match self.dir {
+            Direction::Out => Seen::There { here, to: &self.peer_name },
+            Direction::In => Seen::Here { from: &self.peer_name },
+        };
+        let of = self.with_earlier().files.saturating_add(missed.files);
+        Some(MissedView { files: missed.files, of, items: missed.items(seen) })
     }
 
     /// What was saved here, of this one and of what came before it (for Copy).

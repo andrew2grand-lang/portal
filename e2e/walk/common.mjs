@@ -1,6 +1,9 @@
 /* What several parts of the walk do: put files on the send list and send them, see where they
    arrived and that nothing is kept of what was cancelled, and press the keys that open something
    of the system's. */
+import { execFileSync } from 'node:child_process'
+import { chmodSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { win } from '../lib/app.mjs'
 import { same, whatsNew } from '../lib/files.mjs'
@@ -85,6 +88,14 @@ export async function stops(t, who, place, out = true) {
     told ??= await who.event('transfer', (x) => x.phase === 'cancelled', 5000)
     return (await t.page.on('Cancelled')) && who.nothingKept()
   }, { ms: 15_000 })
+}
+
+/** Ithmo may not open this file, until the answer is called; it's still there, with its size and date */
+export function forbidden(path) {
+  const rights = (...how) => execFileSync('icacls', [path, ...how], { stdio: 'ignore' })
+  if (win) rights('/deny', `${userInfo().username}:(RD)`)
+  else chmodSync(path, 0o000)
+  return () => (win ? rights('/remove:d', userInfo().username) : chmodSync(path, 0o644))
 }
 
 /** Everything arrived there, whole */
