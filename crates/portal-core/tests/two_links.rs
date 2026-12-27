@@ -4,12 +4,14 @@
 
 mod common;
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{TestNode, Transfers, start_in};
+use common::air::{Air, Front};
+use common::{TestNode, Transfers, free_tcp_port, pair_ours, paired_online, set_known_addrs, start_in, within};
 use portal_core::clip::{self, Contents, MemoryClipboard, Read};
-use portal_core::events::TransferPhase;
+use portal_core::events::{Snapshot, TransferPhase};
 use portal_core::identity::Identity;
 use portal_core::model::{Incoming, Os, Role};
 use portal_core::net::dial;
@@ -263,11 +265,13 @@ async fn the_side_that_doesnt_decide_closes_nothing_that_works() {
     let s = Script::new(false).await;
     let old = s.connect().await;
     let (second, mut third) = (s.connect().await, s.connect().await);
+    second.says_quiet(&old, ms(3000)); // (it names the one it takes the place of, Mission 12 §35)
     second.link.try_send(Msg::LinkUse { quiet: true });
     sleep(A_MOMENT).await;
     assert!(third.is_open(), "the third is still there to be chosen");
     assert!(old.is_open(), "closing is for the side that decides");
     // …which has changed its mind: the second went quiet over there
+    third.says_quiet(&second, ms(3000));
     third.link.try_send(Msg::LinkUse { quiet: true });
     second.link.close();
     old.link.close();
@@ -534,6 +538,7 @@ async fn who_asks_to_go_on_hears_that_its_cancelled_meanwhile() {
         let mut new = s.connect().await;
         // (what comes while it's busy waits together, and is looked at in one go)
         s.node.core.fault_busy(ms(60)).await;
+        new.says_quiet(&old, ms(0)); // (it names the one it takes the place of, Mission 12 §35)
         new.link.send(Msg::LinkUse { quiet: false }).await.unwrap();
         new.link.send(Msg::ResumeFrom { tid, dirs: 0, file: 0, offset: 0, bytes: 0, prefix: None }).await.unwrap();
         s.node.core.cancel(tid).await;
@@ -614,4 +619,442 @@ async fn holds(clipboard: &MemoryClipboard, words: &str) -> bool {
         sleep(ms(20)).await;
     }
     false
+}
+
+// ---- two programs with one pairing key (Mission 12 §35) ----
+
+/// "Which one of the two": never that one, for as long as the one in use is there.
+const NOT_KNOWN: &str = "unknown";
+
+fn not_known(tid: TransferId) -> Msg {
+    Msg::Cancel { tid, reason: CancelReason::Error { code: NOT_KNOWN.into(), msg: String::new() } }
+}
+
+/// One computer, and another one that has Ithmo open more than once: each of them says it's that
+/// computer, and only the first knows the transfer. (26 Dec: five of them on the PC.)
+struct Doubled {
+    one: TestNode,
+    first: TestNode,
+    second: TestNode,
+    /// Between the one and the first: a network that can go. (The second has its own way.)
+    _air: Air,
+    ways: [Front; 2],
+}
+
+impl Doubled {
+    /// `one_decides`: between two connections the computer that's there once decides.
+    async fn start(one_decides: bool, rate: u64) -> Doubled {
+        let (one_dir, other_dir) = loop {
+            let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
+            let [a, b] = [0, 1].map(|n: usize| Identity::load_or_create(dirs[n].path()).unwrap().device_id);
+            if (a < b) == one_decides {
+                break dirs.into();
+            }
+        };
+        let (air, ports) = (Air::new(), [free_tcp_port(), free_tcp_port()]);
+        let local = |port| SocketAddr::from(([127, 0, 0, 1], port));
+        let ways = [air.front(local(ports[0])).await, air.front(local(ports[1])).await];
+        let at = |n: usize| {
+            let (port, told, gate) = (ports[n], ways[n].port(), air.no_answer());
+            move |c: &mut Config| {
+                (c.port, c.fault_told_port, c.fault_no_answer) = (port, Some(told), Some(gate));
+                c.fault_rate = Some(rate);
+            }
+        };
+        let mut one = start_in("MacBook Pro", one_dir, at(0)).await;
+        let mut first = start_in("Desk PC", other_dir, at(1)).await;
+        pair_ours(&mut one, &mut first, ways[0].addr).await;
+        let second = Self::another(&one, &first).await;
+        Doubled { one, first, second, _air: air, ways }
+    }
+
+    /// Another program of the first one's, with its key and what it knows, but for its transfers.
+    async fn another(one: &TestNode, first: &TestNode) -> TestNode {
+        let dir = second_folder(first, &one.id().await.to_string()).await;
+        set_known_addrs(dir.path(), &[one.addr()]);
+        start_in("Desk PC", dir, |_| {}).await
+    }
+
+    /// Since when the connection that the one computer uses has been in use.
+    async fn in_use_since(&self) -> std::time::Instant {
+        self.one.core.link_stats().await.since[&self.first.id().await]
+    }
+
+    /// The second program connects, and again each time that's gone, this many times.
+    async fn connects(&mut self, times: usize) {
+        for n in 1..=times {
+            self.second.wait_for(&format!("the second program to connect, time {n}"), paired_online).await;
+            sleep(ms(300)).await;
+            self.second.core.fault_drop_links().await;
+            self.second.wait_for("it to have gone", |s| !paired_online(s)).await;
+        }
+        self.second.wait_for("it to connect and stay", paired_online).await;
+    }
+}
+
+/// A folder with the same key and the same paired computers as this one has, and nothing else.
+async fn second_folder(of: &TestNode, knows: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let peers = of.dir.path().join("peers.json");
+    for _ in 0..100 {
+        if std::fs::read_to_string(&peers).is_ok_and(|s| s.contains(knows) && s.contains("always")) {
+            break;
+        }
+        sleep(ms(20)).await;
+    }
+    for f in std::fs::read_dir(of.dir.path()).unwrap().flatten().filter(|f| f.path().is_file()) {
+        std::fs::copy(f.path(), dir.path().join(f.file_name())).unwrap();
+    }
+    dir
+}
+
+fn same_bytes(a: &std::path::Path, b: &std::path::Path) -> bool {
+    use std::io::Read;
+    let hash = |p: &std::path::Path| {
+        let (mut file, mut hash, mut buf) = (std::fs::File::open(p).ok()?, blake3::Hasher::new(), vec![0u8; 1 << 20]);
+        loop {
+            match file.read(&mut buf).ok()? {
+                0 => return Some(hash.finalize()),
+                n => hash.update(&buf[..n]),
+            };
+        }
+    };
+    hash(a).is_some() && hash(a) == hash(b)
+}
+
+/// So many bytes, quickly made, and not the same all over: a piece in the wrong place shows.
+fn write_marked(file: &std::path::Path, size: u64) {
+    use std::io::{Seek, Write};
+    let mut out = std::fs::File::create(file).unwrap();
+    out.set_len(size).unwrap();
+    for at in (0..size).step_by(1 << 20) {
+        out.seek(std::io::SeekFrom::Start(at)).unwrap();
+        out.write_all(&at.to_le_bytes()).unwrap();
+    }
+}
+
+/// A gigabyte, and while it goes a second program with the same key connects ten times: the
+/// connection that carries it stays the one in use, and the file is right. (As it was: over to the
+/// newest one, which knew nothing of the transfer: "no longer has this transfer", at 8 %.)
+async fn a_gigabyte_while_a_second_program_connects_ten_times(one_decides: bool, one_sends: bool) {
+    let mut d = Doubled::start(one_decides, 80_000_000).await;
+    let (from, to) = if one_sends { (&d.one, &d.first) } else { (&d.first, &d.one) };
+    let file = from.dir.path().join("video.mov");
+    write_marked(&file, 1 << 30);
+    let received = to.received().join("video.mov");
+    from.core.send(&to.id().await, vec![file.clone()]).await.unwrap();
+    let moving = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Running && t.bytes > 1 << 20);
+    d.one.wait_for("bytes moving", moving).await;
+    let tid = d.one.core.snapshot().await.unwrap().transfers[0].id;
+    let since = d.in_use_since().await;
+    d.connects(10).await;
+    let still = d.one.core.snapshot().await.unwrap();
+    assert!(
+        moving(&still),
+        "it's under way all that time: {:?}",
+        still.transfer().map(|t| (t.phase, t.failure.clone()))
+    );
+    assert_eq!(d.in_use_since().await, since, "over the connection it began on");
+    let done = |s: &Snapshot| s.transfers.iter().any(|t| t.id == tid && t.phase == TransferPhase::Done);
+    d.one.wait_for_within(ms(60_000), "the end", done).await;
+    d.first.wait_for("the end there", done).await;
+    assert!(same_bytes(&file, &received), "the file isn't right");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_program_costs_a_send_nothing_when_the_sender_decides() {
+    a_gigabyte_while_a_second_program_connects_ten_times(true, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_program_costs_a_send_nothing_when_the_doubled_receiver_decides() {
+    a_gigabyte_while_a_second_program_connects_ten_times(false, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_program_costs_a_receive_nothing_when_the_receiver_decides() {
+    a_gigabyte_while_a_second_program_connects_ten_times(true, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_program_costs_a_receive_nothing_when_the_doubled_sender_decides() {
+    a_gigabyte_while_a_second_program_connects_ten_times(false, false).await;
+}
+
+/// The connection that carries it goes silent, the next one is the second program's, and that one
+/// knows nothing of the transfer: it isn't the end. The first one comes back a little later, asks to
+/// go on, and does. (As it was: over at once here, and over there, asking, it heard "cancelled" and
+/// deleted all that had arrived.)
+async fn the_first_program_comes_back(one_decides: bool, one_sends: bool) {
+    let mut d = Doubled::start(one_decides, 20_000_000).await;
+    let (from, to) = if one_sends { (&d.one, &d.first) } else { (&d.first, &d.one) };
+    let file = from.dir.path().join("video.mov");
+    write_marked(&file, 100 << 20);
+    let received = to.received().join("video.mov");
+    from.core.send(&to.id().await, vec![file.clone()]).await.unwrap();
+    let far = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Running && t.bytes > 30 << 20);
+    d.one.wait_for("a third of it", far).await;
+    d.second.wait_for("the second program is there too", paired_online).await;
+    let (since, cut) = (d.in_use_since().await, std::time::Instant::now());
+    d.ways.iter().for_each(Front::cut);
+    let at_least = d.one.core.snapshot().await.unwrap().transfer().unwrap().bytes;
+    // One that has gone silent is still replaced within two seconds
+    while d.in_use_since().await == since {
+        assert!(cut.elapsed() < within(ms(2000)), "it stays with the silent one");
+        sleep(ms(20)).await;
+    }
+    sleep(ms(4000).saturating_sub(cut.elapsed())).await;
+    for (who, n) in [("here", &d.one), ("there", &d.first)] {
+        let now = n.core.snapshot().await.unwrap();
+        let t = now.transfer().unwrap();
+        assert!(
+            !matches!(t.phase, TransferPhase::Failed | TransferPhase::Cancelled),
+            "{who} it's {:?}: {:?}",
+            t.phase,
+            t.failure
+        );
+    }
+    d.ways.iter().for_each(Front::heal);
+    let done = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done);
+    d.one.wait_for_within(ms(25_000), "it to go on and finish", done).await;
+    d.first.wait_for("the end there", done).await;
+    assert!(same_bytes(&file, &received), "the file isn't right");
+    let kept = d.one.core.snapshot().await.unwrap().transfer().unwrap().result.as_ref().unwrap().kept_bytes;
+    assert!(kept + (4 << 20) >= at_least, "what had arrived was kept: {kept} of {at_least}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_send_waits_for_the_program_that_knows_it() {
+    the_first_program_comes_back(true, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_send_waits_for_the_program_that_knows_it_when_the_other_side_decides() {
+    the_first_program_comes_back(false, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_receive_waits_for_the_program_that_knows_it() {
+    the_first_program_comes_back(true, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_receive_waits_for_the_program_that_knows_it_when_the_other_side_decides() {
+    the_first_program_comes_back(false, false).await;
+}
+
+/// "Unknown", and nobody else comes: asked again for ten seconds, on every connection, and only then
+/// it's over. Nobody cancelled anything, so nobody is said to have.
+#[tokio::test]
+async fn an_answer_of_unknown_is_asked_about_for_ten_seconds() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let file = s.node.dir.path().join("film.mov");
+    write_marked(&file, 64 << 20);
+    s.node.core.send(&s.me.device_id, vec![file]).await.unwrap();
+    let tid = s.until_one_is(TransferPhase::Offered).await;
+    c.link.send(Msg::Accept { tid }).await.unwrap();
+    assert_eq!(s.until_one_is(TransferPhase::Running).await, tid);
+    c.link.close();
+    s.until_none_is_open("the first").await;
+    // Both are a second program's: neither knows it
+    let (mut a, mut b) = (s.connect().await, s.connect().await);
+    let asks = |m: &Msg| matches!(m, Msg::ResumeAsk { tid: of } if *of == tid);
+    assert!(a.hears(asks).await, "asked on the first of them");
+    let (began, mut asked_b) = (std::time::Instant::now(), 0);
+    a.link.send(not_known(tid)).await.unwrap();
+    while began.elapsed() < ms(9000) {
+        if a.hears_within(ms(300), asks).await {
+            a.link.send(not_known(tid)).await.unwrap();
+        }
+        if b.hears_within(ms(300), asks).await {
+            asked_b += 1;
+            b.link.try_send(not_known(tid));
+        }
+        let now = s.node.core.snapshot().await.unwrap();
+        let t = now.transfer().unwrap();
+        assert!(t.failure.is_none(), "after {:?}: {:?}", began.elapsed(), t.failure);
+    }
+    assert!((5..=12).contains(&asked_b), "the other connection was asked {asked_b} times");
+    let failed = loop {
+        if a.hears_within(ms(300), asks).await {
+            a.link.send(not_known(tid)).await.unwrap();
+        }
+        let now = s.node.core.snapshot().await.unwrap();
+        let t = now.transfer().unwrap();
+        if let Some(why) = &t.failure {
+            break (t.phase, why.clone(), t.cancelled_by.clone());
+        }
+        assert!(began.elapsed() < ms(14_000), "it never ends");
+    };
+    assert_eq!((failed.0, failed.2), (TransferPhase::Failed, None));
+    assert!(failed.1.contains("Script no longer has this transfer"), "{}", failed.1);
+    // Whoever does know it finds it, also now…
+    let goes_on = Msg::ResumeFrom { tid, dirs: 0, file: 0, offset: 0, bytes: 0, prefix: None };
+    let mut b = s.connect().await;
+    b.link.send(goes_on).await.unwrap();
+    assert!(b.hears(|m| matches!(m, Msg::File { tid: of, .. } if *of == tid)).await, "it goes on");
+}
+
+/// …until the person has put it away: whoever asks then hears that it isn't here any more, and not
+/// that somebody cancelled it (it would delete what it has).
+#[tokio::test]
+async fn one_that_was_given_up_is_over_once_its_put_away() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let file = s.node.dir.path().join("film.mov");
+    write_marked(&file, 64 << 20);
+    s.node.core.send(&s.me.device_id, vec![file]).await.unwrap();
+    let tid = s.until_one_is(TransferPhase::Offered).await;
+    c.link.send(Msg::Accept { tid }).await.unwrap();
+    assert_eq!(s.until_one_is(TransferPhase::Running).await, tid);
+    c.link.close();
+    s.until_none_is_open("the first").await;
+    let mut a = s.connect().await;
+    let asks = |m: &Msg| matches!(m, Msg::ResumeAsk { tid: of } if *of == tid);
+    let began = std::time::Instant::now();
+    while s.node.core.snapshot().await.unwrap().transfer().unwrap().phase != TransferPhase::Failed {
+        assert!(began.elapsed() < ms(14_000), "it never ends");
+        if a.hears_within(ms(300), asks).await {
+            a.link.send(not_known(tid)).await.unwrap();
+        }
+    }
+    s.node.core.dismiss(tid).await;
+    sleep(A_MOMENT).await;
+    a.link.send(Msg::ResumeFrom { tid, dirs: 0, file: 0, offset: 0, bytes: 0, prefix: None }).await.unwrap();
+    let gone = |m: &Msg| matches!(m, Msg::Cancel { reason: CancelReason::Error { code, .. }, .. } if code == NOT_KNOWN);
+    assert!(a.hears(gone).await);
+}
+
+/// A receiver that asks to go on wins, on whichever connection, while another one says "unknown".
+#[tokio::test]
+async fn whoever_asks_to_go_on_wins_over_unknown() {
+    for decides in [true, false] {
+        let s = Script::new(decides).await;
+        let mut c = s.connect().await;
+        let file = s.node.dir.path().join("film.mov");
+        write_marked(&file, 64 << 20);
+        s.node.core.send(&s.me.device_id, vec![file]).await.unwrap();
+        let tid = s.until_one_is(TransferPhase::Offered).await;
+        c.link.send(Msg::Accept { tid }).await.unwrap();
+        assert_eq!(s.until_one_is(TransferPhase::Running).await, tid);
+        c.link.close();
+        s.until_none_is_open("the first").await;
+        let mut a = s.connect().await;
+        let asks = |m: &Msg| matches!(m, Msg::ResumeAsk { tid: of } if *of == tid);
+        assert!(a.hears(asks).await, "asked");
+        a.link.send(not_known(tid)).await.unwrap();
+        sleep(ms(100)).await;
+        let mut b = s.connect().await;
+        b.link.send(Msg::ResumeFrom { tid, dirs: 0, file: 0, offset: 0, bytes: 0, prefix: None }).await.unwrap();
+        let begins = |m: &Msg| matches!(m, Msg::File { tid: of, .. } if *of == tid);
+        assert!(b.hears(begins).await, "it goes on there (decides here: {decides})");
+        assert_eq!(s.until_one_is(TransferPhase::Running).await, tid);
+    }
+}
+
+/// The receiver hears "unknown" from the sender's computer: what has arrived stays, for ten seconds
+/// of asking and after that. Somebody who asks to go on with it later finds it.
+#[tokio::test]
+async fn what_has_arrived_stays_when_the_sender_doesnt_know_it() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let tid = TransferId::from_number(5);
+    let size = 1u64 << 22;
+    c.link.send(offer_of(tid, size)).await.unwrap();
+    assert!(c.hears(|m| matches!(m, Msg::Accept { .. })).await);
+    let name = format!("{tid}.bin");
+    let begins = Msg::File { tid, idx: 0, path: vec![name], size, mtime: None, from: 0, bundle: false };
+    c.link.send_ordered(begins).await.unwrap();
+    c.link.send_data(vec![7; 1 << 20]).await.unwrap();
+    let there = |s: &Snapshot| s.transfer().map_or(0, |t| t.bytes);
+    for _ in 0..100 {
+        if there(&s.node.core.snapshot().await.unwrap()) == 1 << 20 {
+            break;
+        }
+        sleep(ms(20)).await;
+    }
+    c.link.close();
+    s.until_none_is_open("the first").await;
+    let mut a = s.connect().await;
+    let goes_on = |m: &Msg| matches!(m, Msg::ResumeFrom { tid: of, bytes, .. } if *of == tid && *bytes == 1 << 20);
+    let began = std::time::Instant::now();
+    let mut asked = 0;
+    let why = loop {
+        if a.hears_within(ms(300), goes_on).await {
+            asked += 1;
+            a.link.send(not_known(tid)).await.unwrap();
+        }
+        let now = s.node.core.snapshot().await.unwrap();
+        let t = now.transfer().unwrap();
+        if let Some(why) = &t.failure {
+            assert!(t.cancelled_by.is_none());
+            break why.clone();
+        }
+        assert!(began.elapsed() < ms(14_000), "it never ends");
+    };
+    assert!(began.elapsed() > ms(9500), "it ended after {:?}: {why}", began.elapsed());
+    assert!((8..=14).contains(&asked), "asked {asked} times");
+    assert!(why.contains("Script no longer has this transfer"), "{why}");
+    // The program that knows it is back after all
+    a.link.send(Msg::ResumeAsk { tid }).await.unwrap();
+    assert!(a.hears(goes_on).await, "all of it is still there");
+}
+
+/// It ended here because something went wrong over there: whoever asks later hears that it isn't here
+/// any more, and never that somebody cancelled it. (As it was: "Cancelled by Desk PC", though nobody had.)
+#[tokio::test]
+async fn a_failure_is_never_told_as_a_cancel() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let tid = TransferId::from_number(5);
+    c.link.send(offer_of(tid, 1 << 22)).await.unwrap();
+    assert!(c.hears(|m| matches!(m, Msg::Accept { .. })).await);
+    c.link.send(Msg::Pause { tid, on: true, rev: 1 }).await.unwrap();
+    s.shows(SOON, &[(tid, TransferPhase::Paused)]).await;
+    let broke = CancelReason::Error { code: "read_failed".into(), msg: "a.bin".into() };
+    c.link.send(Msg::Cancel { tid, reason: broke }).await.unwrap();
+    s.shows(SOON, &[(tid, TransferPhase::Failed)]).await;
+    assert_eq!(s.node.core.snapshot().await.unwrap().transfer().unwrap().cancelled_by, None);
+    c.link.send(Msg::ResumeAsk { tid }).await.unwrap();
+    let said = std::cell::RefCell::new(Vec::new());
+    let listen = |m: &Msg| {
+        if let Msg::Cancel { reason, .. } = m {
+            said.borrow_mut().push(reason.clone());
+        }
+        false
+    };
+    c.hears_within(ms(500), listen).await;
+    let said = said.into_inner();
+    assert!(matches!(said.as_slice(), [CancelReason::Error { code, .. }] if code == NOT_KNOWN), "it hears {said:?}");
+}
+
+/// "Over there it's this one", and "we talk here", move nothing while the one in use answers, whether
+/// something runs on it or not: it's another program that says so. (As it was: the one in use changed
+/// with every word, thousands of times a second when this side doesn't decide.)
+#[tokio::test]
+async fn nothing_takes_the_place_of_a_connection_that_answers() {
+    for (decides, runs) in [(true, true), (false, true), (true, false), (false, false)] {
+        let s = Script::new(decides).await;
+        let mut c = s.connect().await;
+        let tid = TransferId::from_number(5);
+        if runs {
+            c.link.send(offer_of(tid, 1 << 22)).await.unwrap();
+            assert!(c.hears(|m| matches!(m, Msg::Accept { .. })).await);
+            s.shows(SOON, &[(tid, TransferPhase::Running)]).await;
+        }
+        let since = s.node.core.link_stats().await.since[&s.me.device_id];
+        let other = s.connect().await;
+        for _ in 0..12 {
+            other.says_quiet(&other, ms(0)); // "I talk on this one"
+            if !decides {
+                other.link.try_send(Msg::LinkUse { quiet: true });
+            }
+            sleep(ms(200)).await;
+        }
+        let now = s.node.core.link_stats().await;
+        assert_eq!(now.since[&s.me.device_id], since, "it stays where it is (decides here: {decides}, runs: {runs})");
+        assert!(c.is_open() && other.is_open(), "and nobody closes anything");
+        s.shows(ms(0), if runs { &[(tid, TransferPhase::Running)] } else { &[] }).await;
+    }
 }

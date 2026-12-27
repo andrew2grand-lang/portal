@@ -182,6 +182,7 @@ resume {computer} continues the transfer
 resume Resumed here; {computer} still has it paused
 resume Resuming the transfer with {computer}$
 resume {computer} resumed the transfer
+resume {computer} doesn’t know this transfer; asking again for a while
 resume {computer} resumed; it’s still paused here
 resume Going on with the transfer with {computer}$
 resume {computer} asked again mid-transfer; reconnecting to pick up from here

@@ -32,10 +32,15 @@ use crate::transfer::journal::{Began, Ending, OutState, Saved, Stopped, now_secs
 use crate::transfer::plan::Planned;
 use crate::transfer::recv::Carried;
 use crate::transfer::send::Start;
-use crate::transfer::{Failure, away, recv, send};
+use crate::transfer::{Failure, UNKNOWN, away, recv, send};
 
 /// A question about a paused transfer with no answer is asked again after this long.
 const ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
+/// Nobody there knows it (Mission 12 §35): asked again this often, on every
+/// connection to that computer, for so long. (A longer break ends the count.)
+const UNKNOWN_EVERY: std::time::Duration = std::time::Duration::from_millis(950);
+const UNKNOWN_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+const UNKNOWN_BREAK: std::time::Duration = std::time::Duration::from_secs(5);
 /// How far a send got is noted this often, for after a crash.
 const NOTE_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -60,6 +65,32 @@ pub(super) enum NotRestored {
     /// The receive folder isn't there: what of it is missing.
     Away(String),
     Lost(String),
+}
+
+/// Whoever answers on the other computer doesn't know a transfer.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Unknown {
+    since: std::time::Instant,
+    /// It said so last, and was asked last (None: ask at once).
+    heard: std::time::Instant,
+    asked: Option<std::time::Instant>,
+}
+
+impl Transfer {
+    /// Somebody else on the other computer may know it, and it's asked for.
+    fn sought(&self) -> bool {
+        let begun = self.phase == TransferPhase::Running
+            && (self.dir == Direction::Out || self.progress.started.load(std::sync::atomic::Ordering::Relaxed));
+        !begun && self.unknown.is_some_and(|u| u.heard.elapsed() < UNKNOWN_BREAK)
+    }
+
+    /// Is it time to ask (again)? Every few seconds; a little faster while it's sought.
+    fn ask_is_due(&self) -> bool {
+        match self.unknown {
+            Some(u) => u.asked.is_none_or(|a| a.elapsed() >= UNKNOWN_EVERY),
+            None => self.asked.is_none_or(|a| a.elapsed() >= ASK_AGAIN),
+        }
+    }
 }
 
 impl Node {
@@ -136,7 +167,7 @@ impl Node {
         let kind = self.link_kind(&link.info().remote, Some(link.info().local.ip()), None);
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         let Some(planned) = t.planned.clone() else { return };
-        t.link_kind = Some(kind);
+        (t.link_kind, t.unknown) = (Some(kind), None);
         let began = Began { bytes, after_crash: t.crashed };
         t.began = Some(began);
         t.noted = None;
@@ -189,13 +220,19 @@ impl Node {
         let at = now_secs();
         t.phase = TransferPhase::Paused;
         t.paused_at = Some(at);
+        // (this run heard from somebody who knows it)
+        if t.dir == Direction::In && t.progress.started.load(std::sync::atomic::Ordering::Relaxed) {
+            t.unknown = None;
+        }
         t.resuming = false;
         t.cancel = None;
         t.link = None;
         let (name, pct, bytes, total) = (t.peer_name.clone(), t.percent(), t.moved_bytes(), t.total());
         let (peer, dir) = (t.peer.clone(), t.dir);
         let (manual, rev, tell) = (t.manual, t.manual_rev, std::mem::take(&mut t.tell_pause));
-        if let Some(reason) = t.ended_there.take() {
+        let ended = t.ended_there.take();
+        let unknown = ended.as_ref().is_some_and(|r| Failure::there(r.clone()) == Failure::Unknown);
+        if let Some(reason) = ended.filter(|_| !unknown) {
             return self.paused_ended_there(tid, reason);
         }
         if let Some(who) = manual {
@@ -226,6 +263,9 @@ impl Node {
         }
         // Quitting or restarting to update says so; anything else is the network.
         self.journal.set_paused(tid, at, bytes, self.stopping.unwrap_or(Stopped::Network));
+        if unknown {
+            self.isnt_known(tid); // (it's asked about again)
+        }
         // What the person hears of it is `look_at_shown`'s (nothing at all
         // when it heals within two seconds).
         self.tech("stream", format!("its link to {name} is gone at {pct} % ({} of {})", size(bytes), size(total)));
@@ -264,14 +304,21 @@ impl Node {
                 && t.manual.is_none()
         }) else {
             return;
+                && (t.unknown.is_none() || t.ask_is_due())
         };
         let tid = t.tid;
         let first = t.asked.is_none();
         (t.asked, t.ask_anyway) = (Some(std::time::Instant::now()), false);
         match t.dir {
             Direction::Out => {
+        if let Some(u) = &mut t.unknown {
+            u.asked = t.asked;
+        }
                 link.try_send(Msg::ResumeAsk { tid: t.tid });
-                let name = t.peer_name.clone();
+                let (name, sought) = (t.peer_name.clone(), t.unknown.is_some());
+                for other in self.other_links(peer, link.id()).iter().filter(|_| sought) {
+                    other.try_send(Msg::ResumeAsk { tid });
+                }
                 if first {
                     self.tech("resume", format!("asking {name} what already arrived"));
                 }
@@ -287,8 +334,14 @@ impl Node {
     /// says so again if it still waits. Until then it's shown as before.) And a
     /// version that doesn't ask hears how it ended.
     pub(super) fn after_a_hold(&mut self, peer: &DeviceId) {
-        for t in self.transfers.iter_mut().filter(|t| &t.peer == peer && t.dir == Direction::Out && t.waiting_there) {
-            (t.ask_anyway, t.asked) = (true, None);
+        for t in self.transfers.iter_mut().filter(|t| &t.peer == peer) {
+            if t.dir == Direction::Out && t.waiting_there {
+                (t.ask_anyway, t.asked) = (true, None);
+            }
+            // (somebody else may be there now)
+            if let Some(u) = &mut t.unknown {
+                u.asked = None;
+            }
         }
         self.say_owed(peer);
     }
@@ -807,7 +860,7 @@ impl Node {
             .transfers
             .iter()
             .filter(|t| t.phase == TransferPhase::Paused && !t.resuming)
-            .filter(|t| t.asked.is_none_or(|a| a.elapsed() >= ASK_AGAIN))
+            .filter(|t| t.ask_is_due())
             .map(|t| t.peer.clone())
             .collect();
         for peer in due {
@@ -868,7 +921,7 @@ impl Node {
                     Some(e),
                     Some(Tone::Err),
                 );
-                return self.end_paused(tid, Ending::Cancelled, format!("The part that had arrived from {name} couldn’t be read back, so it was removed. Send it again from {name}."));
+                return self.end_paused(tid, Ending::Stopped, format!("The part that had arrived from {name} couldn’t be read back, so it was removed. Send it again from {name}."));
             }
         };
         if let Some(note) = &r.note {
@@ -950,6 +1003,8 @@ impl Node {
         };
         // Only a transfer that's still under way answers; one that ended here
         // (cancelled, failed, done) answers from its note in the journal.
+        // (one that was given up because nobody there knew it goes on after all)
+        self.known_after_all(&peer, tid);
         let ours =
             find(&self.transfers, tid).filter(|t| t.peer == peer && t.active()).map(|t| (t.dir, t.phase, t.link));
         // Not (or no longer) here: say how it ended, on whichever link it was asked.
@@ -958,9 +1013,14 @@ impl Node {
             return self.tell_ending(link, tid, from.is_none());
         };
         // Asked on another link than the one the two talk on (or on one that
-        // has closed since): it's asked again there
+        // has closed since): it's asked again there. But when nobody on that one
+        // knows this transfer, here is somebody who does: they go on here
         if !self.talks_on(link) {
-            return;
+            let sought = find(&self.transfers, tid).is_some_and(Transfer::sought);
+            if !sought || link.is_closed() || !link.info().can_move {
+                return;
+            }
+            self.use_link(&peer, link, "whoever is on it knows the transfer", false);
         }
         // Paused by a person (here or there): not yet, and say so
         if let Some(t) = find(&self.transfers, tid).filter(|t| t.peer == peer && t.active() && t.manual.is_some()) {
@@ -1044,13 +1104,99 @@ impl Node {
             Some(Ending::Cancelled) => Msg::Cancel { tid, reason: CancelReason::User },
             Some(Ending::Expired) => {
                 Msg::Cancel { tid, reason: CancelReason::Error { code: "expired".into(), msg: String::new() } }
+            // (`Stopped` too: nobody cancelled it, and whoever asks would delete what it has)
             }
-            _ => Msg::Cancel { tid, reason: CancelReason::Error { code: "unknown".into(), msg: String::new() } },
+            _ => Msg::Cancel { tid, reason: CancelReason::Error { code: UNKNOWN.into(), msg: String::new() } },
         };
         link.try_send(reply);
     }
 
     // ---- ending a paused transfer --------------------------------------------
+
+    // ---- nobody there knows it (Mission 12 §35) --------------------------------
+
+    /// Somebody on the other computer says it knows nothing of this one. That can be
+    /// a second program there, with the same key, while the right one is about to ask:
+    /// so it's asked again for a while. True: it has been long enough.
+    pub(super) fn isnt_known(&mut self, tid: TransferId) -> bool {
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return false };
+        let now = std::time::Instant::now();
+        let before = t.unknown.filter(|u| now.duration_since(u.heard) < UNKNOWN_BREAK);
+        let u = before.unwrap_or(Unknown { since: now, heard: now, asked: Some(now) });
+        t.unknown = Some(Unknown { heard: now, ..u });
+        let over = now.duration_since(u.since) >= UNKNOWN_FOR;
+        if before.is_none() {
+            let text = format!("{} doesn’t know this transfer; asking again for a while", t.peer_name);
+            self.tech("resume", text);
+        }
+        over
+    }
+
+    /// Nobody did, in all that time: over, on the screen. What there is of it stays for
+    /// a day, for whoever does know it after all (`known_after_all`).
+    pub(super) fn not_known_there(&mut self, tid: TransferId) {
+        let Some(t) = find(&self.transfers, tid) else { return };
+        let (name, at) = (t.peer_name.clone(), t.paused_at.unwrap_or_else(now_secs));
+        let text = self.failure_text(&Failure::Unknown, t.dir, &name, t.percent());
+        self.say("stop", text.clone(), Some(UNKNOWN.into()), Some(Tone::Err));
+        self.journal.set_why(tid, Stopped::Unknown);
+        self.kept_back.retain(|(of, _)| *of != tid);
+        self.kept_back.push((tid, at));
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        (t.phase, t.failure) = (TransferPhase::Failed, Some(text));
+        (t.resuming, t.paused_at, t.awake) = (false, None, None);
+        let peer = t.peer.clone();
+        self.dirty = true;
+        self.peer_back(&peer); // (another one that's paused with it, or what's next)
+        self.start_next();
+    }
+
+    /// `peer` asks about one that was given up: it knows it after all.
+    fn known_after_all(&mut self, peer: &DeviceId, tid: TransferId) {
+        let Some(i) = self.kept_back.iter().position(|(of, _)| *of == tid) else { return };
+        let (_, at) = self.kept_back[i];
+        let theirs = match self.journal.load(tid) {
+            Some(Saved::Out(s)) => s.peer,
+            Some(Saved::In(s)) => s.peer,
+            _ => return,
+        };
+        if theirs != *peer {
+            return;
+        }
+        self.kept_back.remove(i);
+        self.journal.set_why(tid, Stopped::Network);
+        self.transfers.retain(|t| t.tid != tid);
+        if let Some(saved) = self.journal.load(tid) {
+            self.load_one(saved, at);
+        }
+        self.dirty = true;
+    }
+
+    /// Every second: what nobody has asked for in all that time goes.
+    fn drop_kept_back(&mut self) {
+        let limit = self.cfg.resume_for.as_secs().max(1);
+        let over = |at: &u64| now_secs().saturating_sub(*at) >= limit;
+        for (tid, _) in self.kept_back.extract_if(.., |(_, at)| over(at)).collect::<Vec<_>>() {
+            self.forget_kept_back(tid);
+        }
+    }
+
+    /// Nobody goes on with it: what's left of it goes.
+    fn forget_kept_back(&self, tid: TransferId) {
+        if matches!(self.journal.load(tid), Some(Saved::In(_))) {
+            self.drop_partial(tid);
+        }
+        self.journal.remove(tid);
+    }
+
+    /// A send that nobody knew any more leaves the screen, or is sent again: that's the end of it.
+    /// (What arrived of one that was coming here stays: its sender may still ask.)
+    pub(super) fn done_with(&mut self, t: &Transfer) {
+        if t.dir == Direction::Out && self.kept_back.iter().any(|(tid, _)| *tid == t.tid) {
+            self.kept_back.retain(|(tid, _)| *tid != t.tid);
+            self.journal.end(t.tid, &t.peer, Ending::Stopped);
+        }
+    }
 
     /// Ends the paused transfer here: partial files and saved state go; the
     /// window shows `message`.
@@ -1096,17 +1242,23 @@ impl Node {
 
     /// The other side said, while this one was paused, that it's over.
     pub(super) fn paused_ended_there(&mut self, tid: TransferId, reason: CancelReason) {
-        let Some(t) = find(&self.transfers, tid) else { return };
         let f = Failure::there(reason);
         let text = self.failure_text(&f, t.dir, &t.peer_name.clone(), t.percent());
         let name = t.peer_name.clone();
+        if f == Failure::Unknown {
+            if self.isnt_known(tid) {
+                self.not_known_there(tid);
+            }
+            return;
+        }
+        let Some(t) = find(&self.transfers, tid) else { return };
         let by_person = matches!(f, Failure::CancelledThere { code: None, .. });
         if by_person {
             self.say("cancel", format!("Cancelled by {name}"), None, None);
         } else {
             self.say("cancel", format!("{name} ended the paused transfer"), Some(f.detail()), Some(Tone::Warn));
         }
-        self.end_paused(tid, Ending::Cancelled, text);
+        self.end_paused(tid, if by_person { Ending::Cancelled } else { Ending::Stopped }, text);
         // A person there cancelled (§2.3): said as a cancel, with who.
         if by_person && let Some(t) = find_mut(&mut self.transfers, tid) {
             t.phase = TransferPhase::Cancelled;
@@ -1131,6 +1283,7 @@ impl Node {
         }
     }
 
+        self.drop_kept_back();
     fn expire(&mut self, tid: TransferId) {
         let Some(t) = find(&self.transfers, tid) else { return };
         let (name, what, dir) = (t.peer_name.clone(), t.offer.as_ref().map(describe).unwrap_or_default(), t.dir);
@@ -1204,6 +1357,15 @@ impl Node {
     fn load_one(&mut self, saved: Saved, modified: u64) {
         let mut t = match saved {
             Saved::Out(s) if s.offered => return self.load_offer(*s, modified),
+        // Nobody there knew it any more, and that has been said: kept, and not shown again
+        let given_up = match &saved {
+            Saved::Out(s) => (s.stopped == Some(Stopped::Unknown)).then_some(s.paused_at),
+            Saved::In(s) => (s.stopped == Some(Stopped::Unknown)).then_some(s.paused_at),
+            Saved::Ended(_) => None,
+        };
+        if let Some(at) = given_up {
+            return self.kept_back.push((saved.tid(), at.unwrap_or(modified)));
+        }
             Saved::Out(s) => {
                 let mut t = Transfer::new(s.tid, Direction::Out, s.peer.clone(), s.peer_name.clone());
                 let why = Stopped::of(s.stopped, s.paused_at);

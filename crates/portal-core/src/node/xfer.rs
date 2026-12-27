@@ -151,6 +151,8 @@ pub(super) struct Transfer {
     /// The other side ended it while the run here was stopping for something else.
     pub ended_there: Option<CancelReason>,
     /// Receiver, unanswered offer: the connection changed since it came. The
+    /// Whoever answers there doesn't know it (Mission 12 §35).
+    pub unknown: Option<super::resume::Unknown>,
     /// sender makes its open offers again, so one that isn't was withdrawn
     /// (Mission 11 §2.5). On the sender: offered to an older version on a
     /// connection that has gone since; it takes no answer on another one.
@@ -302,6 +304,7 @@ impl Transfer {
             unsure: None,
             elsewhere: false,
             stands_said: (None, 0),
+            unknown: None,
             showing: Default::default(),
             carried: None,
             trail: Default::default(),
@@ -1168,7 +1171,7 @@ impl Node {
             if state.made_dir {
                 let _ = std::fs::remove_dir(&state.receive_dir);
             }
-            self.journal.end(tid, &state.peer, Ending::Cancelled);
+            self.journal.end(tid, &state.peer, Ending::Stopped);
             self.say("stop", msg, Some(e), Some(Tone::Err));
             self.dirty = true;
             return;
@@ -1422,34 +1425,24 @@ impl Node {
                 self.dirty = true;
             }
             // Accepted there, then cancelled while it was setting up (§1.3, §2.3).
-            Msg::Cancel { tid, .. } if tid == t.tid && t.dir == Direction::Out && t.phase == TransferPhase::Offered => {
-                let name = t.peer_name.clone();
-                let gone = Failure::CancelledThere { code: None, msg: String::new() };
-                let text = self.failure_text(&gone, Direction::Out, &name, 0);
-                let Some(t) = find_mut(&mut self.transfers, tid) else { return };
-                t.phase = TransferPhase::Cancelled;
-                t.failure = Some(text);
+            Msg::Cancel { tid, reason }
+                if tid == t.tid && t.dir == Direction::Out && t.phase == TransferPhase::Offered =>
+            {
                 t.planned = None;
-                t.cancelled_by = Some(name.clone());
                 self.journal.remove(tid);
-                self.say("cancel", format!("{name} cancelled the transfer"), None, None);
-                self.dirty = true;
+                self.ended_there_early(tid, reason);
             }
-            Msg::Cancel { tid, .. } if tid == t.tid && t.dir == Direction::In && t.phase == TransferPhase::Offered => {
+            Msg::Cancel { tid, reason }
+                if tid == t.tid && t.dir == Direction::In && t.phase == TransferPhase::Offered =>
+            {
                 let name = t.peer_name.clone();
                 if t.setting_up {
                     // Accepted here, still setting up: cancelled there (the
                     // set-up tidies what it made when it finishes).
-                    let peer = t.peer.clone();
-                    let gone = Failure::CancelledThere { code: None, msg: String::new() };
-                    let text = self.failure_text(&gone, Direction::In, &name, 0);
-                    let Some(t) = find_mut(&mut self.transfers, tid) else { return };
                     t.setting_up = false;
-                    t.phase = TransferPhase::Cancelled;
-                    t.failure = Some(text);
-                    t.cancelled_by = Some(name.clone());
-                    self.journal.end(tid, &peer, Ending::Cancelled);
-                    self.say("cancel", format!("{name} cancelled the transfer"), None, None);
+                    let (peer, person) = (t.peer.clone(), reason == CancelReason::User);
+                    self.journal.end(tid, &peer, if person { Ending::Cancelled } else { Ending::Stopped });
+                    self.ended_there_early(tid, reason);
                 } else {
                     self.say("cancel", format!("{name} withdrew the offer"), None, None);
                     self.remove_transfer(tid);
@@ -1463,6 +1456,11 @@ impl Node {
                 // …or it goes on, on another connection than the one this came on (both sides had just
                 // found each other again, twice): it stops for this
                 let runs_on = t.link.filter(|l| *l != link.id());
+            // That one doesn't know it, and it runs with one that does (Mission 12 §35)
+            Msg::Cancel { reason, .. }
+                if t.phase == TransferPhase::Running
+                    && t.link.is_some_and(|l| l != link.id())
+                    && Failure::there(reason.clone()) == Failure::Unknown => {}
                 self.end_run_on(runs_on);
             }
             _ => {}
@@ -1476,6 +1474,24 @@ impl Node {
         let again = link.info().can_move;
         for t in self.transfers.iter_mut() {
             if &t.peer != id || t.phase != TransferPhase::Offered || t.link == Some(link.id()) {
+    /// The other side ended one that hadn't begun. "Cancelled by" is only said after a person's press.
+    fn ended_there_early(&mut self, tid: TransferId, reason: CancelReason) {
+        let Some(t) = find(&self.transfers, tid) else { return };
+        let (name, dir) = (t.peer_name.clone(), t.dir);
+        let person = reason == CancelReason::User;
+        let f = Failure::there(reason);
+        let text = self.failure_text(&f, dir, &name, 0);
+        if person {
+            self.say("cancel", format!("{name} cancelled the transfer"), None, None);
+        } else {
+            self.say("stop", text.clone(), Some(format!("{} {}", f.code(), f.detail())), Some(Tone::Err));
+        }
+        let Some(t) = find_mut(&mut self.transfers, tid) else { return };
+        t.phase = if person { TransferPhase::Cancelled } else { TransferPhase::Failed };
+        (t.failure, t.cancelled_by) = (Some(text), person.then_some(name));
+        self.dirty = true;
+    }
+
                 continue;
             }
             match t.dir {
@@ -1565,7 +1581,7 @@ impl Node {
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         (t.phase, t.failure, t.planned) = (TransferPhase::Failed, Some(text), None);
         let peer = t.peer.clone();
-        self.journal.end(tid, &peer, Ending::Cancelled);
+        self.journal.end(tid, &peer, Ending::Stopped);
         self.dirty = true;
     }
 
@@ -1598,8 +1614,8 @@ impl Node {
         }
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         t.notes.extend(notes);
-        if matches!(outcome, Err(Failure::Lost)) && !t.cancelled_here {
-            return self.pause(tid);
+        if matches!(outcome, Err(Failure::Lost | Failure::Unknown)) && !t.cancelled_here {
+            return self.stands_still(tid, outcome.is_err_and(|f| f == Failure::Unknown));
         }
         let name = t.peer_name.clone();
         let peer_id = t.peer.clone();
@@ -1813,9 +1829,9 @@ impl Node {
         if let Some(l) = t.link.and_then(|id| self.links.get(&id)) {
             l.set_sink(None);
         }
-        if matches!(outcome, Err(Failure::Lost)) && !t.cancelled_here {
+        if matches!(outcome, Err(Failure::Lost | Failure::Unknown)) && !t.cancelled_here {
             t.carried = carried;
-            return self.pause(tid);
+            return self.stands_still(tid, outcome.is_err_and(|f| f == Failure::Unknown));
         }
         if let Err(Failure::Away(folder)) = &outcome
             && !t.cancelled_here
@@ -2012,6 +2028,16 @@ impl Node {
     fn say_apart(&self, words: [Option<String>; 2]) {
         for words in words.into_iter().flatten() {
             self.say("file", words, None, Some(Tone::Warn));
+    /// Its run has ended, and it hasn't: the connection went, or whoever answered
+    /// there didn't know it (`unknown`).
+    fn stands_still(&mut self, tid: TransferId, unknown: bool) {
+        let over = unknown && self.isnt_known(tid);
+        self.pause(tid);
+        if over && find(&self.transfers, tid).is_some_and(|t| t.phase == TransferPhase::Paused) {
+            self.not_known_there(tid);
+        }
+    }
+
         }
     }
 
@@ -2058,7 +2084,6 @@ impl Node {
                 "read_failed" => format!("{name} couldn’t read {msg}. {nothing}"),
                 "cancelled" => format!("{name} cancelled. {nothing}"),
                 "expired" => format!("It was paused for too long, so {name} removed what had arrived. Send it again."),
-                "unknown" => format!("{name} no longer has this transfer. {nothing} Send it again."),
                 "vanished" => {
                     format!(
                         "What had arrived on {name} went missing before it could be saved. {nothing} Send it again."
@@ -2082,6 +2107,7 @@ impl Node {
             }
             Failure::AccessDenied(what) => {
                 format!("{APP_NAME} isn’t allowed to write to the receive folder ({what}). {nothing}")
+            Failure::Unknown => format!("{name} no longer has this transfer. {nothing} Send it again."),
             }
             Failure::Corrupt(file) => format!("“{file}” arrived damaged and was discarded. {nothing} Try again."),
             Failure::ReadFailed(msg) => format!("Couldn’t read {msg}. Nothing was sent."),
