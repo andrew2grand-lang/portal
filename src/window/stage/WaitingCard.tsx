@@ -1,5 +1,5 @@
-// Waiting for your computers (Mission 09 §4, refs 09 and 15): every paired
-// computer looks asleep or off. A card in the free space under the file list,
+// Waiting for your computers (Mission 09 §4, refs 09 and 15): no paired
+// computer is there. A card in the free space under the file list,
 // the Ithmo tile breathing in its three rings, always three (Mission 12, item 1,
 // ref 08): over the words with enough room, else beside them, and smaller on a
 // very low card. It goes as soon as one wakes; it sits below the list, so
@@ -41,7 +41,7 @@ export function WaitingCard({ asleep }: { asleep: Peer[] }) {
       <IthmoTile size="sm" card={size === 'full' ? undefined : size} pulse />
       <div className={s.waitCardText}>
         <p className={s.waitCardTitle}>Waiting for your computers</p>
-        <p className={s.waitCardLine}>{waitingLine(asleep.map((p) => p.name))}</p>
+        <p className={s.waitCardLine}>{waitingLine(asleep)}</p>
       </div>
     </div>
   )

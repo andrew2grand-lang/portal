@@ -260,7 +260,7 @@ export async function closing(t) {
   await check('Quit beside the clock during a send: the other computer reads that it’s closed there, and the rest goes by itself later', closes(() => system.tray('Quit Ithmo')))
   await check('The session ends during a send: the same, and Ithmo holds nothing up', closes(async () => {
     const took = await system.endsSession()
-    if (took > 1500) throw new Error(`Windows waited ${took} ms for it`)
+    if (took > 1000) throw new Error(`Windows waited ${took} ms for it`)
   }))
   await until('they’re connected again', async () => (await t.peer(studio)).online, 60_000)
 }

@@ -34,6 +34,7 @@ versions this computer {version} protocol {n}, {computer} {version} protocol {n}
 net The network changed
 net Woke from sleep
 net going to sleep
+net awake for a moment; only what waits goes out
 net the system doesn't tell of {words}: {words}
 outage {computer}: {words}
 
@@ -56,6 +57,7 @@ link dial {computer}: no link ({words}); {n} more tries since the last line
 link faster path {address} ({words}), connecting
 link {computer} isn’t reachable; trying again by itself
 link Connecting to {computer} again
+link Trying {computer} now
 link Disconnected from {computer}; still paired
 link {computer} disconnected from this computer; still paired
 error {computer} reported a problem
@@ -133,6 +135,8 @@ cloud Getting {n} files from {words} first
 cloud All {n} files are here from {words}
 cloud The file is here from {words}
 speed {computer}: {n} MB/s over the last 10 s, at {n} %
+speed {computer}: begins, over <a direct cable|Ethernet|Wi-Fi|the network> ({words})
+speed {computer}: from {n} to {n} MB/s, over <a direct cable|Ethernet|Wi-Fi|the network> ({words})
 speed done with {computer}: {size} in {n} s; first byte {words} after it started, then {words} until done; over {words}
 speed Average speed {n} MB/s
 skip Left out {file}
@@ -170,6 +174,10 @@ pause {computer} paused the transfer
 pause {computer} paused the transfer at {n} %
 pause Lost the connection to {computer} at {n} %; reconnecting by itself
 pause {computer} is asleep, or Ithmo was closed there; it carries on when it’s back
+pause {computer} is asleep; it carries on when it’s back
+pause Ithmo was closed on {computer}; it carries on when it’s back
+pause {computer} can’t be reached; it carries on when it’s back
+pause {computer} is on another network; it carries on once both are on the same one
 pause {words} is offline; it carries on when the network is back
 pause The transfer with {computer} is still paused at {n} %
 pause The transfer with {computer} goes on from {n} % as soon as {computer} is there
@@ -311,7 +319,7 @@ launch still nothing: ending it and starting fresh
 launch ended process {n}: <gone|still there>
 launch the running Ithmo is ending: waiting until it has
 launch the running Ithmo <is ending|may be ended in a moment|doesn't answer yet>: waiting
-launch still waiting for it after {n} s: giving up
+launch this start ends here: <it has waited long enough|the one that hangs can’t be ended|an older one can’t be ended>
 launch nobody can say whose turn it is: {words}
 launch handed over to the running Ithmo (process {n})
 launch it was ended by force right after that: starting in its place
@@ -321,6 +329,9 @@ launch asked to close from outside
 launch Quit was pressed
 launch Ithmo has ended
 launch the session is ending: goodbye said in {n} ms
+launch the session is ending: not everything was said or saved after {n} ms
+launch the page couldn’t be loaded again: {words}
+launch which version this is couldn’t be written down: {words}
 launch one of WebView2’s processes has ended or hangs: kind {n} (<main|popup|accept>)
 launch WebView2 doesn’t say when it ends: {words}
 launch the window is made anew: WebView2 <has ended|doesn’t answer> (calls that failed meanwhile: {n})
@@ -333,6 +344,8 @@ launch nobody can ask whether this copy answers: {words}
 launch couldn't <start the watchdog|start the handover watcher|queue the appearance change>: {words}
 window the window is {words}
 window couldn't keep where the window is: {words}
+window there’s no window to show, so one is made: {words}
+window the file dialog didn’t say what’s marked: folders may be missing
 window the window that nobody draws any more didn’t go: {words}
 log send with: {n} <item|items> staged
 log update check: a feed has nothing published yet (only test builds so far)
@@ -383,7 +396,6 @@ log client TLS config: {words}
 log accept failed: {words}
 
 # ---- As beta.4 said it: a report made right after its update still has such lines
-link Trying {computer} now
 link dial {computer}: also trying {words}; another dial is still waiting
 net Nothing has moved with {computer} for 2 seconds, at {n} %; waiting
 net Moving again with {computer}
@@ -412,7 +424,7 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + text to transfer undo unqueue update yours
 + no answer refused no route reset turned down other version handshake timed out more
 + connection reset aborted broken pipe dropped nothing heard for the other side closed the connection it broke gone
-+ host is down unreachable network is down can't assign requested address operation timed out not permitted denied
++ no hardware address in TLS after TLS host is down unreachable network is down can't assign requested address operation timed out not permitted denied
 + permission access is denied no such file or directory os error too many open files resource busy already exists
 + is a directory not found invalid argument the process cannot access the file because it is being used by another process
 + there is not enough space on the disk no space left on device input output error bad data tls protocol certificate
@@ -426,12 +438,14 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + last before the end the router answered of first heard from it after nothing heard ended a connection made here there from
 + it spoke again on the same connection closes decided there the other one is quiet answers has been for longer than better
 + no network at another router reported by the app after about min
++ its speed isn't told
++ the same more times so far in ten minutes
 + whoever is on it knows the transfer
 # (why a file didn't go, Mission 12 §37)
 + iCloud OneDrive Google Drive Dropbox the cloud’s app isn’t running signed online didn’t answer is there’s room allowed
 + another has them they were moved or deleted couldn’t be read none of went could saved
 # (numbers' units)
-+ bytes KB MB GB TB KB/s MB/s GB/s s ms h min px
++ bytes KB MB GB TB KB/s MB/s GB/s Mbit/s GHz s ms h min px
 # (what a copy holds, how a computer is reached, what it is)
 + text html rtf png text+html text+rtf text+html+png html+png text+rtf+html text+rtf+html+png image rich private Ithmo's own busy empty files
 + protocol port version key typed by hand dialled incoming broadcast mDNS known address IPv4 IPv6 unknown none middle

@@ -5,7 +5,7 @@
 
    Each is the real core's own order of snapshots (crates/portal-core: transfer/shown.rs,
    node/xfer.rs, resume.rs, next.rs), only quicker: the core waits two seconds before it says
-   Reconnecting and a minute before Still looking; here a state stays as long as a whole change of
+   Reconnecting and eight more before it's at rest; here a state stays as long as a whole change of
    screens takes. Dev only: nothing but mockCore.ts loads this file. */
 import { emit } from '@tauri-apps/api/event'
 import type { CoreClip, CoreEta, CoreEvent, CoreMessage, CorePeer, CoreReach, CoreSnapshot, CoreTransfer } from '../core/bridge'
@@ -30,7 +30,7 @@ export interface MockEnds {
 }
 
 /** Why the other computer isn't there, as the transfer shows it */
-export type Gone = 'reconnecting' | 'looking' | 'asleep' | 'offline'
+export type Gone = 'reconnecting' | 'looking' | 'asleep' | 'closed' | 'offline'
 
 export interface MockHandle {
   /** The connection of the transfer under way goes, and this is how far it gets */
@@ -144,9 +144,9 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
   return {
     async drop(as = 'reconnecting') {
       const t = underWay()
-      if (as === 'asleep') {
+      if (as === 'asleep' || as === 'closed') {
         // Its last word was goodbye: nothing to wait for
-        change((s) => ({ transfers: patch(s.transfers, t.id, held(t, 'asleep')), peers: patch(s.peers, t.peerId, lost()) }))
+        change((s) => ({ transfers: patch(s.transfers, t.id, held(t, as)), peers: patch(s.peers, t.peerId, lost()) }))
         return
       }
       if (as === 'offline') {
@@ -170,8 +170,8 @@ export function mockHandle(core: MockEnds, wait = (ms: number) => new Promise<vo
       if (as !== 'looking') return
       await wait(STAY)
       const address = core.snap().peers.find((p) => p.id === t.peerId)?.addr?.replace(/:\d+$/, '')
-      const minute = lost({ state: 'unreachable', sinceMs: Date.now() - 60_000, attempts: 30, lastFailure: `No answer from ${address}`, step: 'looking' })
-      change((s) => ({ transfers: patch(s.transfers, t.id, held(t, 'looking')), peers: patch(s.peers, t.peerId, minute) }))
+      const tried = lost({ state: 'unreachable', sinceMs: Date.now() - 10_000, attempts: 10, lastFailure: `No answer from ${address}`, step: 'looking' })
+      change((s) => ({ transfers: patch(s.transfers, t.id, held(t, 'looking')), peers: patch(s.peers, t.peerId, tried) }))
     },
 
     async back() {

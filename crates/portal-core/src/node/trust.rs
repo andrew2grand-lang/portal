@@ -100,7 +100,12 @@ impl Node {
             .iter()
             .filter(|p| p.trusted && !p.disconnected && self.link_for(&p.id).is_none())
             .map(|p| Away { id: p.id.clone(), waits: self.under_way_with(&p.id) })
+            // (awake for a moment, with the lid shut: nobody else is looked for)
+            .filter(|a| a.waits || !self.half_awake())
             .collect();
+        if self.half_awake() && away.is_empty() {
+            return;
+        }
         let online = !self.offline();
         let strangers = self.strangers();
         for out in self.effort.due(now, online, &away, strangers) {
@@ -167,14 +172,19 @@ impl Node {
     }
 
     /// A paired computer was heard from at `addr` just now, while there's no
-    /// connection to it, or only one that has gone quiet.
-    pub(super) fn on_sign(&mut self, id: &DeviceId, addr: SocketAddr) {
+    /// connection to it, or only one that has gone quiet. `itself`: by the
+    /// computer itself; what mDNS says can be remembered by somebody else, or by
+    /// this system, from before it went (Mission 12 §2: "first heard from it" was
+    /// twice a moment when it had no network).
+    pub(super) fn on_sign(&mut self, id: &DeviceId, addr: SocketAddr, itself: bool) {
         let Some(t) = self.store.peer(id).filter(|t| t.trusted && !t.disconnected).cloned() else { return };
-        if self.asleep() {
+        if self.asleep() || (self.half_awake() && !self.under_way_with(id)) {
             return;
         }
         let now = Instant::now();
-        self.count_heard(id, now);
+        if itself {
+            self.count_heard(id, now);
+        }
         let lost = self.link_for(id).is_none();
         if lost {
             if !self.effort.sign(id, now) {
@@ -327,7 +337,7 @@ impl Node {
         if let Some(name) = self.store.peer(id).map(|p| p.name.clone()) {
             let period = self.reach.period(id).unwrap_or(0);
             if let Some(more) =
-                self.attempt_log.worth(id, period, &super::attempts::reasons(&round.tried), Instant::now())
+                self.attempt_log.worth(id, period, &super::attempts::reasons(&round.tried), self.clocks().0)
             {
                 let tried = super::attempts::describe(&round.tried);
                 let since = if more > 0 { format!("; {more} more tries since the last line") } else { String::new() };
