@@ -961,6 +961,7 @@ export function installMockCore(scenario: string, os: Os) {
   }
   let history = [...snap.transfers.filter((t) => t.phase === 'done').map((t, i) => historyOf(t, i)), ...historyFor(s, os, snap.peers)]
   let stagedTaken = false
+  let ready: string[] = []
   let removedShelf: CoreSnapshot['shelf'] = []
   let update = updateFor(params.get('update'))
   /** Something typed on the Shelf isn't kept yet, says the window */
@@ -1548,6 +1549,11 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_history':
           return history
         // `&staged=1`: files right-clicked → Send with Ithmo, once
+        case 'portal_ready':
+          return ready
+        case 'portal_keep_ready':
+          ready = a.paths as string[]
+          return
         case 'portal_take_staged': {
           if (params.get('staged') !== '1' || stagedTaken) return []
           stagedTaken = true
@@ -1744,7 +1750,8 @@ export function installMockCore(scenario: string, os: Os) {
             ? [`${home}${sep}Pictures${sep}Site photos`]
             : [`${home}${sep}Documents${sep}Floor plan.dwg`, `${home}${sep}Documents${sep}Résumé Q3.pdf`, `${home}${sep}Desktop${sep}Shortcut to Notes.lnk`]
           }
-          return cmd === 'portal_pick' ? { paths: picks(), leftOut: params.get('pick') === 'left-out' ? 2 : 0 } : picks()
+          const set = params.get('pick')
+          return cmd === 'portal_pick' ? { paths: picks(), leftOut: set === 'left-out' ? 2 : 0, folders: set === 'folders-left' ? 2 : 0 } : picks()
         }
         // A small picture of an image on the send list: a drawn landscape
         case 'portal_preview': {

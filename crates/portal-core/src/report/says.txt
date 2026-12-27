@@ -337,6 +337,7 @@ launch couldn't <start the watchdog|start the handover watcher|queue the appeara
 window the window is {words}
 window couldn't keep where the window is: {words}
 window there’s no window to show, so one is made: {words}
+window the file dialog didn’t say what’s marked: folders may be missing
 window the window that nobody draws any more didn’t go: {words}
 log send with: {n} <item|items> staged
 log update check: a feed has nothing published yet (only test builds so far)

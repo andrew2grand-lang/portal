@@ -4,8 +4,11 @@
 //! folders. With only a folder marked, its key opens that folder. So when the key is pressed, the dialog's
 //! own list is asked what's marked: what's marked is what's added.
 //!
-//! Everything else stays the dialog's: a folder that's double-clicked opens, and what somebody types into
-//! the line below counts as what they typed.
+//! Everything else stays the dialog's: a folder that's double-clicked opens, and so does one that's marked
+//! when Enter is pressed in the list. With files marked, too, Enter there goes past the key, and the dialog
+//! takes the files: so it's asked once more when it says that it's through. What somebody types into the
+//! line below counts as what they typed; if folders are marked then, they aren't added, and that's said.
+//! Nothing that was picked goes missing in silence.
 
 use std::path::PathBuf;
 
@@ -15,13 +18,31 @@ pub struct Picked {
     pub paths: Vec<PathBuf>,
     /// So many were marked, too, and have no place on a disk (a phone's folder, say).
     pub left_out: usize,
+    /// So many folders were marked, too, and the dialog didn't hand them over. None: some may have been, it
+    /// couldn't be found out.
+    pub folders: Option<usize>,
 }
 
-/// Does the list count, and not the dialog's own idea of it? `folders`: how many of what's marked are
-/// folders; `typed`: something was typed into the line below since it was marked.
+/// The dialog's key was pressed: who decides what was picked?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has this dialog; tried on every system"))]
-fn list_counts(folders: usize, typed: bool) -> bool {
-    folders > 0 && !typed
+enum Decides {
+    /// Everything that's marked is
+    Marked,
+    /// The dialog: only files are marked, or a name was typed
+    Dialog,
+}
+
+/// So many of what's marked are `folders`; `typed`: something was typed into the line below since.
+#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has this dialog; tried on every system"))]
+fn decides(folders: usize, typed: bool) -> Decides {
+    if folders > 0 && !typed { Decides::Marked } else { Decides::Dialog }
+}
+
+/// The dialog handed these over. Which of the folders that were marked aren't among them?
+#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has this dialog; tried on every system"))]
+fn missing(folders: &[PathBuf], picked: &[PathBuf]) -> usize {
+    folders.iter().filter(|f| !picked.contains(f)).count()
 }
 
 #[cfg(windows)]
@@ -46,12 +67,12 @@ mod imp {
         BHID_LinkTargetItem, DefSubclassProc, FDE_OVERWRITE_RESPONSE, FDE_SHAREVIOLATION_RESPONSE, FDEOR_DEFAULT,
         FDESVR_DEFAULT, FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileDialog, IFileDialogEvents,
         IFileDialogEvents_Impl, IFileOpenDialog, IFolderView2, IShellItem, IShellItemArray,
-        SHCreateItemFromParsingName, SIGDN_FILESYSPATH, SetWindowSubclass,
+        SHCreateItemFromParsingName, SIGDN_FILESYSPATH, SVGIO_SELECTION, SetWindowSubclass,
     };
     use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK, PostMessageW, WM_APP, WM_COMMAND};
     use windows::core::{GUID, HSTRING, Interface, PWSTR, Ref, implement};
 
-    use super::{Picked, list_counts};
+    use super::{Decides, Picked, decides, missing};
     use crate::windows::{Com, to_io_error};
 
     /// The dialog's list of what's in the folder.
@@ -95,7 +116,11 @@ mod imp {
             let _ = dialog.Unadvise(cookie);
             let picked = match (open.picked.take(), shown) {
                 (Some(picked), _) => picked,
-                (None, Ok(())) => read(&dialog.GetResults()?)?.0,
+                (None, Ok(())) => {
+                    let mut picked = read(&dialog.GetResults()?)?.picked;
+                    picked.folders = open.passed_over.take().map(|folders| missing(&folders, &picked.paths));
+                    picked
+                }
                 (None, Err(e)) if e.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
                 (None, Err(e)) => return Err(e),
             };
@@ -114,11 +139,19 @@ mod imp {
         /// What stood in the line below when something was marked last
         line: RefCell<Option<String>>,
         picked: Cell<Option<Picked>>,
+        /// The dialog decides: these folders are marked, too. None: that couldn't be found out.
+        passed_over: Cell<Option<Vec<PathBuf>>>,
     }
 
     impl Open {
         fn of(dialog: &IFileOpenDialog) -> Self {
-            Self { dialog: dialog.clone(), window: Cell::new(None), line: RefCell::new(None), picked: Cell::new(None) }
+            Self {
+                dialog: dialog.clone(),
+                window: Cell::new(None),
+                line: RefCell::new(None),
+                picked: Cell::new(None),
+                passed_over: Cell::new(Some(Vec::new())),
+            }
         }
 
         /// Hears of the key before the dialog does. (It has a window from its first folder on.)
@@ -140,20 +173,32 @@ mod imp {
             unsafe { self.dialog.GetFileName().ok().map(|s| text(s)) }
         }
 
-        /// The key was pressed. True: what's marked is what was picked, and the dialog can close.
-        fn take(&self) -> bool {
+        fn list(&self) -> windows::core::Result<IFolderView2> {
             // SAFETY: the dialog's own list, on its own thread.
-            let marked = unsafe {
-                self.dialog
-                    .cast::<IServiceProvider>()
-                    .and_then(|s| s.QueryService::<IFolderView2>(&SID_SFOLDERVIEW))
-                    .and_then(|list| list.GetSelection(false))
-                    .and_then(|items| read(&items))
+            unsafe { self.dialog.cast::<IServiceProvider>()?.QueryService(&SID_SFOLDERVIEW) }
+        }
+
+        /// What's marked: by its list; and if that doesn't say it, by the dialog.
+        fn marked(&self) -> windows::core::Result<Marked> {
+            // SAFETY: the dialog's own objects, on its own thread.
+            unsafe {
+                let list = self.list().and_then(|list| match list.ItemCount(SVGIO_SELECTION)? {
+                    0 => Ok(Marked::default()),
+                    _ => read(&list.GetSelection(false)?),
+                });
+                list.or_else(|_| read(&self.dialog.GetSelectedItems()?))
+            }
+        }
+
+        /// The key was pressed, or the dialog is through. True: what's marked is what was picked.
+        fn take(&self) -> bool {
+            let Ok(Marked { picked, folders }) = self.marked() else {
+                self.passed_over.set(None);
+                return false;
             };
-            // (nothing is marked: the line below counts)
-            let Ok((picked, folders)) = marked else { return false };
             let typed = self.line.borrow().as_ref().is_some_and(|then| Some(then) != self.line_now().as_ref());
-            if !list_counts(folders, typed) {
+            if decides(folders.len(), typed) == Decides::Dialog {
+                self.passed_over.set(Some(folders));
                 return false;
             }
             self.picked.set(Some(picked));
@@ -189,10 +234,17 @@ mod imp {
         }
     }
 
-    /// Their paths, and how many are folders. (A zip is a folder to File Explorer, and a file to people. A
+    /// What's marked, and the folders among it.
+    #[derive(Default)]
+    struct Marked {
+        picked: Picked,
+        folders: Vec<PathBuf>,
+    }
+
+    /// Their paths, and which are folders. (A zip is a folder to File Explorer, and a file to people. A
     /// shortcut stands for what it leads to, as the dialog itself takes it.)
-    unsafe fn read(items: &IShellItemArray) -> windows::core::Result<(Picked, usize)> {
-        let (mut picked, mut folders) = (Picked::default(), 0);
+    unsafe fn read(items: &IShellItemArray) -> windows::core::Result<Marked> {
+        let mut marked = Marked { picked: Picked { folders: Some(0), ..Picked::default() }, folders: Vec::new() };
         // SAFETY: the system's own objects; each text is freed.
         unsafe {
             for i in 0..items.GetCount()? {
@@ -205,14 +257,19 @@ mod imp {
                 {
                     item = target;
                 }
-                folders += usize::from(is(&item, SFGAO_FOLDER) && !is(&item, SFGAO_STREAM));
-                match item.GetDisplayName(SIGDN_FILESYSPATH) {
-                    Ok(path) => picked.paths.push(PathBuf::from(text(path))),
-                    Err(_) => picked.left_out += 1,
+                let folder = is(&item, SFGAO_FOLDER) && !is(&item, SFGAO_STREAM);
+                let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok().map(|path| PathBuf::from(text(path)));
+                if folder {
+                    // (one without a place on a disk is known by its name in the list, and never among the picked)
+                    marked.folders.push(path.clone().unwrap_or_default());
+                }
+                match path {
+                    Some(path) => marked.picked.paths.push(path),
+                    None => marked.picked.left_out += 1,
                 }
             }
         }
-        Ok((picked, folders))
+        Ok(marked)
     }
 
     #[implement(IFileDialogEvents)]
@@ -233,6 +290,8 @@ mod imp {
             Ok(())
         }
         fn OnFileOk(&self, _: Ref<IFileDialog>) -> windows::core::Result<()> {
+            // (it closes by itself from here)
+            self.0.take();
             Ok(())
         }
         fn OnFolderChanging(&self, _: Ref<IFileDialog>, _: Ref<IShellItem>) -> windows::core::Result<()> {
@@ -263,9 +322,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_list_counts_when_a_folder_is_marked_and_nothing_was_typed_since() {
-        assert!(list_counts(1, false), "a folder alone, or among files");
-        assert!(!list_counts(0, false), "only files: the dialog hands them over itself");
-        assert!(!list_counts(2, true), "what somebody typed is what they want");
+    fn what_is_marked_counts_when_a_folder_is_among_it_and_nothing_was_typed_since() {
+        assert_eq!(decides(1, false), Decides::Marked, "a folder alone, or among files");
+        assert_eq!(decides(0, false), Decides::Dialog, "only files: the dialog hands them over itself");
+        assert_eq!(decides(2, true), Decides::Dialog, "what somebody typed is what they want");
+    }
+
+    #[test]
+    fn a_folder_that_the_dialog_passed_over_is_counted() {
+        let [photos, bills, note] = ["C:\\Photos", "C:\\Bills", "C:\\note.txt"].map(PathBuf::from);
+        assert_eq!(missing(&[photos.clone(), bills.clone()], std::slice::from_ref(&note)), 2);
+        assert_eq!(missing(std::slice::from_ref(&photos), &[note, photos.clone()]), 0, "it was typed as well");
+        assert_eq!(missing(&[], &[bills]), 0);
     }
 }

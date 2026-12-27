@@ -500,6 +500,24 @@
   "args": {}
  },
  {
+  "cmd": "portal_ready",
+  "args": {}
+ },
+ {
+  "cmd": "portal_keep_ready",
+  "args": {
+   "paths": [
+    "/Users/sam/Desktop/plan.pdf"
+   ]
+  }
+ },
+ {
+  "cmd": "portal_keep_ready",
+  "args": {
+   "paths": []
+  }
+ },
+ {
   "cmd": "portal_describe",
   "args": {
    "paths": [
