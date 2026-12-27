@@ -130,11 +130,13 @@ export async function desk(t) {
     film: () => page.askIn('popup', 'film'),
 
     async close() {
+      t.desks?.delete(self)
       child.stdin.write(`${++n} quit\n`)
       await sleep(300)
       child.kill()
     },
   }
+  ;(t.desks ??= new Set()).add(self)
   return self
 }
 
