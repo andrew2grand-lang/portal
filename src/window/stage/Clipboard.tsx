@@ -221,10 +221,9 @@ function ClipRow({ item, whole, onPress }: { item: ClipItem; whole?: ClipWhole; 
       data-item={item.id}
       data-opens={opens ? '' : undefined}
       data-open={whole ? '' : undefined}
-      // A press anywhere on the row, but not on its keys, and not to mark some of the words (`detail`: with
-      // the mouse; Enter and Space on the row's key count, whatever is marked)
+      // A press anywhere on the row, but not on its keys, and not to mark some of the words
       onClick={(e) => {
-        if (!opens || (e.target as Element).closest('[data-clip-keys]') || (e.detail > 0 && !getSelection()?.isCollapsed)) return
+        if (!opens || (e.target as Element).closest('[data-clip-keys]') || !getSelection()?.isCollapsed) return
         onPress()
       }}
     >
@@ -243,10 +242,7 @@ function ClipRow({ item, whole, onPress }: { item: ClipItem; whole?: ClipWhole; 
       </span>
       <div className={s.clipText}>
         {typeof whole?.text === 'string' ? (
-          <>
-            <WholeText id={all} text={whole.text} />
-            {whole.more && <p className={s.clipMore}>This is the beginning. Copy gives all of it.</p>}
-          </>
+          <WholeText id={all} text={whole.text} />
         ) : (
           // One line, cut with … (board 2); Copy gives it whole
           <p id={line} className={s.clipPreview} data-ellipsis="">

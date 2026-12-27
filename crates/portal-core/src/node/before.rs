@@ -63,20 +63,16 @@ impl Parts {
         (all != Self::default()).then_some(all)
     }
 
-    pub(super) fn of_files(paths: &[PathBuf]) -> Self {
+    pub(super) fn files(paths: &[PathBuf]) -> Self {
         Self { files: Some(files_print(paths)), ..Default::default() }
     }
 
     pub(super) fn read(read: &Read) -> Option<Self> {
         match read {
             Read::Contents { contents, .. } => Self::of(contents),
-            Read::Files(paths) => Some(Self::of_files(paths)),
+            Read::Files(paths) => Some(Self::files(paths)),
             Read::Empty | Read::Busy | Read::Private { .. } => None,
         }
-    }
-
-    pub(super) fn files(&self) -> Option<Print> {
-        self.files
     }
 
     /// The words, else the picture (`fingerprint`).
@@ -97,8 +93,6 @@ pub(super) struct Fresh {
     at: Instant,
     /// What was there when it came was private too.
     over_private: bool,
-    /// Some app made it, and no dictation put it back: see `known`.
-    known: bool,
     /// It was the only change since the last look: nothing came and went in between.
     alone: bool,
     pub marker: String,
@@ -136,11 +130,6 @@ pub(super) struct Before {
     /// row), and when that one came.
     before: Option<(There, Instant)>,
     fresh: Option<Fresh>,
-    /// The app of the private copy that's there, or was last…
-    private_app: Option<String>,
-    /// …its fingerprint, where Ithmo could read it, and that of the private one before it.
-    private_print: Option<Print>,
-    under: Option<Print>,
 }
 
 impl Before {
@@ -195,14 +184,6 @@ impl Before {
         }
     }
 
-    /// Did a person make this private copy? Yes, if its mark names the app (Windows always
-    /// knows it), and if the app in front is the one of the private copy before it: somebody
-    /// copies one password after the other there. What a dictation puts back is from no app,
-    /// and somebody dictates into another one. (Review of Mission 12, item 23)
-    fn known(&self, source: Option<&str>, from: &FromApp) -> bool {
-        source.is_some() || from.key(None).is_some_and(|app| self.private_app.as_deref() == Some(app))
-    }
-
     /// A change, and what's there now; `alone`: the only one since the last
     /// look; `parts`: what it holds, where Ithmo could read it. True: it only went
     /// back to what was there before a private copy, whole or in part.
@@ -232,14 +213,9 @@ impl Before {
         match read {
             Read::Private { marker, source } => {
                 // (a password is there, and somebody dictates: it comes back as a private copy)
-                let known = self.known(source.as_deref(), &from);
-                let print = parts.and_then(|p| p.print());
-                let same = print.is_some() && print == self.under;
-                if fresh.is_some_and(|f| f.over_private) && (same || !known) {
+                if fresh.is_some_and(|f| f.over_private) {
                     return true;
                 }
-                self.private_app = from.key(source.as_deref()).map(str::to_owned);
-                self.under = std::mem::replace(&mut self.private_print, print);
                 let over_private = was == There::Private;
                 let before = match self.before.take().filter(lately) {
                     Some((before, _)) if over_private => before,
@@ -247,7 +223,7 @@ impl Before {
                 };
                 self.before = Some((before, now));
                 let (marker, source) = (marker.clone(), source.clone());
-                self.fresh = Some(Fresh { at: now, over_private, known, alone, marker, source, from });
+                self.fresh = Some(Fresh { at: now, over_private, alone, marker, source, from });
                 false
             }
             Read::Contents { .. } => {
@@ -258,17 +234,11 @@ impl Before {
         }
     }
 
-    /// A copy like the last one, right after it: the same one reported again, one that
-    /// somebody made once more, or a password put back over a dictation. The last can't
-    /// be told from a private copy of no app that's known, so that one isn't said again.
-    pub(super) fn again(&mut self, read: &Read, from: FromApp, now: Instant) {
-        let Read::Private { marker, source } = read else { return };
-        if !self.known(source.as_deref(), &from) {
-            self.fresh.take_if(|f| f.over_private);
-        } else if self.fresh.is_none() {
-            let (marker, source) = (marker.clone(), source.clone());
-            self.fresh = Some(Fresh { at: now, over_private: true, known: true, alone: true, marker, source, from });
-        }
+    /// A private copy like the last one, right after it: the same one reported
+    /// again, or a password put back over a dictation. Which of the two can't
+    /// be told when there was a private one before, so it isn't said again.
+    pub(super) fn again(&mut self) {
+        self.fresh.take_if(|f| f.over_private);
     }
 
     /// The private copy that's still there after a while: once for each. One
@@ -278,7 +248,7 @@ impl Before {
     pub(super) fn stayed(&mut self, now: Instant) -> Option<Fresh> {
         self.fresh
             .take_if(|f| now.saturating_duration_since(f.at) >= STAYED)
-            .filter(|f| !f.over_private || f.alone || f.known)
+            .filter(|f| !f.over_private || f.alone || f.source.is_some())
     }
 }
 

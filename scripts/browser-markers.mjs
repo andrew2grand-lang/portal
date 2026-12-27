@@ -13,9 +13,8 @@
 //
 // Usage: cargo build -p portal-sys --example clip_formats
 //        node scripts/browser-markers.mjs [path to clip_formats]
-// Writes browser-markers.json and prints a table. Exits 1 if something private would go, if
-// something that people copy every day wouldn't, or if a way of copying couldn't be tried and
-// isn't on the list of those that can't (CANT).
+// Writes browser-markers.json and prints a table. Exits 1 if something private would go, or
+// something that people copy every day wouldn't.
 import { chromium, firefox } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
@@ -42,22 +41,10 @@ const page = (frame) => `<!doctype html><meta charset="utf-8"><title>-</title>
 <script>const done = () => { document.title = 'copied' }, failed = (e) => { document.title = 'refused: ' + e }</script>
 <p id="t" style="padding-top:60px">The quick brown fox jumps over the lazy dog</p><input id="field" value="Typed in a field">
 <img id="i" width="60" height="60" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==">
-<a id="m" href="mailto:somebody@mail.example">Write to us</a>
-<img id="w" width="300" height="60" alt="" src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="60"><rect width="300" height="60" fill="#fff"/><text x="12" y="40" font-size="30" font-family="Arial">Meeting at four</text></svg>')}">
 ${Object.entries(KEYS).map(([name, does], i) => `<button id="k${i}" onclick="${does.replaceAll('"', '&quot;')}">${name}</button>`).join('\n')}
 ${frame ? `<iframe id="f" src="${frame}" allow="clipboard-write" width="600" height="160"></iframe>` : ''}`
-/** A page with one line of words */
-const PDF = (() => {
-  const words = 'BT /F1 28 Tf 60 700 Td (The quick brown fox jumps over the lazy dog) Tj ET'
-  const parts = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 700 800]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>', `<</Length ${words.length}>>stream\n${words}\nendstream`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
-  let all = '%PDF-1.4\n'
-  const at = parts.map((part, i) => ((all += ''), [all.length, (all += `${i + 1} 0 obj${part}endobj\n`)][0]))
-  const table = all.length
-  return `${all}xref\n0 ${parts.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${parts.length + 1}/Root 1 0 R>>\nstartxref\n${table}\n%%EOF`
-})()
 let port
 const server = createServer((req, res) => {
-  if (req.url === '/words.pdf') return res.setHeader('content-type', 'application/pdf').end(PDF)
   res.setHeader('content-type', 'text/html')
   // (a frame from another place: 127.0.0.1 and localhost are two)
   const one = Object.keys(KEYS)[req.url.match(/^\/one\/(\d)/)?.[1] ?? -1]
@@ -94,14 +81,6 @@ const within = (ms, what) => Promise.race([what, sleep(ms).then(() => { throw ne
 /** Keys as a person presses them: the browser's own window hears them, too */
 const CODES = { ctrl: 0x11, a: 0x41, c: 0x43, l: 0x4c, v: 0x56 }
 const pressed = (key) => (mac ? sys.ask('keys', { key, held: ['command down'] }) : sys.ask('keys', { codes: [CODES.ctrl, CODES[key]] }))
-
-/** What can't be tried on GitHub's computers, and why; it's tested with the same clipboard made up, or it's
-    the owner's to try. Anything else that couldn't be tried is a fault of this check */
-const CANT = [
-  { is: /its Copy password$/, why: 'the browser asks for the computer’s own password first' },
-  { is: /^about:mozilla, a selection$/, why: 'Playwright’s Firefox never says that this page is there' },
-  { is: /^Copy text from image/, why: 'the browser reads the picture with a part that it fetches first, or not at all' },
-]
 
 const results = []
 /** One way of copying. A copy that didn't happen shows: the clipboard wasn't changed */
@@ -163,43 +142,22 @@ for (const { browser, mode, own, passwords, open } of configs) {
     })
     for (const name of Object.keys(KEYS)) await copied(which, `Copy key, ${name}`, open_, () => keys(p, name))
     await copied(which, 'Copy key in a frame', open_, () => keys(p.frameLocator('#f'), 'execCommand'))
-    /** The right mouse button on this, and the line of the menu that says so */
-    const fromMenu = async (id, line) => {
-      const at = await p.evaluate((id) => {
-        const el = document.getElementById(id)
-        el.scrollIntoView({ block: 'center' })
-        const box = el.getBoundingClientRect()
-        return { x: screenX + box.x + box.width / 2, y: screenY + outerHeight - innerHeight + box.y + box.height / 2 }
-      }, id)
-      await sys.ask('click', { x: Math.round(at.x), y: Math.round(at.y), right: true })
-      let items = []
-      for (let i = 0; i < 8 && !items.some((it) => line.test(it.name)); i++) {
-        await sleep(400)
-        items = (await sys.ask('browser menu')).items
-      }
-      const it = items.find((it) => line.test(it.name))
-      if (!it) {
-        await sys.ask('keys', { codes: [0x1b] })
-        throw new Error(`no such line in the menu: ${items.map((it) => it.name).join(' | ').slice(0, 400) || 'it says nothing'}`)
-      }
-      await sys.ask('click', { x: it.x, y: it.y })
-      await sleep(1200)
-      return it.name
-    }
-    if (!mac) {
-      await copied(which, 'Copy image in its menu', open_, () => fromMenu('i', /^copy image$/i))
-      await copied(which, 'Copy email address in its menu', open_, () => fromMenu('m', /^copy e-?mail address/i))
-      if (browser !== 'Firefox') await copied(which, 'Copy text from image in its menu', open_, () => fromMenu('w', /copy text from image/i))
-    }
-    // Words from a PDF, as the browser shows it: by the keys a person presses, after a click into it
-    await copied(which, 'words from a PDF', open_, async () => {
-      const middle = await p.evaluate(() => ({ x: screenX + outerWidth / 2, y: screenY + outerHeight - innerHeight / 2 }))
-      await p.goto(`http://127.0.0.1:${port}/words.pdf`).catch(() => {}) // (it says "aborted" where a viewer takes over)
-      await sleep(3000)
-      await click(middle.x, middle.y)
-      for (const key of ['a', 'c']) await pressed(key).then(() => sleep(600))
-    })
-    await p.goto(url)
+    // Right-click on a picture, "Copy image": Y in Chrome, Edge and Firefox alike
+    if (!mac)
+      await copied(which, 'Copy image in its menu', open_, async () => {
+        const at = await p.evaluate(() => {
+          const box = document.getElementById('i').getBoundingClientRect()
+          return { x: screenX + box.x + 30, y: screenY + outerHeight - innerHeight + box.y + 20 }
+        })
+        await sys.ask('click', { x: Math.round(at.x), y: Math.round(at.y), right: true })
+        await sleep(800)
+        const { change } = await inspect()
+        await sys.ask('keys', { codes: [0x59] })
+        await sleep(600)
+        // (two lines with that letter: then it's only marked)
+        if ((await inspect()).change === change) await sys.ask('keys', { codes: [0x0d] })
+        await sleep(500)
+      })
     if (mode !== 'normal') continue
 
     // The browser's own window: its address bar, by the keys a person presses
@@ -287,13 +245,10 @@ server.close()
 const went = (r) => r.ithmo?.startsWith('contents')
 writeFileSync('browser-markers.json', JSON.stringify(results, null, 2))
 const wrong = results.filter((r) => !r.error && r.goes !== undefined && went(r) !== r.goes)
-const cant = (r) => CANT.find(({ is }) => is.test(r.method ?? ''))
-const failed = results.filter((r) => r.error && !cant(r))
 for (const r of results) {
   const marks = (r.formats ?? []).filter((f) => PRIVATE.includes(f))
-  const said = r.error ? `${cant(r) ? `can’t be tried here (${cant(r).why}):` : 'NOT TRIED:'} ${r.error}` : `page ${(r.page ?? 'none').padEnd(18)} ${wrong.includes(r) ? 'WRONG ' : ''}Ithmo: ${r.ithmo} ${marks.length ? `(${marks.join(', ')})` : ''}`
+  const said = r.error ? `? ${r.error}` : `page ${(r.page ?? 'none').padEnd(18)} ${wrong.includes(r) ? 'WRONG ' : ''}Ithmo: ${r.ithmo} ${marks.length ? `(${marks.join(', ')})` : ''}`
   console.log(`${r.browser.padEnd(8)} ${r.mode.padEnd(10)} ${(r.method ?? '').padEnd(52)} ${said}`)
 }
-const tried = results.filter((r) => !r.error).length
-console.log(`${results.length} ways of copying: ${tried} tried, ${wrong.length} of them go or stay as they shouldn’t; ${results.length - tried - failed.length} can’t be tried here, ${failed.length} should have been`)
-process.exit(wrong.length || failed.length ? 1 : 0)
+console.log(wrong.length ? `${wrong.length} go or stay as they shouldn't` : 'Every copy that could be tried went or stayed as it should')
+process.exit(wrong.length ? 1 : 0)

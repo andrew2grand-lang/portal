@@ -264,8 +264,9 @@ async fn a_send_to_several_is_said_once_also_when_one_of_them_was_busy() {
     tokio::time::sleep(Duration::from_millis(700)).await;
     assert_eq!(news(&mut mac), [], "not before the last one has it");
     others[2].accept(false).await;
-    until(&others[2], "it has the first one", |s| s.transfers.iter().any(|t| t.phase == TransferPhase::Done)).await;
-    until(&others[2], "it asks about the second one", offered).await;
+    // (that takes the first one's place at once)
+    let second = |s: &Snapshot| offered(s) && s.transfers.iter().any(|t| t.items.iter().any(|i| i.name == "plan.pdf"));
+    until(&others[2], "it asks about the second one", second).await;
     others[2].accept(false).await;
     until(&mac, "all have it", |s| s.transfers.iter().all(|t| t.phase == TransferPhase::Done) && s.next.is_empty())
         .await;

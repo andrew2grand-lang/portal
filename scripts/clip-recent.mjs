@@ -74,25 +74,6 @@ await key(MEETING, 'Copy').click()
 await page.waitForTimeout(200)
 check('Copy never opens it', await open(), [])
 
-// Some of the words marked: the keyboard closes and opens it all the same
-await row(MEETING).locator('button[aria-expanded]').focus()
-await page.keyboard.press('Enter')
-await page.waitForTimeout(150)
-await row(MEETING).locator('[class*="clipWhole"]').evaluate((el) => getSelection().setBaseAndExtent(el.firstChild, 0, el.firstChild, 7))
-await page.keyboard.press('Enter')
-await page.waitForTimeout(150)
-check('with words marked in it, Enter still closes it', await open(), [])
-// A very long text shows its beginning, and says so
-await page.evaluate(() => {
-  const at = window.__TAURI_INTERNALS__
-  const ask = at.invoke
-  at.invoke = (cmd, ...rest) => (cmd === 'portal_clip_read' ? Promise.resolve({ text: 'All of it. '.repeat(5957), picture: null, more: true }) : ask(cmd, ...rest))
-})
-await row(FLAT).click({ position: { x: 90, y: 10 } })
-await page.waitForTimeout(200)
-check('of a very long text it says that this is the beginning', [await open(), await row(FLAT).getByText('This is the beginning. Copy gives all of it.').isVisible()], [[2], true])
-await show()
-
 // The bookmark
 await away()
 await page.waitForTimeout(300)
