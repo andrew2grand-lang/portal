@@ -302,7 +302,7 @@ launch still waiting for it after {n} s: giving up
 launch nobody can say whose turn it is: {words}
 launch handed over to the running Ithmo (process {n})
 launch it was ended by force right after that: starting in its place
-launch one of {n} older Ithmos that ran at the same time (process {n}): <ended|ended by force|still there>
+launch one of {n} older Ithmos that still ran (process {n}): <ended|ended by force|still there>
 launch started quietly while it runs: nothing to show
 launch asked to close from outside
 launch Quit was pressed

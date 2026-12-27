@@ -127,6 +127,14 @@ try {
     const again = spawn(app, [], { stdio: 'ignore' })
     await new Promise((r) => again.on('exit', r))
     check('  and the next start is handed over to it', running().join() === String(it.pid))
+    // …and one that's alone and well: the new one takes its place
+    endAll()
+    await sleep(1500)
+    const alone = spawn(aside, [], { stdio: 'ignore' }).pid
+    await sleep(6000)
+    const wasThere = running().join() === String(alone)
+    const after = await start()
+    check('an older one that’s alone makes room for the new one, too', wasThere && after.ok && running().join() === String(after.pid), `${running().length} running`)
   }
 
   // 2. Over a copy that runs and is well: it's asked to close, as when Windows shuts down
