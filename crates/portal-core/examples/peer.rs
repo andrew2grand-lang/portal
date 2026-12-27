@@ -168,6 +168,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The pairing code last printed (printed once per code)
     let mut shown: Option<String> = None;
     let mut online: HashSet<String> = Default::default();
+    let mut linked: HashSet<String> = Default::default();
     loop {
         let event = tokio::select! {
             event = events.recv() => event,
@@ -203,6 +204,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Event::Snapshot(s) => {
                 for p in s.peers.iter().filter(|p| p.paired) {
+                    // (connected, and maybe not shown as there yet: Mission 12 §21)
+                    if (p.online || p.arriving) && linked.insert(p.id.to_string()) {
+                        println!("LINKED {}", p.name);
+                    } else if !p.online && !p.arriving {
+                        linked.remove(&p.id.to_string());
+                    }
                     if p.online && online.insert(p.id.to_string()) {
                         println!("ONLINE {}", p.name);
                     } else if !p.online && online.remove(&p.id.to_string()) {

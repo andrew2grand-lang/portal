@@ -70,6 +70,10 @@ export function sending(w: World): boolean {
   return w.sessions.some((s) => s.direction === 'out' && underWay(s))
 }
 
+/** Something can go to it this moment. (One that was away shows as there once it has stayed for five
+    seconds; whoever presses something for it doesn't wait for that: Mission 12 §21) */
+export const canGet = (p: Pick<Peer, 'status' | 'arriving'>) => p.status === 'connected' || !!p.arriving
+
 /** The ticked devices: where the next files go now, which are busy with a
     transfer (connected this moment or not: it goes on by itself, and they go
     with it or after it), and which aren't connected */
@@ -77,9 +81,9 @@ export function targets(w: World): { to: Peer[]; busy: Peer[]; away: Peer[] } {
   const chosen = w.peers.filter((p) => p.paired && w.target.includes(p.id))
   const free = chosen.filter((p) => !busyWith(w, p.id))
   return {
-    to: free.filter((p) => p.status === 'connected'),
+    to: free.filter(canGet),
     busy: chosen.filter((p) => busyWith(w, p.id)),
-    away: free.filter((p) => p.status !== 'connected'),
+    away: free.filter((p) => !canGet(p)),
   }
 }
 
@@ -87,7 +91,7 @@ export function targets(w: World): { to: Peer[]; busy: Peer[]; away: Peer[] } {
     a transfer, it goes in between (Mission 12, item 18) */
 export function clipTargets(w: World): { to: Peer[]; away: Peer[] } {
   const chosen = w.peers.filter((p) => p.paired && w.target.includes(p.id))
-  return { to: chosen.filter((p) => p.status === 'connected'), away: chosen.filter((p) => p.status !== 'connected') }
+  return { to: chosen.filter(canGet), away: chosen.filter((p) => !canGet(p)) }
 }
 
 /** The send list's title: "Ready to send" only when something can go now;

@@ -606,6 +606,10 @@ pub struct PeerView {
     pub paired: bool,
     /// We have a live, authenticated connection.
     pub online: bool,
+    /// It's back since a moment, and not shown as there yet (Mission 12 §21): whatever is
+    /// pressed for it goes, and shows it at once.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub arriving: bool,
     pub link: Option<LinkKind>,
     /// Best address, for Details.
     pub addr: Option<String>,

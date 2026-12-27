@@ -74,6 +74,8 @@ export interface Peer extends Device {
   status: DeviceStatus
   link?: Link
   reach?: ReachInfo
+  /** Back since a moment, and not shown as there yet: keys for it can be pressed (Mission 12 §21) */
+  arriving?: boolean
   /** Status unreachable: why */
   why?: Away
   /** What this computer does with its files */

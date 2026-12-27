@@ -2,7 +2,7 @@
    04 §3–4, Mission 08 §2.6, the owner's round), as pure functions. Each
    computer shares its clipboard with the computers it chose; nothing waits
    for the other side. (What didn't work: noteWords.ts) */
-import { statusSentences } from '../window/deviceWords'
+import { statusSentence, statusSentences } from '../window/deviceWords'
 import type { Peer } from './types'
 
 /** Where copies go and what never does, said exactly (Mission 04 §4.4) */
@@ -45,10 +45,13 @@ export function clipStatus(paired: Peer[], paused: boolean, until?: number): { t
 }
 
 
-/** Why Send clipboard can't be pressed (Mission 12, item 18): these are ticked, and none of them is there */
-export function nowhereToSend(away: Pick<Peer, 'name'>[]): string {
+/** Why Send clipboard can't be pressed (Mission 12, item 18): these are ticked, and none of them is there.
+    Of one it's said as its tile says it: "Desk PC is asleep." (item 12) */
+export function nowhereToSend(away: Pick<Peer, 'name' | 'status' | 'outdated' | 'why'>[]): string {
   if (!away.length) return 'Pair with your other computer first.'
-  return away.length === 1 ? `${away[0].name} isn’t connected right now.` : 'None of the ticked computers is connected right now.'
+  if (away.length > 1) return 'None of the ticked computers is connected right now.'
+  const says = statusSentence(away[0])
+  return says.endsWith('…') ? says : `${says}.`
 }
 
 /** The switch at the right end of Send · Clipboard · Shelf (Mission 10 §3.1): the
