@@ -33,7 +33,7 @@ import { errText, forPerson } from './errors'
 import { fromCore } from './messages'
 import type { CoreUi, LogRun } from './buildWorld'
 import { OPENS, watchPresses, whileWorking } from './working'
-import { moments } from './moment'
+import { moments, told } from './moment'
 import type { Shown } from './moment'
 import { glideFor, newNumbers } from './numbers'
 import type { Amounts, Numbers } from './numbers'
@@ -212,7 +212,11 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
     let newsCame = false
     const unlisten = listen<CoreEvent>(EVENT, ({ payload }) => {
       if (!alive) return
-      if (payload.type === 'snapshot') {
+      if (payload.type === 'told') {
+        // The pop-up says that it's there: a window that's opened now shows that, and no bar (Mission 12, item 39)
+        const id = payload.transfer
+        if (id) setShown((prev) => moments(last?.transfers ?? [], told(prev, id), Date.now()))
+      } else if (payload.type === 'snapshot') {
         newsCame = true
         accept(payload)
       }
@@ -647,7 +651,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           return
         case 'sendClipboard':
           core.sendClipboard(a.ids).then((sent) => {
-            if (sent.private) note(privateNote(sent.private.app, sent.private.count))
+            if (sent.private) note(privateNote(sent.private.app, sent.private.count, sent.private.guessed))
             else if (sent.files.length) note(filesNote(sent.said, sent.files, latest.current))
             else answered(sent.said)
           }, report)
@@ -707,6 +711,9 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           core.copyClip(a.id).then(() => say('Copied', priv ? KEPT_OUT : PASTE_IT), report)
           return
         }
+        case 'clipRead':
+          core.clipRead(a.id).then(a.answered, report)
+          return
         case 'clearClips':
           core.clearClips().then(() => say('Recent is cleared', 'Your clipboard is as it was.'), report)
           return

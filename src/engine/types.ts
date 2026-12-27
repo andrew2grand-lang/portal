@@ -225,6 +225,8 @@ export interface HistoryEntry {
   peerName: string
   items: { name: string; folder: boolean }[]
   files: number
+  /** So many more should have come along, and didn’t */
+  missed: number
   bytes: number
   available: boolean
   canSendAgain: boolean
@@ -267,6 +269,8 @@ export interface Session {
   linkAtEnd?: Link
   /** Where the files landed and what had to change */
   result?: TransferResult
+  /** Not all that should have gone did (Mission 12 §37); with `failed`: none of it */
+  missed?: Missed
   /** What Received asks about where it is */
   putAway?: PutAway
   /** Why it stopped */
@@ -289,6 +293,13 @@ export interface Session {
   saveTo?: string
 }
 
+/** So many files of so many didn't go, the first of them by name, each with the reason in a sentence */
+export interface Missed {
+  files: number
+  of: number
+  items: ListedItem[]
+}
+
 export interface TransferResult {
   savedTo?: string
   /** What Show in Finder shows: the first item, or the folder they're together in */
@@ -299,6 +310,8 @@ export interface TransferResult {
   /** One received file that's safe to Open (the core decides: never apps, scripts or archives) */
   openPath?: string
   files: number
+  /** What went, in all of the send's parts */
+  bytes: number
   renamed: number
   skipped: number
   longPaths: number
@@ -439,6 +452,14 @@ export interface ClipItem {
   private: boolean
   /** An image's small preview (data URL) */
   thumb?: string
+  /** The same text is on the Shelf: which item it is there */
+  shelfId?: ShelfId
+}
+
+/** All of an item in Recent, once it's opened: its text, or its picture (data URL) */
+export interface ClipWhole {
+  text?: string | null
+  picture?: string | null
 }
 
 /** One item on the Shelf (Mission 05 §3.2) */
@@ -766,6 +787,7 @@ export type Action =
       that didn't take them the first time) */
   | { type: 'sendPaths'; paths: string[]; to?: DeviceId[] }
   | { type: 'copyClip'; id: ClipId }
+  | { type: 'clipRead'; id: ClipId; answered: (whole: ClipWhole) => void }
   /* Details */
   | { type: 'copyTechnicalLog' }
   | { type: 'saveTechnicalLog' }

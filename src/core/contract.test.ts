@@ -125,6 +125,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   resumeClipSync: [[]],
   setClipTo: [[ID, 'clipboard'], [ID, 'shelf']],
   copyClip: [[clipId(1)]],
+  clipRead: [[clipId(1)]],
   copyTechnicalLog: [[]],
   openReceived: [[]],
   saveTechnicalLog: [[]],

@@ -557,6 +557,12 @@ pub async fn portal_set_clip_to(
     Ok(())
 }
 
+/// All of an item in Recent, to look at.
+#[tauri::command]
+pub async fn portal_clip_read(bridge: State<'_, Bridge>, id: ClipId) -> Result<portal_core::clip::Whole, String> {
+    bridge.core.clip_read(id).await
+}
+
 /// Copy again, from the received list.
 #[tauri::command]
 pub async fn portal_copy_clip(bridge: State<'_, Bridge>, id: ClipId) -> Result<(), String> {

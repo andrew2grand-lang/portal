@@ -1,13 +1,13 @@
 /* Receiving: the question, one file, several, a folder; what the keys on Received really do;
    stopped, paused, more of it added there, and too big for this computer. */
 import { basename, join } from 'node:path'
-import { statSync, symlinkSync } from 'node:fs'
+import { statSync, symlinkSync, unlinkSync } from 'node:fs'
 import { mac } from '../lib/app.mjs'
 import { holds, same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
 import { closesReport, opensReport } from './report.mjs'
 import { WAS_SLOW } from './sending.mjs'
-import { arrived, cancels, CHANGED, coming, copies, incoming, list, MB, names, opens, received, SHOW, shows, SLOW, stops, twins } from './common.mjs'
+import { arrived, cancels, CHANGED, coming, copies, forbidden, incoming, list, MB, names, opens, received, SHOW, shows, SLOW, stops, twins } from './common.mjs'
 
 export async function receiving(t) {
   const { page, check, studio, files, clipboard } = t
@@ -99,6 +99,35 @@ export async function receiving(t) {
       const inside = (folder) => Object.values(holds(folder)).sort().join()
       if (inside(both) !== inside(join(savedTo, basename(both)))) throw new Error(`they aren’t the same in ${savedTo}`)
     })
+  await t.home()
+  // Mission 12 §37: gone there after it was offered
+  await check('Not all of it came: Received counts, and says which and why', async () => {
+    const folder = files.folder('Half here', { 'a.txt': 100, 'b.txt': 200, 'c.txt': 300, 'd.txt': 400 })
+    await incoming(t, studio, folder)
+    for (const name of ['b.txt', 'c.txt', 'd.txt']) unlinkSync(join(folder, name))
+    const part = 'Received 1 of 4'
+    await page.press({ name: 'Accept' }, 'it says how many of how many', () => page.on(part), { ms: 20_000 })
+    if (!(await page.says(`It was moved or deleted on ${studio.name}.`))) throw new Error('it doesn’t say why')
+    await names(t, part, /^Show all \d+ that didn’t come$/, '“3 files didn’t come”', 'd.txt')
+    const { savedTo } = (await t.transfer(studio)).result
+    await shows(t, { name: SHOW, place: part }, join(savedTo, 'Half here'))
+    await (clipboard ? copies(t, { name: 'Copy', place: part }, [join(savedTo, 'Half here')]) : page.press({ name: 'Copy', place: part }, 'it says that it can’t', () => page.says('It wasn’t copied.')))
+    await page.press({ name: 'Done', place: part }, 'back to the Send screen', async () => (await idle()) && !(await t.transfer(studio)))
+  })
+  await t.home()
+  await check('Nothing of it came: it’s never called Received', async () => {
+    const file = files.file('not for us.txt', 500)
+    await incoming(t, studio, file)
+    const allow = forbidden(file)
+    const none = 'Nothing arrived'
+    await page.press({ name: 'Accept' }, 'it says so', () => page.on(none), { ms: 20_000 })
+    allow()
+    if (!(await page.says(`Ithmo isn’t allowed to open it on ${studio.name}.`))) throw new Error('it doesn’t say why')
+    if (!(await studio.nothingKept())) throw new Error('something is left of it')
+    await opensReport(t, { name: 'Report a problem', place: none }, /^Receiving from .+ stopped\. Ithmo isn’t allowed to open it on /)
+    await closesReport(t)
+    await page.press({ name: 'OK', place: none }, 'back to the Send screen', async () => (await idle()) && !(await t.transfer(studio)))
+  })
   await t.home()
 
   // ---- Under way ---------------------------------------------------------

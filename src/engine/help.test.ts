@@ -50,6 +50,17 @@ describe('no more than there was, and shorter', () => {
   })
 })
 
+// Mission 12, item 24: "What can't be told, Help and the clipboard question say honestly"
+describe('what isn’t sent', () => {
+  it('doesn’t promise more than Ithmo can tell', () => {
+    for (const side of SIDES) {
+      const x = about(side, /^What isn’t sent/)
+      expect(x.a).toMatch(/passwords from a browser/)
+      expect(x.why).toMatch(/A password on a web page looks like any text, and goes/)
+    }
+  })
+})
+
 describe('the first line says what to do', () => {
   it('to anybody who asks how, or what now', () => {
     const DO = /^(Open|Press|Turn on|Drop|Right-click|Wake|Use|Move|Answer|Nothing to do)\b/
@@ -139,11 +150,11 @@ describe('true for this version', () => {
   it('knows that where files go can be chosen when they arrive, too (§8.2)', () => {
     expect(whole(about('mac', /received files go/))).toMatch(/or where you chose/)
   })
+  // (Mission 12, item 23: the pop-up with that key comes up every time, so it needs no way there)
   it('a private copy isn’t sent by itself; Send anyway sends that one (decision 649)', () => {
     for (const side of SIDES) {
-      const x = helpTopics(side).flatMap((t) => t.questions).find((q) => /marks as private/.test(q.a))!
+      const x = helpTopics(side).flatMap((t) => t.questions).find((q) => /mark as private/.test(q.a))!
       expect(`${x.q} ${x.a} ${x.why}`).not.toMatch(/never/i)
-      expect(x.why).toContain('Send clipboard')
       expect(x.why).toContain('Send anyway')
     }
   })

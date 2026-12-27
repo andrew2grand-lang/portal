@@ -211,15 +211,10 @@ pub(crate) fn theme_of(appearance: portal_core::model::Appearance) -> Option<tau
     }
 }
 
-/// Is the app in a fixed dark or light appearance? None: it follows the computer,
-/// so a page that asks the computer (the pop-up's) gets the same answer.
-pub fn effective_dark(_app: &AppHandle) -> Option<bool> {
-    use portal_core::model::Appearance;
-    match APPEARANCE.current() {
-        Some(Appearance::Dark) => Some(true),
-        Some(Appearance::Light) => Some(false),
-        Some(Appearance::System) | None => None,
-    }
+/// The appearance the windows have now.
+#[cfg(windows)]
+pub fn appearance() -> portal_core::model::Appearance {
+    APPEARANCE.current().unwrap_or_default()
 }
 
 /// "Bring Ithmo forward when something arrives" (Settings → General, kept
@@ -258,6 +253,12 @@ pub fn open_accept(app: &AppHandle) {
     }
 }
 
+/// Windows: the small window goes, because nothing draws it any more. Was it there?
+#[cfg(windows)]
+pub fn close_accept(app: &AppHandle) -> bool {
+    app.get_webview_window(ACCEPT).is_some_and(|w| w.destroy().is_ok())
+}
+
 /// Opens what the person most likely wants: the offer if one waits, else the
 /// app. `why` is for the log.
 pub fn open_for_attention(app: &AppHandle, why: &'static str) {
@@ -270,12 +271,24 @@ pub fn open_for_attention(app: &AppHandle, why: &'static str) {
 
 /// Ithmo ends, whatever is typed in its window (`quit::pressed` asks first).
 pub fn quit(app: &AppHandle) {
-    tauri::async_runtime::block_on(quits(app));
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { quits(&app).await });
 }
 
 /// The same, for whoever may wait for it ("Quit anyway", in the window).
 pub async fn quits(app: &AppHandle) {
-    QUITTING.store(true, Ordering::SeqCst);
+    if QUITTING.swap(true, Ordering::SeqCst) {
+        return; // pressed twice
+    }
+    tracing::info!(target: "launch", "Quit was pressed");
+    crate::instance::ending();
+    // For whoever pressed it that was it: what's left to do takes up to 4 s, and nobody needs to see it
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        window::hide(&handle, "Quit");
+        crate::tray::hide(&handle);
+        crate::popup::hide();
+    });
     // A transfer that's running pauses and saves where it got to, so it
     // continues after the next start (bounded: quitting never hangs, not even
     // while the core is stuck).

@@ -551,10 +551,10 @@ fn the_systems_words_for_what_went_wrong_are_shown() {
 /// where, and the tag of the line it becomes.
 const WORDERS: &[(&str, &str, &str)] = &[
     ("src/clip.rs", "fn private_words(", "clipboard"),
+    ("src/clip.rs", "fn maybe_words(", "clipboard"),
     ("src/node/mod.rs", "fn update_advice(", "refuse"),
     ("src/node/xfer.rs", "fn failure_text(", "stop"),
     ("src/node/xfer.rs", "fn checked_words(", "verify"),
-    ("src/node/xfer.rs", "fn missing_words(", "file"),
     ("src/transfer/mod.rs", "fn changing_words(", "file"),
     ("../../src-tauri/src/bridge.rs", "fn pressed_line(", "key"),
 ];
@@ -563,9 +563,12 @@ const WORDERS: &[(&str, &str, &str)] = &[
 const WORDED_ELSEWHERE: &[(&str, &str)] = &[
     // by WORDERS
     ("src/node/clip.rs", "clip::private_words(app)"),
+    ("src/node/clip.rs", "clip::maybe_words(app)"),
     ("src/node/mod.rs", "advice"),
     ("src/node/xfer.rs", "msg.clone()"),
     ("src/node/xfer.rs", "words"),
+    ("src/node/xfer.rs", "text.clone()"),
+    ("src/node/resume.rs", "text.clone()"),
     ("../../src-tauri/src/bridge.rs", "pressed_line(&key, failed.as_deref())"),
     // by who calls the function this is in (`calls` reads those too)
     ("src/node/netwatch.rs", "what"),

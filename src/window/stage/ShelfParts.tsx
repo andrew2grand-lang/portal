@@ -1,7 +1,7 @@
 /* What the Shelf's rows, its small box and its page share: the lock, and × that
    asks for a second press. */
 import { useEffect, useRef, useState } from 'react'
-import { LockSimpleIcon, LockSimpleOpenIcon, XIcon } from '@phosphor-icons/react'
+import { BookmarkSimpleIcon, LockSimpleIcon, LockSimpleOpenIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { REMOVE_ARMED_MS, removeStep } from '../../engine/shelfRemove'
 import type { RemoveEvent, RemoveState } from '../../engine/shelfRemove'
@@ -33,12 +33,23 @@ export function Lock({ on, disabled, onChange }: { on: boolean; disabled?: boole
     Pressing anywhere else, Esc, or about 3 s turns it back. The row keeps its
     height; the key grows to the left, so only the end of a long line is cut
     shorter (Mission 10 §5). `word`: on the item's page, where × is what closes
-    it, the key says Remove from the start, and turns red. */
-export function RemoveKey({ label, word, disabled, onRemove }: { label: string; word?: boolean; disabled?: boolean; onRemove: () => void }) {
+    it, the key says Remove from the start, and turns red. `keeps`: Clipboard's
+    bookmark (Mission 12, item 28), which is the same key before that: outlined it
+    puts the thing on the Shelf (`onKeep`), and filled it's there already. */
+export function RemoveKey({ label, word, disabled, onRemove, keeps }: { label: string; word?: boolean; disabled?: boolean; onRemove: () => void; keeps?: { kept: boolean; onKeep: () => void } }) {
   const [state, setState] = useState<RemoveState>('idle')
   const key = useRef<HTMLSpanElement>(null)
   const since = useRef(0)
+  const kept = useRef(0)
   const step = (event: RemoveEvent) => {
+    // (the second half of a double click was meant for the outline)
+    if (keeps && state === 'idle' && event === 'press') {
+      if (performance.now() - kept.current < TOO_SOON) return
+      if (!keeps.kept) {
+        kept.current = performance.now()
+        return keeps.onKeep()
+      }
+    }
     // A double click is one press too many: it's removed on all computers, and there's no Undo
     if (state === 'armed' && performance.now() - since.current < TOO_SOON) return
     since.current = performance.now()
@@ -85,6 +96,15 @@ export function RemoveKey({ label, word, disabled, onRemove }: { label: string; 
         <Key size="sm" variant="remove" icon={<XIcon weight="bold" />} aria-label={`Remove ${label}: press again`} onClick={() => step('press')}>
           Remove
         </Key>
+      ) : keeps ? (
+        <Key
+          size="sm"
+          icon={<BookmarkSimpleIcon weight={keeps.kept ? 'fill' : 'regular'} />}
+          aria-label={keeps.kept ? 'On the Shelf' : 'Keep on Shelf'}
+          aria-pressed={keeps.kept}
+          title={keeps.kept ? 'On the Shelf. Press to remove it' : 'Keep on Shelf'}
+          onClick={() => step('press')}
+        />
       ) : (
         <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove from the Shelf" onClick={() => step('press')} />
       )}

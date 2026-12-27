@@ -102,7 +102,6 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
         {
           q: 'How does it work?',
           a: 'Copy on one computer, paste on the other: ⌘V on a Mac, Ctrl+V on a PC.',
-          why: 'Clipboard sync turns it on or off.',
         },
         {
           q: 'How do I choose who gets it?',
@@ -168,7 +167,7 @@ export function helpTopics(side: 'mac' | 'win'): HelpTopic[] {
       title: 'Privacy',
       questions: [
         { q: 'Does anything go through a server?', a: 'No. Everything goes straight between your paired computers, encrypted.' },
-        { q: 'What isn’t sent?', a: 'Copies an app marks as private, as password managers do.', why: 'Need one there? Press Send clipboard, then Send anyway.' },
+        { q: 'What isn’t sent?', a: 'What apps mark as private, and passwords from a browser.', why: 'A password on a web page looks like any text, and goes. Send anyway sends a private one.' },
         { q: 'Who can pair with my computer?', a: 'Only someone you give the code to.', why: 'After ten wrong codes, pairing locks until you press Allow pairing again.' },
       ],
     },

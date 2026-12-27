@@ -296,6 +296,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
             pasted: c.pasted,
             private: c.private ?? false,
             thumb: c.thumb ?? undefined,
+            shelfId: c.shelf ?? undefined,
           })),
         }
       : undefined,
@@ -464,6 +465,7 @@ export function sessionOf(t: CoreTransfer): Session {
           firstPath: t.result.first ?? undefined,
           openPath: t.result.open ?? undefined,
           files: t.result.files,
+          bytes: t.result.bytes + (earlier?.bytes ?? 0),
           renamed: t.result.renamed,
           skipped: t.result.skipped,
           longPaths: t.result.longPaths,
@@ -475,6 +477,7 @@ export function sessionOf(t: CoreTransfer): Session {
           notes: t.result.notes,
         }
       : undefined,
+    missed: t.missed ?? undefined,
     putAway: t.putAway ? { ...t.putAway, note: t.putAway.note ?? undefined } : undefined,
     failure: t.failure ?? undefined,
     asks: t.asks ?? undefined,
@@ -517,6 +520,7 @@ export function historyEntry(e: CoreHistoryEntry): HistoryEntry {
     peerName: e.peerName,
     items: e.items,
     files: e.files,
+    missed: e.missed ?? 0,
     bytes: e.bytes,
     available: e.available,
     canSendAgain: e.canSendAgain,

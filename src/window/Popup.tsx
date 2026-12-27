@@ -76,7 +76,6 @@ export function Popup() {
   }, [tell, point])
 
   const { on, leaving } = stage
-  useAppearance(on?.dark)
   // Said when it's there, not before: a screen reader may not listen to a window that isn't
   const [came, setCame] = useState(0)
   const says = on && !leaving && came === on.turn ? spoken(on.message) : ''
@@ -213,21 +212,6 @@ function useFade(shows: boolean, comes: Transition, goes: Transition): [MotionVa
     [value, comes, goes],
   )
   return [value, fade]
-}
-
-/** Drawn as Ithmo's Appearance says, or as the computer is when it follows that */
-function useAppearance(dark: boolean | null | undefined) {
-  useLayoutEffect(() => {
-    if (dark === undefined) return
-    const computer = window.matchMedia('(prefers-color-scheme: dark)')
-    const put = () => {
-      document.documentElement.dataset.theme = (dark ?? computer.matches) ? 'dark' : 'light'
-    }
-    put()
-    if (dark !== null) return
-    computer.addEventListener('change', put)
-    return () => computer.removeEventListener('change', put)
-  }, [dark])
 }
 
 /** Its answer, or this much later: a pop-up that isn't answered still comes */

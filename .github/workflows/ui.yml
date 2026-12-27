@@ -39,6 +39,10 @@ concurrency:
   group: ui-${{ inputs.mac && 'mac' || 'all' }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
+# (with-dev-server.mjs reads it: a check that isn't asked for ends at once)
+env:
+  ONLY: ${{ inputs.only }}
+
 jobs:
   ui:
     name: Types, lint, unit tests
@@ -102,8 +106,6 @@ jobs:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.run == 'checks'
     runs-on: ${{ inputs.mac && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 75
-    env:
-      ONLY: ${{ inputs.only }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -130,6 +132,9 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # the switch stays on the tabs' row at every width; the tile and its rings are one rigid unit
       - run: node scripts/with-dev-server.mjs scripts/clip-row.mjs --engine=webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      # Clipboard's Recent: a row opens where it stands, and its bookmark says whether it's on the Shelf (Mission 12 item 28)
+      - run: node scripts/with-dev-server.mjs scripts/clip-recent.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/tile-rings.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -168,6 +173,19 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/double-press.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      # What Chrome, Edge and Firefox put beside a copy on a Mac, and what Ithmo makes of it (Mission 12 item 24)
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && inputs.mac }}
+      - run: |
+          npx playwright install firefox
+          cargo build -p portal-sys --example clip_formats --locked
+          node scripts/browser-markers.mjs
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && inputs.mac }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && inputs.mac }}
+        with:
+          name: browser-markers-mac
+          path: browser-markers.json
 
   # The same for the Windows window, in Edge (the WebView2 engine) on Windows
   look-win:
@@ -190,6 +208,8 @@ jobs:
       - run: node scripts/with-dev-server.mjs scripts/dim-contrast.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/clip-row.mjs --engine=msedge
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/clip-recent.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/tile-rings.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -245,8 +265,6 @@ jobs:
       fail-fast: false
       matrix:
         part: [1/2, 2/2]
-    env:
-      ONLY: ${{ inputs.only }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -337,8 +355,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node scripts/with-dev-server.mjs scripts/ready-grid.mjs
 
-  # Mission 04 §4.3: which markers Firefox, Edge and Chrome put on copies, in
-  # normal and private windows (informational: it records, it doesn't judge).
+  # Mission 04 §4.3, Mission 12 item 24: what Firefox, Edge and Chrome put beside a copy, from
+  # a web page, from their own pages and from their own window, and what Ithmo makes of it. (On a
+  # Mac it's a step of look-mac.)
   # And Copy on the Received screen: what it does and says (Mission 11 §4).
   browser-markers:
     name: Clipboard markers browsers set, and Copy on Received (Windows)

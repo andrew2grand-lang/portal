@@ -83,6 +83,13 @@ export function targets(w: World): { to: Peer[]; busy: Peer[]; away: Peer[] } {
   }
 }
 
+/** Who Send clipboard goes to: every ticked computer that's connected, busy or not. A copy doesn't wait for
+    a transfer, it goes in between (Mission 12, item 18) */
+export function clipTargets(w: World): { to: Peer[]; away: Peer[] } {
+  const chosen = w.peers.filter((p) => p.paired && w.target.includes(p.id))
+  return { to: chosen.filter((p) => p.status === 'connected'), away: chosen.filter((p) => p.status !== 'connected') }
+}
+
 /** The send list's title: "Ready to send" only when something can go now;
     else what the ticked computer is busy with (Mission 05 §1.5) */
 export function sendListTitle(w: World): string {

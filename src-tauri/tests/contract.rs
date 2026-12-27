@@ -159,6 +159,9 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<DeviceId>(cmd, args, "peerId")?;
             arg::<portal_core::model::ClipTo>(cmd, args, "to")?;
         }
+        "portal_clip_read" => {
+            arg::<ClipId>(cmd, args, "id")?;
+        }
         "portal_copy_clip" => {
             arg::<ClipId>(cmd, args, "id")?;
         }
@@ -299,6 +302,7 @@ const COMMANDS: &[&str] = &[
     "portal_pause_clip_sync",
     "portal_resume_clip_sync",
     "portal_set_clip_to",
+    "portal_clip_read",
     "portal_copy_clip",
     "portal_open_received",
     "portal_open_file",

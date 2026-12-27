@@ -102,6 +102,10 @@ function mockPreview(name: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 }
 
+/** A copied picture, 1280 × 853, drawn this wide */
+const copiedPicture = (wide: number) =>
+  mockThumbnail('dusk').replace(encodeURIComponent("width='256' height='192'"), encodeURIComponent(`width='${wide}' height='${Math.round((wide * 853) / 1280)}' preserveAspectRatio='xMidYMid slice'`))
+
 function hashOf(text: string): number {
   let h = 2166136261
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
@@ -325,6 +329,30 @@ function asAsked(t: CoreTransfer): CoreTransfer {
   return { ...t, ...what, totalBytes: own + (t.added?.bytes ?? 0), bytes: Math.round(share * own) }
 }
 
+/** Not all of it went, or none (Mission 12 §37), in the core's words for each side */
+function partOf(base: CoreTransfer, s: Scenario, os: Os, done: CoreResult): CoreTransfer {
+  const out = s === 'done-part' || s === 'nothing-sent'
+  const none = s === 'nothing-sent' || s === 'nothing-arrived'
+  const files = Number(new URLSearchParams(window.location.search).get('missed') ?? (none ? 1 : 2))
+  const on = out ? '' : ` on ${base.peerName}`
+  const me = os === 'mac' ? 'this Mac' : 'this PC'
+  const why = none ? (os === 'mac' && out ? `iCloud didn’t answer. Is ${me} online?` : `OneDrive isn’t running on ${out ? me : base.peerName}.`) : `iCloud didn’t answer${out ? `. Is ${me} online?` : `${on}.`}`
+  const names = none ? ['Getting started with OneDrive.pdf'] : ['IMG_2042 the whole family by the lake at sunset.heic', 'Floor plan.dwg']
+  const named = (i: number) => names[i] ?? `IMG_${2050 + i}.heic`
+  const items = Array.from({ length: Math.min(files, 50) }, (_, i) => ({ path: none ? named(i) : `Client photos/${named(i)}`, why: i === 1 ? `Another app has it open${on}.` : why }))
+  const total = none ? files : Math.max(27, files + 5)
+  const missed = { files, of: total, items }
+  const sent = { ...base, direction: out ? ('out' as const) : ('in' as const), bytes: base.totalBytes, elapsedMs: 7_400, missed }
+  if (none) {
+    const help = !out ? '' : os === 'mac' ? ' Try again in a moment.' : ' Open it, then try again.'
+    const failure = files > 1 ? `None of the ${files} files could be read${on}.` : why + help
+    return { ...sent, items: items.map((i) => ({ name: i.path, folder: false, bytes: 1_100_000, files: 1 })), totalBytes: files * 1_100_000, fileCount: files, phase: 'failed', failure, canSendAgain: out }
+  }
+  const items2 = [{ name: 'Client photos', folder: true, bytes: 58_800_000, files: total }]
+  const result = { ...done, files: total - files, bytes: 54_400_000, skipped: 0, skippedItems: [], renamed: 0, renamedItems: [], notes: [] }
+  return { ...sent, items: items2, totalBytes: 58_800_000, fileCount: total, phase: 'done', result }
+}
+
 function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   const peerName = os === 'win' ? 'MacBook Pro' : 'Desk PC'
   const base = baseTransfer(os)
@@ -333,7 +361,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   const skippedItems = [
     // System files are left out silently (decision 435); these two are said
     { path: 'Site photos/latest.jpg', why: 'a link to something outside what was sent' },
-    { path: 'Site photos/raw/DSC_0412.NEF', why: 'couldn’t be read (in use, or no permission)' },
+    { path: 'Site photos/raw/the best ones', why: 'a link (shortcut): links aren’t sent' },
   ]
   const doneResult = {
     savedTo: os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads',
@@ -349,7 +377,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     renamedItems: os === 'win' ? renamedItems : [],
     notes: [
       ...(os === 'win' ? ['1 name changed so it works on Windows.'] : []),
-      `2 items left out on ${peerName}: 1 link and 1 file that couldn’t be read.`,
+      `2 items left out on ${peerName}: 2 links.`,
     ],
     taken: 0,
     takenNames: [],
@@ -418,6 +446,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
       return [{ ...base, direction: 'in', phase: 'done', bytes: base.totalBytes, elapsedMs: 7_400, result: doneResult }]
     case 'done-many':
     case 'done-first':
+      if (new URLSearchParams(window.location.search).has('missed')) return [asksWhere(partOf(base, 'done-part-in', os, doneResult), s === 'done-many', os)]
       return [asksWhere({ ...base, direction: 'in', phase: 'done', elapsedMs: 7_400, result: doneResult }, s === 'done-many', os)]
     case 'done-out':
       return [
@@ -437,11 +466,16 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
             notes: [
               `Continued after the connection dropped: the 280 MB already on ${peerName} wasn’t sent again.`,
               ...(os === 'mac' ? ['1 name changed so it works on Windows.'] : []),
-              '2 items left out: 1 link and 1 file that couldn’t be read.',
+              '2 items left out: 2 links.',
             ],
           },
         },
       ]
+    case 'done-part':
+    case 'done-part-in':
+    case 'nothing-sent':
+    case 'nothing-arrived':
+      return [partOf(base, s, os, doneResult)]
     case 'failed':
       return [
         {
@@ -941,7 +975,7 @@ export function installMockCore(scenario: string, os: Os) {
     error: clipKind === 'taken' ? 'Another app uses that shortcut, or it can’t be used. Try another.' : null,
   }
   if (clipKind === 'history') setClip(main?.id, { mine: true })
-  if (clipKind === 'history' || clipKind === 'sync' || clipKind === 'paused' || clipKind === 'many' || clipKind === 'old') {
+  if (clipKind === 'history' || clipKind === 'sync' || clipKind === 'paused' || clipKind === 'many' || clipKind === 'old' || clipKind === 'mixed') {
     const from = main?.name ?? 'Desk PC'
     const at = Date.now()
     const item = (over: Partial<CoreClip> & Pick<CoreClip, 'id'>): CoreClip => ({
@@ -962,6 +996,14 @@ export function installMockCore(scenario: string, os: Os) {
       clipKind === 'many'
         ? // Nine copies a minute apart: the 8th and 9th are gone
           Array.from({ length: 9 }, (_, i) => here({ id: clipId(9 - i), atMs: at - (i + 1) * 60_000, preview: `“Copy number ${9 - i}”` }))
+        : clipKind === 'mixed'
+          ? // As in the drawing of Mission 12 (ref 05): a text of several lines, a picture, an address; and one that's very long
+            [
+              item({ id: clipId(4), atMs: at - 2 * 60_000, preview: '“Meeting moved to 4pm, room 2B…”' }),
+              here({ id: clipId(3), atMs: at - 20 * 60_000, kind: 'image', summary: 'image, 240 KB', preview: 'An image, 1280 × 853', thumb: copiedPicture(96) }),
+              item({ id: clipId(2), atMs: at - 3_600_000, preview: '“Flat 3, 18 Example Road”' }),
+              here({ id: clipId(1), atMs: at - 2 * 3_600_000, preview: '“Harbour walk, Sunday”' }),
+            ]
         : clipKind === 'old'
           ? // Copied more than a day ago: Recent has let them go
             [item({ id: clipId(2), atMs: at - 25 * 3_600_000, preview: '“Meeting moved to 4pm, room 2B”' }), here({ id: clipId(1), atMs: at - 30 * 3_600_000, preview: '“Flat 3, 18 Example Road”' })]
@@ -1054,10 +1096,21 @@ export function installMockCore(scenario: string, os: Os) {
         }))
       : []),
   ].sort((x, y) => x.atMs - y.atMs)
+  const shelfTexts = new Map<string, string>(params.get('shelf') === 'long' ? [['5a'.repeat(16), LONG_NOTE]] : [])
+  /** What an item of Recent says in full */
+  const clipText = (c: CoreClip) => {
+    const words = c.preview.replace(/^“(.*?)…?”$/s, '$1')
+    if (words.startsWith('Meeting moved')) return `${words}.\n\nPlease bring the floor plan and the two quotes. Sam has the key to the side door.`
+    if (words.startsWith('Harbour walk')) return `${words}\n${'\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n'.repeat(30)}`
+    return words
+  }
+  /** Which of them are on the Shelf, as the core says it: by their text */
+  const onShelf = (s: CoreSnapshot) => s.clips.map((c) => ({ ...c, shelf: s.shelf.find((i) => shelfTexts.get(i.id) === clipText(c))?.id ?? null }))
   // Like the core: each pairing step has 2 minutes (a shown code too)
   let pairSince = Date.now()
   let pairStep = snap.pairing?.step
-  const push = (next: CoreSnapshot) => {
+  const push = (pushed: CoreSnapshot) => {
+    const next = { ...pushed, clips: onShelf(pushed) }
     if (next.pairing && next.pairing.step !== pairStep && ['asking', 'asked', 'code'].includes(next.pairing.step)) pairSince = Date.now()
     pairStep = next.pairing?.step
     snap = next.pairing ? { ...next, pairing: { ...next.pairing, leftMs: Math.max(0, PAIR_TIMEOUT - (Date.now() - pairSince)) } } : next
@@ -1090,7 +1143,6 @@ export function installMockCore(scenario: string, os: Os) {
   installMockHandle({ snap: () => snap, push, transfer: (over) => baseTransfer(os, over), holds, note: sayNote, copied: () => ++clipCount, refuse: (cmd, why) => (why === null ? refusals.delete(cmd) : refusals.set(cmd, why)) })
   // Files waiting for a busy device start when its transfer ends (the core's queue)
   let nextIds = 100
-  const shelfTexts = new Map<string, string>(params.get('shelf') === 'long' ? [['5a'.repeat(16), LONG_NOTE]] : [])
   /** What a thing on the Shelf says: its own text, or the preview of one that was there from the start */
   const textOf = (i: CoreSnapshot['shelf'][number]) => shelfTexts.get(i.id) ?? i.preview ?? 'sk_live_51H…demo'
   const NOT_ON_SHELF = 'That item isn’t on the Shelf any more.'
@@ -1578,7 +1630,7 @@ export function installMockCore(scenario: string, os: Os) {
           // As the core does: the text goes on the Shelf (private stays private)
           const clip = snap.clips.find((c) => c.id === Number(a.id))
           if (!clip) throw 'Only text goes on the Shelf, and that item isn’t kept any more.'
-          const text = clip.private ? 'sk_test_51Hx3…private' : clip.preview.replace(/^“(.*)”$/s, '$1')
+          const text = clip.private ? 'sk_test_51Hx3…private' : clipText(clip)
           keepOnShelf({ preview: clip.private ? null : text.slice(0, 80), private: !!clip.private, kept: true }, text)
           return null
         }
@@ -1710,7 +1762,7 @@ export function installMockCore(scenario: string, os: Os) {
           const asked = a.peerIds as DeviceId[] | null
           const to = clipTargets(asked)
           // (once something else was copied it's no private copy any more: `__mock.copyAgain()`)
-          if ((clipKind === 'private' || clipKind === 'picture') && clipCount === 41) return { said: '', files: [], private: { ...(clipApp !== 'none' && { app: clipApp }), count: clipCount } } satisfies CoreClipSent
+          if ((clipKind === 'private' || clipKind === 'picture') && clipCount === 41) return { said: '', files: [], private: { ...(clipApp !== 'none' && { app: clipApp }), count: clipCount, ...(params.has('guessed') && { guessed: true }) } } satisfies CoreClipSent
           if (clipKind === 'files') {
             const dir = os === 'mac' ? '/Users/sam/Desktop/' : 'C:\\Users\\Sam\\Desktop\\'
             return { said: '2 files on the clipboard', files: [`${dir}Floor plan.dwg`, `${dir}Site photos`] } satisfies CoreClipSent
@@ -1750,6 +1802,11 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_copy_clip':
           if (!snap.clips.some((c) => c.id === Number(a.id))) throw 'That item isn’t kept any more.'
           return null
+        case 'portal_clip_read': {
+          const clip = snap.clips.find((c) => c.id === Number(a.id) && c.copyable && !c.private)
+          if (!clip) throw 'That item isn’t kept any more.'
+          return clip.kind === 'image' ? { text: null, picture: copiedPicture(1280) } : { text: clipText(clip), picture: null }
+        }
         case 'portal_copy_technical_log':
         case 'portal_open_received':
           return null
