@@ -40,8 +40,9 @@ async function onSend(t) {
     const path = files.file('vanished.txt')
     await list(t, path)
     unlinkSync(path)
-    await page.press({ name: `Send to ${studio.name}` }, 'it says that it can’t be read', async () => (await page.on('Transfer stopped')) && page.says('Couldn’t read what you dropped'))
-    await page.press({ name: 'OK', place: 'Transfer stopped' }, 'back to the Send screen', () => page.on(`Send to ${studio.name}`))
+    // (Mission 12 §37: what to do about it, too)
+    await page.press({ name: `Send to ${studio.name}` }, 'it says that nothing was sent, and why', async () => (await page.on('Nothing was sent')) && page.says('It was moved or deleted. Put it back, or choose it again.'))
+    await page.press({ name: 'OK', place: 'Nothing was sent' }, 'back to the Send screen', () => page.on(`Send to ${studio.name}`))
   })
   await t.home()
 }

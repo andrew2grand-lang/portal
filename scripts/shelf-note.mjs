@@ -4,7 +4,8 @@
 //     never up, and never by more than a line in one frame;
 //   - nothing typed is lost: ×, Esc, Cancel, another tab, Settings, a send that takes the screen, or
 //     closing the window, and the text and its lock are in the small box. A refusal keeps them too;
-//   - it may be private: until it's kept, no command carries it and nothing is stored;
+//   - what isn't private is written down while it's typed, and is there again however Ithmo ended (Mission 12,
+//     item 27). A private one: until it's kept, no command carries it and nothing is stored;
 //   - ⌘/Ctrl + Return keeps it. A kept item opens on the same page; its change is saved, or asked about;
 //   - a private one isn't in the page, not even hidden, until Reveal is pressed;
 //   - the keyboard is in the text when the page opens, and back where it was when it closes;
@@ -1037,20 +1038,77 @@ const CASES = [
     if ((await lock.getAttribute('aria-pressed')) !== 'true') no('afterwards it doesn’t turn either')
     await lock.click()
   }],
-  ['Quit asks before a note that isn’t kept is lost, over whatever is there', async (page, no) => {
+  // Ended by force, the page is gone from one moment to the next: loaded again here, with a core that has what it was
+  // told (`&draft=keep`). That it's on the drive by then is crates/portal-core/tests/shelf.rs's, and the walk's
+  ['ended by force while something is typed: started again, it’s there, line breaks and all', async (page, no) => {
+    const starts = async (keys = '') => {
+      if (keys) await page.keyboard.type(keys)
+      await page.reload()
+      await key(page, 'Shelf').click()
+      await small(page).waitFor()
+    }
+    const inBox = async (what, want) => {
+      await page.waitForFunction((want) => document.querySelector('textarea[aria-label="Text to keep"]').value === want, want, { timeout: 1500 }).catch(async () => no(`${what}: the box says “${await small(page).inputValue()}”`))
+    }
+    const NOTE = 'Flat viewing, Saturday\n\n10.30 at the corner\nBring: passport'
+    await small(page).click()
+    await type(page, NOTE)
+    await starts('!')
+    await inBox('after a start', `${NOTE}!`)
+    if ((await key(page, 'Private').getAttribute('aria-pressed')) !== 'false') no('it’s private all of a sudden')
+    // …and typed on, on its page this time
+    await newNote(page)
+    await starts(' and pay slips')
+    await inBox('typed on, on its page', `${NOTE}! and pay slips`)
+    // A change to a kept item, and the note stays what it is
+    await openItem(page)
+    await text(page).fill('Wi-Fi:\nHome-6G')
+    await starts()
+    await text(page).waitFor({ timeout: 1500 }).catch(() => no('the change to a kept item is gone'))
+    if ((await text(page).inputValue()) !== 'Wi-Fi:\nHome-6G') no(`the item’s page says “${await text(page).inputValue()}”`)
+    await key(page, 'Save').click()
+    await gone(page)
+    // Kept, or emptied by hand: gone for good
+    await key(page, 'Add').click()
+    await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Text to keep"]').value)
+    await starts()
+    await page.waitForTimeout(300)
+    await inBox('kept on the Shelf', '')
+    if (await sheet(page).count()) no('a change that was saved is there again')
+    await small(page).click()
+    await page.keyboard.type('Milk')
+    await small(page).fill('')
+    await starts()
+    await page.waitForTimeout(300)
+    await inBox('emptied by hand', '')
+    // Private: nothing of it is stored, and nothing is there after a start
+    await small(page).click()
+    await page.keyboard.type('hunter2')
+    await key(page, 'Private').click()
+    await atTheEnd(small(page))
+    await page.keyboard.type(' and more')
+    const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))
+    if (stored.includes('hunter2')) no(`a private one is stored: ${stored}`)
+    await starts()
+    await page.waitForTimeout(300)
+    await inBox('a private one', '')
+  }, { query: '&shelf=1&draft=keep' }],
+  ['Quit asks before a private note that isn’t kept is lost, over whatever is there', async (page, no) => {
     const asks = page.getByRole('dialog', { name: 'Quit Ithmo?' })
     const quits = () => page.evaluate(() => window.__mock.quits())
     const told = (cmd) => page.evaluate((cmd) => window.__mock.calls.filter((c) => c.cmd === cmd).length, cmd)
     const answer = (name) => asks.getByRole('button', { name, exact: true })
     await small(page).click()
     await type(page, 'hunter2')
+    if (await page.evaluate(() => window.__mock.calls.some((c) => c.cmd === 'portal_writing' && c.args.on))) no('one that isn’t private counts as lost')
+    await key(page, 'Private').click()
     // On another screen
     await key(page, 'Send').click()
     const heard = await told('portal_writing')
     await quits()
     await asks.waitFor({ timeout: 1000 })
-    if (!(await asks.innerText()).includes('That loses the note you typed on the Shelf.')) no('it doesn’t say what would be lost')
-    if ((await focused(page)) !== 'Open the Shelf') no(`the keyboard is on “${await focused(page)}”`)
+    if (!(await asks.innerText()).includes('That loses the private note you typed on the Shelf.')) no('it doesn’t say what would be lost')
+    if ((await focused(page)) !== 'Go back') no(`the keyboard is on “${await focused(page)}”`)
     if ((await told('portal_writing')) !== heard + 1) no('the app isn’t told that the window lives')
     await page.keyboard.press('Escape')
     await asks.waitFor({ state: 'detached', timeout: 1000 }).catch(() => no('Esc doesn’t close it'))
@@ -1059,7 +1117,7 @@ const CASES = [
     await quits()
     await asks.waitFor({ timeout: 1000 })
     if ((await asks.count()) !== 1) no(`it’s asked ${await asks.count()} times`)
-    await answer('Open the Shelf').click()
+    await answer('Go back').click()
     await small(page).waitFor()
     if ((await small(page).inputValue()) !== 'hunter2') no('on the Shelf the note is gone')
     if (await told('portal_quit')) return no('it quits by itself')
@@ -1076,17 +1134,18 @@ const CASES = [
     if (await sheet(page).count()) no('it asks')
   }, { query: '&shelf=1&quits=2' }],
   ['the question about a restart goes when the note is kept', async (page, no) => {
-    const asks = page.getByText('A restart loses the note you typed on the Shelf.', { exact: true })
+    const asks = page.getByText('A restart loses the private note you typed on the Shelf.', { exact: true })
     await small(page).click()
     await type(page, 'hunter2')
+    await key(page, 'Private').click()
     await key(page, 'Try again').click()
     await asks.waitFor({ timeout: 1000 }).catch(() => no('nothing asks'))
     await key(page, 'Add').click()
     await asks.waitFor({ state: 'detached', timeout: 1500 }).catch(() => no('it’s kept, and the notice still says that it isn’t'))
     if (!(await key(page, 'Try again').count())) no('its own key isn’t back')
   }, { query: '&shelf=1&update=failed' }],
-  ['with a note that isn’t kept, a restart for an update asks first', async (page, no) => {
-    const asks = page.getByText('A restart loses the note you typed on the Shelf.', { exact: true })
+  ['with a private note that isn’t kept, a restart for an update asks first', async (page, no) => {
+    const asks = page.getByText('A restart loses the private note you typed on the Shelf.', { exact: true })
     const restart = key(page, 'Restart Ithmo to update')
     const told = (cmd) => page.evaluate((cmd) => window.__calls.filter((c) => c.cmd === cmd).map((c) => c.args), cmd)
     const settings = async () => {
@@ -1096,20 +1155,23 @@ const CASES = [
     await listen(page)
     await small(page).click()
     await type(page, 'hunter2')
+    await key(page, 'Private').click()
     await settings()
     const before = await restart.boundingBox()
     await restart.click()
     await asks.waitFor({ timeout: 1000 }).catch(() => no('nothing asks'))
     if ((await told('portal_update_restart')).length) return no('it restarts, and the note is gone')
-    if ((await focused(page)) !== 'Open the Shelf') no(`the keyboard is on “${await focused(page)}”`)
+    if ((await focused(page)) !== 'Go back') no(`the keyboard is on “${await focused(page)}”`)
     const now = await asks.boundingBox()
     if (now && Math.abs(now.y - before.y) > 60) no('the question isn’t where the key was')
-    await key(page, 'Open the Shelf').click()
+    await key(page, 'Go back').click()
     await small(page).waitFor()
     if ((await small(page).inputValue()) !== 'hunter2') no('on the Shelf the note is gone')
-    // A change to a kept item counts too; one that was only read doesn't
+    // A change to a private item counts too; one that was only read doesn't
     await small(page).fill('')
-    await openItem(page)
+    await openItem(page, 'Open this private item')
+    await its(page, 'Reveal').click()
+    await text(page).waitFor()
     await page.keyboard.type('X')
     await settings()
     await restart.click()
@@ -1120,14 +1182,17 @@ const CASES = [
     const said = (await told('portal_writing')).join()
     if (said !== '{"on":true},{"on":false},{"on":true}') no(`the shell heard ${said}`)
   }, { query: '&shelf=1&update=ready' }],
-  ['…and without one it’s as before', async (page, no) => {
+  ['…and with one that isn’t private it doesn’t: that’s there again afterwards', async (page, no) => {
     await listen(page)
+    await small(page).click()
+    await type(page, 'Milk')
     await key(page, 'Settings').click()
     await key(page, 'Restart Ithmo to update').click()
     const said = await page.evaluate(() => window.__calls.filter((c) => c.cmd === 'portal_update_restart').map((c) => c.args).join())
     if (said !== '{"anyway":false}') no(`the shell was told ${said || 'nothing'}`)
     await key(page, 'Done').click()
     await toShelf(page)
+    await small(page).fill('')
   }, { query: '&shelf=1&update=ready&again=1' }],
   ['with reduced motion the box gets lower again, too', async (page, no) => {
     await small(page).click()

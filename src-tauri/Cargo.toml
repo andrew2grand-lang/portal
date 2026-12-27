@@ -21,7 +21,7 @@ tauri-build = { version = "=2.7.1", features = [] }
 portal-core.workspace = true
 portal-sys.workspace = true
 tauri = { version = "=2.12.2", features = ["tray-icon", "image-png"] }
-tauri-plugin-single-instance = "=2.5.2"
+tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-autostart = "=2.7.0"
 tauri-plugin-dialog = "=2.8.1"
 tauri-plugin-opener = "=2.7.0"
@@ -35,6 +35,11 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+# What says that WebView2 has ended (src/webviews.rs); both are in the tree through tauri
+[target.'cfg(windows)'.dependencies]
+webview2-com = "=0.39.1"
+windows = "=0.62.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"

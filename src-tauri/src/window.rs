@@ -29,7 +29,7 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
 /// On screen, in front, with the keyboard: somebody asked for it. `why` is for
 /// the log. Main thread only, like everything here.
 pub fn show(app: &AppHandle, why: &'static str) {
-    let Some(w) = main_window(app) else { return };
+    let Some(w) = main_window(app).filter(|_| !crate::shell::QUITTING.load(Ordering::SeqCst)) else { return };
     because(why);
     // Windows: shown first. A window that was closed while it was minimised would otherwise
     // appear, vanish and appear again: restoring shows it, whatever the framework's note says.
@@ -52,7 +52,7 @@ pub fn show(app: &AppHandle, why: &'static str) {
 /// icon bounces once (the taskbar button flashes on Windows) for when the
 /// system keeps the window behind.
 pub fn bring_forward(app: &AppHandle, why: &'static str) {
-    let Some(w) = main_window(app) else { return };
+    let Some(w) = main_window(app).filter(|_| !crate::shell::QUITTING.load(Ordering::SeqCst)) else { return };
     because(why);
     #[cfg(target_os = "macos")]
     {
@@ -117,8 +117,54 @@ pub fn hide(app: &AppHandle, why: &'static str) {
     changed(app);
 }
 
+/// Windows: nothing draws the window any more (`webviews`). It goes, and what comes back is how it was;
+/// `put_back` makes another one, once the framework has forgotten this one.
+#[cfg(windows)]
+pub fn take_down(app: &AppHandle) -> Option<Look> {
+    let w = main_window(app)?;
+    let was = Look::of(&w);
+    crate::window_place::save();
+    if let Err(e) = w.destroy() {
+        tracing::warn!(target: "window", "the window that nobody draws any more didn’t go: {e}");
+    }
+    Some(was)
+}
+
+/// …where that one was, as large, and on screen only if that one was.
+#[cfg(windows)]
+pub fn put_back(app: &AppHandle, was: Option<Look>) -> tauri::Result<()> {
+    crate::main_window(app, crate::shell::appearance(), &app.path().app_data_dir()?)?;
+    let (Some(w), Some(was)) = (main_window(app), was) else { return Ok(()) };
+    because("it was made anew");
+    if was.shown && was.large {
+        let _ = w.maximize();
+    }
+    match was {
+        Look { minimised: true, .. } => w.minimize()?,
+        Look { shown: false, .. } => {}
+        Look { front: true, .. } => {
+            w.show()?;
+            let _ = w.set_focus();
+        }
+        // (whatever the person is typing in keeps the keyboard: see `bring_forward`)
+        Look { .. } => {
+            let _ = w.set_focusable(false);
+            w.show()?;
+            let _ = w.set_focusable(true);
+        }
+    }
+    changed(app);
+    Ok(())
+}
+
 pub fn visible(app: &AppHandle) -> bool {
     main_window(app).and_then(|w| w.is_visible().ok()).unwrap_or(false)
+}
+
+/// Can it be seen, as far as Ithmo knows: open, and not minimised? (Not whether another window
+/// lies over it: nobody asks the system about those.)
+pub fn on_screen(app: &AppHandle) -> bool {
+    visible(app) && !main_window(app).and_then(|w| w.is_minimized().ok()).unwrap_or(false)
 }
 
 pub fn focused(app: &AppHandle) -> bool {

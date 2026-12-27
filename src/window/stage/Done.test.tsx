@@ -3,16 +3,17 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { PortalContext } from '../../engine/context'
-import type { PutAway, Session, TransferResult, World } from '../../engine/types'
+import type { Missed, PutAway, Session, TransferResult, World } from '../../engine/types'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve(null) }))
-const { DoneInView, DoneOutView } = await import('./Done')
+const { DoneInView, DoneOutView, FailedView } = await import('./Done')
 const { WindowContext } = await import('../WindowContext')
 
 const result = (over: Partial<TransferResult> = {}): TransferResult => ({
   savedTo: '/Users/sam/Downloads',
   revealPath: '/Users/sam/Downloads/plan.pdf',
   files: 1,
+  bytes: 1_000_000,
   renamed: 0,
   skipped: 0,
   longPaths: 0,
@@ -32,16 +33,18 @@ interface Case {
   items?: ReturnType<typeof files>
   result?: Partial<TransferResult>
   putAway?: PutAway
+  missed?: Missed
+  failure?: string
   out?: boolean
   world?: Partial<World>
   settings?: Record<string, unknown>
   side?: 'mac' | 'win'
 }
 
-function draw({ items = [file('plan.pdf')], result: r, putAway, out, world, settings, side = 'mac' }: Case = {}) {
+function draw({ items = [file('plan.pdf')], result: r, putAway, missed, failure, out, world, settings, side = 'mac' }: Case = {}) {
   const session = {
-    id: 't1', peer: 'b', direction: out ? 'out' : 'in', phase: 'done', autoAccepted: false,
-    payload: { items, totalBytes: items.length * 1_000_000 }, result: result(r), putAway,
+    id: 't1', peer: 'b', direction: out ? 'out' : 'in', phase: failure ? 'failed' : 'done', autoAccepted: false, missed, failure, canSendAgain: out && !!failure,
+    payload: { items, totalBytes: items.length * 1_000_000 }, result: failure ? undefined : result(r), putAway,
   } as unknown as Session
   const portal = {
     world: {
@@ -51,7 +54,7 @@ function draw({ items = [file('plan.pdf')], result: r, putAway, out, world, sett
     dispatch: () => {},
     live: () => undefined,
   }
-  const View = out ? DoneOutView : DoneInView
+  const View = failure ? FailedView : out ? DoneOutView : DoneInView
   const html = renderToStaticMarkup(
     <PortalContext value={portal as never}>
       <WindowContext value={side}>
@@ -164,5 +167,56 @@ describe('Sent', () => {
     expect(text).toContain('Sent')
     expect(text).toContain('1.0 MB to Desk PC')
     expect(keys).toEqual(['Show the 1 item left out', 'Done'])
+  })
+})
+
+/* Mission 12 §37 */
+describe('a part of it went', () => {
+  const two = { files: 2, of: 27, items: [{ path: 'Trip/IMG_04.jpg', why: 'Another app has it open.' }, { path: 'Trip/IMG_12.jpg', why: 'It was moved or deleted.' }] }
+  const trip = [{ ...file('Trip'), kind: 'folder' as const }] as unknown as ReturnType<typeof files>
+  it('counts, and names what’s missing with the reason, before Done', () => {
+    const { text, keys } = draw({ out: true, items: trip, missed: two, result: { files: 25, bytes: 56_100_000 } })
+    expect(text).toMatch(/Sent 25 of 27\s+Trip\s+56.1 MB to Desk PC\s+IMG_04.jpg\s+Another app has it open.\s+IMG_12.jpg\s+It was moved or deleted.\s+Done/)
+    expect(keys).toEqual(['Done'])
+  })
+  it('says the same on the other computer', () => {
+    const { text } = draw({ items: trip, missed: two, result: { files: 25, bytes: 56_100_000 } })
+    expect(text).toMatch(/Received 25 of 27\s+Trip\s+56.1 MB from Desk PC · saved in/)
+    expect(text).toMatch(/IMG_04.jpg\s+Another app has it open./)
+  })
+  it('names two, and the rest in a card', () => {
+    const items = Array.from({ length: 12 }, (_, i) => ({ path: `Trip/IMG_${10 + i}.jpg`, why: 'It couldn’t be read.' }))
+    const { text, keys } = draw({ out: true, items: trip, missed: { files: 12, of: 27, items }, result: { files: 15 } })
+    expect(text).toContain('IMG_11.jpg')
+    expect(text).not.toContain('IMG_12.jpg')
+    expect(keys).toEqual(['Show all 12 that didn’t go', 'Done'])
+  })
+  it('with a question under it, it’s one line and a key', () => {
+    const { text, keys } = draw({ items: trip, missed: two, result: { files: 25 }, putAway: ask({ many: false }) })
+    expect(text).toMatch(/2 files didn’t come\.\s+Show/)
+    expect(keys).toContain('Show the 2 files that didn’t come')
+    expect(text).not.toContain('IMG_04.jpg')
+  })
+})
+
+describe('nothing of it went', () => {
+  const none = { files: 1, of: 1, items: [{ path: 'Getting started.pdf', why: 'OneDrive isn’t running on this PC.' }] }
+  it('is never called Sent: the reason, what to do, and Try again', () => {
+    const { text, html, keys } = draw({ out: true, side: 'win', missed: none, failure: 'OneDrive isn’t running on this PC. Open it, then try again.' })
+    expect(text).toMatch(/Nothing was sent\s+OneDrive isn’t running on this PC. Open it, then try again.\s+Getting started.pdf/)
+    expect(text).not.toMatch(/stopped|\bSent\b/)
+    expect(html, 'no tick').not.toContain('successBadge')
+    expect(keys.slice(0, 2)).toEqual(['OK', 'Try again'])
+  })
+  it('and on the other computer nothing arrived', () => {
+    const { text, keys } = draw({ missed: { ...none, items: [{ path: 'Getting started.pdf', why: 'OneDrive isn’t running on Desk PC.' }] }, failure: 'OneDrive isn’t running on Desk PC.' })
+    expect(text).toMatch(/Nothing arrived\s+OneDrive isn’t running on Desk PC\.\s+Getting started.pdf/)
+    expect(keys[0]).toBe('OK')
+    expect(keys).not.toContain('Try again')
+  })
+  it('gives each its own reason when there are several', () => {
+    const items = [{ path: 'a.pdf', why: 'Another app has it open.' }, { path: 'b.pdf', why: 'It was moved or deleted.' }]
+    const { text } = draw({ out: true, missed: { files: 2, of: 2, items }, failure: 'None of the 2 files could be read.' })
+    expect(text).toMatch(/a\.pdf\s+Another app has it open\.\s+b\.pdf\s+It was moved or deleted\./)
   })
 })

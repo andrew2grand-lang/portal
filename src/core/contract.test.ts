@@ -109,6 +109,8 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   checkUpdates: [[]],
   restartToUpdate: [[false], [true]],
   writing: [[true], [false]],
+  draft: [[]],
+  keepDraft: [[{ note: '', changes: [] }], [{ note: 'one\n\ntwo', changes: [{ id: SHELF, text: 'new text', was: { text: 'text', private: false, stamp: 1_766_500_000_000 } }] }]],
   quit: [[]],
   updateLater: [[]],
   sendText: [[[ID], 'hello', false], [undefined, 'sk_test_123', true]],

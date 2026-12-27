@@ -17,7 +17,7 @@ pub(crate) mod send_with;
 mod shell;
 mod tray;
 pub mod updates;
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has WebView2; its rules are tried on every system"))]
 mod webviews;
 mod window;
 mod window_place;
@@ -59,17 +59,33 @@ pub(crate) fn driveable(
     window
 }
 
+/// Ithmo was started once more while it runs (instance.rs): "Send with Ithmo" hands its paths over; a
+/// person sees the window. Open at login only wants it to run.
+pub(crate) fn started_again(app: &tauri::AppHandle, args: &[String]) {
+    let paths = send_with::paths_from_args(args);
+    if !paths.is_empty() {
+        send_with::add(app, paths)
+    } else if args.iter().any(|a| a == HIDDEN_ARG) {
+        tracing::info!(target: "launch", "started quietly while it runs: nothing to show");
+    } else {
+        // on the window thread: this may run on another one (macOS), and
+        // asking whether the window shows waits on it (Mission 10 §10b)
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || shell::open_for_attention(&app2, "Ithmo was started again"));
+    }
+}
+
 /// The main window, from its entry in tauri.conf.json ("create": false), built
 /// here so automation can reach it (`driveable`).
-fn main_window(
-    app: &mut tauri::App,
+pub(crate) fn main_window(
+    app: &tauri::AppHandle,
     appearance: portal_core::model::Appearance,
     data_dir: &std::path::Path,
 ) -> tauri::Result<()> {
     let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else {
         return Ok(());
     };
-    let mut builder = driveable(tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?);
+    let mut builder = driveable(tauri::WebviewWindowBuilder::from_config(app, &config)?);
     // The saved appearance is part of building the window, not a change made
     // to it while the app opens (Mission 10 §1.0: that change, made from the
     // wrong thread, is what froze the PC and then kept it from opening).
@@ -86,6 +102,8 @@ fn main_window(
         let _ = window.set_background_color(Some(shell::opening_ground(appearance, Some(tauri::Theme::Dark))));
     }
     window_place::put(&window, data_dir);
+    #[cfg(windows)]
+    instance::hear_closing(&window);
     Ok(())
 }
 
@@ -119,6 +137,7 @@ pub(crate) const OLD_LOG_FILE: &str = "ithmo.old.log";
 /// Windows, which has no console, can still be diagnosed.
 fn init_logging(dir: &std::path::Path, rotate: bool) {
     use tracing_subscriber::fmt::writer::MakeWriterExt;
+    use tracing_subscriber::prelude::*;
     static STARTED: std::sync::Once = std::sync::Once::new();
     let mut first = false;
     STARTED.call_once(|| first = true);
@@ -137,13 +156,17 @@ fn init_logging(dir: &std::path::Path, rotate: bool) {
     // says what the check found, at info.
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| "info,tauri_plugin_updater=off".into());
+    #[cfg(windows)]
+    let filter = tracing_subscriber::filter::FilterExt::and(filter, webviews::OnlyOnce);
     match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         Ok(file) => {
             let writer = std::io::stdout.and(std::sync::Mutex::new(file));
-            let _ = tracing_subscriber::fmt().with_env_filter(filter).with_ansi(false).with_writer(writer).try_init();
+            let lines = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(writer);
+            let _ = tracing_subscriber::registry().with(lines.with_filter(filter)).try_init();
         }
         Err(_) => {
-            let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+            let _ =
+                tracing_subscriber::registry().with(tracing_subscriber::fmt::layer().with_filter(filter)).try_init();
         }
     }
 }
@@ -165,19 +188,9 @@ pub fn run() {
     tracing::info!(target: "launch", "process {} starting", std::process::id());
     instance::before_start(IDENTIFIER);
     let builder = tauri::Builder::default()
-        // Must be first: a second launch focuses this instance and exits. A
-        // launch from File Explorer's "Send with Ithmo" hands its path over.
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            let paths = send_with::paths_from_args(&args);
-            if paths.is_empty() {
-                // on the window thread: this callback may run on another one (macOS), and
-                // asking whether the window shows waits on it (Mission 10 §10b)
-                let app2 = app.clone();
-                let _ = app.run_on_main_thread(move || shell::open_for_attention(&app2, "Ithmo was started again"));
-            } else {
-                send_with::add(app, paths)
-            }
-        }))
+        // Must be first: a second launch focuses this instance and exits. (On Windows only an older
+        // version still comes by here: a launch of this one has handed over before, in instance.rs.)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| started_again(app, &args)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -236,6 +249,8 @@ pub fn run() {
             bridge::portal_update_status,
             bridge::portal_update_check,
             bridge::portal_writing,
+            bridge::portal_draft,
+            bridge::portal_keep_draft,
             bridge::portal_quit,
             bridge::portal_update_restart,
             bridge::portal_update_later,
@@ -290,6 +305,7 @@ pub fn run() {
                 && !shell::QUITTING.load(Ordering::SeqCst)
             {
                 api.prevent_close();
+                instance::window_closed();
                 window::hide(window.app_handle(), "closed; Ithmo goes on without it");
             }
             if window.label() == shell::MAIN
@@ -326,7 +342,7 @@ pub fn run() {
             }
             launch::enter(&data_dir, "building the window");
             launch::step("window: building");
-            main_window(app, appearance, &data_dir)?;
+            main_window(app.handle(), appearance, &data_dir)?;
             launch::step("window: built");
             shell::launched_in(appearance);
             // The guard covers the native steps that apply the saved appearance (the window's
@@ -392,7 +408,10 @@ pub fn run() {
                 window_place::save();
                 #[cfg(windows)]
                 webviews::let_go();
+                // (its socket first: a launch that finds no file must not find that either)
+                tauri_plugin_single_instance::destroy(app);
                 instance::gone(IDENTIFIER);
+                tracing::info!(target: "launch", "Ithmo has ended");
             }
             // Last window closed (or hidden): stay alive in the tray.
             RunEvent::ExitRequested { code: None, api, .. } if !shell::QUITTING.load(Ordering::SeqCst) => {

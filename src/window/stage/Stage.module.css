@@ -2346,6 +2346,38 @@ button.success:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
+/* What didn't go, with the reason (Mission 12 §37, ref 07): as wide as the keys under it */
+.missed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: var(--keys-row-max);
+}
+.missed > .items {
+  width: 100%;
+  text-align: left;
+}
+:is([data-room='snug'], [data-room='close'], [data-room='tight']) > .missed .item {
+  padding-block: 6px;
+}
+.missedText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.missedName {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+.missedWhy {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
 /* The card that names them */
 .listed {
   display: flex;
@@ -2893,7 +2925,7 @@ button.success:focus-visible {
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 .clip:hover .clipKeep,
-.clip:focus-within .clipKeep,
+.clip:has(:focus-visible) .clipKeep,
 .clipKeep[data-kept] {
   opacity: 1;
 }

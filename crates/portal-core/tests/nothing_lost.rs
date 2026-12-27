@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use common::{TestNode, Transfers, pair_ours, start, start_in};
-use portal_core::events::{Asks, Snapshot, TransferPhase, TransferView};
+use portal_core::events::{Asks, Event, Snapshot, TransferPhase, TransferView};
+use portal_core::model::Incoming;
 use portal_core::node::Config;
 use portal_core::transfer::journal::Stopped;
 use portal_core::transfer::send::InCloud;
@@ -305,16 +306,18 @@ async fn a_file_that_vanished_before_it_was_saved_is_counted_and_said() {
     let (sent, got) = two.both_done().await;
     let (s, g) = (sent.result.clone().unwrap(), got.result.clone().unwrap());
     assert_eq!(((s.files, s.bytes), (g.files, g.bytes)), ((2, 7000), (2, 7000)));
+    // (Mission 12 §37: with everything else that isn't there, and said once)
     let missing = |place: &str| {
-        format!("2 files went missing{place} before they could be saved: “Trip/IMG_2.jpg” and “notes.txt”.")
+        let why = format!("It went missing{place} before it could be saved.");
+        (2, 4, owned(&[("Trip/IMG_2.jpg", &why), ("notes.txt", &why)]))
     };
-    assert!(notes(&got).contains(&missing("")), "{:?}", notes(&got));
-    assert!(notes(&sent).contains(&missing(" on Desk PC")), "{:?}", notes(&sent));
+    assert_eq!((missed(&got), missed(&sent)), (missing(""), missing(" on Desk PC")));
+    assert!(notes(&got).is_empty() && notes(&sent).is_empty(), "{:?} {:?}", notes(&got), notes(&sent));
     assert_eq!(files_in(&two.pc.received()), ["Trip/IMG_1.jpg", "film.mov"]);
     // History and Details say the same
     for node in [&mut two.mac, &mut two.pc] {
         let h = &node.core.history().await[0];
-        assert_eq!((h.files, h.bytes), (2, 7000), "{}", node.name);
+        assert_eq!((h.files, h.missed, h.bytes), (2, 2, 7000), "{}", node.name);
         let said = node.drain_logs();
         assert!(!said.iter().any(|l| l.contains("Every file checked")), "{}: {said:#?}", node.name);
     }
@@ -538,9 +541,13 @@ async fn a_bundle_goes_as_it_is_when_its_turn_comes() {
 
 // ---- a file that's only in the cloud ------------------------------------------
 
+/// What the system says when a file doesn't come in time.
+const NO_ANSWER: i32 = if cfg!(windows) { 426 } else { 60 };
+
 /// The Mac sends two pictures and a film; one of the pictures is only in the cloud.
 async fn one_is_in_the_cloud(takes: Duration, comes: bool) -> Two {
-    let cloud = InCloud { file: "IMG_2042.jpg".into(), takes, comes, came: AtomicBool::new(false) };
+    let fails = (!comes).then_some(NO_ANSWER);
+    let cloud = InCloud { file: "IMG_2042.jpg".into(), takes, fails, came: AtomicBool::new(false) };
     // (nobody may wait for longer than this without hearing anything)
     let short = Duration::from_secs(4);
     let on_mac = |c: &mut Config| (c.stall, c.fault_cloud) = (short, Some(Arc::new(cloud)));
@@ -583,10 +590,244 @@ async fn one_that_doesnt_come_is_left_out_by_name() {
     let mut two = one_is_in_the_cloud(Duration::from_secs(1), false).await;
     let (sent, got) = two.both_done().await;
     for t in [sent, got] {
-        let r = t.result.unwrap();
-        assert_eq!((r.files, r.skipped, r.skipped_items[0].path.as_str()), (2, 1, "IMG_2042.jpg"));
+        // (Mission 12 §37: named with its reason, beside "Sent 2 of 3")
+        let m = missed(&t);
+        assert_eq!((t.result.unwrap().files, m.0, m.1, m.2[0].0.as_str()), (2, 1, 3, "IMG_2042.jpg"));
     }
     assert_eq!(files_in(&two.pc.received()), ["IMG_2041.jpg", "film.mov"]);
+}
+
+// ---- none of it went, or not all of it (Mission 12 §37) ------------------------
+
+/// Nobody can open these for as long as this is held: no right to (a Mac), or another program has them
+/// for itself (Windows).
+struct Locked {
+    #[cfg(unix)]
+    files: Vec<PathBuf>,
+    #[cfg(windows)]
+    _open: Vec<std::fs::File>,
+}
+
+impl Locked {
+    fn all(files: Vec<PathBuf>) -> Self {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            files.iter().for_each(|f| std::fs::set_permissions(f, PermissionsExt::from_mode(0o000)).unwrap());
+            Self { files }
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let open = |f: &PathBuf| std::fs::OpenOptions::new().read(true).share_mode(0).open(f).unwrap();
+            Self { _open: files.iter().map(open).collect() }
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Locked {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        for f in &self.files {
+            let _ = std::fs::set_permissions(f, PermissionsExt::from_mode(0o644));
+        }
+    }
+}
+
+/// Why a locked one didn't go, where it is and on the other computer, and what to do.
+const LOCKED: (&str, &str, &str) = if cfg!(windows) {
+    ("Another app has it open.", "Another app has it open on MacBook Pro.", "Close it there, then try again.")
+} else {
+    ("Ithmo isn’t allowed to open it.", "Ithmo isn’t allowed to open it on MacBook Pro.", "Allow it, then try again.")
+};
+
+/// What was left behind, as (its path, the reason).
+fn missed(t: &TransferView) -> (u64, u64, Vec<(String, String)>) {
+    let m = t.missed.clone().unwrap_or_default();
+    (m.files, m.of, m.items.into_iter().map(|i| (i.path, i.why)).collect())
+}
+
+/// What a computer has said since: its log, and its news as (small, open).
+fn said(node: &mut TestNode) -> (Vec<String>, Vec<(String, String)>) {
+    let (log, news) = node.drain_logs_keeping(|e| matches!(e, Event::News(_)));
+    let news = news.into_iter().filter_map(|e| if let Event::News(n) = e { Some(n.message()) } else { None });
+    (log, news.map(|m| (m.title.whole(), m.line)).collect())
+}
+
+fn owned(all: &[(&str, &str)]) -> Vec<(String, String)> {
+    all.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect()
+}
+
+/// Neither side calls anything sent, saved or checked, and nothing is there.
+async fn nothing_went(two: &mut Two, name: &str, here: &str, there: &str, help: &str) {
+    let (sent, got) = two.ends().await;
+    assert_eq!((sent.phase, got.phase), (TransferPhase::Failed, TransferPhase::Failed));
+    assert_eq!((sent.result.is_none(), got.result.is_none()), (true, true));
+    assert_eq!(sent.failure.as_deref(), Some(&*format!("{here} {help}")));
+    assert_eq!(got.failure.as_deref(), Some(there));
+    assert_eq!(missed(&sent), (1, 1, owned(&[(name, here)])));
+    assert_eq!(missed(&got), (1, 1, owned(&[(name, there)])));
+    assert!(sent.can_send_again, "Try again");
+    assert!(two.mac.core.history().await.is_empty() && two.pc.core.history().await.is_empty());
+    assert_eq!(files_in(&two.pc.received()), Vec::<String>::new());
+    // (there's one line for it: the first sentence)
+    let line = |s: &str| s.split(". ").next().unwrap().trim_end_matches('.').to_owned();
+    for (node, title, why) in [(&mut two.mac, "Nothing was sent", here), (&mut two.pc, "Nothing arrived", there)] {
+        let (log, news) = said(node);
+        let done = |l: &&String| ["checked", "sent Sent", "saved Saved"].iter().any(|w| l.contains(w));
+        assert!(!log.iter().any(|l| done(&l)), "{}: {log:#?}", node.name);
+        assert!(log.iter().any(|l| l.contains(title)), "{}: {log:#?}", node.name);
+        assert_eq!(news, [(title.to_owned(), line(why))], "{}", node.name);
+    }
+}
+
+#[tokio::test]
+async fn one_file_nobody_can_read_is_never_called_sent() {
+    let mut two = Two::with(|_| {}, |_| {}).await;
+    let plan = two.file("plan.pdf", b"a plan");
+    let locked = Locked::all(vec![plan.clone()]);
+    said(&mut two.mac);
+    said(&mut two.pc);
+    two.send(vec![plan]).await;
+    nothing_went(&mut two, "plan.pdf", LOCKED.0, LOCKED.1, LOCKED.2).await;
+    // Try again: now it can be read
+    drop(locked);
+    two.mac.send_again().await.unwrap();
+    two.both_done().await;
+    assert_eq!(files_in(&two.pc.received()), ["plan.pdf"]);
+}
+
+/// The one of his log: the only file is in the cloud, and the cloud's program isn't running.
+#[tokio::test]
+async fn one_whose_cloud_is_closed_is_never_called_sent() {
+    // (what the system says then: Windows 362, "the cloud file provider is not running"; a Mac only that
+    // nobody answered in time)
+    let (code, here, there, help) = if cfg!(windows) {
+        (
+            362,
+            "OneDrive isn’t running on this PC.",
+            "OneDrive isn’t running on MacBook Pro.",
+            "Open it, then try again.",
+        )
+    } else {
+        let here = if cfg!(target_os = "macos") {
+            "OneDrive didn’t answer. Is this Mac online?"
+        } else {
+            "OneDrive didn’t answer. Is this computer online?"
+        };
+        (60, here, "OneDrive didn’t answer on MacBook Pro.", "Try again in a moment.")
+    };
+    let name = "Getting started.pdf";
+    let cloud = InCloud { file: name.into(), takes: 200 * MS, fails: Some(code), came: AtomicBool::new(false) };
+    let mut two = Two::with(|c| c.fault_cloud = Some(Arc::new(cloud)), |_| {}).await;
+    let file = two.file(&format!("OneDrive/{name}"), b"welcome");
+    said(&mut two.mac);
+    said(&mut two.pc);
+    two.send(vec![file]).await;
+    nothing_went(&mut two, name, here, there, help).await;
+}
+
+/// A folder of 27, of which two can't be read: the screen, the pop-up, History and the log say the same.
+#[tokio::test]
+async fn twenty_five_of_twenty_seven_are_called_that_everywhere() {
+    let mut two = Two::with(|_| {}, |_| {}).await;
+    let all: Vec<_> = (1..=27).map(|n| two.file(&format!("Trip/IMG_{n:02}.jpg"), &noise(1000, n))).collect();
+    let _locked = Locked::all(vec![all[3].clone(), all[11].clone()]);
+    said(&mut two.mac);
+    said(&mut two.pc);
+    two.send(vec![two.out().join("Trip")]).await;
+    let (sent, got) = two.both_done().await;
+    let named = |why: &str| (2, 27, owned(&[("Trip/IMG_04.jpg", why), ("Trip/IMG_12.jpg", why)]));
+    assert_eq!((missed(&sent), missed(&got)), (named(LOCKED.0), named(LOCKED.1)));
+    for t in [&sent, &got] {
+        let r = t.result.as_ref().unwrap();
+        assert_eq!((r.files, r.bytes, r.skipped, r.skipped_items.len()), (25, 25_000, 0, 0));
+        assert!(r.notes.is_empty(), "it's said once: {:?}", r.notes);
+    }
+    for node in [&two.mac, &two.pc] {
+        let h = &node.core.history().await[0];
+        assert_eq!((h.files, h.missed, h.bytes), (25, 2, 25_000), "{}", node.name);
+    }
+    let (mac, sent) = said(&mut two.mac);
+    let (pc, arrived) = said(&mut two.pc);
+    assert!(mac.iter().any(|l| l.starts_with("sent Sent 25 of 27 files (25.0 KB) to Desk PC")), "{mac:#?}");
+    assert!(pc.iter().any(|l| l.starts_with("saved Saved 25 of 27 files in ")), "{pc:#?}");
+    for log in [&mac, &pc] {
+        assert!(log.iter().any(|l| l.contains("Every other file checked")), "{log:#?}");
+    }
+    assert_eq!(sent, owned(&[("25 of 27 sent", "2 didn’t go: IMG_04.jpg and 1 more")]));
+    assert_eq!(arrived, owned(&[("25 of 27 arrived", "2 didn’t come: IMG_04.jpg and 1 more")]));
+}
+
+/// One of the loose ones was gone before it was listed, and another can't be read: they aren't in History
+/// as if they were there.
+#[tokio::test]
+async fn whats_gone_before_it_was_listed_counts_too() {
+    let mut two = Two::with(|_| {}, |_| {}).await;
+    let [a, b, c] = ["a.txt", "b.txt", "c.txt"].map(|n| two.file(n, n.as_bytes()));
+    std::fs::rename(&a, two.out().join("elsewhere")).unwrap();
+    let _locked = Locked::all(vec![b.clone()]);
+    two.send(vec![a.clone(), b, c]).await;
+    let (sent, got) = two.both_done().await;
+    let gone = |place: &str| ("a.txt", format!("It was moved or deleted{place}."));
+    let (here, there) = (gone(""), gone(" on MacBook Pro"));
+    assert_eq!(missed(&sent), (2, 3, owned(&[(here.0, &here.1), ("b.txt", LOCKED.0)])));
+    assert_eq!(missed(&got), (2, 3, owned(&[(there.0, &there.1), ("b.txt", LOCKED.1)])));
+    for node in [&two.mac, &two.pc] {
+        let h = &node.core.history().await[0];
+        assert_eq!(h.items.iter().map(|i| &*i.name).collect::<Vec<_>>(), ["c.txt"], "{}", node.name);
+    }
+    // All that was picked is gone: said before anything is offered
+    two.mac.dismiss().await;
+    two.pc.dismiss().await;
+    two.send(vec![a]).await;
+    let s = two.mac.wait_for("it says so", over).await;
+    let words = "It was moved or deleted. Put it back, or choose it again.";
+    assert_eq!((view(&s).phase, view(&s).failure.as_deref()), (TransferPhase::Failed, Some(words)));
+    assert_eq!(missed(&view(&s)), (1, 1, owned(&[("a.txt", "It was moved or deleted.")])));
+    assert!(two.pc.core.snapshot().await.unwrap().transfers.is_empty(), "it was offered");
+}
+
+/// A send in two parts (somebody there is asked each time), and nothing of the second went: what went before
+/// it is still sent.
+#[tokio::test]
+async fn a_second_part_that_came_to_nothing_doesnt_take_the_first_back() {
+    let mut two = Two::with(slow, |_| {}).await;
+    let (mac, pc) = (two.mac.id().await, two.pc.id().await);
+    two.pc.core.set_incoming(&mac, Incoming::Ask).await;
+    let film = two.file("film.mov", &noise(12 * MB, 3));
+    let plan = two.file("plan.pdf", b"a plan");
+    let _locked = Locked::all(vec![plan.clone()]);
+    let offered = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Offered && !t.accepting);
+    two.send(vec![film]).await;
+    two.pc.wait_for("the first part", offered).await;
+    two.pc.accept(false).await;
+    two.arrived(2).await;
+    two.mac.core.send_many(vec![pc], vec![plan]).await;
+    two.pc.wait_for_within(LONG, "the second part", offered).await;
+    two.pc.accept(false).await;
+    for node in [&mut two.mac, &mut two.pc] {
+        let s = node.wait_for_within(LONG, "it's over", |s| over(s) && view(s).earlier.is_some()).await;
+        let (files, of, _) = missed(&view(&s));
+        assert_eq!((view(&s).phase, files, of), (TransferPhase::Done, 1, 2), "{}", node.name);
+    }
+}
+
+/// "Every file checked" only if there was one.
+#[tokio::test]
+async fn an_empty_folder_is_sent_and_nothing_is_called_checked() {
+    let mut two = Two::with(|_| {}, |_| {}).await;
+    let empty = two.out().join("New folder");
+    std::fs::create_dir_all(&empty).unwrap();
+    two.send(vec![empty]).await;
+    let (sent, got) = two.both_done().await;
+    assert!(sent.missed.is_none() && got.missed.is_none());
+    assert!(two.pc.received().join("New folder").is_dir());
+    for node in [&mut two.mac, &mut two.pc] {
+        let (log, _) = said(node);
+        assert!(!log.iter().any(|l| l.contains("checked")), "{}: {log:#?}", node.name);
+    }
 }
 
 // ---- more than one offer can name ---------------------------------------------

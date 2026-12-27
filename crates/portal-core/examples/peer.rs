@@ -41,6 +41,7 @@
 //!   dismiss                     clears what has ended
 //!   clip <text>                 sends this text to the clipboard there
 //!   copy <text>                 somebody copies this here (it goes by itself while `sync on`)
+//!   copy-file <path>            …copies this file in Finder or Explorer
 //!   sync on|off                 "Send my copies to it"
 //!   shelf <text>                keeps this on the Shelf
 //!   shelf-edit <text>           somebody changes the newest item there: this is its text now
@@ -366,6 +367,10 @@ async fn carry_out(core: &Core, clipboard: Option<&MemoryClipboard>, line: &str)
         "copy" => {
             let clipboard = clipboard.ok_or("Only with --loopback: it mustn’t touch this computer’s own clipboard.")?;
             clipboard.copy(Contents { text: Some(text(rest)?), ..Default::default() });
+        }
+        "copy-file" => {
+            let clipboard = clipboard.ok_or("Only with --loopback: it mustn’t touch this computer’s own clipboard.")?;
+            clipboard.copy_files(vec![text(rest)?.into()]);
         }
         "sync" => core.set_clip_sync(&other(&now)?.id, on_or_off(rest)?).await,
         "shelf" => core.shelf_add("", &text(rest)?, false).await?,

@@ -315,6 +315,25 @@ export async function several(t) {
       await afterwards()
     })
   await afterwards()
+  // (Mission 12, item 11; to three computers: a_send_to_several_computers_is_said_once… in tests/news.rs)
+  if (system.tray) {
+    const o = await over(t)
+    await check('Sent to two computers, with another program in front: one pop-up, once the last one has it', async () => {
+      const path = files.file('for both at once.txt')
+      const ids = await askBoth(path)
+      await o.gone()
+      await o.d.works()
+      await studio.order('accept')
+      await arrived(studio, ids.Studio, [path])
+      await sleep(3000)
+      if (await o.d.window()) throw new Error(`it says “${(await o.d.pop())?.title}”, and ${attic.name} doesn’t have it yet`)
+      const pop = await o.comes('for both at once.txt sent', () => void attic.order('accept'))
+      await o.opens(pop, `To ${studio.name} and ${attic.name}`, [])
+      await o.d.undisturbed()
+    })
+    await o.end()
+    await afterwards()
+  }
   await check('One takes nothing from here (Never): its row says so; Cancel', async () => {
     await attic.order('incoming never')
     await choose(studio, true)

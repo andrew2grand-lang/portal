@@ -225,6 +225,8 @@ export interface HistoryEntry {
   peerName: string
   items: { name: string; folder: boolean }[]
   files: number
+  /** So many more should have come along, and didn’t */
+  missed: number
   bytes: number
   available: boolean
   canSendAgain: boolean
@@ -267,6 +269,8 @@ export interface Session {
   linkAtEnd?: Link
   /** Where the files landed and what had to change */
   result?: TransferResult
+  /** Not all that should have gone did (Mission 12 §37); with `failed`: none of it */
+  missed?: Missed
   /** What Received asks about where it is */
   putAway?: PutAway
   /** Why it stopped */
@@ -289,6 +293,13 @@ export interface Session {
   saveTo?: string
 }
 
+/** So many files of so many didn't go, the first of them by name, each with the reason in a sentence */
+export interface Missed {
+  files: number
+  of: number
+  items: ListedItem[]
+}
+
 export interface TransferResult {
   savedTo?: string
   /** What Show in Finder shows: the first item, or the folder they're together in */
@@ -299,6 +310,8 @@ export interface TransferResult {
   /** One received file that's safe to Open (the core decides: never apps, scripts or archives) */
   openPath?: string
   files: number
+  /** What went, in all of the send's parts */
+  bytes: number
   renamed: number
   skipped: number
   longPaths: number
@@ -473,6 +486,14 @@ export interface ShelfSeen {
   text: string
   private: boolean
   stamp: number
+}
+
+/** What's typed for the Shelf and isn't kept yet, as this computer has it written down while it's typed: the new note, and
+    items' new texts with the versions they were changed from. Never anything private
+    (crates/portal-core/src/draft.rs) */
+export interface ShelfDraft {
+  note: string
+  changes: { id: ShelfId; text: string; was: ShelfSeen }[]
 }
 
 /** What became of a change: saved; kept as an item of its own, beside a text that somebody changed on

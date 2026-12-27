@@ -86,6 +86,38 @@ pub fn picture_of(path: &std::path::Path) -> Option<Picture> {
     Some(Picture { formats: own.into_iter().chain([("CF_DIB".into(), dib)]).collect() })
 }
 
+/// One picture file that was copied in Finder or Explorer, as the picture itself
+/// (Mission 12, item 19): a PNG as it is, any other as one, the right way up. None:
+/// it's no picture this system can read, or too big for a clipboard. Then it's a
+/// file like any other, for Send clipboard.
+pub fn picture_file(path: &std::path::Path) -> Option<Contents> {
+    if !worth_a_picture(path) {
+        return None;
+    }
+    let own = std::fs::read(path).ok().filter(|b| portal_sys::clipboard::convert::png_size(b).is_some());
+    let fits = |png: &Vec<u8>| png.len() <= IMAGE_LIMIT;
+    let png = match own {
+        Some(png) => Some(png).filter(fits),
+        // (a photo is several times as large as a PNG: then a little smaller)
+        None => [PICTURE_PX, PICTURE_PX * 5 / 8].into_iter().find_map(|px| as_png(path, px).filter(fits)),
+    };
+    Some(Contents { png: Some(png?), ..Default::default() })
+}
+
+#[cfg(target_os = "macos")]
+fn as_png(path: &std::path::Path, max_px: u32) -> Option<Vec<u8>> {
+    portal_sys::image::preview_png(path, max_px)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn as_png(path: &std::path::Path, max_px: u32) -> Option<Vec<u8>> {
+    let img = crate::thumbs::decode(path, crate::thumbs::MAX_DECODE_BYTES)?;
+    let img = if img.width().max(img.height()) > max_px { img.thumbnail(max_px, max_px) } else { img };
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
 fn worth_a_picture(path: &std::path::Path) -> bool {
     path.file_name().is_some_and(|n| crate::preview::is_image_name(&n.to_string_lossy()))
         && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= crate::thumbs::MAX_FILE_BYTES)
@@ -94,7 +126,6 @@ fn worth_a_picture(path: &std::path::Path) -> bool {
 
 /// The longest side of such a bitmap: a 12-megapixel photo stays as it is, and
 /// a bigger one doesn't take hundreds of megabytes. The file is there in full.
-#[cfg(any(not(target_os = "macos"), test))]
 const PICTURE_PX: u32 = 4096;
 
 /// (On a Mac only the tests run it, so that the same code is tried on both.)
@@ -556,15 +587,27 @@ impl Whole {
 }
 
 fn shown(png: &[u8]) -> Option<String> {
+    let (w, h) = portal_sys::clipboard::convert::png_size(png)?;
+    let fits = f64::min(f64::from(SHOWN.0) / f64::from(w), f64::from(SHOWN.1) / f64::from(h));
+    let small = if fits < 1.0 { Some(smaller(png, (f64::from(w.max(h)) * fits) as u32)?) } else { None };
+    Some(format!("data:image/png;base64,{}", B64.encode(small.as_deref().unwrap_or(png))))
+}
+
+/// The picture, `max_px` on its longest side.
+#[cfg(target_os = "macos")]
+fn smaller(png: &[u8], max_px: u32) -> Option<Vec<u8>> {
+    portal_sys::image::preview_png_of(png, max_px)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn smaller(png: &[u8], max_px: u32) -> Option<Vec<u8>> {
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(crate::thumbs::MAX_DECODE_BYTES);
     reader.limits(limits);
-    let img = reader.decode().ok()?;
-    let img = if img.width() > SHOWN.0 || img.height() > SHOWN.1 { img.thumbnail(SHOWN.0, SHOWN.1) } else { img };
     let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
-    Some(format!("data:image/png;base64,{}", B64.encode(out.into_inner())))
+    reader.decode().ok()?.thumbnail(max_px, max_px).write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
 }
 
 /// What Send clipboard did.
@@ -640,50 +683,20 @@ pub fn app_label(source: Option<&str>) -> Option<String> {
     source.and_then(app_name).map(str::to_owned)
 }
 
-/// "Not shared" is said once per app per this long (Mission 11 §7.1).
-pub const NOT_SHARED_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 /// Apps that mark nearly every copy private in the background, seen in the
 /// owner's Windows log: a dictation app's helper and Windows' own clipboard
 /// history (`svchost.exe`). Lower case, without `.exe`; a trailing `*` is a prefix.
 pub const BACKGROUND_APPS: &[&str] = &["wispr flow*", "svchost"];
 
-/// When "Not shared" is said about a private copy that stayed on this computer:
-/// about every one, at most once a minute per app; about one from a password
-/// manager only the first time ever, because they do this all day; never about
-/// the background apps (Mission 11 §7.1).
-#[derive(Debug, Default)]
-pub struct NotSharedGate {
-    said: std::collections::HashMap<String, std::time::Instant>,
-}
-
-impl NotSharedGate {
-    /// `app`: its id, else what people call it. `told`: the password managers it
-    /// has been said about before (`password_manager`).
-    pub fn allow(&mut self, app: Option<&str>, told: &[String], now: std::time::Instant) -> bool {
-        let key = app.map_or_else(|| "(unknown)".to_owned(), app_key);
-        let background = BACKGROUND_APPS.iter().any(|a| match a.strip_suffix('*') {
-            Some(prefix) => key.starts_with(prefix),
-            None => key == *a,
-        });
-        if background || told.contains(&key) {
-            return false;
-        }
-        let lately = self.said.get(&key).is_some_and(|t| now.saturating_duration_since(*t) < NOT_SHARED_EVERY);
-        if !lately {
-            self.said.insert(key, now);
-        }
-        !lately
-    }
-}
-
-fn app_key(app: &str) -> String {
-    app.to_ascii_lowercase().trim_end_matches(".exe").to_owned()
-}
-
-/// The name a password manager goes by in the settings, once "Not shared" has
-/// been said about it.
-pub fn password_manager(app: &str) -> Option<String> {
-    private_app(app).then(|| app_key(app))
+/// Did no person make this copy? Then nothing is said about it. About every other
+/// private copy that stayed here "Not shared" is said, each time, a password
+/// manager's too: without it there's no Send anyway (Mission 12, item 23; it was
+/// once a minute for each app, and once ever for a password manager). `app`: its
+/// id, else what people call it.
+pub fn in_the_background(app: Option<&str>) -> bool {
+    let key = app.unwrap_or_default().to_ascii_lowercase();
+    let key = key.trim_end_matches(".exe");
+    BACKGROUND_APPS.iter().any(|a| a.strip_suffix('*').map_or(key == *a, |start| key.starts_with(start)))
 }
 
 /// Apps whose copies are private whether or not they mark them (Mission 08
@@ -1018,44 +1031,15 @@ mod repeat_tests {
 #[cfg(test)]
 mod not_shared_tests {
     use super::*;
-    use std::time::{Duration, Instant};
-
-    const MIN: Duration = Duration::from_secs(60);
 
     #[test]
-    fn every_private_copy_is_said_but_once_a_minute_per_app() {
-        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
-        let mut said = |app, at| gate.allow(app, &[], t0 + at);
-        let tor = Some("org.torproject.torbrowser");
-        assert!(said(tor, Duration::ZERO));
-        assert!(!said(tor, MIN / 2));
-        assert!(said(Some("firefox.exe"), MIN / 2), "each app has its own minute");
-        assert!(!said(Some("Firefox.exe"), MIN), "however its name is written");
-        // It goes on for an hour: it never falls silent
-        assert!((1..60).all(|n| said(tor, MIN * n)));
-        assert!(said(None, MIN) && !said(None, MIN + MIN / 2), "one nobody can name is one more");
-    }
-
-    #[test]
-    fn a_password_manager_is_said_once_ever() {
-        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
-        let app = Some("com.bitwarden.desktop");
-        assert!(gate.allow(app, &[], t0));
-        let told = [password_manager("com.bitwarden.desktop").expect("it is one")];
-        assert!(!gate.allow(app, &told, t0 + MIN * 100));
-        assert!(gate.allow(Some("keepass.exe"), &told, t0), "another one is news");
-        assert_eq!(
-            [password_manager("KeePass.exe").as_deref(), password_manager("firefox.exe").as_deref()],
-            [Some("keepass"), None]
-        );
-    }
-
-    #[test]
-    fn apps_that_mark_copies_private_in_the_background_are_never_said() {
-        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
+    fn only_apps_that_mark_copies_private_in_the_background_are_never_said() {
         // seen in the owner's Windows log: a dictation app and Windows' clipboard history
         for app in ["Wispr Flow Helper.exe", "wispr flow helper.exe", "svchost.exe", "SVCHOST.EXE"] {
-            assert!(!gate.allow(Some(app), &[], t0), "{app}");
+            assert!(in_the_background(Some(app)), "{app}");
+        }
+        for app in [Some("com.bitwarden.desktop"), Some("KeePass.exe"), Some("firefox.exe"), Some("wispr"), None] {
+            assert!(!in_the_background(app), "{app:?}");
         }
     }
 
@@ -1088,6 +1072,63 @@ mod picture_tests {
         assert_eq!(size_of(&small), (10, 20));
         assert_eq!(small.len(), 40 + 10 * 20 * 4);
     }
+
+    /// Mission 12, item 28: an open row's picture is no larger than it's shown, and all of it.
+    #[test]
+    fn an_open_rows_picture_fits_the_row() {
+        for ((w, h), wanted) in [((3000, 100), (1440, 48)), ((40, 1200), (20, 600)), ((64, 48), (64, 48))] {
+            let png = portal_sys::clipboard::convert::png_from_rgba(w, h, &vec![200; (w * h * 4) as usize]).unwrap();
+            let whole = Whole::of(&Contents { png: Some(png), ..Default::default() });
+            let data =
+                whole.picture.as_deref().and_then(|p| p.strip_prefix("data:image/png;base64,")).expect("a picture");
+            assert_eq!(
+                portal_sys::clipboard::convert::png_size(&B64.decode(data).unwrap()),
+                Some(wanted),
+                "{w} by {h}"
+            );
+        }
+        assert_eq!(Whole::of(&Contents { png: Some(b"no picture".to_vec()), ..Default::default() }), Whole::default());
+    }
+
+    /// Mission 12, item 19: what goes across for one picture file.
+    #[test]
+    fn a_picture_file_is_the_picture_up_to_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let size =
+            |c: Option<Contents>| c.and_then(|c| c.png).and_then(|b| portal_sys::clipboard::convert::png_size(&b));
+        let photo = dir.path().join("IMG 1.jpg");
+        crate::thumbs::tests::upright_phone_photo(&photo);
+        assert_eq!(size(picture_file(&photo)), Some((40, 80)), "taken 80 by 40, held upright");
+        let png = portal_sys::clipboard::convert::png_from_rgba(2, 1, &[1, 2, 3, 0, 4, 5, 6, 255]).unwrap();
+        let shot = dir.path().join("Screenshot.png");
+        std::fs::write(&shot, &png).unwrap();
+        assert_eq!(picture_file(&shot).unwrap().png, Some(png.clone()), "as it is");
+        // One over the limit stays a file, and so does what only is called a picture
+        let mut large = png;
+        large.resize(IMAGE_LIMIT + 1, 0);
+        std::fs::write(&shot, &large).unwrap();
+        assert_eq!(picture_file(&shot), None);
+        let not_one = dir.path().join("Called one.jpg");
+        std::fs::write(&not_one, b"words").unwrap();
+        assert_eq!(picture_file(&not_one), None);
+        assert_eq!(picture_file(&dir.path().join("plan.pdf")), None);
+        // An iPhone's: a Mac reads it, and it arrives as a PNG that every computer shows; elsewhere
+        // it's a file like any other
+        let heic = dir.path().join("IMG 2.heic");
+        std::fs::write(&heic, B64.decode(HEIC.concat()).unwrap()).unwrap();
+        assert_eq!(size(picture_file(&heic)), cfg!(target_os = "macos").then_some((24, 16)));
+    }
+
+    /// 24 by 16, made on a Mac.
+    const HEIC: &[&str] = &[
+        "AAAAJGZ0eXBoZWljAAAAAG1pZjFNaVBybWlhZk1pSEJoZWljAAABhW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAA",
+        "AAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAADnBpdG0AAAAAAAEAAAAjaWluZgAAAAAAAQAAABVp",
+        "bmZlAgAAAAABAABodmMxAAAAAOVpcHJwAAAAxGlwY28AAAATY29scm5jbHgAAgACAAaAAAAADGNsbGkAywBAAAAAFGlzcGUAAAAA",
+        "AAAAGAAAABAAAAAJaXJvdAAAAAAQcGl4aQAAAAADCAgIAAAAcGh2Y0MBA3AAAACwAAAAAAAe8AD8/fj4AAALA6AAAQAXQAEMAf//",
+        "A3AAAAMAsAAAAwAAAwAecCShAAEAI0IBAQNwAAADALAAAAMAAAMAHqAUIEHAiwziHuRZVNwICBgCogABAAhEAcBoshAUyQAAABlp",
+        "cG1hAAAAAAAAAAEAAQaBAgMFhoQAAAAeaWxvYwAAAABEAAABAAEAAAABAAABuQAAAFEAAAABbWRhdAAAAAAAAABhAAAATSgBr6Nt",
+        "54hjSUiuHjfGb/RMFhTUvwiLZBAVms95Jwtk0cuCc5hfi7V33JlI43ZTs6a6Z2WxH5sGt+36NJg7cP/10jtmYXoamkEAXmzg",
+    ];
 
     #[test]
     fn only_a_picture_is_one() {

@@ -11,7 +11,7 @@ import { scenarioList } from './scenarioList'
 import type { Scenario } from './scenarioList'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from '../engine/ids'
 import { plainLines } from '../engine/shelfNote'
-import type { ShelfEdited, ShelfSeen } from '../engine/types'
+import type { ShelfDraft, ShelfEdited, ShelfSeen } from '../engine/types'
 import type { DeviceId } from '../engine/ids'
 
 export { scenarioList as scenarios }
@@ -329,6 +329,30 @@ function asAsked(t: CoreTransfer): CoreTransfer {
   return { ...t, ...what, totalBytes: own + (t.added?.bytes ?? 0), bytes: Math.round(share * own) }
 }
 
+/** Not all of it went, or none (Mission 12 §37), in the core's words for each side */
+function partOf(base: CoreTransfer, s: Scenario, os: Os, done: CoreResult): CoreTransfer {
+  const out = s === 'done-part' || s === 'nothing-sent'
+  const none = s === 'nothing-sent' || s === 'nothing-arrived'
+  const files = Number(new URLSearchParams(window.location.search).get('missed') ?? (none ? 1 : 2))
+  const on = out ? '' : ` on ${base.peerName}`
+  const me = os === 'mac' ? 'this Mac' : 'this PC'
+  const why = none ? (os === 'mac' && out ? `iCloud didn’t answer. Is ${me} online?` : `OneDrive isn’t running on ${out ? me : base.peerName}.`) : `iCloud didn’t answer${out ? `. Is ${me} online?` : `${on}.`}`
+  const names = none ? ['Getting started with OneDrive.pdf'] : ['IMG_2042 the whole family by the lake at sunset.heic', 'Floor plan.dwg']
+  const named = (i: number) => names[i] ?? `IMG_${2050 + i}.heic`
+  const items = Array.from({ length: Math.min(files, 50) }, (_, i) => ({ path: none ? named(i) : `Client photos/${named(i)}`, why: i === 1 ? `Another app has it open${on}.` : why }))
+  const total = none ? files : Math.max(27, files + 5)
+  const missed = { files, of: total, items }
+  const sent = { ...base, direction: out ? ('out' as const) : ('in' as const), bytes: base.totalBytes, elapsedMs: 7_400, missed }
+  if (none) {
+    const help = !out ? '' : os === 'mac' ? ' Try again in a moment.' : ' Open it, then try again.'
+    const failure = files > 1 ? `None of the ${files} files could be read${on}.` : why + help
+    return { ...sent, items: items.map((i) => ({ name: i.path, folder: false, bytes: 1_100_000, files: 1 })), totalBytes: files * 1_100_000, fileCount: files, phase: 'failed', failure, canSendAgain: out }
+  }
+  const items2 = [{ name: 'Client photos', folder: true, bytes: 58_800_000, files: total }]
+  const result = { ...done, files: total - files, bytes: 54_400_000, skipped: 0, skippedItems: [], renamed: 0, renamedItems: [], notes: [] }
+  return { ...sent, items: items2, totalBytes: 58_800_000, fileCount: total, phase: 'done', result }
+}
+
 function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   const peerName = os === 'win' ? 'MacBook Pro' : 'Desk PC'
   const base = baseTransfer(os)
@@ -337,7 +361,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   const skippedItems = [
     // System files are left out silently (decision 435); these two are said
     { path: 'Site photos/latest.jpg', why: 'a link to something outside what was sent' },
-    { path: 'Site photos/raw/DSC_0412.NEF', why: 'couldn’t be read (in use, or no permission)' },
+    { path: 'Site photos/raw/the best ones', why: 'a link (shortcut): links aren’t sent' },
   ]
   const doneResult = {
     savedTo: os === 'mac' ? '/Users/sam/Downloads' : 'C:\\Users\\Sam\\Downloads',
@@ -353,7 +377,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     renamedItems: os === 'win' ? renamedItems : [],
     notes: [
       ...(os === 'win' ? ['1 name changed so it works on Windows.'] : []),
-      `2 items left out on ${peerName}: 1 link and 1 file that couldn’t be read.`,
+      `2 items left out on ${peerName}: 2 links.`,
     ],
     taken: 0,
     takenNames: [],
@@ -422,6 +446,7 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
       return [{ ...base, direction: 'in', phase: 'done', bytes: base.totalBytes, elapsedMs: 7_400, result: doneResult }]
     case 'done-many':
     case 'done-first':
+      if (new URLSearchParams(window.location.search).has('missed')) return [asksWhere(partOf(base, 'done-part-in', os, doneResult), s === 'done-many', os)]
       return [asksWhere({ ...base, direction: 'in', phase: 'done', elapsedMs: 7_400, result: doneResult }, s === 'done-many', os)]
     case 'done-out':
       return [
@@ -441,11 +466,16 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
             notes: [
               `Continued after the connection dropped: the 280 MB already on ${peerName} wasn’t sent again.`,
               ...(os === 'mac' ? ['1 name changed so it works on Windows.'] : []),
-              '2 items left out: 1 link and 1 file that couldn’t be read.',
+              '2 items left out: 2 links.',
             ],
           },
         },
       ]
+    case 'done-part':
+    case 'done-part-in':
+    case 'nothing-sent':
+    case 'nothing-arrived':
+      return [partOf(base, s, os, doneResult)]
     case 'failed':
       return [
         {
@@ -920,6 +950,10 @@ export function installMockCore(scenario: string, os: Os) {
   let update = updateFor(params.get('update'))
   /** Something typed on the Shelf isn't kept yet, says the window */
   let unkept = false
+  /** `&draft=keep`: what's typed on the Shelf is there again when the page is loaded once more, as after a start */
+  const KEPT = 'ithmo.mock.draft'
+  const keeps = params.get('draft') === 'keep'
+  let draft: ShelfDraft = JSON.parse((keeps && sessionStorage.getItem(KEPT)) || '{"note":"","changes":[]}')
   // `&clip=history|sync|asking|request|private|picture|files|taken|paused`: the clipboard's states
   // (`private`: a private copy, from `&app=Tor Browser`, or `&app=none`: nobody knows which; `picture`: a private picture)
   const clipKind = params.get('clip')
@@ -1792,6 +1826,12 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_writing':
           unkept = !!a.on
           return null
+        case 'portal_draft':
+          return draft
+        case 'portal_keep_draft':
+          draft = a.draft as ShelfDraft
+          if (keeps) sessionStorage.setItem(KEPT, JSON.stringify(draft))
+          return true
         // (the real one is gone after this)
         case 'portal_quit':
           return null

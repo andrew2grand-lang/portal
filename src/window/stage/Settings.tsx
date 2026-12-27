@@ -15,7 +15,7 @@ import { restartLabel, updateLine } from '../../engine/updates'
 import { APP_NAME } from '../../platform'
 import { useSide } from '../WindowContext'
 import { KindSheet } from '../KindSheet'
-import { NOT_KEPT, RestartAnswers } from '../RestartAsk'
+import { RestartAnswers, notKept } from '../RestartAsk'
 import { useRestart } from '../useRestart'
 import { DeviceIcon } from '../PortalWindow'
 import { presenceOf, statusWord } from '../deviceWords'
@@ -610,7 +610,7 @@ function Version({ update: u }: { update: UpdateInfo }) {
         </div>
         {offer && asks ? (
           <div className={s.shelfAsk}>
-            <p role="alert">{NOT_KEPT}</p>
+            <p role="alert">{notKept()}</p>
             <div className={s.rowKeys}>
               <RestartAnswers onAnswered={answered} />
             </div>

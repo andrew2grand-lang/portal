@@ -755,7 +755,17 @@ async function run([name, state, steps, { tips = false, ready = '[data-stage-car
     await page.goto(`${base}?mock=${state}&os=${os}`)
     // (the recorder counts from the moment the card is there: at launch a slow computer can mount it
     // well after the page has loaded; "only 1 frames recorded" on Windows CI, 2026-12-20)
-    await page.waitForSelector(ready, { timeout: 60000 })
+    if (!(await page.waitForSelector(ready, { timeout: 30_000 }).then(() => true, () => false))) {
+      // (one page in some thousands on GitHub's Windows, as in overlap.mjs: how far it got is said, and it's
+      // loaded once more. A second time is a real failure)
+      const far = await page.evaluate(() => {
+        const got = performance.getEntriesByType('resource')
+        return `${document.readyState}, ${got.length} files, the last ${got.at(-1)?.name.split('/').slice(-2).join('/')} after ${Math.round(got.at(-1)?.responseEnd ?? 0)} of ${Math.round(performance.now())} ms; root ${document.getElementById('root')?.childElementCount}`
+      }).catch((e) => String(e.message).split('\n')[0])
+      console.log(`(${name}, ${where.size}: ${state} wasn’t ready after 30 s: ${far})`)
+      await page.reload()
+      await page.waitForSelector(ready, { timeout: 60_000 })
+    }
     if (!launch) {
       await page.waitForTimeout(900) // starting isn't what's measured here
       // What Tauri does to the CSP when index.html has an inline <style>. Not at launch: the dev server

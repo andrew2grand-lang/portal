@@ -51,9 +51,7 @@ impl Window {
 
     /// In the middle of this screen, its lower edge so far above the screen's.
     pub fn put(&self, home: Look, up: f64) {
-        let (s, scale) = (home.0.screen, home.0.scale);
-        let (w, h) = (WINDOW_W * scale, WINDOW_H * scale);
-        quiet::put(self.hwnd, Area { x: s.x + (s.w - w) / 2.0, y: s.bottom() - up * scale - h, w, h });
+        quiet::put(self.hwnd, super::place::frame(home.0.screen, home.0.scale, (WINDOW_W, WINDOW_H), up));
     }
 
     pub fn show(&self) {
