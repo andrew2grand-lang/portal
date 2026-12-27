@@ -480,6 +480,21 @@ function Answer($ask) {
       }
       return @{ items = $items; menus = $open.Count }
     }
+    'browser menu' {
+      # A browser draws its menus itself: their lines, as Windows tells them to a screen reader
+      Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+      $auto = [System.Windows.Automation.AutomationElement]
+      $line = New-Object System.Windows.Automation.PropertyCondition($auto::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
+      $items = @()
+      foreach ($w in $auto::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+        if ($w.Current.ClassName -notlike 'Chrome_WidgetWin*' -and $w.Current.ClassName -notlike 'Mozilla*') { continue }
+        foreach ($i in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, $line)) {
+          $r = $i.Current.BoundingRectangle
+          if ($r.Width -gt 1 -and $r.Height -gt 1) { $items += @{ name = $i.Current.Name; x = [int]($r.X + $r.Width / 2); y = [int]($r.Y + $r.Height / 2) } }
+        }
+      }
+      return @{ items = $items }
+    }
     'picture' {
       # (all of the screen, or a piece of it)
       $b = if ($ask.w) { New-Object System.Drawing.Rectangle ([int]$ask.x), ([int]$ask.y), ([int]$ask.w), ([int]$ask.h) } else { [System.Windows.Forms.SystemInformation]::VirtualScreen }
