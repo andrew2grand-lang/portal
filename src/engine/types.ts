@@ -481,6 +481,8 @@ export interface ClipItem {
 export interface ClipWhole {
   text?: string | null
   picture?: string | null
+  /** The text goes on: this is only its beginning */
+  more?: boolean
 }
 
 /** One item on the Shelf (Mission 05 §3.2) */
