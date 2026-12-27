@@ -19,6 +19,7 @@
 // (CLAUDE.md, "This Mac": never on someone's own).
 import { writeFileSync } from 'node:fs'
 import { exceptions, expected } from './expected.mjs'
+import { log } from './lib/app.mjs'
 import { Trip } from './lib/trip.mjs'
 import { sleep } from './lib/wait.mjs'
 import { away, crashing } from './walk/away.mjs'
@@ -98,10 +99,21 @@ try {
   await t.end()
 }
 
+/** What Ithmo wrote down itself: an error or a crash that nothing on screen showed (Mission 12, item 44:
+    the owner's PC had one error 1,112 times in three days, behind a window that stayed black) */
+const own = new Map()
+for (const line of log().split(/\r?\n/)) {
+  const what = / (?:ERROR) (.+)/.exec(line)?.[1] ?? /panicked at .+/.exec(line)?.[0]
+  if (!what) continue
+  const kind = what.replace(/\d+/g, 'N')
+  own.set(kind, { what: own.get(kind)?.what ?? what, times: (own.get(kind)?.times ?? 0) + 1 })
+}
+
 const books = t.ledger.verdict(exceptions)
 const problems = [
   ...broken,
   ...t.checks.problems(),
+  ...[...own.values()].map(({ what, times }) => `Ithmo’s own log has an error (${times}×): ${what.slice(0, 400)}`),
   ...books.unchecked.map((k) => `nobody pressed “${k.key}” (seen on “${k.where}”): it needs a check, or a line with the reason in e2e/expected.mjs`),
   ...books.covered.map((k) => `“${k.key}” can’t be reached on “${k.where}”: ${k.by} is on top of it`),
   ...books.pretenders.map((p) => `${p.what} on “${p.where}” looks like a key and is none`),
