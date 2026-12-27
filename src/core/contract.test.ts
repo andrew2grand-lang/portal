@@ -112,6 +112,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   restartToUpdate: [[false], [true]],
   writing: [[true], [false]],
   draft: [[]],
+  isPrivateCopy: [['Milk, eggs']],
   keepDraft: [[{ note: '', changes: [] }], [{ note: 'one\n\ntwo', changes: [{ id: SHELF, text: 'new text', was: { text: 'text', private: false, stamp: 1_766_500_000_000 } }] }]],
   quit: [[]],
   updateLater: [[]],

@@ -183,8 +183,9 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       const came = seen === null ? undefined : value.clips.find((c) => c.id > seen && c.fromId !== value.me.id)
       if (came) say(`From ${came.from}, ready to paste`, undefined, true)
       lastClip.current = value.clips[0]?.id ?? seen ?? 0
-      // What was typed into an item that another computer has removed goes into the Shelf's box
-      if (!small) itemsAre(value.shelf.map((i) => i.id))
+      // What was typed into an item that another computer has removed goes into the Shelf's box; into one that it has
+      // locked, under the lock
+      if (!small) itemsAre(value.shelf)
       // A note that was too long for the Shelf goes from its box once it has arrived as a file
       const { asFile } = writing()
       if (asFile) {

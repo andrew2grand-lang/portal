@@ -512,6 +512,13 @@ pub fn portal_draft(bridge: State<'_, Bridge>) -> portal_core::draft::Draft {
     bridge.core.draft()
 }
 
+/// Something was pasted into a note: is it a private copy? Then its lock closes
+/// before a word of it is written down.
+#[tauri::command]
+pub async fn portal_is_private_copy(bridge: State<'_, Bridge>, text: String) -> Result<bool, String> {
+    Ok(bridge.core.is_private_copy(&text).await)
+}
+
 /// That's what's typed there by now: it's written down, never anything
 /// private. False: the one before couldn't be.
 #[tauri::command]
