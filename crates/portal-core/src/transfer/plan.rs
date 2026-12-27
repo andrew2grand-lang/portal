@@ -1,7 +1,7 @@
 //! Sender side: walk what was dropped, once, into an offer and a file list.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
@@ -100,6 +100,16 @@ impl Planned {
 
     pub fn is_empty(&self) -> bool {
         self.files.is_empty() && self.dirs.is_empty()
+    }
+
+    /// The files that stay here though they were offered, by their place, and why: they didn't come from the cloud, or
+    /// somebody took them off.
+    pub fn behind(&self) -> BTreeMap<u64, SkipNote> {
+        let note = |f: &PlannedFile| {
+            let Behind { why, cloud } = f.behind?;
+            Some(SkipNote { why, cloud, ..SkipNote::new(f.rel.clone(), SkipReason::Unreadable) })
+        };
+        self.files.iter().enumerate().filter_map(|(at, f)| Some((at as u64, note(f)?))).collect()
     }
 
     /// Where each item is on this computer, by the name it goes under (one
