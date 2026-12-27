@@ -5,24 +5,19 @@
 Plan: `docs/PLAN-12.md`. Brief, refs, logs and reports: `docs/design-refs-12/` (git-ignored; quotes here are times and messages only).
 Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's rules (CLAUDE.md, "This Mac: what to avoid") apply in every lane.
 
-**Stopped on 27 Dec at about 19:50, 2 h 50 min in, because the owner's usage limit was reached. Nothing is released, nothing of the lanes is on `main`.**
+**Stopped from 19:50 to 20:41 on 27 Dec (the usage limit); going on since.**
 
-**To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`):
+**To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
 
-1. **`mission-12-all` (`325ffc0`, pushed) is the state to be judged:** all of Stage 1 (32, 35, 37, 24, 31, 3, 36, 27) and everything of lanes 1, 4 and 5 as they first
-   built it. Its types, lint and unit tests are green. Its core run (52154492027) and window run (52154494997) were still waiting; **the walk through the real app hasn't been
-   started on it** (`gh workflow run e2e.yml --ref mission-12-all`). Red ones: `docs/design-refs-12/work/verdict.sh <run>` says why. Green: `main` takes it, then `mac.yml` for the first time.
-2. **Open before that merge: a send on Windows that doesn't get faster** when its connection does (it stays at 5 to 7 MB/s, `two_receivers.rs`; three times with the lanes' changes,
-   not once without so far; perhaps item 43). 30 measurements each: before the lanes 52154315429, item 32 alone 52154322559, everything 52154318696.
-3. **Lane 1:** the 13 points of its independent review, each with a decision, and the proofs that prove nothing yet: `docs/design-refs-12/work/reviews/lane-1.md` (git-ignored, this Mac). Points 1, 2 and 5 first. Begun.
-4. **Lane 2, on this Mac only, not pushed, not merged, not looked through:** `eacc1c44` The log says how fast the Wi-Fi's connection is when a send begins or changes pace; `bf35a413` After a change of network a Mac asks around before it tries an address; `943945d1` The log holds a whole day: a line that repeats becomes a count; `01952048` Any network will do, as long as both computers are on it; `f5cf81a1` A computer that's away says why, and "Try again now" stands beside the orb.
-5. **Lane 3:** 15, 17 (with an added file that didn't join its send, see below), 7, 16, 20 and 8 are to do. On this Mac only: `9ee1d37b` wip old parts; `165cbd05` wip compile; `4dbd191a` wip mock; `e8f3e45e` wip fixes; `338e48e4` wip 8; `1e48cc80` wip 20; `bf5304ce` wip; `df8dc648` wip 16 and the late joiner; `efc96470` wip 7.
-6. **Lanes 4 and 5:** built and merged; they were going through the brief line by line. On this Mac only: lane 4 `f690056b` The pop-up stays when the window comes forward behind it; `8f36243b` A row of Recent is one key, as large as the row; lane 5 `84c2002c` The words about messages say where they stand now; `bb9c32de` The picture of the question before a restart types a private note; `ad1ecd50` The walk checks that Skip on the welcome means no tips.
-7. **The independent reviews** of lanes 4 and 5 were stopped in the middle (lane 4's first hints: quick private copies one after another, and pages of browser extensions); 2 and 3 have had none.
-   Then the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, version, changelog, the last round, and his question.
+1. **`mission-12-all` is where the lanes come together** (`325ffc0`: all of Stage 1, and everything of lanes 1, 4 and 5 as they first built it). It goes to `main` when its core, window and walk are green, then `mac.yml` for the first time.
+   Its first full runs: the core green but for one outage case that took 3.14 s instead of 3 (repeated: 52161585584, 52161588860); the window 18 jobs green, 3 red (rings cut off in WebKit, pages that move sideways in WebKit);
+   **the walk on Windows: the pop-up "… wants to send" doesn't come** (lane 4 has it, with twelve smaller findings), 316 others pass.
+2. **A send on Windows that doesn't get faster** when its connection does: older than this mission (once in 31 without the lanes' changes, run 52154315429), so it doesn't hold up the merge. Lane 2 has it, with item 43.
+3. **Lane 1:** the 13 points of its independent review, each with a decision: `docs/design-refs-12/work/reviews/lane-1.md` (git-ignored, this Mac). **Lane 2:** 5, 4, 12, 21, 14, 42, 2 and 43 are in local commits, to be checked and pushed.
+   **Lane 3:** 15, 17, 7, 16, 20 and 8. **Lanes 4 and 5:** closing their lanes; their independent reviews are running. Lanes 2 and 3 have had none yet.
+4. Then the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, version, changelog, the last round, and his question.
 
-What lay uncommitted in the lanes is saved in the local branches `mission-12-wip-1` to `-5`: nobody has looked through them, so they aren't pushed. The tools (one heavy job at a time,
-a build folder for each worktree, the quick round, the lanes' common rules, beta.5's core for the old-version tests) are in `docs/design-refs-12/work/`.
+The tools (one heavy job at a time, a build folder for each worktree, the quick round, the lanes' common rules, beta.5's core for the old-version tests) are in `docs/design-refs-12/work/`.
 
 ## Skills (Mission 12)
 
@@ -64,7 +59,10 @@ a build folder for each worktree, the quick round, the lanes' common rules, beta
 | `frames.mjs`, `drop-blip`, Edge, `565a93f` | again a page that wasn't ready within 60 s, another case | the check says how far such a page got, and loads it once more; 0 of 10 whole rounds since (run 52143819336) |
 | `overlap.mjs`, `shelf-too-long`, Edge, `565a93f` | one page needed more than 3.4 s for 78 KB of text; it's measured at 14 sizes, so it stood there 14 times | a slow moment; the wait is longer now: 0 of 20 since (run 52143819336) |
 | The walk, "Cancel is for all of it…", Linux, `565a93f` | the second file had gone on its own, so Cancel asked with other words | **open, Ithmo's own:** a file added after 1 s of 7 didn't join the send, and nothing says why. My first explanation (it all lay in Linux's buffers) is measured and wrong: about 3 MB do (`mission-12-rare`, run 52143819336). Lane 3 has it, with item 17 |
-| `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s", and the rest at 7 MB/s; on the merged branch once more, the rest at exactly 7 MB/s (`52149632730`), where eight other runs had 101 to 177 | **open.** My first verdict ("GitHub's machine") doesn't hold: the other computer got 17 MB/s at the same time. Repeated ten times each with and without the lanes' changes (runs 52152662102, 52152666577) |
+| `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s", and the rest at 7 MB/s; on the merged branch once more, the rest at exactly 7 MB/s (`52149632730`), where eight other runs had 101 to 177 | **Ithmo's own or Windows', and older than this mission:** 30 times each on Windows: before the lanes one run in 31 stayed at 14 MB/s (52154315429), with item 32 none (52154322559), with everything none (52154318696). Lane 2 has it with item 43 |
+| `next.rs`, who_goes_first…, Windows, `main` at `db26b94` | "timed out waiting for paired; it shows []" | open; repeated 30 times with and without the lanes' changes (52161585584, 52161588860) |
+| `outages.rs` case 7c, Windows, `325ffc0` | bytes again after 3.14 s, 3 allowed | open; repeated 12 times each (52161591861, 52161595374) |
+| The walk, "It answers, but nothing moves…", Windows, `main` at `db26b94` | "closed there" never shown in 20 s | very likely the goodbye that comes late (case 8b): lane 2, item 5 |
 
 ## What worked in beta.5, and the test that holds it (item 44, brief §0.4)
 
