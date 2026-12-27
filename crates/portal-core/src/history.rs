@@ -37,7 +37,14 @@ pub struct Entry {
     pub peer_name: String,
     pub items: Vec<Item>,
     pub files: u64,
+    /// So many more should have come along, and didn't (Mission 12 §37).
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub missed: u64,
     pub bytes: u64,
+}
+
+fn nothing(n: &u64) -> bool {
+    *n == 0
 }
 
 impl Entry {

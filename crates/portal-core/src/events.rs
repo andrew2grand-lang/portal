@@ -68,7 +68,7 @@ pub struct ItemView {
 }
 
 /// One item a done screen can name: "Docs/link.txt", "a link (shortcut)".
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListedItem {
     /// Where it sits in what was sent, with "/" between folders.
@@ -178,6 +178,10 @@ pub struct TransferView {
     /// that says something about a transfer says it from this.
     pub shown: Option<crate::transfer::shown::Shown>,
     pub result: Option<ResultView>,
+    /// It's over, and not all that should have gone did (Mission 12 §37). With nothing gone at all
+    /// it's `Failed`, and no `result`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missed: Option<MissedView>,
     /// Receiver: what Received asks about where it is (Mission 11 §4.5, §8.2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub put_away: Option<PutAwayView>,
@@ -235,6 +239,16 @@ pub struct PutAwayView {
     /// "2 files stayed in Downloads."
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+/// Files that should have gone and didn't: so many of so many, and which (the first 50), each with the
+/// reason in a sentence. Links and a system's own files, which never go, aren't among them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissedView {
+    pub files: u64,
+    pub of: u64,
+    pub items: Vec<ListedItem>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -341,6 +355,8 @@ pub struct HistoryView {
     pub peer_name: String,
     pub items: Vec<HistoryItemView>,
     pub files: u64,
+    /// So many more should have come along, and didn't (Mission 12 §37).
+    pub missed: u64,
     pub bytes: u64,
     /// Sent: every item is still where it was. Received: something of it is
     /// still where it was saved.

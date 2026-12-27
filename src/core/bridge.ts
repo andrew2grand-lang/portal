@@ -269,6 +269,9 @@ export interface CoreTransfer {
   elapsedMs: number | null
   link: CoreLink | null
   result: CoreResult | null
+  /** Files that should have gone and didn’t, by name and with the reason (Mission 12 §37). With
+      phase 'failed': none of it went */
+  missed?: { files: number; of: number; items: CoreListedItem[] } | null
   failure: string | null
   /** Receiver: the folder its files are (or will be) saved in */
   saveTo: string | null
@@ -574,6 +577,8 @@ export interface CoreHistoryEntry {
   peerName: string
   items: { name: string; folder: boolean }[]
   files: number
+  /** So many more should have come along, and didn’t (Mission 12 §37) */
+  missed?: number
   bytes: number
   /** Sent: every item still where it was. Received: something still saved there */
   available: boolean

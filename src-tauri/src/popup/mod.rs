@@ -179,7 +179,14 @@ enum Where {
 
 fn place_for(news: &News, in_front: bool, forward: bool, popups: bool) -> Where {
     let on_its_own = is_over_there(news)
-        || matches!(news, News::WantsToSend { .. } | News::WantsToPair { .. } | News::Stopped { .. });
+        || matches!(
+            news,
+            News::WantsToSend { .. }
+                | News::WantsToPair { .. }
+                | News::Stopped { .. }
+                | News::NothingSent { .. }
+                | News::NothingArrived { .. }
+        );
     match () {
         _ if matches!(news, News::WantsToSend { .. }) && forward => Where::Forward,
         _ if in_front && on_its_own => Where::There,
@@ -205,8 +212,8 @@ const BAR: Duration = Duration::from_millis(2000 + 200);
 
 /// How long until the bar in the window is full, where the window can be seen.
 fn bar_left(news: &News, seen: bool) -> Option<Duration> {
-    let (News::Arrived { went, .. } | News::Sent { went, .. }) = news else { return None };
-    BAR.checked_sub(went.moved).filter(|left| seen && !left.is_zero())
+    let (News::Arrived { moved, .. } | News::Sent { moved, .. }) = news else { return None };
+    BAR.checked_sub(*moved).filter(|left| seen && !left.is_zero())
 }
 
 fn route(app: &AppHandle, news: News) {
@@ -318,9 +325,11 @@ fn is_over(s: &Snapshot, news: &News) -> bool {
         News::Arrived { transfer, asks: true, .. } => {
             the(*transfer).and_then(|t| t.put_away.as_ref()).is_none_or(|p| p.answered)
         }
-        News::Arrived { transfer, .. } | News::Sent { transfer, .. } | News::Stopped { transfer, .. } => {
-            the(*transfer).is_none()
-        }
+        News::Arrived { transfer, .. }
+        | News::Sent { transfer, .. }
+        | News::Stopped { transfer, .. }
+        | News::NothingSent { transfer, .. }
+        | News::NothingArrived { transfer, .. } => the(*transfer).is_none(),
         News::PairingLocked { .. } => !s.me.pairing_locked,
         _ => false,
     }
@@ -650,7 +659,9 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
         News::Arrived { transfer, .. }
         | News::Sent { transfer, .. }
         | News::WantsToSend { transfer, .. }
-        | News::Stopped { transfer, .. } => Some(*transfer),
+        | News::Stopped { transfer, .. }
+        | News::NothingSent { transfer, .. }
+        | News::NothingArrived { transfer, .. } => Some(*transfer),
         _ => None,
     };
     match (does, transfer) {
@@ -730,16 +741,25 @@ fn open(app: &AppHandle, news: &News) {
 mod tests {
     use super::*;
     use portal_core::ids::TransferId;
-    use portal_core::news::{Arrived, Went};
+    use portal_core::news::Arrived;
 
     fn arrived() -> News {
         let what = Arrived::One { name: "plan.pdf".into(), folder: false };
         let (from, place) = ("Desk PC".into(), "Downloads".into());
-        News::Arrived { transfer: TransferId::from_number(1), from, what, place, asks: false, went: Went::default() }
+        News::Arrived {
+            transfer: TransferId::from_number(1),
+            from,
+            what,
+            place,
+            asks: false,
+            part: None,
+            moved: Duration::ZERO,
+        }
     }
     fn sent() -> News {
         let what = Arrived::One { name: "3gb.bin".into(), folder: false };
-        News::Sent { transfer: TransferId::from_number(2), to: vec!["Desk PC".into()], what, went: Went::default() }
+        let (transfer, to) = (TransferId::from_number(2), vec!["Desk PC".into()]);
+        News::Sent { transfer, to, what, part: None, moved: Duration::ZERO }
     }
     fn wants_to_send() -> News {
         let (from, what) = ("Anna’s laptop".into(), "3 files".into());
@@ -757,7 +777,10 @@ mod tests {
         assert_eq!([to(&not_shared(), true, true), to(&not_shared(), false, true)], [Where::Note, Where::PopUp]);
         // What the window shows by itself needs no note there
         let stopped = News::Stopped { transfer: TransferId::from_number(1), why: "Why".into() };
-        assert_eq!([to(&stopped, true, true), to(&stopped, false, true)], [Where::There, Where::PopUp]);
+        let none = News::NothingSent { transfer: TransferId::from_number(1), why: "Why".into() };
+        for news in [stopped, none] {
+            assert_eq!([to(&news, true, true), to(&news, false, true)], [Where::There, Where::PopUp]);
+        }
         for news in [arrived(), sent(), wants_to_send()] {
             assert_eq!([to(&news, true, false), to(&news, false, false)], [Where::There, Where::PopUp]);
         }
@@ -784,9 +807,9 @@ mod tests {
     #[test]
     fn it_waits_until_the_bar_in_a_window_that_can_be_seen_is_full() {
         let after = |ms| {
-            let went = Went { files: 1, missed: 0, moved: Duration::from_millis(ms) };
             let (what, to) = (Arrived::One { name: "a".into(), folder: false }, vec![]);
-            News::Sent { transfer: TransferId::from_number(1), to, what, went }
+            let moved = Duration::from_millis(ms);
+            News::Sent { transfer: TransferId::from_number(1), to, what, part: None, moved }
         };
         assert_eq!(bar_left(&after(200), true), Some(Duration::from_millis(2000)));
         assert_eq!(bar_left(&after(60_000), true), None, "it moved for a minute");

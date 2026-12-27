@@ -9,7 +9,7 @@ import { ArrowClockwiseIcon, FolderOpenIcon, PauseIcon, PlayIcon, XIcon } from '
 import { Key } from '../../components/Key/Key'
 import { askWords } from '../../engine/asks'
 import { useLive, usePeer, usePortal } from '../../engine/context'
-import { formatBytes } from '../../engine/format'
+import { formatBytes, plural } from '../../engine/format'
 import { transferState } from '../../engine/transferState'
 import type { TransferState } from '../../engine/transferState'
 import type { Session } from '../../engine/types'
@@ -52,12 +52,13 @@ function overTitle(x: Session, name: string): string {
     case 'offer':
       return `${name} wants to send`
     case 'done':
-      return x.direction === 'out' ? `Sent to ${name}` : `Received from ${name}`
+      return `${x.direction === 'out' ? 'Sent' : 'Received'}${x.missed ? ` ${x.missed.of - x.missed.files} of ${x.missed.of}` : ''} ${x.direction === 'out' ? 'to' : 'from'} ${name}`
     case 'declined':
       return `${name} declined`
     case 'blocked':
       return `${name} doesn’t accept files from this computer`
     default:
+      if (x.missed) return x.direction === 'out' ? `Nothing was sent to ${name}` : `Nothing arrived from ${name}`
       return x.cancelled ? `Cancelled: ${name}` : `Stopped: ${name}`
   }
 }
@@ -78,7 +79,7 @@ function TransferRow({ session: x }: { session: Session }) {
   const meta = asked
     ? `${what} · saved in ${shortFolder(x.saveTo ?? world.settings.receiveDir, side)} if you accept`
     : x.phase === 'done'
-      ? `${what} · every file checked`
+      ? `${what} · ${x.missed ? `${plural(x.missed.files, 'file')} ${x.direction === 'out' ? 'didn’t go' : 'didn’t come'}` : 'every file checked'}`
       : x.phase === 'failed' && x.failure
         ? x.failure
         : what
@@ -171,7 +172,7 @@ function OverKeys({ session: x }: { session: Session }) {
       )}
       {x.phase === 'failed' && x.canSendAgain && (
         <Key size="sm" icon={<ArrowClockwiseIcon />} onClick={() => dispatch({ type: 'sendAgain', id })}>
-          Send again
+          {x.missed ? 'Try again' : 'Send again'}
         </Key>
       )}
       <Key size="sm" icon={<XIcon />} aria-label="Clear" title="Clear from the list" onClick={() => dispatch({ type: 'dismiss', id })} />

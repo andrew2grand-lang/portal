@@ -112,6 +112,54 @@ async fn a_send_thats_complete_is_said_once_too() {
     }
 }
 
+/// Not all of it went (item 37): each side says how much did, as its screen does, and "sent" is never
+/// said of all of it.
+#[tokio::test]
+async fn a_send_that_left_some_behind_says_how_much_went() {
+    let mut t = two(|_| {}).await;
+    let names: Vec<String> = (1..=27).map(|n| format!("IMG_{n:02}.jpg")).collect();
+    let files = t.files(&names.iter().map(String::as_str).collect::<Vec<_>>());
+    for n in [3, 11] {
+        std::fs::remove_file(&files[n]).unwrap();
+    }
+    news(&mut t.mac);
+    t.mac.core.send_many(vec![t.pc.id().await], files).await[0].1.clone().unwrap();
+    t.there("arrived", TransferPhase::Done).await;
+    t.mac.wait_for("sent", |s| s.transfer().is_some_and(|x| x.phase == TransferPhase::Done)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let said: Vec<_> = news(&mut t.mac).iter().map(|n| n.message()).map(|m| (m.title.whole(), m.line)).collect();
+    assert_eq!(said, pairs([("25 of 27 sent", "2 didn’t go: IMG_04.jpg and 1 more")]));
+    assert_eq!(t.said(), pairs([("25 of 27 arrived", "2 didn’t come: IMG_04.jpg and 1 more")]));
+}
+
+/// None of it went: that's said, and never "sent"; to two computers just as to one.
+#[tokio::test]
+async fn a_send_of_nothing_is_never_called_sent() {
+    let mut t = two(|_| {}).await;
+    let mut third = start("Studio iMac", |_| {}).await;
+    let addr = t.mac.addr().parse().unwrap();
+    pair_ours(&mut t.mac, &mut third, addr).await;
+    let everybody = vec![t.pc.id().await, third.id().await];
+    for to in [everybody[..1].to_vec(), everybody] {
+        let files = t.files(&["plan.pdf"]);
+        std::fs::remove_file(&files[0]).unwrap();
+        news(&mut t.mac);
+        for r in t.mac.core.send_many(to.clone(), files).await {
+            r.1.unwrap();
+        }
+        let over = |s: &Snapshot| s.transfers.iter().filter(|t| t.phase == TransferPhase::Failed).count() == to.len();
+        t.mac.wait_for_within(LONG, "it says so", over).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let said: Vec<_> = news(&mut t.mac).iter().map(|n| n.message()).map(|m| (m.title.whole(), m.line)).collect();
+        assert_eq!(said, vec![("Nothing was sent".to_owned(), "It was moved or deleted".to_owned()); to.len()]);
+        for x in t.mac.core.snapshot().await.unwrap().transfers {
+            t.mac.core.dismiss(x.id).await;
+        }
+        t.mac.wait_for("put away", |s| s.transfers.is_empty()).await;
+    }
+    assert!(t.said().is_empty() && news(&mut third).is_empty(), "nothing was offered to them");
+}
+
 /// One to several computers is one message, once the last one has it; and to a computer that didn't
 /// take it, it wasn't sent.
 #[tokio::test]

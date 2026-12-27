@@ -44,15 +44,20 @@ pub enum News {
         what: Arrived,
         place: String,
         asks: bool,
-        went: Went,
+        /// Not all of it came (Mission 12 §37).
+        part: Option<Part>,
+        /// Its bar moved for so long: a window that can be seen shows it for a moment, and the
+        /// pop-up waits for that (§39).
+        moved: Duration,
     },
-    /// All of a send is there; to several computers, once the last one has it
-    /// (Mission 12, item 11).
+    /// All of a send is there, or a part of it (none: `NothingSent`); to several computers,
+    /// once the last one has it (Mission 12 §11).
     Sent {
         transfer: TransferId,
         to: Vec<String>,
         what: Arrived,
-        went: Went,
+        part: Option<Part>,
+        moved: Duration,
     },
     WantsToSend {
         transfer: TransferId,
@@ -66,6 +71,15 @@ pub enum News {
         laptop: bool,
     },
     Stopped {
+        transfer: TransferId,
+        why: String,
+    },
+    /// It's over, and none of it went: said on the computer that sent, and on the other one.
+    NothingSent {
+        transfer: TransferId,
+        why: String,
+    },
+    NothingArrived {
         transfer: TransferId,
         why: String,
     },
@@ -89,6 +103,28 @@ pub enum News {
     },
 }
 
+/// So many files of so many are there; the first that isn't, by name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub came: u64,
+    pub of: u64,
+    pub first: String,
+}
+
+impl Part {
+    /// `word`: "arrived", "sent"
+    fn title(&self, word: &str) -> Title {
+        Title::of(format!("{} of {} {word}", self.came, self.of))
+    }
+
+    /// "2 didn’t come: IMG_2042.heic and 1 more"; `word`: "come", "go"
+    fn line(&self, word: &str) -> String {
+        let missed = self.of.saturating_sub(self.came);
+        let more = if missed > 1 { format!(" and {} more", missed - 1) } else { String::new() };
+        format!("{missed} didn’t {word}: {}{more}", self.first)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Help {
     /// It's text: it can wait on the Shelf until the other computer is there.
@@ -98,26 +134,6 @@ pub enum Help {
         count: u64,
     },
     Open,
-}
-
-/// How it went: so many files are there, so many of it aren't, and its bar moved for so
-/// long (a window that can be seen shows it for a moment: the pop-up waits for that).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Went {
-    pub files: u64,
-    pub missed: u64,
-    pub moved: Duration,
-}
-
-impl Went {
-    /// "25 of 27 sent", "Nothing was sent": in place of the title that says all of it went.
-    fn short_of(&self, word: &str) -> Option<Title> {
-        match (self.files, self.missed) {
-            (_, 0) => None,
-            (0, _) => Some(Title::of(if word == "sent" { "Nothing was sent" } else { "Nothing arrived" })),
-            (files, missed) => Some(Title::of(format!("{files} of {} {word}", files + missed))),
-        }
-    }
 }
 
 /// What arrived, or was sent, in the words of a title.
@@ -339,7 +355,7 @@ impl News {
             News::Sent { .. } => Kind::Sent,
             News::WantsToSend { .. } => Kind::WantsToSend,
             News::WantsToPair { .. } => Kind::WantsToPair,
-            News::Stopped { .. } => Kind::Stopped,
+            News::Stopped { .. } | News::NothingSent { .. } | News::NothingArrived { .. } => Kind::Stopped,
             News::NotSynced { .. } => Kind::NotSynced,
             News::ShelfFull { .. } => Kind::ShelfFull,
             News::PairingLocked { .. } => Kind::PairingLocked,
@@ -374,32 +390,25 @@ impl News {
                 });
                 (Icon::Warn, Title::of("Clipboard not sent"), one_line(why), vec![help], true, Some(8000))
             }
-            // Not all of it, or none: what's missing and why stands on the screen (item 37)
-            News::Arrived { from, went, .. } if went.missed > 0 => {
-                let title = went.short_of("arrived").unwrap_or_else(|| Title::of("Nothing arrived"));
-                (Icon::Warn, title, format!("From {from}"), vec![key(Does::Open)], true, Some(8000))
-            }
-            News::Sent { to, went, .. } if went.missed > 0 => {
-                let title = went.short_of("sent").unwrap_or_else(|| Title::of("Nothing was sent"));
-                (Icon::Warn, title, format!("To {}", names(to)), vec![key(Does::Open)], true, Some(8000))
+            // Not all of it: what's missing and why stands on the screen (§37)
+            News::Sent { part: Some(part), .. } => {
+                (Icon::Warn, part.title("sent"), part.line("go"), vec![key(Does::Open)], true, Some(8000))
             }
             News::Sent { to, what, .. } => {
                 (Icon::Ok, what.title("sent"), format!("To {}", names(to)), vec![], false, Some(5000))
             }
-            News::Arrived { what, asks: true, .. } => {
+            News::Arrived { what, asks: true, part, .. } => {
                 let keys = vec![key(Does::LeaveThem), main_key(Does::OneFolder)];
-                (
-                    what.icon(),
-                    what.title("arrived"),
-                    "Keep them together in one folder?".into(),
-                    keys,
-                    false,
-                    Some(20_000),
-                )
+                let title = part.as_ref().map_or_else(|| what.title("arrived"), |p| p.title("arrived"));
+                (what.icon(), title, "Keep them together in one folder?".into(), keys, false, Some(20_000))
             }
-            News::Arrived { from, what, place, .. } => {
+            News::Arrived { from, what, place, part, .. } => {
                 let keys = vec![key(Does::Copy), main_key(Does::Show)];
-                (what.icon(), what.title("arrived"), format!("From {from} · in {place}"), keys, false, Some(8000))
+                let (title, line) = match part {
+                    None => (what.title("arrived"), format!("From {from} · in {place}")),
+                    Some(part) => (part.title("arrived"), part.line("come")),
+                };
+                (what.icon(), title, line, keys, false, Some(8000))
             }
             News::WantsToSend { from, laptop, what, .. } => {
                 let keys = vec![key(Does::Decline), main_key(Does::Accept)];
@@ -412,6 +421,12 @@ impl News {
             }
             News::Stopped { why, .. } => {
                 (Icon::Warn, Title::of("Transfer stopped"), one_line(why), vec![key(Does::Open)], true, Some(8000))
+            }
+            News::NothingSent { why, .. } => {
+                (Icon::Warn, Title::of("Nothing was sent"), one_line(why), vec![key(Does::Open)], true, Some(8000))
+            }
+            News::NothingArrived { why, .. } => {
+                (Icon::Warn, Title::of("Nothing arrived"), one_line(why), vec![key(Does::Open)], true, Some(8000))
             }
             News::NotSynced { why, file } => {
                 let help = key(if *file { Does::SendAsFile } else { Does::SendClipboard });
@@ -446,13 +461,14 @@ mod tests {
             what,
             place: "Downloads".into(),
             asks,
-            went: Went::default(),
+            part: None,
+            moved: Duration::ZERO,
         }
     }
 
-    fn sent(to: &[&str], what: Arrived, (files, missed): (u64, u64)) -> News {
-        let went = Went { files, missed, ..Default::default() };
-        News::Sent { transfer: TransferId::from_number(1), to: to.iter().map(|t| (*t).into()).collect(), what, went }
+    fn sent(to: &[&str], what: Arrived, part: Option<Part>) -> News {
+        let to = to.iter().map(|t| (*t).into()).collect();
+        News::Sent { transfer: TransferId::from_number(1), to, what, part, moved: Duration::ZERO }
     }
 
     /// The brief's table, row by row: (small, open, keys, how long)
@@ -500,21 +516,21 @@ mod tests {
             ),
             // Mission 12, item 11: a send that's complete is said, too
             (
-                sent(&["Desk PC"], Arrived::One { name: "3gb.bin".into(), folder: false }, (1, 0)),
+                sent(&["Desk PC"], Arrived::One { name: "3gb.bin".into(), folder: false }, None),
                 ("3gb.bin sent", "To Desk PC", "", Some(5000)),
             ),
             (
-                sent(&["Desk PC", "Studio", "MacBook Air"], several(3, Several::Photos), (3, 0)),
+                sent(&["Desk PC", "Studio", "MacBook Air"], several(3, Several::Photos), None),
                 ("3 photos sent", "To 3 computers", "", Some(5000)),
             ),
-            // …and what didn't go isn't called sent (item 37)
+            // …and what didn't go isn't called sent (§37; none of it: `NothingSent`)
             (
-                sent(&["Desk PC"], several(27, Several::Files), (25, 2)),
-                ("25 of 27 sent", "To Desk PC", "Open", Some(8000)),
-            ),
-            (
-                sent(&["Desk PC"], Arrived::One { name: "plan.pdf".into(), folder: false }, (0, 1)),
-                ("Nothing was sent", "To Desk PC", "Open", Some(8000)),
+                sent(
+                    &["Desk PC"],
+                    several(25, Several::Files),
+                    Some(Part { came: 25, of: 27, first: "IMG_2042.heic".into() }),
+                ),
+                ("25 of 27 sent", "2 didn’t go: IMG_2042.heic and 1 more", "Open", Some(8000)),
             ),
             (
                 News::WantsToSend { transfer: tid, from: from(), laptop: true, what: "3 files, 24 MB".into() },
@@ -527,6 +543,29 @@ mod tests {
             (
                 News::Stopped { transfer: tid, why: "Desk PC ran out of space. Nothing was saved there.".into() },
                 ("Transfer stopped", "Desk PC ran out of space", "Open", Some(8000)),
+            ),
+            (
+                News::Arrived {
+                    transfer: tid,
+                    from: "Desk PC".into(),
+                    what: Arrived::One { name: "Trip".into(), folder: true },
+                    place: "Downloads".into(),
+                    asks: false,
+                    part: Some(Part { came: 25, of: 27, first: "IMG_2042.heic".into() }),
+                    moved: Duration::ZERO,
+                },
+                ("25 of 27 arrived", "2 didn’t come: IMG_2042.heic and 1 more", "Copy, Show", Some(8000)),
+            ),
+            (
+                News::NothingSent {
+                    transfer: tid,
+                    why: "OneDrive isn’t running on this PC. Open it, then try again.".into(),
+                },
+                ("Nothing was sent", "OneDrive isn’t running on this PC", "Open", Some(8000)),
+            ),
+            (
+                News::NothingArrived { transfer: tid, why: "OneDrive isn’t running on Desk PC.".into() },
+                ("Nothing arrived", "OneDrive isn’t running on Desk PC", "Open", Some(8000)),
             ),
             (
                 News::NotSynced { why: "Too big".into(), file: true },

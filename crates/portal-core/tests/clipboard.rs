@@ -1239,5 +1239,6 @@ async fn a_copy_whose_connection_breaks_goes_again() {
         assert!(std::time::Instant::now() < until, "it never came: {:#?}", mac.drain_logs());
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert!(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1.is_empty(), "nothing to say");
+    let news = said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1);
+    assert!(news.is_empty(), "nothing to say: {news:?}");
 }
