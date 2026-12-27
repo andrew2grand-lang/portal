@@ -69,6 +69,6 @@ Found on the way: `src-tauri/tests/answers.rs` (it runs on a Mac only) didn't kn
 
 ## For the next one who carries on
 
-- A walk of only some parts (`-f only=`) needs their forerunners: `history` wants `sending`, `several` wants `meeting`. Without them five checks fail for that alone (run 52151561752).
+- A walk of only some parts (`-f only=`) needs their forerunners: `history` wants `sending`, `several` wants `meeting`, `knocking` and `stranger` (that one pairs the second computer). Without them they fail for that alone (runs 52151561752, 52172970346).
 - A new message: `say(…)` in `CoreProvider.tsx`; it stands where all of them do.
 - A new key that ends something after a question: `variant="remove"`, and a line in `scripts/key-names.test.ts`.
