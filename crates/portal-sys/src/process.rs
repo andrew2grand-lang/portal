@@ -260,13 +260,8 @@ mod imp {
     }
 
     pub fn is_running(pid: u32) -> bool {
-        // (0 is Windows' own idling)
-        pid != 0
-            && match try_open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) {
-                Ok(h) => h.runs(),
-                // No such id: gone. Any other answer: it's there and closed to us (an administrator's, say)
-                Err(e) => e.code() != ERROR_INVALID_PARAMETER.to_hresult(),
-            }
+        open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION).is_some_and(|h| h.runs())
+    }
     }
 
     /// Is it the system's, or an administrator's: there, and nothing more to be learned of it?
