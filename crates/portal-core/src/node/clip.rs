@@ -523,7 +523,8 @@ impl Node {
             // for one copy; what it tells of are whole ones)
             let was = std::mem::replace(&mut self.clip.last_seen, count);
             let had_told = std::mem::replace(&mut self.clip.told.looked_at, told);
-            let steps = if self.clip.told.by.is_some() { told - had_told } else { count.wrapping_sub(was) };
+            let steps =
+                if self.clip.told.by.is_some() { told.saturating_sub(had_told) } else { count.wrapping_sub(was) };
             // (…or as many as the copy that's there took: an app that changes it twice each time)
             let alone = (steps <= 1 || steps == self.clip.steps) && !newer;
             if self.is_own(parts, count) {
@@ -541,6 +542,8 @@ impl Node {
             }
             // Not a copy that anybody made (§7.3): nothing is sent, in Recent or said
             if self.clip.before.went_back(&read, parts, from.clone(), alone, Instant::now()) {
+                // (it was seen when it came first)
+                self.clip.came = Some(count);
                 return self.tech("clipboard", "back to what was there before a private copy: not a new copy");
             }
             (self.clip.came, self.clip.steps) = (Some(count), steps);
@@ -1331,6 +1334,7 @@ impl Node {
     fn clip_from_now_on(&mut self) {
         self.clip.stirred = Stirred { now: true, ..Default::default() };
         self.clip.found = Some((self.cfg.clipboard.change_count(), false));
+        self.clip.came = None;
         self.clip.last_seen = u64::MAX;
     }
 
