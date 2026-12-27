@@ -5,10 +5,24 @@
 Plan: `docs/PLAN-12.md`. Brief, refs, logs and reports: `docs/design-refs-12/` (git-ignored; quotes here are times and messages only).
 Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's rules (CLAUDE.md, "This Mac: what to avoid") apply in every lane.
 
-**To carry on from here:** read `docs/PLAN-12.md`, then the lanes' own files, which say item by item what's done and what proves it:
-[1 One Ithmo](progress-12/lane-1.md) · [2 The connection](progress-12/lane-2.md) · [3 What goes and what arrives](progress-12/lane-3.md) ·
-[4 Clipboard and pop-up](progress-12/lane-4.md) · [5 The window](progress-12/lane-5.md). Each has a worktree under `.claude/worktrees/m12-…`
-and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`. What's green goes to `main` about once an hour.
+**Stopped on 27 Dec at about 19:50, 2 h 50 min in, because the owner's usage limit was reached. Nothing is released, nothing of the lanes is on `main`.**
+
+**To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`):
+
+1. **`mission-12-all` (`325ffc0`, pushed) is the state to be judged:** all of Stage 1 (32, 35, 37, 24, 31, 3, 36, 27) and everything of lanes 1, 4 and 5 as they first
+   built it. Its types, lint and unit tests are green. Its core run (52154492027) and window run (52154494997) were still waiting; **the walk through the real app hasn't been
+   started on it** (`gh workflow run e2e.yml --ref mission-12-all`). Red ones: `docs/design-refs-12/work/verdict.sh <run>` says why. Green: `main` takes it, then `mac.yml` for the first time.
+2. **Open before that merge: a send on Windows that doesn't get faster** when its connection does (it stays at 5 to 7 MB/s, `two_receivers.rs`; three times with the lanes' changes,
+   not once without so far; perhaps item 43). 30 measurements each: before the lanes 52154315429, item 32 alone 52154322559, everything 52154318696.
+3. **Lane 1:** the 13 points of its independent review, each with a decision, and the proofs that prove nothing yet: `docs/design-refs-12/work/reviews/lane-1.md` (git-ignored, this Mac). Points 1, 2 and 5 first. Begun.
+4. **Lane 2, on this Mac only, not pushed, not merged, not looked through:** `eacc1c44` The log says how fast the Wi-Fi's connection is when a send begins or changes pace; `bf35a413` After a change of network a Mac asks around before it tries an address; `943945d1` The log holds a whole day: a line that repeats becomes a count; `01952048` Any network will do, as long as both computers are on it; `f5cf81a1` A computer that's away says why, and "Try again now" stands beside the orb.
+5. **Lane 3:** 15, 17 (with an added file that didn't join its send, see below), 7, 16, 20 and 8 are to do. On this Mac only: `9ee1d37b` wip old parts; `165cbd05` wip compile; `4dbd191a` wip mock; `e8f3e45e` wip fixes; `338e48e4` wip 8; `1e48cc80` wip 20; `bf5304ce` wip; `df8dc648` wip 16 and the late joiner; `efc96470` wip 7.
+6. **Lanes 4 and 5:** built and merged; they were going through the brief line by line. On this Mac only: lane 4 `f690056b` The pop-up stays when the window comes forward behind it; `8f36243b` A row of Recent is one key, as large as the row; lane 5 `84c2002c` The words about messages say where they stand now; `bb9c32de` The picture of the question before a restart types a private note; `ad1ecd50` The walk checks that Skip on the welcome means no tips.
+7. **The independent reviews** of lanes 4 and 5 were stopped in the middle (lane 4's first hints: quick private copies one after another, and pages of browser extensions); 2 and 3 have had none.
+   Then the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, version, changelog, the last round, and his question.
+
+What lay uncommitted in the lanes is saved in the local branches `mission-12-wip-1` to `-5`: nobody has looked through them, so they aren't pushed. The tools (one heavy job at a time,
+a build folder for each worktree, the quick round, the lanes' common rules, beta.5's core for the old-version tests) are in `docs/design-refs-12/work/`.
 
 ## Skills (Mission 12)
 
@@ -38,6 +52,7 @@ and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`.
 | Hour | Where every lane is |
 |---|---|
 | 1 | all five started |
+| 2¾ | Stage 1 built and merged on `mission-12-all`, not yet on `main`; lanes 1, 4 and 5 built, 2 and 3 on the way; one review done. Stopped by the usage limit |
 
 ## Checks that failed once (Mission 12): none is forgotten
 
