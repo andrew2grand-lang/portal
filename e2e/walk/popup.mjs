@@ -498,18 +498,21 @@ export async function popup(t) {
   // Something asks all of Ithmo's windows to close (taskkill, "End task"), and Ithmo goes on
   if (win) {
     await check('Every window of Ithmo was asked to close: the pop-up still comes', async () => {
-      await studio.order('incoming always')
-      const [{ id }] = (await system.ask('ithmos')).all
-      await system.ask('ask to close', { of: id })
-      await until('its window is closed', async () => !(await t.shown()))
-      await d.works()
-      await o.comes('after all that.pdf arrived', () => arrives(files.file('after all that.pdf', 3000)), { soon: true })
-      await studio.order('incoming ask')
+      await taken('always')
+      try {
+        const [{ id }] = (await system.ask('ithmos')).all
+        await system.ask('ask to close', { of: id })
+        await until('its window is closed', async () => !(await t.shown()))
+        await d.works()
+        await o.comes('after all that.pdf arrived', () => arrives(files.file('after all that.pdf', 3000)), { soon: true })
+      } finally {
+        await taken('ask')
+      }
     })
-    await o.gone()
     await t.show()
-    await d.rests()
     await t.clear()
+    await o.gone()
+    await d.rests()
   }
 
   // ---- The off switch -------------------------------------------------------------
