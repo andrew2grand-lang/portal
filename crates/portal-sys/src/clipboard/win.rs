@@ -21,6 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PWSTR, w};
 
+use super::browser;
 use super::convert;
 use super::{Contents, Read, WINDOWS_OPT_OUT_FORMATS, WINDOWS_OURS, WINDOWS_PRIVATE_FORMATS};
 
@@ -158,7 +159,7 @@ fn program_of(hwnd: HWND) -> Option<String> {
 /// the two "Can…" DWORDs; the owner app.
 pub fn formats() -> super::Formats {
     let Ok(_open) = Open::new(None) else { return super::Formats::default() };
-    let mut out = super::Formats { source: owner_app(), ..Default::default() };
+    let mut out = super::Formats { source: owner_app(), page: page(), ..Default::default() };
     let mut fmt = 0u32;
     loop {
         // SAFETY: the clipboard is open; 0 starts the enumeration.
@@ -179,6 +180,12 @@ pub fn formats() -> super::Formats {
         out.names.push(name);
     }
     out
+}
+
+/// The kind of page a browser says the copy is from, while the clipboard is open here (`browser`).
+fn page() -> Option<String> {
+    let fmt = format(browser::WINDOWS_PAGE_FORMAT);
+    if has(fmt) { browser::page_kind_of(&bytes(fmt)?) } else { None }
 }
 
 fn standard_name(fmt: u32) -> String {

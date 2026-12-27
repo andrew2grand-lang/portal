@@ -1,48 +1,69 @@
-// Mission 04 §4.3: which markers browsers put on what they copy, on Windows.
+// What browsers really put beside a copy, and what Ithmo makes of it (Mission 04 §4.3, Mission 12
+// item 24), with the browsers that GitHub's Windows and Mac have. Never on a computer somebody
+// uses: it copies to the system's own clipboard, and presses keys.
 //
-// For Firefox (a normal window, and a private one: private browsing on from
-// the start, as Tor Browser runs), Edge and Chrome (a normal window, and an
-// InPrivate / incognito one), it copies a sentence twice, with Ctrl+C on a
-// selection and with a page's copy button (navigator.clipboard.writeText),
-// then lists the clipboard by format name with examples/clip_formats (never
-// the content) and what Ithmo makes of it.
+// Each browser copies from an ordinary web page (a selection, and the ways a page's own Copy key
+// has), from its own pages, and from its own window (the address bar: a web address, and words
+// typed there, which is what a password from the small window under its toolbar looks like). After
+// each, examples/clip_formats lists the clipboard by format name, with the kind of page the browser
+// says it's from, never the content or the address, and says what Ithmo makes of it.
 //
-// "Normal" needs launchPersistentContext: Playwright's default contexts are
-// off the record, like incognito. Firefox is Playwright's build; Edge and
-// Chrome are the ones installed on the runner.
+// "Normal" needs launchPersistentContext: Playwright's default contexts are off the record, like
+// incognito. Firefox is Playwright's build; Edge, Chrome and Safari are the ones installed there.
 //
-// Usage (Windows): cargo build -p portal-sys --example clip_formats
-//                  node scripts/browser-markers.mjs [path to clip_formats.exe]
-// Writes browser-markers.json and prints a table. Exits 0: it observes.
+// Usage: cargo build -p portal-sys --example clip_formats
+//        node scripts/browser-markers.mjs [path to clip_formats]
+// Writes browser-markers.json and prints a table. Exits 1 if something private would go, or
+// something that people copy every day wouldn't.
 import { chromium, firefox } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { system } from '../e2e/lib/system.mjs'
 
-const tool = process.argv[2] ?? join('target', 'debug', 'examples', 'clip_formats.exe')
-const PRIVATE = ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard']
+const mac = process.platform === 'darwin'
+const tool = process.argv[2] ?? join('target', 'debug', 'examples', mac ? 'clip_formats' : 'clip_formats.exe')
+const PRIVATE = ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard', 'org.nspasteboard.ConcealedType', 'org.nspasteboard.TransientType']
+const HELD = mac ? 'Meta' : 'Control'
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const sys = await system(0)
 
-// A secure context (127.0.0.1), so navigator.clipboard works
-const page = `<!doctype html><meta charset="utf-8"><p id="t">The quick brown fox jumps over the lazy dog</p>
-<button id="b" onclick="navigator.clipboard.writeText('Written by the page').then(() => document.title = 'copied', e => document.title = 'refused: ' + e)">Copy</button>`
-const server = createServer((_, res) => res.end(page)).listen(0, '127.0.0.1')
+/** Copy keys as web pages have them: each has its own way */
+const KEYS = {
+  writeText: `navigator.clipboard.writeText('Written by the page').then(done, failed)`,
+  write: `navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob(['Rich'], { type: 'text/plain' }), 'text/html': new Blob(['<b>Rich</b>'], { type: 'text/html' }) })]).then(done, failed)`,
+  execCommand: `(getSelection().selectAllChildren(document.getElementById('t')), document.execCommand('copy') ? done() : failed('no'))`,
+  'own handler': `(document.addEventListener('copy', (e) => { e.clipboardData.setData('text/plain', 'Set by the page'); e.preventDefault() }, { once: true }), document.execCommand('copy') ? done() : failed('no'))`,
+}
+const page = (frame) => `<!doctype html><meta charset="utf-8"><title>-</title>
+<script>const done = () => { document.title = 'copied' }, failed = (e) => { document.title = 'refused: ' + e }</script>
+<p id="t">The quick brown fox jumps over the lazy dog</p><input id="field" value="Typed in a field">
+${Object.entries(KEYS).map(([name, does], i) => `<button id="k${i}" onclick="${does.replaceAll('"', '&quot;')}">${name}</button>`).join('\n')}
+${frame ? `<iframe id="f" src="${frame}" allow="clipboard-write" width="600" height="160"></iframe>` : ''}`
+let port
+const server = createServer((req, res) => {
+  res.setHeader('content-type', 'text/html')
+  // (a frame from another place: 127.0.0.1 and localhost are two)
+  const one = Object.keys(KEYS)[req.url.match(/^\/one\/(\d)/)?.[1] ?? -1]
+  res.end(one ? `<!doctype html><title>-</title><script>const done = () => {}, failed = done</script><p id="t">The quick brown fox</p>
+<button style="position:fixed;inset:0;width:100%" onclick="${KEYS[one].replaceAll('"', '&quot;')}">${one}</button>` : page(req.url === '/framed' ? `http://localhost:${port}/` : null))
+}).listen(0)
 await new Promise((r) => server.once('listening', r))
-const url = `http://127.0.0.1:${server.address().port}/`
+port = server.address().port
+// A secure context (127.0.0.1), so navigator.clipboard works
+const url = `http://127.0.0.1:${port}/framed`
 
 const profile = () => mkdtempSync(join(tmpdir(), 'markers-'))
+/** `own`: pages of the browser's own; `passwords`: the one with the passwords */
 const configs = [
-  ['Firefox', 'normal', () => firefox.launchPersistentContext(profile(), { headless: false })],
-  [
-    'Firefox',
-    'private',
-    () => firefox.launchPersistentContext(profile(), { headless: false, firefoxUserPrefs: { 'browser.privatebrowsing.autostart': true } }),
-  ],
-  ['Edge', 'normal', () => chromium.launchPersistentContext(profile(), { channel: 'msedge', headless: false })],
-  ['Edge', 'InPrivate', async () => (await chromium.launch({ channel: 'msedge', headless: false })).newContext()],
-  ['Chrome', 'normal', () => chromium.launchPersistentContext(profile(), { channel: 'chrome', headless: false })],
-  ['Chrome', 'incognito', async () => (await chromium.launch({ channel: 'chrome', headless: false })).newContext()],
+  { browser: 'Firefox', mode: 'normal', own: 'about:support', passwords: 'about:logins', open: () => firefox.launchPersistentContext(profile(), { headless: false }) },
+  { browser: 'Firefox', mode: 'private', open: () => firefox.launchPersistentContext(profile(), { headless: false, firefoxUserPrefs: { 'browser.privatebrowsing.autostart': true } }) },
+  { browser: 'Edge', mode: 'normal', own: 'edge://version', passwords: 'edge://settings/autofill/passwords', open: () => chromium.launchPersistentContext(profile(), { channel: 'msedge', headless: false }) },
+  { browser: 'Edge', mode: 'InPrivate', open: async () => (await chromium.launch({ channel: 'msedge', headless: false })).newContext() },
+  { browser: 'Chrome', mode: 'normal', own: 'chrome://version', passwords: 'chrome://password-manager/passwords', open: () => chromium.launchPersistentContext(profile(), { channel: 'chrome', headless: false }) },
+  { browser: 'Chrome', mode: 'incognito', open: async () => (await chromium.launch({ channel: 'chrome', headless: false })).newContext() },
 ]
 
 function inspect() {
@@ -52,44 +73,153 @@ function inspect() {
     return { error: String(e) }
   }
 }
+const within = (ms, what) => Promise.race([what, sleep(ms).then(() => { throw new Error(`nothing after ${ms} ms`) })])
+/** Keys as a person presses them: the browser's own window hears them, too */
+const CODES = { ctrl: 0x11, a: 0x41, c: 0x43, l: 0x4c, v: 0x56, esc: 0x1b }
+const pressed = (key) => (mac ? sys.ask('keys', { key, held: ['command down'] }) : sys.ask('keys', { codes: [CODES.ctrl, CODES[key]] }))
 
 const results = []
-for (const [browser, mode, open] of configs) {
+/** One way of copying: something marked private is there first, so that a copy that didn't happen shows */
+async function copied(which, method, goes, act) {
+  const row = { ...which, method, goes }
+  try {
+    await sys.copy({ text: 'before', private: true })
+    await sleep(150)
+    const before = inspect()
+    row.title = await within(12_000, act())
+    await sleep(600)
+    Object.assign(row, inspect())
+    if (JSON.stringify(row.formats) === JSON.stringify(before.formats)) row.error = `nothing was copied (${row.title ?? 'no word'})`
+  } catch (e) {
+    row.error = String(e).split('\n')[0]
+  }
+  results.push(row)
+}
+
+for (const { browser, mode, own, passwords, open } of configs) {
+  const which = { browser, mode }
   let context
   try {
-    context = await open()
+    context = await within(60_000, open())
   } catch (e) {
-    results.push({ browser, mode, error: `couldn't start: ${String(e).split('\n')[0]}` })
+    results.push({ ...which, error: `couldn't start: ${String(e).split('\n')[0]}` })
     continue
   }
+  const open_ = mode === 'normal' || browser === 'Firefox'
   try {
-    if (browser !== 'Firefox') await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url })
+    if (browser !== 'Firefox') await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://127.0.0.1:${port}` })
     const p = context.pages()[0] ?? (await context.newPage())
     await p.goto(url)
     await p.bringToFront()
-    // Ctrl+C on a selection
-    await p.evaluate(() => getSelection().selectAllChildren(document.getElementById('t')))
-    await p.keyboard.press('Control+C')
-    await p.waitForTimeout(600)
-    results.push({ browser, mode, method: 'Ctrl+C', ...inspect() })
-    // The page's copy button
-    await p.click('#b')
-    await p.waitForTimeout(600)
-    results.push({ browser, mode, method: 'writeText', title: await p.title(), ...inspect() })
+    const click = async (x, y) => sys.click({ x: Math.round(x), y: Math.round(y) })
+    /** Into the page's middle: this browser is the program somebody works in now */
+    const work = async () => {
+      const at = await p.evaluate(() => ({ x: screenX + outerWidth / 2, y: screenY + outerHeight - 60 }))
+      await click(at.x, at.y)
+      await sleep(400)
+    }
+    await work()
+    const keys = async (where, name) => {
+      await p.evaluate(() => (document.title = '-'))
+      await where.locator(`#k${Object.keys(KEYS).indexOf(name)}`).click()
+      await sleep(300)
+      return p.title()
+    }
+    await copied(which, 'a selection', open_, async () => {
+      await p.evaluate(() => getSelection().selectAllChildren(document.getElementById('t')))
+      await p.keyboard.press(`${HELD}+C`)
+    })
+    await copied(which, 'in a field', open_, async () => {
+      await p.locator('#field').selectText()
+      await p.keyboard.press(`${HELD}+C`)
+    })
+    for (const name of Object.keys(KEYS)) await copied(which, `Copy key, ${name}`, open_, () => keys(p, name))
+    await copied(which, 'Copy key in a frame', open_, () => keys(p.frameLocator('#f'), 'execCommand'))
+    if (mode !== 'normal') continue
+
+    // The browser's own window: its address bar, by the keys a person presses
+    await copied(which, 'address bar, the address', true, async () => {
+      await work()
+      for (const key of ['l', 'a', 'c']) await pressed(key).then(() => sleep(250))
+    })
+    await copied(which, 'address bar, typed words', false, async () => {
+      await sys.copy({ text: 'hunter22' })
+      await work()
+      for (const key of ['l', 'a', 'v', 'a', 'c']) await pressed(key).then(() => sleep(250))
+    })
+    // Its own pages
+    await copied(which, `${own}, a selection`, false, async () => {
+      await p.goto(own)
+      await work()
+      await p.evaluate(() => getSelection().selectAllChildren(document.body))
+      await p.keyboard.press(`${HELD}+C`)
+    })
+    await copied(which, `${passwords}, writeText`, false, async () => {
+      await p.goto(passwords)
+      await work()
+      return p.evaluate(() => navigator.clipboard.writeText('hunter22').then(() => 'copied', (e) => `refused: ${e}`))
+    })
+    if (browser === 'Firefox')
+      // A made-up password saved there, and the page's own key for it
+      await copied(which, `${passwords}, its Copy password`, false, async () => {
+        await p.locator('create-login-button, .create-login-button, #create-login-button').first().click({ timeout: 3000 })
+        await p.locator('input[name="origin"]').fill('https://example.com', { timeout: 3000 })
+        await p.locator('input[name="username"]').fill('somebody', { timeout: 3000 })
+        await p.locator('input[name="password"]').first().fill('hunter22', { timeout: 3000 })
+        await p.locator('.save-changes-button').click({ timeout: 3000 })
+        await p.locator('.copy-password-button, copy-password-button').first().click({ timeout: 3000 })
+      })
+    else
+      // (what comes up instead may ask for the computer's own password: then that's what the row says)
+      await copied(which, `${passwords}, its Copy password`, false, async () => {
+        if (browser === 'Edge') throw new Error('not tried: Edge asks for the computer’s password first')
+        await p.locator('#addPasswordButton').click({ timeout: 3000 })
+        await p.locator('#websiteInput input').fill('example.com', { timeout: 3000 })
+        await p.locator('#usernameInput input').fill('somebody', { timeout: 3000 })
+        await p.locator('#passwordInput input').fill('hunter22', { timeout: 3000 })
+        await p.locator('#addButton').click({ timeout: 3000 })
+        await p.locator('password-list-item').first().click({ timeout: 3000 })
+        await p.locator('#copyPasswordButton').click({ timeout: 3000 })
+      })
   } catch (e) {
-    results.push({ browser, mode, error: String(e).split('\n')[0] })
+    results.push({ ...which, error: String(e).split('\n')[0] })
   } finally {
-    await context.close().catch(() => {})
+    await within(10_000, context.close()).catch(() => {})
   }
+}
+// The Mac's own Safari has no driver here: a page that is one large Copy key, and the keys a person presses
+if (mac) {
+  const which = { browser: 'Safari', mode: 'normal' }
+  const { x, y, w, h } = await sys.ask('room')
+  const middle = () => sys.click({ x: x + w / 2, y: y + h / 2 })
+  const show = (path) => {
+    execFileSync('open', ['-a', 'Safari', `http://127.0.0.1:${port}${path}`])
+    return sleep(3000)
+  }
+  await show('/')
+  await copied(which, 'a selection', true, async () => {
+    await middle()
+    for (const key of ['a', 'c']) await pressed(key).then(() => sleep(250))
+  })
+  for (const [i, name] of Object.keys(KEYS).entries())
+    await copied(which, `Copy key, ${name}`, true, async () => {
+      await show(`/one/${i}`)
+      await middle()
+    })
+  await copied(which, 'address bar, the address', true, async () => {
+    for (const key of ['l', 'a', 'c']) await pressed(key).then(() => sleep(250))
+  })
 }
 server.close()
 
+/** Does it go across as Ithmo is now? */
+const went = (r) => r.ithmo?.startsWith('contents')
 writeFileSync('browser-markers.json', JSON.stringify(results, null, 2))
-const rows = results.map((r) => {
-  if (r.error) return `${r.browser.padEnd(8)} ${r.mode.padEnd(10)} ${(r.method ?? '').padEnd(10)} ERROR ${r.error}`
-  const marks = r.formats.filter((f) => PRIVATE.includes(f))
-  const can = `history=${r.canIncludeInClipboardHistory ?? '-'} cloud=${r.canUploadToCloudClipboard ?? '-'}`
-  return `${r.browser.padEnd(8)} ${r.mode.padEnd(10)} ${r.method.padEnd(10)} ${(marks.join(', ') || 'no markers').padEnd(60)} ${can.padEnd(22)} source=${r.source ?? '-'}  Ithmo: ${r.ithmo}`
-})
-console.log(['browser  mode       method     markers' + ' '.repeat(53) + 'Can… values', ...rows].join('\n'))
-process.exit(0)
+const wrong = results.filter((r) => !r.error && r.goes !== undefined && went(r) !== r.goes)
+for (const r of results) {
+  const marks = (r.formats ?? []).filter((f) => PRIVATE.includes(f))
+  const said = r.error ? `? ${r.error}` : `page ${(r.page ?? 'none').padEnd(18)} ${wrong.includes(r) ? 'WRONG ' : ''}Ithmo: ${r.ithmo} ${marks.length ? `(${marks.join(', ')})` : ''}`
+  console.log(`${r.browser.padEnd(8)} ${r.mode.padEnd(10)} ${(r.method ?? '').padEnd(52)} ${said}`)
+}
+console.log(wrong.length ? `${wrong.length} go or stay as they shouldn't` : 'Every copy that could be tried went or stayed as it should')
+process.exit(wrong.length ? 1 : 0)

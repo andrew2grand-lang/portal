@@ -4,6 +4,7 @@
 //! Plain text, RTF, HTML and images (as PNG). Files copied in Finder or
 //! Explorer are reported as such: they travel as a normal transfer.
 
+pub mod browser;
 pub mod convert;
 
 #[cfg(test)]
@@ -151,6 +152,8 @@ pub struct Formats {
     pub can_include_in_history: Option<u32>,
     pub can_upload_to_cloud: Option<u32>,
     pub source: Option<String>,
+    /// The kind of page a browser says it's from ("https:"): `browser`.
+    pub page: Option<String>,
 }
 
 pub fn formats() -> Formats {

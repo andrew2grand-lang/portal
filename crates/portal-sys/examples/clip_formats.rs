@@ -1,7 +1,8 @@
 //! Prints what's on the clipboard by name only, as one JSON line: every
 //! format (Windows) or type (macOS), the two "Can…" DWORDs on Windows, the
 //! app that put it there, the app in front (macOS) or the clipboard's owner
-//! (Windows), and what Ithmo would make of it ("private" with the marker,
+//! (Windows), the kind of page a browser says it's from ("https:", never the
+//! address), and what Ithmo would make of it ("private" with the marker,
 //! "files", "contents" or "empty"). Never the content.
 //!
 //!   cargo run -p portal-sys --example clip_formats            # once
@@ -40,12 +41,13 @@ fn line(count: Option<(u64, Option<Duration>)>) -> String {
         None => String::new(),
     };
     format!(
-        "{{{change}\"formats\":[{}],\"canIncludeInClipboardHistory\":{},\"canUploadToCloudClipboard\":{},\"source\":{},\"app\":{},\"ithmo\":{}}}",
+        "{{{change}\"formats\":[{}],\"canIncludeInClipboardHistory\":{},\"canUploadToCloudClipboard\":{},\"source\":{},\"app\":{},\"page\":{},\"ithmo\":{}}}",
         names.join(","),
         opt(f.can_include_in_history),
         opt(f.can_upload_to_cloud),
         opt_s(f.source),
         opt_s(portal_sys::clipboard::source_app()),
+        opt_s(f.page),
         quote(&verdict)
     )
 }

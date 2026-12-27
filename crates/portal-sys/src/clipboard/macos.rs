@@ -7,7 +7,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSData, NSDictionary, NSString, NSURL};
 
-use super::{Contents, MAC_OURS, MAC_PRIVATE_TYPES, MAC_SOURCE_TYPE, Read};
+use super::{Contents, MAC_OURS, MAC_PRIVATE_TYPES, MAC_SOURCE_TYPE, Read, browser};
 
 const FILE_URL: &str = "public.file-url";
 
@@ -66,6 +66,11 @@ fn read_from(pb: &NSPasteboard, marked: bool) -> Read {
     })
 }
 
+/// The kind of page a browser says the copy is from (`browser`).
+fn page(pb: &NSPasteboard) -> Option<String> {
+    browser::page_kind(&pb.stringForType(&NSString::from_str(browser::MAC_PAGE_TYPE))?.to_string())
+}
+
 /// The frontmost app's bundle id.
 pub fn source_app() -> Option<String> {
     autoreleasepool(|_| {
@@ -97,7 +102,7 @@ pub fn formats() -> super::Formats {
         let pb = NSPasteboard::generalPasteboard();
         let names = pb.types().map(|a| a.iter().map(|t| t.to_string()).collect()).unwrap_or_default();
         let source = pb.stringForType(&NSString::from_str(MAC_SOURCE_TYPE)).map(|s| s.to_string());
-        super::Formats { names, source, ..Default::default() }
+        super::Formats { names, source, page: page(&pb), ..Default::default() }
     })
 }
 
