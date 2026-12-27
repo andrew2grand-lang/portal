@@ -637,12 +637,13 @@ struct Doubled {
     first: TestNode,
     second: TestNode,
     /// Between the one and the first: a network that can go. (The second has its own way.)
-    _air: Air,
+    air: Air,
     ways: [Front; 2],
 }
 
 impl Doubled {
     /// `one_decides`: between two connections the computer that's there once decides.
+    /// `rate`: of that network, in bytes a second.
     async fn start(one_decides: bool, rate: u64) -> Doubled {
         let (one_dir, other_dir) = loop {
             let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
@@ -652,20 +653,20 @@ impl Doubled {
             }
         };
         let (air, ports) = (Air::new(), [free_tcp_port(), free_tcp_port()]);
+        air.set_rate(rate);
         let local = |port| SocketAddr::from(([127, 0, 0, 1], port));
         let ways = [air.front(local(ports[0])).await, air.front(local(ports[1])).await];
         let at = |n: usize| {
             let (port, told, gate) = (ports[n], ways[n].port(), air.no_answer());
             move |c: &mut Config| {
                 (c.port, c.fault_told_port, c.fault_no_answer) = (port, Some(told), Some(gate));
-                c.fault_rate = Some(rate);
             }
         };
         let mut one = start_in("MacBook Pro", one_dir, at(0)).await;
         let mut first = start_in("Desk PC", other_dir, at(1)).await;
         pair_ours(&mut one, &mut first, ways[0].addr).await;
         let second = Self::another(&one, &first).await;
-        Doubled { one, first, second, _air: air, ways }
+        Doubled { one, first, second, air, ways }
     }
 
     /// Another program of the first one's, with its key and what it knows, but for its transfers.
@@ -680,15 +681,25 @@ impl Doubled {
         self.one.core.link_stats().await.since[&self.first.id().await]
     }
 
-    /// The second program connects, and again each time that's gone, this many times.
+    /// The second program connects, and again each time that's gone, this many times. (It can be back
+    /// within a millisecond: each connection is told by when it was made.)
     async fn connects(&mut self, times: usize) {
-        for n in 1..=times {
-            self.second.wait_for(&format!("the second program to connect, time {n}"), paired_online).await;
-            sleep(ms(300)).await;
-            self.second.core.fault_drop_links().await;
-            self.second.wait_for("it to have gone", |s| !paired_online(s)).await;
+        let (one, mut last) = (self.one.id().await, None);
+        for n in 1..=times + 1 {
+            let began = std::time::Instant::now();
+            last = loop {
+                let made = self.second.core.link_stats().await.since.get(&one).copied();
+                if made != last && paired_online(&self.second.core.snapshot().await.unwrap()) {
+                    break made;
+                }
+                assert!(began.elapsed() < ms(20_000), "the second program doesn't connect, time {n}");
+                sleep(ms(20)).await;
+            };
+            if n <= times {
+                sleep(ms(300)).await;
+                self.second.core.fault_drop_links().await;
+            }
         }
-        self.second.wait_for("it to connect and stay", paired_online).await;
     }
 }
 
@@ -733,14 +744,15 @@ fn write_marked(file: &std::path::Path, size: u64) {
     }
 }
 
-/// A gigabyte, and while it goes a second program with the same key connects ten times: the
+/// A gigabyte (or a quarter), and while it goes a second program with the same key connects ten times: the
 /// connection that carries it stays the one in use, and the file is right. (As it was: over to the
 /// newest one, which knew nothing of the transfer: "no longer has this transfer", at 8 %.)
-async fn a_gigabyte_while_a_second_program_connects_ten_times(one_decides: bool, one_sends: bool) {
-    let mut d = Doubled::start(one_decides, 80_000_000).await;
+async fn while_a_second_program_connects_ten_times(one_decides: bool, one_sends: bool, size: u64) {
+    // (for half a minute, unless it's let go: ten connections take 3 to 20 s)
+    let mut d = Doubled::start(one_decides, size / 32).await;
     let (from, to) = if one_sends { (&d.one, &d.first) } else { (&d.first, &d.one) };
     let file = from.dir.path().join("video.mov");
-    write_marked(&file, 1 << 30);
+    write_marked(&file, size);
     let received = to.received().join("video.mov");
     from.core.send(&to.id().await, vec![file.clone()]).await.unwrap();
     let moving = |s: &Snapshot| s.transfer().is_some_and(|t| t.phase == TransferPhase::Running && t.bytes > 1 << 20);
@@ -755,6 +767,7 @@ async fn a_gigabyte_while_a_second_program_connects_ten_times(one_decides: bool,
         still.transfer().map(|t| (t.phase, t.failure.clone()))
     );
     assert_eq!(d.in_use_since().await, since, "over the connection it began on");
+    d.air.set_rate(0);
     let done = |s: &Snapshot| s.transfers.iter().any(|t| t.id == tid && t.phase == TransferPhase::Done);
     d.one.wait_for_within(ms(60_000), "the end", done).await;
     d.first.wait_for("the end there", done).await;
@@ -763,22 +776,22 @@ async fn a_gigabyte_while_a_second_program_connects_ten_times(one_decides: bool,
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_second_program_costs_a_send_nothing_when_the_sender_decides() {
-    a_gigabyte_while_a_second_program_connects_ten_times(true, true).await;
+    while_a_second_program_connects_ten_times(true, true, 1 << 30).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_second_program_costs_a_send_nothing_when_the_doubled_receiver_decides() {
-    a_gigabyte_while_a_second_program_connects_ten_times(false, true).await;
+    while_a_second_program_connects_ten_times(false, true, 1 << 28).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_second_program_costs_a_receive_nothing_when_the_receiver_decides() {
-    a_gigabyte_while_a_second_program_connects_ten_times(true, false).await;
+    while_a_second_program_connects_ten_times(true, false, 1 << 28).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_second_program_costs_a_receive_nothing_when_the_doubled_sender_decides() {
-    a_gigabyte_while_a_second_program_connects_ten_times(false, false).await;
+    while_a_second_program_connects_ten_times(false, false, 1 << 28).await;
 }
 
 /// The connection that carries it goes silent, the next one is the second program's, and that one

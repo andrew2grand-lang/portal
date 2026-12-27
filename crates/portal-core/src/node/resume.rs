@@ -1149,7 +1149,8 @@ impl Node {
         self.start_next();
     }
 
-    /// `peer` asks about one that was given up: it knows it after all.
+    /// `peer` asks about one that was given up: it knows it after all. (Maybe on another
+    /// connection than the one in use, where whoever is on it doesn't: so it's sought again.)
     fn known_after_all(&mut self, peer: &DeviceId, tid: TransferId) {
         let Some(i) = self.kept_back.iter().position(|(of, _)| *of == tid) else { return };
         let (_, at) = self.kept_back[i];
@@ -1166,6 +1167,10 @@ impl Node {
         self.transfers.retain(|t| t.tid != tid);
         if let Some(saved) = self.journal.load(tid) {
             self.load_one(saved, at);
+        }
+        if let Some(t) = find_mut(&mut self.transfers, tid) {
+            let now = std::time::Instant::now();
+            t.unknown = Some(Unknown { since: now, heard: now, asked: Some(now) });
         }
         self.dirty = true;
     }
