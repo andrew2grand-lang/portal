@@ -100,6 +100,14 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_send_the_rest" => {
             arg::<TransferId>(cmd, args, "transferId")?;
         }
+        "portal_receive_into" => {
+            arg::<String>(cmd, args, "dir")?;
+            arg::<Option<TransferId>>(cmd, args, "transferId")?;
+        }
+        "portal_take_off" => {
+            arg::<TransferId>(cmd, args, "transferId")?;
+            arg::<Option<Vec<u64>>>(cmd, args, "ids")?;
+        }
         "portal_pause" => {
             arg::<TransferId>(cmd, args, "transferId")?;
         }
@@ -138,6 +146,9 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_update_status" => {}
         "portal_update_check" => {}
         "portal_draft" => {}
+        "portal_is_private_copy" => {
+            arg::<String>(cmd, args, "text")?;
+        }
         "portal_keep_draft" => {
             arg::<portal_core::draft::Draft>(cmd, args, "draft")?;
         }
@@ -289,6 +300,8 @@ const COMMANDS: &[&str] = &[
     "portal_cancel",
     "portal_continue",
     "portal_send_the_rest",
+    "portal_receive_into",
+    "portal_take_off",
     "portal_pause",
     "portal_resume",
     "portal_try_now",
@@ -306,6 +319,7 @@ const COMMANDS: &[&str] = &[
     "portal_update_status",
     "portal_update_check",
     "portal_draft",
+    "portal_is_private_copy",
     "portal_keep_draft",
     "portal_writing",
     "portal_quit",

@@ -11,6 +11,7 @@ import { QUIT_EVENT, core } from '../core/bridge'
 import { usePortal } from '../engine/context'
 import { theNote, wouldBeLost } from '../engine/shelfNote'
 import { APP_NAME } from '../platform'
+import { focusNote } from './focusTitle'
 
 export function QuitAsk() {
   const { dispatch } = usePortal()
@@ -36,6 +37,7 @@ export function QuitAsk() {
   const open = () => {
     setIs(null)
     dispatch({ type: 'openPanel', panel: 'shelf' })
+    focusNote()
   }
   return (
     <Sheet

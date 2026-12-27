@@ -100,7 +100,7 @@ async function check(page, scene, dpr) {
       note('the tile is off its box’s middle', `${at}: ${c.middle.map((v) => Math.round(v * 10) / 10).join(' px right, ')} px down`)
     if (c.fractional.length) note(`a part is not on whole pixels (${[...new Set(c.fractional)].join(', ')})`, at)
     if (c.odd.length) note(`a part has an odd size (${[...new Set(c.odd)].join(', ')})`, at)
-    if (scene !== 'welcome' && c.rings !== 3) note('fewer than three rings', at)
+    if (c.rings !== 3) note('fewer than three rings', at)
     if (c.cut) note('a ring is cut off at the card’s edge', `${at}: ${c.cut} px`)
     if (!c.boxIsOutermost) note('the box is not the outermost ring', at)
   }
@@ -115,7 +115,7 @@ for (const dpr of [1, 1.25, 1.5, 2]) {
     await page.waitForSelector('[data-tile]', { state: 'attached', timeout: 8000 })
     await page.waitForTimeout(900)
     await page.evaluate(watchPainted)
-    // sizes: widths from the minimum, heights through the card's three steps and the welcome's two
+    // sizes: widths from the minimum, heights through the card's three steps and the welcome's two sizes
     for (let w = 420; w <= 700; w += 31) {
       for (let h = 560; h <= 900; h += 17) {
         await page.setViewportSize({ width: w, height: h })
@@ -131,7 +131,7 @@ for (const dpr of [1, 1.25, 1.5, 2]) {
 await browser.close()
 
 // every form it's drawn in was really there to measure (a check that finds nothing passes too easily)
-for (const n of [2, 3]) if (!seen.has(n)) note('never on screen, so never checked', `a tile with ${n} rings`)
+for (const n of [3]) if (!seen.has(n)) note('never on screen, so never checked', `a tile with ${n} rings`)
 
 console.log(`${clusters} clusters measured`)
 if (bad.size === 0) {

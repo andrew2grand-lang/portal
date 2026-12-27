@@ -2,19 +2,20 @@
    one row with the item in flight and how many are done, and Show all, which
    opens the whole list under it. Files added since then have a line of their
    own at its foot, until they start. */
-import { useEffect, useState } from 'react'
-import { CaretDownIcon, CheckIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CaretDownIcon, CheckIcon, PlusIcon } from '@phosphor-icons/react'
 import { FileName } from '../../components/FileName/FileName'
-import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
 import { cloudName } from '../../engine/clouds'
 import { usePeer, usePortal } from '../../engine/context'
 import { plural } from '../../engine/format'
 import { cloudFirst } from '../../engine/transferState'
-import type { FileItem, Session } from '../../engine/types'
+import type { AddedThing, FileItem, Session } from '../../engine/types'
 import { itemCount, itemSize, payloadTitle } from '../../engine/words'
 import { ItemTile } from './parts'
 import { Rows } from './Rows'
+import { RemoveKey } from './ShelfParts'
+import { endsOf } from './transferLogic'
 import { useCurrentItem } from './useCurrentItem'
 import t from './Transfer.module.css'
 
@@ -26,9 +27,12 @@ interface Props {
   /** The list has a page of its own (a short window) */
   paged?: boolean
   onToggle: () => void
+  /** The list of what was added since: one of the two is open at a time */
+  addedOpen: boolean
+  onAdded: () => void
 }
 
-export function TransferItems({ session, going, open, paged, onToggle }: Props) {
+export function TransferItems({ session, going, open, paged, onToggle, addedOpen, onAdded }: Props) {
   const { items } = session.payload
   const current = useCurrentItem(session)
   const all = itemCount(session.payload)
@@ -45,6 +49,14 @@ export function TransferItems({ session, going, open, paged, onToggle }: Props) 
     const id = window.setTimeout(() => setThere(false), 320)
     return () => window.clearTimeout(id)
   }, [open, there])
+  // So much of the send is through, up to the item in flight; and what was added since, until all of that is
+  const ends = useMemo(() => endsOf(items), [items])
+  const through = current < 0 ? Infinity : current ? ends[current - 1] : 0
+  const { added, takenOff } = session
+  const joined = added?.joined.some((i) => !isThrough(i, through)) ? added.joined : undefined
+  const things = useMemo(() => [...(joined ?? []), ...(added?.things ?? [])], [joined, added?.things])
+  const line = !!added?.items || !!joined || !!takenOff
+  const lists = addedOpen && things.length > 0
   if (!flying) return null
   // Files come from the cloud first (Mission 12 §36): how many are still there, instead of what has gone
   const cloud = cloudFirst(session)
@@ -56,9 +68,9 @@ export function TransferItems({ session, going, open, paged, onToggle }: Props) 
     </button>
   )
   // Open, it's as high as there's room for, and no higher than what's in it
-  const high = `calc(var(--items-head) + 1px + ${items.length} * var(--item-row)${session.added ? ' + var(--items-added)' : ''})`
+  const high = `calc(var(--items-head) + 1px + ${lists ? things.length : items.length} * var(--item-row)${line ? ' + var(--items-added)' : ''})`
   return (
-    <div className={t.box} data-open={open ? '' : undefined} style={open && !paged ? { maxHeight: high } : undefined}>
+    <div className={t.box} data-open={open || lists ? '' : undefined} style={(open || lists) && !paged ? { maxHeight: high } : undefined}>
       <div className={t.boxHead}>
         <ItemTile item={flying} />
         {all === 1 && !still ? (
@@ -78,46 +90,123 @@ export function TransferItems({ session, going, open, paged, onToggle }: Props) 
           {(item, i) => (
             <>
               <ItemTile item={item} />
-              <FileName name={item.name} className={t.name} data-state={stateOf(i)} />
-              <span className={t.size} data-state={stateOf(i)}>
-                {itemSize(item)}
+              <FileName name={item.name} className={t.name} data-state={item.off ? 'queued' : stateOf(i)} />
+              <span className={t.size} data-state={item.off ? 'queued' : stateOf(i)}>
+                {item.off ? 'Taken off' : itemSize(item)}
               </span>
               <span className={t.status}>
-                {stateOf(i) === 'done' ? <CheckIcon weight="bold" aria-hidden /> : stateOf(i) === 'active' && going ? <Spinner size={13} /> : null}
-                <span className="sr-only">{stateOf(i) === 'done' ? 'Done' : stateOf(i) === 'active' ? doing : 'Waiting'}</span>
+                {item.off ? null : stateOf(i) === 'done' ? <CheckIcon weight="bold" aria-hidden /> : stateOf(i) === 'active' && going ? <Spinner size={13} /> : null}
+                <span className="sr-only">{item.off ? 'Taken off' : stateOf(i) === 'done' ? 'Done' : stateOf(i) === 'active' ? doing : 'Waiting'}</span>
               </span>
             </>
           )}
         </Rows>
       )}
-      {session.added && <Added session={session} items={session.added.items} asks={session.added.asks} />}
+      {line && <Added session={session} items={things} through={through} going={going} open={lists} onToggle={onAdded} />}
     </div>
   )
 }
 
-/** "3 more items added. They go next." with × until they start (§3.2) */
-function Added({ session, items, asks }: { session: Session; items: number; asks: boolean }) {
-  const { world, dispatch } = usePortal()
+/** "3 more items added. They go next." until they're through, whether they wait or are a part of the send by now
+    (§3.2). It opens like the list above it, and each can be taken off, or all of them, with the Shelf's × that asks
+    for a second press (Mission 12 §17): here and, unless its version is older, on the receiving side. */
+function Added({ session, items, through, going, open, onToggle }: { session: Session; items: AddedThing[]; through: number; going: boolean; open: boolean; onToggle: () => void }) {
+  const { dispatch } = usePortal()
   const { name } = usePeer(session.peer)
   const out = session.direction === 'out'
-  const waiting = world.next.filter((n) => n.peer === session.peer)
-  const one = items === 1
-  const then = !out ? `${one ? 'It comes' : 'They come'} next.` : asks ? `${name} will be asked.` : `${one ? 'It goes' : 'They go'} next.`
+  const box = useRef<HTMLDivElement>(null)
+  /** The row whose × was pressed: the next one there gets the keyboard, or the line's own key */
+  const [after, setAfter] = useState<number>()
+  useEffect(() => {
+    if (after === undefined) return
+    setAfter(undefined)
+    const key = box.current?.querySelector<HTMLElement>(`[data-added-row="${Math.min(after, items.length - 1)}"] button`)
+    ;(key ?? box.current?.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- (once they've gone from the list)
+  }, [items])
+  const waiting = session.added?.items ?? 0
+  const left = items.filter((i) => !isThrough(i, through))
+  const took = session.takenOff ? `${name} took ${session.takenOff} off.` : ''
+  const words = () => {
+    if (waiting) {
+      const one = waiting === 1
+      const then = !out ? `${one ? 'It comes' : 'They come'} next.` : session.added?.asks ? `${name} will be asked.` : `${one ? 'It goes' : 'They go'} next.`
+      return (
+        <>
+          <strong>{plural(waiting, 'more item')}</strong> added. {then} {took}
+        </>
+      )
+    }
+    if (left.length)
+      return (
+        <>
+          <strong>{plural(left.length, 'added item')}</strong> {left.length === 1 ? 'is on its way.' : 'are on their way.'} {took}
+        </>
+      )
+    return (
+      <>
+        <strong>{name}</strong> took {plural(session.takenOff ?? 0, 'added item')} off.
+      </>
+    )
+  }
+  const first = left[0]
+  const what = plural(waiting + left.filter((i) => i.ends !== undefined).length, 'added item')
+  // (what the other computer has still to list, or an older version never does, has no names here)
+  const can = out ? waiting > 0 || left.length > 0 : left.length > 0
   return (
-    <div className={t.added}>
-      <PlusIcon weight="bold" aria-hidden />
-      <p className={t.addedWords} role="status">
-        <strong>{plural(items, 'more item')}</strong> added. {then}
-      </p>
-      {out && waiting.length > 0 && (
-        <Key
-          size="sm"
-          icon={<XIcon />}
-          aria-label={`Don’t send the ${plural(items, 'added item')}`}
-          title="Don’t send these"
-          onClick={() => waiting.forEach((n) => dispatch({ type: 'unqueueNext', id: n.id }))}
-        />
+    <div ref={box} className={t.addedBox} data-open={open ? '' : undefined}>
+      <div className={t.added}>
+        <PlusIcon weight="bold" aria-hidden />
+        <p className={t.addedWords} role="status">
+          {words()}
+        </p>
+        {left.length > 0 && (
+          <button type="button" className={t.addedToggle} aria-expanded={open} aria-label={open ? 'Hide what was added' : 'Show what was added'} onClick={onToggle}>
+            {open ? 'Hide' : 'Show'}
+            <CaretDownIcon weight="bold" aria-hidden />
+          </button>
+        )}
+        {can && <RemoveKey key={what} label={`the ${what}`} title={out ? 'Don’t send these' : 'Don’t take these'} onRemove={() => dispatch({ type: 'takeOff', id: session.id, ids: null })} />}
+      </div>
+      {open && items.length > 0 && (
+        <Rows items={items} label={`Added: ${plural(items.length, 'item')}`}>
+          {(item, i) => {
+            const thing = items[i]
+            const done = isThrough(thing, through)
+            const flies = going && !done && thing.ends !== undefined && thing === first
+            return (
+              <>
+                <ItemTile item={item} />
+                <FileName name={item.name} className={t.name} data-state={done ? 'done' : flies ? 'active' : 'queued'} />
+                <span className={t.size} data-state={done ? 'done' : flies ? 'active' : 'queued'}>
+                  {itemSize(item)}
+                </span>
+                {done ? (
+                  <span className={t.status}>
+                    <CheckIcon weight="bold" aria-hidden />
+                    <span className="sr-only">Done</span>
+                  </span>
+                ) : (
+                  <span data-added-row={i}>
+                    <RemoveKey
+                      key={thing.id}
+                      label={item.name}
+                      title={out ? 'Don’t send it' : 'Don’t take it'}
+                      onRemove={() => {
+                        setAfter(i)
+                        dispatch({ type: 'takeOff', id: session.id, ids: [thing.id] })
+                      }}
+                    />
+                  </span>
+                )}
+              </>
+            )
+          }}
+        </Rows>
       )}
     </div>
   )
 }
+
+/** It's a part of the send, and all of it is out (or there) */
+const isThrough = (thing: AddedThing, through: number) => thing.ends !== undefined && thing.ends <= through

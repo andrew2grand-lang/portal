@@ -21,7 +21,7 @@ const me = {
   sendTo: [] as DeviceId[],
   clipboardShortcut: null,
   appearance: 'system' as const,
-  folderPerDevice: false, receiveMode: 'loose' as const, many: 'ask' as const, keepDates: false, receiveNote: null,
+  folderPerDevice: false, receiveMode: 'loose' as const, receiveChosen: false, many: 'folder' as const, keepDates: false, receiveNote: null,
   pairingLocked: false,
   appVersion: '0.4.0',
   osVersion: 'macOS 15.1',
@@ -40,6 +40,7 @@ function peer(over: Partial<CorePeer> = {}): CorePeer {
     via: 'mdns',
     incoming: 'ask',
     accepts: null,
+    oneFolder: false,
     incompatible: null,
     revoked: false,
     disconnected: false,
@@ -363,7 +364,7 @@ describe('transfers', () => {
   })
   it('carries how it goes, what was added and whether somebody has to answer', () => {
     const s = w(transfer({ phase: 'paused', shown: 'paused_here', added: { items: 3, files: 40, bytes: 700, asks: true } })).sessions[0]
-    expect([s.phase, s.shown, s.added, s.unanswered]).toEqual(['paused', 'paused_here', { items: 3, asks: true }, false])
+    expect([s.phase, s.shown, s.added, s.unanswered]).toEqual(['paused', 'paused_here', { items: 3, asks: true, things: [], joined: [] }, false])
     expect(w(transfer()).sessions[0].added).toBeUndefined()
     expect(w(transfer({ phase: 'offered', unanswered: true })).sessions[0].unanswered).toBe(true)
   })

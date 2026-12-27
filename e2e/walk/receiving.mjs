@@ -1,13 +1,13 @@
 /* Receiving: the question, one file, several, a folder; what the keys on Received really do;
    stopped, paused, more of it added there, and too big for this computer. */
 import { basename, join } from 'node:path'
-import { statSync, symlinkSync, unlinkSync } from 'node:fs'
+import { existsSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
 import { mac } from '../lib/app.mjs'
 import { holds, same } from '../lib/files.mjs'
 import { sleep, until } from '../lib/wait.mjs'
 import { closesReport, opensReport } from './report.mjs'
 import { WAS_SLOW } from './sending.mjs'
-import { arrived, cancels, CHANGED, coming, copies, forbidden, incoming, list, MB, names, opens, received, SHOW, shows, SLOW, stops, twins } from './common.mjs'
+import { arrived, cancels, CHANGED, coming, copies, forbidden, incoming, list, MB, names, opens, received, SHOW, shows, SLOW, stops, takesOff, twins } from './common.mjs'
 
 export async function receiving(t) {
   const { page, check, studio, files, clipboard } = t
@@ -193,18 +193,24 @@ export async function receiving(t) {
     await page.press({ name: 'Hide', place: under }, 'it’s one row again', async () => !(await rows()))
   })
   await t.home()
-  await check('More is added there: it says so, and Received counts it all', async () => {
+  await check('More is added there: it says so, one of them is taken off here, and Received counts the rest', async () => {
     await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'always' })
     const more = [files.file('one more.txt', 4000), files.folder('And more', { 'a.txt': 30 })]
+    const not = files.file('not this one.txt', 5000)
     studio.line.rate = SLOW
     await studio.send(big)
     await until('it’s coming, without a question', async () => (await page.on(under)) && (await bytes()) > 0, 15_000)
-    await studio.send(...more)
-    await until('it counts them in', () => page.says('2 more items added. They come next.'))
+    await studio.send(...more, not)
+    await until('it counts them in', () => page.says('3 more items added. They come next.'))
+    // Mission 12 §17: it opens here as well, and what's taken off doesn't come; there it says who did it
+    await page.press({ name: 'Show what was added', place: under }, 'each of them is there', async () => !!(await page.has({ name: `Remove ${basename(not)}`, place: under })))
+    await takesOff(t, under, basename(not), async () => (await page.says('2 more items added. They come next.')) && !(await page.has({ name: `Remove ${basename(not)}`, place: under })))
+    await studio.event('transfer', (x) => x.direction === 'out' && x.takenOff?.items === 1, 10_000)
     studio.line.rate = Infinity
     await until('Received counts it all', async () => (await page.on('Received')) && page.says('3 items'), 60_000)
     const { savedTo } = (await t.transfer(studio)).result
     for (const path of [big, ...more]) if (!same(path, join(savedTo, basename(path)))) throw new Error(`${basename(path)} isn’t the same in ${savedTo}`)
+    if (existsSync(join(savedTo, basename(not)))) throw new Error('what was taken off is there all the same')
   })
   await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'ask' })
   await t.home()

@@ -38,6 +38,8 @@ export const scenarioList = [
   /** Files added to a send (Mission 11 §3.2); and to somebody who's asked each time */
   'added',
   'added-asks',
+  /** …and on the computer they come to */
+  'added-in',
   /** Everything is there; it's being checked and put away */
   'finishing',
   /** Receiving from a computer something waits to be sent to (Mission 05 §1.5) */

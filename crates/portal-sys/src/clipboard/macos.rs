@@ -310,7 +310,9 @@ mod tests {
                 own.0.setString_forType(&NSString::from_str(words), &NSString::from_str(kind));
             }
             let Read::Contents { contents, beside, .. } = read_from(&own.0, false) else { panic!("words") };
-            let held = |app: &str| browser::held_back(Some(app), &beside, contents.text.as_deref()).is_some();
+            let held = |app: &str| {
+                browser::held_back(browser::Made::Near(Some(app)), &beside, contents.text.as_deref()).is_some()
+            };
             (beside.page.clone(), held("com.google.Chrome"), held("com.apple.TextEdit"))
         };
         let page = |kind: &str| Some(kind.to_owned());

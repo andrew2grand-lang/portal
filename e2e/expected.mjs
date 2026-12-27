@@ -23,6 +23,7 @@ export const exceptions = [
     'Send to <computer> · Drop or click to choose',
     'Send to N computers · Drop or click to choose',
     'Settings, Received files · Change…',
+    'Received · Change…',
   ].map((key) => ({ key, on: LINUX, why: 'it opens the system’s own dialog, which nothing can close there (pressed on Windows and macOS)' })),
   { key: 'Note “It wasn’t sent again” · Add files', on: LINUX, why: 'it opens the system’s own dialog, which nothing can close there (pressed on Windows and macOS)' },
   ...['That couldn’t be shown', 'That file didn’t open'].map((title) => ({ key: `Note “${title}” · Open the folder`, on: LINUX, why: 'GitHub’s Linux has no file manager to open the folder with' })),

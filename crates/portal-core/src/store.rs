@@ -30,14 +30,15 @@ pub enum ReceiveMode {
     Numbered,
 }
 
-/// More than fifty things at once, straight into the folder (Mission 11 §4.5).
+/// More than fifty things at once, straight into the folder (Mission 12 §15).
+/// Received offers the other way, whichever it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Many {
-    /// They land loose, and Received offers to keep them together.
+    /// Into one folder, named after the computer and the day. ("Ask me", the
+    /// default until 0.6.0-beta.5, is this now.)
     #[default]
-    Ask,
-    /// Into one folder, named after the computer and the day.
+    #[serde(alias = "ask")]
     Folder,
     Loose,
 }
@@ -70,13 +71,17 @@ pub struct Settings {
     pub appearance: Appearance,
     /// "A folder for each device": `Ithmo/From MacBook Pro/…` (off by default)
     pub folder_per_device: bool,
-    /// Received has asked where files go from now on (Mission 11 §8.2), or it
-    /// was chosen in Settings: asked once.
-    pub place_asked: bool,
+    /// Received is still to ask where files go from now on (Mission 11 §8.2):
+    /// once, and only somebody new. In settings from a version before this
+    /// (0.6.0-beta.6) it isn't there, and that's a no: an update never asks what's
+    /// already set up (Mission 12 §7). (Theirs was `place_asked`, and false for
+    /// everybody who hadn't had a delivery since.)
+    #[serde(default)]
+    pub ask_place: bool,
     /// How received files are put away; None in settings saved before
     /// Mission 05 (they're moved over once, `Store::open`).
     pub receive_mode: Option<ReceiveMode>,
-    /// More than fifty at once: ask, one folder, or loose
+    /// More than fifty at once: one folder, or loose
     pub many: Many,
     /// Keep the sender's file and folder dates (off: dated when they arrive,
     /// so they're the newest in the folder). On for new installs (the
@@ -121,9 +126,9 @@ impl Default for Settings {
             send_to: Vec::new(),
             appearance: Appearance::System,
             folder_per_device: false,
-            place_asked: false,
+            ask_place: true,
             receive_mode: Some(ReceiveMode::Loose),
-            many: Many::Ask,
+            many: Many::Folder,
             keep_dates: true,
             receive_note: None,
             bring_forward: true,
@@ -369,6 +374,7 @@ impl Store {
         };
         let settings_changed = if before_09 {
             store.settings.first_run = FirstRun::Done;
+            store.settings.ask_place = false; // (also when they couldn't be read)
             true
         } else {
             settings_changed

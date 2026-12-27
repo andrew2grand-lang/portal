@@ -6,6 +6,7 @@
 
 pub mod bundle;
 pub mod cloud;
+pub mod cover;
 pub mod estimate;
 pub mod finish;
 pub mod journal;

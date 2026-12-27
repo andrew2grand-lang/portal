@@ -3,9 +3,9 @@
    sentences are shown as they are, but for the few that something here helps with (`KNOWN`). What's technical
    isn't said: it's in Details. (The core's messages have their words from the core: core/messages.ts.) */
 import { APP_NAME } from '../platform'
-import { revealLabel, shortFolder } from '../window/stage/where'
+import { goTo, revealLabel } from '../window/stage/where'
 import type { DeviceId } from './ids'
-import type { Action, Note, NoteDoes, NoteKey, Said, Side, World } from './types'
+import type { Action, Note, NoteDoes, NoteKey, Said, Session, Side, World } from './types'
 import { targets } from './views'
 import { names } from './words'
 
@@ -17,7 +17,7 @@ export type NoteWords = Omit<Note, 'id'>
     Received; and a picture that can't be made, whose icon just stays.) */
 export type CanFail = Exclude<
   Action['type'],
-  | 'showReceived' | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'startAgain' | 'openReport' | 'closeReport'
+  | 'showReceived' | 'sayArrived' | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'startAgain' | 'openReport' | 'closeReport'
   // (that's `reveal`, once the sheet is closed)
   | 'showReport'
   | 'connect' | 'setShortcut' | 'fixFirewall' | 'copyReceived' | 'preview'
@@ -127,6 +127,7 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   continue: ['transfer', 'The transfer can’t go on yet', 'Nothing is lost.'],
   tryNow: ['transfer', 'That wasn’t tried', 'It’s tried again by itself.'],
   sendTheRest: ['transfer', 'The rest wasn’t sent', 'Nothing is lost.'],
+  takeOff: ['transfer', 'Nothing was taken off', 'It may be there already.'],
   dismiss: ['transfer', 'That’s still on the screen', 'It couldn’t be put away.'],
   putAway: (a, said) => failed('transfer', 'Nothing was moved', said ?? 'The files are where they were.', said ? [] : [again(a)]),
   unqueueNext: ['transfer', 'That still goes next', 'It couldn’t be taken off.'],
@@ -195,7 +196,8 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   setTarget: ['setting', 'Your choice wasn’t saved', `It holds until ${APP_NAME} closes.`],
   // No key: only its own switch ever changes it (CLAUDE.md, "This Mac")
   setOpenAtLogin: () => failed('setting', 'That setting wasn’t changed', 'Its switch shows how it is now. Try it there again.'),
-  chooseReceiveDir: (_, __, w, side) => ['folder', 'The folder wasn’t changed', `Files still go to ${shortFolder(w.settings.receiveDir, side)}.`],
+  // (the core says why, when nothing can be saved in the one that was picked)
+  chooseReceiveDir: (_, __, w, side) => ['folder', 'The folder wasn’t changed', `Files still go to ${goTo(w.settings.receiveDir, side)}.`],
   endWelcome: ['setting', 'That wasn’t saved', 'The welcome may show again next time.'],
   showWelcomeAgain: ['setting', 'The welcome didn’t open', 'Nothing was changed.'],
   showTipsAgain: ['setting', 'Only the tips start over', 'Where files go isn’t asked again yet.'],
@@ -329,6 +331,22 @@ export const keptBeside: NoteWords = { kind: 'shelf', icon: 'ok', title: { words
 
 /** Good news: where every other message stands, at every size (Mission 12, item 33) */
 export const saidNote = ({ text, more }: Said): NoteWords => ({ kind: 'said', icon: 'ok', title: { words: text }, line: more ?? '', keys: [], failed: false })
+
+/** A delivery is done while another transfer, or a list that's to be sent, has the screen: "3 items arrived" (Mission
+    12, item 10). Show brings Received up, with all it has to say and to ask */
+export function arrivedNote({ payload, peer }: Session, w: World): NoteWords {
+  const n = payload.items.length
+  const [first] = payload.items
+  const from = w.peers.find((p) => p.id === peer)?.name
+  return {
+    kind: 'arrived',
+    icon: first && n === 1 && first.kind === 'folder' ? 'folder' : 'file',
+    title: n === 1 && first ? { name: first.name, words: 'arrived' } : { words: `${n} items arrived` },
+    line: from ? `From ${from}` : '',
+    keys: [{ ...key('Show', { type: 'showReceived' }), main: true }],
+    failed: false,
+  }
+}
 
 /** A key of a note was pressed, and what went wrong is nothing a person can read */
 export const NOT_THIS_TIME = 'That didn’t work this time.'

@@ -225,12 +225,17 @@ pub struct File {
     bytes: Vec<u8>,
     /// Who waits for it to be there (nobody: `failed` hears it).
     tell: Vec<mpsc::Sender<std::io::Result<()>>>,
+    /// What's done as soon as it's there.
+    then: Vec<Then>,
 }
+
+type Then = Box<dyn Fn() + Send + Sync>;
 
 impl Job for File {
     fn join(&mut self, newer: Self) {
         (self.what, self.bytes) = (newer.what, newer.bytes);
         self.tell.extend(newer.tell);
+        self.then.extend(newer.then);
     }
 }
 
@@ -268,17 +273,33 @@ impl Saves {
             for t in &file.tell {
                 let _ = t.send(wrote.as_ref().copied().map_err(same));
             }
+            if wrote.is_ok() {
+                file.then.iter().for_each(|then| then());
+            }
         })))
     }
 
     pub fn write(&self, what: &'static str, path: &Path, bytes: Vec<u8>) -> std::io::Result<()> {
+        self.write_then(what, path, bytes, || {})
+    }
+
+    /// The same, and `then` as soon as it's on the drive (or a newer one of it
+    /// is); never, if it couldn't be written.
+    pub fn write_then(
+        &self,
+        what: &'static str,
+        path: &Path,
+        bytes: Vec<u8>,
+        then: impl Fn() + Send + Sync + 'static,
+    ) -> std::io::Result<()> {
         match &self.0 {
-            Some(desk) => {
-                desk.put(path.to_owned(), File { what, bytes, tell: Vec::new() });
-                Ok(())
+            Some(desk) => desk.put(path.to_owned(), File { what, bytes, tell: Vec::new(), then: vec![Box::new(then)] }),
+            None => {
+                portal_sys::fs::write_private_file(path, &bytes)?;
+                then();
             }
-            None => portal_sys::fs::write_private_file(path, &bytes),
         }
+        Ok(())
     }
 
     /// Returns once it's on the drive, or couldn't be written: who this
@@ -286,7 +307,7 @@ impl Saves {
     pub fn write_now(&self, what: &'static str, path: &Path, bytes: Vec<u8>) -> std::io::Result<()> {
         let Some(desk) = &self.0 else { return portal_sys::fs::write_private_file(path, &bytes) };
         let (tell, told) = mpsc::channel();
-        desk.put_first(path.to_owned(), File { what, bytes, tell: vec![tell] });
+        desk.put_first(path.to_owned(), File { what, bytes, tell: vec![tell], then: Vec::new() });
         told.recv_timeout(PATIENCE).unwrap_or_else(|_| Err(std::io::Error::other("it wasn't written")))
     }
 

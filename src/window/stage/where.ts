@@ -13,9 +13,15 @@ export function shortFolder(path: string | undefined, side: Side, parts = 2): st
   return path.split(/[\\/]/).filter(Boolean).slice(-parts).join(side === 'win' ? '\\' : '/')
 }
 
-/** The three ways to receive, the same ones here and in Settings; `loose` is called what its folder is */
-export const receiveWays = (loose: string): PlaceOption<SettingsState['receiveMode']>[] => [
-  { value: 'loose', title: loose, sub: 'Loose, like a download' },
+/** Where files go, as the folder only: "Downloads", "Downloads/Ithmo", "Desktop/New arrivals"; the last two parts
+    of it, and never the person's own folder it's in (Mission 12 §16) */
+export function goTo(path: string | undefined, side: Side): string {
+  return shortFolder(path?.replace(/^(\/(Users|home)\/[^/]+|[A-Z]:\\Users\\[^\\]+)(?=[\\/])/i, ''), side)
+}
+
+/** The three ways to receive, the same ones here and in Settings, whatever folder it is (Mission 12 §16) */
+export const RECEIVE_WAYS: PlaceOption<SettingsState['receiveMode']>[] = [
+  { value: 'loose', title: 'Loose', sub: 'Like a download' },
   { value: 'app_folder', title: `${APP_NAME} folder`, sub: 'All in one place' },
   { value: 'numbered', title: 'New folder each time', sub: 'One per delivery' },
 ]

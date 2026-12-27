@@ -6,7 +6,7 @@
    hard-codes a look. */
 import { formatBytes, plural } from '../../engine/format'
 import { isImageName, officeKind } from '../../engine/fileKinds'
-import type { QueuedItem } from '../../engine/types'
+import type { Peer, QueuedItem } from '../../engine/types'
 import { cloudName } from '../../engine/clouds'
 import { names } from '../../engine/words'
 import { rowsInView } from './rowLogic'
@@ -102,10 +102,27 @@ export function readySub(s: ReadyState): string {
   return `${size}, choose a computer to send to`
 }
 
-/** What will happen with these, under its title (Mission 12), in whole sentences, each with its full stop: files that are only in the
-    cloud are downloaded first (§36). `self`: "this Mac" or "this PC" */
-export function readyNotes(items: Pick<QueuedItem, 'kind' | 'count' | 'unusable' | 'cloud'>[], self: string): string[] {
+type Ready = Pick<QueuedItem, 'kind' | 'count' | 'unusable' | 'cloud'>
+
+/** What will happen with these, under its title (Mission 12), in whole sentences, each with its full stop:
+    files that are only in the cloud are downloaded first (§36), and many at once arrive together in one folder (§15). `self`: "this Mac" or
+    "this PC"; `to`: the computers they'd go to */
+export function readyNotes(items: Ready[], self: string, to: Pick<Peer, 'name' | 'oneFolder'>[] = []): string[] {
   const usable = items.filter((i) => !i.unusable)
+  return [...fromCloudNote(usable, self), ...oneFolderNote(usable.length, to)]
+}
+
+/** So many things at once stay loose where they arrive (the core's MANY) */
+const MANY = 50
+
+/** Only of computers that have said so: an older version doesn't, and one that wants them loose doesn't either */
+function oneFolderNote(things: number, to: Pick<Peer, 'name' | 'oneFolder'>[]): string[] {
+  const those = to.filter((p) => p.oneFolder)
+  if (things <= MANY || !those.length) return []
+  return [those.length === to.length ? 'They’ll arrive together in one folder.' : `On ${names(those.map((p) => p.name))} they’ll arrive together in one folder.`]
+}
+
+function fromCloudNote(usable: Ready[], self: string): string[] {
   const up = usable.flatMap((i) => i.cloud ?? [])
   const files = up.reduce((n, c) => n + c.files, 0)
   if (!files) return []
@@ -183,8 +200,21 @@ export function pictureFrame(height: number, rest: number): { w: number; h: numb
   return h <= room ? { w, h } : { w: 2 * Math.floor((Math.max(120, room) / 0.7) / 2), h: Math.max(120, room) }
 }
 
-/** It fills the frame without being made larger than it is */
-export const largeEnough = (picture: { w: number; h: number }, frame: { w: number; h: number }): boolean => picture.w >= frame.w && picture.h >= frame.h
+/** It fills the frame without being made larger than it is. `density`: so many points of the screen are one px */
+export const largeEnough = (picture: { w: number; h: number }, frame: { w: number; h: number }, density = 1): boolean => picture.w >= frame.w * density && picture.h >= frame.h * density
+
+/** So much of the next row shows at least, and so much space gives way for it at most (ReadyGrid.module.css) */
+export const STRIP = 18
+export const GIVES = 42
+/** The grid scrolls, `view` px of it in view: how much more that has to be so that a tile of the next row is cut by the
+    edge, and everybody sees that there's more. Less (below 0) where a whole row would end right there */
+export function stripFor(view: number, pitch: number, cell: number): number {
+  const strip = view % pitch
+  const most = cell - 24
+  if (strip >= STRIP && strip <= most) return 0
+  if (strip > most && strip < cell) return most - strip
+  return strip < STRIP ? STRIP - strip : pitch + STRIP - strip
+}
 
 /** The main key: "Send to [icon] Desk PC", "Send to 2 computers", "Send next to …",
     plain "Send" (greyed) with nobody to send to, "Pair" with nothing paired */
@@ -210,8 +240,9 @@ export function rowCut(total: number, cols: number): { shown: number; more: numb
 /** A key's new place in the grid; null when the key isn't a movement. Down from
     a column with no tile under it goes to the last tile. `rows`: how many are
     wholly in view, for Page Up and Page Down. `centred`: so many cells in all, and
-    the last row stands in the middle (`placeOf`): up and down go to what's nearest there */
-export function moveFocus(key: string, index: number, count: number, cols: number, rows = 1, centred = 0): number | null {
+    the last row stands in the middle (`placeOf`): up and down go to what's nearest there.
+    `files`: so many of the tiles are files, and End goes to the last of them; Add more, behind it, is one step on */
+export function moveFocus(key: string, index: number, count: number, cols: number, rows = 1, centred = 0, files = count): number | null {
   if (count <= 0) return null
   const last = count - 1
   const page = Math.max(1, rows) * cols
@@ -245,7 +276,7 @@ export function moveFocus(key: string, index: number, count: number, cols: numbe
     case 'Home':
       return 0
     case 'End':
-      return last
+      return Math.max(0, files - 1)
     default:
       return null
   }

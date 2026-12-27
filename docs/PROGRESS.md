@@ -5,10 +5,18 @@
 Plan: `docs/PLAN-12.md`. Brief, refs, logs and reports: `docs/design-refs-12/` (git-ignored; quotes here are times and messages only).
 Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's rules (CLAUDE.md, "This Mac: what to avoid") apply in every lane.
 
-**To carry on from here:** read `docs/PLAN-12.md`, then the lanes' own files, which say item by item what's done and what proves it:
-[1 One Ithmo](progress-12/lane-1.md) · [2 The connection](progress-12/lane-2.md) · [3 What goes and what arrives](progress-12/lane-3.md) ·
-[4 Clipboard and pop-up](progress-12/lane-4.md) · [5 The window](progress-12/lane-5.md). Each has a worktree under `.claude/worktrees/m12-…`
-and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`. What's green goes to `main` about once an hour.
+**Stopped from 19:50 to 20:41 on 27 Dec (the usage limit); going on since.**
+
+**To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
+
+1. **`mission-12-all` is where the lanes come together. `c1f5fe7` (22:20) is the first state with every item of the brief in it**; 1,298 window tests green. It goes to `main` when its core, window and walk are green, then `mac.yml` for the first time.
+   Known and in work: an advice in the Connection check (`doctor.rs`, lane 2); the message of a start that gives up lies behind other windows (lane 1).
+2. **Reviews:** 1, 2, 4 and 5 are done, each point with a decision (`docs/design-refs-12/work/reviews/`, git-ignored, this Mac). Lanes 1, 4 and 5 have worked through theirs (what became of each point stands in their files), lane 2 is at it. Lane 3's is running.
+   The repairs are looked at once more, only they.
+3. **No Rust is built on this Mac any more** (11 GB free): `check.yml -f only="…"` on GitHub takes a minute and a half.
+4. Then the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, version, changelog, the last round, and his question.
+
+The tools (one heavy job at a time, a build folder for each worktree, the quick round, the lanes' common rules, beta.5's core for the old-version tests) are in `docs/design-refs-12/work/`.
 
 ## Skills (Mission 12)
 
@@ -38,6 +46,8 @@ and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`.
 | Hour | Where every lane is |
 |---|---|
 | 1 | all five started |
+| 5⅓ | Every item of the brief is built and together on `mission-12-all`; four of five reviews done. (50 minutes of pause in it) |
+| 2¾ | Stage 1 built and merged on `mission-12-all`, not yet on `main`; lanes 1, 4 and 5 built, 2 and 3 on the way; one review done. Stopped by the usage limit |
 
 ## Checks that failed once (Mission 12): none is forgotten
 
@@ -49,7 +59,10 @@ and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`.
 | `frames.mjs`, `drop-blip`, Edge, `565a93f` | again a page that wasn't ready within 60 s, another case | the check says how far such a page got, and loads it once more; 0 of 10 whole rounds since (run 52143819336) |
 | `overlap.mjs`, `shelf-too-long`, Edge, `565a93f` | one page needed more than 3.4 s for 78 KB of text; it's measured at 14 sizes, so it stood there 14 times | a slow moment; the wait is longer now: 0 of 20 since (run 52143819336) |
 | The walk, "Cancel is for all of it…", Linux, `565a93f` | the second file had gone on its own, so Cancel asked with other words | **open, Ithmo's own:** a file added after 1 s of 7 didn't join the send, and nothing says why. My first explanation (it all lay in Linux's buffers) is measured and wrong: about 3 MB do (`mission-12-rare`, run 52143819336). Lane 3 has it, with item 17 |
-| `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s", and the rest at 7 MB/s; on the merged branch once more, the rest at exactly 7 MB/s (`52149632730`), where eight other runs had 101 to 177 | **open.** My first verdict ("GitHub's machine") doesn't hold: the other computer got 17 MB/s at the same time. Repeated ten times each with and without the lanes' changes (runs 52152662102, 52152666577) |
+| `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s", and the rest at 7 MB/s; on the merged branch once more, the rest at exactly 7 MB/s (`52149632730`), where eight other runs had 101 to 177 | **GitHub's computers, after all, and this time measured:** both versions by turns on the same computer are equally fast and both have slow rounds (`mission-12-rare`, run 52161624000); on two different computers the slow rounds fell into the same minute (lane 2). The test measures the computer's own speed from now on |
+| `next.rs`, who_goes_first…, Windows, `main` at `db26b94` | "timed out waiting for paired; it shows []" | 0 of 30 since, with and without the lanes' changes (52161585584, 52161588860): a slow moment |
+| `outages.rs` case 7c, Windows, `325ffc0` | bytes again after 3.14 s, 3 allowed | 0 of 12 each since (52161591861, 52161595374): a slow moment |
+| The walk, "It answers, but nothing moves…", Windows, `main` at `db26b94` | "closed there" never shown in 20 s | **Ithmo's own, mended by lane 2:** the goodbye was read, the other was dialled again at once, let in by the program that was just ending, and gone 30 ms later without a word. Two tests that were red before |
 
 ## What worked in beta.5, and the test that holds it (item 44, brief §0.4)
 

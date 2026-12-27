@@ -27,7 +27,7 @@ const result = (over: Partial<TransferResult> = {}): TransferResult => ({
 })
 const file = (name: string) => ({ name, kind: 'file' as const, bytes: 1_000_000 })
 const files = (n: number) => Array.from({ length: n }, (_, i) => file(`IMG_${1400 + i}.jpg`))
-const ask = (over: Partial<PutAway> = {}): PutAway => ({ many: true, chosen: 'loose', answered: false, folder: 'From Desk PC, 22 Dec', loose: 'Downloads', moving: false, ...over })
+const ask = (over: Partial<PutAway> = {}): PutAway => ({ many: true, chosen: 'loose', answered: false, ticked: false, folder: 'From Desk PC, 22 Dec', loose: 'Downloads', moving: false, ...over })
 
 interface Case {
   items?: ReturnType<typeof files>
@@ -49,7 +49,7 @@ function draw({ items = [file('plan.pdf')], result: r, putAway, missed, failure,
   const portal = {
     world: {
       me: { self: 'this Mac' }, peers: [{ id: 'b', name: 'Desk PC', os: 'Windows', short: 'PC', kind: 'pc', paired: true }], sessions: [session], previews: {},
-      settings: { receiveDir: '/Users/sam/Downloads', receiveMode: 'loose', many: 'ask', ...settings }, dev: { reducedMotion: false }, ...world,
+      settings: { receiveDir: '/Users/sam/Downloads', receiveMode: 'loose', receiveChosen: false, many: 'folder', ...settings }, dev: { reducedMotion: false }, ...world,
     } as unknown as World,
     dispatch: () => {},
     live: () => undefined,
@@ -106,29 +106,49 @@ describe('Received', () => {
   })
 })
 
+/* Mission 12 §20 */
+describe('what stands there', () => {
+  const pictures = [{ name: 'icon.png', kind: 'file' as const, bytes: 90 }, { name: 'IMG_2042.jpg', kind: 'file' as const, bytes: 3_000_000 }]
+  const at = '/Users/sam/Downloads/IMG_2042.jpg'
+  const shown = (over: Partial<TransferResult>) => draw({ items: pictures, result: { firstPath: at, ...over }, world: { previews: { [at]: 'data:image/png;base64,AA' } } }).html
+  it('is the one the core names, not the smallest that landed first', () => {
+    expect(shown({ cover: 'IMG_2042.jpg', picture: true })).toContain('data:image/png;base64,AA')
+  })
+  it('is a drawing while nobody knows yet, or for good if they’re all of a few pixels', () => {
+    const html = shown({ cover: 'icon.png', picture: false })
+    expect(html).not.toContain('data:image/png;base64,AA')
+    expect(html).toContain('PNG')
+  })
+})
+
 describe('more than fifty at once', () => {
   const many = (over: Partial<Case> = {}) => draw({ items: files(427), putAway: ask(), ...over })
-  it('asks, with one chosen already and nothing in the way of Done', () => {
-    const { text, html, keys } = many()
-    expect(text).toContain('That’s a lot at once. Where do you want them?')
+  // Mission 12 §15 (instead of loose first, and asking: Mission 11 §4.5)
+  it('they’re in one folder by themselves, and the way back is there', () => {
+    const at = '/Users/sam/Downloads/From Desk PC, 22 Dec'
+    const { text, html, keys } = many({ putAway: ask({ chosen: 'together' }), result: { savedTo: at } })
+    expect(text).toContain('That’s a lot at once, so they’re in one folder.')
+    expect(text).toContain('427 MB from Desk PC · saved in Downloads/From Desk PC, 22 Dec')
     expect(text).toMatch(/Leave them loose.*Side by side in Downloads/s)
     expect(text).toMatch(/Keep them together.*In “From Desk PC, 22 Dec”/s)
-    expect(html).toMatch(/aria-checked="true" aria-label="Leave them loose"/)
-    expect(text).toContain('Do this whenever more than 50 arrive')
-    expect(html).not.toMatch(/type="checkbox"[^>]*checked/)
+    expect(html).toMatch(/aria-checked="true" aria-label="Keep them together"/)
     expect(keys).toEqual(['Leave them loose', 'Keep them together', 'Done', 'Copy', 'Show in Finder'])
   })
-  it('names the whole folder once they’re in it', () => {
-    const at = '/Users/sam/Downloads/From Desk PC, 22 Dec'
-    const { text, html } = many({ putAway: ask({ chosen: 'together' }), result: { savedTo: at }, settings: { many: 'folder' } })
-    expect(text).toContain('427 MB from Desk PC · saved in Downloads/From Desk PC, 22 Dec')
-    expect(html).toMatch(/aria-checked="true" aria-label="Keep them together"/)
-    expect(html).toMatch(/type="checkbox"[^>]*checked/)
+  it('with Loose in Settings they’re loose, and the other way is offered all the same', () => {
+    const { text, html } = many({ settings: { many: 'loose' } })
+    expect(text).toContain('That’s a lot at once. Where do you want them?')
+    expect(html).toMatch(/aria-checked="true" aria-label="Leave them loose"/)
   })
-  it('ticks “every time” only while Settings says what’s chosen here', () => {
-    // (another big delivery is on screen too, and its box was ticked with the other picture)
-    expect(many({ settings: { many: 'folder' } }).html).not.toMatch(/type="checkbox"[^>]*checked/)
-    expect(many({ settings: { many: 'loose' } }).html).toMatch(/type="checkbox"[^>]*checked/)
+  it('offers “every time” only once something else is chosen than Settings says, and ticked only when it was ticked here', () => {
+    const box = (over: Partial<Case>) => {
+      const { html } = many(over)
+      return [/data-offered="true"/.test(html), /type="checkbox"[^>]*checked/.test(html)]
+    }
+    expect(box({ putAway: ask({ chosen: 'together' }) })).toEqual([false, false])
+    expect(box({ putAway: ask({ chosen: 'loose', answered: true }) })).toEqual([true, false])
+    expect(box({ putAway: ask({ chosen: 'loose', answered: true, ticked: true }), settings: { many: 'loose' } })).toEqual([true, true])
+    // (another big delivery is on screen too, and the box was ticked there)
+    expect(box({ putAway: ask({ chosen: 'loose', answered: true }), settings: { many: 'loose' } })).toEqual([false, false])
   })
   it('says what stayed behind where the question was', () => {
     const { text } = many({ putAway: ask({ chosen: 'together', note: '2 files stayed in Downloads.' }) })
@@ -142,11 +162,17 @@ describe('the first delivery ever', () => {
   it('asks where files go from now on, with the real path of what’s chosen', () => {
     const { text, keys } = first()
     expect(text).toContain('Where should files go from now on?')
-    expect(keys.slice(0, 3)).toEqual(['Downloads', 'Ithmo folder', 'New folder each time'])
-    expect(text).toContain('They go to sam/Downloads. You can change it in Settings.')
+    // (fixed names, and the bar under them says which folder it is: Mission 12 §16)
+    expect(keys.slice(0, 4)).toEqual(['Loose', 'Ithmo folder', 'New folder each time', 'Choose a folder…'])
+    expect(text.replace(/\n/g, '')).toContain('Files go to Downloads')
   })
-  it('calls the first way what the receive folder is called', () => {
-    expect(first({ putAway: ask({ many: false, loose: 'From the Mac' }) }).keys[0]).toBe('From the Mac')
+  it('calls the three ways the same whatever the folder is, and names it once, without a file in it', () => {
+    const { text, keys } = first({ putAway: ask({ many: false, loose: 'New arrivals' }), settings: { receiveDir: '/Users/sam/Desktop/New arrivals', receiveChosen: true } })
+    expect(keys.slice(0, 4)).toEqual(['Loose', 'Ithmo folder', 'New folder each time', 'Change…'])
+    const plain = text.replace(/\n/g, '')
+    expect(plain).toContain('Files go to Desktop/New arrivals')
+    expect(plain.split('New arrivals')).toHaveLength(2)
+    expect(plain).not.toMatch(/photo\.jpg/)
   })
   it('says what didn’t go along on a line of its own: the question is about all that follow', () => {
     const { text } = first({ putAway: ask({ many: false, chosen: 'numbered', answered: true, note: 'It couldn’t be moved. It’s where it was.' }) })
@@ -155,9 +181,9 @@ describe('the first delivery ever', () => {
   })
   it('follows what’s pressed', () => {
     const app = first({ putAway: ask({ many: false, chosen: 'app_folder' }), settings: { receiveMode: 'app_folder', receiveDir: '/Users/sam/Downloads/Ithmo' } })
-    expect(app.text).toContain('They go to Downloads/Ithmo. You can change it in Settings.')
+    expect(app.text.replace(/\n/g, '')).toContain('Files go to Downloads/Ithmo')
     const each = first({ putAway: ask({ many: false, chosen: 'numbered' }), settings: { receiveMode: 'numbered' } })
-    expect(each.text).toContain('They go to a new folder in sam/Downloads. You can change it in Settings.')
+    expect(each.text.replace(/\n/g, '')).toContain('Files go to DownloadsA new folder in it each time')
   })
 })
 

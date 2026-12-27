@@ -45,6 +45,8 @@ export const underWay = (s: Session) => s.phase === 'transfer' || s.phase === 'p
 
 /** Somebody here has to answer it */
 const asksHere = (s: Session) => s.phase === 'offer' && s.direction === 'in'
+/** A delivery that's done, and not put away yet */
+const arrived = (s: Session) => s.phase === 'done' && s.direction === 'in'
 
 /** Transfers this window shows (refused or declined ones are only news to the
     sender). Mission 08 §4.1, only what's moving: while anything is under way,
@@ -54,6 +56,9 @@ const asksHere = (s: Session) => s.phase === 'offer' && s.direction === 'in'
 export function shownSessions(w: World): Session[] {
   const all = w.sessions.filter((s) => s.direction === 'out' || (s.phase !== 'blocked' && s.phase !== 'declined'))
   const going = all.filter(underWay)
+  // Received came over something, a page or a transfer that goes on: it's there until it's put away. But for a question
+  const done = w.back && !going.some(asksHere) ? all.filter(arrived) : []
+  if (done.length) return done
   if (!going.length) return all
   const begun = going.filter((s) => !(s.late && s.phase === 'offer' && s.direction === 'out' && !s.unanswered))
   return begun.length ? begun : going
@@ -124,12 +129,18 @@ export function screenName(w: World): string {
   return `${view}: ${shownSessions(w).slice(0, 4).map((s) => `${s.direction} ${s.phase}`).join(', ')}`
 }
 
-/** Deliveries that are done, and on screen or would be without a page over them */
-export const receivedIds = (w: World) => shownSessions(w).filter((s) => s.direction === 'in' && s.phase === 'done').map((s) => s.id)
+/** Deliveries that are done and not put away yet, on screen or not */
+export const receivedIds = (w: World) => w.sessions.filter(arrived).map((s) => s.id)
 
-/** …and a page is over them (Mission 12, item 10): Received is to be shown. Not while another transfer is under way
-    (it comes with the last of them), nor in the middle of a pairing */
+/** …and a page is over them (Mission 12, item 10): Received is to be shown, whatever else is under way. Not in the
+    middle of a pairing */
 export const receivedWaits = (w: World): boolean => !!w.panel && !w.pairing && receivedIds(w).length > 0
+
+/** Does somebody ask at the moment whether they may send something? That comes before all that's only news */
+export const isAsked = (w: World): boolean => w.sessions.some(asksHere)
+
+/** Is one of them on the screen now? */
+export const showsReceived = (w: World): boolean => ['session', 'sessions'].includes(viewFor(w)) && shownSessions(w).some(arrived)
 
 export function viewFor(w: World): ViewKind {
   if (!w.ready) return 'starting'

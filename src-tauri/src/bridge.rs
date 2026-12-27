@@ -307,6 +307,7 @@ pub async fn portal_describe(
                         folder: i.kind == portal_core::proto::ItemKind::Folder,
                         bytes: i.bytes,
                         files: i.files,
+                        off: false,
                     },
                     cloud: up.map(|c| UpThereView { place: c.place, files: c.files, bytes: c.bytes, room: c.room }),
                 })
@@ -388,6 +389,26 @@ pub async fn portal_continue(bridge: State<'_, Bridge>, transfer_id: TransferId)
 #[tauri::command]
 pub async fn portal_send_the_rest(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
     bridge.core.send_the_rest(transfer_id).await
+}
+
+/// A folder was picked for received files, in Settings or on Received (Mission 12 §16).
+#[tauri::command]
+pub async fn portal_receive_into(
+    bridge: State<'_, Bridge>,
+    dir: String,
+    transfer_id: Option<TransferId>,
+) -> Result<(), String> {
+    bridge.core.receive_into(dir.into(), transfer_id).await
+}
+
+/// × on something that was added to a send, or on all of it (Mission 12 §17).
+#[tauri::command]
+pub async fn portal_take_off(
+    bridge: State<'_, Bridge>,
+    transfer_id: TransferId,
+    ids: Option<Vec<u64>>,
+) -> Result<(), String> {
+    bridge.core.take_off(transfer_id, ids).await
 }
 
 /// Pause pressed on a transfer, on either side (Mission 07 §4.4.1).
@@ -535,6 +556,13 @@ pub async fn portal_update_check(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn portal_draft(bridge: State<'_, Bridge>) -> portal_core::draft::Draft {
     bridge.core.draft()
+}
+
+/// Something was pasted into a note: is it a private copy? Then its lock closes
+/// before a word of it is written down.
+#[tauri::command]
+pub async fn portal_is_private_copy(bridge: State<'_, Bridge>, text: String) -> Result<bool, String> {
+    Ok(bridge.core.is_private_copy(&text).await)
 }
 
 /// That's what's typed there by now: it's written down, never anything

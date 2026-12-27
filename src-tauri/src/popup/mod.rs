@@ -41,7 +41,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use portal_core::events::{PairStep, Place, Snapshot, TransferPhase};
+use portal_core::events::{PairStep, Snapshot, TransferPhase};
 use portal_core::news::{Does, Help, Message, News};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -248,16 +248,18 @@ fn route(app: &AppHandle, news: News) {
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename = "told", rename_all = "camelCase")]
 struct Told {
-    transfer: Option<portal_core::ids::TransferId>,
+    /// In the window's form (`Display`): as a number, no transfer the window knows would have it.
+    transfers: Vec<String>,
 }
 
 impl Told {
     fn of(news: &News) -> Self {
-        let transfer = match news {
-            News::Arrived { transfer, .. } | News::Sent { transfer, .. } => Some(*transfer),
-            _ => None,
+        let transfers = match news {
+            News::Arrived { transfer, .. } => vec![*transfer],
+            News::Sent { each, .. } => each.clone(),
+            _ => vec![],
         };
-        Self { transfer }
+        Self { transfers: transfers.iter().map(ToString::to_string).collect() }
     }
 }
 
@@ -326,9 +328,6 @@ fn is_over(s: &Snapshot, news: &News) -> bool {
         }
         News::WantsToPair { peer, .. } => {
             s.pairing.as_ref().is_none_or(|p| p.peer_id != *peer || p.mine || p.step != PairStep::Asked)
-        }
-        News::Arrived { transfer, asks: true, .. } => {
-            the(*transfer).and_then(|t| t.put_away.as_ref()).is_none_or(|p| p.answered)
         }
         News::Arrived { transfer, .. }
         | News::Sent { transfer, .. }
@@ -687,10 +686,6 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
             Some(why) => Err(No { what: "Not everything was copied", why }),
         },
         (Does::Show, Some(id)) => show_in_folder(app, core, id).await.map(|()| None).map_err(no("Not there")),
-        (Does::LeaveThem | Does::OneFolder, Some(id)) => {
-            let to = if does == Does::OneFolder { Place::Together } else { Place::Loose };
-            core.put_away(id, to).await.map(|()| None).map_err(no("Not moved"))
-        }
         (Does::Decline, Some(id)) => {
             core.decline(id).await;
             Ok(None)
@@ -708,7 +703,7 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
             Ok(None)
         }
         // A key about a transfer on a message that isn't about one: there is none
-        (Does::Copy | Does::Show | Does::LeaveThem | Does::OneFolder | Does::Decline | Does::Accept, None) => Ok(None),
+        (Does::Copy | Does::Show | Does::Decline | Does::Accept, None) => Ok(None),
     }
 }
 
@@ -758,7 +753,7 @@ mod tests {
             from,
             what,
             place,
-            asks: false,
+            together: false,
             part: None,
             moved: Duration::ZERO,
         }
@@ -766,7 +761,7 @@ mod tests {
     fn sent() -> News {
         let what = Arrived::One { name: "3gb.bin".into(), folder: false };
         let (transfer, to) = (TransferId::from_number(2), vec!["Desk PC".into()]);
-        News::Sent { transfer, to, what, part: None, moved: Duration::ZERO }
+        News::Sent { transfer, each: vec![transfer], to, what, part: None, moved: Duration::ZERO }
     }
     fn wants_to_send() -> News {
         let (from, what) = ("Anna’s laptop".into(), "3 files".into());
@@ -812,13 +807,25 @@ mod tests {
         }
     }
 
+    /// The window hears it of every transfer the message is about: one to several computers is several.
+    #[test]
+    fn a_send_to_three_is_over_for_each_of_the_three_bars() {
+        let each: Vec<_> = (1..=3).map(TransferId::from_number).collect();
+        let News::Sent { transfer, to, what, part, moved, .. } = sent() else { unreachable!() };
+        let told = Told::of(&News::Sent { transfer, each: each.clone(), to, what, part, moved });
+        // (letter for letter as the window has a transfer's id: it once was a number, and nothing knew it)
+        let transfers = ["0000000000000001", "0000000000000002", "0000000000000003"];
+        assert_eq!(serde_json::to_value(&told).unwrap(), serde_json::json!({ "type": "told", "transfers": transfers }));
+        assert_eq!(Told::of(&arrived()).transfers, ["0000000000000001"]);
+    }
+
     /// Item 39: "it says it's arrived before the 2-second minimum time for the loading screen".
     #[test]
     fn it_waits_until_the_bar_in_a_window_that_can_be_seen_is_full() {
         let after = |ms| {
             let (what, to) = (Arrived::One { name: "a".into(), folder: false }, vec![]);
             let moved = Duration::from_millis(ms);
-            News::Sent { transfer: TransferId::from_number(1), to, what, part: None, moved }
+            News::Sent { transfer: TransferId::from_number(1), each: vec![], to, what, part: None, moved }
         };
         assert_eq!(bar_left(&after(200), true), Some(Duration::from_millis(2000)));
         assert_eq!(bar_left(&after(60_000), true), None, "it moved for a minute");
