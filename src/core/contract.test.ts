@@ -95,6 +95,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   cancel: [[TID]],
   continueTransfer: [[TID]],
   sendTheRest: [[TID]],
+  takeOff: [[TID, [4_294_967_297]], [TID, null]],
   pause: [[TID]],
   resume: [[TID]],
   tryNow: [[ID]],

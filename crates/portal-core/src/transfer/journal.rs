@@ -253,6 +253,10 @@ pub struct LeftOut {
     pub notes: Vec<SkipNote>,
     pub files: u64,
     pub bytes: u64,
+    /// Things that were taken off when all of them was out already, by the name they were sent under: what has
+    /// come of them isn't put in place (Mission 12 §17).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub off: Vec<String>,
 }
 
 impl LeftOut {

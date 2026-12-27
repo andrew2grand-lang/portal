@@ -78,6 +78,8 @@ pub struct Planned {
     pub dirs: Vec<DirEntry>,
     pub files: Vec<PlannedFile>,
     pub skipped: Vec<SkipNote>,
+    /// Which of the things that were picked each item was (empty: nobody knows any more).
+    pub picked: Vec<usize>,
     /// Where each file ends, counted in bytes from the start.
     ends: Vec<u64>,
 }
@@ -88,7 +90,7 @@ impl Planned {
             *end += f.size;
             Some(*end)
         });
-        Self { ends: ends.collect(), offer, dirs, files, skipped }
+        Self { ends: ends.collect(), offer, dirs, files, skipped, picked: Vec::new() }
     }
 
     /// How many files are whole within the first `bytes`.
@@ -198,6 +200,7 @@ impl Planned {
         all.dirs.extend(more.dirs.iter().map(|d| DirEntry { path: in_place(&d.path), ..d.clone() }));
         all.files.extend(more.files.iter().map(|f| PlannedFile { rel: in_place(&f.rel), ..f.clone() }));
         all.skipped.extend(more.skipped.iter().map(|n| SkipNote { path: in_place(&n.path), ..n.clone() }));
+        all.picked = Vec::new(); // (of two lists at once)
         all.counted()
     }
 
@@ -213,11 +216,11 @@ impl Planned {
 
     /// The offer's sums, made to fit what's in the plan.
     fn counted(self) -> Planned {
-        let Planned { mut offer, dirs, files, skipped, .. } = self;
+        let Planned { mut offer, dirs, files, skipped, picked, .. } = self;
         offer.total_bytes = files.iter().map(|f| f.size).sum();
         (offer.file_count, offer.dir_count) = (files.len() as u64, dirs.len() as u64);
         offer.skipped = skipped.iter().take(MAX_SKIP_NOTES).cloned().collect();
-        Planned::new(offer, dirs, files, skipped)
+        Planned { picked, ..Planned::new(offer, dirs, files, skipped) }
     }
 }
 
@@ -234,7 +237,7 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
     let mut found = Vec::new();
     let mut taken = HashSet::new();
 
-    for input in inputs {
+    for (picked, input) in inputs.iter().enumerate() {
         let meta = match std::fs::symlink_metadata(input) {
             Ok(meta) => meta,
             // Gone by now: the rest go all the same, and it's said (Mission 12 §37)
@@ -260,15 +263,15 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
                 bundle: None,
                 behind: None,
             };
-            found.push(Found { name, bytes: file.size, what: What::File(file) });
+            found.push(Found { name, picked, bytes: file.size, what: What::File(file) });
         } else if ft.is_dir() && super::bundle::is_bundle(input) {
             if let Some(file) = bundle_file(input, vec![name.clone()], &meta, &mut skipped) {
-                found.push(Found { name, bytes: file.size, what: What::File(file) });
+                found.push(Found { name, picked, bytes: file.size, what: What::File(file) });
             }
         } else if ft.is_dir() {
             let entry = DirEntry { path: vec![name.clone()], mtime: mtime_of(&meta), link: None };
             let inside = walk(input, std::slice::from_ref(&name), skip_junk, links, &mut skipped);
-            found.push(Found::folder(name, entry, inside));
+            found.push(Found { picked, ..Found::folder(name, entry, inside) });
         } else {
             skipped.push(SkipNote::new(vec![name], SkipReason::Special));
         }
@@ -279,6 +282,7 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
     // with the transfer, and what's added later follows it.
     let (mut items, mut dirs, mut files) = (Vec::new(), Vec::new(), Vec::new());
     found.sort_by(smallest_first);
+    let picked = found.iter().map(|f| f.picked).collect();
     for one in found {
         let (name, bytes, before) = (one.name.clone(), one.bytes, files.len());
         let kind = match &one.what {
@@ -295,7 +299,7 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
 
     let (total_bytes, file_count, dir_count) = (0, 0, 0); // (`counted`)
     let offer = Offer { tid, items, total_bytes, file_count, dir_count, skipped: Vec::new(), sender_role: Role::Both };
-    Ok(Planned { offer, dirs, files, skipped, ends: Vec::new() }.counted())
+    Ok(Planned { offer, dirs, files, skipped, picked, ends: Vec::new() }.counted())
 }
 
 /// What one path would send, for the list before sending: its name, kind,
@@ -315,6 +319,8 @@ pub fn describe_with_cloud(path: &Path, skip_junk: bool) -> Option<(OfferItem, O
 /// One thing that goes, with all that's in it.
 struct Found {
     name: String,
+    /// Which of the things that were picked (of what's in a folder: nobody asks).
+    picked: usize,
     bytes: u64,
     what: What,
 }
@@ -328,7 +334,7 @@ enum What {
 impl Found {
     fn folder(name: String, entry: DirEntry, mut inside: Vec<Found>) -> Self {
         inside.sort_by(smallest_first);
-        Found { name, bytes: inside.iter().map(|f| f.bytes).sum(), what: What::Folder(entry, inside) }
+        Found { name, picked: 0, bytes: inside.iter().map(|f| f.bytes).sum(), what: What::Folder(entry, inside) }
     }
 
     /// Onto the lists that are sent, a folder before what's in it.
@@ -410,13 +416,13 @@ fn walk(dir: &Path, rel: &[String], skip_junk: bool, links: bool, skipped: &mut 
             match target.filter(|t| links && super::bundle::link_stays_inside(&path[1..], t)) {
                 Some(t) => {
                     let entry = DirEntry { path, mtime: None, link: Some(t) };
-                    found.push(Found { name, bytes: 0, what: What::Link(entry) });
+                    found.push(Found { name, picked: 0, bytes: 0, what: What::Link(entry) });
                 }
                 None => skipped.push(SkipNote::new(path, SkipReason::Symlink)),
             }
         } else if ft.is_dir() && super::bundle::is_bundle(&entry.path()) {
             if let Some(file) = bundle_file(&entry.path(), path, &meta, skipped) {
-                found.push(Found { name, bytes: file.size, what: What::File(file) });
+                found.push(Found { name, picked: 0, bytes: file.size, what: What::File(file) });
             }
         } else if ft.is_dir() {
             let inside = walk(&entry.path(), &path, skip_junk, links, skipped);
@@ -425,7 +431,7 @@ fn walk(dir: &Path, rel: &[String], skip_junk: bool, links: bool, skipped: &mut 
         } else if ft.is_file() {
             let (src, bundle) = (entry.path(), None);
             let file = PlannedFile { src, rel: path, size: meta.len(), mtime: mtime_of(&meta), bundle, behind: None };
-            found.push(Found { name, bytes: file.size, what: What::File(file) });
+            found.push(Found { name, picked: 0, bytes: file.size, what: What::File(file) });
         } else {
             skipped.push(SkipNote::new(path, SkipReason::Special));
         }

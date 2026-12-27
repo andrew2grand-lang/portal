@@ -11,8 +11,8 @@ use tokio::sync::watch;
 use super::{Internal, Node};
 use crate::consts::{APP_NAME, INCOMING_DIR};
 use crate::events::{
-    AddedView, Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, PausedBy, ProgressView, ResultView,
-    TakenName, Tone, TransferPhase, TransferView,
+    Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, PausedBy, ProgressView, ResultView, TakenName, Tone,
+    TransferPhase, TransferView,
 };
 use crate::ids::HistoryId;
 use crate::model::{DeviceId, DeviceKind, Incoming, Os};
@@ -112,6 +112,9 @@ pub(super) struct Transfer {
     pub from_cloud: super::cloud::Shows,
     pub coming: crate::transfer::send::Waiting,
     pub not_here: Vec<(usize, plan::Behind)>,
+    /// What was added to it, and what somebody took off again (Mission 12 §17).
+    pub added: super::take_off::Added,
+    pub off: crate::transfer::send::Off,
     /// Loaded at the start and not run since; its last run ended in a crash.
     pub from_before: bool,
     pub crashed: bool,
@@ -299,6 +302,8 @@ impl Transfer {
             cloud: Default::default(),
             from_cloud: Default::default(),
             coming: Default::default(),
+            added: Default::default(),
+            off: Default::default(),
             not_here: Vec::new(),
             from_before: false,
             crashed: false,
@@ -493,7 +498,8 @@ impl Transfer {
     /// is in `missed`.)
     fn skips_with(&self, summary: &Summary) -> Vec<proto::SkipNote> {
         let offered = self.offer.iter().flat_map(|o| &o.skipped);
-        offered.chain(&summary.skips).filter(|n| !left_out::wanted(n)).cloned().collect()
+        let here = |n: &&proto::SkipNote| !left_out::wanted(n) && n.why != Some(proto::NotSent::TakenOff);
+        offered.chain(&summary.skips).filter(here).cloned().collect()
     }
 
     /// "27 files", or "25 of 27 files": what went, for the log.
@@ -522,23 +528,23 @@ impl Transfer {
                 .map(|o| {
                     o.items
                         .iter()
-                        .map(|i| ItemView {
+                        .enumerate()
+                        // (while it goes they keep their place, which says where the others are)
+                        .filter(|(_, i)| self.active() || !self.missed.taken_off(&i.name))
+                        .map(|(at, i)| ItemView {
                             name: i.name.clone(),
                             folder: i.kind == ItemKind::Folder,
                             bytes: i.bytes,
                             files: i.files,
+                            off: self.active() && self.added.is_off(at),
                         })
                         .collect()
                 })
                 .unwrap_or_default(),
             total_bytes: self.whole().bytes,
             file_count: self.whole().files,
-            added: Some(self.more).filter(|m| self.active() && m.items > 0).map(|m| AddedView {
-                items: m.items,
-                files: m.amount.files,
-                bytes: m.amount.bytes,
-                asks: self.asks_there,
-            }),
+            added: self.added.view(self.more, self.asks_there, self.moved_bytes()).filter(|_| self.active()),
+            taken_off: self.added.taken_off().filter(|_| self.active()),
             earlier: self.earlier.as_ref().map(|e| e.with_earlier()),
             auto_accepted: self.auto_accepted,
             bytes: self.moved_bytes(),
@@ -1717,7 +1723,7 @@ impl Node {
                 }
                 // What was left out on purpose, before the offer and while it was sent
                 let skipped = offer.map_or(0, |o| o.skipped.len() as u64).max(summary.skipped);
-                let skipped = skipped.saturating_sub(missed.files - summary.missing.count.min(missed.files));
+                let skipped = left_out::on_purpose(skipped, &missed, &summary);
                 let mut notes = t.notes.clone();
                 if let Some(kept) = t.kept.filter(|k| *k > 0) {
                     notes.insert(
@@ -1964,7 +1970,7 @@ impl Node {
                     return self.after_received(tid, &peer_id);
                 }
                 let all_skips = t.skips_with(s);
-                let skipped = s.skipped.saturating_sub(missed.files - s.missing.count.min(missed.files));
+                let skipped = left_out::on_purpose(s.skipped, &missed, s);
                 let mut notes = Vec::new();
                 if s.renamed > 0 {
                     notes.push(format!("{} on {rules_os}.", renamed_words(s.renamed)));

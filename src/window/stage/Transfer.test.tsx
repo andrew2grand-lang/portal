@@ -137,24 +137,48 @@ describe('its keys', () => {
   })
 })
 
-describe('files added to it (§3.2)', () => {
-  const next = [{ id: 7, peer: 'b', names: ['a', 'b', 'c'], folders: 0, afterPaused: false }] as unknown as World['next']
+describe('files added to it (§3.2; Mission 12 §17)', () => {
   const plain = (text: string) => text.replace(/\n/g, '')
-  it('have a line of their own, with × to take them back', () => {
-    const { text, keys } = draw([session({ added: { items: 3, asks: false } })], 100, { next })
+  const thing = (id: number, name: string, over: object = {}) => ({ id, name, kind: 'file' as const, bytes: 1_000_000, ...over })
+  const three = [thing(1, 'a.jpg'), thing(2, 'b.jpg'), thing(3, 'c.jpg')]
+  const added = (over: Partial<NonNullable<Session['added']>> = {}) => ({ items: 3, asks: false, things: three, joined: [], ...over })
+  it('have a line of their own, which opens, with × to take them off', () => {
+    const { text, keys } = draw([session({ added: added() })])
     expect(plain(text)).toContain('3 more items added. They go next.')
-    expect(keys).toContain('Don’t send the 3 added items')
+    expect(keys).toEqual(expect.arrayContaining(['Show what was added', 'Remove the 3 added items']))
+    expect(text).not.toContain('b.jpg')
   })
   it('one is one', () => {
-    expect(plain(draw([session({ added: { items: 1, asks: false } })], 100, { next }).text)).toContain('1 more item added. It goes next.')
+    expect(plain(draw([session({ added: added({ items: 1, things: [three[0]] }) })]).text)).toContain('1 more item added. It goes next.')
   })
   it('somebody else’s computer still asks', () => {
-    expect(plain(draw([session({ added: { items: 3, asks: true } })], 100, { next }).text)).toContain('3 more items added. Desk PC will be asked.')
+    expect(plain(draw([session({ added: added({ asks: true }) })]).text)).toContain('3 more items added. Desk PC will be asked.')
   })
-  it('the receiving side says so too, and can’t take them back', () => {
-    const { text, keys } = draw([session({ direction: 'in', added: { items: 3, asks: false } })])
+  it('the receiving side can open it and take them off, too', () => {
+    const { text, keys } = draw([session({ direction: 'in', added: added() })])
     expect(plain(text)).toContain('3 more items added. They come next.')
-    expect(keys.some((k) => k.startsWith('Don’t send'))).toBe(false)
+    expect(keys).toEqual(expect.arrayContaining(['Show what was added', 'Remove the 3 added items']))
+  })
+  it('…but not what an older version on the other side only counts', () => {
+    const { text, keys } = draw([session({ direction: 'in', added: added({ things: [] }) })])
+    expect(plain(text)).toContain('3 more items added. They come next.')
+    expect(keys.filter((k) => /added/.test(k))).toEqual([])
+  })
+  // The film is 427 MB, and they're a part of the send by now
+  const on = (there: number, over: Partial<Session> = {}) => {
+    const joined = three.map((t, i) => ({ ...t, ends: (428 + i) * 1_000_000 }))
+    return draw([session({ added: added({ items: 0, things: [], joined }), ...over }, [...Array.from({ length: 427 }, (_, i) => photo(i)), ...three])], there)
+  }
+  it('they stay on the line until the last one is through', () => {
+    expect(plain(on(427).text)).toContain('3 added items are on their way.')
+    expect(plain(on(429).text)).toContain('1 added item is on its way.')
+    expect(on(430).keys.filter((k) => /added/.test(k))).toEqual([])
+  })
+  it('the sender reads who took some off, as long as it goes', () => {
+    expect(plain(draw([session({ added: added(), takenOff: 1 })]).text)).toContain('They go next. Desk PC took 1 off.')
+    const all = draw([session({ takenOff: 3 })])
+    expect(plain(all.text)).toContain('Desk PC took 3 added items off.')
+    expect(all.keys.filter((k) => /added/.test(k))).toEqual([])
   })
   it('that followed as a transfer of their own count on from what went before', () => {
     const { text } = draw([session({}, [photo(500), photo(501)], 427)], 428)

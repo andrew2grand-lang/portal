@@ -4,8 +4,8 @@ import { deviceId, historyId } from '../engine/ids'
 import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
 import type { Kept } from '../engine/report'
 import { genericDoctor } from '../engine/words'
-import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Session, UpdateInfo, World } from '../engine/types'
-import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
+import type { AddedThing, CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Session, UpdateInfo, World } from '../engine/types'
+import type { CoreAddedThing, CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
 export interface CoreUi {
@@ -416,8 +416,21 @@ const itemLists = new WeakMap<CoreTransfer['items'], FileItem[]>()
 function itemsOf(items: CoreTransfer['items']): FileItem[] {
   let list = itemLists.get(items)
   if (!list) {
-    list = items.map((i) => ({ name: i.name, kind: i.folder ? 'folder' : 'file', bytes: i.bytes, count: i.folder ? i.files : undefined }))
+    list = items.map((i) => ({ name: i.name, kind: i.folder ? 'folder' : 'file', bytes: i.bytes, count: i.folder ? i.files : undefined, off: i.off }))
     itemLists.set(items, list)
+  }
+  return list
+}
+
+/** …and what was added since, the same way */
+const addedLists = new WeakMap<CoreAddedThing[], AddedThing[]>()
+const NONE: AddedThing[] = []
+function thingsOf(things?: CoreAddedThing[]): AddedThing[] {
+  if (!things) return NONE
+  let list = addedLists.get(things)
+  if (!list) {
+    list = things.map((t) => ({ id: t.id, name: t.name, kind: t.folder ? 'folder' : 'file', bytes: t.bytes, count: t.folder ? t.files : undefined, ends: t.ends }))
+    addedLists.set(things, list)
   }
   return list
 }
@@ -427,12 +440,15 @@ function itemsOf(items: CoreTransfer['items']): FileItem[] {
 export function keepItems(before: CoreSnapshot | null, now: CoreSnapshot): CoreSnapshot {
   if (!before) return now
   const same = (a: CoreTransfer['items'], b: CoreTransfer['items']) =>
-    a.length === b.length && a.every((x, i) => x.name === b[i].name && x.bytes === b[i].bytes && x.files === b[i].files && x.folder === b[i].folder)
+    a.length === b.length && a.every((x, i) => x.name === b[i].name && x.bytes === b[i].bytes && x.files === b[i].files && x.folder === b[i].folder && !x.off === !b[i].off)
+  const kept = (a?: CoreAddedThing[], b?: CoreAddedThing[]) => (a && b && same(a, b) && a.every((x, i) => x.id === b[i].id && x.ends === b[i].ends) ? a : b)
   return {
     ...now,
     transfers: now.transfers.map((t) => {
       const was = before.transfers.find((x) => x.id === t.id)
-      return was && same(was.items, t.items) ? { ...t, items: was.items } : t
+      if (!was) return t
+      const added = t.added && was.added ? { ...t.added, things: kept(was.added.things, t.added.things), joined: kept(was.added.joined, t.added.joined) } : t.added
+      return { ...t, items: same(was.items, t.items) ? was.items : t.items, ...(added && { added }) }
     }),
   }
 }
@@ -460,7 +476,8 @@ export function sessionOf(t: CoreTransfer): Session {
     unanswered: t.unanswered,
     oneFolder: t.oneFolder || undefined,
     trying: t.trying,
-    added: t.added ? { items: t.added.items, asks: t.added.asks } : undefined,
+    added: t.added ? { items: t.added.items, asks: t.added.asks, things: thingsOf(t.added.things), joined: thingsOf(t.added.joined) } : undefined,
+    takenOff: t.takenOff?.items,
     elapsed: t.elapsedMs === null ? undefined : t.elapsedMs / 1000,
     linkAtEnd: t.link ?? undefined,
     result: t.result

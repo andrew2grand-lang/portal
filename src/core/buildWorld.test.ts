@@ -364,7 +364,7 @@ describe('transfers', () => {
   })
   it('carries how it goes, what was added and whether somebody has to answer', () => {
     const s = w(transfer({ phase: 'paused', shown: 'paused_here', added: { items: 3, files: 40, bytes: 700, asks: true } })).sessions[0]
-    expect([s.phase, s.shown, s.added, s.unanswered]).toEqual(['paused', 'paused_here', { items: 3, asks: true }, false])
+    expect([s.phase, s.shown, s.added, s.unanswered]).toEqual(['paused', 'paused_here', { items: 3, asks: true, things: [], joined: [] }, false])
     expect(w(transfer()).sessions[0].added).toBeUndefined()
     expect(w(transfer({ phase: 'offered', unanswered: true })).sessions[0].unanswered).toBe(true)
   })
