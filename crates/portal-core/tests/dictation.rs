@@ -8,9 +8,9 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{TestNode, pair, paired_online, start, start_in};
+use common::{TestNode, Transfers, pair, paired_online, start, start_in};
 use portal_core::clip::{Contents, MemoryClipboard, Read};
-use portal_core::events::{Event, Snapshot};
+use portal_core::events::{Event, Snapshot, TransferPhase};
 use portal_core::news::News;
 use portal_core::transfer::journal::Stopped;
 
@@ -42,7 +42,12 @@ struct Two {
 }
 
 async fn two() -> Two {
-    let (on_mac, on_pc) = (Arc::new(MemoryClipboard::default()), Arc::new(MemoryClipboard::default()));
+    two_with(MemoryClipboard::default()).await
+}
+
+/// `on_pc`: a clipboard that tells of its changes, as Windows' does, or one that's asked.
+async fn two_with(on_pc: MemoryClipboard) -> Two {
+    let (on_mac, on_pc) = (Arc::new(MemoryClipboard::default()), Arc::new(on_pc));
     let (a, b) = (on_mac.clone(), on_pc.clone());
     let mut mac = start("MacBook Pro", move |c| c.clipboard = a).await;
     let mut pc = start("Desk PC", move |c| c.clipboard = b).await;
@@ -89,6 +94,16 @@ impl Two {
         self.on_pc.copy_private_from(MARK, None);
         tokio::time::sleep(back_after).await;
         self.on_pc.copy(was_there.clone());
+    }
+
+    /// One sentence, and what was there comes back after this long: the Mac keeps what it had.
+    async fn dictating_once_changes_nothing(&mut self, was_there: &Contents, back_after: Duration) {
+        let on_the_mac = text("what the Mac has now");
+        self.on_mac.copy(on_the_mac.clone());
+        tokio::time::sleep(ms(600)).await;
+        self.dictate(was_there, back_after).await;
+        tokio::time::sleep(ms(2000)).await;
+        assert!(holds(&self.on_mac, &on_the_mac), "after {back_after:?}: {:?}", self.pc.drain_logs());
     }
 
     /// Twice, as fast and as slow as in the log. The Mac keeps what it had,
@@ -197,6 +212,62 @@ async fn a_private_copy_that_stays_is_said_after_a_second_and_a_half() {
         assert!(said(&mut t).is_empty(), "nobody copied anything");
     }
     assert_eq!(t.on_mac.current(), Read::Empty);
+}
+
+/// Mission 12, item 3: five times in the PC's logs of 25 and 26 December an old copy went
+/// over again by itself, always when nothing had been copied for two minutes. Ithmo looked
+/// once a second by then, and the dictated words are there for half a second: it never saw
+/// them, and what came back looked like a new copy.
+#[tokio::test]
+async fn an_old_copy_never_goes_again_because_somebody_dictates_after_three_quiet_minutes() {
+    for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
+        let mut t = two_with(clip).await;
+        for old in [text("copied three minutes ago"), screenshot()] {
+            t.on_pc.copy(old.clone());
+            t.mac_gets(&old).await;
+            t.pc.wait_for("in Recent", |s| !s.clips.is_empty()).await;
+            t.on_mac.copy(text("what the Mac has now"));
+            tokio::time::sleep(ms(1100)).await;
+            t.pc.drain_logs_keeping(|_| false);
+            // (wherever between two looks it falls)
+            for nth in 0..6 {
+                t.pc.core.fault_quiet_clipboard(Duration::from_secs(180)).await;
+                tokio::time::sleep(ms(1050 + 170 * nth)).await;
+                t.dictate(&old, ms(400)).await;
+            }
+            tokio::time::sleep(ms(2000)).await;
+            assert!(holds(&t.on_mac, &text("what the Mac has now")), "{:?}: {:?}", t.on_pc, t.pc.drain_logs());
+            let (_, news) = t.pc.drain_logs_keeping(|e| matches!(e, Event::News(_)));
+            assert!(news.is_empty(), "nobody copied anything: {news:?}");
+        }
+        // The same thing copied once more, by a person: that's a new copy
+        t.pc.core.fault_quiet_clipboard(Duration::from_secs(180)).await;
+        t.on_pc.copy(screenshot());
+        t.mac_gets(&screenshot()).await;
+    }
+}
+
+/// The second way it happened (26 December, 08:34, 08:38 and 08:40): Copy on Received puts
+/// the file there and its picture; the dictation app puts back the picture alone. It went
+/// back to the Mac it had come from. What Ithmo put there is never a copy of a person's,
+/// whole or in part.
+#[tokio::test]
+async fn a_picture_that_arrived_and_was_copied_never_goes_back_by_dictating() {
+    for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
+        let mut t = two_with(clip).await;
+        let shot = t.mac.dir.path().join("Screenshot 1.png");
+        std::fs::write(&shot, screenshot().png.unwrap()).unwrap();
+        t.mac.core.send(&t.pc.id().await, vec![shot]).await.unwrap();
+        t.pc.wait_for("the offer", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Offered)).await;
+        t.pc.accept(false).await;
+        let s = t.pc.wait_for("saved", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)).await;
+        t.pc.core.copy_received(s.transfer().unwrap().id).await.unwrap();
+        assert!(matches!(t.on_pc.current(), Read::Files(_)) && t.on_pc.picture().is_some());
+        // Soon after, and once more; and by one that takes longer than any we've seen
+        for back_after in [ms(500), ms(400), ms(3600)] {
+            t.dictating_once_changes_nothing(&screenshot(), back_after).await;
+        }
+    }
 }
 
 /// Mission 12, items 24 and 3 together: a password from a browser carries no mark.

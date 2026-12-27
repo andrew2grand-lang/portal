@@ -240,10 +240,23 @@ impl Assembly {
     }
 }
 
+/// Called for every change of the clipboard.
+pub type Heard = Box<dyn Fn() + Send + Sync>;
+
 /// The clipboard the node reads and writes: the system's, or one in memory
 /// (tests, which must never touch the real one).
 pub trait ClipboardIo: Send + Sync + std::fmt::Debug {
     fn change_count(&self) -> u64;
+    /// `heard` is called for every change from now on, until what this hands back is
+    /// dropped. None: this system doesn't tell, and has to be asked (a Mac).
+    fn tell(&self, _heard: Heard) -> Option<std::io::Result<Box<dyn std::any::Any + Send>>> {
+        None
+    }
+    /// The picture that's on it, also when it's beside a file (`write_files`): as `read`
+    /// finds it once somebody has put back the picture alone.
+    fn picture_there(&self) -> Option<Vec<u8>> {
+        None
+    }
     fn read(&self) -> Read;
     /// Replaces it with `c`, marked as ours; returns the change count after.
     fn write(&self, c: &Contents) -> std::io::Result<u64>;
@@ -283,6 +296,12 @@ pub struct SystemClipboard;
 impl ClipboardIo for SystemClipboard {
     fn change_count(&self) -> u64 {
         portal_sys::clipboard::change_count()
+    }
+    fn tell(&self, heard: Heard) -> Option<std::io::Result<Box<dyn std::any::Any + Send>>> {
+        portal_sys::clipboard::listen(heard).map(|l| l.map(|l| Box::new(l) as Box<dyn std::any::Any + Send>))
+    }
+    fn picture_there(&self) -> Option<Vec<u8>> {
+        portal_sys::clipboard::picture()
     }
     fn read(&self) -> Read {
         portal_sys::clipboard::read()
@@ -328,7 +347,22 @@ pub struct MemoryClipboard(
     std::sync::atomic::AtomicU64,
     /// `copy_at_next_read`.
     std::sync::Mutex<Option<Contents>>,
+    /// `that_tells`.
+    std::sync::Mutex<Teller>,
 );
+
+/// Who hears of every change, on a clipboard that tells of them.
+#[derive(Default)]
+struct Teller {
+    tells: bool,
+    heard: Option<Heard>,
+}
+
+impl std::fmt::Debug for Teller {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Teller({})", self.tells)
+    }
+}
 
 impl Default for MemoryClipboard {
     fn default() -> Self {
@@ -340,16 +374,30 @@ impl Default for MemoryClipboard {
             std::sync::Mutex::new(None),
             std::sync::atomic::AtomicU64::new(0),
             std::sync::Mutex::new(None),
+            std::sync::Mutex::default(),
         )
     }
 }
 
 impl MemoryClipboard {
+    /// One that tells of every change by itself, as Windows' does. (The others are
+    /// asked for their change number, as a Mac's.)
+    pub fn that_tells() -> Self {
+        let clip = Self::default();
+        clip.7.lock().unwrap_or_else(|e| e.into_inner()).tells = true;
+        clip
+    }
     fn set(&self, r: Read) -> u64 {
-        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        g.0 += 1;
-        g.1 = r;
-        g.0
+        let count = {
+            let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            g.0 += 1;
+            g.1 = r;
+            g.0
+        };
+        if let Some(heard) = &self.7.lock().unwrap_or_else(|e| e.into_inner()).heard {
+            heard();
+        }
+        count
     }
     /// Another app copied `c`.
     pub fn copy(&self, c: Contents) {
@@ -424,6 +472,18 @@ fn plain(contents: Contents, ours: bool) -> Read {
 impl ClipboardIo for MemoryClipboard {
     fn change_count(&self) -> u64 {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).0
+    }
+    fn tell(&self, heard: Heard) -> Option<std::io::Result<Box<dyn std::any::Any + Send>>> {
+        let mut teller = self.7.lock().unwrap_or_else(|e| e.into_inner());
+        teller.tells.then(|| {
+            teller.heard = Some(heard);
+            Ok(Box::new(()) as Box<dyn std::any::Any + Send>)
+        })
+    }
+    /// (what's beside a file here is the file's own bytes, or a PNG of it)
+    fn picture_there(&self) -> Option<Vec<u8>> {
+        let formats = self.picture()?.formats;
+        formats.into_iter().map(|(_, data)| data).find(|d| portal_sys::clipboard::convert::png_size(d).is_some())
     }
     fn read(&self) -> Read {
         use std::sync::atomic::Ordering::SeqCst;
@@ -712,21 +772,35 @@ pub type Print = [u8; 16];
 /// What a copy says, as plain text with its spaces folded: the same words
 /// copied as plain text, rich text or HTML compare equal (Mission 08 §1.1:
 /// what arrived is never sent back out, in any form). Images by their bytes.
-pub fn fingerprint(c: &Contents) -> Option<[u8; 16]> {
+pub fn fingerprint(c: &Contents) -> Option<Print> {
+    words_print(c).or_else(|| c.png.as_deref().map(picture_print))
+}
+
+/// Of its words alone…
+pub fn words_print(c: &Contents) -> Option<Print> {
     let plain =
-        c.text.clone().or_else(|| c.html.as_deref().map(strip_html)).or_else(|| c.rtf.as_deref().map(strip_rtf));
+        c.text.clone().or_else(|| c.html.as_deref().map(strip_html)).or_else(|| c.rtf.as_deref().map(strip_rtf))?;
+    let folded = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = folded.trim_matches(|ch| ch == '\u{feff}' || ch == '\u{200b}');
+    (!folded.is_empty()).then(|| print_of(b"text\0", words.as_bytes()))
+}
+
+/// …of a picture…
+pub fn picture_print(png: &[u8]) -> Print {
+    print_of(b"png\0", png)
+}
+
+/// …and of files, by where they are.
+pub fn files_print(paths: &[std::path::PathBuf]) -> Print {
+    let all: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    print_of(b"files\0", all.join("\0").as_bytes())
+}
+
+fn print_of(kind: &[u8], bytes: &[u8]) -> Print {
     let mut h = blake3::Hasher::new();
-    match plain.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty()) {
-        Some(t) => {
-            h.update(b"text\0");
-            h.update(t.trim_matches(|ch| ch == '\u{feff}' || ch == '\u{200b}').as_bytes());
-        }
-        None => {
-            h.update(b"png\0");
-            h.update(c.png.as_deref()?);
-        }
-    }
-    Some(h.finalize().as_bytes()[..16].try_into().expect("16 bytes"))
+    h.update(kind);
+    h.update(bytes);
+    h.finalize().as_bytes()[..16].try_into().expect("16 bytes")
 }
 
 fn strip_html(html: &str) -> String {

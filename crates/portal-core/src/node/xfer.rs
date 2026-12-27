@@ -2230,7 +2230,16 @@ impl Node {
             // Ours: it isn't sent on to the other computers
             let _ = tx.blocking_send(Internal::DeliveryCopied(tid, copied, written.as_ref().ok().copied()));
             let note = (!gone.is_empty()).then(|| left_out_words(&gone));
+            let at = written.as_ref().ok().copied();
             let _ = reply.send(written.map(|_| note));
+            // The picture as it'd be read if somebody put it back alone (whoever pressed Copy
+            // has their answer: a large one takes a moment)
+            if let Some(at) = at.filter(|_| picture.is_some())
+                && let Some(png) = io.picture_there()
+                && io.change_count() == at
+            {
+                let _ = tx.blocking_send(Internal::PictureBeside(tid, at, crate::clip::picture_print(&png)));
+            }
         });
     }
 

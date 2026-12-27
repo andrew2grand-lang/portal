@@ -59,7 +59,7 @@ fn read_from(pb: &NSPasteboard, marked: bool) -> Read {
                 text: pb.stringForType(NSPasteboardTypeString).map(|s| s.to_string()),
                 rtf: data(NSPasteboardTypeRTF),
                 html: data(NSPasteboardTypeHTML).map(|b| String::from_utf8_lossy(&b).into_owned()),
-                png: data(NSPasteboardTypePNG).or_else(|| data(NSPasteboardTypeTIFF).and_then(|t| tiff_to_png(&t))),
+                png: png_of(pb),
             }
         };
         let native = types.iter().any(|t| MAC_TEXT.contains(&t.as_str()));
@@ -71,6 +71,16 @@ fn read_from(pb: &NSPasteboard, marked: bool) -> Read {
 /// What a Mac's own text fields and documents put beside plain text, and
 /// browsers don't.
 const MAC_TEXT: &[&str] = &["public.utf16-external-plain-text", "public.rtf"];
+
+pub fn picture() -> Option<Vec<u8>> {
+    autoreleasepool(|_| png_of(&NSPasteboard::generalPasteboard()))
+}
+
+fn png_of(pb: &NSPasteboard) -> Option<Vec<u8>> {
+    let data = |ty: &NSString| pb.dataForType(ty).map(|d| d.to_vec());
+    // SAFETY: as in `read_from`.
+    unsafe { data(NSPasteboardTypePNG).or_else(|| data(NSPasteboardTypeTIFF).and_then(|t| tiff_to_png(&t))) }
+}
 
 /// The kind of page a browser says the copy is from (`browser`).
 fn page(pb: &NSPasteboard) -> Option<String> {

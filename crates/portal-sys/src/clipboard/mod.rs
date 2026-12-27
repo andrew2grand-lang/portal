@@ -46,6 +46,9 @@ mod imp {
     pub fn write_files(_: &[std::path::PathBuf], _: Option<&super::Picture>) -> std::io::Result<u64> {
         Err(std::io::Error::other("no clipboard support on this system"))
     }
+    pub fn picture() -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// What can travel: each representation the clipboard had.
@@ -201,6 +204,24 @@ pub fn app_called(id: Option<&str>) -> Option<String> {
 /// (Mission 11 §4.2). Read back, it's files: automatic sync leaves it alone.
 pub fn write_files(paths: &[std::path::PathBuf], picture: Option<&Picture>) -> std::io::Result<u64> {
     imp::write_files(paths, picture)
+}
+
+/// The picture that's on it as a PNG, as `read` has it, though it stands beside a file.
+pub fn picture() -> Option<Vec<u8>> {
+    imp::picture()
+}
+
+/// Calls `heard` for every change of the clipboard, on a thread of its own, until what
+/// this hands back is dropped (Windows: `AddClipboardFormatListener`, which costs
+/// nothing while nothing is copied). None: the system has no such thing (a Mac), and
+/// its change number has to be asked for.
+#[cfg(windows)]
+pub fn listen(heard: Box<dyn Fn() + Send + Sync>) -> Option<std::io::Result<impl Send + 'static>> {
+    Some(win::Listener::start(heard))
+}
+#[cfg(not(windows))]
+pub fn listen(_heard: Box<dyn Fn() + Send + Sync>) -> Option<std::io::Result<()>> {
+    None
 }
 
 /// Replaces the clipboard with `contents`, marked as ours. Returns the change

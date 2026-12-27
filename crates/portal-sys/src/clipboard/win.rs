@@ -7,17 +7,18 @@ use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardFormatNameW, GetClipboardOwner,
-    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    AddClipboardFormatListener, CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
+    GetClipboardFormatNameW, GetClipboardOwner, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, RemoveClipboardFormatListener, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetForegroundWindow, GetWindowThreadProcessId, HWND_MESSAGE, WINDOW_EX_STYLE,
-    WINDOW_STYLE,
+    CreateWindowExW, DestroyWindow, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, HWND_MESSAGE, MSG,
+    PostThreadMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLIPBOARDUPDATE, WM_QUIT,
 };
 use windows::core::{HSTRING, PWSTR, w};
 
@@ -258,6 +259,84 @@ pub fn read(marked: bool) -> Read {
     // (whose it is needs no guessing here: Windows says who put it there)
     let beside = browser::Beside { page, native: false };
     if contents.is_empty() { Read::Empty } else { Read::Contents { contents, ours, beside } }
+}
+
+pub fn picture() -> Option<Vec<u8>> {
+    let (png, dib) = {
+        let _open = Open::new(None).ok()?;
+        let png = bytes(format("PNG"));
+        let dib =
+            if png.is_some() { None } else { bytes(u32::from(CF_DIBV5.0)).or_else(|| bytes(u32::from(CF_DIB.0))) };
+        (png, dib)
+    };
+    png.or_else(|| dib.and_then(|d| convert::dib_to_png(&d)))
+}
+
+/// Hears of every change of the clipboard (`listen`): a thread with a window nobody sees,
+/// which Windows posts a message to. It sleeps until there's one.
+pub struct Listener {
+    thread: u32,
+    done: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Listener {
+    pub fn start(heard: Box<dyn Fn() + Send + Sync>) -> std::io::Result<Listener> {
+        let (ready, is_ready) = std::sync::mpsc::channel();
+        let done = std::thread::Builder::new().name("clipboard changes".into()).spawn(move || {
+            // SAFETY: a message-only STATIC window of this thread's own, taken off the list and
+            // destroyed on it, below.
+            let window = unsafe {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    w!("STATIC"),
+                    w!(""),
+                    WINDOW_STYLE(0),
+                    0,
+                    0,
+                    0,
+                    0,
+                    Some(HWND_MESSAGE),
+                    None,
+                    None,
+                    None,
+                )
+                .and_then(|window| AddClipboardFormatListener(window).map(|()| window))
+            };
+            let window = match window {
+                Ok(window) => window,
+                Err(e) => {
+                    let _ = ready.send(Err(std::io::Error::other(e)));
+                    return;
+                }
+            };
+            // SAFETY: a query without arguments.
+            let _ = ready.send(Ok(unsafe { GetCurrentThreadId() }));
+            let mut message = MSG::default();
+            // SAFETY: fills the structure; ends with WM_QUIT, or if it fails.
+            while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
+                if message.message == WM_CLIPBOARDUPDATE {
+                    heard();
+                }
+            }
+            // SAFETY: the window this thread made.
+            unsafe {
+                let _ = RemoveClipboardFormatListener(window);
+                let _ = DestroyWindow(window);
+            }
+        })?;
+        let thread = is_ready.recv().map_err(|_| std::io::Error::other("its thread ended"))??;
+        Ok(Listener { thread, done: Some(done) })
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        // SAFETY: a thread that has a queue (it has a window), and only we end it.
+        let _ = unsafe { PostThreadMessageW(self.thread, WM_QUIT, Default::default(), Default::default()) };
+        if let Some(done) = self.done.take() {
+            let _ = done.join();
+        }
+    }
 }
 
 /// Puts `data` on the open clipboard as `fmt` (the clipboard owns it after).
@@ -505,6 +584,70 @@ mod tests {
         super::super::write_files(std::slice::from_ref(&path), None).unwrap();
         let names = super::super::formats().names;
         assert!(!names.iter().any(|n| n == "CF_DIB"), "the last one's picture is gone: {names:?}");
+    }
+
+    /// Mission 12, item 3: Windows says it itself, once for a copy, however often its own
+    /// number goes up for that; and nothing once nobody listens.
+    #[test]
+    #[ignore = "uses the real clipboard"]
+    fn real_clipboard_tells_of_every_copy() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+        let told = Arc::new(AtomicU32::new(0));
+        let hears = told.clone();
+        let listener = Listener::start(Box::new(move || {
+            hears.fetch_add(1, SeqCst);
+        }))
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        told.store(0, SeqCst);
+        let text = u32::from(CF_UNICODETEXT.0);
+        for n in 1..=5 {
+            let before = change_count();
+            // (several formats, as every app has them)
+            put_as_another_app(&[(text, wide("words")), (format("HTML Format"), b"<b>words</b>\0".to_vec())]);
+            std::thread::sleep(Duration::from_millis(300));
+            eprintln!("copy {n}: told {} times, the number went up by {}", told.load(SeqCst), change_count() - before);
+            assert_eq!(told.load(SeqCst), n, "once for each");
+        }
+        // The dictated words are there for less than half a second, and what was there comes back
+        let secret = format("ExcludeClipboardContentFromMonitorProcessing");
+        put_as_another_app(&[(text, wide("dictated")), (secret, vec![0])]);
+        std::thread::sleep(Duration::from_millis(400));
+        put_as_another_app(&[(text, wide("words"))]);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(told.load(SeqCst), 7);
+        drop(listener);
+        put_as_another_app(&[(text, wide("nobody listens"))]);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(told.load(SeqCst), 7);
+    }
+
+    /// What Copy on Received puts there, and what a dictation app makes of it: every format but
+    /// the file, byte for byte (the PC's log of 26 December). It reads as the picture Ithmo
+    /// knows it put there.
+    #[test]
+    #[ignore = "uses the real clipboard"]
+    fn real_clipboard_a_picture_put_back_without_its_file_is_the_same_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Screenshot.png");
+        let png = convert::png_from_rgba(3, 2, &[9, 8, 7, 255].repeat(6)).unwrap();
+        std::fs::write(&path, &png).unwrap();
+        let dib = ("CF_DIB".to_owned(), convert::png_to_dib(&png).unwrap());
+        // (a PNG as it is, and a photo, of which there's only the bitmap)
+        for formats in [vec![("PNG".to_owned(), png.clone()), dib.clone()], vec![dib]] {
+            super::super::write_files(std::slice::from_ref(&path), Some(&super::super::Picture { formats })).unwrap();
+            let ours = super::super::picture().expect("the picture beside the file");
+            let there: Vec<(u32, Vec<u8>)> = {
+                let _open = Open::new(None).unwrap();
+                let all = [format("PNG"), u32::from(CF_DIB.0), u32::from(CF_DIBV5.0)];
+                all.iter().filter(|f| has(**f)).filter_map(|f| Some((*f, bytes(*f)?))).collect()
+            };
+            put_as_another_app(&there);
+            let Read::Contents { contents, ours: marked, .. } = super::super::read() else { panic!("a picture") };
+            assert!(!marked);
+            assert_eq!(contents.png, Some(ours));
+        }
     }
 
     /// Uses the real clipboard: `cargo test -p portal-sys -- --ignored real_clipboard`.
