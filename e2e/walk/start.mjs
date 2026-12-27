@@ -158,8 +158,7 @@ export const tipIsUp = (t, title, line) =>
     const tip = await t.page.tip()
     if (tip?.title === title && tip.line === line) return true
     throw new Error(tip ? `it says “${tip.title}”: ${tip.line}` : 'there’s none')
-    // (good news stands in the same place first, for 6 seconds: Mission 12, item 33)
-  }, 16_000)
+  })
 export const closesTip = (t) => t.page.press({ name: 'Dismiss', place: 'Tip' }, 'the tip goes', async () => !(await t.page.tip()))
 /** This screen, for the first time */
 export async function firstTime(t, name, screen, title, line) {

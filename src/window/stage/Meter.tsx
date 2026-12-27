@@ -4,17 +4,14 @@
    the bar. The orb stands in one place whatever the number says, and the slim
    pause mark takes that place while a person has it paused. */
 import { useState } from 'react'
-import type { ReactNode } from 'react'
 import { AnimatePresence, motion, useMotionValueEvent, useTransform } from 'motion/react'
 import { Orb } from '../../components/Orb/Orb'
 import { orbSpeed } from '../../components/Orb/speed'
-import { cloudNumbers, useLive } from '../../engine/context'
-import { etaWords, formatBytes, formatSpeed, ofTotal, overLink, plural } from '../../engine/format'
+import { useLive } from '../../engine/context'
+import { etaWords, formatSpeed, ofTotal, overLink } from '../../engine/format'
 import { slowWords } from '../../engine/report'
-import { cloudFirst } from '../../engine/transferState'
 import type { TransferState } from '../../engine/transferState'
-import type { FromCloud, Link, Session } from '../../engine/types'
-import { payloadFiles, payloadTitle } from '../../engine/words'
+import type { Link, Session } from '../../engine/types'
 import { SpeedInfo, SpeedInfoPicture } from './SpeedInfo'
 import t from './Transfer.module.css'
 
@@ -31,14 +28,12 @@ const FINISHING = etaWords({ kind: 'finishing' })
 /** What a screen reader hears changes in steps of ten; what's drawn, every frame */
 const coarse = (share: number) => Math.floor(share * 10) * 10
 
-export function Meter({ session, state, name, link, folded = false, again }: { session: Session; state: TransferState; name: string; link: Link; folded?: boolean; again?: ReactNode }) {
+export function Meter({ session, state, name, link, folded = false }: { session: Session; state: TransferState; name: string; link: Link; folded?: boolean }) {
+  const { progress, bytes, rate, eta } = useLive(session.id)
   const out = session.direction === 'out'
-  // Files come from the cloud first (Mission 12 §36): here that has this meter for itself; the other computer has nothing to count yet
-  const first = cloudFirst(session)
-  const { progress, bytes, rate, eta } = useLive(first && out ? cloudNumbers(session.id) : session.id)
-  const total = first && out ? first.total : session.payload.totalBytes
+  const total = session.payload.totalBytes
   /** After a crash the sender may only know how far it got once the other side says */
-  const known = first ? out : session.percentKnown !== false
+  const known = session.percentKnown !== false
   const percent = useTransform(progress, (p) => String(percentOf(p)))
   // These change a few times in a whole transfer: nothing else draws it again
   const look = (p: number) => ({ said: coarse(p), some: p > 0, full: percentOf(p) >= 100 })
@@ -57,7 +52,7 @@ export function Meter({ session, state, name, link, folded = false, again }: { s
   useMotionValueEvent(rate, 'change', (r) => setPace(orbSpeed(r)))
 
   const live = state.numbers === 'live'
-  const sizes = useTransform(() => (first && !out ? '' : known ? ofTotal(bytes.get(), total, !!first) : ofTotal(total, total).replace(/^.* of /, '')))
+  const sizes = useTransform(() => (known ? ofTotal(bytes.get(), total) : ofTotal(total, total).replace(/^.* of /, '')))
   const rest = useTransform(() => {
     if (state.numbers !== 'live') return state.numbers
     const [r, left] = [rate.get(), eta.get()]
@@ -68,7 +63,6 @@ export function Meter({ session, state, name, link, folded = false, again }: { s
   // Both places have the same words, and one of them is seen. In the other the ⓘ is only its picture
   const numbers = (seen: boolean) => (
     <>
-      {first && <span>{out ? `${filesOf(first)} · ` : whatComes(session)}</span>}
       <span className={t.sizes} data-live={live ? '' : undefined}>
         <motion.span>{sizes}</motion.span>
         {state.numbers !== '' && ' · '}
@@ -84,8 +78,6 @@ export function Meter({ session, state, name, link, folded = false, again }: { s
       data-meter=""
       data-folded={folded ? '' : undefined}
       data-dim={state.dim ? '' : undefined}
-      data-first={first && (out ? 'here' : 'there')}
-      data-again={again ? '' : undefined}
     >
       <span className={t.digits} data-some={at.some ? '' : undefined} data-full={at.full ? '' : undefined} data-unknown={known ? undefined : ''} aria-hidden>
         <motion.span>{percent}</motion.span>
@@ -108,7 +100,7 @@ export function Meter({ session, state, name, link, folded = false, again }: { s
       <div
         className={t.bar}
         role="progressbar"
-        aria-label={first && out ? state.title : out ? `Sending to ${name}` : `Receiving from ${name}`}
+        aria-label={out ? `Sending to ${name}` : `Receiving from ${name}`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={known ? at.said : undefined}
@@ -118,29 +110,11 @@ export function Meter({ session, state, name, link, folded = false, again }: { s
       <p className={t.under} aria-hidden={folded || undefined}>
         {numbers(!folded)}
       </p>
-      <p className={t.beside} aria-hidden={!folded || !!again || undefined}>
-        {numbers(folded && !again)}
+      <p className={t.beside} aria-hidden={!folded || undefined}>
+        {numbers(folded)}
       </p>
-      {/* At the end of the orb's row, where nothing makes room for it; in the one line it takes the place
-          of the numbers, which stand still while nobody answers (Mission 12 §5) */}
-      <AnimatePresence initial={false}>
-        {again && (
-          <motion.span key="again" className={t.again} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-            {again}
-          </motion.span>
-        )}
-      </AnimatePresence>
     </div>
   )
-}
-
-/** "3 of 27 files" */
-const filesOf = (c: FromCloud) => `${c.files} of ${plural(c.of, 'file')}`
-
-/** "Client photos · 27 files · 58.8 MB": what the other computer gets ready to send */
-function whatComes({ payload }: Session): string {
-  const files = payloadFiles(payload)
-  return [payloadTitle(payload), files > 1 && plural(files, 'file'), formatBytes(payload.totalBytes)].filter(Boolean).join(' · ')
 }
 
 /** Two slim bars in the middle of the orb's place (§3.6): a sign, not a key */

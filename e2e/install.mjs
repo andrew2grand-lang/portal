@@ -7,8 +7,7 @@
 // Only on GitHub's computers: it installs, ends processes and makes an account.
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { addRule, freeze, markFile, ps, rulesFor, rulesWrong, startAs, webviews } from './windows.mjs'
 
@@ -71,13 +70,6 @@ try {
   const old = await install(before, '/S')
   check('0.6.0-beta.4 installs', old.code === 0 && existsSync(app), `exit ${old.code}, ${old.ms} ms`)
   const oldApp = print(app)
-  // (a copy of the old program, for later: it runs from anywhere)
-  const aside = join(mkdtempSync(join(tmpdir(), 'ithmo-older-')), 'Ithmo.exe')
-  copyFileSync(app, aside)
-  // As the old version's switch wrote it: without quotation marks, though there's a space in the path
-  const RUN = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
-  const loginLine = () => ps(`(Get-ItemProperty -LiteralPath '${RUN}' -ErrorAction SilentlyContinue).Ithmo`)
-  ps(`Set-ItemProperty -LiteralPath '${RUN}' -Name Ithmo -Value '${app} --hidden'`)
   addRule(app, 'Ithmo', 'Block') // Cancel was pressed on Windows' question once
   const hung = await start()
   check('  and opens', hung.ok)
@@ -96,52 +88,10 @@ try {
   check('it opens, also with the old one’s hanging WebView2 still about', first.ok, /WebView2 helpers left behind.*/.exec(logFrom(first.offset))?.[0] ?? 'the log says nothing about helpers')
   check('  which is gone now', !webviews().some((w) => w.pid === left.pid))
 
-  // Mission 12, item 45: Open at login was on, and still is after the update
-  check('its entry in Windows’ startup list is still there, and has quotation marks now', !!(await until(() => loginLine() === `"${app}" --hidden`, 15000)), loginLine())
-  endAll()
-  await sleep(1500)
-  {
-    const offset = logSize()
-    ps(`Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${loginLine()}' } | Out-Null`)
-    const quiet = await until(() => /launch: ready/.test(logFrom(offset)), 60000)
-    check('  started with just that line, as Windows does: one Ithmo, and it stays quiet', !!quiet && running().length === 1 && !/window: showing/.test(logFrom(offset)), `${running().length} running`)
-  }
-
-  // Mission 12, item 32: several older ones at once, each of them whole (the owner's PC had eight). They came
-  // about because the first one's mark was there and its window wasn't, so that's how they're made here
-  {
-    endAll()
-    await sleep(1500)
-    const mark = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', "$m = New-Object Threading.Mutex($false, 'com.ithmo.desktop-sim'); [Console]::Out.WriteLine('held'); Start-Sleep 600"], { stdio: ['ignore', 'pipe', 'ignore'] })
-    await new Promise((r) => mark.stdout.once('data', r))
-    const since = logSize()
-    const older = [1, 2, 3].map(() => spawn(aside, [], { stdio: 'ignore' }).pid)
-    await until(() => (logFrom(since).match(/launch: ready/g) ?? []).length >= 3, 60000)
-    await sleep(3000)
-    const all = older.filter((pid) => running().includes(pid))
-    mark.kill()
-    check('three older Ithmos run at the same time, each of them whole', all.length === 3, `${all.length} of them`)
-    const it = await start()
-    check('a new one ends them in good order and is the only one', it.ok && running().join() === String(it.pid), `${running().length} running; ${logFrom(it.offset).split('\n').filter((l) => /older Ithmos/.test(l)).join(' | ')}`)
-    check('  none of them had to be ended by force', (logFrom(it.offset).match(/older Ithmos.*\): ended\r?$/gm) ?? []).length === 3)
-    const again = spawn(app, [], { stdio: 'ignore' })
-    await new Promise((r) => again.on('exit', r))
-    check('  and the next start is handed over to it', running().join() === String(it.pid))
-    // …and one that's alone and well: the new one takes its place
-    endAll()
-    await sleep(1500)
-    const alone = spawn(aside, [], { stdio: 'ignore' }).pid
-    await sleep(6000)
-    const wasThere = running().join() === String(alone)
-    const after = await start()
-    check('an older one that’s alone makes room for the new one, too', wasThere && after.ok && running().join() === String(after.pid), `${running().length} running`)
-  }
-
   // 2. Over a copy that runs and is well: it's asked to close, as when Windows shuts down
   check('a copy that runs says so in its file', existsSync(mark), mark)
-  const runs = running()
   const well = await install(setup, '/P')
-  check('it installs over a copy that runs', well.code === 0 && runs.length === 1 && !running().includes(runs[0]), `exit ${well.code}, ${well.ms} ms`)
+  check('it installs over a copy that runs', well.code === 0 && !running().includes(first.pid), `exit ${well.code}, ${well.ms} ms`)
   check('  which could end in good order', !existsSync(mark), existsSync(mark) ? `left its mark: ${readFileSync(mark, 'utf8').trim()}` : '')
   check('  at once', well.ms < 25000, `${well.ms} ms`)
 

@@ -206,11 +206,8 @@ async fn unreadable_vanished_and_empty_files_end_cleanly() {
     assert!(logs.iter().any(|l| l.contains("Couldn’t read Trip/locked.txt")), "{logs:#?}");
     assert!(logs.iter().any(|l| l.contains("Couldn’t read Trip/gone.txt")), "{logs:#?}");
     assert!(common::paired_online(&m), "the link stayed up");
-    // (Mission 12 §37: "Sent 3 of 5", not a line about what was left out)
-    for t in [s.transfer(), m.transfer()] {
-        let missed = t.and_then(|t| t.missed.as_ref()).map(|m| (m.files, m.of));
-        assert_eq!(missed, Some((2, 5)), "both sides say that 2 of 5 didn't go");
-    }
+    let left_out = s.transfer().and_then(|t| t.result.as_ref()).map(|r| r.skipped).unwrap_or_default();
+    assert_eq!(left_out, 2, "both sides say 2 items were left out");
 }
 
 /// §1.7: a 1 KB file finishes in well under the reported second, whichever

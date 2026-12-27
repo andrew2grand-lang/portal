@@ -10,7 +10,7 @@
 
 use std::sync::Mutex;
 
-use portal_core::events::{Direction, PairStep, PeerView, ReachState, Snapshot, TransferPhase, TransferView, WhyAway};
+use portal_core::events::{Direction, PairStep, PeerView, ReachState, Snapshot, TransferPhase, TransferView};
 use portal_core::ids::TransferId;
 use portal_core::transfer::shown::Shown;
 use tauri::image::Image;
@@ -103,13 +103,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Its icon goes: Ithmo is ending.
-pub fn hide(app: &AppHandle) {
-    if let Some(tray) = app.try_state::<Tray>() {
-        let _ = tray.icon.set_visible(false);
-    }
-}
-
 fn on_menu(app: &AppHandle, id: &str) {
     let spawn = |f: fn(AppHandle) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>| {
         let app = app.clone();
@@ -174,20 +167,8 @@ fn menu_of(app: &AppHandle, lines: &[Line]) -> tauri::Result<Menu<Wry>> {
     Ok(menu)
 }
 
-/// Why it can't be reached, once that's clear.
-fn unreachable(p: &PeerView) -> Option<WhyAway> {
-    p.reach.as_ref().filter(|r| r.state == ReachState::Unreachable).map(|r| r.why)
-}
-
-/// …in the window's words for the same (Mission 12 §12: `deviceWords.ts`, and both
-/// are held to `tests/fixtures/away.json`).
-fn away_line(name: &str, why: WhyAway) -> String {
-    match why {
-        WhyAway::Asleep => format!("{name} is asleep"),
-        WhyAway::Closed => format!("{} is closed on {name}", portal_core::consts::APP_NAME),
-        WhyAway::OtherNetwork => format!("{name} is on another network"),
-        WhyAway::NotFound => format!("{name} wasn’t found"),
-    }
+fn unreachable(p: &PeerView) -> bool {
+    p.reach.as_ref().is_some_and(|r| r.state == ReachState::Unreachable)
 }
 
 /// How one transfer is going, in the words the window has on that computer's
@@ -199,11 +180,8 @@ fn transfer_line(shown: Shown, direction: Direction, name: &str, pct: u64) -> St
     let doing = if out { "Sending to" } else { "Receiving from" };
     let line = match shown {
         Shown::Moving | Shown::Waiting => format!("{doing} {name}"),
-        Shown::Reconnecting => format!("Reconnecting to {name}"),
-        Shown::Looking => format!("{name} can’t be reached"),
-        Shown::Asleep => format!("{name} is asleep"),
-        Shown::Closed => format!("{} is closed on {name}", portal_core::consts::APP_NAME),
-        Shown::OtherNetwork => format!("{name} is on another network"),
+        Shown::Reconnecting | Shown::Looking => format!("Reconnecting to {name}"),
+        Shown::Asleep => format!("{name} is asleep or off"),
         Shown::Offline => "This computer is offline".into(),
         Shown::PausedHere | Shown::PausedBoth => format!("Paused: {} {name}", doing.to_lowercase()),
         Shown::PausedThere => format!("Paused by {name}"),
@@ -240,14 +218,6 @@ fn status_line(s: &Snapshot) -> String {
     }
     match under_way(s).as_slice() {
         [] => {}
-        // Files come from the cloud first (Mission 12 §36): of the send itself nothing has moved yet
-        [(t, Shown::Moving)] if t.from_cloud.is_some_and(|c| !c.over && !c.added) => {
-            let place = t.from_cloud.map_or("the cloud", |c| c.place.name());
-            return match t.direction {
-                Direction::Out => format!("Downloading from {place} for {}", t.peer_name),
-                Direction::In => format!("Receiving from {}: from {place} first", t.peer_name),
-            };
-        }
         [(t, shown)] => return transfer_line(*shown, t.direction, &t.peer_name, percent(t.bytes, t.total_bytes)),
         many => {
             let (done, total) = many.iter().fold((0, 0), |(d, n), (t, _)| (d + t.bytes, n + t.total_bytes));
@@ -262,8 +232,9 @@ fn status_line(s: &Snapshot) -> String {
     }
     match paired.as_slice() {
         [p] if p.disconnected => format!("Disconnected from {}", p.name),
-        [p] => unreachable(p).map_or_else(|| format!("Connecting to {}…", p.name), |why| away_line(&p.name, why)),
-        _ if paired.iter().all(|p| unreachable(p).is_some() || p.disconnected) => "No computers nearby".into(),
+        [p] if unreachable(p) => format!("{} looks asleep or off", p.name),
+        [p] => format!("Connecting to {}…", p.name),
+        _ if paired.iter().all(|p| unreachable(p) || p.disconnected) => "No computers nearby".into(),
         _ => "Connecting…".into(),
     }
 }
@@ -436,8 +407,6 @@ mod tests {
             Shown::Reconnecting,
             Shown::Looking,
             Shown::Asleep,
-            Shown::Closed,
-            Shown::OtherNetwork,
             Shown::Offline,
             Shown::PausedHere,
             Shown::PausedThere,
@@ -450,23 +419,6 @@ mod tests {
             let shown = all.into_iter().find(is).unwrap_or_else(|| panic!("unknown: {}", row.shown));
             let direction = if row.direction == "out" { Direction::Out } else { Direction::In };
             assert_eq!(transfer_line(shown, direction, "Desk PC", 52), row.menu);
-        }
-    }
-
-    /// The same for a computer that isn't there (Mission 12 §12; `deviceWords.test.ts` has the window's half).
-    #[test]
-    fn a_computer_that_isnt_there_is_said_in_the_windows_words() {
-        #[derive(serde::Deserialize)]
-        struct Row {
-            why: String,
-            sentence: String,
-        }
-        let rows: Vec<Row> = serde_json::from_str(include_str!("../tests/fixtures/away.json")).unwrap();
-        let all = [WhyAway::Asleep, WhyAway::Closed, WhyAway::OtherNetwork, WhyAway::NotFound];
-        assert_eq!(rows.len(), all.len(), "every reason");
-        for (row, why) in rows.iter().zip(all) {
-            assert_eq!(serde_json::to_value(why).unwrap(), row.why);
-            assert_eq!(away_line("Desk PC", why), row.sentence);
         }
     }
 

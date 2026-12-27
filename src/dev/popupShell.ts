@@ -16,7 +16,7 @@ export interface PopupHandle {
   /** Every message it knows by its name */
   names: string[]
   /** Shows one (by its name in popupMessages.ts, or any other message); its id */
-  show(what: string | CoreMessage): number
+  show(what: string | CoreMessage, dark?: boolean | null): number
   /** The one that's there opens, gets small, or goes */
   open(on: boolean): void
   leave(): void
@@ -43,6 +43,7 @@ export function installPopupShell(q: URLSearchParams) {
   const msg = q.get('msg') ?? 'not_shared'
   if (LISTS[msg]) return
   const first = msg === 'none' ? '' : msg
+  const dark = q.get('theme') === 'dark' ? true : q.get('theme') === 'light' ? false : null
   const opens = q.get('open') === '1'
   /** It only does what `window.__popup` says: no clock, no pointer */
   const still = q.get('still') === '1'
@@ -59,14 +60,14 @@ export function installPopupShell(q: URLSearchParams) {
   let closing = 0
   let resting = 0
   const say = (what: PopupEvent) => void emit(POPUP_EVENT, what)
-  const newShow = (what: string | CoreMessage): PopupShow => ({ type: 'show', id: ++ids, message: typeof what === 'string' ? known[what] : what })
+  const newShow = (what: string | CoreMessage, how: boolean | null): PopupShow => ({ type: 'show', id: ++ids, message: typeof what === 'string' ? known[what] : what, dark: how })
 
   const goesIn = (ms: number | null) => {
     window.clearTimeout(clock)
     if (ms !== null && !still) clock = window.setTimeout(leave, ms)
   }
-  const show: PopupHandle['show'] = (what) => {
-    now = newShow(what)
+  const show: PopupHandle['show'] = (what, how = dark) => {
+    now = newShow(what, how)
     size = null
     isOpen = false
     say(now)
@@ -91,7 +92,7 @@ export function installPopupShell(q: URLSearchParams) {
       calls.push({ cmd, args: a })
       switch (cmd) {
         case 'popup_ready':
-          return (now ??= first ? newShow(first) : null)
+          return (now ??= first ? newShow(first, dark) : null)
         case 'popup_size':
           if (!now || a.id !== now.id) return null
           size = { small: Number(a.small), open: Number(a.open) }

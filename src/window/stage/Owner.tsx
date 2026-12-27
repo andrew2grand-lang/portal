@@ -54,11 +54,9 @@ export function OwnerAsk({ peer, onDone }: { peer: Peer; onDone?: () => void }) 
           {card(true, 'It’s mine', 'Files, clipboard and the Shelf')}
           {card(false, 'Someone else’s', 'Files only. Send your clipboard by hand.')}
         </div>
-        <div className={s.ownerKey}>
-          <Key variant="ink" lit size="lg" className={s.ownerDone} disabled={yours === null} onClick={done}>
-            Done
-          </Key>
-        </div>
+        <Key variant="ink" lit size="lg" className={s.ownerDone} disabled={yours === null} onClick={done}>
+          Done
+        </Key>
         <p className={s.ownerNote}>You can change this later in Settings.</p>
       </div>
     </Pane>

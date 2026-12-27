@@ -83,13 +83,6 @@ export function targets(w: World): { to: Peer[]; busy: Peer[]; away: Peer[] } {
   }
 }
 
-/** Who Send clipboard goes to: every ticked computer that's connected, busy or not. A copy doesn't wait for
-    a transfer, it goes in between (Mission 12, item 18) */
-export function clipTargets(w: World): { to: Peer[]; away: Peer[] } {
-  const chosen = w.peers.filter((p) => p.paired && w.target.includes(p.id))
-  return { to: chosen.filter((p) => p.status === 'connected'), away: chosen.filter((p) => p.status !== 'connected') }
-}
-
 /** The send list's title: "Ready to send" only when something can go now;
     else what the ticked computer is busy with (Mission 05 §1.5) */
 export function sendListTitle(w: World): string {
@@ -124,13 +117,6 @@ export function screenName(w: World): string {
   return `${view}: ${shownSessions(w).slice(0, 4).map((s) => `${s.direction} ${s.phase}`).join(', ')}`
 }
 
-/** Deliveries that are done, and on screen or would be without a page over them */
-export const receivedIds = (w: World) => shownSessions(w).filter((s) => s.direction === 'in' && s.phase === 'done').map((s) => s.id)
-
-/** …and a page is over them (Mission 12, item 10): Received is to be shown. Not while another transfer is under way
-    (it comes with the last of them), nor in the middle of a pairing */
-export const receivedWaits = (w: World): boolean => !!w.panel && !w.pairing && receivedIds(w).length > 0
-
 export function viewFor(w: World): ViewKind {
   if (!w.ready) return 'starting'
   if (w.panel) return w.panel
@@ -138,9 +124,8 @@ export function viewFor(w: World): ViewKind {
   const sessions = shownSessions(w)
   // Files collected for a send: their list shows, also while something arrives
   // (an offer waiting for an answer comes first). Never in place of a send
-  // that's under way: that one stays on screen until it ends (Mission 11 §3.1), nor of
-  // Received that came over a page
-  if (w.queue.length > 0 && !sessions.some(asksHere) && !sending(w) && !(w.back && sessions.length)) return 'idle'
+  // that's under way: that one stays on screen until it ends (Mission 11 §3.1)
+  if (w.queue.length > 0 && !sessions.some(asksHere) && !sending(w)) return 'idle'
   if (sessions.length === 1) return 'session'
   if (sessions.length > 1) return 'sessions'
   const paired = w.peers.filter((p) => p.paired)
@@ -158,7 +143,7 @@ export function viewFor(w: World): ViewKind {
   switch (paired[0].status) {
     case 'connecting':
       return 'connecting'
-    // Mission 09 §4: nobody there is the Send screen with "Waiting for
+    // Mission 09 §4: asleep or off is the Send screen with "Waiting for
     // your computers" (one computer as for several)
     case 'unreachable':
       return 'idle'

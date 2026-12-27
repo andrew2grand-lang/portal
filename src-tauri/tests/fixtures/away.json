@@ -1,6 +1,0 @@
-[
-  { "why": "asleep", "word": "Asleep", "sentence": "Desk PC is asleep" },
-  { "why": "closed", "word": "Ithmo is closed there", "sentence": "Ithmo is closed on Desk PC" },
-  { "why": "other_network", "word": "On another network", "sentence": "Desk PC is on another network" },
-  { "why": "not_found", "word": "Not found", "sentence": "Desk PC wasn’t found" }
-]

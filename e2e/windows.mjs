@@ -35,11 +35,10 @@ const quoted = (s) => `'${s.replaceAll("'", "''")}'`
 /** Ithmo's own data folder on this account: its WebView2 helpers name it on their command line */
 export const webviewFolder = () => join(process.env.LOCALAPPDATA, 'com.ithmo.desktop')
 
-/** The WebView2 helpers of this account's Ithmo; `browser`: the one that started the others; `type`: what
-    one of those does ("renderer": the page) */
+/** The WebView2 helpers of this account's Ithmo; `browser`: the one that started the others */
 export function webviews() {
   return list(
-    `Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like ${quoted(`*${webviewFolder()}*`)} } | ForEach-Object { @{ pid = $_.ProcessId; parent = $_.ParentProcessId; browser = ($_.CommandLine -notlike '*--type=*'); type = $(if ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] }) } }`,
+    `Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like ${quoted(`*${webviewFolder()}*`)} } | ForEach-Object { @{ pid = $_.ProcessId; parent = $_.ParentProcessId; browser = ($_.CommandLine -notlike '*--type=*') } }`,
   )
 }
 

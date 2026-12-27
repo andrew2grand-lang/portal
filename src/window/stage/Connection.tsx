@@ -13,7 +13,7 @@ import { restartLabel, updateLine } from '../../engine/updates'
 import { nearbyRows } from '../../engine/views'
 import { kindWords } from '../deviceWords'
 import { DeviceIcon } from '../PortalWindow'
-import { RestartAnswers, notKept } from '../RestartAsk'
+import { NOT_KEPT, RestartAnswers } from '../RestartAsk'
 import { useRestart } from '../useRestart'
 import { useShort } from '../useShort'
 import { useSide } from '../WindowContext'
@@ -47,9 +47,9 @@ function NoneFound({ onClose }: { onClose?: () => void }) {
       </StateTile>
       <Head title="No computers found" sub={`${APP_NAME} looked for 15 seconds.`} />
       <ul className={s.checks} aria-label="Things to check">
-        {[`Is ${APP_NAME} open on the other computer?`, 'Are both on the same network (Wi-Fi, a hotspot or a cable)?', `Is ${APP_NAME} allowed on the network? On a Mac: Local Network. On Windows: the firewall.`].map((q, i) => (
+        {[`Is ${APP_NAME} open on the other computer?`, 'Are both on the same Wi-Fi?', `Is ${APP_NAME} allowed on the network? On a Mac: Local Network. On Windows: the firewall.`].map((q, i) => (
           <li key={q}>
-            {/* Mission 09 §1.2: the question about the network carries the Wi-Fi symbol */}
+            {/* Mission 09 §1.2: the Wi-Fi question carries the Wi-Fi symbol */}
             <span className={s.checkMark} aria-hidden>
               {i === 1 ? <WifiIcon size={13} weight="regular" /> : '?'}
             </span>
@@ -129,11 +129,11 @@ function LookingSheet() {
   return (
     <Pane>
       <div className={s.looking}>
-        <Head title="Looking for your computers…" sub={`Keep ${APP_NAME} open on the other one, on the same network (Wi-Fi, a hotspot or a cable).`} />
+        <Head title="Looking for your computers…" sub={`Keep ${APP_NAME} open on the other one, on the same Wi-Fi.`} />
         {/* A short window keeps its room for what's found (§11) */}
         {!(short && found) && (
           <div className={s.lookingRings} data-found={found ? '' : undefined} data-short={short ? '' : undefined}>
-            <IthmoTile size="md" card={short ? 'low' : undefined} pulse />
+            <IthmoTile size={short ? 'sm' : 'md'} rings={short ? 1 : 3} pulse />
           </div>
         )}
         {found && <NearbyList />}
@@ -568,7 +568,7 @@ export function IncompatibleView() {
         title={here ? 'Update this computer' : peer.outdated === 'neither' ? `${peer.name} isn’t compatible` : `${peer.name} needs an update`}
         sub={
           asks
-            ? notKept()
+            ? NOT_KEPT
             : here
               ? world.update?.state === 'needsNewer'
                 ? updateLine(world.update)

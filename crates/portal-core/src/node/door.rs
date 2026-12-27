@@ -2,10 +2,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::model::Fingerprint;
-use crate::proto::ByeWhy;
 
 /// Connections that haven't said yet who they are: a few hundred that say nothing would use up
 /// what the system lets one app open, and each may take its time (Mission 11 §15.11).
@@ -17,26 +17,9 @@ const KNOCKING_EACH: usize = 32;
 pub(super) struct Door {
     /// The keys of paired computers that are disconnected here.
     pub turned_away: Arc<RwLock<HashSet<Fingerprint>>>,
-    pub shut: Shut,
+    /// Nobody: this computer is about to sleep, or asleep.
+    pub shut: Arc<AtomicBool>,
     pub knocking: Knocking,
-}
-
-/// Nobody is let in any more: this computer has said goodbye, and why. It's shut
-/// before the first goodbye goes out: the other side dials again the moment it
-/// has read it, and would find a connection that's gone in a moment without a
-/// word (Mission 12 §5).
-#[derive(Clone, Default)]
-pub(super) struct Shut(Arc<RwLock<Option<ByeWhy>>>);
-
-impl Shut {
-    pub fn set(&self, why: Option<ByeWhy>) {
-        *self.0.write().unwrap_or_else(|e| e.into_inner()) = why;
-    }
-
-    /// What somebody who's in the doorway already hears.
-    pub fn why(&self) -> Option<ByeWhy> {
-        *self.0.read().unwrap_or_else(|e| e.into_inner())
-    }
 }
 
 /// How many there are now, by address.

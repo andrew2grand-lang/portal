@@ -26,11 +26,3 @@ export function boxSize(tile: number, rings: number): number {
   const t = tileSize(tile)
   return Math.max(t, ...ringSizes(t, rings))
 }
-
-/** Beside the words on a low card (Mission 12, item 1, ref 08): the rings stand closer together than round the large
-    ones, and there are always three */
-export const ON_A_CARD = {
-  low: { tile: 36, rings: [56, 80, 104] },
-  lowest: { tile: 30, rings: [46, 60, 74] },
-} as const
-export type OnACard = keyof typeof ON_A_CARD

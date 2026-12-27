@@ -496,10 +496,6 @@
   }
  },
  {
-  "cmd": "portal_pick",
-  "args": {}
- },
- {
   "cmd": "portal_describe",
   "args": {
    "paths": [
@@ -515,12 +511,6 @@
  },
  {
   "cmd": "portal_thumbnail",
-  "args": {
-   "path": "/Users/sam/Pictures/Harbour at dusk.jpg"
-  }
- },
- {
-  "cmd": "portal_picture",
   "args": {
    "path": "/Users/sam/Pictures/Harbour at dusk.jpg"
   }
@@ -558,12 +548,6 @@
   }
  },
  {
-  "cmd": "portal_send_the_rest",
-  "args": {
-   "transferId": "0000000000a1b2c3"
-  }
- },
- {
   "cmd": "portal_pause",
   "args": {
    "transferId": "0000000000a1b2c3"
@@ -573,12 +557,6 @@
   "cmd": "portal_resume",
   "args": {
    "transferId": "0000000000a1b2c3"
-  }
- },
- {
-  "cmd": "portal_try_now",
-  "args": {
-   "peerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   }
  },
  {
@@ -662,6 +640,10 @@
   }
  },
  {
+  "cmd": "portal_history_undo",
+  "args": {}
+ },
+ {
   "cmd": "portal_clear_history",
   "args": {}
  },
@@ -705,38 +687,6 @@
   "cmd": "portal_writing",
   "args": {
    "on": false
-  }
- },
- {
-  "cmd": "portal_draft",
-  "args": {}
- },
- {
-  "cmd": "portal_keep_draft",
-  "args": {
-   "draft": {
-    "note": "",
-    "changes": []
-   }
-  }
- },
- {
-  "cmd": "portal_keep_draft",
-  "args": {
-   "draft": {
-    "note": "one\n\ntwo",
-    "changes": [
-     {
-      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "text": "new text",
-      "was": {
-       "text": "text",
-       "private": false,
-       "stamp": 1766500000000
-      }
-     }
-    ]
-   }
   }
  },
  {
@@ -931,12 +881,6 @@
  },
  {
   "cmd": "portal_copy_clip",
-  "args": {
-   "id": 1
-  }
- },
- {
-  "cmd": "portal_clip_read",
   "args": {
    "id": 1
   }
@@ -1151,10 +1095,6 @@
  },
  {
   "cmd": "portal_login_item_available",
-  "args": {}
- },
- {
-  "cmd": "portal_login_item_on",
   "args": {}
  },
  {

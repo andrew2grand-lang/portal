@@ -4,7 +4,7 @@ import { deviceId, historyId } from '../engine/ids'
 import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
 import type { Kept } from '../engine/report'
 import { genericDoctor } from '../engine/words'
-import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Session, UpdateInfo, World } from '../engine/types'
+import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Said, Session, UpdateInfo, World } from '../engine/types'
 import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
@@ -16,8 +16,6 @@ export interface CoreUi {
   reportKept?: Kept | null
   /** Settings opened at one of its tabs, and when it was asked for */
   helpTopic?: string
-  /** The page that Received came over */
-  back?: Panel
   topicAt?: number
   connect: { busy: boolean; error?: string }
   dev: DevState
@@ -31,6 +29,8 @@ export interface CoreUi {
   dragOver: boolean
   /** What failed or needs a decision (engine/notes.ts): the first one shows */
   notes: Note[]
+  /** The good news of the moment, in the foot */
+  said?: Said
   /** The send list (lives here, not in the core, until Send is pressed) */
   queue: QueuedItem[]
   /** Updates, from the shell (null until it answers) */
@@ -45,6 +45,9 @@ export interface CoreUi {
   target?: DeviceId[]
   /** A private Shelf item shown for a few seconds (never saved anywhere) */
   revealed?: { id: ShelfId; text: string }
+  /** Undo after a removal from the Shelf, until then (epoch ms) */
+  /** Undo after History's Clear all, until then (epoch ms) */
+  historyUndoUntil?: number
   /** "Is this your computer?" left this session */
   ownerSkipped?: DeviceId[]
   /** Send's Recent shows only deliveries after this (epoch ms; kept on this
@@ -142,10 +145,8 @@ export function device(id: DeviceId, name: string, os: CoreOs, kind?: CoreKind |
 /** Before the core answers; only ever shown mid-sentence */
 const placeholderMe: Device = { id: deviceId(''), name: 'This computer', os: '', short: 'computer', self: 'this computer', kind: 'other' }
 
-/** "Connecting…" for this long after a computer is lost: the first attempts run.
-    As long as a transfer says that it reconnects (Mission 12 §5), and as this
-    computer looks around on another network before it says so (§12). */
-const CONNECTING_FOR_MS = 10_000
+/** "Connecting…" for this long after a computer is lost: the first attempts run. */
+const CONNECTING_FOR_MS = 5_000
 
 function statusOf(p: CorePeer, now: number): DeviceStatus {
   if (p.incompatible) return 'incompatible'
@@ -158,13 +159,11 @@ function statusOf(p: CorePeer, now: number): DeviceStatus {
   if (!r) return 'connecting'
   // Mission 10 §1.3: "Connecting…" is for a real attempt: the first few seconds
   // after the computer was lost, and while an attempt follows a sighting (the
-  // core found it on the network just now). Not once it's shown as away: a shut
-  // Mac is sighted every few minutes, for a moment (Mission 12 §21). Waiting out the core's 20 s grace
-  // period isn't one: a computer nothing can find is "Not found" (or what it
-  // said itself, Mission 12 §12), the same word on its tile, on Clipboard, on
-  // the Send screen and in Settings.
-  if (r.state !== 'connecting') return 'unreachable'
-  if (r.step === 'trying_found' || now - r.sinceMs < CONNECTING_FOR_MS) return 'connecting'
+  // core found it on the network just now). Waiting out the core's 20 s grace
+  // period isn't one: a computer nothing can find is "Asleep or off", the same
+  // word on its tile, on Clipboard, on the Send screen and in Settings.
+  if (r.step === 'trying_found') return 'connecting'
+  if (r.state === 'connecting' && now - r.sinceMs < CONNECTING_FOR_MS) return 'connecting'
   return 'unreachable'
 }
 
@@ -181,14 +180,12 @@ export function reachInfo(p: CorePeer): ReachInfo | undefined {
 }
 
 function peerOf(p: CorePeer, myProto: number, now: number): Peer {
-  const status = statusOf(p, now)
   return {
     ...device(p.id, p.name, p.os, p.kind),
     paired: p.paired,
-    status,
+    status: statusOf(p, now),
     link: p.online && p.link ? p.link : undefined,
     reach: reachInfo(p),
-    why: status === 'unreachable' ? (p.reach?.why ?? 'not_found') : undefined,
     incoming: p.incoming,
     accepts: p.accepts ?? undefined,
     // Which computer needs the update: the core's answer (it compares the
@@ -299,7 +296,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
             pasted: c.pasted,
             private: c.private ?? false,
             thumb: c.thumb ?? undefined,
-            shelfId: c.shelf ?? undefined,
           })),
         }
       : undefined,
@@ -324,6 +320,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     history: ui.history,
     chooseAt: ui.chooseAt,
     revealed: ui.revealed,
+    historyUndoUntil: ui.historyUndoUntil,
     ownerSkipped: ui.ownerSkipped ?? [],
     previews: ui.previews ?? {},
     copied: ui.copied,
@@ -336,7 +333,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     })),
     searchStartedAt: now - (snap?.searchMs ?? 0),
     panel: ui.panel,
-    back: ui.back,
     report: ui.report,
     helpTopic: ui.helpTopic,
     topicAt: ui.topicAt,
@@ -388,6 +384,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     mode: ui.dev.projectTab ? ui.mode : 'files',
     sessions: (snap?.transfers ?? []).map(sessionOf),
     notes: ui.notes,
+    said: ui.said,
     logs: toLogLines(logs),
     dev: ui.dev,
     appearance: snap?.me.appearance ?? 'system',
@@ -457,7 +454,6 @@ export function sessionOf(t: CoreTransfer): Session {
     autoAccepted: t.autoAccepted,
     shown: t.shown ?? undefined,
     unanswered: t.unanswered,
-    trying: t.trying,
     added: t.added ? { items: t.added.items, asks: t.added.asks } : undefined,
     elapsed: t.elapsedMs === null ? undefined : t.elapsedMs / 1000,
     linkAtEnd: t.link ?? undefined,
@@ -468,7 +464,6 @@ export function sessionOf(t: CoreTransfer): Session {
           firstPath: t.result.first ?? undefined,
           openPath: t.result.open ?? undefined,
           files: t.result.files,
-          bytes: t.result.bytes + (earlier?.bytes ?? 0),
           renamed: t.result.renamed,
           skipped: t.result.skipped,
           longPaths: t.result.longPaths,
@@ -480,12 +475,10 @@ export function sessionOf(t: CoreTransfer): Session {
           notes: t.result.notes,
         }
       : undefined,
-    missed: t.missed ?? undefined,
     putAway: t.putAway ? { ...t.putAway, note: t.putAway.note ?? undefined } : undefined,
     failure: t.failure ?? undefined,
     asks: t.asks ?? undefined,
     cloud: t.cloud ?? undefined,
-    fromCloud: t.fromCloud ?? undefined,
     waitingThere: (t.phase === 'paused' && t.shown === 'waiting') || undefined,
     cancelledBy: t.cancelledBy ?? undefined,
     percentKnown: t.percentKnown,
@@ -524,7 +517,6 @@ export function historyEntry(e: CoreHistoryEntry): HistoryEntry {
     peerName: e.peerName,
     items: e.items,
     files: e.files,
-    missed: e.missed ?? 0,
     bytes: e.bytes,
     available: e.available,
     canSendAgain: e.canSendAgain,

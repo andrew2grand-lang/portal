@@ -16,11 +16,6 @@
   box-shadow: inset 0 0 0 1px var(--surface-shell-ring);
 }
 
-/* (all of it is behind Received that came over it) */
-.shell[hidden] {
-  display: none;
-}
-
 .core {
   position: relative;
   flex: 1;
@@ -67,8 +62,6 @@
   gap: var(--pane-gap);
   min-height: 0;
   padding: var(--stage-pad) var(--stage-side) var(--space-5);
-  /* (up and down only: the arrow keys moved Clipboard's page aside, by the light under its key. Mission 12, item 29) */
-  overflow-x: clip;
   overflow-y: auto;
   overscroll-behavior: contain;
   --fade: 18px;
@@ -1156,14 +1149,10 @@
   color: var(--text-2);
   font-size: var(--text-meta);
 }
-/* All of it, small, and not a piece out of its middle (Mission 12, item 28) */
-.clipIcon[data-picture] {
-  padding: 7px;
-}
 .clipThumb {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
 }
 .clipKeys {
   display: flex;
@@ -1240,6 +1229,22 @@
 .shelfAsk p {
   margin: 0;
   color: var(--text-1);
+}
+
+.undoBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  font-size: var(--text-sm);
+}
+.undoBar p {
+  margin: 0;
+  color: var(--text-2);
 }
 
 /* ---- Rows: nearby computers, several transfers ---------------------------------- */
@@ -1456,14 +1461,6 @@
   gap: var(--space-2);
   margin-top: 6px;
 }
-/* Below the topics: the tips' key, in line with what's in the cards */
-.helpEnd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 4px 2px;
-}
 .helpDone {
   color: var(--text-3);
   font-size: var(--text-sm);
@@ -1524,9 +1521,6 @@
   flex: 1;
   display: flex;
   min-height: 0;
-}
-.bare[hidden] {
-  display: none;
 }
 .setPage {
   flex: 1;
@@ -2346,38 +2340,6 @@ button.success:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
-/* What didn't go, with the reason (Mission 12 §37, ref 07): as wide as the keys under it */
-.missed {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  max-width: var(--keys-row-max);
-}
-.missed > .items {
-  width: 100%;
-  text-align: left;
-}
-:is([data-room='snug'], [data-room='close'], [data-room='tight']) > .missed .item {
-  padding-block: 6px;
-}
-.missedText {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-.missedName {
-  font-size: var(--text-base);
-  font-weight: var(--weight-semibold);
-}
-.missedWhy {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  text-wrap: pretty;
-}
 /* The card that names them */
 .listed {
   display: flex;
@@ -2666,25 +2628,6 @@ button.success:focus-visible {
   font-size: var(--text-sm);
   line-height: var(--leading-snug);
 }
-/* A lit key across a page that scrolls: this strip under it is as wide as the page, since the key's light is
-   wider than the key, and ends where the page does. (That the page itself clips isn't enough: WebKit lets it be
-   moved all the same.) `--beside`: what the page has left and right of its column, as `--stage-side` there */
-.sendClip,
-.ownerKey {
-  --beside: max(var(--stage-pad), calc((100vw - var(--column) - 2 * (var(--stage-margin) + 6px)) / 2));
-  margin: 0 calc(-1 * var(--beside));
-  padding: 0 var(--beside);
-  overflow-x: clip;
-}
-@media (min-width: 905px) {
-  /* (a tenth of the column: there's room for all of it) */
-  .sendClip,
-  .ownerKey {
-    margin: 0;
-    padding: 0;
-    overflow: visible;
-  }
-}
 .ownerDone {
   width: 100%;
 }
@@ -2899,17 +2842,7 @@ button.success:focus-visible {
 .sendClipKey {
   width: 100%;
 }
-.sendClip {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.clipNote {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-/* Recent: a label, then rows; the text on one line; the bookmark on hover, and for as long as it's on the
-   Shelf. A press on a row opens it where it stands (Mission 12, item 28) */
+/* Recent: a label, then rows; the text on one line; Keep on Shelf on hover */
 .clipRecent {
   display: flex;
   flex-direction: column;
@@ -2934,78 +2867,12 @@ button.success:focus-visible {
   white-space: nowrap;
 }
 .clipKeep {
-  display: inline-flex;
-  --key-sm-text: var(--text-2);
-}
-.clipKeep button {
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-out);
 }
-.clip:hover .clipKeep button,
-.clip:has(:focus-visible) .clipKeep button,
-.clipKeep[data-kept] button {
+.clip:hover .clipKeep,
+.clip:focus-within .clipKeep {
   opacity: 1;
-}
-/* Filled in the colour of the words: white in dark, near black in light */
-.clipKeep[data-kept] {
-  --key-sm-text: var(--text-1);
-}
-.clipRecent .clip {
-  position: relative;
-}
-.clipOpen {
-  position: absolute;
-  inset: 0;
-  padding: 0;
-  border: 0;
-  border-radius: inherit;
-  background: none;
-  cursor: pointer;
-}
-/* (above it, and with a press of their own) */
-.clipKeys,
-.clipWhole,
-.clipPicture {
-  position: relative;
-}
-/* (the ring goes round what opens: the row) */
-.clipOpen:focus-visible {
-  outline: none;
-  box-shadow: none;
-}
-.clipRecent .clip:has(.clipOpen:focus-visible) {
-  box-shadow: var(--focus-ring);
-}
-.clipRecent .clip[data-open] {
-  align-items: start;
-  /* (clear of the page's fade when it's brought into view) */
-  scroll-margin-block: 24px;
-  background: var(--surface-sunken);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-.clipRecent .clip[data-open]:has(.clipOpen:focus-visible) {
-  box-shadow: inset 0 0 0 1px var(--hairline), var(--focus-ring);
-}
-.clipWhole {
-  max-height: var(--clip-whole-max, 40vh);
-  margin: 2px 0 6px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  color: var(--text-1);
-  font-size: var(--text-base);
-  line-height: var(--leading-body);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  cursor: text;
-  user-select: text;
-}
-.clipPicture {
-  grid-column: 1 / -1;
-  justify-self: start;
-  max-width: calc(100% - 16px);
-  max-height: 300px;
-  margin: 4px 8px 8px;
-  border-radius: var(--radius-tile-sm);
 }
 
 /* The Shelf's rows (board 4) */
@@ -3211,7 +3078,6 @@ button.success:focus-visible {
 }
 .lookingRings[data-short] {
   height: var(--looking-rings-h-short);
-  margin-block: calc(var(--space-1) * -1);
   mask-image: none;
 }
 .lookingRings[data-found] {
@@ -3282,23 +3148,16 @@ button.success:focus-visible {
   overflow: hidden;
   text-align: center;
 }
-/* A low card: the rings on the left, the words on the right, the two together in the middle */
-.waitCard:not([data-size='full']) {
+.waitCard[data-size='small'] {
   flex-direction: row;
-  gap: var(--space-5);
+  justify-content: flex-start;
+  gap: var(--space-3);
   text-align: left;
-}
-.waitCard[data-size='lowest'] {
-  gap: 14px;
-  padding-block: var(--space-2);
 }
 .waitCardText {
   display: grid;
   gap: 2px;
   min-width: 0;
-}
-.waitCard:not([data-size='full']) > .waitCardText {
-  max-width: var(--waiting-words);
 }
 .waitCardTitle {
   margin: 0;

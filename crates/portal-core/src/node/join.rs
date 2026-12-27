@@ -20,16 +20,14 @@ use super::next::NextUp;
 use super::put_away::PutAway;
 use super::xfer::{Transfer, find, find_mut, plural, size};
 use super::{Internal, Node};
-use crate::events::{Block, Direction, EarlierView, MissedView, ResultView, Tone, TransferPhase};
+use crate::events::{Block, Direction, EarlierView, ResultView, Tone, TransferPhase};
 use crate::ids::{HistoryId, NextId};
 use crate::model::{DeviceId, Incoming};
 use crate::net::link::Link;
-use crate::news::{Arrived, News, Part};
+use crate::news::{Arrived, News};
 use crate::proto::{self, ItemKind, Msg, Offer, TransferId};
-use crate::transfer::cloud::Fetching;
 use crate::transfer::estimate::Amount;
 use crate::transfer::journal::{Joined, OutState, Saved};
-use crate::transfer::left_out::{Missed, Seen};
 use crate::transfer::plan::{self, Planned};
 use crate::transfer::put_away::Thing;
 use crate::transfer::send::Ask;
@@ -42,8 +40,6 @@ pub(super) struct Listed {
     ids: Vec<NextId>,
     /// None: still being listed.
     plan: Option<Arc<Planned>>,
-    /// What of it is only in the cloud: it's fetched while the send goes on (Mission 12 §36).
-    _coming: Option<Fetching>,
 }
 
 /// How much waits to join a transfer, or to follow it.
@@ -103,29 +99,21 @@ impl Node {
         if asks {
             return self.count_in(tid);
         }
-        self.next.listed.insert(peer.clone(), Listed { ids: ids.clone(), plan: None, _coming: None });
+        self.next.listed.insert(peer.clone(), Listed { ids: ids.clone(), plan: None });
         self.count_in(tid);
         let (peer, internal, delay) = (peer.clone(), self.internal_tx.clone(), self.cfg.fault_plan_delay);
         let (skip_junk, links) = (self.store.settings().skip_junk, self.links_mean_the_same(&peer));
-        let cloud = self.cloud.clone();
         tokio::task::spawn_blocking(move || {
             delay.into_iter().for_each(std::thread::sleep);
             let plan = plan::plan_with(tid, &paths, skip_junk, links).map_err(|e| e.to_string());
-            let coming = plan.as_ref().ok().and_then(|p| cloud.ask_for(p));
-            let _ = internal.blocking_send(Internal::Listed(peer, ids, plan, coming));
+            let _ = internal.blocking_send(Internal::Listed(peer, ids, plan));
         });
     }
 
-    pub(super) fn on_listed(
-        &mut self,
-        peer: DeviceId,
-        ids: Vec<NextId>,
-        plan: Result<Planned, String>,
-        coming: Option<Fetching>,
-    ) {
+    pub(super) fn on_listed(&mut self, peer: DeviceId, ids: Vec<NextId>, plan: Result<Planned, String>) {
         let Some(listed) = self.next.listed.get_mut(&peer).filter(|l| l.ids == ids) else { return };
         match plan {
-            Ok(plan) if !plan.is_empty() => (listed.plan, listed._coming) = (Some(Arc::new(plan)), coming),
+            Ok(plan) if !plan.is_empty() => listed.plan = Some(Arc::new(plan)),
             nothing => {
                 // Gone by now, or only links and system files
                 let name = self.store.peer(&peer).map(|p| p.name.clone()).unwrap_or_default();
@@ -183,7 +171,6 @@ impl Node {
                 }
             }
             Ask::NotTaken(reply) => self.not_taken(tid, reply),
-            Ask::Fetched(came, reply) => self.on_fetched(tid, came, reply),
         }
     }
 
@@ -310,19 +297,23 @@ impl Node {
     pub(super) fn say_arrived(&self, tid: TransferId) {
         let done = |t: &&Transfer| t.dir == Direction::In && t.phase == TransferPhase::Done && !t.goes_on();
         let Some(t) = find(&self.transfers, tid).filter(done) else { return };
-        let (what, part, moved) = t.all_of_it();
+        let parts = t.parts();
+        let mut items = Vec::new();
+        for t in &parts {
+            items.extend(t.offer.iter().flat_map(|o| &o.items).filter(|i| !t.unsaved.contains(&i.name)));
+        }
+        let what = Arrived::of(items.iter().map(|i| (&*i.name, i.kind == ItemKind::Folder)));
         // The folder people know, not the one made for this delivery in it
         let dir = &self.store.settings().receive_dir;
         let place = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();
         let asks = t.put_away.as_ref().is_some_and(PutAway::asks_about_many);
-        self.news(News::Arrived { transfer: tid, from: t.peer_name.clone(), what, place, asks, part, moved });
+        self.news(News::Arrived { transfer: tid, from: t.peer_name.clone(), what, place, asks });
     }
 
     /// A send that ended before its time takes along what waited to go with it:
     /// Cancel was for all of it, and Send again sends all of it.
     pub(super) fn gather_ended(&mut self) {
         self.say_stopped();
-        self.say_sent();
         let ended: Vec<TransferId> = self
             .transfers
             .iter()
@@ -356,46 +347,9 @@ impl Node {
                 TransferPhase::Cancelled if t.cancelled_by.is_some() => t.failure.clone(),
                 _ => None,
             };
-            let none = !t.missed.is_empty();
-            said.extend(why.map(|why| match t.dir {
-                Direction::Out if none => News::NothingSent { transfer: t.tid, why },
-                Direction::In if none => News::NothingArrived { transfer: t.tid, why },
-                _ => News::Stopped { transfer: t.tid, why },
-            }));
+            said.extend(why.map(|why| News::Stopped { transfer: t.tid, why }));
         }
         said.into_iter().for_each(|news| self.news(news));
-    }
-
-    /// All of a send is there: said outside the window as well (Mission 12, item 11). One to several
-    /// computers is one message, once none of them is under way any more: to those that have it.
-    fn say_sent(&mut self) {
-        let is_out = |t: &&Transfer| t.dir == Direction::Out;
-        let there = |t: &&Transfer| t.phase == TransferPhase::Done && !t.goes_on();
-        let fresh: Vec<TransferId> =
-            self.transfers.iter().filter(is_out).filter(there).filter(|t| !t.said_sent).map(|t| t.tid).collect();
-        for tid in fresh {
-            let Some(t) = find(&self.transfers, tid).filter(|t| !t.said_sent) else { continue };
-            let round = t.round;
-            let of_it = |t: &&Transfer| t.tid == tid || (round.is_some() && t.round == round);
-            let all: Vec<&Transfer> = self.transfers.iter().filter(is_out).filter(of_it).collect();
-            if all.iter().any(|t| t.active() || t.goes_on()) {
-                continue;
-            }
-            let done: Vec<&Transfer> = all.iter().copied().filter(|t| there(t)).collect();
-            let to = done.iter().map(|t| t.peer_name.clone()).collect();
-            // (the one with the most missing: what's said is true of each of them)
-            let missing = |t: &Transfer| t.missed_in_all().files;
-            let Some(t) = done.iter().copied().reduce(|a, b| if missing(b) > missing(a) { b } else { a }) else {
-                continue;
-            };
-            let (what, part, moved) = t.all_of_it();
-            let news = News::Sent { transfer: t.tid, to, what, part, moved };
-            let tids: Vec<TransferId> = all.iter().map(|t| t.tid).collect();
-            for t in self.transfers.iter_mut().filter(|t| tids.contains(&t.tid)) {
-                t.said_sent = true;
-            }
-            self.news(news);
-        }
     }
 
     /// Nothing waits for `peer` any more; what did.
@@ -452,26 +406,6 @@ fn plan_order(joining: &[NextUp]) -> impl Iterator<Item = &NextUp> {
 }
 
 impl Transfer {
-    /// What it was, all parts of it together, what of it isn't there (Mission 12 §37), and how
-    /// long its bar moved: for a message about it.
-    fn all_of_it(&self) -> (Arrived, Option<Part>, Duration) {
-        let parts = self.parts();
-        let mut items = Vec::new();
-        for t in &parts {
-            let there = |i: &&proto::OfferItem| !t.unsaved.contains(&i.name) && !t.missed.has(&i.name);
-            items.extend(t.offer.iter().flat_map(|o| &o.items).filter(there));
-        }
-        let what = Arrived::of(items.iter().map(|i| (&*i.name, i.kind == ItemKind::Folder)));
-        let (missed, came) = (self.missed_in_all(), self.with_earlier().files);
-        let part = (!missed.is_empty()).then(|| Part {
-            came,
-            of: came.saturating_add(missed.files),
-            first: missed.first().to_owned(),
-        });
-        let moved = parts.iter().filter_map(|t| t.first_byte).map(|at| at.elapsed()).max().unwrap_or_default();
-        (what, part, moved)
-    }
-
     /// It's done, but the rest of the same send is about to begin.
     pub(super) fn goes_on(&self) -> bool {
         self.phase == TransferPhase::Done && self.followed.is_some_and(|since| since.elapsed() < FOLLOWS_WITHIN)
@@ -490,24 +424,6 @@ impl Transfer {
         let last = self.result.clone()?;
         let before = self.earlier.as_ref().and_then(|e| e.result_in_all());
         Some(before.into_iter().fold(last, ResultView::after))
-    }
-
-    /// What of the whole send should have gone and didn't.
-    pub(super) fn missed_in_all(&self) -> Missed {
-        let before = self.earlier.as_ref().map_or(Missed::default(), |e| e.missed_in_all());
-        before.and(self.missed.clone())
-    }
-
-    /// The same as the window lists it, with the reasons as they read here. (Only once it's over.)
-    pub(super) fn missed_view(&self) -> Option<MissedView> {
-        let missed = Some(self.missed_in_all()).filter(|m| !m.is_empty() && !self.active())?;
-        let here = crate::model::Os::current().this_computer();
-        let seen = match self.dir {
-            Direction::Out => Seen::There { here, to: &self.peer_name },
-            Direction::In => Seen::Here { from: &self.peer_name },
-        };
-        let of = self.with_earlier().files.saturating_add(missed.files);
-        Some(MissedView { files: missed.files, of, items: missed.items(seen) })
     }
 
     /// What was saved here, of this one and of what came before it (for Copy).
@@ -547,7 +463,7 @@ impl Transfer {
     }
 
     /// As it's saved while it runs, with this plan.
-    pub(super) fn to_save(&self, plan: &Planned) -> OutState {
+    fn to_save(&self, plan: &Planned) -> OutState {
         OutState {
             bytes: self.moved_bytes(),
             pause_rev: self.manual_rev,

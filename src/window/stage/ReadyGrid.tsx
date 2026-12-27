@@ -3,9 +3,6 @@
    tile's corner, a dashed "Add more" after the last, and Clear and "Send to Desk PC" docked below. The
    grid scrolls in the card; the header and the keys stay put. Today's list is still there, behind
    READY_LAYOUT in src/brand.ts (Idle.tsx's QueueView).
-   In a wide window (Mission 12, item 6; its refs 01 and 02) all of it stands together in the middle: one
-   thing with its picture large and its words under it, several in centred rows with the title over them
-   and the keys under them; what doesn't fit scrolls between the two (`wideGrid`).
    Every tile box is reserved from the first frame: nothing resizes when a thumbnail arrives, or when a
    counted folder's size does. Only the tiles in view exist, so 5,000 items open as fast as five. The
    keyboard is useTileKeys.ts's. */
@@ -13,7 +10,6 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { CSSProperties, ReactNode } from 'react'
 import { ArrowUpRightIcon, DesktopIcon, FileIcon, ImageIcon, LaptopIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { FileArt } from '../../components/FileArt/FileArt'
-import { FileName } from '../../components/FileName/FileName'
 import { FolderArt } from '../../components/FolderArt/FolderArt'
 import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
@@ -27,13 +23,11 @@ import { LeftOut } from './LeftOut'
 import { WaitingCard } from './WaitingCard'
 import { AddMenu, AddTile } from './AddMenu'
 import { targets } from './where'
-import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, lineOf, pictureFrame, placeOf, readyNotes, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView, wideGrid, wideSub, wideTitle } from './readyLogic'
+import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, placeOf, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView } from './readyLogic'
 import { useArrival } from './useArrival'
-import { useLargePicture } from './useLargePicture'
 import { useMore } from './useMore'
 import { thumbs, useThumb } from './useThumb'
 import { useTileKeys } from './useTileKeys'
-import { useWideRoom } from './useWideRoom'
 import s from './Stage.module.css'
 import g from './ReadyGrid.module.css'
 
@@ -55,8 +49,7 @@ interface View {
 /** The default window's, until it's measured */
 const FIRST: View = { cols: 3, width: 504, most: 3, column: 5, height: 400, row: 0, pitch: 134, cell: 120 }
 
-/** `how`: what the sizes depend on, apart from the window's own */
-function useView(how: string) {
+function useView() {
   const scroller = useRef<HTMLDivElement>(null)
   const grid = useRef<HTMLUListElement>(null)
   const [view, setView] = useState(FIRST)
@@ -89,8 +82,6 @@ function useView(how: string) {
     ro.observe(ul)
     return () => ro.disconnect()
   }, [look])
-  // Another number of things, another layout: with its sizes from the first frame on
-  useLayoutEffect(look, [look, how])
   return { scroller, grid, view, look }
 }
 
@@ -130,21 +121,17 @@ interface TileProps {
   current: boolean
   /** …and it shows */
   ring: boolean
-  /** The only one, large (a wide window): its picture's frame */
-  frame?: { w: number; h: number }
   onTile: (index: number) => void
   onRemove: (index: number, byKey: boolean) => void
 }
 
 /** One tile: its box is always the same (a token), whatever it shows */
-const Tile = memo(function Tile({ item, index, count, x, y, w, current, ring, frame, onTile, onRemove }: TileProps) {
+const Tile = memo(function Tile({ item, index, count, x, y, w, current, ring, onTile, onRemove }: TileProps) {
   const look = tileLook(item.name, item.kind)
   const wantsPicture = wantsThumb(item)
-  const thumb = useThumb(item.path)
-  const large = useLargePicture(frame && wantsPicture ? item.path : null, frame)
-  const url = frame ? large.url : thumb
+  const url = useThumb(item.path)
   const picture = wantsPicture && typeof url === 'string' ? url : null
-  const { shows, onLoad, onAnimationEnd } = useArrival(picture)
+  const { shows, ...arrival } = useArrival(picture)
   const counting = item.kind === null
   const body = (
     <>
@@ -193,7 +180,7 @@ const Tile = memo(function Tile({ item, index, count, x, y, w, current, ring, fr
             </span>
           </span>
         )}
-        {picture && <img key={frame ? 'large' : 'thumb'} className={g.photo} src={picture} alt="" decoding="async" draggable={false} onLoad={(e) => (!frame || large.came(e.currentTarget)) && onLoad()} onAnimationEnd={onAnimationEnd} />}
+        {picture && <img className={g.photo} src={picture} alt="" decoding="async" draggable={false} {...arrival} />}
         {item.unusable && (
           <span className={g.unusable} aria-hidden>
             <WarningIcon weight="fill" />
@@ -230,24 +217,19 @@ const Tile = memo(function Tile({ item, index, count, x, y, w, current, ring, fr
 
 /** The tiles that exist: those in view, two rows more on each side (Mission 11 §5.4), and the one the
     keyboard is on, so that it keeps the focus. Then the dashed one that adds more. */
-function Tiles({ items, one, wide, children }: { items: QueuedItem[]; /** Only the first row: nobody can take them */ one: boolean; wide: Wide | null; children?: (more: number) => ReactNode }) {
+function Tiles({ items, one, children }: { items: QueuedItem[]; /** Only the first row: nobody can take them */ one: boolean; children?: (more: number) => ReactNode }) {
   const { dispatch } = usePortal()
   const reduced = useReducedMotionPref()
-  const { scroller, grid, view, look } = useView(JSON.stringify(wide))
-  const { width, height, row, pitch, cell, most, column } = view
-  const cols = wide?.cols ?? view.cols
+  const { scroller, grid, view, look } = useView()
+  const { cols, width, height, row, pitch, cell, most, column } = view
   const cut = one ? rowCut(items.length, cols) : { shown: items.length, more: 0 }
   const count = cut.shown
-  // (one thing alone has its "+ Add" among the keys)
-  const adds = !one && !wide?.frame
-  const cells = count + (adds ? 1 : 0)
-  /** A last row that isn't full stands in the middle */
-  const centred = wide && !wide.scrolls ? cells : 0
+  const cells = count + (one ? 0 : 1)
   // In a wide window the tiles may take more than the column; once they do they keep it, so that taking
   // one off never moves all the others to another place
   const wanted = one ? column : columnsWanted(cells, most, Math.floor((height - 40) / pitch), column)
   const [widest, setWidest] = useState(0)
-  if (!wide && wanted > widest) setWidest(wanted)
+  if (wanted > widest) setWidest(wanted)
   const across = Math.max(wanted, Math.min(widest, most))
   const [said, setSaid] = useState('')
 
@@ -266,10 +248,8 @@ function Tiles({ items, one, wide, children }: { items: QueuedItem[]; /** Only t
   const free = useRef<number | null>(null)
   const { at, ring, keys, onTile, onLeave, removed } = useTileKeys({
     count,
-    cells,
     cols,
     rows: Math.floor((height - 40) / pitch),
-    centred,
     grid,
     bring,
     onRemove: useCallback(
@@ -291,7 +271,7 @@ function Tiles({ items, one, wide, children }: { items: QueuedItem[]; /** Only t
     for (const el of grid.current?.querySelectorAll<HTMLElement>('[data-cell]') ?? []) {
       const i = Number(el.dataset.cell)
       if (i < from) continue
-      const [was, is] = [placeOf(i + 1, cols, width, pitch, centred && centred + 1), placeOf(i, cols, width, pitch, centred)]
+      const [was, is] = [placeOf(i + 1, cols, width, pitch), placeOf(i, cols, width, pitch)]
       slide(el, was.x - is.x, was.y - is.y)
     }
     // (only when one is gone: another width is no reason to slide)
@@ -300,7 +280,7 @@ function Tiles({ items, one, wide, children }: { items: QueuedItem[]; /** Only t
 
   const { first, end } = tilesInView(count, cols, row * pitch, height, pitch)
   const shown = Array.from({ length: Math.max(0, end - first) }, (_, i) => first + i)
-  if (ring && at < count && (at < first || at >= end)) shown.push(at)
+  if (ring && count && (at < first || at >= end)) shown.push(at)
   useMore(scroller, [cells, cols, one])
 
   // What's in view gets its picture first, then the rows beside it
@@ -317,31 +297,31 @@ function Tiles({ items, one, wide, children }: { items: QueuedItem[]; /** Only t
     [],
   )
 
-  const add = placeOf(count, cols, width, pitch, centred)
+  const add = placeOf(count, cols, width, pitch)
   return (
     <div
       ref={scroller}
       className={g.scroller}
       data-short={one ? '' : undefined}
-      style={!wide && across > column ? { '--ready-w': across === most ? '100%' : `calc(${across} * var(--ready-cell-min))` } as CSSProperties : undefined}
+      style={across > column ? { '--ready-w': across === most ? '100%' : `calc(${across} * var(--ready-cell-min))` } as CSSProperties : undefined}
       onScroll={look}
     >
       <ul
         ref={grid}
         className={g.grid}
         data-keys={keys ? '' : undefined}
-        style={{ height: Math.ceil(cells / cols) * pitch - (pitch - cell), ...(wide && { width: `calc(${cols} * var(--ready-cell-min))` }) }}
+        style={{ height: Math.ceil(cells / cols) * pitch - (pitch - cell) }}
         aria-label="Send list"
         aria-describedby="ready-keys-hint"
         onBlur={(e) => onLeave(e.relatedTarget)}
       >
         {shown.map((i) => {
-          const { x, y, w } = placeOf(i, cols, width, pitch, centred)
-          return <Tile key={items[i].path} item={items[i]} index={i} count={count} x={x} y={y} w={w} current={i === at} ring={ring} frame={wide?.frame} onTile={onTile} onRemove={removed} />
+          const { x, y, w } = placeOf(i, cols, width, pitch)
+          return <Tile key={items[i].path} item={items[i]} index={i} count={count} x={x} y={y} w={w} current={i === at} ring={ring} onTile={onTile} onRemove={removed} />
         })}
-        {adds && (
+        {!one && (
           <li key="add" className={g.cell} data-cell={count} style={{ left: add.x, top: add.y, width: add.w }}>
-            <AddTile current={ring && at === count} onFocus={() => onTile(count)} />
+            <AddTile />
           </li>
         )}
       </ul>
@@ -356,32 +336,7 @@ function Tiles({ items, one, wide, children }: { items: QueuedItem[]; /** Only t
   )
 }
 
-/** How it stands in a wide window */
-interface Wide {
-  cols: number
-  scrolls: boolean
-  /** One thing alone: its picture's frame */
-  frame?: { w: number; h: number }
-}
-
-/** A drawing (a page, a folder) keeps its proportion to its tile: on whole pixels, four by four (tokens.css) */
-function drawnFor(frame: { w: number; h: number }): CSSProperties {
-  const k = frame.h / 104
-  const four = (n: number) => `${4 * Math.round((n * k) / 4)}px`
-  return {
-    '--ready-tile-w': `${frame.w}px`,
-    '--ready-tile-h': `${frame.h}px`,
-    '--ready-cell-min': `${frame.w}px`,
-    '--ready-cell-h': `${frame.h}px`,
-    '--ready-draw': k,
-    '--ready-page-w': four(56),
-    '--ready-page-h': four(68),
-    '--ready-folder-w': four(60),
-    '--ready-folder-h': four(44),
-  } as CSSProperties
-}
-
-/** The Ready to send screen as a grid. Nobody reachable (no paired computer is there):
+/** The Ready to send screen as a grid. Nobody reachable (every paired computer asleep or off):
     one row of tiles, then "+3 more", and the Waiting card in the room that frees. */
 export function ReadyGrid() {
   const { world, dispatch } = usePortal()
@@ -406,71 +361,27 @@ export function ReadyGrid() {
   }
   const words = sendWords(state)
   const target = words.target
-  const pane = useRef<HTMLDivElement>(null)
-  const head = useRef<HTMLDivElement>(null)
-  const said = useRef<HTMLDivElement>(null)
-  const has = useWideRoom(pane, head, said)
-  let wide: Wide | null = null
-  // (nobody can take it: the Waiting card has the room, as in any window)
-  if (has && !asleep) {
-    const { room, sizes } = has
-    if (items.length === 1) wide = { cols: 1, scrolls: false, frame: pictureFrame(room.height, room.head + room.notes + sizes.headGap + sizes.keysGap + sizes.keys + 2 * sizes.pad) }
-    else wide = wideGrid(items.length + 1, room, sizes)
-  }
-  const under = lineOf(wide ? wideSub(state) : readySub(state), readyNotes(items, world.me.self))
   const first = to[0] ?? busy[0]
   const Computer = first && isLaptop(first) ? LaptopIcon : DesktopIcon
   const notes = (
-    <div ref={said} className={g.notes}>
+    <div className={g.notes}>
       {!asleep && <LeftOut busy={busy} away={away} />}
       {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
     </div>
   )
-  const send = paired.length ? (
-    <Key variant="ink" lit disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
-      <span className={g.sendTo}>
-        <ArrowUpRightIcon aria-hidden className={g.sendArrow} />
-        {words.verb}
-        {target &&
-          (target.many ? (
-            <> {target.text}</>
-          ) : (
-            <>
-              <Computer weight="regular" aria-hidden className={g.sendIcon} />
-              {target.text}
-            </>
-          ))}
-      </span>
-    </Key>
-  ) : (
-    // Nothing paired yet: the files wait here while you pair
-    <Key variant="ink" lit onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
-      Pair
-    </Key>
-  )
-  const clear = <Key onClick={() => dispatch({ type: 'clearQueue' })}>Clear</Key>
   return (
-    <div
-      ref={pane}
-      className={`${s.pane} ${g.pane}`}
-      data-wide={wide ? (wide.frame ? 'one' : wide.scrolls ? 'scrolls' : 'fits') : undefined}
-      data-over={wide && world.dragOver ? '' : undefined}
-      style={wide?.frame && drawnFor(wide.frame)}
-    >
+    <div className={s.pane}>
       <div className={g.top}>
-        <div ref={head}>
-          <div className={g.titleRow}>
-            <h2 className={s.title} data-big>
-              {wide ? wideTitle(ready.length, items.length) : itemsTitle(ready.length)}
-            </h2>
-            {!wide && <AddMenu word="Add" size="md" />}
-          </div>
-          {wide?.frame && <FileName className={g.oneName} name={items[0].name} title={items[0].path} />}
-          <p className={g.sub}>{under}</p>
+        <div className={g.titleRow}>
+          <h2 className={s.title} data-big>
+            {itemsTitle(ready.length)}
+          </h2>
+          <AddMenu word="Add" size="md" />
         </div>
+        <p className={g.sub}>{readySub(state)}</p>
       </div>
-      <div className={g.body} data-over={!wide && world.dragOver ? '' : undefined}>
-        <Tiles items={items} one={!!asleep} wide={wide}>
+      <div className={g.body} data-over={world.dragOver ? '' : undefined}>
+        <Tiles items={items} one={!!asleep}>
           {/* Nobody can take it: the card has the room under the one row; in a short window it all scrolls together */}
           {(more) =>
             asleep && (
@@ -484,23 +395,35 @@ export function ReadyGrid() {
             )
           }
         </Tiles>
-        {!asleep && !wide && notes}
+        {!asleep && notes}
       </div>
-      {wide && notes}
-      {wide ? (
-        <div className={g.wideFoot} data-main-keys="">
-          {clear}
-          {(wide.frame || wide.scrolls) && <AddMenu word="Add" size="md" />}
-          {send}
-        </div>
-      ) : (
-        <div className={`${s.paneFooter} ${g.foot}`} data-main-keys="">
-          <Actions>
-            {send}
-            {clear}
-          </Actions>
-        </div>
-      )}
+      <div className={`${s.paneFooter} ${g.foot}`} data-main-keys="">
+        <Actions>
+          {paired.length ? (
+            <Key variant="ink" lit disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
+              <span className={g.sendTo}>
+                <ArrowUpRightIcon aria-hidden className={g.sendArrow} />
+                {words.verb}
+                {target &&
+                  (target.many ? (
+                    <> {target.text}</>
+                  ) : (
+                    <>
+                      <Computer weight="regular" aria-hidden className={g.sendIcon} />
+                      {target.text}
+                    </>
+                  ))}
+              </span>
+            </Key>
+          ) : (
+            // Nothing paired yet: the files wait here while you pair
+            <Key variant="ink" lit onClick={() => dispatch({ type: 'openPanel', panel: 'add' })}>
+              Pair
+            </Key>
+          )}
+          <Key onClick={() => dispatch({ type: 'clearQueue' })}>Clear</Key>
+        </Actions>
+      </div>
     </div>
   )
 }

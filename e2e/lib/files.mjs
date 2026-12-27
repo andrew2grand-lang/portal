@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { crc32, deflateSync } from 'node:zlib'
 
 const MB = 1024 * 1024
 
@@ -36,15 +35,6 @@ export class Files {
     return path
   }
 
-  /** A picture that every program can show, a PNG or a JPEG by its name; none like another (a picture
-      that came from there is never sent back, so it has to be one that's new) */
-  picture(name) {
-    const path = this.#named(name)
-    mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, /\.jpe?g$/i.test(name) ? jpeg() : png(48, 32))
-    return path
-  }
-
   /** A file that's huge and takes no room: nobody has space for it */
   huge(name, bytes) {
     const path = this.#named(name)
@@ -59,42 +49,6 @@ export class Files {
     closeSync(f)
   }
 }
-
-/** A PNG of this size, in colours that nobody else has */
-function png(width, height) {
-  const row = () => Buffer.concat([Buffer.from([0]), randomBytes(width * 3)])
-  const chunk = (type, data) => {
-    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
-    const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)]
-    size.writeUInt32BE(data.length)
-    sum.writeUInt32BE(crc32(body))
-    return Buffer.concat([size, body, sum])
-  }
-  const head = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0])
-  head.writeUInt32BE(width, 0)
-  head.writeUInt32BE(height, 4)
-  const lines = Buffer.concat(Array.from({ length: height }, row))
-  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(lines)), chunk('IEND', Buffer.alloc(0))])
-}
-
-/** Its colours are as strong as the first number of its first table says: another one each time */
-let strength = 8
-function jpeg() {
-  const all = Buffer.from(JPEG, 'base64')
-  all[all.indexOf(Buffer.from([0xff, 0xdb])) + 5] = strength++
-  return all
-}
-
-/** 24 by 16, made on a Mac (Node writes no JPEG by itself) */
-const JPEG =
-  '/9j/4AAQSkZJRgABAQAASABIAAD/wAARCAAQABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAA' +
-  'QRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWW' +
-  'l5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtR' +
-  'EAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hp' +
-  'anN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9sAQwAJCQkJCQkQCQkQFh' +
-  'AQEBYeFhYWFh4mHh4eHh4mLiYmJiYmJi4uLi4uLi4uNzc3Nzc3QEBAQEBISEhISEhISEhI/9sAQwELDAwSERIfEREfSzMqM0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tL' +
-  'S0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tL/90ABAAC/9oADAMBAAIRAxEAPwDzuHTfatWHTfauqh032rVh032qKuP8zjwGZ7anLQ6b7VZ/s32rtYdN9qs/2b7V50sfrufY0c' +
-  'z91an/2Q=='
 
 function write(path, bytes) {
   mkdirSync(dirname(path), { recursive: true })

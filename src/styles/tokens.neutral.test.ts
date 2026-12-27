@@ -68,9 +68,9 @@ const PALETTE = /^(brand|blue|orange|green|gray|ink)-/
 /** The only names that may have a colour in dark: the approved list of brand and status colours … */
 const BRAND_AND_STATUS = [
   'send*', 'land*', 'danger*', 'text-send', 'text-land', 'text-danger', 'text-link',
-  'window-ground', 'welcome-ground', 'waiting-bg', 'note-bg', 'note-ring',
+  'window-ground', 'welcome-ground', 'waiting-bg', 'waiting-ring', 'note-bg', 'note-ring',
   'well-over-bg', 'well-over-border', 'chip-on-border',
-  'ithmo-ring-1', 'ithmo-ring-3',
+  'ithmo-ring-1', 'ithmo-ring-2', 'ithmo-ring-3',
   'status-on', 'status-active', 'status-waiting', 'dot-on', 'badge', 'badge-bg',
   'focus-ring', 'focus-inset', 'selection', 'log-ok', 'log-warn',
   'pop-light', 'pop-ok', 'pop-warn',
@@ -115,19 +115,6 @@ describe('no blue left in the dark greys', () => {
 
   it('the lists name only tokens that exist', () => {
     expect(LISTED.filter((p) => !names.some((n) => fits(p, n)))).toEqual([])
-  })
-})
-
-describe('no purple while waiting (Mission 12, item 1): blue, grey and orange', () => {
-  const CARD = ['waiting-bg', 'waiting-ring', 'ithmo-ring-1', 'ithmo-ring-2', 'ithmo-ring-3']
-  /** Red and blue both above green: from lilac to violet, however pale */
-  const purple = ({ r, g, b }: Colour) => Math.min(r, b) - g > 4
-  it('knows it when it sees it', () => {
-    expect(['rgb(124 110 255)', 'rgb(167 123 239)', 'rgb(170 164 214)'].map((c) => purple(colour(c)))).toEqual([true, true, true])
-    expect(['rgb(94 143 255)', 'rgb(255 138 76)', 'rgb(190 186 190)', '#111111'].map((c) => purple(colour(c)))).toEqual([false, false, false, false])
-  })
-  it.each(THEMES)('%s: none in the card, nor in its rings', (_, set) => {
-    expect(CARD.flatMap((n) => painted(set, n).filter((c) => purple(colour(c))).map((c) => `--${n}: ${c}`))).toEqual([])
   })
 })
 

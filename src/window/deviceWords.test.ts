@@ -1,36 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import away from '../../src-tauri/tests/fixtures/away.json'
-import type { Away, Peer } from '../engine/types'
-import { isLaptop, kindReasonLine, kindWords, statusSentence, statusSentences, statusWord, versionAdvice, waitingLine } from './deviceWords'
+import { isLaptop, kindReasonLine, kindWords, statusWord, versionAdvice, waitingLine } from './deviceWords'
 
 // The owner's Send review: one honest word per computer, the same in the
 // device panel, the big header and Settings → Devices (the header said
 // "Older version" while the chip said "Away" for the same computer)
 describe('statusWord', () => {
-  it('says Connected, Needs update', () => {
+  // Mission 09 §4: "Away" is "Asleep or off" everywhere
+  it('says Connected, Asleep or off, Needs update', () => {
     expect(statusWord({ status: 'connected' })).toBe('Connected')
+    expect(statusWord({ status: 'unreachable' })).toBe('Asleep or off')
     expect(statusWord({ status: 'incompatible', outdated: 'peer' })).toBe('Needs update')
-  })
-
-  // Mission 12 §12 (it was "Asleep or off" for all of them, Mission 09 §4): "this is not good because
-  // it's not true". Only what's known; asleep and closed there it has said itself
-  it('says why one isn’t there in four words, the menu’s own (tray.rs reads the same file)', () => {
-    expect(away.map((r) => r.why)).toEqual(['asleep', 'closed', 'other_network', 'not_found'])
-    for (const { why, word, sentence } of away) {
-      const peer = { name: 'Desk PC', status: 'unreachable', why: why as Away } as const
-      expect(statusWord(peer)).toBe(word)
-      expect(statusSentence(peer)).toBe(sentence)
-    }
-    expect(statusWord({ status: 'unreachable' }), 'nothing is known').toBe('Not found')
-  })
-
-  it('says it of several at once, each only of those it’s true for', () => {
-    const p = (name: string, why?: Away) => ({ name, status: 'unreachable' as const, why })
-    expect(statusSentences([p('A', 'asleep'), p('B', 'asleep')])).toBe('A and B are asleep')
-    expect(statusSentences([p('A', 'closed'), p('B', 'closed')])).toBe('Ithmo is closed on A and B')
-    expect(statusSentences([p('A', 'other_network'), p('B', 'other_network')])).toBe('A and B are on another network')
-    expect(statusSentences([p('A'), p('B', 'not_found')])).toBe('A and B weren’t found')
-    expect(statusSentences([p('A', 'asleep'), p('B', 'not_found')])).toBe('A is asleep')
   })
 
   // The owner's bug: the Air (beta.1) said "My MacBook Neo: older version"
@@ -103,23 +82,9 @@ describe('why this computer shows as a laptop or a desktop', () => {
 
 // Mission 09 §4: nobody reachable, a card instead of a grey sentence
 describe('waiting for your computers', () => {
-  const gone = (...whys: Away[]) => whys.map((why, i) => ({ name: ['Desk PC', 'Studio iMac', 'Old Laptop'][i], status: 'unreachable', why }) as Pick<Peer, 'name' | 'status' | 'why'>)
-  it('says why it isn’t there, and what to do about it', () => {
-    expect(waitingLine(gone('not_found'))).toBe('Desk PC wasn’t found. It may be off, asleep or on another Wi-Fi.')
-    expect(waitingLine(gone('asleep'))).toBe('Desk PC is asleep. Wake it, and it connects by itself.')
-    expect(waitingLine(gone('closed'))).toBe('Ithmo is closed on Desk PC. Open it there, and it connects by itself.')
-    expect(waitingLine(gone('other_network'))).toBe('Desk PC is on another network. Put both on the same network.')
-  })
-  it('says it of two and of more', () => {
-    expect(waitingLine(gone('not_found', 'not_found'))).toBe('Neither was found. They may be off, asleep or on another Wi-Fi.')
-    expect(waitingLine(gone('asleep', 'asleep', 'asleep'))).toBe('They’re all asleep. Wake one, and it connects by itself.')
-    expect(waitingLine(gone('other_network', 'other_network'))).toBe('Both are on another network. Put all three on the same network.')
-    expect(waitingLine(gone('closed', 'not_found'))).toBe('Ithmo is closed on Desk PC, and Studio iMac wasn’t found.')
-    expect(waitingLine(gone('closed', 'not_found', 'asleep'))).toBe('None of them is there right now. Wake one and open Ithmo on it.')
-  })
-  it('never says asleep or closed of one that hasn’t said so', () => {
-    for (const why of ['not_found', 'other_network'] as const) {
-      for (const n of [1, 2, 3]) expect(waitingLine(gone(...Array<Away>(n).fill(why)))).not.toMatch(/(is|are|all) asleep|closed/)
-    }
+  it('says who looks asleep, by number', () => {
+    expect(waitingLine(['Desk PC'])).toBe('Desk PC looks asleep or off. Wake it and open Ithmo on it.')
+    expect(waitingLine(['Desk PC', 'Studio'])).toBe('Both look asleep or off. Wake one and open Ithmo on it.')
+    expect(waitingLine(['Desk PC', 'Studio', 'Air'])).toBe('They all look asleep or off. Wake one and open Ithmo on it.')
   })
 })

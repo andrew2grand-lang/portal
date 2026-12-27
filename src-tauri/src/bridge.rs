@@ -9,7 +9,6 @@ use portal_core::events::{Event, ItemView, LogLine, PeerView, Snapshot};
 use portal_core::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId};
 use portal_core::model::{DeviceId, Incoming};
 use portal_core::node::SettingsPatch;
-use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::mpsc;
 
@@ -221,76 +220,23 @@ pub async fn portal_send(
     Ok(results.into_iter().map(|(peer_id, r)| SendResult { peer_id, error: r.err() }).collect())
 }
 
-/// Something on the send list, and what of it is only in the cloud (Mission 12 §36).
-#[derive(Serialize)]
-pub struct Described {
-    #[serde(flatten)]
-    item: ItemView,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cloud: Option<UpThereView>,
-}
-
-#[derive(Serialize)]
-pub struct UpThereView {
-    place: portal_core::proto::CloudPlace,
-    files: u64,
-    bytes: u64,
-    room: Option<u64>,
-}
-
-/// What somebody picked in Windows' own dialog (`portal_sys::pick`).
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PickedView {
-    pub paths: Vec<std::path::PathBuf>,
-    /// So many more were marked and have no place on a disk: that's said, never left out in silence.
-    pub left_out: usize,
-}
-
-/// Windows: Add files, which takes the folders that are marked, too (Mission 12, item 31). None: Cancel.
-/// (On a Mac the system's own dialog does that, through the dialog plugin.)
-#[tauri::command]
-pub async fn portal_pick(app: AppHandle) -> Result<Option<PickedView>, String> {
-    #[cfg(windows)]
-    {
-        use tauri::Manager;
-        let window = app.get_webview_window(crate::shell::MAIN).and_then(|w| w.hwnd().ok());
-        let window = window.map_or(0, |h| h.0 as isize);
-        let picked = tauri::async_runtime::spawn_blocking(move || {
-            portal_sys::pick::pick(window, "Add files and folders", "Add")
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
-        Ok(picked.map(|p| PickedView { paths: p.paths, left_out: p.left_out }))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = app;
-        Err("Only Windows needs this.".into())
-    }
-}
-
 /// Name, kind, size and file count of each path, for the send list (None:
 /// unreadable, or a link). Counted off the main thread: folders can be big.
 #[tauri::command]
 pub async fn portal_describe(
     bridge: State<'_, Bridge>,
     paths: Vec<std::path::PathBuf>,
-) -> Result<Vec<Option<Described>>, String> {
+) -> Result<Vec<Option<ItemView>>, String> {
     let skip_junk = bridge.core.snapshot().await.map(|s| s.me.skip_junk).unwrap_or(true);
     tauri::async_runtime::spawn_blocking(move || {
         paths
             .iter()
             .map(|p| {
-                portal_core::transfer::plan::describe_with_cloud(p, skip_junk).map(|(i, up)| Described {
-                    item: ItemView {
-                        name: i.name,
-                        folder: i.kind == portal_core::proto::ItemKind::Folder,
-                        bytes: i.bytes,
-                        files: i.files,
-                    },
-                    cloud: up.map(|c| UpThereView { place: c.place, files: c.files, bytes: c.bytes, room: c.room }),
+                portal_core::transfer::plan::describe(p, skip_junk).map(|i| ItemView {
+                    name: i.name,
+                    folder: i.kind == portal_core::proto::ItemKind::Folder,
+                    bytes: i.bytes,
+                    files: i.files,
                 })
             })
             .collect()
@@ -333,14 +279,6 @@ pub async fn portal_thumbnail(path: std::path::PathBuf) -> Result<Option<String>
         .map_err(|e| e.to_string())
 }
 
-/// The one picture that stands large on Ready to send, in a wide window
-/// (Mission 12, item 6). It isn't kept: there's one at a time.
-#[tauri::command]
-pub async fn portal_picture(path: std::path::PathBuf) -> Result<Option<String>, String> {
-    let _slot = THUMB_SLOTS.acquire().await.map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || portal_core::thumbs::picture(&path)).await.map_err(|e| e.to_string())
-}
-
 #[tauri::command]
 pub async fn portal_accept(bridge: State<'_, Bridge>, transfer_id: TransferId, always: bool) -> Result<(), String> {
     bridge.core.accept(transfer_id, always).await;
@@ -366,12 +304,6 @@ pub async fn portal_continue(bridge: State<'_, Bridge>, transfer_id: TransferId)
     bridge.core.continue_transfer(transfer_id).await
 }
 
-/// Send the rest, pressed where some files didn't come from the cloud (Mission 12 §36).
-#[tauri::command]
-pub async fn portal_send_the_rest(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
-    bridge.core.send_the_rest(transfer_id).await
-}
-
 /// Pause pressed on a transfer, on either side (Mission 07 §4.4.1).
 #[tauri::command]
 pub async fn portal_pause(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
@@ -383,13 +315,6 @@ pub async fn portal_pause(bridge: State<'_, Bridge>, transfer_id: TransferId) ->
 #[tauri::command]
 pub async fn portal_resume(bridge: State<'_, Bridge>, transfer_id: TransferId) -> Result<(), String> {
     bridge.core.resume(transfer_id).await;
-    Ok(())
-}
-
-/// "Try again now" (Mission 12 §5): this computer is tried at once. Trying by itself goes on underneath.
-#[tauri::command]
-pub async fn portal_try_now(bridge: State<'_, Bridge>, peer_id: DeviceId) -> Result<(), String> {
-    bridge.core.try_now(&peer_id).await;
     Ok(())
 }
 
@@ -485,6 +410,12 @@ pub async fn portal_history_remove(bridge: State<'_, Bridge>, ids: Option<Vec<Hi
     Ok(())
 }
 
+/// Undo, a few seconds after History's Clear all.
+#[tauri::command]
+pub async fn portal_history_undo(bridge: State<'_, Bridge>) -> Result<(), String> {
+    bridge.core.history_undo().await
+}
+
 /// Settings → Advanced → Clear transfer history.
 #[tauri::command]
 pub async fn portal_clear_history(bridge: State<'_, Bridge>) -> Result<(), String> {
@@ -512,23 +443,9 @@ pub async fn portal_update_check(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// What was typed for the Shelf and isn't kept on it yet, from before a start
-/// or before the window was loaded again (Mission 12, item 27).
-#[tauri::command]
-pub fn portal_draft(bridge: State<'_, Bridge>) -> portal_core::draft::Draft {
-    bridge.core.draft()
-}
-
-/// That's what's typed there by now: it's written down, never anything
-/// private. False: the one before couldn't be.
-#[tauri::command]
-pub fn portal_keep_draft(bridge: State<'_, Bridge>, draft: portal_core::draft::Draft) -> bool {
-    bridge.core.keep_draft(draft)
-}
-
-/// Something typed on the Shelf would be lost, or no more: yes or no, never
-/// what (it's private). An update doesn't restart over it by itself, and Quit
-/// asks first. (Said once more when the window is asked to ask: it lives.)
+/// Something typed on the Shelf isn't kept yet, or no more: yes or no, never
+/// what (it may be private). An update doesn't restart over it by itself, and
+/// Quit asks first. (Said once more when the window is asked to ask: it lives.)
 #[tauri::command]
 pub fn portal_writing(app: AppHandle, on: bool) {
     crate::updates::writing(&app, on);
@@ -616,12 +533,6 @@ pub async fn portal_set_clip_to(
 ) -> Result<(), String> {
     bridge.core.set_clip_to(&peer_id, to).await;
     Ok(())
-}
-
-/// All of an item in Recent, to look at.
-#[tauri::command]
-pub async fn portal_clip_read(bridge: State<'_, Bridge>, id: ClipId) -> Result<portal_core::clip::Whole, String> {
-    bridge.core.clip_read(id).await
 }
 
 /// Copy again, from the received list.
@@ -915,13 +826,6 @@ pub async fn portal_set_shortcut(app: AppHandle, shortcut: String) -> Result<cra
 #[tauri::command]
 pub fn portal_login_item_available() -> bool {
     crate::login_item::available()
-}
-
-/// Windows: whether it really starts Ithmo at login, as its own list and Task Manager say (Mission 12,
-/// item 45). None anywhere else: there the plugin knows. Only looked at in a build that can have the switch.
-#[tauri::command]
-pub fn portal_login_item_on() -> Result<Option<bool>, String> {
-    crate::login_item::starts()
 }
 
 #[cfg(test)]

@@ -161,15 +161,6 @@ const CASES = [
     await t.change('a new one each time', () => pick('New folder each time'), { stays: true })
   }],
   ['left-out', 'done-in&devices=2', (t) => openClose(t, { kind: 'sheet', name: 'left-out' }, () => key(t.page, 'Show the 2 items left out').click())],
-  // Files come from the cloud first, and then they're sent (Mission 12 §36): one screen, nothing moves; the same there
-  ['cloud-then-send', 'from-cloud&still=1&devices=2', async (t) => {
-    const all = { place: 'icloud', files: 27, of: 27, bytes: 58_800_000, total: 58_800_000, added: false }
-    await t.change('they’re here, and the send begins', () => t.mock('set', { fromCloud: { ...all, over: true } }), { stays: true, mayMove: ['keys'] })
-    await t.change('it goes', () => t.mock('set', { bytes: 20_000_000 }), { stays: true })
-  }],
-  ['cloud-then-receive', 'from-cloud-in&still=1&devices=2', async (t) => {
-    await t.change('they come', () => t.mock('set', { fromCloud: null, bytes: 2_000_000 }), { stays: true, mayMove: ['keys', 'meter'] })
-  }],
   ['settings', 'online&devices=2', (t) => tabs(t, 'Settings', 'Advanced', 'Back', 'Done', 'History', 'History')],
   ['help', 'online&devices=2', (t) => tabs(t, 'Settings', 'Help')],
   ['details', 'sending&long=1&devices=2', (t) => tabs(t, 'Details', 'Details')],
@@ -264,13 +255,13 @@ const CASES = [
   }],
   // …the update's line, in the same place
   ['update-notice', 'online&update=failed&devices=2', (t) => t.change('OK puts it away', () => key(t.page, 'OK').click(), { gone: { kind: 'notice', name: 'update' } })],
-  // …and good news: a note like the others (Mission 12, item 33), then the next
+  // …and what the window's foot says: one message, then the next
   ['messages', 'online&devices=2&clip=history', async (t) => {
     await key(t.page, 'Clipboard').click()
     await t.still()
-    const first = { kind: 'note', name: 'said' }
+    const first = { kind: 'message', name: 'Copied' }
     await t.change('a message', () => key(t.page, 'Copy').click(), { expects: first })
-    await t.change('the next one takes its place', () => key(t.page, 'Send clipboard').click(), { expects: first })
+    await t.change('the next one takes its place', () => key(t.page, 'Send clipboard').click(), { gone: first })
   }],
 
   // A send is one screen until it ends (§3.1). Files are added to it, whatever it's doing
@@ -291,7 +282,7 @@ const CASES = [
     await t.change('three more', () => addFiles(t).then(() => added(t)), { stays: true })
   }],
   // The connection goes, and is there again
-  ...['reconnecting', 'looking', 'asleep', 'closed', 'offline'].map((as) => [
+  ...['reconnecting', 'looking', 'asleep', 'offline'].map((as) => [
     `drop-${as}`,
     'sending&long=1&devices=2',
     async (t) => {
@@ -358,7 +349,7 @@ const CASES = [
     await t.change('one line again', () => text.fill('Bring the thick coats'), { stays: true, mayMove: ['writing'] })
     await t.change('Add', () => key(t.page, 'Add').click(), { stays: true })
   }],
-  // …the same text as a page over the card, and back; and an item on it, changed, and made small with that
+  // …the same text as a page over the card, and back; and an item on it, changed, asked about and left
   ['shelf-page', 'online&devices=2&shelf=1', async (t) => {
     await key(t.page, 'Shelf').click()
     await t.page.getByRole('textbox', { name: 'Text to keep' }).fill('Harbour walk\n\nTake the thick coats')
@@ -384,13 +375,12 @@ const CASES = [
           await invoke('portal_shelf_edit', { id: shelf[0].id, name: null, text: 'Harbour walk, Monday', private: null, seen: null })
         })
         .then(() => page.getByText('This was changed on another computer.').waitFor()), { stays: true })
-    await t.change('Esc', () => t.page.keyboard.press('Escape').then(() => page.waitFor({ state: 'detached' })), { stays: true })
-    await t.change('opened again', () => key(t.page, 'Open this item').click().then(() => page.waitFor()), { stays: true })
-    await t.change('Undo changes', () => key(t.page, 'Undo changes').click(), { stays: true })
-    await t.change('the arrows in', () => key(t.page, 'Make it small').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
+    await t.change('Esc asks', () => t.page.keyboard.press('Escape').then(() => key(t.page, 'Leave').waitFor()), { stays: true })
+    await t.page.waitForTimeout(450) // (at once it would be the second half of a double click)
+    await t.change('Leave', () => key(t.page, 'Leave').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
     await t.change('a private one', () => key(t.page, 'Open this private item').click().then(() => page.waitFor()), { stays: true })
     await t.change('Reveal', () => key(t.page, 'Reveal').click().then(() => page.getByRole('textbox').waitFor()), { stays: true })
-    await t.change('the arrows in again', () => key(t.page, 'Make it small').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
+    await t.change('Cancel', () => key(t.page, 'Cancel').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
   }],
 
   // Menus, popovers and sheets come in their place and go, and nothing else moves
@@ -511,7 +501,8 @@ const CASES = [
     same('files that joined the send', await t.page.getByText('3 more items', { exact: true }).count(), 0)
     await t.change('the same drop without it', () => addFiles(t).then(() => added(t)), { stays: true })
   }],
-  // A long log takes a moment: the key says so. Closed meanwhile, a note says where it is
+  // A long log takes a moment: the key says so. Closed meanwhile, the window's foot says where it is
+  // (a note takes over what it has no room for)
   ['report-slow', 'sending&long=1&devices=2&report=slow', async (t) => {
     await key(t.page, 'About this speed').click()
     await key(t.page, 'Seems far too slow? Report it').click()
@@ -764,17 +755,7 @@ async function run([name, state, steps, { tips = false, ready = '[data-stage-car
     await page.goto(`${base}?mock=${state}&os=${os}`)
     // (the recorder counts from the moment the card is there: at launch a slow computer can mount it
     // well after the page has loaded; "only 1 frames recorded" on Windows CI, 2026-12-20)
-    if (!(await page.waitForSelector(ready, { timeout: 30_000 }).then(() => true, () => false))) {
-      // (one page in some thousands on GitHub's Windows, as in overlap.mjs: how far it got is said, and it's
-      // loaded once more. A second time is a real failure)
-      const far = await page.evaluate(() => {
-        const got = performance.getEntriesByType('resource')
-        return `${document.readyState}, ${got.length} files, the last ${got.at(-1)?.name.split('/').slice(-2).join('/')} after ${Math.round(got.at(-1)?.responseEnd ?? 0)} of ${Math.round(performance.now())} ms; root ${document.getElementById('root')?.childElementCount}`
-      }).catch((e) => String(e.message).split('\n')[0])
-      console.log(`(${name}, ${where.size}: ${state} wasn’t ready after 30 s: ${far})`)
-      await page.reload()
-      await page.waitForSelector(ready, { timeout: 60_000 })
-    }
+    await page.waitForSelector(ready, { timeout: 60000 })
     if (!launch) {
       await page.waitForTimeout(900) // starting isn't what's measured here
       // What Tauri does to the CSP when index.html has an inline <style>. Not at launch: the dev server

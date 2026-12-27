@@ -87,20 +87,6 @@ const MARKS: &[&str] = &[
     "Clipboard Viewer Ignore",
     "CanIncludeInClipboardHistory = 0",
     "CanUploadToCloudClipboard = 0",
-    // The kinds of page a browser says a copy is from (Mission 12, item 24): never which page
-    "https:",
-    "http:",
-    "file:",
-    "read:",
-    "about:",
-    "chrome:",
-    "edge:",
-    "brave:",
-    "opera:",
-    "vivaldi:",
-    "arc:",
-    "chrome-extension:",
-    "moz-extension:",
 ];
 
 /// The same name gives the same number, all through a report.

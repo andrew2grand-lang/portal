@@ -37,14 +37,7 @@ pub struct Entry {
     pub peer_name: String,
     pub items: Vec<Item>,
     pub files: u64,
-    /// So many more should have come along, and didn't (Mission 12 §37).
-    #[serde(default, skip_serializing_if = "nothing")]
-    pub missed: u64,
     pub bytes: u64,
-}
-
-fn nothing(n: &u64) -> bool {
-    *n == 0
 }
 
 impl Entry {
@@ -67,7 +60,7 @@ impl Entry {
 }
 
 /// See `History::moved`; also for entries that Undo may still put back.
-fn moved_in(entries: &mut [Entry], ids: &[HistoryId], moved: &[(PathBuf, PathBuf)]) {
+pub fn moved_in(entries: &mut [Entry], ids: &[HistoryId], moved: &[(PathBuf, PathBuf)]) {
     let to: HashMap<&Path, &PathBuf> = moved.iter().map(|(from, to)| (&**from, to)).collect();
     for item in entries.iter_mut().filter(|e| ids.contains(&e.id)).flat_map(|e| &mut e.items) {
         if let Some(to) = to.get(&*item.path) {
@@ -127,10 +120,26 @@ impl History {
         self.save()
     }
 
-    /// Takes entries off the list (the ones named, or all). Only the list
-    /// changes: the files stay where they are.
-    pub fn remove(&mut self, ids: Option<&[HistoryId]>) -> std::io::Result<()> {
-        self.entries.retain(|e| ids.is_some_and(|ids| !ids.contains(&e.id)));
+    /// Takes entries off the list (the ones named, or all), returning them
+    /// for Undo. Only the list changes: the files stay where they are.
+    pub fn remove(&mut self, ids: Option<&[HistoryId]>) -> std::io::Result<Vec<Entry>> {
+        let (gone, kept): (Vec<Entry>, Vec<Entry>) =
+            std::mem::take(&mut self.entries).into_iter().partition(|e| ids.is_none_or(|ids| ids.contains(&e.id)));
+        self.entries = kept;
+        self.save()?;
+        Ok(gone)
+    }
+
+    /// Undo: removed entries back in their place, newest first (any delivered
+    /// since stay), still at most `MAX_ENTRIES`.
+    pub fn restore(&mut self, entries: Vec<Entry>) -> std::io::Result<()> {
+        for e in entries {
+            if !self.entries.iter().any(|x| x.id == e.id) {
+                self.entries.push(e);
+            }
+        }
+        self.entries.sort_by_key(|e| std::cmp::Reverse(e.at_ms));
+        self.entries.truncate(MAX_ENTRIES);
         self.save()
     }
 

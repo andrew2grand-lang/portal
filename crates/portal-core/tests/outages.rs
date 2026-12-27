@@ -3,10 +3,8 @@
 //! way Wi-Fi does (`common/air.rs`), on loopback: real Wi-Fi is the owner's test.
 //!
 //! For every case:
-//! - bytes arrive again within 2 s of the two being able to reach each other (3 s
-//!   after a cut of more than a minute), counted on both sides. (That isn't when
-//!   the Wi-Fi is back: some routers take up to a minute until two computers on it
-//!   can. Measured at the owner's without Ithmo, Mission 12 §2),
+//! - bytes arrive again within 2 s of the network working (3 s after a cut of
+//!   more than a minute), counted on both sides,
 //! - the finished file is right,
 //! - at most 5 % is sent twice,
 //! - the screen's state changes at most twice per outage.
@@ -31,7 +29,7 @@ use tokio::time::sleep;
 
 const MB: u64 = 1024 * 1024;
 const S: Duration = Duration::from_secs(1);
-/// Bytes arrive again this soon after the two can reach each other.
+/// Bytes arrive again this soon after the network works.
 const SOON: Duration = Duration::from_secs(2);
 
 // ---- two computers with an air between them -------------------------------------------
@@ -108,14 +106,6 @@ impl Duo {
     /// Bytes that arrived at the Mac, over any connection.
     fn carried_to_mac(&self) -> u64 {
         self.to_mac.carried().0 + self.to_pc.carried().1
-    }
-
-    /// The file is there and right. (Ended hard in between: more of it may have come twice.)
-    async fn finished_again(&mut self, s: &Sending, within: Duration) {
-        let done = |s: &Snapshot| s.transfers.last().is_some_and(|t| t.phase == TransferPhase::Done);
-        self.mac.wait_for_within(within, "the file to arrive", done).await;
-        self.pc.wait_for_within(5 * S, "the sender to hear so", done).await;
-        assert!(same(&s.file, &self.mac.received().join("video.mov")), "the file isn't right");
     }
 
     /// The file is there and right, and at most 5 % of it was sent twice.
@@ -339,8 +329,8 @@ async fn a_cut_of(away: Duration, within: Duration) {
     let what = format!("away for {away:?}");
     s.flows_again(healed, within, &what).await;
     duo.finished(&s, 30 * S).await;
-    // (after ten seconds the orb comes to rest: Mission 12 §5, where it was a minute)
-    let most = if away > 10 * S { 3 } else { 2 };
+    // (after a minute "Reconnecting" becomes "Still looking": §2.8's own table)
+    let most = if away > 60 * S { 3 } else { 2 };
     s.calm_since(from, most, &what);
 }
 
@@ -410,7 +400,7 @@ async fn case_03_one_direction_then_the_other() {
     let healed = Instant::now();
     s.flows_again(healed, SOON, "one direction, then the other").await;
     duo.finished(&s, 30 * S).await;
-    s.calm_since(from, 3, "one direction, then the other"); // (longer than 10 s: it came to rest between, Mission 12 §5)
+    s.calm_since(from, 2, "one direction, then the other");
 }
 
 // ---- 4. another address afterwards ------------------------------------------------------------------------
@@ -1050,7 +1040,7 @@ async fn case_13_the_first_connection_afterwards_goes_quiet() {
     let soon = common::within(Duration::from_millis(1300));
     s.flows_again(quiet + Duration::from_millis(200), soon, "the connection went quiet").await;
     duo.finished(&s, 40 * S).await;
-    s.calm_since(from, 3, "away for 20 s, then a quiet connection"); // (it came to rest between, Mission 12 §5)
+    s.calm_since(from, 2, "away for 20 s, then a quiet connection");
 }
 
 // ---- 16. an offer nobody has answered yet ------------------------------------------------------------------------------
@@ -1340,138 +1330,4 @@ async fn back_at_once(n: u64, sending: bool) -> Vec<String> {
         duo.finished(&s, 40 * S).await;
     }
     lost
-}
-
-// ---- 18. the other one is gone for good (Mission 12 §5) -----------------------------------------------------------------
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Gone {
-    /// Ended in Task Manager, or a crash: no goodbye.
-    ByForce,
-    Quit,
-    Asleep,
-    NoNetwork,
-}
-
-/// The computer that receives is gone. What the one that sends shows after 1, 11 and 60 seconds; and once
-/// the other one is back it goes on, by itself, and with "Try again now". (As it was: an orb that turned for
-/// a minute and a half, for an app that somebody had closed.)
-async fn the_other_one_is(gone: Gone) {
-    let mut duo = Duo::start(12_000_000, |c| {
-        c.fault_no_goodbye = gone == Gone::ByForce && c.device_name.as_deref() == Some("MacBook Pro");
-    })
-    .await;
-    let s = duo.send(120 * MB).await;
-    let mac_id = duo.mac.id().await;
-    let (at_1, at_11) = match gone {
-        Gone::ByForce | Gone::NoNetwork => ("moving", "looking"),
-        Gone::Quit => ("closed", "closed"),
-        Gone::Asleep => ("asleep", "asleep"),
-    };
-    for (round, away) in [13 * S, 60 * S].into_iter().enumerate() {
-        sleep(S).await;
-        let from = Instant::now();
-        match gone {
-            Gone::ByForce | Gone::Quit => duo.mac.core.shutdown().await,
-            Gone::Asleep => duo.mac.core.will_sleep().await,
-            Gone::NoNetwork => {}
-        }
-        if matches!(gone, Gone::NoNetwork | Gone::Asleep) {
-            duo.cut();
-        }
-        let shows = |at: Duration| {
-            let s = &s;
-            async move {
-                tokio::time::sleep_until((from + at).into()).await;
-                s.sender.last().unwrap().shown
-            }
-        };
-        assert_eq!(shows(S).await, at_1, "{gone:?}, after a second");
-        assert_eq!(shows(11 * S).await, at_11, "{gone:?}, after eleven");
-        assert_eq!(shows(away).await, at_11, "{gone:?}, after {away:?}");
-        if round == 1 {
-            // Pressed while it's still gone: it shows that it tries
-            duo.pc.core.try_now(&mac_id).await;
-            s.sender.until("that it tries", Duration::from_millis(300), |x| x.shown == "reconnecting").await;
-            assert!(duo.pc.core.snapshot().await.unwrap().transfers[0].trying);
-        }
-        match gone {
-            Gone::ByForce | Gone::Quit => {
-                let (mac, told, gate) = (duo.mac, duo.to_mac.port(), duo.air.no_answer());
-                let listens = mac.port;
-                let opened = common::start_in("MacBook Pro", mac.dir, move |c: &mut Config| {
-                    (c.port, c.fault_told_port, c.fault_no_answer) = (listens, Some(told), Some(gate));
-                    c.fault_no_goodbye = gone == Gone::ByForce;
-                });
-                duo = Duo { mac: opened.await, ..duo };
-            }
-            Gone::Asleep => {
-                duo.heal();
-                duo.mac.core.woke().await;
-            }
-            Gone::NoNetwork => duo.heal(),
-        }
-        let back = Instant::now();
-        if round == 1 {
-            sleep(Duration::from_millis(1050)).await; // (pressed twice within a second is one press)
-            duo.pc.core.try_now(&mac_id).await;
-        }
-        let took = s.sender.flows_after(back, 40 * S).await;
-        eprintln!("{gone:?}, away for {away:?}: confirmed again after {}", secs(took));
-        assert!(took.is_some_and(|t| t <= 3 * S), "{gone:?}: {}", secs(took));
-        s.sender.until("moving on the screen", 5 * S, |x| x.shown == "moving").await;
-    }
-    duo.finished_again(&s, 40 * S).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn case_18a_the_other_one_was_ended_by_force() {
-    the_other_one_is(Gone::ByForce).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn case_18b_the_other_one_was_quit() {
-    the_other_one_is(Gone::Quit).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn case_18c_the_other_one_is_asleep() {
-    the_other_one_is(Gone::Asleep).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn case_18d_the_other_one_has_no_network() {
-    the_other_one_is(Gone::NoNetwork).await;
-}
-
-// ---- 19. Pause and Resume while nobody answers (Mission 12 §4) -------------------------------------------------------------
-
-/// "A little flicker of it continuing before going back to reconnecting."
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn case_19_pause_and_resume_while_the_network_is_gone() {
-    let mut duo = Duo::start(12_000_000, |_| {}).await;
-    let s = duo.send(72 * MB).await;
-    sleep(S).await;
-    let tid = duo.pc.tid_where("sending", |t| t.direction == Direction::Out).await;
-    duo.cut();
-    for w in [&s.sender, &s.receiver] {
-        w.until("that it's lost", 5 * S, |x| x.shown == "reconnecting").await;
-    }
-    let from = Instant::now();
-    for apart in [200, 500, 1000, 2000, 3000].map(Duration::from_millis) {
-        duo.pc.core.pause(tid).await;
-        s.sender.until("the pause", S, |x| x.shown == "paused here").await;
-        sleep(apart).await;
-        duo.pc.core.resume(tid).await;
-        s.sender.until("that it goes on", S, |x| x.shown != "paused here").await;
-        sleep(apart).await;
-    }
-    for (who, w) in [("sender", &s.sender), ("receiver", &s.receiver)] {
-        let seen = w.shown_since(from);
-        eprintln!("Pause and Resume without a network, {who}: {seen:?}");
-        assert!(!seen.iter().any(|x| x == "moving"), "the {who} showed that it goes on: {seen:?}");
-    }
-    duo.heal();
-    s.flows_again(Instant::now(), 3 * S, "after five pauses without a network").await;
-    duo.finished(&s, 30 * S).await;
 }

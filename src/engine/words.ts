@@ -15,9 +15,6 @@ export function payloadTitle(p: Payload): string {
   return more ? `${first.name} and ${more} more` : first.name
 }
 
-/** How many files there are in it, in its folders too */
-export const payloadFiles = (p: Payload): number => p.items.reduce((n, i) => n + (i.kind === 'folder' ? (i.count ?? 0) : 1), 0)
-
 /** "212 files · 611 MB", "2.4 MB": what stands beside an item's name */
 export function itemSize(item: FileItem): string {
   return item.kind === 'folder' && item.count ? `${item.count} files · ${formatBytes(item.bytes)}` : formatBytes(item.bytes)
@@ -41,7 +38,7 @@ export const genericDoctor: DoctorCheck[] = [
     id: 'same-network',
     status: 'unknown',
     title: 'Both are on the same network',
-    fix: 'Put both on the same network: Wi-Fi, a hotspot or a cable.',
+    fix: 'Put both on the same home network: its Wi-Fi, or plugged into its router.',
   },
   {
     id: 'isolation',

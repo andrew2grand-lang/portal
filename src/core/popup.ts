@@ -5,11 +5,12 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { CoreDoes, CoreMessage } from './bridge'
 
-/** Something to show */
+/** Something to show. `dark`: the appearance to draw it in; null: the computer's own */
 export interface PopupShow {
   type: 'show'
   id: number
   message: CoreMessage
+  dark: boolean | null
 }
 
 /** Sent to the page as the event `popup` */

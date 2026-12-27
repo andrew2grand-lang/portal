@@ -17,7 +17,7 @@ import { Key } from '../components/Key/Key'
 import { ModeSwitch } from '../components/ModeSwitch/ModeSwitch'
 import { core } from '../core/bridge'
 import { usePortal } from '../engine/context'
-import { bringBack, keepDrafts, tellWriting } from '../engine/shelfNote'
+import { tellWriting } from '../engine/shelfNote'
 import type { Device, Panel, Peer, Side, World } from '../engine/types'
 import { arrivalFor, busyWith, glowFor, viewFor } from '../engine/views'
 import { AppWindow } from './AppWindow'
@@ -32,7 +32,6 @@ import { UpdateNotice } from './UpdateNotice'
 import { PairingLocked } from './stage/Connection'
 import { WindowContext } from './WindowContext'
 import { WindowNote } from './WindowNote'
-import { useArrivals } from './useArrivals'
 import { isLaptop, peerState } from './deviceWords'
 import type { Presence } from './deviceWords'
 import s from './PortalWindow.module.css'
@@ -52,7 +51,6 @@ const pages: Partial<Record<Panel, { title: string; back?: Panel }>> = {
 export function PortalWindow({ side, native = false }: { side: Side; native?: boolean }) {
   const { world, dispatch } = usePortal()
   useTellWriting()
-  useArrivals()
   const page = world.panel ? pages[world.panel] : undefined
   const view = viewFor(world)
   // The share card at the clipboard switch: its own key opens it, and the Clipboard tip's
@@ -130,29 +128,10 @@ export function PortalWindow({ side, native = false }: { side: Side; native?: bo
   )
 }
 
-/** The app hears whether something typed here would be lost: Quit asks first then, and so does a restart for an
-    update (quit.rs, updates.rs). What isn't private is written down while it's typed, and it's back after a start.
+/** The app hears whether something typed here isn't kept yet: a restart for an update would lose it (updates.rs).
     From this window only: the small accept window has a memory of its own, and nothing is typed there. */
 function useTellWriting() {
   useEffect(() => tellWriting((on) => void core.writing(on).catch((e: unknown) => console.error('writing', e))), [])
-  useEffect(() => {
-    let stop: (() => void) | null = null
-    let gone = false
-    void core
-      .draft()
-      .then(
-        (had) => (bringBack(had), had),
-        (e: unknown) => void console.error('draft', e),
-      )
-      // (not before: an empty box would be taken for an emptied one)
-      .then((had) => {
-        if (!gone) stop = keepDrafts(core.keepDraft, had)
-      })
-    return () => {
-      gone = true
-      stop?.()
-    }
-  }, [])
 }
 
 /** "Settings" and Done; on its pages, the page's name and Back */

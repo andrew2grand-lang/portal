@@ -2,12 +2,12 @@
    added on the way, the list of what's sent, a low window, and the very end. From the press on Send
    it's one screen, "Sending to …": what changes on it is the line under the title, the numbers and
    the keys (§3). */
-import { existsSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { existsSync, statSync, symlinkSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
-import { mac, win } from '../lib/app.mjs'
+import { mac } from '../lib/app.mjs'
 import { closesReport, opensReport, readsWell, savesReport } from './report.mjs'
-import { arrived, cancels, CHANGED, forbidden, goes, list, MB, moving, names, offer, picks, stops, twins, waits } from './common.mjs'
+import { arrived, cancels, CHANGED, goes, list, MB, moving, names, offer, picks, stops, twins, waits } from './common.mjs'
 
 /** What Ithmo writes into a report from the ⓘ beside a speed */
 export const WAS_SLOW = /^(Sending to|Receiving from) .+ was slow(: [\d.,]+ \S+|,) over .+\.$/
@@ -59,58 +59,6 @@ export async function sendList(t) {
     await picks(t, 'Add files', false)
     await picks(t, 'Add folder', true)
   })
-  if (win) await markedAndAdded(t)
-}
-
-/** Windows' own dialog lets one mark folders among files, and hands over the files alone, without a word (the
-    owner, 26 Dec: "It was four things that I selected, and I only got three"). What's marked is what's added */
-async function markedAndAdded(t) {
-  const { page, check, system, files } = t
-  const four = [files.file('Marked/plan of the house.pdf', 3000), files.file('Marked/note.txt', 100), files.folder('Marked/Photos', { 'garden.jpg': 5000 }), files.folder('Marked/Bills', { 'may.txt': 10, 'june.txt': 10 })]
-  const [plan, note, photos, bills] = four.map((p) => basename(p))
-  const opens = async () => {
-    // (what a check that failed left open or on the list isn't in the way of the next)
-    if (await system.picker()) await system.closePicker()
-    await t.home()
-    await page.press('Add files', 'the system’s dialog opens', () => system.picker(), { ms: 15_000 })
-    await system.ask('dialog goes to', { path: dirname(four[0]) })
-    await until('it shows the folder with the four', async () => (await system.ask('dialog')).items.length === 4, 10_000)
-  }
-  for (const [what, marked] of [
-    ['two files', [plan, note]],
-    ['a file and two folders', [plan, photos, bills]],
-    ['two folders', [photos, bills]],
-    ['a folder alone', [photos]],
-    ['one file', [note]],
-  ])
-    await check(`Add files: ${what} marked, and all of it is added`, async () => {
-      await opens()
-      await system.ask('dialog mark', { names: marked })
-      await system.ask('dialog key')
-      await until('they’re on the send list', async () => (await page.on(marked.length === 1 ? '1 item' : `${marked.length} items`)) && !(await system.picker()), 10_000)
-      for (const name of marked) if (!(await page.says(name.split('.')[0]))) throw new Error(`${name} isn’t on it`)
-      await t.home()
-    })
-  await check('Add files: after a folder was added, it opens where that was', async () => {
-    await opens()
-    await system.ask('dialog mark', { names: [bills] })
-    await system.ask('dialog key')
-    await until('it’s on the send list', async () => (await page.on('1 item')) && !(await system.picker()), 10_000)
-    await t.home()
-    await page.press('Add files', 'the system’s dialog opens', () => system.picker(), { ms: 15_000 })
-    await until('it shows the same folder', async () => (await system.ask('dialog')).items.length === 4, 10_000)
-    await system.closePicker()
-    await until('Cancel adds nothing', async () => !(await system.picker()) && !(await page.on('1 item').catch(() => false)))
-  })
-  await check('Add files: a folder that’s double-clicked opens, and what’s typed counts', async () => {
-    await opens()
-    await system.ask('dialog open', { name: bills })
-    await until('the folder is open', async () => (await system.ask('dialog')).items.length === 2, 10_000)
-    await system.ask('dialog goes to', { path: join(dirname(four[0]), bills, 'may.txt') })
-    await until('the file that was typed is on the send list', async () => (await page.on('1 item')) && (await page.says('may')) && !(await system.picker()), 10_000)
-    await t.home()
-  })
-  if (await system.picker()) await system.closePicker()
 }
 
 export async function sending(t) {
@@ -133,8 +81,6 @@ export async function sending(t) {
 
   for (const [what, make] of [
     ['one file', () => [files.file('letter.pdf', 300_000)]],
-    // (one of the things the owner saw work: it goes as it is, nobody looks into it)
-    ['a zip', () => [files.file('Invoices 2026.zip', 2 * MB)]],
     ['a folder', () => [files.folder('Kitchen', { 'plan.pdf': 200_000, 'photos/before.jpg': 1_500_000, 'photos/empty.txt': 0, 'photos/old/really old.txt': 10 })]],
     ['a mix', () => [files.file('song.mp3', 4 * MB), files.folder('Garden', { 'list.txt': 500, 'bed/roses.txt': 40 }), files.file('täglich – notes (1).txt', 90)]],
   ]) {
@@ -167,42 +113,6 @@ export async function sending(t) {
       await names(t, 'Sent', /^Show the \d+ changed names?$/, '“1 changed name”', CHANGED)
       await done()
     })
-  await back()
-  // Mission 12 §37: gone after it was offered, so nobody can read it when its turn comes
-  await check('Not all of it went: Sent counts, two are named with the reason, and the rest in a card', async () => {
-    const folder = files.folder('Half gone', { 'a.txt': 100, 'b.txt': 200, 'c.txt': 300, 'd.txt': 400 })
-    await offer(t, studio, folder)
-    for (const name of ['b.txt', 'c.txt', 'd.txt']) unlinkSync(join(folder, name))
-    await studio.order('accept')
-    await until('it says how many of how many', () => page.on('Sent 1 of 4'), 20_000)
-    if (!(await page.says('It was moved or deleted.'))) throw new Error('it doesn’t say why')
-    await names(t, 'Sent 1 of 4', /^Show all \d+ that didn’t go$/, '“3 files didn’t go”', 'd.txt')
-    await page.press({ name: 'Done', place: 'Sent 1 of 4' }, 'back to the Send screen', async () => (await idle()) && !(await t.transfer(studio)))
-  })
-  await back()
-  await check('Nothing of it went: it’s never called Sent, a report can be made, and Try again sends it', async () => {
-    const file = files.file('not for everybody.txt', 500)
-    await offer(t, studio, file)
-    const allow = forbidden(file)
-    await studio.order('accept')
-    const none = 'Nothing was sent'
-    await until('it says so', () => page.on(none), 20_000)
-    if (!(await page.says('Ithmo isn’t allowed to open it. Allow it, then try again.'))) throw new Error('it doesn’t say why')
-    if (!(await studio.nothingKept())) throw new Error('something is left there')
-    await opensReport(t, { name: 'Report a problem', place: none }, /^Sending to .+ stopped\. Ithmo isn’t allowed to open it\./)
-    await closesReport(t)
-    allow()
-    studio.now()
-    let again
-    await page.press({ name: 'Try again', place: none }, 'the other computer is asked again', async () => {
-      again ??= await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 5000)
-      return (await page.on(under)) && waits(t, studio)
-    })
-    await studio.order('accept')
-    await arrived(studio, again.id, [file])
-    await until('it says Sent', () => page.on('Sent'))
-    await done()
-  })
   await back()
 
   // ---- Under way ---------------------------------------------------------
@@ -434,12 +344,10 @@ export async function adding(t) {
   })
   await t.home()
   await check('Cancel is for all of it: also for what had arrived whole before the added ones began', async () => {
-    // (27 Dec, on GitHub's Linux, with 20 MB: the second one came after 1 s of 7 and still went as a transfer of its
-    // own, without a word in the log. Why isn't known yet; the log says it from now on)
-    const first = 45 * MB
+    const first = 20 * MB
     await goes(t, studio, files.file('first.mov', first))
     await add('It goes next.', files.file('second.mov', 60 * MB))
-    await until('the first is there, and the second is on its way', async () => (await t.transfer(studio)).bytes > first + MB && !(await page.says('added.')), 45_000)
+    await until('the first is there, and the second is on its way', async () => (await t.transfer(studio)).bytes > first + MB && !(await page.says('added.')), 30_000)
     await stops(t, studio, under)
   })
   await t.home()

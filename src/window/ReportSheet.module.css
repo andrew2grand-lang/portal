@@ -33,8 +33,6 @@
   background: var(--sheet-bg);
   box-shadow: var(--sheet-shadow);
   overflow: auto;
-  /* (up and down only: the glow under a lit key is wider than what it stands on, Mission 12 item 29) */
-  overflow-x: clip;
 }
 /* (it only takes the keyboard so that its words are read out) */
 .sheet:focus {
@@ -91,10 +89,6 @@
   display: grid;
   grid-template-columns: 1fr 1.4fr;
   gap: var(--space-2);
-  /* (as wide as the sheet: the key's light is wider, and ends where the sheet does) */
-  margin-inline: calc(-1 * var(--sheet-pad));
-  padding-inline: var(--sheet-pad);
-  overflow-x: clip;
 }
 
 /* Saved: a round white tick, in the middle */
@@ -103,7 +97,7 @@
   text-align: center;
 }
 .sheet[data-saved] .keys {
-  justify-self: stretch;
+  width: 100%;
   margin-top: 2px;
 }
 .tick {

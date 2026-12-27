@@ -209,14 +209,14 @@
   align-items: center;
   gap: 5px;
   color: var(--text-2);
-  font-size: calc(var(--text-2xs) * var(--ready-draw));
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
   font-weight: var(--weight-semibold);
   line-height: 1;
 }
 .type {
   color: var(--text-1);
-  font-size: calc(10px * var(--ready-draw));
+  font-size: 10px;
   font-weight: var(--weight-bold);
   letter-spacing: 0.04em;
   line-height: 1;
@@ -242,12 +242,12 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  gap: calc(4px * var(--ready-draw));
-  padding: 0 calc(9px * var(--ready-draw)) calc(9px * var(--ready-draw));
+  gap: 4px;
+  padding: 0 9px 9px;
 }
 .line {
   display: block;
-  height: calc(2px * var(--ready-draw));
+  height: 2px;
   border-radius: 1px;
   background: var(--page-line);
 }
@@ -255,18 +255,18 @@
   width: 72%;
 }
 .page .type {
-  margin-top: calc(4px * var(--ready-draw));
+  margin-top: 4px;
 }
 .pageIcon {
-  width: calc(14px * var(--ready-draw));
-  height: calc(14px * var(--ready-draw));
-  margin-top: calc(4px * var(--ready-draw));
+  width: 14px;
+  height: 14px;
+  margin-top: 4px;
   color: var(--text-2);
 }
 .pagePicture {
-  width: calc(22px * var(--ready-draw));
-  height: calc(22px * var(--ready-draw));
-  margin-left: calc(-2px * var(--ready-draw)); /* the glyph's own air: its line begins where the letters do */
+  width: 22px;
+  height: 22px;
+  margin-left: -2px; /* the glyph's own air: its line begins where the letters do */
   color: var(--text-1);
 }
 
@@ -393,16 +393,8 @@
 .addTile:focus-visible {
   outline: none;
 }
-/* (the app's own ring, as on the tiles: the first click in a browser that shows no focus) */
-.addTile[data-current] .addBox,
 .addTile:focus-visible .addBox {
   box-shadow: var(--ready-ring);
-}
-@media (forced-colors: active) {
-  .addTile[data-current] .addBox {
-    outline: 3px solid;
-    outline-offset: 2px;
-  }
 }
 
 .more {
@@ -459,165 +451,4 @@
   .sendArrow {
     display: none;
   }
-}
-
-/* ---- In a wide window (Mission 12, item 6, refs 01 and 02) ------------------------
-   From 900 px on, in a card at least 480 px high (useWideRoom.ts): all of it stands together in
-   the middle. `one`: its picture, the words under it, the keys. `fits`: the title, the tiles in
-   centred rows, the keys. `scrolls`: the title stays at the top and the keys at the bottom. */
-@media (min-width: 1500px) {
-  .pane {
-    --ready-wide-tile-w: var(--ready-full-tile-w);
-    --ready-wide-tile-h: var(--ready-full-tile-h);
-    --ready-wide-cell-w: var(--ready-full-cell-w);
-    --ready-wide-cell-h: var(--ready-full-cell-h);
-  }
-}
-.pane[data-wide] {
-  --ready-tile-w: var(--ready-wide-tile-w);
-  --ready-tile-h: var(--ready-wide-tile-h);
-  --ready-cell-min: var(--ready-wide-cell-w);
-  --ready-cell-h: var(--ready-wide-cell-h);
-  --ready-row-gap: var(--ready-wide-row-gap);
-  --ready-draw: 1.3;
-  --ready-page-w: 72px;
-  --ready-page-h: 88px;
-  --ready-folder-w: 76px;
-  --ready-folder-h: 56px;
-  align-items: center;
-  justify-content: center;
-}
-@media (min-width: 1500px) {
-  .pane[data-wide] {
-    --ready-draw: 1.5;
-    --ready-page-w: 84px;
-    --ready-page-h: 104px;
-    --ready-folder-w: 92px;
-    --ready-folder-h: 68px;
-  }
-}
-/* Something is dragged over the window: all of it lights up, as the grid's area does in a smaller one */
-.pane[data-wide]::after {
-  content: '';
-  position: absolute;
-  inset: var(--space-3);
-  border: 1.5px dashed var(--well-over-border);
-  border-radius: var(--radius-card);
-  background: var(--well-over-bg);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-glow) var(--ease-out);
-}
-.pane[data-wide][data-over]::after {
-  opacity: 1;
-}
-.pane[data-wide] > .top {
-  max-width: calc(100% - 2 * var(--stage-pad));
-  padding: 0;
-  text-align: center;
-}
-.pane[data-wide] .titleRow {
-  justify-content: center;
-  min-height: 0;
-}
-/* (30 px, whatever the window's height: a wide one has the room) */
-.pane[data-wide] .titleRow > h2 {
-  font-size: var(--text-state);
-  line-height: 1.2;
-}
-.pane[data-wide] .sub {
-  margin-top: 7px;
-}
-.pane[data-wide] > .body {
-  flex: none;
-  margin-top: var(--ready-wide-head-gap);
-}
-.pane[data-wide] .scroller {
-  overflow: visible;
-  padding: 0;
-  -webkit-mask: none;
-  mask: none;
-}
-.pane[data-wide] .grid {
-  margin-inline: auto;
-}
-.pane[data-wide] > .notes:not(:empty) {
-  padding: var(--space-4) var(--stage-pad) 0;
-  text-align: center;
-}
-.wideFoot {
-  display: flex;
-  flex: none;
-  gap: 10px;
-  width: fit-content;
-  min-width: var(--ready-wide-keys);
-  max-width: calc(100% - 2 * var(--stage-pad));
-  margin-top: var(--ready-wide-keys-gap);
-}
-.wideFoot > * {
-  flex: 1 1 0;
-  min-width: max-content;
-}
-.wideFoot > :last-child {
-  flex-grow: 1.7;
-}
-.wideFoot > [data-add-menu] > button {
-  width: 100%;
-}
-
-/* One thing: the picture stands over its words */
-.pane[data-wide='one'] > .body {
-  order: -1;
-  margin-top: 0;
-}
-.pane[data-wide='one'] > .top {
-  margin-top: var(--ready-one-gap);
-}
-.pane[data-wide='one'] .name {
-  display: none;
-}
-/* (it's no title) */
-.pane[data-wide='one'] .count {
-  font-size: var(--text-lg);
-}
-.oneName {
-  justify-content: center;
-  max-width: var(--ready-one-name);
-  margin: 12px auto 0;
-  color: var(--text-1);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-  line-height: 1.3;
-}
-.pane[data-wide='one'] .sub {
-  margin-top: 6px;
-}
-.pane[data-wide='one'] > .wideFoot {
-  min-width: var(--ready-one-keys);
-  margin-top: var(--ready-one-keys-gap);
-}
-
-/* More than fits: only the grid scrolls, filled from the left */
-.pane[data-wide='scrolls'] {
-  justify-content: flex-start;
-}
-.pane[data-wide='scrolls'] > .top {
-  padding-top: var(--stage-pad);
-}
-.pane[data-wide='scrolls'] > .body {
-  flex: 1 1 0;
-  align-self: stretch;
-  margin-top: 8px;
-}
-.pane[data-wide='scrolls'] .scroller {
-  overflow-y: auto;
-  padding: calc(var(--ready-wide-head-gap) - 8px) var(--stage-pad) var(--space-5);
-  -webkit-mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
-  mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
-}
-.pane[data-wide='scrolls'] .scroller[data-more] {
-  --fade: 28px;
-}
-.pane[data-wide='scrolls'] > .wideFoot {
-  margin-block: var(--space-7) var(--space-8);
 }

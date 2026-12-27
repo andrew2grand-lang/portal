@@ -273,15 +273,6 @@ impl Os {
             Os::Other
         }
     }
-
-    /// What a computer calls itself.
-    pub fn this_computer(self) -> &'static str {
-        match self {
-            Os::Macos => "this Mac",
-            Os::Windows => "this PC",
-            _ => "this computer",
-        }
-    }
 }
 
 #[cfg(test)]

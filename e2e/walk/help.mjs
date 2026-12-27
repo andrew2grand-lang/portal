@@ -95,7 +95,8 @@ export async function help(t) {
     await t.home()
     await quickly(t, studio, files.file('a line in Recent.txt'))
     await start()
-    // (below the topics, with nothing opened: Mission 12, item 40)
+    const question = 'How do I see the tips again?'
+    await page.press(on(question), 'its answer opens', () => open(question))
     await page.press(on('Show tips again'), 'it says that they’ll come', () => page.says('They’ll show again.'))
     await page.press(on('Close'), 'Help closes', () => page.on(`Send to ${studio.name}`))
     // (Linux wears the Mac's clothes)

@@ -13,7 +13,6 @@ use portal_core::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId};
 use portal_core::model::{DeviceId, Incoming};
 use portal_core::news::Does;
 use portal_core::node::SettingsPatch;
-use serde::Serialize;
 use serde_json::Value;
 
 fn arg<T: serde::de::DeserializeOwned>(cmd: &str, args: &Value, key: &str) -> Result<(), String> {
@@ -67,7 +66,6 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<Vec<DeviceId>>(cmd, args, "peerIds")?;
             arg::<Vec<std::path::PathBuf>>(cmd, args, "paths")?;
         }
-        "portal_pick" => {}
         "portal_describe" => {
             arg::<Vec<std::path::PathBuf>>(cmd, args, "paths")?;
         }
@@ -75,9 +73,6 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<std::path::PathBuf>(cmd, args, "path")?;
         }
         "portal_thumbnail" => {
-            arg::<std::path::PathBuf>(cmd, args, "path")?;
-        }
-        "portal_picture" => {
             arg::<std::path::PathBuf>(cmd, args, "path")?;
         }
         "portal_accept" => {
@@ -93,17 +88,11 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_continue" => {
             arg::<TransferId>(cmd, args, "transferId")?;
         }
-        "portal_send_the_rest" => {
-            arg::<TransferId>(cmd, args, "transferId")?;
-        }
         "portal_pause" => {
             arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_resume" => {
             arg::<TransferId>(cmd, args, "transferId")?;
-        }
-        "portal_try_now" => {
-            arg::<DeviceId>(cmd, args, "peerId")?;
         }
         "portal_fix_firewall" => {}
         "portal_send_again" => {
@@ -127,16 +116,13 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_history_remove" => {
             arg::<Option<Vec<HistoryId>>>(cmd, args, "ids")?;
         }
+        "portal_history_undo" => {}
         "portal_clear_history" => {}
         "portal_dismiss" => {
             arg::<TransferId>(cmd, args, "transferId")?;
         }
         "portal_update_status" => {}
         "portal_update_check" => {}
-        "portal_draft" => {}
-        "portal_keep_draft" => {
-            arg::<portal_core::draft::Draft>(cmd, args, "draft")?;
-        }
         "portal_writing" => {
             arg::<bool>(cmd, args, "on")?;
         }
@@ -165,9 +151,6 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_set_clip_to" => {
             arg::<DeviceId>(cmd, args, "peerId")?;
             arg::<portal_core::model::ClipTo>(cmd, args, "to")?;
-        }
-        "portal_clip_read" => {
-            arg::<ClipId>(cmd, args, "id")?;
         }
         "portal_copy_clip" => {
             arg::<ClipId>(cmd, args, "id")?;
@@ -247,7 +230,6 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<String>(cmd, args, "shortcut")?;
         }
         "portal_login_item_available" => {}
-        "portal_login_item_on" => {}
         "portal_note_press" => {
             arg::<u64>(cmd, args, "id")?;
             arg::<Does>(cmd, args, "does")?;
@@ -273,19 +255,15 @@ const COMMANDS: &[&str] = &[
     "portal_set_connected",
     "portal_save_settings",
     "portal_send",
-    "portal_pick",
     "portal_describe",
     "portal_preview",
     "portal_thumbnail",
-    "portal_picture",
     "portal_accept",
     "portal_decline",
     "portal_cancel",
     "portal_continue",
-    "portal_send_the_rest",
     "portal_pause",
     "portal_resume",
-    "portal_try_now",
     "portal_fix_firewall",
     "portal_send_again",
     "portal_take_staged",
@@ -295,12 +273,11 @@ const COMMANDS: &[&str] = &[
     "portal_clip_not_now",
     "portal_history_send_again",
     "portal_history_remove",
+    "portal_history_undo",
     "portal_clear_history",
     "portal_dismiss",
     "portal_update_status",
     "portal_update_check",
-    "portal_draft",
-    "portal_keep_draft",
     "portal_writing",
     "portal_quit",
     "portal_update_restart",
@@ -312,7 +289,6 @@ const COMMANDS: &[&str] = &[
     "portal_pause_clip_sync",
     "portal_resume_clip_sync",
     "portal_set_clip_to",
-    "portal_clip_read",
     "portal_copy_clip",
     "portal_open_received",
     "portal_open_file",
@@ -339,7 +315,6 @@ const COMMANDS: &[&str] = &[
     "portal_shortcut",
     "portal_set_shortcut",
     "portal_login_item_available",
-    "portal_login_item_on",
     "portal_note_press",
 ];
 

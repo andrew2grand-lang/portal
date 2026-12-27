@@ -110,7 +110,7 @@ impl Node {
         if woke {
             self.effort.woke(now);
         } else {
-            self.effort.moved(now);
+            self.effort.changed(now);
         }
         self.upgrade_tried.clear();
         self.facts.known_silent = false;
@@ -128,19 +128,6 @@ impl Node {
         }
         self.reach_out(); // now, not at the next tick
         self.dirty = true;
-    }
-
-    /// Awake for a moment (`system`): whatever a transfer waits for is tried now,
-    /// and nothing else goes out.
-    pub(super) fn look_only_for_who_is_waited_for(&mut self) {
-        let now = Instant::now();
-        self.tech("net", "awake for a moment; only what waits goes out");
-        self.effort.woke(now);
-        self.tries.network_changed();
-        for link in self.links.values() {
-            link.ping();
-        }
-        self.reach_out();
     }
 
     /// Nobody moved, but there's a new way to ask around, or it's clear now
@@ -181,9 +168,8 @@ impl Node {
                 }
             }
         }
-        let up = self.stayed_up(now.1) || self.half_awake_for_long(now.1);
-        if up || slept(self.last_tick, now).is_some() {
-            self.woke(now, up); // (the system may not have said so)
+        if slept(self.last_tick, now).is_some() || self.stayed_up(now.1) {
+            self.woke(now); // (the system may not have said so)
         } else {
             self.last_tick = now;
         }

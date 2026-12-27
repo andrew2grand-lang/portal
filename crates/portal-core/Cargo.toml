@@ -50,13 +50,3 @@ rustls.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
-
-# This test plays the cloud's program: Windows' own placeholder files (tests/cloud_windows.rs). The same crate, in the
-# same version, as portal-sys has it.
-[target.'cfg(windows)'.dev-dependencies]
-windows = { version = "=0.62.2", features = [
-  "Win32_Foundation",
-  "Win32_Storage_CloudFilters",
-  "Win32_Storage_FileSystem",
-  "Win32_System_CorrelationVector",
-] }

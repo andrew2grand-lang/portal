@@ -2,7 +2,7 @@
      ?view=popup&msg=<name>   one message (popupMessages.ts), with a made-up app around it: point at it
      ?view=popup&msg=all      every message, small and open side by side, as in ref 11
      ?view=popup&msg=long     the longest names and reasons, the same way
-   (always dark, as in the app) &open=1: it opens by itself, &still=1: nothing happens by
+   &theme=dark|light (else the computer's), &open=1: it opens by itself, &still=1: nothing happens by
    itself, &ground=none: see-through, as in the app, &at=0.4 with all or long: that far open. */
 import { Popup } from '../window/Popup'
 import { PopupRuler, PopupShape } from '../window/PopupShape'
@@ -13,6 +13,9 @@ import s from './PopupPreview.module.css'
 
 const q = new URLSearchParams(window.location.search)
 const list = LISTS[q.get('msg') ?? '']
+const theme = q.get('theme')
+// (one message has its appearance from the made-up app)
+if (list && (theme === 'dark' || theme === 'light')) document.documentElement.dataset.theme = theme
 
 export function PopupPreview() {
   if (list) return <Board list={list} at={Number(q.get('at') ?? 1)} />

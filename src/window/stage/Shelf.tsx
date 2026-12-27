@@ -5,8 +5,7 @@ import { useContextMenu } from '../../components/More/useContextMenu'
 import { Key } from '../../components/Key/Key'
 import { usePortal } from '../../engine/context'
 import type { ShelfId } from '../../engine/ids'
-import { forgetRead, isChanged, isUnsaved, itemIsNow, leaveChange, openChange, pageOf, pickUp, putDown, useSmall, useWriting, writing } from '../../engine/shelfNote'
-import type { Place } from '../../engine/shelfNote'
+import { forgetRead, isChanged, itemIsNow, leaveChange, openChange, pageOf, useWriting, writing } from '../../engine/shelfNote'
 import type { Peer, ShelfItem } from '../../engine/types'
 import { names } from '../../engine/words'
 import { ago } from './where'
@@ -14,7 +13,6 @@ import { NoteBox } from './ShelfBox'
 import { NotePage } from './ShelfPage'
 import { RemoveKey } from './ShelfParts'
 import { Head, Pane } from './parts'
-import { goTo } from './textPlace'
 import { useAsk } from './useAsk'
 import s from './Stage.module.css'
 import n from './Shelf.module.css'
@@ -23,8 +21,7 @@ import n from './Shelf.module.css'
 interface Open {
   id?: ShelfId
   shown?: boolean
-  /** Where somebody was in it when it was small */
-  place?: Place | null
+  caret?: number | null
 }
 
 /** The Shelf (the owner's round, board 4): kept on purpose, on your own
@@ -44,8 +41,7 @@ export function ShelfView() {
   const [page, setPage] = useState<Open | null>(() => (isChanged(writing().change) ? { id: writing().change!.id } : null))
   const under = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
-  // Which rows say "Not saved yet"
-  useSmall()
+  const arrows = useRef<HTMLButtonElement>(null)
 
   /** The one pressed last: its text may come after another one was pressed */
   const wanted = useRef<ShelfId | null>(null)
@@ -53,8 +49,6 @@ export function ShelfView() {
     wanted.current = item.id
     // (what was read before is asked for again: it may have been changed since)
     leaveChange()
-    // It was made small in the middle of a change: that goes on (dots, if it's private)
-    if (isUnsaved(item.id)) return setPage({ id: item.id, place: pickUp(item.id) })
     // A private one's text is asked for when somebody presses Reveal, and not
     // before; one that's readable in its row at the moment is so here too
     if (item.private && world.revealed?.id !== item.id) return setPage({ id: item.id })
@@ -72,26 +66,19 @@ export function ShelfView() {
   useEffect(() => forgetRead, [])
 
   // The keyboard goes back to what the page was opened with, or to the text when that's gone
-  const last = useRef<{ page: Open | null; removed?: boolean; place?: Place | null }>({ page })
+  const last = useRef<{ page: Open | null; removed?: boolean }>({ page })
   useEffect(() => {
-    const { page: was, removed, place } = last.current
+    const { page: was, removed } = last.current
     last.current = { page }
     if (page || !was) return
     const row = was.id && !removed && under.current?.querySelector<HTMLElement>(`[data-item="${was.id}"] button`)
-    if (!was.id && place && field.current) goTo(field.current, place)
-    else (row || field.current)?.focus({ preventScroll: true })
+    ;(row || (was.id ? field.current : arrows.current))?.focus({ preventScroll: true })
   }, [page])
   const close = (removed?: boolean) => {
     // (the core's answer may come when its page has gone and another one is open: that one stays)
     if (last.current.page !== page) return
     last.current.removed = removed
     if (page?.id) leaveChange()
-    setPage(null)
-  }
-  const small = (place: Place | null) => {
-    if (last.current.page !== page) return
-    last.current.place = place
-    if (page?.id) putDown(place)
     setPage(null)
   }
 
@@ -102,28 +89,29 @@ export function ShelfView() {
           <Head title="Shelf" sub={yours.length ? `Kept on your computers: ${where}.` : `Kept on ${world.me.self}.`} />
           <NoteBox
             field={field}
-            onOpen={(place) => {
+            arrows={arrows}
+            onOpen={(caret) => {
               wanted.current = null
-              setPage({ place })
+              setPage({ caret })
             }}
           />
           {items.length > 0 && (
             <ul className={s.shelfItems} aria-label="Shelf">
               {items.map((item) => (
-                <ShelfRow key={item.id} item={item} unsaved={isUnsaved(item.id)} onOpen={() => openItem(item)} />
+                <ShelfRow key={item.id} item={item} onOpen={() => openItem(item)} />
               ))}
             </ul>
           )}
         </Pane>
       </div>
-      <AnimatePresence>{page && <OpenPage key={page.id ?? 'new'} {...page} onClose={close} onSmall={small} />}</AnimatePresence>
+      <AnimatePresence>{page && <OpenPage key={page.id ?? 'new'} {...page} onClose={close} />}</AnimatePresence>
     </>
   )
 }
 
 /** The page, with what's being written on it. One that's leaving keeps what it
     showed: by then it's kept, or gone. */
-function OpenPage({ id, ...rest }: Open & { onClose: (removed?: boolean) => void; onSmall: (place: Place | null) => void }) {
+function OpenPage({ id, ...rest }: Open & { onClose: (removed?: boolean) => void }) {
   const { world, dispatch } = usePortal()
   const { shelf } = world
   const text = useWriting()
@@ -147,7 +135,7 @@ function OpenPage({ id, ...rest }: Open & { onClose: (removed?: boolean) => void
     Clipboard · 3d"; Reveal for a private one, × and Copy. × is a double press
     (Mission 10 §5: no "Removed · Undo" row that makes the list jump). Click the
     text to open it on its page; right-click for Edit and Remove. */
-function ShelfRow({ item, unsaved, onOpen }: { item: ShelfItem; /** Its page was made small in the middle of a change */ unsaved: boolean; onOpen: () => void }) {
+function ShelfRow({ item, onOpen }: { item: ShelfItem; onOpen: () => void }) {
   const { world, dispatch } = usePortal()
   const { open, menu } = useContextMenu()
   const line = useId()
@@ -179,8 +167,6 @@ function ShelfRow({ item, unsaved, onOpen }: { item: ShelfItem; /** Its page was
           </span>
         </button>
         <p className={s.clipMeta}>
-          {unsaved && <b className={n.unsaved}>Not saved yet</b>}
-          {unsaved ? ' · ' : ''}
           {item.private ? 'Private · ' : ''}
           {where} · {ago(item.at)}
         </p>
@@ -220,7 +206,7 @@ export function ClearShelf({ shared }: { shared: Peer[] }) {
         </Key>
         <Key
           size="sm"
-          variant="remove"
+          variant="danger"
           onClick={sure(() => {
             keep()
             dispatch({ type: 'shelfRemove', ids: null })

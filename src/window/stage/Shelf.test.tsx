@@ -7,16 +7,13 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PortalContext } from '../../engine/context'
 import { shelfId } from '../../engine/ids'
-import { beginKeeping, fileMade, fileSent, forgetWriting, itemIsNow, openChange, pageOf, putDown, writeChange, writeNote, writing } from '../../engine/shelfNote'
+import { beginKeeping, fileMade, fileSent, forgetWriting, itemIsNow, openChange, pageOf, writeChange, writeNote, writing } from '../../engine/shelfNote'
 import type { ShelfItem, World } from '../../engine/types'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: () => Promise.resolve(null) }))
 const { ShelfView } = await import('./Shelf')
 const { NotePage } = await import('./ShelfPage')
 const { WindowContext } = await import('../WindowContext')
-
-/** Where the box has its arrows out (Mission 12, item 26; there was a × and a Cancel): nothing is lost, nothing is asked */
-const SMALL = 'Make it small'
 
 const PLAN = shelfId('a'.repeat(32))
 const SECRET = shelfId('b'.repeat(32))
@@ -117,14 +114,14 @@ describe('the small box', () => {
 
 describe('New note, on its page', () => {
   const page = () => draw(<NotePage {...pageOf(undefined, writing(), shelf)} onClose={() => {}} />)
-  it('has what the small box has, with the lock’s word, the arrows in, and Keep on Shelf', () => {
+  it('has what the small box has, with the lock’s word, Cancel and Keep on Shelf', () => {
     writeNote({ text: 'half a sentence' })
     const { html, text, keys, fields } = page()
     expect(html).toMatch(/role="dialog"/)
     expect(text).toContain('New note')
     expect(fields).toMatchObject([{ name: 'Note', text: 'half a sentence', dots: false }])
     expect(text).toContain('Not private')
-    expect(keys).toEqual([SMALL, 'Private', 'Keep on Shelf'])
+    expect(keys).toEqual(['Close', 'Private', 'Cancel', 'Keep on Shelf'])
   })
   it('nothing typed: nothing to keep', () => {
     expect(page().off).toEqual(['Keep on Shelf'])
@@ -138,20 +135,20 @@ describe('New note, on its page', () => {
     expect(on).toEqual(['Private'])
     expect(text).toContain('\nPrivate\n')
     expect(text).not.toContain('Not private')
-    expect(keys).toEqual([SMALL, 'Private', 'Reveal', 'Keep on Shelf'])
+    expect(keys).toEqual(['Close', 'Private', 'Reveal', 'Cancel', 'Keep on Shelf'])
   })
   it('too long: said where it’s typed', () => {
     writeNote({ text: LONG })
     const { text, keys, off, fields } = page()
     expect(text).toContain('That’s too long for the Shelf.')
-    expect(keys).toEqual([SMALL, 'Private', 'Send as a file'])
+    expect(keys).toEqual(['Close', 'Private', 'Cancel', 'Send as a file'])
     expect(off).toEqual([])
     expect(fields[0].wrong).toBe(true)
   })
   it('too long and private: it can only be made shorter', () => {
     writeNote({ text: LONG, private: true })
     const { keys, off } = page()
-    expect(keys).toEqual([SMALL, 'Private', 'Reveal', 'Keep on Shelf'])
+    expect(keys).toEqual(['Close', 'Private', 'Reveal', 'Cancel', 'Keep on Shelf'])
     expect(off).toEqual(['Keep on Shelf'])
   })
 })
@@ -163,18 +160,8 @@ describe('a kept item, on the same page', () => {
     const { text, keys, off, fields } = page(PLAN)
     expect(text).toContain('Edit note')
     expect(fields).toMatchObject([{ name: 'Note', text: 'Harbour walk, Sunday\n\nTake the thick coats', dots: false }])
-    // Only read: nothing to save, and nothing to undo
-    expect(keys).toEqual(['Copy', 'Remove this item', SMALL, 'Private'])
+    expect(keys).toEqual(['Copy', 'Remove this item', 'Close', 'Private', 'Cancel', 'Save'])
     expect(off).toEqual([])
-  })
-  it('changed: Undo changes, and Save', () => {
-    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false, stamp: 1 })
-    writeChange({ text: 'Harbour walk, Saturday' })
-    expect(page(PLAN).keys).toEqual(['Copy', 'Remove this item', SMALL, 'Private', 'Undo changes', 'Save'])
-    writeChange({ text: 'Harbour walk, Sunday', private: true })
-    expect(page(PLAN).keys).toEqual(['Copy', 'Remove this item', SMALL, 'Private', 'Reveal', 'Undo changes', 'Save'])
-    writeChange({ private: false })
-    expect(page(PLAN).keys).toEqual(['Copy', 'Remove this item', SMALL, 'Private'])
   })
   it('Copy is for what’s kept: not while something else is on the page', () => {
     openChange(PLAN, { text: 'Harbour walk, Sunday', private: false, stamp: 1 })
@@ -192,16 +179,16 @@ describe('a kept item, on the same page', () => {
     const { html, text, keys, off, fields } = page(SECRET)
     expect(fields).toEqual([])
     expect(text).toContain('••••••••••')
-    expect(keys).toEqual(['Copy', 'Remove this private item', SMALL, 'Reveal', 'Private'])
+    expect(keys).toEqual(['Copy', 'Remove this private item', 'Close', 'Reveal', 'Private', 'Cancel', 'Save'])
     // Nothing can be changed that hasn't been seen
-    expect(off).toEqual(['Private'])
+    expect(off).toEqual(['Private', 'Save'])
     expect(html).not.toContain('hunter2')
   })
   it('revealed, it’s a text like any other, and can be hidden again', () => {
     openChange(SECRET, { text: 'hunter2', private: true, stamp: 1 })
     const { keys, off, fields } = page(SECRET, true)
     expect(fields).toMatchObject([{ text: 'hunter2', dots: false }])
-    expect(keys).toEqual(['Copy', 'Remove this private item', SMALL, 'Private', 'Hide'])
+    expect(keys).toEqual(['Copy', 'Remove this private item', 'Close', 'Private', 'Hide', 'Cancel', 'Save'])
     expect(off).toEqual([])
   })
   it('unlocked, there’s nothing left to hide', () => {
@@ -227,7 +214,7 @@ describe('a kept item, on the same page', () => {
     openChange(PLAN, { text: 'Harbour walk, Sunday', private: false, stamp: 1 })
     const { text, keys, off } = page(PLAN, false, [])
     expect(text).toContain('This isn’t on the Shelf any more.')
-    expect(keys).toEqual(['Copy', 'Remove this item', SMALL, 'Private', 'Keep on Shelf'])
+    expect(keys).toEqual(['Copy', 'Remove this item', 'Close', 'Private', 'Cancel', 'Keep on Shelf'])
     expect(off).toEqual(['Copy', 'Remove this item'])
   })
 })
@@ -259,16 +246,6 @@ describe('the Shelf', () => {
     openChange(SECRET, { text: 'hunter2', private: true, stamp: 1 })
     writeChange({ text: 'hunter3' })
     expect(draw(<ShelfView />).fields.at(-1)).toMatchObject({ text: 'hunter3', dots: true })
-  })
-  it('made small in the middle of a change: the page stays shut, and the row says that it isn’t saved', () => {
-    openChange(PLAN, { text: 'Harbour walk, Sunday', private: false, stamp: 1 })
-    writeChange({ text: 'Harbour walk, Saturday' })
-    putDown()
-    const { text } = draw(<ShelfView />)
-    expect(text).not.toContain('Edit note')
-    // (the row still says what's kept)
-    expect(text).toMatch(/Harbour walk, Sunday\nNot saved yet\n · /)
-    expect(text.match(/Not saved yet/g)).toHaveLength(1)
   })
   it('one that was only read isn’t', () => {
     openChange(PLAN, { text: 'Harbour walk, Sunday', private: false, stamp: 1 })

@@ -23,21 +23,10 @@
 //! Up to beta.4 the file was a heartbeat, written every second, all day (Mission
 //! 11 §12.2). A copy of that kind is still judged by it, and one that nobody
 //! could ask still writes it.
-//!
-//! And never to one that's just ending (Mission 12, item 32): it would take what
-//! it's handed, and go. A copy that quits says so in its file, and a new launch
-//! waits until it has gone. On Windows that isn't enough, because "End task" ends
-//! it by force: there whoever runs has the turn (`portal_sys::one`), a launch
-//! starts only when it gets it, and the hand-over is Ithmo's own. The plugin's is
-//! left for the older versions, which know nothing of all this.
 
 use std::path::PathBuf;
-#[cfg(windows)]
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-
-use portal_sys::one::State;
 
 use crate::launch::now_secs;
 
@@ -45,15 +34,11 @@ use crate::launch::now_secs;
 /// a cold machine); running: it answers every second.
 const STALE_STARTING: u64 = 45;
 const STALE_RUNNING: u64 = 8;
-/// Quitting takes 4 s at most (`shell::quits`); one that needs this long hangs.
-const STALE_ENDING: u64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Starting,
     Running,
-    /// Quit was pressed, or the computer is being shut down
-    Ending,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +56,6 @@ impl Beat {
         let phase = match self.phase {
             Phase::Starting => "starting",
             Phase::Running => "running",
-            Phase::Ending => "ending",
         };
         format!("{} {} {phase}{}\n", self.pid, self.alive_at, if self.asked { " ask" } else { "" })
     }
@@ -83,7 +67,6 @@ impl Beat {
         let phase = match parts.next()? {
             "starting" => Phase::Starting,
             "running" => Phase::Running,
-            "ending" => Phase::Ending,
             _ => return None,
         };
         Some(Beat { pid, alive_at, phase, asked: parts.next() == Some("ask") })
@@ -93,7 +76,6 @@ impl Beat {
         match self.phase {
             Phase::Starting => STALE_STARTING,
             Phase::Running => STALE_RUNNING,
-            Phase::Ending => STALE_ENDING,
         }
     }
 }
@@ -107,8 +89,6 @@ pub enum Verdict {
     /// A running copy has gone quiet but isn't stuck yet (more than 3 s, not yet
     /// the 8 s): look again in a moment rather than hand over to it
     Hesitate { silent: u64 },
-    /// It's on its way out: start once it has gone
-    Ends,
 }
 
 /// A running copy answers every second; quieter than this is worth a second look
@@ -141,43 +121,7 @@ pub fn verdict(
     if beat.phase == Phase::Running && silent > QUIET_AFTER {
         return Verdict::Hesitate { silent };
     }
-    if beat.phase == Phase::Ending {
-        return Verdict::Ends;
-    }
     Verdict::Start
-}
-
-/// Windows: what a launch does about the one that runs and answers.
-#[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has it; tried on every system"))]
-enum Then {
-    /// It can't take anything now, or it may be ended in a moment
-    Wait,
-    /// It gets what this launch was given. And if it's ended by force within `watch`, this launch
-    /// takes its place
-    Open { watch: Option<Duration> },
-}
-
-/// "End task" asks the window to close and ends the program by force 0.9 s later (GitHub's Windows) to 1.8 s
-/// later (the owner's PC). So long after it was asked, it's likelier to be left alone…
-const LIKELY_ENDED: Duration = Duration::from_millis(2200);
-/// …and after this long it is.
-const MAYBE_ENDED: Duration = Duration::from_secs(5);
-
-#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has it; tried on every system"))]
-fn then(it: &State) -> Then {
-    if it.starts || it.ends || it.asked.is_some_and(|since| since < LIKELY_ENDED) {
-        return Then::Wait;
-    }
-    let lately = [it.asked, it.closed].into_iter().flatten().min();
-    Then::Open { watch: lately.and_then(|since| MAYBE_ENDED.checked_sub(since)).filter(|d| !d.is_zero()) }
-}
-
-/// Did it go by itself? `left`: what its file says, once it's gone. Quit ends without one, or with the
-/// word that it's ending; one that was ended by force left it as it was.
-#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has it; tried on every system"))]
-fn went_by_itself(left: Option<&Beat>) -> bool {
-    left.is_none_or(|b| b.phase == Phase::Ending)
 }
 
 /// What a new launch has found out by asking, over several questions.
@@ -185,9 +129,6 @@ fn went_by_itself(left: Option<&Beat>) -> bool {
 struct Asking {
     /// Since the first of these questions nothing has come back (seconds since 1970)
     silent_since: Option<u64>,
-    /// Windows: what the one that has the turn said of itself last, and which process it is
-    #[cfg(windows)]
-    said: Option<(portal_sys::one::Runs, State)>,
 }
 
 impl Asking {
@@ -210,46 +151,13 @@ impl Asking {
 
     /// The running copy, if its file names one, as it is at this moment.
     fn look(&mut self, identifier: &str) -> Option<Beat> {
-        #[cfg(windows)]
-        let beat = {
-            self.said = None;
-            // Whoever has the turn may have lost its file (Windows clears the folder of what has lain there
-            // for long): then what it says itself has to do
-            let named = read(identifier);
-            match portal_sys::one::who(&ear(identifier)) {
-                Some(it) if named.is_none_or(|b| b.pid != it.pid) => {
-                    Beat { pid: it.pid, alive_at: now_secs(), phase: Phase::Running, asked: true }
-                }
-                _ => named?,
-            }
-        };
-        #[cfg(not(windows))]
-        let beat = read(identifier)?;
+        let beat = Beat::parse(&std::fs::read_to_string(file(identifier)).ok()?)?;
         let there = beat.pid != std::process::id() && portal_sys::process::is_running(beat.pid);
         if !there || !runs_this_program(beat.pid) {
             return Some(beat);
         }
-        #[cfg(windows)]
-        let mut said = None;
-        let answer = || {
-            #[cfg(windows)]
-            if let Some(it) = portal_sys::one::who(&ear(identifier)).filter(|it| it.pid == beat.pid) {
-                said = it.how(ANSWERS_WITHIN).map(|state| (it, state));
-                return Some(said.is_some());
-            }
-            answers(identifier, beat.pid)
-        };
-        let beat = self.learn(beat, now_secs, answer);
-        #[cfg(windows)]
-        {
-            self.said = said;
-        }
-        Some(beat)
+        Some(self.learn(beat, now_secs, || answers(identifier, beat.pid)))
     }
-}
-
-fn read(identifier: &str) -> Option<Beat> {
-    Beat::parse(&std::fs::read_to_string(file(identifier)).ok()?)
 }
 
 /// How long the window thread of a running copy has for its answer.
@@ -323,15 +231,13 @@ fn runs_this_program(pid: u32) -> bool {
     canon(theirs) == canon(mine)
 }
 
-/// Is that another Ithmo that runs, and not this one?
-pub fn another_one(pid: u32) -> bool {
-    pid != std::process::id() && portal_sys::process::is_running(pid) && runs_this_program(pid)
-}
-
 /// Is another copy of Ithmo running? (The file names a live process of this program that is
 /// not us. Whether it answers isn't asked: it writes to the log either way.)
 pub fn copy_running(identifier: &str) -> bool {
-    read(identifier).is_some_and(|b| another_one(b.pid))
+    let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
+    beat.is_some_and(|b| {
+        b.pid != std::process::id() && portal_sys::process::is_running(b.pid) && runs_this_program(b.pid)
+    })
 }
 
 /// Before the single-instance plugin: ends a copy that has stopped answering.
@@ -349,205 +255,51 @@ pub fn before_start(identifier: &'static str) {
     watch_handover(identifier);
 }
 
-/// One that has stopped answering is ended, once that's sure.
-fn end_one_that_hangs(identifier: &str, asking: &mut Asking, first: Option<&Beat>, pid: u32, silent: u64) {
-    tracing::warn!(target: "launch", "the running Ithmo (process {pid}) has not answered for {silent} s: checking again before ending it");
-    std::thread::sleep(Duration::from_secs(2));
-    let again = asking.look(identifier);
-    if !first.is_some_and(|first| still_stuck(first, again.as_ref())) {
-        // answered again, or its file is gone (it ended, or another launch ended it)
-        tracing::info!(target: "launch", "it {}: not ending it", if again.is_some() { "answered again" } else { "is already gone" });
-        return;
-    }
-    tracing::warn!(target: "launch", "still nothing: ending it and starting fresh");
-    let gone = portal_sys::process::terminate(pid);
-    tracing::info!(target: "launch", "ended process {pid}: {}", if gone { "gone" } else { "still there" });
-    // Only a copy that is really gone clears the file; one we couldn't end (another
-    // user's, elevated) stays judged by it
-    if gone {
-        end_webviews_left_behind(identifier);
-        let _ = std::fs::remove_file(file(identifier));
-    }
-}
-
-/// The last run left its file but its process is gone: it was ended, or crashed. Whatever
-/// WebView2 helpers it left behind are cleared before a window is built.
-fn clear_after(identifier: &str, beat: Option<&Beat>) {
-    if let Some(b) = beat
-        && b.pid != std::process::id()
-        && !portal_sys::process::is_running(b.pid)
-    {
-        tracing::info!(target: "launch", "the last run didn't end cleanly (process {} is gone)", b.pid);
-        end_webviews_left_behind(identifier);
-    }
-}
-
-/// Between two looks at one that's ending.
-const LOOKS: Duration = Duration::from_millis(50);
-
-#[cfg(not(windows))]
 fn decide(identifier: &'static str) {
     let deadline = Instant::now() + Duration::from_secs(12);
-    let (mut asking, mut waits) = (Asking::default(), false);
+    let mut asking = Asking::default();
     loop {
         let beat = asking.look(identifier);
         match verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, runs_this_program)
         {
             Verdict::TakeOver { pid, silent } => {
-                return end_one_that_hangs(identifier, &mut asking, beat.as_ref(), pid, silent);
+                tracing::warn!(target: "launch", "the running Ithmo (process {pid}) has not answered for {silent} s: checking again before ending it");
+                std::thread::sleep(Duration::from_secs(2));
+                let again = asking.look(identifier);
+                if !beat.as_ref().is_some_and(|first| still_stuck(first, again.as_ref())) {
+                    // answered again, or its file is gone (it ended, or another launch ended it)
+                    tracing::info!(target: "launch", "it {}: not ending it", if again.is_some() { "answered again" } else { "is already gone" });
+                    return;
+                }
+                tracing::warn!(target: "launch", "still nothing: ending it and starting fresh");
+                let gone = portal_sys::process::terminate(pid);
+                tracing::info!(target: "launch", "ended process {pid}: {}", if gone { "gone" } else { "still there" });
+                // Only a copy that is really gone clears the file; one we couldn't end (another
+                // user's, elevated) stays judged by it
+                if gone {
+                    end_webviews_left_behind(identifier);
+                    let _ = std::fs::remove_file(file(identifier));
+                }
+                return;
             }
             Verdict::Hesitate { silent } if Instant::now() < deadline => {
                 tracing::info!(target: "launch", "the running Ithmo has been quiet for {silent} s: looking again");
                 std::thread::sleep(Duration::from_secs(1));
             }
-            Verdict::Ends => {
-                if !std::mem::replace(&mut waits, true) {
-                    tracing::info!(target: "launch", "the running Ithmo is ending: waiting until it has");
-                }
-                std::thread::sleep(LOOKS);
-            }
             _ => {
-                clear_after(identifier, beat.as_ref());
+                // The last run left a heartbeat but its process is gone: it was ended, or crashed.
+                // Whatever WebView2 helpers it left behind are cleared before a window is built.
+                if let Some(b) = &beat
+                    && b.pid != std::process::id()
+                    && !portal_sys::process::is_running(b.pid)
+                {
+                    tracing::info!(target: "launch", "the last run didn't end cleanly (process {} is gone)", b.pid);
+                    end_webviews_left_behind(identifier);
+                }
                 tracing::info!(target: "launch", "single instance: nothing to end");
                 return;
             }
         }
-    }
-}
-
-/// Nobody has said for this long who has the turn: this launch gives up. A second whole Ithmo would be worse.
-#[cfg(windows)]
-const GIVES_UP: Duration = Duration::from_secs(90);
-
-/// Windows: comes back once this process is the Ithmo that runs. Otherwise it hands over what it was given,
-/// and ends here.
-#[cfg(windows)]
-fn decide(identifier: &'static str) {
-    use portal_sys::one::Turn;
-
-    let turn = match Turn::named(&format!("{identifier}-turn")) {
-        Ok(turn) => turn,
-        Err(e) => return tracing::warn!(target: "launch", "nobody can say whose turn it is: {e}"),
-    };
-    let words: Vec<String> = std::env::args_os().map(|w| w.to_string_lossy().into_owned()).collect();
-    let (began, mut asking, mut waits) = (Instant::now(), Asking::default(), false);
-    // The one before may be just going: then the turn is free, and no more is known of it than its file
-    let mut before = read(identifier).map(|b| b.pid).filter(|pid| *pid != std::process::id());
-    while !turn.ours(LOOKS) {
-        if began.elapsed() > GIVES_UP {
-            tracing::warn!(target: "launch", "still waiting for it after {} s: giving up", GIVES_UP.as_secs());
-            std::process::exit(0);
-        }
-        let beat = asking.look(identifier);
-        before = beat.map(|b| b.pid).or(before);
-        let waited = match verdict(
-            beat.as_ref(),
-            now_secs(),
-            std::process::id(),
-            portal_sys::process::is_running,
-            runs_this_program,
-        ) {
-            Verdict::TakeOver { pid, silent } => {
-                end_one_that_hangs(identifier, &mut asking, beat.as_ref(), pid, silent);
-                continue;
-            }
-            Verdict::Hesitate { silent } => {
-                tracing::info!(target: "launch", "the running Ithmo has been quiet for {silent} s: looking again");
-                std::thread::sleep(Duration::from_secs(1));
-                continue;
-            }
-            Verdict::Ends => "is ending",
-            Verdict::Start => match asking.said.map(|(it, state)| (it, then(&state))) {
-                Some((it, Then::Open { watch })) => {
-                    let took = it.open(&words, Duration::from_secs(10)).is_some_and(|s| !s.starts && !s.ends);
-                    if !took {
-                        continue;
-                    }
-                    tracing::info!(target: "launch", "handed over to the running Ithmo (process {})", it.pid);
-                    if !watch.is_some_and(|left| turn.ours(left)) || went_by_itself(read(identifier).as_ref()) {
-                        std::process::exit(0);
-                    }
-                    tracing::info!(target: "launch", "it was ended by force right after that: starting in its place");
-                    break;
-                }
-                Some(_) => "may be ended in a moment",
-                // It has the turn and can't be asked yet: it's only just starting, or just going
-                None => "doesn't answer yet",
-            },
-        };
-        if !std::mem::replace(&mut waits, true) {
-            tracing::info!(target: "launch", "the running Ithmo {waited}: waiting");
-        }
-    }
-    // The turn is free as soon as its thread has gone. What else it held (its port, the plugin's mark, its
-    // WebView2) goes a moment later. (One that's just going doesn't say any more which program it is; one
-    // that says it's another program has only got the same number)
-    let another_program = |pid| portal_sys::process::exe_path(pid).is_some() && !runs_this_program(pid);
-    if let Some(pid) = before.filter(|pid| !another_program(*pid)) {
-        portal_sys::process::wait_for_end(pid, Duration::from_secs(5));
-    }
-    if let Err(e) = portal_sys::one::hear(&ear(identifier), heard) {
-        tracing::warn!(target: "launch", "nobody can ask whether this copy answers: {e}");
-    }
-    let last = read(identifier);
-    older_ones(identifier);
-    beat(identifier);
-    clear_after(identifier, last.as_ref());
-    tracing::info!(target: "launch", "single instance: nothing to end");
-}
-
-/// Where a launch asks the one that has the turn.
-#[cfg(windows)]
-fn ear(identifier: &str) -> String {
-    format!("{identifier}-one")
-}
-
-/// What this copy says when a launch asks it, or hands it something. On the window thread.
-#[cfg(windows)]
-fn heard(asked: portal_sys::one::Asked) -> State {
-    let since = |at: &Mutex<Option<Instant>>| at.lock().unwrap_or_else(|e| e.into_inner()).map(|at| at.elapsed());
-    let state = State {
-        starts: !RUNNING.load(Ordering::SeqCst),
-        ends: ENDING.load(Ordering::SeqCst),
-        asked: since(&ASKED_TO_CLOSE),
-        closed: since(&CLOSED),
-    };
-    if let portal_sys::one::Asked::Open(words) = asked
-        && !state.starts
-        && !state.ends
-        && let Some(app) = APP.get()
-    {
-        crate::started_again(app, &words);
-    }
-    state
-}
-
-/// Versions up to beta.5 don't know the turn, and there could be several of them at once. They end, as when
-/// Windows shuts down, and what they were sending goes on here. Also one that's alone and well: whoever
-/// starts this version wants this one, and what the plugin (2.5.5) hands over that one's (2.5.2) wouldn't
-/// understand, so nothing would open.
-#[cfg(windows)]
-fn older_ones(identifier: &str) {
-    use portal_sys::one;
-
-    // (the plugin's own mark: every copy of an older version holds it for as long as it lives)
-    let mark = format!("{identifier}-sim");
-    if !one::there(&mark) {
-        return;
-    }
-    let older = one::whole_ones();
-    for it in &older {
-        let heard = one::asked_to_end(it, Duration::from_secs(3));
-        let how = match () {
-            _ if heard && portal_sys::process::wait_for_end(it.pid, Duration::from_secs(3)) => "ended",
-            _ if portal_sys::process::terminate(it.pid) => "ended by force",
-            _ => "still there",
-        };
-        tracing::warn!(target: "launch", "one of {} older Ithmos that still ran (process {}): {how}", older.len(), it.pid);
-    }
-    let until = Instant::now() + Duration::from_secs(5);
-    while one::there(&mark) && Instant::now() < until {
-        std::thread::sleep(LOOKS);
     }
 }
 
@@ -615,71 +367,14 @@ pub fn watch_handover(identifier: &'static str) {
 }
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
-/// This copy is on its way out.
-static ENDING: AtomicBool = AtomicBool::new(false);
 /// Another launch can ask this copy whether it answers.
 static ASKED: AtomicBool = AtomicBool::new(false);
-#[cfg(windows)]
-static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
-/// When its windows were last asked to close from outside, and when its big window last closed.
-#[cfg(windows)]
-static ASKED_TO_CLOSE: Mutex<Option<Instant>> = Mutex::new(None);
-#[cfg(windows)]
-static CLOSED: Mutex<Option<Instant>> = Mutex::new(None);
-
-/// Windows: the big window closes, whoever wanted that.
-pub fn window_closed() {
-    #[cfg(windows)]
-    CLOSED.lock().unwrap_or_else(|e| e.into_inner()).replace(Instant::now());
-}
-
-/// Windows: "End task" and taskkill ask every window of a program to close. The framework's hidden ones
-/// don't go by that any more: without them the program goes on, but hears nothing.
-#[cfg(windows)]
-pub fn stay_when_asked_to_close() {
-    let identifier = ID.get().copied().unwrap_or_default();
-    let plugins = format!("{identifier}-sic");
-    portal_sys::one::stay(
-        &[&plugins, "Tao Thread Event Target", "tray_icon_app", "global_hotkey_app"],
-        was_asked_to_close,
-    );
-}
-
-/// …and when that was is known from the big one, too, each time there's a new one.
-#[cfg(windows)]
-pub fn hear_closing(window: &tauri::WebviewWindow) {
-    if let Ok(hwnd) = window.hwnd() {
-        portal_sys::one::hear_closing(hwnd.0 as isize, was_asked_to_close);
-    }
-}
-
-#[cfg(windows)]
-fn was_asked_to_close() {
-    let before = ASKED_TO_CLOSE.lock().unwrap_or_else(|e| e.into_inner()).replace(Instant::now());
-    // (each of its windows hears of it)
-    if before.is_none_or(|at| at.elapsed() > LIKELY_ENDED) {
-        tracing::info!(target: "launch", "asked to close from outside");
-    }
-}
-
-/// This copy is on its way out. Its file says so at once: a launch from now on waits until it has gone.
-pub fn ending() {
-    let Some(id) = ID.get() else { return };
-    ENDING.store(true, Ordering::SeqCst);
-    crate::launch::alive();
-    beat(id);
-}
 
 /// The start is over: from now on the window thread has to answer. That's written
 /// at once: a copy that froze a moment later must not look like one still starting
 /// (45 s) to the next launch.
 pub fn running(app: &tauri::AppHandle) {
     let Some(id) = ID.get() else { return };
-    #[cfg(windows)]
-    {
-        let _ = APP.set(app.clone());
-        stay_when_asked_to_close();
-    }
     ASKED.store(can_be_asked(app, id), Ordering::SeqCst);
     RUNNING.store(true, Ordering::SeqCst);
     beat(id);
@@ -699,11 +394,7 @@ pub fn has_to_beat() -> bool {
 
 /// Writes down how this copy is.
 pub fn beat(identifier: &str) {
-    let phase = match () {
-        _ if ENDING.load(Ordering::SeqCst) => Phase::Ending,
-        _ if RUNNING.load(Ordering::SeqCst) => Phase::Running,
-        _ => Phase::Starting,
-    };
+    let phase = if RUNNING.load(Ordering::SeqCst) { Phase::Running } else { Phase::Starting };
     let (pid, asked) = (std::process::id(), ASKED.load(Ordering::SeqCst));
     let beat = Beat { pid, alive_at: crate::launch::alive_at(), phase, asked };
     let path = file(identifier);
@@ -854,60 +545,6 @@ mod tests {
         );
     }
 
-    /// Mission 12, item 32: opened again while the one before is still quitting, the start went to that one,
-    /// and nothing opened.
-    #[test]
-    fn one_that_is_ending_is_waited_for_and_ended_only_when_it_hangs() {
-        let ending = Some(beat(1000, Phase::Ending));
-        assert_eq!(decide(ending, 1000, true, true), Verdict::Ends);
-        assert_eq!(decide(ending, 1010, true, true), Verdict::Ends, "quitting takes 4 s at most");
-        assert_eq!(decide(ending, 1011, true, true), Verdict::TakeOver { pid: IT, silent: 11 });
-        assert_eq!(decide(ending, 1001, false, true), Verdict::Start, "it has gone");
-        // Nobody asks it anything: its word is in its file
-        let mut asking = Asking::default();
-        let b = Beat { asked: true, ..beat(1000, Phase::Ending) };
-        assert_eq!(asking.learn(b, || 9000, || panic!("not asked")), b);
-    }
-
-    fn ago(ms: u64) -> Option<Duration> {
-        Some(Duration::from_millis(ms))
-    }
-
-    #[test]
-    fn a_launch_is_handed_over_only_to_one_that_can_take_it() {
-        assert_eq!(then(&State::default()), Then::Open { watch: None });
-        assert_eq!(then(&State { starts: true, ..State::default() }), Then::Wait, "it can't show anything yet");
-        assert_eq!(then(&State { ends: true, ..State::default() }), Then::Wait);
-    }
-
-    /// "End task": its window is asked to close, and up to two seconds later it's ended by force. The owner's
-    /// Ithmo went that way after 1.8 s, and he had opened it again after 1.2 s.
-    #[test]
-    fn one_that_may_be_ended_in_a_moment_is_waited_for_and_then_watched() {
-        let asked = |ms| State { asked: ago(ms), closed: ago(ms), ..State::default() };
-        assert_eq!(then(&asked(0)), Then::Wait);
-        assert_eq!(then(&asked(2190)), Then::Wait);
-        assert_eq!(then(&asked(2200)), Then::Open { watch: ago(2800) }, "it still lives: it opens, and is watched");
-        assert_eq!(then(&asked(5000)), Then::Open { watch: None }, "that was no End task");
-    }
-
-    /// The × was pressed, and Ithmo is opened again at once: nobody waits for that.
-    #[test]
-    fn one_whose_window_a_person_has_just_closed_opens_at_once() {
-        let closed = State { closed: ago(400), ..State::default() };
-        assert_eq!(then(&closed), Then::Open { watch: ago(4600) });
-        // …asked to close a while ago, and closed by hand just now
-        let both = State { asked: ago(3500), closed: ago(400), ..State::default() };
-        assert_eq!(then(&both), Then::Open { watch: ago(4600) });
-    }
-
-    #[test]
-    fn only_one_that_was_ended_by_force_is_replaced() {
-        assert!(went_by_itself(None), "Quit leaves no file");
-        assert!(went_by_itself(Some(&beat(1000, Phase::Ending))));
-        assert!(!went_by_itself(Some(&beat(1000, Phase::Running))));
-    }
-
     #[test]
     fn nothing_to_end_when_the_process_is_gone_or_isnt_ours_or_is_us() {
         // a crash left the file: the process is gone, the plugin starts as the first copy
@@ -961,8 +598,6 @@ mod tests {
         assert_eq!(Beat::parse(&s.render()), Some(s));
         let a = Beat { asked: true, ..b };
         assert_eq!(Beat::parse(&a.render()), Some(a));
-        let e = Beat { phase: Phase::Ending, ..a };
-        assert_eq!(Beat::parse(&e.render()), Some(e));
         for bad in ["", "x", "1 2", "1 2 sleeping", "a b running", "1 2 running extra"] {
             let parsed = Beat::parse(bad);
             if bad == "1 2 running extra" {

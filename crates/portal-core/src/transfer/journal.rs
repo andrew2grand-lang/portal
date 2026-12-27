@@ -48,10 +48,6 @@ pub enum Stopped {
     /// A person pressed Pause (Mission 07 §4.4.1): it waits for Resume, also
     /// after a quit (the next launch shows it paused, with Resume and Cancel).
     Paused,
-    /// Nobody on the other computer knew it any more (Mission 12 §35): it's
-    /// over on the screen, and what there is of it is kept for a day, in case
-    /// the program that does know it asks to go on.
-    Unknown,
 }
 
 impl Stopped {
@@ -273,11 +269,6 @@ impl InState {
         self.bytes_done.saturating_add(self.partial.as_ref().map_or(0, |p| p.written))
     }
 
-    /// All of it was left out, and not because somebody wanted that (Mission 12 §37).
-    pub fn nothing_came(&self) -> bool {
-        self.done > 0 && self.done == self.late.files && self.late.notes.iter().any(super::left_out::wanted)
-    }
-
     /// Where the partial file can pick up from (0: from the start).
     pub fn offset(&self) -> u64 {
         self.partial.as_ref().map_or(0, |p| p.written)
@@ -291,12 +282,8 @@ pub enum Ending {
     Done {
         summary: Summary,
     },
-    /// A person cancelled it, here or there.
     Cancelled,
     Expired,
-    /// It ended without anybody cancelling it. (The other side is told that it
-    /// isn't known here any more, never that somebody cancelled it.)
-    Stopped,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

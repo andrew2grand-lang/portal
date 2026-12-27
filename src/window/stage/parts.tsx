@@ -1,4 +1,4 @@
-import { Children, isValidElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   CheckIcon,
@@ -25,7 +25,6 @@ import { usePortal } from '../../engine/context'
 import type { DeviceId } from '../../engine/ids'
 import type { CheckStatus, DoctorCheck, FileItem } from '../../engine/types'
 import { itemSize } from '../../engine/words'
-import { KeptContext } from './KeptContext'
 import { Rows } from './Rows'
 import s from './Stage.module.css'
 
@@ -115,15 +114,14 @@ function useFit(center: boolean) {
  */
 export function Pane({ children, onClose, align = 'start', closeKey = true }: PaneProps) {
   // Esc closes a panel, like the ✕
-  const kept = useContext(KeptContext)
   useEffect(() => {
-    if (!onClose || kept) return
+    if (!onClose) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !composing(e)) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, kept])
+  }, [onClose])
   const { pane, body: bodyRef, foot, dock } = useFit(align === 'center')
   const all = Children.toArray(children)
   const docked = align === 'start' || dock ? all.filter((c) => isValidElement(c) && c.type === Actions) : []

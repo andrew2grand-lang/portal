@@ -2,7 +2,7 @@
    Mac: what to avoid"): the row is greyed out, says why, and is never shown on. */
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { NOT_IN_THIS_BUILD, OpenAtLoginRow, quietly } from './OpenAtLoginRow'
+import { NOT_IN_THIS_BUILD, OpenAtLoginRow } from './OpenAtLoginRow'
 
 const html = (on: boolean, available: boolean) => renderToStaticMarkup(<OpenAtLoginRow on={on} available={available} onChange={() => {}} />)
 const input = (h: string) => h.match(/<input[^>]*>/)?.[0] ?? ''
@@ -18,13 +18,6 @@ describe('the Open at login row', () => {
     expect(h).toContain('data-disabled')
     expect(input(h)).toContain('disabled')
     expect(input(h)).not.toContain('checked')
-  })
-
-  it('says that it starts quietly, and where its icon is (Mission 12, item 45)', () => {
-    expect(quietly('win')).toBe('Starts quietly beside the clock')
-    expect(quietly('mac')).toBe('Starts quietly in the menu bar')
-    expect(html(false, true)).toContain('Starts quietly')
-    expect(html(false, false)).not.toContain('Starts quietly')
   })
 
   it('never shows it on without a login item to be on, even if something said it was', () => {

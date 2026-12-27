@@ -43,22 +43,14 @@ export const scenarioList = [
   /** Receiving from a computer something waits to be sent to (Mission 05 §1.5) */
   'next',
   /** How a transfer goes when it doesn't (Mission 11 §2.8): it answers, but nothing
-      moves; the connection is gone; nobody has answered for ten seconds; it said goodbye
-      (asleep, Ithmo closed there: Mission 12 §5), or this computer is on another network
-      (§12); this computer has no network */
+      moves; the connection is gone; still, after a minute; it said goodbye; this
+      computer has no network */
   'waiting',
-  /** Files that are only in the cloud come first, all of them (Mission 12 §36): here, and on the other
-      computer; one doesn’t come; and one the system has put back there on the way */
   'from-cloud',
-  'from-cloud-in',
-  'cloud-asks',
-  'back-in-cloud',
   'reconnecting',
   'reconnecting-in',
   'looking',
   'asleep',
-  'closed',
-  'other-network',
   'no-network',
   /** It can't go on by itself (Mission 11 §2.7): asks here, waits there */
   'asks-gone',
@@ -75,11 +67,6 @@ export const scenarioList = [
   /** What it held: `&got=photo|portrait|pdf|word|folder|three`; names that were taken: `&taken=1|3|60` */
   'done-in',
   'done-out',
-  /** Not all of it went, or none of it (Mission 12 §37). `&missed=12`: so many didn’t */
-  'done-part',
-  'done-part-in',
-  'nothing-sent',
-  'nothing-arrived',
   /** What Received asks (Mission 11 §4.5, §8.2): 427 files at once; the first delivery ever.
       `&put=together|app_folder|numbered`: chosen already; `&stayed=1`: not all of it went along;
       `&dir=From the PC`: a receive folder of one's own; `&peer=DESKTOP-4F7K2Q`: from that computer */

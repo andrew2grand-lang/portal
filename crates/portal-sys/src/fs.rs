@@ -269,28 +269,6 @@ pub fn only_in_cloud(path: &Path) -> bool {
     })
 }
 
-/// How much the system can still put on the drive this folder is on, for something a person has asked for.
-/// (macOS: with what it would make room from by itself, such as files that are in iCloud too. That a drive has
-/// little free space says nothing there.) None: it doesn't say.
-pub fn room_for_more(dir: &Path) -> Option<u64> {
-    #[cfg(target_os = "macos")]
-    {
-        use objc2_foundation::{NSArray, NSNumber, NSString, NSURL, NSURLVolumeAvailableCapacityForImportantUsageKey};
-        let url = NSURL::fileURLWithPath(&NSString::from_str(&dir.display().to_string()));
-        // SAFETY: a constant string of the system's.
-        let key = unsafe { NSURLVolumeAvailableCapacityForImportantUsageKey };
-        let values = url.resourceValuesForKeys_error(&NSArray::from_slice(&[key])).ok()?;
-        let room = values.objectForKey(key)?.downcast::<NSNumber>().ok()?.as_i64();
-        // (0: a drive that doesn't know)
-        u64::try_from(room).ok().filter(|r| *r > 0)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = dir;
-        None
-    }
-}
-
 fn says_cloud(flags: u32) -> bool {
     // A Mac: SF_DATALESS. Windows: what's in it is fetched when it's read, or
     // when it's opened, or it's offline (what older providers say).

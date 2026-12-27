@@ -112,8 +112,7 @@ async fn back_online_clears_the_reach_state() {
     let dir = b.dir;
     a.wait_for("unreachable", |s| reach_of(s).is_some_and(|r| r.state == ReachState::Unreachable)).await;
     let mut b = common::start_in("PC", dir, |c| c.port = port).await;
-    // (shown as away, so it has to stay for five seconds first: Mission 12 §21)
-    a.wait_for_within(Duration::from_secs(12), "back", common::paired_online).await;
+    a.wait_for_within(Duration::from_secs(5), "back", common::paired_online).await;
     b.wait_for("back", common::paired_online).await;
     assert!(reach_of(&a.core.snapshot().await.unwrap()).is_none());
 }

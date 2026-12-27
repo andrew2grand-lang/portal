@@ -124,9 +124,9 @@ pub async fn send(app: &AppHandle, to: Option<Vec<DeviceId>>) -> News {
     let core = &bridge.core;
     match core.send_clipboard(to.clone()).await {
         Ok(sent) if !sent.files.is_empty() => send_files(core, sent.files, to.as_deref()).await,
-        Ok(ClipSent { private: Some(PrivateCopy { app, count, guessed }), .. }) => {
-            let why = portal_core::clip::private_line(app.as_deref(), guessed);
-            News::ClipboardNotSent { why, help: Help::SendAnyway { count } }
+        Ok(ClipSent { private: Some(PrivateCopy { app, count }), .. }) => {
+            let who = app.unwrap_or_else(|| "That app".into());
+            News::ClipboardNotSent { why: format!("{who} marks copies as private"), help: Help::SendAnyway { count } }
         }
         // (too big for a clipboard, it goes as a file)
         Ok(sent) => News::ClipboardSent { to: sent.to, files: sent.as_file.then_some(1) },

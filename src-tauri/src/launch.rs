@@ -33,10 +33,10 @@ pub fn now_secs() -> u64 {
 
 // ---- The guard ---------------------------------------------------------------
 
-/// Written before a native step that could stop the window thread, with who is in it.
+/// Written before a native step that could stop the window thread.
 pub fn enter(dir: &Path, what: &str) {
     let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(dir.join(GUARD_FILE), format!("{what}\n{}", std::process::id()));
+    let _ = std::fs::write(dir.join(GUARD_FILE), what);
 }
 
 /// The step is done.
@@ -46,15 +46,7 @@ pub fn leave(dir: &Path) {
 
 /// What the last run was doing when it stopped, if it stopped inside a step.
 pub fn left_behind(dir: &Path) -> Option<String> {
-    stopped_in(&std::fs::read_to_string(dir.join(GUARD_FILE)).ok()?, crate::instance::another_one)
-}
-
-/// Not when whoever wrote it still runs: that one is just doing it (26 Dec: two starts at the same
-/// moment, and the second one set the saved Dark aside). An older version didn't write who it was.
-fn stopped_in(said: &str, runs: impl Fn(u32) -> bool) -> Option<String> {
-    let (what, who) = said.split_once('\n').unwrap_or((said, ""));
-    let still = who.trim().parse().is_ok_and(runs);
-    (!still).then(|| what.trim().to_owned())
+    std::fs::read_to_string(dir.join(GUARD_FILE)).ok().map(|s| s.trim().to_owned())
 }
 
 /// The appearance to start with: the saved one, unless the last run stopped
@@ -264,16 +256,6 @@ mod tests {
         leave(dir.path());
         assert_eq!(left_behind(dir.path()), None);
         assert_eq!(start_appearance(dir.path(), Appearance::Dark), (Appearance::Dark, false));
-    }
-
-    /// Mission 12, item 32: only a run that's really gone counts.
-    #[test]
-    fn one_that_is_still_building_its_window_hasnt_stopped_in_it() {
-        let said = "building the window\n4711";
-        assert_eq!(stopped_in(said, |pid| pid == 4711), None);
-        assert_eq!(stopped_in(said, |_| false).as_deref(), Some("building the window"));
-        let by_an_older_version = stopped_in("switching the appearance", |_| true);
-        assert_eq!(by_an_older_version.as_deref(), Some("switching the appearance"));
     }
 
     #[test]

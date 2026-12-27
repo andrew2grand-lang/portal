@@ -35,15 +35,15 @@ describe('the connection goes', () => {
     await handle.drop()
     expect(said()).toEqual(['running reconnecting · online', 'paused reconnecting · connecting'])
   })
-  it('ten seconds later it’s at rest', async () => {
+  it('a minute later it says it’s still looking', async () => {
     const { handle, said } = setUp()
     await handle.drop('looking')
     expect(said()).toEqual(['running reconnecting · online', 'paused reconnecting · connecting', 'paused looking · unreachable'])
   })
-  it.each(['asleep', 'closed'] as const)('it said goodbye: %s at once', async (as) => {
+  it('it said goodbye: asleep at once', async () => {
     const { handle, said } = setUp()
-    await handle.drop(as)
-    expect(said()).toEqual([`paused ${as} · connecting`])
+    await handle.drop('asleep')
+    expect(said()).toEqual(['paused asleep · connecting'])
   })
   it('this computer has no network: every computer is gone, and so are its own addresses', async () => {
     const { handle, said, snap } = setUp()

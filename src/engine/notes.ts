@@ -1,4 +1,4 @@
-/* What failed or needs a decision, and good news, shows in a note over the card (Mission 11 §7.2), one at a time.
+/* What failed or needs a decision shows in a note over the window's foot (Mission 11 §7.2), one at a time.
    What follows what is decided here; the words are noteWords.ts's (and the core's own), the drawing is
    window/WindowNote.tsx's. */
 import type { Note, NoteKey, Session, World } from './types'
@@ -10,10 +10,8 @@ export const COPIED_SINCE = 'Something else has been copied since.'
 const NEVER_ON_SHELF = /^(Only text goes on the Shelf|Too long for the Shelf)/
 
 /** What came of a press shows at once, and what was there waits behind it: a key that seems to do nothing is
-    pressed again and again. News (`news`) waits its turn. One about the same thing takes the older one's place, and
-    anything takes the place of good news ('said'): told late it's no news, and it holds nothing up */
-export function putNote(all: Note[], note: Note, news = false): Note[] {
-  const list = note.kind === 'said' ? all : closeKind(all, 'said')
+    pressed again and again. News (`news`) waits its turn. One about the same thing takes the older one's place */
+export function putNote(list: Note[], note: Note, news = false): Note[] {
   if (!news) return [note, ...list.filter((n) => n.kind !== note.kind)]
   return list.some((n) => n.kind === note.kind) ? list.map((n) => (n.kind === note.kind ? note : n)) : [...list, note]
 }
@@ -44,7 +42,7 @@ const offered = (s: Session) => s.phase === 'offer' && s.direction === 'in'
 const asksToPair = (p: World['pairing']) => !!p && !p.mine && p.step === 'asked'
 
 /** Does the screen say it already? Then it isn't said twice: an offer, a request to pair, how a transfer ended */
-export function onScreen(note: Pick<Note, 'kind'>, w: World): boolean {
+function onScreen(note: Note, w: World): boolean {
   const view = viewFor(w)
   const shows = (is: (s: Session) => boolean) => (view === 'session' || view === 'sessions') && shownSessions(w).some(is)
   switch (note.kind) {
@@ -56,9 +54,6 @@ export function onScreen(note: Pick<Note, 'kind'>, w: World): boolean {
       return shows((s) => s.phase === 'failed')
     case 'arrived':
       return shows((s) => s.phase === 'done' && s.direction === 'in')
-    case 'sent':
-      // (its bar may still have a moment to fill: then this screen says it next)
-      return shows((s) => s.direction === 'out')
     case 'pairing_locked':
       // Its own line stands over the stage (PairingLocked), but not in Settings
       return w.settings.pairingLocked && !['settings', 'about', 'advanced'].includes(w.panel ?? '')
@@ -82,8 +77,6 @@ export interface Asking {
   pairing_locked: boolean
   /** A transfer can't go on by itself: what was said about it is over once it does */
   transfer: boolean
-  /** A send that's complete is still there to be looked at */
-  sent: boolean
 }
 
 /** A question can be answered elsewhere: on its own screen, in the small accept window, on the other computer;

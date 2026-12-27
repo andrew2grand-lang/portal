@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ClipId, HistoryId, NextId, ShelfId, TransferId, as_text};
 use crate::model::{ClipTo, DeviceId, DeviceKind, Incoming, KindChoice, KindReason, Os};
 use crate::net::discovery::Via;
-use crate::proto::CloudPlace;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -69,7 +68,7 @@ pub struct ItemView {
 }
 
 /// One item a done screen can name: "Docs/link.txt", "a link (shortcut)".
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListedItem {
     /// Where it sits in what was sent, with "/" between folders.
@@ -178,14 +177,7 @@ pub struct TransferView {
     /// While it's under way: how it's going (Mission 11 §2.8). Everything
     /// that says something about a transfer says it from this.
     pub shown: Option<crate::transfer::shown::Shown>,
-    /// "Try again now" was just pressed, and it's being tried (Mission 12 §5).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub trying: bool,
     pub result: Option<ResultView>,
-    /// It's over, and not all that should have gone did (Mission 12 §37). With nothing gone at all
-    /// it's `Failed`, and no `result`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub missed: Option<MissedView>,
     /// Receiver: what Received asks about where it is (Mission 11 §4.5, §8.2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub put_away: Option<PutAwayView>,
@@ -203,10 +195,6 @@ pub struct TransferView {
     /// fetched (Mission 11 §13.7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cloud: Option<String>,
-    /// Files that are only in the cloud come first, all of them (Mission 12 §36): here, or on the
-    /// computer that sends.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from_cloud: Option<FromCloudView>,
     /// The percentage is known for sure (a sender after a crash only knows
     /// once the receiver says what it kept).
     pub percent_known: bool,
@@ -249,31 +237,6 @@ pub struct PutAwayView {
     pub note: Option<String>,
 }
 
-/// How far that has come: files and bytes, of what's only there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FromCloudView {
-    pub place: CloudPlace,
-    pub files: u64,
-    pub of: u64,
-    pub bytes: u64,
-    pub total: u64,
-    /// Only files that were added: what's under way goes on.
-    pub added: bool,
-    /// On the sender: they're here, and now they're sent.
-    pub over: bool,
-}
-
-/// Files that should have gone and didn't: so many of so many, and which (the first 50), each with the
-/// reason in a sentence. Links and a system's own files, which never go, aren't among them.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MissedView {
-    pub files: u64,
-    pub of: u64,
-    pub items: Vec<ListedItem>,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EarlierView {
@@ -305,9 +268,6 @@ pub enum Asks {
     /// The file that was on its way changed while Ithmo was closed: Send again
     /// sends it as it is now.
     Changed { name: String },
-    /// These didn't come from the cloud, each with its reason (the first 50); so many others could go
-    /// (Mission 12 §36). Try again (`Core::continue_transfer`), or `Core::send_the_rest`.
-    Cloud { place: CloudPlace, files: u64, rest: u64, items: Vec<ListedItem> },
     /// On the receiver: the folder files are saved in isn't there, its drive
     /// say (Mission 11 §13). What's missing of it, by name. It goes on by itself
     /// once it's back.
@@ -381,8 +341,6 @@ pub struct HistoryView {
     pub peer_name: String,
     pub items: Vec<HistoryItemView>,
     pub files: u64,
-    /// So many more should have come along, and didn't (Mission 12 §37).
-    pub missed: u64,
     pub bytes: u64,
     /// Sent: every item is still where it was. Received: something of it is
     /// still where it was saved.
@@ -438,8 +396,6 @@ pub struct ClipView {
     pub private: bool,
     /// An image: a small preview (`data:` URL), for Recently received.
     pub thumb: Option<String>,
-    /// The same text is on the Shelf: which item it is there (Mission 12, item 28).
-    pub shelf: Option<crate::ids::ShelfId>,
 }
 
 /// A paired device and the clipboard (Mission 04 §3–4).
@@ -652,21 +608,6 @@ pub enum ReachState {
     Unreachable,
 }
 
-/// Why a paired computer isn't there: only what's known (Mission 12 §12). It
-/// was one word for all of them, also for one that was awake on another network.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WhyAway {
-    /// It said so before it went.
-    Asleep,
-    Closed,
-    /// This computer is on another network than the one where the two last met,
-    /// and has looked for it there for ten seconds.
-    OtherNetwork,
-    /// Anything else.
-    NotFound,
-}
-
 /// What connecting is doing right now, for plain words in the UI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -683,7 +624,6 @@ pub enum ReachStep {
 #[serde(rename_all = "camelCase")]
 pub struct ReachView {
     pub state: ReachState,
-    pub why: WhyAway,
     /// When this connecting period started (unix ms).
     pub since_ms: u64,
     /// Dials made in this period.

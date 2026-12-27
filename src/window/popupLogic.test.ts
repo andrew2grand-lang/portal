@@ -17,7 +17,7 @@ const message = (kind: CoreNewsKind, over: Partial<CoreMessage> = {}): CoreMessa
   stays: 5000,
   ...over,
 })
-const show = (id: number, kind: CoreNewsKind = 'not_shared', over: Partial<CoreMessage> = {}): PopupShow => ({ type: 'show', id, message: message(kind, over) })
+const show = (id: number, kind: CoreNewsKind = 'not_shared', over: Partial<CoreMessage> = {}): PopupShow => ({ type: 'show', id, message: message(kind, over), dark: null })
 const open = (id: number, on = true): Happens => ({ type: 'open', id, on })
 const leave = (id: number): Happens => ({ type: 'leave', id })
 const out: Happens = { type: 'out' }

@@ -25,12 +25,8 @@ on:
         description: Only the walk, while something is being tried
         type: boolean
         default: false
-      launch:
-        description: Only the start and the end of the app (e2e/launch.mjs), while something is being tried
-        type: boolean
-        default: false
       only:
-        description: With `trial`, only these parts of the walk ("welcome looking pairing popup"); with `launch`, of e2e/launch.mjs ("quit together")
+        description: With `trial`, only these parts of the walk ("welcome looking pairing popup")
         default: ""
       idle:
         description: Only what Ithmo costs while it does nothing (Mission 11 §12.5), at the two commits below (with `mac`, on a Mac)
@@ -54,7 +50,7 @@ on:
         default: false
 
 concurrency:
-  group: e2e-${{ inputs.mac && 'mac' || inputs.idle && 'idle' || inputs.launch && 'launch' || 'all' }}-${{ github.ref }}
+  group: e2e-${{ inputs.mac && 'mac' || inputs.idle && 'idle' || 'all' }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -63,7 +59,7 @@ permissions:
 jobs:
   smoke:
     name: Real app, every key (${{ matrix.name }})
-    if: ${{ !inputs.idle && !inputs.launch }}
+    if: ${{ !inputs.idle }}
     strategy:
       fail-fast: false
       matrix:
@@ -176,8 +172,7 @@ jobs:
   # aside a saved one the last run stopped inside, and a copy of Ithmo that
   # has frozen (SIGSTOP; NtSuspendProcess on Windows) never keeps a new launch
   # from opening (e2e/launch.mjs). On Windows also, Mission 11 §12.1: its WebView2
-  # ends with it, what an older one left goes, and it writes its own firewall rules. And Mission 12,
-  # item 32: whatever is pressed, one Ithmo runs, and its window opens.
+  # ends with it, what an older one left goes, and it writes its own firewall rules.
   # macOS 15 is the oldest GitHub has (§12.6; check.yml says why not 14): there the
   # window is drawn by that system's own WebKit. No WebDriver; the app's own launch log is the
   # evidence. GitHub's computers only (it ends Ithmo processes).
@@ -190,8 +185,6 @@ jobs:
         include: ${{ fromJSON(inputs.mac && '[{"name":"macOS","runner":"macos-latest","app":"target/debug/Ithmo"},{"name":"macOS 15","runner":"macos-15","app":"target/debug/Ithmo"}]' || '[{"name":"Windows","runner":"windows-latest","app":"target/debug/Ithmo.exe"},{"name":"Linux","runner":"ubuntu-24.04","app":"target/debug/Ithmo"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    env:
-      LAUNCH_ONLY: ${{ inputs.launch && inputs.only || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -233,9 +226,7 @@ jobs:
         if: always()
         with:
           name: e2e-launch-${{ matrix.name }}
-          path: |
-            e2e-launch-results.json
-            e2e-shots/
+          path: e2e-launch-results.json
           if-no-files-found: ignore
 
   # Mission 11 §12.5: the real app and a second computer, connected, the window closed, nothing moving,

@@ -165,8 +165,6 @@ async function windows() {
       }
       return levels
     },
-    /** Windows shuts down, as far as Ithmo can tell. How long Ithmo held it up, in milliseconds */
-    endsSession: async () => (await ask('end session')).took,
     /** Ithmo's shortcut for Send clipboard, Ctrl+Alt+Shift+C, pressed while another program is in front */
     shortcut: () => ask('keys', { codes: [0x11, 0x12, 0x10, 0x43] }),
     /** (of the whole screen, or of a piece of it) */
@@ -251,11 +249,6 @@ async function macos(first) {
     /** ⌘Q, wherever the keyboard is */
     quitByKeys: () => ask('keys', { key: 'q', held: ['command down'] }),
     quitInTheDock: () => ask('quit in the dock'),
-    /** What the Mac says to every program before it shuts down, restarts or logs out */
-    async endsSession() {
-      await ask('end session')
-      return null
-    },
     picture: (file, piece) => run('screencapture', ['-x', ...(piece ? ['-R', [piece.x, piece.y, piece.w, piece.h].map(Math.round).join(',')] : []), file]),
     close() {},
   }

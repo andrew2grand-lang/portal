@@ -11,13 +11,10 @@ import { sleep, until } from '../lib/wait.mjs'
 import { clipped, shown } from './common.mjs'
 import { closeWindow } from './window.mjs'
 
-/** So far above whatever is at the bottom of the screen (Mission 12, item 25; `ABOVE` in src-tauri/src/popup/place.rs) */
-const ABOVE = 60
+/** So far above whatever is at the bottom of the screen (§7.1; `ABOVE` in src-tauri/src/popup/place.rs) */
+const ABOVE = 48
 /** So soon after what it's about it has to be on screen (ms) */
 const SOON = 400
-/** …but for what arrived or was sent, while Ithmo's window can be seen: its bar has two seconds to fill, and
-    the pop-up waits for that (Mission 12, item 39; `BAR` in src-tauri/src/popup/mod.rs) */
-const BAR = 2200
 const fits = (want, got) => (want instanceof RegExp ? want.test(got) : want === got)
 
 /** The desktop, and how a message on it is looked at and pressed. `end` puts everything back */
@@ -27,7 +24,6 @@ export async function over(t) {
   const shots = join(pictures, 'pop-up')
   mkdirSync(shots, { recursive: true })
   const set = (patch) => page.invoke('portal_save_settings', { patch })
-  /** How Ithmo looks at the moment. (The pop-up is always dark: Mission 12, item 38) */
   let dark = false
   const took = {}
 
@@ -41,12 +37,12 @@ export async function over(t) {
   const shot = async (pop, how) => {
     const at = middle(pop.box)
     const piece = { x: at.x - 330 * pop.scale, y: pop.box.y + pop.box.h - 110 * pop.scale, w: 660 * pop.scale, h: 150 * pop.scale }
-    await system.picture(join(shots, `${`${pop.title}${about}`.replace(/[^\p{L}\p{N} .,-]+/gu, '')}, ${how}, Ithmo ${dark ? 'dark' : 'light'}.png`), piece)
+    await system.picture(join(shots, `${`${pop.title}${about}`.replace(/[^\p{L}\p{N} .,-]+/gu, '')}, ${how}, ${dark ? 'dark' : 'light'}.png`), piece)
   }
   /** The screen and what's at its bottom, looked at before a message comes: some stay for two seconds only */
   let ground
   const lookAround = async () => (ground = { screen: await d.screen(), floor: await d.floor() })
-  /** Its lower edge 60 above what's at the bottom, in the middle of the screen */
+  /** Its lower edge 48 above what's at the bottom, in the middle of the screen */
   const stands = async (pop, floor = ground.floor) => {
     const [screen, foot] = [ground.screen, floor]
     const is = { edge: pop.box.y + pop.box.h, middle: middle(pop.box).x }
@@ -106,8 +102,7 @@ export async function over(t) {
     if (frame) {
       const ms = Math.round(frame.at - since)
       ;(took[ledger.plain(pop.title)] ??= []).push(ms)
-      const most = SOON + (Number.isInteger(soon) ? soon : 0)
-      if (soon && ms > most) throw new Error(`it was on screen ${ms} ms after what it’s about, not within ${most}`)
+      if (soon && ms > SOON) throw new Error(`it was on screen ${ms} ms after what it’s about, not within ${SOON}`)
     } else t.checks.note(`the first pop-up since the start, “${pop.title}”, was there ${seen - since} ms after what it’s about at the latest (its window is made then)`)
     await d.film()
     return pop
@@ -124,7 +119,7 @@ export async function over(t) {
     const names = pop.keys.map((k) => k.name)
     if (String(names) !== String(keys)) throw new Error(`its keys are ${names.join(', ') || 'none'}, not ${keys.join(', ')}`)
     ledger.saw([...names, CARD].map((name) => key(title, name)), 'the desktop')
-    if (!pop.dark) throw new Error(`it’s light (Ithmo is ${dark ? 'dark' : 'light'})`)
+    if (pop.dark !== dark) throw new Error(`it’s ${pop.dark ? 'dark' : 'light'}, and Ithmo is ${dark ? 'dark' : 'light'}`)
     await stands(pop)
     // (nobody presses a key they haven't read: for its first moments nothing on it takes a click)
     await sleep(500)
@@ -157,7 +152,7 @@ export async function over(t) {
 
   /** One message, from its cause to what's done about it: `then` */
   const says = (title, { night = false, of = '', line, keys = [], cause, soon, then }) =>
-    t.check(`Pop-up, Ithmo ${night ? 'dark' : 'light'}: “${title}”${of && `, ${of}`}`, async () => {
+    t.check(`Pop-up, ${night ? 'dark' : 'light'}: “${title}”${of && `, ${of}`}`, async () => {
       about = of && `, ${of}`
       if (dark !== night) await set({ appearance: night ? 'dark' : 'light' })
       dark = night
@@ -230,17 +225,11 @@ export async function popup(t) {
     await studio.send(path)
     return at
   }
-  /** Sent from here, and there: when the other computer had all of it */
-  const sends = async (path) => {
-    await page.invoke('portal_send', { peerIds: [studio.id], paths: [path] })
-    await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'done', 30_000)
-    return Date.now()
-  }
-  const seconds = (n) => sleep(n * 1000)
 
   // ---- What's copied -----------------------------------------------------------
   await system.copy({ text: text() })
   const app = / marks copies as private$/
+  // (it's said once a minute about the same program: so this comes first, and once more at the end)
   await says('Not shared', {
     ...{ line: app, keys: ['Send anyway', 'Close'], cause: privately },
     then: async (pop) => {
@@ -318,7 +307,7 @@ export async function popup(t) {
   await taken('always')
   const from = `From ${studio.name} · in ${basename(arrivals)}`
   await says('leaflet.pdf arrived', {
-    ...{ line: from, keys: ['Copy', 'Show'], soon: BAR, cause: () => arrives(files.file('leaflet.pdf', 3000)) },
+    ...{ line: from, keys: ['Copy', 'Show'], soon: true, cause: () => arrives(files.file('leaflet.pdf', 3000)) },
     then: async () => {
       // Ten pixels beside it is the other program, small and open
       const { clicks } = await d.status()
@@ -345,14 +334,14 @@ export async function popup(t) {
     },
   })
   await says('letter.pdf arrived', {
-    ...{ line: from, keys: ['Copy', 'Show'], soon: BAR, cause: () => arrives(files.file('letter.pdf', 3000)) },
+    ...{ line: from, keys: ['Copy', 'Show'], soon: true, cause: () => arrives(files.file('letter.pdf', 3000)) },
     then: async (pop) => {
       await presses(pop, 'Copy', 'the clipboard holds this file, where it was saved', () => clipped(t, [here('letter.pdf')]))
       await d.undisturbed()
     },
   })
   await says('3 photos arrived', {
-    ...{ night: true, line: from, keys: ['Copy', 'Show'], soon: BAR, cause: () => arrives(...['north.jpg', 'east.jpg', 'south.jpg'].map((name, i) => files.file(name, 4000 + i))) },
+    ...{ night: true, line: from, keys: ['Copy', 'Show'], soon: true, cause: () => arrives(...['north.jpg', 'east.jpg', 'south.jpg'].map((name, i) => files.file(name, 4000 + i))) },
     then: async (pop) => {
       await d.undisturbed()
       await d.rests()
@@ -373,7 +362,7 @@ export async function popup(t) {
   ]) {
     const paths = sheets(what)
     await says('51 files arrived', {
-      ...{ night, line: 'Keep them together in one folder?', keys: ['Leave them', 'One folder'], soon: BAR, cause: () => arrives(...paths) },
+      ...{ night, line: 'Keep them together in one folder?', keys: ['Leave them', 'One folder'], soon: true, cause: () => arrives(...paths) },
       then: async (pop) => {
         await presses(pop, name, words, async () => {
           const { putAway, result } = await t.transfer(studio)
@@ -392,69 +381,6 @@ export async function popup(t) {
       await forward(not, 'Open', 'the Send screen', () => page.on('Received'))
     },
   })
-
-  // ---- What was sent, and both ways at once (Mission 12, items 11 and 39) ----------------
-  await studio.order('incoming always')
-  for (const [night, name] of [[false, 'brochure.pdf'], [true, 'price list.pdf']])
-    await says(`${name} sent`, {
-      ...{ night, line: `To ${studio.name}`, soon: BAR, cause: () => sends(files.file(name, 3000)) },
-      then: async () => {
-        const screen = await d.screen()
-        await d.move({ x: screen.x + 90, y: screen.y + 260 })
-        await o.gone(9000)
-        await d.undisturbed()
-      },
-    })
-  await check('With Ithmo in front its own screen says what was sent and what arrived: no pop-up', async () => {
-    await o.gone()
-    await d.rests()
-    await t.show()
-    await t.front()
-    for (const [words, happens] of [['Sent', () => sends(files.file('sent in front.pdf', 3000))], ['Received', () => arrives(files.file('arrived in front.pdf', 3000))]]) {
-      await happens()
-      await until(`Ithmo says “${words}”`, () => page.on(words), 10_000)
-      await seconds(3)
-      if (await d.window()) throw new Error(`the pop-up says “${(await d.pop())?.title}”, too`)
-      if (await page.says(/ sent to /)) throw new Error('its foot says it, too')
-      await t.clear()
-    }
-    // (while another page is open its foot says it)
-    await t.go('Clipboard', 'Copy here, paste there')
-    await sends(files.file('sent meanwhile.pdf', 3000))
-    await until('the foot says that it’s sent', () => page.says(`sent meanwhile.pdf sent to ${studio.name}`), 5000)
-    if (await d.window()) throw new Error(`the pop-up says “${(await d.pop())?.title}”, too`)
-    await t.home()
-    await t.clear()
-  })
-  await check('Its window closed, and “Bring Ithmo forward” on: the pop-up and the window, both, and the window shows Received', async () => {
-    await set({ bringForward: true })
-    try {
-      await closeWindow(t)
-      await d.works()
-      await o.comes('both ways.pdf arrived', () => arrives(files.file('both ways.pdf', 3000)), { soon: true })
-      // (that it's done comes a moment behind the news of it; its bar would take two seconds)
-      await until('the window shows Received, and no bar', () => page.on('Received'), 1000)
-      await until('the window came, too', () => t.shown(), 5000)
-      await d.undisturbed()
-    } finally {
-      await set({ bringForward: false })
-    }
-  })
-  await d.rests()
-  await t.clear()
-  await check('Its window closed, and the pop-up pressed as soon as it’s there: the first thing the window shows is Received', async () => {
-    await o.gone()
-    await closeWindow(t)
-    await d.works()
-    const pop = await o.comes('one megabyte.bin arrived', () => arrives(files.file('one megabyte.bin', 1_000_000)), { soon: true })
-    // (its page is there all the time, though nobody sees it: what it is now is what the window shows first)
-    await until('its page shows Received, and no bar', () => page.on('Received'), 1000)
-    await o.forward(await o.opens(pop, from, ['Copy', 'Show']), o.CARD, 'Received', () => page.on('Received'))
-  })
-  await t.show()
-  await d.rests()
-  await t.clear()
-  await studio.order('incoming ask')
 
   // ---- Somebody asks, and what stops ----------------------------------------------
   await taken('ask')
@@ -500,10 +426,6 @@ export async function popup(t) {
     await d.works()
     await sent()
     await sleep(2000)
-    await studio.order('incoming always')
-    await sends(files.file('sent and not said.txt', 500))
-    await studio.order('incoming ask')
-    await sleep(3000)
     if (await d.window()) throw new Error(`it shows “${(await d.pop())?.title}”`)
     const pop = await o.comes(wants, () => asked(files.file('question all the same.txt')))
     await d.undisturbed()

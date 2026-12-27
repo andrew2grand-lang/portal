@@ -315,25 +315,6 @@ export async function several(t) {
       await afterwards()
     })
   await afterwards()
-  // (Mission 12, item 11; to three computers: a_send_to_several_computers_is_said_once… in tests/news.rs)
-  if (system.tray) {
-    const o = await over(t)
-    await check('Sent to two computers, with another program in front: one pop-up, once the last one has it', async () => {
-      const path = files.file('for both at once.txt')
-      const ids = await askBoth(path)
-      await o.gone()
-      await o.d.works()
-      await studio.order('accept')
-      await arrived(studio, ids.Studio, [path])
-      await sleep(3000)
-      if (await o.d.window()) throw new Error(`it says “${(await o.d.pop())?.title}”, and ${attic.name} doesn’t have it yet`)
-      const pop = await o.comes('for both at once.txt sent', () => void attic.order('accept'))
-      await o.opens(pop, new RegExp(`^To (${studio.name} and ${attic.name}|${attic.name} and ${studio.name})$`), [])
-      await o.d.undisturbed()
-    })
-    await o.end()
-    await afterwards()
-  }
   await check('One takes nothing from here (Never): its row says so; Cancel', async () => {
     await attic.order('incoming never')
     await choose(studio, true)
@@ -402,15 +383,13 @@ export async function several(t) {
     await until('they wait behind what’s going', async () => (await page.snap()).next.length === 2 && page.on('Sending to 2 computers'))
     for (const left of [1, 0]) await page.press({ name: 'Don’t send for both, later.txt', place: 'Several transfers', nth: 0 }, 'they’re off again for this computer', async () => (await page.snap()).next.length === left)
   })
-  await check('Two at a time, and one loses its connection: its row says so; Try again now, Keep, Stop', async () => {
+  await check('Two at a time, and one loses its connection: its row says so; Keep, Stop', async () => {
     if (!(await page.on('Sending to 2 computers').catch(() => false))) await sendBoth()
     attic.line.cut()
     await until('its row says so', async () => (await page.on('1 moving · 1 reconnecting')) && page.says(/\d+% · reconnecting/), 20_000)
     const [its, cancel] = [row(`Sending to ${attic.name}`), `Cancel sending to ${attic.name}`]
-    // Mission 12 §5
-    await page.press(its(`Try to reach ${attic.name} again now`), 'it tries at once', async () => (await page.asked('portal_try_now')).length === 1 && (await t.transfer(attic)).trying === true)
     await page.press(its(cancel), 'it asks first', () => page.has(its('Stop')))
-    await page.press(its('Keep'), 'it goes on looking', async () => (await page.has(its(cancel))) && /^(reconnecting|looking)$/.test((await t.transfer(attic)).shown))
+    await page.press(its('Keep'), 'it goes on looking', async () => (await page.has(its(cancel))) && (await t.transfer(attic)).shown === 'reconnecting')
     await page.press(its(cancel), 'it asks first', () => page.has(its('Stop')))
     await page.press(its('Stop'), 'it’s cancelled, and the other one goes on', () => page.on(`Sending to ${studio.name}`))
   })

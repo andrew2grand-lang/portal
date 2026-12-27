@@ -1,4 +1,4 @@
-// Owner's call before beta.4: a computer that isn't there is dimmed in its tile only;
+// Owner's call before beta.4: a computer that is asleep or off is dimmed in its tile only;
 // its name and its status keep WCAG AA (4.5:1) as they are drawn, in both themes, in the
 // Send row's tiles and in the clipboard's per-computer choice (someone else's computer).
 // Measures the real thing: each word's colour against the colour actually behind it

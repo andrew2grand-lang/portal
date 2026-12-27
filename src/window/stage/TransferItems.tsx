@@ -7,12 +7,10 @@ import { CaretDownIcon, CheckIcon, PlusIcon, XIcon } from '@phosphor-icons/react
 import { FileName } from '../../components/FileName/FileName'
 import { Key } from '../../components/Key/Key'
 import { Spinner } from '../../components/Spinner/Spinner'
-import { cloudName } from '../../engine/clouds'
 import { usePeer, usePortal } from '../../engine/context'
 import { plural } from '../../engine/format'
-import { cloudFirst } from '../../engine/transferState'
 import type { FileItem, Session } from '../../engine/types'
-import { itemCount, itemSize, payloadTitle } from '../../engine/words'
+import { itemCount, itemSize } from '../../engine/words'
 import { ItemTile } from './parts'
 import { Rows } from './Rows'
 import { useCurrentItem } from './useCurrentItem'
@@ -46,9 +44,6 @@ export function TransferItems({ session, going, open, paged, onToggle }: Props) 
     return () => window.clearTimeout(id)
   }, [open, there])
   if (!flying) return null
-  // Files come from the cloud first (Mission 12 §36): how many are still there, instead of what has gone
-  const cloud = cloudFirst(session)
-  const still = cloud && `${cloud.of - cloud.files} still in ${cloudName[cloud.place]}`
   const toggle = (
     <button type="button" className={t.toggle} aria-expanded={open} data-list-toggle="" onClick={onToggle}>
       {open ? 'Hide' : 'Show all'}
@@ -61,12 +56,14 @@ export function TransferItems({ session, going, open, paged, onToggle }: Props) 
     <div className={t.box} data-open={open ? '' : undefined} style={open && !paged ? { maxHeight: high } : undefined}>
       <div className={t.boxHead}>
         <ItemTile item={flying} />
-        {all === 1 && !still ? (
+        {all === 1 ? (
           <FileName name={flying.name} className={t.name} />
         ) : (
           <span className={t.headWords}>
-            {open ? <span className={t.name}>{plural(all, 'item')}</span> : <FileName name={still ? payloadTitle(session.payload) : flying.name} className={t.name} />}
-            <span className={t.count}>{still ?? `${done} of ${all} done`}</span>
+            {open ? <span className={t.name}>{plural(all, 'item')}</span> : <FileName name={flying.name} className={t.name} />}
+            <span className={t.count}>
+              {done} of {all} done
+            </span>
           </span>
         )}
         {/* (left of what stands at the edge: its room is kept, and never looks like a hole) */}

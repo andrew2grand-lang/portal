@@ -1,11 +1,9 @@
 //! "Quit": beside the clock, and on a Mac in Ithmo's own menu (⌘Q) and in the
 //! Dock. All of them come here (the owner, 24 Dec; DECISIONS 707).
 //!
-//! A private note that's typed on the Shelf and not kept yet is only in the
-//! window's memory: quitting would lose it. (What isn't private is there again
-//! after any end: Mission 12, item 27.) So the window asks first, as it does
-//! before a restart for an update. It has told that there is something, never
-//! what (`updates`).
+//! What's typed on the Shelf and not kept yet is only in the window's memory:
+//! quitting would lose it. So the window asks first, as it does before a restart
+//! for an update. It has told that there is something, never what (`updates`).
 //!
 //! A window that doesn't answer any more can't ask, and Ithmo must be possible
 //! to quit even then: when nothing came back from it, the next Quit quits.

@@ -1,9 +1,6 @@
 /* What several parts of the walk do: put files on the send list and send them, see where they
    arrived and that nothing is kept of what was cancelled, and press the keys that open something
    of the system's. */
-import { execFileSync } from 'node:child_process'
-import { chmodSync } from 'node:fs'
-import { userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { win } from '../lib/app.mjs'
 import { same, whatsNew } from '../lib/files.mjs'
@@ -88,14 +85,6 @@ export async function stops(t, who, place, out = true) {
     told ??= await who.event('transfer', (x) => x.phase === 'cancelled', 5000)
     return (await t.page.on('Cancelled')) && who.nothingKept()
   }, { ms: 15_000 })
-}
-
-/** Ithmo may not open this file, until the answer is called; it's still there, with its size and date */
-export function forbidden(path) {
-  const rights = (...how) => execFileSync('icacls', [path, ...how], { stdio: 'ignore' })
-  if (win) rights('/deny', `${userInfo().username}:(RD)`)
-  else chmodSync(path, 0o000)
-  return () => (win ? rights('/remove:d', userInfo().username) : chmodSync(path, 0o644))
 }
 
 /** Everything arrived there, whole */
@@ -228,11 +217,8 @@ export async function picks(t, want, folders) {
     want,
     `the system’s dialog for choosing ${folders ? 'a folder' : 'files'} opens`,
     async () => {
-      // (on Windows Ithmo has one of its own for files: it takes the folders that are marked, too)
-      const own = win && !folders
-      const [asked] = await page.asked(own ? 'portal_pick' : 'plugin:dialog|open')
+      const [asked] = await page.asked('plugin:dialog|open')
       if (!asked) throw new Error('nobody asked the system for it')
-      if (own) return system.picker()
       if (!!asked.options.directory !== folders) throw new Error(`asked for ${JSON.stringify(asked.options)}`)
       return system.picker()
     },

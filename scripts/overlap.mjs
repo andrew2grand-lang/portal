@@ -20,8 +20,6 @@
 //   - nothing outside the column: words, bars and keys never stretch across a
 //     monitor (the grid of what's ready to send does use the width);
 //   - the card stays where it is: nothing in it can move all of it by getting the keyboard;
-//   - every page goes up and down only (Mission 12 item 29): Clipboard's went sideways with the arrow
-//     keys, by the glow under its lit key. What scrolls sideways on purpose says so (data-scroll-x);
 //   - no note over a key (§7.2, §8.1): what failed, or a tip, floats over the
 //     window's foot, and may lie over the drop area or over a list (its rows, and
 //     the one closed row that opens a send's), never over any other key. On a page
@@ -72,14 +70,6 @@ const BETWEEN = [
   [800, 900],
   [1280, 900],
 ]
-/** Ready to send in a wide window (Mission 12, item 6): at the brief's own sizes, in each theme */
-const WIDE_ONES = [
-  [900, 640],
-  [1082, 780],
-  [1274, 841],
-  [1440, 900],
-  [1919, 1065],
-]
 const THEMES = arg('themes', 'light,dark').split(',')
 const DEVICES = arg('devices', '1,6').split(',').map(Number)
 const SCALE = Number(arg('scale', '1'))
@@ -111,8 +101,7 @@ const onItem = async (p, name = 'Open this item') => {
   await p.waitForTimeout(400)
 }
 /** …and it says that it's more than it takes */
-// (78 KB of text, with three other pages beside it: on GitHub's Windows that once took over three seconds)
-const tooLong = (p) => p.getByText('That’s too long for the Shelf.', { exact: true }).last().waitFor({ timeout: 10_000 })
+const tooLong = (p) => p.getByText('That’s too long for the Shelf.', { exact: true }).last().waitFor({ timeout: 3000 })
 /** …and it's sent as a file, which nobody has answered yet */
 const asFile = async (p) => {
   // (with the page open, the box behind it has one too)
@@ -126,13 +115,12 @@ const elsewhere = (p, text) =>
     const { shelf } = await invoke('portal_snapshot')
     await invoke('portal_shelf_edit', { id: shelf[0].id, name: null, text, private: null, seen: null })
   }, text)
-/** Something private is typed on the Shelf and not kept (Mission 12, item 27: only that would be lost), then the key that restarts Ithmo is pressed (`then`: where it is) */
+/** Something is typed on the Shelf and not kept, then the key that restarts Ithmo is pressed (`then`: where it is) */
 const restartAsks = async (p, name, then) => {
   await onShelf(p, 'Bring the thick coats')
-  await pick(p, 'Private')
   await then?.(p)
   await pick(p, name)
-  await p.getByText('A restart loses the private note you typed on the Shelf.', { exact: true }).waitFor({ timeout: 3000 })
+  await p.getByText('A restart loses the note you typed on the Shelf.', { exact: true }).waitFor({ timeout: 3000 })
 }
 const SOME_LINES = 'Harbour walk, Sunday\n\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n\n'
 /** One of Help's topics with every answer in it open, down to its last one (§11.1) */
@@ -185,12 +173,6 @@ const CASES = [
   ['online-ethernet', 'online-ethernet'],
   ['connecting', 'connecting'],
   ['offline', 'offline'],
-  // Mission 12 §12: why nobody is there, in four words; one computer, several, and each another reason
-  ...['asleep', 'closed', 'other_network'].map((why) => [`offline-${why}`, `offline&why=${why}`]),
-  ['offline-several', 'offline&devices=3'],
-  ['offline-several-closed', 'offline&devices=3&why=closed'],
-  ['offline-each-another', 'offline&devices=3&why=closed,other_network,not_found'],
-  ['online-some-closed', 'online&devices=4&why=closed'],
   ['disconnected', 'disconnected'],
   ['incompatible', 'incompatible'],
   ['incompatible-self', 'incompatible-self&update=ready'],
@@ -231,7 +213,7 @@ const CASES = [
   // …with the question about the clipboard over them, as right after pairing
   ['done-first-notice', 'done-first&clip=request'],
   ['done-many-notice', 'done-many&clip=request&put=together'],
-  // The owner's History fix: a ✕ on each row, Clear all, pressed twice
+  // The owner's History fix: a ✕ on each row, Clear all, Undo
   ['history', 'online', async (p) => {
     const seeAll = p.getByRole('button', { name: 'See all', exact: true })
     if (await seeAll.count()) await seeAll.first().click()
@@ -256,8 +238,6 @@ const CASES = [
     }
     await p.waitForTimeout(700)
     await pick(p, 'Clear all')
-    await p.waitForTimeout(500) // (sooner it's the second half of a double click)
-    await p.getByRole('button', { name: 'Clear all: press again', exact: true }).click()
     await p.waitForTimeout(400)
   }],
   ['failed', 'failed'],
@@ -301,23 +281,12 @@ const CASES = [
     await pick(p, 'Add files')
     await p.waitForTimeout(3600)
   }],
-  // Mission 12, item 6: the wide window, with 1, 2, 6, 14, 60 and 548 items for 1, 2, 3 and 5 computers (with five
-  // one is asleep, and it's said)
-  ...['one', 2, 'mixed', 14, 60, 548].map((pick_) => [
-    `wide-${pick_ === 'one' ? 1 : pick_ === 'mixed' ? 6 : pick_}`,
-    `online&pick=${pick_}`,
-    async (p) => {
-      await pick(p, 'Add files')
-      await p.waitForTimeout(2600)
-    },
-    { sizes: WIDE_ONES, devices: [1, 2, 3, 5] },
-  ]),
   // Nobody reachable: one row, "+3 more", the Waiting card under it, Send greyed
   ['ready-nobody', 'offline&pick=mixed', async (p) => {
     await pick(p, 'Add files')
     await p.waitForTimeout(2600)
   }],
-  // Only some away: "Old Laptop wasn't found, so it won't get these"
+  // Only some away: "Old Laptop is asleep or off, so it won't get these"
   ['ready-some-away', 'online&devices=4&pick=mixed', async (p) => {
     await pick(p, 'Add files')
     await p.waitForTimeout(2600)
@@ -356,13 +325,6 @@ const CASES = [
     await pick(p, 'Change')
   }],
   ['clipboard-seven', 'online&clip=many', (p) => pick(p, 'Clipboard')],
-  // an open row, with several lines, a picture, and a text that scrolls in it (Mission 12 item 28); and nobody there
-  ...['Meeting moved', 'An image', 'Harbour walk'].map((words, i) => [`clipboard-open-${['text', 'picture', 'long'][i]}`, 'online&clip=mixed', async (p) => {
-    await pick(p, 'Clipboard')
-    await p.locator('[aria-label="Recent"] li').filter({ hasText: words }).first().locator('button[aria-expanded]').click()
-    await p.waitForTimeout(300)
-  }]),
-  ['clipboard-nobody', 'offline&clip=history', (p) => pick(p, 'Clipboard')],
   ['clipboard-a-day-later', 'online&clip=old', (p) => pick(p, 'Clipboard')],
   ['shelf-someone-elses', 'online&shelf=1&theirs=1', (p) => pick(p, 'Shelf')],
   // "Is this your computer?" for a pairing from before the update
@@ -499,11 +461,6 @@ const CASES = [
   ['many-offers', 'many-offers'],
   // Mission 11 §4.4: which items were left out, in a card
   ['done-which', 'done-in', (p) => pick(p, 'Show the 2 items left out')],
-  // Mission 12 §37: what should have gone and didn’t: two by name, the rest in a card; one line with a question under it
-  ['done-part-many', 'done-part&missed=12'],
-  ['done-part-card', 'done-part-in&missed=60', (p) => pick(p, 'Show all 60 that didn’t come')],
-  ['done-part-asks', 'done-first&missed=2'],
-  ['nothing-sent-many', 'nothing-sent&missed=12'],
   ['done-which-names', 'done-in&got=three&taken=3', (p) => pick(p, 'Show the names that were taken')],
   ['done-which-sixty', 'done-in&got=three&taken=60', (p) => pick(p, 'Show the names that were taken')],
   // Mission 11 §3.2, §9: a short window has a + beside the keys, with its menu
@@ -532,7 +489,7 @@ const CASES = [
     await p.getByRole('button', { name: /^Remove this/ }).first().click()
   }],
   // Mission 11 §6: the box with two lines, with more than it shows and with too much; its page, empty,
-  // full, private and with too much; an item on it, changed, its Remove pressed once, and a private one
+  // full, private and with too much; an item on it, asked about, its Remove pressed once, and a private one
   ['shelf-two-lines', 'online&shelf=1', (p) => onShelf(p, 'Bring the thick coats\nand the old map')],
   ['shelf-many-lines', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(3))],
   ['shelf-too-long', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(700)).then(() => tooLong(p))],
@@ -549,38 +506,16 @@ const CASES = [
   ['shelf-page-too-long', 'online&shelf=1', (p) => onPage(p, SOME_LINES.repeat(700)).then(() => tooLong(p))],
   ['shelf-page-as-a-file', 'online&shelf=1&still=1', (p) => onPage(p, SOME_LINES.repeat(700)).then(() => asFile(p))],
   ['shelf-item', 'online&shelf=long', (p) => onItem(p)],
-  // Quit, with something private typed that isn't kept
+  // Quit, with something typed that isn't kept
   ['quit-asks', 'online&shelf=1', async (p) => {
     await onShelf(p, 'Bring the thick coats')
-    await pick(p, 'Private')
     await p.evaluate(() => window.__mock.quits())
     await p.getByRole('dialog', { name: 'Quit Ithmo?' }).waitFor({ timeout: 3000 })
   }],
-  // Mission 12, item 26: something to undo and to save, on a private one with Hide beside them, and with too much
-  // on it; made small like that, the rows say so
-  ['shelf-item-changed', 'online&shelf=long', async (p) => {
+  ['shelf-item-asks', 'online&shelf=long', async (p) => {
     await onItem(p)
     await p.keyboard.type(' and the tide table')
-  }],
-  ['shelf-item-changed-private', 'online&shelf=1', async (p) => {
-    await onItem(p, 'Open this private item')
-    await p.getByRole('dialog').getByRole('button', { name: 'Reveal', exact: true }).click()
-    await p.getByRole('dialog').getByRole('textbox').fill('sk_live_51H…another')
-  }],
-  ['shelf-item-too-long', 'online&shelf=long', async (p) => {
-    await onItem(p)
-    await p.getByRole('dialog').getByRole('textbox').fill(SOME_LINES.repeat(700))
-    await tooLong(p)
-  }],
-  ['shelf-item-unsaved', 'online&shelf=long', async (p) => {
-    for (const name of ['Open this item', 'Open this private item']) {
-      await onItem(p, name)
-      if (name.includes('private')) await p.getByRole('dialog').getByRole('button', { name: 'Reveal', exact: true }).click()
-      await p.getByRole('dialog').getByRole('textbox').fill('Harbour walk, Monday')
-      await p.keyboard.press('Escape')
-      await p.waitForTimeout(400)
-    }
-    await p.getByText('Not saved yet').nth(1).waitFor({ timeout: 3000 })
+    await p.keyboard.press('Escape')
   }],
   // …and somebody else has written another text meanwhile
   ['shelf-item-two-texts', 'online&shelf=long', async (p) => {
@@ -621,17 +556,7 @@ const CASES = [
   ['asks-twice', 'asks-twice'],
   ['asks-twice-in', 'asks-twice-in'],
   ['waiting-there', 'waiting-there'],
-  // Mission 12 §36: with a line for each under "ready to send", and a list of what didn’t come
-  ['ready-cloud', 'online&pick=few&cloud=1', async (p) => {
-    await pick(p, 'Add files')
-    await p.waitForTimeout(2600)
-  }],
-  ['ready-cloud-no-room', 'online&pick=few&cloud=1&room=1', async (p) => {
-    await pick(p, 'Add files')
-    await p.waitForTimeout(2600)
-  }],
-  ['cloud-asks-many', 'cloud-asks&missed=12'],
-  ['cloud-asks-card', 'cloud-asks&missed=12', (p) => pick(p, 'Show all 12')],
+  ['from-cloud', 'from-cloud'],
   ['next', 'next'],
   ['nearby-three', 'nearby&devices=3'],
 ]
@@ -686,24 +611,6 @@ const NOTES = [
     await p.evaluate(() => window.__mock.copyPrivate())
   }],
   ['note-private-pairing', 'pairing-type', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
-  // Good news, in the same place (Mission 12, item 33): after a copy, on each page that has one
-  ['note-copied-shelf', 'online&shelf=1', '', async (p) => {
-    await pick(p, 'Shelf')
-    await p.waitForTimeout(400)
-    await pick(p, 'Copy')
-  }],
-  ['note-copied-clipboard', 'online&clip=history', '', async (p) => {
-    await pick(p, 'Clipboard')
-    await p.waitForTimeout(400)
-    await pick(p, 'Copy')
-  }],
-  ['note-sent-clipboard', 'online&clip=history', '', sendClip],
-  ['note-came', 'online', '', (p) => p.evaluate(() => window.__mock.copy('there'))],
-  ['note-came-ready', 'online&pick=mixed', '', async (p) => {
-    await pick(p, 'Add files')
-    await p.waitForTimeout(2200)
-    await p.evaluate(() => window.__mock.copy('there'))
-  }],
   // …and with the longest names there can be, two keys, and one more that waits
   ['note-longest', 'online&note=longest,not_synced', ''],
   // What didn't work: a setting, on its page; the welcome, which has no foot
@@ -722,7 +629,7 @@ const NOTES = [
 /** Ithmo's pop-up over the desktop (Mission 11 §7.1): every message, small and open, and the longest ones,
     as wide as they get. A page of its own, as large as they need it; no card, no window: [name, query, size] */
 const POPUPS = [
-  ['popup', 'popup&view=popup&msg=all', [820, 2100]],
+  ['popup', 'popup&view=popup&msg=all', [820, 1820]],
   ['popup-long', 'popup&view=popup&msg=long', [820, 880]],
 ]
 
@@ -745,7 +652,6 @@ const MAY_BE_EMPTY = [
   { is: ({ screen }) => ['searching', 'nearby', 'add'].includes(screen), why: 'it looks for computers: what it has found is all there is' },
   { is: ({ ready }) => ready, why: 'what’s ready to send starts at the top, as in any folder: few items, few tiles' },
   { is: ({ going }) => going, why: '§9: a send stays at the top, and its keys at the bottom; its open list is as long as what’s in it' },
-  { is: ({ notHere }) => notHere, why: 'Mission 12, ref 07: what didn’t come from the cloud stands at the top like a send, and its keys at the bottom' },
   { is: ({ asks }) => asks, why: 'a question about what’s coming: as many rows as it has, and its keys at the bottom like a send’s' },
   { is: ({ screen }) => ['sessions', 'history', 'shelf', 'clipboard', 'details', 'help', 'doctor'].includes(screen), why: 'a list is as long as what’s in it' },
   { is: ({ screen }) => ['settings', 'about', 'advanced', 'connect'].includes(screen), why: 'a page of settings is as long as its rows' },
@@ -783,14 +689,13 @@ function measure() {
     const range = document.createRange()
     range.selectNodeContents(n)
     // Inside a scrolling area only the part in view counts (the rest is
-    // scrolled away, not under anything), and of one inside another (a long
-    // text in Clipboard's Recent) only what both show
+    // scrolled away, not under anything)
     let view = null
     for (let e = el; e && e !== document.body; e = e.parentElement) {
       const cs = getComputedStyle(e)
       if (['auto', 'scroll'].includes(cs.overflowY) || ['auto', 'scroll'].includes(cs.overflowX)) {
-        const r = e.getBoundingClientRect()
-        view = view ? { left: Math.max(view.left, r.left), top: Math.max(view.top, r.top), right: Math.min(view.right, r.right), bottom: Math.min(view.bottom, r.bottom) } : r
+        view = e.getBoundingClientRect()
+        break
       }
     }
     // Text that ends in an ellipsis on purpose (Mission 07 §3.1, the device
@@ -908,20 +813,6 @@ function measure() {
   for (const note of document.querySelectorAll('[data-note-kind]')) {
     if (hidden(note)) continue
     const n = note.getBoundingClientRect()
-    // One place at every size (Mission 12, item 33): over the lower part of the card, in the middle, never in the
-    // row of the window's foot. Higher only where a key right under it leaves no room there
-    const c = (document.querySelector('[data-stage-card]') ?? document.querySelector('main')).getBoundingClientRect()
-    const foot = document.querySelector('[data-foot]')?.getBoundingClientRect()
-    const at = `${Math.round(n.top - c.top)}–${Math.round(n.bottom - c.top)} of the card’s ${Math.round(c.height)}`
-    if (foot && n.bottom > foot.top) problems.push(`a note in the foot’s row: ${label(note)}`)
-    if (n.top < c.top - 1 || n.bottom > c.bottom + 1 || n.left < c.left - 8 || n.right > c.right + 8) problems.push(`a note that isn’t over the card: ${label(note)}, ${at}`)
-    if (Math.abs(n.left + n.right - c.left - c.right) > 4) problems.push(`a note that isn’t in the middle: ${label(note)}`)
-    const kept = [...document.querySelectorAll('button, a[href], input, textarea')].some((key) => {
-      const k = key.getBoundingClientRect()
-      // (the pairing code is typed into a field nobody sees, over the drawn boxes)
-      return !note.contains(key) && (key.matches('input') || !hidden(key)) && k.top >= n.bottom && k.top < n.bottom + 12 && k.left < n.right && k.right > n.left
-    })
-    if (n.top + n.bottom < c.top + c.bottom && !kept) problems.push(`a note in the card’s upper half: ${label(note)}, ${at}`)
     for (const key of document.querySelectorAll('button, a[href], input, textarea, [role="checkbox"], [role="switch"], [role="tab"]')) {
       if (note.contains(key) || hidden(key) || key.matches('li *, [data-drop], [data-list-toggle]')) continue
       const k = key.getBoundingClientRect()
@@ -949,15 +840,6 @@ function measure() {
     const by = card.scrollTop
     card.scrollTop = 0
     if (by) problems.push(`the card moves: by ${by} px`)
-  }
-  // What scrolls goes up and down only (looked at by moving it, as the arrow keys do)
-  for (const area of document.querySelectorAll('*')) {
-    if (area.scrollWidth <= area.clientWidth || area.closest('[data-scroll-x]') || !/auto|scroll/.test(getComputedStyle(area).overflow)) continue
-    const was = area.scrollLeft
-    area.scrollLeft = 9999
-    const by = area.scrollLeft
-    area.scrollLeft = was
-    if (by) problems.push(`moves sideways (by ${Math.round(by)} px): ${label(area)}`)
   }
   // A page with no text at all hasn't rendered (a reload mid-check, a crash):
   // it must never pass for want of anything to measure
@@ -1000,8 +882,8 @@ function seenInCard(HOLE) {
     }
     const r = el.getBoundingClientRect()
     // What's as large as a hole is no thing but the ground others stand on; except the drop area (a key),
-    // a page to write on (§6), a picture somebody has opened (Mission 12 item 28), and a transfer's open list, which takes the room there is however few its rows (§9)
-    const fills = el.closest('button') || el.matches('textarea, img') || (going && (el.matches('ul, ol') || el.querySelector(':scope > ul, :scope > ol')))
+    // a page to write on (§6), and a transfer's open list, which takes the room there is however few its rows (§9)
+    const fills = el.closest('button') || el.matches('textarea') || (going && (el.matches('ul, ol') || el.querySelector(':scope > ul, :scope > ol')))
     const isGround = el === card || (r.width * r.height > HOLE * c.width * c.height && !fills)
     const drawn = /^(svg|IMG|CANVAS|INPUT|TEXTAREA|LI)$/.test(el.tagName)
     if (!isGround && (drawn || painted(cs))) add(r, el.matches('button, input, textarea, li, img, canvas, [class*="_bar_"]'))
@@ -1027,7 +909,6 @@ function seenInCard(HOLE) {
     ready: !!card.querySelector('[aria-label="Send list"]'),
     going,
     asks: key('Accept'),
-    notHere: !!card.querySelector('[data-asks="cloud"]'),
     rows: card.querySelectorAll('li').length,
   }
 }
@@ -1146,14 +1027,14 @@ async function roomIn(page, name) {
 }
 
 /** One state: opened once at the size Ithmo opens at, where every state is reached, then at every size */
-async function run(context, [name, query, act, { sizes } = {}], os, devices) {
+async function run(context, [name, query, act], os, devices) {
   const errors = []
   const page = await open(context, { os, query, act, devices }, [552, 780], errors)
-  for (const size of (sizes ?? [...SIZES, ...BETWEEN]).filter(wanted)) {
+  for (const size of [...SIZES, ...BETWEEN].filter(wanted)) {
     await page.setViewportSize({ width: size[0], height: size[1] })
     await settled(page)
     const room = await roomIn(page, name)
-    for (const theme of sizes || SIZES.includes(size) ? THEMES : THEMES.slice(0, 1)) {
+    for (const theme of SIZES.includes(size) ? THEMES : THEMES.slice(0, 1)) {
       if (theme !== THEMES[0]) {
         await page.emulateMedia({ colorScheme: theme })
         await page.waitForFunction((t) => matchMedia(`(prefers-color-scheme: ${t})`).matches, theme)
@@ -1202,7 +1083,7 @@ async function runPopup(context, [name, query, size], os, theme) {
 
 const jobs = oses.flatMap((os) => [
   ...POPUPS.filter(([name]) => mine.includes(name)).flatMap((c) => THEMES.map((theme) => [c[0], at(os, theme, 1, c[2]), (context) => runPopup(context, c, os, theme)])),
-  ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => (c[3]?.devices ?? DEVICES).filter((devices) => !c[3]?.alone || devices === 1).map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
+  ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => DEVICES.filter((devices) => !c[3]?.alone || devices === 1).map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
   ...NOTES.filter(([name]) => mine.includes(name)).flatMap((c) => SIZES.filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runNote(context, c, os, size)])),
   ...ANEW.filter(([name]) => mine.includes(name)).flatMap((c) => [...SIZES, ...BETWEEN].filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runAnew(context, c, os, size)])),
 ])

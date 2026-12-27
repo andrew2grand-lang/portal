@@ -8,9 +8,9 @@ import { motion, useTransform } from 'motion/react'
 import { ArrowClockwiseIcon, FolderOpenIcon, PauseIcon, PlayIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { askWords } from '../../engine/asks'
-import { cloudNumbers, useLive, usePeer, usePortal } from '../../engine/context'
-import { formatBytes, plural } from '../../engine/format'
-import { cloudFirst, transferState } from '../../engine/transferState'
+import { useLive, usePeer, usePortal } from '../../engine/context'
+import { formatBytes } from '../../engine/format'
+import { transferState } from '../../engine/transferState'
 import type { TransferState } from '../../engine/transferState'
 import type { Session } from '../../engine/types'
 import { listTitle, underWay } from '../../engine/views'
@@ -52,13 +52,12 @@ function overTitle(x: Session, name: string): string {
     case 'offer':
       return `${name} wants to send`
     case 'done':
-      return `${x.direction === 'out' ? 'Sent' : 'Received'}${x.missed ? ` ${x.missed.of - x.missed.files} of ${x.missed.of}` : ''} ${x.direction === 'out' ? 'to' : 'from'} ${name}`
+      return x.direction === 'out' ? `Sent to ${name}` : `Received from ${name}`
     case 'declined':
       return `${name} declined`
     case 'blocked':
       return `${name} doesn’t accept files from this computer`
     default:
-      if (x.missed) return x.direction === 'out' ? `Nothing was sent to ${name}` : `Nothing arrived from ${name}`
       return x.cancelled ? `Cancelled: ${name}` : `Stopped: ${name}`
   }
 }
@@ -79,7 +78,7 @@ function TransferRow({ session: x }: { session: Session }) {
   const meta = asked
     ? `${what} · saved in ${shortFolder(x.saveTo ?? world.settings.receiveDir, side)} if you accept`
     : x.phase === 'done'
-      ? `${what} · ${x.missed ? `${plural(x.missed.files, 'file')} ${x.direction === 'out' ? 'didn’t go' : 'didn’t come'}` : 'every file checked'}`
+      ? `${what} · every file checked`
       : x.phase === 'failed' && x.failure
         ? x.failure
         : what
@@ -97,7 +96,7 @@ function TransferRow({ session: x }: { session: Session }) {
       </div>
       {asking ? (
         <div className={s.rowKeys}>
-          <Key size="sm" variant="remove" onClick={stop.sure(() => dispatch({ type: 'cancel', id: x.id }))}>
+          <Key size="sm" onClick={stop.sure(() => dispatch({ type: 'cancel', id: x.id }))}>
             Stop
           </Key>
           <Key ref={stop.keepKey} size="sm" variant="ink" onClick={stop.keep}>
@@ -115,8 +114,7 @@ function TransferRow({ session: x }: { session: Session }) {
   )
 }
 
-/** Under way: Pause, or Resume (or what it asks), and × (it asks first); while nobody
-    answers also "Try again now". By their
+/** Under way: Pause, or Resume (or what it asks), and × (it asks first). By their
     icons: their names, with the computer's, are for the tooltip and for screen readers */
 function WayKeys({ session: x, state, name, onCancel, cancelKey }: { session: Session; state: TransferState; name: string; onCancel: () => void; cancelKey: RefObject<HTMLButtonElement | null> }) {
   const { world, dispatch } = usePortal()
@@ -125,16 +123,9 @@ function WayKeys({ session: x, state, name, onCancel, cancelKey }: { session: Se
   let main: ReactNode = null
   if (words) {
     main = (
-      <>
-        {x.asks?.why === 'cloud' && (
-          <Key size="sm" onClick={() => dispatch({ type: 'sendTheRest', id: x.id })}>
-            Send the rest
-          </Key>
-        )}
-        <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'continue', id: x.id })}>
-          {words.key}
-        </Key>
-      </>
+      <Key size="sm" variant="ink" onClick={() => dispatch({ type: 'continue', id: x.id })}>
+        {words.key}
+      </Key>
     )
   } else if (state.key === 'resume') {
     main = <Key size="sm" variant="ink" icon={<PlayIcon weight="fill" />} aria-label={`Resume ${doing}`} title="Resume" onClick={() => dispatch({ type: 'resume', id: x.id })} />
@@ -143,7 +134,6 @@ function WayKeys({ session: x, state, name, onCancel, cancelKey }: { session: Se
   }
   return (
     <div className={s.rowKeys} data-icons={words ? undefined : ''}>
-      {state.again && <Key size="sm" icon={<ArrowClockwiseIcon />} aria-label={`Try to reach ${name} again now`} title="Try again now" disabled={x.held || x.trying} onClick={() => dispatch({ type: 'tryNow', id: x.peer })} />}
       {main}
       <Key ref={cancelKey} size="sm" icon={<XIcon />} aria-label={`Cancel ${doing}`} title="Cancel" disabled={x.held} onClick={onCancel} />
     </div>
@@ -181,7 +171,7 @@ function OverKeys({ session: x }: { session: Session }) {
       )}
       {x.phase === 'failed' && x.canSendAgain && (
         <Key size="sm" icon={<ArrowClockwiseIcon />} onClick={() => dispatch({ type: 'sendAgain', id })}>
-          {x.missed ? 'Try again' : 'Send again'}
+          Send again
         </Key>
       )}
       <Key size="sm" icon={<XIcon />} aria-label="Clear" title="Clear from the list" onClick={() => dispatch({ type: 'dismiss', id })} />
@@ -191,8 +181,7 @@ function OverKeys({ session: x }: { session: Session }) {
 
 /** The bar across the row, then "52% · About 1 min left", or how it goes when it doesn't */
 function RowProgress({ session: x, state, name }: { session: Session; state: TransferState; name: string }) {
-  // (what comes from the cloud first has numbers of its own: Mission 12 §36)
-  const { progress, eta } = useLive(cloudFirst(x) && x.direction === 'out' ? cloudNumbers(x.id) : x.id)
+  const { progress, eta } = useLive(x.id)
   const known = x.percentKnown !== false
   const width = useTransform(progress, (p) => `inset(0 ${((1 - p) * 100).toFixed(2)}% 0 0 round 999px)`)
   const numbers = useTransform(() => {

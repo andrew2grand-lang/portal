@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ASK_LINE, BROWSER_NOTE, PRIVATE_RULE, clipStatus, syncSwitch } from './clipboard'
+import { BROWSER_NOTE, PRIVATE_RULE, clipStatus, syncSwitch } from './clipboard'
 import type { Peer } from './types'
 
 const peer = (name: string, mine: boolean, status: Peer['status'] = 'connected'): Peer =>
@@ -16,10 +16,10 @@ describe('clipboard status line', () => {
   })
   it('says when none of them is connected, and when nothing is shared', () => {
     // Mission 10 §1.3: the same words as the computer's tile, never a word of its own
-    expect(clipStatus([peer('MacBook Air', true, 'unreachable')], false)).toEqual({ tone: 'off', words: 'MacBook Air wasn’t found' })
+    expect(clipStatus([peer('MacBook Air', true, 'unreachable')], false)).toEqual({ tone: 'off', words: 'MacBook Air is asleep or off' })
     expect(clipStatus([peer('MacBook Air', true, 'connecting')], false)).toEqual({ tone: 'off', words: 'Connecting to MacBook Air…' })
     expect(clipStatus([peer('MacBook Air', true, 'disconnected')], false)).toEqual({ tone: 'off', words: 'MacBook Air is disconnected' })
-    expect(clipStatus([peer('MacBook Air', true, 'unreachable'), peer('Office PC', true, 'unreachable')], false).words).toBe('MacBook Air and Office PC weren’t found')
+    expect(clipStatus([peer('MacBook Air', true, 'unreachable'), peer('Office PC', true, 'unreachable')], false).words).toBe('MacBook Air and Office PC are asleep or off')
     expect(clipStatus([peer('MacBook Air', true, 'unreachable'), peer('Office PC', true, 'connecting')], false).words).toBe('Connecting to Office PC…')
     // the switch is on and nothing is chosen: it says that (the switch beside it reads "Choose
     // computers"), not "not sharing", which the green switch contradicted (fresh-eyes review).
@@ -39,9 +39,6 @@ describe('clipboard status line', () => {
   it('says which browsers mark private windows, as measured (Review 04)', () => {
     expect(BROWSER_NOTE).toMatch(/private window of Edge, Chrome or Firefox/)
     expect(BROWSER_NOTE).toMatch(/may not/)
-  })
-  it('the question says what Ithmo does with passwords, and that it can’t tell every one (Mission 12, item 24)', () => {
-    expect(ASK_LINE).toMatch(/Passwords stay here when Ithmo can tell them/)
   })
   it('names what is never sent without guessing', () => {
     expect(PRIVATE_RULE).toMatch(/marks as private/)

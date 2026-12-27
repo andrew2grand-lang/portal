@@ -4,16 +4,12 @@
 
 use std::time::{Duration, Instant};
 
-#[cfg(any(windows, test))]
-use portal_sys::desktop::Area;
-
 /// From what's at the bottom (the Dock, the taskbar, or the screen's edge when
 /// they're hidden) to the pop-up's lower edge, in logical pixels. The one number
 /// for it. The room is for a dictation bar that many people have there all day
 /// (Wispr Flow's); Ithmo leaves it for everybody and never looks for another
 /// app's windows (the owner: "so we dont have to rely on wispr being detected").
-/// 60 since Mission 12, item 25: at 48 it stood a bit close to that bar.
-pub const ABOVE: f64 = 60.0;
+pub const ABOVE: f64 = 48.0;
 /// It rides up with a Dock or a taskbar that slides out, and back down, in this time.
 const RIDE: Duration = Duration::from_millis(340);
 /// A ride shorter than this is made at once.
@@ -52,14 +48,6 @@ impl Ride {
     pub fn moving(&self, now: Instant) -> bool {
         self.since.is_some_and(|t| now.saturating_duration_since(t) < RIDE)
     }
-}
-
-/// Its window on a screen of `scale` pixels to one of the page's: `size` large, in the middle, its
-/// lower edge `up` above the screen's.
-#[cfg(any(windows, test))]
-pub fn frame(screen: Area, scale: f64, size: (f64, f64), up: f64) -> Area {
-    let (w, h) = (size.0 * scale, size.1 * scale);
-    Area { x: screen.x + (screen.w - w) / 2.0, y: screen.bottom() - up * scale - h, w, h }
 }
 
 /// A Dock that hides itself: the Mac doesn't say when it's out, so it's worked
@@ -110,39 +98,21 @@ mod tests {
     fn it_stands_a_step_above_what_is_at_the_bottom_and_rides_with_it() {
         let t0 = Instant::now();
         let mut r = Ride::at(0.0);
-        // (Mission 12, item 25: a little further from Wispr Flow's bar. It was 48)
-        assert_eq!((r.now(t0), r.moving(t0)), (60.0, false), "nothing there: above the screen's edge");
+        assert_eq!((r.now(t0), r.moving(t0)), (48.0, false), "nothing there: above the screen's edge");
         r.follow(72.0, t0);
         let way: Vec<f64> = (0..=11).map(|n| r.now(t0 + n * 33 * MS)).collect();
-        assert!(way.windows(2).all(|w| w[1] >= w[0]) && way[0] == 60.0, "up, and never back: {way:?}");
+        assert!(way.windows(2).all(|w| w[1] >= w[0]) && way[0] == 48.0, "up, and never back: {way:?}");
         assert!(way.windows(2).all(|w| w[1] - w[0] < 22.0), "in small steps: {way:?}");
-        assert_eq!((way[11], r.moving(t0 + 341 * MS)), (132.0, false));
+        assert_eq!((way[11], r.moving(t0 + 341 * MS)), (120.0, false));
         // It turns round in the middle without a jump
         r.follow(0.0, t0 + 400 * MS);
         let half = r.now(t0 + 500 * MS);
         r.follow(72.0, t0 + 500 * MS);
-        assert!((r.now(t0 + 500 * MS) - half).abs() < 0.001 && half < 122.0);
+        assert!((r.now(t0 + 500 * MS) - half).abs() < 0.001 && half < 110.0);
         // A taskbar that says a fraction more than before is the same taskbar
         let mut r = Ride::at(48.0);
         r.follow(48.4, t0);
-        assert!(!r.moving(t0) && r.now(t0) == 108.0);
-    }
-
-    /// Item 25's *Prove*: 60 of the page's pixels at every scale Windows offers most.
-    #[test]
-    fn its_lower_edge_is_60_above_the_taskbar_at_100_125_and_150_percent() {
-        use super::super::{FOOT, WINDOW_H, WINDOW_W};
-        for scale in [1.0, 1.25, 1.5] {
-            let screen = Area { x: 1920.0, y: 0.0, w: 1920.0, h: 1080.0 };
-            for taskbar in [48.0 * scale, 0.0] {
-                // (`foot_of` and `follow_the_desktop`, with the taskbar shown and hidden)
-                let up = Ride::at(taskbar / scale).now(Instant::now()) - FOOT;
-                let window = frame(screen, scale, (WINDOW_W, WINDOW_H), up);
-                let pill = window.bottom() - FOOT * scale;
-                assert_eq!((screen.bottom() - taskbar - pill) / scale, 60.0, "at {scale}");
-                assert_eq!(window.x + window.w / 2.0, screen.x + screen.w / 2.0, "in the middle");
-            }
-        }
+        assert!(!r.moving(t0) && r.now(t0) == 96.0);
     }
 
     #[test]

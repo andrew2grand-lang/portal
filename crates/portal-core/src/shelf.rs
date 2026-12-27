@@ -298,9 +298,6 @@ pub fn pieces(records: Vec<ShelfRecord>) -> Vec<Vec<ShelfRecord>> {
 
 // ---- at rest ----------------------------------------------------------------
 
-/// What a sealed file is, sealed with it.
-const SHELF: &[u8] = b"seamdrop-shelf-1";
-
 /// The Shelf's files in the data folder.
 pub struct ShelfFiles {
     pub data: PathBuf,
@@ -336,12 +333,6 @@ impl ShelfFiles {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Shelf::default()),
             Err(e) => return Err(e),
         };
-        let plain = self.unseal(SHELF, &sealed)?;
-        serde_json::from_slice(&plain).map_err(std::io::Error::other)
-    }
-
-    /// What `seal_as` made of it. `what`: what it has to be.
-    pub(crate) fn unseal(&self, what: &[u8], sealed: &[u8]) -> std::io::Result<Vec<u8>> {
         if sealed.len() < aead::NONCE_LEN {
             return Err(std::io::Error::other("the Shelf file is cut short"));
         }
@@ -350,21 +341,18 @@ impl ShelfFiles {
         let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| std::io::Error::other("bad nonce"))?;
         let plain = self
             .key()?
-            .open_in_place(nonce, Aad::from(what), &mut body)
+            .open_in_place(nonce, Aad::from(b"seamdrop-shelf-1"), &mut body)
             .map_err(|_| std::io::Error::other("the Shelf file couldn't be opened with this computer's key"))?;
-        Ok(plain.to_vec())
+        serde_json::from_slice(plain).map_err(std::io::Error::other)
     }
 
     /// The Shelf as it's kept in `data`: sealed with this computer's key.
     pub fn seal(&self, shelf: &Shelf) -> std::io::Result<Vec<u8>> {
-        self.seal_as(SHELF, serde_json::to_vec(shelf).map_err(std::io::Error::other)?)
-    }
-
-    pub(crate) fn seal_as(&self, what: &[u8], mut body: Vec<u8>) -> std::io::Result<Vec<u8>> {
+        let mut body = serde_json::to_vec(shelf).map_err(std::io::Error::other)?;
         let mut nonce = [0u8; aead::NONCE_LEN];
         SystemRandom::new().fill(&mut nonce).map_err(|_| std::io::Error::other("no randomness"))?;
         self.key()?
-            .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(what), &mut body)
+            .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(b"seamdrop-shelf-1"), &mut body)
             .map_err(|_| std::io::Error::other("couldn't seal the Shelf"))?;
         let mut out = nonce.to_vec();
         out.extend_from_slice(&body);

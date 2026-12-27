@@ -2,18 +2,15 @@
    only ever sends paths and choices; file bytes never pass through it. */
 import { invoke as ask } from '@tauri-apps/api/core'
 import type { ClipId, DeviceId, HistoryId, NextId, ShelfId, TransferId } from '../engine/ids'
-import type { ShelfDraft, ShelfEdited, ShelfSeen } from '../engine/types'
-import { OPENS, whileWorking } from './working'
+import type { ShelfEdited, ShelfSeen } from '../engine/types'
+import { whileWorking } from './working'
 
 /** What the window asks for by itself: everything else is a key somebody pressed */
 const BY_ITSELF = new Set([
-  'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail', 'portal_picture',
-  'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available', 'portal_login_item_on',
-  'portal_writing', 'portal_draft', 'portal_keep_draft',
+  'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail',
+  'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available',
+  'portal_writing',
 ])
-
-/** What opens a window of the system's: the key that did it isn't at work for as long as that's open */
-const OPENS_ONE = new Set(['portal_pick'])
 
 /** Calls the core. A key's press goes into the log with what came of it (Mission 11 §12.7): its name and, when it
     didn't work, the sentence the person got; never what it was pressed with */
@@ -22,7 +19,7 @@ function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!BY_ITSELF.has(cmd)) {
     const pressed = (failed: string | null) => void ask('portal_pressed', { key: cmd.replace('portal_', '').replaceAll('_', ' '), failed }).catch(() => {})
     answer.then(() => pressed(null), (e: unknown) => pressed(String(e)))
-    whileWorking(answer, OPENS_ONE.has(cmd) ? OPENS : undefined)
+    whileWorking(answer)
   }
   return answer
 }
@@ -145,8 +142,6 @@ export interface CoreClipPeer {
 
 export interface CoreReach {
   state: 'connecting' | 'unreachable'
-  /** Why it isn't there: only what's known (Mission 12 §12) */
-  why?: 'asleep' | 'closed' | 'other_network' | 'not_found'
   sinceMs: number
   attempts: number
   lastFailure: string | null
@@ -184,8 +179,6 @@ export type CorePairAction =
   | { type: 'allowAgain' }
 
 export type CoreDirection = 'out' | 'in'
-/** Where files are that aren’t on the computer that sends them (proto.rs) */
-export type CoreCloudPlace = 'icloud' | 'one_drive' | 'google_drive' | 'dropbox' | 'other'
 export type CorePhase =
   | 'preparing'
   | 'offered'
@@ -271,16 +264,11 @@ export interface CoreTransfer {
   earlier?: { items: number; files: number; bytes: number } | null
   /** Offered a second ago, and a person there has to answer */
   unanswered: boolean
-  /** "Try again now" was just pressed, and it's being tried */
-  trying?: boolean
   autoAccepted: boolean
   bytes: number
   elapsedMs: number | null
   link: CoreLink | null
   result: CoreResult | null
-  /** Files that should have gone and didn’t, by name and with the reason (Mission 12 §37). With
-      phase 'failed': none of it went */
-  missed?: { files: number; of: number; items: CoreListedItem[] } | null
   failure: string | null
   /** Receiver: the folder its files are (or will be) saved in */
   saveTo: string | null
@@ -292,9 +280,6 @@ export interface CoreTransfer {
   asks?: CoreAsks | null
   /** Sender, waiting: for this file, which is only in the cloud (§13.7) */
   cloud?: string | null
-  /** Files that are only in the cloud come first, all of them (Mission 12 §36): here, or on the
-      computer that sends. `over`, on the sender: they’re here, and now they’re sent */
-  fromCloud?: { place: CoreCloudPlace; files: number; of: number; bytes: number; total: number; added: boolean; over: boolean } | null
   /** Mission 08 §2.3: a person on the other computer cancelled it */
   cancelledBy?: string | null
   /** False while the percentage is a guess */
@@ -309,8 +294,6 @@ export interface CoreItem {
   folder: boolean
   bytes: number
   files: number
-  /** What of it is only in the cloud, and how much this computer could still take (Mission 12 §36) */
-  cloud?: { place: CoreCloudPlace; files: number; bytes: number; room: number | null }
 }
 
 export interface CoreProgress {
@@ -345,8 +328,6 @@ export type CoreShown =
   | 'reconnecting'
   | 'looking'
   | 'asleep'
-  | 'closed'
-  | 'other_network'
   | 'offline'
   | 'paused_here'
   | 'paused_there'
@@ -360,7 +341,6 @@ export type CoreAsks =
   | { why: 'gone'; name: string; more: number }
   | { why: 'changed'; name: string }
   | { why: 'away'; name: string }
-  | { why: 'cloud'; place: CoreCloudPlace; files: number; rest: number; items: CoreListedItem[] }
 
 /** Time left (`transfer/estimate.rs` `Eta`); `etaWords` says it */
 export type CoreEta =
@@ -377,9 +357,8 @@ export interface CoreClipSent {
   /** Files were on the clipboard: nothing was sent, and these can go as a transfer */
   files: string[]
   /** It's marked private, so nothing was sent (Mission 11 §7.2): by which app, where that's known, and the
-      clipboard's change count, so that Send anyway means this copy and no other. `guessed`: no app marked it; it's
-      from a browser and may be a password (Mission 12, item 24) */
-  private?: { app?: string; count: number; guessed?: boolean } | null
+      clipboard's change count, so that Send anyway means this copy and no other */
+  private?: { app?: string; count: number } | null
 }
 
 /** Something worth saying to somebody who isn't looking (Mission 11 §7.1; `news.rs` in the core has every word of it):
@@ -389,7 +368,6 @@ export type CoreNewsKind =
   | 'clipboard_sent'
   | 'clipboard_not_sent'
   | 'arrived'
-  | 'sent'
   | 'wants_to_send'
   | 'wants_to_pair'
   | 'stopped'
@@ -496,14 +474,6 @@ export interface CoreClip {
   private?: boolean
   /** An image: a small preview (data URL) */
   thumb?: string | null
-  /** The same text is on the Shelf: which item it is there (Mission 12, item 28) */
-  shelf?: ShelfId | null
-}
-
-/** All of an item in Recent, to look at: its text, or its picture (data URL, no larger than it's shown) */
-export interface CoreClipWhole {
-  text?: string | null
-  picture?: string | null
 }
 
 /** Sharing the Shelf with one paired device (Mission 05 §3.2) */
@@ -594,8 +564,6 @@ export interface CoreHistoryEntry {
   peerName: string
   items: { name: string; folder: boolean }[]
   files: number
-  /** So many more should have come along, and didn’t (Mission 12 §37) */
-  missed?: number
   bytes: number
   /** Sent: every item still where it was. Received: something still saved there */
   available: boolean
@@ -627,8 +595,6 @@ export type CoreEvent =
   | ({ type: 'progress' } & CoreProgress)
   | ({ type: 'notice' } & CoreNotice)
   | ({ type: 'note' } & CoreNote)
-  /** The pop-up says that this transfer is there: its bar's moment is over (moment.ts) */
-  | { type: 'told'; transfer: string | null }
 
 export const EVENT = 'portal:event'
 export const UPDATE_EVENT = 'portal:update'
@@ -660,26 +626,18 @@ export const core = {
   saveSettings: (patch: SettingsPatch) => invoke<void>('portal_save_settings', { patch }),
   /** One transfer per device; says per device what didn't start */
   send: (peerIds: DeviceId[], paths: string[]) => invoke<CoreSendResult[]>('portal_send', { peerIds, paths }),
-  /** Windows' own file dialog, which hands over the folders that are marked, too. null: Cancel */
-  pick: () => invoke<{ paths: string[]; leftOut: number } | null>('portal_pick'),
   describe: (paths: string[]) => invoke<(CoreItem | null)[]>('portal_describe', { paths }),
   /** A small picture of an image on the send list, as a data: URL (null: not one this computer can read) */
   preview: (path: string) => invoke<string | null>('portal_preview', { path }),
   /** A thumbnail for the Ready to send grid (Mission 10 §10): a JPEG or PNG of at most 256 px as a data: URL,
       made off the UI thread, three at a time, and cached. null: none can be made (the tile keeps its type icon) */
   thumbnail: (path: string) => invoke<string | null>('portal_thumbnail', { path }),
-  /** The one picture that stands large on Ready to send in a wide window (Mission 12, item 6): at most 1600 px, and never
-      larger than it is. null: none can be made */
-  picture: (path: string) => invoke<string | null>('portal_picture', { path }),
   accept: (transferId: TransferId, always: boolean) => invoke<void>('portal_accept', { transferId, always }),
   decline: (transferId: TransferId) => invoke<void>('portal_decline', { transferId }),
   cancel: (transferId: TransferId) => invoke<void>('portal_cancel', { transferId }),
   continueTransfer: (transferId: TransferId) => invoke<void>('portal_continue', { transferId }),
-  sendTheRest: (transferId: TransferId) => invoke<void>('portal_send_the_rest', { transferId }),
   pause: (transferId: TransferId) => invoke<void>('portal_pause', { transferId }),
   resume: (transferId: TransferId) => invoke<void>('portal_resume', { transferId }),
-  /** "Try again now" (Mission 12 §5): this computer is tried at once */
-  tryNow: (peerId: DeviceId) => invoke<void>('portal_try_now', { peerId }),
   openFile: (path: string) => invoke<void>('portal_open_file', { path }),
   sendAgain: (transferId: TransferId) => invoke<void>('portal_send_again', { transferId }),
   history: () => invoke<CoreHistoryEntry[]>('portal_history'),
@@ -693,6 +651,7 @@ export const core = {
   clipNotNow: (peerId: DeviceId) => invoke<void>('portal_clip_not_now', { peerId }),
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
   historyRemove: (ids: HistoryId[] | null) => invoke<void>('portal_history_remove', { ids }),
+  historyUndo: () => invoke<void>('portal_history_undo'),
   clearHistory: () => invoke<void>('portal_clear_history'),
   fixFirewall: () => invoke<string>('portal_fix_firewall'),
   dismiss: (transferId: TransferId) => invoke<void>('portal_dismiss', { transferId }),
@@ -700,11 +659,7 @@ export const core = {
   checkUpdates: () => invoke<void>('portal_update_check'),
   /** `anyway`: also over a note on the Shelf that isn't kept yet */
   restartToUpdate: (anyway: boolean) => invoke<void>('portal_update_restart', { anyway }),
-  /** What was typed for the Shelf and isn't kept on it yet, from before a start (Mission 12, item 27) */
-  draft: () => invoke<ShelfDraft>('portal_draft'),
-  /** That's what's typed by now, never anything private. False: what was handed over before couldn't be written */
-  keepDraft: (draft: ShelfDraft) => invoke<boolean>('portal_keep_draft', { draft }),
-  /** Something typed on the Shelf would be lost (it's private), or no more: yes or no, never what. No update restarts over it by itself */
+  /** Something typed on the Shelf isn't kept yet, or no more: yes or no, never what. No update restarts over it by itself */
   writing: (on: boolean) => invoke<void>('portal_writing', { on }),
   /** "Quit anyway": Ithmo ends, and there's no answer */
   quit: () => invoke<void>('portal_quit'),
@@ -728,7 +683,6 @@ export const core = {
   resumeClipSync: () => invoke<void>('portal_resume_clip_sync'),
   setClipTo: (peerId: DeviceId, to: 'clipboard' | 'shelf') => invoke<void>('portal_set_clip_to', { peerId, to }),
   copyClip: (id: ClipId) => invoke<void>('portal_copy_clip', { id }),
-  clipRead: (id: ClipId) => invoke<CoreClipWhole>('portal_clip_read', { id }),
   /** Details → Copy technical log (not synced to other computers) */
   copyTechnicalLog: () => invoke<void>('portal_copy_technical_log'),
   /** Opens the received-files folder */
@@ -766,6 +720,4 @@ export const core = {
   setShortcut: (shortcut: string) => invoke<CoreShortcut>('portal_set_shortcut', { shortcut }),
   /** Whether this build can have an Open at login switch: only a build made on GitHub's computers */
   loginItemAvailable: () => invoke<boolean>('portal_login_item_available'),
-  /** Windows: does it really start Ithmo at login? null: not on Windows, ask the plugin */
-  loginItemOn: () => invoke<boolean | null>('portal_login_item_on'),
 }

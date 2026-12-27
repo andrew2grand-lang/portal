@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { clipId, deviceId, historyId, nextId, shelfId, transferId } from './ids'
-import { KNOWN, aboutKind, filesNote, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
+import { KNOWN, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, sentWords, startNote } from './noteWords'
 import type { CanFail, NoteWords } from './noteWords'
 import type { Action, NoteDoes, Peer, World } from './types'
 
@@ -19,10 +19,8 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   decline: { type: 'decline', id: transferId('01') },
   cancel: { type: 'cancel', id: transferId('01') },
   continue: { type: 'continue', id: transferId('01') },
-  sendTheRest: { type: 'sendTheRest', id: transferId('01') },
   pause: { type: 'pause', id: transferId('01') },
   resume: { type: 'resume', id: transferId('01') },
-  tryNow: { type: 'tryNow', id: B },
   sendAgain: { type: 'sendAgain', id: transferId('01') },
   historySendAgain: { type: 'historySendAgain', id: historyId('01') },
   putAway: { type: 'putAway', id: transferId('01'), place: 'together' },
@@ -33,6 +31,7 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   copyDownloadLink: { type: 'copyDownloadLink' },
   clearHistory: { type: 'clearHistory' },
   historyRemove: { type: 'historyRemove', ids: [historyId('01')] },
+  historyUndo: { type: 'historyUndo' },
   shelfAdd: { type: 'shelfAdd', name: '', text: 'hello', private: false },
   shelfEdit: { type: 'shelfEdit', id: shelfId('01'), text: 'hello again', private: true, seen: { text: 'hello', private: false, stamp: 1 } },
   shelfRead: { type: 'shelfRead', id: shelfId('01'), answered: () => {} },
@@ -72,7 +71,6 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   sendText: { type: 'sendText', ids: [B], text: 'hello' },
   removeClip: { type: 'removeClip', id: clipId(1) },
   copyClip: { type: 'copyClip', id: clipId(1) },
-  clipRead: { type: 'clipRead', id: clipId(1), answered: () => {} },
   clearClips: { type: 'clearClips' },
   copyTechnicalLog: { type: 'copyTechnicalLog' },
   saveTechnicalLog: { type: 'saveTechnicalLog' },
@@ -99,7 +97,6 @@ const sentences = rust.flatMap((text) => [...text.matchAll(/"((?:[^"\\\n]|\\.)*)
 const ANSWERS: [Action, string[]][] = [
   [EXAMPLES.sendClipboard, ['Desk PC isn’t connected right now.', 'None of them is connected right now: Desk PC and Studio.', 'Pair with your other computer first.', 'The clipboard is empty. Copy something first.', 'Another app is using the clipboard right now. Try again in a moment.', 'Files are on the clipboard, but they couldn’t be read. Drop them on the window instead.']],
   [EXAMPLES.copyClip, ['That item isn’t kept any more.']],
-  [EXAMPLES.clipRead, ['That item isn’t kept any more.']],
   [EXAMPLES.saveClipImage, ['That image isn’t kept any more.']],
   [EXAMPLES.shelfAdd, ['The Shelf holds 200 items. Remove one first.', 'Too long for the Shelf (64 KB at most).']],
   [EXAMPLES.shelfPutReceived, ['Only text goes on the Shelf, and that item isn’t kept any more.', 'The Shelf holds 200 items. Remove one first.', 'Too long for the Shelf (64 KB at most).']],
@@ -110,6 +107,7 @@ const ANSWERS: [Action, string[]][] = [
   [EXAMPLES.pairCode, ['Type the 6 digits shown on Desk PC.']],
   [EXAMPLES.openFile, ['It isn’t in Downloads any more. It may have been moved or deleted.', 'That file can’t be opened from here.']],
   [EXAMPLES.continue, ['“plan.pdf” still isn’t there.']],
+  [EXAMPLES.historyUndo, ['Too late to undo.', 'Nothing to undo.']],
   [EXAMPLES.putAway, ['That isn’t here any more.', 'That can’t be chosen here.']],
   [EXAMPLES.sendAgain, ['There’s nothing to send again.', 'Desk PC isn’t connected right now.']],
   [EXAMPLES.historySendAgain, ['That isn’t in History any more.', 'That was moved or deleted.', 'Desk PC isn’t paired any more.']],
@@ -120,12 +118,9 @@ const every: [string, NoteWords][] = [
     whys.flatMap((why) => (['mac', 'win'] as const).map((side): [string, NoteWords] => [`${a.type} · ${why ?? 'technical'} · ${side}`, said(a, why, world(), side)])),
   ),
   ...['Tor Browser', 'KeePassXC', undefined].map((app): [string, NoteWords] => [`private · ${app}`, privateNote(app, 41)]),
-  ...['Google Chrome', undefined].map((app): [string, NoteWords] => [`may be a password · ${app}`, privateNote(app, 41, true)]),
   ['kept beside', keptBeside],
   ['files', filesNote('2 files on the clipboard', ['/a', '/b'], world())],
   ['nothing ticked', nothingTicked],
-  ['not added', notAdded(1)],
-  ['not added, several', notAdded(12)],
   ['start', startNote(true)],
   ['start, in part', startNote(false)],
   ...[
@@ -173,7 +168,7 @@ describe('every failure in the window', () => {
     expect(none).toEqual(['setOpenAtLogin'])
   })
   it('has no Try again where the core’s answer will be the same', () => {
-    for (const [a, why] of [[EXAMPLES.putAway, 'That can’t be chosen here.'], [EXAMPLES.pairCode, 'Type the 6 digits shown on Desk PC.'], [EXAMPLES.pair, 'Finish the pairing that’s in progress first.'], [EXAMPLES.copyClip, 'That item isn’t kept any more.']] as [Action, string][])
+    for (const [a, why] of [[EXAMPLES.putAway, 'That can’t be chosen here.'], [EXAMPLES.pairCode, 'Type the 6 digits shown on Desk PC.'], [EXAMPLES.historyUndo, 'Too late to undo.'], [EXAMPLES.pair, 'Finish the pairing that’s in progress first.'], [EXAMPLES.copyClip, 'That item isn’t kept any more.']] as [Action, string][])
       expect(labels(said(a, why)), why).toEqual([])
   })
   it('Try again does the same thing once more', () => {
@@ -203,6 +198,7 @@ describe('the core’s sentences that something helps with', () => {
   })
   it('any other sentence of the core is shown as it is', () => {
     expect(said(EXAMPLES.continue, '“plan.pdf” still isn’t there.')).toMatchObject({ title: { words: 'The transfer can’t go on yet' }, line: '“plan.pdf” still isn’t there.' })
+    expect(said(EXAMPLES.historyUndo, 'Too late to undo.').line).toBe('Too late to undo.')
   })
 })
 
@@ -218,15 +214,6 @@ describe('Send clipboard', () => {
     ])
     expect(n.icon).toBe('lock')
     expect(privateNote(undefined, 41).line).toMatch(/^The app you copied this from asks other apps not to share what you copy there\./)
-  })
-  // Mission 12, item 24: Chrome marks nothing there, so nothing is said of Chrome that isn’t so
-  it('what may be a password from a browser: why it stayed, and the same two ways on', () => {
-    const n = privateNote('Google Chrome', 41, true)
-    expect(n.title.words).toBe('Not sent: it may be a password')
-    expect(n.line).toBe('You copied it in Google Chrome itself, not on a web page.')
-    expect(labels(n)).toEqual(['Put on Shelf', 'Send anyway'])
-    expect(does(n, 'Send anyway')).toEqual({ type: 'sendPrivate', count: 41 })
-    expect(privateNote(undefined, 41, true).line).toBe('You copied it in the browser itself, not on a web page.')
   })
   it('a password manager isn’t compared with password managers', () => {
     for (const app of ['KeePassXC', 'KeePass', 'Enpass', 'Bitwarden', '1Password', 'LastPass', 'Dashlane', 'Proton Pass', 'Passwords', 'Keychain Access']) expect(privateNote(app, 1).line, app).toBe(`${app} asks other apps not to share what you copy there.`)

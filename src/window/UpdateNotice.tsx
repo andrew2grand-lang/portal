@@ -4,7 +4,7 @@ import { Key } from '../components/Key/Key'
 import { usePortal, useReducedMotionPref } from '../engine/context'
 import { noticeFor, restartLabel } from '../engine/updates'
 import { easeOut, fadeOnly, materialize } from '../styles/motion'
-import { RestartAnswers, notKept } from './RestartAsk'
+import { NOT_KEPT, RestartAnswers } from './RestartAsk'
 import { useRestart } from './useRestart'
 import s from './UpdateNotice.module.css'
 
@@ -32,7 +32,7 @@ export function UpdateNotice() {
         >
           <ArrowCircleUpIcon className={s.icon} weight="light" aria-hidden />
           <div className={s.text}>
-            <p className={s.title}>{asks ? notKept() : notice.title}</p>
+            <p className={s.title}>{asks ? NOT_KEPT : notice.title}</p>
             {notice.sub && !asks && <p className={s.sub}>{notice.sub}</p>}
           </div>
           {asks && (

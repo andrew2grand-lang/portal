@@ -13,32 +13,9 @@ pub fn available() -> bool {
     option_env!("ITHMO_CI_BUILD") == Some("1")
 }
 
-/// Windows: whether it really starts Ithmo at login (`portal_sys::startup`). An entry that an older
-/// version wrote without quotation marks gets them, if it's on; none is ever made here. None: ask the
-/// plugin.
-pub fn starts() -> Result<Option<bool>, String> {
-    if !available() {
-        return Ok(Some(false));
-    }
-    #[cfg(windows)]
-    {
-        let name = portal_core::consts::APP_NAME;
-        portal_sys::startup::starts(name, &format!("{name}.exe")).map(Some).map_err(|e| e.to_string())
-    }
-    #[cfg(not(windows))]
-    Ok(None)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{available, starts};
-
-    #[test]
-    fn a_build_that_cant_have_it_says_that_its_off_and_asks_nobody() {
-        if !available() {
-            assert_eq!(starts(), Ok(Some(false)));
-        }
-    }
+    use super::available;
 
     /// `build.rs` and this test see the same environment: on GitHub's computers (where this runs
     /// in CI) the build has the switch; anywhere else, this Mac included, it never does.

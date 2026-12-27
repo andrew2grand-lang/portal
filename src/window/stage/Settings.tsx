@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { DotsThreeIcon, DownloadSimpleIcon, FolderOpenIcon, PlusIcon } from '@phosphor-icons/react'
 import { Choice } from '../../components/Choice/Choice'
@@ -15,11 +15,10 @@ import { restartLabel, updateLine } from '../../engine/updates'
 import { APP_NAME } from '../../platform'
 import { useSide } from '../WindowContext'
 import { KindSheet } from '../KindSheet'
-import { RestartAnswers, notKept } from '../RestartAsk'
+import { NOT_KEPT, RestartAnswers } from '../RestartAsk'
 import { useRestart } from '../useRestart'
 import { DeviceIcon } from '../PortalWindow'
 import { presenceOf, statusWord } from '../deviceWords'
-import { KeptContext } from './KeptContext'
 import s from './Stage.module.css'
 import { receiveWays, shortFolder } from './where'
 import { PairingLocked } from './Connection'
@@ -48,15 +47,13 @@ const remembered: { tab: SettingsTab } = { tab: 'general' }
 
 /** A Settings page: Esc closes it (like Done or Back) */
 function SetPage({ onClose, children }: { onClose: () => void; children: ReactNode }) {
-  const kept = useContext(KeptContext)
   useEffect(() => {
-    if (kept) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !composing(e)) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, kept])
+  }, [onClose])
   return <div className={s.setPage}>{children}</div>
 }
 
@@ -204,7 +201,7 @@ function ClearHistory({ count }: { count: number }) {
       </Key>
       <Key
         size="sm"
-        variant="remove"
+        variant="danger"
         onClick={sure(() => {
           keep()
           dispatch({ type: 'clearHistory' })
@@ -340,7 +337,7 @@ function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
           <p className={s.deviceMeta}>
             {`Remove ${device.name}? Nothing more goes either way${shelved ? `, and its Shelf items leave` : ''}. Received files stay.`}
           </p>
-          <Key size="sm" variant="remove" onClick={() => dispatch({ type: 'removePeer', id: device.id })}>
+          <Key size="sm" variant="danger" onClick={() => dispatch({ type: 'removePeer', id: device.id })}>
             Remove
           </Key>
           <Key size="sm" onClick={() => setMode('view')}>
@@ -613,7 +610,7 @@ function Version({ update: u }: { update: UpdateInfo }) {
         </div>
         {offer && asks ? (
           <div className={s.shelfAsk}>
-            <p role="alert">{notKept()}</p>
+            <p role="alert">{NOT_KEPT}</p>
             <div className={s.rowKeys}>
               <RestartAnswers onAnswered={answered} />
             </div>

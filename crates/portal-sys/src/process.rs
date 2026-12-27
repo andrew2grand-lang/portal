@@ -40,12 +40,6 @@ pub fn terminate(pid: u32) -> bool {
     imp::terminate(pid)
 }
 
-/// Waits until a process has ended, with all it held: its port, its locks, its helpers. True when it
-/// has. False: it still runs after this long.
-pub fn wait_for_end(pid: u32, within: std::time::Duration) -> bool {
-    imp::wait_for_end(pid, within)
-}
-
 /// Ends the WebView2 helpers an earlier run left behind: named
 /// `msedgewebview2.exe`, with `folder` (this person's Ithmo data) on their
 /// command line, and the program that started them gone. Teams, Widgets and
@@ -141,11 +135,7 @@ mod imp {
         }
         // SAFETY: SIGKILL to one process id; nothing else is touched.
         unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-        wait_for_end(pid, Duration::from_millis(super::EXIT_WAIT_MS))
-    }
-
-    pub fn wait_for_end(pid: u32, within: Duration) -> bool {
-        let until = Instant::now() + within;
+        let until = Instant::now() + Duration::from_millis(super::EXIT_WAIT_MS);
         while Instant::now() < until {
             if !is_running(pid) {
                 return true;
@@ -282,12 +272,6 @@ mod imp {
             let _ = TerminateProcess(h.0, 1);
             WaitForSingleObject(h.0, EXIT_WAIT_MS as u32) == WAIT_OBJECT_0
         }
-    }
-
-    pub fn wait_for_end(pid: u32, within: Duration) -> bool {
-        let Some(h) = open(pid, PROCESS_SYNCHRONIZE) else { return !is_running(pid) };
-        // SAFETY: the handle allows waiting. (It's signalled once everything the process held is let go.)
-        unsafe { WaitForSingleObject(h.0, within.as_millis() as u32) == WAIT_OBJECT_0 }
     }
 
     // ---- What an earlier run left behind ----------------------------------------

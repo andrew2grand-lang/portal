@@ -19,8 +19,6 @@
   background: var(--sheet-bg);
   box-shadow: var(--sheet-shadow);
   overflow: auto;
-  /* (up and down only: the glow under a lit key is wider than what it stands on, Mission 12 item 29) */
-  overflow-x: clip;
 }
 .title {
   margin: 0;

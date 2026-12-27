@@ -16,7 +16,6 @@ import s from './Stage.module.css'
 import { WaitingCard } from './WaitingCard'
 import { LeftOut } from './LeftOut'
 import { ReadyGrid } from './ReadyGrid'
-import { readyNotes } from './readyLogic'
 import { readyLayout } from '../../brand'
 import { useRecentRows } from './useRecentRows'
 
@@ -75,7 +74,7 @@ export function IdleView() {
       : busy.length && !to.length
         ? `${names(busy.map((p) => p.name))} ${busy.length > 1 ? 'are' : 'is'} busy: these go next.`
         : null
-  // Mission 09 §4: no paired computer is there: a card, not a grey sentence
+  // Mission 09 §4: every paired computer asleep or off: a card, not a grey sentence
   const asleep = allAsleep(world)
   const line = asleep ? null : why ?? (chosen.length > 1 ? names(chosen.map((p) => p.name)) : chosen.length ? 'Drop files or folders anywhere in this window.' : null)
 
@@ -182,12 +181,6 @@ function QueueView() {
   return (
     <Pane>
       <Head title={queueTitle} sub={summary} />
-      {/* What will happen with them (Mission 12), as over the grid */}
-      {readyNotes(items, world.me.self).map((note) => (
-        <p key={note} className={s.sub}>
-          {note}
-        </p>
-      ))}
       {/* Mission 09 §4: a card per file, its type on the left, its size under its name */}
       <ul className={s.queueItems} aria-label="Send list">
         {items.map((item) => (
@@ -214,7 +207,7 @@ function QueueView() {
         </Key>
       </div>
       {/* Each row already says "Can't be sent"; Help says why (review 08 round 2) */}
-      {/* Mission 09 §4: nobody is there: the card says it (and fills the room) */}
+      {/* Mission 09 §4: everyone asleep or off: the card says it (and fills the room) */}
       {asleepNow ? <WaitingCard asleep={asleepNow} /> : <LeftOut busy={busy} away={away} />}
       {live > 0 && <p className={s.aside}>Transfers under way carry on meanwhile.</p>}
       <Actions>

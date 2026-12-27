@@ -4,7 +4,6 @@ import type { Session } from '../../engine/types'
 import { askYours, shownSessions, stageKey, viewFor } from '../../engine/views'
 import type { ViewKind } from '../../engine/views'
 import { easeOut, fadeOnly, materialize } from '../../styles/motion'
-import { KeptContext } from './KeptContext'
 import { BlockedPeerView } from './Blocked'
 import {
   AddView,
@@ -109,59 +108,37 @@ function renderView(view: ViewKind, sessions: Session[], searchStartedAt: number
 /** Views drawn as cards on the window, without the stage card */
 const BARE: ViewKind[] = ['settings', 'about', 'advanced']
 
-/** The main area: a white card one bezel inside a translucent shell. A page that Received came over (`world.back`)
-    stays where it is, out of sight, so that Done leads back to it as it was: its tab, how far it was scrolled, what was
-    typed in it (Mission 12, item 10) */
+/** The main area: a white card one bezel inside a translucent shell */
 export function Stage() {
   const { world } = usePortal()
   const reduced = useReducedMotionPref()
   const view = viewFor(world)
   const sessions = shownSessions(world)
+  const key = stageKey(world)
   const t = reduced ? fadeOnly : materialize
-  const screens = [
-    ...(world.back && world.back !== view && sessions.length ? [{ key: world.back as string, view: world.back as ViewKind, kept: true }] : []),
-    { key: stageKey(world), view, kept: false },
-  ]
 
-  const layer = (bare: boolean) => {
-    const here = screens.filter((x) => BARE.includes(x.view) === bare)
-    if (!here.length) return null
-    const behind = here.every((x) => x.kept)
-    const views = (
-      <AnimatePresence mode="sync" initial={false}>
-        {here.map((x) => (
-          <motion.div
-            key={x.key}
-            data-stage-view={x.kept ? undefined : x.key}
-            data-kept={x.kept ? '' : undefined}
-            className={s.view}
-            inert={x.kept}
-            initial={t.initial}
-            animate={x.kept ? { ...t.exit, transitionEnd: { display: 'none' } } : { ...t.animate, display: 'flex' }}
-            exit={t.exit}
-            transition={{ duration: reduced ? 0.2 : 0.4, ease: easeOut }}
-          >
-            <KeptContext value={x.kept}>{renderView(x.view, sessions, world.searchStartedAt)}</KeptContext>
-          </motion.div>
-        ))}
-      </AnimatePresence>
-    )
-    // Settings and its pages: white cards straight on the window (board 11)
-    if (bare)
-      return (
-        <div key="bare" className={s.bare} data-stage-card={behind ? undefined : ''} hidden={behind}>
-          {views}
-        </div>
-      )
-    return (
-      <div key="card" className={s.shell} hidden={behind}>
-        <div className={s.core} data-stage-card={behind ? undefined : ''}>
-          {views}
-        </div>
-      </div>
-    )
-  }
-  return [layer(true), layer(false)]
+  const views = (
+    <AnimatePresence mode="sync" initial={false}>
+      <motion.div
+        key={key}
+        data-stage-view={key}
+        className={s.view}
+        initial={t.initial}
+        animate={t.animate}
+        exit={t.exit}
+        transition={{ duration: reduced ? 0.2 : 0.4, ease: easeOut }}
+      >
+        {renderView(view, sessions, world.searchStartedAt)}
+      </motion.div>
+    </AnimatePresence>
+  )
+  // Settings and its pages: white cards straight on the window (board 11)
+  if (BARE.includes(view)) return <div className={s.bare} data-stage-card>{views}</div>
+  return (
+    <div className={s.shell}>
+      <div className={s.core} data-stage-card>{views}</div>
+    </div>
+  )
 }
 
 /** "Is this your computer?" for the next paired one not answered yet */

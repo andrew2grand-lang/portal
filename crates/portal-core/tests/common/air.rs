@@ -316,10 +316,7 @@ async fn pipe(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, way: usize, air: 
             let delay = Duration::from_millis(air.delay.load(Ordering::Relaxed));
             // Paced from the schedule, not from "now", so timer overshoot doesn't add up.
             let due = (at + delay).max(next_free);
-            // (a wait that's over already costs 10 ms on Windows: 6 MB/s where nothing limits it)
-            if due > Instant::now() {
-                tokio::time::sleep_until(due.into()).await;
-            }
+            tokio::time::sleep_until(due.into()).await;
             let loss = air.loss.load(Ordering::Relaxed);
             if loss > 0 {
                 // A lost packet holds up what comes after it for one round

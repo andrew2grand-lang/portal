@@ -6,7 +6,6 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 
-use portal_sys::clipboard::browser::{self, Beside};
 pub use portal_sys::clipboard::{Contents, Picture, Read};
 
 use crate::proto::Msg;
@@ -86,38 +85,6 @@ pub fn picture_of(path: &std::path::Path) -> Option<Picture> {
     Some(Picture { formats: own.into_iter().chain([("CF_DIB".into(), dib)]).collect() })
 }
 
-/// One picture file that was copied in Finder or Explorer, as the picture itself
-/// (Mission 12, item 19): a PNG as it is, any other as one, the right way up. None:
-/// it's no picture this system can read, or too big for a clipboard. Then it's a
-/// file like any other, for Send clipboard.
-pub fn picture_file(path: &std::path::Path) -> Option<Contents> {
-    if !worth_a_picture(path) {
-        return None;
-    }
-    let own = std::fs::read(path).ok().filter(|b| portal_sys::clipboard::convert::png_size(b).is_some());
-    let fits = |png: &Vec<u8>| png.len() <= IMAGE_LIMIT;
-    let png = match own {
-        Some(png) => Some(png).filter(fits),
-        // (a photo is several times as large as a PNG: then a little smaller)
-        None => [PICTURE_PX, PICTURE_PX * 5 / 8].into_iter().find_map(|px| as_png(path, px).filter(fits)),
-    };
-    Some(Contents { png: Some(png?), ..Default::default() })
-}
-
-#[cfg(target_os = "macos")]
-fn as_png(path: &std::path::Path, max_px: u32) -> Option<Vec<u8>> {
-    portal_sys::image::preview_png(path, max_px)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn as_png(path: &std::path::Path, max_px: u32) -> Option<Vec<u8>> {
-    let img = crate::thumbs::decode(path, crate::thumbs::MAX_DECODE_BYTES)?;
-    let img = if img.width().max(img.height()) > max_px { img.thumbnail(max_px, max_px) } else { img };
-    let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
-    Some(out.into_inner())
-}
-
 fn worth_a_picture(path: &std::path::Path) -> bool {
     path.file_name().is_some_and(|n| crate::preview::is_image_name(&n.to_string_lossy()))
         && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= crate::thumbs::MAX_FILE_BYTES)
@@ -126,6 +93,7 @@ fn worth_a_picture(path: &std::path::Path) -> bool {
 
 /// The longest side of such a bitmap: a 12-megapixel photo stays as it is, and
 /// a bigger one doesn't take hundreds of megabytes. The file is there in full.
+#[cfg(any(not(target_os = "macos"), test))]
 const PICTURE_PX: u32 = 4096;
 
 /// (On a Mac only the tests run it, so that the same code is tried on both.)
@@ -271,23 +239,10 @@ impl Assembly {
     }
 }
 
-/// Called for every change of the clipboard.
-pub type Heard = Box<dyn Fn() + Send + Sync>;
-
 /// The clipboard the node reads and writes: the system's, or one in memory
 /// (tests, which must never touch the real one).
 pub trait ClipboardIo: Send + Sync + std::fmt::Debug {
     fn change_count(&self) -> u64;
-    /// `heard` is called for every change from now on, until what this hands back is
-    /// dropped. None: this system doesn't tell, and has to be asked (a Mac).
-    fn tell(&self, _heard: Heard) -> Option<std::io::Result<Box<dyn std::any::Any + Send>>> {
-        None
-    }
-    /// The picture that's on it, also when it's beside a file (`write_files`): as `read`
-    /// finds it once somebody has put back the picture alone.
-    fn picture_there(&self) -> Option<Vec<u8>> {
-        None
-    }
     fn read(&self) -> Read;
     /// Replaces it with `c`, marked as ours; returns the change count after.
     fn write(&self, c: &Contents) -> std::io::Result<u64>;
@@ -327,12 +282,6 @@ pub struct SystemClipboard;
 impl ClipboardIo for SystemClipboard {
     fn change_count(&self) -> u64 {
         portal_sys::clipboard::change_count()
-    }
-    fn tell(&self, heard: Heard) -> Option<std::io::Result<Box<dyn std::any::Any + Send>>> {
-        portal_sys::clipboard::listen(heard).map(|l| l.map(|l| Box::new(l) as Box<dyn std::any::Any + Send>))
-    }
-    fn picture_there(&self) -> Option<Vec<u8>> {
-        portal_sys::clipboard::picture()
     }
     fn read(&self) -> Read {
         portal_sys::clipboard::read()
@@ -378,22 +327,7 @@ pub struct MemoryClipboard(
     std::sync::atomic::AtomicU64,
     /// `copy_at_next_read`.
     std::sync::Mutex<Option<Contents>>,
-    /// `that_tells`.
-    std::sync::Mutex<Teller>,
 );
-
-/// Who hears of every change, on a clipboard that tells of them.
-#[derive(Default)]
-struct Teller {
-    tells: bool,
-    heard: Option<Heard>,
-}
-
-impl std::fmt::Debug for Teller {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Teller({})", self.tells)
-    }
-}
 
 impl Default for MemoryClipboard {
     fn default() -> Self {
@@ -405,40 +339,20 @@ impl Default for MemoryClipboard {
             std::sync::Mutex::new(None),
             std::sync::atomic::AtomicU64::new(0),
             std::sync::Mutex::new(None),
-            std::sync::Mutex::default(),
         )
     }
 }
 
 impl MemoryClipboard {
-    /// One that tells of every change by itself, as Windows' does. (The others are
-    /// asked for their change number, as a Mac's.)
-    pub fn that_tells() -> Self {
-        let clip = Self::default();
-        clip.7.lock().unwrap_or_else(|e| e.into_inner()).tells = true;
-        clip
-    }
     fn set(&self, r: Read) -> u64 {
-        let count = {
-            let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            g.0 += 1;
-            g.1 = r;
-            g.0
-        };
-        if let Some(heard) = &self.7.lock().unwrap_or_else(|e| e.into_inner()).heard {
-            heard();
-        }
-        count
+        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        g.0 += 1;
+        g.1 = r;
+        g.0
     }
     /// Another app copied `c`.
     pub fn copy(&self, c: Contents) {
-        self.copy_from_page(c, None);
-    }
-    /// The same in a browser, which says what kind of page it's from ("https:"),
-    /// or in its own window, where it says nothing.
-    pub fn copy_from_page(&self, c: Contents, page: Option<&str>) {
-        let beside = Beside { page: page.map(Into::into), native: false };
-        self.set(Read::Contents { contents: c, ours: false, beside });
+        self.set(Read::Contents { contents: c, ours: false });
     }
     /// Another app copies `c` just before it's read here the next time: after
     /// the look that said there's something to read.
@@ -495,26 +409,9 @@ impl MemoryClipboard {
     }
 }
 
-/// Contents that say nothing about where they were made.
-fn plain(contents: Contents, ours: bool) -> Read {
-    Read::Contents { contents, ours, beside: Beside::default() }
-}
-
 impl ClipboardIo for MemoryClipboard {
     fn change_count(&self) -> u64 {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).0
-    }
-    fn tell(&self, heard: Heard) -> Option<std::io::Result<Box<dyn std::any::Any + Send>>> {
-        let mut teller = self.7.lock().unwrap_or_else(|e| e.into_inner());
-        teller.tells.then(|| {
-            teller.heard = Some(heard);
-            Ok(Box::new(()) as Box<dyn std::any::Any + Send>)
-        })
-    }
-    /// (what's beside a file here is the file's own bytes, or a PNG of it)
-    fn picture_there(&self) -> Option<Vec<u8>> {
-        let formats = self.picture()?.formats;
-        formats.into_iter().map(|(_, data)| data).find(|d| portal_sys::clipboard::convert::png_size(d).is_some())
     }
     fn read(&self) -> Read {
         use std::sync::atomic::Ordering::SeqCst;
@@ -533,10 +430,10 @@ impl ClipboardIo for MemoryClipboard {
     fn write(&self, c: &Contents) -> std::io::Result<u64> {
         let late = self.5.load(std::sync::atomic::Ordering::SeqCst);
         if late > 0 {
-            self.set(plain(c.clone(), false));
+            self.set(Read::Contents { contents: c.clone(), ours: false });
             std::thread::sleep(std::time::Duration::from_millis(late));
         }
-        Ok(self.set(plain(c.clone(), true)))
+        Ok(self.set(Read::Contents { contents: c.clone(), ours: true }))
     }
     /// Reads back as private, as the real clipboards do
     fn write_private(&self, c: &Contents) -> std::io::Result<u64> {
@@ -547,7 +444,7 @@ impl ClipboardIo for MemoryClipboard {
     fn read_marked(&self) -> Option<(Read, u64)> {
         let (count, there) = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let marked = self.2.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(_, n)| *n == count);
-        Some((marked.map_or(there, |(contents, _)| plain(contents, false)), count))
+        Some((marked.map_or(there, |(contents, _)| Read::Contents { contents, ours: false }), count))
     }
     fn source_app(&self) -> Option<String> {
         self.3.lock().unwrap_or_else(|e| e.into_inner()).0.clone()
@@ -562,52 +459,6 @@ impl ClipboardIo for MemoryClipboard {
         *self.4.lock().unwrap_or_else(|e| e.into_inner()) = picture.cloned().map(|p| (p, n));
         Ok(n)
     }
-}
-
-/// All of an item in Recent, to look at (Mission 12, item 28): its text, or its
-/// picture as a `data:` URL, no larger than it's shown.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
-pub struct Whole {
-    pub text: Option<String>,
-    pub picture: Option<String>,
-}
-
-/// An open row's picture: as wide as the card and 300 px high, twice that for sharp screens.
-const SHOWN: (u32, u32) = (1440, 600);
-
-impl Whole {
-    pub fn of(c: &Contents) -> Self {
-        let words = c.text.clone().or_else(|| c.html.as_deref().map(strip_html));
-        let words = words.or_else(|| c.rtf.as_deref().map(strip_rtf)).filter(|t| !t.trim().is_empty());
-        match (&c.png, words) {
-            (Some(png), None) => Self { picture: shown(png), text: None },
-            (_, text) => Self { text, picture: None },
-        }
-    }
-}
-
-fn shown(png: &[u8]) -> Option<String> {
-    let (w, h) = portal_sys::clipboard::convert::png_size(png)?;
-    let fits = f64::min(f64::from(SHOWN.0) / f64::from(w), f64::from(SHOWN.1) / f64::from(h));
-    let small = if fits < 1.0 { Some(smaller(png, (f64::from(w.max(h)) * fits) as u32)?) } else { None };
-    Some(format!("data:image/png;base64,{}", B64.encode(small.as_deref().unwrap_or(png))))
-}
-
-/// The picture, `max_px` on its longest side.
-#[cfg(target_os = "macos")]
-fn smaller(png: &[u8], max_px: u32) -> Option<Vec<u8>> {
-    portal_sys::image::preview_png_of(png, max_px)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn smaller(png: &[u8], max_px: u32) -> Option<Vec<u8>> {
-    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
-    let mut limits = image::Limits::default();
-    limits.max_alloc = Some(crate::thumbs::MAX_DECODE_BYTES);
-    reader.limits(limits);
-    let mut out = std::io::Cursor::new(Vec::new());
-    reader.decode().ok()?.thumbnail(max_px, max_px).write_to(&mut out, image::ImageFormat::Png).ok()?;
-    Some(out.into_inner())
 }
 
 /// What Send clipboard did.
@@ -637,28 +488,11 @@ pub struct PrivateCopy {
     pub app: Option<String>,
     /// The clipboard's change count: a key means this copy and no other.
     pub count: u64,
-    /// No app said so: it's from a browser, and Ithmo holds it back because it
-    /// may be a password (Mission 12, item 24).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub guessed: bool,
 }
 
 /// On screen when a copy was marked private (Mission 04 §4.3). It doesn't say
 /// "we detected": the app said so.
 pub const PRIVATE_SAID: &str = "The app you copied this from marked it as private, so it wasn’t sent. To send it anyway, paste it into the Shelf’s text box.";
-
-/// The same for one from a browser that no app marked (`browser::held_back`).
-pub const MAYBE_SAID: &str =
-    "This may be a password, so it wasn’t sent. To send it anyway, paste it into the Shelf’s text box.";
-
-/// What a pop-up says about a private copy: who marks it, or that Ithmo holds it back.
-pub fn private_line(app: Option<&str>, guessed: bool) -> String {
-    match (app, guessed) {
-        (Some(app), true) => format!("It may be a password from {app}"),
-        (None, true) => "It may be a password".into(),
-        (app, false) => format!("{} marks copies as private", app.unwrap_or("That app")),
-    }
-}
 
 /// Details' plain words for a private copy: who marked it, where known
 /// (Mission 08 §1.9: one general sentence; a copy from a browser's password
@@ -670,33 +504,55 @@ pub fn private_words(app: Option<&str>) -> String {
     }
 }
 
-/// The same for one that no app marked (`browser::held_back`).
-pub fn maybe_words(app: Option<&str>) -> String {
-    match app {
-        Some(name) => format!("This copy from {name} may be a password, so it wasn’t sent"),
-        None => "This copy may be a password, so it wasn’t sent".into(),
-    }
-}
-
 /// The app's friendly name for the "Not shared" note, when we know it.
 pub fn app_label(source: Option<&str>) -> Option<String> {
     source.and_then(app_name).map(str::to_owned)
 }
 
+/// "Not shared" is said once per app per this long (Mission 11 §7.1).
+pub const NOT_SHARED_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 /// Apps that mark nearly every copy private in the background, seen in the
 /// owner's Windows log: a dictation app's helper and Windows' own clipboard
 /// history (`svchost.exe`). Lower case, without `.exe`; a trailing `*` is a prefix.
 pub const BACKGROUND_APPS: &[&str] = &["wispr flow*", "svchost"];
 
-/// Did no person make this copy? Then nothing is said about it. About every other
-/// private copy that stayed here "Not shared" is said, each time, a password
-/// manager's too: without it there's no Send anyway (Mission 12, item 23; it was
-/// once a minute for each app, and once ever for a password manager). `app`: its
-/// id, else what people call it.
-pub fn in_the_background(app: Option<&str>) -> bool {
-    let key = app.unwrap_or_default().to_ascii_lowercase();
-    let key = key.trim_end_matches(".exe");
-    BACKGROUND_APPS.iter().any(|a| a.strip_suffix('*').map_or(key == *a, |start| key.starts_with(start)))
+/// When "Not shared" is said about a private copy that stayed on this computer:
+/// about every one, at most once a minute per app; about one from a password
+/// manager only the first time ever, because they do this all day; never about
+/// the background apps (Mission 11 §7.1).
+#[derive(Debug, Default)]
+pub struct NotSharedGate {
+    said: std::collections::HashMap<String, std::time::Instant>,
+}
+
+impl NotSharedGate {
+    /// `app`: its id, else what people call it. `told`: the password managers it
+    /// has been said about before (`password_manager`).
+    pub fn allow(&mut self, app: Option<&str>, told: &[String], now: std::time::Instant) -> bool {
+        let key = app.map_or_else(|| "(unknown)".to_owned(), app_key);
+        let background = BACKGROUND_APPS.iter().any(|a| match a.strip_suffix('*') {
+            Some(prefix) => key.starts_with(prefix),
+            None => key == *a,
+        });
+        if background || told.contains(&key) {
+            return false;
+        }
+        let lately = self.said.get(&key).is_some_and(|t| now.saturating_duration_since(*t) < NOT_SHARED_EVERY);
+        if !lately {
+            self.said.insert(key, now);
+        }
+        !lately
+    }
+}
+
+fn app_key(app: &str) -> String {
+    app.to_ascii_lowercase().trim_end_matches(".exe").to_owned()
+}
+
+/// The name a password manager goes by in the settings, once "Not shared" has
+/// been said about it.
+pub fn password_manager(app: &str) -> Option<String> {
+    private_app(app).then(|| app_key(app))
 }
 
 /// Apps whose copies are private whether or not they mark them (Mission 08
@@ -733,17 +589,14 @@ pub fn private_app(source: &str) -> bool {
 /// The one privacy gate (Mission 08 §1.1): every read that could be sent
 /// (automatic sync, its retry, Send clipboard) goes through here. A private
 /// type on any item has already made the read `Private`; a copy made in a
-/// password app becomes `Private` here too, whatever it carries, and so does
-/// what may be a password from a browser (Mission 12, item 24).
+/// password app becomes `Private` here too, whatever it carries.
 pub fn gate(read: Read, source_app: Option<&str>) -> Read {
-    let Read::Contents { ours: false, contents, beside } = &read else { return read };
-    let marker = match source_app {
-        Some(app) if private_app(app) => Some(format!("copied in {app}")),
-        app => browser::held_back(app, beside, contents.text.as_deref()),
-    };
-    match marker {
-        Some(marker) => Read::Private { marker, source: source_app.map(Into::into) },
-        None => read,
+    match read {
+        Read::Contents { ours: false, .. } if source_app.is_some_and(private_app) => Read::Private {
+            marker: format!("copied in {}", source_app.unwrap_or_default()),
+            source: source_app.map(Into::into),
+        },
+        other => other,
     }
 }
 
@@ -778,7 +631,7 @@ pub fn signature(read: &Read) -> Option<[u8; 16]> {
             h.update(b"\0");
             h.update(source.as_deref().unwrap_or_default().as_bytes());
         }
-        Read::Contents { contents, ours, .. } => {
+        Read::Contents { contents, ours } => {
             h.update(if *ours { b"ours\0" } else { b"copy\0" });
             h.update(&fingerprint(contents)?);
         }
@@ -813,41 +666,24 @@ impl RepeatGuard {
     }
 }
 
-/// Tells one copy from another, and says nothing of it.
-pub type Print = [u8; 16];
-
 /// What a copy says, as plain text with its spaces folded: the same words
 /// copied as plain text, rich text or HTML compare equal (Mission 08 §1.1:
 /// what arrived is never sent back out, in any form). Images by their bytes.
-pub fn fingerprint(c: &Contents) -> Option<Print> {
-    words_print(c).or_else(|| c.png.as_deref().map(picture_print))
-}
-
-/// Of its words alone…
-pub fn words_print(c: &Contents) -> Option<Print> {
+pub fn fingerprint(c: &Contents) -> Option<[u8; 16]> {
     let plain =
-        c.text.clone().or_else(|| c.html.as_deref().map(strip_html)).or_else(|| c.rtf.as_deref().map(strip_rtf))?;
-    let folded = plain.split_whitespace().collect::<Vec<_>>().join(" ");
-    let words = folded.trim_matches(|ch| ch == '\u{feff}' || ch == '\u{200b}');
-    (!folded.is_empty()).then(|| print_of(b"text\0", words.as_bytes()))
-}
-
-/// …of a picture…
-pub fn picture_print(png: &[u8]) -> Print {
-    print_of(b"png\0", png)
-}
-
-/// …and of files, by where they are.
-pub fn files_print(paths: &[std::path::PathBuf]) -> Print {
-    let all: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    print_of(b"files\0", all.join("\0").as_bytes())
-}
-
-fn print_of(kind: &[u8], bytes: &[u8]) -> Print {
+        c.text.clone().or_else(|| c.html.as_deref().map(strip_html)).or_else(|| c.rtf.as_deref().map(strip_rtf));
     let mut h = blake3::Hasher::new();
-    h.update(kind);
-    h.update(bytes);
-    h.finalize().as_bytes()[..16].try_into().expect("16 bytes")
+    match plain.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty()) {
+        Some(t) => {
+            h.update(b"text\0");
+            h.update(t.trim_matches(|ch| ch == '\u{feff}' || ch == '\u{200b}').as_bytes());
+        }
+        None => {
+            h.update(b"png\0");
+            h.update(c.png.as_deref()?);
+        }
+    }
+    Some(h.finalize().as_bytes()[..16].try_into().expect("16 bytes"))
 }
 
 fn strip_html(html: &str) -> String {
@@ -976,7 +812,7 @@ mod repeat_tests {
     }
 
     fn copy(text: &str) -> Option<[u8; 16]> {
-        signature(&plain(Contents { text: Some(text.into()), ..Default::default() }, false))
+        signature(&Read::Contents { contents: Contents { text: Some(text.into()), ..Default::default() }, ours: false })
     }
 
     #[test]
@@ -1024,22 +860,54 @@ mod repeat_tests {
     #[test]
     fn what_arrived_and_what_was_copied_are_different_things() {
         let c = Contents { text: Some("same words".into()), ..Default::default() };
-        assert_ne!(signature(&plain(c.clone(), true)), signature(&plain(c, false)));
+        assert_ne!(
+            signature(&Read::Contents { contents: c.clone(), ours: true }),
+            signature(&Read::Contents { contents: c, ours: false })
+        );
     }
 }
 
 #[cfg(test)]
 mod not_shared_tests {
     use super::*;
+    use std::time::{Duration, Instant};
+
+    const MIN: Duration = Duration::from_secs(60);
 
     #[test]
-    fn only_apps_that_mark_copies_private_in_the_background_are_never_said() {
+    fn every_private_copy_is_said_but_once_a_minute_per_app() {
+        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
+        let mut said = |app, at| gate.allow(app, &[], t0 + at);
+        let tor = Some("org.torproject.torbrowser");
+        assert!(said(tor, Duration::ZERO));
+        assert!(!said(tor, MIN / 2));
+        assert!(said(Some("firefox.exe"), MIN / 2), "each app has its own minute");
+        assert!(!said(Some("Firefox.exe"), MIN), "however its name is written");
+        // It goes on for an hour: it never falls silent
+        assert!((1..60).all(|n| said(tor, MIN * n)));
+        assert!(said(None, MIN) && !said(None, MIN + MIN / 2), "one nobody can name is one more");
+    }
+
+    #[test]
+    fn a_password_manager_is_said_once_ever() {
+        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
+        let app = Some("com.bitwarden.desktop");
+        assert!(gate.allow(app, &[], t0));
+        let told = [password_manager("com.bitwarden.desktop").expect("it is one")];
+        assert!(!gate.allow(app, &told, t0 + MIN * 100));
+        assert!(gate.allow(Some("keepass.exe"), &told, t0), "another one is news");
+        assert_eq!(
+            [password_manager("KeePass.exe").as_deref(), password_manager("firefox.exe").as_deref()],
+            [Some("keepass"), None]
+        );
+    }
+
+    #[test]
+    fn apps_that_mark_copies_private_in_the_background_are_never_said() {
+        let (mut gate, t0) = (NotSharedGate::default(), Instant::now());
         // seen in the owner's Windows log: a dictation app and Windows' clipboard history
         for app in ["Wispr Flow Helper.exe", "wispr flow helper.exe", "svchost.exe", "SVCHOST.EXE"] {
-            assert!(in_the_background(Some(app)), "{app}");
-        }
-        for app in [Some("com.bitwarden.desktop"), Some("KeePass.exe"), Some("firefox.exe"), Some("wispr"), None] {
-            assert!(!in_the_background(app), "{app:?}");
+            assert!(!gate.allow(Some(app), &[], t0), "{app}");
         }
     }
 
@@ -1072,63 +940,6 @@ mod picture_tests {
         assert_eq!(size_of(&small), (10, 20));
         assert_eq!(small.len(), 40 + 10 * 20 * 4);
     }
-
-    /// Mission 12, item 28: an open row's picture is no larger than it's shown, and all of it.
-    #[test]
-    fn an_open_rows_picture_fits_the_row() {
-        for ((w, h), wanted) in [((3000, 100), (1440, 48)), ((40, 1200), (20, 600)), ((64, 48), (64, 48))] {
-            let png = portal_sys::clipboard::convert::png_from_rgba(w, h, &vec![200; (w * h * 4) as usize]).unwrap();
-            let whole = Whole::of(&Contents { png: Some(png), ..Default::default() });
-            let data =
-                whole.picture.as_deref().and_then(|p| p.strip_prefix("data:image/png;base64,")).expect("a picture");
-            assert_eq!(
-                portal_sys::clipboard::convert::png_size(&B64.decode(data).unwrap()),
-                Some(wanted),
-                "{w} by {h}"
-            );
-        }
-        assert_eq!(Whole::of(&Contents { png: Some(b"no picture".to_vec()), ..Default::default() }), Whole::default());
-    }
-
-    /// Mission 12, item 19: what goes across for one picture file.
-    #[test]
-    fn a_picture_file_is_the_picture_up_to_the_limit() {
-        let dir = tempfile::tempdir().unwrap();
-        let size =
-            |c: Option<Contents>| c.and_then(|c| c.png).and_then(|b| portal_sys::clipboard::convert::png_size(&b));
-        let photo = dir.path().join("IMG 1.jpg");
-        crate::thumbs::tests::upright_phone_photo(&photo);
-        assert_eq!(size(picture_file(&photo)), Some((40, 80)), "taken 80 by 40, held upright");
-        let png = portal_sys::clipboard::convert::png_from_rgba(2, 1, &[1, 2, 3, 0, 4, 5, 6, 255]).unwrap();
-        let shot = dir.path().join("Screenshot.png");
-        std::fs::write(&shot, &png).unwrap();
-        assert_eq!(picture_file(&shot).unwrap().png, Some(png.clone()), "as it is");
-        // One over the limit stays a file, and so does what only is called a picture
-        let mut large = png;
-        large.resize(IMAGE_LIMIT + 1, 0);
-        std::fs::write(&shot, &large).unwrap();
-        assert_eq!(picture_file(&shot), None);
-        let not_one = dir.path().join("Called one.jpg");
-        std::fs::write(&not_one, b"words").unwrap();
-        assert_eq!(picture_file(&not_one), None);
-        assert_eq!(picture_file(&dir.path().join("plan.pdf")), None);
-        // An iPhone's: a Mac reads it, and it arrives as a PNG that every computer shows; elsewhere
-        // it's a file like any other
-        let heic = dir.path().join("IMG 2.heic");
-        std::fs::write(&heic, B64.decode(HEIC.concat()).unwrap()).unwrap();
-        assert_eq!(size(picture_file(&heic)), cfg!(target_os = "macos").then_some((24, 16)));
-    }
-
-    /// 24 by 16, made on a Mac.
-    const HEIC: &[&str] = &[
-        "AAAAJGZ0eXBoZWljAAAAAG1pZjFNaVBybWlhZk1pSEJoZWljAAABhW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAA",
-        "AAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAADnBpdG0AAAAAAAEAAAAjaWluZgAAAAAAAQAAABVp",
-        "bmZlAgAAAAABAABodmMxAAAAAOVpcHJwAAAAxGlwY28AAAATY29scm5jbHgAAgACAAaAAAAADGNsbGkAywBAAAAAFGlzcGUAAAAA",
-        "AAAAGAAAABAAAAAJaXJvdAAAAAAQcGl4aQAAAAADCAgIAAAAcGh2Y0MBA3AAAACwAAAAAAAe8AD8/fj4AAALA6AAAQAXQAEMAf//",
-        "A3AAAAMAsAAAAwAAAwAecCShAAEAI0IBAQNwAAADALAAAAMAAAMAHqAUIEHAiwziHuRZVNwICBgCogABAAhEAcBoshAUyQAAABlp",
-        "cG1hAAAAAAAAAAEAAQaBAgMFhoQAAAAeaWxvYwAAAABEAAABAAEAAAABAAABuQAAAFEAAAABbWRhdAAAAAAAAABhAAAATSgBr6Nt",
-        "54hjSUiuHjfGb/RMFhTUvwiLZBAVms95Jwtk0cuCc5hfi7V33JlI43ZTs6a6Z2WxH5sGt+36NJg7cP/10jtmYXoamkEAXmzg",
-    ];
 
     #[test]
     fn only_a_picture_is_one() {

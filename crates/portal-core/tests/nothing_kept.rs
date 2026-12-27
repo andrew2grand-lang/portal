@@ -289,10 +289,7 @@ async fn at_the_very_end_both_sides_say_the_same() {
         .await;
         two.send().await;
         let node = if by == By::Sender { &mut two.mac } else { &mut two.pc };
-        // (GitHub's Windows can stand still for nine seconds: every core here "woke from sleep" at the
-        // same instant. How long it takes isn't what this is about.)
-        let there = |s: &Snapshot| view(s).bytes == view(s).total_bytes;
-        node.wait_for_within(Duration::from_secs(40), "everything is there", there).await;
+        node.wait_for("everything is there", |s| view(s).bytes == view(s).total_bytes).await;
         tokio::time::sleep(wait as u32 * MS).await;
         let tid = view(&node.core.snapshot().await.unwrap()).id;
         node.core.cancel(tid).await;

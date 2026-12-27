@@ -13,13 +13,12 @@ import { Swap } from '../../components/Swap/Swap'
 import { askWords } from '../../engine/asks'
 import { usePeer, usePortal } from '../../engine/context'
 import { plural } from '../../engine/format'
-import { cloudFirst, transferState } from '../../engine/transferState'
+import { transferState } from '../../engine/transferState'
 import type { TransferState } from '../../engine/transferState'
 import type { Session } from '../../engine/types'
 import { itemCount, payloadTitle } from '../../engine/words'
 import { SHORT_CARD, useShort } from '../useShort'
 import { AddKey, AddRow } from './AddToSend'
-import { NotHere, Steps } from './CloudStep'
 import { Meter } from './Meter'
 import { Actions, NextList } from './parts'
 import { TransferItems } from './TransferItems'
@@ -56,35 +55,12 @@ export function TransferView({ session }: { session: Session }) {
   const body = useRef<HTMLDivElement>(null)
   const tight = useTight(body, short || opened)
   useMore(body, [session.added === undefined])
-  // Files come from the cloud first (Mission 12 §36): a step of its own, with one key
-  const { fromCloud: cloud, asks } = session
-  const first = !!cloudFirst(session)
-  if (asks?.why === 'cloud' && session.shown === 'asks')
-    return (
-      <NotHere
-        session={session}
-        asks={asks}
-        name={peer.name}
-        cancel={{
-          asking: ask.asking,
-          question: cancelQuestion(session, peer.name),
-          keys: ask.keys,
-          key: (
-            <button ref={ask.cancelKey} type="button" className={`${s.quietLink} ${t.leave}`} onClick={ask.cancel}>
-              Cancel
-            </button>
-          ),
-        }}
-      />
-    )
   return (
     <section className={s.pane} aria-label={state.title}>
       <div ref={body} className={t.body} inert={paged}>
         <WayHead state={state} what={payloadTitle(session.payload)} short={short} />
-        {out && cloud && !cloud.added && <Steps cloud={cloud} />}
-        <Meter session={session} state={state} name={peer.name} link={session.linkAtEnd ?? peer.link ?? 'wifi'} folded={short || opened || tight} again={state.again && <AgainKey session={session} disabled={over} />} />
-        {/* (what the other computer is still getting ready has no list yet) */}
-        {(out || !first) && <TransferItems session={session} going={state.orb === 'moving' && state.numbers === 'live'} open={opened} onToggle={toggle} />}
+        <Meter session={session} state={state} name={peer.name} link={session.linkAtEnd ?? peer.link ?? 'wifi'} folded={short || opened || tight} />
+        <TransferItems session={session} going={state.orb === 'moving' && state.numbers === 'live'} open={opened} onToggle={toggle} />
         {!out && <NextList peer={session.peer} />}
       </div>
       <div className={s.paneFooter} data-main-keys="" inert={paged}>
@@ -93,9 +69,9 @@ export function TransferView({ session }: { session: Session }) {
             {cancelQuestion(session, peer.name)}
           </p>
         ) : (
-          adds && !short && !first && <AddRow disabled={over} />
+          adds && !short && <AddRow disabled={over} />
         )}
-        {ask.asking ? ask.keys : <WayKeys session={session} state={state} disabled={over} onCancel={ask.cancel} cancelKey={ask.cancelKey} plus={adds && short && !first} />}
+        {ask.asking ? ask.keys : <WayKeys session={session} state={state} disabled={over} onCancel={ask.cancel} cancelKey={ask.cancelKey} plus={adds && short} />}
       </div>
       <AnimatePresence>
         {paged && (
@@ -130,16 +106,6 @@ function WayHead({ state, what, short }: { state: TransferState; what: string; s
         </Swap>
       </div>
     </div>
-  )
-}
-
-/** While nobody answers, beside the orb (Mission 12 §5): Cancel and Pause stay where they are */
-function AgainKey({ session, disabled }: { session: Session; disabled: boolean }) {
-  const { dispatch } = usePortal()
-  return (
-    <Key size="sm" icon={<ArrowClockwiseIcon />} disabled={disabled || session.trying} onClick={() => dispatch({ type: 'tryNow', id: session.peer })}>
-      Try again now
-    </Key>
   )
 }
 
@@ -189,7 +155,7 @@ function useCancel(session: Session) {
       <Key key="keep" ref={keepKey} variant="ink" lit onClick={keep}>
         {keepWords(session)}
       </Key>
-      <Key key="stop" variant="remove" onClick={sure(stop)}>
+      <Key key="stop" onClick={sure(stop)}>
         {out ? 'Stop sending' : 'Stop receiving'}
       </Key>
     </Actions>

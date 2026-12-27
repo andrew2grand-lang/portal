@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
-import { closesNote, MB, SLOW } from './common.mjs'
+import { closesNote } from './common.mjs'
 import { closeWindow } from './window.mjs'
 
 const SCREEN = 'Copy here, paste there'
@@ -97,68 +97,7 @@ export async function clipboard(t) {
       const { shelf } = await page.snap()
       return shelf.length === before + 1 && shelf.some((i) => i.kept)
     })
-    // Filled now, and it stays so. Pressed again it's the red Remove, and that takes it off (Mission 12, item 28)
-    await page.press(on('On the Shelf'), 'it asks for a second press, and it’s still on the Shelf', async () => (await page.has(on('Remove this from the Shelf: press again'))) && (await page.snap()).shelf.length === before + 1)
-    await page.press(on('Remove this from the Shelf: press again'), 'it’s off the Shelf, and the bookmark is empty again', async () => (await page.snap()).shelf.length === before && !(await page.has(on('On the Shelf'))))
-  })
-  await check('Recent: a press opens an item, with all it says, and one more closes it', async () => {
-    const last = 'and this is its last line'
-    await system.copy({ text: `A copy of several lines\n\n${last}` })
-    await until('it’s in Recent', () => page.says('A copy of several lines'))
-    if (await page.says(last)) throw new Error('it shows all of it before it’s opened')
-    const opens = { ...on('Open this item'), nth: 0 }
-    const open = () => page.exec('return [...document.querySelectorAll("[data-open]")].length')
-    await page.press(opens, 'it says all of it', async () => (await page.says(last)) && (await open()) === 1)
-    await page.press(opens, 'it’s closed, and no other one is open', async () => !(await page.says(last)) && (await open()) === 0)
-  })
-  for (const way of ['send', 'receive'])
-    await check(`Send clipboard is there during a ${way}, too, and the copy arrives meanwhile`, async () => {
-      await page.invoke('portal_pause_clip_sync', { minutes: null })
-      studio.line.rate = SLOW
-      const path = t.files.file(`a long ${way}.mov`, 40 * MB)
-      if (way === 'send') {
-        studio.now()
-        await page.invoke('portal_send', { peerIds: [studio.id], paths: [path] })
-        await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 8000)
-        await studio.order('accept')
-      } else {
-        await studio.send(path)
-        await until('it asks', async () => (await t.transfer(studio))?.phase === 'offered')
-        await page.invoke('portal_accept', { transferId: (await t.transfer(studio)).id, always: false })
-      }
-      const goesOn = async () => (await t.transfer(studio))?.phase === 'running'
-      await until('it’s on its way', goesOn, 15_000)
-      await t.go('Clipboard', SCREEN)
-      const text = await copy()
-      await page.press(on('Send clipboard'), 'it’s on the other computer’s clipboard', async () => (await theirs())?.text === text)
-      if (!(await goesOn())) throw new Error('the transfer was over before the copy was there')
-      studio.line.rate = Infinity
-      await page.invoke('portal_resume_clip_sync')
-      await t.clear()
-    })
-  await t.home()
-  await t.go('Clipboard', SCREEN)
-  await check('One picture copied in the file manager is on the other computer as a picture, by itself; two of them aren’t', async () => {
-    const [one, two] = [t.files.picture('copied one.png'), t.files.picture('copied two.jpg')]
-    for (const file of [one, two]) {
-      await copy()
-      await until('the text before it is there', async () => (await theirs())?.text)
-      await system.copy({ files: [file] })
-      await until('the other computer has a picture on its clipboard', async () => (await theirs())?.image > 0, 15_000)
-    }
-    await goes()
-    await system.copy({ files: [one, two] })
-    await sleep(2500)
-    if ((await theirs())?.image) throw new Error('two pictures went across by themselves')
-  })
-  await check('A PNG and a JPEG copied as files over there are pictures on this computer’s clipboard, ready to paste', async () => {
-    const shares = (await studio.status()).peers.find((p) => p.paired)?.clip?.mine === true
-    if (!shares) await studio.order('sync on')
-    for (const [name, size] of [['theirs one.png', [48, 32]], ['theirs two.jpg', [24, 16]]]) {
-      await studio.order(`copy-file ${t.files.picture(name)}`)
-      await until(`the system’s own clipboard holds a picture of ${size.join(' by ')}`, async () => String((await system.clipboard()).picture) === String(size), 15_000)
-    }
-    if (!shares) await studio.order('sync off')
+    await page.invoke('portal_shelf_remove', { ids: null })
   })
 
   // What Ithmo has to say is in its window only while that's in front (else it's the pop-up's: popup.mjs)
@@ -226,7 +165,7 @@ export async function clipboard(t) {
     await asks()
     await page.press({ name: 'Put on Shelf', place }, 'it’s on the Shelf, as private', async () => {
       const it = (await page.snap()).shelf.find((i) => i.private)
-      return it && (await page.invoke('portal_shelf_reveal', { id: it.id })) === text && page.notes('Kept on the Shelf, private')
+      return it && (await page.invoke('portal_shelf_reveal', { id: it.id })) === text && !(await page.note())
     })
     await asks()
     await page.press({ name: 'Send anyway', place }, 'it’s on the other computer’s clipboard, marked private there, too', isPrivateThere)

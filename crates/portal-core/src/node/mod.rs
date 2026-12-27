@@ -5,7 +5,6 @@ mod attempts;
 mod before;
 mod cands;
 mod clip;
-mod cloud;
 mod connect;
 mod door;
 mod effort;
@@ -41,10 +40,7 @@ pub use pair::PairAction;
 pub use trust::SettingsPatch;
 
 use crate::consts::{APP_NAME, DEFAULT_PORT};
-use crate::draft::{self, Draft, Drafts};
-use crate::events::{
-    AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, ReachState, Snapshot, Tone, WhyAway,
-};
+use crate::events::{AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, Snapshot, Tone};
 use crate::identity::Identity;
 use crate::ids::{ClipId, HistoryId, NextId, ShelfId};
 use crate::model::{DeviceId, DeviceKind, Fingerprint, FormFactor, Incoming, Os, Role};
@@ -117,8 +113,8 @@ pub struct Config {
     /// Fault injection for tests: re-read a resumed file's first part at
     /// most this many bytes per second.
     pub fault_hash_rate: Option<u64>,
-    /// Fault injection for tests: these files are only in the cloud.
-    pub fault_cloud: Option<Arc<crate::transfer::cloud::InCloud>>,
+    /// Fault injection for tests: this file of a send is only in the cloud.
+    pub fault_cloud: Option<Arc<crate::transfer::send::InCloud>>,
     /// Fault injection for tests: the receiver's check of what already
     /// arrived (before it continues a paused transfer) takes this much
     /// longer, like a slow disk.
@@ -180,9 +176,6 @@ pub struct Config {
     /// Tests: this computer has slept for so many milliseconds in all (its
     /// clock is that much further on than the tests').
     pub fault_slept: Option<Arc<std::sync::atomic::AtomicU64>>,
-    /// Tests: like macOS, the system tells of every real wake; one that only the
-    /// clock knows of is a short one with the lid shut (Mission 12 §21).
-    pub fault_hears_wakes: bool,
     /// Tests: this network's router.
     pub fault_router: Option<SocketAddr>,
     /// Fault injection for tests: whatever is saved takes this much longer to
@@ -248,7 +241,6 @@ impl Config {
             fault_cannot_move: false,
             fault_place: None,
             fault_slept: None,
-            fault_hears_wakes: false,
             fault_router: None,
             fault_slow_saves: None,
         }
@@ -274,8 +266,6 @@ enum Cmd {
     Who(oneshot::Sender<crate::report::Who>),
     Connect(String, oneshot::Sender<Result<PeerView, String>>),
     RetryDiscovery,
-    /// "Try again now" (Mission 12 §5).
-    TryNow(DeviceId),
     NetworkChanged,
     /// The window was opened or closed.
     Showing(bool),
@@ -310,16 +300,15 @@ enum Cmd {
     SetClipTo(DeviceId, crate::model::ClipTo),
     SendAgain(TransferId, oneshot::Sender<Result<(), String>>),
     CopyClip(ClipId, oneshot::Sender<Result<(), String>>),
-    ClipRead(ClipId, clip::Answer<crate::clip::Whole>),
     CopyText(String, bool, oneshot::Sender<Result<(), String>>),
     ClearClips,
     RemoveClip(ClipId),
-    Shutdown(crate::transfer::journal::Stopped, Duration, oneshot::Sender<()>),
+    Shutdown(crate::transfer::journal::Stopped, oneshot::Sender<()>),
     Continue(TransferId, oneshot::Sender<Result<(), String>>),
-    SendTheRest(TransferId, oneshot::Sender<Result<(), String>>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
     HistorySendAgain(HistoryId, oneshot::Sender<Result<(), String>>),
     HistoryRemove(Option<Vec<HistoryId>>),
+    HistoryUndo(oneshot::Sender<Result<(), String>>),
     ClearHistory,
     Pause(TransferId),
     Resume(TransferId),
@@ -345,7 +334,6 @@ enum Cmd {
     TextFile(String, String, oneshot::Sender<Result<String, String>>),
     /// Tests: close every link now, as a network flap would.
     FaultDropLinks,
-    FaultQuietClipboard(Duration),
     /// Tests: how many links and dial attempts there have been, per device.
     LinkStats(oneshot::Sender<LinkStats>),
     FaultBusy(Duration),
@@ -386,7 +374,6 @@ pub struct Sent {
 #[derive(Clone)]
 pub struct Core {
     tx: mpsc::Sender<Cmd>,
-    drafts: Arc<Drafts>,
 }
 
 impl Core {
@@ -394,11 +381,9 @@ impl Core {
     pub async fn start(cfg: Config) -> crate::Result<(Core, mpsc::UnboundedReceiver<Event>)> {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::channel(64);
-        let data_dir = cfg.data_dir.clone();
         let node = Node::new(cfg, events_tx).await?;
         tokio::spawn(node.run(cmd_rx));
-        let drafts = Arc::new(Drafts::open(&data_dir, draft::PAUSE));
-        Ok((Core { tx: cmd_tx, drafts }, events_rx))
+        Ok((Core { tx: cmd_tx }, events_rx))
     }
 
     async fn call<T>(&self, make: impl FnOnce(oneshot::Sender<T>) -> Cmd) -> crate::Result<T> {
@@ -420,11 +405,6 @@ impl Core {
     /// "Look again": everything starts over, as after a change of network.
     pub async fn retry_discovery(&self) {
         let _ = self.tx.send(Cmd::RetryDiscovery).await;
-    }
-
-    /// "Try again now": this one, whenever its next try would have been.
-    pub async fn try_now(&self, id: &DeviceId) {
-        let _ = self.tx.send(Cmd::TryNow(id.clone())).await;
     }
 
     /// The window is showing, or not any more. While it isn't, and nothing
@@ -597,11 +577,6 @@ impl Core {
         self.call(|tx| Cmd::SendAgain(tid, tx)).await.map_err(|e| e.to_string())?
     }
 
-    /// All of an item in Recent, to look at.
-    pub async fn clip_read(&self, id: ClipId) -> Result<crate::clip::Whole, String> {
-        self.call(|tx| Cmd::ClipRead(id, tx)).await.map_err(|e| e.to_string())?
-    }
-
     /// Copy again: puts a received item back on the clipboard.
     pub async fn copy_clip(&self, id: ClipId) -> Result<(), String> {
         self.call(|tx| Cmd::CopyClip(id, tx)).await.map_err(|e| e.to_string())?
@@ -631,15 +606,7 @@ impl Core {
     /// Stopping for `why` (what was under way goes on by itself at the next
     /// launch, whatever it is).
     pub async fn shutdown_for(&self, why: crate::transfer::journal::Stopped) {
-        self.shutdown_within(why, QUIT_WITHIN).await;
-    }
-
-    /// …in this time: a computer that's being shut down gives nobody longer.
-    pub async fn shutdown_within(&self, why: crate::transfer::journal::Stopped, limit: Duration) {
-        // (at the same time: what's typed is written down, whatever the rest of it waits for)
-        let drafts = self.drafts.clone();
-        let written = tokio::task::spawn_blocking(move || drafts.close(limit.min(Duration::from_secs(2))));
-        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, limit, done)), written);
+        let _ = self.call(|done| Cmd::Shutdown(why, done)).await;
     }
 
     /// History (Mission 07 §4.4.2): every kept entry, newest first, with
@@ -655,12 +622,17 @@ impl Core {
     }
 
     /// History's ✕ (one entry) or Clear all (`None`): off the list, the
-    /// files stay.
+    /// files stay; Clear all can be undone for a few seconds.
     pub async fn history_remove(&self, ids: Option<Vec<HistoryId>>) {
         let _ = self.tx.send(Cmd::HistoryRemove(ids)).await;
     }
 
-    /// Settings → Advanced → Clear transfer history.
+    /// Undo, a few seconds after History's ✕ or Clear all.
+    pub async fn history_undo(&self) -> Result<(), String> {
+        self.call(Cmd::HistoryUndo).await.map_err(|e| e.to_string())?
+    }
+
+    /// Settings → Advanced → Clear transfer history (no Undo there).
     pub async fn clear_history(&self) {
         let _ = self.tx.send(Cmd::ClearHistory).await;
     }
@@ -669,11 +641,6 @@ impl Core {
     /// An error is for the person: what's gone still is.
     pub async fn continue_transfer(&self, tid: TransferId) -> Result<(), String> {
         self.call(|tx| Cmd::Continue(tid, tx)).await.map_err(|e| e.to_string())?
-    }
-
-    /// Send the rest, pressed on a send whose files didn't all come from the cloud (`Asks::Cloud`).
-    pub async fn send_the_rest(&self, tid: TransferId) -> Result<(), String> {
-        self.call(|tx| Cmd::SendTheRest(tid, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// Pause pressed on a transfer (either side; Mission 07 §4.4.1).
@@ -730,23 +697,6 @@ impl Core {
         self.call(|tx| Cmd::ShelfReveal(id.clone(), tx)).await.ok().flatten()
     }
 
-    /// What was typed for the Shelf and isn't kept on it yet (`crate::draft`).
-    pub fn draft(&self) -> Draft {
-        self.drafts.now()
-    }
-
-    /// That's what's typed there by now, never anything private. False: the
-    /// one before couldn't be written.
-    pub fn keep_draft(&self, draft: Draft) -> bool {
-        self.drafts.keep(draft)
-    }
-
-    /// For tests: waits until it's written, and says whether it is.
-    #[doc(hidden)]
-    pub fn draft_written(&self) -> bool {
-        self.drafts.written(Duration::from_secs(10))
-    }
-
     /// "Is this your computer?": yours (files, the clipboard and the Shelf)
     /// or someone else's (files, and the clipboard only by hand).
     pub async fn set_yours(&self, id: &DeviceId, yours: bool) {
@@ -783,11 +733,6 @@ impl Core {
     #[doc(hidden)]
     pub async fn fault_drop_links(&self) {
         let _ = self.tx.send(Cmd::FaultDropLinks).await;
-    }
-
-    /// As if nothing had been copied for this long (tests).
-    pub async fn fault_quiet_clipboard(&self, since: Duration) {
-        let _ = self.tx.send(Cmd::FaultQuietClipboard(since)).await;
     }
 
     /// For tests: stands still for this long, as on a busy computer. What
@@ -882,24 +827,12 @@ impl Peer {
     }
 }
 
-/// How far a try had got when it failed (Mission 12 §2: "reset" of what?).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Got {
-    /// Not even a connection.
-    Nowhere,
-    /// Connected: it broke while the two proved who they are (TLS)…
-    Connected,
-    /// …or after that, while they said hello.
-    Sure,
-}
-
 /// Why a dial failed, kept apart so the doctor can reason about it.
 #[derive(Debug)]
 #[allow(dead_code, reason = "fields are read through Debug in the log and by the doctor")]
 enum DialFailure {
-    /// Connection refused, timed out, or no route, with the system's own error number, and how
-    /// far it had got.
-    NoAnswer(std::io::ErrorKind, Option<i32>, Got),
+    /// Connection refused, timed out, or no route, with the system's own error number.
+    NoAnswer(std::io::ErrorKind, Option<i32>),
     Incompatible {
         theirs: u32,
         app: String,
@@ -911,13 +844,13 @@ enum DialFailure {
 }
 
 impl DialFailure {
-    fn no_answer(e: &std::io::Error, got: Got) -> Self {
-        DialFailure::NoAnswer(e.kind(), e.raw_os_error(), got)
+    fn no_answer(e: &std::io::Error) -> Self {
+        DialFailure::NoAnswer(e.kind(), e.raw_os_error())
     }
 
     /// Nobody answered in time.
     fn timed_out() -> Self {
-        DialFailure::NoAnswer(std::io::ErrorKind::TimedOut, None, Got::Nowhere)
+        DialFailure::NoAnswer(std::io::ErrorKind::TimedOut, None)
     }
 }
 
@@ -928,7 +861,7 @@ impl From<HandshakeError> for DialFailure {
                 DialFailure::Incompatible { theirs, app, name, id }
             }
             HandshakeError::Remote(code, _) => DialFailure::Refused(code),
-            HandshakeError::Io(e) => DialFailure::no_answer(&e, Got::Sure),
+            HandshakeError::Io(e) => DialFailure::no_answer(&e),
             other => DialFailure::NotPortal(other.to_string()),
         }
     }
@@ -950,12 +883,7 @@ enum Internal {
     Planned(crate::proto::TransferId, Result<crate::transfer::plan::Planned, String>, Option<String>),
     Sent(crate::proto::TransferId, Result<crate::proto::Summary, crate::transfer::Failure>),
     /// What was added for a device with a send under way, listed (`join`).
-    Listed(
-        DeviceId,
-        Vec<NextId>,
-        Result<crate::transfer::plan::Planned, String>,
-        Option<crate::transfer::cloud::Fetching>,
-    ),
+    Listed(DeviceId, Vec<NextId>, Result<crate::transfer::plan::Planned, String>),
     /// A send has put out everything it had.
     Ask(TransferId, crate::transfer::send::Ask),
     /// What joined it is saved with it (or why not).
@@ -986,8 +914,6 @@ enum Internal {
         private: bool,
         written: Result<u64, String>,
     },
-    /// Copy on this delivery put its picture there beside its file: at that change, by its fingerprint.
-    PictureBeside(TransferId, u64, crate::clip::Print),
     ClipCopied(Option<u64>, before::There),
     /// …a delivery, from Received: which one, and where its things were.
     DeliveryCopied(TransferId, Vec<PathBuf>, Option<u64>),
@@ -1089,19 +1015,16 @@ struct Node {
     transfers: Vec<xfer::Transfer>,
     /// Deliveries that left the screen while they were being put somewhere else.
     leaving: HashMap<TransferId, put_away::PutAway>,
-    /// Transfers that nobody on the other computer knew any more, and since when they stood still:
-    /// what there is of them is kept for a day (`resume::not_known_there`).
-    kept_back: Vec<(TransferId, u64)>,
     /// Saved state of transfers, so a paused one survives a restart.
     journal: crate::transfer::journal::Journal,
     /// How everything else is saved: beside the core, which never waits.
     saves: crate::desk::Saves,
     /// Delivered transfers (Mission 07 §4.4.2)
     history: crate::history::History,
+    /// What History's last ✕ or Clear all took off, for Undo
+    history_undo: Option<(Instant, Vec<crate::history::Entry>)>,
     /// Test fault: (cut after this many bytes, already cut).
     cut: Option<(u64, Arc<std::sync::atomic::AtomicBool>)>,
-    /// Files that are only in the cloud, being fetched (Mission 12 §36).
-    cloud: crate::transfer::cloud::Cloud,
     clip: clip::ClipState,
     facts: DoctorFacts,
     doctor: Vec<crate::doctor::Check>,
@@ -1118,8 +1041,8 @@ struct Node {
     over_early: HashMap<LinkId, (Instant, String)>,
     /// Keys of paired devices disconnected here: turned away before the hellos.
     turned_away: Arc<RwLock<HashSet<Fingerprint>>>,
-    /// About to sleep, asleep, or closing: nobody is let in.
-    shut: door::Shut,
+    /// About to sleep, or asleep: nobody is let in (`system`).
+    shut: Arc<AtomicBool>,
     /// Wall and monotonic time at the last tick (to notice sleep).
     last_tick: (SystemTime, Instant),
 }
@@ -1177,8 +1100,7 @@ impl Node {
             can: if cfg.fault_cannot_move {
                 Vec::new()
             } else {
-                use crate::proto::{CAN_CLOUD, CAN_GROW, CAN_MOVE};
-                [CAN_MOVE, CAN_GROW, CAN_CLOUD].map(str::to_owned).to_vec()
+                [crate::proto::CAN_MOVE, crate::proto::CAN_GROW].map(str::to_owned).to_vec()
             },
             now: None, // (said by the handshake)
         }));
@@ -1231,10 +1153,9 @@ impl Node {
         let mut history = crate::history::History::open(&cfg.data_dir);
         history.save_with(saves.clone());
         store.save_with(saves.clone());
-        let cloud = crate::transfer::cloud::Cloud::new(cfg.fault_cloud.clone());
         let cut = cfg.fault_cut_at.map(|at| (at, Arc::default()));
         let turned_away: Arc<RwLock<HashSet<Fingerprint>>> = Default::default();
-        let shut = door::Shut::default();
+        let shut: Arc<AtomicBool> = Default::default();
         let accept_task = {
             let (hello, link_tx, internal_tx) = (hello.clone(), link_tx.clone(), internal_tx.clone());
             let door =
@@ -1255,7 +1176,7 @@ impl Node {
             })
         };
 
-        let (cfg_grace, loopback_only) = (cfg.reach_grace, cfg.loopback_only);
+        let cfg_grace = cfg.reach_grace;
         let pair_asks = cfg.pair_asks;
         let mut node = Self {
             cfg,
@@ -1291,7 +1212,7 @@ impl Node {
             last_wrong: None,
             os_version: portal_sys::host::os_version(),
             reach: reach::Reaches::new(cfg_grace),
-            effort: effort::Effort::new(Instant::now()).careful(cfg!(target_os = "macos") && !loopback_only),
+            effort: effort::Effort::new(Instant::now()),
             sent: Sent::default(),
             tries: Default::default(),
             lanes: HashMap::new(),
@@ -1304,12 +1225,11 @@ impl Node {
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
             leaving: HashMap::new(),
-            kept_back: Vec::new(),
             journal,
             saves,
             history,
+            history_undo: None,
             cut,
-            cloud,
             clip: Default::default(),
             facts: DoctorFacts::default(),
             doctor: Vec::new(),
@@ -1353,16 +1273,14 @@ impl Node {
         link_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut clip_tick = tokio::time::interval(clip::WATCH_EVERY);
         clip_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        self.listen_to_clipboard();
-        let copied = self.clip.told.heard.clone();
         if !self.cfg.loopback_only {
             self.listen_to_system();
         }
         loop {
             tokio::select! {
                 cmd = cmd_rx.recv() => match cmd {
-                    Some(Cmd::Shutdown(why, limit, done)) => {
-                        let by = Instant::now() + limit;
+                    Some(Cmd::Shutdown(why, done)) => {
+                        let by = Instant::now() + QUIT_WITHIN;
                         self.stopping = Some(why);
                         self.save_next(Some(why));
                         let links: Vec<Link> = self.links.values().cloned().collect();
@@ -1394,12 +1312,6 @@ impl Node {
                     self.look_at_links();
                     self.reach_out();
                     self.look_at_shown();
-                }
-                // Windows says when something was copied.
-                _ = copied.now.notified(), if self.clip_watching() => {
-                    if let Some(wait) = self.clip_told() {
-                        clip_tick.reset_after(wait);
-                    }
                 }
                 // Only while automatic clipboard sync is on and someone's there.
                 _ = clip_tick.tick(), if self.clip_watching() => {
@@ -1450,10 +1362,6 @@ impl Node {
     /// to it, which can be after this returns.
     fn stop(&mut self) -> Option<tokio::task::JoinHandle<()>> {
         self.closing_during_outages();
-        if !self.cfg.fault_no_goodbye {
-            self.shut.set(Some(ByeWhy::Closed));
-        }
-        self.tries.network_changed(); // (nor does anybody hear from this one now)
         // The other side needn't look for this one: it was closed, not lost
         for link in self.links.values() {
             if self.cfg.fault_no_goodbye {
@@ -1646,12 +1554,7 @@ impl Node {
         if !self.wants_link(id) || self.online(id) {
             return None;
         }
-        let mut view = self.reach.view(id, self.effort.next_try(id))?;
-        view.why = self.why_away(id);
-        if view.why == WhyAway::OtherNetwork {
-            view.state = ReachState::Unreachable; // (it has been looked for there)
-        }
-        Some(view)
+        self.reach.view(id, self.effort.next_try(id))
     }
 
     fn link_kind(&self, remote: &SocketAddr, local_ip: Option<IpAddr>, if_hint: Option<u32>) -> LinkKind {
@@ -1854,24 +1757,6 @@ impl Node {
     // ---- inputs ------------------------------------------------------------
 
     fn on_cmd(&mut self, cmd: Cmd) {
-        // Somebody pressed something for these: they don't wait to be shown as there, and
-        // this computer isn't awake only for a moment (Mission 12 §21)
-        let meant: &[DeviceId] = match &cmd {
-            Cmd::Send(id, ..) | Cmd::TryNow(id) | Cmd::Pair(id, _) | Cmd::SetConnected(id, _) => {
-                std::slice::from_ref(id)
-            }
-            Cmd::SendMany(ids, ..) => ids,
-            Cmd::SendClipboard(Some(ids), _) | Cmd::SendText(Some(ids), ..) => ids,
-            Cmd::Settings(patch) => patch.send_to.as_deref().unwrap_or_default(),
-            _ => &[],
-        };
-        let pressed = !meant.is_empty() || matches!(cmd, Cmd::Showing(true) | Cmd::Looking(true) | Cmd::RetryDiscovery);
-        for id in meant {
-            self.show_now(id);
-        }
-        if pressed && self.half_awake() {
-            self.woke(self.clocks(), true);
-        }
         match cmd {
             Cmd::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
@@ -1932,7 +1817,6 @@ impl Node {
                 let _ = reply.send(self.cmd_send_again(tid));
             }
             Cmd::CopyClip(id, reply) => self.cmd_copy_clip(id, reply),
-            Cmd::ClipRead(id, reply) => self.cmd_clip_read(id, reply),
             Cmd::CopyText(text, private, reply) => {
                 self.copy_own(crate::clip::Contents { text: Some(text), ..Default::default() }, private, reply)
             }
@@ -1949,7 +1833,6 @@ impl Node {
                 self.effort.look(on, Instant::now());
                 self.reach_out();
             }
-            Cmd::TryNow(id) => self.try_now(&id),
             Cmd::RetryDiscovery => {
                 let now = Instant::now();
                 if !self.effort.again(now, self.strangers()) {
@@ -1968,9 +1851,6 @@ impl Node {
             }
             Cmd::Shutdown(..) => unreachable!("handled in run"),
             Cmd::Continue(tid, heard) => self.answer_asks(tid, Some(heard)),
-            Cmd::SendTheRest(tid, heard) => {
-                let _ = heard.send(self.send_the_rest(tid));
-            }
             Cmd::History(reply) => {
                 let _ = reply.send(self.history.entries().iter().map(|e| self.history_view(e)).collect());
             }
@@ -1979,10 +1859,22 @@ impl Node {
             }
             Cmd::HistoryRemove(ids) => {
                 // Ids the window had; one that isn't there any more changes nothing
-                if let Err(e) = self.history.remove(ids.as_deref()) {
-                    self.say("history", "Couldn’t change the history", Some(e.to_string()), Some(Tone::Warn));
+                match self.history.remove(ids.as_deref()) {
+                    Ok(gone) => self.history_undo = (!gone.is_empty()).then(|| (Instant::now(), gone)),
+                    Err(e) => self.say("history", "Couldn’t change the history", Some(e.to_string()), Some(Tone::Warn)),
                 }
                 self.dirty = true;
+            }
+            Cmd::HistoryUndo(reply) => {
+                let back = match self.history_undo.take() {
+                    None => Err("Nothing to undo.".to_owned()),
+                    Some((at, _)) if at.elapsed() > shelf::UNDO_FOR => Err("Too late to undo.".to_owned()),
+                    Some((_, entries)) => {
+                        self.history.restore(entries).map_err(|e| format!("Couldn’t bring them back: {e}"))
+                    }
+                };
+                self.dirty = true;
+                let _ = reply.send(back);
             }
             Cmd::ClearHistory => {
                 if let Err(e) = self.history.clear() {
@@ -2002,12 +1894,10 @@ impl Node {
             // one: a large picture there would keep the note waiting.
             Cmd::ShelfAdd(name, text, _, reply) => {
                 let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
-                let held = self.held_text();
                 tokio::task::spawn_blocking(move || {
                     let same = |t: &str| t.split_whitespace().eq(text.split_whitespace());
-                    let private = held(&text)
-                        || io.is_marked()
-                            && matches!(io.read_marked(), Some((crate::clip::Read::Contents { contents, .. }, _)) if contents.text.as_deref().is_some_and(same));
+                    let private = io.is_marked()
+                        && matches!(io.read_marked(), Some((crate::clip::Read::Contents { contents, .. }, _)) if contents.text.as_deref().is_some_and(same));
                     let _ = tx.blocking_send(Internal::ShelfAdd { name, text, private, reply });
                 });
             }
@@ -2033,7 +1923,6 @@ impl Node {
             Cmd::TextFile(name, text, reply) => {
                 let _ = reply.send(self.text_file(&name, &text));
             }
-            Cmd::FaultQuietClipboard(since) => self.clip_was_quiet(since),
             Cmd::FaultDropLinks => {
                 for link in self.links.values() {
                     link.close();
@@ -2106,7 +1995,7 @@ impl Node {
         let known_path = peer.paths.iter().any(|p| p.addr == s.addr);
         peer.saw(s.addr, s.via, s.if_index);
         peer.uport = s.uport.or(peer.uport);
-        self.on_sign(&s.id, s.addr, s.via != Via::Mdns);
+        self.on_sign(&s.id, s.addr);
         if new || !known_path {
             let via = match s.via {
                 Via::Mdns => "mDNS",
@@ -2118,7 +2007,7 @@ impl Node {
             let detail = format!("{} via {via}", s.addr);
             if new {
                 self.say("found", format!("Found {} on this network", s.name), Some(detail), None);
-            } else if self.hourly.worth(&format!("found {:?} {}", s.id, s.addr), self.clocks().0) {
+            } else if self.hourly.worth(&format!("found {:?} {}", s.id, s.addr), Instant::now()) {
                 self.tech("found", format!("{} also at {detail}", s.name));
             }
             self.dirty = true;
@@ -2133,7 +2022,7 @@ impl Node {
             }
             Internal::Planned(tid, result, saved) => self.on_planned(tid, result, saved),
             Internal::Sent(tid, outcome) => self.on_sent(tid, outcome),
-            Internal::Listed(peer, ids, plan, coming) => self.on_listed(peer, ids, plan, coming),
+            Internal::Listed(peer, ids, plan) => self.on_listed(peer, ids, plan),
             Internal::Ask(tid, ask) => self.on_ask(tid, ask),
             Internal::JoinedSaved(ids, failed) => self.on_joined_saved(ids, failed),
             Internal::MayGrow(tid, offer, reply) => self.on_may_grow(tid, offer, reply),
@@ -2150,12 +2039,8 @@ impl Node {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
             Internal::ClipCopied(count, there) => self.on_clip_copied(count, there),
-            Internal::PictureBeside(tid, count, picture) => {
-                let from = xfer::find(&self.transfers, tid).map(|t| t.peer_name.clone());
-                self.on_picture_beside(count, picture, from);
-            }
             Internal::DeliveryCopied(tid, copied, count) => {
-                self.on_clip_copied(count, before::There::Copy(before::Parts::files(&copied)));
+                self.on_clip_copied(count, before::There::Unknown);
                 self.clip.delivery = count.map(|c| (tid, copied, c));
                 self.copy_follows(tid); // (moved while it was being copied)
             }
@@ -2172,7 +2057,7 @@ impl Node {
             Internal::Accepted(Err(HandshakeError::Incompatible { theirs, app, name, id }), from) => {
                 let advice = update_advice(&name, self.behind(Some(&app), theirs));
                 // (it knocks every few minutes for as long as it's there)
-                if self.hourly.worth(&format!("refuse {id:?} {theirs} {app}"), self.clocks().0) {
+                if self.hourly.worth(&format!("refuse {id:?} {theirs} {app}"), Instant::now()) {
                     let detail = format!("from {from}, protocol {theirs}, version {app}");
                     self.say("refuse", advice, Some(detail), Some(Tone::Warn));
                 }
@@ -2180,7 +2065,7 @@ impl Node {
             }
             Internal::Accepted(Err(e), from) => {
                 // (a computer that looks for another one at this address tries for as long as that's away)
-                if self.hourly.worth(&format!("incoming {} {e}", from.ip()), self.clocks().0) {
+                if self.hourly.worth(&format!("incoming {} {e}", from.ip()), Instant::now()) {
                     self.tech("refuse", format!("incoming from {from}: {e}"));
                 }
             }
@@ -2202,7 +2087,7 @@ impl Node {
                 Ok(_) => self.facts.local_dial_ok = Some(Instant::now()),
                 Err(DialFailure::NoAnswer(
                     std::io::ErrorKind::HostUnreachable | std::io::ErrorKind::NetworkUnreachable,
-                    ..,
+                    _,
                 )) => self.facts.host_unreachable = Some(Instant::now()),
                 Err(_) => {}
             }
@@ -2239,7 +2124,9 @@ impl Node {
                 }
                 self.tries.made(&id);
                 self.facts.known_silent = false;
-                let _ = self.adopt(link, Via::Known, Some(addr));
+                if self.adopt(link, Via::Known, Some(addr)).is_ok() {
+                    self.reach.connected(&id);
+                }
             }
             (Purpose::Reconnect(id, number), Err(failure)) => {
                 tracing::debug!("try at {addr} for {id:?} failed: {failure:?}");
@@ -2326,21 +2213,16 @@ impl Node {
                     self.dirty = true;
                     // The spare takes over at once (Mission 11 §2.5)
                     if let Some(other) = &other
+                        && other.info().can_move
                         && self.link_trusted(other)
                     {
-                        if other.info().can_move {
-                            self.use_link(&peer_id, other, "the other one broke", false);
-                        } else {
-                            self.taken_up(&peer_id, other); // (it waited beside one that carried something)
-                        }
+                        self.use_link(&peer_id, other, "the other one broke", false);
                     }
                 }
                 // A paired device that's gone: connecting to it starts over
                 // (the UI says "Connecting…", not "isn't reachable", at first).
                 if replacement.is_none() && self.link_for(&peer_id).is_none() && self.wants_link(&peer_id) {
-                    if !self.went_unseen(&peer_id) {
-                        self.reach.start(&peer_id, Instant::now());
-                    }
+                    self.reach.start(&peer_id, Instant::now());
                     self.effort.lost(&peer_id, Instant::now());
                     // Asleep, or closed there: no "Connecting…" for something
                     // that has just said it's going
@@ -2452,10 +2334,6 @@ impl Node {
             Msg::More { tid, items, files, bytes } => {
                 self.on_more(&link, tid, join::More { items, amount: Amount { bytes, files } })
             }
-            Msg::FromCloud { tid, on, place, files, of, bytes, total, added, .. } => {
-                let now = crate::transfer::cloud::Coming { place, files, of, bytes, total, added };
-                self.on_from_cloud(&link, tid, on, now)
-            }
             msg @ (Msg::Cancel { tid, .. } | Msg::Complete { tid, .. })
                 if xfer::find(&self.transfers, tid)
                     .is_some_and(|t| t.phase == crate::events::TransferPhase::Paused) =>
@@ -2485,15 +2363,13 @@ impl Node {
         for (id, why) in self.reach.newly_unreachable() {
             let Some(name) = self.store.peer(&id).filter(|p| p.trusted).map(|p| p.name.clone()) else { continue };
             // (once it's long gone, every wake would say it again)
-            let now = self.clocks().0;
+            let now = Instant::now();
             if self.attempt_log.long_gone(&id, now) && !self.hourly.worth(&format!("away {id:?}"), now) {
                 continue;
             }
             self.say("link", format!("{name} isn’t reachable; trying again by itself"), why, Some(Tone::Warn));
         }
         self.look_at_links();
-        self.show_who_stays();
-        self.send_away_while_half_awake();
         self.reach_out();
         self.upgrade_links();
         self.pairing_tick();
@@ -2502,7 +2378,6 @@ impl Node {
         self.nothing_followed();
         self.note_places();
         self.look_at_shown();
-        self.look_at_why_away();
         self.let_sleep();
         self.mark_busy_links();
         self.let_go_of_dropped();
@@ -2595,7 +2470,7 @@ impl Node {
             // otherwise leave the device marked as being dialled.
             let (addr, e) = failures.pop().unwrap_or_else(|| {
                 let addr = first.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)));
-                (addr, DialFailure::NoAnswer(std::io::ErrorKind::Other, None, Got::Nowhere))
+                (addr, DialFailure::NoAnswer(std::io::ErrorKind::Other, None))
             });
             let _ = internal.send(Internal::Dialed { addr, purpose, result: Err(e) }).await;
         });
@@ -2722,12 +2597,6 @@ impl Node {
                 let loser = if keep_new { &old } else { &link };
                 loser.try_send(Msg::Superseded);
                 loser.close();
-            } else {
-                // The other side decides, and closes one of the two; but it may be another program
-                // with the same key (Mission 12 §35): what runs on the old one stays there till then
-                let runs = |t: &xfer::Transfer| t.phase == crate::events::TransferPhase::Running;
-                let carried = self.transfers.iter().any(|t| runs(t) && t.link == Some(old.id()));
-                keep_new = silent || !carried;
             }
         }
         let peer = self.peers.get_mut(&id).expect("peer inserted above");
@@ -2742,6 +2611,7 @@ impl Node {
                 self.facts.remote_disconnected = None;
                 self.refresh_doctor();
             }
+            self.reach.connected(&id);
             self.attempt_log.forget(&id);
             self.effort.connected(&id, Instant::now());
             self.runs_over(&link, addr);
@@ -2749,10 +2619,8 @@ impl Node {
             if self.store.peer(&id).is_some_and(|t| !t.renamed && t.name != name) {
                 let _ = self.store.update_peer(&id, |t| t.name = name.clone());
             }
-            if keep_new || is_leader {
-                self.say_in_use(&id);
-                self.taken_up(&id, &link);
-            }
+            self.say_in_use(&id);
+            self.taken_up(&id, &link);
         }
         let kind = self.link_kind(&info.remote, Some(info.local.ip()), if_index);
         let over = match kind {
@@ -2838,24 +2706,17 @@ fn why_failed(f: &DialFailure) -> String {
     use std::io::ErrorKind::*;
     match f {
         // The system's own number too: 60, 61, 64 and 65 tell different stories
-        DialFailure::NoAnswer(kind, number, got) => {
-            let words: String = match (kind, number) {
+        DialFailure::NoAnswer(kind, number) => {
+            let words = match (kind, number) {
                 (ConnectionRefused, _) => "refused".into(),
                 (TimedOut, _) => "no answer".into(),
                 (HostUnreachable | NetworkUnreachable, _) => "no route".into(),
-                // Nobody said which hardware address it has, and for 20 s macOS doesn't ask again
-                (_, Some(64)) if cfg!(target_os = "macos") => "no hardware address".into(),
                 (ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof, _) => "reset".into(),
                 // ("uncategorized error" hides what the system says itself)
                 (_, Some(n)) => system_words(*n),
                 (other, None) => other.to_string().to_lowercase(),
             };
-            let when = match got {
-                Got::Nowhere => "",
-                Got::Connected => " in TLS",
-                Got::Sure => " after TLS",
-            };
-            number.map_or(format!("{words}{when}"), |n| format!("{words}{when} ({n})"))
+            number.map_or(words.clone(), |n| format!("{words} ({n})"))
         }
         DialFailure::Incompatible { .. } => "other version".into(),
         DialFailure::Refused(code) => format!("turned down ({code:?})"),
@@ -2877,8 +2738,8 @@ fn reach_failure(addr: &SocketAddr, f: &DialFailure) -> String {
     use std::io::ErrorKind::*;
     let ip = addr.ip();
     match f {
-        DialFailure::NoAnswer(ConnectionRefused, ..) => format!("{APP_NAME} isn’t answering at {ip}"),
-        DialFailure::NoAnswer(HostUnreachable | NetworkUnreachable, ..) => format!("{ip} can’t be reached from here"),
+        DialFailure::NoAnswer(ConnectionRefused, _) => format!("{APP_NAME} isn’t answering at {ip}"),
+        DialFailure::NoAnswer(HostUnreachable | NetworkUnreachable, _) => format!("{ip} can’t be reached from here"),
         DialFailure::NoAnswer(..) => format!("No answer from {ip}"),
         DialFailure::Incompatible { .. } => format!("It runs another version of {APP_NAME}"),
         DialFailure::Refused(_) => "It turned the connection down".into(),
@@ -2892,7 +2753,7 @@ fn local_network_blocked(os: Os, addr: &SocketAddr, failure: &DialFailure) -> bo
     os == Os::Macos
         && is_local(&addr.ip())
         && !addr.ip().is_loopback()
-        && matches!(failure, DialFailure::NoAnswer(std::io::ErrorKind::HostUnreachable, ..))
+        && matches!(failure, DialFailure::NoAnswer(std::io::ErrorKind::HostUnreachable, _))
 }
 
 /// Private, link-local or unique-local: an address on "your network".
@@ -2919,10 +2780,10 @@ async fn dial_one(
     link_tx: mpsc::Sender<LinkEvent>,
     reached: &AtomicBool,
 ) -> Result<Link, DialFailure> {
-    let tcp = dial::dial(addr, local, DIAL_TIMEOUT).await.map_err(|e| DialFailure::no_answer(&e, Got::Nowhere))?;
+    let tcp = dial::dial(addr, local, DIAL_TIMEOUT).await.map_err(|e| DialFailure::no_answer(&e))?;
     reached.store(true, Ordering::Relaxed);
     let tls = link::connect_tls(tcp, client).await.map_err(|e| match e {
-        crate::Error::Io(io) => DialFailure::no_answer(&io, Got::Connected),
+        crate::Error::Io(io) => DialFailure::no_answer(&io),
         other => DialFailure::NotPortal(other.to_string()),
     })?;
     link::handshake(tls, true, hello, link_tx).await.map_err(DialFailure::from)
@@ -2975,8 +2836,8 @@ async fn accept_loop(
                 continue;
             }
         };
-        if door.shut.why().is_some() {
-            continue; // a connection made now would only be gone in a moment
+        if door.shut.load(Ordering::Relaxed) {
+            continue; // a connection made now would only go silent in a moment
         }
         let Some(knock) = door.knocking.enter(from.ip()) else {
             tracing::debug!("too many at once from {from}, or altogether");
@@ -2985,7 +2846,7 @@ async fn accept_loop(
         let _ = dial::tune(&tcp);
         let (server_tls, link_tx, internal) = (server_tls.clone(), link_tx.clone(), internal.clone());
         let mine = hello.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let (turned_away, shut) = (door.turned_away.clone(), door.shut.clone());
+        let turned_away = door.turned_away.clone();
         tokio::spawn(async move {
             let _knock = knock;
             let result = async {
@@ -2997,11 +2858,7 @@ async fn accept_loop(
                     link::refuse(tls, ErrorCode::Disconnected, "disconnected on the other side").await;
                     return Err(HandshakeError::TurnedAway);
                 }
-                let link = link::handshake(tls, false, mine, link_tx).await?;
-                if let Some(why) = shut.why() {
-                    link.close_saying(Some(why)); // (in the doorway when it was shut)
-                }
-                Ok(link)
+                link::handshake(tls, false, mine, link_tx).await
             }
             .await;
             let _ = internal.send(Internal::Accepted(result, from)).await;
@@ -3042,25 +2899,10 @@ mod tests {
     use super::*;
     use std::io::ErrorKind;
 
-    /// 26 Dec: "reset (10053)" could have been anything. The log says how far a try had got.
-    #[test]
-    fn a_failed_try_says_how_far_it_got() {
-        use std::io::ErrorKind::*;
-        let said = |kind, number, got| why_failed(&DialFailure::NoAnswer(kind, number, got));
-        assert_eq!(said(TimedOut, None, Got::Nowhere), "no answer");
-        assert_eq!(said(ConnectionReset, Some(10054), Got::Nowhere), "reset (10054)");
-        assert_eq!(said(ConnectionAborted, Some(10053), Got::Connected), "reset in TLS (10053)");
-        assert_eq!(said(UnexpectedEof, None, Got::Sure), "reset after TLS");
-        let down = std::io::Error::from_raw_os_error(64);
-        if cfg!(target_os = "macos") {
-            assert_eq!(why_failed(&DialFailure::no_answer(&down, Got::Nowhere)), "no hardware address (64)");
-        }
-    }
-
     #[test]
     fn only_no_route_to_a_local_address_on_a_mac_reads_as_the_local_network_permission() {
         let home: SocketAddr = "192.168.1.31:47920".parse().unwrap();
-        let unreachable = DialFailure::NoAnswer(ErrorKind::HostUnreachable, Some(65), Got::Nowhere);
+        let unreachable = DialFailure::NoAnswer(ErrorKind::HostUnreachable, Some(65));
         assert!(local_network_blocked(Os::Macos, &home, &unreachable));
         assert!(!local_network_blocked(Os::Windows, &home, &unreachable), "Windows has no such permission");
         assert!(!local_network_blocked(Os::Macos, &home, &DialFailure::timed_out()));

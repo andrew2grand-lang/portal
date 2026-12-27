@@ -9,10 +9,6 @@ import type { Peer } from './types'
 export const PRIVATE_RULE =
   'Goes only to your paired devices, encrypted, never through a server. Anything an app marks as private, as password managers do, is never sent.'
 
-/** Under "Share your clipboard with Desk PC?" (Mission 12, item 24): what it does, and what
-    nobody should count on */
-export const ASK_LINE = 'What you copy here, ready to paste there. Passwords stay here when Ithmo can tell them.'
-
 /** Which browsers mark what's copied in a private window, on Windows:
     Edge InPrivate and Chrome incognito as measured (decision 214), Firefox
     and Tor Browser as Mozilla documents (and as seen on a real PC). Other
@@ -22,7 +18,7 @@ export const BROWSER_NOTE =
 
 /** Clipboard's one status line (the owner's round, board 2): who the
     clipboard goes to by itself right now. "Sharing with Desk PC" (or "2
-    computers"), the computer's own state ("Desk PC is asleep") while
+    computers"), the computer's own state ("Desk PC is asleep or off") while
     none of them is connected, "Not
     sharing your clipboard" with every switch off, or until when it's paused. */
 export function clipStatus(paired: Peer[], paused: boolean, until?: number): { tone: 'on' | 'off' | 'waiting'; words: string } {
@@ -39,17 +35,11 @@ export function clipStatus(paired: Peer[], paused: boolean, until?: number): { t
   if (!sharing.length) return { tone: 'off', words: 'No computer chosen yet' }
   const now = sharing.filter((p) => p.status === 'connected')
   // Mission 10 §1.3: when none of them is connected, the words are the ones the
-  // computer's own tile shows ("Desk PC is asleep"), never a word of its own
+  // computer's own tile shows ("Desk PC is asleep or off"), never a word of its own
   if (!now.length) return { tone: 'off', words: statusSentences(sharing) }
   return { tone: 'on', words: `Sharing with ${now.length > 1 ? `${now.length} computers` : now[0].name}` }
 }
 
-
-/** Why Send clipboard can't be pressed (Mission 12, item 18): these are ticked, and none of them is there */
-export function nowhereToSend(away: Pick<Peer, 'name'>[]): string {
-  if (!away.length) return 'Pair with your other computer first.'
-  return away.length === 1 ? `${away[0].name} isn’t connected right now.` : 'None of the ticked computers is connected right now.'
-}
 
 /** The switch at the right end of Send · Clipboard · Shelf (Mission 10 §3.1): the
     master on/off, with who it goes to under its label. Off is the pause with no

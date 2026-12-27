@@ -3,7 +3,7 @@
    answer's first line says what to do, why comes second if it's needed at all, and an answer that
    sends somebody somewhere has a key that goes there. It never says what is no longer true. */
 import { describe, expect, it } from 'vitest'
-import { HELP_TOPIC_IDS, TIPS_AGAIN, helpTopics, offersTips, searchHelp } from './help'
+import { HELP_TOPIC_IDS, helpTopics, searchHelp } from './help'
 import type { HelpQuestion } from './help'
 import type { UpdateInfo } from './types'
 import { restartLabel } from './updates'
@@ -50,17 +50,6 @@ describe('no more than there was, and shorter', () => {
   })
 })
 
-// Mission 12, item 24: "What can't be told, Help and the clipboard question say honestly"
-describe('what isn’t sent', () => {
-  it('doesn’t promise more than Ithmo can tell', () => {
-    for (const side of SIDES) {
-      const x = about(side, /^What isn’t sent/)
-      expect(x.a).toMatch(/passwords from a browser/)
-      expect(x.why).toMatch(/A password on a web page looks like any text, and goes/)
-    }
-  })
-})
-
 describe('the first line says what to do', () => {
   it('to anybody who asks how, or what now', () => {
     const DO = /^(Open|Press|Turn on|Drop|Right-click|Wake|Use|Move|Answer|Nothing to do)\b/
@@ -98,14 +87,8 @@ describe('an answer that sends somebody somewhere has a key that goes there', ()
       })
     })
   })
-  // (Mission 12, item 40: the key itself stands on Help's first page, below the topics)
-  it('one answer says where Show tips again is, and it’s found by its name; the report has its key', () => {
-    for (const side of SIDES) {
-      expect(questions(side).filter((x) => x.a.includes(TIPS_AGAIN)).map((x) => x.q)).toEqual(['How do I see the tips again?'])
-      expect(offersTips(helpTopics(side))).toBe(true)
-      expect(offersTips(searchHelp(helpTopics(side), 'show tips'))).toBe(true)
-      expect(offersTips(searchHelp(helpTopics(side), 'wi-fi'))).toBe(false)
-    }
+  it('Show tips again and the report have theirs', () => {
+    expect(questions('mac').filter((x) => x.keys?.some((k) => 'does' in k && k.does === 'tips')).length).toBe(1)
     expect(about('win', /report it/).keys).toEqual([{ label: 'Report a problem', does: 'report' }])
   })
 })
@@ -150,11 +133,11 @@ describe('true for this version', () => {
   it('knows that where files go can be chosen when they arrive, too (§8.2)', () => {
     expect(whole(about('mac', /received files go/))).toMatch(/or where you chose/)
   })
-  // (Mission 12, item 23: the pop-up with that key comes up every time, so it needs no way there)
   it('a private copy isn’t sent by itself; Send anyway sends that one (decision 649)', () => {
     for (const side of SIDES) {
-      const x = helpTopics(side).flatMap((t) => t.questions).find((q) => /mark as private/.test(q.a))!
+      const x = helpTopics(side).flatMap((t) => t.questions).find((q) => /marks as private/.test(q.a))!
       expect(`${x.q} ${x.a} ${x.why}`).not.toMatch(/never/i)
+      expect(x.why).toContain('Send clipboard')
       expect(x.why).toContain('Send anyway')
     }
   })

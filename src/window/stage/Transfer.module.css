@@ -75,8 +75,7 @@
 .mark,
 .bar,
 .under,
-.beside,
-.again {
+.beside {
   position: absolute;
   transition:
     transform var(--dur-fold) var(--ease-in-out),
@@ -211,82 +210,14 @@
   white-space: pre;
 }
 .meter:not([data-folded]) .beside,
-.meter[data-folded][data-again] .beside,
 .meter[data-folded] .under {
   opacity: 0;
-}
-/* "Try again now": level with the orb, at the end of its row */
-.again {
-  top: calc(2rem - var(--key-sm-height) / 2);
-  right: 0;
-  display: flex;
-}
-.meter[data-folded] .again {
-  transform: translateY(calc(1.075rem - 2rem));
 }
 /* A narrow line has room for the speed and the time left, not for the sizes too */
 @container meter (max-width: 27.4rem) {
   .beside .sizes[data-live] {
     display: none;
   }
-}
-
-/* ---- Files from the cloud come first (Mission 12 §36, ref 07) ----
-   The bar is in the plain colour of text: the bright one belongs to sending */
-.meter[data-first] .fill {
-  background: var(--progress-first);
-}
-/* The other computer has nothing to count: the orb stands where the number will be */
-.meter[data-first='there'] .mark {
-  left: 0.75rem;
-}
-.meter[data-first='there'][data-folded] .mark {
-  transform: translate(-0.75rem, -0.234rem) scale(var(--meter-orb-line));
-}
-.meter[data-first='there'][data-folded] .beside {
-  left: 2.375rem;
-}
-.steps {
-  display: flex;
-  align-items: center;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.step {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-.step[aria-current] {
-  color: var(--text-1);
-  font-weight: var(--weight-semibold);
-}
-.step + .step::before {
-  width: 48px;
-  height: 1px;
-  margin: 0 6px 0 14px;
-  background: var(--divider);
-  content: '';
-}
-.stepDot {
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid currentcolor;
-  border-radius: 50%;
-}
-.step[aria-current] .stepDot,
-.step:has(+ [aria-current]) .stepDot {
-  background: currentcolor;
-}
-
-/* Cancel, quietly, over the two keys that answer */
-.leave {
-  display: block;
-  margin: 0 auto 10px;
 }
 
 /* ---- What's sent -------------------------------------------------------------- */
@@ -544,16 +475,6 @@
 
 /* (680: SHORT_CARD in useShort.ts) */
 @media (max-height: 679.98px) {
-  .body[data-asks] {
-    gap: 6px;
-    padding-bottom: 2px;
-  }
-  .body[data-asks] li {
-    padding-block: 4px;
-  }
-  .leave {
-    margin-bottom: 6px;
-  }
   .body > .box {
     --items-head: 53px;
     --items-added: 45px;
@@ -583,13 +504,12 @@
   .digits,
   .mark,
   .bar,
-  .again,
   .unit,
   .toggle svg,
   .body > .box {
     transition-duration: 0s;
   }
 }
-:root[data-reduced-motion] :is(.meter, .digits, .mark, .bar, .again, .unit, .toggle svg, .body > .box) {
+:root[data-reduced-motion] :is(.meter, .digits, .mark, .bar, .unit, .toggle svg, .body > .box) {
   transition-duration: 0s;
 }

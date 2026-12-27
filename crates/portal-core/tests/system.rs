@@ -1,223 +1,25 @@
-//! What the system tells the core, and what it doesn't.
+//! A real change of network reaches the core at once, not with the look every
+//! three seconds (Mission 11 §2.2).
 //!
-//! - A real change of network reaches the core at once, not with the look every
-//!   three seconds (Mission 11 §2.2). It takes an administrator to change an
-//!   address, so this only ever runs on GitHub's Macs: `cargo test -p portal-core
-//!   --test system -- --ignored`. (On Windows only the listener itself is tested,
-//!   in `portal-sys`: giving the runner's own network card another address can
-//!   cut it off.)
-//! - A Mac with its lid shut wakes for a moment every few minutes, and nobody
-//!   tells the app (Mission 12 §21): made up here, with a clock that jumps and a
-//!   network that comes and goes.
+//! It takes an administrator to change an address, so this only ever runs on
+//! GitHub's computers: `cargo test -p portal-core --test system -- --ignored`.
+//! (On Windows only the listener itself is tested, in `portal-sys`: giving the
+//! runner's own network card another address can cut it off.)
+#![cfg(target_os = "macos")]
 
 mod common;
 
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
-use common::air::{Air, Front};
-use common::{TestNode, Transfers, free_tcp_port, pair_ours, paired_online, start, within};
-use portal_core::events::{ReachState, Snapshot, TransferPhase, WhyAway};
-use portal_core::node::Config;
-use tokio::time::sleep;
+use common::start;
 
-const S: Duration = Duration::from_secs(1);
-
-/// What the tile says: connected, or how looking for it goes and why it isn't there.
-type Tile = (bool, Option<(ReachState, WhyAway)>);
-
-fn tile(s: &Snapshot) -> Tile {
-    let p = s.peers.iter().find(|p| p.paired).expect("paired");
-    (p.online, p.reach.as_ref().map(|r| (r.state, r.why)))
-}
-
-const ASLEEP: Tile = (false, Some((ReachState::Unreachable, WhyAway::Asleep)));
-
-/// A MacBook that sleeps and wakes, and the PC beside it.
-struct Beside {
-    mac: TestNode,
-    pc: TestNode,
-    ways: [Front; 2],
-    /// How long the Mac has slept in all.
-    slept: Arc<AtomicU64>,
-    _air: Air,
-}
-
-impl Beside {
-    /// `tells`: like macOS, the system tells of every real wake.
-    async fn start(tells: bool) -> Beside {
-        let (air, ports) = (Air::new(), [free_tcp_port(), free_tcp_port()]);
-        air.set_rate(6_000_000);
-        let local = |port| SocketAddr::from(([127, 0, 0, 1], port));
-        let ways = [air.front(local(ports[0])).await, air.front(local(ports[1])).await];
-        let slept: Arc<AtomicU64> = Default::default();
-        let at = |n: usize| {
-            let (port, told, gate) = (ports[n], ways[n].port(), air.no_answer());
-            move |c: &mut Config| (c.port, c.fault_told_port, c.fault_no_answer) = (port, Some(told), Some(gate))
-        };
-        let (of_mac, clock) = (at(0), slept.clone());
-        let mut mac = start("MacBook Pro", move |c| {
-            of_mac(c);
-            (c.fault_slept, c.fault_hears_wakes) = (Some(clock), tells);
-        })
-        .await;
-        let mut pc = start("Desk PC", at(1)).await;
-        pair_ours(&mut mac, &mut pc, ways[0].addr).await;
-        Beside { mac, pc, ways, slept, _air: air }
-    }
-
-    /// The lid is shut: it says so, and is gone.
-    async fn lid_shut(&mut self) {
-        self.mac.core.will_sleep().await;
-        self.ways.iter().for_each(Front::cut);
-        self.pc.wait_for("that it's asleep", |s| tile(s) == ASLEEP).await;
-    }
-
-    /// It has slept for three minutes, and is awake for this long, with the lid shut.
-    async fn wakes_for(&self, how_long: Duration) {
-        sleep(3 * S).await;
-        self.slept.fetch_add(180_000, Ordering::Relaxed);
-        self.ways.iter().for_each(Front::heal);
-        sleep(how_long).await;
-        self.ways.iter().for_each(Front::cut); // (without a word)
-    }
-
-    /// Everything the PC's tile says from here on, each once.
-    fn watch(&self) -> (Arc<std::sync::Mutex<Vec<Tile>>>, tokio::task::JoinHandle<()>) {
-        let seen: Arc<std::sync::Mutex<Vec<Tile>>> = Default::default();
-        let (out, core) = (seen.clone(), self.pc.core.clone());
-        let task = tokio::spawn(async move {
-            while let Ok(s) = core.snapshot().await {
-                let now = tile(&s);
-                {
-                    let mut out = out.lock().unwrap();
-                    if out.last() != Some(&now) {
-                        out.push(now);
-                    }
-                }
-                sleep(Duration::from_millis(20)).await;
-            }
-        });
-        (seen, task)
-    }
-
-    fn connections(&mut self) -> usize {
-        self.pc.drain_logs().iter().filter(|l| l.contains("Connected to MacBook Pro")).count()
-    }
-}
-
-/// The owner's PC on 26 December: "it flickered from the connected state and the disconnected state three
-/// times (even though my MacBook wasn't open)".
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_shut_mac_that_wakes_for_a_moment_never_shows_as_there() {
-    let mut b = Beside::start(true).await;
-    b.lid_shut().await;
-    b.connections();
-    let tries = b.mac.core.link_stats().await.sent.tries;
-    let (seen, watching) = b.watch();
-    for secs in [3, 24, 41] {
-        b.wakes_for(secs * S).await;
-    }
-    assert_eq!(*seen.lock().unwrap(), [ASLEEP], "the tile never changes");
-    // It was let in and sent away meanwhile, and it looked for nobody itself (863 tries in one night)
-    assert!(b.connections() >= 2, "they were connected underneath");
-    assert_eq!(b.mac.core.link_stats().await.sent.tries, tries, "the Mac tried to reach somebody");
-    // The lid is opened: the system says so. Now it's there, once it has stayed for five seconds
-    b.slept.fetch_add(180_000, Ordering::Relaxed);
-    b.ways.iter().for_each(Front::heal);
-    b.mac.core.woke().await;
-    let open = Instant::now();
-    b.pc.wait_for_within(15 * S, "the Mac is there", paired_online).await;
-    assert!(open.elapsed() >= 5 * S, "after {:?}", open.elapsed());
-    watching.abort();
-}
-
-/// One whose system says nothing of its wakes, or of none in particular (a PC, a version before this one):
-/// the five seconds alone.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn one_that_wakes_for_three_seconds_never_shows_as_there_either() {
-    let mut b = Beside::start(false).await;
-    b.lid_shut().await;
-    b.connections();
-    let (seen, watching) = b.watch();
-    for _ in 0..2 {
-        b.wakes_for(3 * S).await;
-        sleep(9 * S).await; // (that it has gone silent again isn't noticed at once)
-    }
-    assert!(b.connections() >= 1, "they were connected underneath");
-    assert_eq!(*seen.lock().unwrap(), [ASLEEP], "the tile never changes");
-    watching.abort();
-}
-
-/// Only the screen waits for the five seconds: a send that waits for that Mac goes on within a second of its
-/// waking, and then it shows as there at once, too.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_send_that_waits_goes_on_within_a_second_of_a_short_wake() {
-    let mut b = Beside::start(true).await;
-    let file = b.pc.dir.path().join("video.mov");
-    std::fs::write(&file, vec![9u8; 40 << 20]).unwrap();
-    b.pc.core.send(&b.mac.id().await, vec![file]).await.unwrap();
-    let bytes = |s: &Snapshot| s.transfer().map_or(0, |t| t.bytes);
-    b.pc.wait_for("some of it to arrive", |s| bytes(s) > 4 << 20).await;
-    b.lid_shut().await;
-    let there = bytes(&b.pc.core.snapshot().await.unwrap());
-    sleep(5 * S).await;
-    b.slept.fetch_add(180_000, Ordering::Relaxed);
-    b.ways.iter().for_each(Front::heal);
-    let woke = Instant::now();
-    let s = b.pc.wait_for("more of it to arrive", |s| bytes(s) > there).await;
-    let took = woke.elapsed();
-    eprintln!("bytes again {took:?} after it woke");
-    // (that they're confirmed is told four times a second)
-    assert!(took <= within(Duration::from_millis(1250)), "after {took:?}");
-    assert!(tile(&s).0, "and it shows as there");
-    b.pc.wait_for_within(20 * S, "the rest", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)).await;
-}
-
-/// A person who presses something for that computer never waits for the five seconds.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_press_for_it_shows_it_at_once() {
-    let mut b = Beside::start(false).await;
-    b.lid_shut().await;
-    b.connections();
-    b.ways.iter().for_each(Front::heal);
-    b.mac.core.woke().await;
-    let started = Instant::now();
-    while b.connections() == 0 {
-        assert!(started.elapsed() < 10 * S, "never connected");
-        sleep(Duration::from_millis(20)).await;
-    }
-    assert_eq!(tile(&b.pc.core.snapshot().await.unwrap()), ASLEEP, "not yet");
-    let file = b.pc.dir.path().join("a.txt");
-    std::fs::write(&file, "hello").unwrap();
-    b.pc.core.send(&b.mac.id().await, vec![file]).await.expect("it goes, whatever the tile says");
-    assert!(tile(&b.pc.core.snapshot().await.unwrap()).0, "it's there now");
-}
-
-/// macOS may not say that it's awake for good. Somebody who presses a key there is proof enough.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn somebody_at_a_half_awake_mac_wakes_it() {
-    let mut b = Beside::start(true).await;
-    b.mac.core.set_showing(false).await;
-    b.lid_shut().await;
-    b.slept.fetch_add(180_000, Ordering::Relaxed);
-    b.ways.iter().for_each(Front::heal);
-    sleep(7 * S).await;
-    assert!(!paired_online(&b.pc.core.snapshot().await.unwrap()), "awake for a moment, as far as it knows");
-    b.mac.core.set_showing(true).await;
-    b.pc.wait_for_within(12 * S, "the Mac is there", paired_online).await;
-}
-
-#[cfg(target_os = "macos")]
 fn run(program: &str, args: &[&str]) -> String {
-    let out = std::process::Command::new(program).args(args).output().expect("runs");
+    let out = Command::new(program).args(args).output().expect("runs");
     assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-#[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "changes an address: only on GitHub's computers"]
 async fn a_real_change_of_network_is_noticed_at_once() {
@@ -227,7 +29,7 @@ async fn a_real_change_of_network_is_noticed_at_once() {
     let route = run("route", &["-n", "get", "default"]);
     let card = route.lines().find_map(|l| l.trim().strip_prefix("interface: ")).expect("a network").to_owned();
     let mut mac = start("Moving Mac", |c| c.loopback_only = false).await;
-    sleep(S).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
     mac.drain_logs();
     // The look every 3 s would find one in five by luck, not all of them
     for round in 0..6 {
@@ -239,57 +41,9 @@ async fn a_real_change_of_network_is_noticed_at_once() {
                 break l;
             }
             assert!(changed.elapsed() < Duration::from_millis(700), "round {round}: not noticed");
-            sleep(Duration::from_millis(10)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         };
         eprintln!("{what}: {line} after {:?}", changed.elapsed());
-        sleep(Duration::from_millis(1300)).await;
+        tokio::time::sleep(Duration::from_millis(1300)).await;
     }
-}
-
-/// Can Ithmo's own tries make macOS send nothing to a computer for 20 s (Mission 12 §2)? When nobody says
-/// which hardware address belongs to an IP address, the system asks five times and then says "host is down"
-/// (64) at once, without asking (`arpt_down` in Apple's `in_arp.c`). In both of the owner's drops the
-/// connection came right as such a wait ended. One address of this computer's own network that nobody has is
-/// tried as Ithmo tries one: once a second, each try four seconds long. That Ithmo asks around first after a
-/// change of network (`effort::ASK_FIRST`) stands on this.
-#[cfg(target_os = "macos")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "tries an address of the network: only on GitHub's computers"]
-async fn five_unanswered_tries_make_a_mac_send_nothing_for_twenty_seconds() {
-    if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-        return; // never on somebody's own network
-    }
-    let route = run("route", &["-n", "get", "default"]);
-    let card = route.lines().find_map(|l| l.trim().strip_prefix("interface: ")).expect("a network").to_owned();
-    let own: std::net::Ipv4Addr = run("ipconfig", &["getifaddr", &card]).trim().parse().expect("an address");
-    let [a, b, c, d] = own.octets();
-    let nobody = SocketAddr::from(([a, b, c, if d < 128 { 247 } else { 11 }], 47_920));
-    let began = Instant::now();
-    let (told, mut said) = tokio::sync::mpsc::unbounded_channel();
-    let trying = tokio::spawn(async move {
-        loop {
-            let told = told.clone();
-            tokio::spawn(async move {
-                let at = Instant::now();
-                let e = portal_core::net::dial::dial(nobody, None, 4 * S).await.expect_err("nobody is there");
-                let _ = told.send((at, at.elapsed(), e.raw_os_error()));
-            });
-            sleep(S).await;
-        }
-    });
-    let mut at_once = Vec::new();
-    while began.elapsed() < 45 * S {
-        let Ok(Some((at, took, number))) = tokio::time::timeout(5 * S, said.recv()).await else { continue };
-        let at = at - began;
-        eprintln!("the try at {:4.1} s: {number:?} after {took:?}", at.as_secs_f32());
-        if number == Some(64) && took < Duration::from_millis(200) {
-            at_once.push(at);
-        }
-    }
-    trying.abort();
-    let (first, last) = (at_once.first().copied(), at_once.iter().copied().take_while(|t| *t < 28 * S).last());
-    eprintln!("“host is down” at once, without asking: from {first:?} to {last:?}, {} tries", at_once.len());
-    let (first, last) = (first.expect("never: Ithmo’s tries don’t start it"), last.expect("some"));
-    assert!((3 * S..=12 * S).contains(&first), "it begins after {first:?}");
-    assert!((12 * S..=21 * S).contains(&(last - first)), "it lasts {:?}", last - first);
 }

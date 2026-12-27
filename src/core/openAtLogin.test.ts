@@ -83,19 +83,6 @@ describe('Open at login', () => {
       }
     })
 
-    it('looks at Windows’ own list only behind login_item::available(), and never makes an entry there', () => {
-      const users = [...files(join('src-tauri', 'src'), /\.rs$/), ...files(join('crates', 'portal-core', 'src'), /\.rs$/)].filter((f) => /\bstartup::/.test(source(f)))
-      expect(users).toEqual([join('src-tauri', 'src', 'login_item.rs')])
-      const starts = source(users[0]).slice(source(users[0]).indexOf('pub fn starts'))
-      expect(starts.indexOf('if !available()')).toBeLessThan(starts.indexOf('startup::starts('))
-      expect(starts.indexOf('if !available()')).toBeGreaterThan(-1)
-      // (what's written is the line that was read, with quotation marks: no line, nothing written)
-      const own = source(join('crates', 'portal-sys', 'src', 'startup.rs'))
-      expect(own.match(/\bRegSetKeyValueW\(/g)).toHaveLength(1)
-      expect(own.match(/\bwrite\(root,/g)).toHaveLength(1)
-      expect(own.slice(own.lastIndexOf('let Some(line) = read(', own.indexOf('write(root,')), own.indexOf('write(root,'))).toContain('else { continue }')
-    })
-
     it('counts a build as made on GitHub’s computers only when GITHUB_ACTIONS is "true"', () => {
       const build = source(join('src-tauri', 'build.rs'))
       expect(build).toMatch(/std::env::var\("GITHUB_ACTIONS"\)\.is_ok_and\(\|v\| v == "true"\)/)
