@@ -746,6 +746,9 @@ async fn a_password_from_a_browser_pasted_on_the_shelf_is_locked() {
     tokio::time::sleep(Duration::from_millis(900)).await;
     // (Ithmo is in front now)
     mac_clip.set_source_app(Some("com.ithmo.desktop"));
+    // Pasted into a note: asked before a word of it is written down
+    assert!(mac.core.is_private_copy("hunter22").await);
+    assert!(!mac.core.is_private_copy("hunter22 and more").await && !mac.core.is_private_copy("a note").await);
     mac.core.shelf_add("", "hunter22", false).await.unwrap();
     let s = mac.wait_for("kept", |s| !s.shelf.is_empty()).await;
     assert!(s.shelf[0].private, "locked by itself");
@@ -1060,13 +1063,12 @@ async fn a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac() {
     assert!(mac.core.snapshot().await.unwrap().shelf[0].private);
     // A Mac's own app, a web address and words from a page say enough for themselves
     mac.core.pause_clip_sync(None).await;
-    let goes: [(&str, fn(&MemoryClipboard, &str)); 3] = [
-        ("from Notes", |c, t| c.copy(text(t))),
-        ("https://example.com/a", |c, t| c.copy_from_page(text(t), None)),
-        ("from a page", |c, t| c.copy_from_page(text(t), Some("https:"))),
-    ];
-    for (what, copy) in goes {
-        copy(&mac_clip, what);
+    for what in ["from Notes", "https://example.com/a", "from a page"] {
+        match what {
+            "from Notes" => mac_clip.copy(text(what)),
+            "from a page" => mac_clip.copy_from_page(text(what), Some("https:")),
+            _ => mac_clip.copy_from_page(text(what), None),
+        }
         assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"], "{what}");
         arrives(&pc_clip, holds(&text(what))).await;
     }

@@ -639,7 +639,7 @@
   --pick-height: 64px;
   --pick-height-short: 54px; /* the smallest windows */
   --pick-min: 172px; /* past this many side by side, the row scrolls */
-  --pick-min-narrow: 148px;
+  --pick-min-narrow: 148px; /* …also for five in a wide window, from 900 px on */
   --pick-max: 280px;
   --pick-tile: 44px;
   --pick-tile-short: 38px;

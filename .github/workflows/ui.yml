@@ -201,7 +201,7 @@ jobs:
           cache: npm
       - run: npm ci
         id: ready
-      - run: node scripts/with-dev-server.mjs scripts/ready-grid.mjs --engine=msedge --os=win
+      - run: node scripts/with-dev-server.mjs scripts/ready-grid.mjs --engine=msedge --os=win --themes=light,dark
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/clip-switch.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}

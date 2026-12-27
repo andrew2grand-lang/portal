@@ -390,8 +390,8 @@ const CASES = [
     ['the Shelf, with an item’s page open', async (page) => {
       await page.getByRole('button', { name: 'Shelf', exact: true }).first().click()
       await page.getByRole('button', { name: 'Open this item', exact: true }).first().click()
-      await page.getByRole('heading', { name: 'Edit note' }).click() // (out of the text)
-      await page.evaluate(() => document.activeElement?.blur())
+      // (the keyboard is in the text: read, not written)
+      await page.getByRole('textbox', { name: 'Note' }).waitFor()
     }, (page) => page.getByRole('dialog', { name: 'Edit note' })],
     ['Help, with an answer open, scrolled', async (page) => {
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -426,6 +426,66 @@ const CASES = [
       if (!(await there(page).isVisible())) no('the page goes again')
     },
   })),
+  // The review of Mission 12
+  {
+    name: 'it comes over Settings while a send goes on, and Done leads back, with the keyboard where it was',
+    query: '&still=1',
+    mock: 'many-mixed',
+    run: async (page, no) => {
+      const received = page.getByRole('heading', { name: 'Received', exact: true })
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      const tab = page.getByRole('tab', { name: 'Devices' })
+      await tab.focus()
+      await page.keyboard.press('Enter')
+      await page.evaluate(() => window.__mock.finish('2'.repeat(32)))
+      await received.waitFor({ timeout: 4000 }).catch(() => no('Received doesn’t come'))
+      await page.waitForTimeout(400)
+      const at = () => page.evaluate(() => document.activeElement?.textContent?.trim() ?? '')
+      if ((await at()) !== 'Received') no(`the keyboard is on “${await at()}”`)
+      await page.getByRole('button', { name: 'Done', exact: true }).click()
+      await page.getByRole('tab', { name: 'Devices', selected: true }).waitFor({ timeout: 1500 }).catch(() => no('Done doesn’t lead back'))
+      await page.waitForTimeout(400)
+      if ((await at()) !== 'Devices') no(`back in Settings, the keyboard is on “${await at()}”`)
+    },
+  },
+  {
+    name: 'on the Send page, with another transfer there, a note says that it arrived, and Show brings it up',
+    query: '&still=1',
+    mock: 'many-mixed',
+    run: async (page, no) => {
+      const received = page.getByRole('heading', { name: 'Received', exact: true })
+      await page.evaluate(() => window.__mock.finish('2'.repeat(32)))
+      const note = page.locator('[data-note-kind="note"]')
+      await note.getByText('arrived').waitFor({ timeout: 4000 }).catch(() => no('nothing says that it arrived'))
+      if (await received.count()) no('it takes the screen of what’s under way')
+      if (!(await note.innerText()).replace(/\s/g, '').includes('Holidayvideo.mov')) no(`the note says “${await note.innerText()}”`)
+      await note.getByRole('button', { name: 'Show', exact: true }).click()
+      await received.waitFor({ timeout: 2000 }).catch(() => no('Show doesn’t bring it up'))
+      await page.waitForTimeout(400)
+      if (await note.count()) no('the note is still there')
+      await page.getByRole('button', { name: 'Done', exact: true }).last().click()
+      await received.waitFor({ state: 'detached', timeout: 2000 }).catch(() => no('Done doesn’t put it away'))
+      if (await note.count()) no('the note is back')
+    },
+  },
+  {
+    name: 'one that was there already never comes over a page, whatever ends meanwhile',
+    query: '&still=1',
+    mock: 'many-mixed',
+    run: async (page, no) => {
+      await page.evaluate(() => window.__mock.finish('2'.repeat(32)))
+      await page.locator('[data-note="arrived"]').waitFor({ timeout: 4000 }).catch(() => no('nothing says that it arrived'))
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('tab', { name: 'Devices' }).waitFor()
+      // (every other one ends: from here on the first one could be on the Send page again)
+      await page.evaluate(async () => {
+        const { transfers } = await window.__TAURI_INTERNALS__.invoke('portal_snapshot')
+        for (const t of transfers.filter((t) => t.phase !== 'completed')) await window.__TAURI_INTERNALS__.invoke('portal_cancel', { transferId: t.id })
+      })
+      await page.waitForTimeout(1500)
+      if (!(await page.getByRole('tab', { name: 'Devices' }).isVisible())) no('something jumps over Settings, though nothing arrived')
+    },
+  },
   {
     name: 'it waits for somebody who types a name, and the name is still there',
     query: '&still=1',

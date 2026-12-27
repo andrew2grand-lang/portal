@@ -18,6 +18,13 @@ Branch `mission-12-clipboard`. Brief and plan: see `docs/PLAN-12.md`.
 | 28 Recent opens and says what's kept | built | `ClipRecent` drew one cut line, and a row didn't know whether it's on the Shelf | `scripts/clip-recent.mjs` (Edge and WebKit, in `ui.yml`), `Clipboard.test.tsx`, `tests/clipboard.rs` `an_item_of_recent_opens_whole_and_knows_whether_its_on_the_shelf`, open rows in `overlap.mjs`, `walk/clipboard.mjs` |
 | 29 no page moves sideways | built | `.paneBody` had `overflow: auto` both ways, and the glow under the lit key is wider than the page | `overlap.mjs` moves every scrolling area sideways, on every page at every size, and found one more (the Report sheet, 2 px): red on the page as it was (17 px at 420, 22 px at 552, as the brief has it), green now |
 
+**The walk through the real app on GitHub's Windows** (run 52165857848: welcome, looking, pairing, tips, receiving, clipboard, popup): 103 checks passed, none needs a look.
+On screen after what it's about: "wants to send" 0.09 to 0.14 s, "arrived" with the window closed 0.10 and 0.12 s, with the window behind another program 2.1 to 2.3 s (its bar fills first), "sent" 2.2 s,
+"Not shared" 1.5 s. Linux: 53 passed. **What doing nothing costs** on Windows (run 52150048436): 0.18 % of the processor, before it 0.2 %; budget 0.5 %.
+
+**What the walk found and no other test had:** the pop-up vanished 0.16 s after it came when the window came forward behind it; the window didn't know which transfer had been told of
+(its id went out as a number); "Not shared" took the place of the answer to Send clipboard; a row of Recent looked like a key and was none.
+
 ### 24, in detail
 - **What the real browsers do** (GitHub's Windows, `browser-markers`, runs 52136415853 and 52141025046): Edge and Chrome say the page for all
   seven ways of copying from one (a selection, a field, four kinds of Copy key, one in a frame), also InPrivate. Their own pages with the passwords
@@ -41,6 +48,7 @@ Branch `mission-12-clipboard`. Brief and plan: see `docs/PLAN-12.md`.
 | 24 | every way Chrome, Edge and Brave offer to copy a password, on both systems | the pages and the address bar in the real browsers on Windows; the password keys themselves with the same clipboard made up (a browser asks for the computer's password first, Brave isn't there); **the real browsers on a Mac: with the first Mac run**; the rest is the owner's step 4 |
 | 3 | a private copy of 0.4 s after three quiet minutes; the budget for doing nothing (§5) | the first in two cores, on both kinds of clipboard; the budget on Windows by `e2e/idle.mjs`, **on a Mac with the first Mac run** |
 | 11 | one pop-up for a send to three computers, in the walk | three computers in `tests/news.rs`; the walk has two others, so there it's "To Studio and Attic" |
+| 11 | with Ithmo in front none, pop-ups off none, both ways, two computers | the walk on Windows; two computers in `several.mjs` (its first run named them the other way round: mended, runs again with the whole walk) |
 | 25 | 60 px at 100, 125 and 150 % | on real Windows at 100 % (GitHub's computers have no other scale); 125 and 150 % by the numbers, `popup/place.rs` |
 | 28 | the bookmark, Copy and × never open a row | there's no × on these rows; bookmark and Copy are tried |
 | 19 | a HEIC, one over the limit, two pictures and a PDF, on real clipboards | PNG and JPEG on real clipboards, both ways round; the others in two cores (a HEIC on a Mac only: Windows treats it as a file) |

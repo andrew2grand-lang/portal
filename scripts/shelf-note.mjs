@@ -1184,6 +1184,8 @@ const CASES = [
     await answer('Go back').click()
     await small(page).waitFor()
     if ((await small(page).inputValue()) !== 'hunter2') no('on the Shelf the note is gone')
+    await page.waitForTimeout(150)
+    if (await small(page).evaluate((el) => el !== document.activeElement || el.selectionEnd !== el.value.length)) no(`after Go back the keyboard isn’t at the end of the note, but on “${await focused(page)}”`)
     if (await told('portal_quit')) return no('it quits by itself')
     await quits()
     await answer('Quit anyway').click()
@@ -1231,6 +1233,8 @@ const CASES = [
     await key(page, 'Go back').click()
     await small(page).waitFor()
     if ((await small(page).inputValue()) !== 'hunter2') no('on the Shelf the note is gone')
+    await page.waitForTimeout(150)
+    if (await small(page).evaluate((el) => el !== document.activeElement || el.selectionEnd !== el.value.length)) no(`after Go back the keyboard isn’t at the end of the note, but on “${await focused(page)}”`)
     // A change to a private item counts too; one that was only read doesn't
     await small(page).fill('')
     await openItem(page, 'Open this private item')
@@ -1396,6 +1400,66 @@ const CASES = [
     await says(0, false, 'saved')
     if (!(await row(page).innerText()).startsWith('Something else')) no('saved, its row says something else')
   }, { query: '&shelf=long' }],
+  // The review of Mission 12: both texts stayed in the draft's file, and the page showed it readable for 18 frames
+  ['…locked on another computer meanwhile: it’s dots from its first frame on, and nothing of it is written down', async (page, no) => {
+    await listen(page)
+    const handed = () => page.evaluate(() => window.__calls.filter((c) => c.cmd === 'portal_keep_draft').at(-1)?.args ?? '')
+    await openItem(page)
+    await text(page).fill('The new door code')
+    await page.keyboard.press('Escape')
+    await gone(page)
+    if (!(await handed()).includes('The new door code')) no('(before that it’s written down)')
+    await elsewhere(page, 0, { lock: true })
+    await page.locator('ul[aria-label="Shelf"] > li').first().getByText('Private').waitFor()
+    if ((await handed()).includes('door code')) no('it’s still written down')
+    await page.evaluate(() => {
+      window.__seen = []
+      const look = () => {
+        const field = document.querySelector('[role="dialog"] textarea')
+        if (field?.value && getComputedStyle(field).webkitTextSecurity === 'none') window.__seen.push(field.value)
+        window.__looking = requestAnimationFrame(look)
+      }
+      look()
+    })
+    await openItem(page, 'Open this private item')
+    await page.waitForTimeout(500)
+    const readable = await page.evaluate(() => (cancelAnimationFrame(window.__looking), window.__seen.length))
+    if (readable) no(`its text can be read for ${readable} frames`)
+    await its(page, 'Undo changes').click()
+    await page.keyboard.press('Escape')
+    await gone(page)
+  }, { query: '&shelf=1&own=1' }],
+  ['a password that’s pasted locks the note before a word of it is written down', async (page, no) => {
+    await listen(page)
+    const paste = (field, words) =>
+      field.evaluate((el, words) => {
+        el.focus()
+        const data = new DataTransfer()
+        data.setData('text/plain', words)
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+        document.execCommand('insertText', false, words)
+      }, words)
+    const handed = () => page.evaluate(() => window.__calls.filter((c) => c.cmd === 'portal_keep_draft').map((c) => c.args).join())
+    const lock = (where) => where.getByRole('button', { name: 'Private', exact: true })
+    await paste(small(page), 'Milk ')
+    await page.waitForTimeout(100)
+    if (!(await handed()).includes('Milk')) no('(an ordinary copy is written down as ever)')
+    if ((await lock(page).first().getAttribute('aria-pressed')) !== 'false') no('an ordinary copy locks it')
+    await paste(small(page), 'hunter2')
+    await page.waitForFunction(() => document.querySelector('button[aria-label="Private"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 1500 }).catch(() => no('the lock doesn’t close'))
+    await page.waitForTimeout(300)
+    if ((await handed()).includes('hunter2')) no('it was written down')
+    if ((await small(page).inputValue()) !== 'Milk hunter2') no(`the box says “${await small(page).inputValue()}”`)
+    await small(page).fill('')
+    // …and on an item's page
+    await openItem(page)
+    await paste(text(page), 'hunter2')
+    await page.waitForFunction(() => document.querySelector('[role="dialog"] button[aria-label="Private"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 1500 }).catch(() => no('on an item’s page the lock doesn’t close'))
+    if ((await handed()).includes('hunter2')) no('on an item’s page it was written down')
+    await its(page, 'Undo changes').click()
+    await page.keyboard.press('Escape')
+    await gone(page)
+  }, { query: '&shelf=1&own=1' }],
   ['…removed on another computer meanwhile: what was typed is in the box. Removed here: it’s gone', async (page, no) => {
     const removed = (n) => page.evaluate(async (n) => {
       const { invoke } = window.__TAURI_INTERNALS__

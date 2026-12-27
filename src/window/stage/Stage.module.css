@@ -237,6 +237,10 @@
   text-wrap: balance;
   overflow-wrap: break-word;
 }
+/* (the keyboard is brought there when what had it is gone, `focusTitle`: it's nothing to press) */
+.title:focus {
+  outline: none;
+}
 
 .sub {
   max-width: 50ch;
