@@ -49,6 +49,11 @@ const LIKE_FIREFOX: &[&str] = &["firefox.exe", "librewolf.exe", "waterfox.exe", 
 /// Pages that only a browser itself has, or an extension in it (many a password
 /// manager is one), whoever is in front when a copy is read: on a Mac somebody
 /// can be in the next app by then.
+///
+/// Each of `BROWSERS` by its own word for them: Chrome, Chromium and Thorium say "chrome:", Yandex' browser says
+/// "browser:", those made of Firefox say "about:" (`BROWSER_PAGES`: other programs have pages of that kind, too).
+/// Most of the others are Chromium with another word in front, and may say "chrome:" as well. "thorium:" is
+/// a guess, and costs nothing: in doubt private wins.
 const OWN_PAGES: &[&str] = &[
     "chrome:",
     "edge:",
@@ -56,6 +61,11 @@ const OWN_PAGES: &[&str] = &[
     "opera:",
     "vivaldi:",
     "arc:",
+    "comet:",
+    "whale:",
+    "atlas:",
+    "browser:",
+    "thorium:",
     "chrome-untrusted:",
     "devtools:",
     "chrome-extension:",
@@ -151,6 +161,11 @@ fn is_web_address(text: &str) -> bool {
 /// the app that said so?
 pub fn guessed(marker: &str) -> bool {
     [OWN_PAGE, NO_PAGE, NO_APP].iter().any(|ours| marker.starts_with(ours))
+}
+
+/// …and only because nobody knows who made it? (Then a new copy of the same words is another matter.)
+pub fn from_before(marker: &str) -> bool {
+    marker.starts_with(NO_APP)
 }
 
 /// What kind of page an address is of: "https:", "edge:". Never more of it:

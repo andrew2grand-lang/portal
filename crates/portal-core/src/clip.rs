@@ -121,13 +121,23 @@ fn as_png(path: &std::path::Path, max_px: u32) -> Option<Vec<u8>> {
 /// Where a Mac asks somebody whether Ithmo may read their files, the first time it does: the
 /// Desktop, Documents, Downloads, iCloud Drive, other clouds, other drives. That question must
 /// never come up because somebody copied a file in Finder. So a picture there is a file like any
-/// other until Send clipboard was pressed on one in the same place and it could be read; for as
-/// long as Ithmo runs, because an update can take the answer back.
+/// other until the place is open: Send clipboard was pressed on one there and it could be read, or
+/// something has arrived there and the folder may be read. It stays open for this version of Ithmo,
+/// also after a restart; an update can take macOS's answer back.
 #[derive(Debug, Default)]
 pub struct Places {
     /// Whose home it is. None: no such questions here (Windows).
     home: Option<std::path::PathBuf>,
     open: std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>>,
+    /// Where that's kept, and for which version. None: nowhere.
+    kept: Option<(std::path::PathBuf, String)>,
+}
+
+/// What's in that file.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Opened {
+    version: String,
+    open: std::collections::BTreeSet<std::path::PathBuf>,
 }
 
 /// The home in which this system asks before an app reads somebody's files. None: it doesn't.
@@ -138,6 +148,38 @@ pub fn guarded_home() -> Option<std::path::PathBuf> {
 impl Places {
     pub fn new(home: Option<std::path::PathBuf>) -> Self {
         Self { home, ..Default::default() }
+    }
+
+    /// The same, with those that this `version` had open already (`file`: where that's noted).
+    pub fn kept(home: Option<std::path::PathBuf>, file: std::path::PathBuf, version: &str) -> Self {
+        let noted = std::fs::read(&file).ok().filter(|_| home.is_some());
+        let noted = noted.and_then(|bytes| serde_json::from_slice::<Opened>(&bytes).ok());
+        let open = noted.filter(|noted| noted.version == version).map(|noted| noted.open).unwrap_or_default();
+        Self { home, open: open.into(), kept: Some((file, version.to_owned())) }
+    }
+
+    fn is_open(&self, place: &std::path::Path) -> bool {
+        self.open.lock().unwrap_or_else(|e| e.into_inner()).contains(place)
+    }
+
+    fn opens(&self, place: std::path::PathBuf) {
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        if open.insert(place)
+            && let Some((file, version)) = &self.kept
+            && let Ok(bytes) = serde_json::to_vec(&Opened { version: version.clone(), open: open.clone() })
+        {
+            // (not written: then Send clipboard opens it once more after the next start)
+            let _ = portal_sys::fs::write_private_file(file, &bytes);
+        }
+    }
+
+    /// Ithmo has saved something in this folder, which it always may, and may always read again: that
+    /// alone says nothing of what others put there. So the system is asked whether the folder may be
+    /// read, which never brings up its question (Apple: "without triggering consent prompts").
+    pub fn saved_in(&self, folder: &std::path::Path) {
+        if let Some(place) = self.of(folder).filter(|p| !self.is_open(p) && portal_sys::fs::may_read(p)) {
+            self.opens(place);
+        }
     }
 
     fn of(&self, path: &std::path::Path) -> Option<std::path::PathBuf> {
@@ -153,13 +195,12 @@ impl Places {
     /// `picture_file`, unless reading it could bring up that question by itself.
     pub fn picture_file(&self, path: &std::path::Path, by_hand: bool) -> Option<Contents> {
         let place = self.of(path);
-        let open = || self.open.lock().unwrap_or_else(|e| e.into_inner());
-        if !by_hand && place.as_ref().is_some_and(|p| !open().contains(p)) {
+        if !by_hand && place.as_ref().is_some_and(|p| !self.is_open(p)) {
             return None;
         }
         let picture = picture_file(path)?;
         if by_hand && let Some(place) = place {
-            open().insert(place);
+            self.opens(place);
         }
         Some(picture)
     }
@@ -1172,6 +1213,35 @@ mod picture_tests {
         // (it couldn't be read: the answer was no)
         assert!(places.picture_file(&home.path().join("Documents/gone.png"), true).is_none());
         assert!(places.picture_file(&at("Documents"), false).is_none());
+        // Closed and opened again: that place is still open, and no other, but not to a new version, which
+        // macOS may ask about anew. A file that says nothing opens nothing
+        let file = home.path().join("places.json");
+        let again = |version| Places::kept(Some(home.path().into()), file.clone(), version);
+        assert!(again("beta.6").picture_file(&at("Desktop"), true).is_some());
+        let same = again("beta.6");
+        assert!(same.picture_file(&at("Desktop"), false).is_some());
+        assert!(same.picture_file(&at("Downloads"), false).is_none());
+        assert!(again("beta.7").picture_file(&at("Desktop"), false).is_none());
+        assert!(again("beta.7").picture_file(&at("Downloads"), true).is_some());
+        assert!(again("beta.7").picture_file(&at("Desktop"), false).is_none(), "of the version before");
+        std::fs::write(&file, "{").unwrap();
+        assert!(again("beta.7").picture_file(&at("Downloads"), false).is_none());
+        // Something has arrived there: open, if the folder may be read. What Ithmo saved itself it may
+        // always read, so that isn't asked
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let downloads = home.path().join("Downloads");
+            let may = |mode| std::fs::set_permissions(&downloads, std::fs::Permissions::from_mode(mode)).unwrap();
+            may(0o300);
+            same.saved_in(&downloads);
+            assert!(same.picture_file(&downloads.join("Screenshot.png"), false).is_none(), "nobody has allowed it");
+            may(0o700);
+        }
+        same.saved_in(&home.path().join("Downloads/From Desk PC"));
+        assert!(same.picture_file(&at("Downloads"), false).is_some());
+        assert!(again("beta.6").picture_file(&at("Downloads"), false).is_some());
+        assert!(same.picture_file(&at("Documents"), false).is_none());
         // Windows has no such questions
         let windows = Places::new(None);
         assert!(windows.picture_file(&at("Desktop"), false).is_some());

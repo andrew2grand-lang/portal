@@ -195,8 +195,6 @@ pub(super) struct ClipState {
     answered: Option<u64>,
     /// The last copy that Ithmo saw come, by its change count: whoever was in front then made it.
     came: Option<u64>,
-    /// So many changes it was: some apps change the clipboard twice for one copy.
-    steps: u64,
     /// Where a copied picture may be read without a question from macOS.
     places: std::sync::Arc<clip::Places>,
     pub(super) told: Told,
@@ -228,7 +226,14 @@ pub(super) struct ClipState {
 
 impl ClipState {
     pub(super) fn new(cfg: &super::Config) -> Self {
-        Self { places: std::sync::Arc::new(clip::Places::new(cfg.guarded_home.clone())), ..Default::default() }
+        let places = clip::Places::kept(cfg.guarded_home.clone(), cfg.data_dir.join("places.json"), &cfg.app_version);
+        Self { places: std::sync::Arc::new(places), ..Default::default() }
+    }
+
+    /// Something that arrived was saved in this folder (`Places::saved_in`: that asks the system).
+    pub(super) fn saved_in(&self, folder: PathBuf) {
+        let places = self.places.clone();
+        tokio::task::spawn_blocking(move || places.saved_in(&folder));
     }
 }
 
@@ -487,6 +492,18 @@ impl Node {
     pub(super) fn on_clip_read(&mut self, who: Reader, found: Found) {
         let Found { read, parts, picture, repeat, count: read_at, newer, from } = found;
         let print = parts.and_then(|p| p.print());
+        // The only change since the last look? (Windows' own number goes up several times for one copy; what it
+        // tells of are whole ones. A Mac's number is all there is: two changes there are an app that makes them
+        // for one copy, or a dictation that nobody saw. In doubt it's the dictation: an old copy that goes
+        // again by itself is worse than one that somebody has to copy once more)
+        let alone = match &who {
+            Reader::Watch(_, told) if self.clip.told.by.is_some() => told.saturating_sub(self.clip.told.looked_at) <= 1,
+            Reader::Watch(count, _) => count.wrapping_sub(self.clip.last_seen) <= 1,
+            Reader::Button(..) => false,
+        } && !newer;
+        if alone {
+            self.clip.before.copied_anew(print, Instant::now());
+        }
         let read = self.clip.before.still_held(read, parts);
         let (auto, wanted) = match &who {
             Reader::Watch(..) => (true, None),
@@ -525,14 +542,7 @@ impl Node {
                 }
                 return;
             }
-            // The only change since the last look? (Windows' own number goes up several times
-            // for one copy; what it tells of are whole ones)
-            let was = std::mem::replace(&mut self.clip.last_seen, count);
-            let had_told = std::mem::replace(&mut self.clip.told.looked_at, told);
-            let steps =
-                if self.clip.told.by.is_some() { told.saturating_sub(had_told) } else { count.wrapping_sub(was) };
-            // (…or as many as the copy that's there took: an app that changes it twice each time)
-            let alone = (steps <= 1 || steps == self.clip.steps) && !newer;
+            (self.clip.last_seen, self.clip.told.looked_at) = (count, told);
             if self.is_own(parts, count) {
                 return;
             }
@@ -552,7 +562,7 @@ impl Node {
                 self.clip.came = Some(count);
                 return self.tech("clipboard", "back to what was there before a private copy: not a new copy");
             }
-            (self.clip.came, self.clip.steps) = (Some(count), steps);
+            self.clip.came = Some(count);
         }
         // One picture file goes as the picture it is; other files stay for Send clipboard
         let (read, print) = match picture {

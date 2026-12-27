@@ -1114,7 +1114,7 @@ async fn words_from_before_ithmo_looked_are_judged_anew_when_somebody_copies_the
         mac_clip.copy_private_from("org.nspasteboard.TransientType", None);
         tokio::time::sleep(Duration::from_millis(back_after)).await;
         mac_clip.copy_from_page(text("ls -la"), None);
-        tokio::time::sleep(Duration::from_millis(3300)).await;
+        tokio::time::sleep(Duration::from_millis(3900)).await;
         assert_eq!(pc_clip.current(), Read::Empty, "a dictation put them back after {back_after} ms");
     }
     // Copied again right there, and after something else
@@ -1425,6 +1425,7 @@ async fn pictures_on_the_desktop_go_by_themselves_once_that_was_opened_also_afte
     mac.wait_for("the offer", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Offered)).await;
     mac.accept(false).await;
     mac.wait_for("saved", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Done)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!waits(shot("Downloads", 45)).await);
     comes(45).await;
     assert!(waits(shot("Desktop", 46)).await, "and no other place with it");

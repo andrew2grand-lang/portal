@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::clip::{Contents, Print, Read, app_label, files_print, picture_print, words_print};
+use portal_sys::clipboard::browser;
 
 /// After a private copy, going back to what was there before it within this
 /// long is no new copy (the owner's PC: 0.49 to 1.01 s, 35 times).
@@ -136,9 +137,11 @@ pub(super) struct Before {
     /// row), and when that one came.
     before: Option<(There, Instant)>,
     fresh: Option<Fresh>,
-    /// The app of the private copy that's there, or was last…
+    /// The app that a person last made a private copy in, as far as that's sure (`known`, or it stayed). Never
+    /// the one that somebody dictates into.
     private_app: Option<String>,
-    /// …its fingerprint, where Ithmo could read it, and that of the private one before it.
+    /// The fingerprint of the private copy that's there, or was last, where Ithmo could read it, and that of
+    /// the private one before it.
     private_print: Option<Print>,
     under: Option<Print>,
 }
@@ -146,7 +149,9 @@ pub(super) struct Before {
 impl Before {
     /// What was there already when Ithmo began to look.
     pub(super) fn found(&mut self, read: &Read, parts: Option<Parts>) {
-        *self = Self { there: There::found(read, parts), held: std::mem::take(&mut self.held), ..Default::default() };
+        let there = There::found(read, parts);
+        let private_print = parts.and_then(|p| p.print()).filter(|_| there == There::Private);
+        *self = Self { there, private_print, held: std::mem::take(&mut self.held), ..Default::default() };
         self.hold(read, parts);
     }
 
@@ -160,6 +165,16 @@ impl Before {
         match self.held.iter().find(|(held, _)| beside.page.is_none() && Some(*held) == print) {
             Some((_, marker)) => Read::Private { marker: marker.clone(), source: None },
             None => read,
+        }
+    }
+
+    /// Somebody copies now what was held back only because it was there before Ithmo looked: from here on it's
+    /// judged by itself. (`print`: the only change since the last look.) Not while it may be a dictation that puts
+    /// it back: then something else that's private is there, or was a moment ago.
+    pub(super) fn copied_anew(&mut self, print: Option<Print>, now: Instant) {
+        let lately = self.before.is_some_and(|(_, at)| now.saturating_duration_since(at) < WENT_BACK);
+        if !lately && (self.there != There::Private || self.private_print == print) {
+            self.held.retain(|(held, marker)| Some(*held) != print || !browser::from_before(marker));
         }
     }
 
@@ -199,8 +214,13 @@ impl Before {
     /// knows it), and if the app in front is the one of the private copy before it: somebody
     /// copies one password after the other there. What a dictation puts back is from no app,
     /// and somebody dictates into another one. (Review of Mission 12, item 23)
-    fn known(&self, source: Option<&str>, from: &FromApp) -> bool {
-        source.is_some() || from.key(None).is_some_and(|app| self.private_app.as_deref() == Some(app))
+    ///
+    /// `fresh`: the copy before it, that nobody has been told of yet. What came over no other
+    /// private copy isn't put back by anybody.
+    fn known(&self, fresh: Option<&Fresh>, source: Option<&str>, from: &FromApp) -> bool {
+        let before = fresh.filter(|f| !f.over_private).and_then(|f| f.from.key(f.source.as_deref()));
+        let same = |app| self.private_app.as_deref() == Some(app) || before == Some(app);
+        source.is_some() || from.key(None).is_some_and(same)
     }
 
     /// A change, and what's there now; `alone`: the only one since the last
@@ -232,13 +252,16 @@ impl Before {
         match read {
             Read::Private { marker, source } => {
                 // (a password is there, and somebody dictates: it comes back as a private copy)
-                let known = self.known(source.as_deref(), &from);
+                let known = self.known(fresh.as_ref(), source.as_deref(), &from);
                 let print = parts.and_then(|p| p.print());
                 let same = print.is_some() && print == self.under;
                 if fresh.is_some_and(|f| f.over_private) && (same || !known) {
+                    self.private_print = print;
                     return true;
                 }
-                self.private_app = from.key(source.as_deref()).map(str::to_owned);
+                if known {
+                    self.private_app = from.key(source.as_deref()).map(str::to_owned);
+                }
                 self.under = std::mem::replace(&mut self.private_print, print);
                 let over_private = was == There::Private;
                 let before = match self.before.take().filter(lately) {
@@ -263,7 +286,7 @@ impl Before {
     /// be told from a private copy of no app that's known, so that one isn't said again.
     pub(super) fn again(&mut self, read: &Read, from: FromApp, now: Instant) {
         let Read::Private { marker, source } = read else { return };
-        if !self.known(source.as_deref(), &from) {
+        if !self.known(self.fresh.as_ref(), source.as_deref(), &from) {
             self.fresh.take_if(|f| f.over_private);
         } else if self.fresh.is_none() {
             let (marker, source) = (marker.clone(), source.clone());
@@ -276,9 +299,12 @@ impl Before {
     /// that one put back, by a dictation that came and went between two looks.
     /// (Not when it was the only change since the last one.)
     pub(super) fn stayed(&mut self, now: Instant) -> Option<Fresh> {
-        self.fresh
+        let stayed = self
+            .fresh
             .take_if(|f| now.saturating_duration_since(f.at) >= STAYED)
-            .filter(|f| !f.over_private || f.alone || f.known)
+            .filter(|f| !f.over_private || f.alone || f.known)?;
+        self.private_app = stayed.from.key(stayed.source.as_deref()).map(str::to_owned);
+        Some(stayed)
     }
 }
 
