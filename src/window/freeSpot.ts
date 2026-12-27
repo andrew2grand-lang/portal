@@ -1,6 +1,6 @@
-/* Where something that floats over the window may stand: a note (Mission 11 §7.2), a tip (§8.1). As low as it
-   can, near the foot, and never over a key: over the drop area, or over the end of a list. Nothing moves to
-   make room for it. */
+/* Where something that floats over the window may stand: a note (Mission 11 §7.2), a tip (§8.1). Over the lower part
+   of the card, in the middle, at every size, never in the row of the window's foot (Mission 12, item 33), and never
+   over a key: over the drop area, or over the end of a list. Nothing moves to make room for it. */
 
 export interface Box {
   left: number

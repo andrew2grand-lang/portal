@@ -5,14 +5,15 @@
 import type { CSSProperties } from 'react'
 import markWhite from '../../../brand/02-mark/ithmo-mark-white.svg?raw'
 import s from './IthmoTile.module.css'
-import { boxSize, ringSizes, TILE_PX, tileSize } from './sizes'
-import type { TileSize } from './sizes'
+import { boxSize, ON_A_CARD, ringSizes, TILE_PX, tileSize } from './sizes'
+import type { OnACard, TileSize } from './sizes'
 
 
 export function IthmoTile({
   size = 'lg',
   px,
   rings = 3,
+  card,
   pulse = false,
   label,
   className,
@@ -21,15 +22,17 @@ export function IthmoTile({
   /** A tile size between the steps (a card that shrinks with the window) */
   px?: number
   rings?: 0 | 1 | 2 | 3
+  /** Beside the words on a low card, with its three rings close together (in place of the three above) */
+  card?: OnACard
   /** The rings breathe outward while looking or waiting (still with reduced motion) */
   pulse?: boolean
   /** Read out when the tile stands for Ithmo itself; otherwise hidden */
   label?: string
   className?: string
 }) {
-  const tile = tileSize(px ?? TILE_PX[size])
-  const sizes = ringSizes(tile, rings)
-  const box = boxSize(tile, rings)
+  const tile = card ? ON_A_CARD[card].tile : tileSize(px ?? TILE_PX[size])
+  const sizes = card ? ON_A_CARD[card].rings : ringSizes(tile, rings)
+  const box = card ? ON_A_CARD[card].rings[2] : boxSize(tile, rings)
   const style = { '--tile': `${tile}px`, '--box': `${box}px` } as CSSProperties
   return (
     <span

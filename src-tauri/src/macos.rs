@@ -89,8 +89,13 @@ define_class!(
             APP.with(|app| {
                 let app = app.borrow();
                 let Some(app) = app.as_ref() else { return };
-                // (Ithmo never holds up a Mac that's being shut down)
-                if why.is_some() { crate::shell::quit(app) } else { crate::quit::pressed(app) }
+                // (Ithmo never holds up a Mac that's being shut down: nobody is asked, and it's a second at most)
+                if why.is_some() {
+                    crate::shell::session_ends(app);
+                    app.exit(0);
+                } else {
+                    crate::quit::pressed(app)
+                }
             });
         }
     }

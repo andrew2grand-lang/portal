@@ -1,26 +1,28 @@
-/* Room to write (Mission 11 §6, ref 04): a page as big as the Shelf's card, for a
-   new note and for a kept item, to read, copy or change it.
-   Nothing typed is lost on the way out. A new note is the small box's own draft,
-   so however the page goes, the text is in the box. A change to a kept item is
-   asked about ("Leave without saving?"), and if something else takes the screen
-   it's here again the next time the Shelf opens (engine/shelfNote.ts).
+/* Room to write (Mission 11 §6, ref 04; Mission 12, item 26 and its ref 04): a page as
+   big as the Shelf's card, for a new note and for a kept item, to read, copy or change it.
+   Where the box has its arrows out, this has them in: it's small again, and nothing is lost
+   and nothing asked. A new note is the small box's own draft, so however the page goes, the
+   text is in the box. A change to a kept item stays, and its row says "Not saved yet"; if
+   something else takes the screen, the page is here again the next time the Shelf opens
+   (engine/shelfNote.ts).
    A private one is dots, as in the box and in its row, until somebody presses
    Reveal; until then a kept one's text isn't even in the window. */
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { motion } from 'motion/react'
-import { EyeIcon, EyeSlashIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowsInSimpleIcon, EyeIcon, EyeSlashIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
 import { composing } from '../../engine/composing'
 import { usePortal } from '../../engine/context'
-import { TOO_SOON } from '../../engine/pressing'
-import { AS_FILE, TOO_LONG, beginKeeping, changeSaved, edits, endKeeping, noteKept, openChange, tooLong, useWriting, writeChange, writeNote, writing } from '../../engine/shelfNote'
-import type { Note, PageOf } from '../../engine/shelfNote'
+import { AS_FILE, TOO_LONG, beginKeeping, changeSaved, edits, endKeeping, noteKept, openChange, tooLong, undoChange, useWriting, writeChange, writeNote, writing } from '../../engine/shelfNote'
+import type { Note, PageOf, Place } from '../../engine/shelfNote'
 import type { ShelfEdited } from '../../engine/types'
 import { onHidden } from '../../engine/showing'
 import { useSide } from '../WindowContext'
+import { KeptContext } from './KeptContext'
 import { Lock, RemoveKey } from './ShelfParts'
+import { pageOpens } from './openPage'
+import { goTo, placeOf } from './textPlace'
 import { useAsFile } from './useAsFile'
 import { useLate } from './useLate'
 import { useNarrow } from './useNarrow'
@@ -31,56 +33,54 @@ import n from './Shelf.module.css'
 interface Props extends PageOf {
   /** A private one that's readable in its row at the moment is here too */
   shown?: boolean
-  /** Where the cursor was in the small box (null: at the end) */
-  caret?: number | null
+  /** Where somebody was in it when it was small (null: at the end of a new note, at the top of a kept one) */
+  place?: Place | null
   /** It fades out, and takes nothing any more */
   leaving?: boolean
-  /** Kept or left, or (`removed`) there's nothing to go back to */
+  /** Kept, or (`removed`) there's nothing to go back to */
   onClose: (removed?: boolean) => void
+  /** Small again, with whatever is on it */
+  onSmall?: (place: Place | null) => void
 }
 
-export function NotePage({ id, item, note, changed, apart, shown: readable = false, caret = null, leaving = false, onClose }: Props) {
+export function NotePage({ id, item, note, changed, apart, shown: readable = false, place = null, leaving = false, onClose, onSmall }: Props) {
   const { world, dispatch } = usePortal()
   const side = useSide()
   const narrow = useNarrow()
   const title = useId()
   const why = useId()
   const [shown, setShown] = useState(readable)
-  const [asking, setAsking] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   const revealKey = useRef<HTMLButtonElement>(null)
-  const stayKey = useRef<HTMLButtonElement>(null)
-  const since = useRef(0)
 
   /** The text is the one that was typed here just now */
   const typed = useRef(false)
   const write = (patch: Partial<Note>) => {
     typed.current = true
-    setAsking(false)
     if (id) writeChange(patch)
     else writeNote(patch)
   }
 
+  // (before it's drawn: the tip on the Shelf goes with its coming)
+  useLayoutEffect(pageOpens, [])
+
   /* ---- Out ---- */
-  const leave = () => {
-    if (!changed) return onClose()
-    since.current = performance.now()
-    setAsking(true)
-  }
-  const stay = () => {
-    setAsking(false)
-    field.current?.focus({ preventScroll: true })
-  }
-  // Esc: the same as Cancel, and as the key that keeps it when it's asked. On the
-  // document, so that the Shelf under it, which listens on the window, hears that
-  // it was meant for the page.
-  const esc = useRef(leave)
+  const small = () => onSmall?.(placeOf(field.current))
+  // Esc: the same as the arrows. On the document, so that the Shelf under it, which
+  // listens on the window, hears that it was meant for the page.
+  const kept = useContext(KeptContext)
+  const esc = useRef<(() => void) | null>(small)
   useEffect(() => {
-    esc.current = asking ? stay : leave
+    esc.current = kept ? null : small
   })
+  const undo = () => {
+    const at = placeOf(field.current)
+    flushSync(undoChange)
+    if (field.current && at) goTo(field.current, at)
+  }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || composing(e)) return
+      if (e.key !== 'Escape' || e.defaultPrevented || composing(e) || !esc.current) return
       e.preventDefault()
       esc.current()
     }
@@ -93,9 +93,6 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
       stop()
     }
   }, [])
-  useEffect(() => {
-    if (asking) stayKey.current?.focus()
-  }, [asking])
 
   /* ---- Keep it ---- */
   const long = !!note && tooLong(note.text)
@@ -163,13 +160,12 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
   useEffect(() => {
     const el = field.current
     if (!el) return revealKey.current?.focus({ preventScroll: true })
-    // A new note goes on where the small box was; a kept one is read from its top
+    // It goes on where the small box was, or where it was left; a kept one that's opened anew is read from its top
+    if (place) return goTo(el, place)
     const end = el.value.length
-    const at = id ? end : (caret ?? end)
-    el.setSelectionRange(at, at)
-    // (without preventScroll the browser brings the cursor's line into view itself)
-    el.focus({ preventScroll: at === end })
-    if (at === end) el.scrollTop = id ? 0 : el.scrollHeight
+    el.setSelectionRange(end, end)
+    el.focus({ preventScroll: true })
+    el.scrollTop = id ? 0 : el.scrollHeight
   }, [there]) // eslint-disable-line react-hooks/exhaustive-deps
   // Writing at the end, the end is in view: WebKit doesn't follow to a new line that's still empty.
   // (A text that comes from another computer moves nobody away from where they read)
@@ -233,7 +229,7 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
             />
           </>
         )}
-        <Key size="sm" icon={<XIcon />} aria-label="Close" title="Close (Esc)" onClick={leave} />
+        <Key size="sm" icon={<ArrowsInSimpleIcon />} aria-label="Make it small" title="Make it small (Esc)" onClick={small} />
       </div>
 
       <div className={n.field}>
@@ -253,7 +249,6 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
             autoCapitalize="off"
             data-secret={secret ? '' : undefined}
             onChange={(e) => write({ text: e.target.value })}
-            onFocus={() => setAsking(false)}
             {...copies}
           />
         ) : (
@@ -272,42 +267,30 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
       </div>
 
       <div className={n.foot} data-main-keys="">
-        {asking ? (
-          <Foot
-            left={
-              <p className={n.question} role="alert">
-                Leave without saving?
-              </p>
-            }
-          >
-            <Key key="leave" onClick={() => performance.now() - since.current > TOO_SOON && onClose()}>
-              Leave
+        <div className={n.about}>
+          {/* Nothing can be changed that hasn't been seen */}
+          <Lock on={note ? note.private : true} disabled={!note || (!id && late)} onChange={(on) => write({ private: on })} />
+          {/* (its name for a screen reader is the key's, with on or off. In a narrow window Reveal and the two keys
+              beside it need the room: the closed lock says it) */}
+          {!(narrow && changed && note?.private) && (
+            <span className={n.word} aria-hidden>
+              {!note || note.private ? 'Private' : 'Not private'}
+            </span>
+          )}
+          {note?.private && (
+            <Key size="sm" icon={shown ? <EyeSlashIcon /> : <EyeIcon />} aria-label={shown ? 'Hide' : 'Reveal'} title={shown ? 'Hide it again' : undefined} onClick={() => setShown(!shown)}>
+              {narrow ? undefined : shown ? 'Hide' : 'Reveal'}
             </Key>
-            <Key key="stay" ref={stayKey} variant="ink" lit onClick={stay}>
-              Keep editing
-            </Key>
-          </Foot>
-        ) : (
-          <Foot
-            left={
-              <>
-                {/* Nothing can be changed that hasn't been seen */}
-                <Lock on={note ? note.private : true} disabled={!note || (!id && late)} onChange={(on) => write({ private: on })} />
-                {/* (its name for a screen reader is the key's, with on or off) */}
-                <span className={n.word} aria-hidden>
-                  {!note || note.private ? 'Private' : 'Not private'}
-                </span>
-                {note?.private && (
-                  <Key size="sm" icon={shown ? <EyeSlashIcon /> : <EyeIcon />} aria-label={shown ? 'Hide' : 'Reveal'} title={shown ? 'Hide it again' : undefined} onClick={() => setShown(!shown)}>
-                    {narrow ? undefined : shown ? 'Hide' : 'Reveal'}
-                  </Key>
-                )}
-              </>
-            }
-          >
-            <Key key="cancel" onClick={leave}>
-              Cancel
-            </Key>
+          )}
+        </div>
+        {/* An item that was only read has nothing to save and nothing to undo */}
+        {(!item || changed) && (
+          <div className={n.keys}>
+            {item && (
+              <Key disabled={late} onClick={undo}>
+                Undo changes
+              </Key>
+            )}
             {file.can ? (
               <Key key="file" variant="ink" lit disabled={file.going || late} onClick={file.send}>
                 {late ? 'Sending…' : 'Send as a file'}
@@ -317,19 +300,9 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
                 {late ? (item ? 'Saving…' : 'Keeping…') : main}
               </Key>
             )}
-          </Foot>
+          </div>
         )}
       </div>
     </motion.div>
-  )
-}
-
-/** What the page is, or asks, and the two keys that decide: they stand where they are, whichever it is */
-function Foot({ left, children }: { left: ReactNode; children: ReactNode }) {
-  return (
-    <>
-      <div className={n.about}>{left}</div>
-      <div className={n.keys}>{children}</div>
-    </>
   )
 }

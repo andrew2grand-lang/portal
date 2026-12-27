@@ -145,6 +145,12 @@
     box-shadow var(--dur-base) var(--ease-out),
     color var(--dur-base) var(--ease-out);
 }
+/* A wide window: they share the row equally (Mission 12, item 6, ref 03) */
+@media (min-width: 900px) {
+  .pick {
+    max-width: none;
+  }
+}
 .pick:hover:not([data-on]):not([data-off]) {
   background: var(--pick-hover-bg);
 }
@@ -416,7 +422,7 @@
     --pick-panel-pad: 6px;
   }
   /* …and a page to write on has all there is: what's asked above it can wait until it's closed */
-  .top:has(~ * [data-needs-room]) {
+  .top:has(~ * [data-needs-room]):not(:has(~ * [data-kept] [data-needs-room])) {
     display: none;
   }
 }

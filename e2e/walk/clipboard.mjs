@@ -226,7 +226,7 @@ export async function clipboard(t) {
     await asks()
     await page.press({ name: 'Put on Shelf', place }, 'it’s on the Shelf, as private', async () => {
       const it = (await page.snap()).shelf.find((i) => i.private)
-      return it && (await page.invoke('portal_shelf_reveal', { id: it.id })) === text && !(await page.note())
+      return it && (await page.invoke('portal_shelf_reveal', { id: it.id })) === text && page.notes('Kept on the Shelf, private')
     })
     await asks()
     await page.press({ name: 'Send anyway', place }, 'it’s on the other computer’s clipboard, marked private there, too', isPrivateThere)

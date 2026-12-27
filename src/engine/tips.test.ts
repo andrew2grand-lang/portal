@@ -2,7 +2,7 @@
    while something else is going on, at most one per visit, each shown once
    (stored per computer), and "Show tips again" starts them over. */
 import { beforeEach, describe, expect, it } from 'vitest'
-import { TIP_MS, didIt, loadSeen, markSeen, nextTip, resetTips, setTipStore, tipScreen, tipWords, tipsMay } from './tips'
+import { TIP_MS, didIt, loadSeen, markSeen, nextTip, resetTips, setTipStore, skipTips, tipScreen, tipWords, tipsMay } from './tips'
 import type { Peer, World } from './types'
 
 const peer = (name: string, status: Peer['status'] = 'connected'): Peer =>
@@ -99,12 +99,24 @@ describe('when a tip may show', () => {
     expect(nextTip(quiet(), 'idle', 'mac', ['send'])).toBeNull()
     expect(nextTip(quiet({ panel: 'clipboard' }), 'idle', 'mac', ['send'])?.id).toBe('clipboard')
   })
-  it('never while a transfer, a sheet, a pairing or the welcome is on screen', () => {
-    const busy = { direction: 'out', phase: 'transfer' }
-    expect(nextTip(quiet({ sessions: [busy] as never }), 'idle', 'mac', [])).toBeNull()
+  it('never while a transfer, a pairing or the welcome is on screen', () => {
+    for (const phase of ['offer', 'transfer', 'paused'])
+      for (const panel of [null, 'clipboard', 'shelf'] as const)
+        expect(nextTip(quiet({ panel, sessions: [{ direction: 'out', phase }] as never }), 'idle', 'mac', []), `${phase}, ${panel}`).toBeNull()
     expect(nextTip(quiet({ pairing: { step: 'code' } as never }), 'idle', 'mac', [])).toBeNull()
     expect(nextTip(quiet({ firstRun: 'welcome' }), 'idle', 'mac', [])).toBeNull()
     expect(nextTip(quiet({ ready: false }), 'idle', 'mac', [])).toBeNull()
+  })
+  // Mission 12, item 40: "Sort of like it was waiting for me to do that." (press Done)
+  it('a delivery that’s over holds none back on Clipboard and Shelf; one beside it that’s under way does', () => {
+    for (const phase of ['done', 'failed', 'declined'])
+      for (const panel of ['clipboard', 'shelf'] as const) {
+        const over = { direction: 'in', phase }
+        expect(nextTip(quiet({ panel, sessions: [over] as never }), 'session', 'mac', [])?.id, `${phase}, ${panel}`).toBe(panel)
+        expect(nextTip(quiet({ panel, sessions: [over, { direction: 'in', phase: 'transfer' }] as never }), 'session', 'mac', []), `${phase}, ${panel}`).toBeNull()
+      }
+    // (Send itself shows how it ended until Done: its own tip comes after that)
+    expect(nextTip(quiet({ sessions: [{ direction: 'in', phase: 'done' }] as never }), 'session', 'mac', [])).toBeNull()
   })
   it('not while something else says something: a warning, a question', () => {
     expect(tipsMay(quiet())).toBe(true)
@@ -131,6 +143,14 @@ describe('what has been seen, per computer', () => {
     markSeen('clipboard')
     resetTips()
     expect(loadSeen()).toEqual([])
+  })
+  // Mission 12, item 34: the welcome's Skip
+  it('Skip counts all three as seen, and Show tips again brings them back', () => {
+    skipTips()
+    const all = () => (['send', 'clipboard', 'shelf'] as const).map((screen) => nextTip(quiet({ panel: screen === 'send' ? null : screen }), 'idle', 'mac', loadSeen())?.id ?? null)
+    expect(all()).toEqual([null, null, null])
+    resetTips()
+    expect(all()).toEqual(['send', 'clipboard', 'shelf'])
   })
   it('an unreadable store is no tips seen, never an error', () => {
     const raw = (v: string | null) => setTipStore({ getItem: () => v, setItem: () => {}, removeItem: () => {} })

@@ -74,6 +74,10 @@ try {
   // (a copy of the old program, for later: it runs from anywhere)
   const aside = join(mkdtempSync(join(tmpdir(), 'ithmo-older-')), 'Ithmo.exe')
   copyFileSync(app, aside)
+  // As the old version's switch wrote it: without quotation marks, though there's a space in the path
+  const RUN = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+  const loginLine = () => ps(`(Get-ItemProperty -LiteralPath '${RUN}' -ErrorAction SilentlyContinue).Ithmo`)
+  ps(`Set-ItemProperty -LiteralPath '${RUN}' -Name Ithmo -Value '${app} --hidden'`)
   addRule(app, 'Ithmo', 'Block') // Cancel was pressed on Windows' question once
   const hung = await start()
   check('  and opens', hung.ok)
@@ -91,6 +95,17 @@ try {
   const first = await start()
   check('it opens, also with the old one’s hanging WebView2 still about', first.ok, /WebView2 helpers left behind.*/.exec(logFrom(first.offset))?.[0] ?? 'the log says nothing about helpers')
   check('  which is gone now', !webviews().some((w) => w.pid === left.pid))
+
+  // Mission 12, item 45: Open at login was on, and still is after the update
+  check('its entry in Windows’ startup list is still there, and has quotation marks now', !!(await until(() => loginLine() === `"${app}" --hidden`, 15000)), loginLine())
+  endAll()
+  await sleep(1500)
+  {
+    const offset = logSize()
+    ps(`Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${loginLine()}' } | Out-Null`)
+    const quiet = await until(() => /launch: ready/.test(logFrom(offset)), 60000)
+    check('  started with just that line, as Windows does: one Ithmo, and it stays quiet', !!quiet && running().length === 1 && !/window: showing/.test(logFrom(offset)), `${running().length} running`)
+  }
 
   // Mission 12, item 32: several older ones at once, each of them whole (the owner's PC had eight). They came
   // about because the first one's mark was there and its window wasn't, so that's how they're made here
@@ -112,6 +127,14 @@ try {
     const again = spawn(app, [], { stdio: 'ignore' })
     await new Promise((r) => again.on('exit', r))
     check('  and the next start is handed over to it', running().join() === String(it.pid))
+    // …and one that's alone and well: the new one takes its place
+    endAll()
+    await sleep(1500)
+    const alone = spawn(aside, [], { stdio: 'ignore' }).pid
+    await sleep(6000)
+    const wasThere = running().join() === String(alone)
+    const after = await start()
+    check('an older one that’s alone makes room for the new one, too', wasThere && after.ok && running().join() === String(after.pid), `${running().length} running`)
   }
 
   // 2. Over a copy that runs and is well: it's asked to close, as when Windows shuts down

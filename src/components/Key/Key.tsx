@@ -10,8 +10,9 @@ export type KeySize = 'sm' | 'md' | 'lg'
 export interface KeyProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
   /** plain: the white keycap. ink: the navy-black cap, for a screen's main
       action and Copy. danger: a plain cap in red, for what removes things
-      everywhere (Clear Shelf). remove: a solid red cap with white words, the
-      Shelf's second press (Mission 10 §5) */
+      everywhere (Clear Shelf). remove: a solid red cap with white words, for
+      the second press, and for the answer that ends or deletes something
+      (Mission 10 §5; Mission 12, items 9 and 41) */
   variant?: KeyVariant
   /** The blue/orange backlight under the cap: a screen's main action only */
   lit?: boolean

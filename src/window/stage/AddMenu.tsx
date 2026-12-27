@@ -108,12 +108,12 @@ export function AddMenu({ label = 'Add more', word, size = 'sm', disabled }: { l
   )
 }
 
-/** The dashed tile after the last item (§5.1) */
-export function AddTile() {
+/** The dashed tile after the last item (§5.1). `current`: the arrow keys are on it (useTileKeys.ts) */
+export function AddTile({ current, onFocus }: { current?: boolean; onFocus?: () => void }) {
   const { props, menu } = useChoices('Add more', 'middle')
   return (
     <>
-      <button type="button" className={g.addTile} {...props}>
+      <button type="button" className={g.addTile} data-add-tile="" data-current={current ? '' : undefined} onFocus={onFocus} {...props}>
         <span className={g.addBox}>
           <PlusIcon aria-hidden />
         </span>

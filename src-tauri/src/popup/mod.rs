@@ -188,6 +188,7 @@ fn place_for(news: &News, in_front: bool, forward: bool, popups: bool) -> Where 
             | News::Stopped { .. }
             | News::NothingSent { .. }
             | News::NothingArrived { .. }
+            | News::CloudAsks { .. }
     );
     match () {
         _ if matches!(news, News::WantsToSend { .. }) && forward => Where::Forward,
@@ -334,6 +335,7 @@ fn is_over(s: &Snapshot, news: &News) -> bool {
         | News::Stopped { transfer, .. }
         | News::NothingSent { transfer, .. }
         | News::NothingArrived { transfer, .. } => the(*transfer).is_none(),
+        News::CloudAsks { transfer, .. } => the(*transfer).is_none_or(|t| t.asks.is_none()),
         News::PairingLocked { .. } => !s.me.pairing_locked,
         _ => false,
     }
@@ -665,7 +667,8 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
         | News::WantsToSend { transfer, .. }
         | News::Stopped { transfer, .. }
         | News::NothingSent { transfer, .. }
-        | News::NothingArrived { transfer, .. } => Some(*transfer),
+        | News::NothingArrived { transfer, .. }
+        | News::CloudAsks { transfer, .. } => Some(*transfer),
         _ => None,
     };
     match (does, transfer) {

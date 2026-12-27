@@ -186,7 +186,7 @@ const cases = [
   // Mission 07: History, Send with Ithmo (staged, the chooser open), the Shelf's ✕ on hover
   // The owner's round: History is the link beside Details, at every size
   ['history', 'online', steps(press('History'))],
-  ['history-cleared', 'online', steps(press('History'), press('Clear all'))],
+  ['history-clear-red', 'online', steps(press('History'), press('Clear all'))],
   // The owner's success screen (option A), received and sent
   ...['photo', 'portrait', 'pdf', 'word', 'folder', 'three'].map((g) => [`done-in-${g}`, `done-in&got=${g}`]),
   ['done-out-photo', 'done-out&got=photo'],
@@ -212,13 +212,15 @@ const cases = [
   ['shelf-lines', 'online&shelf=1', steps(press('Shelf'), write(NOTE))],
   ['shelf-too-long', 'online&shelf=1', steps(press('Shelf'), write(NOTE.repeat(300)), tooLong)],
   ['shelf-as-a-file', 'online&shelf=1&still=1', steps(press('Shelf'), write(NOTE.repeat(300)), press('Send as a file'))],
-  ['quit-asks', 'online&shelf=1', steps(press('Shelf'), write(NOTE), (p) => p.evaluate(() => window.__mock.quits()), (p) => p.waitForTimeout(400))],
+  ['quit-asks', 'online&shelf=1', steps(press('Shelf'), press('Private'), write(NOTE), (p) => p.evaluate(() => window.__mock.quits()), (p) => p.waitForTimeout(400))],
   ['shelf-page', 'online&shelf=1', steps(press('Shelf'), press('Open as a page'))],
   ['shelf-page-written', 'online&shelf=1', steps(press('Shelf'), write(NOTE), press('Open as a page'))],
   ['shelf-page-private', 'online&shelf=1', steps(press('Shelf'), press('Private'), write('hunter2 is the password'), press('Open as a page'))],
   ['shelf-page-too-long', 'online&shelf=1', steps(press('Shelf'), write(NOTE.repeat(300)), press('Open as a page'), tooLong)],
   ['shelf-item', 'online&shelf=long', steps(press('Shelf'), press('Open this item'))],
-  ['shelf-item-asks', 'online&shelf=long', steps(press('Shelf'), press('Open this item'), async (p) => {
+  // (Mission 12, item 26: something to undo and to save; made small with that, its row says so)
+  ['shelf-item-changed', 'online&shelf=long', steps(press('Shelf'), press('Open this item'), (p) => p.keyboard.type(' and the tide table'))],
+  ['shelf-item-unsaved', 'online&shelf=long', steps(press('Shelf'), press('Open this item'), async (p) => {
     await p.keyboard.type(' and the tide table')
     await p.keyboard.press('Escape')
     await p.waitForTimeout(400)
@@ -271,7 +273,7 @@ const cases = [
 /** The screens that fill the window: a list, a grid, a picture, a page */
 const FILLING = [
   'ready-six', 'ready-many', 'sending-many', 'sending-many-open', 'added-many', 'reconnecting-many', 'paused-many', 'many-sending', 'many-mixed', 'done-in-photo', 'done-in-three', 'clipboard-seven',
-  'shelf-board', 'shelf-lines', 'shelf-page-written', 'shelf-item-asks', 'shelf-item-private', 'settings', 'settings-devices', 'help', 'history-board', 'first-run', 'online',
+  'shelf-board', 'shelf-lines', 'shelf-page-written', 'shelf-item-changed', 'shelf-item-private', 'settings', 'settings-devices', 'help', 'history-board', 'first-run', 'online',
 ]
 /** Thin edges: a file card's, a tile's, a page's */
 const EDGES = [

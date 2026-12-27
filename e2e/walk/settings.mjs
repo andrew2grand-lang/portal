@@ -2,8 +2,8 @@
    core, and where that's cheap in what it's for: the other computer's list, a file that arrives. */
 import { existsSync, readFileSync, statSync, utimesSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { win } from '../lib/app.mjs'
-import { until } from '../lib/wait.mjs'
+import { endAtOnce, win } from '../lib/app.mjs'
+import { sleep, until } from '../lib/wait.mjs'
 import { list, picks } from './common.mjs'
 
 const at = (tab) => (name, role) => ({ name, place: `Settings, ${tab}`, ...(role && { role }) })
@@ -36,6 +36,64 @@ async function arrives(t, path) {
     return x?.direction === 'in' && x.phase === 'done' && x.items[0].name === basename(path) && x
   }, 20_000)
   return join(result.savedTo, basename(path))
+}
+
+/** What Windows has in its list, and what it does with it (Mission 12, item 45). The owner had tried it several
+    times and took it for not opening: it starts quietly, and that stays */
+async function startsWithWindows(t) {
+  const { page, check, system } = t
+  const own = general('Open at login', 'switch')
+  const entry = () => system.ask('login entry')
+  const shows = async (on) => (await page.has(own))?.on === on
+  const right = /^"[^"]+\\Ithmo\.exe" --hidden$/
+  const wait = (what, ask) => until(what, ask, 15_000)
+  /** One Ithmo with its icon, and so many windows on screen */
+  const one = async (windows) => {
+    const { all } = await system.ask('ithmos')
+    if (all.length !== 1 || all[0].icons !== 1 || all[0].shown !== windows) throw new Error(JSON.stringify(all.map(({ id, shown, icons }) => ({ id, shown, icons }))))
+    return all[0]
+  }
+  await check('Open at login: the entry in Windows’ list has quotation marks round the path; started just so, Ithmo is there quietly', async () => {
+    await t.settings()
+    await page.press(own, 'Windows has it in its list', async () => right.test((await entry()).line ?? ''))
+    const { line } = await entry()
+    await t.endAndStart(async () => {
+      await system.tray('Quit Ithmo')
+      await wait('it isn’t running any more', () => !t.running())
+      await system.ask('start line', { line })
+      const quiet = await wait('one Ithmo is there, with its icon and no window', () => one(0))
+      await sleep(2000)
+      await one(0)
+      await t.again()
+      const opened = await wait('opened by a person, its window comes', () => one(1))
+      if (opened.id !== quiet.id) throw new Error('it’s another Ithmo')
+      endAtOnce(t.app)
+    })
+    await t.home()
+  })
+  await check('Open at login: turned off in Task Manager, it’s off here too, and on again with the switch', async () => {
+    await t.settings()
+    await until('the switch is on', () => shows(true))
+    await system.ask('login entry off')
+    await t.home()
+    await t.settings()
+    await until('the switch is off', () => shows(false))
+    await page.press(own, 'Windows starts it again', async () => {
+      const { line, off } = await entry()
+      return right.test(line ?? '') && !off && shows(true)
+    })
+  })
+  await check('Open at login: an entry of an older version gets its quotation marks at the next start; the switch takes it out', async () => {
+    const { line } = await entry()
+    await system.ask('login entry is', { line: line.replaceAll('"', '') })
+    await t.quitAndStart()
+    await wait('it has them', async () => (await entry()).line === line)
+    await t.settings()
+    await until('the switch is on', () => shows(true))
+    await page.press(own, 'it’s out of Windows’ list', async () => !(await entry()).line && shows(false))
+  })
+  await t.home()
+  await until('they’re connected again', async () => (await t.peer(t.studio)).online, 60_000)
 }
 
 export async function settings(t) {
@@ -104,8 +162,10 @@ export async function settings(t) {
     const isOn = () => page.invoke('plugin:autostart|is_enabled')
     if (await isOn()) throw new Error('it’s on before anybody turned it on')
     await page.press(general('Open at login', 'switch'), 'the system opens Ithmo at login', isOn)
+    if (!(await page.says(win ? 'Starts quietly beside the clock' : 'Starts quietly in the menu bar'))) throw new Error('it doesn’t say that it starts quietly')
     await page.press(general('Open at login', 'switch'), 'the system doesn’t any more', async () => !(await isOn()))
   })
+  if (win) await startsWithWindows(t)
   await check('Bring Ithmo forward when something arrives: off, and on again', async () => {
     await t.settings()
     for (const is of ['off', 'on']) await flips(t, general('Bring Ithmo forward when something arrives', 'switch'), 'bringForward', `what arrives ${is === 'on' ? 'brings the window forward' : 'leaves the window where it is'}`)

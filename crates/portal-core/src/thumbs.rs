@@ -27,6 +27,12 @@ use crate::preview::is_image_name;
 /// sharp at 2× with room to crop to the tile.
 pub const THUMB_PX: u32 = 256;
 
+/// The longest side of the one picture that stands large on Ready to send, in a
+/// wide window (Mission 12, item 6): at most 560 × 392 points, so this is sharp
+/// at 2×, for a photo that's far wider than high too. One that's smaller comes
+/// as large as it is, and the window sees whether that's enough.
+pub const PICTURE_PX: u32 = 1600;
+
 /// JPEG quality: a photo's thumbnail at 256 px stays around 10 to 25 KB
 const JPEG_QUALITY: u8 = 78;
 
@@ -65,6 +71,15 @@ pub fn format_for(name: &str) -> Format {
 /// The thumbnail of the image file at `path` as a `data:image/…;base64,…` URL,
 /// made now (no cache). None if it isn't an image this computer can read.
 pub fn make(path: &Path) -> Option<String> {
+    make_at(path, THUMB_PX)
+}
+
+/// The same, large: for one picture alone.
+pub fn picture(path: &Path) -> Option<String> {
+    make_at(path, PICTURE_PX)
+}
+
+fn make_at(path: &Path, px: u32) -> Option<String> {
     let name = path.file_name()?.to_string_lossy().into_owned();
     if !is_image_name(&name) {
         return None;
@@ -75,7 +90,7 @@ pub fn make(path: &Path) -> Option<String> {
         return None;
     }
     let format = format_for(&name);
-    let bytes = render(path, format)?;
+    let bytes = render(path, format, px)?;
     let mime = match format {
         Format::Jpeg => "image/jpeg",
         Format::Png => "image/png",
@@ -84,24 +99,24 @@ pub fn make(path: &Path) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
-fn render(path: &Path, format: Format) -> Option<Vec<u8>> {
+fn render(path: &Path, format: Format, px: u32) -> Option<Vec<u8>> {
     match format {
-        Format::Jpeg => portal_sys::image::preview_jpeg(path, THUMB_PX, JPEG_QUALITY),
-        Format::Png => portal_sys::image::preview_png(path, THUMB_PX),
+        Format::Jpeg => portal_sys::image::preview_jpeg(path, px, JPEG_QUALITY),
+        Format::Png => portal_sys::image::preview_png(path, px),
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-fn render(path: &Path, format: Format) -> Option<Vec<u8>> {
-    render_with_image_crate(path, format, MAX_DECODE_BYTES)
+fn render(path: &Path, format: Format, px: u32) -> Option<Vec<u8>> {
+    render_with_image_crate(path, format, px, MAX_DECODE_BYTES)
 }
 
 /// The decoders of the `image` crate (Windows and Linux; on a Mac only the tests
 /// run it, so that the same code is tried on both systems)
 #[cfg(any(not(target_os = "macos"), test))]
-fn render_with_image_crate(path: &Path, format: Format, max_decode_bytes: u64) -> Option<Vec<u8>> {
+fn render_with_image_crate(path: &Path, format: Format, px: u32, max_decode_bytes: u64) -> Option<Vec<u8>> {
     let img = decode(path, max_decode_bytes)?;
-    let small = if img.width().max(img.height()) > THUMB_PX { img.thumbnail(THUMB_PX, THUMB_PX) } else { img };
+    let small = if img.width().max(img.height()) > px { img.thumbnail(px, px) } else { img };
     let mut out = Vec::new();
     match format {
         Format::Jpeg => {
@@ -327,19 +342,41 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let big = dir.path().join("big.jpg");
         write_jpeg(&big, &photo(1600, 1200, 5));
-        let jpeg = render_with_image_crate(&big, Format::Jpeg, MAX_DECODE_BYTES).expect("a JPEG thumbnail");
+        let jpeg = render_with_image_crate(&big, Format::Jpeg, THUMB_PX, MAX_DECODE_BYTES).expect("a JPEG thumbnail");
         let img = image::load_from_memory(&jpeg).unwrap();
         assert_eq!((img.width(), img.height()), (THUMB_PX, THUMB_PX * 3 / 4));
         let phone = dir.path().join("phone.jpg");
         upright_phone_photo(&phone);
-        let img =
-            image::load_from_memory(&render_with_image_crate(&phone, Format::Jpeg, MAX_DECODE_BYTES).unwrap()).unwrap();
+        let img = image::load_from_memory(
+            &render_with_image_crate(&phone, Format::Jpeg, THUMB_PX, MAX_DECODE_BYTES).unwrap(),
+        )
+        .unwrap();
         assert!(img.height() > img.width());
         let png = dir.path().join("shot.png");
         image::RgbaImage::from_pixel(800, 400, image::Rgba([30, 60, 90, 255])).save(&png).unwrap();
         let img =
-            image::load_from_memory(&render_with_image_crate(&png, Format::Png, MAX_DECODE_BYTES).unwrap()).unwrap();
+            image::load_from_memory(&render_with_image_crate(&png, Format::Png, THUMB_PX, MAX_DECODE_BYTES).unwrap())
+                .unwrap();
         assert_eq!((img.width(), img.height()), (THUMB_PX, THUMB_PX / 2));
+    }
+
+    /// Mission 12, item 6: one picture alone stands up to 560 × 392 large
+    #[test]
+    fn the_one_large_picture_is_sharp_and_never_made_larger_than_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name);
+        write_jpeg(&path("large.jpg"), &photo(3200, 2000, 3));
+        write_jpeg(&path("small.jpg"), &photo(300, 200, 3));
+        upright_phone_photo(&path("phone.jpg"));
+        std::fs::write(path("notes.txt"), "hello").unwrap();
+        let sides = |name: &str| picture(&path(name)).map(|url| decode(&url).1).map(|i| (i.width(), i.height()));
+        assert_eq!(sides("large.jpg"), Some((PICTURE_PX, PICTURE_PX * 5 / 8)));
+        assert_eq!(sides("small.jpg"), Some((300, 200)), "it isn't blown up");
+        assert_eq!(sides("phone.jpg"), Some((40, 80)), "the right way up");
+        assert_eq!(sides("notes.txt"), None);
+        // (the same on Windows, where the `image` crate makes it)
+        let jpeg = render_with_image_crate(&path("large.jpg"), Format::Jpeg, PICTURE_PX, MAX_DECODE_BYTES).unwrap();
+        assert_eq!(image::load_from_memory(&jpeg).unwrap().width(), PICTURE_PX);
     }
 
     #[test]
@@ -348,8 +385,11 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Panorama.png");
         image::RgbaImage::from_pixel(1000, 1000, image::Rgba([1, 2, 3, 255])).save(&path).unwrap();
-        assert!(render_with_image_crate(&path, Format::Png, 1024 * 1024).is_none(), "4 MB of pixels over a 1 MB limit");
-        assert!(render_with_image_crate(&path, Format::Png, 8 * 1024 * 1024).is_some());
+        assert!(
+            render_with_image_crate(&path, Format::Png, THUMB_PX, 1024 * 1024).is_none(),
+            "4 MB of pixels over a 1 MB limit"
+        );
+        assert!(render_with_image_crate(&path, Format::Png, THUMB_PX, 8 * 1024 * 1024).is_some());
     }
 
     #[test]

@@ -128,6 +128,10 @@ stream receiving, 1 MiB chunks, BLAKE3 per file
 stream its link to {computer} is gone at {n} % ({words})
 stream {computer} answers, but nothing has moved for 5 s ({n} %)
 stream “{file}” is only in the cloud; it goes on once it’s here
+cloud Getting one file from {words} first
+cloud Getting {n} files from {words} first
+cloud All {n} files are here from {words}
+cloud The file is here from {words}
 speed {computer}: {n} MB/s over the last 10 s, at {n} %
 speed done with {computer}: {size} in {n} s; first byte {words} after it started, then {words} until done; over {words}
 speed Average speed {n} MB/s
@@ -175,6 +179,8 @@ pause “{file}” isn’t on {words} any more; the transfer with {computer} wai
 pause “{file}” and {words} aren’t on {words} any more; the transfer with {computer} waits for them
 pause “{file}” changed while Ithmo was closed; it waits for Send again
 pause “{file}” isn’t there, where files are saved; what comes from {computer} waits for it
+pause One file didn’t come from {words}; the transfer with {computer} waits for Try again or Send the rest
+pause {n} files didn’t come from {words}; the transfer with {computer} waits for Try again or Send the rest
 resume asking {computer} what already arrived
 resume {computer} doesn’t know this transfer; asking again for a while
 resume {size} of {size} are here; asking {computer} to continue from file {n} of {n}
@@ -309,11 +315,12 @@ launch still waiting for it after {n} s: giving up
 launch nobody can say whose turn it is: {words}
 launch handed over to the running Ithmo (process {n})
 launch it was ended by force right after that: starting in its place
-launch one of {n} older Ithmos that ran at the same time (process {n}): <ended|ended by force|still there>
+launch one of {n} older Ithmos that still ran (process {n}): <ended|ended by force|still there>
 launch started quietly while it runs: nothing to show
 launch asked to close from outside
 launch Quit was pressed
 launch Ithmo has ended
+launch the session is ending: goodbye said in {n} ms
 launch one of WebView2’s processes has ended or hangs: kind {n} (<main|popup|accept>)
 launch WebView2 doesn’t say when it ends: {words}
 launch the window is made anew: WebView2 <has ended|doesn’t answer> (calls that failed meanwhile: {n})
