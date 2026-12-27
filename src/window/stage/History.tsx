@@ -18,9 +18,10 @@ function what(e: HistoryEntry): string {
   return plural(e.items.length, e.items.some((i) => i.folder) ? 'item' : 'file')
 }
 
-/** "To Desk PC · 2.4 MB" / "From Desk PC · 48 files" */
+/** "To Desk PC · 2.4 MB" / "From Desk PC · 48 files" / "To Desk PC · 25 of 27 files" */
 function line(e: HistoryEntry): string {
   const who = `${e.direction === 'out' ? 'To' : 'From'} ${e.peerName}`
+  if (e.missed) return `${who} · ${e.files} of ${plural(e.files + e.missed, 'file')}`
   const many = e.items.length === 1 && e.items[0].folder
   return `${who} · ${many ? plural(e.files, 'file') : formatBytes(e.bytes)}`
 }

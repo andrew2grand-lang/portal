@@ -330,7 +330,7 @@ mod tests {
         let names: Vec<String> = (0..files).map(|i| format!("{i}.pdf")).collect();
         let what = Arrived::of(names.iter().map(|n| (&**n, false)));
         let (from, place) = ("Desk PC".into(), "Downloads".into());
-        News::Arrived { transfer: TransferId::from_number(n), from, what, place, asks: false }
+        News::Arrived { transfer: TransferId::from_number(n), from, what, place, asks: false, part: None }
     }
     fn asks(n: u64) -> News {
         let what = "3 files, 24 MB".into();
