@@ -72,6 +72,18 @@ describe('the main window, on every system', () => {
     expect(startTheme(true)).toBe('dark')
     expect(startTheme(false)).toBe('light')
   })
+  // Mission 12, item 38 (decided; it was Mission 11 §7.1's, light and dark as Ithmo is): the pop-up is always
+  // dark, whatever Ithmo or the computer is set to, and so it has its colours once
+  it('the pop-up is dark from its first moment, and nobody tells it otherwise', () => {
+    const main = readFileSync('src/main.tsx', 'utf8')
+    const says = main.indexOf("if (popup) Object.assign(document.documentElement.dataset, { view: 'popup', theme: 'dark' })")
+    expect(says).toBeGreaterThan(main.indexOf('dataset.theme = startTheme('))
+    expect(says).toBeLessThan(main.indexOf('await '))
+    for (const file of ['src/window/Popup.tsx', 'src/window/popupLogic.ts', 'src/core/popup.ts']) expect(readFileSync(file, 'utf8'), file).not.toMatch(/prefers-color-scheme|\bdark\b|dataset\.theme/)
+    const tokens = readFileSync('src/styles/tokens.css', 'utf8')
+    for (const name of ['--pop-bg', '--pop-hair', '--pop-text', '--pop-key-face', '--pop-main-face']) expect(tokens.match(new RegExp(`^\\s*${name}:`, 'gm')), name).toHaveLength(1)
+    expect(tokens).toMatch(/--pop-bg: #0b0b0c;/)
+  })
   // Mission 11 §7.1: the pop-up stands on the desktop itself, in a window that's see-through
   it('the pop-up’s page has no ground at all, and says so before it waits for anything', () => {
     const css = readFileSync('src/styles/base.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -79,7 +91,7 @@ describe('the main window, on every system', () => {
     // …after the others, which weigh as much
     expect(css.indexOf("html[data-view='popup']")).toBeGreaterThan(css.lastIndexOf('html:not([data-theme])'))
     const main = readFileSync('src/main.tsx', 'utf8')
-    const says = main.indexOf("dataset.view = 'popup'")
+    const says = main.indexOf("dataset, { view: 'popup'")
     expect(says).toBeGreaterThan(0)
     expect(says).toBeLessThan(main.indexOf('await '))
   })

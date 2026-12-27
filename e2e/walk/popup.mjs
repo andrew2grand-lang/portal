@@ -11,8 +11,8 @@ import { sleep, until } from '../lib/wait.mjs'
 import { clipped, shown } from './common.mjs'
 import { closeWindow } from './window.mjs'
 
-/** So far above whatever is at the bottom of the screen (§7.1; `ABOVE` in src-tauri/src/popup/place.rs) */
-const ABOVE = 48
+/** So far above whatever is at the bottom of the screen (Mission 12, item 25; `ABOVE` in src-tauri/src/popup/place.rs) */
+const ABOVE = 60
 /** So soon after what it's about it has to be on screen (ms) */
 const SOON = 400
 const fits = (want, got) => (want instanceof RegExp ? want.test(got) : want === got)
@@ -24,6 +24,7 @@ export async function over(t) {
   const shots = join(pictures, 'pop-up')
   mkdirSync(shots, { recursive: true })
   const set = (patch) => page.invoke('portal_save_settings', { patch })
+  /** How Ithmo looks at the moment. (The pop-up is always dark: Mission 12, item 38) */
   let dark = false
   const took = {}
 
@@ -37,12 +38,12 @@ export async function over(t) {
   const shot = async (pop, how) => {
     const at = middle(pop.box)
     const piece = { x: at.x - 330 * pop.scale, y: pop.box.y + pop.box.h - 110 * pop.scale, w: 660 * pop.scale, h: 150 * pop.scale }
-    await system.picture(join(shots, `${`${pop.title}${about}`.replace(/[^\p{L}\p{N} .,-]+/gu, '')}, ${how}, ${dark ? 'dark' : 'light'}.png`), piece)
+    await system.picture(join(shots, `${`${pop.title}${about}`.replace(/[^\p{L}\p{N} .,-]+/gu, '')}, ${how}, Ithmo ${dark ? 'dark' : 'light'}.png`), piece)
   }
   /** The screen and what's at its bottom, looked at before a message comes: some stay for two seconds only */
   let ground
   const lookAround = async () => (ground = { screen: await d.screen(), floor: await d.floor() })
-  /** Its lower edge 48 above what's at the bottom, in the middle of the screen */
+  /** Its lower edge 60 above what's at the bottom, in the middle of the screen */
   const stands = async (pop, floor = ground.floor) => {
     const [screen, foot] = [ground.screen, floor]
     const is = { edge: pop.box.y + pop.box.h, middle: middle(pop.box).x }
@@ -119,7 +120,7 @@ export async function over(t) {
     const names = pop.keys.map((k) => k.name)
     if (String(names) !== String(keys)) throw new Error(`its keys are ${names.join(', ') || 'none'}, not ${keys.join(', ')}`)
     ledger.saw([...names, CARD].map((name) => key(title, name)), 'the desktop')
-    if (pop.dark !== dark) throw new Error(`it’s ${pop.dark ? 'dark' : 'light'}, and Ithmo is ${dark ? 'dark' : 'light'}`)
+    if (!pop.dark) throw new Error(`it’s light (Ithmo is ${dark ? 'dark' : 'light'})`)
     await stands(pop)
     // (nobody presses a key they haven't read: for its first moments nothing on it takes a click)
     await sleep(500)
@@ -152,7 +153,7 @@ export async function over(t) {
 
   /** One message, from its cause to what's done about it: `then` */
   const says = (title, { night = false, of = '', line, keys = [], cause, soon, then }) =>
-    t.check(`Pop-up, ${night ? 'dark' : 'light'}: “${title}”${of && `, ${of}`}`, async () => {
+    t.check(`Pop-up, Ithmo ${night ? 'dark' : 'light'}: “${title}”${of && `, ${of}`}`, async () => {
       about = of && `, ${of}`
       if (dark !== night) await set({ appearance: night ? 'dark' : 'light' })
       dark = night

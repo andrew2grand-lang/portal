@@ -211,17 +211,6 @@ pub(crate) fn theme_of(appearance: portal_core::model::Appearance) -> Option<tau
     }
 }
 
-/// Is the app in a fixed dark or light appearance? None: it follows the computer,
-/// so a page that asks the computer (the pop-up's) gets the same answer.
-pub fn effective_dark(_app: &AppHandle) -> Option<bool> {
-    use portal_core::model::Appearance;
-    match APPEARANCE.current() {
-        Some(Appearance::Dark) => Some(true),
-        Some(Appearance::Light) => Some(false),
-        Some(Appearance::System) | None => None,
-    }
-}
-
 /// "Bring Ithmo forward when something arrives" (Settings → General, kept
 /// current by the bridge from the snapshot).
 pub static BRING_FORWARD: AtomicBool = AtomicBool::new(true);

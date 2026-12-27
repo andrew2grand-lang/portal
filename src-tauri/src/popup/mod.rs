@@ -67,11 +67,10 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ToPage {
-    /// `dark`: the appearance to draw it in; None: the computer's.
+    /// (It's always drawn dark: Mission 12, item 38. Appearance is the window's.)
     Show {
         id: u64,
         message: Box<Message>,
-        dark: Option<bool>,
     },
     Open {
         id: u64,
@@ -118,7 +117,6 @@ struct Popup {
     ride: place::Ride,
     #[cfg(target_os = "macos")]
     hiding: place::HidingDock,
-    dark: Option<bool>,
     /// The pointer was on it when the page last heard of it.
     pointed: bool,
     open: bool,
@@ -266,15 +264,14 @@ fn act_on(app: &AppHandle, acts: Vec<Act>) {
                     build(app);
                     continue;
                 }
-                let dark = crate::shell::effective_dark(app);
                 with(|p| {
-                    (p.dark, p.open, p.pointed) = (dark, false, false);
+                    (p.open, p.pointed) = (false, false);
                     p.put(Instant::now());
                     if let Some(w) = &p.window {
                         w.show();
                     }
                 });
-                say(app, ToPage::Show { id, message, dark });
+                say(app, ToPage::Show { id, message });
             }
             Act::Open { id, on } => {
                 with(|p| p.open = on);
@@ -475,13 +472,12 @@ pub fn popup_ready(app: AppHandle, window: WebviewWindow) -> Option<ToPage> {
     if !is_popup(&window) {
         return None;
     }
-    let dark = crate::shell::effective_dark(&app);
     let show = with(|p| {
-        (p.ready, p.dark) = (true, dark);
+        p.ready = true;
         p.stage.again(Instant::now())
     });
     act_on(&app, Vec::new());
-    show.map(|(id, message)| ToPage::Show { id, message: Box::new(message), dark })
+    show.map(|(id, message)| ToPage::Show { id, message: Box::new(message) })
 }
 
 #[tauri::command]

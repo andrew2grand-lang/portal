@@ -93,20 +93,20 @@ describe('the Ready to send grid’s tiles and the file page, contrast (WCAG AA)
   }
 })
 
-/* Mission 11 §7.1: Ithmo's pop-up over the desktop has colours of its own */
+/* Mission 11 §7.1: Ithmo's pop-up over the desktop has colours of its own; and once, for it's always dark
+   (Mission 12, item 38) */
 describe('the pop-up, contrast (WCAG AA)', () => {
-  for (const [theme, b] of [['light', light], ['dark', dark]] as const) {
-    it(`${theme}: its words and the words on its keys ≥ 4.5, also under the pointer`, () => {
-      const on = [['pop-text', 'pop-bg'], ['pop-text-2', 'pop-bg'], ...['face', 'hover'].flatMap((f) => [['pop-key-text', `pop-key-${f}`], ['pop-main-text', `pop-main-${f}`]])]
-      // (a dark block has only what it changes)
-      const own = (name: string) => hex(b.includes(`--${name}:`) ? b : light, name === 'pop-key-text' ? 'pop-text' : name)
-      for (const [text, ground] of on) expect(ratio(text === 'pop-key-text' ? hex(b, 'pop-text') : own(text), own(ground)), `${text} on ${ground}`).toBeGreaterThanOrEqual(4.5)
-    })
-    it(`${theme}: its signs ≥ 3, and its edge told apart from a page of its own colour (1.5)`, () => {
-      for (const sign of ['pop-ok', 'pop-warn']) expect(ratio(hex(b, sign), hex(b, 'pop-bg')), sign).toBeGreaterThanOrEqual(3)
-      expect(ratio(hex(b, 'pop-hair'), hex(b, 'pop-bg'))).toBeGreaterThanOrEqual(1.5)
-    })
-  }
+  it('its words and the words on its keys ≥ 4.5, also under the pointer', () => {
+    const on = [['pop-text', 'pop-bg'], ['pop-text-2', 'pop-bg'], ...['face', 'hover'].flatMap((f) => [['pop-text', `pop-key-${f}`], ['pop-main-text', `pop-main-${f}`]])]
+    for (const [text, ground] of on) expect(ratio(hex(light, text), hex(light, ground)), `${text} on ${ground}`).toBeGreaterThanOrEqual(4.5)
+  })
+  it('its signs ≥ 3, and its edge told apart from a page of its own colour (1.5)', () => {
+    for (const sign of ['pop-ok', 'pop-warn']) expect(ratio(hex(light, sign), hex(light, 'pop-bg')), sign).toBeGreaterThanOrEqual(3)
+    expect(ratio(hex(light, 'pop-hair'), hex(light, 'pop-bg'))).toBeGreaterThanOrEqual(1.5)
+  })
+  it('the dark theme has none of its own', () => {
+    expect(dark).not.toMatch(/--pop-/)
+  })
 })
 
 /* Mission 11 §10: the values that lost their blue, and what is written or drawn on them */
