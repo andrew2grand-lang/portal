@@ -126,10 +126,7 @@ pub async fn send(app: &AppHandle, to: Option<Vec<DeviceId>>) -> News {
         Ok(sent) if !sent.files.is_empty() => send_files(core, sent.files, to.as_deref()).await,
         Ok(ClipSent { private: Some(PrivateCopy { app, count }), .. }) => {
             let who = app.unwrap_or_else(|| "That app".into());
-            News::ClipboardNotSent {
-                why: format!("{who} marks copies as private"),
-                help: Help::SendAnyway { count },
-            }
+            News::ClipboardNotSent { why: format!("{who} marks copies as private"), help: Help::SendAnyway { count } }
         }
         // (too big for a clipboard, it goes as a file)
         Ok(sent) => News::ClipboardSent { to: sent.to, files: sent.as_file.then_some(1) },

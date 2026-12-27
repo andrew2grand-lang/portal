@@ -701,7 +701,7 @@ impl Run {
                 self.note().await;
                 return Ok(false);
             }
-            Msg::Skip { idx, path, size, reason, .. } => {
+            Msg::Skip { idx, path, size, reason, why, cloud, .. } => {
                 if self.current.as_ref().is_some_and(|c| c.idx != idx) || idx != self.state.done {
                     return Err(protocol("skip out of order"));
                 }
@@ -717,7 +717,7 @@ impl Run {
                 self.state.bytes_done = self.state.bytes_done.saturating_add(size);
                 self.state.late.files += 1;
                 self.state.late.bytes = self.state.late.bytes.saturating_add(size);
-                self.state.late.notes.push(SkipNote { path, reason });
+                self.state.late.notes.push(SkipNote { path, reason, why, cloud });
                 self.progress.add_file();
             }
             Msg::Grown(offer) => self.grow(offer).await?,
@@ -773,7 +773,7 @@ impl Run {
             Some(target) => {
                 let inside = e.path.len() > 1 && super::bundle::link_stays_inside(&e.path[1..], &target);
                 if !(cfg!(unix) && inside && self.keeps_links().await) {
-                    self.state.late.notes.push(SkipNote { path: e.path, reason: SkipReason::Symlink });
+                    self.state.late.notes.push(SkipNote::new(e.path, SkipReason::Symlink));
                     return Ok(());
                 }
                 WriteCmd::Link { path: join(&self.state.staging, &self.state.namer.map_file(&e.path)), target }

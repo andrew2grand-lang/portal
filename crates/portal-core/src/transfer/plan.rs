@@ -43,7 +43,7 @@ fn bundle_file(src: &Path, rel: Vec<String>, meta: &Metadata, skipped: &mut Vec<
             })
         }
         Err(_) => {
-            skipped.push(SkipNote { path: rel, reason: SkipReason::Unreadable });
+            skipped.push(SkipNote::new(rel, SkipReason::Unreadable));
             None
         }
     }
@@ -217,7 +217,7 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
             Ok(meta) => meta,
             // One of several that's gone by now: the rest go all the same
             Err(e) => {
-                skipped.push(SkipNote { path: vec![name_of(input)], reason: SkipReason::Gone });
+                skipped.push(SkipNote::new(vec![name_of(input)], SkipReason::Gone));
                 gone = Some(e);
                 continue;
             }
@@ -229,7 +229,7 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
             name_of(input)
         };
         if ft.is_symlink() {
-            skipped.push(SkipNote { path: vec![name], reason: SkipReason::Symlink });
+            skipped.push(SkipNote::new(vec![name], SkipReason::Symlink));
         } else if ft.is_file() {
             let file = PlannedFile {
                 src: input.clone(),
@@ -248,7 +248,7 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
             let inside = walk(input, std::slice::from_ref(&name), skip_junk, links, &mut skipped);
             found.push(Found::folder(name, entry, inside));
         } else {
-            skipped.push(SkipNote { path: vec![name], reason: SkipReason::Special });
+            skipped.push(SkipNote::new(vec![name], SkipReason::Special));
         }
     }
 
@@ -357,7 +357,7 @@ fn walk(dir: &Path, rel: &[String], skip_junk: bool, links: bool, skipped: &mut 
     let mut entries: Vec<_> = match std::fs::read_dir(dir) {
         Ok(rd) => rd.filter_map(Result::ok).collect(),
         Err(_) => {
-            skipped.push(SkipNote { path: rel.to_vec(), reason: SkipReason::Unreadable });
+            skipped.push(SkipNote::new(rel.to_vec(), SkipReason::Unreadable));
             return Vec::new();
         }
     };
@@ -375,7 +375,7 @@ fn walk(dir: &Path, rel: &[String], skip_junk: bool, links: bool, skipped: &mut 
             continue;
         }
         let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
-            skipped.push(SkipNote { path, reason: SkipReason::Unreadable });
+            skipped.push(SkipNote::new(path, SkipReason::Unreadable));
             continue;
         };
         let ft = meta.file_type();
@@ -387,7 +387,7 @@ fn walk(dir: &Path, rel: &[String], skip_junk: bool, links: bool, skipped: &mut 
                     let entry = DirEntry { path, mtime: None, link: Some(t) };
                     found.push(Found { name, bytes: 0, what: What::Link(entry) });
                 }
-                None => skipped.push(SkipNote { path, reason: SkipReason::Symlink }),
+                None => skipped.push(SkipNote::new(path, SkipReason::Symlink)),
             }
         } else if ft.is_dir() && super::bundle::is_bundle(&entry.path()) {
             if let Some(file) = bundle_file(&entry.path(), path, &meta, skipped) {
@@ -402,7 +402,7 @@ fn walk(dir: &Path, rel: &[String], skip_junk: bool, links: bool, skipped: &mut 
             let file = PlannedFile { src, rel: path, size: meta.len(), mtime: mtime_of(&meta), bundle };
             found.push(Found { name, bytes: file.size, what: What::File(file) });
         } else {
-            skipped.push(SkipNote { path, reason: SkipReason::Special });
+            skipped.push(SkipNote::new(path, SkipReason::Special));
         }
     }
     found

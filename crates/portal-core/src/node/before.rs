@@ -237,7 +237,10 @@ mod tests {
         let arrived = Contents { text: Some("from the Mac".into()), ..Default::default() };
         b.wrote(There::of(&arrived, false));
         assert_eq!(b.stayed(t0 + 9_000 * MS), None, "the private copy isn't there any more");
-        assert!(b.went_back(&copy("one"), FromApp::default(), true, t0 + 5_600 * MS), "the program puts back what it had found");
+        assert!(
+            b.went_back(&copy("one"), FromApp::default(), true, t0 + 5_600 * MS),
+            "the program puts back what it had found"
+        );
         // From then on it's what arrived that is put back
         b.wrote(There::of(&arrived, false));
         let found = [(20_000, private(None)), (20_600, copy("from the Mac"))];

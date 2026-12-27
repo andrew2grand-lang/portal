@@ -557,7 +557,9 @@ impl Node {
         let own: Vec<DeviceId> =
             self.store.peers().iter().filter(|p| p.trusted && p.yours == Some(true)).map(|p| p.id.clone()).collect();
         if own.is_empty() {
-            return Err("A private copy only goes to your own computers. Settings → Devices says which are yours.".into());
+            return Err(
+                "A private copy only goes to your own computers. Settings → Devices says which are yours.".into()
+            );
         }
         self.clip_targets(Some(own))
     }
@@ -1269,9 +1271,16 @@ impl Node {
         if wait.is_some() && self.store.settings().clipboard_off {
             return;
         }
-        if wait.is_none() && let Err(e) = self.store.update_settings(|s| s.clipboard_off = true) {
+        if wait.is_none()
+            && let Err(e) = self.store.update_settings(|s| s.clipboard_off = true)
+        {
             // privacy-relevant: said, not only logged (it would be on again after a restart)
-            self.say("clipboard", "Couldn’t save the clipboard switch", Some(format!("{e}; it will be on again after a restart")), Some(Tone::Warn));
+            self.say(
+                "clipboard",
+                "Couldn’t save the clipboard switch",
+                Some(format!("{e}; it will be on again after a restart")),
+                Some(Tone::Warn),
+            );
         }
         self.clip.pause = Some(match wait {
             Some(d) => Pause::Until(Instant::now() + d, now_ms() + d.as_millis() as u64),
@@ -1291,7 +1300,9 @@ impl Node {
     }
 
     pub(super) fn resume_clip_sync(&mut self) {
-        if self.store.settings().clipboard_off && let Err(e) = self.store.update_settings(|s| s.clipboard_off = false) {
+        if self.store.settings().clipboard_off
+            && let Err(e) = self.store.update_settings(|s| s.clipboard_off = false)
+        {
             self.say("clipboard", "Couldn’t save the clipboard switch", Some(e.to_string()), Some(Tone::Warn));
         }
         if self.clip.pause.take().is_some() {

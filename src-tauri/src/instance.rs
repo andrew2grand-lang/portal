@@ -103,7 +103,13 @@ pub fn still_stuck(first: &Beat, again: Option<&Beat>) -> bool {
 
 /// Decides from the heartbeat file. `running(pid)`: is there such a process;
 /// `ours(pid)`: does it run this very program (an id can be reused).
-pub fn verdict(beat: Option<&Beat>, now: u64, me: u32, running: impl Fn(u32) -> bool, ours: impl Fn(u32) -> bool) -> Verdict {
+pub fn verdict(
+    beat: Option<&Beat>,
+    now: u64,
+    me: u32,
+    running: impl Fn(u32) -> bool,
+    ours: impl Fn(u32) -> bool,
+) -> Verdict {
     let Some(beat) = beat else { return Verdict::Start };
     let silent = now.saturating_sub(beat.alive_at);
     if beat.pid == me || !running(beat.pid) || !ours(beat.pid) {
@@ -229,7 +235,9 @@ fn runs_this_program(pid: u32) -> bool {
 /// not us. Whether it answers isn't asked: it writes to the log either way.)
 pub fn copy_running(identifier: &str) -> bool {
     let beat = std::fs::read_to_string(file(identifier)).ok().and_then(|t| Beat::parse(&t));
-    beat.is_some_and(|b| b.pid != std::process::id() && portal_sys::process::is_running(b.pid) && runs_this_program(b.pid))
+    beat.is_some_and(|b| {
+        b.pid != std::process::id() && portal_sys::process::is_running(b.pid) && runs_this_program(b.pid)
+    })
 }
 
 /// Before the single-instance plugin: ends a copy that has stopped answering.
@@ -252,7 +260,8 @@ fn decide(identifier: &'static str) {
     let mut asking = Asking::default();
     loop {
         let beat = asking.look(identifier);
-        match verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, runs_this_program) {
+        match verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, runs_this_program)
+        {
             Verdict::TakeOver { pid, silent } => {
                 tracing::warn!(target: "launch", "the running Ithmo (process {pid}) has not answered for {silent} s: checking again before ending it");
                 std::thread::sleep(Duration::from_secs(2));
@@ -323,15 +332,20 @@ pub fn watch_handover(identifier: &'static str) {
             }
             let beat = asking.look(identifier);
             let me = std::process::id();
-            if let Verdict::TakeOver { pid, silent } = verdict(beat.as_ref(), now_secs(), me, portal_sys::process::is_running, runs_this_program) {
+            if let Verdict::TakeOver { pid, silent } =
+                verdict(beat.as_ref(), now_secs(), me, portal_sys::process::is_running, runs_this_program)
+            {
                 tracing::warn!(target: "launch", "this launch was waiting on process {pid}, silent for {silent} s");
                 // The replacement is started FIRST and ends the stuck copy itself (its own check, above):
                 // the plugin exits this process the moment the stuck copy dies, which could cut a
                 // restart that came after the kill short, and this launch (a "Send with Ithmo"
                 // path, say) would vanish.
-                if std::env::var_os(RELAUNCHED).is_none() && let Ok(exe) = std::env::current_exe() {
+                if std::env::var_os(RELAUNCHED).is_none()
+                    && let Ok(exe) = std::env::current_exe()
+                {
                     tracing::info!(target: "launch", "starting again");
-                    let started = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env(RELAUNCHED, "1").spawn();
+                    let started =
+                        std::process::Command::new(exe).args(std::env::args_os().skip(1)).env(RELAUNCHED, "1").spawn();
                     if started.is_ok() {
                         std::process::exit(0);
                     }
@@ -432,12 +446,16 @@ mod tests {
         let (clock, mut asking) = (std::cell::Cell::new(9000), Asking::default());
         let written = Beat { asked: true, ..beat(1000, Phase::Running) };
         let ask = |a: &Option<bool>| {
-            let now = asking.learn(written, || clock.get(), || {
-                if *a == Some(false) {
-                    clock.set(clock.get() + 3);
-                }
-                *a
-            });
+            let now = asking.learn(
+                written,
+                || clock.get(),
+                || {
+                    if *a == Some(false) {
+                        clock.set(clock.get() + 3);
+                    }
+                    *a
+                },
+            );
             let v = verdict(Some(&now), clock.get(), ME, |_| true, |_| true);
             clock.set(clock.get() + 1);
             v
@@ -450,7 +468,11 @@ mod tests {
     fn a_copy_that_can_be_asked_is_judged_by_its_answer_not_by_its_file() {
         assert_eq!(asked(&[Some(true)]), [Verdict::Start]);
         assert_eq!(asked(&[None]), [Verdict::Start], "nobody can say: never a reason to end it");
-        let silent = [Verdict::Hesitate { silent: 4 }, Verdict::Hesitate { silent: 8 }, Verdict::TakeOver { pid: IT, silent: 12 }];
+        let silent = [
+            Verdict::Hesitate { silent: 4 },
+            Verdict::Hesitate { silent: 8 },
+            Verdict::TakeOver { pid: IT, silent: 12 },
+        ];
         assert_eq!(asked(&[Some(false); 3]), silent);
         // Busy for some seconds, or only just awake
         let back = [Verdict::Hesitate { silent: 4 }, Verdict::Hesitate { silent: 8 }, Verdict::Start];
@@ -499,15 +521,28 @@ mod tests {
 
     #[test]
     fn a_running_copy_silent_for_more_than_8_seconds_is_ended() {
-        assert_eq!(decide(Some(beat(1000, Phase::Running)), 1009, true, true), Verdict::TakeOver { pid: IT, silent: 9 });
-        assert_eq!(decide(Some(beat(1000, Phase::Running)), 5000, true, true), Verdict::TakeOver { pid: IT, silent: 4000 });
+        assert_eq!(
+            decide(Some(beat(1000, Phase::Running)), 1009, true, true),
+            Verdict::TakeOver { pid: IT, silent: 9 }
+        );
+        assert_eq!(
+            decide(Some(beat(1000, Phase::Running)), 5000, true, true),
+            Verdict::TakeOver { pid: IT, silent: 4000 }
+        );
     }
 
     #[test]
     fn a_copy_still_starting_gets_longer() {
-        assert_eq!(decide(Some(beat(1000, Phase::Starting)), 1030, true, true), Verdict::Start, "a slow start isn't a hang");
+        assert_eq!(
+            decide(Some(beat(1000, Phase::Starting)), 1030, true, true),
+            Verdict::Start,
+            "a slow start isn't a hang"
+        );
         assert_eq!(decide(Some(beat(1000, Phase::Starting)), 1045, true, true), Verdict::Start);
-        assert_eq!(decide(Some(beat(1000, Phase::Starting)), 1046, true, true), Verdict::TakeOver { pid: IT, silent: 46 });
+        assert_eq!(
+            decide(Some(beat(1000, Phase::Starting)), 1046, true, true),
+            Verdict::TakeOver { pid: IT, silent: 46 }
+        );
     }
 
     #[test]

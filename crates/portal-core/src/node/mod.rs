@@ -659,12 +659,7 @@ impl Core {
     }
 
     /// Renames or edits a Shelf item.
-    pub async fn shelf_edit(
-        &self,
-        id: &ShelfId,
-        name: Option<String>,
-        text: Option<String>,
-    ) -> Result<Edited, String> {
+    pub async fn shelf_edit(&self, id: &ShelfId, name: Option<String>, text: Option<String>) -> Result<Edited, String> {
         self.shelf_edit_page(id, name, text, None, None).await
     }
 
@@ -1163,7 +1158,8 @@ impl Node {
         let shut: Arc<AtomicBool> = Default::default();
         let accept_task = {
             let (hello, link_tx, internal_tx) = (hello.clone(), link_tx.clone(), internal_tx.clone());
-            let door = door::Door { turned_away: turned_away.clone(), shut: shut.clone(), knocking: Default::default() };
+            let door =
+                door::Door { turned_away: turned_away.clone(), shut: shut.clone(), knocking: Default::default() };
             let (late, loopback) = (cfg.fault_listen_after, cfg.loopback_only);
             tokio::spawn(async move {
                 let listeners = match listeners {
@@ -2257,7 +2253,7 @@ impl Node {
         let name = link.info().hello.name.clone();
         match msg {
             Msg::Addrs { addrs, uport } => self.on_addrs(&peer_id, &link, addrs, uport),
-            Msg::Status { role, name, accepts, kind, system } => {
+            Msg::Status { role, name, accepts, kind, system, one_folder: _ } => {
                 if self.trusts(&peer_id) && !self.link_trusted(&link) {
                     return; // not the paired device's key: ignore its claims
                 }

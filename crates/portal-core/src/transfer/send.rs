@@ -446,7 +446,9 @@ async fn pump(
                 if let Some((_, went)) = of.filter(|(last, _)| *last == idx) {
                     progress.set(progress.bytes().saturating_sub(went));
                 }
-                link.send_ordered(Msg::Skip { tid, idx, path: rel, size, reason }).await.map_err(lost)?;
+                link.send_ordered(Msg::Skip { tid, idx, path: rel, size, reason, why: None, cloud: None })
+                    .await
+                    .map_err(lost)?;
                 progress.add(size);
             }
             ReadItem::Checking(bytes) => {

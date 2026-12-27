@@ -67,7 +67,14 @@ fn a_status_from_an_older_version_has_no_kind_and_still_reads() {
     let old = r#"{"t":"status","role":"both","name":"MacBook Air","accepts":"ask"}"#;
     let msg: Msg = serde_json::from_str(old).expect("reads");
     assert!(matches!(msg, Msg::Status { kind: None, system: None, .. }), "{msg:?}");
-    let new = Msg::Status { role: Role::Both, name: "Desk PC".into(), accepts: None, kind: None, system: None };
+    let new = Msg::Status {
+        role: Role::Both,
+        name: "Desk PC".into(),
+        accepts: None,
+        kind: None,
+        system: None,
+        one_folder: None,
+    };
     let wire = serde_json::to_string(&new).unwrap();
     assert!(!wire.contains("kind") && !wire.contains("system"), "not sent when unknown: {wire}");
 }

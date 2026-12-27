@@ -165,7 +165,8 @@ mod mac {
         let ok = unsafe {
             let kind = CGImageSourceGetType(source.0);
             !kind.is_null()
-                && CFStringGetCString(kind, name.as_mut_ptr().cast(), name.len() as CFIndex, K_CF_STRING_ENCODING_UTF8) != 0
+                && CFStringGetCString(kind, name.as_mut_ptr().cast(), name.len() as CFIndex, K_CF_STRING_ENCODING_UTF8)
+                    != 0
         };
         ok.then(|| std::ffi::CStr::from_bytes_until_nul(&name).ok()?.to_str().ok().map(str::to_owned)).flatten()
     }
@@ -210,7 +211,11 @@ mod mac {
                 Format::Png => None,
                 Format::Jpeg(q) => {
                     let quality = f32::from(q.min(100)) / 100.0;
-                    let value = Owned::new(CFNumberCreate(std::ptr::null(), K_CF_NUMBER_FLOAT32, (&quality as *const f32).cast()))?;
+                    let value = Owned::new(CFNumberCreate(
+                        std::ptr::null(),
+                        K_CF_NUMBER_FLOAT32,
+                        (&quality as *const f32).cast(),
+                    ))?;
                     let key = [kCGImageDestinationLossyCompressionQuality];
                     let val = [value.0];
                     Some(Owned::new(CFDictionaryCreate(

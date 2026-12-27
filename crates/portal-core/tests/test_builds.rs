@@ -10,7 +10,8 @@ use common::start_in;
 async fn test_builds_with(version: &str, saved: Option<bool>) -> bool {
     let dir = tempfile::tempdir().unwrap();
     if let Some(on) = saved {
-        std::fs::write(dir.path().join(portal_core::store::SETTINGS_FILE), format!(r#"{{"test_builds":{on}}}"#)).unwrap();
+        std::fs::write(dir.path().join(portal_core::store::SETTINGS_FILE), format!(r#"{{"test_builds":{on}}}"#))
+            .unwrap();
     }
     let version = version.to_owned();
     let node = start_in("Desk PC", dir, move |c| c.app_version = version).await;

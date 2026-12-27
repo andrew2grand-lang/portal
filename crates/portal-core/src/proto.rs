@@ -124,6 +124,14 @@ pub const CAN_MOVE: &str = "move";
 /// and it can be told that more waits (`Msg::More`).
 pub const CAN_GROW: &str = "grow";
 
+/// In `Hello::can`: it's told when files are fetched from the cloud before anything can go
+/// (`Msg::FromCloud`, Mission 12 §36).
+pub const CAN_CLOUD: &str = "cloud";
+
+/// In `Hello::can`: it's told what was added to a send, thing by thing (`Msg::Added`), and can take
+/// it off again (`Msg::TakeOff`, Mission 12 §17).
+pub const CAN_TAKE_OFF: &str = "take_off";
+
 /// What both ends call one link between them, so that one can speak of another
 /// (each numbers its own for itself). Made from the TLS session, never sent
 /// but in `LinkHeard`.
@@ -190,10 +198,73 @@ pub enum SkipReason {
     Gone,
 }
 
+/// Where files are that aren't on the computer that sends them (Mission 12 §36).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudPlace {
+    Icloud,
+    OneDrive,
+    GoogleDrive,
+    Dropbox,
+    /// Another one, also one that only a newer version knows: "the cloud".
+    #[serde(other)]
+    Other,
+}
+
+/// More exactly why a file didn't go, so that both computers can say it in the same words
+/// (Mission 12 §37). Beside `SkipReason`, which has to stay as it is: an older version can't read
+/// a reason it doesn't know, but leaves out a field it doesn't know.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotSent {
+    /// It isn't allowed to read it there.
+    NoAccess,
+    /// Another program has it open and lets nobody else read it.
+    InUse,
+    /// The cloud's own program isn't running there.
+    CloudClosed,
+    /// Nobody is signed in to it there.
+    CloudSignedOut,
+    /// That computer isn't online.
+    CloudOffline,
+    /// It didn't answer in time.
+    CloudSilent,
+    /// No room for it on that computer.
+    CloudNoRoom,
+    /// Somebody took it off the send, here or there (`Msg::TakeOff`). Not a fault.
+    TakenOff,
+    /// A reason from a newer version.
+    #[serde(other)]
+    Other,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SkipNote {
     pub path: Vec<String>,
     pub reason: SkipReason,
+    /// Absent before 0.6.0-beta.6, like `cloud`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<NotSent>,
+    /// Which cloud it should have come from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<CloudPlace>,
+}
+
+impl SkipNote {
+    pub fn new(path: Vec<String>, reason: SkipReason) -> Self {
+        Self { path, reason, why: None, cloud: None }
+    }
+}
+
+/// One thing that was added to a send that's under way (`Msg::Added`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AddedThing {
+    /// The sender's number for it, the same for as long as the send lasts.
+    pub id: u64,
+    pub name: String,
+    pub kind: ItemKind,
+    pub bytes: u64,
+    pub files: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -391,6 +462,10 @@ pub enum Msg {
         /// computer, like all of this. Absent before 0.6.0-beta.5.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         system: Option<String>,
+        /// More than fifty loose things from the device we're telling go into one folder here
+        /// (Mission 12 §15): only then may it say so. Absent before 0.6.0-beta.6.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        one_folder: Option<bool>,
     },
     /// Sent once after the hello exchange: do I trust you (are we paired)?
     Welcome {
@@ -475,6 +550,11 @@ pub enum Msg {
         path: Vec<String>,
         size: u64,
         reason: SkipReason,
+        /// As in `SkipNote`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<NotSent>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cloud: Option<CloudPlace>,
     },
     /// Mission 11 §3.2, sender → receiver: files joined the transfer. The
     /// whole offer as it is from now on, with the new items at its end. Sent
@@ -496,6 +576,43 @@ pub enum Msg {
         items: u64,
         files: u64,
         bytes: u64,
+    },
+    /// Mission 12 §17, sender → receiver, with `CAN_TAKE_OFF`: what was added to this send, all of
+    /// it, each time that changes, so that the receiver can list it and take it off. Beside `More`,
+    /// which counts what waits. (`more`: this many after them aren't named, a message has its limit.)
+    /// Not transfer traffic: it reaches the node at once.
+    Added {
+        tid: TransferId,
+        things: Vec<AddedThing>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        more: u64,
+    },
+    /// Receiver → sender: a person there took these off what was added (None: all of it). The send
+    /// that's under way goes on; the next `Added` answers it. Not transfer traffic.
+    TakeOff {
+        tid: TransferId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ids: Option<Vec<u64>>,
+    },
+    /// Mission 12 §36, sender → receiver, with `CAN_CLOUD`: files of this send are only in the cloud,
+    /// and it gets them first, all of them. Said when that begins, every few seconds while it lasts
+    /// (no other byte moves then), and once when it's over (`on: false`). An older version hears
+    /// `Progress` instead, as before. Not transfer traffic.
+    FromCloud {
+        tid: TransferId,
+        on: bool,
+        place: CloudPlace,
+        /// So many files of so many are there, and so many bytes of so many.
+        files: u64,
+        of: u64,
+        bytes: u64,
+        total: u64,
+        /// One didn't come, and the person there is asked what to do.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        asks: bool,
+        /// Only what was added: what's under way goes on meanwhile.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        added: bool,
     },
     Done {
         tid: TransferId,

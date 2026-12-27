@@ -31,7 +31,9 @@ use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
 use super::waits::{self, Waits};
 use crate::consts::ALPN;
 use crate::model::Fingerprint;
-use crate::proto::{self, ByeWhy, CAN_GROW, CAN_MOVE, ErrorCode, Frame, Hello, LinkName, Msg, TransferId};
+use crate::proto::{
+    self, ByeWhy, CAN_CLOUD, CAN_GROW, CAN_MOVE, CAN_TAKE_OFF, ErrorCode, Frame, Hello, LinkName, Msg, TransferId,
+};
 
 pub type LinkId = u64;
 
@@ -121,6 +123,10 @@ pub struct LinkInfo {
     pub can_move: bool,
     /// Files can join a transfer that's under way (Mission 11 §3.2).
     pub can_grow: bool,
+    /// The receiver can be told that files come from the cloud first (Mission 12 §36).
+    pub can_cloud: bool,
+    /// What was added is told thing by thing, and the receiver can take it off (Mission 12 §17).
+    pub can_take_off: bool,
 }
 
 #[derive(Debug)]
@@ -627,6 +633,8 @@ pub async fn handshake(
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         can_move: both_can(&my_can, &theirs.can, CAN_MOVE),
         can_grow: both_can(&my_can, &theirs.can, CAN_GROW),
+        can_cloud: both_can(&my_can, &theirs.can, CAN_CLOUD),
+        can_take_off: both_can(&my_can, &theirs.can, CAN_TAKE_OFF),
         hello: theirs,
         clock,
         peer_fp,

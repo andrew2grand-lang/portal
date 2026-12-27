@@ -107,7 +107,7 @@ fn walk(root: &Path, dir: &Path, top: &[String], out: &mut Vec<Entry>, skipped: 
         let path = item.path();
         let rel = path.strip_prefix(root).map_err(io::Error::other)?;
         let rel_s: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-        let note = |reason| SkipNote { path: top.iter().cloned().chain(rel_s.iter().cloned()).collect(), reason };
+        let note = |reason| SkipNote::new(top.iter().cloned().chain(rel_s.iter().cloned()).collect(), reason);
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
             skipped.push(note(SkipReason::Unreadable));
             continue;

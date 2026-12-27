@@ -514,6 +514,7 @@ impl Node {
             accepts: Some(accepts),
             kind: Some(self.form().kind),
             system: Some(self.os_version.clone()),
+            one_folder: None,
         });
     }
 

@@ -1,6 +1,6 @@
 # Ithmo's wire protocol (version 6)
 
-(The app was called SeamDrop when most of this was written; the names that travel, such as `_seamdrop._tcp`, stay. Versions 5 and 6 added what Mission 06 and Mission 08 needed, and Mission 11 added the messages marked "Mission 11": they are optional, so the version number didn't change.)
+(The app was called SeamDrop when most of this was written; the names that travel, such as `_seamdrop._tcp`, stay. Versions 5 and 6 added what Mission 06 and Mission 08 needed, and Missions 11 and 12 added the messages marked with their names: they are optional, so the version number didn't change.)
 
 What two Ithmo devices say to each other, written so another implementation (a phone, say) can be built from it. The reference implementation is `crates/portal-core`; where this document and the code disagree, the code is wrong or this document is, and either is a bug.
 
@@ -172,6 +172,13 @@ One link carries at most one transfer at a time (its data frames belong to the t
    - `{"t":"more","tid":…,"items":3,"files":4,"bytes":3011500}` (sender → receiver, at any time, also while paused; every number is all of it): this much waits to join, or to follow. Only shown: the receiver counts it in.
    - `{"t":"grown",…}` carries a whole `offer` (the same `tid`), the new items at its end. It comes where everything offered before has been sent, instead of `done`, and once more at the start of every later run (it may not have been heard). The receiver answers `{"t":"takes","tid":…,"files":…}`: how many files its offer has from now on. The same number as in `grown`: they go on as with any others, with the next `idx`. A smaller one: it can't take the last ones (no room, or files from this device aren't taken without asking any more), and they go as a transfer of their own.
    - Otherwise (an older device, or one that asks its person each time) what was added is offered as the next transfer.
+
+Mission 12 added four things to this, all of them left out where the other side hasn't said that it knows them (`can` in its hello), and ignored by older versions:
+
+- **Why a file didn't go** (`skip`, and the `skipped` and `skips` lists): beside `reason`, `"why"` (`no_access`, `in_use`, `cloud_closed`, `cloud_signed_out`, `cloud_offline`, `cloud_silent`, `cloud_no_room`, `taken_off`) and `"cloud"` (`icloud`, `one_drive`, `google_drive`, `dropbox`, `other`), so that both computers say the same.
+- **Files that are only in the cloud** (`can: ["cloud"]`): `{"t":"from_cloud","tid":…,"on":true,"place":"icloud","files":3,"of":27,"bytes":…,"total":…}`, sender → receiver, when it begins to get them, every few seconds while that lasts, and once with `"on":false` when it's over. `asks`: one didn't come and the person there is asked. `added`: only what was added is meant. An older receiver gets `progress` as its sign of life.
+- **What was added, thing by thing** (`can: ["take_off"]`): `{"t":"added","tid":…,"things":[{"id":3,"name":…,"kind":"file","bytes":…,"files":1}],"more":0}`, sender → receiver, all of it each time it changes; `{"t":"take_off","tid":…,"ids":[3]}` (without `ids`: all of it), receiver → sender, when a person there takes something off. The send goes on, and the next `added` answers.
+- **One folder** (`status`): `"one_folder":true` says that more than fifty loose things from the device it's sent to go into one folder there.
 
 ## 7. Resume
 

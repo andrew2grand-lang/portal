@@ -68,14 +68,29 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ToPage {
     /// `dark`: the appearance to draw it in; None: the computer's.
-    Show { id: u64, message: Box<Message>, dark: Option<bool> },
-    Open { id: u64, on: bool },
-    Leave { id: u64 },
+    Show {
+        id: u64,
+        message: Box<Message>,
+        dark: Option<bool>,
+    },
+    Open {
+        id: u64,
+        on: bool,
+    },
+    Leave {
+        id: u64,
+    },
     /// Where the pointer is on it, in the page's pixels; `x` is None when it has left.
-    Point { x: Option<f64>, y: f64 },
+    Point {
+        x: Option<f64>,
+        y: f64,
+    },
     /// Somebody pressed there (Windows: the page gets no input of its own).
     #[cfg_attr(not(windows), allow(dead_code, reason = "a panel's page hears clicks itself"))]
-    Press { x: f64, y: f64 },
+    Press {
+        x: f64,
+        y: f64,
+    },
 }
 
 /// The note for the window, on the core's own channel.
@@ -164,8 +179,7 @@ fn place_for(news: &News, in_front: bool, forward: bool, popups: bool) -> Where 
 }
 
 fn route(app: &AppHandle, news: News) {
-    let (in_front, forward) =
-        (crate::window::in_front(app), crate::shell::BRING_FORWARD.load(Ordering::SeqCst));
+    let (in_front, forward) = (crate::window::in_front(app), crate::shell::BRING_FORWARD.load(Ordering::SeqCst));
     let to = place_for(&news, in_front, forward, ON.load(Ordering::SeqCst));
     // (kinds only: what it's about is in Details)
     tracing::info!(target: "portal", "said {:?}: {to:?}", news.kind());
@@ -612,7 +626,10 @@ fn open(app: &AppHandle, news: &News) {
     match news {
         News::WantsToSend { .. } if !crate::window::visible(app) => return crate::shell::open_accept(app),
         News::ShelfFull { .. } | News::OnShelf => crate::window::open_at(app, "shelf"),
-        News::NotShared { .. } | News::ClipboardSent { .. } | News::ClipboardNotSent { .. } | News::NotSynced { .. } => {
+        News::NotShared { .. }
+        | News::ClipboardSent { .. }
+        | News::ClipboardNotSent { .. }
+        | News::NotSynced { .. } => {
             crate::window::open_at(app, "clipboard");
         }
         News::PairingLocked { .. } => crate::window::open_at(app, "devices"),

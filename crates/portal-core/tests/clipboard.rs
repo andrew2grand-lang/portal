@@ -994,4 +994,3 @@ async fn a_copy_whose_connection_breaks_goes_again() {
     }
     assert!(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1.is_empty(), "nothing to say");
 }
-

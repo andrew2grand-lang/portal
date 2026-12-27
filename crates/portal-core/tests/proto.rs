@@ -2,8 +2,8 @@
 
 use portal_core::model::{DeviceId, Incoming, Os, Role};
 use portal_core::proto::{
-    self, B32, CancelReason, DeclineReason, DirEntry, ErrorCode, Frame, Hello, ItemKind, LinkName, Msg, Mtime, Named,
-    Offer, OfferItem, Share, SkipNote, SkipReason, Summary, TransferId,
+    self, AddedThing, B32, CancelReason, CloudPlace, DeclineReason, DirEntry, ErrorCode, Frame, Hello, ItemKind,
+    LinkName, Msg, Mtime, Named, NotSent, Offer, OfferItem, Share, SkipNote, SkipReason, Summary, TransferId,
 };
 
 fn id() -> DeviceId {
@@ -42,6 +42,7 @@ fn samples() -> Vec<Msg> {
             accepts: Some(Incoming::Never),
             kind: Some(portal_core::model::DeviceKind::Desktop),
             system: Some("Windows 11 24H2 (build 26100)".into()),
+            one_folder: Some(true),
         },
         Msg::Welcome { paired: false },
         Msg::PairAsk,
@@ -62,7 +63,7 @@ fn samples() -> Vec<Msg> {
             total_bytes: 15,
             file_count: 3,
             dir_count: 1,
-            skipped: vec![SkipNote { path: vec!["Photos".into(), "link".into()], reason: SkipReason::Symlink }],
+            skipped: vec![SkipNote::new(vec!["Photos".into(), "link".into()], SkipReason::Symlink)],
             sender_role: Role::Both,
         }),
         Msg::Accept { tid },
@@ -104,6 +105,26 @@ fn samples() -> Vec<Msg> {
             path: vec!["Photos".into(), "locked.jpg".into()],
             size: 9,
             reason: portal_core::proto::SkipReason::Unreadable,
+            why: Some(NotSent::CloudClosed),
+            cloud: Some(CloudPlace::OneDrive),
+        },
+        Msg::Added {
+            tid,
+            things: vec![AddedThing { id: 3, name: "é.jpg".into(), kind: ItemKind::File, bytes: 7, files: 1 }],
+            more: 2,
+        },
+        Msg::TakeOff { tid, ids: Some(vec![3]) },
+        Msg::TakeOff { tid, ids: None },
+        Msg::FromCloud {
+            tid,
+            on: true,
+            place: CloudPlace::Icloud,
+            files: 3,
+            of: 27,
+            bytes: 6_500_000,
+            total: 58_800_000,
+            asks: true,
+            added: true,
         },
         Msg::Progress { tid, bytes: 99 },
         Msg::Cancel { tid, reason: CancelReason::User },
@@ -193,6 +214,7 @@ fn files_from_settings_travel_in_fields_mission_01_builds_understand() {
         accepts: Some(Incoming::Never),
         kind: None,
         system: None,
+        one_folder: None,
     })
     .unwrap();
     assert_eq!(new["role"], "send", "old builds read Never as a computer set to Send and block before offering");
@@ -368,6 +390,61 @@ fn beta_4_reads_a_hello_and_a_goodbye_from_this_version_as_before() {
         let wire = serde_json::to_string(&new).unwrap();
         assert_eq!(serde_json::from_str::<Older>(&wire).unwrap(), Older::Unknown, "{wire}");
     }
+}
+
+/// Mission 12 §5: beta.4 and beta.5 read what this version says as if the new parts weren't there, and
+/// what they say reads here.
+#[test]
+fn beta_5_reads_a_skipped_file_and_a_status_from_this_version_as_before() {
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    #[serde(tag = "t", rename_all = "snake_case")]
+    enum Older {
+        Skip {
+            tid: TransferId,
+            idx: u64,
+            path: Vec<String>,
+            size: u64,
+            reason: SkipReason,
+        },
+        Status {
+            role: Role,
+            name: String,
+            #[serde(default)]
+            accepts: Option<Incoming>,
+        },
+        #[serde(other)]
+        Unknown,
+    }
+    let tid = TransferId::from_number(9);
+    let read = |m: &Msg| serde_json::from_str::<Older>(&serde_json::to_string(m).unwrap()).unwrap();
+    let (path, reason) = (vec!["a.pdf".to_owned()], SkipReason::Unreadable);
+    let skip = |why, cloud| Msg::Skip { tid, idx: 0, path: path.clone(), size: 5, reason, why, cloud };
+    let new = skip(Some(NotSent::CloudClosed), Some(CloudPlace::OneDrive));
+    assert_eq!(read(&new), Older::Skip { tid, idx: 0, path: path.clone(), size: 5, reason });
+    let old = r#"{"t":"skip","tid":9,"idx":0,"path":["a.pdf"],"size":5,"reason":"unreadable"}"#;
+    assert_eq!(serde_json::from_str::<Msg>(old).unwrap(), skip(None, None));
+    assert_eq!(serde_json::to_string(&skip(None, None)).unwrap(), old, "with nothing new to say: unchanged");
+    let status = Msg::Status {
+        role: Role::Both,
+        name: "Desk PC".into(),
+        accepts: Some(Incoming::Always),
+        kind: None,
+        system: None,
+        one_folder: Some(true),
+    };
+    let there = Older::Status { role: Role::Both, name: "Desk PC".into(), accepts: Some(Incoming::Always) };
+    assert_eq!(read(&status), there);
+    // What's new altogether is ignored there
+    for new in samples() {
+        if matches!(new, Msg::Added { .. } | Msg::TakeOff { .. } | Msg::FromCloud { .. }) {
+            assert_eq!(read(&new), Older::Unknown, "{new:?}");
+            assert_eq!(new.transfer_id(), None, "it reaches the node while files move");
+        }
+    }
+    // A cloud and a reason that only a later version knows
+    let later = r#"{"path":["a.pdf"],"reason":"unreadable","why":"eaten_by_the_dog","cloud":"box"}"#;
+    let note: SkipNote = serde_json::from_str(later).unwrap();
+    assert_eq!((note.why, note.cloud), (Some(NotSent::Other), Some(CloudPlace::Other)));
 }
 
 /// Mission 11 §12.7: the log says how far apart the two clocks are.
