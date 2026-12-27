@@ -11,17 +11,18 @@ use std::time::Duration;
 use common::air::{Air, Front};
 use common::{TestNode, Transfers, free_tcp_port, pair_ours, paired_online, set_known_addrs, start_in, within};
 use portal_core::clip::{self, Contents, MemoryClipboard, Read};
-use portal_core::events::{Snapshot, TransferPhase};
+use portal_core::events::{Event, Snapshot, TransferPhase};
 use portal_core::identity::Identity;
 use portal_core::model::{Incoming, Os, Role};
 use portal_core::net::dial;
 use portal_core::net::link::{self, Inbound, Link, LinkEvent};
 use portal_core::node::Config;
 use portal_core::proto::{
-    self, CAN_MOVE, CancelReason, DeclineReason, Hello, ItemKind, Msg, Offer, OfferItem, TransferId,
+    self, ByeWhy, CAN_MOVE, CancelReason, DeclineReason, Hello, ItemKind, Msg, Offer, OfferItem, TransferId,
 };
 use portal_core::store::{Store, TrustedPeer};
 use portal_core::tls;
+use portal_core::transfer::shown::Shown;
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
@@ -619,6 +620,39 @@ async fn holds(clipboard: &MemoryClipboard, words: &str) -> bool {
         sleep(ms(20)).await;
     }
     false
+}
+
+/// It says that it goes to sleep, and closes. That it has closed and why is read a moment later, and in
+/// between it looked as if nothing had been heard from it for hours: "Lost the connection; reconnecting by
+/// itself", and a second and a half later "asleep" (GitHub's Windows, 27 Dec, 1 of 20). A lot is said before
+/// the goodbye here, so that the look at what's shown always comes while that's being read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_goodbye_never_shows_as_a_loss() {
+    let mut s = Script::new(true).await;
+    for round in 1..=4 {
+        let mut c = s.connect().await;
+        let tid = TransferId::from_number(round);
+        c.link.send(offer_of(tid, 1 << 22)).await.unwrap();
+        assert!(c.hears(|m| matches!(m, Msg::Accept { tid: of } if *of == tid)).await, "round {round}");
+        s.shows(SOON, &[(tid, TransferPhase::Running)]).await;
+        // (longer than one look at what's shown takes to be due again)
+        s.node.core.fault_busy(ms(120)).await;
+        for _ in 0..100 {
+            c.link.try_send(Msg::LinkQuiet { ms: 0 });
+        }
+        c.link.close_saying(Some(ByeWhy::Asleep));
+        sleep(ms(400)).await;
+        let (_, snapshots) = s.node.drain_logs_keeping(|e| matches!(e, Event::Snapshot(_)));
+        let mut seen: Vec<Option<Shown>> = Vec::new();
+        for e in snapshots {
+            let Event::Snapshot(now) = e else { continue };
+            seen.extend(now.transfers.iter().filter(|t| t.id == tid).map(|t| t.shown));
+        }
+        seen.dedup();
+        assert_eq!(seen, [Some(Shown::Moving), Some(Shown::Asleep)], "round {round}");
+        s.node.core.cancel(tid).await;
+        s.node.core.dismiss(tid).await;
+    }
 }
 
 // ---- two programs with one pairing key (Mission 12 §35) ----

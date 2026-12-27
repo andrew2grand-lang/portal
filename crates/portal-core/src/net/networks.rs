@@ -200,6 +200,14 @@ fn is_network(i: &Iface) -> bool {
     matches!(i.kind, IfaceKind::Wifi | IfaceKind::Ethernet | IfaceKind::Bridge)
 }
 
+/// Did the last connection to a computer run over a network that this computer
+/// isn't on now? No, where either can't be told.
+pub fn last_met_elsewhere(known: &[KnownAddr], place: &Place) -> bool {
+    let Place::On(nets) = place else { return false };
+    let last = known.iter().filter(|a| a.worked.is_some()).max_by_key(|a| a.worked).and_then(|a| a.net.as_ref());
+    last.is_some_and(|last| *last != NetId::from_before() && !nets.iter().any(|(_, n)| n == last))
+}
+
 /// The addresses of `known` that may be tried from `place`: the last one that
 /// worked first, then the last ones heard of. And whether the first worked.
 pub fn usable(known: &[KnownAddr], place: &Place) -> (Vec<SocketAddr>, bool) {

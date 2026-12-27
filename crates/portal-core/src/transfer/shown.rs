@@ -8,8 +8,11 @@
 //! | Waiting      | it answers, but nothing has moved for 5 s (or it asks the  |
 //! |              | person there something, §2.7)                              |
 //! | Reconnecting | nothing heard from it for 2 s (longer on a slow network)   |
-//! | Looking      | the same, after 60 s                                       |
-//! | Asleep       | it said goodbye: asleep, or Ithmo closed there             |
+//! | Looking      | the same, after 10 s: at rest, and tried as often as before |
+//! | Asleep       | it said goodbye: it's asleep                               |
+//! | Closed       | it said goodbye: Ithmo was closed there                    |
+//! | OtherNetwork | this computer isn't where the two last met, and has looked |
+//! |              | for it here for 10 s (Mission 12 §12)                      |
 //! | Offline      | this computer has no network                               |
 //! | Paused…      | a person pressed Pause, here or there                      |
 //! | Asks         | it can't go on by itself and asks the person here (§2.7)   |
@@ -17,18 +20,22 @@
 //! And it's **steady**: a shorter silence shows nothing; one change of state
 //! in a second and a half at most; back to Moving only once bytes have been
 //! confirmed for half a second. Links come and go underneath without a trace
-//! here. A person's own press shows at once.
+//! here. A person's own press shows at once: Pause, Resume, and "Try again now"
+//! (Mission 12 §5), which is Reconnecting for as long as after a drop.
 
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
 use crate::events::PausedBy;
+use crate::proto::ByeWhy;
 
 /// It answers, but nothing has moved for this long: Waiting.
 const STUCK: Duration = Duration::from_secs(5);
-/// Reconnecting for this long: Looking.
-const STILL: Duration = Duration::from_secs(60);
+/// Nothing heard for this long, or tried for so long after a press: Looking.
+const STILL: Duration = Duration::from_secs(10);
+/// "Try again now" was pressed: it says that it tries for this long (one try's whole time).
+const TRYING: Duration = Duration::from_secs(4);
 /// A state stays at least this long.
 const HOLD: Duration = Duration::from_millis(1500);
 /// Bytes confirmed for this long: it really moves again.
@@ -45,6 +52,8 @@ pub enum Shown {
     Reconnecting,
     Looking,
     Asleep,
+    Closed,
+    OtherNetwork,
     Offline,
     PausedHere,
     PausedThere,
@@ -55,7 +64,12 @@ pub enum Shown {
 impl Shown {
     /// Not connected, whatever the reason.
     pub fn away(self) -> bool {
-        matches!(self, Shown::Reconnecting | Shown::Looking | Shown::Asleep | Shown::Offline)
+        self == Shown::Reconnecting || self == Shown::Offline || self.at_rest()
+    }
+
+    /// It isn't there, and it's known why, or that it can't be found.
+    fn at_rest(self) -> bool {
+        matches!(self, Shown::Looking | Shown::Asleep | Shown::Closed | Shown::OtherNetwork)
     }
 
     /// Paused by a person.
@@ -85,8 +99,11 @@ pub struct Facts {
     pub silent: Duration,
     /// Its answers never take longer than this (2 s; more on a slow network).
     pub limit: Duration,
-    /// Its last word was goodbye.
-    pub goodbye: bool,
+    /// Its last word was goodbye, and why.
+    pub goodbye: Option<ByeWhy>,
+    /// This computer is on another network than the one where the two last met,
+    /// and has been for a while.
+    pub elsewhere: bool,
     /// This computer has no network.
     pub offline: bool,
     /// Bytes that have arrived, as far as this side knows.
@@ -138,6 +155,8 @@ pub struct Showing {
     flow: Option<Instant>,
     /// Reconnecting since.
     lost: Option<Instant>,
+    /// "Try again now" was pressed then.
+    pressed: Option<Instant>,
 }
 
 impl Showing {
@@ -149,6 +168,19 @@ impl Showing {
 
     pub fn shown(&self) -> Shown {
         self.shown
+    }
+
+    /// "Try again now": it shows that it tries, and counts from here again.
+    pub fn try_now(&mut self, now: Instant) {
+        if self.shown.away() && self.shown != Shown::Offline {
+            (self.lost, self.pressed) = (Some(now), Some(now));
+            self.set(Shown::Reconnecting, now);
+        }
+    }
+
+    /// …and it's being tried.
+    pub fn tries(&self, now: Instant) -> bool {
+        self.shown == Shown::Reconnecting && self.pressed.is_some_and(|t| now.saturating_duration_since(t) < TRYING)
     }
 
     /// Looks at the facts (a few times a second) and says what to show.
@@ -174,20 +206,27 @@ impl Showing {
             self.lost = None;
             return self.set(Shown::Asks, now);
         }
-        if self.shown.paused() || self.shown == Shown::Asks {
-            // Resumed, or answered: it counts from here
+        // Resumed, or answered: it counts from here, and shows at once how it is now
+        // (nobody there: that, and not for a moment that it moves; Mission 12 §4)
+        let pressed = self.shown.paused() || self.shown == Shown::Asks;
+        if pressed {
             self.moved = Some(now);
             self.answers = None;
-            self.set(Shown::Moving, now);
+            self.shown = Shown::Moving;
         }
 
-        let gone = f.goodbye || f.silent >= f.limit;
+        let gone = f.goodbye.is_some() || f.silent >= f.limit;
         if gone {
             self.answers = None;
         } else if self.answers.is_none() {
             self.answers = Some(now);
         }
-        if !gone || f.offline || f.goodbye {
+        // (somebody pressed "Try again now": as after a drop, whatever it had said)
+        let tried = gone && !f.offline && since(self.pressed) < STILL;
+        if !gone || f.offline {
+            self.pressed = None;
+        }
+        if !gone || f.offline || ((f.goodbye.is_some() || f.elsewhere) && !tried) {
             // (what's on screen stays "still looking" through a brief answer)
             if self.shown != Shown::Looking {
                 self.lost = None;
@@ -198,10 +237,15 @@ impl Showing {
         let still = since(self.answers).min(since(self.moved)).saturating_sub(f.silent);
         let want = if gone && f.offline {
             Shown::Offline
-        } else if f.goodbye {
-            Shown::Asleep
+        } else if gone && f.elsewhere && !tried {
+            Shown::OtherNetwork
+        } else if let Some(why) = f.goodbye.filter(|_| !tried) {
+            if why == ByeWhy::Asleep { Shown::Asleep } else { Shown::Closed }
         } else if gone {
-            let lost = *self.lost.get_or_insert(now);
+            // (a drop counts from the last word; after a press, a goodbye or a start it's from now on)
+            let dropped = !pressed && matches!(self.shown, Shown::Moving | Shown::Waiting) && f.silent < STILL;
+            let from = now.checked_sub(f.silent).filter(|_| dropped).unwrap_or(now);
+            let lost = *self.lost.get_or_insert(from);
             if now.duration_since(lost) >= STILL { Shown::Looking } else { Shown::Reconnecting }
         } else if f.asks_there {
             Shown::Waiting
@@ -220,9 +264,12 @@ impl Showing {
         };
         // The Wi-Fi is back, or the other computer is: what follows is
         // usually Moving, a second later
-        let back = matches!(self.shown, Shown::Offline | Shown::Asleep) && want == Shown::Reconnecting;
+        let rests = self.shown == Shown::Offline || (self.shown.at_rest() && self.shown != Shown::Looking);
+        let back = rests && want == Shown::Reconnecting;
         let patience = if back { HOLD } else { Duration::ZERO };
-        if want != self.shown && since(self.since) >= HOLD && since(self.lost) >= patience {
+        if pressed {
+            (self.shown, self.since) = (want, Some(now));
+        } else if want != self.shown && since(self.since) >= HOLD && since(self.lost) >= patience {
             self.set(want, now);
         }
         self.shown
@@ -263,7 +310,8 @@ mod tests {
                 asks_there: false,
                 silent: Duration::ZERO,
                 limit: Duration::from_secs(2),
-                goodbye: false,
+                goodbye: None,
+                elsewhere: false,
                 offline: false,
                 bytes: 0,
                 settled: false,
@@ -350,11 +398,14 @@ mod tests {
         assert_eq!(f.seen, [(0, Moving), (5000, Reconnecting), (13_100, Waiting)]);
     }
 
+    /// Mission 12 §5 (it replaces Mission 11 §2.8's sixty seconds): the orb turned for a minute and a
+    /// half for an app that somebody had closed.
     #[test]
-    fn still_looking_after_a_minute_and_through_a_brief_answer() {
+    fn at_rest_after_ten_seconds_and_through_a_brief_answer() {
         let mut f = Film::new();
-        f.run(3000, false).run(70_000, true);
-        assert_eq!(f.seen, [(0, Moving), (5000, Reconnecting), (65_000, Looking)]);
+        f.run(3000, false).run(20_000, true);
+        // (nothing heard since 3 s)
+        assert_eq!(f.seen, [(0, Moving), (5000, Reconnecting), (13_000, Looking)]);
         f.speed = 0;
         f.run(500, false).run(4000, true);
         assert_eq!(f.states(), [Moving, Reconnecting, Looking]);
@@ -365,13 +416,99 @@ mod tests {
 
     #[test]
     fn goodbye_shows_at_once_and_goes_straight_back_to_moving() {
+        for (why, shown) in [(ByeWhy::Asleep, Asleep), (ByeWhy::Closed, Closed), (ByeWhy::Other, Closed)] {
+            let mut f = Film::new();
+            f.run(3000, false);
+            f.f.goodbye = Some(why);
+            f.run(600_000, true);
+            f.f.goodbye = None;
+            f.run(3000, false);
+            assert_eq!(f.seen, [(0, Moving), (3100, shown), (603_600, Moving)]);
+        }
+    }
+
+    /// Mission 12 §12: this computer was carried to another network. The other one may have come along, so
+    /// that's said only once it has been looked for there; then before what it said last, somewhere else.
+    #[test]
+    fn on_another_network_is_said_once_its_looked_for_there() {
+        for goodbye in [None, Some(ByeWhy::Asleep)] {
+            let mut f = Film::new();
+            f.run(3000, false);
+            f.f.offline = true;
+            f.run(5000, true);
+            (f.f.offline, f.f.goodbye) = (false, goodbye);
+            f.run(9000, true);
+            f.f.elsewhere = true;
+            f.run(60_000, true);
+            let looking = if goodbye.is_some() { Asleep } else { Reconnecting };
+            assert_eq!(f.states(), [Moving, Offline, looking, OtherNetwork]);
+            // Home again
+            (f.f.elsewhere, f.f.goodbye) = (false, None);
+            f.run(1000, true).run(3000, false);
+            assert_eq!(f.states().last(), Some(&Moving));
+        }
+    }
+
+    /// "Try again now" (Mission 12 §5): it shows that it tries, at once and for ten seconds, whatever
+    /// was on the screen; then it's at rest again.
+    #[test]
+    fn a_press_on_try_again_shows_that_it_tries() {
+        for (goodbye, rest) in [(None, Looking), (Some(ByeWhy::Closed), Closed), (Some(ByeWhy::Asleep), Asleep)] {
+            let mut f = Film::new();
+            f.run(3000, false);
+            f.f.goodbye = goodbye;
+            f.run(30_000, true);
+            assert_eq!(f.states().last(), Some(&rest));
+            f.seen.clear();
+            f.s.try_now(f.now + f.at);
+            assert!(f.s.tries(f.now + f.at + MS * 50), "it says so at once");
+            f.seen.push((33_000, f.s.shown()));
+            f.run(20_000, true);
+            assert_eq!(f.seen, [(33_000, Reconnecting), (43_000, rest)]);
+            // …and it answers: over at once
+            f.s.try_now(f.now + f.at);
+            f.f.goodbye = None;
+            f.run(1500, false);
+            assert_eq!(f.states().last(), Some(&Moving));
+            assert!(!f.s.tries(f.now + f.at), "nothing is tried any more");
+        }
+        // While it reconnects anyway the count begins again; with a connection there's nothing to try
+        let mut f = Film::new();
+        f.run(3000, false).run(9000, true);
+        f.s.try_now(f.now + f.at);
+        f.run(9900, true);
+        assert_eq!(f.states(), [Moving, Reconnecting]);
         let mut f = Film::new();
         f.run(3000, false);
-        f.f.goodbye = true;
-        f.run(600_000, true);
-        f.f.goodbye = false;
-        f.run(3000, false);
-        assert_eq!(f.seen, [(0, Moving), (3100, Asleep), (603_600, Moving)]);
+        f.s.try_now(f.now + f.at);
+        assert_eq!((f.s.shown(), f.s.tries(f.now + f.at)), (Moving, false));
+    }
+
+    /// Mission 12 §4: "a little flicker of it continuing before going back to reconnecting".
+    #[test]
+    fn resume_without_an_answer_goes_straight_to_reconnecting() {
+        let mut f = Film::new();
+        f.run(3000, false).run(5000, true);
+        assert_eq!(f.states(), [Moving, Reconnecting]);
+        for apart in [200, 500, 1000, 2000, 3000] {
+            f.f.paused_by = Some(PausedBy::Here);
+            f.run(apart, true);
+            f.f.paused_by = None;
+            f.run(apart, true);
+        }
+        assert_eq!(f.states()[2..], [PausedHere, Reconnecting].repeat(5), "never Moving");
+        // The same for what it asked, and for a computer that has said goodbye
+        f.f.asks = true;
+        f.run(1000, true);
+        (f.f.asks, f.f.goodbye) = (false, Some(ByeWhy::Asleep));
+        f.run(1000, true);
+        assert_eq!(f.states()[12..], [Asks, Asleep]);
+        // …and with an answer it moves at once
+        (f.f.paused_by, f.f.goodbye) = (Some(PausedBy::Here), None);
+        f.run(1000, false);
+        f.f.paused_by = None;
+        f.run(100, false);
+        assert_eq!(f.states()[14..], [PausedHere, Moving]);
     }
 
     /// It's back, but the connection takes another second.
@@ -379,15 +516,15 @@ mod tests {
     fn back_from_a_goodbye_it_isnt_lost_while_it_connects() {
         let mut f = Film::new();
         f.run(3000, false);
-        f.f.goodbye = true;
+        f.f.goodbye = Some(ByeWhy::Asleep);
         f.run(20_000, true);
-        f.f.goodbye = false;
+        f.f.goodbye = None;
         f.run(1200, true).run(3000, false);
         assert_eq!(f.states(), [Moving, Asleep, Moving]);
         // …or much longer
-        f.f.goodbye = true;
+        f.f.goodbye = Some(ByeWhy::Asleep);
         f.run(20_000, true);
-        f.f.goodbye = false;
+        f.f.goodbye = None;
         f.run(10_000, true).run(3000, false);
         assert_eq!(f.states()[3..], [Asleep, Reconnecting, Moving]);
     }
@@ -462,7 +599,7 @@ mod tests {
         let mut f = Film::new();
         (f.s, f.seen) = (Showing::from_before(f.now), vec![(0, Reconnecting)]);
         f.f.silent = Duration::from_secs(3600);
-        f.run(70_000, true);
+        f.run(20_000, true);
         assert_eq!(f.states(), [Reconnecting, Looking]);
     }
 
@@ -519,8 +656,9 @@ mod tests {
         for _ in 0..4000 {
             f.speed = u64::from(next(3) > 0);
             f.f.offline = next(8) == 0;
-            f.f.goodbye = next(12) == 0;
-            let (ms, silent) = (100 * u64::from(1 + next(60)), next(2) == 0 || f.f.goodbye || f.f.offline);
+            f.f.goodbye = (next(12) == 0).then_some(ByeWhy::Closed);
+            let gone = f.f.goodbye.is_some() || f.f.offline;
+            let (ms, silent) = (100 * u64::from(1 + next(60)), next(2) == 0 || gone);
             f.run(ms, silent);
         }
         assert!(f.seen.len() > 200, "it did change: {}", f.seen.len());

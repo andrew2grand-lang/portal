@@ -18,7 +18,7 @@ export const BROWSER_NOTE =
 
 /** Clipboard's one status line (the owner's round, board 2): who the
     clipboard goes to by itself right now. "Sharing with Desk PC" (or "2
-    computers"), the computer's own state ("Desk PC is asleep or off") while
+    computers"), the computer's own state ("Desk PC is asleep") while
     none of them is connected, "Not
     sharing your clipboard" with every switch off, or until when it's paused. */
 export function clipStatus(paired: Peer[], paused: boolean, until?: number): { tone: 'on' | 'off' | 'waiting'; words: string } {
@@ -35,7 +35,7 @@ export function clipStatus(paired: Peer[], paused: boolean, until?: number): { t
   if (!sharing.length) return { tone: 'off', words: 'No computer chosen yet' }
   const now = sharing.filter((p) => p.status === 'connected')
   // Mission 10 §1.3: when none of them is connected, the words are the ones the
-  // computer's own tile shows ("Desk PC is asleep or off"), never a word of its own
+  // computer's own tile shows ("Desk PC is asleep"), never a word of its own
   if (!now.length) return { tone: 'off', words: statusSentences(sharing) }
   return { tone: 'on', words: `Sharing with ${now.length > 1 ? `${now.length} computers` : now[0].name}` }
 }
