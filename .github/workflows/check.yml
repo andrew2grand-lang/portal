@@ -32,3 +32,22 @@ jobs:
           for i in $(seq $times); do node scripts/with-dev-server.mjs scripts/$@ > out.txt 2>&1 || { bad=$((bad+1)); echo "== time $i"; grep -A2 "✗" out.txt | head -20 || true; }; grep "wasn’t ready\|hadn’t drawn" out.txt || true; tail -1 out.txt; done
           echo "failed: $bad of $times"
           [ $bad = 0 ]
+  buffers:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: |
+          uname -r; sysctl net.ipv4.tcp_rmem net.ipv4.tcp_wmem
+          cat > t.py <<'P'
+          import socket, time
+          s = socket.create_server(('127.0.0.1', 0)); a = socket.create_connection(s.getsockname()); b, _ = s.accept()
+          a.setblocking(False); out = 0; came = 0; t0 = time.time(); next_look = 0.25
+          while time.time() - t0 < 7 and out < 40e6:
+              try: out += a.send(b'x' * 65536)
+              except BlockingIOError: time.sleep(0.002)
+              if came < 3e6 * (time.time() - t0): came += len(b.recv(65536))
+              if time.time() - t0 > next_look: print(f'after {next_look:.2f} s: {out / 1e6:.1f} MB handed over, {came / 1e6:.1f} MB taken'); next_look += 0.5
+          P
+          python3 t.py
