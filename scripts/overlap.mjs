@@ -174,6 +174,12 @@ const CASES = [
   ['online-ethernet', 'online-ethernet'],
   ['connecting', 'connecting'],
   ['offline', 'offline'],
+  // Mission 12 §12: why nobody is there, in four words; one computer, several, and each another reason
+  ...['asleep', 'closed', 'other_network'].map((why) => [`offline-${why}`, `offline&why=${why}`]),
+  ['offline-several', 'offline&devices=3'],
+  ['offline-several-closed', 'offline&devices=3&why=closed'],
+  ['offline-each-another', 'offline&devices=3&why=closed,other_network,not_found'],
+  ['online-some-closed', 'online&devices=4&why=closed'],
   ['disconnected', 'disconnected'],
   ['incompatible', 'incompatible'],
   ['incompatible-self', 'incompatible-self&update=ready'],
@@ -287,7 +293,7 @@ const CASES = [
     await pick(p, 'Add files')
     await p.waitForTimeout(2600)
   }],
-  // Only some away: "Old Laptop is asleep or off, so it won't get these"
+  // Only some away: "Old Laptop wasn't found, so it won't get these"
   ['ready-some-away', 'online&devices=4&pick=mixed', async (p) => {
     await pick(p, 'Add files')
     await p.waitForTimeout(2600)

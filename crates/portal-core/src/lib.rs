@@ -1,6 +1,7 @@
 //! Ithmo's core: discovery, pairing, links, transfers and cross-OS file
 //! safety. No Tauri dependency, so everything here runs headless in tests.
 
+pub mod calm;
 pub mod clip;
 pub mod consts;
 mod desk;
