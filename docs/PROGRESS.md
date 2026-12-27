@@ -27,7 +27,7 @@ and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`.
 | What | State | Proof |
 |---|---|---|
 | Pack ignored and unpacked | done | `.gitignore`, `57dec76`; `git ls-files docs/design-refs-12` is empty |
-| `check.yml` quicker (§0.2) | done, first run under way | five jobs instead of one of 41 minutes, one cache, every step kept (`16e12d0`) |
+| `check.yml` quicker (§0.2) | done: 15 minutes instead of 41, with an empty cache | five jobs instead of one, one cache, every step kept (`16e12d0`); run 52135228677: the longest Windows job took 15 min, `long-outages` 17 |
 | beta.5 beside beta.4 as the older version (§0.7) | done | `old_version.rs` 4 of 4 and `outages.rs` cases 12a to 12d against the real beta.5 core (loopback, this Mac); both versions in `long-outages` |
 | The new messages' shapes (5, 15, 17, 36, 37) | done | `tests/proto.rs`, 17 (`61df03c`) |
 | Plan, where items touch | done | `docs/PLAN-12.md` |
@@ -37,6 +37,56 @@ and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`.
 | Hour | Where every lane is |
 |---|---|
 | 1 | all five started |
+
+## Checks that failed once (Mission 12): none is forgotten
+
+| Check, where | What it showed | Verdict |
+|---|---|---|
+| `nothing_kept.rs`, at_the_very_end…, Windows, `61df03c` | everything on that computer crawled (an answer came 4.2 s late); no wrong state | **GitHub's machine**, proved by repeating it (`mission-12-rare`, run 52136785970: 1 of 60 on Windows, 0 of 60 on Linux): in the one that failed all twelve cores "woke from sleep" at the same instant, so the computer had stood still for nine seconds. The test waits longer now; what it asserts is the same |
+| `outages.rs` case 8b, Windows, `61df03c` | the other computer said "asleep", and the sender showed "reconnecting" for 1.6 s first | **Ithmo's own fault**, part of item 5, lane 2 has it. Repeated on `mission-12-rare` (run 52137561587): 1 of 20 on Windows, the same three changes; 0 of 20 on Linux |
+| `frames.mjs`, `note-next`, Edge, `4c84f67` (24 Dec, before this mission) | a wait of 60 s ran out | didn't come back on `61df03c`; repeated 20 times on `mission-12-rare` |
+
+## What worked in beta.5, and the test that holds it (item 44, brief §0.4)
+
+"The walk" is the real app, pressed key by key on GitHub's Windows and Mac (`e2e/walk/`). "Core" is `crates/portal-core/tests/`, on
+GitHub's Windows, Mac and Linux. What no test can hold is on the owner's short list for beta.6 (brief §8), and says so here.
+
+| What he saw work | Held by |
+|---|---|
+| Updating inside the app, on both; from beta.2 straight to beta.5 | `src-tauri/tests/updater.rs` (found, checked, refused with a bad signature), `e2e/install.mjs` (the installer over an older copy, also one that hangs), `received.rs` and `store.rs` (settings from before); the update itself inside the app: **his step 1** |
+| A picture copied on the PC, pasted on the Mac | core `clipboard.rs` (`rich_text_and_images_arrive_whole`), the real clipboards in `check.yml` on Windows and macOS |
+| Task Manager lists Ithmo under Apps | the walk, `window.mjs`: Windows says its window stands on the taskbar, which is what Task Manager goes by |
+| A send carries on by itself after either app was ended and opened again, connected at once | core `stopped.rs` (quit, crash, both), `outages.rs` case 7 (a second process really ended), the walk `away.mjs` (Ithmo crashes; the other is closed and opened) |
+| "Successfully sent", and the first-delivery question | the walk `sending.mjs`, `where.mjs` |
+| PC and Mac on a phone's hotspot: connected, files went | core `addresses.rs`, `outages.rs` case 4 (another network's address); lane 2's item 14 adds both moving together; a real hotspot: **his step 10** |
+| Files and folders added during a 10 GB send showed on both sides | core `join.rs`, the walk `sending.mjs` and `receiving.mjs` ("More is added there") |
+| Pause, Resume, Cancel, nothing left in Downloads | core `pause.rs`, `nothing_kept.rs`, the walk `sending.mjs` and `receiving.mjs` |
+| Smallest first | `transfer/plan.rs` tests |
+| Show all and Hide | the walk `sending.mjs`, `receiving.mjs`; `long-list.mjs` (5,000 items) |
+| More than 50 into one folder | core `put_away.rs`, the walk `where.mjs` |
+| Copy on Received, pictures and documents | core `copy.rs`, the walk `receiving.mjs` |
+| The pop-up, Send anyway, its place with the Dock and the taskbar shown or hidden | `src-tauri/src/popup/place.rs` tests, the walk `popup.mjs` and `clipboard.mjs` |
+| The Shelf's box, private items, deleting | the walk `shelf.mjs`, core `shelf.rs` |
+| Text on the Shelf stays through a change of tab | `scripts/shelf-note.mjs` ("another tab"), Chrome, Edge, WebKit |
+| Arrow keys without a click | `scripts/ready-grid.mjs` |
+| A zip | the walk `sending.mjs` ("Send a zip", new in this mission) |
+| Small windows | `scripts/overlap.mjs`, from 420 × 560 |
+| The window's place and size, on both | `window_place.rs` tests, the walk `window.mjs` |
+| The welcome in dark | `first-paint.mjs`, `tile-rings.mjs`, `overlap.mjs` |
+| The report is saved, and gives no name, address or file name away | core `report.rs`, the walk `report.mjs` |
+| × and − after an arrival | the walk `window.mjs` (every key after every way the window appears) |
+| The window coming forward, or the pop-up with Copy and Show, or neither, as set | core `news.rs`, the walk `popup.mjs`, `window.mjs`, `settings.mjs` |
+| The first question remembers what was chosen before | core `put_away.rs`, the walk `where.mjs` ("the way that's set is chosen") |
+| One row out of History | the walk `history.mjs` |
+| Mac to Mac, 3 GB | `outages.rs` case 14b (10 GB on GitHub's Mac and PC, loopback); real Wi-Fi: **his step 7** |
+| Nobody searches the network address by address | core `reconnect.rs` (`…gets_four_broadcasts_and_never_a_sweep`), `effort.rs` tests |
+| No warning and no crash on either Mac | the walk ends with a look at Ithmo's own log: an error or a crash in it is a failed check (`e2e/smoke.mjs`, new in this mission: nothing looked at it before) |
+| After the PC's restart: one Ithmo, no black window, no WebView2 error, no lost connection during a send | lane 1's item 32 (`e2e/launch.mjs`); the restart itself: **his step 3** |
+| Open at login, three times | the walk `settings.mjs`, GitHub's computers only; lane 1's item 45 |
+| Send with Ithmo from the right-click menu | the walk `sending.mjs`, `e2e/install.mjs` |
+| 70 minutes of nothing: no lost connection, no copy going over by itself, no message, one Ithmo | `e2e/idle.mjs` (ten minutes, on demand), core `liveness.rs`, `dictation.rs`; the evening itself: **his step 13** |
+| A computer that quit is tried once a minute; about 25 lines in the log for the hour | `effort.rs` and `attempts.rs` tests; lane 2's item 42 |
+| His own likes: the rings around the drop tile, dark B, no pink or purple, the pop-up's shape, the Shelf's × then red Remove | `tile-rings.mjs`, `tokens.neutral.test.ts`, `popup.mjs`, the walk `shelf.mjs` |
 
 ## Needs the owner (Mission 12)
 
