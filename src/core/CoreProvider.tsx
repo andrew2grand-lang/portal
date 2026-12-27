@@ -218,7 +218,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       if (payload.type === 'told') {
         // The pop-up says that it's there: a window that's opened now shows that, and no bar (Mission 12, item 39)
         const id = payload.transfer
-        if (id) setShown((prev) => moments(last?.transfers ?? [], told(prev, id), Date.now()))
+        if (id) setShown((prev) => told(prev, id, last?.transfers ?? [], Date.now()))
       } else if (payload.type === 'snapshot') {
         newsCame = true
         accept(payload)
@@ -688,7 +688,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         case 'saveReport': {
           if (!latest.current.report || latest.current.report.saving) return
           setUi((u) => (u.report ? { ...u, report: { ...u.report, saving: true, error: undefined } } : u))
-          // Closed meanwhile (or another one opened): then the window's foot, or a note, says how it went
+          // Closed meanwhile (or another one opened): then a note says how it went
           const done = (p: Partial<ReportState>, elsewhere: () => void) => {
             if (!latest.current.report?.saving) elsewhere()
             setUi((u) => ({ ...u, ...(p.path ? { reportKept: null } : {}), report: u.report?.saving ? { ...u.report, ...p, saving: false } : u.report }))

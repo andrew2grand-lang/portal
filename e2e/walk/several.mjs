@@ -328,7 +328,7 @@ export async function several(t) {
       await sleep(3000)
       if (await o.d.window()) throw new Error(`it says “${(await o.d.pop())?.title}”, and ${attic.name} doesn’t have it yet`)
       const pop = await o.comes('for both at once.txt sent', () => void attic.order('accept'))
-      await o.opens(pop, `To ${studio.name} and ${attic.name}`, [])
+      await o.opens(pop, new RegExp(`^To (${studio.name} and ${attic.name}|${attic.name} and ${studio.name})$`), [])
       await o.d.undisturbed()
     })
     await o.end()
