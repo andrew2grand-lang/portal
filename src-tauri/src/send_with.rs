@@ -94,26 +94,6 @@ pub fn add(app: &AppHandle, paths: Vec<PathBuf>) {
     });
 }
 
-/// Windows: what somebody picked in Ithmo's own dialog. The page that asked takes it at once
-/// (`portal_take_staged`). If what draws it has crashed while the dialog was open, that page isn't there any
-/// more: then the next one takes it when it's loaded, or hears of it here.
-#[cfg(windows)]
-pub fn leave(app: &AppHandle, paths: Vec<PathBuf>) {
-    if paths.is_empty() {
-        return;
-    }
-    let left = || STAGED.lock().unwrap_or_else(|e| e.into_inner());
-    left().extend(paths);
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        let nobody_took_it = !left().is_empty();
-        if nobody_took_it {
-            let _ = app.emit(EVENT, ());
-        }
-    });
-}
-
 /// The window's own send list, as it last said it is.
 static READY: Mutex<Vec<String>> = Mutex::new(Vec::new());
 

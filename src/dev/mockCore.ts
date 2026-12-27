@@ -1009,8 +1009,6 @@ export function installMockCore(scenario: string, os: Os) {
   let history = [...snap.transfers.filter((t) => t.phase === 'done').map((t, i) => historyOf(t, i)), ...historyFor(s, os, snap.peers)]
   let stagedTaken = false
   let ready: string[] = []
-  /** Picked in Windows' dialog, and waiting for `portal_take_staged` */
-  const left: string[] = []
   let removedShelf: CoreSnapshot['shelf'] = []
   let update = updateFor(params.get('update'))
   /** Something typed on the Shelf isn't kept yet, says the window */
@@ -1607,7 +1605,6 @@ export function installMockCore(scenario: string, os: Os) {
           ready = a.paths as string[]
           return
         case 'portal_take_staged': {
-          if (left.length) return left.splice(0)
           if (params.get('staged') !== '1' || stagedTaken) return []
           stagedTaken = true
           const home = os === 'mac' ? '/Users/sam/Desktop/' : 'C:\\Users\\Sam\\Desktop\\'
@@ -1849,9 +1846,7 @@ export function installMockCore(scenario: string, os: Os) {
             : [`${home}${sep}Documents${sep}Floor plan.dwg`, `${home}${sep}Documents${sep}Résumé Q3.pdf`, `${home}${sep}Desktop${sep}Shortcut to Notes.lnk`]
           }
           const set = params.get('pick')
-          if (cmd !== 'portal_pick') return picks()
-          left.push(...(picks() ?? []))
-          return { leftOut: set === 'left-out' ? 2 : 0, folders: set === 'folders-left' ? 2 : 0 }
+          return cmd === 'portal_pick' ? { paths: picks(), leftOut: set === 'left-out' ? 2 : 0, folders: set === 'folders-left' ? 2 : 0 } : picks()
         }
         // A small picture of an image on the send list: a drawn landscape
         case 'portal_preview': {
