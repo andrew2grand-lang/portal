@@ -322,7 +322,7 @@ impl Stage {
 mod tests {
     use super::*;
     use portal_core::ids::TransferId;
-    use portal_core::news::Arrived;
+    use portal_core::news::{Arrived, Went};
 
     const MS: Duration = Duration::from_millis(1);
     /// On it, small and open; beside it.
@@ -340,7 +340,7 @@ mod tests {
         let names: Vec<String> = (0..files).map(|i| format!("{i}.pdf")).collect();
         let what = Arrived::of(names.iter().map(|n| (&**n, false)));
         let (from, place) = ("Desk PC".into(), "Downloads".into());
-        News::Arrived { transfer: TransferId::from_number(n), from, what, place, asks: false }
+        News::Arrived { transfer: TransferId::from_number(n), from, what, place, asks: false, went: Went::default() }
     }
     fn asks(n: u64) -> News {
         let what = "3 files, 24 MB".into();

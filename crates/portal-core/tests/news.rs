@@ -92,6 +92,84 @@ async fn what_arrived_is_said_once_by_what_it_is() {
     }
 }
 
+/// Mission 12, item 11: "there are no notifications from successful sends or received files to
+/// alert someone that it's complete." Once, by what it is.
+#[tokio::test]
+async fn a_send_thats_complete_is_said_once_too() {
+    let mut t = two(|_| {}).await;
+    for (names, small) in [(&["3gb.bin"][..], "3gb.bin sent"), (&["IMG_1.jpg", "IMG_2.heic"], "2 photos sent")] {
+        news(&mut t.mac);
+        t.send(names).await;
+        t.there("arrived", TransferPhase::Done).await;
+        t.mac.wait_for("sent", |s| s.transfer().is_some_and(|x| x.phase == TransferPhase::Done)).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let said: Vec<_> = news(&mut t.mac).iter().map(|n| n.message()).map(|m| (m.title.whole(), m.line)).collect();
+        assert_eq!(said, pairs([(small, "To Desk PC")]));
+        for node in [&t.mac, &t.pc] {
+            node.core.dismiss(node.core.snapshot().await.unwrap().transfers[0].id).await;
+        }
+        t.pc.wait_for("put away", |s| s.transfers.is_empty()).await;
+    }
+}
+
+/// One to several computers is one message, once the last one has it; and to a computer that didn't
+/// take it, it wasn't sent.
+#[tokio::test]
+async fn a_send_to_several_computers_is_said_once_when_the_last_one_has_it() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut others = Vec::new();
+    for name in ["Desk PC", "Studio iMac", "Old Laptop"] {
+        let mut node = start(name, |_| {}).await;
+        let addr = mac.addr().parse().unwrap();
+        pair_ours(&mut mac, &mut node, addr).await;
+        others.push(node);
+    }
+    let mut ids = Vec::new();
+    for node in &others {
+        ids.push(node.id().await);
+    }
+    let me = mac.id().await;
+    let file = mac.dir.path().join("plan.pdf");
+    std::fs::write(&file, "the plan").unwrap();
+    // The last one asks first, and says yes a while after the others have it
+    others[2].core.set_incoming(&me, Incoming::Ask).await;
+    news(&mut mac);
+    for r in mac.core.send_many(ids.clone(), vec![file.clone()]).await {
+        r.1.unwrap();
+    }
+    others[2].wait_for("it asks", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Offered)).await;
+    let done =
+        |n: usize| move |s: &Snapshot| s.transfers.iter().filter(|t| t.phase == TransferPhase::Done).count() == n;
+    mac.wait_for_within(LONG, "two have it", done(2)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(news(&mut mac), [], "not before the last one has it");
+    others[2].accept(false).await;
+    mac.wait_for_within(LONG, "all have it", done(3)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let lines = |all: Vec<News>| all.iter().map(|n| n.message()).map(|m| (m.title.whole(), m.line)).collect::<Vec<_>>();
+    assert_eq!(lines(news(&mut mac)), pairs([("plan.pdf sent", "To 3 computers")]));
+
+    // Once more, and that one says no
+    for t in mac.core.snapshot().await.unwrap().transfers {
+        mac.core.dismiss(t.id).await;
+    }
+    mac.wait_for("put away", |s| s.transfers.is_empty()).await;
+    for r in mac.core.send_many(ids, vec![file]).await {
+        r.1.unwrap();
+    }
+    others[2].wait_for("it asks", |s| s.transfers.iter().any(|t| t.phase == TransferPhase::Offered)).await;
+    mac.wait_for_within(LONG, "two have it", done(2)).await;
+    others[2].decline().await;
+    mac.wait_for_within(LONG, "it said no", |s| s.transfers.iter().any(|t| t.phase == TransferPhase::Declined)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let said = lines(news(&mut mac));
+    let want = [
+        ("Transfer stopped", "Old Laptop declined, so nothing was sent"),
+        ("plan.pdf sent", "To Desk PC and Studio iMac"),
+    ];
+    assert_eq!(said, pairs(want));
+}
+
 #[tokio::test]
 async fn more_than_fifty_ask_whether_to_keep_them_together() {
     let mut t = two(|_| {}).await;

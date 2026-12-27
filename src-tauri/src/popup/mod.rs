@@ -3,7 +3,12 @@
 //!
 //! **Ithmo is the front app → a note in its window. It isn't → the pop-up.**
 //! `main_focused` decides, and it's never both. (What the window shows by
-//! itself, a delivery or somebody's question, needs no note there.) System
+//! itself, a delivery, a send or somebody's question, needs no note there.) A
+//! delivery that's complete also brings the window forward, if Settings says so:
+//! that's the pop-up **and** the window (Mission 12, item 11; it was the one or
+//! the other, DECISIONS 644). The two never say it at different times: the pop-up
+//! waits until the bar in a window that can be seen is full, and one that can't
+//! be seen shows no bar any more (item 39). System
 //! notifications are gone: this is part of the app, so "Do Not Disturb" and
 //! Focus aren't asked about (the owner's word).
 //!
@@ -152,10 +157,10 @@ pub fn tell(app: &AppHandle, news: News) {
     }
 }
 
-/// Where it's said.
+/// Where it's said. (That the window comes forward as well is `comes_forward`'s.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Where {
-    /// The window comes forward and shows it (Settings: "Bring Ithmo forward…").
+    /// The window comes forward and shows it, and that's all: somebody asks.
     Forward,
     /// The window is in front and shows it by itself.
     There,
@@ -165,10 +170,10 @@ enum Where {
 }
 
 fn place_for(news: &News, in_front: bool, forward: bool, popups: bool) -> Where {
-    let arrival = matches!(news, News::Arrived { .. } | News::WantsToSend { .. });
-    let on_its_own = arrival || matches!(news, News::WantsToPair { .. } | News::Stopped { .. });
+    let on_its_own = is_over_there(news)
+        || matches!(news, News::WantsToSend { .. } | News::WantsToPair { .. } | News::Stopped { .. });
     match () {
-        _ if arrival && forward => Where::Forward,
+        _ if matches!(news, News::WantsToSend { .. }) && forward => Where::Forward,
         _ if in_front && on_its_own => Where::There,
         _ if in_front => Where::Note,
         _ if popups || news.kind().asks() => Where::PopUp,
@@ -176,16 +181,75 @@ fn place_for(news: &News, in_front: bool, forward: bool, popups: bool) -> Where 
     }
 }
 
+/// A delivery or a send that's complete.
+fn is_over_there(news: &News) -> bool {
+    matches!(news, News::Arrived { .. } | News::Sent { .. })
+}
+
+/// The window comes forward for a delivery, whatever else says it (Settings: "Bring Ithmo forward…").
+fn comes_forward(news: &News, in_front: bool, forward: bool) -> bool {
+    matches!(news, News::Arrived { .. }) && forward && !in_front
+}
+
+/// The window shows its bar for at least this long (`MOMENT_MS` in the page's moment.ts), and it
+/// hears of the start a little later than the core knows of it.
+const BAR: Duration = Duration::from_millis(2000 + 200);
+
+/// How long until the bar in the window is full, where the window can be seen.
+fn bar_left(news: &News, seen: bool) -> Option<Duration> {
+    let (News::Arrived { went, .. } | News::Sent { went, .. }) = news else { return None };
+    BAR.checked_sub(went.moved).filter(|left| seen && !left.is_zero())
+}
+
 fn route(app: &AppHandle, news: News) {
+    let (in_front, forward) = (crate::window::in_front(app), crate::shell::BRING_FORWARD.load(Ordering::SeqCst));
+    let seen = crate::window::on_screen(app);
+    if is_over_there(&news) && !in_front && !seen {
+        // Nobody sees its bar: when the window comes it shows what's there, from its first moment
+        if let Err(e) = app.emit_to(crate::shell::MAIN, crate::bridge::EVENT, Told::of(&news)) {
+            tracing::warn!("the window didn't hear that it's over: {e}");
+        }
+    }
+    if comes_forward(&news, in_front, forward) {
+        tracing::info!(target: "portal", "said {:?}: Forward", news.kind());
+        crate::window::bring_forward(app, "something arrived");
+    }
+    if let Some(left) = bar_left(&news, seen).filter(|_| !in_front) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(left).await;
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || said(&handle, news));
+        });
+        return;
+    }
+    said(app, news);
+}
+
+/// The window's page: the bar's moment is over for this one (`moment.ts`).
+#[derive(Clone, Serialize)]
+#[serde(tag = "type", rename = "told", rename_all = "camelCase")]
+struct Told {
+    transfer: Option<portal_core::ids::TransferId>,
+}
+
+impl Told {
+    fn of(news: &News) -> Self {
+        let transfer = match news {
+            News::Arrived { transfer, .. } | News::Sent { transfer, .. } => Some(*transfer),
+            _ => None,
+        };
+        Self { transfer }
+    }
+}
+
+fn said(app: &AppHandle, news: News) {
     let (in_front, forward) = (crate::window::in_front(app), crate::shell::BRING_FORWARD.load(Ordering::SeqCst));
     let to = place_for(&news, in_front, forward, ON.load(Ordering::SeqCst));
     // (kinds only: what it's about is in Details)
     tracing::info!(target: "portal", "said {:?}: {to:?}", news.kind());
     match to {
-        Where::Forward => {
-            let asks = news.kind().asks();
-            crate::window::bring_forward(app, if asks { "somebody asks" } else { "something arrived" });
-        }
+        Where::Forward => crate::window::bring_forward(app, "somebody asks"),
         Where::There | Where::Nowhere => {}
         Where::Note => note(app, news),
         Where::PopUp => {
@@ -246,7 +310,9 @@ fn is_over(s: &Snapshot, news: &News) -> bool {
         News::Arrived { transfer, asks: true, .. } => {
             the(*transfer).and_then(|t| t.put_away.as_ref()).is_none_or(|p| p.answered)
         }
-        News::Arrived { transfer, .. } | News::Stopped { transfer, .. } => the(*transfer).is_none(),
+        News::Arrived { transfer, .. } | News::Sent { transfer, .. } | News::Stopped { transfer, .. } => {
+            the(*transfer).is_none()
+        }
         News::PairingLocked { .. } => !s.me.pairing_locked,
         _ => false,
     }
@@ -556,9 +622,10 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
         _ => None,
     };
     let transfer = match news {
-        News::Arrived { transfer, .. } | News::WantsToSend { transfer, .. } | News::Stopped { transfer, .. } => {
-            Some(*transfer)
-        }
+        News::Arrived { transfer, .. }
+        | News::Sent { transfer, .. }
+        | News::WantsToSend { transfer, .. }
+        | News::Stopped { transfer, .. } => Some(*transfer),
         _ => None,
     };
     match (does, transfer) {
@@ -638,12 +705,16 @@ fn open(app: &AppHandle, news: &News) {
 mod tests {
     use super::*;
     use portal_core::ids::TransferId;
-    use portal_core::news::Arrived;
+    use portal_core::news::{Arrived, Went};
 
     fn arrived() -> News {
         let what = Arrived::One { name: "plan.pdf".into(), folder: false };
         let (from, place) = ("Desk PC".into(), "Downloads".into());
-        News::Arrived { transfer: TransferId::from_number(1), from, what, place, asks: false }
+        News::Arrived { transfer: TransferId::from_number(1), from, what, place, asks: false, went: Went::default() }
+    }
+    fn sent() -> News {
+        let what = Arrived::One { name: "3gb.bin".into(), folder: false };
+        News::Sent { transfer: TransferId::from_number(2), to: vec!["Desk PC".into()], what, went: Went::default() }
     }
     fn wants_to_send() -> News {
         let (from, what) = ("Anna’s laptop".into(), "3 files".into());
@@ -662,10 +733,40 @@ mod tests {
         // What the window shows by itself needs no note there
         let stopped = News::Stopped { transfer: TransferId::from_number(1), why: "Why".into() };
         assert_eq!([to(&stopped, true, true), to(&stopped, false, true)], [Where::There, Where::PopUp]);
-        for news in [arrived(), wants_to_send()] {
-            assert_eq!(to(&news, false, true), Where::Forward, "“Bring Ithmo forward” is on");
+        for news in [arrived(), sent(), wants_to_send()] {
             assert_eq!([to(&news, true, false), to(&news, false, false)], [Where::There, Where::PopUp]);
         }
+        assert_eq!(to(&wants_to_send(), false, true), Where::Forward, "“Bring Ithmo forward” is on");
+    }
+
+    /// Mission 12, item 11 (it was "either the window or the pop-up, never both", DECISIONS 644).
+    #[test]
+    fn a_delivery_thats_complete_is_said_and_brings_the_window_a_send_is_only_said() {
+        let how = |news: &News, in_front, forward, popups| {
+            (place_for(news, in_front, forward, popups), comes_forward(news, in_front, forward))
+        };
+        assert_eq!(how(&arrived(), false, true, true), (Where::PopUp, true), "both ways");
+        assert_eq!(how(&arrived(), false, false, true), (Where::PopUp, false));
+        assert_eq!(how(&arrived(), false, true, false), (Where::Nowhere, true), "pop-ups are off");
+        assert_eq!(how(&sent(), false, true, true), (Where::PopUp, false), "nobody has to come for that");
+        for news in [arrived(), sent()] {
+            assert_eq!(how(&news, true, true, true), (Where::There, false), "Ithmo is in front: its screen says it");
+            assert_eq!(how(&news, false, false, false), (Where::Nowhere, false));
+        }
+    }
+
+    /// Item 39: "it says it's arrived before the 2-second minimum time for the loading screen".
+    #[test]
+    fn it_waits_until_the_bar_in_a_window_that_can_be_seen_is_full() {
+        let after = |ms| {
+            let went = Went { files: 1, missed: 0, moved: Duration::from_millis(ms) };
+            let (what, to) = (Arrived::One { name: "a".into(), folder: false }, vec![]);
+            News::Sent { transfer: TransferId::from_number(1), to, what, went }
+        };
+        assert_eq!(bar_left(&after(200), true), Some(Duration::from_millis(2000)));
+        assert_eq!(bar_left(&after(60_000), true), None, "it moved for a minute");
+        assert_eq!(bar_left(&after(200), false), None, "nobody sees it");
+        assert_eq!(bar_left(&not_shared(), true), None);
     }
 
     #[test]
@@ -674,7 +775,7 @@ mod tests {
         let pair = News::WantsToPair { peer, from: "Anna’s laptop".into(), laptop: true };
         let to = |news: &News| place_for(news, false, false, false);
         assert_eq!([to(&pair), to(&wants_to_send())], [Where::PopUp; 2]);
-        assert_eq!([to(&arrived()), to(&not_shared())], [Where::Nowhere; 2]);
+        assert_eq!([to(&arrived()), to(&sent()), to(&not_shared())], [Where::Nowhere; 3]);
         assert_eq!(place_for(&not_shared(), true, false, false), Where::Note, "the window's own notes stay");
     }
 }

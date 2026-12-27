@@ -33,7 +33,7 @@ import { errText, forPerson } from './errors'
 import { fromCore } from './messages'
 import type { CoreUi, LogRun } from './buildWorld'
 import { OPENS, watchPresses, whileWorking } from './working'
-import { moments } from './moment'
+import { moments, told } from './moment'
 import type { Shown } from './moment'
 import { glideFor, newNumbers } from './numbers'
 import type { Amounts, Numbers } from './numbers'
@@ -210,7 +210,11 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
     let newsCame = false
     const unlisten = listen<CoreEvent>(EVENT, ({ payload }) => {
       if (!alive) return
-      if (payload.type === 'snapshot') {
+      if (payload.type === 'told') {
+        // The pop-up says that it's there: a window that's opened now shows that, and no bar (Mission 12, item 39)
+        const id = payload.transfer
+        if (id) setShown((prev) => moments(last?.transfers ?? [], told(prev, id), Date.now()))
+      } else if (payload.type === 'snapshot') {
         newsCame = true
         accept(payload)
       }

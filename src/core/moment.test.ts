@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CorePhase } from './bridge'
-import { MOMENT_MS, moment, moments, startClock } from './moment'
+import { MOMENT_MS, moment, moments, startClock, told } from './moment'
 
 /** Feeds the core's phases at given times and returns what the window shows */
 function run(timeline: [number, CorePhase][], at: number) {
@@ -33,6 +33,21 @@ describe('the arrival moment (Mission 08 §4.2)', () => {
     ]
     expect(run(timeline, 500)).toMatchObject({ phase: 'running', until: 500 + MOMENT_MS })
     expect(run(timeline, 500 + MOMENT_MS)).toMatchObject({ phase: 'done' })
+  })
+
+  // Mission 12, item 39: "it says it's arrived before the 2-second minimum time for the loading screen"
+  it('once somebody has been told that it’s there, no bar any more: a window opened then shows Received at once', () => {
+    const running = moments([{ id: 'x', phase: 'running' }], {}, 1000)
+    const heard = told(running, 'x')
+    expect(moments([{ id: 'x', phase: 'running' }], heard, 1010).x).toMatchObject({ phase: 'running' })
+    // (the word of it comes before the core's own "done", or after it)
+    expect(moments([{ id: 'x', phase: 'done' }], heard, 1040).x).toMatchObject({ phase: 'done', until: null })
+    const held = moments([{ id: 'x', phase: 'done' }], running, 1040)
+    expect(held.x).toMatchObject({ phase: 'running' })
+    expect(moments([{ id: 'x', phase: 'done' }], told(held, 'x'), 1050).x).toMatchObject({ phase: 'done', until: null })
+    // …also of one this window has never seen, and of no other
+    expect(moments([{ id: 'y', phase: 'done' }, { id: 'z', phase: 'running' }], told({}, 'y'), 5).y).toMatchObject({ phase: 'done' })
+    expect(moments([{ id: 'x', phase: 'done' }], told(running, 'y'), 1040).x).toMatchObject({ phase: 'running' })
   })
 
   it('shows it from the start', () => {
