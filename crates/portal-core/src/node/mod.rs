@@ -1015,6 +1015,9 @@ struct Node {
     transfers: Vec<xfer::Transfer>,
     /// Deliveries that left the screen while they were being put somewhere else.
     leaving: HashMap<TransferId, put_away::PutAway>,
+    /// Transfers that nobody on the other computer knew any more, and since when they stood still:
+    /// what there is of them is kept for a day (`resume::not_known_there`).
+    kept_back: Vec<(TransferId, u64)>,
     /// Saved state of transfers, so a paused one survives a restart.
     journal: crate::transfer::journal::Journal,
     /// How everything else is saved: beside the core, which never waits.
@@ -1028,9 +1031,6 @@ struct Node {
     clip: clip::ClipState,
     facts: DoctorFacts,
     doctor: Vec<crate::doctor::Check>,
-    /// Transfers that nobody on the other computer knew any more, and since when they stood still:
-    /// what there is of them is kept for a day (`resume::not_known_there`).
-    kept_back: Vec<(TransferId, u64)>,
     last_doctor: Option<Instant>,
     /// When each link was adopted (idle unpaired links are closed).
     link_born: HashMap<LinkId, Instant>,
@@ -1228,6 +1228,7 @@ impl Node {
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
             leaving: HashMap::new(),
+            kept_back: Vec::new(),
             journal,
             saves,
             history,
@@ -1241,7 +1242,6 @@ impl Node {
             early: HashMap::new(),
             over_early: HashMap::new(),
             turned_away,
-            kept_back: Vec::new(),
             shut,
             last_tick: (SystemTime::now(), Instant::now()),
         };
@@ -2604,6 +2604,12 @@ impl Node {
                 let loser = if keep_new { &old } else { &link };
                 loser.try_send(Msg::Superseded);
                 loser.close();
+            } else {
+                // The other side decides, and closes one of the two; but it may be another program
+                // with the same key (Mission 12 §35): what runs on the old one stays there till then
+                let runs = |t: &xfer::Transfer| t.phase == crate::events::TransferPhase::Running;
+                let carried = self.transfers.iter().any(|t| runs(t) && t.link == Some(old.id()));
+                keep_new = silent || !carried;
             }
         }
         let peer = self.peers.get_mut(&id).expect("peer inserted above");
@@ -2646,12 +2652,6 @@ impl Node {
         };
         let clock = info.clock.map(|ms| format!(", {}", crate::proto::clock_words(ms))).unwrap_or_default();
         let how = if info.dialer { "dialled" } else { "incoming" };
-            } else {
-                // The other side decides, and closes one of the two; but it may be another program
-                // with the same key (Mission 12 §35): what runs on the old one stays there till then
-                let runs = |t: &xfer::Transfer| t.phase == crate::events::TransferPhase::Running;
-                let carried = self.transfers.iter().any(|t| runs(t) && t.link == Some(old.id()));
-                keep_new = silent || !carried;
         self.say("link", text, Some(format!("{}, {how}{clock}", info.remote)), None);
         if keep_new && kind == LinkKind::Cable && previous_kind.is_some_and(|k| k != LinkKind::Cable) {
             self.say("link", format!("Switched to the direct cable to {name}"), None, None);

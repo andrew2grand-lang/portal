@@ -150,9 +150,9 @@ pub(super) struct Transfer {
     pub cancelled_by: Option<String>,
     /// The other side ended it while the run here was stopping for something else.
     pub ended_there: Option<CancelReason>,
-    /// Receiver, unanswered offer: the connection changed since it came. The
     /// Whoever answers there doesn't know it (Mission 12 §35).
     pub unknown: Option<super::resume::Unknown>,
+    /// Receiver, unanswered offer: the connection changed since it came. The
     /// sender makes its open offers again, so one that isn't was withdrawn
     /// (Mission 11 §2.5). On the sender: offered to an older version on a
     /// connection that has gone since; it takes no answer on another one.
@@ -301,10 +301,10 @@ impl Transfer {
             rev_there: 0,
             cancelled_by: None,
             ended_there: None,
+            unknown: None,
             unsure: None,
             elsewhere: false,
             stands_said: (None, 0),
-            unknown: None,
             showing: Default::default(),
             carried: None,
             trail: Default::default(),
@@ -1449,6 +1449,11 @@ impl Node {
                 }
                 self.dirty = true;
             }
+            // That one doesn't know it, and it runs with one that does (Mission 12 §35)
+            Msg::Cancel { reason, .. }
+                if t.phase == TransferPhase::Running
+                    && t.link.is_some_and(|l| l != link.id())
+                    && Failure::there(reason.clone()) == Failure::Unknown => {}
             // Its run is stopping already (paused, or its link has gone), so it can't
             // hear this: `pause` does, when it has stopped
             Msg::Cancel { reason, .. } if t.phase == TransferPhase::Running => {
@@ -1456,24 +1461,12 @@ impl Node {
                 // …or it goes on, on another connection than the one this came on (both sides had just
                 // found each other again, twice): it stops for this
                 let runs_on = t.link.filter(|l| *l != link.id());
-            // That one doesn't know it, and it runs with one that does (Mission 12 §35)
-            Msg::Cancel { reason, .. }
-                if t.phase == TransferPhase::Running
-                    && t.link.is_some_and(|l| l != link.id())
-                    && Failure::there(reason.clone()) == Failure::Unknown => {}
                 self.end_run_on(runs_on);
             }
             _ => {}
         }
     }
 
-    /// `link` is the one in use from now on: offers made here that have no
-    /// answer yet are made again on it (the offer or its answer may have been
-    /// lost), and those from there are taken as open until they are, or not.
-    pub(super) fn offers_on_link(&mut self, id: &DeviceId, link: &crate::net::link::Link) {
-        let again = link.info().can_move;
-        for t in self.transfers.iter_mut() {
-            if &t.peer != id || t.phase != TransferPhase::Offered || t.link == Some(link.id()) {
     /// The other side ended one that hadn't begun. "Cancelled by" is only said after a person's press.
     fn ended_there_early(&mut self, tid: TransferId, reason: CancelReason) {
         let Some(t) = find(&self.transfers, tid) else { return };
@@ -1492,6 +1485,13 @@ impl Node {
         self.dirty = true;
     }
 
+    /// `link` is the one in use from now on: offers made here that have no
+    /// answer yet are made again on it (the offer or its answer may have been
+    /// lost), and those from there are taken as open until they are, or not.
+    pub(super) fn offers_on_link(&mut self, id: &DeviceId, link: &crate::net::link::Link) {
+        let again = link.info().can_move;
+        for t in self.transfers.iter_mut() {
+            if &t.peer != id || t.phase != TransferPhase::Offered || t.link == Some(link.id()) {
                 continue;
             }
             match t.dir {
@@ -2012,6 +2012,16 @@ impl Node {
         self.start_next();
     }
 
+    /// Its run has ended, and it hasn't: the connection went, or whoever answered
+    /// there didn't know it (`unknown`).
+    fn stands_still(&mut self, tid: TransferId, unknown: bool) {
+        let over = unknown && self.isnt_known(tid);
+        self.pause(tid);
+        if over && find(&self.transfers, tid).is_some_and(|t| t.phase == TransferPhase::Paused) {
+            self.not_known_there(tid);
+        }
+    }
+
     /// Its run had stopped for something else (Pause, a moment before) when Cancel
     /// was pressed, so it told nobody; or it said so on a connection that isn't
     /// the one in use any more, and may never have got there. (Told twice does no
@@ -2028,16 +2038,6 @@ impl Node {
     fn say_apart(&self, words: [Option<String>; 2]) {
         for words in words.into_iter().flatten() {
             self.say("file", words, None, Some(Tone::Warn));
-    /// Its run has ended, and it hasn't: the connection went, or whoever answered
-    /// there didn't know it (`unknown`).
-    fn stands_still(&mut self, tid: TransferId, unknown: bool) {
-        let over = unknown && self.isnt_known(tid);
-        self.pause(tid);
-        if over && find(&self.transfers, tid).is_some_and(|t| t.phase == TransferPhase::Paused) {
-            self.not_known_there(tid);
-        }
-    }
-
         }
     }
 
@@ -2091,6 +2091,7 @@ impl Node {
                 }
                 _ => format!("{name} stopped the transfer ({code}). {nothing}"),
             },
+            Failure::Unknown => format!("{name} no longer has this transfer. {nothing} Send it again."),
             Failure::Lost => {
                 let again = if dir == Direction::Out {
                     format!("Send it again once {name} shows as connected.")
@@ -2107,7 +2108,6 @@ impl Node {
             }
             Failure::AccessDenied(what) => {
                 format!("{APP_NAME} isn’t allowed to write to the receive folder ({what}). {nothing}")
-            Failure::Unknown => format!("{name} no longer has this transfer. {nothing} Send it again."),
             }
             Failure::Corrupt(file) => format!("“{file}” arrived damaged and was discarded. {nothing} Try again."),
             Failure::ReadFailed(msg) => format!("Couldn’t read {msg}. Nothing was sent."),

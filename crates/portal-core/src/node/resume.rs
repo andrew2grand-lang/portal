@@ -218,12 +218,12 @@ impl Node {
     pub(super) fn pause(&mut self, tid: TransferId) {
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         let at = now_secs();
-        t.phase = TransferPhase::Paused;
-        t.paused_at = Some(at);
         // (this run heard from somebody who knows it)
         if t.dir == Direction::In && t.progress.started.load(std::sync::atomic::Ordering::Relaxed) {
             t.unknown = None;
         }
+        t.phase = TransferPhase::Paused;
+        t.paused_at = Some(at);
         t.resuming = false;
         t.cancel = None;
         t.link = None;
@@ -261,11 +261,11 @@ impl Node {
             }
             return;
         }
-        // Quitting or restarting to update says so; anything else is the network.
-        self.journal.set_paused(tid, at, bytes, self.stopping.unwrap_or(Stopped::Network));
         if unknown {
             self.isnt_known(tid); // (it's asked about again)
         }
+        // Quitting or restarting to update says so; anything else is the network.
+        self.journal.set_paused(tid, at, bytes, self.stopping.unwrap_or(Stopped::Network));
         // What the person hears of it is `look_at_shown`'s (nothing at all
         // when it heals within two seconds).
         self.tech("stream", format!("its link to {name} is gone at {pct} % ({} of {})", size(bytes), size(total)));
@@ -302,18 +302,18 @@ impl Node {
                 && t.asks.is_none()
                 && (!t.waiting_there || t.ask_anyway)
                 && t.manual.is_none()
+                && (t.unknown.is_none() || t.ask_is_due())
         }) else {
             return;
-                && (t.unknown.is_none() || t.ask_is_due())
         };
         let tid = t.tid;
         let first = t.asked.is_none();
         (t.asked, t.ask_anyway) = (Some(std::time::Instant::now()), false);
-        match t.dir {
-            Direction::Out => {
         if let Some(u) = &mut t.unknown {
             u.asked = t.asked;
         }
+        match t.dir {
+            Direction::Out => {
                 link.try_send(Msg::ResumeAsk { tid: t.tid });
                 let (name, sought) = (t.peer_name.clone(), t.unknown.is_some());
                 for other in self.other_links(peer, link.id()).iter().filter(|_| sought) {
@@ -1001,10 +1001,10 @@ impl Node {
             }
             _ => return,
         };
-        // Only a transfer that's still under way answers; one that ended here
-        // (cancelled, failed, done) answers from its note in the journal.
         // (one that was given up because nobody there knew it goes on after all)
         self.known_after_all(&peer, tid);
+        // Only a transfer that's still under way answers; one that ended here
+        // (cancelled, failed, done) answers from its note in the journal.
         let ours =
             find(&self.transfers, tid).filter(|t| t.peer == peer && t.active()).map(|t| (t.dir, t.phase, t.link));
         // Not (or no longer) here: say how it ended, on whichever link it was asked.
@@ -1102,16 +1102,14 @@ impl Node {
         let reply = match self.journal.ending(tid) {
             Some(Ending::Done { summary }) if to_sender => Msg::Complete { tid, summary },
             Some(Ending::Cancelled) => Msg::Cancel { tid, reason: CancelReason::User },
+            // (`Stopped` too: nobody cancelled it, and whoever asks would delete what it has)
             Some(Ending::Expired) => {
                 Msg::Cancel { tid, reason: CancelReason::Error { code: "expired".into(), msg: String::new() } }
-            // (`Stopped` too: nobody cancelled it, and whoever asks would delete what it has)
             }
             _ => Msg::Cancel { tid, reason: CancelReason::Error { code: UNKNOWN.into(), msg: String::new() } },
         };
         link.try_send(reply);
     }
-
-    // ---- ending a paused transfer --------------------------------------------
 
     // ---- nobody there knows it (Mission 12 §35) --------------------------------
 
@@ -1198,6 +1196,8 @@ impl Node {
         }
     }
 
+    // ---- ending a paused transfer --------------------------------------------
+
     /// Ends the paused transfer here: partial files and saved state go; the
     /// window shows `message`.
     pub(super) fn end_paused(&mut self, tid: TransferId, ending: Ending, message: String) {
@@ -1243,8 +1243,6 @@ impl Node {
     /// The other side said, while this one was paused, that it's over.
     pub(super) fn paused_ended_there(&mut self, tid: TransferId, reason: CancelReason) {
         let f = Failure::there(reason);
-        let text = self.failure_text(&f, t.dir, &t.peer_name.clone(), t.percent());
-        let name = t.peer_name.clone();
         if f == Failure::Unknown {
             if self.isnt_known(tid) {
                 self.not_known_there(tid);
@@ -1252,6 +1250,8 @@ impl Node {
             return;
         }
         let Some(t) = find(&self.transfers, tid) else { return };
+        let text = self.failure_text(&f, t.dir, &t.peer_name.clone(), t.percent());
+        let name = t.peer_name.clone();
         let by_person = matches!(f, Failure::CancelledThere { code: None, .. });
         if by_person {
             self.say("cancel", format!("Cancelled by {name}"), None, None);
@@ -1281,9 +1281,9 @@ impl Node {
         for tid in expired {
             self.expire(tid);
         }
+        self.drop_kept_back();
     }
 
-        self.drop_kept_back();
     fn expire(&mut self, tid: TransferId) {
         let Some(t) = find(&self.transfers, tid) else { return };
         let (name, what, dir) = (t.peer_name.clone(), t.offer.as_ref().map(describe).unwrap_or_default(), t.dir);
@@ -1355,8 +1355,6 @@ impl Node {
     }
 
     fn load_one(&mut self, saved: Saved, modified: u64) {
-        let mut t = match saved {
-            Saved::Out(s) if s.offered => return self.load_offer(*s, modified),
         // Nobody there knew it any more, and that has been said: kept, and not shown again
         let given_up = match &saved {
             Saved::Out(s) => (s.stopped == Some(Stopped::Unknown)).then_some(s.paused_at),
@@ -1366,6 +1364,8 @@ impl Node {
         if let Some(at) = given_up {
             return self.kept_back.push((saved.tid(), at.unwrap_or(modified)));
         }
+        let mut t = match saved {
+            Saved::Out(s) if s.offered => return self.load_offer(*s, modified),
             Saved::Out(s) => {
                 let mut t = Transfer::new(s.tid, Direction::Out, s.peer.clone(), s.peer_name.clone());
                 let why = Stopped::of(s.stopped, s.paused_at);
