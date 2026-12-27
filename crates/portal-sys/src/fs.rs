@@ -269,6 +269,20 @@ pub fn only_in_cloud(path: &Path) -> bool {
     })
 }
 
+/// May this app read this file or folder, as far as the system says so without asking anybody? On a Mac
+/// somebody may have to allow it first (Desktop, Downloads), and trying would bring up that question.
+pub fn may_read(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return false };
+        // SAFETY: a path that ends in a zero, and it's only read.
+        unsafe { libc::access(path.as_ptr(), libc::R_OK) == 0 }
+    }
+    #[cfg(not(unix))]
+    path.exists()
+}
+
 /// How much the system can still put on the drive this folder is on, for something a person has asked for.
 /// (macOS: with what it would make room from by itself, such as files that are in iCloud too. That a drive has
 /// little free space says nothing there.) None: it doesn't say.
