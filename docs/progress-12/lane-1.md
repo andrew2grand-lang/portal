@@ -19,6 +19,13 @@ e2e run 52138003819 on `22c5b21`, beta.5's code and only the new checks: 13 of 3
 - **Only because of the one before, 2 checks:** "The page crashes" found the window still black, and the part after it stopped at that. Each of them starts with a fresh Ithmo now.
 - What passed on the old code, too: Quit, or ended by force at once, and opened again after 0 to 2 s (50 times), and `taskkill` without /F (it closes only the window people see).
 
+### The red run (items 5, 31 and 45, before any fix)
+e2e run 52146100116: beta.5's code with only the new checks (branch `mission-12-one-red2`), GitHub's real Windows.
+- **31:** a file and two folders marked: "1 item" on the list, and not a word. (The checks after it stopped at the list that was still there.)
+- **5:** the session ends during a send: the other computer shows "reconnecting", and not that it's closed there. Quit beside the clock did say goodbye, on the old code, too: he had never pressed it, and no log showed one.
+- **45:** nothing says that it starts quietly; the entry in Windows' list has no quotation marks.
+- (An earlier try, 52143370308, says nothing: dialogs that stayed open held up everything after them.)
+
 ### The green runs (item 32), all on GitHub's real Windows with the real app
 - e2e run 52141420184: 36 of 37. The one that failed was the check's own (a page that crashes is mended without the line it looked for); the run also showed that the WebView2 that came anew wasn't tied to Ithmo any more. Both mended.
 - e2e run 52143311788, all of `e2e/launch.mjs`: **76 of 76.** Quit and ended by force, opened again after 0, 200, 500, 1000 and 2000 ms, 5 times each; three starts at the same moment, 20 times; End task as the brief says it (every window asked, ended by force after 1.7 s) with a start 0.2 to 3 s later, 3 times each; `taskkill` without /F with a start 0.2 to 7 s later; every window asked and no force; **End task in the real Task Manager** with a start 0.3 and 1.2 s later; quiet starts, also one that had to wait; WebView2 ended by hand: the window is there again after 0.6 s (the log) and 1.1 s (a picture of it: 1810 colours, nothing black), and again ends with Ithmo; the page crashed; WebView2 ended while the window is closed: it stays closed. Always one process, one window, one icon, port 47920. Afterwards every setting is as it was.

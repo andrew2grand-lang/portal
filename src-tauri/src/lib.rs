@@ -226,6 +226,7 @@ pub fn run() {
             bridge::portal_set_connected,
             bridge::portal_save_settings,
             bridge::portal_send,
+            bridge::portal_pick,
             bridge::portal_describe,
             bridge::portal_preview,
             bridge::portal_thumbnail,

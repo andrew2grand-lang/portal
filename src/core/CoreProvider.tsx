@@ -19,7 +19,7 @@ import { isImageName } from '../engine/fileKinds'
 import type { DeviceId, TransferId } from '../engine/ids'
 import { answerNote, askedStill, busyNote, closeKind, closeNote, putNote } from '../engine/notes'
 import type { Asking } from '../engine/notes'
-import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
+import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
 import { looksForComputers, screenName, sending, targets } from '../engine/views'
 import { fileMade, fileSent, fileStands, isWriting, writing } from '../engine/shelfNote'
@@ -607,6 +607,15 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           core.saveSettings({ appearance: a.value }).catch(report)
           return
         case 'pickFiles':
+          // Windows lets people mark folders among files, and its dialog then hands over the files alone,
+          // without a word: so it's asked in the core, for everything that's marked (Mission 12, item 31)
+          if (hostSide === 'win' && !a.folders) {
+            core.pick().then((picked) => {
+              if (picked?.paths.length) takePaths(picked.paths)
+              if (picked?.leftOut) note(notAdded(picked.leftOut))
+            }, report)
+            return
+          }
           void whileWorking(open({ multiple: true, directory: !!a.folders }), OPENS)
             .then((picked) => takePaths(picked === null ? [] : Array.isArray(picked) ? picked : [picked]))
             .catch(report)

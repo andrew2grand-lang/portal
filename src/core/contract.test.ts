@@ -83,6 +83,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   setConnected: [[ID, true], [ID, false]],
   saveSettings: patches.map((p) => [p]),
   send: [[[ID], ['/Users/sam/Desktop/Site photos', '/Users/sam/Desktop/plan.pdf']]],
+  pick: [[]],
   describe: [[['/Users/sam/Desktop/plan.pdf']]],
   preview: [['/Users/sam/Desktop/IMG_2041.HEIC']],
   thumbnail: [['/Users/sam/Pictures/Harbour at dusk.jpg']],

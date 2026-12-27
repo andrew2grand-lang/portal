@@ -3498,6 +3498,7 @@ dependencies = [
  "png",
  "tempfile",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

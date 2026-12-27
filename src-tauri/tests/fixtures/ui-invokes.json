@@ -496,6 +496,10 @@
   }
  },
  {
+  "cmd": "portal_pick",
+  "args": {}
+ },
+ {
   "cmd": "portal_describe",
   "args": {
    "paths": [

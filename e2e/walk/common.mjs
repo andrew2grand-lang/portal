@@ -217,8 +217,11 @@ export async function picks(t, want, folders) {
     want,
     `the system’s dialog for choosing ${folders ? 'a folder' : 'files'} opens`,
     async () => {
-      const [asked] = await page.asked('plugin:dialog|open')
+      // (on Windows Ithmo has one of its own for files: it takes the folders that are marked, too)
+      const own = win && !folders
+      const [asked] = await page.asked(own ? 'portal_pick' : 'plugin:dialog|open')
       if (!asked) throw new Error('nobody asked the system for it')
+      if (own) return system.picker()
       if (!!asked.options.directory !== folders) throw new Error(`asked for ${JSON.stringify(asked.options)}`)
       return system.picker()
     },

@@ -66,6 +66,7 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
             arg::<Vec<DeviceId>>(cmd, args, "peerIds")?;
             arg::<Vec<std::path::PathBuf>>(cmd, args, "paths")?;
         }
+        "portal_pick" => {}
         "portal_describe" => {
             arg::<Vec<std::path::PathBuf>>(cmd, args, "paths")?;
         }
@@ -256,6 +257,7 @@ const COMMANDS: &[&str] = &[
     "portal_set_connected",
     "portal_save_settings",
     "portal_send",
+    "portal_pick",
     "portal_describe",
     "portal_preview",
     "portal_thumbnail",

@@ -14,6 +14,7 @@ pub mod host;
 pub mod image;
 pub mod netevents;
 pub mod one;
+pub mod pick;
 pub mod power;
 pub mod process;
 pub mod secret;
