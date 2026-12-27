@@ -17,7 +17,7 @@ Branch `mission-12-connection`. Brief and plan: see `docs/PLAN-12.md`.
 | 13 An address changes | done, 27 Dec | no fault | `addresses.rs`, `an_address_that_changes_while_nothing_runs_is_hardly_seen`: Linux, CI on real Windows, this Mac (loopback). It passes on the code as it was, too. |
 | 42 The log holds a day | done, 27 Dec | `node/attempts.rs` and the hourly lines in `node/mod.rs` measured with a clock that stands still while a Mac sleeps: with its lid shut, "ten minutes" were an hour. | Red with the old behaviour switched back on: 786 KB (52150459910). Green: `attempts.rs`, a made-up day like his in less than 512 KB, with what happened once still in it; `calm.rs`. Measured on his logs by kind of line only: the busiest four hours come to 81 KB, where they were 510. |
 | 2 Reconnecting after a drop | done but for the real Mac | see "Item 2, point by point" | Red with the old behaviour switched back on (52150459910). Green: unit tests in `effort.rs`, `cands.rs`, `node/mod.rs`; the outage table 35 of 35 on Linux (52150266473). The real Mac's test hasn't run. |
-| 43 A send that starts slowly | done, 27 Dec | not known; the log now says band and link speed | Red with the old behaviour switched back on (unit test 52150459910). `tests/reconnect.rs`, `a_send_that_changes_pace_says_so_on_both_sides`: PACE. On this Mac the system answers "5 GHz, 292 Mbit/s" without a question to anybody. What it says on real Windows: only that the call compiles and answers there (`linkspeed.rs`). |
+| 43 A send that starts slowly | done, 27 Dec | not known; the log now says band and link speed. See "Item 43: what doesn't set the pace" | Red with the old behaviour switched back on (unit test 52150459910). `tests/reconnect.rs`, `a_send_that_changes_pace_says_so_on_both_sides`: a line that carries 3, then 12, then 3 MB/s; both sides write that it begins, doubles and halves. Red without the lines (52154683914), green on Linux (52163934171) and CI on real Windows (52161757101). On this Mac the system answers "5 GHz, 292 Mbit/s" without a question to anybody. What it says on real Windows: only that the call compiles and answers there (`linkspeed.rs`). |
 
 ### Item 2, point by point
 
@@ -29,6 +29,13 @@ Branch `mission-12-connection`. Brief and plan: see `docs/PLAN-12.md`.
 - **Second connections in the first seconds** are meant: both sides dial, and for ten seconds after an outage a spare is kept (Mission 11 §2.5). The silence of 3 s, 6 s after a reconnect, is what the spare is for.
 - **Help** says that some routers take up to a minute.
 
+### Item 43: what doesn't set the pace
+
+- **Nothing in Ithmo holds a send back once its connection is fast.** The sender reads 8 pieces of 1 MB ahead (`transfer/send.rs`, the reader's queue), 8 more wait at the connection (`net/link.rs`, `ordered`), and they go out 64 KB at a time. It never waits for the receiver's confirmations or for a timer, and no socket buffer is fixed: the system's TCP sets the pace.
+- **`two_receivers.rs` on GitHub's Windows, once in about 30 rounds "the Air's rest 14 MB/s"**: it's the computer it runs on. In two runs of 80 rounds on two different machines the slow rounds fell into the same minute (19:59:48 to 20:00:12 in 52162640401, 19:59:19 to 20:00:21 in 52162654826), and in 52154315429 into the same half minute. A third machine had one at 20:21:23 to 20:21:34 in which even 20 MB/s were too much (52165518744, one round of 60). Now the test measures again, twice at most, when a round isn't right: a receiver that really holds back the other does so in every round.
+- **Found on the way:** a wait that's over already costs 10 ms on Windows (measured, 80 times), and the tests' made-up lines did one for every 64 KB: no more than 6 MB/s where nothing should limit them. They don't any more (outage table 35 of 35 with that, 52165537463). It wasn't the cause: with that mended there were slow rounds too (27 and 64 MB/s).
+- So the owner's first 60 s at 3 MB/s are still open. A Mac on the slower band would explain them, and from now on the log says so.
+
 ## Decisions (the main session numbers them in DECISIONS.md)
 
 - **Nothing takes the place of a connection that answers, but the word of the program at its other end** (§35). Each connection has a name only its two ends know (from TLS), so another program with the same key can't speak for it. Wider than "while bytes move": also between two files nothing is thrown away. One that has gone silent is still replaced within 2 s.
@@ -36,10 +43,13 @@ Branch `mission-12-connection`. Brief and plan: see `docs/PLAN-12.md`.
 - **"Cancelled by" is said only after a person's press** (§35). An answer of "unknown" and a failed start are told as what they are, also to the other side.
 - **At rest after 10 s, not after a minute** (§5): "Desk PC can’t be reached. It carries on by itself when it’s back." Counted from the last word heard. "Try again now" stands at the end of the orb's row in every state in which nobody answers, so Cancel, Pause and "+" never move; with the numbers folded into one line it takes their place, because they stand still then. It isn't there where a try can't help (this computer is offline, or a person paused).
 - **"Try again now" shows for four seconds that it tries, also when nobody is there** (§5), so that a press is always answered; pressed twice within a second it's one press.
+- **After a goodbye nobody is let in, and a connection that ends without a word within 3 s of one doesn't undo it** (§5): the other side dials again in the same moment, and older versions still open the door.
 - **"Asleep" and "Ithmo is closed there" only after a goodbye; "On another network" after 10 s there; anything else "Not found"** (§12).
 - **After 10 s a computer that isn't found is no longer "Connecting…"** (§12; it was 20 s): the same ten seconds everywhere.
 - **A wake that only the clock knows of is a short one with the lid shut** (§21): such a Mac looks for nobody but whom a transfer waits for, and says "asleep" to whom nothing waits for. It counts as awake once the system says so, somebody presses something, or after a minute.
 - **A computer that just came back shows as there after 5 s; at once if something waits for it or somebody presses for it** (§21). Only what the screen reads waits: a send, the clipboard and the Shelf don't.
+- **On a Mac, after a change of network, an address is tried on a sign, on a press, or after 3 s; the broadcast and the mDNS question go at once** (§2). Windows tries at once, as before: it has no such wait.
+- **An IPv6 address isn't tried from a computer that has none** (§2).
 - **The same line within ten minutes becomes a count in the log** (§42), written at once, after 10, 100 and 1,000 times, and at the end. What happened once is never held back.
 - **On Windows only the link speed is written down, not the band** (§43): Windows 11 asks for the location permission before it tells the channel.
 
@@ -48,5 +58,8 @@ Branch `mission-12-connection`. Brief and plan: see `docs/PLAN-12.md`.
 - Whether a shut Mac really stays "Asleep" on the others (§21), and what a Mac does in the first seconds after a Wi-Fi drop (§2), can't be tried here: the MacBook Air, lid shut for ten minutes, with the PC's window open.
 
 ## For the next one who carries on
+
+- **To start on a GitHub Mac** (ignored everywhere else): `cargo test -p portal-core --test system -- --ignored five_unanswered_tries_make_a_mac_send_nothing_for_twenty_seconds`. `check.yml`'s Mac job runs it with the others of `system`. If it fails with "never: Ithmo's tries don't start it", take `careful` out of `node/effort.rs` (§2: "If not, change nothing").
+- Trying things on GitHub: the branches `mission-12-connection-try…` were only for that and can go.
 
 - Before each push the commit itself is built, in `.claude/worktrees/m12-2-pushed`: the worktree holds the next items too, and 35's first push was picked out of it and didn't compile (7d27a0f).
