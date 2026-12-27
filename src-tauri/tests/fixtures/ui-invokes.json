@@ -516,6 +516,12 @@
   }
  },
  {
+  "cmd": "portal_picture",
+  "args": {
+   "path": "/Users/sam/Pictures/Harbour at dusk.jpg"
+  }
+ },
+ {
   "cmd": "portal_accept",
   "args": {
    "transferId": "0000000000a1b2c3",

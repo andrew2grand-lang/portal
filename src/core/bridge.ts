@@ -7,7 +7,7 @@ import { whileWorking } from './working'
 
 /** What the window asks for by itself: everything else is a key somebody pressed */
 const BY_ITSELF = new Set([
-  'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail',
+  'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail', 'portal_picture',
   'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available',
   'portal_writing', 'portal_draft', 'portal_keep_draft',
 ])
@@ -632,6 +632,9 @@ export const core = {
   /** A thumbnail for the Ready to send grid (Mission 10 §10): a JPEG or PNG of at most 256 px as a data: URL,
       made off the UI thread, three at a time, and cached. null: none can be made (the tile keeps its type icon) */
   thumbnail: (path: string) => invoke<string | null>('portal_thumbnail', { path }),
+  /** The one picture that stands large on Ready to send in a wide window (Mission 12, item 6): at most 1600 px, and never
+      larger than it is. null: none can be made */
+  picture: (path: string) => invoke<string | null>('portal_picture', { path }),
   accept: (transferId: TransferId, always: boolean) => invoke<void>('portal_accept', { transferId, always }),
   decline: (transferId: TransferId) => invoke<void>('portal_decline', { transferId }),
   cancel: (transferId: TransferId) => invoke<void>('portal_cancel', { transferId }),

@@ -86,6 +86,7 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   describe: [[['/Users/sam/Desktop/plan.pdf']]],
   preview: [['/Users/sam/Desktop/IMG_2041.HEIC']],
   thumbnail: [['/Users/sam/Pictures/Harbour at dusk.jpg']],
+  picture: [['/Users/sam/Pictures/Harbour at dusk.jpg']],
   accept: [[TID, false], [TID, true]],
   decline: [[TID]],
   cancel: [[TID]],

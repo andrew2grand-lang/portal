@@ -279,6 +279,14 @@ pub async fn portal_thumbnail(path: std::path::PathBuf) -> Result<Option<String>
         .map_err(|e| e.to_string())
 }
 
+/// The one picture that stands large on Ready to send, in a wide window
+/// (Mission 12, item 6). It isn't kept: there's one at a time.
+#[tauri::command]
+pub async fn portal_picture(path: std::path::PathBuf) -> Result<Option<String>, String> {
+    let _slot = THUMB_SLOTS.acquire().await.map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || portal_core::thumbs::picture(&path)).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn portal_accept(bridge: State<'_, Bridge>, transfer_id: TransferId, always: bool) -> Result<(), String> {
     bridge.core.accept(transfer_id, always).await;

@@ -548,6 +548,27 @@
   --ready-page-shadow: drop-shadow(0 4px 6px rgb(20 30 60 / 0.14));
   --ready-folder-w: 60px; /* its drawing's own size; 66 × 53 with the air around it */
   --ready-folder-h: 44px;
+  /* In a wide window (Mission 12, item 6, refs 01 and 02): larger tiles, and larger still from 1500 px on;
+     what stands over and under them, and the keys together */
+  --ready-draw: 1; /* a drawing's lines and letters, to its page's size */
+  --ready-wide-tile-w: 160px;
+  --ready-wide-tile-h: 122px;
+  --ready-wide-cell-w: 190px; /* a tile, and 30 px to the next */
+  --ready-wide-cell-h: 146px; /* a tile, 7 px, and its name's line (read by the script: no calc) */
+  --ready-full-tile-w: 190px;
+  --ready-full-tile-h: 144px;
+  --ready-full-cell-w: 220px;
+  --ready-full-cell-h: 168px;
+  --ready-wide-row-gap: 24px;
+  --ready-wide-pad: 12px;
+  --ready-wide-head-gap: 28px;
+  --ready-wide-keys-gap: 36px;
+  --ready-wide-keys-h: 43px;
+  --ready-wide-keys: 600px;
+  --ready-one-gap: 26px;
+  --ready-one-keys-gap: 32px;
+  --ready-one-keys: 520px;
+  --ready-one-name: 420px;
   --ready-remove: 24px;
   --ready-remove-bg: #ffffff;
   --ready-remove-ring: 0 0 0 1px rgb(20 30 60 / 0.1), 0 2px 6px -1px rgb(20 30 60 / 0.35);

@@ -70,6 +70,14 @@ const BETWEEN = [
   [800, 900],
   [1280, 900],
 ]
+/** Ready to send in a wide window (Mission 12, item 6): at the brief's own sizes, in each theme */
+const WIDE_ONES = [
+  [900, 640],
+  [1082, 780],
+  [1274, 841],
+  [1440, 900],
+  [1919, 1065],
+]
 const THEMES = arg('themes', 'light,dark').split(',')
 const DEVICES = arg('devices', '1,6').split(',').map(Number)
 const SCALE = Number(arg('scale', '1'))
@@ -282,6 +290,17 @@ const CASES = [
     await pick(p, 'Add files')
     await p.waitForTimeout(3600)
   }],
+  // Mission 12, item 6: the wide window, with 1, 2, 6, 14, 60 and 548 items for 1, 2, 3 and 5 computers (with five
+  // one is asleep, and it's said)
+  ...['one', 2, 'mixed', 14, 60, 548].map((pick_) => [
+    `wide-${pick_ === 'one' ? 1 : pick_ === 'mixed' ? 6 : pick_}`,
+    `online&pick=${pick_}`,
+    async (p) => {
+      await pick(p, 'Add files')
+      await p.waitForTimeout(2600)
+    },
+    { sizes: WIDE_ONES, devices: [1, 2, 3, 5] },
+  ]),
   // Nobody reachable: one row, "+3 more", the Waiting card under it, Send greyed
   ['ready-nobody', 'offline&pick=mixed', async (p) => {
     await pick(p, 'Add files')
@@ -1050,14 +1069,14 @@ async function roomIn(page, name) {
 }
 
 /** One state: opened once at the size Ithmo opens at, where every state is reached, then at every size */
-async function run(context, [name, query, act], os, devices) {
+async function run(context, [name, query, act, { sizes } = {}], os, devices) {
   const errors = []
   const page = await open(context, { os, query, act, devices }, [552, 780], errors)
-  for (const size of [...SIZES, ...BETWEEN].filter(wanted)) {
+  for (const size of (sizes ?? [...SIZES, ...BETWEEN]).filter(wanted)) {
     await page.setViewportSize({ width: size[0], height: size[1] })
     await settled(page)
     const room = await roomIn(page, name)
-    for (const theme of SIZES.includes(size) ? THEMES : THEMES.slice(0, 1)) {
+    for (const theme of sizes || SIZES.includes(size) ? THEMES : THEMES.slice(0, 1)) {
       if (theme !== THEMES[0]) {
         await page.emulateMedia({ colorScheme: theme })
         await page.waitForFunction((t) => matchMedia(`(prefers-color-scheme: ${t})`).matches, theme)
@@ -1106,7 +1125,7 @@ async function runPopup(context, [name, query, size], os, theme) {
 
 const jobs = oses.flatMap((os) => [
   ...POPUPS.filter(([name]) => mine.includes(name)).flatMap((c) => THEMES.map((theme) => [c[0], at(os, theme, 1, c[2]), (context) => runPopup(context, c, os, theme)])),
-  ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => DEVICES.filter((devices) => !c[3]?.alone || devices === 1).map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
+  ...CASES.filter(([name]) => mine.includes(name)).flatMap((c) => (c[3]?.devices ?? DEVICES).filter((devices) => !c[3]?.alone || devices === 1).map((devices) => [c[0], at(os, '', devices, [552, 780]), (context) => run(context, c, os, devices)])),
   ...NOTES.filter(([name]) => mine.includes(name)).flatMap((c) => SIZES.filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runNote(context, c, os, size)])),
   ...ANEW.filter(([name]) => mine.includes(name)).flatMap((c) => [...SIZES, ...BETWEEN].filter(wanted).map((size) => [c[0], at(os, '', 1, size), (context) => runAnew(context, c, os, size)])),
 ])

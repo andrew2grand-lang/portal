@@ -26,6 +26,7 @@ export function useTileKeys({
   count,
   cols,
   rows,
+  centred = 0,
   grid,
   bring,
   onRemove,
@@ -34,6 +35,8 @@ export function useTileKeys({
   cols: number
   /** Rows wholly in view: what Page Up and Page Down go by */
   rows: number
+  /** So many cells, and the last row stands in the middle (a wide window) */
+  centred?: number
   grid: RefObject<HTMLElement | null>
   /** Scrolls so that this tile is in view */
   bring: (index: number) => void
@@ -68,13 +71,13 @@ export function useTileKeys({
     [count, onRemove],
   )
 
-  const now = useRef({ at, count, cols, rows, place, bring, removed })
+  const now = useRef({ at, count, cols, rows, centred, place, bring, removed })
   useLayoutEffect(() => {
-    now.current = { at, count, cols, rows, place, bring, removed }
+    now.current = { at, count, cols, rows, centred, place, bring, removed }
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const { at, count, cols, rows, place, bring, removed } = now.current
+      const { at, count, cols, rows, centred, place, bring, removed } = now.current
       const target = e.target as HTMLElement
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !count || target.closest?.(USES_KEYS)) return
       if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -82,7 +85,7 @@ export function useTileKeys({
         e.preventDefault()
         return removed(at, true)
       }
-      const to = moveFocus(e.key, at, count, cols, rows)
+      const to = moveFocus(e.key, at, count, cols, rows, centred)
       if (to === null) return
       e.preventDefault()
       const next = place.ring || !e.key.startsWith('Arrow') ? to : at

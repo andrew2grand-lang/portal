@@ -75,6 +75,9 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_thumbnail" => {
             arg::<std::path::PathBuf>(cmd, args, "path")?;
         }
+        "portal_picture" => {
+            arg::<std::path::PathBuf>(cmd, args, "path")?;
+        }
         "portal_accept" => {
             arg::<TransferId>(cmd, args, "transferId")?;
             arg::<bool>(cmd, args, "always")?;
@@ -262,6 +265,7 @@ const COMMANDS: &[&str] = &[
     "portal_describe",
     "portal_preview",
     "portal_thumbnail",
+    "portal_picture",
     "portal_accept",
     "portal_decline",
     "portal_cancel",
