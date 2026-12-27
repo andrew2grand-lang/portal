@@ -699,13 +699,14 @@ function measure() {
     const range = document.createRange()
     range.selectNodeContents(n)
     // Inside a scrolling area only the part in view counts (the rest is
-    // scrolled away, not under anything)
+    // scrolled away, not under anything), and of one inside another (a long
+    // text in Clipboard's Recent) only what both show
     let view = null
     for (let e = el; e && e !== document.body; e = e.parentElement) {
       const cs = getComputedStyle(e)
       if (['auto', 'scroll'].includes(cs.overflowY) || ['auto', 'scroll'].includes(cs.overflowX)) {
-        view = e.getBoundingClientRect()
-        break
+        const r = e.getBoundingClientRect()
+        view = view ? { left: Math.max(view.left, r.left), top: Math.max(view.top, r.top), right: Math.min(view.right, r.right), bottom: Math.min(view.bottom, r.bottom) } : r
       }
     }
     // Text that ends in an ellipsis on purpose (Mission 07 §3.1, the device
@@ -901,8 +902,8 @@ function seenInCard(HOLE) {
     }
     const r = el.getBoundingClientRect()
     // What's as large as a hole is no thing but the ground others stand on; except the drop area (a key),
-    // a page to write on (§6), and a transfer's open list, which takes the room there is however few its rows (§9)
-    const fills = el.closest('button') || el.matches('textarea') || (going && (el.matches('ul, ol') || el.querySelector(':scope > ul, :scope > ol')))
+    // a page to write on (§6), a picture somebody has opened (Mission 12 item 28), and a transfer's open list, which takes the room there is however few its rows (§9)
+    const fills = el.closest('button') || el.matches('textarea, img') || (going && (el.matches('ul, ol') || el.querySelector(':scope > ul, :scope > ol')))
     const isGround = el === card || (r.width * r.height > HOLE * c.width * c.height && !fills)
     const drawn = /^(svg|IMG|CANVAS|INPUT|TEXTAREA|LI)$/.test(el.tagName)
     if (!isGround && (drawn || painted(cs))) add(r, el.matches('button, input, textarea, li, img, canvas, [class*="_bar_"]'))

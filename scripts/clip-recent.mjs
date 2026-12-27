@@ -12,7 +12,7 @@ const problems = []
 const check = (what, is, wanted) => {
   const ok = JSON.stringify(is) === JSON.stringify(wanted)
   if (!ok) problems.push(`${what}: ${JSON.stringify(is)}, not ${JSON.stringify(wanted)}`)
-  console.log(`${ok ? 'ok  ' : 'FAIL'}  ${what}`)
+  console.log(`${ok ? 'ok  ' : 'FAIL'}  ${what}${ok ? '' : `: ${JSON.stringify(is)}, not ${JSON.stringify(wanted)}`}`)
 }
 
 const page = await browser.newPage({ viewport: { width: 552, height: 780 } })
@@ -95,7 +95,7 @@ check('…and it didn’t open the row', await open(), [])
 await away()
 await page.waitForTimeout(300)
 check('kept: filled in the colour of the words, and it stays without the pointer', await bookmark(MEETING), { kept: true, shows: 1, name: 'On the Shelf', colour: text1 })
-await page.getByRole('button', { name: 'Settings', exact: true }).first().click()
+await page.getByRole('button', { name: 'Send', exact: true }).first().click()
 await page.waitForTimeout(600)
 await page.getByRole('button', { name: 'Clipboard', exact: true }).first().click()
 await page.waitForTimeout(600)

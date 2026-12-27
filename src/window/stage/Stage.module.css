@@ -2893,7 +2893,7 @@ button.success:focus-visible {
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 .clip:hover .clipKeep,
-.clip:focus-within .clipKeep,
+.clip:has(:focus-visible) .clipKeep,
 .clipKeep[data-kept] {
   opacity: 1;
 }
