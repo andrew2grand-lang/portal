@@ -105,6 +105,9 @@ const LOOKED: Duration = Duration::from_secs(10);
 /// stayed this long (Mission 12 §21): a shut Mac wakes for a moment every few
 /// minutes. Only on the screen: whatever waits for it goes at once.
 const STAYS: Duration = Duration::from_secs(5);
+/// After a goodbye the other computer may still let somebody in while it closes (every version
+/// before this one does): a connection that ends without a word this soon after doesn't undo it.
+const CLOSING: Duration = Duration::from_secs(3);
 /// A Mac that's awake only for a moment sends a connection that nothing waits
 /// for away after this long (shorter than what counts as a connection: `effort`).
 const MOMENT: Duration = Duration::from_millis(1500);
@@ -150,6 +153,8 @@ pub(super) struct Lane {
     heard: Option<Instant>,
     limit: Option<Duration>,
     goodbye: Option<ByeWhy>,
+    /// …and when it said goodbye last.
+    went: Option<(ByeWhy, Instant)>,
     /// Why it isn't there, as last shown.
     why: Option<WhyAway>,
     /// What happened since nothing comes from it any more, for the log.
@@ -583,6 +588,7 @@ impl Node {
     /// A link to it closed. Was that a goodbye (asleep, or closed there)?
     pub(super) fn note_closed(&mut self, id: &DeviceId, link: &Link) -> bool {
         let heard = Instant::now().checked_sub(link.quiet_for());
+        let alone = self.link_for(id).is_none();
         let lane = self.lanes.entry(id.clone()).or_default();
         lane.past.push_back(link.info().name);
         if lane.past.len() > PAST {
@@ -593,13 +599,19 @@ impl Node {
         // An older version says goodbye without a reason when it quits. (That it
         // goes to sleep it never says.)
         let without = (!link.info().can_move).then_some(ByeWhy::Closed);
-        let said = link.goodbye().and_then(|why| why.or(without));
+        let mut said = link.goodbye().and_then(|why| why.or(without));
+        match said {
+            Some(why) => lane.went = Some((why, Instant::now())),
+            // (let in while it was closing: `CLOSING`)
+            None if alone => said = lane.went.filter(|(_, t)| t.elapsed() < CLOSING).map(|(why, _)| why),
+            None => {}
+        }
         // (one that never got onto the screen: what it said before still stands)
         let hidden = lane.hidden.is_some();
         lane.goodbye = said.or(lane.goodbye.filter(|_| hidden));
         let (goodbye, since) = (said.is_some(), lane.heard.unwrap_or_else(Instant::now));
         let shown = lane.off.is_none() && !hidden;
-        if self.link_for(id).is_none() {
+        if alone {
             if let Some(lane) = self.lanes.get_mut(id) {
                 lane.dropped = (shown && !goodbye && lane.lasted()).then(Instant::now);
             }
