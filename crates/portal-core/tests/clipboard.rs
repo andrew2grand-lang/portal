@@ -1194,6 +1194,8 @@ async fn send_clipboard_arrives_while_a_large_transfer_goes_on() {
     };
     mac.wait_for("it's being sent", under_way).await;
     pc.wait_for("it's coming in", under_way).await;
+    let (began, one) = (std::time::Instant::now(), mac.core.link_stats().await.since);
+    let there = bytes(&pc).await;
 
     mac_clip.copy(text("from the one that sends"));
     mac.core.send_clipboard(Some(vec![to_pc])).await.unwrap();
@@ -1204,6 +1206,27 @@ async fn send_clipboard_arrives_while_a_large_transfer_goes_on() {
     for node in [&mac, &pc] {
         assert!(under_way(&node.core.snapshot().await.unwrap()), "both arrived while it goes on");
     }
+    // …on the connection that's there, and the transfer goes as fast as before: also under a picture,
+    // which takes its share for a moment
+    let shot = picture(2);
+    mac_clip.copy(shot.clone());
+    mac.core.send_clipboard(Some(vec![pc.id().await])).await.unwrap();
+    for _ in 0..200 {
+        if matches!(pc_clip.current(), Read::Contents { contents, .. } if contents.png == shot.png) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(holds(&shot)(&pc_clip.current()), "the picture arrived, too");
+    let (moved, took) = (bytes(&pc).await - there, began.elapsed().as_secs_f64());
+    let rate = (moved + 2 * 1024 * 1024) as f64 / took / 1e6;
+    assert!(rate > 2.4, "of 4 MB/s together only {rate:.1}: {moved} bytes in {took:.1} s");
+    assert_eq!(mac.core.link_stats().await.since, one, "another connection");
+}
+
+/// So much of its transfer has arrived there.
+async fn bytes(node: &TestNode) -> u64 {
+    node.core.snapshot().await.unwrap().transfer().map_or(0, |t| t.bytes)
 }
 
 /// Review of Mission 11 §12.5: whoever got a large copy never spoke, so the one that sent it took
