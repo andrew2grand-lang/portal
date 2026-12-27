@@ -20,6 +20,7 @@ using System.Text;
 
 public class Win {
   public long Handle { get; set; }
+  public uint Id { get; set; }
   public string Title { get; set; }
   public string Class { get; set; }
   public bool Visible { get; set; }
@@ -99,7 +100,7 @@ public static class Desk {
         int cloaked;
         DwmGetWindowAttribute(h, 14, out cloaked, 4);
         all.Add(new Win {
-          Handle = h.ToInt64(), Title = title.ToString(), Class = kind,
+          Handle = h.ToInt64(), Id = pid, Title = title.ToString(), Class = kind,
           Visible = IsWindowVisible(h), Minimised = IsIconic(h), Maximised = IsZoomed(h), Cloaked = cloaked != 0,
           Owned = GetWindow(h, 4) != IntPtr.Zero, Tool = (GetWindowLong(h, -20) & 0x80) != 0,
           X = r.L, Y = r.T, W = r.R - r.L, H = r.B - r.T
@@ -108,6 +109,25 @@ public static class Desk {
     }
     return all;
   }
+
+  // Every window of these processes that stands on its own, also those nobody ever sees: what a program
+  // is asked with that's to close ("End task", taskkill). Looked up by the names of their kinds, again
+  static readonly string[] OWN = { "Tauri Window", "Window Class", "Tao Thread Event Target", "tray_icon_app", "global_hotkey_app", "com.ithmo.desktop-sic" };
+  public static List<object[]> Kinds(HashSet<uint> pids) {
+    var all = new List<object[]>();
+    foreach (string kind in OWN) {
+      IntPtr h = IntPtr.Zero;
+      for (int i = 0; i < 256 && (h = FindWindowEx(IntPtr.Zero, h, kind, null)) != IntPtr.Zero; i++) {
+        uint pid;
+        GetWindowThreadProcessId(h, out pid);
+        if (pids.Contains(pid)) all.Add(new object[] { pid, kind, h.ToInt64() });
+      }
+    }
+    return all;
+  }
+  // The menu of its icon beside the clock opens, as with a right click there. (An Ithmo that was ended by
+  // force leaves its icon behind until the mouse comes by, so the icon that's found may be a dead one's)
+  public static void TrayMenu(long h) { PostMessage(new IntPtr(h), 6002, IntPtr.Zero, new IntPtr(0x0205)); }
 
   // The windows of this kind that can be seen now: the taskbar, the drawer beside its clock, an open menu.
   // Looked up by the name of their kind, too
@@ -181,6 +201,30 @@ public static class Desk {
 }
 '@
 
+function Pids {
+  $ids = New-Object 'System.Collections.Generic.HashSet[uint32]'
+  Get-Process -Name $Program -ErrorAction SilentlyContinue | ForEach-Object { [void]$ids.Add([uint32]$_.Id) }
+  , $ids
+}
+
+# Every Ithmo that runs: its big window (is it on screen, and where), how many of those and how many icons
+# beside the clock it has, and the kinds of all its windows
+function Ithmos {
+  $ids = Pids
+  $windows = [Desk]::Of($ids)
+  $kinds = [Desk]::Kinds($ids)
+  $listening = @([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq 47920 }).Count -gt 0
+  $all = @(foreach ($id in $ids) {
+      $its = @($kinds | Where-Object { $_[0] -eq $id })
+      $main = @($its | Where-Object { $_[1] -eq 'Tauri Window' -or $_[1] -eq 'Window Class' } | ForEach-Object { $h = $_[2]; $windows | Where-Object { $_.Handle -eq $h -and $_.Title -eq $Program -and -not $_.Tool -and $_.W -gt 100 } })
+      $shown = @($main | Where-Object { $_.Visible -and -not $_.Cloaked -and -not $_.Minimised })
+      $w = if ($shown.Count) { $shown[0] } else { $null }
+      @{ id = [int]$id; windows = $main.Count; shown = $shown.Count; icons = @($its | Where-Object { $_[1] -eq 'tray_icon_app' }).Count
+        kinds = @($its | ForEach-Object { $_[1] }); at = $(if ($w) { @{ x = $w.X; y = $w.Y; w = $w.W; h = $w.H } } else { $null }) }
+    })
+  @{ all = $all; port = $listening }
+}
+
 function Windows {
   $ids = New-Object 'System.Collections.Generic.HashSet[uint32]'
   Get-Process -Name $Program -ErrorAction SilentlyContinue | ForEach-Object { [void]$ids.Add([uint32]$_.Id) }
@@ -204,6 +248,42 @@ function TrayIcon {
 function Answer($ask) {
   switch ($ask.do) {
     'windows' { return @{ windows = (Windows) } }
+    'ithmos' { return (Ithmos) }
+    # What "End task" and taskkill begin with: every window of that Ithmo is asked to close
+    'ask to close' {
+      $one = New-Object 'System.Collections.Generic.HashSet[uint32]'
+      [void]$one.Add([uint32]$ask.of)
+      $its = [Desk]::Kinds($one)
+      foreach ($w in $its) { [Desk]::Close([long]$w[2]) }
+      return @{ asked = @($its | ForEach-Object { $_[1] }) }
+    }
+    'tray menu' {
+      $one = New-Object 'System.Collections.Generic.HashSet[uint32]'
+      [void]$one.Add([uint32]$ask.of)
+      $its = @([Desk]::Kinds($one) | Where-Object { $_[1] -eq 'tray_icon_app' })
+      if (-not $its.Count) { throw 'it has no icon beside the clock' }
+      [Desk]::TrayMenu([long]$its[0][2])
+      return @{}
+    }
+    # Is something drawn there? A window that nobody draws any more is one colour, black or its ground
+    'colours' {
+      $r = New-Object System.Drawing.Rectangle ([int]$ask.x), ([int]$ask.y), ([int]$ask.w), ([int]$ask.h)
+      $bitmap = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+      $g = [System.Drawing.Graphics]::FromImage($bitmap)
+      $g.CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size)
+      $seen = @{}
+      $black = 0; $all = 0
+      for ($y = 60; $y -lt $r.Height - 12; $y += 4) {
+        for ($x = 12; $x -lt $r.Width - 12; $x += 4) {
+          $c = $bitmap.GetPixel($x, $y)
+          $seen[$c.ToArgb()] = 1; $all++
+          if ($c.R -lt 8 -and $c.G -lt 8 -and $c.B -lt 8) { $black++ }
+        }
+      }
+      if ($ask.file) { $bitmap.Save([string]$ask.file, [System.Drawing.Imaging.ImageFormat]::Png) }
+      $g.Dispose(); $bitmap.Dispose()
+      return @{ colours = $seen.Count; black = [math]::Round(100 * $black / [math]::Max(1, $all)) }
+    }
     'restore' { [Desk]::Restore([long]$ask.handle); return @{} }
     'size' { [Desk]::Size([long]$ask.handle, [int]$ask.w, [int]$ask.h); return @{} }
     'place' { [Desk]::Place([long]$ask.handle, [int]$ask.x, [int]$ask.y, [int]$ask.w, [int]$ask.h); return @{} }
