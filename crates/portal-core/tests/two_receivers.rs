@@ -75,3 +75,15 @@ async fn a_slow_receiver_never_holds_back_a_fast_one_and_speeds_up_when_it_can()
     assert!(air_rate > 2.8, "the Air got less than its link carries: {air_rate:.1} MB/s");
     assert!(rest > 20.0, "the Air didn't recover: {rest:.1} MB/s");
 }
+
+/// How long "wait until now" takes here, a thousand times over, and what a line that does so before every
+/// 64 KB can carry at most.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_wait_that_is_over_already() {
+    let began = Instant::now();
+    for _ in 0..1000 {
+        tokio::time::sleep_until(tokio::time::Instant::now()).await;
+    }
+    let each = began.elapsed().as_secs_f64() / 1000.0;
+    eprintln!("a wait that's over already takes {:.2} ms: at most {:.0} MB/s (64 KB each)", each * 1000.0, 0.065536 / each);
+}
