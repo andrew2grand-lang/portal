@@ -421,7 +421,7 @@ export function ReadyGrid() {
     // (the space over the title, under it, and over and under the keys: the stylesheet's)
     if (wide.scrolls) wide.give = stripFor(room.height - sizes.side - room.head - 28 - room.notes - 28 - sizes.keys - 32, sizes.pitch, sizes.cellHeight)
   }
-  const under = lineOf(wide ? wideSub(state) : readySub(state), readyNotes(items, world.me.self))
+  const under = lineOf(wide ? wideSub(state) : readySub(state), readyNotes(items, world.me.self, [...to, ...busy]))
   const first = to[0] ?? busy[0]
   const Computer = first && isLaptop(first) ? LaptopIcon : DesktopIcon
   const notes = (

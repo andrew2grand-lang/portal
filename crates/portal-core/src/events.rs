@@ -189,6 +189,9 @@ pub struct TransferView {
     /// Receiver: what Received asks about where it is (Mission 11 §4.5, §8.2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub put_away: Option<PutAwayView>,
+    /// Receiver, while it comes: more than fifty loose things, and they go into one folder (Mission 12 §15).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub one_folder: bool,
     pub failure: Option<String>,
     /// Receiver: the folder its files are (or will be) saved in.
     pub save_to: Option<String>,
@@ -239,6 +242,8 @@ pub struct PutAwayView {
     pub chosen: Place,
     /// Somebody has pressed one of them here.
     pub answered: bool,
+    /// …and "Do this whenever more than 50 arrive" was ticked for it here.
+    pub ticked: bool,
     /// "From Desk PC, 22 Dec": the folder they'd be together in, or are in.
     pub folder: String,
     /// "Downloads": the folder they're loose in, by its name.
@@ -614,6 +619,9 @@ pub struct PeerView {
     pub incoming: Incoming,
     /// What it does with files from this computer, once it has told us.
     pub accepts: Option<Incoming>,
+    /// More than fifty loose things from here arrive together in one folder there
+    /// (Mission 12 §15). Only when it has said so.
+    pub one_folder: bool,
     /// Runs a different protocol version (the UI says which side to update).
     pub incompatible: Option<u32>,
     /// With `incompatible`: which computer needs the update, decided here

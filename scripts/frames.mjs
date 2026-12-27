@@ -152,8 +152,8 @@ const CASES = [
   // What Received asks (§4.5, §8.2): one screen all along, whatever is pressed; its lists in a card
   ['done-many', 'done-many&devices=2', async (t) => {
     const pick = (name) => t.page.getByRole('radio', { name, exact: true }).click()
-    await t.change('together', () => pick('Keep them together'), { stays: true })
-    await t.change('and loose again', () => pick('Leave them loose'), { stays: true })
+    await t.change('loose', () => pick('Leave them loose'), { stays: true })
+    await t.change('and together again', () => pick('Keep them together'), { stays: true })
   }],
   ['done-first', 'done-first&devices=2', async (t) => {
     const pick = (name) => t.page.getByRole('radio', { name, exact: true }).click()

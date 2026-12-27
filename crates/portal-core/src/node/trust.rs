@@ -524,7 +524,7 @@ impl Node {
             accepts: Some(accepts),
             kind: Some(self.form().kind),
             system: Some(self.os_version.clone()),
-            one_folder: None,
+            one_folder: Some(self.keeps_many_together()),
         });
     }
 
@@ -608,6 +608,15 @@ impl Node {
         }
         if patch.receive_mode.is_some() || patch.receive_dir.is_some() {
             self.answered_in_settings();
+        }
+        if let Some(many) = patch.many {
+            self.every_time_is(many);
+        }
+        // How many at once arrive here: the other computers may say so before they send (Mission 12 §15)
+        if patch.receive_mode.is_some() || patch.many.is_some() {
+            for link in self.links.values() {
+                self.send_status(link);
+            }
         }
         match patch.clipboard_sync {
             Some(true) => {

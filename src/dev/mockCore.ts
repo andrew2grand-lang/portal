@@ -33,6 +33,7 @@ function mainPeer(over: Partial<CorePeer>, os: Os): CorePeer {
     // A pairing's defaults since Mission 08 §2.1: Ask every time, the Shelf shared
     incoming: 'ask',
     accepts: null,
+    oneFolder: true,
     incompatible: null,
     revoked: false,
     disconnected: false,
@@ -280,6 +281,9 @@ function receivesIn(os: Os): string {
 }
 const lastPart = (path: string) => path.split(/[\\/]/).at(-1)!
 
+/** What Settings says of many at once when that's where they're put */
+const everyTime = (p: CorePlace): CoreMany => (p === 'together' ? 'folder' : 'loose')
+
 /** Where a delivery goes with each of the pictures on Received, as the core has it */
 function putWhere(place: CorePlace, os: Os, from: string): { dir: string; base: string } {
   const sep = os === 'mac' ? '/' : '\\'
@@ -311,10 +315,11 @@ function asksWhere(t: CoreTransfer, many: boolean, os: Os): CoreTransfer {
     totalBytes,
     bytes: totalBytes,
     fileCount: items.reduce((n, i) => n + i.files, 0),
-    putAway: { many, chosen: 'loose', answered: false, folder: `From ${t.peerName}, 22 Dec`, loose: lastPart(receivesIn(os)), moving: false },
+    // (many are together already: the setting's default, Mission 12 §15)
+    putAway: { many, chosen: 'loose', answered: false, ticked: false, folder: `From ${t.peerName}, 22 Dec`, loose: lastPart(receivesIn(os)), moving: false },
     result: t.result && { ...t.result, open: many || items.length > 1 || items[0].folder ? null : 'one file', renamed: 0, renamedItems: [], skipped: 0, skippedItems: [], notes: [] },
   }
-  return putThere(asked, (p.get('put') ?? 'loose') as CorePlace, os, p.has('stayed') ? (many ? '2 files stayed in Downloads.' : 'It couldn’t be moved. It’s where it was.') : undefined)
+  return putThere(asked, (p.get('put') ?? (many ? 'together' : 'loose')) as CorePlace, os, p.has('stayed') ? (many ? '2 files stayed in Downloads.' : 'It couldn’t be moved. It’s where it was.') : undefined)
 }
 
 function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
@@ -332,7 +337,8 @@ function asAsked(t: CoreTransfer): CoreTransfer {
   const done = new URLSearchParams(window.location.search).get('done')
   const own = what?.totalBytes ?? t.totalBytes - (t.added?.bytes ?? 0)
   const share = done !== null ? Number(done) / 100 : t.bytes / (t.totalBytes - (t.added?.bytes ?? 0))
-  return { ...t, ...what, totalBytes: own + (t.added?.bytes ?? 0), bytes: Math.round(share * own) }
+  const oneFolder = t.direction === 'in' && (what?.items ?? t.items).length > 50
+  return { ...t, ...what, oneFolder, totalBytes: own + (t.added?.bytes ?? 0), bytes: Math.round(share * own) }
 }
 
 /** Not all of it went, or none (Mission 12 §37), in the core's words for each side */
@@ -745,7 +751,7 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     appearance: (new URLSearchParams(window.location.search).get('theme') ??
       new URLSearchParams(window.location.search).get('appearance') ??
       'system') as CoreSnapshot['me']['appearance'],
-    folderPerDevice: false, receiveMode: (s === 'done-first' ? (new URLSearchParams(window.location.search).get('put') ?? 'loose') : 'loose') as CoreReceiveMode, many: 'ask' as CoreMany, keepDates: true, receiveNote: null,
+    folderPerDevice: false, receiveMode: (s === 'done-first' ? (new URLSearchParams(window.location.search).get('put') ?? 'loose') : 'loose') as CoreReceiveMode, many: 'folder' as CoreMany, keepDates: true, receiveNote: null,
     pairingLocked: s === 'pairing-locked',
     pairingLockedBy: s === 'pairing-locked' ? `Stranger’s laptop (192.168.1.57)` : null,
     pairingLockedAtMs: s === 'pairing-locked' ? Date.now() - 6 * 60_000 : null,
@@ -1408,6 +1414,7 @@ export function installMockCore(scenario: string, os: Os) {
               showPopups: patch.showPopups ?? snap.me.showPopups,
               sayNotShared: patch.sayNotShared ?? snap.me.sayNotShared,
             },
+            transfers: snap.transfers.map((t) => (patch.many && t.putAway?.many ? { ...t, putAway: { ...t.putAway, ticked: t.putAway.answered && everyTime(t.putAway.chosen) === patch.many } } : t)),
           })
           return null
         }
@@ -1443,9 +1450,8 @@ export function installMockCore(scenario: string, os: Os) {
           if (t.putAway.many ? place !== 'loose' && place !== 'together' : place === 'together') throw 'That can’t be chosen here.'
           // With the first delivery ever it's the setting too
           const { base, dir } = putWhere(place, os, t.peerName)
-          // ("every time" goes along only if it's what was chosen here before)
-          const every = (p: CorePlace): CoreMany => (p === 'together' ? 'folder' : 'loose')
-          const always = snap.me.many === every(t.putAway.chosen) ? every(place) : snap.me.many
+          // ("every time" goes along only if it was ticked here)
+          const always = t.putAway.ticked ? everyTime(place) : snap.me.many
           const me = t.putAway.many ? { ...snap.me, many: always } : { ...snap.me, receiveMode: place as CoreReceiveMode, receiveDir: place === 'app_folder' ? dir : base }
           const change = (f: (x: CoreTransfer) => CoreTransfer) => snap.transfers.map((x) => (x.id === t.id ? f(x) : x))
           push({ ...snap, me, transfers: change((x) => ({ ...x, putAway: { ...x.putAway!, chosen: place, answered: true, moving: true, note: undefined } })) })

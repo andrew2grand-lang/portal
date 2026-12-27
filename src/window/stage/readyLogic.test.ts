@@ -298,6 +298,29 @@ describe('readyNotes: what will happen with them', () => {
   it('leaves out what can’t be sent', () => {
     expect(say(file({ unusable: true, cloud: up(1) }), file())).toEqual([])
   })
+  // Mission 12 §15: said before, and only when the other computer has told that it does so
+  describe('more than fifty loose things', () => {
+    const [desk, studio, old] = [{ name: 'Desk PC', oneFolder: true }, { name: 'Studio iMac', oneFolder: true }, { name: 'MacBook Air' }]
+    const loose = (n: number) => Array.from({ length: n }, () => file())
+    const say = (items: Parameters<typeof readyNotes>[0], ...to: { name: string; oneFolder?: boolean }[]) => readyNotes(items, 'this Mac', to)
+    it('arrive together in one folder; fifty don’t, and one folder with 500 files is one thing', () => {
+      expect(say(loose(50), desk)).toEqual([])
+      expect(say(loose(51), desk)).toEqual(['They’ll arrive together in one folder.'])
+      expect(say([...loose(48), ...Array.from({ length: 3 }, () => ({ kind: 'folder' as const, count: 9 }))], desk)).toEqual(['They’ll arrive together in one folder.'])
+      expect(say([{ kind: 'folder', count: 500 }], desk)).toEqual([])
+      expect(say([...loose(50), file({ unusable: true })], desk)).toEqual([])
+    })
+    it('names those that do, and says nothing of one that hasn’t said so', () => {
+      expect(say(loose(51), old)).toEqual([])
+      expect(say(loose(51))).toEqual([])
+      expect(say(loose(51), desk, studio)).toEqual(['They’ll arrive together in one folder.'])
+      expect(say(loose(51), desk, old)).toEqual(['On Desk PC they’ll arrive together in one folder.'])
+      expect(say(loose(51), desk, studio, old)).toEqual(['On Desk PC and Studio iMac they’ll arrive together in one folder.'])
+    })
+    it('comes after what the cloud needs first', () => {
+      expect(say([...loose(50), file({ cloud: up(1) })], desk)).toEqual(['1 of 51 is in iCloud. It’ll be downloaded first.', 'They’ll arrive together in one folder.'])
+    })
+  })
 })
 
 // Mission 12, item 6 (refs 01 and 02): in a wide window everything stands together in the middle

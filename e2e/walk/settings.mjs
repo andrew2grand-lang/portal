@@ -315,14 +315,14 @@ export async function settings(t) {
       is(await where('straight in.txt'), t.received)
     }),
   )
-  await check('Received files: more than 50 at once: One folder, Loose, Ask me, each with as many that come', () =>
+  await check('Received files: more than 50 at once: One folder, Loose, each with as many that come', () =>
     taking(t, async () => {
       const pages = [...Array(51).keys()].map((i) => files.file(`page ${String(i + 1).padStart(2, '0')}.txt`, 100 + i))
       let last
-      for (const [name, many, own, asks] of [
-        ['One folder', 'folder', true, false],
-        ['Loose', 'loose', false, false],
-        ['Ask me', 'ask', false, true],
+      // (it's One folder already: the other one first, and back)
+      for (const [name, many, own] of [
+        ['Loose', 'loose', false],
+        ['One folder', 'folder', true],
       ]) {
         await t.settings('Received files')
         await page.press(folder(name, 'radio'), 'the core puts them there', async () => (await page.me()).many === many)
@@ -334,9 +334,8 @@ export async function settings(t) {
         last = got.id
         const { savedTo } = got.result
         if (own ? dirname(savedTo) !== t.received || !basename(savedTo).startsWith(`From ${studio.name}, `) : savedTo !== t.received) throw new Error(`${name}: they went to ${savedTo}`)
-        if ((got.putAway?.many ?? false) !== asks) throw new Error(`${name}: ${asks ? 'it doesn’t ask' : 'it asks all the same'}`)
+        if (!got.putAway?.many || got.putAway.answered) throw new Error(`${name}: Received doesn’t offer the other way`)
         const missing = pages.filter((p) => !existsSync(join(savedTo, basename(p))))
-        // (the third time the names are taken: they have a number then)
         if (missing.length) throw new Error(`${name}: these aren’t there: ${missing.join(', ')}`)
       }
     }),

@@ -316,8 +316,8 @@ impl Node {
         // The folder people know, not the one made for this delivery in it
         let dir = &self.store.settings().receive_dir;
         let place = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();
-        let asks = t.put_away.as_ref().is_some_and(PutAway::asks_about_many);
-        self.news(News::Arrived { transfer: tid, from: t.peer_name.clone(), what, place, asks, part, moved });
+        let together = t.put_away.as_ref().is_some_and(PutAway::together);
+        self.news(News::Arrived { transfer: tid, from: t.peer_name.clone(), what, place, together, part, moved });
     }
 
     /// A send that ended before its time takes along what waited to go with it:

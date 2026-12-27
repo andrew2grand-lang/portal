@@ -80,7 +80,7 @@ export function TransferView({ session }: { session: Session }) {
   return (
     <section className={s.pane} aria-label={state.title}>
       <div ref={body} className={t.body} inert={paged}>
-        <WayHead state={state} what={payloadTitle(session.payload)} short={short} />
+        <WayHead state={state} what={payloadTitle(session.payload)} folder={session.oneFolder && !over ? `${plural(itemCount(session.payload), 'item')}, together in one folder` : undefined} short={short} />
         {out && cloud && !cloud.added && <Steps cloud={cloud} />}
         <Meter session={session} state={state} name={peer.name} link={session.linkAtEnd ?? peer.link ?? 'wifi'} folded={short || opened || tight} again={state.again && <AgainKey session={session} disabled={over} />} />
         {/* (what the other computer is still getting ready has no list yet) */}
@@ -109,11 +109,12 @@ export function TransferView({ session }: { session: Session }) {
 }
 
 /** The title, and the one line under it: what's going, or how it goes when it
-    doesn't. A short window has no room for the first. */
-function WayHead({ state, what, short }: { state: TransferState; what: string; short: boolean }) {
+    doesn't. A short window has no room for the first. `folder`: many at once
+    come into one folder here, said while they come (Mission 12 §15) */
+function WayHead({ state, what, folder, short }: { state: TransferState; what: string; folder?: string; short: boolean }) {
   // Said even there: what's wrong, and why there's no Resume
   const says = state.line && (!short || state.dot || !state.key) ? state.line : undefined
-  const line = says ?? (short ? '' : what)
+  const line = says ?? folder ?? (short ? '' : what)
   return (
     <div className={t.head}>
       <Swap k={state.title}>

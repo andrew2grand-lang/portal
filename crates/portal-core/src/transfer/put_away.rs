@@ -163,6 +163,12 @@ fn away(p: &Path) -> bool {
     p.parent().is_none_or(|dir| !dir.is_dir())
 }
 
+/// The folder that was `made` for them is gone, and the one it was in is there: it was moved or deleted (or
+/// tidied up here, when nothing was left in it), and they with it.
+fn gone_with_its_folder(p: &Path, made: &[PathBuf]) -> bool {
+    p.parent().is_some_and(|dir| made.iter().any(|m| m == dir) && !dir.is_dir() && !away(dir))
+}
+
 impl Plan {
     /// On the drive before anything moves. Without it nothing does.
     fn write(&self, note: &Path) -> Result<()> {
@@ -268,7 +274,8 @@ pub fn bring(
         }
     }
     let outside = things.iter().map(|t| t.at.clone()).filter(|at| at.parent() != Some(dir));
-    let (stayed, gone): (Vec<_>, Vec<_>) = outside.partition(|at| there(at) || away(at));
+    let (stayed, gone): (Vec<_>, Vec<_>) =
+        outside.partition(|at| there(at) || (away(at) && !gone_with_its_folder(at, made)));
     Ok(Moved { moved, stayed, gone: gone.len() })
 }
 

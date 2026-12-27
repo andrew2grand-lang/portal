@@ -194,30 +194,31 @@ const CASES = [
     query: '&moving=1',
     run: (page, no) =>
       attempt(no, async () => {
-        await page.getByRole('radio', { name: 'Keep them together' }).click()
+        await page.getByRole('radio', { name: 'Leave them loose' }).click()
         await page.waitForTimeout(500)
         const turns = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('[role="radio"]')).some((a) => a.effect.getComputedTiming().iterations === Infinity))
         if (!turns) no('it stands still')
       }),
   },
   {
-    name: 'more than fifty: together and back again, and everything says where they are',
+    name: 'more than fifty: loose and back again, and everything says where they are',
     mock: 'done-many',
     query: '',
     run: (page, no) =>
       attempt(no, async () => {
-        await chosen(page, 'Leave them loose')
+        // Mission 12 §15: they're in one folder by themselves, and this is the way back
+        await chosen(page, 'Keep them together')
         for (let twice = 0; twice < 2; twice++) {
-          await page.getByRole('radio', { name: 'Keep them together' }).click()
-          await chosen(page, 'Keep them together')
-          await says(page, /saved in Downloads[\\/]From .+, 22 Dec/)
           await page.getByRole('radio', { name: 'Leave them loose' }).click()
           await chosen(page, 'Leave them loose')
           await says(page, /saved in [Ss]am[\\/]Downloads$/)
+          await page.getByRole('radio', { name: 'Keep them together' }).click()
+          await chosen(page, 'Keep them together')
+          await says(page, /saved in Downloads[\\/]From .+, 22 Dec/)
         }
         // By the keys too
-        await page.keyboard.press('ArrowRight')
-        await chosen(page, 'Keep them together')
+        await page.keyboard.press('ArrowLeft')
+        await chosen(page, 'Leave them loose')
       }),
   },
   {
@@ -231,17 +232,19 @@ const CASES = [
           await page.getByRole('checkbox', { name: 'Do this whenever more than 50 arrive' }).click({ force: true })
           await page.getByRole('checkbox', { name: 'Do this whenever more than 50 arrive', checked: on }).waitFor({ timeout: 1500 })
         }
+        const box = page.getByRole('checkbox', { name: 'Do this whenever more than 50 arrive' })
         const saved = async () => (await settingsSaved(page)).map((patch) => patch.many)
-        await page.getByRole('radio', { name: 'Keep them together' }).click()
-        await chosen(page, 'Keep them together')
-        if ((await saved()).length) no('it’s remembered without being asked')
-        await tick(true)
+        if (await box.isVisible()) no('it’s there while they’re where Settings puts them')
         await page.getByRole('radio', { name: 'Leave them loose' }).click()
         await chosen(page, 'Leave them loose')
+        if ((await saved()).length) no('it’s remembered without being asked')
+        await tick(true)
+        await page.getByRole('radio', { name: 'Keep them together' }).click()
+        await chosen(page, 'Keep them together')
         await tick(false)
         await tick(true)
         const what = (await saved()).join(', ')
-        if (what !== 'folder, ask, loose') no(`it saved: ${what}`)
+        if (what !== 'loose, loose, folder') no(`it saved: ${what}`)
       }),
   },
   {
@@ -317,7 +320,7 @@ const CASES = [
           await chosen(page, name)
         }
         const saved = (await settingsSaved(page)).map((patch) => patch.receiveMode ?? patch.many).join(', ')
-        if (saved !== 'app_folder, numbered, loose, folder, loose, ask') no(`they saved: ${saved}`)
+        if (saved !== 'app_folder, numbered, loose, loose, folder') no(`they saved: ${saved}`)
       }),
   },
   {

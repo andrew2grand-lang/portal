@@ -1,6 +1,6 @@
 use portal_core::model::{DeviceId, Fingerprint, Incoming, Os};
 use portal_core::net::networks::NetId;
-use portal_core::store::{KnownAddr, Settings, Store, TrustedPeer};
+use portal_core::store::{KnownAddr, Many, Settings, Store, TrustedPeer};
 
 fn peer(id: &str) -> TrustedPeer {
     TrustedPeer {
@@ -269,6 +269,27 @@ fn a_fresh_install_receives_straight_into_downloads() {
 const DAY: u64 = 24 * 3600 * 1000;
 
 /// (address, network, worked) of everything kept for the one computer.
+/// "Ask me" is gone (Mission 12 §15): whoever had it, the default until beta.5, gets one folder. Whoever chose Loose
+/// keeps it.
+#[test]
+fn ask_me_becomes_one_folder_and_loose_stays() {
+    let of = |many: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("settings.json"), format!(r#"{{"device_name":"Desk PC"{many}}}"#)).unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        // (and it's saved so: the next start, and an older version, read one that there is)
+        store.update_settings(|_| {}).unwrap();
+        let saved = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+        assert!(!saved.contains("ask\""), "{saved}");
+        assert_eq!(store.settings().device_name, "Desk PC", "nothing else is lost");
+        store.settings().many
+    };
+    assert_eq!(of(r#","many":"ask""#), Many::Folder);
+    assert_eq!(of(r#","many":"folder""#), Many::Folder);
+    assert_eq!(of(r#","many":"loose""#), Many::Loose);
+    assert_eq!(of(""), Many::Folder, "from before there was a choice");
+}
+
 fn kept(store: &Store) -> Vec<(String, Option<NetId>, bool)> {
     store.peers()[0].known.iter().map(|a| (a.addr.clone(), a.net.clone(), a.worked.is_some())).collect()
 }

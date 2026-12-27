@@ -183,7 +183,7 @@ function QueueView() {
     <Pane>
       <Head title={queueTitle} sub={summary} />
       {/* What will happen with them (Mission 12), as over the grid */}
-      {readyNotes(items, world.me.self).map((note) => (
+      {readyNotes(items, world.me.self, [...to, ...busy]).map((note) => (
         <p key={note} className={s.sub}>
           {note}
         </p>

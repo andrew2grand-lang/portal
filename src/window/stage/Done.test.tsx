@@ -27,7 +27,7 @@ const result = (over: Partial<TransferResult> = {}): TransferResult => ({
 })
 const file = (name: string) => ({ name, kind: 'file' as const, bytes: 1_000_000 })
 const files = (n: number) => Array.from({ length: n }, (_, i) => file(`IMG_${1400 + i}.jpg`))
-const ask = (over: Partial<PutAway> = {}): PutAway => ({ many: true, chosen: 'loose', answered: false, folder: 'From Desk PC, 22 Dec', loose: 'Downloads', moving: false, ...over })
+const ask = (over: Partial<PutAway> = {}): PutAway => ({ many: true, chosen: 'loose', answered: false, ticked: false, folder: 'From Desk PC, 22 Dec', loose: 'Downloads', moving: false, ...over })
 
 interface Case {
   items?: ReturnType<typeof files>
@@ -108,27 +108,32 @@ describe('Received', () => {
 
 describe('more than fifty at once', () => {
   const many = (over: Partial<Case> = {}) => draw({ items: files(427), putAway: ask(), ...over })
-  it('asks, with one chosen already and nothing in the way of Done', () => {
-    const { text, html, keys } = many()
-    expect(text).toContain('That’s a lot at once. Where do you want them?')
+  // Mission 12 §15 (instead of loose first, and asking: Mission 11 §4.5)
+  it('they’re in one folder by themselves, and the way back is there', () => {
+    const at = '/Users/sam/Downloads/From Desk PC, 22 Dec'
+    const { text, html, keys } = many({ putAway: ask({ chosen: 'together' }), result: { savedTo: at } })
+    expect(text).toContain('That’s a lot at once, so they’re in one folder.')
+    expect(text).toContain('427 MB from Desk PC · saved in Downloads/From Desk PC, 22 Dec')
     expect(text).toMatch(/Leave them loose.*Side by side in Downloads/s)
     expect(text).toMatch(/Keep them together.*In “From Desk PC, 22 Dec”/s)
-    expect(html).toMatch(/aria-checked="true" aria-label="Leave them loose"/)
-    expect(text).toContain('Do this whenever more than 50 arrive')
-    expect(html).not.toMatch(/type="checkbox"[^>]*checked/)
+    expect(html).toMatch(/aria-checked="true" aria-label="Keep them together"/)
     expect(keys).toEqual(['Leave them loose', 'Keep them together', 'Done', 'Copy', 'Show in Finder'])
   })
-  it('names the whole folder once they’re in it', () => {
-    const at = '/Users/sam/Downloads/From Desk PC, 22 Dec'
-    const { text, html } = many({ putAway: ask({ chosen: 'together' }), result: { savedTo: at }, settings: { many: 'folder' } })
-    expect(text).toContain('427 MB from Desk PC · saved in Downloads/From Desk PC, 22 Dec')
-    expect(html).toMatch(/aria-checked="true" aria-label="Keep them together"/)
-    expect(html).toMatch(/type="checkbox"[^>]*checked/)
+  it('with Loose in Settings they’re loose, and the other way is offered all the same', () => {
+    const { text, html } = many({ settings: { many: 'loose' } })
+    expect(text).toContain('That’s a lot at once. Where do you want them?')
+    expect(html).toMatch(/aria-checked="true" aria-label="Leave them loose"/)
   })
-  it('ticks “every time” only while Settings says what’s chosen here', () => {
-    // (another big delivery is on screen too, and its box was ticked with the other picture)
-    expect(many({ settings: { many: 'folder' } }).html).not.toMatch(/type="checkbox"[^>]*checked/)
-    expect(many({ settings: { many: 'loose' } }).html).toMatch(/type="checkbox"[^>]*checked/)
+  it('offers “every time” only once something else is chosen than Settings says, and ticked only when it was ticked here', () => {
+    const box = (over: Partial<Case>) => {
+      const { html } = many(over)
+      return [/data-offered="true"/.test(html), /type="checkbox"[^>]*checked/.test(html)]
+    }
+    expect(box({ putAway: ask({ chosen: 'together' }) })).toEqual([false, false])
+    expect(box({ putAway: ask({ chosen: 'loose', answered: true }) })).toEqual([true, false])
+    expect(box({ putAway: ask({ chosen: 'loose', answered: true, ticked: true }), settings: { many: 'loose' } })).toEqual([true, true])
+    // (another big delivery is on screen too, and the box was ticked there)
+    expect(box({ putAway: ask({ chosen: 'loose', answered: true }), settings: { many: 'loose' } })).toEqual([false, false])
   })
   it('says what stayed behind where the question was', () => {
     const { text } = many({ putAway: ask({ chosen: 'together', note: '2 files stayed in Downloads.' }) })

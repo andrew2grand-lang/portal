@@ -191,6 +191,7 @@ function peerOf(p: CorePeer, myProto: number, now: number): Peer {
     why: status === 'unreachable' ? (p.reach?.why ?? 'not_found') : undefined,
     incoming: p.incoming,
     accepts: p.accepts ?? undefined,
+    oneFolder: p.oneFolder || undefined,
     // Which computer needs the update: the core's answer (it compares the
     // app versions); else theirs newer than ours means this one
     outdated: p.incompatible ? (p.outdated ?? (p.incompatible > myProto ? 'self' : 'peer')) : undefined,
@@ -361,7 +362,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       skipJunk: me?.skipJunk ?? true,
       folderPerDevice: me?.folderPerDevice ?? false,
       receiveMode: me?.receiveMode ?? 'loose',
-      many: me?.many ?? 'ask',
+      many: me?.many ?? 'folder',
       keepDates: me?.keepDates ?? false,
       bringForward: me?.bringForward ?? true,
       showPopups: me?.showPopups ?? true,
@@ -457,6 +458,7 @@ export function sessionOf(t: CoreTransfer): Session {
     autoAccepted: t.autoAccepted,
     shown: t.shown ?? undefined,
     unanswered: t.unanswered,
+    oneFolder: t.oneFolder || undefined,
     trying: t.trying,
     added: t.added ? { items: t.added.items, asks: t.added.asks } : undefined,
     elapsed: t.elapsedMs === null ? undefined : t.elapsedMs / 1000,
