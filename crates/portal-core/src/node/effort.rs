@@ -59,6 +59,10 @@ use crate::model::DeviceId;
 
 /// Nothing goes out this long after a wake.
 pub const SETTLE: Duration = Duration::from_secs(3);
+/// A computer that has just said it's asleep, and that nothing waits for, isn't tried for this
+/// long: a shut Mac lets everybody in for the seconds it's awake (Mission 12 §21), and once it's
+/// opened it connects by itself.
+pub const ASLEEP: Duration = Duration::from_secs(30);
 /// A Mac tries no address this long after its network changed, without a sign.
 pub const ASK_FIRST: Duration = Duration::from_secs(3);
 /// Nobody found for this long: ask the addresses one by one.
@@ -209,11 +213,13 @@ struct One {
     held: Option<Instant>,
     /// Connected since then: the count is kept until that has lasted `BRIEF`.
     up: Option<Instant>,
+    /// "Try again now" was pressed for it then.
+    pressed: Option<Instant>,
 }
 
 impl One {
     fn new(now: Instant) -> Self {
-        Self { from: now, waits: false, tries: Series::default(), held: None, up: None }
+        Self { from: now, waits: false, tries: Series::default(), held: None, up: None, pressed: None }
     }
 
     /// Its connection is too new to count.
@@ -338,14 +344,13 @@ impl Effort {
     /// "Try again now" for this one (Mission 12 §5): it's tried at once, and as after a
     /// change from here on. False: that had just been pressed.
     pub fn press(&mut self, id: &DeviceId, now: Instant) -> bool {
-        if self.again.is_some_and(|t| now.duration_since(t) < AGAIN) {
+        if self.one(id, now).pressed.is_some_and(|t| now.duration_since(t) < AGAIN) {
             return false;
         }
-        self.again = Some(now);
         self.changed(now);
         self.settled = now;
         let one = self.one(id, now);
-        (one.from, one.held, one.tries) = (now, None, Series::default());
+        (one.from, one.held, one.tries, one.pressed) = (now, None, Series::default(), Some(now));
         true
     }
 
@@ -740,6 +745,8 @@ mod tests {
         // Pressed over and over it's one press
         let now = life.now;
         assert!(life.effort.press(&d, now) && !life.effort.press(&d, now + Duration::from_millis(900)));
+        // …but each computer has its own, and "Look again" too
+        assert!(life.effort.press(&other, now) && life.effort.again(now, 0) && life.effort.press(&d, now + s(1)));
     }
 
     // ---- signs of it -----------------------------------------------------

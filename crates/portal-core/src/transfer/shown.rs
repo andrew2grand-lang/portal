@@ -21,7 +21,8 @@
 //! in a second and a half at most; back to Moving only once bytes have been
 //! confirmed for half a second. Links come and go underneath without a trace
 //! here. A person's own press shows at once: Pause, Resume, and "Try again now"
-//! (Mission 12 §5), which is Reconnecting for as long as after a drop.
+//! (Mission 12 §5), which is Reconnecting for as long as one try takes, and then
+//! what it was before.
 
 use std::time::{Duration, Instant};
 
@@ -32,7 +33,7 @@ use crate::proto::ByeWhy;
 
 /// It answers, but nothing has moved for this long: Waiting.
 const STUCK: Duration = Duration::from_secs(5);
-/// Nothing heard for this long, or tried for so long after a press: Looking.
+/// Nothing heard for this long: Looking.
 const STILL: Duration = Duration::from_secs(10);
 /// "Try again now" was pressed: it says that it tries for this long (one try's whole time).
 const TRYING: Duration = Duration::from_secs(4);
@@ -170,10 +171,10 @@ impl Showing {
         self.shown
     }
 
-    /// "Try again now": it shows that it tries, and counts from here again.
+    /// "Try again now": it shows that it tries. Nothing else changes, so afterwards it's what it was.
     pub fn try_now(&mut self, now: Instant) {
         if self.shown.away() && self.shown != Shown::Offline {
-            (self.lost, self.pressed) = (Some(now), Some(now));
+            self.pressed = Some(now);
             self.set(Shown::Reconnecting, now);
         }
     }
@@ -225,8 +226,8 @@ impl Showing {
         } else if self.answers.is_none() {
             self.answers = Some(now);
         }
-        // (somebody pressed "Try again now": as after a drop, whatever it had said)
-        let tried = gone && !f.offline && since(self.pressed) < STILL;
+        // (somebody pressed "Try again now")
+        let tried = gone && !f.offline && since(self.pressed) < TRYING;
         if !gone || f.offline {
             self.pressed = None;
         }
@@ -241,12 +242,14 @@ impl Showing {
         let still = since(self.answers).min(since(self.moved)).saturating_sub(f.silent);
         let want = if gone && f.offline {
             Shown::Offline
-        } else if gone && f.elsewhere && !tried {
+        } else if tried {
+            Shown::Reconnecting
+        } else if gone && f.elsewhere {
             Shown::OtherNetwork
-        } else if let Some(why) = f.goodbye.filter(|_| !tried) {
+        } else if let Some(why) = f.goodbye {
             if why == ByeWhy::Asleep { Shown::Asleep } else { Shown::Closed }
         } else if gone {
-            // (a drop counts from the last word; after a press, a goodbye or a start it's from now on)
+            // (a drop counts from the last word; after Resume, a goodbye or a start it's from now on)
             let dropped = !pressed && matches!(self.shown, Shown::Moving | Shown::Waiting) && f.silent < STILL;
             let from = now.checked_sub(f.silent).filter(|_| dropped).unwrap_or(now);
             let lost = *self.lost.get_or_insert(from);
@@ -457,8 +460,8 @@ mod tests {
         }
     }
 
-    /// "Try again now" (Mission 12 §5): it shows that it tries, at once and for ten seconds, whatever
-    /// was on the screen; then it's at rest again.
+    /// "Try again now" (Mission 12 §5): it shows that it tries, at once and for as long as a try takes,
+    /// whatever was on the screen; then it's what it was.
     #[test]
     fn a_press_on_try_again_shows_that_it_tries() {
         for (goodbye, rest) in [(None, Looking), (Some(ByeWhy::Closed), Closed), (Some(ByeWhy::Asleep), Asleep)] {
@@ -472,7 +475,7 @@ mod tests {
             assert!(f.s.tries(f.now + f.at + MS * 50), "it says so at once");
             f.seen.push((33_000, f.s.shown()));
             f.run(20_000, true);
-            assert_eq!(f.seen, [(33_000, Reconnecting), (43_000, rest)]);
+            assert_eq!(f.seen, [(33_000, Reconnecting), (37_000, rest)]);
             // …and it answers: over at once
             f.s.try_now(f.now + f.at);
             f.f.goodbye = None;
@@ -480,12 +483,13 @@ mod tests {
             assert_eq!(f.states().last(), Some(&Moving));
             assert!(!f.s.tries(f.now + f.at), "nothing is tried any more");
         }
-        // While it reconnects anyway the count begins again; with a connection there's nothing to try
+        // While it reconnects anyway the count goes on; with a connection there's nothing to try
         let mut f = Film::new();
-        f.run(3000, false).run(9000, true);
+        f.run(3000, false).run(3000, true);
         f.s.try_now(f.now + f.at);
-        f.run(9900, true);
-        assert_eq!(f.states(), [Moving, Reconnecting]);
+        assert!(f.s.tries(f.now + f.at));
+        f.run(14_000, true);
+        assert_eq!(f.seen, [(0, Moving), (5000, Reconnecting), (13_000, Looking)]);
         let mut f = Film::new();
         f.run(3000, false);
         f.s.try_now(f.now + f.at);
