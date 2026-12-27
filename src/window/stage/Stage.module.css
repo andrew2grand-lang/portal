@@ -2999,6 +2999,11 @@ button.success:focus-visible {
   cursor: text;
   user-select: text;
 }
+.clipMore {
+  margin: 0 0 6px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
 .clipPicture {
   grid-column: 1 / -1;
   justify-self: start;
