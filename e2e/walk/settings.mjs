@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, statSync, utimesSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { win } from '../lib/app.mjs'
-import { until } from '../lib/wait.mjs'
+import { sleep, until } from '../lib/wait.mjs'
 import { list, picks } from './common.mjs'
 
 const at = (tab) => (name, role) => ({ name, place: `Settings, ${tab}`, ...(role && { role }) })
@@ -396,6 +396,13 @@ export async function settings(t) {
     await t.settings('Advanced')
     await page.press(advanced('Show the welcome again'), 'the welcome is there', async () => (await page.on('Welcome to Ithmo')) && (await page.me()).firstRun === 'welcome')
     await page.press('Skip, I’ll explore myself', 'the welcome is over; nothing is forgotten', async () => (await page.me()).firstRun === 'done' && (await page.on(`Send to ${studio.name}`)) && (await t.peer(studio)).paired)
+    // Mission 12, item 34: Skip means no tips (Get started has them: start.mjs)
+    for (const [name, screen] of [['Clipboard', 'Copy here, paste there'], ['Shelf', 'Shelf']]) {
+      await page.press({ name, place: 'Places' }, 'this screen opens', () => page.on(screen))
+      await sleep(2000)
+      const tip = await page.tip()
+      if (tip) throw new Error(`${name} shows the tip “${tip.title}”`)
+    }
   })
   await t.home()
 }
