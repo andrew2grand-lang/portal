@@ -103,6 +103,7 @@ impl Missed {
             dir_count: 0,
             skipped: Vec::new(),
             sender_role: crate::model::Role::Both,
+            chosen: vec![],
         };
         Self::of(&none, notes, &Summary::default())
     }

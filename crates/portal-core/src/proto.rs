@@ -278,6 +278,11 @@ pub struct Offer {
     pub skipped: Vec<SkipNote>,
     /// Always Both since Mission 02 (Mission 01 builds require the field).
     pub sender_role: Role,
+    /// What was chosen, in the order it was chosen in: the places in `items` (Mission 12 §20). Absent before
+    /// 0.6.0-beta.6, and when that's the order by name: without it, that's what both sides take. Only the first
+    /// thousand; what isn't in it follows by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chosen: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
