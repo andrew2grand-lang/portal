@@ -52,4 +52,5 @@ it('a picture is one: a PNG and a JPEG, by the size they say', () => {
   expect(png.subarray(1, 4).toString()).toBe('PNG')
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([48, 32])
   expect([...jpg.subarray(0, 2), ...jpg.subarray(-2)]).toEqual([0xff, 0xd8, 0xff, 0xd9])
+  expect(readFileSync(files.picture('three.jpg')).equals(jpg)).toBe(false)
 })

@@ -294,12 +294,14 @@ fn note(app: &AppHandle, news: News) {
 
 /// The main window is in front now: it shows what the pop-up had to say. Never both.
 pub fn window_in_front(app: &AppHandle) {
-    if !BUSY.load(Ordering::SeqCst) {
+    // (Windows' framework says so of a window that only came forward, for a delivery, while
+    // somebody works in another one: the pop-up was gone again 0.16 s after it came)
+    if !BUSY.load(Ordering::SeqCst) || !crate::window::in_front(app) {
         return;
     }
     let (left, acts) = with(|p| p.stage.hand_over(Instant::now()));
     act_on(app, acts);
-    left.into_iter().for_each(|news| route(app, news));
+    left.into_iter().for_each(|news| said(app, news));
 }
 
 /// Each new state of the core: what has been answered somewhere else, was taken
