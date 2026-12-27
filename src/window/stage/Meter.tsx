@@ -4,6 +4,7 @@
    the bar. The orb stands in one place whatever the number says, and the slim
    pause mark takes that place while a person has it paused. */
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { AnimatePresence, motion, useMotionValueEvent, useTransform } from 'motion/react'
 import { Orb } from '../../components/Orb/Orb'
 import { orbSpeed } from '../../components/Orb/speed'
@@ -28,7 +29,7 @@ const FINISHING = etaWords({ kind: 'finishing' })
 /** What a screen reader hears changes in steps of ten; what's drawn, every frame */
 const coarse = (share: number) => Math.floor(share * 10) * 10
 
-export function Meter({ session, state, name, link, folded = false }: { session: Session; state: TransferState; name: string; link: Link; folded?: boolean }) {
+export function Meter({ session, state, name, link, folded = false, again }: { session: Session; state: TransferState; name: string; link: Link; folded?: boolean; again?: ReactNode }) {
   const { progress, bytes, rate, eta } = useLive(session.id)
   const out = session.direction === 'out'
   const total = session.payload.totalBytes
@@ -78,6 +79,7 @@ export function Meter({ session, state, name, link, folded = false }: { session:
       data-meter=""
       data-folded={folded ? '' : undefined}
       data-dim={state.dim ? '' : undefined}
+      data-again={again ? '' : undefined}
     >
       <span className={t.digits} data-some={at.some ? '' : undefined} data-full={at.full ? '' : undefined} data-unknown={known ? undefined : ''} aria-hidden>
         <motion.span>{percent}</motion.span>
@@ -110,9 +112,18 @@ export function Meter({ session, state, name, link, folded = false }: { session:
       <p className={t.under} aria-hidden={folded || undefined}>
         {numbers(!folded)}
       </p>
-      <p className={t.beside} aria-hidden={!folded || undefined}>
-        {numbers(folded)}
+      <p className={t.beside} aria-hidden={!folded || !!again || undefined}>
+        {numbers(folded && !again)}
       </p>
+      {/* At the end of the orb's row, where nothing makes room for it; in the one line it takes the place
+          of the numbers, which stand still while nobody answers (Mission 12 §5) */}
+      <AnimatePresence initial={false}>
+        {again && (
+          <motion.span key="again" className={t.again} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+            {again}
+          </motion.span>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

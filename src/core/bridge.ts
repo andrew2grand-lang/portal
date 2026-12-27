@@ -142,6 +142,8 @@ export interface CoreClipPeer {
 
 export interface CoreReach {
   state: 'connecting' | 'unreachable'
+  /** Why it isn't there: only what's known (Mission 12 §12) */
+  why?: 'asleep' | 'closed' | 'other_network' | 'not_found'
   sinceMs: number
   attempts: number
   lastFailure: string | null
@@ -264,6 +266,8 @@ export interface CoreTransfer {
   earlier?: { items: number; files: number; bytes: number } | null
   /** Offered a second ago, and a person there has to answer */
   unanswered: boolean
+  /** "Try again now" was just pressed, and it's being tried */
+  trying?: boolean
   autoAccepted: boolean
   bytes: number
   elapsedMs: number | null
@@ -331,6 +335,8 @@ export type CoreShown =
   | 'reconnecting'
   | 'looking'
   | 'asleep'
+  | 'closed'
+  | 'other_network'
   | 'offline'
   | 'paused_here'
   | 'paused_there'
@@ -655,6 +661,8 @@ export const core = {
   continueTransfer: (transferId: TransferId) => invoke<void>('portal_continue', { transferId }),
   pause: (transferId: TransferId) => invoke<void>('portal_pause', { transferId }),
   resume: (transferId: TransferId) => invoke<void>('portal_resume', { transferId }),
+  /** "Try again now" (Mission 12 §5): this computer is tried at once */
+  tryNow: (peerId: DeviceId) => invoke<void>('portal_try_now', { peerId }),
   openFile: (path: string) => invoke<void>('portal_open_file', { path }),
   sendAgain: (transferId: TransferId) => invoke<void>('portal_send_again', { transferId }),
   history: () => invoke<CoreHistoryEntry[]>('portal_history'),
