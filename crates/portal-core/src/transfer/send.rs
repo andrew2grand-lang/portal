@@ -22,10 +22,10 @@ use portal_sys::fs::{Stamp, stamp, stamp_of};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::plan::{Planned, PlannedFile};
-use super::{CHUNK, Failure, Progress};
+use super::{CHUNK, Failure, Progress, left_out};
 use crate::events::Asks;
 use crate::net::link::{Inbound, Link};
-use crate::proto::{B32, CancelReason, Msg, Mtime, SkipReason, Summary, TransferId};
+use crate::proto::{B32, CancelReason, CloudPlace, Msg, Mtime, NotSent, SkipReason, Summary, TransferId};
 
 enum ReadItem {
     Start {
@@ -48,11 +48,15 @@ enum ReadItem {
         rel: Vec<String>,
         size: u64,
         reason: SkipReason,
+        why: Why,
     },
     /// Still re-reading the part the receiver has (this many bytes so far).
     Checking(u64),
     Failed(Failure),
 }
+
+/// More exactly why, and which cloud it should have come from (Mission 12 §37).
+type Why = (Option<NotSent>, Option<CloudPlace>);
 
 /// Where a (resumed) transfer starts: folder entries, file index, byte, and
 /// the receiver's hash of that file's first `offset` bytes.
@@ -159,12 +163,12 @@ pub struct Faults {
 }
 
 /// Fault injection for tests: the file of this name is only in the cloud. It's
-/// here after so long, once, or it doesn't come at all.
+/// here after so long, once, or it doesn't come at all: then the system says this.
 #[derive(Debug)]
 pub struct InCloud {
     pub file: String,
     pub takes: Duration,
-    pub comes: bool,
+    pub fails: Option<i32>,
     pub came: AtomicBool,
 }
 
@@ -175,8 +179,8 @@ impl InCloud {
 
     fn fetch(&self) -> std::io::Result<()> {
         std::thread::sleep(self.takes);
-        self.came.store(self.comes, Ordering::SeqCst);
-        if self.comes { Ok(()) } else { Err(std::io::Error::other("no network")) }
+        self.came.store(self.fails.is_none(), Ordering::SeqCst);
+        self.fails.map_or(Ok(()), |code| Err(std::io::Error::from_raw_os_error(code)))
     }
 }
 
@@ -442,13 +446,11 @@ async fn pump(
             ReadItem::End { idx, hash, changing } => {
                 link.send_ordered(Msg::FileEnd { tid, idx, blake3: B32(hash), changing }).await.map_err(lost)?;
             }
-            ReadItem::Skip { idx, rel, size, reason } => {
+            ReadItem::Skip { idx, rel, size, reason, why: (why, cloud) } => {
                 if let Some((_, went)) = of.filter(|(last, _)| *last == idx) {
                     progress.set(progress.bytes().saturating_sub(went));
                 }
-                link.send_ordered(Msg::Skip { tid, idx, path: rel, size, reason, why: None, cloud: None })
-                    .await
-                    .map_err(lost)?;
+                link.send_ordered(Msg::Skip { tid, idx, path: rel, size, reason, why, cloud }).await.map_err(lost)?;
                 progress.add(size);
             }
             ReadItem::Checking(bytes) => {
@@ -503,9 +505,12 @@ enum Stop {
     FromTheStart,
     /// It got shorter while it was read, or something in it has gone.
     Cut,
-    Unreadable,
+    Unreadable(Why),
     Failed(Failure),
 }
+
+/// It can't be read, and nobody says more about it.
+const UNREADABLE: Stop = Stop::Unreadable((None, None));
 
 /// Reads and hashes what's sent, in 1 MiB chunks. Blocking.
 struct Reader<'a> {
@@ -548,11 +553,11 @@ impl Reader<'_> {
         // The receiver holds a part of this one, and an older version can't
         // be told that the rest won't come
         let must = from > 0 && !self.knows.left_out;
-        let skip = |reason| Some(ReadItem::Skip { idx, rel: f.rel.clone(), size: f.size, reason });
+        let skip = |reason, why| Some(ReadItem::Skip { idx, rel: f.rel.clone(), size: f.size, reason, why });
         let failed = |what: String| Some(ReadItem::Failed(Failure::ReadFailed(what)));
         // Gone since it was chosen: left out, and the rest go on.
         if std::fs::metadata(&f.src).is_err() {
-            return if must { failed(shown) } else { skip(SkipReason::Gone) };
+            return if must { failed(shown) } else { skip(SkipReason::Gone, (None, None)) };
         }
         let mut twice = false;
         loop {
@@ -585,9 +590,9 @@ impl Reader<'_> {
                     from = 0;
                     continue;
                 }
-                Err(Stop::Unreadable) if !must => skip(SkipReason::Unreadable),
-                Err(Stop::Unreadable) => failed(shown),
-                Err(Stop::Cut) if self.knows.again => skip(SkipReason::Unreadable),
+                Err(Stop::Unreadable(why)) if !must => skip(SkipReason::Unreadable, why),
+                Err(Stop::Unreadable(_)) => failed(shown),
+                Err(Stop::Cut) if self.knows.again => skip(SkipReason::Unreadable, (None, None)),
                 Err(Stop::Cut) => failed(format!("{shown} changed while sending")),
                 Err(Stop::Failed(f)) => Some(ReadItem::Failed(f)),
             };
@@ -617,7 +622,7 @@ impl Reader<'_> {
                 match heard.recv_timeout(self.keepalive) {
                     Ok(done) => return Ok(done),
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => self.say(ReadItem::Checking(0))?,
-                    Err(_) => return Err(Stop::Unreadable),
+                    Err(_) => return Err(UNREADABLE),
                 }
             }
         })
@@ -638,7 +643,7 @@ impl Reader<'_> {
         self.notes.set_fetching(None);
         came?.map(|()| true).map_err(|e| {
             tracing::info!("{} didn't come from the cloud: {e}", src.display());
-            Stop::Unreadable
+            Stop::Unreadable((left_out::why(&e, true), Some(left_out::cloud_of(src))))
         })
     }
 
@@ -655,7 +660,7 @@ impl Reader<'_> {
         // Can't be opened (no permission, locked): left out
         let mut file = std::fs::File::open(&f.src).map_err(|e| {
             tracing::debug!("{shown}: {e}");
-            Stop::Unreadable
+            Stop::Unreadable((left_out::why(&e, false), None))
         })?;
         let was = stamp_of(&file).ok();
         let meta = file.metadata().map_err(trouble)?;
@@ -746,7 +751,7 @@ impl Reader<'_> {
         let layout = match self.trail.layout(idx).filter(|_| from > 0) {
             Some(layout) => layout,
             None => {
-                let mut layout = list()?.map_err(|_| Stop::Unreadable)?;
+                let mut layout = list()?.map_err(|_| UNREADABLE)?;
                 let mut fetched = false;
                 for e in &layout.entries {
                     if let super::bundle::Kind::File { src, .. } = &e.kind {
@@ -754,7 +759,7 @@ impl Reader<'_> {
                     }
                 }
                 if fetched {
-                    layout = list()?.map_err(|_| Stop::Unreadable)?;
+                    layout = list()?.map_err(|_| UNREADABLE)?;
                 }
                 self.trail.begins(idx, layout.clone());
                 layout

@@ -514,6 +514,14 @@ async fn receive(
         let put = move || {
             journal.let_go(tid);
             let mut state = state;
+            // Nothing came of all that was to (Mission 12 §37): no empty folder is left for it either
+            if state.nothing_came() {
+                cleanup(&state.staging);
+                if state.made_dir {
+                    let _ = std::fs::remove_dir(&state.receive_dir); // (only an empty one goes)
+                }
+                return Ok(Received::of(&state, Placed::default()));
+            }
             // Many at once go into one folder, if the person has said so: never loose, not for a moment
             let into = into.filter(|dir| dir.is_dir());
             if keep_many && !state.own_folder && (into.is_some() || state.offer.items.len() > put_away::MANY) {

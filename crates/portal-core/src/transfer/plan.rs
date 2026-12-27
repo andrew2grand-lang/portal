@@ -211,14 +211,12 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
     let mut found = Vec::new();
     let mut taken = HashSet::new();
 
-    let mut gone = None;
     for input in inputs {
         let meta = match std::fs::symlink_metadata(input) {
             Ok(meta) => meta,
-            // One of several that's gone by now: the rest go all the same
-            Err(e) => {
+            // Gone by now: the rest go all the same, and it's said (Mission 12 §37)
+            Err(_) => {
                 skipped.push(SkipNote::new(vec![name_of(input)], SkipReason::Gone));
-                gone = Some(e);
                 continue;
             }
         };
@@ -250,10 +248,6 @@ pub fn plan_with(tid: TransferId, inputs: &[PathBuf], skip_junk: bool, links: bo
         } else {
             skipped.push(SkipNote::new(vec![name], SkipReason::Special));
         }
-    }
-
-    if let Some(e) = gone.filter(|_| skipped.len() == inputs.len()) {
-        return Err(e);
     }
 
     // Smallest first (Mission 11 §3.4), and one after another: the list and

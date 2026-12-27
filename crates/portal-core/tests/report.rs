@@ -554,7 +554,6 @@ const WORDERS: &[(&str, &str, &str)] = &[
     ("src/node/mod.rs", "fn update_advice(", "refuse"),
     ("src/node/xfer.rs", "fn failure_text(", "stop"),
     ("src/node/xfer.rs", "fn checked_words(", "verify"),
-    ("src/node/xfer.rs", "fn missing_words(", "file"),
     ("src/transfer/mod.rs", "fn changing_words(", "file"),
     ("../../src-tauri/src/bridge.rs", "fn pressed_line(", "key"),
 ];

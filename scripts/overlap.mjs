@@ -463,6 +463,11 @@ const CASES = [
   ['many-offers', 'many-offers'],
   // Mission 11 §4.4: which items were left out, in a card
   ['done-which', 'done-in', (p) => pick(p, 'Show the 2 items left out')],
+  // Mission 12 §37: what should have gone and didn’t: two by name, the rest in a card; one line with a question under it
+  ['done-part-many', 'done-part&missed=12'],
+  ['done-part-card', 'done-part-in&missed=60', (p) => pick(p, 'Show all 60 that didn’t come')],
+  ['done-part-asks', 'done-first&missed=2'],
+  ['nothing-sent-many', 'nothing-sent&missed=12'],
   ['done-which-names', 'done-in&got=three&taken=3', (p) => pick(p, 'Show the names that were taken')],
   ['done-which-sixty', 'done-in&got=three&taken=60', (p) => pick(p, 'Show the names that were taken')],
   // Mission 11 §3.2, §9: a short window has a + beside the keys, with its menu

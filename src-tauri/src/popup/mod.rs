@@ -176,7 +176,11 @@ enum Where {
 
 fn place_for(news: &News, in_front: bool, forward: bool, popups: bool) -> Where {
     let arrival = matches!(news, News::Arrived { .. } | News::WantsToSend { .. });
-    let on_its_own = arrival || matches!(news, News::WantsToPair { .. } | News::Stopped { .. });
+    let on_its_own = arrival
+        || matches!(
+            news,
+            News::WantsToPair { .. } | News::Stopped { .. } | News::NothingSent { .. } | News::NothingArrived { .. }
+        );
     match () {
         _ if arrival && forward => Where::Forward,
         _ if in_front && on_its_own => Where::There,
@@ -256,7 +260,10 @@ fn is_over(s: &Snapshot, news: &News) -> bool {
         News::Arrived { transfer, asks: true, .. } => {
             the(*transfer).and_then(|t| t.put_away.as_ref()).is_none_or(|p| p.answered)
         }
-        News::Arrived { transfer, .. } | News::Stopped { transfer, .. } => the(*transfer).is_none(),
+        News::Arrived { transfer, .. }
+        | News::Stopped { transfer, .. }
+        | News::NothingSent { transfer, .. }
+        | News::NothingArrived { transfer, .. } => the(*transfer).is_none(),
         News::PairingLocked { .. } => !s.me.pairing_locked,
         _ => false,
     }
@@ -585,9 +592,11 @@ async fn carry_out(app: &AppHandle, news: &News, does: Does) -> Result<Option<Ne
         _ => None,
     };
     let transfer = match news {
-        News::Arrived { transfer, .. } | News::WantsToSend { transfer, .. } | News::Stopped { transfer, .. } => {
-            Some(*transfer)
-        }
+        News::Arrived { transfer, .. }
+        | News::WantsToSend { transfer, .. }
+        | News::Stopped { transfer, .. }
+        | News::NothingSent { transfer, .. }
+        | News::NothingArrived { transfer, .. } => Some(*transfer),
         _ => None,
     };
     match (does, transfer) {
@@ -672,7 +681,7 @@ mod tests {
     fn arrived() -> News {
         let what = Arrived::One { name: "plan.pdf".into(), folder: false };
         let (from, place) = ("Desk PC".into(), "Downloads".into());
-        News::Arrived { transfer: TransferId::from_number(1), from, what, place, asks: false }
+        News::Arrived { transfer: TransferId::from_number(1), from, what, place, asks: false, part: None }
     }
     fn wants_to_send() -> News {
         let (from, what) = ("Anna’s laptop".into(), "3 files".into());
@@ -690,7 +699,10 @@ mod tests {
         assert_eq!([to(&not_shared(), true, true), to(&not_shared(), false, true)], [Where::Note, Where::PopUp]);
         // What the window shows by itself needs no note there
         let stopped = News::Stopped { transfer: TransferId::from_number(1), why: "Why".into() };
-        assert_eq!([to(&stopped, true, true), to(&stopped, false, true)], [Where::There, Where::PopUp]);
+        let none = News::NothingSent { transfer: TransferId::from_number(1), why: "Why".into() };
+        for news in [stopped, none] {
+            assert_eq!([to(&news, true, true), to(&news, false, true)], [Where::There, Where::PopUp]);
+        }
         for news in [arrived(), wants_to_send()] {
             assert_eq!(to(&news, false, true), Where::Forward, "“Bring Ithmo forward” is on");
             assert_eq!([to(&news, true, false), to(&news, false, false)], [Where::There, Where::PopUp]);

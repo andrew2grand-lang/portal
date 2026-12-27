@@ -8,6 +8,7 @@ pub mod bundle;
 pub mod estimate;
 pub mod finish;
 pub mod journal;
+pub mod left_out;
 pub mod plan;
 pub mod put_away;
 pub mod recv;

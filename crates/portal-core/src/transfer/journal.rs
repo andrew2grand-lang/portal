@@ -273,6 +273,11 @@ impl InState {
         self.bytes_done.saturating_add(self.partial.as_ref().map_or(0, |p| p.written))
     }
 
+    /// All of it was left out, and not because somebody wanted that (Mission 12 §37).
+    pub fn nothing_came(&self) -> bool {
+        self.done > 0 && self.done == self.late.files && self.late.notes.iter().any(super::left_out::wanted)
+    }
+
     /// Where the partial file can pick up from (0: from the start).
     pub fn offset(&self) -> u64 {
         self.partial.as_ref().map_or(0, |p| p.written)
