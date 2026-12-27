@@ -1,5 +1,47 @@
 # Progress
 
+# Mission 12: the last beta
+
+Plan: `docs/PLAN-12.md`. Brief, refs, logs and reports: `docs/design-refs-12/` (git-ignored; quotes here are times and messages only).
+Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's rules (CLAUDE.md, "This Mac: what to avoid") apply in every lane.
+
+**To carry on from here:** read `docs/PLAN-12.md`, then the lanes' own files, which say item by item what's done and what proves it:
+[1 One Ithmo](progress-12/lane-1.md) · [2 The connection](progress-12/lane-2.md) · [3 What goes and what arrives](progress-12/lane-3.md) ·
+[4 Clipboard and pop-up](progress-12/lane-4.md) · [5 The window](progress-12/lane-5.md). Each has a worktree under `.claude/worktrees/m12-…`
+and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`. What's green goes to `main` about once an hour.
+
+## Skills (Mission 12)
+
+- **Main session:** `superpowers:using-superpowers`, `dispatching-parallel-agents`, `using-git-worktrees`, `subagent-driven-development` (its
+  one-task-at-a-time loop gives way to the brief's five lanes), `verification-before-completion`, `requesting-code-review`, `engineering:deploy-checklist` at the end.
+- **Every lane:** `superpowers:systematic-debugging`, `test-driven-development`, `verification-before-completion`, `receiving-code-review`.
+- **Lanes 1 and 2:** `engineering:debug`, `engineering:system-design`, `engineering:testing-strategy`. **Lane 4** also `security-review` (item 24).
+- **Lanes 3, 4 and 5, for the screens:** `impeccable`, `frontend-design`, `apple-design`, `design:ux-copy`, `design:accessibility-review`, `design:design-critique`,
+  `web-design-guidelines`, `vercel-react-best-practices`. **Lane 2** `design:ux-copy` for the words.
+- **Reviews:** `engineering:code-review`, `code-review`, `security-review`.
+- **No skill exists** for Tauri, Rust, networking, macOS or Windows: the repo's patterns and the dependencies' own sources.
+- **Not relevant:** marketing, finance, legal, sales, office documents, images, video, web hosting.
+
+## Status (Mission 12)
+
+| What | State | Proof |
+|---|---|---|
+| Pack ignored and unpacked | done | `.gitignore`, `57dec76`; `git ls-files docs/design-refs-12` is empty |
+| `check.yml` quicker (§0.2) | done, first run under way | five jobs instead of one of 41 minutes, one cache, every step kept (`16e12d0`) |
+| beta.5 beside beta.4 as the older version (§0.7) | done | `old_version.rs` 4 of 4 and `outages.rs` cases 12a to 12d against the real beta.5 core (loopback, this Mac); both versions in `long-outages` |
+| The new messages' shapes (5, 15, 17, 36, 37) | done | `tests/proto.rs`, 17 (`61df03c`) |
+| Plan, where items touch | done | `docs/PLAN-12.md` |
+
+## The clock (Mission 12)
+
+| Hour | Where every lane is |
+|---|---|
+| 1 | all five started |
+
+## Needs the owner (Mission 12)
+
+Nothing yet.
+
 # Mission 11: bulletproof
 
 Plan: `docs/PLAN-11.md`. Brief, refs, the owner's screenshots and the two computers' logs: `docs/design-refs-11/`
