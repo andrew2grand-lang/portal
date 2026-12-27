@@ -2469,29 +2469,60 @@ button.success:focus-visible {
 :is([data-room='tight'], [data-room='where']) .lineSaved::first-letter {
   text-transform: uppercase;
 }
-.wherePath {
+/* Where files go, with the key for another folder (Mission 12 §16, ref 06): the sunken surface with the
+   strong hairline, 10 px under the pictures and as wide */
+.folderBar {
   display: flex;
-  justify-content: center;
-  max-width: 100%;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 50px;
+  margin-top: 1px;
+  padding: 7px 8px 7px 15px;
+  border-radius: 14px;
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
   color: var(--text-2);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
+}
+.folderBar > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.folderBarText {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.folderBarLine {
+  display: flex;
+  line-height: 1.25;
   white-space: pre;
 }
-.wherePath > * {
+.folderBarLine > span:first-child {
   flex: none;
 }
-.wherePath > .wherePathName {
+.folderBarLine > .folderBarName {
   flex: 0 1 auto;
   color: var(--text-1);
   font-weight: var(--weight-semibold);
 }
-.whereShort,
-[data-room='short'] > .whereLong,
-[data-room='alone'] > .whereLong {
-  display: none;
+.folderBarSub {
+  font-size: var(--text-xs);
+  line-height: 1.2;
 }
-[data-room='short'] > .whereShort {
-  display: inline;
+.setCard > .setPlaces {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 0;
+}
+.setPlaces > .folderBar {
+  margin-top: 0;
+}
+.whereAlways:not([data-offered]) {
+  visibility: hidden;
 }
 .whereNote {
   display: flex;
@@ -2506,9 +2537,6 @@ button.success:focus-visible {
   width: 15px;
   height: 15px;
   color: var(--text-2);
-}
-[data-room='tight'] > .where:has(> .whereNote) > .wherePath {
-  display: none;
 }
 
 /* "Show in Finder", or "Show" where that would take a second row of keys */

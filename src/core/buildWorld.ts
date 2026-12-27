@@ -362,6 +362,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
       skipJunk: me?.skipJunk ?? true,
       folderPerDevice: me?.folderPerDevice ?? false,
       receiveMode: me?.receiveMode ?? 'loose',
+      receiveChosen: me?.receiveChosen ?? false,
       many: me?.many ?? 'folder',
       keepDates: me?.keepDates ?? false,
       bringForward: me?.bringForward ?? true,

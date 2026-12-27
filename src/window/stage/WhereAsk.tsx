@@ -1,18 +1,16 @@
 /* What Received asks, at most one of the two (Mission 11 §4.5, §8.2, ref 12): more than fifty at
-   once, loose or together; or, with the first delivery ever, where files go from now on. One is
-   chosen already and nothing waits for an answer: what's pressed happens at once. */
-import { useRef } from 'react'
+   once, together (Mission 12 §15: they are, unless Settings says Loose) or loose; or, with the
+   first delivery ever, where files go from now on. One is chosen already and nothing waits for an
+   answer: what's pressed happens at once. */
 import { InfoIcon } from '@phosphor-icons/react'
 import { Checkbox } from '../../components/Checkbox/Checkbox'
-import { FileName } from '../../components/FileName/FileName'
 import { Places } from '../../components/Places/Places'
 import { usePortal } from '../../engine/context'
 import type { Place, PutAway } from '../../engine/types'
 import type { TransferId } from '../../engine/ids'
-import { useSide } from '../WindowContext'
+import { FolderBar } from './FolderBar'
 import s from './Stage.module.css'
-import { inFull, only, useRoom } from './useRoom'
-import { receiveWays, shortFolder } from './where'
+import { RECEIVE_WAYS } from './where'
 
 export function WhereAsk({ id, ask }: { id: TransferId; ask: PutAway }) {
   const { world, dispatch } = usePortal()
@@ -53,8 +51,9 @@ export function WhereAsk({ id, ask }: { id: TransferId; ask: PutAway }) {
   return (
     <div className={s.where} data-asks="first">
       <p className={s.whereQuestion}>{question}</p>
-      <Places label={question} value={ask.chosen === 'together' ? 'loose' : ask.chosen} options={receiveWays(ask.loose)} onChange={put} busy={ask.moving} />
-      <WherePath />
+      <Places label={question} value={ask.chosen === 'together' ? 'loose' : ask.chosen} options={RECEIVE_WAYS} onChange={put} busy={ask.moving} />
+      {/* The folder it is, and another one for whoever wants it (Mission 12 §16) */}
+      <FolderBar id={id} />
       {/* (about this delivery: the question is about all that follow) */}
       {ask.note && (
         <p className={s.whereNote} role="status">
@@ -63,24 +62,5 @@ export function WhereAsk({ id, ask }: { id: TransferId; ask: PutAway }) {
         </p>
       )}
     </div>
-  )
-}
-
-/** The real path of the one that's chosen, and where to change it: on one line, whatever is
-    chosen. The path comes first: the words after it get shorter, or go, before it does. */
-function WherePath() {
-  const { world } = usePortal()
-  const side = useSide()
-  const line = useRef<HTMLParagraphElement>(null)
-  useRoom(line, ['long', 'short', 'alone'], inFull, only)
-  const st = world.settings
-  return (
-    <p ref={line} className={s.wherePath} aria-live="polite">
-      <span>They go to {st.receiveMode === 'numbered' && 'a new folder in '}</span>
-      <FileName name={shortFolder(st.receiveDir, side)} title={st.receiveDir} before={8} className={s.wherePathName} />
-      <span>.</span>
-      <span className={s.whereLong}> You can change it in Settings.</span>
-      <span className={s.whereShort}> Change it in Settings.</span>
-    </p>
   )
 }

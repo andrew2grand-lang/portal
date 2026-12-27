@@ -322,6 +322,7 @@ enum Cmd {
     Continue(TransferId, oneshot::Sender<Result<(), String>>),
     SendTheRest(TransferId, oneshot::Sender<Result<(), String>>),
     TakeOff(TransferId, Option<Vec<u64>>, oneshot::Sender<Result<(), String>>),
+    ReceiveInto(PathBuf, Option<TransferId>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
     HistorySendAgain(HistoryId, oneshot::Sender<Result<(), String>>),
     HistoryRemove(Option<Vec<HistoryId>>),
@@ -686,6 +687,16 @@ impl Core {
     /// × on something that was added to a send under way, or on all of it (`None`), on either side (Mission 12 §17).
     pub async fn take_off(&self, tid: TransferId, ids: Option<Vec<u64>>) -> Result<(), String> {
         self.call(|tx| Cmd::TakeOff(tid, ids, tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// A folder was picked for received files: in Settings, or on Received, where the first delivery (`tid`) goes
+    /// there, too. One that nothing can be saved in is turned down with the reason, and the old one stays
+    /// (Mission 12 §16).
+    pub async fn receive_into(&self, dir: PathBuf, tid: Option<TransferId>) -> Result<(), String> {
+        let look = dir.clone();
+        tokio::task::spawn_blocking(move || put_away::takes_files(&look)).await.map_err(|e| e.to_string())??;
+        let _ = self.tx.send(Cmd::ReceiveInto(dir, tid)).await;
+        Ok(())
     }
 
     /// Pause pressed on a transfer (either side; Mission 07 §4.4.1).
@@ -1532,6 +1543,7 @@ impl Node {
                 appearance: s.appearance,
                 folder_per_device: s.folder_per_device,
                 receive_mode: s.receive_mode.unwrap_or_default(),
+                receive_chosen: put_away::is_chosen(s.receive_mode.unwrap_or_default(), &s.receive_dir),
                 many: s.many,
                 keep_dates: s.keep_dates,
                 bring_forward: s.bring_forward,
@@ -1990,6 +2002,7 @@ impl Node {
             Cmd::SendTheRest(tid, heard) => {
                 let _ = heard.send(self.send_the_rest(tid));
             }
+            Cmd::ReceiveInto(dir, tid) => self.cmd_receive_into(dir, tid),
             Cmd::TakeOff(tid, ids, heard) => {
                 let _ = heard.send(self.cmd_take_off(tid, ids));
             }

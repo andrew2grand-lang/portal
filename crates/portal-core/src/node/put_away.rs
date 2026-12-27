@@ -55,8 +55,12 @@ pub struct PutAway {
     moving: Option<Place>,
     /// The last move is still being saved; then its note goes.
     saving: Option<JoinHandle<()>>,
-    /// The folders made for this delivery, which go when they're empty.
+    /// The folders made for this delivery, which go when they're empty…
     made: Vec<(Place, PathBuf)>,
+    /// …and those in a folder that was the one until another was chosen here (Mission 12 §16).
+    left: Vec<PathBuf>,
+    /// Another one was chosen: it isn't in the right place yet, whatever that's called.
+    elsewhere: bool,
     /// These had to get a number where they are now.
     numbered: Vec<TakenName>,
     note: Option<String>,
@@ -145,7 +149,7 @@ impl PutAway {
 
     /// All of it is where it's wanted. (One that stayed is tried again when that's pressed again.)
     fn there(&self) -> bool {
-        self.place == self.wanted && self.things.iter().all(|t| t.at.parent() == Some(&self.dir))
+        !self.elsewhere && self.place == self.wanted && self.things.iter().all(|t| t.at.parent() == Some(&self.dir))
     }
 
     /// For Copy: many together are copied as their folder, and what isn't in it beside it.
@@ -196,12 +200,55 @@ fn every_time(place: Place) -> Many {
 }
 
 /// Where things lie loose with this receive folder, and where the Ithmo folder
-/// is, or would be: in a folder that somebody chose, one inside it.
+/// is, or would be: one inside it. (Until Mission 12 a folder that somebody chose
+/// while they had the Ithmo folder was that itself: it stays both.)
 fn loose_and_app(mode: ReceiveMode, now: &Path) -> (PathBuf, PathBuf) {
-    match mode {
-        ReceiveMode::AppFolder if now == default_dir(mode) => (default_dir(ReceiveMode::Loose), now.to_owned()),
-        ReceiveMode::AppFolder => (now.to_owned(), now.to_owned()),
+    let is_ithmos = now.file_name().is_some_and(|n| n == crate::consts::APP_NAME);
+    match (mode, now.parent()) {
+        (ReceiveMode::AppFolder, _) if now == default_dir(mode) => (default_dir(ReceiveMode::Loose), now.to_owned()),
+        (ReceiveMode::AppFolder, Some(base)) if is_ithmos => (base.to_owned(), now.to_owned()),
+        (ReceiveMode::AppFolder, _) => (now.to_owned(), now.to_owned()),
         _ => (now.to_owned(), now.join(crate::consts::APP_NAME)),
+    }
+}
+
+/// The receive folder for another way of receiving, in the same folder (Mission 12 §16).
+pub(super) fn receive_dir_as(was: ReceiveMode, now: &Path, mode: ReceiveMode) -> PathBuf {
+    let (base, app) = loose_and_app(was, now);
+    if mode == ReceiveMode::AppFolder { app } else { base }
+}
+
+/// …and for the folder that somebody picked: with "Ithmo folder" the one inside it, unless it's one of that name.
+fn picked(mode: ReceiveMode, dir: PathBuf) -> PathBuf {
+    if dir.file_name().is_some_and(|n| n == crate::consts::APP_NAME) && mode == ReceiveMode::AppFolder {
+        return dir;
+    }
+    receive_dir_as(ReceiveMode::Loose, &dir, mode)
+}
+
+/// Did somebody choose a folder of their own?
+pub(super) fn is_chosen(mode: ReceiveMode, now: &Path) -> bool {
+    loose_and_app(mode, now).0 != default_dir(ReceiveMode::Loose)
+}
+
+/// Can files be saved in there? If not, why, in a sentence. (Asks the drive.)
+pub fn takes_files(dir: &Path) -> Result<(), String> {
+    let name = name_of(dir);
+    if !dir.is_dir() {
+        return Err(format!("“{name}” isn’t there any more."));
+    }
+    let probe = dir.join(format!("{}-{}", crate::consts::INCOMING_DIR, TransferId::random()));
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::ReadOnlyFilesystem => Err(format!("“{name}” can only be read.")),
+        Err(e) if crate::transfer::is_disk_full(&e) => Err(format!("There’s no room left in “{name}”.")),
+        Err(e) => {
+            tracing::info!("nothing can be saved in the folder that was picked: {e}");
+            Err(format!("{} isn’t allowed to save in “{name}”.", crate::consts::APP_NAME))
+        }
     }
 }
 
@@ -266,6 +313,8 @@ impl Node {
             asks,
             answered: false,
             ticked: false,
+            left: Vec::new(),
+            elsewhere: false,
             base,
             app,
             name,
@@ -307,6 +356,24 @@ impl Node {
         self.dirty = true;
         self.put_there(tid);
         Ok(())
+    }
+
+    /// A folder was picked, and files can be saved in it (`takes_files`): from now on they go there. In Settings, or
+    /// (`tid`) where Received asks about the first delivery: that one goes there, too, as with the pictures.
+    pub(super) fn cmd_receive_into(&mut self, dir: PathBuf, tid: Option<TransferId>) {
+        let mode = self.store.settings().receive_mode.unwrap_or_default();
+        let receive_dir = Some(picked(mode, dir));
+        let asked = tid.and_then(|tid| self.put_away_of(tid)).filter(|p| p.asks == Some(Asks::First));
+        if let (Some(p), Some(dir)) = (asked, &receive_dir) {
+            (p.base, p.app) = loose_and_app(mode, dir);
+            p.left.extend(std::mem::take(&mut p.made).into_iter().map(|(_, folder)| folder));
+            (p.wanted, p.answered, p.elsewhere) = (mode.into(), true, true);
+        }
+        self.cmd_settings(SettingsPatch { receive_dir, place_asked: Some(true), ..Default::default() });
+        self.dirty = true;
+        if let Some(tid) = tid {
+            self.put_there(tid);
+        }
     }
 
     /// "Do this whenever more than 50 arrive", or Settings: which deliveries on screen it was ticked for.
@@ -351,12 +418,12 @@ impl Node {
     fn put_there(&mut self, tid: TransferId) {
         let slow = self.cfg.fault_put_away_delay;
         let Some(p) = self.put_away_of(tid).filter(|p| p.moving.is_none() && !p.there()) else { return };
-        (p.moving, p.note) = (Some(p.wanted), None);
+        (p.moving, p.note, p.elsewhere) = (Some(p.wanted), None, false);
         let (wanted, many, saving) = (p.wanted, p.asks != Some(Asks::First), p.saving.take());
         let (peer, from, base, name) = (p.peer.clone(), p.from.clone(), p.base.clone(), p.name.clone());
         let (mut things, lines) = (p.things.clone(), p.lines.clone());
         let before = p.made.iter().find(|(place, _)| *place == wanted).map(|(_, dir)| dir.clone());
-        let made: Vec<PathBuf> = p.made.iter().map(|(_, dir)| dir.clone()).collect();
+        let made: Vec<PathBuf> = p.made.iter().map(|(_, dir)| dir.clone()).chain(p.left.clone()).collect();
         let goal = match wanted {
             Place::Loose if many => Goal::Folder(base),
             Place::Loose | Place::AppFolder => Goal::Folder(self.receive_dir_for(Some(peer))),
@@ -429,7 +496,7 @@ impl Node {
             }
         };
         // Pressed again meanwhile? Else it's where it could be brought to
-        let again = p.wanted != goal;
+        let again = p.wanted != goal || p.elsewhere;
         if !again && p.asks != Some(Asks::First) {
             p.wanted = p.place;
         }
@@ -534,5 +601,40 @@ mod tests {
             assert_eq!(loose_and_app(mode, &own), (own.clone(), own.join("Ithmo")));
         }
         assert_eq!(loose_and_app(AppFolder, &own), (own.clone(), own), "it's all in one place already");
+    }
+
+    /// Mission 12 §16: there's one folder, and three ways to receive in it.
+    #[test]
+    fn another_way_or_another_folder_leads_where_the_bar_says() {
+        use ReceiveMode::{AppFolder, Loose, Numbered};
+        let own = Path::new("/Users/sam/Desktop/New arrivals");
+        for (mode, dir) in [(Loose, own.to_owned()), (AppFolder, own.join("Ithmo")), (Numbered, own.to_owned())] {
+            assert_eq!(picked(mode, own.to_owned()), dir, "{mode:?}");
+            assert!(is_chosen(mode, &dir), "{mode:?}");
+            for next in [Loose, AppFolder, Numbered] {
+                assert_eq!(receive_dir_as(mode, &dir, next), picked(next, own.to_owned()), "{mode:?} to {next:?}");
+            }
+            assert!(!is_chosen(mode, &default_dir(mode)), "{mode:?}: Downloads is nobody's choice");
+        }
+        // One that's called so already gets no second one inside it
+        let its_own = Path::new("/Users/sam/Desktop/Ithmo").to_owned();
+        assert_eq!(picked(AppFolder, its_own.clone()), its_own);
+    }
+
+    #[test]
+    fn a_folder_nothing_can_be_saved_in_is_told_from_one_that_takes_files() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(takes_files(dir.path()), Ok(()));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "it leaves nothing there");
+        let gone = takes_files(&dir.path().join("Backups")).unwrap_err();
+        assert_eq!(gone, "“Backups” isn’t there any more.");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = dir.path().join("Shared");
+            std::fs::create_dir(&locked).unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+            assert_eq!(takes_files(&locked).unwrap_err(), "Ithmo isn’t allowed to save in “Shared”.");
+        }
     }
 }

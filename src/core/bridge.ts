@@ -73,7 +73,9 @@ export interface CoreMe {
   /** "A folder for each device" */
   folderPerDevice: boolean
   receiveMode: CoreReceiveMode
-  /** More than fifty at once, straight into the folder (Mission 11 §4.5) */
+  /** Somebody chose a folder of their own: files go there, or into one inside it, and not to Downloads (Mission 12 §16) */
+  receiveChosen: boolean
+  /** More than fifty at once, straight into the folder: together in one, or loose (Mission 12 §15) */
   many: CoreMany
   keepDates: boolean
   /** Mission 08 §2.4 and §2.5 */
@@ -706,6 +708,7 @@ export const core = {
   cancel: (transferId: TransferId) => invoke<void>('portal_cancel', { transferId }),
   continueTransfer: (transferId: TransferId) => invoke<void>('portal_continue', { transferId }),
   sendTheRest: (transferId: TransferId) => invoke<void>('portal_send_the_rest', { transferId }),
+  receiveInto: (dir: string, transferId: TransferId | null) => invoke<void>('portal_receive_into', { dir, transferId }),
   takeOff: (transferId: TransferId, ids: number[] | null) => invoke<void>('portal_take_off', { transferId, ids }),
   pause: (transferId: TransferId) => invoke<void>('portal_pause', { transferId }),
   resume: (transferId: TransferId) => invoke<void>('portal_resume', { transferId }),

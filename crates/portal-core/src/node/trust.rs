@@ -560,13 +560,10 @@ impl Node {
                 s.folder_per_device = f;
             }
             if let Some(m) = patch.receive_mode {
-                // Each choice has its own default folder until one is chosen.
+                // In the same folder: the Ithmo folder is one inside it
                 let was = s.receive_mode.unwrap_or_default();
                 if patch.receive_dir.is_none() && m != was {
-                    let (old_default, new_default) = (default_dir(was), default_dir(m));
-                    if s.receive_dir == old_default {
-                        s.receive_dir = new_default;
-                    }
+                    s.receive_dir = super::put_away::receive_dir_as(was, &s.receive_dir, m);
                 }
                 s.receive_mode = Some(m);
                 s.ask_place = false;

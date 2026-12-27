@@ -561,6 +561,8 @@ pub struct Me {
     pub folder_per_device: bool,
     /// How received files are put away (Mission 05 §4), and their dates.
     pub receive_mode: crate::store::ReceiveMode,
+    /// Somebody chose a folder of their own: files go there, or into one inside it, and not to Downloads.
+    pub receive_chosen: bool,
     /// More than fifty at once (Mission 11 §4.5)
     pub many: crate::store::Many,
     pub keep_dates: bool,

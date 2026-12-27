@@ -107,6 +107,22 @@ const PARTS: Part[] = [
     unlike: ["if (item) dispatch({ type: 'shelfEdit', id: item.id, ...note, answered })", 'core.shelfEdit(a.id, null, a.text, a.private).then(', 'shelfEdit: (id: ShelfId, name: string | null, text: string | null) =>'],
   },
   {
+    part: '“Ask me” for more than 50 at once, and the question about it in the pop-up',
+    why: 'they’re in one folder by themselves, and Received has the way back (Mission 12 item 15)',
+    in: SHIPPED,
+    finds: /\bMany::Ask\b|\bmany(?:\?)?: 'ask'|label: 'Ask me'|Keep them together in one folder|\bLeaveThem\b|'leave_them'/,
+    like: ['many: Many::Ask,', "  many: 'ask' | 'folder' | 'loose'", "  { value: 'ask', label: 'Ask me' },", 'line: "Keep them together in one folder?"', 'Does::LeaveThem => "Leave them",', "key('leave_them')"],
+    unlike: ['Incoming::Ask', "incoming: 'ask',", 'Some(Asks::Many)', "title: 'Leave them loose'", "title: 'Keep them together'"],
+  },
+  {
+    part: 'a made-up file in the path that files go to',
+    why: 'the path stands there once, as the folder only (“I know is just an example but it’s very alarming”, Mission 12 item 16)',
+    in: ['src/window', 'src/engine'],
+    finds: /photo\.jpg|\bThey go to\b/,
+    like: ['`Straight into the folder: ${folder}${sep}photo.jpg`', '<span>They go to </span>'],
+    unlike: ['<span>Files go to </span>', 'Harbour at dusk.jpg'],
+  },
+  {
     part: 'the question on the Shelf’s page',
     why: 'the page is small again with one key, and nothing is lost or asked: a change that isn’t saved waits, and its row says so (Mission 12, item 26)',
     in: WINDOW,

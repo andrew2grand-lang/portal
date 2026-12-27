@@ -330,6 +330,6 @@ describe('one thing after another', () => {
   it('names the computer and the folder it’s about', () => {
     expect(said(EXAMPLES.removePeer).title.words).toBe('Desk PC wasn’t removed')
     expect(said(EXAMPLES.renamePeer).line).toBe('It’s still called Desk PC.')
-    expect(said(EXAMPLES.chooseReceiveDir).line).toBe('Files still go to sam/Downloads.')
+    expect(said(EXAMPLES.chooseReceiveDir).line).toBe('Files still go to Downloads.')
   })
 })

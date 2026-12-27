@@ -21,7 +21,7 @@ const me = {
   sendTo: [] as DeviceId[],
   clipboardShortcut: null,
   appearance: 'system' as const,
-  folderPerDevice: false, receiveMode: 'loose' as const, many: 'folder' as const, keepDates: false, receiveNote: null,
+  folderPerDevice: false, receiveMode: 'loose' as const, receiveChosen: false, many: 'folder' as const, keepDates: false, receiveNote: null,
   pairingLocked: false,
   appVersion: '0.4.0',
   osVersion: 'macOS 15.1',

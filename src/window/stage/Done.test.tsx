@@ -49,7 +49,7 @@ function draw({ items = [file('plan.pdf')], result: r, putAway, missed, failure,
   const portal = {
     world: {
       me: { self: 'this Mac' }, peers: [{ id: 'b', name: 'Desk PC', os: 'Windows', short: 'PC', kind: 'pc', paired: true }], sessions: [session], previews: {},
-      settings: { receiveDir: '/Users/sam/Downloads', receiveMode: 'loose', many: 'ask', ...settings }, dev: { reducedMotion: false }, ...world,
+      settings: { receiveDir: '/Users/sam/Downloads', receiveMode: 'loose', receiveChosen: false, many: 'folder', ...settings }, dev: { reducedMotion: false }, ...world,
     } as unknown as World,
     dispatch: () => {},
     live: () => undefined,
@@ -147,11 +147,17 @@ describe('the first delivery ever', () => {
   it('asks where files go from now on, with the real path of what’s chosen', () => {
     const { text, keys } = first()
     expect(text).toContain('Where should files go from now on?')
-    expect(keys.slice(0, 3)).toEqual(['Downloads', 'Ithmo folder', 'New folder each time'])
-    expect(text).toContain('They go to sam/Downloads. You can change it in Settings.')
+    // (fixed names, and the bar under them says which folder it is: Mission 12 §16)
+    expect(keys.slice(0, 4)).toEqual(['Loose', 'Ithmo folder', 'New folder each time', 'Choose a folder…'])
+    expect(text.replace(/\n/g, '')).toContain('Files go to Downloads')
   })
-  it('calls the first way what the receive folder is called', () => {
-    expect(first({ putAway: ask({ many: false, loose: 'From the Mac' }) }).keys[0]).toBe('From the Mac')
+  it('calls the three ways the same whatever the folder is, and names it once, without a file in it', () => {
+    const { text, keys } = first({ putAway: ask({ many: false, loose: 'New arrivals' }), settings: { receiveDir: '/Users/sam/Desktop/New arrivals', receiveChosen: true } })
+    expect(keys.slice(0, 4)).toEqual(['Loose', 'Ithmo folder', 'New folder each time', 'Change…'])
+    const plain = text.replace(/\n/g, '')
+    expect(plain).toContain('Files go to Desktop/New arrivals')
+    expect(plain.split('New arrivals')).toHaveLength(2)
+    expect(plain).not.toMatch(/photo\.jpg/)
   })
   it('says what didn’t go along on a line of its own: the question is about all that follow', () => {
     const { text } = first({ putAway: ask({ many: false, chosen: 'numbered', answered: true, note: 'It couldn’t be moved. It’s where it was.' }) })
@@ -160,9 +166,9 @@ describe('the first delivery ever', () => {
   })
   it('follows what’s pressed', () => {
     const app = first({ putAway: ask({ many: false, chosen: 'app_folder' }), settings: { receiveMode: 'app_folder', receiveDir: '/Users/sam/Downloads/Ithmo' } })
-    expect(app.text).toContain('They go to Downloads/Ithmo. You can change it in Settings.')
+    expect(app.text.replace(/\n/g, '')).toContain('Files go to Downloads/Ithmo')
     const each = first({ putAway: ask({ many: false, chosen: 'numbered' }), settings: { receiveMode: 'numbered' } })
-    expect(each.text).toContain('They go to a new folder in sam/Downloads. You can change it in Settings.')
+    expect(each.text.replace(/\n/g, '')).toContain('Files go to DownloadsA new folder in it each time')
   })
 })
 

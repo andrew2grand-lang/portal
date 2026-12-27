@@ -2,11 +2,11 @@
    nothing waits for an answer: what's pressed happens at once. So after each press the drive is looked
    at: is everything really in the folder the screen names, as it came, and nowhere else? And what Copy
    had put on the clipboard has to be found there, too. */
-import { appendFileSync, existsSync, readFileSync, renameSync, unlinkSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { holds, same } from '../lib/files.mjs'
 import { until } from '../lib/wait.mjs'
-import { clipped, closesNote, copies, opens, received, SHOW, shows } from './common.mjs'
+import { clipped, closesNote, copies, opens, picks, received, SHOW, shows } from './common.mjs'
 
 const on = (name, role) => ({ name, place: 'Received', ...(role && { role }) })
 const FIRST = 'Where should files go from now on?'
@@ -26,7 +26,7 @@ const isChosen = async (t, name) => (await t.page.has(on(name, 'radio')))?.on ==
 /** The first delivery there ever was: it has to come before all others in the walk */
 export async function firstDelivery(t) {
   const { page, check, studio, files, received: arrivals } = t
-  const loose = basename(arrivals)
+  const loose = 'Loose'
   const asks = () => page.says(FIRST)
   const file = files.file('first of all.txt', 700)
   const at = (dir) => join(dir, 'first of all.txt')
@@ -58,13 +58,29 @@ export async function firstDelivery(t) {
           // (a folder that was made for it goes once it’s empty)
           await areIn(t, [file], dir, { gone: [at(before), ...(before === arrivals ? [] : [before])], copied: [at(dir)] })
           const next = mode === 'app_folder' ? dir : arrivals
-          const said = await page.line('They go to')
-          if (said?.path !== next) throw new Error(`under it stands ${JSON.stringify(said)}, not ${next}`)
+          const said = await page.line('Files go to')
+          if (said?.path !== next || /\.txt/.test(said.says)) throw new Error(`the bar says ${JSON.stringify(said)}, not ${next}`)
           return is(mode, next)
         })
         before = dir
         if (mode === 'numbered') await shows(t, on(SHOW), at(dir))
       })
+    // Mission 12 §16: a folder of one's own. The system's dialog opens, and closed again it changes nothing. What it
+    // would hand back is given to the core here: nothing can choose a folder in it from outside
+    await check('The first delivery: a folder of one’s own: closing the dialog changes nothing; one that’s picked takes it along, and the bar names it', async () => {
+      const id = (await t.transfer(studio)).id
+      await picks(t, on('Change…'), true)
+      if (!(await is('loose', arrivals)) || !same(file, at(arrivals))) throw new Error('it changed something')
+      const own = join(t.root, 'Desktop', 'From the other one')
+      mkdirSync(own, { recursive: true })
+      for (const [dir, gone] of [[own, arrivals], [arrivals, own]]) {
+        await page.invoke('portal_receive_into', { dir, transferId: id })
+        await until('it’s there, and everything says so', async () => (await is('loose', dir)) && (await page.line('Files go to'))?.path === dir && areIn(t, [file], dir, { gone: [at(gone)] }).catch(() => false), 15_000)
+      }
+      const nowhere = join(t.root, 'not there', 'Backups')
+      const said = await page.invoke('portal_receive_into', { dir: nowhere, transferId: id }).then(() => null, String)
+      if (!said?.includes('“Backups” isn’t there any more.') || !(await is('loose', arrivals))) throw new Error(`a folder that isn’t there: ${said}`)
+    })
     await check('The first delivery: it’s answered, and the next one doesn’t ask', async () => {
       await page.press(on('Done'), 'back to the Send screen', () => page.on(`Send to ${studio.name}`))
       await received(t, studio, files.file('second of all.txt'))

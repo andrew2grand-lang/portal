@@ -74,7 +74,8 @@ async fn a_folder_for_each_device_uses_the_name_saved_here_and_keeps_it() {
     pc.wait_for("renamed", |s| s.peers.iter().any(|p| p.name == "Sam's laptop: work/home")).await;
 
     let r = send(&mut mac, &mut pc, "a.txt").await;
-    let folder = pc.received().join("From Sam's laptop_ work_home");
+    // (in the Ithmo folder, which is one inside the folder that was chosen: Mission 12 §16)
+    let folder = pc.received().join("Ithmo/From Sam's laptop_ work_home");
     assert_eq!(r.saved_to.as_deref().map(PathBuf::from), Some(folder.clone()));
     assert!(folder.join("a.txt").is_file());
 
@@ -89,7 +90,7 @@ async fn a_folder_for_each_device_uses_the_name_saved_here_and_keeps_it() {
     pc.core.update_settings(per_device(false)).await;
     pc.wait_for("off", |s| !s.me.folder_per_device).await;
     let r = send(&mut mac, &mut pc, "c.txt").await;
-    assert_eq!(r.saved_to.as_deref().map(PathBuf::from), Some(pc.received()));
+    assert_eq!(r.saved_to.as_deref().map(PathBuf::from), Some(pc.received().join("Ithmo")));
 }
 
 #[tokio::test]
@@ -104,7 +105,8 @@ async fn two_devices_with_the_same_name_get_two_folders() {
 
     let ra = send(&mut a, &mut pc, "from-a.txt").await;
     let rb = send(&mut b, &mut pc, "from-b.txt").await;
-    let (fa, fb) = (pc.received().join("From MacBook Pro"), pc.received().join("From MacBook Pro (2)"));
+    let apart = pc.received().join("Ithmo");
+    let (fa, fb) = (apart.join("From MacBook Pro"), apart.join("From MacBook Pro (2)"));
     assert_eq!(ra.saved_to.as_deref().map(PathBuf::from), Some(fa.clone()));
     assert_eq!(rb.saved_to.as_deref().map(PathBuf::from), Some(fb.clone()));
     assert!(fa.join("from-a.txt").is_file() && fb.join("from-b.txt").is_file());
@@ -112,7 +114,8 @@ async fn two_devices_with_the_same_name_get_two_folders() {
     // And each keeps its own after a restart of the receiver
     let dir = pc.dir;
     pc.core.shutdown().await;
-    let mut pc = common::start_in("Desk PC", dir, |_| {}).await;
+    // (with what's in its settings: `start_in` would say anew where files go, which Ithmo never does)
+    let mut pc = common::start_in("Desk PC", dir, |c| c.receive_dir = None).await;
     pc.wait_for("both back", |s| s.peers.iter().filter(|p| p.online).count() == 2).await;
     let rb = send(&mut b, &mut pc, "again-b.txt").await;
     assert_eq!(rb.saved_to.as_deref().map(PathBuf::from), Some(fb));

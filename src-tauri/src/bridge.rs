@@ -391,6 +391,16 @@ pub async fn portal_send_the_rest(bridge: State<'_, Bridge>, transfer_id: Transf
     bridge.core.send_the_rest(transfer_id).await
 }
 
+/// A folder was picked for received files, in Settings or on Received (Mission 12 §16).
+#[tauri::command]
+pub async fn portal_receive_into(
+    bridge: State<'_, Bridge>,
+    dir: String,
+    transfer_id: Option<TransferId>,
+) -> Result<(), String> {
+    bridge.core.receive_into(dir.into(), transfer_id).await
+}
+
 /// × on something that was added to a send, or on all of it (Mission 12 §17).
 #[tauri::command]
 pub async fn portal_take_off(

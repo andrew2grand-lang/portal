@@ -85,7 +85,8 @@ async fn in_a_ithmo_folder_with_one_per_device() {
         })
         .await;
     send_old_folder(&mac, &mut pc, "Site photos").await;
-    assert!(pc.received().join("From MacBook Pro/Site photos/plan.pdf").is_file());
+    // (the Ithmo folder is one inside the folder that was chosen: Mission 12 §16)
+    assert!(pc.received().join("Ithmo/From MacBook Pro/Site photos/plan.pdf").is_file());
 }
 
 /// A name that's taken: Received says what it's saved as (Mission 11 §4.4).

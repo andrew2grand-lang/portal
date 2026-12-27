@@ -274,7 +274,10 @@ function someTaken(t: CoreTransfer): CoreTransfer {
 }
 
 /** The receive folder: Downloads, or one of the person's own (`&dir=From the PC`) */
+/** Another folder was chosen since (`portal_receive_into`) */
+let chosen: string | null = null
 function receivesIn(os: Os): string {
+  if (chosen) return chosen
   const own = new URLSearchParams(window.location.search).get('dir')
   const [home, sep] = os === 'mac' ? ['/Users/sam', '/'] : ['C:\\Users\\Sam', '\\']
   return own ? [home, 'Desktop', own].join(sep) : [home, 'Downloads'].join(sep)
@@ -759,7 +762,8 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     os: os === 'mac' ? ('macos' as const) : ('windows' as const),
     port: 47920,
     proto: 3,
-    receiveDir: receivesIn(os),
+    receiveDir: s === 'done-first' && new URLSearchParams(window.location.search).get('put') === 'app_folder' ? putWhere('app_folder', os, '').dir : receivesIn(os),
+    receiveChosen: new URLSearchParams(window.location.search).has('dir'),
     skipJunk: true,
     autoUpdate: true,
     // A test build's own default (decision 402)
@@ -1429,6 +1433,7 @@ export function installMockCore(scenario: string, os: Os) {
               }),
               folderPerDevice: patch.folderPerDevice ?? snap.me.folderPerDevice,
               receiveMode: patch.receiveMode ?? snap.me.receiveMode,
+              ...(patch.receiveMode && { receiveDir: putWhere(patch.receiveMode === 'app_folder' ? 'app_folder' : 'loose', os, '').dir }),
               many: patch.many ?? snap.me.many,
               keepDates: patch.keepDates ?? snap.me.keepDates,
               bringForward: patch.bringForward ?? snap.me.bringForward,
@@ -1743,6 +1748,20 @@ export function installMockCore(scenario: string, os: Os) {
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
           return null
         }
+        case 'portal_receive_into': {
+          const dir = String(a.dir)
+          if (dir.startsWith('/not/there/')) throw `“${lastPart(dir)}” isn’t there any more.`
+          if (params.get('dirs') === 'refused') throw `Ithmo isn’t allowed to save in “${lastPart(dir)}”.`
+          chosen = dir
+          const mode = snap.me.receiveMode
+          const moves = (x: CoreTransfer) => x.id === a.transferId && !!x.putAway && !x.putAway.many
+          push({
+            ...snap,
+            me: { ...snap.me, receiveDir: putWhere(mode === 'app_folder' ? mode : 'loose', os, '').dir, receiveChosen: true },
+            transfers: snap.transfers.map((x) => (moves(x) ? putThere({ ...x, putAway: { ...x.putAway!, answered: true, loose: lastPart(dir) } }, x.putAway!.chosen, os) : x)),
+          })
+          return null
+        }
         case 'portal_take_off': {
           const t = snap.transfers.find((x) => x.id === tid)
           const ids = a.ids as number[] | null
@@ -1776,6 +1795,8 @@ export function installMockCore(scenario: string, os: Os) {
           const dir = (a.options as { directory?: boolean } | undefined)?.directory
           const home = os === 'mac' ? '/Users/sam' : 'C:\\Users\\Sam'
           const sep = os === 'mac' ? '/' : '\\'
+          // Where files go (it begins in the folder it is now): `&dirs=none`: the picker is closed again
+          if (dir && (a.options as { defaultPath?: string }).defaultPath) return params.get('dirs') === 'none' ? null : `${home}${sep}Desktop${sep}New arrivals`
           // Mission 10 §10, Ready to send: what the file picker hands back, by `&pick=`
           //   few      two photos
           //   one      one file with a long name (the owner's screenshot)

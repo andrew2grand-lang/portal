@@ -498,7 +498,7 @@ async fn one_folder_is_only_for_what_would_lie_loose() {
     two.setting(SettingsPatch { many: Some(Many::Folder), receive_mode: mode, ..Default::default() }).await;
     let files = two.files(0..51);
     assert_eq!(two.send(files).await.put_away, None);
-    assert_eq!(two.there().iter().filter(|n| n.ends_with(".jpg")).count(), 51, "in the folder that was chosen for it");
+    assert_eq!(names(&two.pc.received().join("Ithmo")).len(), 51, "in the folder that's for it");
 }
 
 /// Was one of the second part's files ever loose, until all of them are in the folder?
@@ -771,6 +771,93 @@ async fn the_ithmo_folder_is_made_in_the_folder_somebody_chose() {
     assert_eq!((receives(&two).await, two.there()), (dir.clone(), vec!["Ithmo 001 – from MacBook Pro".to_owned()]));
     two.choose(got.id, Place::Loose).await;
     assert_eq!((receives(&two).await, two.there()), (dir, vec!["IMG_0000.jpg".to_owned()]));
+}
+
+/// A folder of one's own, picked on the first question (Mission 12 §16): what has just arrived goes there, too, in
+/// each of the three ways, and so does what comes after. What the bar says is where the file is.
+#[tokio::test]
+async fn a_folder_picked_on_received_takes_this_delivery_along() {
+    for (place, inside) in
+        [(Place::Loose, ""), (Place::AppFolder, "Ithmo"), (Place::Numbered, "Ithmo 001 – from MacBook Pro")]
+    {
+        let mut two = Two::at_first().await;
+        let one = two.files(0..1);
+        let got = two.send(one).await;
+        if place != Place::Loose {
+            two.choose(got.id, place).await;
+        }
+        let own = two.pc.dir.path().join("Desktop/New arrivals");
+        std::fs::create_dir_all(&own).unwrap();
+        two.pc.core.receive_into(own.clone(), Some(got.id)).await.unwrap();
+        let there = own.join(inside).join("IMG_0000.jpg");
+        let arrived = |s: &Snapshot| {
+            let p = asked(s).is_some_and(|p| p.answered && !p.moving && p.chosen == place);
+            p && s.transfer().and_then(|t| t.result.as_ref()).is_some_and(|r| r.open.as_deref() == there.to_str())
+        };
+        let s = two.pc.wait_for_within(LONG, "it went along", arrived).await;
+        assert!(there.is_file(), "{place:?}");
+        let says = if place == Place::AppFolder { own.join("Ithmo") } else { own.clone() };
+        assert_eq!((Path::new(&s.me.receive_dir), s.me.receive_chosen), (&*says, true), "{place:?}");
+        assert_eq!(view(&s).result.unwrap().saved_to.as_deref(), there.parent().unwrap().to_str());
+        assert_eq!(two.there(), Vec::<String>::new(), "{place:?}: nothing is left behind, no empty folder either");
+        // Another picture now is another way in the same folder
+        two.choose(got.id, Place::Loose).await;
+        assert_eq!(names(&own), ["IMG_0000.jpg"], "{place:?}");
+        two.choose(got.id, place).await;
+        two.pc.core.dismiss(got.id).await;
+        let next = two.files(1..2);
+        let next = two.send(next).await;
+        assert_eq!(next.put_away, None, "it's answered");
+        assert!(Path::new(&next.result.unwrap().first.unwrap()).starts_with(&own), "{place:?}");
+    }
+}
+
+/// "Picking an option and then pressing Show in Finder must keep the choice" (Mission 12 §8). It's saved with the
+/// press itself: whatever comes next, or if Ithmo is closed in the same moment, the next delivery goes there.
+#[tokio::test]
+async fn a_choice_counts_whatever_comes_right_after_it() {
+    for (place, mode, inside) in [
+        (Place::AppFolder, ReceiveMode::AppFolder, "Ithmo"),
+        (Place::Numbered, ReceiveMode::Numbered, "Ithmo 002 – from MacBook Pro"),
+        (Place::Loose, ReceiveMode::Loose, ""),
+    ] {
+        let mut two = Two::at_first().await;
+        if place == Place::Loose {
+            two.setting(SettingsPatch {
+                receive_mode: Some(ReceiveMode::Numbered),
+                place_asked: Some(false),
+                ..Default::default()
+            })
+            .await;
+        }
+        let one = two.files(0..1);
+        let got = two.send(one).await;
+        assert!(got.put_away.is_some_and(|p| !p.many), "it asks");
+        // (Show and Copy are asked for in the same breath, and the screen is left)
+        two.pc.core.put_away(got.id, place).await.unwrap();
+        let _ = two.pc.core.copy_received(got.id).await;
+        two.pc.core.dismiss(got.id).await;
+        assert_eq!(two.mode().await, mode);
+        let next = two.files(1..2);
+        assert_eq!(two.send(next).await.put_away, None, "{place:?}: it asks again");
+        assert!(two.pc.received().join(inside).join("IMG_0001.jpg").is_file(), "{place:?}: {:?}", two.there());
+    }
+}
+
+/// One that nothing can be saved in: it's said, and the old one stays, for this delivery and for the next.
+#[tokio::test]
+async fn a_folder_that_cant_be_written_to_changes_nothing() {
+    let mut two = Two::at_first().await;
+    let one = two.files(0..1);
+    let got = two.send(one).await;
+    let before = two.pc.core.snapshot().await.unwrap().me.receive_dir;
+    let gone = two.pc.dir.path().join("Backups");
+    let said = two.pc.core.receive_into(gone, Some(got.id)).await.unwrap_err();
+    assert_eq!(said, "“Backups” isn’t there any more.");
+    let s = two.pc.core.snapshot().await.unwrap();
+    assert_eq!(s.me.receive_dir, before);
+    assert!(asked(&s).is_some_and(|p| !p.answered && p.chosen == Place::Loose), "it still asks");
+    assert_eq!(two.there(), ["IMG_0000.jpg"]);
 }
 
 /// It's chosen in Settings while Received asks, another way or another folder: then it

@@ -102,7 +102,7 @@ const standStill = (names) => async (page, no) =>
     }
   })
 const TWO = ['Keep them together', 'Leave them loose']
-const THREE = ['Ithmo folder', 'New folder each time', 'Downloads']
+const THREE = ['Ithmo folder', 'New folder each time', 'Loose']
 
 const wanted = arg('only', '')
 const CASES = [
@@ -253,14 +253,15 @@ const CASES = [
     query: '',
     run: (page, no) =>
       attempt(no, async () => {
-        await chosen(page, 'Downloads')
-        await says(page, /They go to [Ss]am[\\/]Downloads\. You can change it in Settings\./)
+        // (Mission 12 §16: fixed names, and the bar under them says which folder it is)
+        await chosen(page, 'Loose')
+        await says(page, /Files go to Downloads$/)
         await page.getByRole('radio', { name: 'Ithmo folder' }).click()
-        await says(page, /They go to Downloads[\\/]Ithmo\./)
+        await says(page, /Files go to Downloads[\\/]Ithmo$/)
         await says(page, /saved in Downloads[\\/]Ithmo$/)
         await page.getByRole('radio', { name: 'New folder each time' }).click()
-        await says(page, /They go to a new folder in [Ss]am[\\/]Downloads\./)
-        await page.getByRole('radio', { name: 'Downloads', exact: true }).click()
+        await says(page, /A new folder in it each time/)
+        await page.getByRole('radio', { name: 'Loose', exact: true }).click()
         await says(page, /saved in [Ss]am[\\/]Downloads$/)
         // Its picture still opens it, where it is now
         await page.waitForTimeout(200)
@@ -302,6 +303,62 @@ const CASES = [
         if (!saved.some((patch) => patch.placeAsked === false)) no(`it saved ${JSON.stringify(saved)}`)
       }),
   },
+  ...[
+    ['done-first', 'on Received'],
+    ['online', 'in Settings'],
+  ].flatMap(([mock, place]) => {
+    const there = async (page) => {
+      if (mock !== 'online') return
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('tab', { name: 'Received files' }).click()
+    }
+    return [
+      {
+        name: `a folder of one’s own ${place}: the bar names it, in each of the three ways, and its key says Change…`,
+        mock,
+        query: '',
+        run: (page, no) =>
+          attempt(no, async () => {
+            await there(page)
+            await says(page, /Files go to Downloads$/)
+            await page.getByRole('button', { name: 'Choose a folder…' }).click()
+            await says(page, /Files go to Desktop[\\/]New arrivals$/)
+            if (mock === 'done-first') await says(page, /saved in Desktop[\\/]New arrivals$/)
+            await page.getByRole('radio', { name: 'Ithmo folder' }).click()
+            await says(page, /Files go to New arrivals[\\/]Ithmo$/)
+            await page.getByRole('radio', { name: 'New folder each time' }).click()
+            await says(page, /Files go to Desktop[\\/]New arrivals$/)
+            await page.getByRole('button', { name: 'Change…' }).waitFor({ timeout: 1500 })
+          }),
+      },
+      {
+        name: `the picker ${place} is closed again: nothing changes`,
+        mock,
+        query: '&dirs=none',
+        run: (page, no) =>
+          attempt(no, async () => {
+            await there(page)
+            await asked(page)
+            await page.getByRole('button', { name: 'Choose a folder…' }).click()
+            await page.waitForTimeout(200)
+            await says(page, /Files go to Downloads$/)
+            if ((await asked(page)).some(([cmd]) => cmd === 'portal_receive_into')) no('it changed the folder all the same')
+          }),
+      },
+      {
+        name: `a folder nothing can be saved in, ${place}: a note says so, and the old one stays`,
+        mock,
+        query: '&dirs=refused',
+        run: (page, no) =>
+          attempt(no, async () => {
+            await there(page)
+            await page.getByRole('button', { name: 'Choose a folder…' }).click()
+            await page.getByText('Ithmo isn’t allowed to save in “New arrivals”.').waitFor({ timeout: 1500 })
+            await says(page, /Files go to Downloads$/)
+          }),
+      },
+    ]
+  }),
   {
     name: 'Settings has the same pictures: each saves what it says, and so does the row for many at once',
     mock: 'online',
@@ -311,13 +368,15 @@ const CASES = [
         await page.getByRole('button', { name: 'Settings', exact: true }).click()
         await page.getByRole('tab', { name: 'Received files' }).click()
         await asked(page)
-        for (const name of ['Ithmo folder', 'New folder each time', 'Downloads']) {
-          await page.getByRole('radio', { name, exact: true }).click()
-          await chosen(page, name)
+        const ways = page.getByRole('radiogroup', { name: 'Received files' })
+        for (const name of ['Ithmo folder', 'New folder each time', 'Loose']) {
+          await ways.getByRole('radio', { name, exact: true }).click()
+          await ways.getByRole('radio', { name, exact: true, checked: true }).waitFor({ timeout: 1500 })
         }
-        for (const name of ['One folder', 'Loose', 'Ask me']) {
-          await page.getByRole('radio', { name, exact: true }).click()
-          await chosen(page, name)
+        const many = page.getByRole('radiogroup', { name: 'More than 50 at once' })
+        for (const name of ['Loose', 'One folder']) {
+          await many.getByRole('radio', { name, exact: true }).click()
+          await many.getByRole('radio', { name, exact: true, checked: true }).waitFor({ timeout: 1500 })
         }
         const saved = (await settingsSaved(page)).map((patch) => patch.receiveMode ?? patch.many).join(', ')
         if (saved !== 'app_folder, numbered, loose, loose, folder') no(`they saved: ${saved}`)

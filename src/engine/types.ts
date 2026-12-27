@@ -166,6 +166,8 @@ export interface SettingsState {
   folderPerDevice: boolean
   /** Straight into a folder, in an Ithmo folder, or a numbered folder each delivery */
   receiveMode: 'loose' | 'app_folder' | 'numbered'
+  /** Somebody chose a folder of their own, instead of Downloads (Mission 12 §16) */
+  receiveChosen: boolean
   /** More than fifty at once, straight into the folder: one folder, or loose */
   many: 'folder' | 'loose'
   /** Keep the sender's dates (off: dated on arrival) */
@@ -790,7 +792,8 @@ export type Action =
         clearReceiveNote?: boolean
       }
     }
-  | { type: 'chooseReceiveDir' }
+  /** `id`: on Received, where the first delivery goes there, too */
+  | { type: 'chooseReceiveDir'; id?: TransferId }
   /** Opens the received-files folder */
   | { type: 'openReceived' }
   | { type: 'setOpenAtLogin'; value: boolean }

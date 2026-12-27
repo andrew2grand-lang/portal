@@ -590,6 +590,20 @@
   }
  },
  {
+  "cmd": "portal_receive_into",
+  "args": {
+   "dir": "/Users/sam/Desktop/New arrivals",
+   "transferId": null
+  }
+ },
+ {
+  "cmd": "portal_receive_into",
+  "args": {
+   "dir": "/Users/sam/Desktop/New arrivals",
+   "transferId": "0000000000a1b2c3"
+  }
+ },
+ {
   "cmd": "portal_pause",
   "args": {
    "transferId": "0000000000a1b2c3"
