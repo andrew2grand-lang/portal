@@ -65,7 +65,8 @@ describe('Send clipboard is never gone (Mission 12, item 18)', () => {
   it('a computer that’s just come back can be pressed for before its tile says so (item 21)', () => {
     const { send, why } = draw({ peers: [{ ...peer(PC, 'Desk PC', 'unreachable'), arriving: true }] })
     expect(send).toMatchObject({ off: false })
-    expect(why).toBeUndefined()
+    // (…and until that says so, nothing else does: `arriving.test.tsx`)
+    expect(why).toBe('Desk PC wasn’t found.')
   })
   it('says what to do with copied files, which never go by themselves (item 19)', () => {
     expect(draw({ peers: [peer(PC, 'Desk PC', 'connected')] }).text).toContain('Copied files go with Send clipboard.')
