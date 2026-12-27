@@ -57,10 +57,11 @@ async fn a_device_back_at_a_new_address_reconnects_without_pairing_again() {
     let started = Instant::now();
     let mut pc = start_in("Desk PC", pc.dir, |c| c.port = free_tcp_port()).await;
     let p = pc.wait_for("pc reconnected", paired_online).await;
-    mac.wait_for("mac reconnected", paired_online).await;
     assert!(p.pairing.is_none(), "no code needed");
     eprintln!("back at a new address: reconnected in {:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
+    // (it had said goodbye there, so the Mac's tile says so once it has stayed for five seconds: Mission 12 §21)
+    mac.wait_for_within(Duration::from_secs(12), "the Mac's tile", paired_online).await;
 }
 
 #[tokio::test]
@@ -239,11 +240,12 @@ async fn a_wifi_drop_mid_transfer_says_so_and_continues_when_the_network_is_back
     pc.wait_for_within(Duration::from_secs(4), "the sender says so", away).await;
     mac.core.network_changed().await;
     pc.core.network_changed().await;
-    // ...and once the old link is given up, what arrived is kept.
+    // ...and once the old link is given up, what arrived is kept. (That's fifteen seconds after its last
+    // word: by then it's at rest, Mission 12 §5.)
     let paused = |s: &Snapshot| phase(s) == Some(TransferPhase::Paused);
     let m = mac.wait_for_within(Duration::from_secs(20), "the receiver's link is gone", paused).await;
     pc.wait_for_within(Duration::from_secs(20), "the sender's link is gone", paused).await;
-    assert!(m.transfer().is_some_and(|t| t.bytes * 4 > len as u64 && t.shown == Some(Shown::Reconnecting)));
+    assert!(m.transfer().is_some_and(|t| t.bytes * 4 > len as u64 && t.shown == Some(Shown::Looking)));
 
     relay.come_back();
     let done = |s: &Snapshot| matches!(phase(s), Some(TransferPhase::Done | TransferPhase::Failed));

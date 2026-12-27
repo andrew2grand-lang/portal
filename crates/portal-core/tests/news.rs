@@ -70,6 +70,16 @@ fn news(node: &mut TestNode) -> Vec<News> {
     events.into_iter().filter_map(|e| if let Event::News(n) = e { Some(*n) } else { None }).collect()
 }
 
+/// Until this is so, with every message left to be heard. (`wait_for` drops what it hears meanwhile, and on
+/// a slow computer that was the message itself.)
+async fn until(node: &TestNode, what: &str, pred: impl Fn(&Snapshot) -> bool) {
+    let end = std::time::Instant::now() + LONG;
+    while !pred(&node.core.snapshot().await.unwrap()) {
+        assert!(std::time::Instant::now() < end, "{}: never happened: {what}", node.name);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 fn pairs<const N: usize>(all: [(&str, &str); N]) -> Vec<(String, String)> {
     all.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect()
 }
@@ -101,7 +111,7 @@ async fn a_send_thats_complete_is_said_once_too() {
         news(&mut t.mac);
         t.send(names).await;
         t.there("arrived", TransferPhase::Done).await;
-        t.mac.wait_for("sent", |s| s.transfer().is_some_and(|x| x.phase == TransferPhase::Done)).await;
+        until(&t.mac, "sent", |s| s.transfer().is_some_and(|x| x.phase == TransferPhase::Done)).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
         let said: Vec<_> = news(&mut t.mac).iter().map(|n| n.message()).map(|m| (m.title.whole(), m.line)).collect();
         assert_eq!(said, pairs([(small, "To Desk PC")]));
@@ -124,8 +134,9 @@ async fn a_send_that_left_some_behind_says_how_much_went() {
     }
     news(&mut t.mac);
     t.mac.core.send_many(vec![t.pc.id().await], files).await[0].1.clone().unwrap();
-    t.there("arrived", TransferPhase::Done).await;
-    t.mac.wait_for("sent", |s| s.transfer().is_some_and(|x| x.phase == TransferPhase::Done)).await;
+    for node in [&t.pc, &t.mac] {
+        until(node, "over", |s| s.transfer().is_some_and(|x| x.phase == TransferPhase::Done)).await;
+    }
     tokio::time::sleep(Duration::from_millis(300)).await;
     let said: Vec<_> = news(&mut t.mac).iter().map(|n| n.message()).map(|m| (m.title.whole(), m.line)).collect();
     assert_eq!(said, pairs([("25 of 27 sent", "2 didn’t go: IMG_04.jpg and 1 more")]));
@@ -148,7 +159,7 @@ async fn a_send_of_nothing_is_never_called_sent() {
             r.1.unwrap();
         }
         let over = |s: &Snapshot| s.transfers.iter().filter(|t| t.phase == TransferPhase::Failed).count() == to.len();
-        t.mac.wait_for_within(LONG, "it says so", over).await;
+        until(&t.mac, "it says so", over).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
         let said: Vec<_> = news(&mut t.mac).iter().map(|n| n.message()).map(|m| (m.title.whole(), m.line)).collect();
         assert_eq!(said, vec![("Nothing was sent".to_owned(), "It was moved or deleted".to_owned()); to.len()]);
@@ -188,11 +199,11 @@ async fn a_send_to_several_computers_is_said_once_when_the_last_one_has_it() {
     others[2].wait_for("it asks", |s| s.transfer().is_some_and(|t| t.phase == TransferPhase::Offered)).await;
     let done =
         |n: usize| move |s: &Snapshot| s.transfers.iter().filter(|t| t.phase == TransferPhase::Done).count() == n;
-    mac.wait_for_within(LONG, "two have it", done(2)).await;
+    until(&mac, "two have it", done(2)).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(news(&mut mac), [], "not before the last one has it");
     others[2].accept(false).await;
-    mac.wait_for_within(LONG, "all have it", done(3)).await;
+    until(&mac, "all have it", done(3)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let lines = |all: Vec<News>| all.iter().map(|n| n.message()).map(|m| (m.title.whole(), m.line)).collect::<Vec<_>>();
     assert_eq!(lines(news(&mut mac)), pairs([("plan.pdf sent", "To 3 computers")]));
@@ -206,9 +217,9 @@ async fn a_send_to_several_computers_is_said_once_when_the_last_one_has_it() {
         r.1.unwrap();
     }
     others[2].wait_for("it asks", |s| s.transfers.iter().any(|t| t.phase == TransferPhase::Offered)).await;
-    mac.wait_for_within(LONG, "two have it", done(2)).await;
+    until(&mac, "two have it", done(2)).await;
     others[2].decline().await;
-    mac.wait_for_within(LONG, "it said no", |s| s.transfers.iter().any(|t| t.phase == TransferPhase::Declined)).await;
+    until(&mac, "it said no", |s| s.transfers.iter().any(|t| t.phase == TransferPhase::Declined)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let said = lines(news(&mut mac));
     let want = [

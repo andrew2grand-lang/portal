@@ -44,9 +44,11 @@ export function moment(t: { id: string; phase: CorePhase } | null, prev: MomentC
 }
 
 /** The pop-up says that this one is there (`Told` in src-tauri/src/popup) */
-export function told(before: Record<string, Shown>, id: string): Record<string, Shown> {
+export function told(before: Record<string, Shown>, id: string, transfers: { id: string; phase: CorePhase }[], now: number): Record<string, Shown> {
   const was = before[id] ?? { phase: null, until: null, clock: { ...startClock(), id } }
-  return { ...before, [id]: { ...was, clock: { ...was.clock, told: true } } }
+  const all = { ...before, [id]: { ...was, clock: { ...was.clock, told: true } } }
+  // (kept also while the window hasn't heard of it: 3 KB are there before that)
+  return { [id]: all[id], ...moments(transfers, all, now) }
 }
 
 /** Every transfer's moment, from what each one showed before */

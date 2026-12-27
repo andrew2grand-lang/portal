@@ -1,4 +1,4 @@
-// What failed or needs a decision, said in a note over the window's foot (Mission 11 §7.2), pressed
+// What failed or needs a decision, and good news, said in a note over the card (Mission 11 §7.2), pressed
 // in the browser preview:
 //   - Send clipboard on a private copy: the words, Put on Shelf, Send anyway, and that each means
 //     this copy and no other;

@@ -594,6 +594,12 @@
   }
  },
  {
+  "cmd": "portal_try_now",
+  "args": {
+   "peerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+ },
+ {
   "cmd": "portal_open_file",
   "args": {
    "path": "/Users/sam/Downloads/plan.pdf"

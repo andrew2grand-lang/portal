@@ -409,6 +409,7 @@ export async function popup(t) {
     await o.gone()
     await d.rests()
     await t.show()
+    await t.front()
     for (const [words, happens] of [['Sent', () => sends(files.file('sent in front.pdf', 3000))], ['Received', () => arrives(files.file('arrived in front.pdf', 3000))]]) {
       await happens()
       await until(`Ithmo says “${words}”`, () => page.on(words), 10_000)
@@ -427,13 +428,17 @@ export async function popup(t) {
   })
   await check('Its window closed, and “Bring Ithmo forward” on: the pop-up and the window, both, and the window shows Received', async () => {
     await set({ bringForward: true })
-    await closeWindow(t)
-    await d.works()
-    await o.comes('both ways.pdf arrived', () => arrives(files.file('both ways.pdf', 3000)), { soon: true })
-    if (!(await page.on('Received'))) throw new Error('the pop-up says that it arrived, and the window doesn’t show Received')
-    await until('the window came, too', () => t.shown(), 5000)
-    await d.undisturbed()
-    await set({ bringForward: false })
+    try {
+      await closeWindow(t)
+      await d.works()
+      await o.comes('both ways.pdf arrived', () => arrives(files.file('both ways.pdf', 3000)), { soon: true })
+      // (that it's done comes a moment behind the news of it; its bar would take two seconds)
+      await until('the window shows Received, and no bar', () => page.on('Received'), 1000)
+      await until('the window came, too', () => t.shown(), 5000)
+      await d.undisturbed()
+    } finally {
+      await set({ bringForward: false })
+    }
   })
   await d.rests()
   await t.clear()
@@ -443,7 +448,7 @@ export async function popup(t) {
     await d.works()
     const pop = await o.comes('one megabyte.bin arrived', () => arrives(files.file('one megabyte.bin', 1_000_000)), { soon: true })
     // (its page is there all the time, though nobody sees it: what it is now is what the window shows first)
-    if (!(await page.on('Received'))) throw new Error('its page still shows the bar when the pop-up says “arrived”')
+    await until('its page shows Received, and no bar', () => page.on('Received'), 1000)
     await o.forward(await o.opens(pop, from, ['Copy', 'Show']), o.CARD, 'Received', () => page.on('Received'))
   })
   await t.show()

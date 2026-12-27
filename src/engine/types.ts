@@ -30,6 +30,9 @@ export interface Device {
   form?: 'laptop' | 'desktop'
 }
 
+/** Why a paired computer isn't there, only as far as it's known (Mission 12 §12) */
+export type Away = 'asleep' | 'closed' | 'other_network' | 'not_found'
+
 /** Where this computer stands with another one */
 export type DeviceStatus =
   /** Paired and connected */
@@ -71,6 +74,8 @@ export interface Peer extends Device {
   status: DeviceStatus
   link?: Link
   reach?: ReachInfo
+  /** Status unreachable: why */
+  why?: Away
   /** What this computer does with its files */
   incoming: Incoming
   /** What it does with this computer's files, once it has said */
@@ -274,6 +279,8 @@ export interface Session {
   shown?: Shown
   /** Offered a second ago, and a person there has to answer */
   unanswered?: boolean
+  /** "Try again now" was just pressed, and it's being tried (Mission 12 §5) */
+  trying?: boolean
   /** Files added since it began: they wait to go with it (Mission 11 §3.2).
       `asks`: a person there is asked first */
   added?: { items: number; asks: boolean }
@@ -560,7 +567,7 @@ export interface NoteKey {
   does: NoteDoes
 }
 
-/** What failed or needs a decision, in a note over the window's foot (Mission 11 §7.2) */
+/** What failed or needs a decision, and good news, in a note over the card (Mission 11 §7.2) */
 export interface Note {
   id: number
   /** What it's about: a newer one about the same takes its place, another waits behind it */
@@ -704,6 +711,8 @@ export type Action =
   | { type: 'chooseTargetShown' }
   | { type: 'shelfHide' }
   | { type: 'resume'; id: TransferId }
+  /** "Try again now": this computer is looked for at once (Mission 12 §5) */
+  | { type: 'tryNow'; id: DeviceId }
   /** The Shelf (Mission 05 §3.2). `answered`: the core's yes or no, for whoever
       asked: what was typed may go only once it's kept (Mission 11 §6) */
   | { type: 'shelfAdd'; name: string; text: string; private: boolean; answered?: (ok: boolean) => void }
