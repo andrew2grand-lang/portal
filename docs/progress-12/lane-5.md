@@ -36,6 +36,24 @@ Branch `mission-12-window`. Brief and plan: see `docs/PLAN-12.md`.
 | 10 the keyboard is nowhere | right, all three | Received's title, then what had it before (nothing: the page's title); the note, at its end; History's title | `received.mjs`, `shelf-note.mjs`, `double-press.mjs` |
 | Proofs | right | three rings on the welcome too, and it's measured; `ready-grid.mjs` in dark in Edge (`ui.yml`); an item that's only read doesn't hold Received back; the walk types first and locks then | `tile-rings.mjs`, `walk/window.mjs` |
 
+### The second look at these repairs (27 Dec, night)
+
+| Point | Verified | Repair | Proof |
+|---|---|---|---|
+| 1 a delivery is shown nowhere while an unanswered offer waits behind an open page | right: `useArrivals.ts` waited for every question, also one nobody sees | it waits only for a question that's on the screen. Over a page Received comes; who asked before that waits where it was (`World.asked`), who asks meanwhile comes first | `received.mjs` "it comes over Settings / History / Help while a question waits on the Send page" (red before), `views.test.ts` |
+| 2 Received takes somebody away while they type | right, both cases | typing is also a field with the keyboard in which something was typed in the last 5 seconds, whatever is in it now | `received.mjs` "it waits on the Shelf while somebody types: the box is emptied…", "…it has just been kept…" (red before) |
+| 3 the note lies over Pause and × | right (d-note-420.png) | the keys in the rows of transfers count (`freeSpot.ts` `row`): beside them where there's room; where there's none the note stays low and the list can be scrolled out from under it | `freeSpot.test.ts`; `overlap.mjs` `note-arrived-beside-2` and `-5` at every size (red before); all notes, 130 runs (WebKit) |
+| 4 a key that Windows can't unlock for a moment costs the text | right: `shelf.rs` called every such error no good | ten tries in a second, as for a file that can't be read; after that a key that can't be unlocked goes, a file that can't be read stays | `draft.rs` `what_cant_be_read_is_tried_for_a_second_and_only_what_is_no_good_goes`, see "Runs" |
+| 5 Received wasn't there after 3.2 s | **it never came at all for whoever used the keyboard** (0 of 12 tries; by mouse 0.03 to 0.48 s). The animation library makes up a `pointerdown` when Return is pressed on a key, and its end only if that key is still there; the gear goes away with the page it opens, so it looked like a press that never ends | only a real pointer counts, and one that isn't held any more never | `received.mjs` "it comes over Settings that was opened by the keyboard" (red before); every "it comes over …" allows 2.2 s now |
+
+**An offer that comes in while a page is open and Ithmo is in front** (looked at only, nothing built): on Clipboard, Shelf, History, Help and
+Details there's a red 1 on Send and "Wants to send" under the computer's name. **On Settings, About and Advanced the window says nothing at
+all:** they have neither the places nor the computer, and Rust sends no note because "the window shows it by itself" (`popup/mod.rs`
+`place_for`, `Where::There`). Only the red number on the icon in the Dock or the taskbar tells. It was so in beta.5: the same `There`, the same
+header, an open page wins there, too (`views.ts`). With "Bring Ithmo forward when something arrives" the window comes to the front, and the page stays.
+
+### Proofs of the first review
+
 The core's part of 2, 3, 4 and 6: the five new tests were red on `5bc39119` (run 52164934484) and are green with the repair (run 52165397410: `shelf`, `clipboard`, `lib`, `report`, CI on Linux). The reviewer's own script (`review-5/b.mjs`), run on the repaired state, says the right thing at every step.
 
 Found on the way: `src-tauri/tests/answers.rs` (it runs on a Mac only) didn't know the draft's commands and would have failed there; they're in its list now. **That test has to run on a Mac once.** From the walk: End goes to the last file, as before item 30 (`readyLogic.test.ts`, `ready-grid.mjs`).
@@ -68,6 +86,11 @@ Found on the way: `src-tauri/tests/answers.rs` (it runs on a Mac only) didn't kn
 - **The network hint on "Looking for your computers" has a purple sign.** The brief takes purple out of the waiting card and the rings only, so it stays.
 
 ## For the next one who carries on
+
+- **Everything of this lane is on `mission-12-window`;** nothing is half done.
+- **Not proved yet:** the walk's step with the note and its Show (`walk/several.mjs` "A delivery is done while something goes to the other computer…") was written but never reached: my runs left out parts it needs. The full walk 52175890148 on `mission-12-all-walk` has it. `answers.rs` runs on a Mac only (`mac.yml` 52173232748).
+- A partial walk that needs the second computer: `guessing` has to be in it, too ("the tenth wrong code in all" counts its codes), or better the whole walk.
+- `check.yml -f only=` takes `lib` once: "lib:draft lib:thumbs" fails before it begins.
 
 - A walk of only some parts (`-f only=`) needs their forerunners: `history` wants `sending`, `several` wants `meeting`, `knocking` and `stranger` (that one pairs the second computer). Without them they fail for that alone (runs 52151561752, 52172970346).
 - A new message: `say(…)` in `CoreProvider.tsx`; it stands where all of them do.

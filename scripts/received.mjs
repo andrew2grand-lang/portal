@@ -101,6 +101,19 @@ const standStill = (names) => async (page, no) =>
       if (moved.length) return no(`“${name}” moves ${moved.join(', ')}`)
     }
   })
+/** Its bar's own two seconds and a moment: a delivery that's done is there by then (item 10) */
+const AT_ONCE = 2200
+/** Two computers ask: the first one's files are taken. → which computers they were */
+const firstIsAccepted = async (page) => {
+  const peers = await page.evaluate(async () => {
+    const { transfers } = await window.__TAURI_INTERNALS__.invoke('portal_snapshot')
+    const asks = transfers.filter((t) => t.phase === 'offered' && t.direction === 'in')
+    await window.__TAURI_INTERNALS__.invoke('portal_accept', { transferId: asks[0].id, always: false })
+    return asks.map((t) => t.peerId)
+  })
+  await page.waitForTimeout(400)
+  return peers
+}
 const TWO = ['Keep them together', 'Leave them loose']
 const THREE = ['Ithmo folder', 'New folder each time', 'Loose']
 
@@ -475,7 +488,7 @@ const CASES = [
       const was = await place()
       await page.evaluate(() => window.__mock.finish())
       const done = page.getByRole('heading', { name: 'Received', exact: true })
-      await done.waitFor({ timeout: 4000 }).catch(() => no('Received doesn’t come'))
+      await done.waitFor({ timeout: AT_ONCE }).catch(() => no('Received doesn’t come at once'))
       await page.waitForTimeout(700)
       if (await there(page).isVisible()) no('the page is still there, too')
       await page.getByRole('button', { name: 'Done', exact: true }).click()
@@ -486,6 +499,83 @@ const CASES = [
       // …and there it stays, as a page like any other: Esc closes it
       await page.waitForTimeout(400)
       if (!(await there(page).isVisible())) no('the page goes again')
+    },
+  })),
+  // The second look: by the keyboard it never came. (Enter on a key that goes with its page looked like a press that
+  // never ends)
+  {
+    name: 'it comes over Settings that was opened by the keyboard',
+    query: '&still=1',
+    mock: 'many-mixed',
+    run: async (page, no) => {
+      await page.keyboard.press('Tab')
+      await page.getByRole('button', { name: 'Settings', exact: true }).focus()
+      await page.keyboard.press('Enter')
+      const tab = page.getByRole('tab', { name: 'Devices' })
+      await tab.waitFor()
+      await tab.focus()
+      await page.keyboard.press('Enter')
+      await page.evaluate(() => window.__mock.finish('2'.repeat(32)))
+      await page.getByRole('heading', { name: 'Received', exact: true }).waitFor({ timeout: AT_ONCE }).catch(() => no('Received doesn’t come at once'))
+    },
+  },
+  ...[
+    ['Settings', async (page) => page.getByRole('button', { name: 'Settings', exact: true }).click(), (page) => page.getByRole('tab', { name: 'Devices' })],
+    ['History', async (page) => page.getByRole('button', { name: 'History', exact: true }).first().click(), (page) => page.getByRole('heading', { name: 'History', exact: true })],
+    ['Help', async (page) => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('button', { name: 'Help', exact: true }).first().click()
+    }, (page) => page.getByRole('heading', { name: 'Help', exact: true })],
+  ].map(([where, goes, there]) => ({
+    name: `it comes over ${where} while a question waits on the Send page, and the question is where it was`,
+    query: '&still=1',
+    mock: 'many-offers',
+    run: async (page, no) => {
+      const peers = await firstIsAccepted(page)
+      await goes(page)
+      await there(page).waitFor()
+      await page.evaluate((peer) => window.__mock.finish(peer), peers[0])
+      const received = page.getByRole('heading', { name: 'Received', exact: true })
+      await received.waitFor({ timeout: AT_ONCE }).catch(() => no('it’s shown nowhere'))
+      await page.getByRole('button', { name: 'Done', exact: true }).last().click()
+      await there(page).waitFor({ timeout: 1500 }).catch(() => no('Done doesn’t lead back'))
+      // (Send has a badge: one waits for an answer. Settings has no places, but Done)
+      const send = page.locator('[aria-label="Places"]').getByRole('button', { name: /^Send/ })
+      if (await send.count()) {
+        if (!/1 waiting for your answer/.test(await send.innerHTML())) no('nothing on Send says that somebody waits')
+        await send.click()
+      } else await page.getByRole('button', { name: 'Done', exact: true }).first().click()
+      await page.getByText(/wants to send/).first().waitFor({ timeout: 2000 }).catch(() => no('the question is gone'))
+    },
+  })),
+  ...[
+    ['the box is emptied with Backspace, to begin anew', async (page) => {
+      await page.keyboard.type('Milk')
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace')
+    }],
+    ['it has just been kept, for the next note', async (page) => {
+      await page.keyboard.type('Milk')
+      await page.keyboard.press(await page.evaluate(() => (/os=mac/.test(location.search) ? 'Meta+Enter' : 'Control+Enter')))
+      await page.waitForFunction(() => document.querySelector('textarea').value === '')
+    }],
+  ].map(([what, writes]) => ({
+    name: `it waits on the Shelf while somebody types: ${what}`,
+    query: '&still=1&shelf=1',
+    mock: 'receiving',
+    run: async (page, no) => {
+      await page.getByRole('button', { name: 'Shelf', exact: true }).first().click()
+      const box = page.getByRole('textbox', { name: 'Text to keep' })
+      await box.click()
+      await writes(page)
+      await page.evaluate(() => window.__mock.finish())
+      await page.waitForTimeout(2600)
+      const received = page.getByRole('heading', { name: 'Received', exact: true })
+      if (await received.count()) return no('it comes in the middle of it')
+      await page.keyboard.type('Eggs')
+      if ((await box.inputValue()) !== 'Eggs') no(`the box says “${await box.inputValue()}”`)
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace')
+      // …and once nothing was typed for five seconds it comes
+      await received.waitFor({ timeout: 6500 }).catch(() => no('it never comes'))
     },
   })),
   // The review of Mission 12
@@ -500,7 +590,7 @@ const CASES = [
       await tab.focus()
       await page.keyboard.press('Enter')
       await page.evaluate(() => window.__mock.finish('2'.repeat(32)))
-      await received.waitFor({ timeout: 4000 }).catch(() => no('Received doesn’t come'))
+      await received.waitFor({ timeout: AT_ONCE }).catch(() => no('Received doesn’t come at once'))
       await page.waitForTimeout(400)
       const at = () => page.evaluate(() => document.activeElement?.textContent?.trim() ?? '')
       if ((await at()) !== 'Received') no(`the keyboard is on “${await at()}”`)
@@ -519,7 +609,7 @@ const CASES = [
       await page.getByRole('tab', { name: 'Devices' }).waitFor()
       await page.evaluate(() => document.activeElement?.blur())
       await page.evaluate(() => window.__mock.finish())
-      await page.getByRole('heading', { name: 'Received', exact: true }).waitFor({ timeout: 4000 }).catch(() => no('Received doesn’t come'))
+      await page.getByRole('heading', { name: 'Received', exact: true }).waitFor({ timeout: AT_ONCE }).catch(() => no('Received doesn’t come at once'))
       await page.getByRole('button', { name: 'Done', exact: true }).focus()
       await page.keyboard.press('Enter')
       await page.getByRole('tab', { name: 'Devices' }).waitFor({ timeout: 1500 }).catch(() => no('Done doesn’t lead back'))
@@ -553,17 +643,12 @@ const CASES = [
     query: '&still=1',
     mock: 'many-offers',
     run: async (page, no) => {
-      const { ids, peers } = await page.evaluate(async () => {
-        const { transfers } = await window.__TAURI_INTERNALS__.invoke('portal_snapshot')
-        const asks = transfers.filter((t) => t.phase === 'offered' && t.direction === 'in')
-        await window.__TAURI_INTERNALS__.invoke('portal_accept', { transferId: asks[0].id, always: false })
-        return { ids: asks.map((t) => t.id), peers: asks.map((t) => t.peerId) }
-      })
-      await page.waitForTimeout(400)
+      const peers = await firstIsAccepted(page)
+      const ids = await page.evaluate(async () => (await window.__TAURI_INTERNALS__.invoke('portal_snapshot')).transfers.filter((t) => t.phase === 'offered' && t.direction === 'in').map((t) => t.id))
       await page.evaluate((peer) => window.__mock.finish(peer), peers[0])
       await page.waitForTimeout(1800)
       if (await page.locator('[data-note="arrived"]').count()) no('a note stands over the question, and its Show could bring nothing up')
-      for (const id of ids.slice(1)) await page.evaluate((id) => window.__TAURI_INTERNALS__.invoke('portal_decline', { transferId: id }), id)
+      for (const id of ids) await page.evaluate((id) => window.__TAURI_INTERNALS__.invoke('portal_decline', { transferId: id }), id)
       await page.getByRole('heading', { name: 'Received', exact: true }).waitFor({ timeout: 3000 }).catch(() => no('once it’s answered Received doesn’t come'))
       if (await page.locator('[data-note="arrived"]').count()) no('and then a note says what’s on the screen')
     },
