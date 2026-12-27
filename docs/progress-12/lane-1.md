@@ -63,7 +63,7 @@ The proofs that were missing:
 - **Older ones that send:** two real beta.5 at once, paired with a second computer, one of them sending (`launch.mjs` "older").
 - **Always exactly one:** two whole ones are wrong at once, not only if they stay; and no start of a round may say "port 47920 is taken" or "is open on this computer".
 - **`app.restart()`** in the real app, after a quiet start and an ordinary one (`--restart-now`, which only a debug build knows).
-- **5:** the walk allows Windows 1 s now. It still accepts "asleep" for "closed": item 12 isn't on the common branch yet. Whoever brings the two together changes `/^(asleep|closed)$/` in `closing` (`e2e/walk/window.mjs`).
+- **5:** the walk allows Windows 1 s now (it was 1.5), and only "closed" counts, since lane 2's item 12 tells it from "asleep".
 - **45 after an update:** icon, and opening it then, in `e2e/install.mjs`.
 - **31, a phone's folder: untested on real Windows.** Only the words are tried.
 
