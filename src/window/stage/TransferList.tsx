@@ -115,7 +115,8 @@ function TransferRow({ session: x }: { session: Session }) {
   )
 }
 
-/** Under way: Pause, or Resume (or what it asks), and × (it asks first). By their
+/** Under way: Pause, or Resume (or what it asks), and × (it asks first); while nobody
+    answers also "Try again now". By their
     icons: their names, with the computer's, are for the tooltip and for screen readers */
 function WayKeys({ session: x, state, name, onCancel, cancelKey }: { session: Session; state: TransferState; name: string; onCancel: () => void; cancelKey: RefObject<HTMLButtonElement | null> }) {
   const { world, dispatch } = usePortal()
@@ -135,6 +136,7 @@ function WayKeys({ session: x, state, name, onCancel, cancelKey }: { session: Se
   }
   return (
     <div className={s.rowKeys} data-icons={words ? undefined : ''}>
+      {state.again && <Key size="sm" icon={<ArrowClockwiseIcon />} aria-label={`Try to reach ${name} again now`} title="Try again now" disabled={x.held || x.trying} onClick={() => dispatch({ type: 'tryNow', id: x.peer })} />}
       {main}
       <Key ref={cancelKey} size="sm" icon={<XIcon />} aria-label={`Cancel ${doing}`} title="Cancel" disabled={x.held} onClick={onCancel} />
     </div>

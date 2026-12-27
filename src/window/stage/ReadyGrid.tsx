@@ -336,7 +336,7 @@ function Tiles({ items, one, children }: { items: QueuedItem[]; /** Only the fir
   )
 }
 
-/** The Ready to send screen as a grid. Nobody reachable (every paired computer asleep or off):
+/** The Ready to send screen as a grid. Nobody reachable (no paired computer is there):
     one row of tiles, then "+3 more", and the Waiting card in the room that frees. */
 export function ReadyGrid() {
   const { world, dispatch } = usePortal()

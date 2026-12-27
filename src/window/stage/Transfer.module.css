@@ -75,7 +75,8 @@
 .mark,
 .bar,
 .under,
-.beside {
+.beside,
+.again {
   position: absolute;
   transition:
     transform var(--dur-fold) var(--ease-in-out),
@@ -210,8 +211,18 @@
   white-space: pre;
 }
 .meter:not([data-folded]) .beside,
+.meter[data-folded][data-again] .beside,
 .meter[data-folded] .under {
   opacity: 0;
+}
+/* "Try again now": level with the orb, at the end of its row */
+.again {
+  top: calc(2rem - var(--key-sm-height) / 2);
+  right: 0;
+  display: flex;
+}
+.meter[data-folded] .again {
+  transform: translateY(calc(1.075rem - 2rem));
 }
 /* A narrow line has room for the speed and the time left, not for the sizes too */
 @container meter (max-width: 27.4rem) {
@@ -504,12 +515,13 @@
   .digits,
   .mark,
   .bar,
+  .again,
   .unit,
   .toggle svg,
   .body > .box {
     transition-duration: 0s;
   }
 }
-:root[data-reduced-motion] :is(.meter, .digits, .mark, .bar, .unit, .toggle svg, .body > .box) {
+:root[data-reduced-motion] :is(.meter, .digits, .mark, .bar, .again, .unit, .toggle svg, .body > .box) {
   transition-duration: 0s;
 }
