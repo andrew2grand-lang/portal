@@ -266,6 +266,8 @@ pub fn run() {
             bridge::portal_cancel,
             bridge::portal_continue,
             bridge::portal_send_the_rest,
+            bridge::portal_take_off,
+            bridge::portal_receive_into,
             bridge::portal_pause,
             bridge::portal_history,
             bridge::portal_history_send_again,

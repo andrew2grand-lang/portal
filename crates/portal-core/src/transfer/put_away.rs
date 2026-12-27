@@ -68,6 +68,11 @@ impl Thing {
         Self { at: path.to_owned(), name, was: Was::of(path) }
     }
 
+    /// Its name when it landed.
+    pub fn landed_as(&self) -> &str {
+        &self.name
+    }
+
     /// (its name when it landed, its name now), if it had to get a number since.
     pub fn numbered(&self) -> Option<(String, String)> {
         let now = self.at.file_name()?.to_string_lossy();
@@ -161,6 +166,12 @@ fn there(p: &Path) -> bool {
 /// The folder it's in can't be reached: its drive isn't there, say.
 fn away(p: &Path) -> bool {
     p.parent().is_none_or(|dir| !dir.is_dir())
+}
+
+/// The folder that was `made` for them is gone, and the one it was in is there: it was moved or deleted (or
+/// tidied up here, when nothing was left in it), and they with it.
+fn gone_with_its_folder(p: &Path, made: &[PathBuf]) -> bool {
+    p.parent().is_some_and(|dir| made.iter().any(|m| m == dir) && !dir.is_dir() && !away(dir))
 }
 
 impl Plan {
@@ -268,7 +279,8 @@ pub fn bring(
         }
     }
     let outside = things.iter().map(|t| t.at.clone()).filter(|at| at.parent() != Some(dir));
-    let (stayed, gone): (Vec<_>, Vec<_>) = outside.partition(|at| there(at) || away(at));
+    let (stayed, gone): (Vec<_>, Vec<_>) =
+        outside.partition(|at| there(at) || (away(at) && !gone_with_its_folder(at, made)));
     Ok(Moved { moved, stayed, gone: gone.len() })
 }
 

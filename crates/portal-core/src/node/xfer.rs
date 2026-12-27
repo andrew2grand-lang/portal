@@ -11,13 +11,14 @@ use tokio::sync::watch;
 use super::{Internal, Node};
 use crate::consts::{APP_NAME, INCOMING_DIR};
 use crate::events::{
-    AddedView, Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, PausedBy, ProgressView, ResultView,
-    TakenName, Tone, TransferPhase, TransferView,
+    Asks, Block, Direction, Event, ItemView, LinkKind, ListedItem, PausedBy, ProgressView, ResultView, TakenName, Tone,
+    TransferPhase, TransferView,
 };
 use crate::ids::HistoryId;
 use crate::model::{DeviceId, DeviceKind, Incoming, Os};
 use crate::news::News;
 use crate::proto::{self, CancelReason, DeclineReason, ItemKind, Msg, Offer, Summary, TransferId};
+use crate::transfer::cover::{self, Cover};
 use crate::transfer::estimate::{Amount, Estimator, usual};
 use crate::transfer::journal::{Began, Ending, InState, OutState, Saved};
 use crate::transfer::left_out::{self, Missed, Seen};
@@ -88,6 +89,8 @@ pub(super) struct Transfer {
     pub line: Option<HistoryId>,
     /// Many at once, straight into one folder of their own (Mission 11 §4.5).
     pub own_folder: Option<PathBuf>,
+    /// Receiver: more than fifty loose things, and they go into one folder (Mission 12 §15). Said while they come.
+    pub one_folder: bool,
     /// What a folder of their own is called, or would be.
     pub folder_name: String,
     /// What Received asks about where it is (§4.5, §8.2).
@@ -110,6 +113,9 @@ pub(super) struct Transfer {
     pub from_cloud: super::cloud::Shows,
     pub coming: crate::transfer::send::Waiting,
     pub not_here: Vec<(usize, plan::Behind)>,
+    /// What was added to it, and what somebody took off again (Mission 12 §17).
+    pub added: super::take_off::Added,
+    pub off: crate::transfer::send::Off,
     /// Loaded at the start and not run since; its last run ended in a crash.
     pub from_before: bool,
     pub crashed: bool,
@@ -286,6 +292,7 @@ impl Transfer {
             unsaved: Vec::new(),
             line: None,
             own_folder: None,
+            one_folder: false,
             folder_name: String::new(),
             put_away: None,
             asks: None,
@@ -296,6 +303,8 @@ impl Transfer {
             cloud: Default::default(),
             from_cloud: Default::default(),
             coming: Default::default(),
+            added: Default::default(),
+            off: Default::default(),
             not_here: Vec::new(),
             from_before: false,
             crashed: false,
@@ -490,7 +499,8 @@ impl Transfer {
     /// is in `missed`.)
     fn skips_with(&self, summary: &Summary) -> Vec<proto::SkipNote> {
         let offered = self.offer.iter().flat_map(|o| &o.skipped);
-        offered.chain(&summary.skips).filter(|n| !left_out::wanted(n)).cloned().collect()
+        let here = |n: &&proto::SkipNote| !left_out::wanted(n) && n.why != Some(proto::NotSent::TakenOff);
+        offered.chain(&summary.skips).filter(here).cloned().collect()
     }
 
     /// "27 files", or "25 of 27 files": what went, for the log.
@@ -519,23 +529,23 @@ impl Transfer {
                 .map(|o| {
                     o.items
                         .iter()
-                        .map(|i| ItemView {
+                        .enumerate()
+                        // (while it goes they keep their place, which says where the others are)
+                        .filter(|(_, i)| self.active() || !self.missed.taken_off(&i.name))
+                        .map(|(at, i)| ItemView {
                             name: i.name.clone(),
                             folder: i.kind == ItemKind::Folder,
                             bytes: i.bytes,
                             files: i.files,
+                            off: self.active() && self.added.is_off(at),
                         })
                         .collect()
                 })
                 .unwrap_or_default(),
             total_bytes: self.whole().bytes,
             file_count: self.whole().files,
-            added: Some(self.more).filter(|m| self.active() && m.items > 0).map(|m| AddedView {
-                items: m.items,
-                files: m.amount.files,
-                bytes: m.amount.bytes,
-                asks: self.asks_there,
-            }),
+            added: self.added.view(self.more, self.asks_there, self.moved_bytes()).filter(|_| self.active()),
+            taken_off: self.added.taken_off().filter(|_| self.active()),
             earlier: self.earlier.as_ref().map(|e| e.with_earlier()),
             auto_accepted: self.auto_accepted,
             bytes: self.moved_bytes(),
@@ -551,6 +561,7 @@ impl Transfer {
             result: self.result_in_all().filter(|_| !goes_on),
             missed: self.missed_view().filter(|_| !goes_on),
             put_away: self.put_away.as_ref().and_then(|p| p.view()),
+            one_folder: self.one_folder && self.active(),
             failure: self.failure.clone(),
             save_to: match &self.result {
                 Some(r) => r.saved_to.clone(),
@@ -1714,7 +1725,7 @@ impl Node {
                 }
                 // What was left out on purpose, before the offer and while it was sent
                 let skipped = offer.map_or(0, |o| o.skipped.len() as u64).max(summary.skipped);
-                let skipped = skipped.saturating_sub(missed.files - summary.missing.count.min(missed.files));
+                let skipped = left_out::on_purpose(skipped, &missed, &summary);
                 let mut notes = t.notes.clone();
                 if let Some(kept) = t.kept.filter(|k| *k > 0) {
                     notes.insert(
@@ -1738,11 +1749,16 @@ impl Node {
                 notes.extend(changing.iter().cloned());
                 let kept = t.kept.unwrap_or(0);
                 let renamed_list = renamed_items(&summary.renames);
+                // (both computers show the same one of them: Mission 12 §20)
+                let sources = t.planned.as_ref().map(|p| p.sources()).unwrap_or_default();
+                let went = sources.into_iter().filter(|(name, _)| !missed.has(name));
+                let things: Vec<_> = went.map(|(name, at)| (name.to_owned(), at.to_owned())).collect();
                 t.result = Some(ResultView {
                     saved_to: summary.saved_in.clone(),
                     // What went, on this computer: the success screen's picture
                     reveal: t.paths.first().map(|p| p.display().to_string()),
-                    first: t.paths.first().map(|p| p.display().to_string()),
+                    cover: cover::first(&things).map(|(name, _)| name.clone()),
+                    first: cover::first(&things).map(|(_, at)| at.display().to_string()),
                     open: None,
                     files: summary.files,
                     bytes: summary.bytes,
@@ -1768,6 +1784,7 @@ impl Node {
                         None,
                     );
                 }
+                self.look_for_cover(tid, things);
                 self.record_history(tid, None);
                 let checked = checked_words(summary.files, all, &changing, Some(&name));
                 let sent = find(&self.transfers, tid).map(|t| t.count_words(summary.files)).unwrap_or_default();
@@ -1811,6 +1828,28 @@ impl Node {
             }
         }
         self.after_sent(tid, &peer_id);
+    }
+
+    /// Is the picture of the first one large enough to stand there? Its drawing does until that's known.
+    fn look_for_cover(&self, tid: TransferId, things: Vec<(String, PathBuf)>) {
+        let internal = self.internal_tx.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Some(cover) = cover::of(things).filter(|c| c.picture) {
+                let _ = internal.blocking_send(Internal::Covered(tid, cover));
+            }
+        });
+    }
+
+    pub(super) fn on_covered(&mut self, tid: TransferId, cover: Cover) {
+        // (it may have been put somewhere else meanwhile)
+        let now = self.put_away_of(tid).and_then(|p| p.now_at(&cover.at));
+        let Some(r) = find_mut(&mut self.transfers, tid).and_then(|t| t.result.as_mut()) else { return };
+        if r.cover.as_ref() != Some(&cover.name) {
+            r.first = Some(now.unwrap_or(cover.at).display().to_string());
+            r.cover = Some(cover.name);
+        }
+        r.picture = true;
+        self.dirty = true;
     }
 
     /// It's over on this side, however it ended.
@@ -1961,7 +2000,7 @@ impl Node {
                     return self.after_received(tid, &peer_id);
                 }
                 let all_skips = t.skips_with(s);
-                let skipped = s.skipped.saturating_sub(missed.files - s.missing.count.min(missed.files));
+                let skipped = left_out::on_purpose(s.skipped, &missed, s);
                 let mut notes = Vec::new();
                 if s.renamed > 0 {
                     notes.push(format!("{} on {rules_os}.", renamed_words(s.renamed)));
@@ -1998,10 +2037,18 @@ impl Node {
                 }
                 let receive_dir = r.saved_in.display().to_string();
                 let renames = r.renames.clone();
+                let things: Vec<_> = {
+                    let (places, items) = (r.places(), t.offer.iter().flat_map(|o| &o.items));
+                    let came = items.filter(|i| !missed.has(&i.name));
+                    came.filter_map(|i| Some((i.name.clone(), places.of(&i.name)?.to_owned()))).collect()
+                };
                 t.result = Some(ResultView {
                     saved_to: Some(receive_dir.clone()),
-                    reveal: r.own_folder.as_ref().or(r.saved.first()).map(|p| p.display().to_string()),
-                    first: r.saved.first().map(|p| p.display().to_string()),
+                    reveal: (r.own_folder.as_ref().or(cover::first(&things).map(|(_, at)| at)))
+                        .map(|p| p.display().to_string()),
+                    cover: cover::first(&things).map(|(name, _)| name.clone()),
+                    first: cover::first(&things).map(|(_, at)| at.display().to_string()),
+                    picture: false, // (`look_for_cover`)
                     open: match (r.saved.as_slice(), s.files) {
                         ([one], 1) if one.is_file() && crate::open::safe_to_open(&one.to_string_lossy()) => {
                             Some(one.display().to_string())
@@ -2029,6 +2076,7 @@ impl Node {
                     let (places, items) = (r.places(), t.offer.iter().flat_map(|o| &o.items));
                     t.unsaved = items.filter(|i| places.of(&i.name).is_none()).map(|i| i.name.clone()).collect();
                 }
+                self.look_for_cover(tid, things);
                 let line = self.record_history(tid, Some(&r));
                 let t = find_mut(&mut self.transfers, tid).expect("transfer");
                 t.line = line;

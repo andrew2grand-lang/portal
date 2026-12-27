@@ -586,7 +586,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           return
         case 'chooseReceiveDir':
           void whileWorking(open({ directory: true, multiple: false, defaultPath: latest.current.settings.receiveDir || undefined }), OPENS)
-            .then((dir) => (typeof dir === 'string' ? core.saveSettings({ receiveDir: dir }) : undefined))
+            .then((dir) => (typeof dir === 'string' ? core.receiveInto(dir, a.id ?? null) : undefined))
             .catch(report)
           return
         case 'setOpenAtLogin':
@@ -967,6 +967,9 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           return
         case 'sendTheRest':
           void core.sendTheRest(a.id).catch(report)
+          return
+        case 'takeOff':
+          void core.takeOff(a.id, a.ids).catch(report)
           return
         case 'unqueueNext':
           void core.unqueueNext(a.id).catch(report)

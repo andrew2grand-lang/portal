@@ -33,6 +33,7 @@ function mainPeer(over: Partial<CorePeer>, os: Os): CorePeer {
     // A pairing's defaults since Mission 08 §2.1: Ask every time, the Shelf shared
     incoming: 'ask',
     accepts: null,
+    oneFolder: true,
     incompatible: null,
     revoked: false,
     disconnected: false,
@@ -263,6 +264,9 @@ function gotWhat(t: CoreTransfer, os: Os): CoreTransfer {
 }
 
 /** `&taken=1`, `&taken=3`, `&taken=60`: so many of its names were taken there */
+/** `&tiny=1`: the first one is a picture of a few pixels, and so are the others: the drawing stays */
+const tiny = (t: CoreTransfer): CoreTransfer => (t.result && new URLSearchParams(window.location.search).has('tiny') ? { ...t, result: { ...t.result, picture: false } } : t)
+
 function someTaken(t: CoreTransfer): CoreTransfer {
   const n = Number(new URLSearchParams(window.location.search).get('taken') ?? 0)
   if (!n || !t.result || t.direction !== 'in') return t
@@ -273,12 +277,24 @@ function someTaken(t: CoreTransfer): CoreTransfer {
 }
 
 /** The receive folder: Downloads, or one of the person's own (`&dir=From the PC`) */
+/** Another folder was chosen since (`portal_receive_into`) */
+let chosen: string | null = null
 function receivesIn(os: Os): string {
+  if (chosen) return chosen
   const own = new URLSearchParams(window.location.search).get('dir')
   const [home, sep] = os === 'mac' ? ['/Users/sam', '/'] : ['C:\\Users\\Sam', '\\']
   return own ? [home, 'Desktop', own].join(sep) : [home, 'Downloads'].join(sep)
 }
+/** What's added to a send in `added` */
+const MORE = [
+  { name: 'Budget 2027.xlsx', folder: false, bytes: 8_000_000, files: 1 },
+  { name: 'Harbour at dusk.jpg', folder: false, bytes: 60_000_000, files: 1 },
+  { name: 'More site photos', folder: true, bytes: 500_000_000, files: 212 },
+]
 const lastPart = (path: string) => path.split(/[\\/]/).at(-1)!
+
+/** What Settings says of many at once when that's where they're put */
+const everyTime = (p: CorePlace): CoreMany => (p === 'together' ? 'folder' : 'loose')
 
 /** Where a delivery goes with each of the pictures on Received, as the core has it */
 function putWhere(place: CorePlace, os: Os, from: string): { dir: string; base: string } {
@@ -311,10 +327,11 @@ function asksWhere(t: CoreTransfer, many: boolean, os: Os): CoreTransfer {
     totalBytes,
     bytes: totalBytes,
     fileCount: items.reduce((n, i) => n + i.files, 0),
-    putAway: { many, chosen: 'loose', answered: false, folder: `From ${t.peerName}, 22 Dec`, loose: lastPart(receivesIn(os)), moving: false },
+    // (many are together already: the setting's default, Mission 12 §15)
+    putAway: { many, chosen: 'loose', answered: false, ticked: false, folder: `From ${t.peerName}, 22 Dec`, loose: lastPart(receivesIn(os)), moving: false },
     result: t.result && { ...t.result, open: many || items.length > 1 || items[0].folder ? null : 'one file', renamed: 0, renamedItems: [], skipped: 0, skippedItems: [], notes: [] },
   }
-  return putThere(asked, (p.get('put') ?? 'loose') as CorePlace, os, p.has('stayed') ? (many ? '2 files stayed in Downloads.' : 'It couldn’t be moved. It’s where it was.') : undefined)
+  return putThere(asked, (p.get('put') ?? (many ? 'together' : 'loose')) as CorePlace, os, p.has('stayed') ? (many ? '2 files stayed in Downloads.' : 'It couldn’t be moved. It’s where it was.') : undefined)
 }
 
 function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
@@ -323,7 +340,7 @@ function transfersFor(s: Scenario, os: Os): CoreTransfer[] {
     .map((t, i) => (called && !i ? { ...t, peerName: called } : t))
     .map((t) => (t.phase === 'done' && !t.putAway ? gotWhat(t, os) : t))
     .map((t, i) => (i === 0 && !t.putAway ? asAsked(t) : t))
-    .map((t) => (t.phase === 'done' ? someTaken(t) : t))
+    .map((t) => (t.phase === 'done' ? tiny(someTaken(t)) : t))
 }
 
 /** `&items=` and `&done=`: the first transfer holds that, and is so far (in %) */
@@ -332,7 +349,8 @@ function asAsked(t: CoreTransfer): CoreTransfer {
   const done = new URLSearchParams(window.location.search).get('done')
   const own = what?.totalBytes ?? t.totalBytes - (t.added?.bytes ?? 0)
   const share = done !== null ? Number(done) / 100 : t.bytes / (t.totalBytes - (t.added?.bytes ?? 0))
-  return { ...t, ...what, totalBytes: own + (t.added?.bytes ?? 0), bytes: Math.round(share * own) }
+  const oneFolder = t.direction === 'in' && (what?.items ?? t.items).length > 50
+  return { ...t, ...what, oneFolder, totalBytes: own + (t.added?.bytes ?? 0), bytes: Math.round(share * own) }
 }
 
 /** Not all of it went, or none (Mission 12 §37), in the core's words for each side */
@@ -395,7 +413,20 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   /** …and one whose files come from the cloud first */
   const photos = { ...base, items: [{ name: 'Client photos', folder: true, bytes: 58_800_000, files: 27 }], totalBytes: 58_800_000, fileCount: 27 }
   const fromCloud = { place: os === 'mac' ? ('icloud' as const) : ('one_drive' as const), files: 3, of: 27, bytes: 6_500_000, total: 58_800_000, added: false, over: false }
-  const added = (asks: boolean) => ({ ...moving, totalBytes: base.totalBytes + 568_000_000, added: { items: 3, files: 214, bytes: 568_000_000, asks } })
+  // (`&added=5000`: so many small ones; `&joined=1`: the first is on its way; `&took=1`: the person there took one off)
+  const p = new URLSearchParams(window.location.search)
+  const many = Number(p.get('added') ?? 0)
+  const each = many ? manyItems(many) : MORE
+  const things = each.map((i, n) => ({ ...i, id: n + 1 }))
+  const moreBytes = each.reduce((n, i) => n + i.bytes, 0)
+  const takenOff = p.get('took') ? { items: Number(p.get('took')) } : null
+  const added = (asks: boolean): CoreTransfer => {
+    if (p.has('joined')) {
+      const joined = things.map((t, n) => ({ ...t, ends: base.totalBytes + each.slice(0, n + 1).reduce((sum, i) => sum + i.bytes, 0) }))
+      return { ...moving, items: [...base.items, ...each], totalBytes: base.totalBytes + moreBytes, bytes: base.totalBytes + Math.round(moreBytes / 3), added: { items: 0, files: 0, bytes: 0, asks, things: [], joined }, takenOff }
+    }
+    return { ...moving, totalBytes: base.totalBytes + moreBytes, added: { items: things.length, files: each.reduce((n, i) => n + i.files, 0), bytes: moreBytes, asks, things, joined: [] }, takenOff }
+  }
   switch (s) {
     case 'offer-in':
     case 'instant':
@@ -412,6 +443,8 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     case 'added':
     case 'added-asks':
       return [added(s === 'added-asks')]
+    case 'added-in':
+      return [{ ...added(false), direction: 'in' }]
     case 'finishing':
       return [{ ...base, bytes: base.totalBytes }]
     // Mission 11 §2.8. A link that has only gone quiet is still there; one that's closed is held
@@ -732,7 +765,8 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     os: os === 'mac' ? ('macos' as const) : ('windows' as const),
     port: 47920,
     proto: 3,
-    receiveDir: receivesIn(os),
+    receiveDir: s === 'done-first' && new URLSearchParams(window.location.search).get('put') === 'app_folder' ? putWhere('app_folder', os, '').dir : receivesIn(os),
+    receiveChosen: new URLSearchParams(window.location.search).has('dir'),
     skipJunk: true,
     autoUpdate: true,
     // A test build's own default (decision 402)
@@ -745,7 +779,7 @@ function initial(s: Scenario, os: Os, devices: number): CoreSnapshot {
     appearance: (new URLSearchParams(window.location.search).get('theme') ??
       new URLSearchParams(window.location.search).get('appearance') ??
       'system') as CoreSnapshot['me']['appearance'],
-    folderPerDevice: false, receiveMode: (s === 'done-first' ? (new URLSearchParams(window.location.search).get('put') ?? 'loose') : 'loose') as CoreReceiveMode, many: 'ask' as CoreMany, keepDates: true, receiveNote: null,
+    folderPerDevice: false, receiveMode: (s === 'done-first' ? (new URLSearchParams(window.location.search).get('put') ?? 'loose') : 'loose') as CoreReceiveMode, many: 'folder' as CoreMany, keepDates: true, receiveNote: null,
     pairingLocked: s === 'pairing-locked',
     pairingLockedBy: s === 'pairing-locked' ? `Stranger’s laptop (192.168.1.57)` : null,
     pairingLockedAtMs: s === 'pairing-locked' ? Date.now() - 6 * 60_000 : null,
@@ -1162,7 +1196,8 @@ export function installMockCore(scenario: string, os: Os) {
   /** What waits for a computer counts in what goes there (node/join.rs, `count_in`) */
   const countIn = (peerId: DeviceId) => {
     const waiting = snap.next.filter((n) => n.peerId === peerId).flatMap((n) => n.names).map(holds)
-    const added = waiting.length ? { items: waiting.length, files: waiting.reduce((n, i) => n + i.files, 0), bytes: waiting.reduce((n, i) => n + i.bytes, 0), asks: s === 'added-asks' } : null
+    const things = waiting.map((i, n) => ({ ...i, id: n + 1 }))
+    const added = waiting.length ? { items: waiting.length, files: waiting.reduce((n, i) => n + i.files, 0), bytes: waiting.reduce((n, i) => n + i.bytes, 0), asks: s === 'added-asks', things, joined: [] } : null
     setTransfers((ts) =>
       ts.map((t) => {
         if (t.peerId !== peerId || t.direction !== 'out' || !ACTIVE.includes(t.phase)) return t
@@ -1402,12 +1437,14 @@ export function installMockCore(scenario: string, os: Os) {
               }),
               folderPerDevice: patch.folderPerDevice ?? snap.me.folderPerDevice,
               receiveMode: patch.receiveMode ?? snap.me.receiveMode,
+              ...(patch.receiveMode && { receiveDir: putWhere(patch.receiveMode === 'app_folder' ? 'app_folder' : 'loose', os, '').dir }),
               many: patch.many ?? snap.me.many,
               keepDates: patch.keepDates ?? snap.me.keepDates,
               bringForward: patch.bringForward ?? snap.me.bringForward,
               showPopups: patch.showPopups ?? snap.me.showPopups,
               sayNotShared: patch.sayNotShared ?? snap.me.sayNotShared,
             },
+            transfers: snap.transfers.map((t) => (patch.many && t.putAway?.many ? { ...t, putAway: { ...t.putAway, ticked: t.putAway.answered && everyTime(t.putAway.chosen) === patch.many } } : t)),
           })
           return null
         }
@@ -1443,9 +1480,8 @@ export function installMockCore(scenario: string, os: Os) {
           if (t.putAway.many ? place !== 'loose' && place !== 'together' : place === 'together') throw 'That can’t be chosen here.'
           // With the first delivery ever it's the setting too
           const { base, dir } = putWhere(place, os, t.peerName)
-          // ("every time" goes along only if it's what was chosen here before)
-          const every = (p: CorePlace): CoreMany => (p === 'together' ? 'folder' : 'loose')
-          const always = snap.me.many === every(t.putAway.chosen) ? every(place) : snap.me.many
+          // ("every time" goes along only if it was ticked here)
+          const always = t.putAway.ticked ? everyTime(place) : snap.me.many
           const me = t.putAway.many ? { ...snap.me, many: always } : { ...snap.me, receiveMode: place as CoreReceiveMode, receiveDir: place === 'app_folder' ? dir : base }
           const change = (f: (x: CoreTransfer) => CoreTransfer) => snap.transfers.map((x) => (x.id === t.id ? f(x) : x))
           push({ ...snap, me, transfers: change((x) => ({ ...x, putAway: { ...x.putAway!, chosen: place, answered: true, moving: true, note: undefined } })) })
@@ -1716,6 +1752,41 @@ export function installMockCore(scenario: string, os: Os) {
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
           return null
         }
+        case 'portal_receive_into': {
+          const dir = String(a.dir)
+          if (dir.startsWith('/not/there/')) throw `“${lastPart(dir)}” isn’t there any more.`
+          if (params.get('dirs') === 'refused') throw `Ithmo isn’t allowed to save in “${lastPart(dir)}”.`
+          chosen = dir
+          const mode = snap.me.receiveMode
+          const moves = (x: CoreTransfer) => x.id === a.transferId && !!x.putAway && !x.putAway.many
+          push({
+            ...snap,
+            me: { ...snap.me, receiveDir: putWhere(mode === 'app_folder' ? mode : 'loose', os, '').dir, receiveChosen: true },
+            transfers: snap.transfers.map((x) => (moves(x) ? putThere({ ...x, putAway: { ...x.putAway!, answered: true, loose: lastPart(dir) } }, x.putAway!.chosen, os) : x)),
+          })
+          return null
+        }
+        case 'portal_take_off': {
+          const t = snap.transfers.find((x) => x.id === tid)
+          const ids = a.ids as number[] | null
+          const off = (x: { id: number }) => !ids || ids.includes(x.id)
+          const { things = [], joined = [] } = t?.added ?? {}
+          const gone = [...things, ...joined.filter((x) => x.ends! > t!.bytes)].filter(off)
+          if (!t?.added || !gone.length) throw 'That isn’t waiting any more.'
+          const left = things.filter((x) => !off(x))
+          const stay = joined.filter((x) => !gone.includes(x))
+          const sum = (of: typeof things, what: 'bytes' | 'files') => of.reduce((n, i) => n + i[what], 0)
+          const names = new Set(gone.map((x) => x.name))
+          push({
+            ...snap,
+            // (on this side they wait as what goes next)
+            next: t.direction === 'out' ? snap.next.map((n) => (n.peerId === t.peerId ? { ...n, names: n.names.filter((x) => !names.has(x)) } : n)).filter((n) => n.names.length) : snap.next,
+            transfers: snap.transfers.map((x) =>
+              x.id !== t.id ? x : { ...x, totalBytes: x.totalBytes - (sum(things, 'bytes') - sum(left, 'bytes')), items: x.items.map((i, at) => (at >= x.items.length - joined.length && names.has(i.name) ? { ...i, off: true } : i)), added: left.length || stay.length ? { ...x.added!, items: left.length, files: sum(left, 'files'), bytes: sum(left, 'bytes'), things: left, joined: stay } : null },
+            ),
+          })
+          return null
+        }
         case 'portal_send_the_rest': {
           if (snap.transfers.find((t) => t.id === tid)?.asks?.why !== 'cloud') throw 'It isn’t waiting for that any more.'
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
@@ -1728,6 +1799,8 @@ export function installMockCore(scenario: string, os: Os) {
           const dir = (a.options as { directory?: boolean } | undefined)?.directory
           const home = os === 'mac' ? '/Users/sam' : 'C:\\Users\\Sam'
           const sep = os === 'mac' ? '/' : '\\'
+          // Where files go (it begins in the folder it is now): `&dirs=none`: the picker is closed again
+          if (dir && (a.options as { defaultPath?: string }).defaultPath) return params.get('dirs') === 'none' ? null : `${home}${sep}Desktop${sep}New arrivals`
           // Mission 10 §10, Ready to send: what the file picker hands back, by `&pick=`
           //   few      two photos
           //   one      one file with a long name (the owner's screenshot)

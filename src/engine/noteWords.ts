@@ -3,7 +3,7 @@
    sentences are shown as they are, but for the few that something here helps with (`KNOWN`). What's technical
    isn't said: it's in Details. (The core's messages have their words from the core: core/messages.ts.) */
 import { APP_NAME } from '../platform'
-import { revealLabel, shortFolder } from '../window/stage/where'
+import { goTo, revealLabel } from '../window/stage/where'
 import type { DeviceId } from './ids'
 import type { Action, Note, NoteDoes, NoteKey, Said, Session, Side, World } from './types'
 import { targets } from './views'
@@ -127,6 +127,7 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   continue: ['transfer', 'The transfer can’t go on yet', 'Nothing is lost.'],
   tryNow: ['transfer', 'That wasn’t tried', 'It’s tried again by itself.'],
   sendTheRest: ['transfer', 'The rest wasn’t sent', 'Nothing is lost.'],
+  takeOff: ['transfer', 'Nothing was taken off', 'It may be there already.'],
   dismiss: ['transfer', 'That’s still on the screen', 'It couldn’t be put away.'],
   putAway: (a, said) => failed('transfer', 'Nothing was moved', said ?? 'The files are where they were.', said ? [] : [again(a)]),
   unqueueNext: ['transfer', 'That still goes next', 'It couldn’t be taken off.'],
@@ -195,7 +196,8 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   setTarget: ['setting', 'Your choice wasn’t saved', `It holds until ${APP_NAME} closes.`],
   // No key: only its own switch ever changes it (CLAUDE.md, "This Mac")
   setOpenAtLogin: () => failed('setting', 'That setting wasn’t changed', 'Its switch shows how it is now. Try it there again.'),
-  chooseReceiveDir: (_, __, w, side) => ['folder', 'The folder wasn’t changed', `Files still go to ${shortFolder(w.settings.receiveDir, side)}.`],
+  // (the core says why, when nothing can be saved in the one that was picked)
+  chooseReceiveDir: (_, __, w, side) => ['folder', 'The folder wasn’t changed', `Files still go to ${goTo(w.settings.receiveDir, side)}.`],
   endWelcome: ['setting', 'That wasn’t saved', 'The welcome may show again next time.'],
   showWelcomeAgain: ['setting', 'The welcome didn’t open', 'Nothing was changed.'],
   showTipsAgain: ['setting', 'Only the tips start over', 'Where files go isn’t asked again yet.'],

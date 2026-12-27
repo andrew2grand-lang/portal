@@ -15,10 +15,10 @@ const note = (name: keyof typeof samples) => {
 describe('the core’s messages in the window', () => {
   it('keep their words, their icon and their keys; each key asks the core for what it does', () => {
     const n = note('arrived-many')
-    expect(n).toMatchObject({ title: { words: '427 files arrived' }, line: 'Keep them together in one folder?', icon: 'file', core: 7 })
+    expect(n).toMatchObject({ title: { words: '427 files arrived' }, line: 'From Desk PC · in one folder in Downloads', icon: 'file', core: 7 })
     expect(n.keys).toEqual([
-      { label: 'Leave them', main: false, does: { type: 'core', does: 'leave_them' } },
-      { label: 'One folder', main: true, does: { type: 'core', does: 'one_folder' } },
+      { label: 'Copy', main: false, does: { type: 'core', does: 'copy' } },
+      { label: 'Show', main: true, does: { type: 'core', does: 'show' } },
     ])
     expect(note('wants_to_send').title).toEqual({ name: 'Anna’s laptop', words: 'wants to send' })
   })

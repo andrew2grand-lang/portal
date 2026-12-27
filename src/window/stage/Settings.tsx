@@ -21,7 +21,8 @@ import { DeviceIcon } from '../PortalWindow'
 import { presenceOf, statusWord } from '../deviceWords'
 import { KeptContext } from './KeptContext'
 import s from './Stage.module.css'
-import { receiveWays, shortFolder } from './where'
+import { FolderBar } from './FolderBar'
+import { goTo, RECEIVE_WAYS, shortFolder } from './where'
 import { PairingLocked } from './Connection'
 import { LOG_HOLDS } from './Feedback'
 import { ClearShelf } from './Shelf'
@@ -447,44 +448,26 @@ function MoreMenu({ label, items }: { label: string; items: { label: string; not
 /* ---- Received files ---------------------------------------------------------- */
 
 const manyOptions: { value: SettingsState['many']; label: string }[] = [
-  { value: 'ask', label: 'Ask me' },
   { value: 'folder', label: 'One folder' },
   { value: 'loose', label: 'Loose' },
 ]
 
-/** The folder with Change…, and the three ways to receive (Mission 05 §4), as
-    the pictures the first delivery asks with (Mission 11 §8.2) */
+/** The three ways to receive (Mission 05 §4) and the folder they go to, as the pictures and the bar
+    the first delivery asks with (Mission 11 §8.2, Mission 12 §16) */
 function ReceivedFiles() {
   const side = useSide()
   const { world, dispatch } = usePortal()
   const st = world.settings
-  const folder = shortFolder(st.receiveDir, side)
   const into = shortFolder(st.receiveDir, side, 1)
-  // Mission 08 §4.10: each option with an example of where a file lands
   const other = world.peers.find((p) => p.paired)?.name ?? 'MacBook Air'
   const sep = side === 'win' ? '\\' : '/'
-  const example =
-    st.receiveMode === 'loose'
-      ? `Straight into the folder: ${folder}${sep}photo.jpg`
-      : st.receiveMode === 'numbered'
-        ? `A new folder for each delivery: ${folder}${sep}${APP_NAME} 002 – from ${other}`
-        : st.folderPerDevice
-          ? `A folder for each computer: ${folder}${sep}From ${other}${sep}photo.jpg`
-          : `All in one folder: ${folder}${sep}photo.jpg`
   return (
     <SetCard label="Received files">
-      <div className={s.setRow}>
-        <div className={s.setText}>
-          <p className={s.setLabel}>{folder}</p>
-          <p className={s.setSub}>{example}</p>
-        </div>
-        <Key size="sm" icon={<FolderOpenIcon />} aria-label="Open" title="Open the folder" onClick={() => dispatch({ type: 'openReceived' })} />
-        <Key size="sm" onClick={() => dispatch({ type: 'chooseReceiveDir' })}>
-          Change…
-        </Key>
-      </div>
-      <div className={s.setRow}>
-        <Places label="Received files" value={st.receiveMode} options={receiveWays(into)} onChange={(receiveMode) => dispatch({ type: 'saveSettings', patch: { receiveMode } })} />
+      <div className={s.setPlaces}>
+        <Places label="Received files" value={st.receiveMode} options={RECEIVE_WAYS} onChange={(receiveMode) => dispatch({ type: 'saveSettings', patch: { receiveMode } })} />
+        <FolderBar>
+          <Key size="sm" icon={<FolderOpenIcon />} aria-label="Open" title="Open the folder" onClick={() => dispatch({ type: 'openReceived' })} />
+        </FolderBar>
       </div>
       {st.receiveMode === 'loose' && (
         <div className={s.setRow}>
@@ -499,7 +482,7 @@ function ReceivedFiles() {
         <Switch
           checked={st.folderPerDevice}
           onChange={(folderPerDevice) => dispatch({ type: 'saveSettings', patch: { folderPerDevice } })}
-          sub={`Like ${folder}${sep}From ${other}${sep}…`}
+          sub={`Like ${goTo(st.receiveDir, side)}${sep}From ${other}`}
         >
           A folder for each computer
         </Switch>

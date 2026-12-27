@@ -23,6 +23,7 @@ mod resume;
 mod shelf;
 mod speedline;
 mod system;
+mod take_off;
 mod trust;
 mod who;
 mod xfer;
@@ -175,6 +176,8 @@ pub struct Config {
     /// Tests: speak like a version from before Mission 11, which keeps one
     /// link to a computer and can't move a transfer to another.
     pub fault_cannot_move: bool,
+    /// …or can move and grow, but knows nothing of what beta.6 brought (`CAN_CLOUD`, `CAN_TAKE_OFF`).
+    pub fault_cannot_take_off: bool,
     /// Tests: the network this computer is on, which the test can change.
     pub fault_place: Option<FaultPlace>,
     /// Tests: this computer has slept for so many milliseconds in all (its
@@ -246,6 +249,7 @@ impl Config {
             fault_no_goodbye: false,
             fault_clock_ahead: None,
             fault_cannot_move: false,
+            fault_cannot_take_off: false,
             fault_place: None,
             fault_slept: None,
             fault_hears_wakes: false,
@@ -317,6 +321,8 @@ enum Cmd {
     Shutdown(crate::transfer::journal::Stopped, Duration, oneshot::Sender<bool>),
     Continue(TransferId, oneshot::Sender<Result<(), String>>),
     SendTheRest(TransferId, oneshot::Sender<Result<(), String>>),
+    TakeOff(TransferId, Option<Vec<u64>>, oneshot::Sender<Result<(), String>>),
+    ReceiveInto(PathBuf, Option<TransferId>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
     HistorySendAgain(HistoryId, oneshot::Sender<Result<(), String>>),
     HistoryRemove(Option<Vec<HistoryId>>),
@@ -678,6 +684,21 @@ impl Core {
         self.call(|tx| Cmd::SendTheRest(tid, tx)).await.map_err(|e| e.to_string())?
     }
 
+    /// × on something that was added to a send under way, or on all of it (`None`), on either side (Mission 12 §17).
+    pub async fn take_off(&self, tid: TransferId, ids: Option<Vec<u64>>) -> Result<(), String> {
+        self.call(|tx| Cmd::TakeOff(tid, ids, tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// A folder was picked for received files: in Settings, or on Received, where the first delivery (`tid`) goes
+    /// there, too. One that nothing can be saved in is turned down with the reason, and the old one stays
+    /// (Mission 12 §16).
+    pub async fn receive_into(&self, dir: PathBuf, tid: Option<TransferId>) -> Result<(), String> {
+        let look = dir.clone();
+        tokio::task::spawn_blocking(move || put_away::takes_files(&look)).await.map_err(|e| e.to_string())??;
+        let _ = self.tx.send(Cmd::ReceiveInto(dir, tid)).await;
+        Ok(())
+    }
+
     /// Pause pressed on a transfer (either side; Mission 07 §4.4.1).
     pub async fn pause(&self, tid: TransferId) {
         let _ = self.tx.send(Cmd::Pause(tid)).await;
@@ -843,6 +864,8 @@ struct Peer {
     os: Os,
     /// What it does with our files, as it last told us.
     accepts: Option<Incoming>,
+    /// More than fifty loose things from here go into one folder there, as it last told us.
+    one_folder: bool,
     paths: Vec<PathEntry>,
     link: Option<LinkId>,
     incompatible: Option<u32>,
@@ -863,6 +886,7 @@ impl Peer {
             name,
             os,
             accepts: None,
+            one_folder: false,
             paths: Vec::new(),
             link: None,
             incompatible: None,
@@ -961,7 +985,7 @@ enum Internal {
     /// What was added for a device with a send under way, listed (`join`).
     Listed(
         DeviceId,
-        Vec<NextId>,
+        Vec<u64>,
         Result<crate::transfer::plan::Planned, String>,
         Option<crate::transfer::cloud::Fetching>,
     ),
@@ -969,6 +993,8 @@ enum Internal {
     Ask(TransferId, crate::transfer::send::Ask),
     /// What joined it is saved with it (or why not).
     JoinedSaved(Vec<NextId>, Option<String>),
+    /// Which one Sent or Received shows, and its picture is large enough for that.
+    Covered(TransferId, crate::transfer::cover::Cover),
     /// The sender's offer grew: may it?
     MayGrow(TransferId, crate::proto::Offer, oneshot::Sender<bool>),
     /// (and, when the connection went, what the next run carries on from)
@@ -1190,8 +1216,9 @@ impl Node {
             can: if cfg.fault_cannot_move {
                 Vec::new()
             } else {
-                use crate::proto::{CAN_CLOUD, CAN_GROW, CAN_MOVE};
-                [CAN_MOVE, CAN_GROW, CAN_CLOUD].map(str::to_owned).to_vec()
+                use crate::proto::{CAN_CLOUD, CAN_GROW, CAN_MOVE, CAN_TAKE_OFF};
+                let new = [CAN_CLOUD, CAN_TAKE_OFF].into_iter().filter(|_| !cfg.fault_cannot_take_off);
+                [CAN_MOVE, CAN_GROW].into_iter().chain(new).map(str::to_owned).collect()
             },
             now: None, // (said by the handshake)
         }));
@@ -1530,6 +1557,7 @@ impl Node {
                 appearance: s.appearance,
                 folder_per_device: s.folder_per_device,
                 receive_mode: s.receive_mode.unwrap_or_default(),
+                receive_chosen: put_away::is_chosen(s.receive_mode.unwrap_or_default(), &s.receive_dir),
                 many: s.many,
                 keep_dates: s.keep_dates,
                 bring_forward: s.bring_forward,
@@ -1590,6 +1618,7 @@ impl Node {
                     via: None,
                     incoming: t.incoming,
                     accepts: None,
+                    one_folder: false,
                     incompatible: None,
                     outdated: None,
                     their_app: None,
@@ -1634,6 +1663,7 @@ impl Node {
             via,
             incoming: trusted.map(|t| t.incoming).unwrap_or_default(),
             accepts: p.accepts,
+            one_folder: p.one_folder,
             incompatible: p.incompatible,
             outdated: p.incompatible.map(|theirs| match self.behind(p.their_app.as_deref(), theirs) {
                 Behind::Me => Outdated::ThisComputer,
@@ -1986,6 +2016,10 @@ impl Node {
             Cmd::SendTheRest(tid, heard) => {
                 let _ = heard.send(self.send_the_rest(tid));
             }
+            Cmd::ReceiveInto(dir, tid) => self.cmd_receive_into(dir, tid),
+            Cmd::TakeOff(tid, ids, heard) => {
+                let _ = heard.send(self.cmd_take_off(tid, ids));
+            }
             Cmd::History(reply) => {
                 let _ = reply.send(self.history.entries().iter().map(|e| self.history_view(e)).collect());
             }
@@ -2148,7 +2182,8 @@ impl Node {
             }
             Internal::Planned(tid, result, saved) => self.on_planned(tid, result, saved),
             Internal::Sent(tid, outcome) => self.on_sent(tid, outcome),
-            Internal::Listed(peer, ids, plan, coming) => self.on_listed(peer, ids, plan, coming),
+            Internal::Covered(tid, cover) => self.on_covered(tid, cover),
+            Internal::Listed(peer, things, plan, coming) => self.on_listed(peer, things, plan, coming),
             Internal::Ask(tid, ask) => self.on_ask(tid, ask),
             Internal::JoinedSaved(ids, failed) => self.on_joined_saved(ids, failed),
             Internal::MayGrow(tid, offer, reply) => self.on_may_grow(tid, offer, reply),
@@ -2387,7 +2422,7 @@ impl Node {
         let name = link.info().hello.name.clone();
         match msg {
             Msg::Addrs { addrs, uport } => self.on_addrs(&peer_id, &link, addrs, uport),
-            Msg::Status { role, name, accepts, kind, system, one_folder: _ } => {
+            Msg::Status { role, name, accepts, kind, system, one_folder } => {
                 if self.trusts(&peer_id) && !self.link_trusted(&link) {
                     return; // not the paired device's key: ignore its claims
                 }
@@ -2395,6 +2430,7 @@ impl Node {
                 let accepts = accepts.or((role == Role::Send).then_some(Incoming::Never));
                 if let Some(p) = self.peers.get_mut(&peer_id) {
                     p.accepts = accepts;
+                    p.one_folder = one_folder == Some(true);
                     p.name = name.clone();
                     if kind.is_some() {
                         p.kind = kind;
@@ -2468,6 +2504,8 @@ impl Node {
             Msg::More { tid, items, files, bytes } => {
                 self.on_more(&link, tid, join::More { items, amount: Amount { bytes, files } })
             }
+            Msg::Added { tid, things, more } => self.on_added(&link, tid, things, more),
+            Msg::TakeOff { tid, ids } => self.on_take_off(&link, tid, ids),
             Msg::FromCloud { tid, on, place, files, of, bytes, total, added, .. } => {
                 let now = crate::transfer::cloud::Coming { place, files, of, bytes, total, added };
                 self.on_from_cloud(&link, tid, on, now)

@@ -70,14 +70,15 @@ port = server.address().port
 const url = `http://127.0.0.1:${port}/framed`
 
 const profile = () => mkdtempSync(join(tmpdir(), 'markers-'))
-/** `own`: pages of the browser's own; `passwords`: the one with the passwords */
+/** `own`: pages of the browser's own; `passwords`: the one with the passwords. (`viewport: null`: the page is as
+    large as its window. Else it says a size of Playwright's, and a click on the screen misses) */
 const configs = [
-  { browser: 'Firefox', mode: 'normal', own: 'about:mozilla', passwords: 'about:logins', open: () => firefox.launchPersistentContext(profile(), { headless: false }) },
-  { browser: 'Firefox', mode: 'private', open: () => firefox.launchPersistentContext(profile(), { headless: false, firefoxUserPrefs: { 'browser.privatebrowsing.autostart': true } }) },
-  { browser: 'Edge', mode: 'normal', own: 'edge://version', passwords: 'edge://settings/autofill/passwords', open: () => chromium.launchPersistentContext(profile(), { channel: 'msedge', headless: false }) },
-  { browser: 'Edge', mode: 'InPrivate', open: async () => (await chromium.launch({ channel: 'msedge', headless: false })).newContext() },
-  { browser: 'Chrome', mode: 'normal', own: 'chrome://version', passwords: 'chrome://password-manager/passwords', open: () => chromium.launchPersistentContext(profile(), { channel: 'chrome', headless: false }) },
-  { browser: 'Chrome', mode: 'incognito', open: async () => (await chromium.launch({ channel: 'chrome', headless: false })).newContext() },
+  { browser: 'Firefox', mode: 'normal', own: 'about:mozilla', passwords: 'about:logins', open: () => firefox.launchPersistentContext(profile(), { headless: false, viewport: null }) },
+  { browser: 'Firefox', mode: 'private', open: () => firefox.launchPersistentContext(profile(), { headless: false, viewport: null, firefoxUserPrefs: { 'browser.privatebrowsing.autostart': true } }) },
+  { browser: 'Edge', mode: 'normal', own: 'edge://version', passwords: 'edge://settings/autofill/passwords', open: () => chromium.launchPersistentContext(profile(), { channel: 'msedge', headless: false, viewport: null }) },
+  { browser: 'Edge', mode: 'InPrivate', open: async () => (await chromium.launch({ channel: 'msedge', headless: false })).newContext({ viewport: null }) },
+  { browser: 'Chrome', mode: 'normal', own: 'chrome://version', passwords: 'chrome://password-manager/passwords', open: () => chromium.launchPersistentContext(profile(), { channel: 'chrome', headless: false, viewport: null }) },
+  { browser: 'Chrome', mode: 'incognito', open: async () => (await chromium.launch({ channel: 'chrome', headless: false })).newContext({ viewport: null }) },
 ]
 
 async function inspect() {

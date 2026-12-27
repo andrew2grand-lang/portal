@@ -123,6 +123,11 @@ next What was next for {computer} couldn’t start ({computer} isn’t connected
 next What was next for {computer} couldn’t start
 next Nothing of what was added for {computer} can be sent
 next {what} joined what goes to {computer}
+log nothing can be saved in the folder that was picked: {words}
+next What was added for {computer} goes on its own after this
+next Took {what} off what goes to {computer}
+next Took {what} off what comes from {computer}
+next {computer} took {what} off what goes there
 next {computer} can’t take the added files with these: they go on their own after them
 
 # ---- A transfer on its way
@@ -442,6 +447,8 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + its speed isn't told
 + the same more times so far in ten minutes
 + whoever is on it knows the transfer
+# (why something that was added goes on its own)
++ its version can’t take them into this one person is asked first they couldn’t join before
 # (why a file didn't go, Mission 12 §37)
 + iCloud OneDrive Google Drive Dropbox the cloud’s app isn’t running signed online didn’t answer is there’s room allowed
 + another has them they were moved or deleted couldn’t be read none of went could saved

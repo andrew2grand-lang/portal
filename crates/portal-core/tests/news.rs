@@ -276,13 +276,14 @@ async fn a_send_to_several_is_said_once_also_when_one_of_them_was_busy() {
     assert_eq!(of_all, pairs([("plan.pdf sent", "To 3 computers")]), "{said:?}");
 }
 
+/// Mission 12 §15, instead of asking (Mission 11 §4.5): they're in one folder already, and Received has the way back.
 #[tokio::test]
-async fn more_than_fifty_ask_whether_to_keep_them_together() {
+async fn more_than_fifty_are_said_to_be_in_one_folder() {
     let mut t = two(|_| {}).await;
     let names: Vec<String> = (0..51).map(|n| format!("{n}.pdf")).collect();
     t.send(&names.iter().map(|n| &**n).collect::<Vec<_>>()).await;
     t.there("arrived", TransferPhase::Done).await;
-    assert_eq!(t.said(), pairs([("51 files arrived", "Keep them together in one folder?")]));
+    assert_eq!(t.said(), pairs([("51 files arrived", "From MacBook Pro · in one folder in Received")]));
 }
 
 #[tokio::test]

@@ -23,11 +23,13 @@ use unicode_normalization::UnicodeNormalization;
 use super::finish::{self, Archive, Placed, Undone};
 use super::journal::{InState, Journal, Partial, Saved};
 use super::put_away::{self, Thing};
+use super::send::Off;
 use super::{CHECKPOINT_EVERY, Failure, LISTED, Progress, REPORT_EVERY};
 use crate::fsafe::{self, Rename, Target};
 use crate::net::link::{Inbound, Link};
 use crate::proto::{
-    B32, CancelReason, DirEntry, Msg, Mtime, Named, Offer, RenameNote, SkipNote, SkipReason, Summary, TransferId,
+    B32, CancelReason, DirEntry, Msg, Mtime, Named, NotSent, Offer, RenameNote, SkipNote, SkipReason, Summary,
+    TransferId,
 };
 
 pub struct RecvCtx {
@@ -54,6 +56,8 @@ pub struct RecvCtx {
     pub finish_delay: Option<std::time::Duration>,
     pub move_delay: Option<std::time::Duration>,
     pub may_grow: MayGrow,
+    /// What was taken off again, here or there: until all of it is here, that counts.
+    pub off: Off,
 }
 
 /// Asks the core whether files may join: this is the offer with them.
@@ -417,6 +421,7 @@ struct Run {
     /// Something arrived that isn't saved yet
     unsaved: bool,
     may_grow: MayGrow,
+    off: Off,
     links: Option<bool>,
 }
 
@@ -426,8 +431,10 @@ async fn receive(
     mut erx: mpsc::Receiver<WriteEvent>,
 ) -> Result<Received, Failure> {
     let RecvCtx { link, mut inbound, mut cancel, progress, journal, first, from, stall, keep_many, into, .. } = ctx;
-    let (finish_delay, move_delay, may_grow) = (ctx.finish_delay, ctx.move_delay, ctx.may_grow);
+    let (finish_delay, move_delay, may_grow, off) = (ctx.finish_delay, ctx.move_delay, ctx.may_grow, ctx.off);
     let Carried { state, hasher, stamp } = from;
+    off.begins(0);
+    state.late.off.iter().for_each(|thing| _ = off.thing(thing));
     let tid = state.tid;
     let now = Instant::now();
     let mut run = Run {
@@ -442,6 +449,7 @@ async fn receive(
         saved: now,
         unsaved: false,
         may_grow,
+        off,
         links: None,
     };
     // It goes on: that it runs again, and from where, is written down. After
@@ -497,6 +505,7 @@ async fn receive(
     let total = run.state.offer.total_bytes;
     run.progress.set(total);
     let _ = run.writer.send(WriteCmd::Finish).await;
+    run.off.over();
     let state = run.to_save();
     let (stop, moving) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let work = async {
@@ -620,6 +629,7 @@ impl Run {
     /// it was, or the next resume would start it again under a new name.
     fn to_save(&self) -> Box<InState> {
         let mut s = self.state.clone();
+        s.late.off = self.off.things();
         if let Some(c) = &self.current {
             s.partial = Some(c.partial());
         }
@@ -716,6 +726,10 @@ impl Run {
                 self.unsaved = true;
                 self.note().await;
                 return Ok(false);
+            }
+            // Something that's all here already: somebody there took it off when it was on its way (Mission 12 §17)
+            Msg::Skip { idx, path, why: Some(NotSent::TakenOff), .. } if idx < self.state.done => {
+                path.first().into_iter().for_each(|thing| _ = self.off.thing(thing));
             }
             Msg::Skip { idx, path, size, reason, why, cloud, .. } => {
                 if self.current.as_ref().is_some_and(|c| c.idx != idx) || idx != self.state.done {

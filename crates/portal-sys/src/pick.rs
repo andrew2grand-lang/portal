@@ -39,20 +39,6 @@ fn decides(folders: usize, typed: bool) -> Decides {
     if folders > 0 && !typed { Decides::Marked } else { Decides::Dialog }
 }
 
-/// The dialog is asked twice: when its key is pressed, and when it's through. In between it can let go of what
-/// was marked (it looks up a name that was typed), so what was known stays. `before`, `now`: None, it didn't say.
-#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has this dialog; tried on every system"))]
-fn still_known(before: Option<Vec<PathBuf>>, now: Option<Vec<PathBuf>>) -> Option<Vec<PathBuf>> {
-    match (before, now) {
-        (Some(mut all), Some(now)) => {
-            let new: Vec<_> = now.into_iter().filter(|f| !all.contains(f)).collect();
-            all.extend(new);
-            Some(all)
-        }
-        (before, now) => before.filter(|all| !all.is_empty()).or(now),
-    }
-}
-
 /// The dialog handed these over. Which of the folders that were marked aren't among them?
 #[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has this dialog; tried on every system"))]
 fn missing(folders: &[PathBuf], picked: &[PathBuf]) -> usize {
@@ -81,12 +67,12 @@ mod imp {
         BHID_LinkTargetItem, DefSubclassProc, FDE_OVERWRITE_RESPONSE, FDE_SHAREVIOLATION_RESPONSE, FDEOR_DEFAULT,
         FDESVR_DEFAULT, FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileDialog, IFileDialogEvents,
         IFileDialogEvents_Impl, IFileOpenDialog, IFolderView2, IShellItem, IShellItemArray,
-        SHCreateItemFromParsingName, SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY, SVGIO_SELECTION, SetWindowSubclass,
+        SHCreateItemFromParsingName, SIGDN_FILESYSPATH, SVGIO_SELECTION, SetWindowSubclass,
     };
     use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK, PostMessageW, WM_APP, WM_COMMAND};
     use windows::core::{GUID, HSTRING, Interface, PWSTR, Ref, implement};
 
-    use super::{Decides, Picked, decides, missing, still_known};
+    use super::{Decides, Picked, decides, missing};
     use crate::windows::{Com, to_io_error};
 
     /// The dialog's list of what's in the folder.
@@ -204,21 +190,15 @@ mod imp {
             }
         }
 
-        /// The key was pressed: whatever was marked before that is over.
-        fn pressed(&self) -> bool {
-            self.passed_over.set(Some(Vec::new()));
-            self.take()
-        }
-
         /// The key was pressed, or the dialog is through. True: what's marked is what was picked.
         fn take(&self) -> bool {
             let Ok(Marked { picked, folders }) = self.marked() else {
-                self.passed_over.set(still_known(self.passed_over.take(), None));
+                self.passed_over.set(None);
                 return false;
             };
             let typed = self.line.borrow().as_ref().is_some_and(|then| Some(then) != self.line_now().as_ref());
             if decides(folders.len(), typed) == Decides::Dialog {
-                self.passed_over.set(still_known(self.passed_over.take(), Some(folders)));
+                self.passed_over.set(Some(folders));
                 return false;
             }
             self.picked.set(Some(picked));
@@ -231,12 +211,11 @@ mod imp {
         let open = unsafe { &*(open as *const Open) };
         if message == MARKED {
             *open.line.borrow_mut() = open.line_now();
-            open.passed_over.set(Some(Vec::new()));
             return LRESULT(0);
         }
         // SAFETY: to the dialog's own window, or passed on as it came.
         unsafe {
-            if message == WM_COMMAND && w.0 as u32 == IDOK.0 as u32 && open.pressed() {
+            if message == WM_COMMAND && w.0 as u32 == IDOK.0 as u32 && open.take() {
                 // It has what it was opened for, and goes by its own Cancel. (`IFileDialog::Close` does
                 // nothing from in here: seen on GitHub's Windows)
                 let _ = PostMessageW(Some(h), WM_COMMAND, WPARAM(IDCANCEL.0 as usize), LPARAM(0));
@@ -282,8 +261,7 @@ mod imp {
                 let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok().map(|path| PathBuf::from(text(path)));
                 if folder {
                     // (one without a place on a disk is known by its name in the list, and never among the picked)
-                    let name = || item.GetDisplayName(SIGDN_NORMALDISPLAY).map(|name| PathBuf::from(text(name)));
-                    marked.folders.push(path.clone().unwrap_or_else(|| name().unwrap_or_default()));
+                    marked.folders.push(path.clone().unwrap_or_default());
                 }
                 match path {
                     Some(path) => marked.picked.paths.push(path),
@@ -348,18 +326,6 @@ mod tests {
         assert_eq!(decides(1, false), Decides::Marked, "a folder alone, or among files");
         assert_eq!(decides(0, false), Decides::Dialog, "only files: the dialog hands them over itself");
         assert_eq!(decides(2, true), Decides::Dialog, "what somebody typed is what they want");
-    }
-
-    #[test]
-    fn what_was_marked_when_the_key_was_pressed_stays_known_when_the_dialog_lets_go_of_it() {
-        let [photos, bills] = ["C:\\Photos", "C:\\Bills"].map(PathBuf::from);
-        let some = |list: &[&PathBuf]| Some(list.iter().map(|p| (*p).clone()).collect::<Vec<_>>());
-        assert_eq!(still_known(some(&[&photos]), some(&[])), some(&[&photos]), "a name was typed, and looked up");
-        assert_eq!(still_known(some(&[&photos]), some(&[&photos, &bills])), some(&[&photos, &bills]), "each once");
-        assert_eq!(still_known(some(&[]), some(&[&bills])), some(&[&bills]), "Enter in the list: asked only now");
-        assert_eq!(still_known(some(&[&photos]), None), some(&[&photos]));
-        assert_eq!(still_known(some(&[]), None), None, "it doesn't say: some may be missing");
-        assert_eq!(still_known(None, some(&[])), some(&[]), "and then it does");
     }
 
     #[test]

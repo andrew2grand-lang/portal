@@ -122,6 +122,18 @@ export async function triesAgain(t, title, cmd) {
 }
 export const closesNote = (t) => t.page.press({ name: 'Dismiss', place: 'Note' }, 'the note goes', async () => !(await t.page.note()))
 
+/** × on what was added to a send, or on one of them: the first press only makes it red, the second takes it off
+    (Mission 12 §17). `then`: what's so after that */
+export async function takesOff(t, place, what, then) {
+  const { page } = t
+  const [key, again] = [{ name: `Remove ${what}`, place }, { name: `Remove ${what}: press again`, place }]
+  const before = JSON.stringify((await page.snap()).transfers.map((x) => x.added?.things?.length ?? 0))
+  await page.press(key, 'it turns into a red Remove, and nothing is taken off yet', async () => !!(await page.has(again)))
+  await sleep(500) // (a double click counts once)
+  if (JSON.stringify((await page.snap()).transfers.map((x) => x.added?.things?.length ?? 0)) !== before) throw new Error('one press took it off')
+  await page.press(again, 'it’s off, and the send goes on', then)
+}
+
 /** What was left out, or called something else, stands in a card of its own */
 export async function names(t, place, name, card, words) {
   const done = { name: 'Done', place: card }
