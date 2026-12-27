@@ -236,7 +236,7 @@ const cases = [
     })
     await p.getByText('This was changed on another computer.').waitFor({ timeout: 3000 })
   })],
-  ['restart-asks', 'online&shelf=1&update=ready', steps(press('Shelf'), write(NOTE), press('Settings'), press('Restart Ithmo to update'))],
+  ['restart-asks', 'online&shelf=1&update=ready', steps(press('Shelf'), press('Private'), write(NOTE), press('Settings'), press('Restart Ithmo to update'))],
   // Mission 08 §4.7, §6.3: the Clipboard ⋯; files dropped with nothing paired
   ['clipboard-more', 'online', steps(press('Clipboard'), async (p) => {
     await p.getByRole('button', { name: 'More clipboard options' }).click()
