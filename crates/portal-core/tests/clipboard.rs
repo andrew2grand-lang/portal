@@ -626,6 +626,74 @@ async fn a_copy_made_in_a_password_app_is_private() {
     arrives(&pc_clip, holds(&text("a shopping list"))).await;
 }
 
+/// Mission 12, item 24, as the logs of 26 December have it: Edge's page with the
+/// passwords says which page it is and marks nothing (09:06:37 on the PC); what's
+/// copied in Chrome's own window has nothing beside it (09:30:48 on the Mac, five
+/// times). None of them goes across, by itself or with Send clipboard.
+#[tokio::test]
+async fn a_password_copied_from_a_browser_stays_here_and_that_is_said() {
+    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    sync_both(&mut mac, &mut pc).await;
+    let _ = mac.drain_logs_keeping(|_| true);
+    for (app, name, page, why) in [
+        ("msedge.exe", "Edge", Some("edge:"), "copied on the browser’s own page, edge:"),
+        ("com.google.Chrome", "Chrome", None, "copied in the browser’s own window"),
+        ("brave.exe", "Brave", Some("brave:"), "copied on the browser’s own page, brave:"),
+    ] {
+        mac_clip.set_front(Some(app), Some(name));
+        mac_clip.copy_from_page(text("hunter22"), page);
+        tokio::time::sleep(Duration::from_millis(2600)).await;
+        assert_eq!(pc_clip.current(), Read::Empty, "{name}: it went across");
+        let (lines, events) = mac.drain_logs_keeping(|e| matches!(e, Event::News(_)));
+        let news = said(events);
+        let shown: Vec<_> = news.iter().map(News::message).map(|m| (m.title.whole(), m.line)).collect();
+        assert_eq!(shown, [("Not shared".into(), format!("It may be a password from {name}"))]);
+        // The log: the kind of page, the app, and nothing that was copied
+        let line = format!("This copy from {name} may be a password, so it wasn’t sent");
+        assert!(lines.iter().any(|l| l.contains(&line) && l.contains(why)), "{lines:#?}");
+        assert!(!lines.iter().any(|l| l.contains("hunter22")), "{lines:#?}");
+        // (on a Mac it's Ithmo that's in front when somebody presses Send clipboard in its window)
+        mac_clip.set_front(Some("com.ithmo.desktop"), None);
+        let refused = mac.core.send_clipboard(None).await.unwrap();
+        assert!(refused.to.is_empty() && refused.said.starts_with("This may be a password"), "{refused:?}");
+        assert!(refused.private.is_some_and(|p| p.guessed));
+        assert!(mac.core.snapshot().await.unwrap().clips.is_empty(), "never in Recent");
+    }
+    // It was a mistake, or it's needed there: Send anyway, marked private from then on
+    let [News::NotShared { count, .. }] = said({
+        mac_clip.copy_from_page(text("another one"), None);
+        tokio::time::sleep(Duration::from_millis(2600)).await;
+        mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1
+    })[..] else {
+        panic!("nothing was said")
+    };
+    mac.core.send_private(count).await.unwrap();
+    arrives(&pc_clip, |r| matches!(r, Read::Private { .. })).await;
+}
+
+/// …and what people copy all day in the same browsers goes as before: from web
+/// pages, their Copy keys, and links from the address bar.
+#[tokio::test]
+async fn links_and_what_is_copied_from_web_pages_go_as_before() {
+    let (mut mac, mac_clip, mut pc, pc_clip) = pair_up().await;
+    sync_both(&mut mac, &mut pc).await;
+    let _ = mac.drain_logs_keeping(|_| true);
+    for (app, page, what) in [
+        ("com.google.Chrome", Some("https:"), "eight ch"),
+        ("msedge.exe", Some("https:"), "words from a page"),
+        ("brave.exe", None, "https://example.com/orders?id=42"),
+        ("chrome.exe", Some("file:"), "from a page on this computer"),
+        // apps that are made with a browser's engine
+        ("msedgewebview2.exe", None, "hunter22"),
+        ("Notion.exe", Some("https:"), "a note"),
+    ] {
+        mac_clip.set_source_app(Some(app));
+        mac_clip.copy_from_page(text(what), page);
+        arrives(&pc_clip, holds(&text(what))).await;
+    }
+    assert!(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1.is_empty(), "nothing to say about any of them");
+}
+
 /// §1.1.3: every path that reads the clipboard to send it goes through the
 /// one gate: the watcher, its retry while another app holds the clipboard,
 /// and Send clipboard (window, tray and shortcut share it).
@@ -662,6 +730,24 @@ async fn the_private_words_are_general() {
         clip::private_words(clip::app_label(Some("com.apple.Passwords")).as_deref()),
         "Passwords marked this copy as private (for example a password), so it wasn’t sent"
     );
+    // (one that no app marked: nothing is said of anybody that isn't so)
+    assert_eq!(clip::maybe_words(Some("Edge")), "This copy from Edge may be a password, so it wasn’t sent");
+    assert_eq!(clip::maybe_words(None), "This copy may be a password, so it wasn’t sent");
+}
+
+/// Mission 12, item 24: one from a browser carries no mark; pasted into the Shelf's
+/// box it's locked all the same.
+#[tokio::test]
+async fn a_password_from_a_browser_pasted_on_the_shelf_is_locked() {
+    let (mut mac, mac_clip, _pc, _pc_clip) = pair_up().await;
+    mac_clip.set_source_app(Some("com.google.Chrome"));
+    mac_clip.copy_from_page(text("hunter22"), None);
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    // (Ithmo is in front now)
+    mac_clip.set_source_app(Some("com.ithmo.desktop"));
+    mac.core.shelf_add("", "hunter22", false).await.unwrap();
+    let s = mac.wait_for("kept", |s| !s.shelf.is_empty()).await;
+    assert!(s.shelf[0].private, "locked by itself");
 }
 
 /// §1.9: pasting a private copy onto the Shelf turns its lock on by itself.

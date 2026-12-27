@@ -199,6 +199,44 @@ async fn a_private_copy_that_stays_is_said_after_a_second_and_a_half() {
     assert_eq!(t.on_mac.current(), Read::Empty);
 }
 
+/// Mission 12, items 24 and 3 together: a password from a browser carries no mark.
+/// Dictated over, it comes back from the dictation app: without the page, without
+/// the browser, as a plain text like any other. It stays here all the same.
+#[tokio::test]
+async fn a_password_from_a_browser_that_dictating_puts_back_still_stays() {
+    let mut t = two().await;
+    for back_after in [ms(20), ms(500), ms(1000)] {
+        t.on_pc.set_front(Some("chrome.exe"), Some("Chrome"));
+        t.on_pc.copy_from_page(text("hunter22"), None);
+        tokio::time::sleep(ms(2500)).await;
+        t.pc.drain_logs_keeping(|_| false);
+        t.on_pc.set_front(None, None);
+        t.dictate(&text("hunter22"), back_after).await;
+        tokio::time::sleep(ms(2500)).await;
+        assert_eq!(t.on_mac.current(), Read::Empty, "it went across, {back_after:?} after the dictated words");
+        let (_, news) = t.pc.drain_logs_keeping(|e| matches!(e, Event::News(_)));
+        assert!(news.is_empty(), "nobody copied anything: {news:?}");
+        assert!(t.pc.core.snapshot().await.unwrap().clips.is_empty(), "in Recent");
+        // and Send clipboard still knows what it is
+        let refused = t.pc.core.send_clipboard(None).await.unwrap();
+        assert!(refused.private.is_some() && refused.to.is_empty(), "{refused:?}");
+    }
+    // The next copy is one like any other
+    t.on_pc.copy(text("a shopping list"));
+    t.mac_gets(&text("a shopping list")).await;
+}
+
+/// …and dictating into a browser says nothing of a password: what comes back is what was
+/// there before, though it carries no page and the browser is in front.
+#[tokio::test]
+async fn dictating_into_a_browser_is_no_password_from_it() {
+    let mut t = two().await;
+    t.on_pc.copy(text("an ordinary copy"));
+    t.mac_gets(&text("an ordinary copy")).await;
+    t.on_pc.set_front(Some("com.google.Chrome"), Some("Chrome"));
+    t.dictating_changes_nothing(&text("an ordinary copy")).await;
+}
+
 /// What arrives is on the clipboard a moment before it's marked as arrived:
 /// a look in that moment took it for a copy made here (the Mac's log, 18:59).
 #[tokio::test]

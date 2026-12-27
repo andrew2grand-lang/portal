@@ -232,14 +232,16 @@ export function aboutKind(a: Action): string | undefined {
 /** They mark everything that's copied in them: "Password managers do the same" would be about themselves */
 const PASSWORD_APP = /pass|warden|dashlane|keychain/i
 
-/** What's on the clipboard is marked private, so it wasn't sent. `count`: that copy, and no other */
-export function privateNote(app: string | undefined, count: number): NoteWords {
+/** What's on the clipboard is marked private, so it wasn't sent. `count`: that copy, and no other. `guessed`: nobody
+    marked it; it's from a browser's own window or page, and may be a password (Mission 12, item 24) */
+export function privateNote(app: string | undefined, count: number, guessed = false): NoteWords {
   const asks = `${app ?? 'The app you copied this from'} asks other apps not to share what you copy there.`
+  const line = app && PASSWORD_APP.test(app) ? asks : `${asks} Password managers do the same.`
   return {
     kind: 'clipboard',
     icon: 'lock',
-    title: { words: 'Not sent: it’s marked private' },
-    line: app && PASSWORD_APP.test(app) ? asks : `${asks} Password managers do the same.`,
+    title: { words: guessed ? 'Not sent: it may be a password' : 'Not sent: it’s marked private' },
+    line: guessed ? `You copied it in ${app ?? 'the browser'} itself, not on a web page.` : line,
     keys: [key('Put on Shelf', { type: 'clipToShelf', count }), key('Send anyway', { type: 'sendPrivate', count })],
     failed: true,
   }

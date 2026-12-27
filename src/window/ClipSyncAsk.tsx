@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowsLeftRightIcon } from '@phosphor-icons/react'
 import { Key } from '../components/Key/Key'
+import { ASK_LINE } from '../engine/clipboard'
 import { usePortal, useReducedMotionPref } from '../engine/context'
 import { easeOut, fadeOnly, materialize } from '../styles/motion'
 import s from './UpdateNotice.module.css'
@@ -33,7 +34,7 @@ export function ClipSyncAsk() {
           <ArrowsLeftRightIcon className={s.icon} weight="light" aria-hidden />
           <div className={s.text}>
             <p className={s.title}>Share your clipboard with {name}?</p>
-            <p className={s.sub}>What you copy here, ready to paste there.</p>
+            <p className={s.sub}>{ASK_LINE}</p>
           </div>
           <div className={s.keys}>
             <Key size="sm" variant="ink" onClick={() => answer(true)}>

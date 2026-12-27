@@ -39,7 +39,8 @@ const KEYS = {
 }
 const page = (frame) => `<!doctype html><meta charset="utf-8"><title>-</title>
 <script>const done = () => { document.title = 'copied' }, failed = (e) => { document.title = 'refused: ' + e }</script>
-<p id="t">The quick brown fox jumps over the lazy dog</p><input id="field" value="Typed in a field">
+<p id="t" style="padding-top:60px">The quick brown fox jumps over the lazy dog</p><input id="field" value="Typed in a field">
+<img id="i" width="60" height="60" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==">
 ${Object.entries(KEYS).map(([name, does], i) => `<button id="k${i}" onclick="${does.replaceAll('"', '&quot;')}">${name}</button>`).join('\n')}
 ${frame ? `<iframe id="f" src="${frame}" allow="clipboard-write" width="600" height="160"></iframe>` : ''}`
 let port
@@ -66,30 +67,35 @@ const configs = [
   { browser: 'Chrome', mode: 'incognito', open: async () => (await chromium.launch({ channel: 'chrome', headless: false })).newContext() },
 ]
 
-function inspect() {
-  try {
-    return JSON.parse(execFileSync(tool, { encoding: 'utf8' }).trim())
-  } catch (e) {
-    return { error: String(e) }
+async function inspect() {
+  for (let i = 0; ; i++) {
+    const is = JSON.parse(execFileSync(tool, { encoding: 'utf8' }).trim())
+    if (is.ithmo !== 'busy' || i === 10) return is
+    await sleep(300)
   }
 }
+/** Something is copied that no browser has to do with. (On Windows not by the helper: its window would
+    keep everybody else's copy waiting) */
+const put = (text) => (mac ? sys.copy({ text }) : execFileSync('clip.exe', { input: text }))
 const within = (ms, what) => Promise.race([what, sleep(ms).then(() => { throw new Error(`nothing after ${ms} ms`) })])
 /** Keys as a person presses them: the browser's own window hears them, too */
-const CODES = { ctrl: 0x11, a: 0x41, c: 0x43, l: 0x4c, v: 0x56, esc: 0x1b }
+const CODES = { ctrl: 0x11, a: 0x41, c: 0x43, l: 0x4c, v: 0x56 }
 const pressed = (key) => (mac ? sys.ask('keys', { key, held: ['command down'] }) : sys.ask('keys', { codes: [CODES.ctrl, CODES[key]] }))
 
 const results = []
-/** One way of copying: something marked private is there first, so that a copy that didn't happen shows */
+/** One way of copying. A copy that didn't happen shows: the clipboard wasn't changed */
 async function copied(which, method, goes, act) {
   const row = { ...which, method, goes }
   try {
-    await sys.copy({ text: 'before', private: true })
+    await put('before')
     await sleep(150)
-    const before = inspect()
+    const before = await inspect()
     row.title = await within(12_000, act())
     await sleep(600)
-    Object.assign(row, inspect())
-    if (JSON.stringify(row.formats) === JSON.stringify(before.formats)) row.error = `nothing was copied (${row.title ?? 'no word'})`
+    Object.assign(row, await inspect())
+    if (row.change === before.change) row.error = `nothing was copied (${row.title ?? 'no word'})`
+    // (words that were put there by this script, for the address bar)
+    else if (!row.app || /powershell|clip\.exe/i.test(row.app)) row.error = `it isn’t the browser’s copy, but ${row.app ?? 'nobody’s'}`
   } catch (e) {
     row.error = String(e).split('\n')[0]
   }
@@ -112,9 +118,10 @@ for (const { browser, mode, own, passwords, open } of configs) {
     await p.goto(url)
     await p.bringToFront()
     const click = async (x, y) => sys.click({ x: Math.round(x), y: Math.round(y) })
-    /** Into the page's middle: this browser is the program somebody works in now */
+    /** Into the page, near its top: this browser is the program somebody works in now. (The window can
+        be larger than the screen of GitHub's computers) */
     const work = async () => {
-      const at = await p.evaluate(() => ({ x: screenX + outerWidth / 2, y: screenY + outerHeight - 60 }))
+      const at = await p.evaluate(() => ({ x: screenX + 300, y: screenY + outerHeight - innerHeight + 24 }))
       await click(at.x, at.y)
       await sleep(400)
     }
@@ -135,6 +142,19 @@ for (const { browser, mode, own, passwords, open } of configs) {
     })
     for (const name of Object.keys(KEYS)) await copied(which, `Copy key, ${name}`, open_, () => keys(p, name))
     await copied(which, 'Copy key in a frame', open_, () => keys(p.frameLocator('#f'), 'execCommand'))
+    // Right-click on a picture, "Copy image": Y in Chrome, Edge and Firefox alike
+    if (!mac)
+      await copied(which, 'Copy image in its menu', open_, async () => {
+        const at = await p.evaluate(() => {
+          const box = document.getElementById('i').getBoundingClientRect()
+          return { x: screenX + box.x + 30, y: screenY + outerHeight - innerHeight + box.y + 20 }
+        })
+        await sys.ask('click', { x: Math.round(at.x), y: Math.round(at.y), right: true })
+        await sleep(800)
+        await sys.ask('keys', { codes: [0x59] })
+        await sleep(500)
+        await sys.ask('keys', { codes: [0x1b] })
+      })
     if (mode !== 'normal') continue
 
     // The browser's own window: its address bar, by the keys a person presses
@@ -143,7 +163,7 @@ for (const { browser, mode, own, passwords, open } of configs) {
       for (const key of ['l', 'a', 'c']) await pressed(key).then(() => sleep(250))
     })
     await copied(which, 'address bar, typed words', false, async () => {
-      await sys.copy({ text: 'hunter22' })
+      await put('hunter22')
       await work()
       for (const key of ['l', 'a', 'v', 'a', 'c']) await pressed(key).then(() => sleep(250))
     })
@@ -163,16 +183,21 @@ for (const { browser, mode, own, passwords, open } of configs) {
       // A made-up password saved there, and the page's own key for it
       await copied(which, `${passwords}, its Copy password`, false, async () => {
         await p.locator('create-login-button, .create-login-button, #create-login-button').first().click({ timeout: 3000 })
-        await p.locator('input[name="origin"]').fill('https://example.com', { timeout: 3000 })
-        await p.locator('input[name="username"]').fill('somebody', { timeout: 3000 })
-        await p.locator('input[name="password"]').first().fill('hunter22', { timeout: 3000 })
-        await p.locator('.save-changes-button').click({ timeout: 3000 })
-        await p.locator('.copy-password-button, copy-password-button').first().click({ timeout: 3000 })
+        // (its fields are in parts of the page's own making: typed as a person does, from one to the next)
+        await sleep(500)
+        for (const words of ['https://example.com', 'somebody', 'hunter22']) {
+          await p.keyboard.type(words)
+          await p.keyboard.press('Tab')
+        }
+        await p.keyboard.press('Enter')
+        await sleep(1000)
+        const names = await p.locator('button').evaluateAll((all) => all.map((b) => `${b.className}|${b.textContent.trim().slice(0, 20)}`))
+        const key = p.getByRole('button', { name: /copy/i })
+        await key.last().click({ timeout: 3000 }).catch(() => { throw new Error(`no such key among ${names.join('; ').slice(0, 300)}`) })
       })
     else
       // (what comes up instead may ask for the computer's own password: then that's what the row says)
       await copied(which, `${passwords}, its Copy password`, false, async () => {
-        if (browser === 'Edge') throw new Error('not tried: Edge asks for the computer’s password first')
         await p.locator('#addPasswordButton').click({ timeout: 3000 })
         await p.locator('#websiteInput input').fill('example.com', { timeout: 3000 })
         await p.locator('#usernameInput input').fill('somebody', { timeout: 3000 })

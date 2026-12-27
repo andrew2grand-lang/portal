@@ -118,6 +118,7 @@ const every: [string, NoteWords][] = [
     whys.flatMap((why) => (['mac', 'win'] as const).map((side): [string, NoteWords] => [`${a.type} · ${why ?? 'technical'} · ${side}`, said(a, why, world(), side)])),
   ),
   ...['Tor Browser', 'KeePassXC', undefined].map((app): [string, NoteWords] => [`private · ${app}`, privateNote(app, 41)]),
+  ...['Google Chrome', undefined].map((app): [string, NoteWords] => [`may be a password · ${app}`, privateNote(app, 41, true)]),
   ['kept beside', keptBeside],
   ['files', filesNote('2 files on the clipboard', ['/a', '/b'], world())],
   ['nothing ticked', nothingTicked],
@@ -214,6 +215,15 @@ describe('Send clipboard', () => {
     ])
     expect(n.icon).toBe('lock')
     expect(privateNote(undefined, 41).line).toMatch(/^The app you copied this from asks other apps not to share what you copy there\./)
+  })
+  // Mission 12, item 24: Chrome marks nothing there, so nothing is said of Chrome that isn’t so
+  it('what may be a password from a browser: why it stayed, and the same two ways on', () => {
+    const n = privateNote('Google Chrome', 41, true)
+    expect(n.title.words).toBe('Not sent: it may be a password')
+    expect(n.line).toBe('You copied it in Google Chrome itself, not on a web page.')
+    expect(labels(n)).toEqual(['Put on Shelf', 'Send anyway'])
+    expect(does(n, 'Send anyway')).toEqual({ type: 'sendPrivate', count: 41 })
+    expect(privateNote(undefined, 41, true).line).toBe('You copied it in the browser itself, not on a web page.')
   })
   it('a password manager isn’t compared with password managers', () => {
     for (const app of ['KeePassXC', 'KeePass', 'Enpass', 'Bitwarden', '1Password', 'LastPass', 'Dashlane', 'Proton Pass', 'Passwords', 'Keychain Access']) expect(privateNote(app, 1).line, app).toBe(`${app} asks other apps not to share what you copy there.`)

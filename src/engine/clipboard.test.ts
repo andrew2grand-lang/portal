@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BROWSER_NOTE, PRIVATE_RULE, clipStatus, syncSwitch } from './clipboard'
+import { ASK_LINE, BROWSER_NOTE, PRIVATE_RULE, clipStatus, syncSwitch } from './clipboard'
 import type { Peer } from './types'
 
 const peer = (name: string, mine: boolean, status: Peer['status'] = 'connected'): Peer =>
@@ -39,6 +39,9 @@ describe('clipboard status line', () => {
   it('says which browsers mark private windows, as measured (Review 04)', () => {
     expect(BROWSER_NOTE).toMatch(/private window of Edge, Chrome or Firefox/)
     expect(BROWSER_NOTE).toMatch(/may not/)
+  })
+  it('the question says what Ithmo does with passwords, and that it can’t tell every one (Mission 12, item 24)', () => {
+    expect(ASK_LINE).toMatch(/Passwords stay here when Ithmo can tell them/)
   })
   it('names what is never sent without guessing', () => {
     expect(PRIVATE_RULE).toMatch(/marks as private/)

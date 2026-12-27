@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use super::before::{Before, FromApp, There};
 use super::{Internal, Node};
-use crate::clip::{self, Assembly, ClipSent, Contents, PrivateCopy, Read, TooBig};
+use crate::clip::{self, Assembly, ClipSent, Contents, Print, PrivateCopy, Read, TooBig};
 use crate::events::{ClipPeerView, ClipView, Tone};
 use crate::ids::ClipId;
 use crate::model::DeviceId;
@@ -29,6 +29,7 @@ use crate::net::link::{Link, LinkId};
 use crate::news::News;
 use crate::proto::Msg;
 use crate::util::now_ms;
+use portal_sys::clipboard::browser;
 
 /// How often automatic sync looks at the clipboard…
 pub(super) const WATCH_EVERY: Duration = Duration::from_millis(500);
@@ -217,6 +218,8 @@ pub(super) enum Reader {
 /// What a read found.
 pub(super) struct Found {
     read: Read,
+    /// What it says, as far as Ithmo could read it: also of one that's private only by Ithmo's own rules.
+    print: Option<Print>,
     /// It repeats the copy decided on before.
     repeat: bool,
     /// The clipboard's change count then.
@@ -243,7 +246,7 @@ fn read_kind(r: &Read) -> String {
         Read::Busy => "busy".into(),
         Read::Files(f) => format!("{} files", f.len()),
         Read::Private { marker, .. } => format!("private ({marker})"),
-        Read::Contents { contents, ours } => {
+        Read::Contents { contents, ours, .. } => {
             let kinds: Vec<&str> = [
                 contents.text.as_ref().map(|_| "text"),
                 contents.rtf.as_ref().map(|_| "rtf"),
@@ -340,6 +343,10 @@ impl Node {
             // What it was before the gate: which copies carry no private mark.
             let found =
                 matches!(read, Read::Contents { ours: false, .. } | Read::Private { .. }).then(|| read_kind(&read));
+            // (and the kind of page a browser says it's from: never the page)
+            let page = if let Read::Contents { beside, .. } = &read { beside.page.clone() } else { None };
+            let print = if let Read::Contents { contents, .. } = &read { clip::fingerprint(contents) } else { None };
+            let signature = clip::signature(&read);
             let read = clip::gate(read, app.as_deref());
             // Whose it is, for a note about it: asked now, while that app is still in front
             let from = match &read {
@@ -351,11 +358,9 @@ impl Node {
             // The same copy reported again (some apps change the clipboard in
             // steps): decided once, and logged once (Mission 10 §1.6).
             let repeat = match &who {
-                Reader::Watch(count) => repeats.lock().unwrap_or_else(|e| e.into_inner()).repeat(
-                    *count,
-                    clip::signature(&read),
-                    Instant::now(),
-                ),
+                Reader::Watch(count) => {
+                    repeats.lock().unwrap_or_else(|e| e.into_inner()).repeat(*count, signature, Instant::now())
+                }
                 Reader::Button(..) => false,
             };
             // The type names and the app, never the content: what the next
@@ -363,17 +368,19 @@ impl Node {
             if let Some(kind) = found.filter(|_| !repeat) {
                 tracing::info!(
                     target: "portal",
-                    "clipread {kind}; app {}; types {}",
+                    "clipread {kind}; app {}{}; types {}",
                     app.as_deref().unwrap_or("unknown"),
+                    page.map(|p| format!("; page {p}")).unwrap_or_default(),
                     io.type_names().join(", ")
                 );
             }
-            let _ = tx.blocking_send(Internal::ClipRead(who, Found { read, repeat, count, newer, from }));
+            let _ = tx.blocking_send(Internal::ClipRead(who, Found { read, print, repeat, count, newer, from }));
         });
     }
 
     pub(super) fn on_clip_read(&mut self, who: Reader, found: Found) {
-        let Found { read, repeat, count: read_at, newer, from } = found;
+        let Found { read, print, repeat, count: read_at, newer, from } = found;
+        let read = self.clip.before.still_held(read, print);
         let (auto, wanted) = match &who {
             Reader::Watch(_) => (true, None),
             Reader::Button(to, _) => (false, to.clone()),
@@ -411,21 +418,21 @@ impl Node {
                 return;
             }
             let alone = count == std::mem::replace(&mut self.clip.last_seen, count).wrapping_add(1);
-            if self.is_own(&read, count) {
+            if self.is_own(print, count) {
                 return;
             }
             if let Some(recent) = found {
-                self.clip.before.found(&read);
-                if let Read::Contents { contents, ours: false } = &read
+                self.clip.before.found(&read, print);
+                if let Read::Contents { contents, ours: false, .. } = &read
                     && recent
                     && !contents.is_empty()
                 {
-                    self.remember_copy(contents, clip::fingerprint(contents));
+                    self.remember_copy(contents, print);
                 }
                 return;
             }
             // Not a copy that anybody made (§7.3): nothing is sent, in Recent or said
-            if self.clip.before.went_back(&read, from.clone(), alone, Instant::now()) {
+            if self.clip.before.went_back(&read, print, from.clone(), alone, Instant::now()) {
                 return self.tech("clipboard", "back to what was there before a private copy: not a new copy");
             }
         }
@@ -442,8 +449,10 @@ impl Node {
                 }
                 let app = from.name(source.as_deref());
                 self.say_private(&marker, source.as_deref(), app.as_deref(), None);
-                let private = Some(PrivateCopy { app, count: read_at });
-                return answer(who, Ok(ClipSent { said: clip::PRIVATE_SAID.into(), private, ..Default::default() }));
+                let guessed = browser::guessed(&marker);
+                let said = if guessed { clip::MAYBE_SAID } else { clip::PRIVATE_SAID }.into();
+                let private = Some(PrivateCopy { app, count: read_at, guessed });
+                return answer(who, Ok(ClipSent { said, private, ..Default::default() }));
             }
             // Offered as a transfer; automatic sync leaves files alone
             Read::Files(files) => {
@@ -470,7 +479,6 @@ impl Node {
             }
             Read::Contents { contents, .. } => contents,
         };
-        let print = clip::fingerprint(&contents);
         if auto && let Some(print) = print {
             // Whatever arrived is never sent back out, in any form (§1.1).
             if let Some(from) = self.clip.arrived.iter().find(|(p, _)| *p == print).map(|(_, f)| f.clone()) {
@@ -524,6 +532,9 @@ impl Node {
     /// it holds).
     fn say_private(&mut self, marker: &str, source: Option<&str>, app: Option<&str>, tone: Option<Tone>) {
         let detail = source.map_or_else(|| marker.to_owned(), |s| format!("{marker}, from {s}"));
+        if browser::guessed(marker) {
+            return self.say("clipboard", clip::maybe_words(app), Some(detail), tone);
+        }
         self.say("clipboard", clip::private_words(app), Some(detail), tone);
     }
 
@@ -549,7 +560,7 @@ impl Node {
             self.tech("clipboard", format!("couldn't note that this was said once: {e}"));
         }
         let count = self.clip.last_seen;
-        self.news(News::NotShared { app, count });
+        self.news(News::NotShared { app, count, guessed: browser::guessed(&copy.marker) });
     }
 
     /// This person's own computers that are there: a private copy goes to no others.
@@ -595,12 +606,13 @@ impl Node {
     /// Put on Shelf, for what's on the clipboard now: with `count` only if it's
     /// still that copy. One that was marked private is kept locked.
     pub(super) fn cmd_clip_to_shelf(&mut self, count: Option<u64>, reply: Answer<()>) {
-        let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
+        let (io, tx, held) = (self.cfg.clipboard.clone(), self.internal_tx.clone(), self.held_text());
         tokio::task::spawn_blocking(move || {
             let app = io.source_app();
             let private = matches!(clip::gate(io.read(), app.as_deref()), Read::Private { .. });
             let refused = match io.read_marked().filter(|(_, at)| count.is_none_or(|c| c == *at)) {
                 Some((Read::Contents { contents: Contents { text: Some(text), .. }, .. }, _)) if !text.is_empty() => {
+                    let private = private || held(&text);
                     let _ = tx.blocking_send(Internal::ShelfAdd { name: String::new(), text, private, reply });
                     return;
                 }
@@ -620,12 +632,22 @@ impl Node {
         });
     }
 
+    /// Is this text one that Ithmo held back itself? Nothing on the clipboard
+    /// says so (Mission 12, item 24).
+    pub(super) fn held_text(&self) -> impl Fn(&str) -> bool + Send + 'static {
+        let held = self.clip.before.held();
+        move |text| {
+            let print = clip::fingerprint(&Contents { text: Some(text.to_owned()), ..Default::default() });
+            print.is_some_and(|p| held.contains(&p))
+        }
+    }
+
     /// Ithmo's own copy, found before it was marked as that? (The same words
     /// copied after that are somebody's copy.)
-    fn is_own(&self, read: &Read, count: u64) -> bool {
-        let (Read::Contents { contents, .. }, Some(own)) = (read, self.clip.own) else { return false };
+    fn is_own(&self, print: Option<Print>, count: u64) -> bool {
+        let Some(own) = self.clip.own else { return false };
         let unmarked = own.marked.map_or(own.since.elapsed() < OWN, |marked| count <= marked);
-        unmarked && clip::fingerprint(contents) == Some(own.print)
+        unmarked && print == Some(own.print)
     }
 
     /// About to put this on the clipboard.

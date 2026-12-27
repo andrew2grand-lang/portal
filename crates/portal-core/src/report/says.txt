@@ -248,6 +248,8 @@ clipboard Clipboard sync is running again after the pause
 clipboard Not sent back: it came from {computer}
 clipboard back to what was there before a private copy: not a new copy
 clipboard Couldn’t read that copy: another app kept the clipboard busy. Try Send clipboard
+clipboard This copy< from {app}|> may be a password, so it wasn’t sent (copied in the browser’s own window<, from {app}|>)
+clipboard This copy< from {app}|> may be a password, so it wasn’t sent (copied on the browser’s own page, {mark}<, from {app}|>)
 clipboard A copy was too big to sync by itself; Send clipboard sends it as a file
 clipboard The <image|text> was too big for a clipboard, so it’s going as a file
 clipboard <The app you copied this from|{app}> marked <it|this copy> as private (for example a password), so it wasn’t sent ({mark}<, from {app}|>)
@@ -264,6 +266,7 @@ clipboard Cleared the Shelf
 clipboard Cleared {what} from {computer} off the Shelf
 clipread private ({mark}); app {app}; types {types}
 clipread {words}; app {app}; types {types}
+clipread {words}; app {app}; page {mark}; types {types}
 shelf The Shelf is shared with {computer}$
 shelf {computer} stopped sharing the Shelf; its items left this one
 shelf Kept <an item|a private item> on the Shelf

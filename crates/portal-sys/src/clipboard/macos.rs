@@ -62,9 +62,15 @@ fn read_from(pb: &NSPasteboard, marked: bool) -> Read {
                 png: data(NSPasteboardTypePNG).or_else(|| data(NSPasteboardTypeTIFF).and_then(|t| tiff_to_png(&t))),
             }
         };
-        if contents.is_empty() { Read::Empty } else { Read::Contents { contents, ours } }
+        let native = types.iter().any(|t| MAC_TEXT.contains(&t.as_str()));
+        let beside = browser::Beside { page: page(pb), native };
+        if contents.is_empty() { Read::Empty } else { Read::Contents { contents, ours, beside } }
     })
 }
+
+/// What a Mac's own text fields and documents put beside plain text, and
+/// browsers don't.
+const MAC_TEXT: &[&str] = &["public.utf16-external-plain-text", "public.rtf"];
 
 /// The kind of page a browser says the copy is from (`browser`).
 fn page(pb: &NSPasteboard) -> Option<String> {
@@ -282,6 +288,30 @@ mod tests {
         }
     }
 
+    /// Mission 12, item 24: what the Mac's log has of Chrome, on a pasteboard of the test's own.
+    /// What says where a copy was made is read with it, and says it by the kind of page only.
+    #[test]
+    fn a_password_from_a_browser_is_told_by_what_is_beside_it() {
+        const TEXT: &str = "public.utf8-plain-text";
+        let own = Own::new();
+        let read = |beside: &[(&str, &str)]| {
+            own.0.clearContents();
+            for (kind, words) in [&[(TEXT, "hunter22")], beside].concat() {
+                own.0.setString_forType(&NSString::from_str(words), &NSString::from_str(kind));
+            }
+            let Read::Contents { contents, beside, .. } = read_from(&own.0, false) else { panic!("words") };
+            let held = |app: &str| browser::held_back(Some(app), &beside, contents.text.as_deref()).is_some();
+            (beside.page.clone(), held("com.google.Chrome"), held("com.apple.TextEdit"))
+        };
+        let page = |kind: &str| Some(kind.to_owned());
+        assert_eq!(read(&[]), (None, true, false), "from Chrome's own window: five went across");
+        let address = |of| [("org.chromium.source-url", of)];
+        assert_eq!(read(&address("edge://settings/autofill/passwords")), (page("edge:"), true, true));
+        assert_eq!(read(&address("https://example.com/orders?id=42")), (page("https:"), false, false));
+        // TextEdit's own, a moment before somebody is in Chrome
+        assert_eq!(read(&[("public.utf16-external-plain-text", "hunter22")]), (None, false, false));
+    }
+
     #[test]
     fn several_files_are_as_many_items_and_no_picture() {
         let dir = tempfile::tempdir().unwrap();
@@ -352,7 +382,7 @@ mod tests {
         let count = super::super::write(&c).unwrap();
         assert_eq!(change_count(), count);
         match super::super::read() {
-            Read::Contents { contents, ours } => {
+            Read::Contents { contents, ours, .. } => {
                 assert!(ours);
                 assert_eq!(contents.text.as_deref(), Some("meeting notes"));
                 assert_eq!(contents.html.as_deref(), Some("<b>meeting</b> notes"));

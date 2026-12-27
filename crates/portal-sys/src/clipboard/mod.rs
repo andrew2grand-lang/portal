@@ -91,7 +91,8 @@ pub enum Read {
     /// Windows).
     Private { marker: String, source: Option<String> },
     /// `ours`: Ithmo put it there (it arrived from the other computer).
-    Contents { contents: Contents, ours: bool },
+    /// `beside`: what says where it was made, read in the same moment.
+    Contents { contents: Contents, ours: bool, beside: browser::Beside },
 }
 
 /// macOS pasteboard types that mean "don't record or sync this", from the

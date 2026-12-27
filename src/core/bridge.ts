@@ -357,8 +357,9 @@ export interface CoreClipSent {
   /** Files were on the clipboard: nothing was sent, and these can go as a transfer */
   files: string[]
   /** It's marked private, so nothing was sent (Mission 11 §7.2): by which app, where that's known, and the
-      clipboard's change count, so that Send anyway means this copy and no other */
-  private?: { app?: string; count: number } | null
+      clipboard's change count, so that Send anyway means this copy and no other. `guessed`: no app marked it; it's
+      from a browser and may be a password (Mission 12, item 24) */
+  private?: { app?: string; count: number; guessed?: boolean } | null
 }
 
 /** Something worth saying to somebody who isn't looking (Mission 11 §7.1; `news.rs` in the core has every word of it):

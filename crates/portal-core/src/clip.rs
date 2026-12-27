@@ -6,6 +6,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 
+use portal_sys::clipboard::browser::{self, Beside};
 pub use portal_sys::clipboard::{Contents, Picture, Read};
 
 use crate::proto::Msg;
@@ -352,7 +353,13 @@ impl MemoryClipboard {
     }
     /// Another app copied `c`.
     pub fn copy(&self, c: Contents) {
-        self.set(Read::Contents { contents: c, ours: false });
+        self.copy_from_page(c, None);
+    }
+    /// The same in a browser, which says what kind of page it's from ("https:"),
+    /// or in its own window, where it says nothing.
+    pub fn copy_from_page(&self, c: Contents, page: Option<&str>) {
+        let beside = Beside { page: page.map(Into::into), native: false };
+        self.set(Read::Contents { contents: c, ours: false, beside });
     }
     /// Another app copies `c` just before it's read here the next time: after
     /// the look that said there's something to read.
@@ -409,6 +416,11 @@ impl MemoryClipboard {
     }
 }
 
+/// Contents that say nothing about where they were made.
+fn plain(contents: Contents, ours: bool) -> Read {
+    Read::Contents { contents, ours, beside: Beside::default() }
+}
+
 impl ClipboardIo for MemoryClipboard {
     fn change_count(&self) -> u64 {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).0
@@ -430,10 +442,10 @@ impl ClipboardIo for MemoryClipboard {
     fn write(&self, c: &Contents) -> std::io::Result<u64> {
         let late = self.5.load(std::sync::atomic::Ordering::SeqCst);
         if late > 0 {
-            self.set(Read::Contents { contents: c.clone(), ours: false });
+            self.set(plain(c.clone(), false));
             std::thread::sleep(std::time::Duration::from_millis(late));
         }
-        Ok(self.set(Read::Contents { contents: c.clone(), ours: true }))
+        Ok(self.set(plain(c.clone(), true)))
     }
     /// Reads back as private, as the real clipboards do
     fn write_private(&self, c: &Contents) -> std::io::Result<u64> {
@@ -444,7 +456,7 @@ impl ClipboardIo for MemoryClipboard {
     fn read_marked(&self) -> Option<(Read, u64)> {
         let (count, there) = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let marked = self.2.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(_, n)| *n == count);
-        Some((marked.map_or(there, |(contents, _)| Read::Contents { contents, ours: false }), count))
+        Some((marked.map_or(there, |(contents, _)| plain(contents, false)), count))
     }
     fn source_app(&self) -> Option<String> {
         self.3.lock().unwrap_or_else(|e| e.into_inner()).0.clone()
@@ -488,11 +500,28 @@ pub struct PrivateCopy {
     pub app: Option<String>,
     /// The clipboard's change count: a key means this copy and no other.
     pub count: u64,
+    /// No app said so: it's from a browser, and Ithmo holds it back because it
+    /// may be a password (Mission 12, item 24).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub guessed: bool,
 }
 
 /// On screen when a copy was marked private (Mission 04 §4.3). It doesn't say
 /// "we detected": the app said so.
 pub const PRIVATE_SAID: &str = "The app you copied this from marked it as private, so it wasn’t sent. To send it anyway, paste it into the Shelf’s text box.";
+
+/// The same for one from a browser that no app marked (`browser::held_back`).
+pub const MAYBE_SAID: &str =
+    "This may be a password, so it wasn’t sent. To send it anyway, paste it into the Shelf’s text box.";
+
+/// What a pop-up says about a private copy: who marks it, or that Ithmo holds it back.
+pub fn private_line(app: Option<&str>, guessed: bool) -> String {
+    match (app, guessed) {
+        (Some(app), true) => format!("It may be a password from {app}"),
+        (None, true) => "It may be a password".into(),
+        (app, false) => format!("{} marks copies as private", app.unwrap_or("That app")),
+    }
+}
 
 /// Details' plain words for a private copy: who marked it, where known
 /// (Mission 08 §1.9: one general sentence; a copy from a browser's password
@@ -502,6 +531,12 @@ pub fn private_words(app: Option<&str>) -> String {
         Some(name) => format!("{name} marked this copy as private (for example a password), so it wasn’t sent"),
         None => "The app you copied this from marked it as private (for example a password), so it wasn’t sent".into(),
     }
+}
+
+/// The same for one that no app marked (`browser::held_back`).
+pub fn maybe_words(app: Option<&str>) -> String {
+    let from = app.map(|a| format!(" from {a}")).unwrap_or_default();
+    format!("This copy{from} may be a password, so it wasn’t sent")
 }
 
 /// The app's friendly name for the "Not shared" note, when we know it.
@@ -589,14 +624,17 @@ pub fn private_app(source: &str) -> bool {
 /// The one privacy gate (Mission 08 §1.1): every read that could be sent
 /// (automatic sync, its retry, Send clipboard) goes through here. A private
 /// type on any item has already made the read `Private`; a copy made in a
-/// password app becomes `Private` here too, whatever it carries.
+/// password app becomes `Private` here too, whatever it carries, and so does
+/// what may be a password from a browser (Mission 12, item 24).
 pub fn gate(read: Read, source_app: Option<&str>) -> Read {
-    match read {
-        Read::Contents { ours: false, .. } if source_app.is_some_and(private_app) => Read::Private {
-            marker: format!("copied in {}", source_app.unwrap_or_default()),
-            source: source_app.map(Into::into),
-        },
-        other => other,
+    let Read::Contents { ours: false, contents, beside } = &read else { return read };
+    let marker = match source_app {
+        Some(app) if private_app(app) => Some(format!("copied in {app}")),
+        app => browser::held_back(app, beside, contents.text.as_deref()),
+    };
+    match marker {
+        Some(marker) => Read::Private { marker, source: source_app.map(Into::into) },
+        None => read,
     }
 }
 
@@ -631,7 +669,7 @@ pub fn signature(read: &Read) -> Option<[u8; 16]> {
             h.update(b"\0");
             h.update(source.as_deref().unwrap_or_default().as_bytes());
         }
-        Read::Contents { contents, ours } => {
+        Read::Contents { contents, ours, .. } => {
             h.update(if *ours { b"ours\0" } else { b"copy\0" });
             h.update(&fingerprint(contents)?);
         }
@@ -665,6 +703,9 @@ impl RepeatGuard {
         }
     }
 }
+
+/// Tells one copy from another, and says nothing of it.
+pub type Print = [u8; 16];
 
 /// What a copy says, as plain text with its spaces folded: the same words
 /// copied as plain text, rich text or HTML compare equal (Mission 08 §1.1:
@@ -812,7 +853,7 @@ mod repeat_tests {
     }
 
     fn copy(text: &str) -> Option<[u8; 16]> {
-        signature(&Read::Contents { contents: Contents { text: Some(text.into()), ..Default::default() }, ours: false })
+        signature(&plain(Contents { text: Some(text.into()), ..Default::default() }, false))
     }
 
     #[test]
@@ -860,10 +901,7 @@ mod repeat_tests {
     #[test]
     fn what_arrived_and_what_was_copied_are_different_things() {
         let c = Contents { text: Some("same words".into()), ..Default::default() };
-        assert_ne!(
-            signature(&Read::Contents { contents: c.clone(), ours: true }),
-            signature(&Read::Contents { contents: c, ours: false })
-        );
+        assert_ne!(signature(&plain(c.clone(), true)), signature(&plain(c, false)));
     }
 }
 

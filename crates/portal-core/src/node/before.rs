@@ -7,9 +7,10 @@
 //! or not. So what was there is remembered from the first look on, and a
 //! private copy counts once it has stayed.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use crate::clip::{Contents, Read, app_label, fingerprint};
+use crate::clip::{Contents, Print, Read, app_label, fingerprint};
 
 /// After a private copy, going back to what was there before it within this
 /// long is no new copy (the owner's PC: 0.49 to 1.01 s, 35 times).
@@ -17,6 +18,8 @@ const WENT_BACK: Duration = Duration::from_secs(3);
 /// A private copy that's still there after this long was made by a person.
 /// (Looks are half a second apart: in practice 1.5 to 2 s.)
 const STAYED: Duration = Duration::from_millis(1400);
+/// So many held back are remembered (by their fingerprints, until Ithmo closes).
+const HELD_KEPT: usize = 32;
 
 /// What the clipboard holds, as far as it can be told again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,7 +28,7 @@ pub(super) enum There {
     #[default]
     Unknown,
     /// A copy, by its fingerprint.
-    Copy([u8; 16]),
+    Copy(Print),
     Private,
 }
 
@@ -79,6 +82,9 @@ impl FromApp {
 #[derive(Debug, Default)]
 pub(super) struct Before {
     there: There,
+    /// The copies that Ithmo held back itself, newest first, and why: nothing on
+    /// the clipboard says so (Mission 12, item 24).
+    held: VecDeque<(Print, String)>,
     /// What was there before the last private copy (or before several in a
     /// row), and when that one came.
     before: Option<(There, Instant)>,
@@ -87,8 +93,35 @@ pub(super) struct Before {
 
 impl Before {
     /// What was there already when Ithmo began to look.
-    pub(super) fn found(&mut self, read: &Read) {
-        *self = Self { there: There::found(read), ..Default::default() };
+    pub(super) fn found(&mut self, read: &Read, print: Option<Print>) {
+        *self = Self { there: There::found(read), held: std::mem::take(&mut self.held), ..Default::default() };
+        self.hold(read, print);
+    }
+
+    /// Copied from a browser and held back, it can come back as a plain text like
+    /// any other: a dictation app puts back the words, and not that they're from
+    /// there; and Windows' clipboard history has it, too. It's still what it was.
+    /// (From a web page they're the page's words, and the browser says so.)
+    pub(super) fn still_held(&self, read: Read, print: Option<Print>) -> Read {
+        let Read::Contents { ours: false, beside, .. } = &read else { return read };
+        match self.held.iter().find(|(held, _)| beside.page.is_none() && Some(*held) == print) {
+            Some((_, marker)) => Read::Private { marker: marker.clone(), source: None },
+            None => read,
+        }
+    }
+
+    /// What was held back lately.
+    pub(super) fn held(&self) -> Vec<Print> {
+        self.held.iter().map(|(print, _)| *print).collect()
+    }
+
+    /// Remembers one that was held back.
+    fn hold(&mut self, read: &Read, print: Option<Print>) {
+        if let (Read::Private { marker, .. }, Some(print)) = (read, print) {
+            self.held.retain(|(held, _)| *held != print);
+            self.held.push_front((print, marker.clone()));
+            self.held.truncate(HELD_KEPT);
+        }
     }
 
     /// Ithmo put this there itself.
@@ -97,12 +130,29 @@ impl Before {
     }
 
     /// A change, and what's there now; `alone`: the only one since the last
-    /// look. True: it only went back to what was there before a private copy.
-    pub(super) fn went_back(&mut self, read: &Read, from: FromApp, alone: bool, now: Instant) -> bool {
-        let there = There::found(read);
+    /// look; `print`: what it says, where Ithmo could read it. True: it only went
+    /// back to what was there before a private copy.
+    pub(super) fn went_back(
+        &mut self,
+        read: &Read,
+        print: Option<Print>,
+        from: FromApp,
+        alone: bool,
+        now: Instant,
+    ) -> bool {
         let fresh = self.fresh.take();
-        let was = std::mem::replace(&mut self.there, there);
         let lately = |(_, at): &(There, Instant)| now.saturating_duration_since(*at) < WENT_BACK;
+        // (somebody dictates into a browser: an ordinary copy that comes back with that one in
+        // front looks as if it were from there)
+        if let Some(copy) = print.map(There::Copy)
+            && self.before.as_ref().is_some_and(|b| b.0 == copy && lately(b))
+        {
+            (self.there, self.before) = (copy, None);
+            return true;
+        }
+        self.hold(read, print);
+        let there = There::found(read);
+        let was = std::mem::replace(&mut self.there, there);
         match read {
             Read::Private { marker, source } => {
                 // (a password is there, and somebody dictates: it comes back as a private copy)
@@ -120,8 +170,8 @@ impl Before {
                 false
             }
             Read::Contents { .. } => {
-                let before = self.before.take().filter(lately);
-                there != There::Unknown && before.is_some_and(|(before, _)| before == there)
+                self.before = None;
+                false
             }
             Read::Empty | Read::Busy | Read::Files(_) => false,
         }
@@ -152,23 +202,33 @@ mod tests {
     const MS: Duration = Duration::from_millis(1);
 
     fn copy(words: &str) -> Read {
-        Read::Contents { contents: Contents { text: Some(words.into()), ..Default::default() }, ours: false }
+        let contents = Contents { text: Some(words.into()), ..Default::default() };
+        Read::Contents { contents, ours: false, beside: Default::default() }
     }
 
     fn private(app: Option<&str>) -> Read {
         Read::Private { marker: "mark".into(), source: app.map(Into::into) }
     }
 
+    fn print(read: &Read) -> Option<Print> {
+        if let Read::Contents { contents, .. } = read { fingerprint(contents) } else { None }
+    }
+
+    fn one(b: &mut Before, read: &Read, alone: bool, at: Instant) -> bool {
+        b.went_back(read, print(read), FromApp::default(), alone, at)
+    }
+
     /// Plays what's found, each this long after the start and each the only
     /// change since the last look; which of them only went back?
     fn play(b: &mut Before, t0: Instant, found: &[(u32, Read)]) -> Vec<bool> {
-        found.iter().map(|(at, read)| b.went_back(read, FromApp::default(), true, t0 + *at * MS)).collect()
+        found.iter().map(|(at, read)| one(b, read, true, t0 + *at * MS)).collect()
     }
 
     #[test]
     fn what_was_there_before_a_private_copy_and_comes_back_isnt_new() {
         let (mut b, t0) = (Before::default(), Instant::now());
-        b.found(&copy("a screenshot from eleven minutes ago"));
+        let there = copy("a screenshot from eleven minutes ago");
+        b.found(&there, print(&there));
         let same = || copy("a screenshot from eleven minutes ago");
         let found = [(50_000, private(None)), (50_500, same()), (60_000, private(None)), (61_000, same())];
         assert_eq!(play(&mut b, t0, &found), [false, true, false, true]);
@@ -197,7 +257,7 @@ mod tests {
         assert_eq!(stayed.source.as_deref(), Some("keepassxc.exe"));
         assert_eq!(b.stayed(t0 + 7_000 * MS), None, "once");
         // (a slow program puts it back only now)
-        assert!(b.went_back(&copy("one"), FromApp::default(), true, t0 + 7_900 * MS));
+        assert!(one(&mut b, &copy("one"), true, t0 + 7_900 * MS));
     }
 
     #[test]
@@ -213,7 +273,7 @@ mod tests {
         assert_eq!(play(&mut b, t0, &[(40_000, private(None)), (41_000, private(None))]), [false, true]);
         assert_eq!(b.stayed(t0 + 50_000 * MS), None);
         // both between two looks: all that's found is the password, from nobody knows where
-        assert!(!b.went_back(&private(None), FromApp::default(), false, t0 + 50_000 * MS));
+        assert!(!one(&mut b, &private(None), false, t0 + 50_000 * MS));
         assert_eq!(b.stayed(t0 + 51_500 * MS), None);
         // another password, a while later, is noted
         play(&mut b, t0, &[(60_000, private(Some("bitwarden.exe")))]);
@@ -237,14 +297,51 @@ mod tests {
         let arrived = Contents { text: Some("from the Mac".into()), ..Default::default() };
         b.wrote(There::of(&arrived, false));
         assert_eq!(b.stayed(t0 + 9_000 * MS), None, "the private copy isn't there any more");
-        assert!(
-            b.went_back(&copy("one"), FromApp::default(), true, t0 + 5_600 * MS),
-            "the program puts back what it had found"
-        );
+        assert!(one(&mut b, &copy("one"), true, t0 + 5_600 * MS), "the program puts back what it had found");
         // From then on it's what arrived that is put back
         b.wrote(There::of(&arrived, false));
         let found = [(20_000, private(None)), (20_600, copy("from the Mac"))];
         assert_eq!(play(&mut b, t0, &found), [false, true]);
+    }
+
+    /// Mission 12, item 24: Chrome says nothing of its own passwords, and what a
+    /// dictation app puts back afterwards doesn't even say that it's from Chrome.
+    #[test]
+    fn what_was_held_back_is_still_that_however_it_comes_back() {
+        let (mut b, t0) = (Before::default(), Instant::now());
+        let (password, held) = (copy("hunter22"), private(Some("chrome.exe")));
+        assert!(!b.went_back(&held, print(&password), FromApp::default(), true, t0));
+        assert!(b.stayed(t0 + 1_500 * MS).is_some());
+        for (after, back) in [(10_000, 10_600), (20_000, 29_000)] {
+            play(&mut b, t0, &[(after, private(None))]);
+            let read = b.still_held(password.clone(), print(&password));
+            assert!(matches!(read, Read::Private { source: None, .. }), "{read:?}");
+            b.went_back(&read, print(&password), FromApp::default(), after == 10_000, t0 + back * MS);
+            assert_eq!(b.stayed(t0 + (back + 1_500) * MS), None, "nobody copied anything");
+        }
+        assert_eq!(b.held(), [print(&password).unwrap()]);
+        // Other things are copied, and then it comes out of Windows' clipboard history
+        play(&mut b, t0, &[(40_000, copy("a shopping list")), (50_000, copy("an address"))]);
+        assert!(matches!(b.still_held(password.clone(), print(&password)), Read::Private { .. }));
+        // The same words from a web page are the page's
+        let Read::Contents { contents, .. } = password else { unreachable!() };
+        let beside = portal_sys::clipboard::browser::Beside { page: Some("https:".into()), native: false };
+        let on_a_page = Read::Contents { contents, ours: false, beside };
+        assert_eq!(b.still_held(on_a_page.clone(), print(&on_a_page)), on_a_page);
+    }
+
+    /// An ordinary copy that a dictation puts back while a browser is in front, on a Mac.
+    #[test]
+    fn an_ordinary_copy_put_back_into_a_browser_is_no_password() {
+        let (mut b, t0) = (Before::default(), Instant::now());
+        let was = copy("an ordinary copy");
+        play(&mut b, t0, &[(0, was.clone()), (5_000, private(None))]);
+        let as_it_looks = private(Some("com.google.Chrome"));
+        assert!(b.went_back(&as_it_looks, print(&was), FromApp::default(), true, t0 + 5_600 * MS));
+        assert!(b.held().is_empty());
+        assert_eq!(b.stayed(t0 + 9_000 * MS), None);
+        // and the next sentence, too
+        assert_eq!(play(&mut b, t0, &[(20_000, private(None)), (20_600, was)]), [false, true]);
     }
 
     #[test]

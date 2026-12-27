@@ -1894,10 +1894,12 @@ impl Node {
             // one: a large picture there would keep the note waiting.
             Cmd::ShelfAdd(name, text, _, reply) => {
                 let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
+                let held = self.held_text();
                 tokio::task::spawn_blocking(move || {
                     let same = |t: &str| t.split_whitespace().eq(text.split_whitespace());
-                    let private = io.is_marked()
-                        && matches!(io.read_marked(), Some((crate::clip::Read::Contents { contents, .. }, _)) if contents.text.as_deref().is_some_and(same));
+                    let private = held(&text)
+                        || io.is_marked()
+                            && matches!(io.read_marked(), Some((crate::clip::Read::Contents { contents, .. }, _)) if contents.text.as_deref().is_some_and(same));
                     let _ = tx.blocking_send(Internal::ShelfAdd { name, text, private, reply });
                 });
             }

@@ -27,7 +27,11 @@ fn line(count: Option<(u64, Option<Duration>)>) -> String {
         portal_sys::clipboard::Read::Private { marker, .. } => format!("private: {marker}"),
         portal_sys::clipboard::Read::Files(p) => format!("files: {}", p.len()),
         portal_sys::clipboard::Read::Contents { ours: true, .. } => "contents (Ithmo's own)".into(),
-        portal_sys::clipboard::Read::Contents { .. } => "contents".into(),
+        portal_sys::clipboard::Read::Contents { contents, beside, .. } => {
+            let app = portal_sys::clipboard::source_app();
+            portal_sys::clipboard::browser::held_back(app.as_deref(), &beside, contents.text.as_deref())
+                .map_or("contents".into(), |why| format!("held back: {why}"))
+        }
         portal_sys::clipboard::Read::Empty => "empty".into(),
         portal_sys::clipboard::Read::Busy => "busy".into(),
     };
@@ -38,7 +42,7 @@ fn line(count: Option<(u64, Option<Duration>)>) -> String {
         Some((n, since)) => {
             format!("\"change\":{n},\"afterMs\":{},", since.map_or("null".to_owned(), |d| d.as_millis().to_string()))
         }
-        None => String::new(),
+        None => format!("\"change\":{},", portal_sys::clipboard::change_count()),
     };
     format!(
         "{{{change}\"formats\":[{}],\"canIncludeInClipboardHistory\":{},\"canUploadToCloudClipboard\":{},\"source\":{},\"app\":{},\"page\":{},\"ithmo\":{}}}",

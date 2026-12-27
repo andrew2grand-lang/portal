@@ -34,6 +34,7 @@ const closes = { close: true }
 /** The core's table, row by row, under names of the preview's own (`?view=popup&msg=<name>`) */
 export const MESSAGES: Record<string, CoreMessage> = {
   not_shared: message('not_shared', 'lock', 'Not shared', 'Tor Browser marks copies as private', [key('send_anyway')], { close: true, stays: 5000 }),
+  not_shared_password: message('not_shared', 'lock', 'Not shared', 'It may be a password from Edge', [key('send_anyway')], { close: true, stays: 5000 }),
   clipboard_sent: message('clipboard_sent', 'ok', 'Clipboard sent', 'To Desk PC', [], { stays: 2500 }),
   clipboard_not_sent: message('clipboard_not_sent', 'warn', 'Clipboard not sent', 'Desk PC isn’t connected right now', [key('put_on_shelf')], closes),
   arrived: message('arrived', 'photo', '3 photos arrived', 'From Desk PC · in Downloads', copyShow),

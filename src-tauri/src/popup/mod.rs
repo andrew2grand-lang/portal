@@ -654,7 +654,7 @@ mod tests {
         News::WantsToSend { transfer: TransferId::from_number(1), from, laptop: true, what }
     }
     fn not_shared() -> News {
-        News::NotShared { app: Some("Tor Browser".into()), count: 7 }
+        News::NotShared { app: Some("Tor Browser".into()), count: 7, guessed: false }
     }
 
     /// The window open, but behind the app somebody works in: that was the case in which

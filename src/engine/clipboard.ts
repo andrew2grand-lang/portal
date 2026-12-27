@@ -9,6 +9,10 @@ import type { Peer } from './types'
 export const PRIVATE_RULE =
   'Goes only to your paired devices, encrypted, never through a server. Anything an app marks as private, as password managers do, is never sent.'
 
+/** Under "Share your clipboard with Desk PC?" (Mission 12, item 24): what it does, and what
+    nobody should count on */
+export const ASK_LINE = 'What you copy here, ready to paste there. Passwords stay here when Ithmo can tell them.'
+
 /** Which browsers mark what's copied in a private window, on Windows:
     Edge InPrivate and Chrome incognito as measured (decision 214), Firefox
     and Tor Browser as Mozilla documents (and as seen on a real PC). Other

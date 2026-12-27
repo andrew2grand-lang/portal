@@ -184,8 +184,8 @@ pub fn formats() -> super::Formats {
 
 /// The kind of page a browser says the copy is from, while the clipboard is open here (`browser`).
 fn page() -> Option<String> {
-    let fmt = format(browser::WINDOWS_PAGE_FORMAT);
-    if has(fmt) { browser::page_kind_of(&bytes(fmt)?) } else { None }
+    let fmt = browser::WINDOWS_PAGE_FORMATS.iter().map(|f| format(f)).find(|f| has(*f))?;
+    browser::page_kind_of(&bytes(fmt)?)
 }
 
 fn standard_name(fmt: u32) -> String {
@@ -223,7 +223,7 @@ pub fn is_marked() -> bool {
 pub fn read(marked: bool) -> Read {
     // Copy what's needed while the clipboard is open, and convert after
     // closing it: other apps can't use the clipboard while it's open here.
-    let (text, rtf, html, png, dib, ours) = {
+    let (text, rtf, html, png, dib, ours, page) = {
         // Another app holds it past the half second: say busy, not empty, so
         // the caller tries again (Mission 05 §1.9).
         let Ok(_open) = Open::new(None) else { return Read::Busy };
@@ -243,6 +243,7 @@ pub fn read(marked: bool) -> Read {
             png,
             dib,
             has(format(WINDOWS_OURS)),
+            page(),
         )
     };
     let text = text.map(|b| {
@@ -254,7 +255,9 @@ pub fn read(marked: bool) -> Read {
     let html = html.and_then(|b| convert::cf_html_fragment(&b));
     let png = png.or_else(|| dib.and_then(|d| convert::dib_to_png(&d)));
     let contents = Contents { text, rtf, html, png };
-    if contents.is_empty() { Read::Empty } else { Read::Contents { contents, ours } }
+    // (whose it is needs no guessing here: Windows says who put it there)
+    let beside = browser::Beside { page, native: false };
+    if contents.is_empty() { Read::Empty } else { Read::Contents { contents, ours, beside } }
 }
 
 /// Puts `data` on the open clipboard as `fmt` (the clipboard owns it after).
@@ -517,7 +520,7 @@ mod tests {
         };
         super::super::write(&c).unwrap();
         match super::super::read() {
-            Read::Contents { contents, ours } => {
+            Read::Contents { contents, ours, .. } => {
                 assert!(ours, "marked as ours");
                 assert_eq!(contents.text.as_deref(), Some("meeting notes"));
                 assert_eq!(contents.html.as_deref(), Some("<b>meeting</b> notes"));
@@ -558,6 +561,24 @@ mod tests {
         // Explicitly allowed stays readable.
         put_as_another_app(&[(text, wide("fine")), (format("CanUploadToCloudClipboard"), vec![1, 0, 0, 0])]);
         assert!(matches!(super::super::read(), Read::Contents { .. }));
+
+        // Mission 12, item 24: which page a browser says it's from, in the bytes that Chrome and
+        // Edge have for it, and in Firefox's. Only the kind is read.
+        let one = |address: &str| [address.as_bytes(), &[0]].concat();
+        for (put, page) in [
+            (vec![], None),
+            (vec![(format("Chromium internal source URL"), one("edge://settings/passwords"))], Some("edge:")),
+            (vec![(format("Chromium internal source URL"), one("https://example.com/a?b=c"))], Some("https:")),
+            (vec![(format("text/x-moz-url-priv"), wide("https://example.com/a?b=c"))], Some("https:")),
+        ] {
+            put_as_another_app(&[vec![(text, wide("hunter22"))], put].concat());
+            match super::super::read() {
+                Read::Contents { contents, beside, .. } => {
+                    assert_eq!((contents.text.as_deref(), beside.page.as_deref()), (Some("hunter22"), page))
+                }
+                other => panic!("{other:?}"),
+            }
+        }
 
         // An image only as a bitmap (no PNG), as many apps put it.
         put_as_another_app(&[(u32::from(CF_DIB.0), convert::png_to_dib(&png).unwrap())]);

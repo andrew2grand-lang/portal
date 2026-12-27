@@ -6,9 +6,32 @@ Branch `mission-12-clipboard`. Brief and plan: see `docs/PLAN-12.md`.
 
 | Item | State | Cause (file and line) | Proof (test, run, what it was tried on) |
 |---|---|---|---|
+| 24 passwords from browsers | built; real browsers on GitHub's Windows agree; **the Mac run is ready for the main session** | `clip.rs` `gate` knew two things only: a private mark, and a list of password apps. Edge marks nothing on its page with the passwords, and Chrome nothing in its own window | see below |
+
+### 24, in detail
+- **What the real browsers do** (Edge and Chrome of GitHub's Windows, run 52136415853, `browser-markers`): all seven ways of copying from a
+  web page (a selection, a field, four kinds of Copy key, one in a frame) say which page it was. Their own pages say `edge:` and `chrome:`.
+  Firefox on Windows does the same under another name (`text/x-moz-url-priv`), and says nothing on `about:logins`. So the rule didn't have to be made narrower.
+- **The rule**, in one function: `held_back` in `crates/portal-sys/src/clipboard/browser.rs` (which app, what's beside the copy, which text: private or not, and the words for the log).
+- **Two leaks found on the way:** a password without a mark that a dictation app puts back, or that comes out of Windows' clipboard history,
+  is a plain text from another app by then. `node/before.rs` remembers the last 32 that were held back, by their fingerprints.
+- **For the Mac run:** `mac.yml` has it as a step of `look-mac` (Chrome, Edge, Firefox and Safari); its table is in the step's log, the
+  names of all formats in the artifact `browser-markers-mac`. It ends red if a copy goes or stays that shouldn't. What Firefox puts there on a Mac
+  isn't known before that; until then Firefox on a Mac is as it was (it marks its own Copy password).
+- **What can't be told:** a password on a web page; on a Mac, one from Chrome's own window when another app is in front within half a second
+  (macOS doesn't say who copied, only who is in front, and Ithmo asks nothing more about the desktop, DECISIONS 657).
 
 ## Decisions (the main session numbers them in DECISIONS.md)
+- 24: Firefox on Windows is told apart the same way as Chromium's browsers | it says the page for every copy from one (measured)
+- 24: `blob:`, `view-source:` and a reader's view count as the web page they show; every other kind of page, extensions' too, stays | in doubt private wins; password managers' extensions copy from such a page
+- 24: a copy without a page and without words (a picture the browser took itself, like Edge's Web capture) stays as well | the brief's rule to the letter; one press on Send anyway
+- 24: a web address with a name and a password in it (`https://name:password@…`) stays | it is one
+- 24: words that a Mac's own text system put there go, though a browser is in front half a second later | nobody who copies in Notes and goes on to Chrome is to read "It may be a password from Chrome"
+- 24: what Ithmo held back itself is said as what it is: "It may be a password from Edge", never "Edge marks copies as private" | it doesn't
+- 24: Help says "A password on a web page looks like any text, and goes"; for the room (3,000 letters at most) "Clipboard sync turns it on or off." went | the switch says that itself
 
 ## Needs the owner
+- 24: pictures that a browser takes itself (Edge's Web capture) say "Not shared" now. Should they go?
 
 ## For the next one who carries on
+- Scripts that aren't in the repo aren't needed for anything.

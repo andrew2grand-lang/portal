@@ -652,7 +652,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           return
         case 'sendClipboard':
           core.sendClipboard(a.ids).then((sent) => {
-            if (sent.private) note(privateNote(sent.private.app, sent.private.count))
+            if (sent.private) note(privateNote(sent.private.app, sent.private.count, sent.private.guessed))
             else if (sent.files.length) note(filesNote(sent.said, sent.files, latest.current))
             else answered(sent.said)
           }, report)
