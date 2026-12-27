@@ -111,11 +111,13 @@ pub(super) fn tidy_texts(data_dir: &Path) {
 struct Stirred {
     at: Instant,
     now: bool,
+    /// It was looked at last.
+    looked: Instant,
 }
 
 impl Default for Stirred {
     fn default() -> Self {
-        Self { at: Instant::now(), now: false }
+        Self { at: Instant::now(), now: false, looked: Instant::now() }
     }
 }
 /// A copy another app holds (Windows lets one app at a time open the
@@ -602,8 +604,8 @@ impl Node {
     /// copies go somewhere they're told that this one doesn't: a line in
     /// Details (Mission 07 §4.1), and "Not shared" with the app's name and
     /// "Send anyway", every time (Mission 12, item 23).
-    fn private_stayed(&mut self) {
-        let Some(copy) = self.clip.before.stayed(Instant::now()) else { return };
+    fn private_stayed(&mut self, until: Instant) {
+        let Some(copy) = self.clip.before.stayed(until) else { return };
         if !self.clip_syncing() {
             return;
         }
@@ -1329,13 +1331,17 @@ impl Node {
 
     pub(super) fn clip_watch(&mut self) {
         self.clip.told.booked = false;
-        // (one that has stayed long enough is said, though another one is there by now)
-        self.private_stayed();
         if self.clip.reading {
             return;
         }
         let told = self.clip.told.heard.count();
         let count = self.cfg.clipboard.change_count();
+        let now = Instant::now();
+        let before = std::mem::replace(&mut self.clip.stirred.looked, now);
+        // A private copy that has stayed long enough is said, though another one is there by now. So
+        // long it was there for certain: Windows says at once when it goes, a Mac was looked at before
+        let gone = if self.clip.told.by.is_some() { now.checked_sub(LOOKS_AFTER) } else { Some(before) };
+        self.private_stayed(if count == self.clip.last_seen { now } else { gone.unwrap_or(before) });
         if count == self.clip.last_seen {
             return;
         }

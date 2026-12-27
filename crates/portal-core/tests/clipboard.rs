@@ -1004,7 +1004,8 @@ async fn five_private_copies_in_ten_seconds_are_said_five_times() {
         mac_clip.set_front(Some("com.bitwarden.desktop"), Some("Bitwarden"));
         for n in 1..=5 {
             mac_clip.copy_private_text(&format!("secret {n}"));
-            tokio::time::sleep(Duration::from_millis(2000)).await;
+            // (a Mac is looked at twice a second: a copy has stayed after two seconds for certain)
+            tokio::time::sleep(Duration::from_millis(2300)).await;
         }
         tokio::time::sleep(Duration::from_millis(600)).await;
         let news = said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1);
