@@ -1387,6 +1387,16 @@ async fn the_other_one_is(gone: Gone) {
             }
         };
         assert_eq!(shows(S).await, at_1, "{gone:?}, after a second");
+        if round == 0 && at_1 == "moving" {
+            // Pressed the moment "Reconnecting" is there: the old connection isn't given up yet, and it tries all the same
+            s.sender.until("reconnecting", 3 * S, |x| x.shown == "reconnecting").await;
+            duo.pc.core.try_now(&mac_id).await;
+            let pressed = Instant::now();
+            while !duo.pc.core.snapshot().await.unwrap().transfers[0].trying {
+                assert!(pressed.elapsed() < Duration::from_millis(500), "{gone:?}: nothing happens");
+                sleep(Duration::from_millis(20)).await;
+            }
+        }
         assert_eq!(shows(11 * S).await, at_11, "{gone:?}, after eleven");
         assert_eq!(shows(away).await, at_11, "{gone:?}, after {away:?}");
         if round == 1 {
