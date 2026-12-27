@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use common::{TestNode, pair, start, start_in};
+use portal_core::draft::{Draft, Drafts, Unsaved};
 use portal_core::events::Snapshot;
 use portal_core::ids::ShelfId;
 use portal_core::shelf::{self, Edited, Seen};
@@ -359,4 +360,209 @@ async fn a_shelf_of_long_notes_reaches_the_other_computer() {
     share(&a, &b).await;
     b.wait_for_within(Duration::from_secs(20), "all of them", |s| s.shelf.len() == 70).await;
     never(&b, "the connection went", Duration::from_secs(2), |s| s.peers.iter().any(|p| !p.online)).await;
+}
+
+// ---- what's typed and not kept yet (Mission 12, item 27) ---------------------
+
+const TYPED: &str = "Flat viewing, Saturday\n\n10.30 at the corner of Example Road.\nBring: passport, payslips";
+
+fn typed(note: &str) -> Draft {
+    Draft { note: note.into(), changes: vec![] }
+}
+
+/// The data folder as it is at this moment, for a computer that goes on from
+/// there: what a program that's ended by force leaves behind.
+fn as_it_is(node: &TestNode) -> tempfile::TempDir {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().flatten() {
+            let (path, to) = (e.path(), to.join(e.file_name()));
+            if path.is_dir() { copy(&path, &to) } else { drop(std::fs::copy(&path, &to)) }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    copy(node.dir.path(), dir.path());
+    dir
+}
+
+#[tokio::test]
+async fn what_was_typed_is_there_again_after_any_end() {
+    let a = start("MacBook Pro", |_| {}).await;
+    assert_eq!(a.core.draft(), Draft::default());
+    // Quit, right after the last letter
+    a.core.keep_draft(typed(TYPED));
+    let a = restart(a).await;
+    assert_eq!(a.core.draft(), typed(TYPED), "after Quit");
+    // Ended by force: nothing is said to anybody
+    a.core.shelf_add("", "Harbour walk, Sunday", false).await.unwrap();
+    let id = id_of(&a, "Harbour walk, Sunday").await;
+    let was = Seen { stamp: 1, text: "Harbour walk, Sunday".into(), private: false };
+    let both = Draft { changes: vec![Unsaved { id, text: "Harbour walk, Monday".into(), was }], ..typed("one\ntwo") };
+    a.core.keep_draft(both.clone());
+    assert!(a.core.draft_written(), "it couldn’t be written");
+    let next = start_in("MacBook Pro", as_it_is(&a), |_| {}).await;
+    assert_eq!(next.core.draft(), both, "after it was ended by force");
+}
+
+#[tokio::test]
+async fn once_its_kept_or_emptied_a_draft_never_comes_back() {
+    let a = start("MacBook Pro", |_| {}).await;
+    a.core.keep_draft(typed(TYPED));
+    assert!(
+        a.core.draft_written() && Drafts::file(a.dir.path()).exists(),
+        "(nothing was written, so there’s nothing to go)"
+    );
+    a.core.keep_draft(Draft::default());
+    assert!(a.core.draft_written());
+    assert!(!Drafts::file(a.dir.path()).exists(), "the file is still there");
+    let next = start_in("MacBook Pro", as_it_is(&a), |_| {}).await;
+    assert_eq!(next.core.draft(), Draft::default());
+    assert_eq!(restart(a).await.core.draft(), Draft::default());
+}
+
+#[tokio::test]
+async fn nothing_private_that_was_typed_is_written_anywhere() {
+    const SECRET: &str = "PLAINTEXT_CANARY_2718";
+    let mut a = start("MacBook Pro", |_| {}).await;
+    // Typed, and locked a moment later: the window hands over nothing any more
+    for draft in [typed(SECRET), Draft::default()] {
+        a.core.keep_draft(draft);
+        assert!(a.core.draft_written());
+    }
+    assert!(!Drafts::file(a.dir.path()).exists());
+    // The change to a private item isn't taken, even if somebody hands it over
+    a.core.shelf_add("", SECRET, true).await.unwrap();
+    let id = a.core.snapshot().await.unwrap().shelf[0].id.clone();
+    let was = Seen { stamp: 1, text: SECRET.into(), private: true };
+    let change = Unsaved { id, text: format!("{SECRET}, and more"), was };
+    a.core.keep_draft(Draft { changes: vec![change], ..typed("Milk, eggs") });
+    assert!(a.core.draft_written());
+    let next = start_in("MacBook Pro", as_it_is(&a), |_| {}).await;
+    assert_eq!(next.core.draft(), typed("Milk, eggs"));
+    assert_no_plaintext(a.dir.path(), SECRET);
+    // (sealed, as the Shelf is: nor can what isn't private be read there)
+    assert_no_plaintext(a.dir.path(), "Milk, eggs");
+    let lines: Vec<String> = a.drain_lines().iter().map(|l| format!("{l:?}")).collect();
+    assert!(lines.iter().all(|l| !l.contains(SECRET) && !l.contains("Milk, eggs")), "a log line has what was typed");
+}
+
+#[test]
+fn a_draft_that_cant_be_written_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let nowhere = dir.path().join("a file, not a folder");
+    std::fs::write(&nowhere, "").unwrap();
+    let drafts = Drafts::open(&nowhere, Duration::ZERO);
+    drafts.keep(typed("Milk"));
+    assert!(!drafts.written(Duration::from_secs(5)), "it says that it’s written");
+    assert_eq!(drafts.now(), typed("Milk"), "a window that’s loaded again doesn’t get it");
+    // Handed over once more, it's tried again: there's room by now
+    assert!(!drafts.keep(typed("Milk")));
+    assert!(!drafts.written(Duration::from_secs(5)));
+    std::fs::remove_file(&nowhere).unwrap();
+    std::fs::create_dir(&nowhere).unwrap();
+    assert!(!drafts.keep(typed("Milk")), "it can’t know yet");
+    assert!(drafts.written(Duration::from_secs(5)) && drafts.keep(typed("Milk")));
+    assert_eq!(Drafts::open(&nowhere, Duration::ZERO).now(), typed("Milk"));
+}
+
+/// A file that nobody can open any more (a key that isn't good any more, a
+/// broken drive) doesn't keep the next one from being written.
+#[test]
+fn a_draft_that_cant_be_opened_is_let_go_of() {
+    let dir = tempfile::tempdir().unwrap();
+    for broken in ["draft.sealed", "draft.key"] {
+        let drafts = Drafts::open(dir.path(), Duration::ZERO);
+        drafts.keep(typed("Milk"));
+        assert!(drafts.written(Duration::from_secs(5)));
+        std::fs::write(dir.path().join(broken), "nonsense").unwrap();
+        assert_eq!(Drafts::open(dir.path(), Duration::ZERO).now(), Draft::default(), "{broken}");
+    }
+    let drafts = Drafts::open(dir.path(), Duration::ZERO);
+    drafts.keep(typed("Eggs"));
+    assert!(drafts.written(Duration::from_secs(5)));
+    assert_eq!(Drafts::open(dir.path(), Duration::ZERO).now(), typed("Eggs"));
+}
+
+/// As many lines as fit the Shelf, all with the same number.
+fn version(n: usize) -> Draft {
+    typed(&format!("version {n:06}\n").repeat(4000))
+}
+
+/// The program that the next test ends by force: it writes one version after
+/// the other. It ends by itself too, whatever becomes of that test: after half
+/// a minute, or as soon as its folder is gone.
+#[test]
+#[ignore = "started by ended_by_force_in_the_middle…"]
+fn writes_until_its_ended() {
+    let Some(dir) = std::env::var_os("ITHMO_TEST_DRAFTS") else { return };
+    let (dir, began) = (Path::new(&dir), std::time::Instant::now());
+    let drafts = Drafts::open(dir, Duration::ZERO);
+    for n in 0.. {
+        if !dir.exists() || began.elapsed() > Duration::from_secs(30) {
+            return;
+        }
+        drafts.keep(version(n));
+        assert!(drafts.written(Duration::from_secs(10)) || !dir.exists(), "it couldn’t be written");
+    }
+}
+
+/// A program this test has started. It's ended with whatever is going on here,
+/// also when something in between panics: none is ever left running.
+struct Started(std::process::Child);
+
+impl Started {
+    fn end(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+/// Ends the writer by force after so many milliseconds, and looks at what's
+/// there. True: it was in the middle of writing.
+fn ended_after(ms: u64) -> bool {
+    let halves = |dir: &Path| {
+        let all = std::fs::read_dir(dir).unwrap().flatten();
+        all.filter(|e| e.file_name().to_string_lossy().contains(".tmp-")).count()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut it = Started(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "writes_until_its_ended", "--ignored"])
+            .env("ITHMO_TEST_DRAFTS", dir.path())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while !Drafts::file(dir.path()).exists() {
+        assert!(std::time::Instant::now() < until, "nothing was written");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(ms));
+    it.end();
+    let was_writing = halves(dir.path()) > 0;
+    let there = Drafts::open(dir.path(), Duration::ZERO).now().note;
+    let n: usize = there.get(8..14).and_then(|n| n.parse().ok()).expect("no version at all");
+    assert!(there == version(n).note, "half of one: {} letters", there.len());
+    assert_eq!(halves(dir.path()), 0, "what it was writing is still lying there");
+    was_writing
+}
+
+/// A program really killed, wherever it is in its writing: 24 times, three
+/// beside each other.
+#[test]
+fn ended_by_force_in_the_middle_of_writing_it_is_the_old_text_or_the_new_one() {
+    let in_the_middle: usize = std::thread::scope(|all| {
+        let threads: Vec<_> =
+            (0..3).map(|t| all.spawn(move || (0..8).filter(|i| ended_after(10 + 7 * (3 * i + t))).count())).collect();
+        threads.into_iter().map(|t| t.join().unwrap()).sum()
+    });
+    eprintln!("{in_the_middle} of 24 were ended in the middle of writing");
+    assert!(in_the_middle > 0, "none was ended in the middle of writing: this says nothing");
 }

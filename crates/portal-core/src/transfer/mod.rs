@@ -36,6 +36,10 @@ pub const SPACE_MARGIN: u64 = 64 * 1024 * 1024;
 /// How many skipped or renamed items a done screen and Details name.
 pub const LISTED: usize = 50;
 
+/// What a computer answers about a transfer it knows nothing of, and one that ended there
+/// without anybody cancelling it.
+pub const UNKNOWN: &str = "unknown";
+
 /// Why a transfer ended without delivering.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -48,6 +52,9 @@ pub enum Failure {
     },
     /// The connection dropped or went silent: the transfer pauses.
     Lost,
+    /// Whoever answers there knows nothing of it. That can be another program with
+    /// the same key (Mission 12 §35), so it's no end: it's asked again for a while.
+    Unknown,
     DiskFull,
     /// Writing was refused (permissions, Controlled Folder Access).
     AccessDenied(String),
@@ -75,6 +82,7 @@ impl Failure {
         match self {
             Failure::CancelledHere | Failure::CancelledThere { .. } => "cancelled",
             Failure::Lost => "lost",
+            Failure::Unknown => UNKNOWN,
             Failure::DiskFull => "disk_full",
             Failure::AccessDenied(_) => "access_denied",
             Failure::Corrupt(_) => "corrupt",
@@ -104,6 +112,7 @@ impl Failure {
     pub(crate) fn there(reason: crate::proto::CancelReason) -> Failure {
         match reason {
             crate::proto::CancelReason::User => Failure::CancelledThere { code: None, msg: String::new() },
+            crate::proto::CancelReason::Error { code, .. } if code == UNKNOWN => Failure::Unknown,
             crate::proto::CancelReason::Error { code, msg } => Failure::CancelledThere { code: Some(code), msg },
         }
     }

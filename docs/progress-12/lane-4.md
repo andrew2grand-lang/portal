@@ -6,9 +6,60 @@ Branch `mission-12-clipboard`. Brief and plan: see `docs/PLAN-12.md`.
 
 | Item | State | Cause (file and line) | Proof (test, run, what it was tried on) |
 |---|---|---|---|
+| 24 passwords from browsers | built; real browsers on GitHub's Windows agree; **the Mac run is ready for the main session** | `clip.rs` `gate` knew two things only: a private mark, and a list of password apps. Edge marks nothing on its page with the passwords, and Chrome nothing in its own window | see below |
+| 38 the pop-up always dark | built; the checks and the walk hold it now | `popup/mod.rs` asked `effective_dark` and the page asked the computer; both are gone, and its colours stand once in `tokens.css` | `windowConfig.test.ts`, `tokens.test.ts`; `scripts/popup.mjs` "always dark: the same picture, dot for dot" (light and dark computer, and a change while it's up); `walk/popup.mjs` with Ithmo light and dark |
+| 25 60 px above | built | `popup/place.rs` `ABOVE` was 48 | `place.rs` test; `walk/popup.mjs` measures it on the real desktops, with the taskbar and the Dock shown and hidden. 125 and 150 %: the number is in logical pixels, the walk runs at 100 % |
+| 3 an old copy goes again by itself | built | proved: `node/clip.rs` `next_look` looked only once a second after two quiet minutes. The dictated words, private and there for half a second, came and went between two looks; what was there before them came back, counted as a new copy, and went out again. The second way, the PC's log of 26 December (three times): Copy on Received puts a file there with its picture beside it, a dictation app puts back only the picture, and `node/before.rs` compared the whole copy | `tests/dictation.rs`: `an_old_copy_never_goes_again_because_somebody_dictates_after_three_quiet_minutes`, `a_picture_that_arrived_and_was_copied_never_goes_back_by_dictating` (both failed first, on this Mac at 18:24); on GitHub's Windows `real_clipboard_tells_of_every_copy`, `real_clipboard_a_picture_put_back_without_its_file_is_the_same_one` |
+| 23 "Not shared" every time | built | `clip.rs` `NotSharedGate`: once a minute per app, once ever for a password manager | `tests/clipboard.rs` `not_shared_names_the_app_and_is_said_every_time`, `five_private_copies_in_ten_seconds_are_said_five_times`; `popup/stage.rs` `not_shared_five_times_is_one_pop_up_that_changes_to_the_newest_copy` |
+| 11 say when a send or a delivery is complete | built; what didn't go joins lane 3's list (`Went.missed`) | `news.rs` had no "Sent"; `popup/mod.rs` `place_for` let the window come *instead of* the pop-up | `news.rs` (the table), `tests/news.rs` `a_send_thats_complete_is_said_once_too`, `a_send_to_several_computers_is_said_once_when_the_last_one_has_it`; `popup/mod.rs` tests; `walk/popup.mjs` |
+| 39 "arrived" while the bar still moves | built | the pop-up came when the file was saved, and the window showed its bar for two seconds more (`moment.ts`) | `moment.test.ts` "once somebody has been told…"; `popup/mod.rs` `it_waits_until_the_bar_in_a_window_that_can_be_seen_is_full`; `walk/popup.mjs` |
+| 18 Send clipboard stays | built | `Clipboard.tsx` hid it when `targets()` was empty, and that leaves out every computer that's busy | `Clipboard.test.tsx`; `tests/clipboard.rs` `send_clipboard_arrives_while_a_large_transfer_goes_on` (both ways); `walk/clipboard.mjs` |
+| 19 a picture copied in Finder or Explorer | built | by design until now: files never went by themselves (`node/clip.rs`) | `tests/clipboard.rs` `one_picture_file_goes_as_a_picture_and_other_files_wait_for_send_clipboard`, `clip.rs` `a_picture_file_is_the_picture_up_to_the_limit`, `tests/dictation.rs`; `walk/clipboard.mjs` on the real clipboards |
+| 28 Recent opens and says what's kept | built | `ClipRecent` drew one cut line, and a row didn't know whether it's on the Shelf | `scripts/clip-recent.mjs` (Edge and WebKit, in `ui.yml`), `Clipboard.test.tsx`, `tests/clipboard.rs` `an_item_of_recent_opens_whole_and_knows_whether_its_on_the_shelf`, open rows in `overlap.mjs`, `walk/clipboard.mjs` |
+| 29 no page moves sideways | built | `.paneBody` had `overflow: auto` both ways, and the glow under the lit key is wider than the page | `overlap.mjs` moves every scrolling area sideways, on every page at every size: red on the page as it was (17 px at 420, 22 px at 552, as the brief has it), green now |
+
+### 24, in detail
+- **What the real browsers do** (GitHub's Windows, `browser-markers`, runs 52136415853 and 52141025046): Edge and Chrome say the page for all
+  seven ways of copying from one (a selection, a field, four kinds of Copy key, one in a frame), also InPrivate. Their own pages with the passwords
+  say `edge:` and `chrome:`, words from the address bar say nothing, and a link from there goes. Firefox does the same under another name
+  (`text/x-moz-url-priv`), and says nothing on `about:logins`; it says no page for "Copy image" either, so there the rule is narrower: a picture without words goes.
+- **What GitHub's computers don't open:** the key that copies a saved password on Edge's, Chrome's and Firefox's own page (the browser asks for the computer's
+  password first), and the small window under the toolbar key. Those are the same clipboards made up: `real_clipboard` on Windows, a pasteboard of the test's own on
+  a Mac (`a_password_from_a_browser_is_told_by_what_is_beside_it`), and two cores with each of them (`tests/clipboard.rs`). The browsers themselves stay the owner's step 4.
+- **The rule**, in one function: `held_back` in `crates/portal-sys/src/clipboard/browser.rs` (which app, what's beside the copy, which text: private or not, and the words for the log).
+- **Two leaks found on the way:** a password without a mark that a dictation app puts back, or that comes out of Windows' clipboard history,
+  is a plain text from another app by then. `node/before.rs` remembers the last 32 that were held back, by their fingerprints.
+- **For the Mac run:** `mac.yml` has it as a step of `look-mac` (Chrome, Edge, Firefox and Safari); its table is in the step's log, the
+  names of all formats in the artifact `browser-markers-mac`. It ends red if a copy goes or stays that shouldn't. What Firefox puts there on a Mac
+  isn't known before that; until then Firefox on a Mac is as it was (it marks its own Copy password).
+- **What can't be told:** a password on a web page; on a Mac, one from Chrome's own window when another app is in front within half a second
+  (macOS doesn't say who copied, only who is in front, and Ithmo asks nothing more about the desktop, DECISIONS 657).
 
 ## Decisions (the main session numbers them in DECISIONS.md)
+- 24: Firefox on Windows is told apart the same way as Chromium's browsers | it says the page for every copy from one (measured)
+- 24: `blob:`, `view-source:` and a reader's view count as the web page they show; every other kind of page, extensions' too, stays | in doubt private wins; password managers' extensions copy from such a page
+- 24: a copy without a page and without words (a picture the browser took itself, like Edge's Web capture) stays as well | the brief's rule to the letter; one press on Send anyway
+- 24: a web address with a name and a password in it (`https://name:password@…`) stays | it is one
+- 24: words that a Mac's own text system put there go, though a browser is in front half a second later | nobody who copies in Notes and goes on to Chrome is to read "It may be a password from Chrome"
+- 24: what Ithmo held back itself is said as what it is: "It may be a password from Edge", never "Edge marks copies as private" | it doesn't
+- 24: Help says "A password on a web page looks like any text, and goes"; for the room (3,000 letters at most) "Clipboard sync turns it on or off." went | the switch says that itself
+- 38: the light colours of the pop-up are gone from `tokens.css`, not only unused | "The light form goes"
+- 3: Windows says itself when the clipboard changes (`AddClipboardFormatListener`), and it's looked at 0.1 s later; once a minute it's looked at all the same | a system that forgets to say so must not stop the clipboard
+- 3: a Mac has nothing that says so, so its change number is read twice a second as before | the number alone, never the contents
+- 23: `managers_told` is gone from the settings file; an old file with it opens as before | nothing asks for it any more
+- 11: "sent" stays 5 s and has no keys; only what didn't all go stays 8 s, with Open | nothing to do about a send that's there
+- 11: to several computers, one message once none of them is under way any more; it names those that have it, and a "no" is said on its own | "sent to 3 computers" when one said no would be wrong
+- 11: a send never brings the window forward, a delivery does if the switch says so | the switch is called "when something arrives"
+- 39: while Ithmo's window can be seen the pop-up waits until its bar is full (2.2 s from the start at most); hidden or minimised, the window shows Received from its first moment | Ithmo doesn't ask whether another window lies over it (657)
+- 18: greyed it says why, in one line that's always there; with somebody to send to the same line says "Copied files go with Send clipboard." (19) | nothing moves when a computer comes or goes
+- 19: every picture the computer can read goes as a PNG, up to the clipboard's limit for pictures; a photo that's too large as one is made smaller first; a HEIC goes from a Mac, on Windows it stays a file | a Mac reads it by itself, Ithmo on Windows doesn't
+- 19: Send clipboard, too, sends one picture file as the picture, not as a file (until now it asked "Send it?") | what's copied there is pasted there; as a file it goes from the Send page
+- 19: one that's only in the cloud stays a file | copying it mustn't fetch it
+- 28: pictures have no bookmark, though the drawing shows one | the Shelf keeps text only
+- 28: the words "An image" stay | they are the copy's name in Details and History too
 
 ## Needs the owner
+- 24: pictures that a browser takes itself (Edge's Web capture) say "Not shared" now. Should they go?
 
 ## For the next one who carries on
+- Scripts that aren't in the repo aren't needed for anything.

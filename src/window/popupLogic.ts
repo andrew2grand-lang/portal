@@ -8,7 +8,6 @@ import type { PopupEvent, PopupPointer } from '../core/popup'
 export interface Shown {
   id: number
   message: CoreMessage
-  dark: boolean | null
   open: boolean
 }
 
@@ -40,8 +39,8 @@ export function step(stage: Stage, what: Happens): { stage: Stage; gone: number[
     case 'show': {
       // The first one comes twice when it's both the answer to popup_ready and an event
       if (on?.id === what.id || next?.id === what.id) return nothing
-      const { id, message, dark } = what
-      const shown = { id, message, dark, open: false }
+      const { id, message } = what
+      const shown = { id, message, open: false }
       if (!on) return to(comes(shown))
       if (leaving) return to({ next: shown })
       if (on.message.kind === message.kind) return to({ on: { ...shown, open: on.open, turn: on.turn } })

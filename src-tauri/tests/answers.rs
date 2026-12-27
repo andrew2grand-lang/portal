@@ -165,6 +165,7 @@ async fn the_core_answers_as_the_table_says() {
             bridge::portal_shelf_remove,
             bridge::portal_shelf_undo,
             bridge::portal_copy_clip,
+            bridge::portal_clip_read,
             bridge::portal_shelf_put_received,
             bridge::portal_save_clip_image,
             bridge::portal_remove_clip,

@@ -20,6 +20,12 @@ pub fn preview_png(_path: &Path, _max_px: u32) -> Option<Vec<u8>> {
     None
 }
 
+/// The same for a picture in memory (what's on the clipboard).
+#[cfg(target_os = "macos")]
+pub fn preview_png_of(picture: &[u8], max_px: u32) -> Option<Vec<u8>> {
+    mac::preview_of(mac::open_bytes(picture)?, max_px, mac::Format::Png)
+}
+
 /// The same as a JPEG at `quality` (0 to 100): a photo's thumbnail is a tenth of
 /// the size it is as a PNG. For images without transparency only. None if the
 /// system can't read it.
@@ -91,6 +97,7 @@ mod mac {
             key_callbacks: *const CFDictionaryKeyCallBacks,
             value_callbacks: *const CFDictionaryValueCallBacks,
         ) -> CFTypeRef;
+        fn CFDataCreate(alloc: CFTypeRef, bytes: *const u8, length: CFIndex) -> CFTypeRef;
         fn CFDataCreateMutable(alloc: CFTypeRef, capacity: CFIndex) -> CFTypeRef;
         fn CFDataGetLength(data: CFTypeRef) -> CFIndex;
         fn CFDataGetBytePtr(data: CFTypeRef) -> *const u8;
@@ -106,6 +113,7 @@ mod mac {
         static kCGImageSourceThumbnailMaxPixelSize: CFTypeRef;
         static kCGImageDestinationLossyCompressionQuality: CFTypeRef;
         fn CGImageSourceCreateWithURL(url: CFTypeRef, options: CFTypeRef) -> CFTypeRef;
+        fn CGImageSourceCreateWithData(data: CFTypeRef, options: CFTypeRef) -> CFTypeRef;
         fn CGImageSourceGetCount(source: CFTypeRef) -> usize;
         fn CGImageSourceGetType(source: CFTypeRef) -> CFTypeRef;
         fn CGImageSourceCreateThumbnailAtIndex(source: CFTypeRef, index: usize, options: CFTypeRef) -> CFTypeRef;
@@ -120,7 +128,7 @@ mod mac {
     }
 
     /// A Core Foundation object this code created (the Create rule): released once
-    struct Owned(CFTypeRef);
+    pub(super) struct Owned(CFTypeRef);
     impl Owned {
         fn new(cf: CFTypeRef) -> Option<Self> {
             (!cf.is_null()).then_some(Self(cf))
@@ -157,6 +165,16 @@ mod mac {
         }
     }
 
+    /// …the one in these bytes, of which it keeps a copy.
+    pub(super) fn open_bytes(bytes: &[u8]) -> Option<Owned> {
+        // SAFETY: as in `open`; CFDataCreate copies the bytes, and the source keeps that copy.
+        unsafe {
+            let data =
+                Owned::new(CFDataCreate(std::ptr::null(), bytes.as_ptr(), CFIndex::try_from(bytes.len()).ok()?))?;
+            Owned::new(CGImageSourceCreateWithData(data.0, std::ptr::null())).filter(|s| CGImageSourceGetCount(s.0) > 0)
+        }
+    }
+
     pub(super) fn kind(path: &Path) -> Option<String> {
         let source = open(path)?;
         let mut name = [0u8; 128];
@@ -172,8 +190,11 @@ mod mac {
     }
 
     pub(super) fn preview(path: &Path, max_px: u32, format: Format) -> Option<Vec<u8>> {
+        preview_of(open(path)?, max_px, format)
+    }
+
+    pub(super) fn preview_of(source: Owned, max_px: u32, format: Format) -> Option<Vec<u8>> {
         let max = i32::try_from(max_px).ok()?;
-        let source = open(path)?;
         // SAFETY: every pointer passed is either null (the default allocator,
         // no options) or an object created above and still alive; the statics
         // are the frameworks' own constants. Created objects are released by

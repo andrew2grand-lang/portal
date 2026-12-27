@@ -2,14 +2,14 @@
    only ever sends paths and choices; file bytes never pass through it. */
 import { invoke as ask } from '@tauri-apps/api/core'
 import type { ClipId, DeviceId, HistoryId, NextId, ShelfId, TransferId } from '../engine/ids'
-import type { ShelfEdited, ShelfSeen } from '../engine/types'
+import type { ShelfDraft, ShelfEdited, ShelfSeen } from '../engine/types'
 import { whileWorking } from './working'
 
 /** What the window asks for by itself: everything else is a key somebody pressed */
 const BY_ITSELF = new Set([
   'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail',
   'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available',
-  'portal_writing',
+  'portal_writing', 'portal_draft', 'portal_keep_draft',
 ])
 
 /** Calls the core. A key's press goes into the log with what came of it (Mission 11 §12.7): its name and, when it
@@ -368,8 +368,9 @@ export interface CoreClipSent {
   /** Files were on the clipboard: nothing was sent, and these can go as a transfer */
   files: string[]
   /** It's marked private, so nothing was sent (Mission 11 §7.2): by which app, where that's known, and the
-      clipboard's change count, so that Send anyway means this copy and no other */
-  private?: { app?: string; count: number } | null
+      clipboard's change count, so that Send anyway means this copy and no other. `guessed`: no app marked it; it's
+      from a browser and may be a password (Mission 12, item 24) */
+  private?: { app?: string; count: number; guessed?: boolean } | null
 }
 
 /** Something worth saying to somebody who isn't looking (Mission 11 §7.1; `news.rs` in the core has every word of it):
@@ -379,6 +380,7 @@ export type CoreNewsKind =
   | 'clipboard_sent'
   | 'clipboard_not_sent'
   | 'arrived'
+  | 'sent'
   | 'wants_to_send'
   | 'wants_to_pair'
   | 'stopped'
@@ -485,6 +487,14 @@ export interface CoreClip {
   private?: boolean
   /** An image: a small preview (data URL) */
   thumb?: string | null
+  /** The same text is on the Shelf: which item it is there (Mission 12, item 28) */
+  shelf?: ShelfId | null
+}
+
+/** All of an item in Recent, to look at: its text, or its picture (data URL, no larger than it's shown) */
+export interface CoreClipWhole {
+  text?: string | null
+  picture?: string | null
 }
 
 /** Sharing the Shelf with one paired device (Mission 05 §3.2) */
@@ -608,6 +618,8 @@ export type CoreEvent =
   | ({ type: 'progress' } & CoreProgress)
   | ({ type: 'notice' } & CoreNotice)
   | ({ type: 'note' } & CoreNote)
+  /** The pop-up says that this transfer is there: its bar's moment is over (moment.ts) */
+  | { type: 'told'; transfer: string | null }
 
 export const EVENT = 'portal:event'
 export const UPDATE_EVENT = 'portal:update'
@@ -673,7 +685,11 @@ export const core = {
   checkUpdates: () => invoke<void>('portal_update_check'),
   /** `anyway`: also over a note on the Shelf that isn't kept yet */
   restartToUpdate: (anyway: boolean) => invoke<void>('portal_update_restart', { anyway }),
-  /** Something typed on the Shelf isn't kept yet, or no more: yes or no, never what. No update restarts over it by itself */
+  /** What was typed for the Shelf and isn't kept on it yet, from before a start (Mission 12, item 27) */
+  draft: () => invoke<ShelfDraft>('portal_draft'),
+  /** That's what's typed by now, never anything private. False: what was handed over before couldn't be written */
+  keepDraft: (draft: ShelfDraft) => invoke<boolean>('portal_keep_draft', { draft }),
+  /** Something typed on the Shelf would be lost (it's private), or no more: yes or no, never what. No update restarts over it by itself */
   writing: (on: boolean) => invoke<void>('portal_writing', { on }),
   /** "Quit anyway": Ithmo ends, and there's no answer */
   quit: () => invoke<void>('portal_quit'),
@@ -697,6 +713,7 @@ export const core = {
   resumeClipSync: () => invoke<void>('portal_resume_clip_sync'),
   setClipTo: (peerId: DeviceId, to: 'clipboard' | 'shelf') => invoke<void>('portal_set_clip_to', { peerId, to }),
   copyClip: (id: ClipId) => invoke<void>('portal_copy_clip', { id }),
+  clipRead: (id: ClipId) => invoke<CoreClipWhole>('portal_clip_read', { id }),
   /** Details → Copy technical log (not synced to other computers) */
   copyTechnicalLog: () => invoke<void>('portal_copy_technical_log'),
   /** Opens the received-files folder */

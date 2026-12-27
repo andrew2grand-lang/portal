@@ -222,7 +222,7 @@ pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
     let mut run = Run { link: link.clone(), tid, inbound, cancel, progress, stall, ask, cloud, coming, all_out: false };
     let sent = run.send(planned, start, grown, |p, s| (p, s, here, faults.clone(), trail.clone())).await;
     // (after a drop it goes on, and finds what it waits for where it was)
-    if !matches!(sent, Err(Failure::Lost)) {
+    if !matches!(sent, Err(Failure::Lost | Failure::Unknown)) {
         run.waits_for(None);
     }
     let Err(why) = &sent else { return sent };
@@ -230,7 +230,7 @@ pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
     link.discard_queued();
     let reason = match why {
         // (paused: the link went, or a person pressed Pause; or this side asks its person)
-        Failure::Lost | Failure::CancelledThere { .. } | Failure::NotHere(_) => return sent,
+        Failure::Lost | Failure::Unknown | Failure::CancelledThere { .. } | Failure::NotHere(_) => return sent,
         Failure::CancelledHere => CancelReason::User,
         f => CancelReason::Error { code: f.code().into(), msg: f.detail() },
     };

@@ -67,6 +67,14 @@ const PARTS: Part[] = [
     unlike: ['// whatever is tried now goes silent in a moment', '// each entry now has a line of its own'],
   },
   {
+    part: 'the pop-up in light',
+    why: 'it’s always dark, whatever Ithmo or the computer is set to (the owner’s decision, Mission 12 item 38)',
+    in: ['src/window/Popup.tsx', 'src/window/popupLogic.ts', 'src/core/popup.ts', 'src-tauri/src'],
+    finds: /\beffective_dark\b|\bdark(?:\?)?: (?:Option<bool>|boolean \| null)/,
+    like: ['pub fn effective_dark(_app: &AppHandle) -> Option<bool> {', '        dark: Option<bool>,', '  dark: boolean | null'],
+    unlike: ['// near-black, in dark too', 'const dark = matchMedia()'],
+  },
+  {
     part: 'Send something else',
     why: 'files added during a send join it, from one row that’s always in the same place (§3.2)',
     in: SHIPPED,

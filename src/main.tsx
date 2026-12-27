@@ -14,10 +14,11 @@ stayLoaded(window, { dev: import.meta.env.DEV, typed: isWriting })
 // …and a key that's held down presses once
 pressOnce(window)
 
-// Ithmo's pop-up over the desktop (Mission 11 §7.1): its page has no ground at all (base.css)
+// Ithmo's pop-up over the desktop (Mission 11 §7.1): its page has no ground at all (base.css), and it's always in
+// the dark theme, whatever Ithmo or the computer is set to (the owner's decision, Mission 12 item 38)
 const params = new URLSearchParams(window.location.search)
 const popup = params.get('view') === 'popup'
-if (popup) document.documentElement.dataset.view = 'popup'
+if (popup) Object.assign(document.documentElement.dataset, { view: 'popup', theme: 'dark' })
 
 // Dev only: /?mock=<scenario>&os=mac|win runs the real app's UI against a fake core
 const mock = import.meta.env.DEV && !popup ? params.get('mock') : null

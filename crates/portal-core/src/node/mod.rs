@@ -41,6 +41,7 @@ pub use pair::PairAction;
 pub use trust::SettingsPatch;
 
 use crate::consts::{APP_NAME, DEFAULT_PORT};
+use crate::draft::{self, Draft, Drafts};
 use crate::events::{AddressView, Event, LinkKind, LogLine, Me, Outdated, PeerView, Snapshot, Tone};
 use crate::identity::Identity;
 use crate::ids::{ClipId, HistoryId, NextId, ShelfId};
@@ -301,6 +302,7 @@ enum Cmd {
     SetClipTo(DeviceId, crate::model::ClipTo),
     SendAgain(TransferId, oneshot::Sender<Result<(), String>>),
     CopyClip(ClipId, oneshot::Sender<Result<(), String>>),
+    ClipRead(ClipId, clip::Answer<crate::clip::Whole>),
     CopyText(String, bool, oneshot::Sender<Result<(), String>>),
     ClearClips,
     RemoveClip(ClipId),
@@ -336,6 +338,7 @@ enum Cmd {
     TextFile(String, String, oneshot::Sender<Result<String, String>>),
     /// Tests: close every link now, as a network flap would.
     FaultDropLinks,
+    FaultQuietClipboard(Duration),
     /// Tests: how many links and dial attempts there have been, per device.
     LinkStats(oneshot::Sender<LinkStats>),
     FaultBusy(Duration),
@@ -376,6 +379,7 @@ pub struct Sent {
 #[derive(Clone)]
 pub struct Core {
     tx: mpsc::Sender<Cmd>,
+    drafts: Arc<Drafts>,
 }
 
 impl Core {
@@ -383,9 +387,11 @@ impl Core {
     pub async fn start(cfg: Config) -> crate::Result<(Core, mpsc::UnboundedReceiver<Event>)> {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::channel(64);
+        let data_dir = cfg.data_dir.clone();
         let node = Node::new(cfg, events_tx).await?;
         tokio::spawn(node.run(cmd_rx));
-        Ok((Core { tx: cmd_tx }, events_rx))
+        let drafts = Arc::new(Drafts::open(&data_dir, draft::PAUSE));
+        Ok((Core { tx: cmd_tx, drafts }, events_rx))
     }
 
     async fn call<T>(&self, make: impl FnOnce(oneshot::Sender<T>) -> Cmd) -> crate::Result<T> {
@@ -579,6 +585,11 @@ impl Core {
         self.call(|tx| Cmd::SendAgain(tid, tx)).await.map_err(|e| e.to_string())?
     }
 
+    /// All of an item in Recent, to look at.
+    pub async fn clip_read(&self, id: ClipId) -> Result<crate::clip::Whole, String> {
+        self.call(|tx| Cmd::ClipRead(id, tx)).await.map_err(|e| e.to_string())?
+    }
+
     /// Copy again: puts a received item back on the clipboard.
     pub async fn copy_clip(&self, id: ClipId) -> Result<(), String> {
         self.call(|tx| Cmd::CopyClip(id, tx)).await.map_err(|e| e.to_string())?
@@ -608,7 +619,10 @@ impl Core {
     /// Stopping for `why` (what was under way goes on by itself at the next
     /// launch, whatever it is).
     pub async fn shutdown_for(&self, why: crate::transfer::journal::Stopped) {
-        let _ = self.call(|done| Cmd::Shutdown(why, done)).await;
+        // (at the same time: what's typed is written down, whatever the rest of it waits for)
+        let drafts = self.drafts.clone();
+        let written = tokio::task::spawn_blocking(move || drafts.close(Duration::from_secs(2)));
+        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, done)), written);
     }
 
     /// History (Mission 07 §4.4.2): every kept entry, newest first, with
@@ -704,6 +718,23 @@ impl Core {
         self.call(|tx| Cmd::ShelfReveal(id.clone(), tx)).await.ok().flatten()
     }
 
+    /// What was typed for the Shelf and isn't kept on it yet (`crate::draft`).
+    pub fn draft(&self) -> Draft {
+        self.drafts.now()
+    }
+
+    /// That's what's typed there by now, never anything private. False: the
+    /// one before couldn't be written.
+    pub fn keep_draft(&self, draft: Draft) -> bool {
+        self.drafts.keep(draft)
+    }
+
+    /// For tests: waits until it's written, and says whether it is.
+    #[doc(hidden)]
+    pub fn draft_written(&self) -> bool {
+        self.drafts.written(Duration::from_secs(10))
+    }
+
     /// "Is this your computer?": yours (files, the clipboard and the Shelf)
     /// or someone else's (files, and the clipboard only by hand).
     pub async fn set_yours(&self, id: &DeviceId, yours: bool) {
@@ -740,6 +771,11 @@ impl Core {
     #[doc(hidden)]
     pub async fn fault_drop_links(&self) {
         let _ = self.tx.send(Cmd::FaultDropLinks).await;
+    }
+
+    /// As if nothing had been copied for this long (tests).
+    pub async fn fault_quiet_clipboard(&self, since: Duration) {
+        let _ = self.tx.send(Cmd::FaultQuietClipboard(since)).await;
     }
 
     /// For tests: stands still for this long, as on a busy computer. What
@@ -926,6 +962,8 @@ enum Internal {
         private: bool,
         written: Result<u64, String>,
     },
+    /// Copy on this delivery put its picture there beside its file: at that change, by its fingerprint.
+    PictureBeside(TransferId, u64, crate::clip::Print),
     ClipCopied(Option<u64>, before::There),
     /// …a delivery, from Received: which one, and where its things were.
     DeliveryCopied(TransferId, Vec<PathBuf>, Option<u64>),
@@ -1027,6 +1065,9 @@ struct Node {
     transfers: Vec<xfer::Transfer>,
     /// Deliveries that left the screen while they were being put somewhere else.
     leaving: HashMap<TransferId, put_away::PutAway>,
+    /// Transfers that nobody on the other computer knew any more, and since when they stood still:
+    /// what there is of them is kept for a day (`resume::not_known_there`).
+    kept_back: Vec<(TransferId, u64)>,
     /// Saved state of transfers, so a paused one survives a restart.
     journal: crate::transfer::journal::Journal,
     /// How everything else is saved: beside the core, which never waits.
@@ -1241,6 +1282,7 @@ impl Node {
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
             leaving: HashMap::new(),
+            kept_back: Vec::new(),
             journal,
             saves,
             history,
@@ -1290,6 +1332,8 @@ impl Node {
         link_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut clip_tick = tokio::time::interval(clip::WATCH_EVERY);
         clip_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        self.listen_to_clipboard();
+        let copied = self.clip.told.heard.clone();
         if !self.cfg.loopback_only {
             self.listen_to_system();
         }
@@ -1329,6 +1373,12 @@ impl Node {
                     self.look_at_links();
                     self.reach_out();
                     self.look_at_shown();
+                }
+                // Windows says when something was copied.
+                _ = copied.now.notified(), if self.clip_watching() => {
+                    if let Some(wait) = self.clip_told() {
+                        clip_tick.reset_after(wait);
+                    }
                 }
                 // Only while automatic clipboard sync is on and someone's there.
                 _ = clip_tick.tick(), if self.clip_watching() => {
@@ -1834,6 +1884,7 @@ impl Node {
                 let _ = reply.send(self.cmd_send_again(tid));
             }
             Cmd::CopyClip(id, reply) => self.cmd_copy_clip(id, reply),
+            Cmd::ClipRead(id, reply) => self.cmd_clip_read(id, reply),
             Cmd::CopyText(text, private, reply) => {
                 self.copy_own(crate::clip::Contents { text: Some(text), ..Default::default() }, private, reply)
             }
@@ -1914,10 +1965,12 @@ impl Node {
             // one: a large picture there would keep the note waiting.
             Cmd::ShelfAdd(name, text, _, reply) => {
                 let (io, tx) = (self.cfg.clipboard.clone(), self.internal_tx.clone());
+                let held = self.held_text();
                 tokio::task::spawn_blocking(move || {
                     let same = |t: &str| t.split_whitespace().eq(text.split_whitespace());
-                    let private = io.is_marked()
-                        && matches!(io.read_marked(), Some((crate::clip::Read::Contents { contents, .. }, _)) if contents.text.as_deref().is_some_and(same));
+                    let private = held(&text)
+                        || io.is_marked()
+                            && matches!(io.read_marked(), Some((crate::clip::Read::Contents { contents, .. }, _)) if contents.text.as_deref().is_some_and(same));
                     let _ = tx.blocking_send(Internal::ShelfAdd { name, text, private, reply });
                 });
             }
@@ -1943,6 +1996,7 @@ impl Node {
             Cmd::TextFile(name, text, reply) => {
                 let _ = reply.send(self.text_file(&name, &text));
             }
+            Cmd::FaultQuietClipboard(since) => self.clip_was_quiet(since),
             Cmd::FaultDropLinks => {
                 for link in self.links.values() {
                     link.close();
@@ -2059,8 +2113,12 @@ impl Node {
                 self.on_clip_written(from, from_id, contents, auto, private, written)
             }
             Internal::ClipCopied(count, there) => self.on_clip_copied(count, there),
+            Internal::PictureBeside(tid, count, picture) => {
+                let from = xfer::find(&self.transfers, tid).map(|t| t.peer_name.clone());
+                self.on_picture_beside(count, picture, from);
+            }
             Internal::DeliveryCopied(tid, copied, count) => {
-                self.on_clip_copied(count, before::There::Unknown);
+                self.on_clip_copied(count, before::There::Copy(before::Parts::files(&copied)));
                 self.clip.delivery = count.map(|c| (tid, copied, c));
                 self.copy_follows(tid); // (moved while it was being copied)
             }
@@ -2233,10 +2291,13 @@ impl Node {
                     self.dirty = true;
                     // The spare takes over at once (Mission 11 §2.5)
                     if let Some(other) = &other
-                        && other.info().can_move
                         && self.link_trusted(other)
                     {
-                        self.use_link(&peer_id, other, "the other one broke", false);
+                        if other.info().can_move {
+                            self.use_link(&peer_id, other, "the other one broke", false);
+                        } else {
+                            self.taken_up(&peer_id, other); // (it waited beside one that carried something)
+                        }
                     }
                 }
                 // A paired device that's gone: connecting to it starts over
@@ -2621,6 +2682,12 @@ impl Node {
                 let loser = if keep_new { &old } else { &link };
                 loser.try_send(Msg::Superseded);
                 loser.close();
+            } else {
+                // The other side decides, and closes one of the two; but it may be another program
+                // with the same key (Mission 12 §35): what runs on the old one stays there till then
+                let runs = |t: &xfer::Transfer| t.phase == crate::events::TransferPhase::Running;
+                let carried = self.transfers.iter().any(|t| runs(t) && t.link == Some(old.id()));
+                keep_new = silent || !carried;
             }
         }
         let peer = self.peers.get_mut(&id).expect("peer inserted above");
@@ -2643,8 +2710,10 @@ impl Node {
             if self.store.peer(&id).is_some_and(|t| !t.renamed && t.name != name) {
                 let _ = self.store.update_peer(&id, |t| t.name = name.clone());
             }
-            self.say_in_use(&id);
-            self.taken_up(&id, &link);
+            if keep_new || is_leader {
+                self.say_in_use(&id);
+                self.taken_up(&id, &link);
+            }
         }
         let kind = self.link_kind(&info.remote, Some(info.local.ip()), if_index);
         let over = match kind {

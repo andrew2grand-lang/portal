@@ -180,6 +180,7 @@ pause “{file}” changed while Ithmo was closed; it waits for Send again
 pause “{file}” isn’t there, where files are saved; what comes from {computer} waits for it
 pause {n} <file|files> didn’t come from {words}; the transfer with {computer} waits for Try again or Send the rest
 resume asking {computer} what already arrived
+resume {computer} doesn’t know this transfer; asking again for a while
 resume {size} of {size} are here; asking {computer} to continue from file {n} of {n}
 resume {computer} has {size} of {size}: continuing from {n} % (file {n} of {n})
 resume Connected to {computer} again; carrying on from {n} %
@@ -254,6 +255,9 @@ clipboard Clipboard sync is running again after the pause
 clipboard Not sent back: it came from {computer}
 clipboard back to what was there before a private copy: not a new copy
 clipboard Couldn’t read that copy: another app kept the clipboard busy. Try Send clipboard
+clipboard This copy< from {app}|> may be a password, so it wasn’t sent (copied in the browser’s own window<, from {app}|>)
+clipboard This copy< from {app}|> may be a password, so it wasn’t sent (copied on the browser’s own page, {mark}<, from {app}|>)
+clipboard the system doesn't tell of its changes: {words}
 clipboard A copy was too big to sync by itself; Send clipboard sends it as a file
 clipboard The <image|text> was too big for a clipboard, so it’s going as a file
 clipboard <The app you copied this from|{app}> marked <it|this copy> as private (for example a password), so it wasn’t sent ({mark}<, from {app}|>)
@@ -270,6 +274,7 @@ clipboard Cleared the Shelf
 clipboard Cleared {what} from {computer} off the Shelf
 clipread private ({mark}); app {app}; types {types}
 clipread {words}; app {app}; types {types}
+clipread {words}; app {app}; page {mark}; types {types}
 shelf The Shelf is shared with {computer}$
 shelf {computer} stopped sharing the Shelf; its items left this one
 shelf Kept <an item|a private item> on the Shelf
@@ -302,6 +307,22 @@ launch the running Ithmo has been quiet for {n} s: looking again
 launch it <answered again|is already gone>: not ending it
 launch still nothing: ending it and starting fresh
 launch ended process {n}: <gone|still there>
+launch the running Ithmo is ending: waiting until it has
+launch the running Ithmo <is ending|may be ended in a moment|doesn't answer yet>: waiting
+launch still waiting for it after {n} s: giving up
+launch nobody can say whose turn it is: {words}
+launch handed over to the running Ithmo (process {n})
+launch it was ended by force right after that: starting in its place
+launch one of {n} older Ithmos that ran at the same time (process {n}): <ended|ended by force|still there>
+launch started quietly while it runs: nothing to show
+launch asked to close from outside
+launch Quit was pressed
+launch Ithmo has ended
+launch one of WebView2’s processes has ended or hangs: kind {n} (<main|popup|accept>)
+launch WebView2 doesn’t say when it ends: {words}
+launch the window is made anew: WebView2 <has ended|doesn’t answer> (calls that failed meanwhile: {n})
+launch the page is loaded again
+launch the window couldn’t be made anew: {words}
 launch this launch was waiting on process {n}, silent for {n} s
 launch the window thread has not answered for {n} s (last step: {words})
 launch the window thread answered again
@@ -309,6 +330,7 @@ launch nobody can ask whether this copy answers: {words}
 launch couldn't <start the watchdog|start the handover watcher|queue the appearance change>: {words}
 window the window is {words}
 window couldn't keep where the window is: {words}
+window the window that nobody draws any more didn’t go: {words}
 log send with: {n} <item|items> staged
 log update check: a feed has nothing published yet (only test builds so far)
 log update check: the feed says {words} for the oldest macOS
@@ -327,11 +349,14 @@ log couldn't make the pop-up's window: {words}
 log the pop-up's page didn't hear it: {words}
 log the note didn't reach the window: {words}
 log the window didn't hear where to go: {words}
+log the window didn't hear that it's over: {words}
 log shortcut {words}: {words}
 
 # ---- What only the log file has
 log couldn't save transfer {words}: {words}
 log couldn't save {words}: {words}
+log couldn't read what was typed on the Shelf before the start: {words}
+log couldn't write down what's typed on the Shelf: {words}
 log saving settings: {words}
 log ignoring unreadable {path}: {words}
 log removing unreadable transfer state {path}
@@ -371,7 +396,6 @@ clipboard Clipboard sync with {computer} is on: both agreed
 clipboard Clipboard sync with {computer} is on here; waiting for {computer} to agree
 clipboard Clipboard sync is off on {computer}
 clipboard {computer} asks to sync the clipboard; it stays off unless you agree
-clipboard couldn't note that this was said once: {words}
 clipboard Not sent again: the clipboard went back to the copy before the private one
 
 # ---- Words that only turn up in {words}
@@ -399,6 +423,7 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + last before the end the router answered of first heard from it after nothing heard ended a connection made here there from
 + it spoke again on the same connection closes decided there the other one is quiet answers has been for longer than better
 + no network at another router reported by the app after about min
++ whoever is on it knows the transfer
 # (why a file didn't go, Mission 12 §37)
 + iCloud OneDrive Google Drive Dropbox the cloud’s app isn’t running signed online didn’t answer is there’s room allowed
 + another has them they were moved or deleted couldn’t be read none of went could saved
@@ -420,9 +445,9 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + User NotAccepting Busy NoSpace needed available NotPaired NoAnswer TimedOut ConnectionRefused HostUnreachable NetworkUnreachable
 + UpToDate Idle Checking NothingYet Available Downloading Ready Waiting Installing Failed
 + in front full size on screen without the keyboard hidden minimised started again somebody asks something arrived closed goes on
-+ NotShared ClipboardSent ClipboardNotSent Arrived WantsToSend WantsToPair Stopped NotSynced ShelfFull PairingLocked NotDone
++ NotShared ClipboardSent ClipboardNotSent Arrived Sent WantsToSend WantsToPair Stopped NotSynced ShelfFull PairingLocked NotDone
 + Forward There PopUp Note Nowhere pop-up pressed
 + its icon in the Dock its icon beside the clock Open in its menu Send with the small window didn’t open a notification was clicked
-+ Quit with a note that isn’t kept
++ Quit with a note that isn’t kept it was made anew
 + the tray's view isn't there so the icon won't take drops no tray view found switching the theme System Light Dark
 + sleep network changes disk_full access_denied corrupt read_failed cancelled expired unknown protocol io lost

@@ -473,6 +473,14 @@ export interface ClipItem {
   private: boolean
   /** An image's small preview (data URL) */
   thumb?: string
+  /** The same text is on the Shelf: which item it is there */
+  shelfId?: ShelfId
+}
+
+/** All of an item in Recent, once it's opened: its text, or its picture (data URL) */
+export interface ClipWhole {
+  text?: string | null
+  picture?: string | null
 }
 
 /** One item on the Shelf (Mission 05 §3.2) */
@@ -499,6 +507,14 @@ export interface ShelfSeen {
   text: string
   private: boolean
   stamp: number
+}
+
+/** What's typed for the Shelf and isn't kept yet, as this computer has it written down while it's typed: the new note, and
+    items' new texts with the versions they were changed from. Never anything private
+    (crates/portal-core/src/draft.rs) */
+export interface ShelfDraft {
+  note: string
+  changes: { id: ShelfId; text: string; was: ShelfSeen }[]
 }
 
 /** What became of a change: saved; kept as an item of its own, beside a text that somebody changed on
@@ -796,6 +812,7 @@ export type Action =
       that didn't take them the first time) */
   | { type: 'sendPaths'; paths: string[]; to?: DeviceId[] }
   | { type: 'copyClip'; id: ClipId }
+  | { type: 'clipRead'; id: ClipId; answered: (whole: ClipWhole) => void }
   /* Details */
   | { type: 'copyTechnicalLog' }
   | { type: 'saveTechnicalLog' }

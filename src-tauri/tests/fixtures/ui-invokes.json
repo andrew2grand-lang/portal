@@ -696,6 +696,38 @@
   }
  },
  {
+  "cmd": "portal_draft",
+  "args": {}
+ },
+ {
+  "cmd": "portal_keep_draft",
+  "args": {
+   "draft": {
+    "note": "",
+    "changes": []
+   }
+  }
+ },
+ {
+  "cmd": "portal_keep_draft",
+  "args": {
+   "draft": {
+    "note": "one\n\ntwo",
+    "changes": [
+     {
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "text": "new text",
+      "was": {
+       "text": "text",
+       "private": false,
+       "stamp": 1766500000000
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
   "cmd": "portal_quit",
   "args": {}
  },
@@ -887,6 +919,12 @@
  },
  {
   "cmd": "portal_copy_clip",
+  "args": {
+   "id": 1
+  }
+ },
+ {
+  "cmd": "portal_clip_read",
   "args": {
    "id": 1
   }

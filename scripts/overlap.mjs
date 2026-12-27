@@ -20,6 +20,8 @@
 //   - nothing outside the column: words, bars and keys never stretch across a
 //     monitor (the grid of what's ready to send does use the width);
 //   - the card stays where it is: nothing in it can move all of it by getting the keyboard;
+//   - every page goes up and down only (Mission 12 item 29): Clipboard's went sideways with the arrow
+//     keys, by the glow under its lit key. What scrolls sideways on purpose says so (data-scroll-x);
 //   - no note over a key (§7.2, §8.1): what failed, or a tip, floats over the
 //     window's foot, and may lie over the drop area or over a list (its rows, and
 //     the one closed row that opens a send's), never over any other key. On a page
@@ -116,12 +118,13 @@ const elsewhere = (p, text) =>
     const { shelf } = await invoke('portal_snapshot')
     await invoke('portal_shelf_edit', { id: shelf[0].id, name: null, text, private: null, seen: null })
   }, text)
-/** Something is typed on the Shelf and not kept, then the key that restarts Ithmo is pressed (`then`: where it is) */
+/** Something private is typed on the Shelf and not kept (Mission 12, item 27: only that would be lost), then the key that restarts Ithmo is pressed (`then`: where it is) */
 const restartAsks = async (p, name, then) => {
   await onShelf(p, 'Bring the thick coats')
+  await pick(p, 'Private')
   await then?.(p)
   await pick(p, name)
-  await p.getByText('A restart loses the note you typed on the Shelf.', { exact: true }).waitFor({ timeout: 3000 })
+  await p.getByText('A restart loses the private note you typed on the Shelf.', { exact: true }).waitFor({ timeout: 3000 })
 }
 const SOME_LINES = 'Harbour walk, Sunday\n\nTrain at 9.12 from platform 3. Coffee first: the kiosk at the far end opens at 8.\n\n'
 /** One of Help's topics with every answer in it open, down to its last one (§11.1) */
@@ -326,6 +329,13 @@ const CASES = [
     await pick(p, 'Change')
   }],
   ['clipboard-seven', 'online&clip=many', (p) => pick(p, 'Clipboard')],
+  // an open row, with several lines, a picture, and a text that scrolls in it (Mission 12 item 28); and nobody there
+  ...['Meeting moved', 'An image', 'Harbour walk'].map((words, i) => [`clipboard-open-${['text', 'picture', 'long'][i]}`, 'online&clip=mixed', async (p) => {
+    await pick(p, 'Clipboard')
+    await p.locator('[aria-label="Recent"] li').filter({ hasText: words }).first().locator('button[aria-expanded]').click()
+    await p.waitForTimeout(300)
+  }]),
+  ['clipboard-nobody', 'offline&clip=history', (p) => pick(p, 'Clipboard')],
   ['clipboard-a-day-later', 'online&clip=old', (p) => pick(p, 'Clipboard')],
   ['shelf-someone-elses', 'online&shelf=1&theirs=1', (p) => pick(p, 'Shelf')],
   // "Is this your computer?" for a pairing from before the update
@@ -706,13 +716,14 @@ function measure() {
     const range = document.createRange()
     range.selectNodeContents(n)
     // Inside a scrolling area only the part in view counts (the rest is
-    // scrolled away, not under anything)
+    // scrolled away, not under anything), and of one inside another (a long
+    // text in Clipboard's Recent) only what both show
     let view = null
     for (let e = el; e && e !== document.body; e = e.parentElement) {
       const cs = getComputedStyle(e)
       if (['auto', 'scroll'].includes(cs.overflowY) || ['auto', 'scroll'].includes(cs.overflowX)) {
-        view = e.getBoundingClientRect()
-        break
+        const r = e.getBoundingClientRect()
+        view = view ? { left: Math.max(view.left, r.left), top: Math.max(view.top, r.top), right: Math.min(view.right, r.right), bottom: Math.min(view.bottom, r.bottom) } : r
       }
     }
     // Text that ends in an ellipsis on purpose (Mission 07 §3.1, the device
@@ -858,6 +869,15 @@ function measure() {
     card.scrollTop = 0
     if (by) problems.push(`the card moves: by ${by} px`)
   }
+  // What scrolls goes up and down only (looked at by moving it, as the arrow keys do)
+  for (const area of document.querySelectorAll('*')) {
+    if (area.scrollWidth <= area.clientWidth || area.closest('[data-scroll-x]') || !/auto|scroll/.test(getComputedStyle(area).overflow)) continue
+    const was = area.scrollLeft
+    area.scrollLeft = 9999
+    const by = area.scrollLeft
+    area.scrollLeft = was
+    if (by) problems.push(`moves sideways (by ${Math.round(by)} px): ${label(area)}`)
+  }
   // A page with no text at all hasn't rendered (a reload mid-check, a crash):
   // it must never pass for want of anything to measure
   if (!runs.length && !document.querySelector('button')) problems.push('nothing on screen: the window didn’t render')
@@ -899,8 +919,8 @@ function seenInCard(HOLE) {
     }
     const r = el.getBoundingClientRect()
     // What's as large as a hole is no thing but the ground others stand on; except the drop area (a key),
-    // a page to write on (§6), and a transfer's open list, which takes the room there is however few its rows (§9)
-    const fills = el.closest('button') || el.matches('textarea') || (going && (el.matches('ul, ol') || el.querySelector(':scope > ul, :scope > ol')))
+    // a page to write on (§6), a picture somebody has opened (Mission 12 item 28), and a transfer's open list, which takes the room there is however few its rows (§9)
+    const fills = el.closest('button') || el.matches('textarea, img') || (going && (el.matches('ul, ol') || el.querySelector(':scope > ul, :scope > ol')))
     const isGround = el === card || (r.width * r.height > HOLE * c.width * c.height && !fills)
     const drawn = /^(svg|IMG|CANVAS|INPUT|TEXTAREA|LI)$/.test(el.tagName)
     if (!isGround && (drawn || painted(cs))) add(r, el.matches('button, input, textarea, li, img, canvas, [class*="_bar_"]'))
