@@ -17,12 +17,13 @@ pub mod recv;
 pub mod send;
 pub mod shown;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::proto::Named;
+use crate::proto::{Named, SkipNote};
 
 /// Bytes per data frame.
 pub const CHUNK: usize = 1024 * 1024;
@@ -193,6 +194,9 @@ pub struct ProgressState {
     /// Sender: files that were still being changed when they had been read to
     /// their end. (The receiver says so in its report; an older version doesn't.)
     changing: Mutex<Vec<Vec<String>>>,
+    /// Sender: these stayed here, by their place in the plan, and why. (The receiver's report names the first ones only,
+    /// and an older version says no reasons.)
+    stayed: Mutex<BTreeMap<u64, SkipNote>>,
     /// Sender: this file is only in the cloud, and is being fetched.
     fetching: Mutex<Option<String>>,
     /// …and all that is, before anything goes (Mission 12 §36): how far that has come.
@@ -234,6 +238,19 @@ impl ProgressState {
 
     pub fn note_changing(&self, path: &[String]) {
         self.changing.lock().unwrap_or_else(|e| e.into_inner()).push(path.to_vec());
+    }
+
+    /// This file stays here; or (`None`) it goes after all: it could be read this time.
+    pub fn note_stayed(&self, idx: u64, note: Option<SkipNote>) {
+        let mut stayed = self.stayed.lock().unwrap_or_else(|e| e.into_inner());
+        match note {
+            Some(note) => stayed.insert(idx, note),
+            None => stayed.remove(&idx),
+        };
+    }
+
+    pub fn stayed(&self) -> BTreeMap<u64, SkipNote> {
+        self.stayed.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn changing(&self) -> Named {

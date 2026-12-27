@@ -98,6 +98,7 @@ fn samples() -> Vec<Msg> {
                 skips: vec![],
                 missing: Named { count: 1, paths: vec![vec!["Photos".into(), "a.jpg".into()]] },
                 changing: Named::default(),
+                taken_off: Named { count: 60, paths: vec![vec!["Trip".into()]] },
             },
         },
         Msg::Skip {
@@ -236,7 +237,11 @@ fn resume_prefix_and_saved_folder_are_optional_on_the_wire() {
     }
     let old = r#"{"t":"complete","tid":7,"summary":{"files":1,"bytes":2,"renamed":0,"skipped":0,"long_paths":0}}"#;
     match serde_json::from_str::<Msg>(old).unwrap() {
-        Msg::Complete { summary, .. } => assert_eq!(summary.saved_in, None),
+        Msg::Complete { summary, .. } => {
+            assert_eq!((&summary.saved_in, &summary.taken_off), (&None, &Named::default()));
+            let again = serde_json::to_string(&Msg::Complete { tid: TransferId::from_number(7), summary }).unwrap();
+            assert_eq!(again, old, "with nothing new to say: unchanged");
+        }
         other => panic!("{other:?}"),
     }
     let none = Msg::ResumeFrom { tid: TransferId::from_number(7), dirs: 0, file: 1, offset: 0, bytes: 0, prefix: None };
