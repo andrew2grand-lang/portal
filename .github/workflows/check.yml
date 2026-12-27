@@ -5,32 +5,22 @@ on: push
 concurrency:
   group: rare-${{ github.sha }}
 jobs:
-  again:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-        # test file, the test, how often alone, how often with its whole file
-        what:
-          - "outages case_08 20 0"
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+  frames:
+    runs-on: windows-latest
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
         with:
-          shared-key: windows
-          save-if: false
-      - name: Alone, then the whole file, again and again
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: One case of the frames, 20 times
         run: |
-          set -- ${{ matrix.what }}
-          cargo test -p portal-core --test $1 --locked --no-run
           bad=0
-          for i in $(seq $3); do cargo test -q -p portal-core --test $1 --locked -- $2 > out.txt 2>&1 || { bad=$((bad+1)); echo "== alone, time $i"; tail -60 out.txt; }; grep "finished in" out.txt; done
-          for i in $(seq $4); do cargo test -q -p portal-core --test $1 --locked > out.txt 2>&1 || { bad=$((bad+1)); echo "== the file, time $i"; tail -80 out.txt; }; grep "finished in" out.txt; done
-          echo "failed: $bad of $(($3 + $4))"
+          for i in $(seq 20); do node scripts/with-dev-server.mjs scripts/frames.mjs --engine=msedge --only=note-next > out.txt 2>&1 || { bad=$((bad+1)); echo "== time $i"; tail -40 out.txt; }; tail -1 out.txt; done
+          echo "failed: $bad of 20"
           [ $bad = 0 ]
