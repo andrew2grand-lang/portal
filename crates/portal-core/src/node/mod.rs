@@ -2098,7 +2098,7 @@ impl Node {
             let detail = format!("{} via {via}", s.addr);
             if new {
                 self.say("found", format!("Found {} on this network", s.name), Some(detail), None);
-            } else if self.hourly.worth(&format!("found {:?} {}", s.id, s.addr), Instant::now()) {
+            } else if self.hourly.worth(&format!("found {:?} {}", s.id, s.addr), self.clocks().0) {
                 self.tech("found", format!("{} also at {detail}", s.name));
             }
             self.dirty = true;
@@ -2152,7 +2152,7 @@ impl Node {
             Internal::Accepted(Err(HandshakeError::Incompatible { theirs, app, name, id }), from) => {
                 let advice = update_advice(&name, self.behind(Some(&app), theirs));
                 // (it knocks every few minutes for as long as it's there)
-                if self.hourly.worth(&format!("refuse {id:?} {theirs} {app}"), Instant::now()) {
+                if self.hourly.worth(&format!("refuse {id:?} {theirs} {app}"), self.clocks().0) {
                     let detail = format!("from {from}, protocol {theirs}, version {app}");
                     self.say("refuse", advice, Some(detail), Some(Tone::Warn));
                 }
@@ -2160,7 +2160,7 @@ impl Node {
             }
             Internal::Accepted(Err(e), from) => {
                 // (a computer that looks for another one at this address tries for as long as that's away)
-                if self.hourly.worth(&format!("incoming {} {e}", from.ip()), Instant::now()) {
+                if self.hourly.worth(&format!("incoming {} {e}", from.ip()), self.clocks().0) {
                     self.tech("refuse", format!("incoming from {from}: {e}"));
                 }
             }
@@ -2461,7 +2461,7 @@ impl Node {
         for (id, why) in self.reach.newly_unreachable() {
             let Some(name) = self.store.peer(&id).filter(|p| p.trusted).map(|p| p.name.clone()) else { continue };
             // (once it's long gone, every wake would say it again)
-            let now = Instant::now();
+            let now = self.clocks().0;
             if self.attempt_log.long_gone(&id, now) && !self.hourly.worth(&format!("away {id:?}"), now) {
                 continue;
             }

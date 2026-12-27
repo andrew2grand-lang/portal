@@ -332,7 +332,7 @@ impl Node {
         if let Some(name) = self.store.peer(id).map(|p| p.name.clone()) {
             let period = self.reach.period(id).unwrap_or(0);
             if let Some(more) =
-                self.attempt_log.worth(id, period, &super::attempts::reasons(&round.tried), Instant::now())
+                self.attempt_log.worth(id, period, &super::attempts::reasons(&round.tried), self.clocks().0)
             {
                 let tried = super::attempts::describe(&round.tried);
                 let since = if more > 0 { format!("; {more} more tries since the last line") } else { String::new() };
