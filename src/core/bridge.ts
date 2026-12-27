@@ -498,6 +498,8 @@ export interface CoreClip {
 export interface CoreClipWhole {
   text?: string | null
   picture?: string | null
+  /** The text goes on: this is only its beginning */
+  more?: boolean
 }
 
 /** Sharing the Shelf with one paired device (Mission 05 §3.2) */
@@ -621,8 +623,8 @@ export type CoreEvent =
   | ({ type: 'progress' } & CoreProgress)
   | ({ type: 'notice' } & CoreNotice)
   | ({ type: 'note' } & CoreNote)
-  /** The pop-up says that this transfer is there: its bar's moment is over (moment.ts) */
-  | { type: 'told'; transfer: string | null }
+  /** The pop-up says that these transfers are there: their bars' moment is over (moment.ts) */
+  | { type: 'told'; transfers: string[] }
 
 export const EVENT = 'portal:event'
 export const UPDATE_EVENT = 'portal:update'

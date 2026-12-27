@@ -29,8 +29,12 @@ fn line(count: Option<(u64, Option<Duration>)>) -> String {
         portal_sys::clipboard::Read::Contents { ours: true, .. } => "contents (Ithmo's own)".into(),
         portal_sys::clipboard::Read::Contents { contents, beside, .. } => {
             let app = portal_sys::clipboard::source_app();
-            portal_sys::clipboard::browser::held_back(app.as_deref(), &beside, contents.text.as_deref())
-                .map_or("contents".into(), |why| format!("held back: {why}"))
+            {
+                use portal_sys::clipboard::browser::{Made, held_back};
+                let made = if cfg!(windows) { Made::In(app.as_deref()) } else { Made::Near(app.as_deref()) };
+                held_back(made, &beside, contents.text.as_deref())
+            }
+            .map_or("contents".into(), |why| format!("held back: {why}"))
         }
         portal_sys::clipboard::Read::Empty => "empty".into(),
         portal_sys::clipboard::Read::Busy => "busy".into(),
