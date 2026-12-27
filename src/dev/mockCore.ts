@@ -3,7 +3,7 @@
    only. Speaks the same snapshot and commands as src-tauri/src/bridge.rs. */
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
-import type { CoreClip, CoreClipSent, CoreEta, CoreEvent, CoreHistoryEntry, CoreLogLine, CoreMany, CoreMessage, CorePairAction, CorePairing, CorePeer, CorePlace, CoreReceiveMode, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
+import type { CoreClip, CoreClipSent, CoreEta, CoreEvent, CoreHistoryEntry, CoreLogLine, CoreMany, CoreMessage, CorePairAction, CorePairing, CorePeer, CorePlace, CoreReach, CoreReceiveMode, CoreResult, CoreSnapshot, CoreTransfer, CoreUpdate, SettingsPatch } from '../core/bridge'
 import { installMockHandle } from './mockHandle'
 import { noteSamples } from './noteSamples'
 import type { NoteSample } from './noteSamples'
@@ -74,10 +74,16 @@ function extraPeers(n: number): CorePeer[] {
     reach: online
       ? null
       : unreachable
-        ? { state: 'unreachable', sinceMs: Date.now() - 60_000, attempts: 30, lastFailure: `No answer from 192.168.1.${40 + i}`, nextTryMs: null, step: 'trying_known' }
+        ? { state: 'unreachable', why: whyAway(i + 1), sinceMs: Date.now() - 60_000, attempts: 30, lastFailure: `No answer from 192.168.1.${40 + i}`, nextTryMs: null, step: 'trying_known' }
         : { state: 'connecting', sinceMs: Date.now() - 3000, attempts: 3, lastFailure: null, nextTryMs: null, step: 'trying_found' },
     clip: pairedClip,
   }))
+}
+
+/** `&why=closed`, or one for each computer: `&why=asleep,not_found` (Mission 12 §12) */
+function whyAway(i: number): CoreReach['why'] {
+  const whys = (new URLSearchParams(window.location.search).get('why') ?? 'not_found').split(',') as NonNullable<CoreReach['why']>[]
+  return whys[i % whys.length]
 }
 
 /** A drawn landscape for an image's preview, its colours by its name (the
@@ -417,7 +423,10 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     case 'looking':
       return [{ ...held, shown: 'looking' }]
     case 'asleep':
-      return [{ ...held, shown: 'asleep' }]
+    case 'closed':
+      return [{ ...held, shown: s }]
+    case 'other-network':
+      return [{ ...held, shown: 'other_network' }]
     case 'no-network':
       return [{ ...held, shown: 'offline' }]
     // Mission 11 §2.7: it can't go on by itself, and asks
@@ -571,6 +580,8 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
     case 'reconnecting-in':
     case 'looking':
     case 'asleep':
+    case 'closed':
+    case 'other-network':
     case 'no-network':
       return [offer, accepted, pause]
     case 'many-mixed':
@@ -653,7 +664,7 @@ function peersFor(s: Scenario, os: Os): CorePeer[] {
           link: null,
           via: null,
           clip: pairedClip,
-          reach: { state: 'unreachable', sinceMs: Date.now() - 45_000, attempts: 23, lastFailure: `No answer from ${os === 'win' ? '192.168.1.24' : '192.168.1.31'}`, nextTryMs: null, step: 'trying_known' },
+          reach: { state: 'unreachable', why: whyAway(0), sinceMs: Date.now() - 45_000, attempts: 23, lastFailure: `No answer from ${os === 'win' ? '192.168.1.24' : '192.168.1.31'}`, nextTryMs: null, step: 'trying_known' },
         }),
       ]
     case 'disconnected':
@@ -674,6 +685,8 @@ function peersFor(s: Scenario, os: Os): CorePeer[] {
     case 'reconnecting-in':
     case 'looking':
     case 'asleep':
+    case 'closed':
+    case 'other-network':
     case 'no-network':
       return [
         p({
@@ -683,7 +696,7 @@ function peersFor(s: Scenario, os: Os): CorePeer[] {
           clip: pairedClip,
           reach: {
             state: s === 'looking' ? 'unreachable' : 'connecting',
-            sinceMs: Date.now() - (s === 'looking' ? 65_000 : 8_000),
+            sinceMs: Date.now() - (s === 'looking' ? 15_000 : 8_000),
             attempts: 9,
             lastFailure: `No answer from ${os === 'win' ? '192.168.1.24' : '192.168.1.31'}`,
             nextTryMs: null,
@@ -1657,6 +1670,14 @@ export function installMockCore(scenario: string, os: Os) {
             }),
           )
           return null
+        // It tries, and nobody is there (`__mock.back()` brings them back)
+        case 'portal_try_now': {
+          const waits = snap.transfers.filter((t) => t.peerId === a.peerId && ['reconnecting', 'looking', 'asleep', 'closed', 'other_network'].includes(t.shown ?? '') && !t.trying)
+          const of = (t: CoreTransfer) => waits.find((w) => w.id === t.id)
+          setTransfers((ts) => ts.map((t) => (of(t) ? { ...t, shown: 'reconnecting' as const, trying: true } : t)))
+          window.setTimeout(() => setTransfers((ts) => ts.map((t) => (of(t) && t.trying ? { ...t, shown: t.shown === 'reconnecting' ? of(t)!.shown : t.shown, trying: false } : t))), 4000)
+          return null
+        }
         case 'portal_continue': {
           // What's gone still is: the core says so, and it goes on asking
           const asks = snap.transfers.find((t) => t.id === tid)?.asks

@@ -59,11 +59,17 @@ fn on_our_network(ifaces: &[Iface], addr: &SocketAddr) -> bool {
 /// first; `worked`: the first of them is the one that last worked.
 pub fn order(paths: &[Path], known: &[SocketAddr], worked: bool, ifaces: &[Iface]) -> Vec<SocketAddr> {
     type Key = ((LinkKind, u8), Reverse<bool>, Duration);
+    // IPv6 is switched off here: no such address can be reached from this computer, and each
+    // try would only be another "no route" (1,374 of them in the owner's PC's logs, Mission 12 §2)
+    let v4_only = ifaces.iter().any(|i| !i.v4.is_empty()) && ifaces.iter().all(|i| i.v6.is_empty());
+    let can = |a: &SocketAddr| !(v4_only && a.is_ipv6());
+    let paths: Vec<&Path> = paths.iter().filter(|p| can(&p.addr)).collect();
+    let known: Vec<SocketAddr> = known.iter().copied().filter(can).collect();
     let key = |p: &Path| -> Key {
         let kind = paths::classify(ifaces, &p.addr, None, p.if_index);
         (paths::rank(kind, &p.addr), Reverse(on_our_network(ifaces, &p.addr)), p.age)
     };
-    let mut ranked: Vec<(&Path, Key)> = paths.iter().map(|p| (p, key(p))).collect();
+    let mut ranked: Vec<(&Path, Key)> = paths.iter().map(|p| (*p, key(p))).collect();
     ranked.sort_by_key(|a| a.1);
     let (fresh, older): (Vec<_>, Vec<_>) = ranked.iter().map(|(p, _)| *p).partition(|p| p.age < FRESH);
     let last_worked = known.first().filter(|_| worked).copied();
@@ -114,6 +120,16 @@ mod tests {
             is_default: true,
             router: None,
         }
+    }
+
+    /// The owner's PC: its Wi-Fi has no IPv6 address at all, not even the one every card gives itself.
+    #[test]
+    fn without_ipv6_here_no_ipv6_address_is_tried() {
+        let told = [addr("[fe80::9%5]:47920"), addr("[fd00:1:2:3::9]:47920"), addr("192.168.1.9:47920")];
+        let paths = [path("[2a02:8084:1:2::9]:47920", 1), path("192.168.1.9:47920", 3)];
+        let v4_only = Iface { v6: vec![], ..wifi() };
+        assert_eq!(order(&paths, &told, true, &[v4_only]), [addr("192.168.1.9:47920")]);
+        assert_eq!(order(&paths, &told, true, &[wifi()]).len(), 4, "with IPv6 here: all of them");
     }
 
     fn path(addr: &str, age_s: u64) -> Path {

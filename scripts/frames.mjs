@@ -282,7 +282,7 @@ const CASES = [
     await t.change('three more', () => addFiles(t).then(() => added(t)), { stays: true })
   }],
   // The connection goes, and is there again
-  ...['reconnecting', 'looking', 'asleep', 'offline'].map((as) => [
+  ...['reconnecting', 'looking', 'asleep', 'closed', 'offline'].map((as) => [
     `drop-${as}`,
     'sending&long=1&devices=2',
     async (t) => {
