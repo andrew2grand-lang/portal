@@ -318,6 +318,13 @@ pub async fn portal_resume(bridge: State<'_, Bridge>, transfer_id: TransferId) -
     Ok(())
 }
 
+/// "Try again now" (Mission 12 §5): this computer is tried at once. Trying by itself goes on underneath.
+#[tauri::command]
+pub async fn portal_try_now(bridge: State<'_, Bridge>, peer_id: DeviceId) -> Result<(), String> {
+    bridge.core.try_now(&peer_id).await;
+    Ok(())
+}
+
 /// The doctor's "Fix it" for Windows Firewall: removes Block rules for this
 /// program and puts the Allow rules back. Ithmo does it itself, started once
 /// more as an administrator for only that (Windows asks first).
