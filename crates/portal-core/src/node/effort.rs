@@ -411,7 +411,8 @@ impl Effort {
             let (settled, change, mode) = (self.settled, self.change, self.mode(a.waits));
             let one = self.one(&a.id, now.min(change));
             if a.waits && !one.waits && now > one.from {
-                // It begins to wait now, however long the computer's been away
+                // It begins to wait now, however long the computer's been away, and whatever it said last
+                one.held = None;
                 let begun = one.tries.done.is_some();
                 if begun {
                     one.from = now;
