@@ -4,7 +4,7 @@ import { deviceId, historyId } from '../engine/ids'
 import type { DeviceId, HistoryId, ShelfId } from '../engine/ids'
 import type { Kept } from '../engine/report'
 import { genericDoctor } from '../engine/words'
-import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Said, Session, UpdateInfo, World } from '../engine/types'
+import type { CopyAnswer, Device, DeviceStatus, DevState, FileItem, HistoryEntry, LogLine, Mode, Note, Panel, Peer, Phase, QueuedItem, ReachInfo, ReportState, Session, UpdateInfo, World } from '../engine/types'
 import type { CoreHistoryEntry, CoreKind, CoreLogLine, CoreOs, CorePeer, CorePhase, CoreReach, CoreShortcut, CoreSnapshot, CoreTransfer, CoreUpdate } from './bridge'
 
 /** UI-only state the core doesn't know about */
@@ -31,8 +31,6 @@ export interface CoreUi {
   dragOver: boolean
   /** What failed or needs a decision (engine/notes.ts): the first one shows */
   notes: Note[]
-  /** The good news of the moment, in the foot */
-  said?: Said
   /** The send list (lives here, not in the core, until Send is pressed) */
   queue: QueuedItem[]
   /** Updates, from the shell (null until it answers) */
@@ -387,7 +385,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     mode: ui.dev.projectTab ? ui.mode : 'files',
     sessions: (snap?.transfers ?? []).map(sessionOf),
     notes: ui.notes,
-    said: ui.said,
     logs: toLogLines(logs),
     dev: ui.dev,
     appearance: snap?.me.appearance ?? 'system',

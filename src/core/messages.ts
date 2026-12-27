@@ -1,6 +1,6 @@
 /* The core's messages (`crates/portal-core/src/news.rs`) while Ithmo is in front (Mission 11 §7.2): the words
-   and keys of its pop-up, in the note in the window. Only good news with nothing to press ("Clipboard sent") is
-   a line in the window's foot. */
+   and keys of its pop-up, in the note in the window. Good news with nothing to press ("Clipboard sent") is
+   said as the window says its own. */
 import type { NoteWords } from '../engine/noteWords'
 import type { Said } from '../engine/types'
 import type { CoreMessage, CoreNewsKind } from './bridge'
@@ -9,7 +9,7 @@ import type { CoreMessage, CoreNewsKind } from './bridge'
     own. The other kinds are their own */
 const ABOUT: Partial<Record<CoreNewsKind, string>> = { not_shared: 'clipboard', clipboard_not_sent: 'clipboard', not_synced: 'clipboard', shelf_full: 'shelf' }
 
-export function fromCore(id: number, m: CoreMessage): { note: NoteWords } | { said: Omit<Said, 'at'> } {
+export function fromCore(id: number, m: CoreMessage): { note: NoteWords } | { said: Said } {
   if (m.kind === 'clipboard_sent') return { said: { text: `${m.title.words} ${m.line.charAt(0).toLowerCase()}${m.line.slice(1)}` } }
   return {
     note: {

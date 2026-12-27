@@ -492,12 +492,10 @@ export interface ClipboardInfo {
   items: ClipItem[]
 }
 
-/** Good news, in the window's foot for a few seconds: one line. `more` is said where there's room for it
-    ("Sent to Desk PC" · "Paste it there with ⌘V."); what doesn't fit at all goes in a note */
+/** Good news, in a note for a few seconds (noteWords.ts, `saidNote`): "Sent to Desk PC" · "Paste it there with ⌘V." */
 export interface Said {
   text: string
   more?: string
-  at: number
 }
 
 export type NoteIcon = 'lock' | 'ok' | 'warn' | 'photo' | 'file' | 'folder' | 'laptop' | 'desktop'
@@ -620,10 +618,8 @@ export interface World {
   mode: Mode
   /** Every transfer on screen, oldest first */
   sessions: Session[]
-  /** What failed or needs a decision: the first one shows, the others wait */
+  /** What failed or needs a decision, and good news: the first one shows, the others wait */
   notes: Note[]
-  /** The good news of the moment */
-  said?: Said
   logs: LogLine[]
   dev: DevState
   appearance: Appearance
@@ -696,8 +692,6 @@ export type Action =
   /** A key of the note showing, by its place, and its × */
   | { type: 'noteKey'; id: number; key: number }
   | { type: 'noteClose'; id: number }
-  /** The good news doesn't fit in the foot: it goes in a note */
-  | { type: 'saidInNote' }
   | { type: 'setMode'; mode: Mode }
   /** Where files and the clipboard go (remembered) */
   | { type: 'setTarget'; ids: DeviceId[] }

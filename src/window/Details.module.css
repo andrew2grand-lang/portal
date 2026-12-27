@@ -1,5 +1,4 @@
-/* The Details bar (as on the boards): ">_ Details", History, good news on one line, a
-   chevron. It keeps its height at every width, so a message never moves anything. */
+/* The Details bar (as on the boards): ">_ Details", History, a chevron. No message stands here. */
 .foot {
   display: flex;
   flex: none;
@@ -64,6 +63,7 @@
 .caret {
   display: grid;
   flex: none;
+  margin-left: auto;
   place-items: center;
   width: 32px;
   height: 32px;
@@ -90,40 +90,6 @@
 .techSwitch {
   flex: none;
   min-width: 170px;
-}
-
-/* Good news stacks in one cell: a new one fades in where the old one fades out */
-.message {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-}
-.messageBox {
-  grid-area: 1 / 1;
-  min-width: 0;
-}
-.messageText {
-  overflow: hidden;
-  color: var(--text-1);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium, 500);
-  line-height: var(--leading-body);
-  white-space: nowrap;
-}
-/* One line: its second half goes where there's no room for both, and the rest is a note's */
-.messageText:is([data-room='short'], [data-room='none']) .messageMore {
-  display: none;
-}
-.messageText[data-room='none'] {
-  visibility: hidden;
-}
-/* A tick, set into the line */
-.messageIcon {
-  width: 15px;
-  height: 15px;
-  margin-right: 6px;
-  color: var(--send);
-  vertical-align: -3px;
 }
 
 /* Details, open: a calm story. Time, then plain words; the technical part

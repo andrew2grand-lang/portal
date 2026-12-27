@@ -251,7 +251,7 @@ export async function shelf(t) {
     await page.press(key, 'it’s on the clipboard, a private one with the mark that keeps it out of histories', async () => {
       const now = await system.clipboard()
       if (now.text !== words) throw new Error(`the clipboard holds ${JSON.stringify(now.text)}`)
-      return now.secret === secret && page.says(secret ? 'Copied. Clipboard history leaves it out.' : 'Copied. Paste it anywhere.')
+      return now.secret === secret && page.notes('Copied', secret ? 'Clipboard history leaves it out.' : 'Paste it anywhere.')
     })
   }
   await check('The Shelf: Copy', async () => {

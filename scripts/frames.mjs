@@ -255,13 +255,13 @@ const CASES = [
   }],
   // …the update's line, in the same place
   ['update-notice', 'online&update=failed&devices=2', (t) => t.change('OK puts it away', () => key(t.page, 'OK').click(), { gone: { kind: 'notice', name: 'update' } })],
-  // …and what the window's foot says: one message, then the next
+  // …and good news: a note like the others (Mission 12, item 33), then the next
   ['messages', 'online&devices=2&clip=history', async (t) => {
     await key(t.page, 'Clipboard').click()
     await t.still()
-    const first = { kind: 'message', name: 'Copied' }
+    const first = { kind: 'note', name: 'said' }
     await t.change('a message', () => key(t.page, 'Copy').click(), { expects: first })
-    await t.change('the next one takes its place', () => key(t.page, 'Send clipboard').click(), { gone: first })
+    await t.change('the next one takes its place', () => key(t.page, 'Send clipboard').click(), { expects: first })
   }],
 
   // A send is one screen until it ends (§3.1). Files are added to it, whatever it's doing

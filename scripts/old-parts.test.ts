@@ -91,6 +91,14 @@ const PARTS: Part[] = [
     unlike: ['Leave them loose', '// it keeps the editing going'],
   },
   {
+    part: 'a message in the window’s foot',
+    why: 'every message stands in one place, over the lower part of the card; between Details and the arrow nobody looks (Mission 12, item 33)',
+    in: WINDOW,
+    finds: /\bsaidInNote\b|\bGoodNews\b|\bdata-message=\{said/,
+    like: ["| { type: 'saidInNote' }", '<GoodNews said={said} />', '<p ref={line} className={s.messageText} data-message={said.text}>'],
+    unlike: ['export const saidNote = ({ text, more }: Said): NoteWords => ({', '<div key={name} className={s.pair} data-message={name}>'],
+  },
+  {
     part: 'powershell.exe',
     why: 'a hidden PowerShell started by a program without a signature is what antivirus looks for: ask Windows itself (§12.1)',
     in: SHIPPED,

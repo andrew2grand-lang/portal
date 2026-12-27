@@ -17,7 +17,7 @@ export type NoteWords = Omit<Note, 'id'>
     Received; and a picture that can't be made, whose icon just stays.) */
 export type CanFail = Exclude<
   Action['type'],
-  | 'showReceived' | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'saidInNote' | 'startAgain' | 'openReport' | 'closeReport'
+  | 'showReceived' | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'startAgain' | 'openReport' | 'closeReport'
   // (that's `reveal`, once the sheet is closed)
   | 'showReport'
   | 'connect' | 'setShortcut' | 'fixFirewall' | 'copyReceived' | 'preview'
@@ -260,9 +260,9 @@ export function filesNote(said: string, paths: string[], w: World): NoteWords {
   }
 }
 
-/** What the core says when something was sent: "Sent to Desk PC (text, 1.2 KB). Paste it there with ⌘V. …" The foot
-    has room for its first words; that it didn't go everywhere is a note */
-export function sentWords(answer: string, w: World): { said: Omit<Said, 'at'> } | { note: NoteWords } {
+/** What the core says when something was sent: "Sent to Desk PC (text, 1.2 KB). Paste it there with ⌘V. …" Good
+    news says it in a few words; that it didn't go everywhere has a line of its own */
+export function sentWords(answer: string, w: World): { said: Said } | { note: NoteWords } {
   const file = /too big for a clipboard, so it’s being sent to (.+) as a file instead/.exec(answer)
   if (file) return { said: { text: `It’s going to ${file[1]} as a file`, more: 'It’s too big for a clipboard.' } }
   const sent = /^(Sent to .+) \([^()]*\)\. (.*)$/s.exec(answer)
@@ -309,8 +309,8 @@ export function notSent(refusals: { id: DeviceId; why: string | undefined }[], p
 /** A change was saved while another computer had changed the same text: both are there */
 export const keptBeside: NoteWords = { kind: 'shelf', icon: 'ok', title: { words: 'This was changed on another computer' }, line: 'Yours is kept beside it.', keys: [], failed: false }
 
-/** Good news that the foot has no room for (a long name in a small window) */
-export const saidNote = ({ text, more }: Pick<Said, 'text' | 'more'>): NoteWords => ({ kind: 'said', icon: 'ok', title: { words: text }, line: more ?? '', keys: [], failed: false })
+/** Good news: where every other message stands, at every size (Mission 12, item 33) */
+export const saidNote = ({ text, more }: Said): NoteWords => ({ kind: 'said', icon: 'ok', title: { words: text }, line: more ?? '', keys: [], failed: false })
 
 /** A key of a note was pressed, and what went wrong is nothing a person can read */
 export const NOT_THIS_TIME = 'That didn’t work this time.'

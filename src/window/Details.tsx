@@ -1,28 +1,22 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
-import { CaretDownIcon, CheckCircleIcon, LifebuoyIcon, TerminalIcon } from '@phosphor-icons/react'
+import { useEffect, useRef, useState } from 'react'
+import { CaretDownIcon, LifebuoyIcon, TerminalIcon } from '@phosphor-icons/react'
 import { Switch } from '../components/Switch/Switch'
 import { LOG_HOLDS } from './stage/Feedback'
 import { Key } from '../components/Key/Key'
 import { opensSheet } from '../components/Sheet/opensSheet'
-import { useReducedMotionPref, usePortal } from '../engine/context'
-import type { Said } from '../engine/types'
+import { usePortal } from '../engine/context'
 import { Actions, Head, Pane } from './stage/parts'
-import { only, useRoom } from './stage/useRoom'
 import st from './stage/Stage.module.css'
 import s from './Details.module.css'
 
 /** Where Details remembers whether to show the technical part */
 const TECH_KEY = 'ithmo.details.technical'
 
-/** The bottom of the window: Details, History, and good news for a few seconds, on one line (Mission 11 §7.2). What
-    failed or needs a decision is a note over this row (WindowNote.tsx). The row keeps its height, so nothing here ever
-    moves anything. */
+/** The bottom of the window: Details and History. Nothing is ever said in this row: every message is a note over the
+    card (WindowNote.tsx; Mission 12, item 33). */
 export function Foot() {
   const { world, dispatch } = usePortal()
-  const reduced = useReducedMotionPref()
   const open = world.panel === 'details'
-  const { said } = world
   return (
     <div className={s.foot} data-foot="">
       <button
@@ -44,22 +38,6 @@ export function Foot() {
       >
         History
       </button>
-      <div className={s.message} role="status" aria-live="polite">
-        <AnimatePresence initial={false}>
-          {said && (
-            <motion.div
-              key={said.at}
-              className={s.messageBox}
-              initial={{ opacity: 0, y: reduced ? 0 : 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.25 }}
-            >
-              <GoodNews said={said} />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
       <button
         type="button"
         className={s.caret}
@@ -71,25 +49,6 @@ export function Foot() {
         <CaretDownIcon weight="bold" />
       </button>
     </div>
-  )
-}
-
-const onOneLine = (el: HTMLElement) => el.scrollWidth <= el.clientWidth
-/** "✓ Sent to Desk PC. Paste it there with ⌘V.": on one line, without its second half where there's no room for
-    it. What doesn't fit even so (a long name in a small window) goes in a note */
-function GoodNews({ said }: { said: Said }) {
-  const { dispatch } = usePortal()
-  const line = useRef<HTMLParagraphElement>(null)
-  useRoom(line, ['long', 'short', 'none'], onOneLine, only)
-  useLayoutEffect(() => {
-    if (line.current?.dataset.room === 'none') dispatch({ type: 'saidInNote' })
-  })
-  return (
-    <p ref={line} className={s.messageText} data-message={said.text}>
-      <CheckCircleIcon weight="fill" className={s.messageIcon} aria-hidden />
-      {said.text}
-      {said.more && <span className={s.messageMore}>. {said.more}</span>}
-    </p>
   )
 }
 

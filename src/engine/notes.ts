@@ -1,4 +1,4 @@
-/* What failed or needs a decision shows in a note over the window's foot (Mission 11 §7.2), one at a time.
+/* What failed or needs a decision, and good news, shows in a note over the card (Mission 11 §7.2), one at a time.
    What follows what is decided here; the words are noteWords.ts's (and the core's own), the drawing is
    window/WindowNote.tsx's. */
 import type { Note, NoteKey, Session, World } from './types'
@@ -10,8 +10,10 @@ export const COPIED_SINCE = 'Something else has been copied since.'
 const NEVER_ON_SHELF = /^(Only text goes on the Shelf|Too long for the Shelf)/
 
 /** What came of a press shows at once, and what was there waits behind it: a key that seems to do nothing is
-    pressed again and again. News (`news`) waits its turn. One about the same thing takes the older one's place */
-export function putNote(list: Note[], note: Note, news = false): Note[] {
+    pressed again and again. News (`news`) waits its turn. One about the same thing takes the older one's place, and
+    anything takes the place of good news ('said'): told late it's no news, and it holds nothing up */
+export function putNote(all: Note[], note: Note, news = false): Note[] {
+  const list = note.kind === 'said' ? all : closeKind(all, 'said')
   if (!news) return [note, ...list.filter((n) => n.kind !== note.kind)]
   return list.some((n) => n.kind === note.kind) ? list.map((n) => (n.kind === note.kind ? note : n)) : [...list, note]
 }

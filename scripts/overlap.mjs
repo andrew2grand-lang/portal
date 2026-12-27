@@ -654,6 +654,24 @@ const NOTES = [
     await p.evaluate(() => window.__mock.copyPrivate())
   }],
   ['note-private-pairing', 'pairing-type', '', (p) => p.evaluate(() => window.__mock.copyPrivate())],
+  // Good news, in the same place (Mission 12, item 33): after a copy, on each page that has one
+  ['note-copied-shelf', 'online&shelf=1', '', async (p) => {
+    await pick(p, 'Shelf')
+    await p.waitForTimeout(400)
+    await pick(p, 'Copy')
+  }],
+  ['note-copied-clipboard', 'online&clip=history', '', async (p) => {
+    await pick(p, 'Clipboard')
+    await p.waitForTimeout(400)
+    await pick(p, 'Copy')
+  }],
+  ['note-sent-clipboard', 'online&clip=history', '', sendClip],
+  ['note-came', 'online', '', (p) => p.evaluate(() => window.__mock.copy('there'))],
+  ['note-came-ready', 'online&pick=mixed', '', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2200)
+    await p.evaluate(() => window.__mock.copy('there'))
+  }],
   // …and with the longest names there can be, two keys, and one more that waits
   ['note-longest', 'online&note=longest,not_synced', ''],
   // What didn't work: a setting, on its page; the welcome, which has no foot
@@ -856,6 +874,20 @@ function measure() {
   for (const note of document.querySelectorAll('[data-note-kind]')) {
     if (hidden(note)) continue
     const n = note.getBoundingClientRect()
+    // One place at every size (Mission 12, item 33): over the lower part of the card, in the middle, never in the
+    // row of the window's foot. Higher only where a key right under it leaves no room there
+    const c = (document.querySelector('[data-stage-card]') ?? document.querySelector('main')).getBoundingClientRect()
+    const foot = document.querySelector('[data-foot]')?.getBoundingClientRect()
+    const at = `${Math.round(n.top - c.top)}–${Math.round(n.bottom - c.top)} of the card’s ${Math.round(c.height)}`
+    if (foot && n.bottom > foot.top) problems.push(`a note in the foot’s row: ${label(note)}`)
+    if (n.top < c.top - 1 || n.bottom > c.bottom + 1 || n.left < c.left - 8 || n.right > c.right + 8) problems.push(`a note that isn’t over the card: ${label(note)}, ${at}`)
+    if (Math.abs(n.left + n.right - c.left - c.right) > 4) problems.push(`a note that isn’t in the middle: ${label(note)}`)
+    const kept = [...document.querySelectorAll('button, a[href], input, textarea')].some((key) => {
+      const k = key.getBoundingClientRect()
+      // (the pairing code is typed into a field nobody sees, over the drawn boxes)
+      return !note.contains(key) && (key.matches('input') || !hidden(key)) && k.top >= n.bottom && k.top < n.bottom + 12 && k.left < n.right && k.right > n.left
+    })
+    if (n.top + n.bottom < c.top + c.bottom && !kept) problems.push(`a note in the card’s upper half: ${label(note)}, ${at}`)
     for (const key of document.querySelectorAll('button, a[href], input, textarea, [role="checkbox"], [role="switch"], [role="tab"]')) {
       if (note.contains(key) || hidden(key) || key.matches('li *, [data-drop], [data-list-toggle]')) continue
       const k = key.getBoundingClientRect()

@@ -50,7 +50,7 @@ const PLACES: Record<CorePlaceToOpen, { panel: Panel | null; topic?: string }> =
   devices: { panel: 'settings', topic: 'devices' },
 }
 
-/** How long good news stays in the foot (ms) */
+/** Good news that waits behind another note is news for this long (ms) */
 const SAID_FOR = 6000
 /** After "Copied", where there's room for it */
 const PASTE_IT = 'Paste it anywhere.'
@@ -120,14 +120,14 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
     // was refused changes nothing in the core)
     setUi((u) => ({ ...u, notes: askedStill(putNote(u.notes, { ...words, id }, news), asksNow.current) }))
   }, [])
-  /** Good news: one line in the foot, for a few seconds. `more` where there's room for it */
+  /** Good news, in the same place (Mission 12, item 33). What came of a press shows at once. `news`, which came by
+      itself, waits its turn; but told late it's news no more: it goes unsaid when its time is over */
   const saidTimer = useRef(0)
-  const say = useCallback((text: string, more?: string) => {
-    const at = Date.now()
-    patchUi({ said: { text, more, at } })
+  const say = useCallback((text: string, more?: string, news = false) => {
+    note(saidNote({ text, more }), news)
     window.clearTimeout(saidTimer.current)
-    saidTimer.current = window.setTimeout(() => setUi((u) => (u.said?.at === at ? { ...u, said: undefined } : u)), SAID_FOR)
-  }, [patchUi])
+    if (news) saidTimer.current = window.setTimeout(() => setUi((u) => (u.notes[0]?.kind === 'said' ? u : { ...u, notes: closeKind(u.notes, 'said') })), SAID_FOR)
+  }, [note])
   /** A line in Details with the technical reason, which is said nowhere else; and in the console (in beta.1
       Settings failed only there) */
   const log = useCallback((text: string, what: string, e: unknown) => {
@@ -179,7 +179,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       // snapshot (that's history, not news), and not a copy made here: Recent has those too
       const seen = lastClip.current
       const came = seen === null ? undefined : value.clips.find((c) => c.id > seen && c.fromId !== value.me.id)
-      if (came) say(`From ${came.from}, ready to paste`)
+      if (came) say(`From ${came.from}, ready to paste`, undefined, true)
       lastClip.current = value.clips[0]?.id ?? seen ?? 0
       // What was typed into an item that another computer has removed goes into the Shelf's box
       if (!small) itemsAre(value.shelf.map((i) => i.id))
@@ -227,7 +227,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       } else if (payload.type === 'note') {
         const words = fromCore(payload.id, payload.message)
         if ('note' in words) note(words.note, true)
-        else say(words.said.text)
+        else say(words.said.text, undefined, true)
       }
       // (a 'notice' was for the system's notifications: what the window has to say comes as a 'note')
     })
@@ -315,8 +315,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
     }
   }, [snap, logs, ui, mountedAt, shown])
   const latest = useRef(world)
-  // (before the layout effects of what's on the screen: a line in the foot that finds no room for itself asks for a
-  // note at once, and that one is looked for here)
+  // (before the layout effects of what's on the screen, which may ask for something at once)
   useInsertionEffect(() => {
     latest.current = world
   })
@@ -479,13 +478,6 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         case 'noteClose':
           setUi((u) => ({ ...u, notes: closeNote(u.notes, a.id) }))
           return
-        case 'saidInNote': {
-          const { said } = latest.current
-          if (!said) return
-          patchUi({ said: undefined })
-          note(saidNote(said))
-          return
-        }
         case 'startAgain':
           // A private note on the Shelf is only in this page's memory: it's shown, and the note with the key stays
           if (wouldBeLost()) {
