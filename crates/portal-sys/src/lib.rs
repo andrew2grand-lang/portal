@@ -5,6 +5,7 @@
 //! `cargo check -p portal-sys --target x86_64-pc-windows-msvc`.
 
 pub mod clipboard;
+pub mod clock;
 pub mod connect;
 pub mod desktop;
 pub mod firewall;

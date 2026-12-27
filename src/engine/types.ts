@@ -31,7 +31,7 @@ export interface Device {
 }
 
 /** Why a paired computer isn't there, only as far as it's known (Mission 12 §12) */
-export type Away = 'asleep' | 'closed' | 'other_network' | 'not_found'
+export type Away = 'asleep' | 'closed' | 'other_network' | 'disconnected' | 'not_found'
 
 /** Where this computer stands with another one */
 export type DeviceStatus =
@@ -74,6 +74,8 @@ export interface Peer extends Device {
   status: DeviceStatus
   link?: Link
   reach?: ReachInfo
+  /** Back since a moment, and not shown as there yet: keys for it can be pressed (Mission 12 §21) */
+  arriving?: boolean
   /** Status unreachable: why */
   why?: Away
   /** What this computer does with its files */

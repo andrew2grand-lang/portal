@@ -186,6 +186,7 @@ function peerOf(p: CorePeer, myProto: number, now: number): Peer {
     ...device(p.id, p.name, p.os, p.kind),
     paired: p.paired,
     status,
+    arriving: p.arriving,
     link: p.online && p.link ? p.link : undefined,
     reach: reachInfo(p),
     why: status === 'unreachable' ? (p.reach?.why ?? 'not_found') : undefined,
