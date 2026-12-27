@@ -107,7 +107,7 @@ export async function settings(t) {
     await t.settings()
     for (const [name, shows] of [
       ['Devices', devices('Pair another computer')],
-      ['Received files', folder(basename(t.received), 'radio')],
+      ['Received files', folder('Ithmo folder', 'radio')],
       ['General', general('Check for updates')],
     ])
       await page.press({ name, role: 'tab', place: 'Settings' }, 'its rows are there', async () => (await page.has({ name, role: 'tab' }))?.on && page.has(shows))
@@ -289,43 +289,48 @@ export async function settings(t) {
     })
   await check('Received files: Change… opens the system’s dialog', async () => {
     await t.settings('Received files')
+    const before = (await page.me()).receiveDir
     await picks(t, folder('Change…'), true)
+    if ((await page.me()).receiveDir !== before) throw new Error('closing the dialog changed the folder')
   })
   await check('Received files: the three ways, each with a file that comes', () =>
     taking(t, async () => {
       const where = async (name) => dirname(await arrives(t, files.file(name)))
       const choose = async (name, mode) => {
         await t.settings('Received files')
-        await page.press(folder(name, 'radio'), 'the next file goes there', async () => (await page.me()).receiveMode === mode)
+        // ("Loose" is one of the two for many at once, too, further down)
+        await page.press({ ...folder(name, 'radio'), nth: 0 }, 'the next file goes there', async () => (await page.me()).receiveMode === mode)
+        const { path } = (await page.line('Files go to')) ?? {}
+        if (path !== (await page.me()).receiveDir) throw new Error(`the bar says ${path}`)
       }
       const is = (got, want) => {
         if (!(want instanceof RegExp ? want.test(got) : got === want)) throw new Error(`it went to ${got}, not ${want}`)
       }
       const one = { name: 'A folder for each computer', role: 'switch', place: 'Settings, Received files' }
       await choose('Ithmo folder', 'app_folder')
-      is(await where('together.txt'), t.received)
+      is(await where('together.txt'), join(t.received, 'Ithmo'))
       await t.settings('Received files')
       await flips(t, one, 'folderPerDevice', 'each computer’s files get a folder of their own')
-      is(await where('from there.txt'), join(t.received, `From ${studio.name}`))
+      is(await where('from there.txt'), join(t.received, 'Ithmo', `From ${studio.name}`))
       await t.settings('Received files')
       await flips(t, one, 'folderPerDevice', 'they’re all in one again')
       await choose('New folder each time', 'numbered')
       is(basename(await where('in a new one.txt')), new RegExp(`^Ithmo \\d{3} – from ${studio.name}$`))
-      await choose(basename(t.received), 'loose')
+      await choose('Loose', 'loose')
       is(await where('straight in.txt'), t.received)
     }),
   )
-  await check('Received files: more than 50 at once: One folder, Loose, Ask me, each with as many that come', () =>
+  await check('Received files: more than 50 at once: One folder, Loose, each with as many that come', () =>
     taking(t, async () => {
       const pages = [...Array(51).keys()].map((i) => files.file(`page ${String(i + 1).padStart(2, '0')}.txt`, 100 + i))
       let last
-      for (const [name, many, own, asks] of [
-        ['One folder', 'folder', true, false],
-        ['Loose', 'loose', false, false],
-        ['Ask me', 'ask', false, true],
+      // (it's One folder already: the other one first, and back)
+      for (const [name, many, own] of [
+        ['Loose', 'loose', false],
+        ['One folder', 'folder', true],
       ]) {
         await t.settings('Received files')
-        await page.press(folder(name, 'radio'), 'the core puts them there', async () => (await page.me()).many === many)
+        await page.press({ ...folder(name, 'radio'), nth: many === 'loose' ? 1 : 0 }, 'the core puts them there', async () => (await page.me()).many === many)
         await studio.send(...pages)
         const got = await until('they arrive', async () => {
           const x = await t.transfer(studio)
@@ -334,9 +339,8 @@ export async function settings(t) {
         last = got.id
         const { savedTo } = got.result
         if (own ? dirname(savedTo) !== t.received || !basename(savedTo).startsWith(`From ${studio.name}, `) : savedTo !== t.received) throw new Error(`${name}: they went to ${savedTo}`)
-        if ((got.putAway?.many ?? false) !== asks) throw new Error(`${name}: ${asks ? 'it doesn’t ask' : 'it asks all the same'}`)
+        if (!got.putAway?.many || got.putAway.answered) throw new Error(`${name}: Received doesn’t offer the other way`)
         const missing = pages.filter((p) => !existsSync(join(savedTo, basename(p))))
-        // (the third time the names are taken: they have a number then)
         if (missing.length) throw new Error(`${name}: these aren’t there: ${missing.join(', ')}`)
       }
     }),

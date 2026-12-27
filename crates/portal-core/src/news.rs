@@ -36,14 +36,14 @@ pub enum News {
         why: String,
         help: Help,
     },
-    /// All of a send is here. `asks`: more than fifty at once, loose in the
-    /// folder (§4.5).
+    /// All of a send is here. `together`: more than fifty at once, in one folder
+    /// of their own (Mission 12 §15).
     Arrived {
         transfer: TransferId,
         from: String,
         what: Arrived,
         place: String,
-        asks: bool,
+        together: bool,
         /// Not all of it came (Mission 12 §37).
         part: Option<Part>,
         /// Its bar moved for so long: a window that can be seen shows it for a moment, and the
@@ -297,8 +297,6 @@ pub enum Does {
     SendClipboard,
     Copy,
     Show,
-    LeaveThem,
-    OneFolder,
     Decline,
     Accept,
     Ignore,
@@ -322,8 +320,6 @@ fn key(does: Does) -> Key {
         Does::SendClipboard => "Send it now",
         Does::Copy => "Copy",
         Does::Show => "Show",
-        Does::LeaveThem => "Leave them",
-        Does::OneFolder => "One folder",
         Does::Decline => "Decline",
         Does::Accept => "Accept",
         Does::Ignore => "Ignore",
@@ -408,14 +404,11 @@ impl News {
             News::Sent { to, what, .. } => {
                 (Icon::Ok, what.title("sent"), format!("To {}", names(to)), vec![], false, Some(5000))
             }
-            News::Arrived { what, asks: true, part, .. } => {
-                let keys = vec![key(Does::LeaveThem), main_key(Does::OneFolder)];
-                let title = part.as_ref().map_or_else(|| what.title("arrived"), |p| p.title("arrived"));
-                (what.icon(), title, "Keep them together in one folder?".into(), keys, false, Some(20_000))
-            }
-            News::Arrived { from, what, place, part, .. } => {
+            News::Arrived { from, what, place, together, part, .. } => {
                 let keys = vec![key(Does::Copy), main_key(Does::Show)];
                 let (title, line) = match part {
+                    // (many at once: Received has the way back, Mission 12 §15)
+                    None if *together => (what.title("arrived"), format!("From {from} · in one folder in {place}")),
                     None => (what.title("arrived"), format!("From {from} · in {place}")),
                     Some(part) => (part.title("arrived"), part.line("come")),
                 };
@@ -465,13 +458,13 @@ impl News {
 mod tests {
     use super::*;
 
-    fn arrived(what: Arrived, asks: bool) -> News {
+    fn arrived(what: Arrived, together: bool) -> News {
         News::Arrived {
             transfer: TransferId::from_number(1),
             from: "Desk PC".into(),
             what,
             place: "Downloads".into(),
-            asks,
+            together,
             part: None,
             moved: Duration::ZERO,
         }
@@ -524,7 +517,7 @@ mod tests {
             ),
             (
                 arrived(several(427, Several::Files), true),
-                ("427 files arrived", "Keep them together in one folder?", "Leave them, One folder", Some(20_000)),
+                ("427 files arrived", "From Desk PC · in one folder in Downloads", "Copy, Show", Some(8000)),
             ),
             // Mission 12, item 11: a send that's complete is said, too
             (
@@ -562,7 +555,7 @@ mod tests {
                     from: "Desk PC".into(),
                     what: Arrived::One { name: "Trip".into(), folder: true },
                     place: "Downloads".into(),
-                    asks: false,
+                    together: false,
                     part: Some(Part { came: 25, of: 27, first: "IMG_2042.heic".into() }),
                     moved: Duration::ZERO,
                 },

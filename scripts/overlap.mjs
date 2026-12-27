@@ -208,6 +208,20 @@ const CASES = [
   ['cancel-ask-in', 'receiving', (p) => pick(p, 'Cancel')],
   ['cancel-ask-paused', 'paused-here', (p) => pick(p, 'Cancel')],
   ['added-open', 'added&items=427', (p) => pick(p, 'Show all')],
+  // Mission 12 §15: more than fifty come into one folder, and that’s said meanwhile; also before a send
+  ['receiving-many', 'receiving&items=427'],
+  ['ready-many', 'online&pick=60&cloud=1', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+  }],
+  // Mission 12 §17: what was added opens, too, on both sides; an × that’s been pressed once; and once they’re on their way
+  ['added-list', 'added&added=300', (p) => pick(p, 'Show what was added')],
+  ['added-in-armed', 'added-in', async (p) => {
+    await pick(p, 'Show what was added')
+    await p.waitForTimeout(400)
+    await pick(p, 'Remove Budget 2027.xlsx')
+  }],
+  ['added-joined', 'added&joined=1&took=2&still=1', (p) => pick(p, 'Show what was added')],
   ['added-looking', 'looking&items=427', (p) => p.evaluate(() => window.__mock.dropFiles(['a.jpg', 'b.jpg', 'c.jpg']))],
   ['done-in', 'done-in'],
   ['done-out', 'done-out'],
@@ -220,7 +234,9 @@ const CASES = [
   ['done-in-taken', 'done-in&got=pdf&taken=1'],
   ['done-in-taken-three', 'done-in&got=three&taken=3'],
   ['done-many', 'done-many'],
-  ['done-many-together', 'done-many&put=together'],
+  // Mission 12 §20: its first pictures are of a few pixels: a page stands there, not an empty light
+  ['done-tiny', 'done-in&got=photo&tiny=1'],
+  ['done-many-loose', 'done-many&put=loose'],
   ['done-many-stayed', 'done-many&put=together&stayed=1'],
   ['done-first', 'done-first'],
   ['done-first-photo', 'done-first&got=photo&put=numbered'],

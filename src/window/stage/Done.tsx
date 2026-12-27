@@ -86,9 +86,10 @@ function SuccessHero({ p, r, open, asks }: { p: Session['payload']; r?: Transfer
   const short = useShort(SHORT_CARD)
   const hero = useRef<HTMLDivElement>(null)
   useRoom(hero, !asks ? SIZES : short ? SHORT_ASKED : SIZES_ASKED, nothingScrolls, everythingBeside, theBody)
-  const first = p.items[0]
+  // The one that both computers show; its picture once it's known to be more than a few pixels (Mission 12 §20)
+  const first = p.items.find((i) => i.name === r?.cover) ?? p.items[0]
   const image = first?.kind === 'file' && isImageName(first.name)
-  const path = image ? r?.firstPath : undefined
+  const path = image && r?.picture ? r.firstPath : undefined
   // Moved to another folder since, it's still the same picture
   const [from, setFrom] = useState(path)
   if (path !== from && !(from && world.previews[from])) setFrom(path)

@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { usePortal } from '../engine/context'
 import type { TransferId } from '../engine/ids'
 import { isWriting } from '../engine/shelfNote'
-import { receivedIds, receivedWaits, showsReceived } from '../engine/views'
+import { isAsked, receivedIds, receivedWaits, showsReceived } from '../engine/views'
 import { focusAgain, focusTitle } from './focusTitle'
 
 const FIELD = 'textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"])'
@@ -50,11 +50,14 @@ export function useArrivals() {
 
   const shown = showsReceived(world)
   const waits = receivedWaits(world)
+  const asked = isAsked(world)
   const { panel, pairing } = world
   const before = useRef<Element | null>(null)
   useEffect(() => {
     if (!news.length) return
     if (shown) return setNews([])
+    // A question first: nothing lies over it, and Show would bring nothing up beside it
+    if (asked) return
     if (!panel && !pairing) {
       // Another transfer has the screen, or a list that's to be sent
       setNews([])
@@ -73,7 +76,7 @@ export function useArrivals() {
     look()
     const id = window.setInterval(look, LOOKS)
     return () => window.clearInterval(id)
-  }, [news, shown, waits, panel, pairing, dispatch])
+  }, [news, shown, asked, waits, panel, pairing, dispatch])
 
   // The keyboard goes along: to Received's title, and with Done to what had it before
   const over = !!world.back

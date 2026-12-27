@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { transferId } from './ids'
 import type { Panel, Peer, Session, World } from './types'
-import { looksForComputers, receivedIds, receivedWaits, showsReceived, shownSessions, viewFor } from './views'
+import { isAsked, looksForComputers, receivedIds, receivedWaits, showsReceived, shownSessions, viewFor } from './views'
 
 const peer = (status: Peer['status'], paired: boolean) => ({ id: 'a', name: 'Desk PC', paired, status, yours: true }) as Peer
 const world = (w: Partial<World>) => ({ ready: true, sessions: [], queue: [], peers: [], ownerSkipped: [], ...w }) as unknown as World
@@ -43,6 +43,7 @@ describe('a delivery that’s done, with a page open', () => {
     // …but for somebody who asks something: that first
     const asks = one('3', { phase: 'offer' })
     expect(shownSessions(at(null, [done, going, asks], { back: panel }))).toContain(asks)
+    expect([isAsked(at(panel, [done, going, asks])), isAsked(at(panel, [done, going]))]).toEqual([true, false])
     // On the Send page the other one keeps the screen
     expect([viewFor(at(null, [done, going])), showsReceived(at(null, [done, going]))]).toEqual(['session', false])
     expect(shownSessions(at(null, [done, going]))).toEqual([going])

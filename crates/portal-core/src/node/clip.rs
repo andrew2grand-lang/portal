@@ -226,6 +226,12 @@ pub(super) struct ClipState {
     repeats: std::sync::Arc<std::sync::Mutex<clip::RepeatGuard>>,
 }
 
+impl ClipState {
+    pub(super) fn new(cfg: &super::Config) -> Self {
+        Self { places: std::sync::Arc::new(clip::Places::new(cfg.guarded_home.clone())), ..Default::default() }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Pause {
     /// Until this time (and unix ms, for the UI).

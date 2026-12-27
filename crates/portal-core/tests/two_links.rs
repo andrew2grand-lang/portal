@@ -11,7 +11,7 @@ use std::time::Duration;
 use common::air::{Air, Front};
 use common::{TestNode, Transfers, free_tcp_port, pair_ours, paired_online, set_known_addrs, start_in, within};
 use portal_core::clip::{self, Contents, MemoryClipboard, Read};
-use portal_core::events::{Event, Snapshot, TransferPhase, WhyAway};
+use portal_core::events::{Event, ReachState, Snapshot, TransferPhase, WhyAway};
 use portal_core::identity::Identity;
 use portal_core::model::{Incoming, Os, Role};
 use portal_core::net::dial;
@@ -88,6 +88,7 @@ impl Script {
             clip_to: Default::default(),
             yours: None,
             folder: None,
+            went: None,
         };
         Store::open(dir.path()).unwrap().upsert_peer(trusted).unwrap();
         Script { me, node: start_in("Desk PC", dir, tweak).await }
@@ -703,6 +704,24 @@ async fn a_goodbye_counts_also_when_somebody_was_let_in_while_it_closed() {
     assert_eq!(now.peers[0].reach.as_ref().map(|r| r.why), Some(WhyAway::Closed));
 }
 
+/// 0.6.0-beta.4 says goodbye without a reason whenever it closes a connection, also one of two, and it's open
+/// all the time. That's no reason: it's looked for, and then it's only not found.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_goodbye_without_a_reason_says_nothing_about_ithmo_there() {
+    let mut s = Script::new(true).await;
+    let c = s.connect_older().await;
+    s.node.wait_for("it's there", paired_online).await;
+    c.link.close();
+    let gone = std::time::Instant::now();
+    let why = |s: &Snapshot| {
+        let reach = s.peers[0].reach.as_ref()?;
+        (reach.state == ReachState::Unreachable).then_some(reach.why)
+    };
+    let now = s.node.wait_for_within(ms(15_000), "why it isn't there", |s| why(s).is_some()).await;
+    assert_eq!(why(&now), Some(WhyAway::NotFound));
+    assert!(gone.elapsed() > ms(9000), "it's looked for first: {:?}", gone.elapsed());
+}
+
 /// …and this version lets nobody in any more once it has said goodbye. Whoever is in the doorway just then
 /// hears why, too, or isn't connected at all; never a connection that's gone in a moment without a word.
 #[tokio::test(flavor = "multi_thread")]
@@ -1115,8 +1134,20 @@ async fn whoever_asks_to_go_on_wins_over_unknown() {
 #[tokio::test]
 async fn what_has_arrived_stays_when_the_sender_doesnt_know_it() {
     let s = Script::new(true).await;
-    let mut c = s.connect().await;
     let tid = TransferId::from_number(5);
+    let mut a = given_up_with_a_megabyte_there(&s, tid).await;
+    // The program that knows it is back after all
+    a.link.send(Msg::ResumeAsk { tid }).await.unwrap();
+    assert!(a.hears(|m| goes_on_from_there(m, tid)).await, "all of it is still there");
+}
+
+fn goes_on_from_there(m: &Msg, tid: TransferId) -> bool {
+    matches!(m, Msg::ResumeFrom { tid: of, bytes, .. } if *of == tid && *bytes == 1 << 20)
+}
+
+/// Four megabytes come here, and after one of them nobody there knows them any more, for ten seconds.
+async fn given_up_with_a_megabyte_there(s: &Script, tid: TransferId) -> Conn {
+    let mut c = s.connect().await;
     let size = 1u64 << 22;
     c.link.send(offer_of(tid, size)).await.unwrap();
     assert!(c.hears(|m| matches!(m, Msg::Accept { .. })).await);
@@ -1134,11 +1165,10 @@ async fn what_has_arrived_stays_when_the_sender_doesnt_know_it() {
     c.link.close();
     s.until_none_is_open("the first").await;
     let mut a = s.connect().await;
-    let goes_on = |m: &Msg| matches!(m, Msg::ResumeFrom { tid: of, bytes, .. } if *of == tid && *bytes == 1 << 20);
     let began = std::time::Instant::now();
     let mut asked = 0;
     let why = loop {
-        if a.hears_within(ms(300), goes_on).await {
+        if a.hears_within(ms(300), |m| goes_on_from_there(m, tid)).await {
             asked += 1;
             a.link.send(not_known(tid)).await.unwrap();
         }
@@ -1153,9 +1183,75 @@ async fn what_has_arrived_stays_when_the_sender_doesnt_know_it() {
     assert!(began.elapsed() > ms(9500), "it ended after {:?}: {why}", began.elapsed());
     assert!((8..=14).contains(&asked), "asked {asked} times");
     assert!(why.contains("Script no longer has this transfer"), "{why}");
-    // The program that knows it is back after all
+    a
+}
+
+/// What's kept in case somebody still asks for it never keeps something new from coming: it goes first.
+#[tokio::test]
+async fn what_was_kept_goes_before_something_new_is_refused_for_space() {
+    // (64 MB always stay free: room for the first four megabytes, and not for five)
+    let s = Script::with(true, |c| c.fault_free_space = Some(68 << 20)).await;
+    let (tid, new) = (TransferId::from_number(5), TransferId::from_number(6));
+    let mut a = given_up_with_a_megabyte_there(&s, tid).await;
+    a.link.send(offer_of(new, 5 << 20)).await.unwrap();
+    let taken = std::cell::Cell::new(None);
+    let answer = |m: &Msg| {
+        match m {
+            Msg::Accept { tid: of } if *of == new => taken.set(Some(true)),
+            Msg::Decline { tid: of, .. } if *of == new => taken.set(Some(false)),
+            _ => {}
+        }
+        taken.get().is_some()
+    };
+    assert!(a.hears(answer).await, "an answer");
+    assert_eq!(taken.get(), Some(true), "it's taken");
     a.link.send(Msg::ResumeAsk { tid }).await.unwrap();
-    assert!(a.hears(goes_on).await, "all of it is still there");
+    let gone = |m: &Msg| matches!(m, Msg::Cancel { tid: of, .. } if *of == tid);
+    assert!(a.hears(gone).await, "what was kept is gone");
+}
+
+/// Given up, Ithmo opened again, and the same file sent once more: that's the one that counts. Whoever still
+/// knows the first one hears that it's over, or the file would arrive twice.
+#[tokio::test]
+async fn one_that_was_given_up_doesnt_come_beside_the_same_sent_again() {
+    let s = Script::new(true).await;
+    let c = s.connect().await;
+    let file = s.node.dir.path().join("film.mov");
+    write_marked(&file, 64 << 20);
+    s.node.core.send(&s.me.device_id, vec![file.clone()]).await.unwrap();
+    let tid = s.until_one_is(TransferPhase::Offered).await;
+    c.link.send(Msg::Accept { tid }).await.unwrap();
+    assert_eq!(s.until_one_is(TransferPhase::Running).await, tid);
+    c.link.close();
+    s.until_none_is_open("the first").await;
+    let mut a = s.connect().await;
+    let asks = |m: &Msg| matches!(m, Msg::ResumeAsk { tid: of } if *of == tid);
+    let began = std::time::Instant::now();
+    while s.node.core.snapshot().await.unwrap().transfer().unwrap().phase != TransferPhase::Failed {
+        assert!(began.elapsed() < ms(14_000), "it never ends");
+        if a.hears_within(ms(300), asks).await {
+            a.link.send(not_known(tid)).await.unwrap();
+        }
+    }
+    let Script { me, node } = s;
+    node.core.shutdown().await;
+    let s = Script { me, node: start_in("Desk PC", node.dir, |_| {}).await };
+    let mut b = s.connect().await;
+    s.node.core.send(&s.me.device_id, vec![file]).await.unwrap();
+    let again = s.until_one_is(TransferPhase::Offered).await;
+    assert_ne!(again, tid);
+    b.link.send(Msg::ResumeFrom { tid, dirs: 0, file: 0, offset: 0, bytes: 0, prefix: None }).await.unwrap();
+    let over = std::cell::Cell::new(None);
+    let answer = |m: &Msg| {
+        match m {
+            Msg::Cancel { tid: of, .. } if *of == tid => over.set(Some(true)),
+            Msg::File { tid: of, .. } if *of == tid => over.set(Some(false)),
+            _ => {}
+        }
+        over.get().is_some()
+    };
+    assert!(b.hears(answer).await, "an answer");
+    assert_eq!(over.get(), Some(true), "it's over, and doesn't come beside the new one");
 }
 
 /// It ended here because something went wrong over there: whoever asks later hears that it isn't here

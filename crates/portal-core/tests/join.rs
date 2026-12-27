@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{TestNode, Transfers, pair_ours, start, start_in};
+use common::air::{Air, Front};
+use common::{TestNode, Transfers, free_tcp_port, pair_ours, start, start_in};
 use portal_core::Core;
-use portal_core::events::{AddedView, Direction, EarlierView, Snapshot, TransferPhase, TransferView};
+use portal_core::events::{AddedThingView, AddedView, Direction, EarlierView, Snapshot, TransferPhase, TransferView};
 use portal_core::model::Incoming;
 use portal_core::node::Config;
 use portal_core::proto::TransferId;
@@ -170,7 +171,8 @@ async fn files_added_on_the_way_join_the_send() {
     let more = 3 * MB as u64 + 2000 + 500 + 9000;
     let counted = |s: &Snapshot| view(s).total_bytes == film + more;
     let s = two.mac.wait_for("counted in on the Mac", counted).await;
-    assert_eq!(view(&s).added, Some(AddedView { items: 3, files: 4, bytes: more, asks: false }));
+    let added = view(&s).added.unwrap();
+    assert_eq!((added.items, added.files, added.bytes, added.asks), (3, 4, more, false));
     assert_eq!((view(&s).items.len(), view(&s).file_count), (1, 5));
     let s = two.pc.wait_for("counted in on the PC", counted).await;
     assert_eq!(view(&s).added.map(|a| (a.items, a.files)), Some((3, 4)));
@@ -181,7 +183,7 @@ async fn files_added_on_the_way_join_the_send() {
         let names: Vec<&str> = t.items.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["film.mov", "notes.txt", "film (2).mov", "Trip"], "what joined is sorted among itself");
         let r = t.result.as_ref().unwrap();
-        assert_eq!((r.files, r.bytes, t.total_bytes, t.added), (5, film + more, film + more, None));
+        assert_eq!((r.files, r.bytes, t.total_bytes, t.added.is_none()), (5, film + more, film + more, true));
     }
     two.arrived(&["film.mov", "notes.txt", "film (2).mov", "Trip/a.jpg", "Trip/deep/b.jpg"]);
     on_mac.one_transfer_over_once("the Mac").await;
@@ -257,6 +259,36 @@ async fn a_drop_after_they_joined() {
     let (sent, _) = two.both_done().await;
     assert!(sent.result.unwrap().kept_bytes >= 24 * MB as u64, "the connection went after they had joined");
     two.arrived(&["film.mov", "a.bin", "b.bin"]);
+    on_pc.one_transfer_over_once("the PC").await;
+}
+
+/// All of it can be out long before it's there: 8 MiB wait in the connection's own queue, and more in the systems'.
+/// What's added then is still a part of the send, and Cancel is for all of it. (Seen once on GitHub's Linux: added a
+/// second into a send of seven, and it went on its own.)
+#[tokio::test]
+async fn added_when_everything_is_out_but_not_there_they_still_join() {
+    let (air, ports) = (Air::new(), [free_tcp_port(), free_tcp_port()]);
+    air.set_rate(2 * MB as u64);
+    let local = |port: u16| std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let ways = [air.front(local(ports[0])).await, air.front(local(ports[1])).await];
+    let through = |c: &mut Config, n: usize| {
+        (c.port, c.fault_told_port, c.fault_no_answer) = (ports[n], Some(ways[n].port()), Some(air.no_answer()));
+    };
+    let mut mac = start("MacBook Pro", |c| through(c, 0)).await;
+    let mut pc = start("Desk PC", |c| through(c, 1)).await;
+    pair_ours(&mut mac, &mut pc, ways[0].addr).await;
+    let mut two = Two { mac, pc };
+    let (on_mac, on_pc) = (watch(&two.mac.core), watch(&two.pc.core));
+    let film = two.file("film.mov", 9 * MB);
+    two.mac.core.send(&two.pc.id().await, vec![film]).await.unwrap();
+    // Under 7 MB are left, and that's less than what waits in the queue alone
+    two.pc.wait_for("2 MB", |s| s.transfer().is_some_and(|t| t.bytes >= 2 * MB as u64)).await;
+    two.add(vec![two.file("second.mov", 3 * MB)]).await;
+    let (sent, got) = two.both_done().await;
+    assert_eq!((sent.items.len(), got.items.len()), (2, 2), "it's one send");
+    assert_eq!((sent.earlier, got.earlier), (None, None), "and one transfer");
+    two.arrived(&["film.mov", "second.mov"]);
+    on_mac.one_transfer_over_once("the Mac").await;
     on_pc.one_transfer_over_once("the PC").await;
 }
 
@@ -530,4 +562,213 @@ async fn taken_back_while_theyre_listed_at_the_end_the_send_still_ends() {
     two.mac.wait_for_within(Duration::from_secs(3), "sent", done).await;
     two.pc.wait_for_within(Duration::from_secs(3), "received", done).await;
     two.arrived(&["film.mov"]);
+}
+
+// ---- taken off again, on either computer (Mission 12 §17) ---------------------------
+
+/// What a window lists of what was added: what waits, and what's a part of the send by now.
+fn added(s: &Snapshot) -> AddedView {
+    s.transfer().and_then(|t| t.added.clone()).unwrap_or(AddedView {
+        items: 0,
+        files: 0,
+        bytes: 0,
+        asks: false,
+        things: vec![],
+        joined: vec![],
+    })
+}
+
+fn named(things: &[AddedThingView]) -> Vec<&str> {
+    things.iter().map(|t| t.name.as_str()).collect()
+}
+
+impl Two {
+    /// A film is on its way, and these three were added: both know each of them.
+    async fn three_added(&mut self) -> (TransferId, Vec<AddedThingView>) {
+        let tid = self.film().await;
+        self.file("Trip/a.jpg", 30_000);
+        self.file("Trip/deep/b.jpg", 2000);
+        let trip = self.mac.dir.path().join("out/Trip");
+        let paths = vec![trip, self.file("notes.txt", 500), self.file("plan.pdf", 9000)];
+        self.add(paths).await;
+        let listed = |s: &Snapshot| added(s).things.len() == 3 && added(s).items == 3;
+        let here = added(&self.mac.wait_for("listed on the Mac", listed).await);
+        let there = added(&self.pc.wait_for("listed on the PC", listed).await);
+        assert_eq!(here, there, "both list the same");
+        assert_eq!(named(&here.things), ["notes.txt", "plan.pdf", "Trip"]);
+        assert_eq!((here.things[2].folder, here.things[2].files, here.things[2].bytes), (true, 2, 32_000));
+        (tid, here.things)
+    }
+
+    async fn gone_on_both(&mut self, left: &[&str]) {
+        let is = |s: &Snapshot| named(&added(s).things) == left && added(s).items == left.len() as u64;
+        self.pc.wait_for("off the list there", is).await;
+        self.mac.wait_for("off the list here", is).await;
+    }
+}
+
+/// The person at the PC takes one of three off, then the others: what's under way goes on, and the Mac reads
+/// who did it, while it goes and at the end.
+#[tokio::test]
+async fn the_receiver_takes_off_one_and_then_all() {
+    let mut two = Two::new().await;
+    let (tid, things) = two.three_added().await;
+    two.pc.core.take_off(tid, Some(vec![things[1].id])).await.unwrap();
+    two.gone_on_both(&["notes.txt", "Trip"]).await;
+    let s = two.mac.wait_for("who did it", |s| view(s).taken_off.is_some_and(|t| t.items == 1)).await;
+    assert_eq!(view(&s).total_bytes, 24 * MB as u64 + 500 + 32_000);
+    assert!(two.pc.core.take_off(tid, Some(vec![things[1].id])).await.is_err(), "it's off already");
+    two.pc.core.take_off(tid, None).await.unwrap();
+    two.gone_on_both(&[]).await;
+    two.mac.wait_for("all three", |s| view(s).taken_off.is_some_and(|t| t.items == 3)).await;
+    let (sent, got) = two.both_done().await;
+    let (sent, got) = (sent.result.unwrap(), got.result.unwrap());
+    assert_eq!((sent.files, got.files, sent.skipped, got.skipped), (1, 1, 0, 0));
+    assert_eq!((&*sent.notes, &*got.notes), (&["Desk PC took 3 added items off.".to_owned()][..], &[][..]));
+    two.arrived(&["film.mov"]);
+}
+
+/// The same on the computer that sends; nobody has to be told who did it.
+#[tokio::test]
+async fn the_sender_takes_off_one_of_three() {
+    let mut two = Two::new().await;
+    let (tid, things) = two.three_added().await;
+    two.mac.core.take_off(tid, Some(vec![things[2].id])).await.unwrap();
+    two.gone_on_both(&["notes.txt", "plan.pdf"]).await;
+    let (sent, got) = two.both_done().await;
+    assert_eq!((sent.taken_off, sent.missed.is_none(), got.missed.is_none()), (None, true, true));
+    assert!(sent.result.unwrap().notes.is_empty());
+    two.arrived(&["film.mov", "notes.txt", "plan.pdf"]);
+}
+
+/// Two films were added, and a folder of small files. They're a part of the send by now, and the first one is
+/// just being sent: it can still be taken off. What has come of it is thrown away, and the rest arrives whole.
+async fn while_its_sent(by_the_receiver: bool, folder: bool) {
+    let mut two = Two::new().await;
+    let tid = two.film().await;
+    let first = if folder {
+        (0..12).for_each(|n| drop(two.file(&format!("Trip/{n:02}.jpg"), MB)));
+        two.mac.dir.path().join("out/Trip")
+    } else {
+        two.file("first.mov", 12 * MB)
+    };
+    two.add(vec![first, two.file("second.mov", 13 * MB)]).await;
+    let films = 24 * MB as u64;
+    let going = |s: &Snapshot| added(s).joined.len() == 2 && view(s).bytes > films + 3 * MB as u64;
+    let s = two.pc.wait_for_within(LONG, "the first of them is on its way", going).await;
+    let joined = added(&s).joined;
+    assert_eq!(named(&joined), [if folder { "Trip" } else { "first.mov" }, "second.mov"]);
+    assert_eq!(
+        joined.iter().map(|t| t.ends).collect::<Vec<_>>(),
+        [Some(films + 12 * MB as u64), Some(films + 25 * MB as u64)]
+    );
+    let who = if by_the_receiver { &two.pc } else { &two.mac };
+    who.core.take_off(tid, Some(vec![joined[0].id])).await.unwrap();
+    let off = |s: &Snapshot| named(&added(s).joined) == ["second.mov"] && view(s).items[1].off;
+    two.pc.wait_for("off the list there", off).await;
+    two.mac.wait_for("off the list here", off).await;
+    let (sent, got) = two.both_done().await;
+    for t in [&sent, &got] {
+        let names: Vec<&str> = t.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!((names, t.missed.is_none()), (vec!["film.mov", "second.mov"], true));
+        let r = t.result.as_ref().unwrap();
+        assert_eq!((r.files, r.bytes, r.skipped), (2, films + 13 * MB as u64, 0));
+    }
+    let said = if by_the_receiver { vec!["Desk PC took 1 added item off.".to_owned()] } else { vec![] };
+    assert_eq!(sent.result.unwrap().notes, said);
+    two.arrived(&["film.mov", "second.mov"]);
+    let history = two.pc.core.history().await;
+    assert_eq!((history.len(), history[0].items.len(), history[0].missed), (1, 2, 0), "{history:?}");
+}
+
+#[tokio::test]
+async fn one_thats_just_being_sent_can_be_taken_off() {
+    for by_the_receiver in [true, false] {
+        for folder in [false, true] {
+            while_its_sent(by_the_receiver, folder).await;
+        }
+    }
+}
+
+/// With the connection gone it's off the list at once, and the Mac hears it when it's back.
+#[tokio::test]
+async fn taken_off_while_the_connection_is_gone() {
+    let (air, ports) = (Air::new(), [free_tcp_port(), free_tcp_port()]);
+    let local = |port: u16| std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let ways = [air.front(local(ports[0])).await, air.front(local(ports[1])).await];
+    let through = |c: &mut Config, n: usize| {
+        (c.port, c.fault_told_port, c.fault_no_answer) = (ports[n], Some(ways[n].port()), Some(air.no_answer()));
+    };
+    let on_mac = |c: &mut Config| {
+        slow(c);
+        through(c, 0);
+    };
+    let mut mac = start("MacBook Pro", on_mac).await;
+    let mut pc = start("Desk PC", |c| through(c, 1)).await;
+    pair_ours(&mut mac, &mut pc, ways[0].addr).await;
+    let mut two = Two { mac, pc };
+    let (tid, things) = two.three_added().await;
+    ways.iter().for_each(Front::cut);
+    let paused = |s: &Snapshot| view(s).phase == TransferPhase::Paused;
+    two.pc.wait_for_within(LONG, "paused there", paused).await;
+    two.mac.wait_for_within(LONG, "paused here", paused).await;
+    two.pc.core.take_off(tid, Some(vec![things[2].id])).await.unwrap();
+    let less = |s: &Snapshot| named(&added(s).things) == ["notes.txt", "plan.pdf"] && added(s).items == 2;
+    two.pc.wait_for("off the list at once", less).await;
+    assert_eq!(added(&two.mac.core.snapshot().await.unwrap()).items, 3, "(the Mac can't know)");
+    ways.iter().for_each(Front::heal);
+    two.mac.wait_for_within(LONG, "off the list here", less).await;
+    two.mac.wait_for("who did it", |s| view(s).taken_off.is_some_and(|t| t.items == 1)).await;
+    two.both_done().await;
+    two.arrived(&["film.mov", "notes.txt", "plan.pdf"]);
+}
+
+/// An older version (beta.5, say) on either side: what's added is counted there as before, and nothing can be
+/// taken off by the receiver; the sender's own list has its ×.
+#[tokio::test]
+async fn an_older_version_hears_nothing_of_it() {
+    for old_sender in [true, false] {
+        let old = |c: &mut Config| c.fault_cannot_take_off = true;
+        let on_mac = |c: &mut Config| {
+            slow(c);
+            if old_sender {
+                old(c);
+            }
+        };
+        let mut two = Two::with(on_mac, |c| {
+            if !old_sender {
+                old(c)
+            }
+        })
+        .await;
+        let tid = two.film().await;
+        two.add(vec![two.file("notes.txt", 500), two.file("plan.pdf", 9000)]).await;
+        let s = two.pc.wait_for("counted in there", |s| added(s).bytes == 9500).await;
+        assert_eq!((added(&s).items, added(&s).things.len()), (2, 0));
+        assert!(two.pc.core.take_off(tid, None).await.is_err(), "there's nothing it could say");
+        let s = two.mac.wait_for("listed here", |s| added(s).things.len() == 2).await;
+        two.mac.core.take_off(tid, Some(vec![added(&s).things[0].id])).await.unwrap();
+        two.pc.wait_for("one less there", |s| added(s).items == 1).await;
+        two.both_done().await;
+        two.arrived(&["film.mov", "plan.pdf"]);
+    }
+}
+
+/// 5,000 of them: both list them at once, and one can be taken off.
+#[tokio::test]
+async fn five_thousand_added_things_are_listed_on_both_sides() {
+    let mut two = Two::new().await;
+    let tid = two.film().await;
+    let many: Vec<PathBuf> = (0..5000).map(|n| two.file(&format!("many/IMG_{n:04}.jpg"), 10)).collect();
+    two.add(many).await;
+    let all = |s: &Snapshot| added(s).things.len() == 5000;
+    two.mac.wait_for_within(LONG, "listed here", all).await;
+    let s = two.pc.wait_for_within(LONG, "listed there", all).await;
+    let one = added(&s).things[4321].clone();
+    two.pc.core.take_off(tid, Some(vec![one.id])).await.unwrap();
+    let less = |s: &Snapshot| added(s).things.len() == 4999 && added(s).items == 4999;
+    two.pc.wait_for("one less there", less).await;
+    two.mac.wait_for_within(LONG, "one less here", less).await;
+    two.pc.cancel().await;
+    two.mac.wait_for("cancelled", |s| view(s).phase == TransferPhase::Cancelled).await;
 }

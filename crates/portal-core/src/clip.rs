@@ -123,21 +123,23 @@ fn as_png(path: &std::path::Path, max_px: u32) -> Option<Vec<u8>> {
 /// never come up because somebody copied a file in Finder. So a picture there is a file like any
 /// other until Send clipboard was pressed on one in the same place and it could be read; for as
 /// long as Ithmo runs, because an update can take the answer back.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Places {
-    /// None: no such questions here (Windows).
+    /// Whose home it is. None: no such questions here (Windows).
     home: Option<std::path::PathBuf>,
     open: std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>>,
 }
 
-impl Default for Places {
-    fn default() -> Self {
-        let home = std::env::var_os("HOME").filter(|_| cfg!(target_os = "macos")).map(Into::into);
-        Self { home, open: Default::default() }
-    }
+/// The home in which this system asks before an app reads somebody's files. None: it doesn't.
+pub fn guarded_home() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").filter(|_| cfg!(target_os = "macos")).map(Into::into)
 }
 
 impl Places {
+    pub fn new(home: Option<std::path::PathBuf>) -> Self {
+        Self { home, ..Default::default() }
+    }
+
     fn of(&self, path: &std::path::Path) -> Option<std::path::PathBuf> {
         let home = self.home.as_deref()?;
         let named = ["Desktop", "Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage"];
@@ -1154,7 +1156,7 @@ mod picture_tests {
             std::fs::write(&path, &png).unwrap();
             path
         };
-        let places = Places { home: Some(home.path().into()), open: Default::default() };
+        let places = Places::new(Some(home.path().into()));
         let asks = ["Desktop", "Documents/Trip", "Downloads", "Library/Mobile Documents/com~apple~CloudDocs"];
         for place in asks {
             assert!(places.picture_file(&at(place), false).is_none(), "{place}");
@@ -1171,7 +1173,7 @@ mod picture_tests {
         assert!(places.picture_file(&home.path().join("Documents/gone.png"), true).is_none());
         assert!(places.picture_file(&at("Documents"), false).is_none());
         // Windows has no such questions
-        let windows = Places { home: None, open: Default::default() };
+        let windows = Places::new(None);
         assert!(windows.picture_file(&at("Desktop"), false).is_some());
     }
 

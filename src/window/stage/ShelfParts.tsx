@@ -1,5 +1,5 @@
 /* What the Shelf's rows, its small box and its page share: the lock, and × that
-   asks for a second press. */
+   asks for a second press (what was added to a send has the same, Mission 12 §17). */
 import { useRef, useState } from 'react'
 import { BookmarkSimpleIcon, LockSimpleIcon, LockSimpleOpenIcon, XIcon } from '@phosphor-icons/react'
 import { Key } from '../../components/Key/Key'
@@ -37,7 +37,7 @@ export function Lock({ on, disabled, onChange }: { on: boolean; disabled?: boole
     it, the key says Remove from the start, and turns red. `keeps`: Clipboard's
     bookmark (Mission 12, item 28), which is the same key before that: outlined it
     puts the thing on the Shelf (`onKeep`), and filled it's there already. */
-export function RemoveKey({ label, word, disabled, onRemove, keeps }: { label: string; word?: boolean; disabled?: boolean; onRemove: () => void; keeps?: { kept: boolean; onKeep: () => void } }) {
+export function RemoveKey({ label, title = 'Remove from the Shelf', word, disabled, onRemove, keeps }: { label: string; title?: string; word?: boolean; disabled?: boolean; onRemove: () => void; keeps?: { kept: boolean; onKeep: () => void } }) {
   const [state, setState] = useState<RemoveState>('idle')
   const key = useRef<HTMLSpanElement>(null)
   const since = useRef(0)
@@ -68,7 +68,7 @@ export function RemoveKey({ label, word, disabled, onRemove, keeps }: { label: s
           variant={armed ? 'remove' : 'danger'}
           disabled={disabled}
           aria-label={armed ? `Remove ${label}: press again` : `Remove ${label}`}
-          title={armed ? undefined : 'Remove from the Shelf'}
+          title={armed ? undefined : title}
           onClick={() => step('press')}
         >
           Remove
@@ -87,7 +87,7 @@ export function RemoveKey({ label, word, disabled, onRemove, keeps }: { label: s
           onClick={() => step('press')}
         />
       ) : (
-        <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title="Remove from the Shelf" onClick={() => step('press')} />
+        <Key size="sm" icon={<XIcon />} aria-label={`Remove ${label}`} title={title} onClick={() => step('press')} />
       )}
     </span>
   )

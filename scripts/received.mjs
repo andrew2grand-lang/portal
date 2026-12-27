@@ -102,7 +102,7 @@ const standStill = (names) => async (page, no) =>
     }
   })
 const TWO = ['Keep them together', 'Leave them loose']
-const THREE = ['Ithmo folder', 'New folder each time', 'Downloads']
+const THREE = ['Ithmo folder', 'New folder each time', 'Loose']
 
 const wanted = arg('only', '')
 const CASES = [
@@ -194,30 +194,31 @@ const CASES = [
     query: '&moving=1',
     run: (page, no) =>
       attempt(no, async () => {
-        await page.getByRole('radio', { name: 'Keep them together' }).click()
+        await page.getByRole('radio', { name: 'Leave them loose' }).click()
         await page.waitForTimeout(500)
         const turns = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('[role="radio"]')).some((a) => a.effect.getComputedTiming().iterations === Infinity))
         if (!turns) no('it stands still')
       }),
   },
   {
-    name: 'more than fifty: together and back again, and everything says where they are',
+    name: 'more than fifty: loose and back again, and everything says where they are',
     mock: 'done-many',
     query: '',
     run: (page, no) =>
       attempt(no, async () => {
-        await chosen(page, 'Leave them loose')
+        // Mission 12 §15: they're in one folder by themselves, and this is the way back
+        await chosen(page, 'Keep them together')
         for (let twice = 0; twice < 2; twice++) {
-          await page.getByRole('radio', { name: 'Keep them together' }).click()
-          await chosen(page, 'Keep them together')
-          await says(page, /saved in Downloads[\\/]From .+, 22 Dec/)
           await page.getByRole('radio', { name: 'Leave them loose' }).click()
           await chosen(page, 'Leave them loose')
           await says(page, /saved in [Ss]am[\\/]Downloads$/)
+          await page.getByRole('radio', { name: 'Keep them together' }).click()
+          await chosen(page, 'Keep them together')
+          await says(page, /saved in Downloads[\\/]From .+, 22 Dec/)
         }
         // By the keys too
-        await page.keyboard.press('ArrowRight')
-        await chosen(page, 'Keep them together')
+        await page.keyboard.press('ArrowLeft')
+        await chosen(page, 'Leave them loose')
       }),
   },
   {
@@ -231,17 +232,19 @@ const CASES = [
           await page.getByRole('checkbox', { name: 'Do this whenever more than 50 arrive' }).click({ force: true })
           await page.getByRole('checkbox', { name: 'Do this whenever more than 50 arrive', checked: on }).waitFor({ timeout: 1500 })
         }
+        const box = page.getByRole('checkbox', { name: 'Do this whenever more than 50 arrive' })
         const saved = async () => (await settingsSaved(page)).map((patch) => patch.many)
-        await page.getByRole('radio', { name: 'Keep them together' }).click()
-        await chosen(page, 'Keep them together')
-        if ((await saved()).length) no('it’s remembered without being asked')
-        await tick(true)
+        if (await box.isVisible()) no('it’s there while they’re where Settings puts them')
         await page.getByRole('radio', { name: 'Leave them loose' }).click()
         await chosen(page, 'Leave them loose')
+        if ((await saved()).length) no('it’s remembered without being asked')
+        await tick(true)
+        await page.getByRole('radio', { name: 'Keep them together' }).click()
+        await chosen(page, 'Keep them together')
         await tick(false)
         await tick(true)
         const what = (await saved()).join(', ')
-        if (what !== 'folder, ask, loose') no(`it saved: ${what}`)
+        if (what !== 'loose, loose, folder') no(`it saved: ${what}`)
       }),
   },
   {
@@ -250,14 +253,15 @@ const CASES = [
     query: '',
     run: (page, no) =>
       attempt(no, async () => {
-        await chosen(page, 'Downloads')
-        await says(page, /They go to [Ss]am[\\/]Downloads\. You can change it in Settings\./)
+        // (Mission 12 §16: fixed names, and the bar under them says which folder it is)
+        await chosen(page, 'Loose')
+        await says(page, /Files go to Downloads$/)
         await page.getByRole('radio', { name: 'Ithmo folder' }).click()
-        await says(page, /They go to Downloads[\\/]Ithmo\./)
+        await says(page, /Files go to Downloads[\\/]Ithmo$/)
         await says(page, /saved in Downloads[\\/]Ithmo$/)
         await page.getByRole('radio', { name: 'New folder each time' }).click()
-        await says(page, /They go to a new folder in [Ss]am[\\/]Downloads\./)
-        await page.getByRole('radio', { name: 'Downloads', exact: true }).click()
+        await says(page, /A new folder in it each time/)
+        await page.getByRole('radio', { name: 'Loose', exact: true }).click()
         await says(page, /saved in [Ss]am[\\/]Downloads$/)
         // Its picture still opens it, where it is now
         await page.waitForTimeout(200)
@@ -299,6 +303,62 @@ const CASES = [
         if (!saved.some((patch) => patch.placeAsked === false)) no(`it saved ${JSON.stringify(saved)}`)
       }),
   },
+  ...[
+    ['done-first', 'on Received'],
+    ['online', 'in Settings'],
+  ].flatMap(([mock, place]) => {
+    const there = async (page) => {
+      if (mock !== 'online') return
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('tab', { name: 'Received files' }).click()
+    }
+    return [
+      {
+        name: `a folder of one’s own ${place}: the bar names it, in each of the three ways, and its key says Change…`,
+        mock,
+        query: '',
+        run: (page, no) =>
+          attempt(no, async () => {
+            await there(page)
+            await says(page, /Files go to Downloads$/)
+            await page.getByRole('button', { name: 'Choose a folder…' }).click()
+            await says(page, /Files go to Desktop[\\/]New arrivals$/)
+            if (mock === 'done-first') await says(page, /saved in Desktop[\\/]New arrivals$/)
+            await page.getByRole('radio', { name: 'Ithmo folder' }).click()
+            await says(page, /Files go to New arrivals[\\/]Ithmo$/)
+            await page.getByRole('radio', { name: 'New folder each time' }).click()
+            await says(page, /Files go to Desktop[\\/]New arrivals$/)
+            await page.getByRole('button', { name: 'Change…' }).waitFor({ timeout: 1500 })
+          }),
+      },
+      {
+        name: `the picker ${place} is closed again: nothing changes`,
+        mock,
+        query: '&dirs=none',
+        run: (page, no) =>
+          attempt(no, async () => {
+            await there(page)
+            await asked(page)
+            await page.getByRole('button', { name: 'Choose a folder…' }).click()
+            await page.waitForTimeout(200)
+            await says(page, /Files go to Downloads$/)
+            if ((await asked(page)).some(([cmd]) => cmd === 'portal_receive_into')) no('it changed the folder all the same')
+          }),
+      },
+      {
+        name: `a folder nothing can be saved in, ${place}: a note says so, and the old one stays`,
+        mock,
+        query: '&dirs=refused',
+        run: (page, no) =>
+          attempt(no, async () => {
+            await there(page)
+            await page.getByRole('button', { name: 'Choose a folder…' }).click()
+            await page.getByText('Ithmo isn’t allowed to save in “New arrivals”.').waitFor({ timeout: 1500 })
+            await says(page, /Files go to Downloads$/)
+          }),
+      },
+    ]
+  }),
   {
     name: 'Settings has the same pictures: each saves what it says, and so does the row for many at once',
     mock: 'online',
@@ -308,16 +368,18 @@ const CASES = [
         await page.getByRole('button', { name: 'Settings', exact: true }).click()
         await page.getByRole('tab', { name: 'Received files' }).click()
         await asked(page)
-        for (const name of ['Ithmo folder', 'New folder each time', 'Downloads']) {
-          await page.getByRole('radio', { name, exact: true }).click()
-          await chosen(page, name)
+        const ways = page.getByRole('radiogroup', { name: 'Received files' })
+        for (const name of ['Ithmo folder', 'New folder each time', 'Loose']) {
+          await ways.getByRole('radio', { name, exact: true }).click()
+          await ways.getByRole('radio', { name, exact: true, checked: true }).waitFor({ timeout: 1500 })
         }
-        for (const name of ['One folder', 'Loose', 'Ask me']) {
-          await page.getByRole('radio', { name, exact: true }).click()
-          await chosen(page, name)
+        const many = page.getByRole('radiogroup', { name: 'More than 50 at once' })
+        for (const name of ['Loose', 'One folder']) {
+          await many.getByRole('radio', { name, exact: true }).click()
+          await many.getByRole('radio', { name, exact: true, checked: true }).waitFor({ timeout: 1500 })
         }
         const saved = (await settingsSaved(page)).map((patch) => patch.receiveMode ?? patch.many).join(', ')
-        if (saved !== 'app_folder, numbered, loose, folder, loose, ask') no(`they saved: ${saved}`)
+        if (saved !== 'app_folder, numbered, loose, loose, folder') no(`they saved: ${saved}`)
       }),
   },
   {
@@ -449,6 +511,24 @@ const CASES = [
     },
   },
   {
+    name: 'it comes over Settings where nothing had the keyboard, and after Done by the keyboard that’s on the title',
+    query: '&still=1',
+    mock: 'receiving',
+    run: async (page, no) => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('tab', { name: 'Devices' }).waitFor()
+      await page.evaluate(() => document.activeElement?.blur())
+      await page.evaluate(() => window.__mock.finish())
+      await page.getByRole('heading', { name: 'Received', exact: true }).waitFor({ timeout: 4000 }).catch(() => no('Received doesn’t come'))
+      await page.getByRole('button', { name: 'Done', exact: true }).focus()
+      await page.keyboard.press('Enter')
+      await page.getByRole('tab', { name: 'Devices' }).waitFor({ timeout: 1500 }).catch(() => no('Done doesn’t lead back'))
+      await page.waitForTimeout(500)
+      const at = await page.evaluate(() => (document.activeElement === document.body ? 'nothing' : document.activeElement?.textContent))
+      if (at !== 'Settings') no(`the keyboard is on ${at}`)
+    },
+  },
+  {
     name: 'on the Send page, with another transfer there, a note says that it arrived, and Show brings it up',
     query: '&still=1',
     mock: 'many-mixed',
@@ -466,6 +546,26 @@ const CASES = [
       await page.getByRole('button', { name: 'Done', exact: true }).last().click()
       await received.waitFor({ state: 'detached', timeout: 2000 }).catch(() => no('Done doesn’t put it away'))
       if (await note.count()) no('the note is back')
+    },
+  },
+  {
+    name: 'it waits for a question that’s on the screen: no note over that, and Received once it’s answered',
+    query: '&still=1',
+    mock: 'many-offers',
+    run: async (page, no) => {
+      const { ids, peers } = await page.evaluate(async () => {
+        const { transfers } = await window.__TAURI_INTERNALS__.invoke('portal_snapshot')
+        const asks = transfers.filter((t) => t.phase === 'offered' && t.direction === 'in')
+        await window.__TAURI_INTERNALS__.invoke('portal_accept', { transferId: asks[0].id, always: false })
+        return { ids: asks.map((t) => t.id), peers: asks.map((t) => t.peerId) }
+      })
+      await page.waitForTimeout(400)
+      await page.evaluate((peer) => window.__mock.finish(peer), peers[0])
+      await page.waitForTimeout(1800)
+      if (await page.locator('[data-note="arrived"]').count()) no('a note stands over the question, and its Show could bring nothing up')
+      for (const id of ids.slice(1)) await page.evaluate((id) => window.__TAURI_INTERNALS__.invoke('portal_decline', { transferId: id }), id)
+      await page.getByRole('heading', { name: 'Received', exact: true }).waitFor({ timeout: 3000 }).catch(() => no('once it’s answered Received doesn’t come'))
+      if (await page.locator('[data-note="arrived"]').count()) no('and then a note says what’s on the screen')
     },
   },
   {

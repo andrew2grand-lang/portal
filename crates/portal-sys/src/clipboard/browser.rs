@@ -253,6 +253,12 @@ mod tests {
         for page in ["edge:", "chrome:", "brave:", "opera:", "vivaldi:", "chrome-extension:", "about:"] {
             assert!(held_back(EDGE, Some(page), Some("https://example.com")).is_some(), "{page}");
         }
+        // …by each browser's own word for them, and whoever is in front (second look at item 24)
+        for page in ["comet:", "whale:", "atlas:", "browser:", "thorium:"] {
+            for app in [Some("com.openai.atlas"), Some("comet.exe"), Some("com.apple.TextEdit"), None] {
+                assert!(held_back(app, Some(page), PASSWORD).is_some(), "{page}, {app:?}");
+            }
+        }
         // …and an extension's in it: many a password manager is one
         for page in ["chrome-extension:", "moz-extension:", "chrome-untrusted:", "devtools:"] {
             for app in [Some("com.apple.TextEdit"), Some("whale.exe"), None] {

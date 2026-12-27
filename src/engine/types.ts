@@ -31,7 +31,7 @@ export interface Device {
 }
 
 /** Why a paired computer isn't there, only as far as it's known (Mission 12 §12) */
-export type Away = 'asleep' | 'closed' | 'other_network' | 'not_found'
+export type Away = 'asleep' | 'closed' | 'other_network' | 'disconnected' | 'not_found'
 
 /** Where this computer stands with another one */
 export type DeviceStatus =
@@ -74,12 +74,16 @@ export interface Peer extends Device {
   status: DeviceStatus
   link?: Link
   reach?: ReachInfo
+  /** Back since a moment, and not shown as there yet: keys for it can be pressed (Mission 12 §21) */
+  arriving?: boolean
   /** Status unreachable: why */
   why?: Away
   /** What this computer does with its files */
   incoming: Incoming
   /** What it does with this computer's files, once it has said */
   accepts?: Incoming
+  /** More than fifty loose things from here arrive together in one folder there, as it has said (Mission 12 §15) */
+  oneFolder?: boolean
   /** Status incompatible: which computer needs the update */
   outdated?: 'peer' | 'self' | 'neither'
   /** Its address, for "MacBook Pro (192.168.1.20) wants to pair" */
@@ -164,8 +168,10 @@ export interface SettingsState {
   folderPerDevice: boolean
   /** Straight into a folder, in an Ithmo folder, or a numbered folder each delivery */
   receiveMode: 'loose' | 'app_folder' | 'numbered'
-  /** More than fifty at once, straight into the folder: ask, one folder, or loose */
-  many: 'ask' | 'folder' | 'loose'
+  /** Somebody chose a folder of their own, instead of Downloads (Mission 12 §16) */
+  receiveChosen: boolean
+  /** More than fifty at once, straight into the folder: one folder, or loose */
+  many: 'folder' | 'loose'
   /** Keep the sender's dates (off: dated on arrival) */
   keepDates: boolean
   /** "Bring Ithmo forward when something arrives" (Mission 08 §2.4) */
@@ -197,6 +203,8 @@ export interface FileItem {
   kind: 'folder' | 'file'
   bytes: number
   count?: number
+  /** Somebody took it off the send while that went (Mission 12 §17) */
+  off?: boolean
 }
 
 export interface Payload {
@@ -283,7 +291,11 @@ export interface Session {
   trying?: boolean
   /** Files added since it began: they wait to go with it (Mission 11 §3.2).
       `asks`: a person there is asked first */
-  added?: { items: number; asks: boolean }
+  added?: { items: number; asks: boolean; things: AddedThing[]; joined: AddedThing[] }
+  /** Sender: the person there took so many of them off (Mission 12 §17) */
+  takenOff?: number
+  /** While it comes: more than fifty loose things, and they go into one folder (Mission 12 §15) */
+  oneFolder?: boolean
   /** It was offered while another was on screen already: it comes in once it
       starts, or once somebody there has to answer */
   late?: boolean
@@ -330,9 +342,12 @@ export interface TransferResult {
   savedTo?: string
   /** What Show in Finder shows: the first item, or the folder they're together in */
   revealPath?: string
-  /** The first item on this computer: received, where it was saved; sent, where
-      it was sent from (the success screen's picture) */
+  /** Which item the success screen shows, by its name (the same one on both computers), and where it is on this one:
+      received, where it was saved; sent, where it was sent from. `picture`: its own can stand there, it isn't one of
+      a few pixels (Mission 12 §20) */
+  cover?: string
   firstPath?: string
+  picture?: boolean
   /** One received file that's safe to Open (the core decides: never apps, scripts or archives) */
   openPath?: string
   files: number
@@ -353,6 +368,12 @@ export interface TransferResult {
   notes: string[]
 }
 
+/** One thing that was added to a send under way. `ends`: where it ends, in bytes, once it's a part of the send */
+export interface AddedThing extends FileItem {
+  id: number
+  ends?: number
+}
+
 /** Where a delivery can be put, once it's there */
 export type Place = 'loose' | 'together' | 'app_folder' | 'numbered'
 
@@ -364,6 +385,8 @@ export interface PutAway {
   chosen: Place
   /** Somebody has pressed one of them here */
   answered: boolean
+  /** …and "Do this whenever more than 50 arrive" was ticked for it here */
+  ticked: boolean
   /** The folder they'd be together in, or are in: "From Desk PC, 22 Dec" */
   folder: string
   /** The folder they're loose in, by its name: "Downloads" */
@@ -685,6 +708,8 @@ export type Action =
   | { type: 'continue'; id: TransferId }
   /** What didn’t come from the cloud stays behind */
   | { type: 'sendTheRest'; id: TransferId }
+  /** × on what was added to a send, or on all of it (`null`): it doesn't go, or doesn't come, after all (Mission 12 §17) */
+  | { type: 'takeOff'; id: TransferId; ids: number[] | null }
   | { type: 'pause'; id: TransferId }
   | { type: 'historySendAgain'; id: HistoryId }
   /** Mission 08 §6.1: Copy on a delivery (its id) */
@@ -776,7 +801,8 @@ export type Action =
         clearReceiveNote?: boolean
       }
     }
-  | { type: 'chooseReceiveDir' }
+  /** `id`: on Received, where the first delivery goes there, too */
+  | { type: 'chooseReceiveDir'; id?: TransferId }
   /** Opens the received-files folder */
   | { type: 'openReceived' }
   | { type: 'setOpenAtLogin'; value: boolean }

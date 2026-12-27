@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use common::{TestNode, free_tcp_port, paired_online, start, start_in};
 use portal_core::clip::{Contents, MemoryClipboard, Read};
 use portal_core::events::{Snapshot, TransferPhase};
+use portal_core::model::Incoming;
 use portal_core::node::PairAction;
 
 const NEEDS: &str = "ITHMO_OLD_DRIVEN: fixtures/<version>/driven.rs, built among the examples of that version's tag";
@@ -256,4 +257,63 @@ async fn names_it_would_refuse_and_a_running_recording_arrive() {
     }
     let notes = &t.result.as_ref().unwrap().notes;
     assert!(notes.iter().any(|n| n.contains("still changing while it was sent")), "{notes:?}");
+}
+
+/// Mission 12 §15 and §17. More than fifty loose things from the older version are together in one folder here, never
+/// loose; it hasn't said what it does with fifty, so nothing is promised for it. What's added on either side is only
+/// counted where the older one sends, and what this one adds can be taken off here.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the core of an older version; on main CI"]
+async fn many_at_once_and_what_was_added_with_an_older_version() {
+    let (mut mac, _, mut old, dir, _) = both().await;
+    let s = mac.core.snapshot().await.unwrap();
+    let id = s.peers[0].id.clone();
+    assert!(!s.peers[0].one_folder, "it says nothing about it");
+    mac.core.set_incoming(&id, Incoming::Always).await;
+    let sparse = |path: &Path, mb: u64| std::fs::File::create(path).unwrap().set_len(mb * 1024 * 1024).unwrap();
+
+    let out = dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    sparse(&out.join("film.mov"), 600);
+    old.told(&format!("send {}", out.join("film.mov").display()));
+    mac.wait_for("it comes", |s| s.transfers.iter().any(|t| t.phase == TransferPhase::Running)).await;
+    for n in 0..60 {
+        let path = out.join(format!("{n}.txt"));
+        std::fs::write(&path, n.to_string()).unwrap();
+        old.told(&format!("add {}", path.display()));
+    }
+    let film = |s: &Snapshot| s.transfers.iter().find_map(|t| t.added.clone());
+    let added = film(&mac.wait_for("some were added", |s| film(s).is_some_and(|a| a.items > 0)).await).unwrap();
+    assert!(added.things.is_empty() && added.joined.is_empty(), "nothing has a ×: {added:?}");
+    let there = mac.received();
+    let loose = |dir: &Path| std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().is_file()).count();
+    let all = |s: &Snapshot| {
+        assert_eq!(loose(&there), 0, "never loose");
+        let done = s.transfers.iter().filter(|t| t.phase == TransferPhase::Done);
+        done.filter_map(|t| t.result.as_ref()).any(|r| r.files == 61)
+    };
+    mac.wait_for_within(LONG * 2, "all of it", all).await;
+    let folders: Vec<_> = std::fs::read_dir(&there).unwrap().flatten().filter(|e| e.path().is_dir()).collect();
+    let folders: Vec<_> = folders.iter().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).collect();
+    assert_eq!((folders.len(), loose(&folders[0].path())), (1, 61), "{folders:?}");
+
+    let mine = mac.dir.path().join("mine");
+    std::fs::create_dir(&mine).unwrap();
+    sparse(&mine.join("second.mov"), 600);
+    for name in ["a.txt", "b.txt"] {
+        std::fs::write(mine.join(name), name).unwrap();
+    }
+    mac.core.send(&id, vec![mine.join("second.mov")]).await.unwrap();
+    mac.wait_for("it goes", |s| s.transfers.iter().any(|t| t.phase == TransferPhase::Running)).await;
+    for (_, added) in mac.core.send_many(vec![id.clone()], vec![mine.join("a.txt"), mine.join("b.txt")]).await {
+        added.unwrap();
+    }
+    let listed = |s: &Snapshot| film(s).is_some_and(|a| a.things.len() == 2);
+    let s = mac.wait_for("both are listed", listed).await;
+    let (tid, a) = (s.transfers.iter().find(|t| t.added.is_some()).unwrap().id, film(&s).unwrap().things[0].clone());
+    assert_eq!(a.name, "a.txt");
+    mac.core.take_off(tid, Some(vec![a.id])).await.unwrap();
+    let received = dir.path().join("Received");
+    until("the other one arrives", || received.join("b.txt").is_file()).await;
+    assert!(received.join("second.mov").is_file() && !received.join("a.txt").exists(), "{}", old.all());
 }
