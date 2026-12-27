@@ -172,19 +172,14 @@ impl Node {
     }
 
     /// A paired computer was heard from at `addr` just now, while there's no
-    /// connection to it, or only one that has gone quiet. `itself`: by the
-    /// computer itself; what mDNS says can be remembered by somebody else, or by
-    /// this system, from before it went (Mission 12 §2: "first heard from it" was
-    /// twice a moment when it had no network).
-    pub(super) fn on_sign(&mut self, id: &DeviceId, addr: SocketAddr, itself: bool) {
+    /// connection to it, or only one that has gone quiet.
+    pub(super) fn on_sign(&mut self, id: &DeviceId, addr: SocketAddr) {
         let Some(t) = self.store.peer(id).filter(|t| t.trusted && !t.disconnected).cloned() else { return };
         if self.asleep() || (self.half_awake() && !self.under_way_with(id)) {
             return;
         }
         let now = Instant::now();
-        if itself {
-            self.count_heard(id, now);
-        }
+        self.count_heard(id, now);
         let lost = self.link_for(id).is_none();
         if lost {
             if !self.effort.sign(id, now) {

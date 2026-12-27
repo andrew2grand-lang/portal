@@ -876,24 +876,12 @@ impl Peer {
     }
 }
 
-/// How far a try had got when it failed (Mission 12 §2: "reset" of what?).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Got {
-    /// Not even a connection.
-    Nowhere,
-    /// Connected: it broke while the two proved who they are (TLS)…
-    Connected,
-    /// …or after that, while they said hello.
-    Sure,
-}
-
 /// Why a dial failed, kept apart so the doctor can reason about it.
 #[derive(Debug)]
 #[allow(dead_code, reason = "fields are read through Debug in the log and by the doctor")]
 enum DialFailure {
-    /// Connection refused, timed out, or no route, with the system's own error number, and how
-    /// far it had got.
-    NoAnswer(std::io::ErrorKind, Option<i32>, Got),
+    /// Connection refused, timed out, or no route, with the system's own error number.
+    NoAnswer(std::io::ErrorKind, Option<i32>),
     Incompatible {
         theirs: u32,
         app: String,
@@ -905,13 +893,13 @@ enum DialFailure {
 }
 
 impl DialFailure {
-    fn no_answer(e: &std::io::Error, got: Got) -> Self {
-        DialFailure::NoAnswer(e.kind(), e.raw_os_error(), got)
+    fn no_answer(e: &std::io::Error) -> Self {
+        DialFailure::NoAnswer(e.kind(), e.raw_os_error())
     }
 
     /// Nobody answered in time.
     fn timed_out() -> Self {
-        DialFailure::NoAnswer(std::io::ErrorKind::TimedOut, None, Got::Nowhere)
+        DialFailure::NoAnswer(std::io::ErrorKind::TimedOut, None)
     }
 }
 
@@ -922,7 +910,7 @@ impl From<HandshakeError> for DialFailure {
                 DialFailure::Incompatible { theirs, app, name, id }
             }
             HandshakeError::Remote(code, _) => DialFailure::Refused(code),
-            HandshakeError::Io(e) => DialFailure::no_answer(&e, Got::Sure),
+            HandshakeError::Io(e) => DialFailure::no_answer(&e),
             other => DialFailure::NotPortal(other.to_string()),
         }
     }
@@ -1242,7 +1230,7 @@ impl Node {
             })
         };
 
-        let (cfg_grace, loopback_only) = (cfg.reach_grace, cfg.loopback_only);
+        let cfg_grace = cfg.reach_grace;
         let pair_asks = cfg.pair_asks;
         let mut node = Self {
             cfg,
@@ -1278,7 +1266,7 @@ impl Node {
             last_wrong: None,
             os_version: portal_sys::host::os_version(),
             reach: reach::Reaches::new(cfg_grace),
-            effort: effort::Effort::new(Instant::now()).careful(cfg!(target_os = "macos") && !loopback_only),
+            effort: effort::Effort::new(Instant::now()),
             sent: Sent::default(),
             tries: Default::default(),
             lanes: HashMap::new(),
@@ -2098,7 +2086,7 @@ impl Node {
         let known_path = peer.paths.iter().any(|p| p.addr == s.addr);
         peer.saw(s.addr, s.via, s.if_index);
         peer.uport = s.uport.or(peer.uport);
-        self.on_sign(&s.id, s.addr, s.via != Via::Mdns);
+        self.on_sign(&s.id, s.addr);
         if new || !known_path {
             let via = match s.via {
                 Via::Mdns => "mDNS",
@@ -2583,7 +2571,7 @@ impl Node {
             // otherwise leave the device marked as being dialled.
             let (addr, e) = failures.pop().unwrap_or_else(|| {
                 let addr = first.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)));
-                (addr, DialFailure::NoAnswer(std::io::ErrorKind::Other, None, Got::Nowhere))
+                (addr, DialFailure::NoAnswer(std::io::ErrorKind::Other, None))
             });
             let _ = internal.send(Internal::Dialed { addr, purpose, result: Err(e) }).await;
         });
@@ -2826,8 +2814,8 @@ fn why_failed(f: &DialFailure) -> String {
     use std::io::ErrorKind::*;
     match f {
         // The system's own number too: 60, 61, 64 and 65 tell different stories
-        DialFailure::NoAnswer(kind, number, got) => {
-            let words: String = match (kind, number) {
+        DialFailure::NoAnswer(kind, number) => {
+            let words = match (kind, number) {
                 (ConnectionRefused, _) => "refused".into(),
                 (TimedOut, _) => "no answer".into(),
                 (HostUnreachable | NetworkUnreachable, _) => "no route".into(),
@@ -2838,12 +2826,7 @@ fn why_failed(f: &DialFailure) -> String {
                 (_, Some(n)) => system_words(*n),
                 (other, None) => other.to_string().to_lowercase(),
             };
-            let when = match got {
-                Got::Nowhere => "",
-                Got::Connected => " in TLS",
-                Got::Sure => " after TLS",
-            };
-            number.map_or(format!("{words}{when}"), |n| format!("{words}{when} ({n})"))
+            number.map_or(words.clone(), |n| format!("{words} ({n})"))
         }
         DialFailure::Incompatible { .. } => "other version".into(),
         DialFailure::Refused(code) => format!("turned down ({code:?})"),
@@ -2865,8 +2848,8 @@ fn reach_failure(addr: &SocketAddr, f: &DialFailure) -> String {
     use std::io::ErrorKind::*;
     let ip = addr.ip();
     match f {
-        DialFailure::NoAnswer(ConnectionRefused, ..) => format!("{APP_NAME} isn’t answering at {ip}"),
-        DialFailure::NoAnswer(HostUnreachable | NetworkUnreachable, ..) => format!("{ip} can’t be reached from here"),
+        DialFailure::NoAnswer(ConnectionRefused, _) => format!("{APP_NAME} isn’t answering at {ip}"),
+        DialFailure::NoAnswer(HostUnreachable | NetworkUnreachable, _) => format!("{ip} can’t be reached from here"),
         DialFailure::NoAnswer(..) => format!("No answer from {ip}"),
         DialFailure::Incompatible { .. } => format!("It runs another version of {APP_NAME}"),
         DialFailure::Refused(_) => "It turned the connection down".into(),
@@ -2880,7 +2863,7 @@ fn local_network_blocked(os: Os, addr: &SocketAddr, failure: &DialFailure) -> bo
     os == Os::Macos
         && is_local(&addr.ip())
         && !addr.ip().is_loopback()
-        && matches!(failure, DialFailure::NoAnswer(std::io::ErrorKind::HostUnreachable, ..))
+        && matches!(failure, DialFailure::NoAnswer(std::io::ErrorKind::HostUnreachable, _))
 }
 
 /// Private, link-local or unique-local: an address on "your network".
@@ -2907,10 +2890,10 @@ async fn dial_one(
     link_tx: mpsc::Sender<LinkEvent>,
     reached: &AtomicBool,
 ) -> Result<Link, DialFailure> {
-    let tcp = dial::dial(addr, local, DIAL_TIMEOUT).await.map_err(|e| DialFailure::no_answer(&e, Got::Nowhere))?;
+    let tcp = dial::dial(addr, local, DIAL_TIMEOUT).await.map_err(|e| DialFailure::no_answer(&e))?;
     reached.store(true, Ordering::Relaxed);
     let tls = link::connect_tls(tcp, client).await.map_err(|e| match e {
-        crate::Error::Io(io) => DialFailure::no_answer(&io, Got::Connected),
+        crate::Error::Io(io) => DialFailure::no_answer(&io),
         other => DialFailure::NotPortal(other.to_string()),
     })?;
     link::handshake(tls, true, hello, link_tx).await.map_err(DialFailure::from)
@@ -3026,25 +3009,10 @@ mod tests {
     use super::*;
     use std::io::ErrorKind;
 
-    /// 26 Dec: "reset (10053)" could have been anything. The log says how far a try had got.
-    #[test]
-    fn a_failed_try_says_how_far_it_got() {
-        use std::io::ErrorKind::*;
-        let said = |kind, number, got| why_failed(&DialFailure::NoAnswer(kind, number, got));
-        assert_eq!(said(TimedOut, None, Got::Nowhere), "no answer");
-        assert_eq!(said(ConnectionReset, Some(10054), Got::Nowhere), "reset (10054)");
-        assert_eq!(said(ConnectionAborted, Some(10053), Got::Connected), "reset in TLS (10053)");
-        assert_eq!(said(UnexpectedEof, None, Got::Sure), "reset after TLS");
-        let down = std::io::Error::from_raw_os_error(64);
-        if cfg!(target_os = "macos") {
-            assert_eq!(why_failed(&DialFailure::no_answer(&down, Got::Nowhere)), "no hardware address (64)");
-        }
-    }
-
     #[test]
     fn only_no_route_to_a_local_address_on_a_mac_reads_as_the_local_network_permission() {
         let home: SocketAddr = "192.168.1.31:47920".parse().unwrap();
-        let unreachable = DialFailure::NoAnswer(ErrorKind::HostUnreachable, Some(65), Got::Nowhere);
+        let unreachable = DialFailure::NoAnswer(ErrorKind::HostUnreachable, Some(65));
         assert!(local_network_blocked(Os::Macos, &home, &unreachable));
         assert!(!local_network_blocked(Os::Windows, &home, &unreachable), "Windows has no such permission");
         assert!(!local_network_blocked(Os::Macos, &home, &DialFailure::timed_out()));

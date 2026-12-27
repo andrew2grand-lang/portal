@@ -12,7 +12,6 @@ pub mod form;
 pub mod fs;
 pub mod host;
 pub mod image;
-pub mod linkspeed;
 pub mod netevents;
 pub mod one;
 pub mod power;
