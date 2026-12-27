@@ -502,8 +502,7 @@ const CASES = [
     same('files that joined the send', await t.page.getByText('3 more items', { exact: true }).count(), 0)
     await t.change('the same drop without it', () => addFiles(t).then(() => added(t)), { stays: true })
   }],
-  // A long log takes a moment: the key says so. Closed meanwhile, the window's foot says where it is
-  // (a note takes over what it has no room for)
+  // A long log takes a moment: the key says so. Closed meanwhile, a note says where it is
   ['report-slow', 'sending&long=1&devices=2&report=slow', async (t) => {
     await key(t.page, 'About this speed').click()
     await key(t.page, 'Seems far too slow? Report it').click()
