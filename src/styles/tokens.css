@@ -393,9 +393,10 @@
   --ithmo-tile-glow:
     radial-gradient(closest-side at 34% 50%, rgb(79 107 255 / 0.42), transparent),
     radial-gradient(closest-side at 66% 50%, rgb(255 138 76 / 0.38), transparent);
-  --ithmo-ring-1: rgb(124 140 255 / 0.85);
-  --ithmo-ring-2: rgb(167 123 239 / 0.55);
-  --ithmo-ring-3: rgb(240 138 106 / 0.32);
+  /* Blue, grey, orange: no purple (Mission 12, item 1) */
+  --ithmo-ring-1: rgb(60 110 255 / 0.6);
+  --ithmo-ring-2: rgb(140 140 150 / 0.38);
+  --ithmo-ring-3: rgb(255 130 60 / 0.4);
   --ithmo-ring-width: 1.5px;
   --ithmo-pulse: 2.8s;
 
@@ -510,7 +511,7 @@
 
   /* ---- Looking for your computers (Mission 09 §3.1, ref 05) ------------- */
   --looking-rings-h: 196px;
-  --looking-rings-h-short: 96px;
+  --looking-rings-h-short: 104px;
   --looking-rings-fade: 24px; /* the outer ring is larger than this room: it fades out at its edges, instead of being cut */
   --looking-rings-tuck: 26px; /* how far the outer ring runs behind the list */
   --note-bg: rgb(79 107 255 / 0.07);
@@ -519,11 +520,13 @@
   --note-tile-icon: #ffffff;
 
   /* ---- Waiting for your computers and the send list (Mission 09 §4) ---- */
-  --waiting-min: 72px;
+  --waiting-min: 90px; /* the smallest three rings, and 8 px over and under them */
+  --waiting-words: 270px;
+  /* A soft blue from the top left, a soft orange from the bottom right (Mission 12, item 1, ref 08) */
   --waiting-bg:
-    radial-gradient(70% 60% at 50% 38%, rgb(124 110 255 / 0.12), transparent 70%),
-    linear-gradient(180deg, #f7f6ff 0%, #fff6f1 100%);
-  --waiting-ring: inset 0 0 0 1px rgb(124 110 255 / 0.15);
+    radial-gradient(56% 82% at 22% 0%, rgb(47 107 255 / 0.09), transparent 100%),
+    radial-gradient(56% 82% at 82% 100%, rgb(255 122 48 / 0.09), transparent 100%), #ffffff;
+  --waiting-ring: inset 0 0 0 1px rgb(20 40 90 / 0.1);
   --queue-item-bg: #ffffff;
   --queue-item-ring: 0 0 0 1px rgb(20 30 60 / 0.07), 0 2px 6px -3px rgb(20 30 60 / 0.12);
 
@@ -871,9 +874,9 @@
   --ithmo-tile-face: linear-gradient(180deg, #2b2b2d 0%, #151516 100%);
   --ithmo-tile-base: #000000;
   --ithmo-tile-edge: 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.14);
-  --ithmo-ring-1: rgb(170 164 214 / 0.34);
-  --ithmo-ring-2: rgb(178 160 205 / 0.28);
-  --ithmo-ring-3: rgb(240 150 116 / 0.24);
+  --ithmo-ring-1: rgb(120 160 255 / 0.5);
+  --ithmo-ring-2: rgb(190 186 190 / 0.28);
+  --ithmo-ring-3: rgb(255 150 95 / 0.3);
 
   /* The welcome: the window's own near-black, the two brand splashes faint */
   --welcome-ground:
@@ -923,9 +926,9 @@
   --note-ring: inset 0 0 0 1px rgb(142 168 255 / 0.22);
 
   --waiting-bg:
-    radial-gradient(70% 60% at 50% 38%, rgb(124 110 255 / 0.22), transparent 70%),
-    linear-gradient(180deg, rgb(124 110 255 / 0.14) 0%, rgb(255 138 76 / 0.07) 100%);
-  --waiting-ring: inset 0 0 0 1px rgb(150 130 255 / 0.22);
+    radial-gradient(56% 82% at 22% 0%, rgb(94 143 255 / 0.13), transparent 100%),
+    radial-gradient(56% 82% at 82% 100%, rgb(255 138 76 / 0.1), transparent 100%), #111111;
+  --waiting-ring: inset 0 0 0 1px rgb(255 255 255 / 0.1);
   --queue-item-bg: #111111;
   --queue-item-ring: 0 0 0 1px rgb(255 255 255 / 0.09);
   --ready-tile-bg: #171717;

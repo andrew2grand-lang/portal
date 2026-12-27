@@ -3078,6 +3078,7 @@ button.success:focus-visible {
 }
 .lookingRings[data-short] {
   height: var(--looking-rings-h-short);
+  margin-block: calc(var(--space-1) * -1);
   mask-image: none;
 }
 .lookingRings[data-found] {
@@ -3148,16 +3149,23 @@ button.success:focus-visible {
   overflow: hidden;
   text-align: center;
 }
-.waitCard[data-size='small'] {
+/* A low card: the rings on the left, the words on the right, the two together in the middle */
+.waitCard:not([data-size='full']) {
   flex-direction: row;
-  justify-content: flex-start;
-  gap: var(--space-3);
+  gap: var(--space-5);
   text-align: left;
+}
+.waitCard[data-size='lowest'] {
+  gap: 14px;
+  padding-block: var(--space-2);
 }
 .waitCardText {
   display: grid;
   gap: 2px;
   min-width: 0;
+}
+.waitCard:not([data-size='full']) > .waitCardText {
+  max-width: var(--waiting-words);
 }
 .waitCardTitle {
   margin: 0;
