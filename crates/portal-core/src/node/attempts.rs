@@ -240,13 +240,20 @@ mod tests {
                     minute + n
                 ));
             }
+            // Connections come and go in the middle of the day, and each is written
+            if minute % 12 == 5 {
+                log.say(" INFO portal: link Connected to Desk PC over Wi-Fi (192.168.1.10:47920, dialled, same clock)");
+                log.say(" INFO portal: link The connection to Desk PC closed (the other side closed the connection)");
+            }
             log.pass(Duration::from_secs(50));
         }
+        log.end();
         let (text, raw) = (log.text(), *log.raw.lock().unwrap());
         eprintln!("a day: {} KB in the log, {} KB said", text.len() / 1024, raw / 1024);
         assert!(text.len() < ONE_LOG, "{} KB: a day doesn’t fit", text.len() / 1024);
         assert!(text.contains("start Ithmo started as MacBook Pro"), "what happened once");
-        assert!(text.contains("the same 299 more times in ten minutes"), "and how often what happened often did");
+        assert_eq!(text.matches("Connected to Desk PC").count(), 120, "and what happened again and again, each time");
+        assert!(text.contains("the same 299 more times over 9 min 28 s"), "and how often what happened often did");
         assert!((21..=45).contains(&told), "20 hours away: {told} lines about the tries");
     }
 
