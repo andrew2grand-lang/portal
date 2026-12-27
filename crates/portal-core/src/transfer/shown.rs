@@ -212,7 +212,7 @@ impl Showing {
         if pressed {
             self.moved = Some(now);
             self.answers = None;
-            self.shown = Shown::Moving;
+            if crate::was("4") { self.set(Shown::Moving, now); } else { self.shown = Shown::Moving; }
         }
 
         let gone = f.goodbye.is_some() || f.silent >= f.limit;
@@ -240,13 +240,13 @@ impl Showing {
         } else if gone && f.elsewhere && !tried {
             Shown::OtherNetwork
         } else if let Some(why) = f.goodbye.filter(|_| !tried) {
-            if why == ByeWhy::Asleep { Shown::Asleep } else { Shown::Closed }
+            if why == ByeWhy::Asleep || crate::was("5bye") { Shown::Asleep } else { Shown::Closed }
         } else if gone {
             // (a drop counts from the last word; after a press, a goodbye or a start it's from now on)
             let dropped = !pressed && matches!(self.shown, Shown::Moving | Shown::Waiting) && f.silent < STILL;
             let from = now.checked_sub(f.silent).filter(|_| dropped).unwrap_or(now);
             let lost = *self.lost.get_or_insert(from);
-            if now.duration_since(lost) >= STILL { Shown::Looking } else { Shown::Reconnecting }
+            if now.duration_since(lost) >= (if crate::was("5still") { Duration::from_secs(60) } else { STILL }) { Shown::Looking } else { Shown::Reconnecting }
         } else if f.asks_there {
             Shown::Waiting
         } else if self.shown.away() {
@@ -267,7 +267,7 @@ impl Showing {
         let rests = self.shown == Shown::Offline || (self.shown.at_rest() && self.shown != Shown::Looking);
         let back = rests && want == Shown::Reconnecting;
         let patience = if back { HOLD } else { Duration::ZERO };
-        if pressed {
+        if pressed && !crate::was("4") {
             (self.shown, self.since) = (want, Some(now));
         } else if want != self.shown && since(self.since) >= HOLD && since(self.lost) >= patience {
             self.set(want, now);

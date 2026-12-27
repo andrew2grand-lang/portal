@@ -42,6 +42,9 @@ impl Pace {
 
     /// Bytes moved so far, now. When it has doubled or halved: from, to.
     pub fn sample(&mut self, now: Instant, bytes: u64) -> Option<(f64, f64)> {
+        if crate::was("43") {
+            return None;
+        }
         self.last.push_back((now, bytes));
         while self.last.get(1).is_some_and(|(at, _)| now.duration_since(*at) >= OVER) {
             self.last.pop_front();

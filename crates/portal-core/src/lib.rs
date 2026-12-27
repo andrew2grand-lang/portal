@@ -2,6 +2,9 @@
 //! safety. No Tauri dependency, so everything here runs headless in tests.
 
 pub mod calm;
+pub(crate) fn was(item: &str) -> bool {
+    "43".split(',').any(|x| x == item)
+}
 pub mod clip;
 pub mod consts;
 mod desk;

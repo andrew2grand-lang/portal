@@ -62,7 +62,7 @@ pub fn order(paths: &[Path], known: &[SocketAddr], worked: bool, ifaces: &[Iface
     // IPv6 is switched off here: no such address can be reached from this computer, and each
     // try would only be another "no route" (1,374 of them in the owner's PC's logs, Mission 12 §2)
     let v4_only = ifaces.iter().any(|i| !i.v4.is_empty()) && ifaces.iter().all(|i| i.v6.is_empty());
-    let can = |a: &SocketAddr| !(v4_only && a.is_ipv6());
+    let can = |a: &SocketAddr| crate::was("2v6") || !(v4_only && a.is_ipv6());
     let paths: Vec<&Path> = paths.iter().filter(|p| can(&p.addr)).collect();
     let known: Vec<SocketAddr> = known.iter().copied().filter(can).collect();
     let key = |p: &Path| -> Key {

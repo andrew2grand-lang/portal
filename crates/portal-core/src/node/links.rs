@@ -478,7 +478,7 @@ impl Node {
         lane.ended = outage.then_some(link.id());
         // Shown as away: it has to stay first, unless something waits for it
         let away = self.reach.is_unreachable(id) && !under_way;
-        lane.hidden = away.then(|| lane.hidden.unwrap_or_else(Instant::now));
+        lane.hidden = (away && !crate::was("21hide")).then(|| lane.hidden.unwrap_or_else(Instant::now));
         if away {
             link.watch_closely(true); // (one that goes silent again within the five seconds hasn't stayed)
         } else {
@@ -616,7 +616,7 @@ impl Node {
     pub(super) fn silent_for(&self, id: &DeviceId) -> Option<Duration> {
         // (one that has closed counts until this core has read that it has, and why: in between
         // the computer would look as if it hadn't been heard for hours, Mission 12 §5)
-        let open = self.links.values().filter(|l| &l.info().hello.id == id && self.link_trusted(l));
+        let open = self.links.values().filter(|l| &l.info().hello.id == id && self.link_trusted(l) && !(crate::was("8b") && l.is_closed()));
         let closed = self.lanes.get(id).and_then(|l| l.heard).map(|t| t.elapsed());
         let here = open.map(|l| l.quiet_for()).chain(closed).min();
         here.map(|here| here.max(self.quiet_there(id).unwrap_or_default()))
@@ -672,8 +672,11 @@ impl Node {
     /// other one), then what it said when it went. That counts until it has
     /// been seen again.
     pub(super) fn why_away(&self, id: &DeviceId) -> WhyAway {
+        if crate::was("12") {
+            return WhyAway::NotFound;
+        }
         match self.said_goodbye(id) {
-            _ if self.on_another_network(id) => WhyAway::OtherNetwork,
+            _ if !crate::was("12net") && self.on_another_network(id) => WhyAway::OtherNetwork,
             Some(ByeWhy::Asleep) => WhyAway::Asleep,
             Some(_) => WhyAway::Closed,
             None => WhyAway::NotFound,
@@ -695,6 +698,9 @@ impl Node {
     /// "Try again now" (Mission 12 §5): it's tried this moment, and whatever waits for it says so.
     pub(super) fn try_now(&mut self, id: &DeviceId) {
         let now = Instant::now();
+        if crate::was("5press") {
+            return;
+        }
         self.show_now(id);
         if self.link_for(id).is_some() && self.online(id) || !self.wants_link(id) || !self.effort.press(id, now) {
             return;

@@ -73,6 +73,9 @@ impl<W: Write> Write for Calm<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let whole = String::from_utf8_lossy(bytes);
         let now = (self.now)();
+        if crate::was("42") {
+            return self.to.write_all(bytes).map(|()| bytes.len());
+        }
         let Some((at, line)) = whole.trim_end_matches('\n').split_once(' ') else {
             return self.to.write_all(bytes).map(|()| bytes.len());
         };

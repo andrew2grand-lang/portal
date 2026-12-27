@@ -1849,8 +1849,8 @@ impl Node {
             _ => &[],
         };
         let pressed = !meant.is_empty() || matches!(cmd, Cmd::Showing(true) | Cmd::Looking(true) | Cmd::RetryDiscovery);
-        for id in meant.to_vec() {
-            self.show_now(&id);
+        for id in meant {
+            self.show_now(id);
         }
         if pressed && self.half_awake() {
             self.woke(self.clocks(), true);
@@ -2839,6 +2839,7 @@ fn why_failed(f: &DialFailure) -> String {
                 (other, None) => other.to_string().to_lowercase(),
             };
             let when = match got {
+                _ if crate::was("2got") => "",
                 Got::Nowhere => "",
                 Got::Connected => " in TLS",
                 Got::Sure => " after TLS",

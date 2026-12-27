@@ -282,7 +282,7 @@ impl Effort {
     /// The network changed or came back.
     pub fn moved(&mut self, now: Instant) {
         self.changed(now);
-        self.asks_first = self.careful.then_some(now + ASK_FIRST);
+        self.asks_first = (self.careful && !crate::was("2ask")).then_some(now + ASK_FIRST);
     }
 
     /// As good as that: somebody wants to know now, or it's clearer where this is.

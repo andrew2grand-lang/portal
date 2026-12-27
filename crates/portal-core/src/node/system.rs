@@ -220,7 +220,7 @@ impl Node {
         let half = self.system.half.take().is_some();
         let slept = self.system.asleep.take().is_some() || gap.is_some() || half;
         self.shut.store(false, Ordering::Relaxed);
-        if !told && gap.is_some() && self.hears_wakes() {
+        if !told && gap.is_some() && self.hears_wakes() && !crate::was("21half") {
             self.system.half = Some(now.1);
             return self.look_only_for_who_is_waited_for();
         }
