@@ -1112,7 +1112,23 @@ mod picture_tests {
         std::fs::write(&not_one, b"words").unwrap();
         assert_eq!(picture_file(&not_one), None);
         assert_eq!(picture_file(&dir.path().join("plan.pdf")), None);
+        // An iPhone's: a Mac reads it, and it arrives as a PNG that every computer shows; elsewhere
+        // it's a file like any other
+        let heic = dir.path().join("IMG 2.heic");
+        std::fs::write(&heic, B64.decode(HEIC.concat()).unwrap()).unwrap();
+        assert_eq!(size(picture_file(&heic)), cfg!(target_os = "macos").then_some((24, 16)));
     }
+
+    /// 24 by 16, made on a Mac.
+    const HEIC: &[&str] = &[
+        "AAAAJGZ0eXBoZWljAAAAAG1pZjFNaVBybWlhZk1pSEJoZWljAAABhW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAA",
+        "AAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAADnBpdG0AAAAAAAEAAAAjaWluZgAAAAAAAQAAABVp",
+        "bmZlAgAAAAABAABodmMxAAAAAOVpcHJwAAAAxGlwY28AAAATY29scm5jbHgAAgACAAaAAAAADGNsbGkAywBAAAAAFGlzcGUAAAAA",
+        "AAAAGAAAABAAAAAJaXJvdAAAAAAQcGl4aQAAAAADCAgIAAAAcGh2Y0MBA3AAAACwAAAAAAAe8AD8/fj4AAALA6AAAQAXQAEMAf//",
+        "A3AAAAMAsAAAAwAAAwAecCShAAEAI0IBAQNwAAADALAAAAMAAAMAHqAUIEHAiwziHuRZVNwICBgCogABAAhEAcBoshAUyQAAABlp",
+        "cG1hAAAAAAAAAAEAAQaBAgMFhoQAAAAeaWxvYwAAAABEAAABAAEAAAABAAABuQAAAFEAAAABbWRhdAAAAAAAAABhAAAATSgBr6Nt",
+        "54hjSUiuHjfGb/RMFhTUvwiLZBAVms95Jwtk0cuCc5hfi7V33JlI43ZTs6a6Z2WxH5sGt+36NJg7cP/10jtmYXoamkEAXmzg",
+    ];
 
     #[test]
     fn only_a_picture_is_one() {

@@ -262,7 +262,7 @@ const cases = [
   ['speed', 'sending&still=1', press('About this speed')],
   // Ithmo's pop-up over the desktop (Mission 11 §7.1, ref 11): every message, small and open; the longest
   // ones; and one where it stands, above somebody's page
-  ['popup', 'popup&view=popup&msg=all', null, [820, 1660]],
+  ['popup', 'popup&view=popup&msg=all', null, [820, 2100]],
   ['popup-long', 'popup&view=popup&msg=long', null, [820, 880]],
   ['popup-small', 'popup&view=popup&msg=not_shared&still=1', null, [560, 170]],
   ['popup-open', 'popup&view=popup&msg=arrived&still=1&open=1', null, [560, 170]],

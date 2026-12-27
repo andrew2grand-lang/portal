@@ -48,6 +48,7 @@ export function noteSamples(peer = 'Desk PC', app = 'Tor Browser') {
     'arrived-one': message('arrived', 'file', ['The_Big_Kitchen_Renovation_Estimate_and_Quote_2027.pdf', 'arrived'], `From ${peer} · in Downloads`, ['copy', 'show*'], 8000),
     'arrived-many': message('arrived', 'file', '427 files arrived', 'Keep them together in one folder?', ['leave_them', 'one_folder*'], 20_000),
     sent: message('sent', 'ok', ['3gb.bin', 'sent'], `To ${peer}`, [], 5000),
+    'sent-part': message('sent', 'warn', '25 of 27 sent', '2 didn’t go: IMG_2042.heic and 1 more', ['open'], 8000, true),
     wants_to_send: message('wants_to_send', 'laptop', ['Anna’s laptop', 'wants to send'], '3 files, 24 MB', ['decline', 'accept*'], null),
     wants_to_pair: message('wants_to_pair', 'laptop', ['Anna’s laptop', 'wants to pair'], 'Open Ithmo to show the code', ['ignore', 'open*'], null),
     stopped: message('stopped', 'warn', 'Transfer stopped', `${peer} ran out of space`, ['open'], 8000, true),

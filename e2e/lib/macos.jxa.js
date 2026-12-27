@@ -159,7 +159,8 @@ const can = {
   clipboard() {
     const files = ObjC.deepUnwrap(pasteboard().propertyListForType('NSFilenamesPboardType'))
     const kinds = ObjC.deepUnwrap(pasteboard().pasteboardItems.valueForKey('types')) ?? []
-    return { files: files ?? [], text: ObjC.unwrap(pasteboard().stringForType('public.utf8-plain-text')) ?? null, secret: kinds.flat().includes(SECRET) }
+    const picture = ObjC.deepUnwrap(pasteboard().types)?.some((t) => /png|tiff/i.test(t)) ? $.NSImage.alloc.initWithPasteboard(pasteboard()).representations.objectAtIndex(0) : null
+    return { files: files ?? [], text: ObjC.unwrap(pasteboard().stringForType('public.utf8-plain-text')) ?? null, picture: picture && [Number(picture.pixelsWide), Number(picture.pixelsHigh)], secret: kinds.flat().includes(SECRET) }
   },
   copy({ text, textOf, files, private: secret }) {
     void pasteboard().clearContents // (without brackets: that's how this bridge calls it)

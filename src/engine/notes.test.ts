@@ -14,6 +14,7 @@ const world = (over: Partial<World> = {}): World =>
   ({ ready: true, firstRun: 'done', panel: null, peers: [{ id: 'b', name: 'Desk PC', paired: true, status: 'connected', yours: true }], sessions: [], queue: [], ownerSkipped: [], pairing: null, notes: [], settings: { pairingLocked: false }, ...over }) as unknown as World
 const offer = { id: 't1', peer: 'b', direction: 'in', phase: 'offer' } as unknown as Session
 const stopped = { id: 't2', peer: 'b', direction: 'out', phase: 'failed' } as unknown as Session
+const sent = { id: 't4', peer: 'b', direction: 'out', phase: 'done' } as unknown as Session
 const arrived = { id: 't3', peer: 'b', direction: 'in', phase: 'done' } as unknown as Session
 
 describe('one at a time', () => {
@@ -83,6 +84,16 @@ describe('what the screen says already', () => {
     expect(says('arrived', { sessions: [arrived] })).toBe(true)
     expect(says('arrived', { sessions: [arrived], panel: 'history' })).toBe(false)
   })
+  it('that a send is complete: its screen says it, and while its bar still fills it’s about to; no other page does', () => {
+    for (const phase of ['done', 'transferring']) expect(says('sent', { sessions: [{ ...sent, phase } as Session] }), phase).toBe(true)
+    for (const panel of ['settings', 'clipboard', 'shelf', 'history'] as const) expect(says('sent', { sessions: [sent], panel }), panel).toBe(false)
+    expect(says('sent', { sessions: [arrived] })).toBe(false)
+  })
+  it('the note about it goes with the send', () => {
+    const seen = askedStill([note(1, 'sent')], { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: true })
+    expect(ids(seen)).toEqual([1])
+    expect(ids(askedStill(seen, { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false }))).toEqual([])
+  })
   it('“Pairing is locked” stands above the stage, but not in Settings', () => {
     const settings = { pairingLocked: true } as World['settings']
     expect(says('pairing_locked', { settings })).toBe(true)
@@ -99,7 +110,7 @@ describe('what the screen says already', () => {
 })
 
 describe('a question that was answered elsewhere', () => {
-  const none = { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false }
+  const none = { wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false }
   it('goes once the core doesn’t have it any more, not before it has said so', () => {
     const list = [note(1, 'wants_to_send'), note(2, 'setting')]
     // The note can be quicker than the news it's about
