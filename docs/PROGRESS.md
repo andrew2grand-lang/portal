@@ -42,7 +42,7 @@ and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`.
 
 | Check, where | What it showed | Verdict |
 |---|---|---|
-| `nothing_kept.rs`, at_the_very_end…, Windows, `61df03c` | everything on that computer crawled (an answer came 4.2 s late); no wrong state | likely GitHub's drive; repeated on `mission-12-rare`, run 52136785970 |
+| `nothing_kept.rs`, at_the_very_end…, Windows, `61df03c` | everything on that computer crawled (an answer came 4.2 s late); no wrong state | **GitHub's machine**, proved by repeating it (`mission-12-rare`, run 52136785970: 1 of 60 on Windows, 0 of 60 on Linux): in the one that failed all twelve cores "woke from sleep" at the same instant, so the computer had stood still for nine seconds. The test waits longer now; what it asserts is the same |
 | `outages.rs` case 8b, Windows, `61df03c` | the other computer said "asleep", and the sender showed "reconnecting" for 1.6 s first | **likely Ithmo's own fault**, and part of item 5: lane 2 has it; the four sleep cases are repeated 20 times on `mission-12-rare` |
 | `frames.mjs`, `note-next`, Edge, `4c84f67` (24 Dec, before this mission) | a wait of 60 s ran out | open: does it come back? |
 
