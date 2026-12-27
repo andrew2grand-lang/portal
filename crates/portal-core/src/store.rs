@@ -217,6 +217,10 @@ pub struct TrustedPeer {
     /// chosen the first time and kept, whatever it's renamed to later.
     #[serde(default)]
     pub folder: Option<String>,
+    /// Its last word was goodbye, and why (Mission 12 §12): kept until it's seen
+    /// again, also after this Ithmo was closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub went: Option<crate::proto::ByeWhy>,
 }
 
 /// An address of a paired computer (Mission 11 §2.4).
@@ -440,6 +444,13 @@ impl Store {
 
     pub fn set_incoming(&mut self, id: &DeviceId, value: Incoming) -> Result<bool> {
         self.update_peer(id, |p| p.incoming = value)
+    }
+
+    /// Its last word (None: it's been seen since). Saved only if that's new.
+    pub fn set_went(&mut self, id: &DeviceId, why: Option<crate::proto::ByeWhy>) {
+        if self.peer(id).is_some_and(|p| p.went != why) {
+            let _ = self.update_peer(id, |p| p.went = why);
+        }
     }
 
     pub fn set_disconnected(&mut self, id: &DeviceId, value: bool) -> Result<bool> {

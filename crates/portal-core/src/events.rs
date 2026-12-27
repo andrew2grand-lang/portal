@@ -667,6 +667,8 @@ pub enum WhyAway {
     /// This computer is on another network than the one where the two last met,
     /// and has looked for it there for ten seconds.
     OtherNetwork,
+    /// Somebody pressed Disconnect there.
+    Disconnected,
     /// Anything else.
     NotFound,
 }

@@ -16,12 +16,13 @@ export function presenceOf(status: Peer['status'] | 'searching'): Presence {
 
 /** A computer that isn't there: only what Ithmo knows (Mission 12 §12; it was one word for
     all of them, also for one on another network). Asleep and closed there it has said itself;
-    another network is where this computer is, and not where the two last met; anything else wasn't
-    found. The menu's words (`tray.rs`) are the same: `src-tauri/tests/fixtures/away.json` */
+    another network is where this computer is, and not where the two last met; disconnected means that
+    somebody pressed Disconnect there; anything else wasn't found. The menu's words (`tray.rs`) are the same: `src-tauri/tests/fixtures/away.json` */
 const AWAY: Record<Away, { word: string; sentence: (name: string) => string }> = {
   asleep: { word: 'Asleep', sentence: (name) => `${name} is asleep` },
   closed: { word: `${APP_NAME} is closed there`, sentence: (name) => `${APP_NAME} is closed on ${name}` },
   other_network: { word: 'On another network', sentence: (name) => `${name} is on another network` },
+  disconnected: { word: 'Disconnected', sentence: (name) => `${name} disconnected from this computer` },
   not_found: { word: 'Not found', sentence: (name) => `${name} wasn’t found` },
 }
 const whyAway = (p: Pick<Peer, 'status' | 'why'>): Away | undefined => (p.status === 'unreachable' ? (p.why ?? 'not_found') : undefined)
@@ -177,7 +178,17 @@ const WAITING: Record<Away, [string, string, string]> = {
     `${APP_NAME} is closed on both. Open it on one, and it connects by itself.`,
     `${APP_NAME} is closed on all of them. Open it on one, and it connects by itself.`,
   ],
-  other_network: ['Put both on the same network.', 'Both are on another network. Put all three on the same network.', 'They’re all on another network. Put them on the same network as this computer.'],
+  // (two on one guest network that can't see each other look just like this)
+  other_network: [
+    'Put both on the same network. Some guest Wi-Fis keep devices apart.',
+    'Both are on another network. Put all three on the same network. Some guest Wi-Fis keep devices apart.',
+    'They’re all on another network. Put them on the same network as this computer. Some guest Wi-Fis keep devices apart.',
+  ],
+  disconnected: [
+    'Press Connect there.',
+    'Both disconnected from this computer. Press Connect on one of them.',
+    'They all disconnected from this computer. Press Connect on one of them.',
+  ],
   not_found: [
     'It may be off, asleep or on another Wi-Fi.',
     'Neither was found. They may be off, asleep or on another Wi-Fi.',

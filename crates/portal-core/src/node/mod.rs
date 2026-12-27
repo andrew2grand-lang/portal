@@ -1322,8 +1322,12 @@ impl Node {
             slept: portal_sys::clock::asleep_so_far(),
         };
         let now = Instant::now();
-        for t in node.store.peers().iter().filter(|t| t.trusted && !t.disconnected) {
-            node.reach.start(&t.id, now);
+        let known = node.store.peers().iter().filter(|t| t.trusted && !t.disconnected);
+        for (id, went) in known.map(|t| (t.id.clone(), t.went)).collect::<Vec<_>>() {
+            node.reach.start(&id, now);
+            if let Some(why) = went {
+                node.went_before(&id, why);
+            }
         }
         node.load_paused();
         node.restore_clip_switch();

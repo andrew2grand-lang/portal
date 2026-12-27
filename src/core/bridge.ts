@@ -148,7 +148,7 @@ export interface CoreClipPeer {
 export interface CoreReach {
   state: 'connecting' | 'unreachable'
   /** Why it isn't there: only what's known (Mission 12 §12) */
-  why?: 'asleep' | 'closed' | 'other_network' | 'not_found'
+  why?: 'asleep' | 'closed' | 'other_network' | 'disconnected' | 'not_found'
   sinceMs: number
   attempts: number
   lastFailure: string | null
