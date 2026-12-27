@@ -75,6 +75,14 @@ const PARTS: Part[] = [
     unlike: ["'It may be off, asleep or on another Wi-Fi.',", 'sub={`Keep ${APP_NAME} open on the other one`}'],
   },
   {
+    part: '“on the same Wi-Fi”',
+    why: 'any network will do, as long as both computers are on it: a hotspot, a friend’s Wi-Fi, a cable (Mission 12 §14)',
+    in: SHIPPED,
+    finds: /same Wi-?Fi|same home network/i,
+    like: ["'Are both on the same Wi-Fi?'", "fix: 'Put both on the same home network: its Wi-Fi, or plugged into its router.',"],
+    unlike: ["'Are both on the same network (Wi-Fi, a hotspot or a cable)?'"],
+  },
+  {
     part: 'the pop-up in light',
     why: 'it’s always dark, whatever Ithmo or the computer is set to (the owner’s decision, Mission 12 item 38)',
     in: ['src/window/Popup.tsx', 'src/window/popupLogic.ts', 'src/core/popup.ts', 'src-tauri/src'],
