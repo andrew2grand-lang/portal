@@ -487,6 +487,26 @@ const CASES = [
     },
   },
   {
+    name: 'it waits for a question that’s on the screen: no note over that, and Received once it’s answered',
+    query: '&still=1',
+    mock: 'many-offers',
+    run: async (page, no) => {
+      const { ids, peers } = await page.evaluate(async () => {
+        const { transfers } = await window.__TAURI_INTERNALS__.invoke('portal_snapshot')
+        const asks = transfers.filter((t) => t.phase === 'offered' && t.direction === 'in')
+        await window.__TAURI_INTERNALS__.invoke('portal_accept', { transferId: asks[0].id, always: false })
+        return { ids: asks.map((t) => t.id), peers: asks.map((t) => t.peerId) }
+      })
+      await page.waitForTimeout(400)
+      await page.evaluate((peer) => window.__mock.finish(peer), peers[0])
+      await page.waitForTimeout(1800)
+      if (await page.locator('[data-note="arrived"]').count()) no('a note stands over the question, and its Show could bring nothing up')
+      for (const id of ids.slice(1)) await page.evaluate((id) => window.__TAURI_INTERNALS__.invoke('portal_decline', { transferId: id }), id)
+      await page.getByRole('heading', { name: 'Received', exact: true }).waitFor({ timeout: 3000 }).catch(() => no('once it’s answered Received doesn’t come'))
+      if (await page.locator('[data-note="arrived"]').count()) no('and then a note says what’s on the screen')
+    },
+  },
+  {
     name: 'one that was there already never comes over a page, whatever ends meanwhile',
     query: '&still=1',
     mock: 'many-mixed',
