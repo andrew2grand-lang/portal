@@ -530,6 +530,11 @@ impl Node {
         self.wants_link(id) && (just_now || dropped)
     }
 
+    /// It's connected, and not shown as there yet (`STAYS`).
+    pub(super) fn arriving(&self, id: &DeviceId) -> bool {
+        self.link_for(id).is_some() && self.lanes.get(id).is_some_and(|l| l.hidden.is_some() && l.off.is_none())
+    }
+
     /// Shown as there from now on: it has stayed, something is under way with
     /// it, or a person has pressed something for it.
     pub(super) fn show_now(&mut self, id: &DeviceId) {
@@ -552,7 +557,9 @@ impl Node {
             self.lanes.iter().filter_map(|(id, l)| Some((id.clone(), l.hidden?))).collect();
         for (id, since) in hidden {
             let Some(link) = self.link_for(&id) else { continue };
-            if silent(&link) {
+            if self.under_way_with(&id) {
+                self.show_now(&id);
+            } else if silent(&link) {
                 self.lanes.entry(id).or_default().hidden = Some(Instant::now());
             } else if since.elapsed() >= STAYS && link.heard_since(since + STAYS) {
                 self.show_now(&id);
@@ -708,7 +715,11 @@ impl Node {
     pub(super) fn try_now(&mut self, id: &DeviceId) {
         let now = Instant::now();
         self.show_now(id);
-        if self.link_for(id).is_some() && self.online(id) || !self.wants_link(id) || !self.effort.press(id, now) {
+        // (a connection that has gone quiet isn't given up for a while: "Reconnecting" is there before)
+        let away = self.transfers.iter().any(|t| &t.peer == id && t.active() && t.showing.shown().away());
+        let _ = away;
+        let there = self.link_for(id).is_some() && self.online(id);
+        if there || !self.wants_link(id) || !self.effort.press(id, now) {
             return;
         }
         self.reach.start(id, now);
