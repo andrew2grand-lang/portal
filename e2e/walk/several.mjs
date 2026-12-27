@@ -7,7 +7,7 @@
    the walk, with other parts between them. */
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
-import { arrived, list, MB, picks, SHOW, shows, SLOW, waits } from './common.mjs'
+import { arrived, list, MB, moving, picks, SHOW, shows, SLOW, stops, waits } from './common.mjs'
 import { over } from './popup.mjs'
 import { closeWindow } from './window.mjs'
 
@@ -393,6 +393,22 @@ export async function several(t) {
     await page.press(row(`Cancelled: ${studio.name}`)('Clear'), 'its row goes', async () => !(await t.transfer(studio)) && page.on('Sent'))
   })
   await afterwards()
+
+  // Mission 12, item 10: a delivery that was done meanwhile showed nowhere
+  await check('A delivery is done while something goes to the other computer: a note says so, Show brings up Received, and Done leads back', async () => {
+    await choose(studio, false)
+    await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'always' })
+    const id = await moving(t, attic, files.file('goes on.bin', 60 * MB))
+    await studio.send(files.file('beside it.txt', 300))
+    await until('a note says that it arrived', async () => /beside it\.txt.*arrived/.test((await page.note())?.title ?? ''), 15_000)
+    if (!(await page.on(`Sending to ${attic.name}`))) throw new Error('what’s going there has lost the screen')
+    await page.press({ name: 'Show', place: /^Note “beside it/ }, 'Received is there, and the note is gone', async () => (await page.on('Received')) && !(await page.note()))
+    await page.press({ name: 'Done', place: 'Received' }, 'the other one is on the screen again, and still going', async () => (await page.on(`Sending to ${attic.name}`)) && (await t.transfer(attic))?.id === id)
+    await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'ask' })
+    await stops(t, attic, `Sending to ${attic.name}`)
+  })
+  await afterwards()
+  await choose(studio, true)
 
   await check('Two at a time, and files are added: they go to both, and can be taken back', async () => {
     await sendBoth()

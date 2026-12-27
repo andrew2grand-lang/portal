@@ -136,6 +136,9 @@ export const receivedIds = (w: World) => w.sessions.filter(arrived).map((s) => s
     middle of a pairing */
 export const receivedWaits = (w: World): boolean => !!w.panel && !w.pairing && receivedIds(w).length > 0
 
+/** Does somebody ask at the moment whether they may send something? That comes before all that's only news */
+export const isAsked = (w: World): boolean => w.sessions.some(asksHere)
+
 /** Is one of them on the screen now? */
 export const showsReceived = (w: World): boolean => ['session', 'sessions'].includes(viewFor(w)) && shownSessions(w).some(arrived)
 
