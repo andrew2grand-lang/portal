@@ -130,6 +130,16 @@ const can = {
     return { top: icons.position()[1], high: icons.size()[1] }
   },
   /** Quit, in the menu that this program's icon in the Dock has */
+  /** "quit", with the reason that the Mac gives when somebody logs out ('why?': 'rlgo') */
+  'end session'({ pid }) {
+    const code = (four) => [...four].reduce((n, c) => n * 256 + c.charCodeAt(0), 0)
+    const to = $.NSAppleEventDescriptor.descriptorWithProcessIdentifier(pid)
+    const event = $.NSAppleEventDescriptor.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(code('aevt'), code('quit'), to, -1, 0)
+    event.setAttributeDescriptorForKeyword($.NSAppleEventDescriptor.descriptorWithEnumCode(code('rlgo')), code('why?'))
+    const noAnswer = 1
+    event.sendEventWithOptionsTimeoutError(noAnswer, 5, null)
+    return {}
+  },
   'quit in the dock'({ pid }) {
     const icons = Application('System Events').processes.byName('Dock').lists[0].uiElements()
     const names = ['Ithmo', program(pid).name()]

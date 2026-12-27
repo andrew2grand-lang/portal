@@ -402,6 +402,7 @@ pub fn run() {
         .expect("error while building the app")
         .run(|app, event| match event {
             RunEvent::Exit => {
+                shell::session_ends(app);
                 window_place::save();
                 #[cfg(windows)]
                 webviews::let_go();
