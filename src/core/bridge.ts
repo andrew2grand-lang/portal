@@ -106,6 +106,8 @@ export interface CorePeer {
   os: CoreOs
   paired: boolean
   online: boolean
+  /** It's back since a moment, and not shown as there yet: whatever is pressed for it goes (Mission 12 §21) */
+  arriving?: boolean
   link: CoreLink | null
   addr: string | null
   via: CoreVia | null
