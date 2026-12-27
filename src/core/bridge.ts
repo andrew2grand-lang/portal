@@ -475,6 +475,14 @@ export interface CoreClip {
   private?: boolean
   /** An image: a small preview (data URL) */
   thumb?: string | null
+  /** The same text is on the Shelf: which item it is there (Mission 12, item 28) */
+  shelf?: ShelfId | null
+}
+
+/** All of an item in Recent, to look at: its text, or its picture (data URL, no larger than it's shown) */
+export interface CoreClipWhole {
+  text?: string | null
+  picture?: string | null
 }
 
 /** Sharing the Shelf with one paired device (Mission 05 §3.2) */
@@ -684,6 +692,7 @@ export const core = {
   resumeClipSync: () => invoke<void>('portal_resume_clip_sync'),
   setClipTo: (peerId: DeviceId, to: 'clipboard' | 'shelf') => invoke<void>('portal_set_clip_to', { peerId, to }),
   copyClip: (id: ClipId) => invoke<void>('portal_copy_clip', { id }),
+  clipRead: (id: ClipId) => invoke<CoreClipWhole>('portal_clip_read', { id }),
   /** Details → Copy technical log (not synced to other computers) */
   copyTechnicalLog: () => invoke<void>('portal_copy_technical_log'),
   /** Opens the received-files folder */

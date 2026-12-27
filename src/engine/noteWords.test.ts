@@ -71,6 +71,7 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   sendText: { type: 'sendText', ids: [B], text: 'hello' },
   removeClip: { type: 'removeClip', id: clipId(1) },
   copyClip: { type: 'copyClip', id: clipId(1) },
+  clipRead: { type: 'clipRead', id: clipId(1), answered: () => {} },
   clearClips: { type: 'clearClips' },
   copyTechnicalLog: { type: 'copyTechnicalLog' },
   saveTechnicalLog: { type: 'saveTechnicalLog' },
@@ -97,6 +98,7 @@ const sentences = rust.flatMap((text) => [...text.matchAll(/"((?:[^"\\\n]|\\.)*)
 const ANSWERS: [Action, string[]][] = [
   [EXAMPLES.sendClipboard, ['Desk PC isn’t connected right now.', 'None of them is connected right now: Desk PC and Studio.', 'Pair with your other computer first.', 'The clipboard is empty. Copy something first.', 'Another app is using the clipboard right now. Try again in a moment.', 'Files are on the clipboard, but they couldn’t be read. Drop them on the window instead.']],
   [EXAMPLES.copyClip, ['That item isn’t kept any more.']],
+  [EXAMPLES.clipRead, ['That item isn’t kept any more.']],
   [EXAMPLES.saveClipImage, ['That image isn’t kept any more.']],
   [EXAMPLES.shelfAdd, ['The Shelf holds 200 items. Remove one first.', 'Too long for the Shelf (64 KB at most).']],
   [EXAMPLES.shelfPutReceived, ['Only text goes on the Shelf, and that item isn’t kept any more.', 'The Shelf holds 200 items. Remove one first.', 'Too long for the Shelf (64 KB at most).']],

@@ -886,6 +886,12 @@
   }
  },
  {
+  "cmd": "portal_clip_read",
+  "args": {
+   "id": 1
+  }
+ },
+ {
   "cmd": "portal_copy_technical_log",
   "args": {}
  },

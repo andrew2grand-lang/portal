@@ -712,6 +712,9 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           core.copyClip(a.id).then(() => say('Copied', priv ? KEPT_OUT : PASTE_IT), report)
           return
         }
+        case 'clipRead':
+          core.clipRead(a.id).then(a.answered, report)
+          return
         case 'clearClips':
           core.clearClips().then(() => say('Recent is cleared', 'Your clipboard is as it was.'), report)
           return

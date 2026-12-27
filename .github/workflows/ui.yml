@@ -133,6 +133,9 @@ jobs:
       # the switch stays on the tabs' row at every width; the tile and its rings are one rigid unit
       - run: node scripts/with-dev-server.mjs scripts/clip-row.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      # Clipboard's Recent: a row opens where it stands, and its bookmark says whether it's on the Shelf (Mission 12 item 28)
+      - run: node scripts/with-dev-server.mjs scripts/clip-recent.mjs --engine=webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/tile-rings.mjs --engine=webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       # the × on one Recent row takes off only that row; nothing older slides up
@@ -205,6 +208,8 @@ jobs:
       - run: node scripts/with-dev-server.mjs scripts/dim-contrast.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/clip-row.mjs --engine=msedge
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: node scripts/with-dev-server.mjs scripts/clip-recent.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: node scripts/with-dev-server.mjs scripts/tile-rings.mjs --engine=msedge
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}

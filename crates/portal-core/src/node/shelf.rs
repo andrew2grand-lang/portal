@@ -109,6 +109,11 @@ impl Node {
         })
     }
 
+    /// Which item says this, if one does: its bookmark in Recent is filled then.
+    pub(super) fn on_shelf(&self, text: &str) -> Option<ShelfId> {
+        self.shelf.shelf.live().find(|r| r.text == text).map(|r| r.id.clone())
+    }
+
     pub(super) fn shelf_views(&self) -> Vec<ShelfView> {
         let me = &self.identity.device_id;
         let mut v: Vec<&ShelfRecord> = self.shelf.shelf.live().collect();

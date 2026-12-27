@@ -796,6 +796,51 @@ async fn copies_made_here_are_in_recent_up_to_seven_and_never_a_private_one() {
     assert!(s.clips.iter().all(|c| !c.preview.contains("hunter2") && !c.private), "no private copy in Recent");
 }
 
+/// Mission 12, item 28: a row in Recent opens with all of what it holds, and knows whether that's on
+/// the Shelf, also when another computer takes it off.
+#[tokio::test]
+async fn an_item_of_recent_opens_whole_and_knows_whether_its_on_the_shelf() {
+    let (mut mac, mac_clip, mut pc, _pc_clip) = pair_up().await;
+    let (idm, idp) = (mac.id().await, pc.id().await);
+    mac.core.set_yours(&idp, true).await;
+    pc.core.set_yours(&idm, true).await;
+    let shares = |s: &portal_core::events::Snapshot| {
+        s.peers.iter().any(|p| p.shelf.as_ref().is_some_and(|s| s.mine && s.theirs))
+    };
+    mac.wait_for("the Shelf is shared", shares).await;
+    pc.wait_for("the Shelf is shared", shares).await;
+
+    let long = format!("Meeting moved to 4pm.\n\n{}", "Bring the floor plan. ".repeat(40));
+    mac_clip.copy(text(&long));
+    let s = mac.wait_for("in Recent", |s| s.clips.len() == 1).await;
+    let id = s.clips[0].id;
+    assert_eq!(s.clips[0].shelf, None);
+    let whole = mac.core.clip_read(id).await.unwrap();
+    assert_eq!((whole.text.as_deref(), whole.picture), (Some(&*long), None), "with its line breaks");
+
+    mac.core.shelf_put_received(id).await.unwrap();
+    let s = mac.wait_for("its bookmark is filled", |s| s.clips[0].shelf.is_some()).await;
+    assert_eq!(s.clips[0].shelf.as_ref(), Some(&s.shelf[0].id));
+    let there = pc.wait_for("it's on the PC's Shelf", |s| s.shelf.len() == 1).await;
+    pc.core.shelf_remove(Some(vec![there.shelf[0].id.clone()])).await;
+    let since = std::time::Instant::now();
+    mac.wait_for("an outline again", |s| s.clips[0].shelf.is_none()).await;
+    assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+
+    // A picture: no larger than it's shown, however large it is
+    let mut png = std::io::Cursor::new(Vec::new());
+    let photo = image::RgbImage::from_fn(3000, 2000, |x, y| image::Rgb([x as u8, y as u8, 90]));
+    photo.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    mac_clip.copy(Contents { png: Some(png.into_inner()), ..Default::default() });
+    let s = mac.wait_for("the picture", |s| s.clips.len() == 2).await;
+    let picture = mac.core.clip_read(s.clips[0].id).await.unwrap().picture.expect("a picture");
+    let bytes = picture.strip_prefix("data:image/png;base64,").expect("a data URL");
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, bytes).unwrap();
+    assert_eq!(portal_sys::clipboard::convert::png_size(&bytes), Some((900, 600)));
+    let gone = mac.core.clip_read(portal_core::ids::ClipId(999)).await.unwrap_err();
+    assert_eq!(gone, "That item isn’t kept any more.");
+}
+
 /// Mission 10 §1.6: on Windows each private copy was noted twice, half a
 /// second apart: the system reported two changes for one copy. One copy, one
 /// decision, one line.
@@ -1044,6 +1089,33 @@ async fn through(rate: u64) -> (TestNode, Arc<MemoryClipboard>, TestNode, Arc<Me
     pc.wait_for("back through the relay", common::paired_online).await;
     mac.wait_for("the PC", common::paired_online).await;
     (mac, mac_clip, pc, pc_clip, relay)
+}
+
+/// Mission 12, item 18: "Send clipboard" is there while something is being sent, too. The copy doesn't wait
+/// for the transfer: from the computer that sends it, and from the one that gets it.
+#[tokio::test(flavor = "multi_thread")]
+async fn send_clipboard_arrives_while_a_large_transfer_goes_on() {
+    let (mut mac, mac_clip, mut pc, pc_clip, _relay) = through(4_000_000).await;
+    let (to_pc, to_mac) = (pc.id().await, mac.id().await);
+    pc.core.set_incoming(&to_mac, portal_core::model::Incoming::Always).await;
+    let file = mac.dir.path().join("a lot.bin");
+    std::fs::write(&file, vec![7u8; 60 * 1024 * 1024]).unwrap();
+    mac.core.send(to_pc.clone(), vec![file]).await.unwrap();
+    let under_way = |s: &portal_core::events::Snapshot| {
+        s.transfer().is_some_and(|t| t.phase == TransferPhase::Running && t.bytes > 0)
+    };
+    mac.wait_for("it's being sent", under_way).await;
+    pc.wait_for("it's coming in", under_way).await;
+
+    mac_clip.copy(text("from the one that sends"));
+    mac.core.send_clipboard(Some(vec![to_pc])).await.unwrap();
+    arrives(&pc_clip, holds(&text("from the one that sends"))).await;
+    pc_clip.copy(text("from the one that gets it"));
+    pc.core.send_clipboard(Some(vec![to_mac])).await.unwrap();
+    arrives(&mac_clip, holds(&text("from the one that gets it"))).await;
+    for node in [&mac, &pc] {
+        assert!(under_way(&node.core.snapshot().await.unwrap()), "both arrived while it goes on");
+    }
 }
 
 /// Review of Mission 11 §12.5: whoever got a large copy never spoke, so the one that sent it took

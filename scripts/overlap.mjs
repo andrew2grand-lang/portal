@@ -20,6 +20,8 @@
 //   - nothing outside the column: words, bars and keys never stretch across a
 //     monitor (the grid of what's ready to send does use the width);
 //   - the card stays where it is: nothing in it can move all of it by getting the keyboard;
+//   - every page goes up and down only (Mission 12 item 29): Clipboard's went sideways with the arrow
+//     keys, by the glow under its lit key. What scrolls sideways on purpose says so (data-scroll-x);
 //   - no note over a key (§7.2, §8.1): what failed, or a tip, floats over the
 //     window's foot, and may lie over the drop area or over a list (its rows, and
 //     the one closed row that opens a send's), never over any other key. On a page
@@ -325,6 +327,13 @@ const CASES = [
     await pick(p, 'Change')
   }],
   ['clipboard-seven', 'online&clip=many', (p) => pick(p, 'Clipboard')],
+  // an open row, with several lines, a picture, and a text that scrolls in it (Mission 12 item 28); and nobody there
+  ...['Meeting moved', 'An image', 'Harbour walk'].map((words, i) => [`clipboard-open-${['text', 'picture', 'long'][i]}`, 'online&clip=mixed', async (p) => {
+    await pick(p, 'Clipboard')
+    await p.locator('[aria-label="Recent"] li').filter({ hasText: words }).first().locator('button[aria-expanded]').click()
+    await p.waitForTimeout(300)
+  }]),
+  ['clipboard-nobody', 'offline&clip=history', (p) => pick(p, 'Clipboard')],
   ['clipboard-a-day-later', 'online&clip=old', (p) => pick(p, 'Clipboard')],
   ['shelf-someone-elses', 'online&shelf=1&theirs=1', (p) => pick(p, 'Shelf')],
   // "Is this your computer?" for a pairing from before the update
@@ -840,6 +849,15 @@ function measure() {
     const by = card.scrollTop
     card.scrollTop = 0
     if (by) problems.push(`the card moves: by ${by} px`)
+  }
+  // What scrolls goes up and down only (looked at by moving it, as the arrow keys do)
+  for (const area of document.querySelectorAll('*')) {
+    if (area.scrollWidth <= area.clientWidth || area.closest('[data-scroll-x]') || !/auto|scroll/.test(getComputedStyle(area).overflow)) continue
+    const was = area.scrollLeft
+    area.scrollLeft = 9999
+    const by = area.scrollLeft
+    area.scrollLeft = was
+    if (by) problems.push(`moves sideways (by ${Math.round(by)} px): ${label(area)}`)
   }
   // A page with no text at all hasn't rendered (a reload mid-check, a crash):
   // it must never pass for want of anything to measure

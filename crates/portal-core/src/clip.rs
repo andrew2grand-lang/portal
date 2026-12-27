@@ -533,6 +533,40 @@ impl ClipboardIo for MemoryClipboard {
     }
 }
 
+/// All of an item in Recent, to look at (Mission 12, item 28): its text, or its
+/// picture as a `data:` URL, no larger than it's shown.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Whole {
+    pub text: Option<String>,
+    pub picture: Option<String>,
+}
+
+/// An open row's picture: as wide as the card and 300 px high, twice that for sharp screens.
+const SHOWN: (u32, u32) = (1440, 600);
+
+impl Whole {
+    pub fn of(c: &Contents) -> Self {
+        let words = c.text.clone().or_else(|| c.html.as_deref().map(strip_html));
+        let words = words.or_else(|| c.rtf.as_deref().map(strip_rtf)).filter(|t| !t.trim().is_empty());
+        match (&c.png, words) {
+            (Some(png), None) => Self { picture: shown(png), text: None },
+            (_, text) => Self { text, picture: None },
+        }
+    }
+}
+
+fn shown(png: &[u8]) -> Option<String> {
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(crate::thumbs::MAX_DECODE_BYTES);
+    reader.limits(limits);
+    let img = reader.decode().ok()?;
+    let img = if img.width() > SHOWN.0 || img.height() > SHOWN.1 { img.thumbnail(SHOWN.0, SHOWN.1) } else { img };
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(format!("data:image/png;base64,{}", B64.encode(out.into_inner())))
+}
+
 /// What Send clipboard did.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

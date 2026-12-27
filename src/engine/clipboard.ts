@@ -45,6 +45,12 @@ export function clipStatus(paired: Peer[], paused: boolean, until?: number): { t
 }
 
 
+/** Why Send clipboard can't be pressed (Mission 12, item 18): these are ticked, and none of them is there */
+export function nowhereToSend(away: Pick<Peer, 'name'>[]): string {
+  if (!away.length) return 'Pair with your other computer first.'
+  return away.length === 1 ? `${away[0].name} isn’t connected right now.` : 'None of the ticked computers is connected right now.'
+}
+
 /** The switch at the right end of Send · Clipboard · Shelf (Mission 10 §3.1): the
     master on/off, with who it goes to under its label. Off is the pause with no
     end (`pausedAt` 0) and a timed pause is "Paused"; neither changes anyone's own

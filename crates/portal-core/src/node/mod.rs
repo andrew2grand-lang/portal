@@ -300,6 +300,7 @@ enum Cmd {
     SetClipTo(DeviceId, crate::model::ClipTo),
     SendAgain(TransferId, oneshot::Sender<Result<(), String>>),
     CopyClip(ClipId, oneshot::Sender<Result<(), String>>),
+    ClipRead(ClipId, clip::Answer<crate::clip::Whole>),
     CopyText(String, bool, oneshot::Sender<Result<(), String>>),
     ClearClips,
     RemoveClip(ClipId),
@@ -576,6 +577,11 @@ impl Core {
     /// "Send again" after a send stopped or was cancelled: the same items.
     pub async fn send_again(&self, tid: TransferId) -> Result<(), String> {
         self.call(|tx| Cmd::SendAgain(tid, tx)).await.map_err(|e| e.to_string())?
+    }
+
+    /// All of an item in Recent, to look at.
+    pub async fn clip_read(&self, id: ClipId) -> Result<crate::clip::Whole, String> {
+        self.call(|tx| Cmd::ClipRead(id, tx)).await.map_err(|e| e.to_string())?
     }
 
     /// Copy again: puts a received item back on the clipboard.
@@ -1833,6 +1839,7 @@ impl Node {
                 let _ = reply.send(self.cmd_send_again(tid));
             }
             Cmd::CopyClip(id, reply) => self.cmd_copy_clip(id, reply),
+            Cmd::ClipRead(id, reply) => self.cmd_clip_read(id, reply),
             Cmd::CopyText(text, private, reply) => {
                 self.copy_own(crate::clip::Contents { text: Some(text), ..Default::default() }, private, reply)
             }

@@ -296,6 +296,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
             pasted: c.pasted,
             private: c.private ?? false,
             thumb: c.thumb ?? undefined,
+            shelfId: c.shelf ?? undefined,
           })),
         }
       : undefined,

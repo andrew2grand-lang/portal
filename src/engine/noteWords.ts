@@ -126,6 +126,7 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   sendClipboard: clipRefused,
   sendText: clipRefused,
   copyClip: (_, said) => (is('goneFromRecent', said) ? failed('clipboard', 'That isn’t in Recent any more', 'It keeps the last 7 things, each for a day.') : ['clipboard', 'Not copied', CLIPBOARD_BUSY]),
+  clipRead: (_, said) => (is('goneFromRecent', said) ? failed('clipboard', 'That isn’t in Recent any more', 'It keeps the last 7 things, each for a day.') : ['clipboard', 'That couldn’t be opened', 'It’s still in Recent.']),
   copyDownloadLink: ['clipboard', 'The link wasn’t copied', CLIPBOARD_BUSY],
   removeClip: ['clipboard', 'That’s still in Recent', 'It couldn’t be removed.'],
   clearClips: ['clipboard', 'Recent wasn’t cleared', 'It’s all still there.'],

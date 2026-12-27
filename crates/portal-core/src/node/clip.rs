@@ -316,6 +316,7 @@ impl Node {
                 pasted: e.pasted,
                 private: e.private,
                 thumb: e.thumb.clone(),
+                shelf: e.contents.as_ref().and_then(|c| c.text.as_deref()).and_then(|t| self.on_shelf(t)),
             })
             .collect()
     }
@@ -1115,6 +1116,20 @@ impl Node {
             Err(e) if crate::transfer::is_disk_full(&e) => Err("There’s no room left on this disk.".into()),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    /// All of an item in Recent, to look at. One that's private is never shown.
+    pub(super) fn cmd_clip_read(&self, id: ClipId, reply: Answer<clip::Whole>) {
+        let Some(contents) =
+            self.clip.history.iter().find(|e| e.id == id && !e.private).and_then(|e| e.contents.clone())
+        else {
+            let _ = reply.send(Err("That item isn’t kept any more.".into()));
+            return;
+        };
+        // (a large picture takes a moment)
+        tokio::task::spawn_blocking(move || {
+            let _ = reply.send(Ok(clip::Whole::of(&contents)));
+        });
     }
 
     /// Copy again (from the history).

@@ -77,6 +77,7 @@
     { "cmd": "portal_shelf_undo", "args": {}, "refused": "Nothing to undo." },
 
     { "cmd": "portal_copy_clip", "args": { "id": 999 }, "refused": "That item isn’t kept any more." },
+    { "cmd": "portal_clip_read", "args": { "id": 999 }, "refused": "That item isn’t kept any more." },
     { "cmd": "portal_shelf_put_received", "args": { "id": 999 }, "refused": "Only text goes on the Shelf, and that item isn’t kept any more." },
     { "cmd": "portal_save_clip_image", "args": { "id": 999, "name": "Clipboard image" }, "refused": "That image isn’t kept any more." },
     { "cmd": "portal_remove_clip", "args": { "id": 999 }, "answer": null },
