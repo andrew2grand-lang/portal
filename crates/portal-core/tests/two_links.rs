@@ -714,7 +714,10 @@ async fn second_folder(of: &TestNode, knows: &str) -> tempfile::TempDir {
         sleep(ms(20)).await;
     }
     for f in std::fs::read_dir(of.dir.path()).unwrap().flatten().filter(|f| f.path().is_file()) {
-        std::fs::copy(f.path(), dir.path().join(f.file_name())).unwrap();
+        // (a file that's only there while another one is being saved can be gone by now)
+        if let Err(e) = std::fs::copy(f.path(), dir.path().join(f.file_name())) {
+            assert_eq!(e.kind(), std::io::ErrorKind::NotFound, "{:?}: {e}", f.path());
+        }
     }
     dir
 }
