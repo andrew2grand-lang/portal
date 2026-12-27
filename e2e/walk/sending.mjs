@@ -81,6 +81,8 @@ export async function sending(t) {
 
   for (const [what, make] of [
     ['one file', () => [files.file('letter.pdf', 300_000)]],
+    // (one of the things the owner saw work: it goes as it is, nobody looks into it)
+    ['a zip', () => [files.file('Invoices 2026.zip', 2 * MB)]],
     ['a folder', () => [files.folder('Kitchen', { 'plan.pdf': 200_000, 'photos/before.jpg': 1_500_000, 'photos/empty.txt': 0, 'photos/old/really old.txt': 10 })]],
     ['a mix', () => [files.file('song.mp3', 4 * MB), files.folder('Garden', { 'list.txt': 500, 'bed/roses.txt': 40 }), files.file('täglich – notes (1).txt', 90)]],
   ]) {
