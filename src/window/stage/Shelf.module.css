@@ -305,10 +305,12 @@
 .says[data-calm] {
   color: var(--text-2);
 }
-/* (two rows only where the text is so large that one hasn't the room) */
+/* (two rows only where the text is so large that one hasn't the room. As high without its keys: nothing moves
+   when there's something to save) */
 .foot {
   display: flex;
   flex: none;
+  min-height: var(--key-md-height);
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;

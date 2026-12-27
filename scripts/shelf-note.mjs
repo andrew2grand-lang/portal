@@ -1256,7 +1256,6 @@ const CASES = [
     if (said !== '{"anyway":false}') no(`the shell was told ${said || 'nothing'}`)
     await key(page, 'Done').click()
     await toShelf(page)
-    await small(page).fill('')
   }, { query: '&shelf=1&update=ready&again=1' }],
   ['with reduced motion the box gets lower again, too', async (page, no) => {
     await small(page).click()
@@ -1359,7 +1358,7 @@ const CASES = [
     if ((await focused(page)) !== 'Note') no(`undone, the keyboard is on “${await focused(page)}”`)
     // Small in the middle of a change, by the arrows and by Esc: nobody is asked, and it waits
     await text(page).fill('Something else')
-    await its(page, SMALLER).dblclick()
+    await its(page, SMALLER).click()
     await gone(page).catch(() => no('the arrows don’t make it small'))
     if ((await focused(page)) !== 'Open this item') no(`small, the keyboard is on “${await focused(page)}”`)
     await says(0, true, 'made small with a change')

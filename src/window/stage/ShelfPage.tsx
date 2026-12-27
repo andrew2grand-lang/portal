@@ -264,10 +264,13 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
         <div className={n.about}>
           {/* Nothing can be changed that hasn't been seen */}
           <Lock on={note ? note.private : true} disabled={!note || (!id && late)} onChange={(on) => write({ private: on })} />
-          {/* (its name for a screen reader is the key's, with on or off) */}
-          <span className={n.word} aria-hidden>
-            {!note || note.private ? 'Private' : 'Not private'}
-          </span>
+          {/* (its name for a screen reader is the key's, with on or off. In a narrow window Reveal and the two keys
+              beside it need the room: the closed lock says it) */}
+          {!(narrow && changed && note?.private) && (
+            <span className={n.word} aria-hidden>
+              {!note || note.private ? 'Private' : 'Not private'}
+            </span>
+          )}
           {note?.private && (
             <Key size="sm" icon={shown ? <EyeSlashIcon /> : <EyeIcon />} aria-label={shown ? 'Hide' : 'Reveal'} title={shown ? 'Hide it again' : undefined} onClick={() => setShown(!shown)}>
               {narrow ? undefined : shown ? 'Hide' : 'Reveal'}

@@ -298,6 +298,7 @@
   --owner-card-height: 96px;
   --share-card-width: 380px; /* Clipboard's "Share my clipboard with" */
   --check-mark: 24px; /* No computers found: the ? beside each question */
+  --key-md-height: 43px; /* a key's, with the skirt it stands on */
   --key-sm-height: 32px; /* a small key's height (Key.module.css), to line words up with one */
   /* A small sheet over the window (Mission 11 §11.2) */
   --sheet-width: 460px;
@@ -563,7 +564,6 @@
   --ready-wide-pad: 12px;
   --ready-wide-head-gap: 28px;
   --ready-wide-keys-gap: 36px;
-  --ready-wide-keys-h: 43px;
   --ready-wide-keys: 600px;
   --ready-one-gap: 26px;
   --ready-one-keys-gap: 32px;

@@ -18,7 +18,7 @@ export function useWideRoom(pane: RefObject<HTMLElement | null>, head: RefObject
     const next = wide
       ? {
           room: { width: el.clientWidth, height: el.clientHeight, head: head.current?.offsetHeight ?? 0, notes: notes.current?.offsetHeight ?? 0 },
-          sizes: { cell: px('--ready-wide-cell-w'), cellHeight, pitch: cellHeight + px('--ready-wide-row-gap'), pad: px('--ready-wide-pad'), side: px('--stage-pad'), headGap: px('--ready-wide-head-gap'), keysGap: px('--ready-wide-keys-gap'), keys: px('--ready-wide-keys-h') },
+          sizes: { cell: px('--ready-wide-cell-w'), cellHeight, pitch: cellHeight + px('--ready-wide-row-gap'), pad: px('--ready-wide-pad'), side: px('--stage-pad'), headGap: px('--ready-wide-head-gap'), keysGap: px('--ready-wide-keys-gap'), keys: px('--key-md-height') },
         }
       : null
     setNow((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
