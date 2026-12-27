@@ -52,7 +52,10 @@ describe('Send clipboard is never gone (Mission 12, item 18)', () => {
   it('with nowhere to go it’s grey, and says why', () => {
     const away = draw({ peers: [peer(PC, 'Desk PC', 'unreachable')] })
     expect(away.send).toMatchObject({ off: true })
-    expect(away.why).toBe('Desk PC isn’t connected right now.')
+    expect(away.why).toBe('Desk PC wasn’t found.')
+    // As the tile says it (item 12)
+    for (const [why, says] of [['asleep', 'Desk PC is asleep.'], ['closed', 'Ithmo is closed on Desk PC.'], ['other_network', 'Desk PC is on another network.']] as const)
+      expect(draw({ peers: [{ ...peer(PC, 'Desk PC', 'unreachable'), why }] }).why, why).toBe(says)
     const both = draw({ peers: [peer(PC, 'Desk PC', 'unreachable'), peer(STUDIO, 'Studio iMac', 'unreachable')] })
     expect(both.why).toBe('None of the ticked computers is connected right now.')
     const nobody = draw({ peers: [] })
