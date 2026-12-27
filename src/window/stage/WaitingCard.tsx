@@ -5,6 +5,7 @@
 // very low card. It goes as soon as one wakes; it sits below the list, so
 // nothing above it moves.
 import { useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { IthmoTile } from '../../components/IthmoTile/IthmoTile'
 import type { Peer } from '../../engine/types'
 import { waitingLine } from '../deviceWords'
@@ -26,7 +27,14 @@ export function WaitingCard({ asleep }: { asleep: Peer[] }) {
     look()
     const ro = new ResizeObserver(look)
     ro.observe(el)
-    return () => ro.disconnect()
+    // A window that's snapped jumps far: the observer's answer is drawn a frame later, and until then the large rings
+    // would be cut off on the low card. This one comes first, in the same frame
+    const now = () => flushSync(look)
+    window.addEventListener('resize', now)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', now)
+    }
   }, [])
   return (
     <div ref={card} className={s.waitCard} data-size={size} role="status">

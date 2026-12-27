@@ -1,4 +1,4 @@
-/* What failed or needs a decision, over the window's foot (Mission 11 §7.2, ref 05). It floats: nothing moves
+/* Every message, over the lower part of the card (Mission 11 §7.2, ref 05). It floats: nothing moves
    to make room for it. Its place is WindowNote.tsx's (`--at`: how far its lower edge is from the window's). */
 .host {
   position: absolute;

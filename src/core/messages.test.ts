@@ -1,5 +1,5 @@
 /* The core's messages while Ithmo is in front (Mission 11 §7.2): the same words as its pop-up's, in the note
-   or, when it's only good news, in the window's foot. */
+   or, when it's only good news, as the window says its own. */
 import { describe, expect, it } from 'vitest'
 import { noteSamples } from '../dev/noteSamples'
 import { aboutKind } from '../engine/noteWords'
@@ -22,7 +22,7 @@ describe('the core’s messages in the window', () => {
     ])
     expect(note('wants_to_send').title).toEqual({ name: 'Anna’s laptop', words: 'wants to send' })
   })
-  it('good news with nothing to press is a line in the foot', () => {
+  it('good news with nothing to press is said as the window says its own', () => {
     expect(fromCore(7, samples.clipboard_sent)).toEqual({ said: { text: 'Clipboard sent to Desk PC' } })
     expect(fromCore(7, samples['clipboard_sent-files'])).toEqual({ said: { text: 'Sending 3 files to Desk PC and Studio iMac' } })
     // Mission 12, item 11: a send that's complete, while another page is open

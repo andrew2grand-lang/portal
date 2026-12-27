@@ -560,7 +560,7 @@ export interface NoteKey {
   does: NoteDoes
 }
 
-/** What failed or needs a decision, in a note over the window's foot (Mission 11 §7.2) */
+/** What failed or needs a decision, and good news, in a note over the card (Mission 11 §7.2) */
 export interface Note {
   id: number
   /** What it's about: a newer one about the same takes its place, another waits behind it */
