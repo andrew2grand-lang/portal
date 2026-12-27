@@ -698,9 +698,10 @@ export const core = {
   ready: () => invoke<string[]>('portal_ready'),
   /** That's what's there now */
   keepReady: (paths: string[]) => invoke<void>('portal_keep_ready', { paths }),
-  /** Windows' own file dialog, which hands over the folders that are marked, too. null: Cancel. `leftOut`: marked, and
-      not on a disk; `folders`: folders that were marked and aren't among the paths (null: Windows didn't say) */
-  pick: () => invoke<{ paths: string[]; leftOut: number; folders: number | null } | null>('portal_pick'),
+  /** Windows' own file dialog, which hands over the folders that are marked, too. null: Cancel. What was picked waits for
+      `takeStaged`, also when this page is loaded anew while the dialog is open. `leftOut`: marked, and not on a disk;
+      `folders`: folders that were marked and weren't handed over (null: Windows didn't say) */
+  pick: () => invoke<{ leftOut: number; folders: number | null } | null>('portal_pick'),
   describe: (paths: string[]) => invoke<(CoreItem | null)[]>('portal_describe', { paths }),
   /** A small picture of an image on the send list, as a data: URL (null: not one this computer can read) */
   preview: (path: string) => invoke<string | null>('portal_preview', { path }),
