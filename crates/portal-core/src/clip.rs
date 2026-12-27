@@ -587,15 +587,27 @@ impl Whole {
 }
 
 fn shown(png: &[u8]) -> Option<String> {
+    let (w, h) = portal_sys::clipboard::convert::png_size(png)?;
+    let fits = f64::min(f64::from(SHOWN.0) / f64::from(w), f64::from(SHOWN.1) / f64::from(h));
+    let small = if fits < 1.0 { Some(smaller(png, (f64::from(w.max(h)) * fits) as u32)?) } else { None };
+    Some(format!("data:image/png;base64,{}", B64.encode(small.as_deref().unwrap_or(png))))
+}
+
+/// The picture, `max_px` on its longest side.
+#[cfg(target_os = "macos")]
+fn smaller(png: &[u8], max_px: u32) -> Option<Vec<u8>> {
+    portal_sys::image::preview_png_of(png, max_px)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn smaller(png: &[u8], max_px: u32) -> Option<Vec<u8>> {
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(crate::thumbs::MAX_DECODE_BYTES);
     reader.limits(limits);
-    let img = reader.decode().ok()?;
-    let img = if img.width() > SHOWN.0 || img.height() > SHOWN.1 { img.thumbnail(SHOWN.0, SHOWN.1) } else { img };
     let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
-    Some(format!("data:image/png;base64,{}", B64.encode(out.into_inner())))
+    reader.decode().ok()?.thumbnail(max_px, max_px).write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
 }
 
 /// What Send clipboard did.
@@ -1059,6 +1071,23 @@ mod picture_tests {
         let small = dib_of(&photo, 20).unwrap();
         assert_eq!(size_of(&small), (10, 20));
         assert_eq!(small.len(), 40 + 10 * 20 * 4);
+    }
+
+    /// Mission 12, item 28: an open row's picture is no larger than it's shown, and all of it.
+    #[test]
+    fn an_open_rows_picture_fits_the_row() {
+        for ((w, h), wanted) in [((3000, 100), (1440, 48)), ((40, 1200), (20, 600)), ((64, 48), (64, 48))] {
+            let png = portal_sys::clipboard::convert::png_from_rgba(w, h, &vec![200; (w * h * 4) as usize]).unwrap();
+            let whole = Whole::of(&Contents { png: Some(png), ..Default::default() });
+            let data =
+                whole.picture.as_deref().and_then(|p| p.strip_prefix("data:image/png;base64,")).expect("a picture");
+            assert_eq!(
+                portal_sys::clipboard::convert::png_size(&B64.decode(data).unwrap()),
+                Some(wanted),
+                "{w} by {h}"
+            );
+        }
+        assert_eq!(Whole::of(&Contents { png: Some(b"no picture".to_vec()), ..Default::default() }), Whole::default());
     }
 
     /// Mission 12, item 19: what goes across for one picture file.
