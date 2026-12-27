@@ -47,13 +47,13 @@ async fn through(neo: &mut TestNode, name: &str, rate: u64) -> (TestNode, Relay)
 async fn a_slow_receiver_never_holds_back_a_fast_one_and_speeds_up_when_it_can() {
     const SIZE: u64 = 48 * 1024 * 1024;
     let mut neo = start("MacBook Neo", |_| {}).await;
-    let (mut pc, _pc_link) = through(&mut neo, "Robin1_ROG_PC", 20_000_000).await;
+    let (mut pc, pc_link) = through(&mut neo, "Robin1_ROG_PC", 20_000_000).await;
     let (mut air, air_link) = through(&mut neo, "Robin’s MacBook Air", 4_000_000).await;
 
     let file = neo.dir.path().join("3gb.bin");
     std::fs::write(&file, vec![7u8; SIZE as usize]).unwrap();
     let started = Instant::now();
-    let results = neo.core.send_many(vec![pc.id().await, air.id().await], vec![file]).await;
+    let results = neo.core.send_many(vec![pc.id().await, air.id().await], vec![file.clone()]).await;
     assert!(results.iter().all(|(_, r)| r.is_ok()), "{results:?}");
 
     // Each gets what its own link carries, together.
@@ -66,12 +66,25 @@ async fn a_slow_receiver_never_holds_back_a_fast_one_and_speeds_up_when_it_can()
     // The Air's link gets fast: it speeds up at once and finishes.
     air_link.set_rate(0);
     let freed = Instant::now();
-    air.wait_for_within(Duration::from_secs(20), "the Air has it", done).await;
+    air.wait_for_within(Duration::from_secs(40), "the Air has it", done).await;
     let rest = (SIZE - air_then) as f64 / freed.elapsed().as_secs_f64() / 1e6;
+
+    // How fast this computer is just now: the same file once more, over a link that was never slow. (GitHub's
+    // Windows has half minutes in which everything takes ten times as long: 27 Dec, two of them in the same one.)
+    let first = pc.core.snapshot().await.unwrap().transfer().map(|t| t.id);
+    pc_link.set_rate(0);
+    let again = Instant::now();
+    neo.core.send(&pc.id().await, vec![file]).await.unwrap();
+    let done_again = |s: &Snapshot| done(s) && s.transfer().map(|t| t.id) != first;
+    pc.wait_for_within(Duration::from_secs(30), "the PC has it again", done_again).await;
+    let can = SIZE as f64 / again.elapsed().as_secs_f64() / 1e6;
     eprintln!(
-        "together: PC {pc_rate:.1} MB/s (link 20), Air {air_rate:.1} MB/s (link 4); the Air's rest {rest:.0} MB/s"
+        "together: PC {pc_rate:.1} MB/s (link 20), Air {air_rate:.1} MB/s (link 4); the Air's rest {rest:.0} MB/s (it can: {can:.0})"
     );
     assert!(pc_rate > 14.0, "the PC was held back: {pc_rate:.1} MB/s");
     assert!(air_rate > 2.8, "the Air got less than its link carries: {air_rate:.1} MB/s");
-    assert!(rest > 20.0, "the Air didn't recover: {rest:.1} MB/s");
+    assert!(
+        rest > f64::min(20.0, can / 4.0),
+        "the Air didn't recover: {rest:.1} MB/s, and this computer does {can:.0}"
+    );
 }

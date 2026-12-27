@@ -2346,6 +2346,10 @@ impl Node {
                     // that has just said it's going
                     if goodbye {
                         self.reach.gone(&peer_id);
+                        // (it says so itself once it's awake; till then it would only be woken up)
+                        if self.said_goodbye(&peer_id) == Some(ByeWhy::Asleep) && !self.under_way_with(&peer_id) {
+                            self.effort.hold(&peer_id, Instant::now(), effort::ASLEEP);
+                        }
                     }
                     self.reach_out();
                 }

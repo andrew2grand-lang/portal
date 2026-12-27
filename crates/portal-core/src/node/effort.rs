@@ -59,6 +59,10 @@ use crate::model::DeviceId;
 
 /// Nothing goes out this long after a wake.
 pub const SETTLE: Duration = Duration::from_secs(3);
+/// A computer that has just said it's asleep, and that nothing waits for, isn't tried for this
+/// long: a shut Mac lets everybody in for the seconds it's awake (Mission 12 §21), and once it's
+/// opened it connects by itself.
+pub const ASLEEP: Duration = Duration::from_secs(30);
 /// A Mac tries no address this long after its network changed, without a sign.
 pub const ASK_FIRST: Duration = Duration::from_secs(3);
 /// Nobody found for this long: ask the addresses one by one.

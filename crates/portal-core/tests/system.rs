@@ -122,7 +122,8 @@ async fn a_shut_mac_that_wakes_for_a_moment_never_shows_as_there() {
     }
     assert_eq!(*seen.lock().unwrap(), [ASLEEP], "the tile never changes");
     // It was let in and sent away meanwhile, and it looked for nobody itself (863 tries in one night)
-    assert!(b.connections() >= 2, "they were connected underneath");
+    let connected = b.connections();
+    assert!((2..=5).contains(&connected), "they were connected underneath, and not over and over: {connected} times");
     assert_eq!(b.mac.core.link_stats().await.sent.tries, tries, "the Mac tried to reach somebody");
     // The lid is opened: the system says so. Now it's there, once it has stayed for five seconds
     b.slept.fetch_add(180_000, Ordering::Relaxed);
