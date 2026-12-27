@@ -749,6 +749,54 @@ async fn whoever_is_in_the_doorway_when_it_closes_hears_goodbye_too() {
 
 // ---- two programs with one pairing key (Mission 12 §35) ----
 
+/// Both come back at once while something is sent: the sender asks what already arrived, the receiver says so by
+/// itself in the same moment, and the sender goes on. A receiver that was busy just then read the question only
+/// when bytes were coming already, took it for a new one and closed the connection that worked (outage case 17, 3
+/// times in 40, always on the side that receives). A question while bytes keep coming is from before.
+#[tokio::test]
+async fn a_question_from_before_it_went_on_doesnt_end_the_connection() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let tid = TransferId::from_number(5);
+    begins_to_send(&mut c, tid, 24 << 18).await;
+    c.link.send(Msg::ResumeAsk { tid }).await.unwrap();
+    for _ in 0..20 {
+        c.link.send_data(vec![7; 1 << 18]).await.unwrap();
+        sleep(ms(150)).await;
+        assert!(c.is_open(), "it goes on over the connection it's on");
+    }
+    let now = s.node.core.snapshot().await.unwrap();
+    assert_eq!(now.transfer().map(|t| (t.phase, t.bytes)), Some((TransferPhase::Running, 21 << 18)));
+}
+
+/// …and one that asks and sends nothing more has really begun anew: a new connection sorts it out.
+#[tokio::test]
+async fn a_question_after_which_nothing_comes_still_gets_a_fresh_connection() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let tid = TransferId::from_number(5);
+    begins_to_send(&mut c, tid, 1 << 22).await;
+    c.link.send(Msg::ResumeAsk { tid }).await.unwrap();
+    let asked = std::time::Instant::now();
+    while c.is_open() {
+        assert!(asked.elapsed() < ms(4000), "the two stay out of step");
+        sleep(ms(20)).await;
+    }
+    let mut again = s.connect().await;
+    assert!(again.hears(|m| matches!(m, Msg::ResumeFrom { tid: of, .. } if *of == tid)).await, "and it goes on there");
+}
+
+/// The script offers so many bytes, and a quarter of a megabyte of them has arrived.
+async fn begins_to_send(c: &mut Conn, tid: TransferId, size: u64) {
+    c.link.send(offer_of(tid, size)).await.unwrap();
+    assert!(c.hears(|m| matches!(m, Msg::Accept { .. })).await);
+    let name = format!("{tid}.bin");
+    let begins = Msg::File { tid, idx: 0, path: vec![name], size, mtime: None, from: 0, bundle: false };
+    c.link.send_ordered(begins).await.unwrap();
+    c.link.send_data(vec![7; 1 << 18]).await.unwrap();
+    assert!(c.hears(|m| matches!(m, Msg::Progress { bytes, .. } if *bytes >= 1 << 18)).await, "it's there");
+}
+
 /// "Which one of the two": never that one, for as long as the one in use is there.
 const NOT_KNOWN: &str = "unknown";
 

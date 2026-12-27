@@ -70,6 +70,8 @@ pub(super) struct Transfer {
     pub resuming: bool,
     /// When this side last asked to continue (asked again until answered).
     pub asked: Option<Instant>,
+    /// Receiver: the sender asked what already arrived while bytes were coming (`resume::out_of_step`).
+    pub asked_amid: Option<super::resume::Amid>,
     /// Receiver: the `resume_from` it sent, repeated if the sender asks again.
     pub resume_from: Option<Msg>,
     /// Sender: the receiver asked to continue on a new link while the run
@@ -282,6 +284,7 @@ impl Transfer {
             paused_at: None,
             paused_for: Duration::ZERO,
             resuming: false,
+            asked_amid: None,
             asked: None,
             resume_from: None,
             pending: None,
@@ -377,7 +380,7 @@ impl Transfer {
         self.phase = TransferPhase::Running;
         self.paused_at = None;
         self.resuming = false;
-        self.asked = None;
+        (self.asked, self.asked_amid) = (None, None);
         (self.asks, self.gone_from) = (None, None);
         // (whoever had to look at it there has)
         self.waiting_there = false;
