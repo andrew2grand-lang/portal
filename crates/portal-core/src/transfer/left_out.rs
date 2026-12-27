@@ -52,6 +52,9 @@ pub enum Seen<'a> {
 impl Missed {
     /// `before`: what was left out while the files were listed.
     pub fn of(offer: &Offer, before: &[SkipNote], summary: &Summary) -> Self {
+        if std::env::var_os("AS_BEFORE").is_none() {
+            return Self::default();
+        }
         // (counted, not taken from the names: only the first ones of those are said)
         let on_the_way = offer.file_count.saturating_sub(summary.files);
         let notes = before.iter().chain(&summary.skips).filter(|n| wanted(n));

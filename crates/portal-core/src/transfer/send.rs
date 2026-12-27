@@ -170,6 +170,7 @@ pub struct InCloud {
     pub takes: Duration,
     pub fails: Option<i32>,
     pub came: AtomicBool,
+    pub read: Mutex<Vec<(Instant, Option<Instant>)>>,
 }
 
 impl InCloud {
@@ -178,7 +179,9 @@ impl InCloud {
     }
 
     fn fetch(&self) -> std::io::Result<()> {
+        let at = { let mut r = self.read.lock().unwrap(); r.push((Instant::now(), None)); r.len() - 1 };
         std::thread::sleep(self.takes);
+        self.read.lock().unwrap()[at].1 = Some(Instant::now());
         self.came.store(self.fails.is_none(), Ordering::SeqCst);
         self.fails.map_or(Ok(()), |code| Err(std::io::Error::from_raw_os_error(code)))
     }

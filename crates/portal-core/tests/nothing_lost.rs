@@ -547,7 +547,7 @@ const NO_ANSWER: i32 = if cfg!(windows) { 426 } else { 60 };
 /// The Mac sends two pictures and a film; one of the pictures is only in the cloud.
 async fn one_is_in_the_cloud(takes: Duration, comes: bool) -> Two {
     let fails = (!comes).then_some(NO_ANSWER);
-    let cloud = InCloud { file: "IMG_2042.jpg".into(), takes, fails, came: AtomicBool::new(false) };
+    let cloud = InCloud { file: "IMG_2042.jpg".into(), takes, fails, came: AtomicBool::new(false), read: Default::default() };
     // (nobody may wait for longer than this without hearing anything)
     let short = Duration::from_secs(4);
     let on_mac = |c: &mut Config| (c.stall, c.fault_cloud) = (short, Some(Arc::new(cloud)));
@@ -719,7 +719,7 @@ async fn one_whose_cloud_is_closed_is_never_called_sent() {
         (60, here, "OneDrive didn’t answer on MacBook Pro.", "Try again in a moment.")
     };
     let name = "Getting started.pdf";
-    let cloud = InCloud { file: name.into(), takes: 200 * MS, fails: Some(code), came: AtomicBool::new(false) };
+    let cloud = InCloud { file: name.into(), takes: 200 * MS, fails: Some(code), came: AtomicBool::new(false), read: Default::default() };
     let mut two = Two::with(|c| c.fault_cloud = Some(Arc::new(cloud)), |_| {}).await;
     let file = two.file(&format!("OneDrive/{name}"), b"welcome");
     said(&mut two.mac);
