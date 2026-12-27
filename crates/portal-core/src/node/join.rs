@@ -369,7 +369,7 @@ impl Node {
             if all.iter().any(|t| t.active() || t.goes_on()) {
                 continue;
             }
-            let done: Vec<&Transfer> = all.iter().copied().filter(there).collect();
+            let done: Vec<&Transfer> = all.iter().copied().filter(|t| there(t)).collect();
             let to = done.iter().map(|t| t.peer_name.clone()).collect();
             // (the one with the most missing: what's said is true of each of them)
             let missing = |t: &Transfer| t.missed_in_all().files;
