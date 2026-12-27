@@ -2066,7 +2066,7 @@ impl Node {
             }
             Internal::ClipCopied(count, there) => self.on_clip_copied(count, there),
             Internal::PictureBeside(tid, count, picture) => {
-                let from = find(&self.transfers, tid).map(|t| t.peer_name.clone());
+                let from = xfer::find(&self.transfers, tid).map(|t| t.peer_name.clone());
                 self.on_picture_beside(count, picture, from);
             }
             Internal::DeliveryCopied(tid, copied, count) => {

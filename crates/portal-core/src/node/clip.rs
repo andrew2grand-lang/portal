@@ -314,7 +314,7 @@ impl Node {
                 pasted: e.pasted,
                 private: e.private,
                 thumb: e.thumb.clone(),
-                shelf: e.contents.as_ref().and_then(|c| c.text.as_deref()).and_then(|t| self.on_shelf(t)),
+                shelf: e.contents.as_ref().and_then(|c| c.text.as_deref()).and_then(|t| self.kept_as(t)),
             })
             .collect()
     }
