@@ -16,7 +16,7 @@ const MAIN = '[data-main-keys] *, [data-variant="ink"], input:not([type="checkbo
 const POPOVERS = '[role="menu"], [data-popover]'
 /** Sheets over the whole window (Sheet.tsx, ReportSheet.tsx) */
 const SHEET = '[data-sheet]'
-/** The note's lower edge is this far over the window's foot: on the card's own lower edge */
+/** The note's lower edge is this far over the row of the window's foot: on the card's own lower edge */
 const OVER_FOOT = 6
 
 const boxOf = (el: Element): Box => {

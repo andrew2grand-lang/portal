@@ -86,7 +86,7 @@ export async function shelf(t) {
     await page.fill(box, 'Door code for Saturday', 'what’s typed is there, and Ithmo has it written down', async () => (await holds('Door code for Saturday')()) && (await draft()) === 'Door code for Saturday')
     await page.press(on('Add'), 'it’s on the Shelf here and there, and the box is free again', async () => (await only((a, b) => a.preview === 'Door code for Saturday' && b.preview === a.preview && !b.private)) && (await inBox()).text === '' && (await draft()) === '')
   })
-  await check('Kept on the Shelf: the foot of the window says so', async () => {
+  await check('Kept on the Shelf: the window says so', async () => {
     await with_()
     await types(box, 'Umbrella')
     await page.press(on('Add'), 'it says that it’s kept', () => page.says('Kept on the Shelf'))

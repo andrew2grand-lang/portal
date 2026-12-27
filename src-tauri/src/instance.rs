@@ -225,8 +225,7 @@ impl Asking {
         };
         #[cfg(not(windows))]
         let beat = read(identifier)?;
-        let there = beat.pid != std::process::id() && portal_sys::process::is_running(beat.pid);
-        if !there || !runs_this_program(beat.pid) {
+        if !another_one(beat.pid) {
             return Some(beat);
         }
         #[cfg(windows)]
@@ -317,6 +316,16 @@ pub fn file(identifier: &str) -> PathBuf {
     std::env::temp_dir().join(format!("{identifier}.alive"))
 }
 
+/// Is that process an Ithmo? The one that can be asked is (Windows), from whatever folder it runs: installed
+/// elsewhere, a copy. Of any other it's known by its program being this one.
+fn is_ithmo(pid: u32) -> bool {
+    #[cfg(windows)]
+    if portal_sys::one::who(&ear(crate::IDENTIFIER)).is_some_and(|it| it.pid == pid) {
+        return true;
+    }
+    runs_this_program(pid)
+}
+
 fn runs_this_program(pid: u32) -> bool {
     let (Some(theirs), Ok(mine)) = (portal_sys::process::exe_path(pid), std::env::current_exe()) else { return false };
     let canon = |p: PathBuf| p.canonicalize().unwrap_or(p).to_string_lossy().to_lowercase();
@@ -325,10 +334,10 @@ fn runs_this_program(pid: u32) -> bool {
 
 /// Is that another Ithmo that runs, and not this one?
 pub fn another_one(pid: u32) -> bool {
-    pid != std::process::id() && portal_sys::process::is_running(pid) && runs_this_program(pid)
+    pid != std::process::id() && portal_sys::process::is_running(pid) && is_ithmo(pid)
 }
 
-/// Is another copy of Ithmo running? (The file names a live process of this program that is
+/// Is another copy of Ithmo running? (The file names a live Ithmo that is
 /// not us. Whether it answers isn't asked: it writes to the log either way.)
 pub fn copy_running(identifier: &str) -> bool {
     read(identifier).is_some_and(|b| another_one(b.pid))
@@ -349,15 +358,15 @@ pub fn before_start(identifier: &'static str) {
     watch_handover(identifier);
 }
 
-/// One that has stopped answering is ended, once that's sure.
-fn end_one_that_hangs(identifier: &str, asking: &mut Asking, first: Option<&Beat>, pid: u32, silent: u64) {
+/// One that has stopped answering is ended, once that's sure. False: that couldn't be done.
+fn end_one_that_hangs(identifier: &str, asking: &mut Asking, first: Option<&Beat>, pid: u32, silent: u64) -> bool {
     tracing::warn!(target: "launch", "the running Ithmo (process {pid}) has not answered for {silent} s: checking again before ending it");
     std::thread::sleep(Duration::from_secs(2));
     let again = asking.look(identifier);
     if !first.is_some_and(|first| still_stuck(first, again.as_ref())) {
         // answered again, or its file is gone (it ended, or another launch ended it)
         tracing::info!(target: "launch", "it {}: not ending it", if again.is_some() { "answered again" } else { "is already gone" });
-        return;
+        return true;
     }
     tracing::warn!(target: "launch", "still nothing: ending it and starting fresh");
     let gone = portal_sys::process::terminate(pid);
@@ -368,6 +377,7 @@ fn end_one_that_hangs(identifier: &str, asking: &mut Asking, first: Option<&Beat
         end_webviews_left_behind(identifier);
         let _ = std::fs::remove_file(file(identifier));
     }
+    gone
 }
 
 /// The last run left its file but its process is gone: it was ended, or crashed. Whatever
@@ -391,10 +401,10 @@ fn decide(identifier: &'static str) {
     let (mut asking, mut waits) = (Asking::default(), false);
     loop {
         let beat = asking.look(identifier);
-        match verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, runs_this_program)
-        {
+        match verdict(beat.as_ref(), now_secs(), std::process::id(), portal_sys::process::is_running, is_ithmo) {
             Verdict::TakeOver { pid, silent } => {
-                return end_one_that_hangs(identifier, &mut asking, beat.as_ref(), pid, silent);
+                end_one_that_hangs(identifier, &mut asking, beat.as_ref(), pid, silent);
+                return;
             }
             Verdict::Hesitate { silent } if Instant::now() < deadline => {
                 tracing::info!(target: "launch", "the running Ithmo has been quiet for {silent} s: looking again");
@@ -416,8 +426,24 @@ fn decide(identifier: &'static str) {
 }
 
 /// Nobody has said for this long who has the turn: this launch gives up. A second whole Ithmo would be worse.
+/// (One that starts has 45 s.)
 #[cfg(windows)]
-const GIVES_UP: Duration = Duration::from_secs(90);
+const GIVES_UP: Duration = Duration::from_secs(60);
+
+/// This launch can't become the Ithmo that runs, and nobody takes what it was given. Whoever started it reads
+/// that, and what helps: a start that only goes away looks like one that did nothing.
+#[cfg(windows)]
+fn gives_up(why: &str) -> ! {
+    use portal_core::consts::APP_NAME;
+    tracing::warn!(target: "launch", "this start ends here: {why}");
+    portal_sys::windows::say(
+        APP_NAME,
+        &format!(
+            "{APP_NAME} can’t open: another {APP_NAME} is still running, and it doesn’t answer.\n\nEnd it in Task Manager, or restart this PC. Then open {APP_NAME} again."
+        ),
+    );
+    std::process::exit(0);
+}
 
 /// Windows: comes back once this process is the Ithmo that runs. Otherwise it hands over what it was given,
 /// and ends here.
@@ -431,24 +457,26 @@ fn decide(identifier: &'static str) {
     };
     let words: Vec<String> = std::env::args_os().map(|w| w.to_string_lossy().into_owned()).collect();
     let (began, mut asking, mut waits) = (Instant::now(), Asking::default(), false);
-    // The one before may be just going: then the turn is free, and no more is known of it than its file
-    let mut before = read(identifier).map(|b| b.pid).filter(|pid| *pid != std::process::id());
+    // The one before may be just going: then the turn is free, and no more is known of it than its file. (It
+    // doesn't say any more which program it is; one that says it's another program has only got the same number)
+    let has_only_its_number = |pid| match portal_sys::process::exe_path(pid) {
+        Some(_) => !is_ithmo(pid),
+        None => portal_sys::process::is_closed_to_us(pid),
+    };
+    let named = read(identifier).map(|b| b.pid);
+    let mut before = named.filter(|pid| *pid != std::process::id() && !has_only_its_number(*pid));
     while !turn.ours(LOOKS) {
         if began.elapsed() > GIVES_UP {
-            tracing::warn!(target: "launch", "still waiting for it after {} s: giving up", GIVES_UP.as_secs());
-            std::process::exit(0);
+            gives_up("it has waited long enough");
         }
         let beat = asking.look(identifier);
-        before = beat.map(|b| b.pid).or(before);
-        let waited = match verdict(
-            beat.as_ref(),
-            now_secs(),
-            std::process::id(),
-            portal_sys::process::is_running,
-            runs_this_program,
-        ) {
+        before = beat.map(|b| b.pid).filter(|pid| another_one(*pid)).or(before);
+        let me = std::process::id();
+        let waited = match verdict(beat.as_ref(), now_secs(), me, portal_sys::process::is_running, is_ithmo) {
             Verdict::TakeOver { pid, silent } => {
-                end_one_that_hangs(identifier, &mut asking, beat.as_ref(), pid, silent);
+                if !end_one_that_hangs(identifier, &mut asking, beat.as_ref(), pid, silent) {
+                    gives_up("the one that hangs can’t be ended");
+                }
                 continue;
             }
             Verdict::Hesitate { silent } => {
@@ -480,17 +508,17 @@ fn decide(identifier: &'static str) {
         }
     }
     // The turn is free as soon as its thread has gone. What else it held (its port, the plugin's mark, its
-    // WebView2) goes a moment later. (One that's just going doesn't say any more which program it is; one
-    // that says it's another program has only got the same number)
-    let another_program = |pid| portal_sys::process::exe_path(pid).is_some() && !runs_this_program(pid);
-    if let Some(pid) = before.filter(|pid| !another_program(*pid)) {
+    // WebView2) goes a moment later
+    if let Some(pid) = before {
         portal_sys::process::wait_for_end(pid, Duration::from_secs(5));
     }
     if let Err(e) = portal_sys::one::hear(&ear(identifier), heard) {
         tracing::warn!(target: "launch", "nobody can ask whether this copy answers: {e}");
     }
     let last = read(identifier);
-    older_ones(identifier);
+    if !older_ones(identifier) {
+        gives_up("an older one can’t be ended");
+    }
     beat(identifier);
     clear_after(identifier, last.as_ref());
     tracing::info!(target: "launch", "single instance: nothing to end");
@@ -525,15 +553,16 @@ fn heard(asked: portal_sys::one::Asked) -> State {
 /// Versions up to beta.5 don't know the turn, and there could be several of them at once. They end, as when
 /// Windows shuts down, and what they were sending goes on here. Also one that's alone and well: whoever
 /// starts this version wants this one, and what the plugin (2.5.5) hands over that one's (2.5.2) wouldn't
-/// understand, so nothing would open.
+/// understand, so nothing would open. False: one is still there (an administrator's). The plugin would then
+/// end this start without a word.
 #[cfg(windows)]
-fn older_ones(identifier: &str) {
+fn older_ones(identifier: &str) -> bool {
     use portal_sys::one;
 
     // (the plugin's own mark: every copy of an older version holds it for as long as it lives)
     let mark = format!("{identifier}-sim");
     if !one::there(&mark) {
-        return;
+        return true;
     }
     let older = one::whole_ones();
     for it in &older {
@@ -549,6 +578,7 @@ fn older_ones(identifier: &str) {
     while one::there(&mark) && Instant::now() < until {
         std::thread::sleep(LOOKS);
     }
+    !one::there(&mark)
 }
 
 static ID: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
@@ -581,7 +611,7 @@ pub fn watch_handover(identifier: &'static str) {
             let beat = asking.look(identifier);
             let me = std::process::id();
             if let Verdict::TakeOver { pid, silent } =
-                verdict(beat.as_ref(), now_secs(), me, portal_sys::process::is_running, runs_this_program)
+                verdict(beat.as_ref(), now_secs(), me, portal_sys::process::is_running, is_ithmo)
             {
                 tracing::warn!(target: "launch", "this launch was waiting on process {pid}, silent for {silent} s");
                 // The replacement is started FIRST and ends the stuck copy itself (its own check, above):

@@ -575,15 +575,18 @@ async fn install_now(app: &AppHandle) {
         tracing::warn!("update install failed: {e}");
         if cfg!(windows) {
             // The core is stopped: start again on the version that's here.
-            crate::shell::QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
-            app.restart();
+            crate::starts_again(app);
         }
         return fail(app, Some(bytes), plain(&e, &current));
     }
     tracing::info!("installed {}; restarting", update.version);
+    starts_again(app).await;
+}
+
+/// Ithmo ends in good order, and is started again.
+pub async fn starts_again(app: &AppHandle) {
     stop_core(app).await;
-    crate::shell::QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
-    app.restart();
+    crate::starts_again(app);
 }
 
 /// Stop the core cleanly for the update: transfers under way pause and say

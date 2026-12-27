@@ -4,7 +4,8 @@
    `src-tauri/tests/fixtures/states.json`) the menu. The core decides which
    state it is (`transfer/shown.rs`), steadily; nothing in the window works
    one out by itself. The word "Paused" is only ever about a person who
-   pressed Pause. */
+   pressed Pause, and "asleep" and "closed there" only what the other
+   computer said itself (Mission 12 §5, §12). */
 import { shortName } from '../components/FileName/splitName'
 import { APP_NAME } from '../platform'
 import { askWords } from './asks'
@@ -13,7 +14,7 @@ import { plural } from './format'
 import type { FromCloud, Link, Session } from './types'
 
 /** The core's word for how a transfer goes */
-export type Shown = 'moving' | 'waiting' | 'reconnecting' | 'looking' | 'asleep' | 'offline' | 'paused_here' | 'paused_there' | 'paused_both' | 'asks'
+export type Shown = 'moving' | 'waiting' | 'reconnecting' | 'looking' | 'asleep' | 'closed' | 'other_network' | 'offline' | 'paused_here' | 'paused_there' | 'paused_both' | 'asks'
 
 /** The dot's colour on a computer's tile: connected green, busy blue, trying
     hollow, trouble or a person's turn orange, else grey */
@@ -32,6 +33,8 @@ export interface TransferState {
   numbers: 'live' | string
   /** The ink key beside Cancel */
   key?: 'pause' | 'resume' | 'continue'
+  /** "Try again now" (Mission 12 §5): nobody answers, and a person may know better when to try */
+  again?: boolean
   /** On the computer's tile */
   tile: { word: string; presence: Presence }
   /** In the list of several: its title, and what stands after the percentage */
@@ -42,7 +45,7 @@ export interface TransferState {
   light: boolean
 }
 
-type Facts = Pick<Session, 'direction' | 'phase' | 'shown' | 'asks' | 'waitingThere' | 'cloud' | 'fromCloud' | 'unanswered' | 'linkAtEnd'>
+type Facts = Pick<Session, 'direction' | 'phase' | 'shown' | 'trying' | 'asks' | 'waitingThere' | 'cloud' | 'fromCloud' | 'unanswered' | 'linkAtEnd'>
 
 const KEPT = 'What’s done is kept for 24 hours, then deleted.'
 /** The network, as the person knows it */
@@ -101,7 +104,18 @@ export function transferState(t: Facts, name: string, self: string): TransferSta
     }
   }
   /** Nobody hears us, or we hear nobody */
-  const away = { ...moving, line: undefined, dim: true, light: false }
+  const away = { ...moving, line: undefined, dim: true, light: false, again: true }
+  /** …and it isn't there: at rest, and it goes on by itself once it's back */
+  const gone = (line: string, word: string, row: string, then = 'It carries on by itself when it’s back.'): TransferState => ({
+    ...away,
+    line: `${line} ${then}`,
+    dot: 'grey',
+    orb: 'still',
+    numbers: '',
+    tile: { word, presence: 'off' },
+    row: { title: way, numbers: row },
+    group: 'waiting',
+  })
   const paused = { ...moving, orb: 'paused', numbers: 'Paused', tile: { word: 'Paused', presence: 'warn' }, group: 'paused', light: false } as const
   switch (t.shown) {
     case 'moving':
@@ -119,34 +133,29 @@ export function transferState(t: Facts, name: string, self: string): TransferSta
         light: false,
       }
     case 'reconnecting':
-    case 'looking': {
-      const first = t.shown === 'reconnecting'
       return {
         ...away,
-        line: first ? 'Connection lost. Reconnecting…' : `Still looking for ${name}. Is it awake and on the same ${over(t.linkAtEnd, 'Wi-Fi', 'network')}?`,
+        line: t.trying ? `Trying to reach ${name}…` : 'Connection lost. Reconnecting…',
         dot: 'orange',
         orb: 'slow',
         numbers: 'continues by itself',
         tile: { word: 'Reconnecting', presence: 'warn' },
-        row: { title: way, numbers: first ? 'reconnecting' : 'still looking' },
+        row: { title: way, numbers: 'reconnecting' },
         group: 'reconnecting',
       }
-    }
+    case 'looking':
+      return gone(`${name} can’t be reached.`, 'Not found', 'not found')
     case 'asleep':
-      return {
-        ...away,
-        line: `${name} is asleep, or ${APP_NAME} is closed there. It carries on when it’s back.`,
-        dot: 'grey',
-        orb: 'still',
-        numbers: '',
-        tile: { word: 'Asleep or off', presence: 'off' },
-        row: { title: way, numbers: 'asleep or off' },
-        group: 'waiting',
-      }
+      return gone(`${name} is asleep.`, 'Asleep', 'asleep')
+    case 'closed':
+      return gone(`${APP_NAME} is closed there.`, `${APP_NAME} is closed there`, `${APP_NAME} is closed there`)
+    case 'other_network':
+      return gone(`${name} is on another network.`, 'On another network', 'on another network', 'Put both on the same one, and it carries on by itself.')
     case 'offline': {
       const here = self.charAt(0).toUpperCase() + self.slice(1)
       return {
         ...away,
+        again: false, // (there's nothing to try with)
         line: `${here} is offline. It carries on when the ${over(t.linkAtEnd, 'Wi-Fi', 'network')} is back.`,
         dot: 'grey',
         orb: 'still',
@@ -166,6 +175,7 @@ export function transferState(t: Facts, name: string, self: string): TransferSta
       const { line, next } = askWords(t.asks ?? { why: 'twice' }, self)
       return {
         ...away,
+        again: false,
         line: next ? `${line} ${next}` : line,
         dot: 'orange',
         orb: 'still',

@@ -12,6 +12,7 @@
 //!   window for that is one that no program finds when it asks all of Ithmo's windows to close.
 //! - [`stay`] and [`hear_closing`]: "End task" and taskkill ask politely first. The framework's hidden
 //!   windows went by that, and with them the program was deaf; they stay now. And it's known when it was.
+//! - [`session_ends`]: the same windows hear when the computer is being shut down.
 
 use std::time::Duration;
 
@@ -54,17 +55,19 @@ impl State {
 }
 
 #[cfg(windows)]
-pub use imp::{Asked, Runs, Turn, Whole, asked_to_end, hear, hear_closing, stay, there, who, whole_ones};
+pub use imp::{Asked, Runs, Turn, Whole, asked_to_end, hear, hear_closing, session_ends, stay, there, who, whole_ones};
 
 #[cfg(windows)]
 mod imp {
+    use std::cell::Cell;
     use std::ffi::c_void;
     use std::io;
-    use std::sync::OnceLock;
-    use std::time::Duration;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
 
     use windows::Win32::Foundation::{
-        CloseHandle, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM,
+        CloseHandle, ERROR_ACCESS_DENIED, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, WAIT_ABANDONED, WAIT_OBJECT_0,
+        WPARAM,
     };
     use windows::Win32::System::DataExchange::COPYDATASTRUCT;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -74,9 +77,9 @@ mod imp {
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, ENDSESSION_CLOSEAPP,
-        FindWindowExW, GetWindowThreadProcessId, HWND_MESSAGE, MSGFLT_ALLOW, RegisterClassW, SMTO_ABORTIFHUNG,
-        SendMessageTimeoutW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COPYDATA, WM_ENDSESSION,
-        WM_QUERYENDSESSION, WNDCLASSW,
+        FindWindowExW, GetSystemMetrics, GetWindowThreadProcessId, HWND_MESSAGE, MSGFLT_ALLOW, RegisterClassW,
+        SM_SHUTTINGDOWN, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE,
+        WM_COPYDATA, WM_ENDSESSION, WM_QUERYENDSESSION, WNDCLASSW,
     };
     use windows::core::{HSTRING, PCWSTR};
 
@@ -91,20 +94,45 @@ mod imp {
 
     /// A lock with a name, one for everybody at this desktop. It's never given back: Windows hands it on
     /// when the thread that has it ends, and with "End task" or in a crash it does so all the same.
-    pub struct Turn(HANDLE);
+    pub struct Turn {
+        name: HSTRING,
+        /// None: it's there, and this program may not even wait for it.
+        lock: Cell<Option<HANDLE>>,
+    }
 
     impl Turn {
         pub fn named(name: &str) -> io::Result<Turn> {
-            // SAFETY: a plain lock without special rights; its handle is kept until the process ends.
-            unsafe { CreateMutexW(None, false, &HSTRING::from(name)) }.map(Turn).map_err(to_io_error)
+            let name = HSTRING::from(name);
+            Ok(Turn { lock: Cell::new(lock(&name)?), name })
         }
 
         /// Has this program the turn, at the latest after this long? Always asked on the same thread, and
         /// one that lives as long as the program: the turn is that thread's.
         pub fn ours(&self, within: Duration) -> bool {
+            let Some(lock) = self.lock.get() else {
+                // It goes with whoever has it: then a new one can be made
+                std::thread::sleep(within);
+                self.lock.set(lock(&self.name).ok().flatten());
+                return self.lock.get().is_some() && self.ours(Duration::ZERO);
+            };
             // SAFETY: a handle of our own, that's never closed.
-            let got = unsafe { WaitForSingleObject(self.0, millis(within)) };
+            let got = unsafe { WaitForSingleObject(lock, millis(within)) };
             got == WAIT_OBJECT_0 || got == WAIT_ABANDONED
+        }
+    }
+
+    /// The lock of this name; made, if there's none. The one of an Ithmo that was started as an administrator
+    /// isn't there for a plain start with all its rights: up to beta.5 that start became a second whole Ithmo.
+    /// It may be waited for, and that's all it takes. None: not even that.
+    fn lock(name: &HSTRING) -> io::Result<Option<HANDLE>> {
+        // SAFETY: a plain lock without special rights; its handle is kept until the process ends.
+        unsafe {
+            match CreateMutexW(None, false, name) {
+                Err(e) if e.code() == ERROR_ACCESS_DENIED.to_hresult() => {
+                    Ok(OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, name).ok())
+                }
+                made => made.map(Some).map_err(to_io_error),
+            }
         }
     }
 
@@ -112,10 +140,13 @@ mod imp {
     pub fn there(name: &str) -> bool {
         // SAFETY: opened to see whether it's there, and closed at once: held, it would be there because of us.
         unsafe {
-            OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(name)).is_ok_and(|h| {
-                let _ = CloseHandle(h);
-                true
-            })
+            match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(name)) {
+                Ok(h) => {
+                    let _ = CloseHandle(h);
+                    true
+                }
+                Err(e) => e.code() == ERROR_ACCESS_DENIED.to_hresult(),
+            }
         }
     }
 
@@ -273,6 +304,7 @@ mod imp {
             unsafe { std::mem::transmute::<usize, Heard>(heard)() };
             return LRESULT(0);
         }
+        hear_of_the_session(message, w);
         // SAFETY: passed on as it came.
         unsafe { DefSubclassProc(h, message, w, l) }
     }
@@ -290,8 +322,34 @@ mod imp {
             // SAFETY: it's the function that `hear_closing` was given.
             unsafe { std::mem::transmute::<usize, Heard>(heard)() };
         }
+        hear_of_the_session(message, w);
         // SAFETY: passed on as it came.
         unsafe { DefSubclassProc(h, message, w, l) }
+    }
+
+    // ---- The end of the session --------------------------------------------------------
+
+    /// When Windows (or an installer) last asked whether this program may be ended, if it hasn't said since
+    /// that nothing comes of it.
+    static SESSION_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+    /// Whoever asks says what came of it within this time. (Windows itself can take longer: another program
+    /// may hold it up. Then it's known from Windows.)
+    const SAYS_WITHIN: Duration = Duration::from_secs(20);
+
+    fn hear_of_the_session(message: u32, w: WPARAM) {
+        let mut asked = SESSION_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        match message {
+            WM_QUERYENDSESSION => *asked = Some(Instant::now()),
+            WM_ENDSESSION if w.0 == 0 => *asked = None,
+            _ => {}
+        }
+    }
+
+    /// Is the computer being shut down, or its person being logged out, right now?
+    pub fn session_ends() -> bool {
+        let asked = *SESSION_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: a plain question about the session.
+        asked.is_some_and(|at| at.elapsed() < SAYS_WITHIN) || unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) } != 0
     }
 
     // ---- Older ones, which don't know the turn -----------------------------------------
@@ -380,6 +438,64 @@ mod tests {
             drop(go);
             first.join().unwrap();
             assert!(second.ours(Duration::from_secs(2)), "and at once when it's free");
+        }
+
+        /// A lock that somebody else has, with no more rights to it for anybody than these: as a plain start
+        /// finds the one of an Ithmo that was started as an administrator. (GitHub's account is one itself.)
+        fn locked(name: &str, rights: u32) -> impl FnOnce() {
+            use windows::Win32::Foundation::CloseHandle;
+            use windows::Win32::Security::*;
+            use windows::Win32::System::Threading::CreateMutexW;
+            use windows::core::HSTRING;
+            let (has, had) = channel();
+            let (go, goes) = channel::<()>();
+            let name = HSTRING::from(name);
+            let holds = std::thread::spawn(move || {
+                let (mut list, mut who) = ([0u32; 32], [0u32; 32]);
+                let mut size = size_of_val(&who) as u32;
+                let mut about = SECURITY_DESCRIPTOR::default();
+                // SAFETY: Windows' own way to write down who may do what, into memory of ours that's large enough.
+                let lock = unsafe {
+                    let who = PSID(who.as_mut_ptr().cast());
+                    CreateWellKnownSid(WinWorldSid, None, Some(who), &mut size).unwrap();
+                    let list = list.as_mut_ptr().cast::<ACL>();
+                    InitializeAcl(list, 128, ACL_REVISION).unwrap();
+                    AddAccessAllowedAce(list, ACL_REVISION, rights, who).unwrap();
+                    let described = PSECURITY_DESCRIPTOR((&raw mut about).cast());
+                    InitializeSecurityDescriptor(described, 1).unwrap();
+                    SetSecurityDescriptorDacl(described, true, Some(list), false).unwrap();
+                    let with = SECURITY_ATTRIBUTES {
+                        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                        lpSecurityDescriptor: described.0,
+                        bInheritHandle: false.into(),
+                    };
+                    CreateMutexW(Some(&with), true, &name).unwrap()
+                };
+                has.send(()).unwrap();
+                let _ = goes.recv();
+                // SAFETY: our own, and closed once.
+                unsafe { CloseHandle(lock).unwrap() };
+            });
+            had.recv().unwrap();
+            move || {
+                drop(go);
+                holds.join().unwrap();
+            }
+        }
+
+        #[test]
+        fn the_turn_of_one_that_runs_as_an_administrator_is_waited_for_like_any_other() {
+            const WAITS: u32 = 0x0010_0000;
+            const ONLY_LOOKS: u32 = 0x0002_0000;
+            for (rights, what) in [(WAITS, "it may be waited for"), (ONLY_LOOKS, "not even that")] {
+                let name = name(what);
+                let ends = locked(&name, rights);
+                assert!(there(&name), "{what}: it's there");
+                let turn = Turn::named(&name).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(!turn.ours(Duration::from_millis(50)), "{what}: somebody has it");
+                ends();
+                assert!(turn.ours(Duration::from_secs(2)), "{what}: and now it's free");
+            }
         }
 
         #[test]

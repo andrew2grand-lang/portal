@@ -11,18 +11,19 @@ use std::time::Duration;
 use common::air::{Air, Front};
 use common::{TestNode, Transfers, free_tcp_port, pair_ours, paired_online, set_known_addrs, start_in, within};
 use portal_core::clip::{self, Contents, MemoryClipboard, Read};
-use portal_core::events::{Snapshot, TransferPhase};
+use portal_core::events::{Event, Snapshot, TransferPhase, WhyAway};
 use portal_core::identity::Identity;
 use portal_core::model::{Incoming, Os, Role};
 use portal_core::net::dial;
 use portal_core::net::link::{self, Inbound, Link, LinkEvent};
 use portal_core::node::Config;
 use portal_core::proto::{
-    self, CAN_MOVE, CancelReason, DeclineReason, Hello, ItemKind, Msg, Offer, OfferItem, TransferId,
+    self, ByeWhy, CAN_MOVE, CancelReason, DeclineReason, Hello, ItemKind, Msg, Offer, OfferItem, TransferId,
 };
 use portal_core::store::{Store, TrustedPeer};
 use portal_core::tls;
 use portal_core::transfer::cloud::InCloud;
+use portal_core::transfer::shown::Shown;
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
@@ -109,10 +110,22 @@ impl Script {
 
     /// Connected, and not taken in yet.
     async fn knock(&self, can: &[&str]) -> Conn {
+        self.go_in(self.at_the_door().await, can).await.unwrap()
+    }
+
+    /// In the doorway: each knows who the other is, and nobody has said hello yet.
+    async fn at_the_door(&self) -> tokio_rustls::TlsStream<tokio::net::TcpStream> {
         let theirs = Identity::load_or_create(self.node.dir.path()).unwrap();
         let tcp = dial::dial(self.node.addr().parse().unwrap(), None, Duration::from_secs(3)).await.unwrap();
         let tls = tls::client_config(&self.me, Some(theirs.fingerprint)).unwrap();
-        let tls = link::connect_tls(tcp, tls).await.unwrap();
+        link::connect_tls(tcp, tls).await.unwrap()
+    }
+
+    async fn go_in(
+        &self,
+        tls: tokio_rustls::TlsStream<tokio::net::TcpStream>,
+        can: &[&str],
+    ) -> Result<Conn, link::HandshakeError> {
         let hello = Hello {
             proto: proto::PROTOCOL_VERSION,
             id: self.me.device_id.clone(),
@@ -125,10 +138,10 @@ impl Script {
             now: None,
         };
         let (events_tx, events) = mpsc::channel(64);
-        let link = link::handshake(tls, true, hello, events_tx).await.unwrap();
+        let link = link::handshake(tls, true, hello, events_tx).await?;
         let (sink_tx, sink) = mpsc::channel(64);
         link.set_sink(Some(sink_tx));
-        Conn { link, events, sink }
+        Ok(Conn { link, events, sink })
     }
 
     /// Open connections, as the real one counts them.
@@ -620,6 +633,99 @@ async fn holds(clipboard: &MemoryClipboard, words: &str) -> bool {
         sleep(ms(20)).await;
     }
     false
+}
+
+/// It says that it goes to sleep, and closes. That it has closed and why is read a moment later, and in
+/// between it looked as if nothing had been heard from it for hours: "Lost the connection; reconnecting by
+/// itself", and a second and a half later "asleep" (GitHub's Windows, 27 Dec, 1 of 20). A lot is said before
+/// the goodbye here, so that the look at what's shown always comes while that's being read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_goodbye_never_shows_as_a_loss() {
+    let mut s = Script::new(true).await;
+    for round in 1..=4 {
+        let mut c = s.connect().await;
+        let tid = TransferId::from_number(round);
+        c.link.send(offer_of(tid, 1 << 22)).await.unwrap();
+        assert!(c.hears(|m| matches!(m, Msg::Accept { tid: of } if *of == tid)).await, "round {round}");
+        s.shows(SOON, &[(tid, TransferPhase::Running)]).await;
+        // (longer than one look at what's shown takes to be due again)
+        s.node.core.fault_busy(ms(120)).await;
+        for _ in 0..100 {
+            c.link.try_send(Msg::LinkQuiet { ms: 0 });
+        }
+        c.link.close_saying(Some(ByeWhy::Asleep));
+        sleep(ms(400)).await;
+        let (_, snapshots) = s.node.drain_logs_keeping(|e| matches!(e, Event::Snapshot(_)));
+        let mut seen: Vec<Option<Shown>> = Vec::new();
+        for e in snapshots {
+            let Event::Snapshot(now) = e else { continue };
+            seen.extend(now.transfers.iter().filter(|t| t.id == tid).map(|t| t.shown));
+        }
+        seen.dedup();
+        assert_eq!(seen, [Some(Shown::Moving), Some(Shown::Asleep)], "round {round}");
+        s.node.core.cancel(tid).await;
+        s.node.core.dismiss(tid).await;
+    }
+}
+
+/// It's closed there while nothing moves: it says goodbye, and in the same moment this side dials again and
+/// is let in once more, for as long as the program takes to end. That connection ends without a word, and
+/// the goodbye was forgotten: "Lost the connection; reconnecting" for 20 s (the walk on GitHub's Windows, 27
+/// Dec, 19:06:15). Every version before this one lets somebody in like that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_goodbye_counts_also_when_somebody_was_let_in_while_it_closed() {
+    let mut s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let tid = TransferId::from_number(7);
+    c.link.send(offer_of(tid, 1 << 22)).await.unwrap();
+    assert!(c.hears(|m| matches!(m, Msg::Accept { tid: of } if *of == tid)).await);
+    s.node
+        .wait_for_within(ms(10_000), "that nothing moves", |s| {
+            s.transfer().is_some_and(|t| t.shown == Some(Shown::Waiting))
+        })
+        .await;
+    s.node.drain_logs();
+    c.link.close_saying(Some(ByeWhy::Closed));
+    let again = s.connect().await;
+    sleep(ms(50)).await;
+    again.link.cut();
+    sleep(ms(4000)).await;
+    let (_, snapshots) = s.node.drain_logs_keeping(|e| matches!(e, Event::Snapshot(_)));
+    let mut seen: Vec<Option<Shown>> = Vec::new();
+    for e in snapshots {
+        let Event::Snapshot(now) = e else { continue };
+        seen.extend(now.transfers.iter().map(|t| t.shown));
+    }
+    seen.dedup();
+    assert_eq!(seen.last(), Some(&Some(Shown::Closed)), "{seen:?}");
+    assert!(!seen.contains(&Some(Shown::Reconnecting)) && !seen.contains(&Some(Shown::Looking)), "{seen:?}");
+    let now = s.node.core.snapshot().await.unwrap();
+    assert_eq!(now.peers[0].reach.as_ref().map(|r| r.why), Some(WhyAway::Closed));
+}
+
+/// …and this version lets nobody in any more once it has said goodbye. Whoever is in the doorway just then
+/// hears why, too, or isn't connected at all; never a connection that's gone in a moment without a word.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_is_in_the_doorway_when_it_closes_hears_goodbye_too() {
+    for why in [ByeWhy::Closed, ByeWhy::Asleep] {
+        let s = Script::new(true).await;
+        let c = s.connect().await;
+        let tls = s.at_the_door().await;
+        let core = s.node.core.clone();
+        let closing = tokio::spawn(async move {
+            match why {
+                ByeWhy::Asleep => core.will_sleep().await,
+                _ => core.shutdown().await,
+            }
+        });
+        tokio::time::timeout(ms(3000), c.link.closed()).await.expect("it says goodbye");
+        assert_eq!(c.link.goodbye(), Some(Some(why)));
+        if let Ok(late) = s.go_in(tls, &[CAN_MOVE]).await {
+            tokio::time::timeout(ms(1000), late.link.closed()).await.expect("it closes at once");
+            assert_eq!(late.link.goodbye(), Some(Some(why)), "with a goodbye");
+        }
+        closing.await.unwrap();
+    }
 }
 
 // ---- two programs with one pairing key (Mission 12 §35) ----
