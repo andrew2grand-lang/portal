@@ -515,6 +515,7 @@ impl Node {
             (t.peer.clone(), t.dir, t.manual_rev, t.peer_name.clone(), t.pause_there, t.pauses());
         self.journal.set_pauses(tid, rev, pauses);
         self.dirty = true;
+        self.show_now(&peer); // (somebody pressed something for it: Mission 12 §21)
         let link = self.link_for(&peer);
         if let Some(link) = &link {
             link.try_send(Msg::Pause { tid, on: false, rev });
@@ -561,6 +562,9 @@ impl Node {
         self.dirty = true;
         if on == was {
             return;
+        }
+        if !on {
+            self.show_now(&peer); // (a person is there: Mission 12 §21)
         }
         if on {
             if phase == TransferPhase::Running {

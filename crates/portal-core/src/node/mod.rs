@@ -1570,6 +1570,7 @@ impl Node {
                     os: t.os,
                     paired: t.trusted,
                     online: false,
+                    arriving: false,
                     link: None,
                     addr: t.addrs.first().cloned(),
                     via: None,
@@ -1614,6 +1615,7 @@ impl Node {
             os: p.os,
             paired: trusted.is_some_and(|t| t.trusted),
             online: self.online(&p.id),
+            arriving: self.arriving(&p.id),
             link: kind,
             addr: addr.map(|a| a.to_string()),
             via,
@@ -2338,7 +2340,8 @@ impl Node {
                 // A paired device that's gone: connecting to it starts over
                 // (the UI says "Connecting…", not "isn't reachable", at first).
                 if replacement.is_none() && self.link_for(&peer_id).is_none() && self.wants_link(&peer_id) {
-                    if !self.went_unseen(&peer_id) {
+                    let unseen = self.went_unseen(&peer_id);
+                    if !unseen {
                         self.reach.start(&peer_id, Instant::now());
                     }
                     self.effort.lost(&peer_id, Instant::now());
@@ -2346,6 +2349,10 @@ impl Node {
                     // that has just said it's going
                     if goodbye {
                         self.reach.gone(&peer_id);
+                        // (a shut Mac that's awake for a moment: not over and over)
+                        if unseen && self.said_goodbye(&peer_id) == Some(ByeWhy::Asleep) {
+                            self.effort.hold(&peer_id, Instant::now(), effort::ASLEEP);
+                        }
                     }
                     self.reach_out();
                 }
