@@ -9,12 +9,10 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
 **To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
 
-1. **`mission-12-all` is where the lanes come together** (`325ffc0`: all of Stage 1, and everything of lanes 1, 4 and 5 as they first built it). It goes to `main` when its core, window and walk are green, then `mac.yml` for the first time.
-   Its first full runs: the core green but for one outage case that took 3.14 s instead of 3 (repeated: 52161585584, 52161588860); the window 18 jobs green, 3 red (rings cut off in WebKit, pages that move sideways in WebKit);
-   **the walk on Windows: the pop-up "… wants to send" doesn't come** (lane 4 has it, with twelve smaller findings), 316 others pass.
-2. **A send on Windows that doesn't get faster** when its connection does: older than this mission (once in 31 without the lanes' changes, run 52154315429), so it doesn't hold up the merge. Lane 2 has it, with item 43.
-3. **Lane 1:** the 13 points of its independent review, each with a decision: `docs/design-refs-12/work/reviews/lane-1.md` (git-ignored, this Mac). **Lane 2:** 5, 4, 12, 21, 14, 42, 2 and 43 are in local commits, to be checked and pushed.
-   **Lane 3:** 15, 17, 7, 16, 20 and 8. **Lanes 4 and 5:** closing their lanes; their independent reviews are running. Lanes 2 and 3 have had none yet.
+1. **`mission-12-all` is where the lanes come together** (`bde16e6`, 21:20: everything of lanes 1, 2, 4 and 5, and 37 and 36 of lane 3; 1,260 window tests green). It goes to `main` when its core, window and walk are green,
+   then `mac.yml` for the first time. Its walk before (`325ffc0`): 245 of 246 on Linux (End in the grid, lane 5); on Windows the pop-up "… wants to send" didn't come (lane 4 has mended it, to be seen).
+2. **Reviews:** 1, 4 and 5 are done, each point with a decision (`docs/design-refs-12/work/reviews/`, git-ignored, this Mac); lanes 1, 4 and 5 are mending. Lane 2's is running. Lane 3 comes when it's built.
+3. **Lane 3** has 15, 17, 7, 16, 20 and 8 left.
 4. Then the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, version, changelog, the last round, and his question.
 
 The tools (one heavy job at a time, a build folder for each worktree, the quick round, the lanes' common rules, beta.5's core for the old-version tests) are in `docs/design-refs-12/work/`.
@@ -59,10 +57,10 @@ The tools (one heavy job at a time, a build folder for each worktree, the quick 
 | `frames.mjs`, `drop-blip`, Edge, `565a93f` | again a page that wasn't ready within 60 s, another case | the check says how far such a page got, and loads it once more; 0 of 10 whole rounds since (run 52143819336) |
 | `overlap.mjs`, `shelf-too-long`, Edge, `565a93f` | one page needed more than 3.4 s for 78 KB of text; it's measured at 14 sizes, so it stood there 14 times | a slow moment; the wait is longer now: 0 of 20 since (run 52143819336) |
 | The walk, "Cancel is for all of it…", Linux, `565a93f` | the second file had gone on its own, so Cancel asked with other words | **open, Ithmo's own:** a file added after 1 s of 7 didn't join the send, and nothing says why. My first explanation (it all lay in Linux's buffers) is measured and wrong: about 3 MB do (`mission-12-rare`, run 52143819336). Lane 3 has it, with item 17 |
-| `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s", and the rest at 7 MB/s; on the merged branch once more, the rest at exactly 7 MB/s (`52149632730`), where eight other runs had 101 to 177 | **Ithmo's own or Windows', and older than this mission:** 30 times each on Windows: before the lanes one run in 31 stayed at 14 MB/s (52154315429), with item 32 none (52154322559), with everything none (52154318696). Lane 2 has it with item 43 |
-| `next.rs`, who_goes_first…, Windows, `main` at `db26b94` | "timed out waiting for paired; it shows []" | open; repeated 30 times with and without the lanes' changes (52161585584, 52161588860) |
-| `outages.rs` case 7c, Windows, `325ffc0` | bytes again after 3.14 s, 3 allowed | open; repeated 12 times each (52161591861, 52161595374) |
-| The walk, "It answers, but nothing moves…", Windows, `main` at `db26b94` | "closed there" never shown in 20 s | very likely the goodbye that comes late (case 8b): lane 2, item 5 |
+| `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s", and the rest at 7 MB/s; on the merged branch once more, the rest at exactly 7 MB/s (`52149632730`), where eight other runs had 101 to 177 | **GitHub's computers, after all, and this time measured:** both versions by turns on the same computer are equally fast and both have slow rounds (`mission-12-rare`, run 52161624000); on two different computers the slow rounds fell into the same minute (lane 2). The test measures the computer's own speed from now on |
+| `next.rs`, who_goes_first…, Windows, `main` at `db26b94` | "timed out waiting for paired; it shows []" | 0 of 30 since, with and without the lanes' changes (52161585584, 52161588860): a slow moment |
+| `outages.rs` case 7c, Windows, `325ffc0` | bytes again after 3.14 s, 3 allowed | 0 of 12 each since (52161591861, 52161595374): a slow moment |
+| The walk, "It answers, but nothing moves…", Windows, `main` at `db26b94` | "closed there" never shown in 20 s | **Ithmo's own, mended by lane 2:** the goodbye was read, the other was dialled again at once, let in by the program that was just ending, and gone 30 ms later without a word. Two tests that were red before |
 
 ## What worked in beta.5, and the test that holds it (item 44, brief §0.4)
 
