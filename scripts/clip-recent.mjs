@@ -34,7 +34,7 @@ const bookmark = (words) =>
   row(words).evaluate((li) => {
     const at = li.querySelector('[data-kept], [class*="clipKeep"]')
     const [key, icon] = [at.querySelector('button'), at.querySelector('svg path')]
-    return { kept: key.getAttribute('aria-pressed') === 'true', shows: Number(getComputedStyle(at).opacity), name: key.getAttribute('aria-label'), colour: getComputedStyle(icon).fill === 'none' ? getComputedStyle(icon).stroke : getComputedStyle(key.querySelector('svg')).color }
+    return { kept: key.getAttribute('aria-pressed') === 'true', shows: Number(getComputedStyle(key).opacity), name: key.getAttribute('aria-label'), colour: getComputedStyle(icon).fill === 'none' ? getComputedStyle(icon).stroke : getComputedStyle(key.querySelector('svg')).color }
   })
 const away = () => page.mouse.move(5, 5)
 

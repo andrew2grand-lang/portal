@@ -91,6 +91,10 @@
   display: grid;
   grid-template-columns: 1fr 1.4fr;
   gap: var(--space-2);
+  /* (as wide as the sheet: the key's light is wider, and ends where the sheet does) */
+  margin-inline: calc(-1 * var(--sheet-pad));
+  padding-inline: var(--sheet-pad);
+  overflow-x: clip;
 }
 
 /* Saved: a round white tick, in the middle */
@@ -99,7 +103,7 @@
   text-align: center;
 }
 .sheet[data-saved] .keys {
-  width: 100%;
+  justify-self: stretch;
   margin-top: 2px;
 }
 .tick {
