@@ -101,7 +101,8 @@ const onItem = async (p, name = 'Open this item') => {
   await p.waitForTimeout(400)
 }
 /** …and it says that it's more than it takes */
-const tooLong = (p) => p.getByText('That’s too long for the Shelf.', { exact: true }).last().waitFor({ timeout: 3000 })
+// (78 KB of text, with three other pages beside it: on GitHub's Windows that once took over three seconds)
+const tooLong = (p) => p.getByText('That’s too long for the Shelf.', { exact: true }).last().waitFor({ timeout: 10_000 })
 /** …and it's sent as a file, which nobody has answered yet */
 const asFile = async (p) => {
   // (with the page open, the box behind it has one too)

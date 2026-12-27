@@ -15,7 +15,7 @@
   copies of Ithmo, `e2e/` (GitHub's computers only), tests marked for GitHub's computers, the two in `tests/bundle.rs` that
   start `xattr`. Nothing is deleted with `rm`. **If the security software reacts, or a file disappears: stop, run nothing more, report.**
 - **One heavy job at a time.** Everything that compiles Rust, runs a browser suite or the whole unit tests goes through one
-  lock (`lockf`), with `CARGO_TARGET_DIR` = the main folder's `target`. Rust here: only the test file somebody is on. The whole
+  lock (`lockf`). Each worktree builds into `target/lanes/<worktree>`. Rust here: only the test file somebody is on. The whole
   suites run on GitHub.
 - **Every item:** find the cause (file and line) → a test that fails on today's code → the smallest fix → green → the quick
   round (types, lint, `npm test`, `check:bridge`, `cargo fmt --check`) → commit naming files → push once → write item, state
@@ -94,3 +94,7 @@ Optional or ignored by beta.4 and beta.5 (`tests/proto.rs`); nobody says them un
 - `windows-core` had no cache in its last green runs: Rust itself had changed. With one it still needs 8 min 41 s only to link 65 test programs.
 - beta.5 as the older version needed its own `driven.rs`, and two tests held habits only beta.4 has (it renames "A:B", it waits for its person after a crash).
 - `cargo fmt --check` wasn't clean on `main` (a newer rustfmt, 25 places): formatted once before the lanes began.
+- **One build folder for all worktrees (brief §0.6) tests the wrong code:** cargo names our crates by their place inside the checkout, so a lane's tests were linked
+  with whichever lane's core was built last (proved with two small folders: the second one ran the first one's code). Each worktree has a folder of its own now, with the
+  outside libraries cloned into it (35 MB each instead of gigabytes). Every Rust result made here before 18:05 on 27 Dec is repeated.
+- In a worktree the preview was refused its own font (`node_modules` is a link there): mended in `vite.config.ts`.

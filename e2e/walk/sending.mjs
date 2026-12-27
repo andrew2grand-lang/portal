@@ -81,6 +81,8 @@ export async function sending(t) {
 
   for (const [what, make] of [
     ['one file', () => [files.file('letter.pdf', 300_000)]],
+    // (one of the things the owner saw work: it goes as it is, nobody looks into it)
+    ['a zip', () => [files.file('Invoices 2026.zip', 2 * MB)]],
     ['a folder', () => [files.folder('Kitchen', { 'plan.pdf': 200_000, 'photos/before.jpg': 1_500_000, 'photos/empty.txt': 0, 'photos/old/really old.txt': 10 })]],
     ['a mix', () => [files.file('song.mp3', 4 * MB), files.folder('Garden', { 'list.txt': 500, 'bed/roses.txt': 40 }), files.file('täglich – notes (1).txt', 90)]],
   ]) {
@@ -344,10 +346,12 @@ export async function adding(t) {
   })
   await t.home()
   await check('Cancel is for all of it: also for what had arrived whole before the added ones began', async () => {
-    const first = 20 * MB
+    // (more than lies in the system's own buffers: 20 MB were all out on a new Linux before the second one came,
+    // and what comes after that goes as a transfer of its own)
+    const first = 45 * MB
     await goes(t, studio, files.file('first.mov', first))
     await add('It goes next.', files.file('second.mov', 60 * MB))
-    await until('the first is there, and the second is on its way', async () => (await t.transfer(studio)).bytes > first + MB && !(await page.says('added.')), 30_000)
+    await until('the first is there, and the second is on its way', async () => (await t.transfer(studio)).bytes > first + MB && !(await page.says('added.')), 45_000)
     await stops(t, studio, under)
   })
   await t.home()
