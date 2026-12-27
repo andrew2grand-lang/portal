@@ -24,7 +24,12 @@ const BROWSERS: &[&str] = &[
     "arc.exe",
     "chromium.exe",
     "comet.exe",
+    "thorium.exe",
     "firefox.exe",
+    "librewolf.exe",
+    "waterfox.exe",
+    "floorp.exe",
+    "zen.exe",
     "com.google.chrome*",
     "com.microsoft.edgemac*",
     "com.brave.browser*",
@@ -33,16 +38,61 @@ const BROWSERS: &[&str] = &[
     "company.thebrowser.*",
     "org.chromium.chromium",
     "ai.perplexity.comet",
+    "com.openai.atlas",
+    "ru.yandex.desktop.yandex-browser",
+    "com.naver.whale",
 ];
 
-/// Pages that only a browser itself has, whoever is in front when a copy is
-/// read: on a Mac somebody can be in the next app by then.
-const OWN_PAGES: &[&str] = &["chrome:", "edge:", "brave:", "opera:", "vivaldi:", "arc:"];
+/// Of those the ones that are made of Firefox.
+const LIKE_FIREFOX: &[&str] = &["firefox.exe", "librewolf.exe", "waterfox.exe", "floorp.exe", "zen.exe"];
+
+/// Pages that only a browser itself has, or an extension in it (many a password
+/// manager is one), whoever is in front when a copy is read: on a Mac somebody
+/// can be in the next app by then.
+const OWN_PAGES: &[&str] = &[
+    "chrome:",
+    "edge:",
+    "brave:",
+    "opera:",
+    "vivaldi:",
+    "arc:",
+    "chrome-untrusted:",
+    "devtools:",
+    "chrome-extension:",
+    "moz-extension:",
+];
+
+/// Other kinds of page that a browser has. An app that isn't one has its own
+/// ("vscode-file:", "app:"): on a Mac a browser can be in front by the time a
+/// copy from there is read.
+const BROWSER_PAGES: &[&str] = &["about:", "data:", "chrome-search:", "chrome-error:", "resource:"];
+
+/// The page in which Chrome and Edge show a PDF is an extension of their own.
+const PDF_VIEWER: &str = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/";
 
 /// Why a copy stays here although no app marked it. In the log, and what tells
 /// it from a copy that an app did mark (`guessed`).
 const OWN_PAGE: &str = "copied on the browser’s own page";
 const NO_PAGE: &str = "copied in the browser’s own window";
+const NO_APP: &str = "copied before Ithmo looked";
+
+/// Who made a copy, as far as that's known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Made<'a> {
+    /// This app: Windows knows whose a copy is.
+    In(Option<&'a str>),
+    /// This app was in front when Ithmo looked, half a second later at most:
+    /// more than that a Mac can't say.
+    Near(Option<&'a str>),
+    /// On a Mac, before Ithmo looked at the clipboard: nobody knows.
+    Before,
+}
+
+impl<'a> Made<'a> {
+    pub fn app(self) -> Option<&'a str> {
+        if let Made::In(app) | Made::Near(app) = self { app } else { None }
+    }
+}
 
 /// What stands beside a copy and says where it was made.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -60,19 +110,27 @@ pub struct Beside {
 ///
 /// In doubt it stays: that costs one press on Send anyway, and the other way
 /// round a password is given away.
-pub fn held_back(app: Option<&str>, beside: &Beside, text: Option<&str>) -> Option<String> {
+pub fn held_back(made: Made, beside: &Beside, text: Option<&str>) -> Option<String> {
     let page = beside.page.as_deref();
-    let app = app.unwrap_or_default().to_ascii_lowercase();
+    let app = made.app().unwrap_or_default().to_ascii_lowercase();
     let browser = BROWSERS.iter().any(|b| b.strip_suffix('*').map_or(app == *b, |start| app.starts_with(start)));
     match page {
         Some(page) if OWN_PAGES.contains(&page) => Some(format!("{OWN_PAGE}, {page}")),
+        // Words with nothing beside them that says where they're from
+        None if made == Made::Before => {
+            let open = beside.native || text.is_none_or(|t| t.trim().is_empty() || is_web_address(t));
+            (!open).then(|| NO_APP.to_owned())
+        }
         _ if !browser => None,
-        Some("https:" | "http:" | "file:" | "read:") => None,
-        Some(page) => Some(format!("{OWN_PAGE}, {page}")),
+        Some("https:" | "http:" | "file:" | "read:" | "pdf:") => None,
+        Some(page) if matches!(made, Made::In(_)) || BROWSER_PAGES.contains(&page) => {
+            Some(format!("{OWN_PAGE}, {page}"))
+        }
+        Some(_) => None,
         // Nothing says where it's from: a link from the address bar, or a password
         None if beside.native || text.is_some_and(is_web_address) => None,
         // (measured: Firefox says no page for a picture from one)
-        None if text.is_none() && app == "firefox.exe" => None,
+        None if text.is_none() && LIKE_FIREFOX.contains(&&*app) => None,
         None => Some(NO_PAGE.to_owned()),
     }
 }
@@ -92,7 +150,7 @@ fn is_web_address(text: &str) -> bool {
 /// Was it Ithmo that took this copy for a private one (`held_back`), and not
 /// the app that said so?
 pub fn guessed(marker: &str) -> bool {
-    marker.starts_with(OWN_PAGE) || marker.starts_with(NO_PAGE)
+    [OWN_PAGE, NO_PAGE, NO_APP].iter().any(|ours| marker.starts_with(ours))
 }
 
 /// What kind of page an address is of: "https:", "edge:". Never more of it:
@@ -106,6 +164,9 @@ pub fn page_kind(address: &str) -> Option<String> {
     }
     if address.starts_with("about:reader?") {
         return Some("read:".to_owned());
+    }
+    if address.get(..PDF_VIEWER.len()).is_some_and(|a| a.eq_ignore_ascii_case(PDF_VIEWER)) {
+        return Some("pdf:".to_owned());
     }
     let (kind, _) = address.split_once(':')?;
     let named = kind.len() <= 32
@@ -133,8 +194,13 @@ mod tests {
     /// Eight letters, as the ones in the logs that went across.
     const PASSWORD: Option<&str> = Some("hunter22");
 
+    /// As each system knows it: Windows whose a copy is, a Mac who is in front.
+    fn made(app: Option<&str>) -> Made<'_> {
+        if app.is_some_and(|a| a.ends_with(".exe")) { Made::In(app) } else { Made::Near(app) }
+    }
+
     fn held_back(app: Option<&str>, page: Option<&str>, text: Option<&str>) -> Option<String> {
-        super::held_back(app, &Beside { page: page.map(Into::into), native: false }, text)
+        super::held_back(made(app), &Beside { page: page.map(Into::into), native: false }, text)
     }
 
     /// Every way a copy left a browser in the owner's logs of 7 to 26 December.
@@ -187,6 +253,15 @@ mod tests {
         for page in ["edge:", "chrome:", "brave:", "opera:", "vivaldi:", "chrome-extension:", "about:"] {
             assert!(held_back(EDGE, Some(page), Some("https://example.com")).is_some(), "{page}");
         }
+        // …and an extension's in it: many a password manager is one
+        for page in ["chrome-extension:", "moz-extension:", "chrome-untrusted:", "devtools:"] {
+            for app in [Some("com.apple.TextEdit"), Some("whale.exe"), None] {
+                assert!(held_back(app, Some(page), PASSWORD).is_some(), "{page}, {app:?}");
+            }
+        }
+        // but not the one in which Chrome and Edge show a PDF
+        let pdf = page_kind("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html");
+        assert_eq!(held_back(EDGE, pdf.as_deref(), Some("words from a PDF")), None);
         // Copied there, and another program is in front already when it's read (a Mac)
         assert!(held_back(Some("com.apple.TextEdit"), Some("edge:"), PASSWORD).is_some());
         assert!(held_back(None, Some("chrome:"), PASSWORD).is_some());
@@ -227,12 +302,37 @@ mod tests {
     #[test]
     fn words_from_a_macs_own_apps_go_though_a_browser_is_in_front_by_then() {
         let native = Beside { page: None, native: true };
-        assert_eq!(super::held_back(CHROME, &native, PASSWORD), None);
+        assert_eq!(super::held_back(Made::Near(CHROME), &native, PASSWORD), None);
         let page = Beside { page: Some("chrome:".into()), native: true };
         assert!(
-            super::held_back(CHROME, &page, PASSWORD).is_some(),
+            super::held_back(Made::Near(CHROME), &page, PASSWORD).is_some(),
             "but never what a browser's own page says it's from"
         );
+        // Nor words from an app whose pages are of a kind that no browser has
+        for page in ["vscode-file:", "app:", "obsidian:"] {
+            assert_eq!(held_back(CHROME, Some(page), PASSWORD), None, "{page}");
+            assert!(held_back(EDGE, Some(page), PASSWORD).is_some(), "Windows knows that it's Edge's: {page}");
+        }
+    }
+
+    /// A copy that was there before Ithmo looked, on a Mac: nobody knows whose it is.
+    #[test]
+    fn of_a_copy_from_before_ithmo_looked_only_whats_beside_it_tells() {
+        let of = |page: Option<&str>, native, text| {
+            super::held_back(Made::Before, &Beside { page: page.map(Into::into), native }, text)
+        };
+        assert_eq!(of(None, false, PASSWORD).as_deref(), Some("copied before Ithmo looked"));
+        assert!(guessed(&of(None, false, PASSWORD).unwrap()));
+        for (page, native, text) in [
+            (None, true, PASSWORD),
+            (None, false, Some("https://example.com/a")),
+            (None, false, None),
+            (Some("https:"), false, PASSWORD),
+            (Some("vscode-file:"), false, PASSWORD),
+        ] {
+            assert_eq!(of(page, native, text), None, "{page:?} {native} {text:?}");
+        }
+        assert!(of(Some("chrome:"), true, PASSWORD).is_some());
     }
 
     #[test]
@@ -245,6 +345,14 @@ mod tests {
             "opera.exe",
             "vivaldi.exe",
             "Arc.exe",
+            "thorium.exe",
+            "zen.exe",
+            "librewolf.exe",
+            "waterfox.exe",
+            "floorp.exe",
+            "com.openai.atlas",
+            "ru.yandex.desktop.yandex-browser",
+            "com.naver.Whale",
             "com.google.Chrome",
             "com.google.Chrome.beta",
             "com.google.Chrome.canary",

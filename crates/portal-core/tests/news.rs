@@ -229,6 +229,52 @@ async fn a_send_to_several_computers_is_said_once_when_the_last_one_has_it() {
     assert_eq!(said, pairs(want));
 }
 
+/// One of the three has something else on its way: it gets this one after that, and it's still one message,
+/// once that one has it too. (It was said in two parts.)
+#[tokio::test]
+async fn a_send_to_several_is_said_once_also_when_one_of_them_was_busy() {
+    let mut mac = start("MacBook Pro", |_| {}).await;
+    let mut others = Vec::new();
+    for name in ["Desk PC", "Studio iMac", "Old Laptop"] {
+        let mut node = start(name, |_| {}).await;
+        let addr = mac.addr().parse().unwrap();
+        pair_ours(&mut mac, &mut node, addr).await;
+        others.push(node);
+    }
+    let mut ids = Vec::new();
+    for node in &others {
+        ids.push(node.id().await);
+    }
+    others[2].core.set_incoming(&mac.id().await, Incoming::Ask).await;
+    let file = |name: &str| {
+        let path = mac.dir.path().join(name);
+        std::fs::write(&path, name).unwrap();
+        path
+    };
+    let (first, plan) = (file("first.txt"), file("plan.pdf"));
+    let offered = |s: &Snapshot| s.transfers.iter().any(|t| t.phase == TransferPhase::Offered);
+    mac.core.send(&ids[2], vec![first]).await.unwrap();
+    others[2].wait_for("it asks about the first one", offered).await;
+    news(&mut mac);
+    for r in mac.core.send_many(ids, vec![plan]).await {
+        r.1.unwrap();
+    }
+    let has = |n: usize| move |s: &Snapshot| s.transfers.iter().filter(|t| t.phase == TransferPhase::Done).count() >= n;
+    until(&mac, "two have it", has(2)).await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(news(&mut mac), [], "not before the last one has it");
+    others[2].accept(false).await;
+    until(&others[2], "it has the first one", |s| s.transfers.iter().any(|t| t.phase == TransferPhase::Done)).await;
+    until(&others[2], "it asks about the second one", offered).await;
+    others[2].accept(false).await;
+    until(&mac, "all have it", |s| s.transfers.iter().all(|t| t.phase == TransferPhase::Done) && s.next.is_empty())
+        .await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let said: Vec<_> = news(&mut mac).iter().map(|n| n.message()).map(|m| (m.title.whole(), m.line)).collect();
+    let of_all: Vec<_> = said.iter().filter(|(_, line)| line != "To Old Laptop").cloned().collect();
+    assert_eq!(of_all, pairs([("plan.pdf sent", "To 3 computers")]), "{said:?}");
+}
+
 #[tokio::test]
 async fn more_than_fifty_ask_whether_to_keep_them_together() {
     let mut t = two(|_| {}).await;

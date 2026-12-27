@@ -837,6 +837,15 @@ async fn an_item_of_recent_opens_whole_and_knows_whether_its_on_the_shelf() {
     let bytes = picture.strip_prefix("data:image/png;base64,").expect("a data URL");
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, bytes).unwrap();
     assert_eq!(portal_sys::clipboard::convert::png_size(&bytes), Some((900, 600)));
+    // A very long text: only its beginning, and that there's more. (Copy still gives all of it)
+    let book = "Zürich, 4 o’clock. ".repeat(20_000);
+    mac_clip.copy(text(&book));
+    let s = mac.wait_for("the long text", |s| s.clips.len() == 3).await;
+    let whole = mac.core.clip_read(s.clips[0].id).await.unwrap();
+    let shown = whole.text.expect("a text");
+    assert!(whole.more && book.starts_with(&shown) && (65_500..=65_536).contains(&shown.len()), "{}", shown.len());
+    mac.core.copy_clip(s.clips[0].id).await.unwrap();
+    assert!(holds(&text(&book))(&mac_clip.current()));
     let gone = mac.core.clip_read(portal_core::ids::ClipId(999)).await.unwrap_err();
     assert_eq!(gone, "That item isn’t kept any more.");
 }
