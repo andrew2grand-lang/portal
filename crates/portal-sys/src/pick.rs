@@ -58,7 +58,8 @@ mod imp {
     const SID_SFOLDERVIEW: GUID = GUID::from_u128(0xcde725b0_ccc9_4519_917e_325d72fab4ce);
     /// Something else is marked now, and the dialog is through with it.
     const MARKED: u32 = WM_APP + 0x3d;
-    /// The folder that something was picked from last, if the dialog doesn't know: to it that was a Cancel.
+    /// The folder that something was picked from last: it opens there again. (The dialog itself doesn't know
+    /// when it was a folder: to it that was a Cancel.)
     static FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
 
     /// Opens it over this window, and waits until somebody has picked something. None: Cancel. It has a
@@ -92,19 +93,16 @@ mod imp {
             let cookie = dialog.Advise(&heard)?;
             let shown = dialog.Show(Some(owner));
             let _ = dialog.Unadvise(cookie);
-            if let Some(picked) = open.picked.take() {
-                let folder = dialog.GetFolder().and_then(|f| f.GetDisplayName(SIGDN_FILESYSPATH)).ok();
-                *FOLDER.lock().unwrap_or_else(|e| e.into_inner()) = folder.map(|f| PathBuf::from(text(f)));
-                return Ok(Some(picked));
+            let picked = match (open.picked.take(), shown) {
+                (Some(picked), _) => picked,
+                (None, Ok(())) => read(&dialog.GetResults()?)?.0,
+                (None, Err(e)) if e.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
+                (None, Err(e)) => return Err(e),
+            };
+            if let Some(folder) = picked.paths.first().and_then(|p| p.parent()) {
+                *FOLDER.lock().unwrap_or_else(|e| e.into_inner()) = Some(folder.to_owned());
             }
-            if shown.is_ok() {
-                FOLDER.lock().unwrap_or_else(|e| e.into_inner()).take(); // (it remembers that one itself)
-            }
-            match shown {
-                Ok(()) => read(&dialog.GetResults()?).map(|(picked, _)| Some(picked)),
-                Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => Ok(None),
-                Err(e) => Err(e),
-            }
+            Ok(Some(picked))
         }
     }
 
