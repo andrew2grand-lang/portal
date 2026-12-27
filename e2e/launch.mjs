@@ -127,13 +127,13 @@ async function oneIthmo() {
 
   /** One Ithmo: one process with one window, that's on screen (`shown`: 0, that isn't), one icon beside the
       clock, on its usual port. And it stays like that. Two whole ones are wrong at once, also when one of
-      them goes again */
-  async function one({ shown = 1, ms = 15_000 } = {}) {
+      them goes again (`others`: some are there at first, and have to go) */
+  async function one({ shown = 1, ms = 15_000, others = false } = {}) {
     const end = Date.now() + ms
     let now
     do {
       now = await ithmos()
-      if (now.all.filter((i) => i.windows && i.icons).length > 1) return { ok: false, said: `two whole ones at once: ${inWords(now)}` }
+      if (!others && now.all.filter((i) => i.windows && i.icons).length > 1) return { ok: false, said: `two whole ones at once: ${inWords(now)}` }
       if (isOne(now, shown)) {
         await sleep(500)
         now = await ithmos()
@@ -179,7 +179,10 @@ async function oneIthmo() {
   /** A plain message of Ithmo's own, before it has a window: its words */
   const message = async (ms) => {
     const box = await until2(async () => (await desk.ask('windows')).windows.find((w) => w.Class === '#32770' && w.Visible), ms)
-    return box && { ...box, says: (await desk.ask('message')).says }
+    if (!box) return null
+    await sleep(500)
+    const { says, above } = await desk.ask('message', { handle: box.Handle })
+    return { ...box, says, above }
   }
   /** Their pages, each asked what a press in it would ask: Edge's own way in, for whoever was started with this */
   const reachable = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333 --remote-allow-origins=*' }
@@ -456,7 +459,8 @@ async function oneIthmo() {
       await new Promise((r) => holds.stdout.once('data', r))
       const { child } = start()
       const box = await message(100_000)
-      check('A start that can’t go on says so, and what to do', /Task Manager/.test(box?.says ?? ''), box ? box.says : 'there was no message')
+      check('A start that can’t go on says so, and what to do', /Task Manager/.test(box?.says ?? ''), box ? box.says.replace(/\s+/g, ' ') : 'there was no message')
+      check('  above every other window: nobody has to look for it', box?.above)
       await desk.picture(resolve('e2e-shots', 'a start that gives up.png'))
       if (box) await desk.ask('close', { handle: box.Handle })
       check('  and then it ends', await until2(() => !alive(child.pid), 5000))
@@ -662,7 +666,7 @@ async function oneIthmo() {
         const both = (await ithmos()).all.length
         const offset = logSize()
         start()
-        const it = await one({ ms: 30_000 })
+        const it = await one({ ms: 30_000, others: true })
         const how = [...logFrom(offset).matchAll(/older Ithmos.*\): (.+?)\r?$/gm)].map((m) => m[1])
         check('Two older ones run, and one of them is sending: a new one ends them in good order', both === 2 && it.ok && how.length === 2 && how.every((h) => h === 'ended'), `${both} of them; ${how.join(', ')}; ${it.said}`)
         line.rate = Infinity

@@ -249,7 +249,7 @@ export async function closing(t) {
       await end()
       // (a connection that breaks is "reconnecting" there)
       await studio.event('transfer', (x) => x.id === id && x.shown && x.shown !== 'moving', 5000).then(({ shown }) => {
-        if (!/^(asleep|closed)$/.test(shown)) throw new Error(`the other computer shows “${shown}”, and not that it’s closed there`)
+        if (shown !== 'closed') throw new Error(`the other computer shows “${shown}”, and not that it’s closed there`)
       })
     })
     studio.line.rate = Infinity

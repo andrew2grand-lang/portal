@@ -840,6 +840,15 @@ async fn an_item_of_recent_opens_whole_and_knows_whether_its_on_the_shelf() {
     let bytes = picture.strip_prefix("data:image/png;base64,").expect("a data URL");
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, bytes).unwrap();
     assert_eq!(portal_sys::clipboard::convert::png_size(&bytes), Some((900, 600)));
+    // A very long text: only its beginning, and that there's more. (Copy still gives all of it)
+    let book = "Zürich, 4 o’clock. ".repeat(20_000);
+    mac_clip.copy(text(&book));
+    let s = mac.wait_for("the long text", |s| s.clips.len() == 3).await;
+    let whole = mac.core.clip_read(s.clips[0].id).await.unwrap();
+    let shown = whole.text.expect("a text");
+    assert!(whole.more && book.starts_with(&shown) && (65_500..=65_536).contains(&shown.len()), "{}", shown.len());
+    mac.core.copy_clip(s.clips[0].id).await.unwrap();
+    assert!(holds(&text(&book))(&mac_clip.current()));
     let gone = mac.core.clip_read(portal_core::ids::ClipId(999)).await.unwrap_err();
     assert_eq!(gone, "That item isn’t kept any more.");
 }
@@ -1016,6 +1025,135 @@ async fn a_private_copy_that_send_clipboard_has_answered_about_isnt_said_again()
         mac_clip.copy_private_text("the next one");
         tokio::time::sleep(Duration::from_millis(2500)).await;
         assert_eq!(said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1).len(), 1);
+    }
+}
+
+/// Review of item 24: on a Mac nobody knows which app made a copy that was there before Ithmo looked, only that
+/// Ithmo itself is in front now. A password from Chrome lay open in Recent then, and Send clipboard sent it
+/// without a word; the same after a pause. Words with something beside them go as ever. Windows knows the app.
+#[tokio::test]
+async fn a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac() {
+    let ithmo = Some("com.ithmo.desktop");
+    let mac_clip = Arc::new(MemoryClipboard::default());
+    mac_clip.set_front(ithmo, None);
+    mac_clip.copy_from_page(text("hunter22"), None);
+    let (mine, pc_clip) = (mac_clip.clone(), Arc::new(MemoryClipboard::default()));
+    let theirs = pc_clip.clone();
+    let mut mac = start("MacBook Pro", move |c| c.clipboard = mine).await;
+    let mut pc = start("Desk PC", move |c| c.clipboard = theirs).await;
+    pair(&mut mac, &mut pc).await;
+    let idp = pc.id().await;
+    send_mine(&mut mac, &idp, true).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(mac.core.snapshot().await.unwrap().clips.is_empty(), "it lies open in Recent");
+    let asks = mac.core.send_clipboard(None).await.unwrap();
+    assert!(asks.to.is_empty() && asks.private.as_ref().is_some_and(|p| p.guessed && p.app.is_none()), "{asks:?}");
+    assert!(asks.said.starts_with("This may be a password"), "{asks:?}");
+    assert_eq!(pc_clip.current(), Read::Empty);
+    // While it's paused nobody looks either; and back on, it's still what it was
+    mac.core.pause_clip_sync(None).await;
+    mac_clip.copy_from_page(text("hunter23"), None);
+    assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
+    mac.core.resume_clip_sync().await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
+    assert_eq!(pc_clip.current(), Read::Empty);
+    // …and Put on Shelf keeps it locked
+    mac.core.clip_to_shelf(None).await.unwrap();
+    assert!(mac.core.snapshot().await.unwrap().shelf[0].private);
+    // A Mac's own app, a web address and words from a page say enough for themselves
+    mac.core.pause_clip_sync(None).await;
+    let goes: [(&str, fn(&MemoryClipboard, &str)); 3] = [
+        ("from Notes", |c, t| c.copy(text(t))),
+        ("https://example.com/a", |c, t| c.copy_from_page(text(t), None)),
+        ("from a page", |c, t| c.copy_from_page(text(t), Some("https:"))),
+    ];
+    for (what, copy) in goes {
+        copy(&mac_clip, what);
+        assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"], "{what}");
+        arrives(&pc_clip, holds(&text(what))).await;
+    }
+    mac.core.resume_clip_sync().await;
+    // Somebody copies in a terminal while Ithmo looks: which app that is, it knows
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    mac_clip.set_front(Some("com.apple.Terminal"), Some("Terminal"));
+    mac_clip.copy_from_page(text("ls -la"), None);
+    arrives(&pc_clip, holds(&text("ls -la"))).await;
+    // And once Ithmo is in front it's still that; also after a dictation has put it back
+    for dictates in [false, true] {
+        mac_clip.set_front(Some("com.apple.Terminal"), Some("Terminal"));
+        if dictates {
+            tokio::time::sleep(Duration::from_millis(1700)).await;
+            mac_clip.copy_private_from("org.nspasteboard.TransientType", None);
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            mac_clip.copy_from_page(text("ls -la"), None);
+            tokio::time::sleep(Duration::from_millis(1200)).await;
+        }
+        mac_clip.set_front(ithmo, None);
+        assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"], "dictated: {dictates}");
+    }
+}
+
+/// …and Windows knows whose a copy is, however old it is.
+#[tokio::test]
+async fn windows_knows_the_app_of_a_copy_from_before_ithmo_looked() {
+    for (app, private) in [("chrome.exe", true), ("notepad.exe", false)] {
+        let mac_clip = Arc::new(MemoryClipboard::that_tells());
+        mac_clip.set_front(Some(app), None);
+        mac_clip.copy_from_page(text("hunter22"), None);
+        let mine = mac_clip.clone();
+        let mut mac = start("Desk PC", move |c| c.clipboard = mine).await;
+        let mut pc = start("Studio iMac", |_| {}).await;
+        pair(&mut mac, &mut pc).await;
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        assert_eq!(mac.core.snapshot().await.unwrap().clips.is_empty(), private, "{app}");
+        assert_eq!(mac.core.send_clipboard(None).await.unwrap().private.is_some(), private, "{app}");
+    }
+}
+
+/// Review of item 23: private copies that follow each other quickly, the same and different ones, with another
+/// one there already. Nobody was told of any of them. The newest is said, and Send anyway sends that one.
+#[tokio::test]
+async fn quick_private_copies_are_said_too_and_send_anyway_means_the_newest() {
+    for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
+        let mac_clip = Arc::new(clip);
+        let (mine, pc_clip) = (mac_clip.clone(), Arc::new(MemoryClipboard::default()));
+        let theirs = pc_clip.clone();
+        let mut mac = start("MacBook Pro", move |c| c.clipboard = mine).await;
+        let mut pc = start("Desk PC", move |c| c.clipboard = theirs).await;
+        pair(&mut mac, &mut pc).await;
+        let idp = pc.id().await;
+        send_mine(&mut mac, &idp, true).await;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        mac_clip.set_front(Some("com.bitwarden.desktop"), Some("Bitwarden"));
+        let _ = mac.drain_logs_keeping(|_| true);
+        for (gap, times) in [(0, 1), (200, 2), (200, 3), (700, 2), (700, 3), (1000, 2), (1000, 3)] {
+            for differ in [false, true] {
+                let which = format!("{times} times, {gap} ms apart, different: {differ}: {mac_clip:?}");
+                let mut last = String::new();
+                for n in 0..times {
+                    tokio::time::sleep(Duration::from_millis(if n == 0 { 0 } else { gap })).await;
+                    last = if differ { format!("secret {gap} {n}") } else { format!("secret {gap}") };
+                    mac_clip.copy_private_text(&last);
+                }
+                tokio::time::sleep(Duration::from_millis(2300)).await;
+                let news = said(mac.drain_logs_keeping(|e| matches!(e, Event::News(_))).1);
+                let Some(News::NotShared { app, count, .. }) = news.last() else { panic!("nothing was said: {which}") };
+                assert_eq!(app.as_deref(), Some("Bitwarden"), "{which}");
+                assert!(news.len() <= times, "{news:?}: {which}");
+                mac.core.send_private(*count).await.unwrap_or_else(|e| panic!("{e} {which}"));
+                for _ in 0..100 {
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                    let there = portal_core::clip::ClipboardIo::read_marked(&*pc_clip).map(|(r, _)| r);
+                    if matches!(&there, Some(Read::Contents { contents, .. }) if contents.text.as_ref() == Some(&last))
+                    {
+                        last.clear();
+                        break;
+                    }
+                }
+                assert!(last.is_empty(), "the newest one didn't arrive: {which}");
+            }
+        }
     }
 }
 
