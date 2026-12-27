@@ -603,3 +603,43 @@ async fn pressing_look_again_over_and_over_is_one_press_not_thirty() {
     let rounds = mac.drain_logs().iter().filter(|l| l.contains("Looking again")).count();
     assert_eq!(rounds, 1, "for 30 presses in half a second");
 }
+
+// ---- Mission 12 §43: what the network card says when a send changes pace -------------
+
+/// The owner's 10 GB began at 3 MB/s and went at 20 a minute later, and the log couldn't say why. Both
+/// sides write down how fast their connection is when it begins, when its speed has doubled, and when it
+/// has halved. (Between two programs on one computer there's no card to ask: that's what it says then.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_send_that_changes_pace_says_so_on_both_sides() {
+    capture_logs();
+    let (air, port) = (Air::new(), free_tcp_port());
+    let front = air.front(format!("127.0.0.1:{port}").parse().unwrap()).await;
+    let told = front.port();
+    let mut mac = start("Pacing Mac", |_| {}).await;
+    let mut pc = start("Pacing PC", |c| (c.port, c.fault_told_port) = (port, Some(told))).await;
+    pair_via(&mut pc, &mut mac, &front.addr.to_string()).await;
+    let file = mac.dir.path().join("long.mov");
+    std::fs::write(&file, vec![7u8; 200_000_000]).unwrap();
+    air.set_rate(3_000_000);
+    mac.core.send(&pc.id().await, vec![file]).await.unwrap();
+    pc.wait_for("the offer", |s| s.transfers.first().is_some_and(|t| t.phase == TransferPhase::Offered)).await;
+    pc.accept(false).await;
+    for rate in [3_000_000, 12_000_000, 3_000_000] {
+        air.set_rate(rate);
+        tokio::time::sleep(Duration::from_secs(9)).await;
+    }
+    mac.cancel().await;
+    for other in ["Pacing PC", "Pacing Mac"] {
+        let begins = lines_with(&[&format!("speed {other}: begins, over ")]);
+        assert_eq!(begins.len(), 1, "{begins:?}");
+        let changes = lines_with(&[&format!("speed {other}: from "), " MB/s, over "]);
+        let of = |l: &String| -> (f64, f64) {
+            let mut numbers = l.split("from ").nth(1).unwrap().split(' ').filter_map(|w| w.parse().ok());
+            (numbers.next().unwrap(), numbers.next().unwrap())
+        };
+        let changes: Vec<(f64, f64)> = changes.iter().map(of).collect();
+        assert!(changes.iter().any(|(a, b)| *b >= 2.0 * a), "{other}: it never doubled: {changes:?}");
+        assert!(changes.last().is_some_and(|(a, b)| *b <= a / 2.0), "{other}: it never halved: {changes:?}");
+        assert!(changes.len() <= 4, "{other}: said too often: {changes:?}");
+    }
+}
