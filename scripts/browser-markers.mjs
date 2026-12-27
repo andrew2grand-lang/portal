@@ -13,12 +13,15 @@
 //
 // Usage: cargo build -p portal-sys --example clip_formats
 //        node scripts/browser-markers.mjs [path to clip_formats]
-// Writes browser-markers.json and prints a table. Exits 1 if something private would go, if
+//        WAYS='address bar' TIMES=10 node … (only the ways whose name has that in it, each so many times:
+//        for one that goes wrong now and then)
+// Writes browser-markers.json and prints a table; what the screen showed when a way of copying couldn't be tried
+// is in the folder browser-markers. Exits 1 if something private would go, if
 // something that people copy every day wouldn't, or if a way of copying couldn't be tried and
 // isn't on the list of those that can't (CANT).
 import { chromium, firefox } from 'playwright'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,6 +33,7 @@ const PRIVATE = ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard View
 const HELD = mac ? 'Meta' : 'Control'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const sys = await system(0)
+const [WAYS, TIMES] = [new RegExp(process.env.WAYS ?? ''), Number(process.env.TIMES ?? 1)]
 
 /** Copy keys as web pages have them: each has its own way */
 const KEYS = {
@@ -104,15 +108,20 @@ const CANT = [
   { is: /^Copy text from image/, why: 'the browser reads the picture with a part that it fetches first, or not at all' },
 ]
 
+const cant = (r) => CANT.find(({ is }) => is.test(r.method ?? ''))
+
 const results = []
 /** One way of copying. A copy that didn't happen shows: the clipboard wasn't changed */
 async function copied(which, method, goes, act) {
+  if (WAYS.test(method)) for (let i = 0; i < TIMES; i++) await copiedOnce(which, method, goes, act)
+}
+async function copiedOnce(which, method, goes, act) {
   const row = { ...which, method, goes }
   try {
     await put('before')
     await sleep(150)
     const before = await inspect()
-    row.title = await within(12_000, act())
+    row.title = await within(40_000, act())
     await sleep(600)
     Object.assign(row, await inspect())
     if (row.change === before.change) row.error = `nothing was copied (${row.title ?? 'no word'})`
@@ -120,6 +129,11 @@ async function copied(which, method, goes, act) {
     else if (!row.app || /powershell|clip\.exe/i.test(row.app)) row.error = `it isn’t the browser’s copy, but ${row.app ?? 'nobody’s'}`
   } catch (e) {
     row.error = String(e).split('\n')[0]
+  }
+  if (row.error && !cant(row)) {
+    mkdirSync('browser-markers', { recursive: true })
+    const file = `${results.length} ${which.browser} ${which.mode} ${method}`.replace(/[^\w.]+/g, '-')
+    await Promise.resolve(sys.picture(join(process.cwd(), 'browser-markers', `${file}.png`))).catch(() => {})
   }
   results.push(row)
 }
@@ -143,10 +157,17 @@ for (const { browser, mode, own, passwords, open } of configs) {
     /** Into the page, near its top: this browser is the program somebody works in now. (The window can
         be larger than the screen of GitHub's computers) */
     const work = async () => {
-      const at = await p.evaluate(() => ({ x: screenX + 300, y: screenY + outerHeight - innerHeight + 24 }))
+      const at = await p.evaluate(() => {
+        addEventListener('mousedown', (e) => (window.at = { x: e.screenX - e.clientX, y: e.screenY - e.clientY }), { capture: true, once: true })
+        return { x: screenX + 300, y: screenY + outerHeight - innerHeight + 24 }
+      })
       await click(at.x, at.y)
       await sleep(400)
+      corner = (await p.evaluate(() => window.at)) ?? corner
     }
+    /** Where the page begins on the screen, by a click that it heard. (What a page knows of its window's size
+        counts edges that nobody sees: 8 pixels, and a line of words is missed) */
+    let corner = null
     await work()
     const keys = async (where, name) => {
       await p.evaluate(() => (document.title = '-'))
@@ -167,12 +188,15 @@ for (const { browser, mode, own, passwords, open } of configs) {
     /** The right mouse button on this, and the line of the menu that says so */
     const fromMenu = async (id, line) => {
       const at = await p.evaluate((id) => {
+        // (what's marked from before would give the menu its own lines)
+        getSelection().removeAllRanges()
         const el = document.getElementById(id)
         el.scrollIntoView({ block: 'center' })
         const box = el.getBoundingClientRect()
-        return { x: screenX + box.x + box.width / 2, y: screenY + outerHeight - innerHeight + box.y + box.height / 2 }
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
       }, id)
-      await sys.ask('click', { x: Math.round(at.x), y: Math.round(at.y), right: true })
+      if (!corner) throw new Error('the page never heard a click')
+      await sys.ask('click', { x: Math.round(corner.x + at.x), y: Math.round(corner.y + at.y), right: true })
       let items = []
       for (let i = 0; i < 8 && !items.some((it) => line.test(it.name)); i++) {
         await sleep(400)
@@ -196,9 +220,13 @@ for (const { browser, mode, own, passwords, open } of configs) {
     await copied(which, 'words from a PDF', open_, async () => {
       const middle = await p.evaluate(() => ({ x: screenX + outerWidth / 2, y: screenY + outerHeight - innerHeight / 2 }))
       await p.goto(`http://127.0.0.1:${port}/words.pdf`).catch(() => {}) // (it says "aborted" where a viewer takes over)
-      await sleep(3000)
-      await click(middle.x, middle.y)
-      for (const key of ['a', 'c']) await pressed(key).then(() => sleep(600))
+      // (one browser shows it sooner than another)
+      const { change } = await inspect()
+      for (let i = 0; i < 4 && (await inspect()).change === change; i++) {
+        await sleep(3000)
+        await click(middle.x, middle.y)
+        for (const key of ['a', 'c']) await pressed(key).then(() => sleep(600))
+      }
     })
     await p.goto(url)
     if (mode !== 'normal') continue
@@ -209,9 +237,19 @@ for (const { browser, mode, own, passwords, open } of configs) {
       for (const key of ['l', 'a', 'c']) await pressed(key).then(() => sleep(250))
     })
     await copied(which, 'address bar, typed words', false, async () => {
-      await put('hunter22')
-      await work()
-      for (const key of ['l', 'a', 'v', 'a', 'c']) await pressed(key).then(() => sleep(250))
+      // Words that never got there leave the page's address, and then that is what's copied (it goes, and
+      // should): so what was copied is read again, and it's done anew, slower
+      const instead = []
+      for (const slowly of [250, 600, 1200]) {
+        await put('hunter22')
+        await work()
+        for (const key of ['l', 'a', 'v', 'a', 'c']) await pressed(key).then(() => sleep(slowly))
+        await sleep(300)
+        const got = (await sys.clipboard()).text?.trim()
+        if (got === 'hunter22') return instead.length ? `not before it had copied ${instead.join(' and ')}` : 'copied'
+        instead.push(/^https?:/.test(got ?? '') ? 'the page’s address' : got ? 'other words' : 'nothing')
+      }
+      throw new Error(`the typed words were never copied, but ${instead.join(', ')}`)
     })
     // Its own pages
     await copied(which, `${own}, a selection`, false, async () => {
@@ -288,11 +326,10 @@ server.close()
 const went = (r) => r.ithmo?.startsWith('contents')
 writeFileSync('browser-markers.json', JSON.stringify(results, null, 2))
 const wrong = results.filter((r) => !r.error && r.goes !== undefined && went(r) !== r.goes)
-const cant = (r) => CANT.find(({ is }) => is.test(r.method ?? ''))
 const failed = results.filter((r) => r.error && !cant(r))
 for (const r of results) {
   const marks = (r.formats ?? []).filter((f) => PRIVATE.includes(f))
-  const said = r.error ? `${cant(r) ? `can’t be tried here (${cant(r).why}):` : 'NOT TRIED:'} ${r.error}` : `page ${(r.page ?? 'none').padEnd(18)} ${wrong.includes(r) ? 'WRONG ' : ''}Ithmo: ${r.ithmo} ${marks.length ? `(${marks.join(', ')})` : ''}`
+  const said = r.error ? `${cant(r) ? `can’t be tried here (${cant(r).why}):` : 'NOT TRIED:'} ${r.error}` : `page ${(r.page ?? 'none').padEnd(18)} ${wrong.includes(r) ? 'WRONG ' : ''}Ithmo: ${r.ithmo} ${marks.length ? `(${marks.join(', ')})` : ''}${r.title?.startsWith('not before') ? ` [${r.title}]` : ''}`
   console.log(`${r.browser.padEnd(8)} ${r.mode.padEnd(10)} ${(r.method ?? '').padEnd(52)} ${said}`)
 }
 const tried = results.filter((r) => !r.error).length
