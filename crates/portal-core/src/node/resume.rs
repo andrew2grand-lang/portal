@@ -68,6 +68,20 @@ pub(super) enum NotRestored {
     Lost(String),
 }
 
+/// Bytes that keep coming for so long after a question show that it was from before…
+const FROM_BEFORE: std::time::Duration = std::time::Duration::from_secs(3);
+/// …and none for so long, that the sender has begun anew.
+const OUT_OF_STEP: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The sender asked what already arrived, and bytes were coming.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Amid {
+    asked: std::time::Instant,
+    /// So many had arrived when they were counted last, and since when.
+    bytes: u64,
+    since: std::time::Instant,
+}
+
 /// Whoever answers on the other computer doesn't know a transfer.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Unknown {
@@ -880,6 +894,7 @@ impl Node {
         self.check_expiry();
         self.drop_gone_offers();
         self.answer_held();
+        self.out_of_step();
         let due: Vec<DeviceId> = self
             .transfers
             .iter()
@@ -889,6 +904,42 @@ impl Node {
             .collect();
         for peer in due {
             self.peer_back(&peer);
+        }
+    }
+
+    /// Every second: the sender asked in the middle of it. If nothing has come since,
+    /// the two are out of step, and a fresh connection resumes from what's really on
+    /// disk. If bytes keep coming, the question was from before they did: a core that's
+    /// busy reads it only then (outage case 17: it closed the connection that worked).
+    fn out_of_step(&mut self) {
+        let now = std::time::Instant::now();
+        let mut lost = Vec::new();
+        for t in self.transfers.iter_mut().filter(|t| t.phase == TransferPhase::Running) {
+            let Some(mut amid) = t.asked_amid else { continue };
+            let bytes = t.moved_bytes();
+            if bytes >= t.total() {
+                t.asked_amid = None; // (all of it is there: it's being checked and put away)
+                continue;
+            }
+            if bytes != amid.bytes {
+                (amid.bytes, amid.since) = (bytes, now);
+            }
+            let quiet = now.duration_since(amid.since);
+            let over = quiet >= OUT_OF_STEP;
+            t.asked_amid = Some(amid).filter(|a| !over && now.duration_since(a.asked) < FROM_BEFORE);
+            if over {
+                lost.push((t.peer_name.clone(), t.link));
+            }
+        }
+        for (name, link) in lost {
+            let Some(link) = link.and_then(|l| self.links.get(&l)).cloned() else { continue };
+            self.say(
+                "resume",
+                format!("{name} asked again mid-transfer; reconnecting to pick up from here"),
+                None,
+                Some(Tone::Dim),
+            );
+            link.close();
         }
     }
 
@@ -1086,20 +1137,14 @@ impl Node {
                 self.end_run_on(Some(old));
             }
             // Asked again on the same link. Nothing heard since: our answer
-            // went missing, so repeat it. Otherwise it's out of date and the
-            // two sides are out of step: a fresh connection resumes from
-            // what's really on disk.
+            // went missing, so repeat it. Otherwise the question may be older
+            // than the bytes that are coming (both say at once where to go on),
+            // or the sender has begun anew: `out_of_step`.
             ((Direction::In, TransferPhase::Running, Some(_)), None) => {
-                let Some(t) = find(&self.transfers, tid) else { return };
+                let Some(t) = find_mut(&mut self.transfers, tid) else { return };
                 if t.progress.started.load(std::sync::atomic::Ordering::Relaxed) {
-                    let name = t.peer_name.clone();
-                    self.say(
-                        "resume",
-                        format!("{name} asked again mid-transfer; reconnecting to pick up from here"),
-                        None,
-                        Some(Tone::Dim),
-                    );
-                    link.close();
+                    let (now, bytes) = (std::time::Instant::now(), t.moved_bytes());
+                    t.asked_amid = Some(Amid { asked: now, bytes, since: now });
                 } else if let Some(again) = t.resume_from.clone() {
                     link.try_send(again);
                 }
