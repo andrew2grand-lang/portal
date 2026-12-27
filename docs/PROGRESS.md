@@ -9,13 +9,25 @@ Started 2026-12-27, 16:57 (this Mac's clock), on `main` at `4c84f67`. This Mac's
 
 **To carry on from here** (read `docs/PLAN-12.md` and the lanes' files `progress-12/lane-1.md` to `lane-5.md` first; each lane's worktree is `.claude/worktrees/m12-…`, the common one `m12-merge`):
 
-**The owner, 27 Dec, 22:55: finish the five lanes' current points, save everything, then stop before the review of the whole. Carry on when he says so.**
+**PAUSED on 27 Dec, 23:22, by the usage limit, in the middle of the lanes' last points.** The owner (22:55): finish the five lanes' current points, save everything, then stop **before the review of the whole**, and go on only when he says so. The lanes' points are **not** finished: that comes first.
 
-1. **`mission-12-all` is where the lanes come together** (worktree `m12-merge`). It goes to `main` when its core, window and walk are green.
-2. **Reviews:** all five are done, and so is the second look at the repairs of lanes 1, 2, 4 and 5. Every point with its decision: `docs/design-refs-12/work/reviews/` (git-ignored, this Mac), what became of it: the lanes' files. The lanes are on these last points now; lane 3 is on its first list, and only its repairs still need a second look.
-   **Open and serious:** `outages.rs` case 15 (a file changed during the gap: all bytes come, but it never finishes) and case 17, probably one cause (`node/resume.rs`, lane 2 has it); case 14b took 406 ms instead of 26 to 60. Measured on both states in 52176672480, 52176675492 (before lane 2's repairs), 52176681038, 52176683938 (after).
-3. **No Rust is built on this Mac any more** (11 GB free): `check.yml -f only="…"` on GitHub takes a minute and a half.
-4. **After the pause:** the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, version, changelog, the last round, and his question.
+**The way back in:**
+
+1. **Lanes.** Each stood in its worktree when it was stopped, and nothing there was touched since. A copy of each, with what wasn't committed, is on a local branch (this Mac only, not pushed, not reviewed): `mission-12-pause-1` to `-5`. Their lists with every decision: `docs/design-refs-12/work/reviews/lane-1.md` to `lane-5.md` (the last parts, "Second look" and "From the first Mac walk", are the open ones).
+   - 1: seven points written and committed (`47718cf7`, not pushed); the runs for them: 52178602652 (red), 52178606077, 52175418887, 52175185265.
+   - 2: in the middle of cases 15, 17 and 14b (26 files changed, not committed); 52178316327, 52178300922.
+   - 3: list of 15 points, the newest commit `28287841` not pushed; 52179711442, 52179707945, 52175744563.
+   - 4: ordinary copies held back on GitHub's Mac, and five more (11 files changed, not committed); 52177357159, 52177354508.
+   - 5: its Rust run on Windows was red and came next (8 files changed, not committed); 52179878752, 52179050680.
+2. **`mission-12-all`** (worktree `m12-merge`) has everything the lanes had pushed by 23:10, and the decisions 718 to 757; 1,301 window tests green here. It isn't on `main`: its core isn't green. Pushed without starting runs.
+3. **Open and serious:**
+   - **`outages.rs` case 15:** a file changes at the sender while the connection is gone; all bytes come, and the transfer never finishes. Run alone on Linux it fails 38 of 40 times before lane 2's repairs (52176672480) and 40 of 40 after them (52176681038). So it isn't new with them. **First thing to find out: does beta.5 have it too** (the same 40 rounds on `4c84f67`)? Then: can a mixed file ever be saved as good?
+   - **Case 17** (3 of 40), and **case 14b** (406 ms instead of 26 to 60; 52176683938 and 52176675492 measure it).
+   - **GitHub's Mac, first walk (52173232748):** 326 right, 25 not. Ordinary copies were held back as "it may be a password"; Send wasn't lit 60 s after the other computer was back. Two of its jobs never got a Mac and have to be repeated.
+   - The full walk on the newest state (52175890148): Linux ended red, not read yet; Windows was running.
+4. **Then** the second look at lane 3's repairs, green runs, `main`, the second Mac run. **There is the pause he asked for.**
+5. **After it:** the review of the whole, the sheets beside the refs, the table of every *Do* and *Prove*, lane 3's rows for DECISIONS, the version, the last round, and his question.
+**No Rust is built on this Mac any more** (11 GB free): `check.yml -f only="…"` on GitHub takes a minute and a half.
 
 The tools (one heavy job at a time, a build folder for each worktree, the quick round, the lanes' common rules, beta.5's core for the old-version tests) are in `docs/design-refs-12/work/`.
 
