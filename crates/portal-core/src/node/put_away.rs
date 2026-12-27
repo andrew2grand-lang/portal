@@ -320,6 +320,7 @@ impl Node {
     /// Its screen is gone. If its things are on their way somewhere, they still
     /// end where they were pressed to last.
     pub(super) fn left_screen(&mut self, t: Transfer) {
+        self.done_with(&t);
         if let Some(p) = t.put_away.filter(|p| p.moving.is_some()) {
             self.leaving.insert(t.tid, p);
         }

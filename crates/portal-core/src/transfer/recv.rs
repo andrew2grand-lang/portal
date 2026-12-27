@@ -202,8 +202,8 @@ enum WriteEvent {
 }
 
 /// Runs until it's done, or can't go on. When the connection went (`Lost`),
-/// it also returns what the next run needs to carry on without reading
-/// anything back.
+/// or whoever answered there didn't know the transfer (`Unknown`), it also
+/// returns what the next run needs to carry on without reading anything back.
 pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried>>) {
     let (tid, staging, journal) = (ctx.from.state.tid, ctx.from.state.staging.clone(), ctx.journal.clone());
     let link = ctx.link.clone();
@@ -220,7 +220,7 @@ pub async fn run(ctx: RecvCtx) -> (Result<Received, Failure>, Option<Box<Carried
     match &result {
         // The writer finishes what's queued and says where it got to. (That
         // reaches the drive in its own time: the next run doesn't need it.)
-        Err(Failure::Lost) => {
+        Err(Failure::Lost | Failure::Unknown) => {
             carried = tokio::task::spawn_blocking(move || writer.join()).await.ok().and_then(|w| w.ok()).flatten();
         }
         // What's there stays, and what's saved about it: it's waited for
@@ -485,6 +485,10 @@ async fn receive(
         match all_here {
             Ok(false) => {}
             Ok(true) => break,
+            Err(Failure::Unknown) => {
+                run.leave().await;
+                return Err(Failure::Unknown);
+            }
             Err(f) => return Err(run.over(f)),
         }
     }
@@ -548,7 +552,11 @@ async fn receive(
             r = &mut work => break r,
             _ = super::cancelled(&mut cancel), if by.is_none() => Failure::CancelledHere,
             m = inbound.recv(), if listens => match m {
-                Some(Inbound::Msg(Msg::Cancel { reason, .. })) if by.is_none() => Failure::there(reason),
+                Some(Inbound::Msg(Msg::Cancel { reason, .. })) if by.is_none() => match Failure::there(reason) {
+                    // (all of it is here: nobody there has to know it any more)
+                    Failure::Unknown => continue,
+                    f => f,
+                },
                 Some(_) => continue,
                 // It hears how it ended when it's back
                 None => {
@@ -586,7 +594,7 @@ impl Run {
     fn over(&self, f: Failure) -> Failure {
         let reason = match &f {
             // (it isn't over: it hears that this computer waits)
-            Failure::CancelledThere { .. } | Failure::Away(_) => return f,
+            Failure::CancelledThere { .. } | Failure::Unknown | Failure::Away(_) => return f,
             Failure::CancelledHere => CancelReason::User,
             other => CancelReason::Error { code: other.code().into(), msg: other.detail() },
         };

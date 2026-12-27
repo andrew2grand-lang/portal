@@ -1039,6 +1039,9 @@ struct Node {
     transfers: Vec<xfer::Transfer>,
     /// Deliveries that left the screen while they were being put somewhere else.
     leaving: HashMap<TransferId, put_away::PutAway>,
+    /// Transfers that nobody on the other computer knew any more, and since when they stood still:
+    /// what there is of them is kept for a day (`resume::not_known_there`).
+    kept_back: Vec<(TransferId, u64)>,
     /// Saved state of transfers, so a paused one survives a restart.
     journal: crate::transfer::journal::Journal,
     /// How everything else is saved: beside the core, which never waits.
@@ -1249,6 +1252,7 @@ impl Node {
             upgrade_tried: HashMap::new(),
             transfers: Vec::new(),
             leaving: HashMap::new(),
+            kept_back: Vec::new(),
             journal,
             saves,
             history,
@@ -2237,10 +2241,13 @@ impl Node {
                     self.dirty = true;
                     // The spare takes over at once (Mission 11 §2.5)
                     if let Some(other) = &other
-                        && other.info().can_move
                         && self.link_trusted(other)
                     {
-                        self.use_link(&peer_id, other, "the other one broke", false);
+                        if other.info().can_move {
+                            self.use_link(&peer_id, other, "the other one broke", false);
+                        } else {
+                            self.taken_up(&peer_id, other); // (it waited beside one that carried something)
+                        }
                     }
                 }
                 // A paired device that's gone: connecting to it starts over
@@ -2621,6 +2628,12 @@ impl Node {
                 let loser = if keep_new { &old } else { &link };
                 loser.try_send(Msg::Superseded);
                 loser.close();
+            } else {
+                // The other side decides, and closes one of the two; but it may be another program
+                // with the same key (Mission 12 §35): what runs on the old one stays there till then
+                let runs = |t: &xfer::Transfer| t.phase == crate::events::TransferPhase::Running;
+                let carried = self.transfers.iter().any(|t| runs(t) && t.link == Some(old.id()));
+                keep_new = silent || !carried;
             }
         }
         let peer = self.peers.get_mut(&id).expect("peer inserted above");
@@ -2643,8 +2656,10 @@ impl Node {
             if self.store.peer(&id).is_some_and(|t| !t.renamed && t.name != name) {
                 let _ = self.store.update_peer(&id, |t| t.name = name.clone());
             }
-            self.say_in_use(&id);
-            self.taken_up(&id, &link);
+            if keep_new || is_leader {
+                self.say_in_use(&id);
+                self.taken_up(&id, &link);
+            }
         }
         let kind = self.link_kind(&info.remote, Some(info.local.ip()), if_index);
         let over = match kind {
