@@ -1229,6 +1229,8 @@ async fn a_large_picture_on_a_slow_network_arrives_on_the_connection_it_set_out_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_whose_connection_breaks_goes_again() {
     let (mut mac, mac_clip, pc, pc_clip, _relay) = through(2_000_000).await;
+    // (that the PC wanted to pair can still be waiting to be heard: once in six runs on a busy Mac)
+    let _ = mac.drain_logs_keeping(|_| true);
     let shot = picture(6);
     mac_clip.copy(shot.clone());
     mac.core.send_clipboard(Some(vec![pc.id().await])).await.unwrap();
