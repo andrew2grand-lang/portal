@@ -1187,7 +1187,7 @@ async fn send_clipboard_arrives_while_a_large_transfer_goes_on() {
     pc.core.set_incoming(&to_mac, portal_core::model::Incoming::Always).await;
     let file = mac.dir.path().join("a lot.bin");
     std::fs::write(&file, vec![7u8; 60 * 1024 * 1024]).unwrap();
-    mac.core.send(to_pc.clone(), vec![file]).await.unwrap();
+    mac.core.send(&to_pc, vec![file]).await.unwrap();
     let under_way = |s: &portal_core::events::Snapshot| {
         s.transfer().is_some_and(|t| t.phase == TransferPhase::Running && t.bytes > 0)
     };

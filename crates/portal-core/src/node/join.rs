@@ -438,7 +438,7 @@ impl Transfer {
         }
         let what = Arrived::of(items.iter().map(|i| (&*i.name, i.kind == ItemKind::Folder)));
         let results = || parts.iter().filter_map(|t| t.result.as_ref());
-        let moved = parts.iter().map(|t| t.first_byte.unwrap_or(t.started).elapsed()).max().unwrap_or_default();
+        let moved = parts.iter().filter_map(|t| t.first_byte).map(|at| at.elapsed()).max().unwrap_or_default();
         let went = Went { files: results().map(|r| r.files).sum(), missed: results().map(|r| r.skipped).sum(), moved };
         (what, went)
     }
