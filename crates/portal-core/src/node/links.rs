@@ -530,6 +530,11 @@ impl Node {
         self.wants_link(id) && (just_now || dropped)
     }
 
+    /// It's connected, and not shown as there yet (`STAYS`).
+    pub(super) fn arriving(&self, id: &DeviceId) -> bool {
+        self.link_for(id).is_some() && self.lanes.get(id).is_some_and(|l| l.hidden.is_some() && l.off.is_none())
+    }
+
     /// Shown as there from now on: it has stayed, something is under way with
     /// it, or a person has pressed something for it.
     pub(super) fn show_now(&mut self, id: &DeviceId) {
@@ -552,7 +557,9 @@ impl Node {
             self.lanes.iter().filter_map(|(id, l)| Some((id.clone(), l.hidden?))).collect();
         for (id, since) in hidden {
             let Some(link) = self.link_for(&id) else { continue };
-            if silent(&link) {
+            if self.under_way_with(&id) {
+                self.show_now(&id);
+            } else if silent(&link) {
                 self.lanes.entry(id).or_default().hidden = Some(Instant::now());
             } else if since.elapsed() >= STAYS && link.heard_since(since + STAYS) {
                 self.show_now(&id);
