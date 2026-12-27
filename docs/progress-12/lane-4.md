@@ -46,6 +46,30 @@ Branch `mission-12-clipboard`. Brief and plan: see `docs/PLAN-12.md`.
 | 19 | a HEIC, one over the limit, two pictures and a PDF, on real clipboards | PNG and JPEG on real clipboards, both ways round; the others in two cores (a HEIC on a Mac only: Windows treats it as a file) |
 | 38, 25, 11, 39, 23 | on both systems | Windows by the walk; **the Mac's walk with the first Mac run** |
 
+### The independent review (14 points), and what became of each
+| Point | Was it right | What there is now | Test, red first in run 52163358085 where it says so |
+|---|---|---|---|
+| 1 a password from before Ithmo looked (Mac) | yes | such words, with no page, no Mac's own writing and no web address beside them, may be a password: not in Recent, Send clipboard asks | `a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac` (red first), `windows_knows_the_app_of_a_copy_from_before_ithmo_looked` |
+| 2 pages of extensions | yes | `chrome-extension:`, `moz-extension:`, `chrome-untrusted:`, `devtools:` stay, whoever is in front; the browsers' PDF viewer is an ordinary page | `browser.rs` |
+| 3 more browsers | yes, as far as it can be looked up | Windows: Thorium, LibreWolf, Waterfox, Floorp, Zen (their build files and installers). Mac: ChatGPT Atlas, Yandex, Whale (their entries in Homebrew's list) | `browser.rs` |
+| 4 Copy on Received sends the picture back | yes | the files' fingerprint is noted before they're written | `copy_on_a_delivery_never_sends_it_back_however_long_the_clipboard_takes` (red first) |
+| 5 a private copy put back as plain text by a tool that drops the marks | can't be known | nothing to build: Ithmo doesn't read what an app marked as private, so it can't recognise it either. Help says "passwords Ithmo can tell" | |
+| 6 quick private copies are never said | yes | the newest one is said, also over another private one; only one from no app that's known is taken for something put back | `quick_private_copies_are_said_too_and_send_anyway_means_the_newest` (red first) |
+| 7 `vscode-file:` with Chrome in front | yes | kinds of page that no browser has aren't a browser's on a Mac; Windows knows the app | `browser.rs` |
+| 8 never tried in real browsers | yes | a PDF's words, "Copy email address", "Copy text from image" in `browser-markers.mjs` | see "Browsers" below |
+| 9 a real repeat copy is swallowed | yes | changes within 60 ms are one copy (Windows); an app that changes it twice each time is known by its last copy (a Mac) | `copied_once_more_in_an_app_that_changes_the_clipboard_twice_goes_again` (red first) |
+| 10 a send to three is said in parts | yes, for the busy one | it waits for a computer that was busy, unless that one has gone away | `a_send_to_several_is_said_once_also_when_one_of_them_was_busy` |
+| 11 only one of several bars is over | yes | the window hears of each | `a_send_to_three_is_over_for_each_of_the_three_bars`, `moment.test.ts` |
+| 12 WebKit moves the page sideways | yes | the strip under the key clips its light, on three pages; in a wide window all of the light is there | `overlap.mjs` in WebKit |
+| 13 a row opens with 8 MB of text | yes | the first 64 KB, and "This is the beginning. Copy gives all of it." | `an_item_of_recent_opens_whole…`, `clip-recent.mjs` |
+| 14 Enter does nothing while words are marked | yes | it does | `clip-recent.mjs` |
+| macOS asks whether Ithmo may read a folder | right, by Apple's documents; not tried here | see "Needs the owner" | `a_picture_where_a_mac_would_ask_first_isnt_read_by_itself` |
+
+**Not mended, on purpose**
+- 10, after a restart: sends to several computers that were still under way then are said one by one. What belongs together isn't written to the drive.
+- 6: somebody copies a password in an app on a Mac, leaves it on the clipboard and dictates into the same app: "Not shared" comes once for it. Nothing on a Mac tells that from a second password copied there.
+- 3, left out because their names are a guess, or another program could have them: Whale (Windows), Yandex on Windows (its program is called `browser.exe`), DuckDuckGo, Thorium on a Mac. **Firefox, LibreWolf, Waterfox, Floorp and Zen on a Mac wait for the Mac run**: if they don't say the page there, everything copied from them would be held back. After it: one line each in `BROWSERS`.
+
 ## Decisions (the main session numbers them in DECISIONS.md)
 - 24: Firefox on Windows is told apart the same way as Chromium's browsers | it says the page for every copy from one (measured)
 - 24: `blob:`, `view-source:` and a reader's view count as the web page they show; every other kind of page, extensions' too, stays | in doubt private wins; password managers' extensions copy from such a page
@@ -74,6 +98,7 @@ Branch `mission-12-clipboard`. Brief and plan: see `docs/PLAN-12.md`.
 
 ## Needs the owner
 - 24: pictures that a browser takes itself (Edge's Web capture) say "Not shared" now. Should they go? (Now: they stay, one press sends them.)
+- 19: macOS asks somebody whether an app may read their Desktop, Documents, Downloads, iCloud Drive or another drive, the first time it does. Ithmo doesn't bring that question up by itself: a picture copied there in Finder waits for Send clipboard. Once that was pressed on one, and allowed, pictures from the same place go by themselves until Ithmo is closed. Should Ithmo ask once for all of them, at a moment of its own?
 - 28: the drawing shows a bookmark on a picture, but the Shelf keeps only text. Should it keep pictures one day? (Now: no bookmark on pictures.)
 
 ## For the next one who carries on

@@ -55,7 +55,7 @@ describe('what isn’t sent', () => {
   it('doesn’t promise more than Ithmo can tell', () => {
     for (const side of SIDES) {
       const x = about(side, /^What isn’t sent/)
-      expect(x.a).toMatch(/passwords from a browser/)
+      expect(x.a).toMatch(/passwords Ithmo can tell/)
       expect(x.why).toMatch(/A password on a web page looks like any text, and goes/)
     }
   })
