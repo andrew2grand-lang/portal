@@ -490,7 +490,7 @@ const CASES = [
     await p.getByRole('button', { name: /^Remove this/ }).first().click()
   }],
   // Mission 11 §6: the box with two lines, with more than it shows and with too much; its page, empty,
-  // full, private and with too much; an item on it, asked about, its Remove pressed once, and a private one
+  // full, private and with too much; an item on it, changed, its Remove pressed once, and a private one
   ['shelf-two-lines', 'online&shelf=1', (p) => onShelf(p, 'Bring the thick coats\nand the old map')],
   ['shelf-many-lines', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(3))],
   ['shelf-too-long', 'online&shelf=1', (p) => onShelf(p, SOME_LINES.repeat(700)).then(() => tooLong(p))],
@@ -507,16 +507,38 @@ const CASES = [
   ['shelf-page-too-long', 'online&shelf=1', (p) => onPage(p, SOME_LINES.repeat(700)).then(() => tooLong(p))],
   ['shelf-page-as-a-file', 'online&shelf=1&still=1', (p) => onPage(p, SOME_LINES.repeat(700)).then(() => asFile(p))],
   ['shelf-item', 'online&shelf=long', (p) => onItem(p)],
-  // Quit, with something typed that isn't kept
+  // Quit, with something private typed that isn't kept
   ['quit-asks', 'online&shelf=1', async (p) => {
     await onShelf(p, 'Bring the thick coats')
+    await pick(p, 'Private')
     await p.evaluate(() => window.__mock.quits())
     await p.getByRole('dialog', { name: 'Quit Ithmo?' }).waitFor({ timeout: 3000 })
   }],
-  ['shelf-item-asks', 'online&shelf=long', async (p) => {
+  // Mission 12, item 26: something to undo and to save, on a private one with Hide beside them, and with too much
+  // on it; made small like that, the rows say so
+  ['shelf-item-changed', 'online&shelf=long', async (p) => {
     await onItem(p)
     await p.keyboard.type(' and the tide table')
-    await p.keyboard.press('Escape')
+  }],
+  ['shelf-item-changed-private', 'online&shelf=1', async (p) => {
+    await onItem(p, 'Open this private item')
+    await p.getByRole('dialog').getByRole('button', { name: 'Reveal', exact: true }).click()
+    await p.getByRole('dialog').getByRole('textbox').fill('sk_live_51H…another')
+  }],
+  ['shelf-item-too-long', 'online&shelf=long', async (p) => {
+    await onItem(p)
+    await p.getByRole('dialog').getByRole('textbox').fill(SOME_LINES.repeat(700))
+    await tooLong(p)
+  }],
+  ['shelf-item-unsaved', 'online&shelf=long', async (p) => {
+    for (const name of ['Open this item', 'Open this private item']) {
+      await onItem(p, name)
+      if (name.includes('private')) await p.getByRole('dialog').getByRole('button', { name: 'Reveal', exact: true }).click()
+      await p.getByRole('dialog').getByRole('textbox').fill('Harbour walk, Monday')
+      await p.keyboard.press('Escape')
+      await p.waitForTimeout(400)
+    }
+    await p.getByText('Not saved yet').nth(1).waitFor({ timeout: 3000 })
   }],
   // …and somebody else has written another text meanwhile
   ['shelf-item-two-texts', 'online&shelf=long', async (p) => {

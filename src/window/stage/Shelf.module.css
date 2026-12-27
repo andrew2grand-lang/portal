@@ -201,6 +201,11 @@
   display: inline-flex;
   flex: none;
 }
+/* In a row: its page was made small in the middle of a change */
+.unsaved {
+  color: var(--text-1);
+  font-weight: var(--weight-semibold);
+}
 
 /* ---- The page ------------------------------------------------------------------
    As big as the card: its title, the writing, the keys. In a wide window, one
@@ -319,16 +324,6 @@
   color: var(--text-2);
   font-size: var(--text-sm);
   white-space: nowrap;
-}
-/* In two lines rather than on a row of its own: the keys stay where they are */
-.about:has(.question) {
-  flex: 1 1 6.5rem;
-}
-.question {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-  line-height: 1.3;
-  text-wrap: balance;
 }
 .keys {
   display: flex;

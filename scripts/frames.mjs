@@ -349,7 +349,7 @@ const CASES = [
     await t.change('one line again', () => text.fill('Bring the thick coats'), { stays: true, mayMove: ['writing'] })
     await t.change('Add', () => key(t.page, 'Add').click(), { stays: true })
   }],
-  // …the same text as a page over the card, and back; and an item on it, changed, asked about and left
+  // …the same text as a page over the card, and back; and an item on it, changed, and made small with that
   ['shelf-page', 'online&devices=2&shelf=1', async (t) => {
     await key(t.page, 'Shelf').click()
     await t.page.getByRole('textbox', { name: 'Text to keep' }).fill('Harbour walk\n\nTake the thick coats')
@@ -375,12 +375,13 @@ const CASES = [
           await invoke('portal_shelf_edit', { id: shelf[0].id, name: null, text: 'Harbour walk, Monday', private: null, seen: null })
         })
         .then(() => page.getByText('This was changed on another computer.').waitFor()), { stays: true })
-    await t.change('Esc asks', () => t.page.keyboard.press('Escape').then(() => key(t.page, 'Leave').waitFor()), { stays: true })
-    await t.page.waitForTimeout(450) // (at once it would be the second half of a double click)
-    await t.change('Leave', () => key(t.page, 'Leave').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
+    await t.change('Esc', () => t.page.keyboard.press('Escape').then(() => page.waitFor({ state: 'detached' })), { stays: true })
+    await t.change('opened again', () => key(t.page, 'Open this item').click().then(() => page.waitFor()), { stays: true })
+    await t.change('Undo changes', () => key(t.page, 'Undo changes').click(), { stays: true })
+    await t.change('the arrows in', () => key(t.page, 'Make it small').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
     await t.change('a private one', () => key(t.page, 'Open this private item').click().then(() => page.waitFor()), { stays: true })
     await t.change('Reveal', () => key(t.page, 'Reveal').click().then(() => page.getByRole('textbox').waitFor()), { stays: true })
-    await t.change('Cancel', () => key(t.page, 'Cancel').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
+    await t.change('the arrows in again', () => key(t.page, 'Make it small').click().then(() => page.waitFor({ state: 'detached' })), { stays: true })
   }],
 
   // Menus, popovers and sheets come in their place and go, and nothing else moves

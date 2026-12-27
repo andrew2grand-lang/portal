@@ -22,7 +22,7 @@ import type { Asking } from '../engine/notes'
 import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
 import { looksForComputers, screenName, sending, targets } from '../engine/views'
-import { fileMade, fileSent, fileStands, wouldBeLost, writing } from '../engine/shelfNote'
+import { fileMade, fileSent, fileStands, forgetChanges, itemsAre, wouldBeLost, writing } from '../engine/shelfNote'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
 import { LINKS, reportForm } from '../links'
@@ -181,6 +181,8 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       const came = seen === null ? undefined : value.clips.find((c) => c.id > seen && c.fromId !== value.me.id)
       if (came) say(`From ${came.from}, ready to paste`)
       lastClip.current = value.clips[0]?.id ?? seen ?? 0
+      // What was typed into an item that another computer has removed goes into the Shelf's box
+      if (!small) itemsAre(value.shelf.map((i) => i.id))
       // A note that was too long for the Shelf goes from its box once it has arrived as a file
       const { asFile } = writing()
       if (asFile) {
@@ -259,7 +261,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       void unlisten.then((f) => f())
       void unlistenUpdate.then((f) => f())
     }
-  }, [patchUi, say, note, log, live])
+  }, [patchUi, say, note, log, live, small])
 
   // Follow the system appearance unless the dev panel picks one
   useEffect(() => {
@@ -751,6 +753,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         // Mission 10 §5: no "Removed · Undo" row (it made the list jump); the Shelf's × is a
         // double press, Clear Shelf asks first
         case 'shelfRemove':
+          forgetChanges(a.ids)
           void core.shelfRemove(a.ids).catch(report)
           return
         case 'shelfCopy': {

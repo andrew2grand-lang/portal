@@ -83,6 +83,14 @@ const PARTS: Part[] = [
     unlike: ["if (item) dispatch({ type: 'shelfEdit', id: item.id, ...note, answered })", 'core.shelfEdit(a.id, null, a.text, a.private).then(', 'shelfEdit: (id: ShelfId, name: string | null, text: string | null) =>'],
   },
   {
+    part: 'the question on the Shelf’s page',
+    why: 'the page is small again with one key, and nothing is lost or asked: a change that isn’t saved waits, and its row says so (Mission 12, item 26)',
+    in: WINDOW,
+    finds: /Leave without saving|\bKeep editing\b/,
+    like: ['                Leave without saving?', '              Keep editing'],
+    unlike: ['Leave them loose', '// it keeps the editing going'],
+  },
+  {
     part: 'powershell.exe',
     why: 'a hidden PowerShell started by a program without a signature is what antivirus looks for: ask Windows itself (§12.1)',
     in: SHIPPED,
