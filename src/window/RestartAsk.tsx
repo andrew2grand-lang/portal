@@ -7,6 +7,7 @@ import { Key } from '../components/Key/Key'
 import type { KeySize } from '../components/Key/Key'
 import { usePortal } from '../engine/context'
 import { theNote } from '../engine/shelfNote'
+import { focusNote } from './focusTitle'
 
 export const notKept = () => `A restart loses ${theNote()} you typed on the Shelf.`
 
@@ -30,6 +31,7 @@ export function RestartAnswers({ size = 'sm', lit, onAnswered }: { size?: KeySiz
       <Key ref={open} size={size} variant="ink" lit={lit} onClick={() => {
           onAnswered()
           dispatch({ type: 'openPanel', panel: 'shelf' })
+          focusNote()
         }}
       >
         Go back

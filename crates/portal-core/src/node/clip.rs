@@ -765,6 +765,20 @@ impl Node {
         Seen { came: self.clip.came, looking: self.clip_watching() }
     }
 
+    /// Is this text a private copy that's on the clipboard, or was there a
+    /// moment ago? Asks the clipboard: never on the core's task.
+    pub(super) fn private_copy(&self) -> impl Fn(&str) -> bool + Send + 'static {
+        let (io, held) = (self.cfg.clipboard.clone(), self.held_text());
+        move |text| {
+            let same = |t: &str| t.split_whitespace().eq(text.split_whitespace());
+            let marked = || match io.read_marked() {
+                Some((clip::Read::Contents { contents, .. }, _)) => contents.text.as_deref().is_some_and(same),
+                _ => false,
+            };
+            held(text) || io.is_marked() && marked()
+        }
+    }
+
     /// Ithmo's own copy, found before it was marked as that? (The same words
     /// copied after that are somebody's copy.)
     fn is_own(&self, parts: Option<Parts>, count: u64) -> bool {

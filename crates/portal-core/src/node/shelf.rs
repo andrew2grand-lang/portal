@@ -67,6 +67,7 @@ impl Node {
                     .collect();
                 let me = self.identity.device_id.clone();
                 s.records.retain(|_, r| r.origin == me || keep.contains(&r.origin));
+                self.drafts.shelf_was(s.live());
                 self.shelf.shelf = s;
             }
             Err(e) => self.say("shelf", "Couldn’t open the Shelf", Some(e.to_string()), Some(Tone::Err)),
@@ -76,8 +77,12 @@ impl Node {
     fn save_shelf(&mut self) {
         self.shelf.shelf.prune(now_ms());
         let files = self.shelf_files();
+        // What's typed and not kept hears of it: what's private now leaves the draft, and what was kept stays in it
+        // until this is on the drive
+        let (drafts, asked) = (self.drafts.clone(), self.drafts.shelf_is(self.shelf.shelf.live()));
         let sealed = files.seal(&self.shelf.shelf);
-        if let Err(e) = sealed.and_then(|bytes| self.saves.write("the Shelf", &files.data, bytes)) {
+        let then = move || drafts.shelf_is_there(asked);
+        if let Err(e) = sealed.and_then(|bytes| self.saves.write_then("the Shelf", &files.data, bytes, then)) {
             self.say("shelf", "Couldn’t save the Shelf", Some(e.to_string()), Some(Tone::Err));
         }
         self.dirty = true;

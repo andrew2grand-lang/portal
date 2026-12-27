@@ -138,6 +138,9 @@ fn check(cmd: &str, args: &Value) -> Result<(), String> {
         "portal_update_status" => {}
         "portal_update_check" => {}
         "portal_draft" => {}
+        "portal_is_private_copy" => {
+            arg::<String>(cmd, args, "text")?;
+        }
         "portal_keep_draft" => {
             arg::<portal_core::draft::Draft>(cmd, args, "draft")?;
         }
@@ -306,6 +309,7 @@ const COMMANDS: &[&str] = &[
     "portal_update_status",
     "portal_update_check",
     "portal_draft",
+    "portal_is_private_copy",
     "portal_keep_draft",
     "portal_writing",
     "portal_quit",

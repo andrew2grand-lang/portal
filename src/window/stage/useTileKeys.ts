@@ -89,7 +89,7 @@ export function useTileKeys({
         e.preventDefault()
         return removed(at, true)
       }
-      const to = moveFocus(e.key, at, cells, cols, rows, centred)
+      const to = moveFocus(e.key, at, cells, cols, rows, centred, count)
       if (to === null) return
       e.preventDefault()
       const next = place.ring || !e.key.startsWith('Arrow') ? to : at

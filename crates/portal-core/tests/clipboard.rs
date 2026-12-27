@@ -746,6 +746,9 @@ async fn a_password_from_a_browser_pasted_on_the_shelf_is_locked() {
     tokio::time::sleep(Duration::from_millis(900)).await;
     // (Ithmo is in front now)
     mac_clip.set_source_app(Some("com.ithmo.desktop"));
+    // Pasted into a note: asked before a word of it is written down
+    assert!(mac.core.is_private_copy("hunter22").await);
+    assert!(!mac.core.is_private_copy("hunter22 and more").await && !mac.core.is_private_copy("a note").await);
     mac.core.shelf_add("", "hunter22", false).await.unwrap();
     let s = mac.wait_for("kept", |s| !s.shelf.is_empty()).await;
     assert!(s.shelf[0].private, "locked by itself");

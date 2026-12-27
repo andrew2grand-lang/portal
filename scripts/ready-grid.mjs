@@ -229,11 +229,11 @@ for (const os of oses) {
       check(at, `one tile is in the tab order`, tabbable === 1, `${tabbable}`)
       await page.locator('[data-index="0"]').focus()
       const seq = []
-      for (const k of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'ArrowLeft', 'Home']) {
+      for (const k of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'ArrowRight', 'Home']) {
         await page.keyboard.press(k)
         seq.push(await index())
       }
-      check(at, `arrow keys, Home and End move between tiles, Add more the last`, seq.join(',') === '1,2,5,4,1,(BUTTON),5,0', seq.join(','))
+      check(at, `arrow keys, Home and End move between tiles, Add more behind the last`, seq.join(',') === '1,2,5,4,1,5,(BUTTON),0', seq.join(','))
       await page.mouse.move(2, 2)
       await page.waitForTimeout(300)
       const hidden = await page.locator('[class*="tileWrap"]').nth(3).locator('button[class*="remove"]').evaluate((el) => getComputedStyle(el).opacity)
@@ -288,12 +288,12 @@ for (const os of oses) {
       check(at, `the first arrow key shows a ring, without a click`, ring.length === 1, places(ring))
       await press('Home')
       const seq = []
-      for (const k of ['', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'ArrowLeft', 'Home']) {
+      for (const k of ['', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'ArrowRight', 'Home']) {
         if (k) await press(k)
         seq.push((await ringed()).join('+') || '-')
       }
       // (on Add more no item has it: Delete would take nothing)
-      check(at, `…and arrows, Home and End move it`, seq.join(',') === '0,1,2,5,4,1,-,5,0', seq.join(','))
+      check(at, `…and arrows, Home and End move it`, seq.join(',') === '0,1,2,5,4,1,5,-,0', seq.join(','))
 
       await grid()
       await page.evaluate(() => window.__mock.dropFiles(['Notes.txt', 'Minutes.pdf']))
@@ -330,7 +330,9 @@ for (const os of oses) {
       await press('Backspace')
       ring = await ringed()
       check(at, `Backspace does the same`, (await page.locator('[data-index]').count()) === 4 && ring.includes(1), `${await page.locator('[data-index]').count()} tiles; ${places(ring)}`)
+      // (End is the last file, as it always was: End and Delete take it off)
       await press('End')
+      await press('ArrowRight')
       await press('Delete')
       check(at, `Delete on Add more takes nothing`, (await page.locator('[data-index]').count()) === 4, `${await page.locator('[data-index]').count()} tiles`)
       await press('ArrowLeft')
@@ -385,6 +387,8 @@ for (const os of oses) {
         const says = (o) => `${n} items: ${JSON.stringify(o)}`
         await press('ArrowRight')
         await press('End')
+        check(here, `End goes to the last item (${n})`, (await on()).at === String(n - 1), says(await on()))
+        await press('ArrowRight')
         const end = await on()
         check(here, `the arrows’ last stop is Add more (${n})`, end.at === 'Add more' && end.ring && end.marks === 1 && end.seen, says(end))
         await press('ArrowRight')
@@ -415,6 +419,55 @@ for (const os of oses) {
         const up = await on()
         check(here, `↑ leads back among the items (${n})`, n === 1 || /^\d+$/.test(up.at), says(up))
       }
+      await page.close()
+    }
+
+    // The computers' row in a wide window: they share it equally, and nothing scrolls (the review of Mission 12: five
+    // did up to 1000 px)
+    {
+      const page = await browser.newPage({ colorScheme: theme })
+      for (const devices of [2, 3, 5]) {
+        await page.setViewportSize({ width: 900, height: 700 })
+        await open(page, `mock=online&os=${os}&devices=${devices}`)
+        for (const w of [900, 951, 1000, 1274]) {
+          await page.setViewportSize({ width: w, height: 700 })
+          await page.waitForTimeout(150)
+          const row = await page.evaluate(() => {
+            const picks = [...document.querySelectorAll('[class*="_pick_"]')]
+            const box = picks[0]?.parentElement
+            const cut = picks.flatMap((p) => [...p.querySelectorAll('[class*="_pickName_"], [class*="_pickMeta_"], [class*="_pickMeta_"] *')]).filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth).map((el) => el.textContent)
+            return { cut, wide: picks.map((p) => Math.round(p.getBoundingClientRect().width * 10) / 10), over: box ? box.scrollWidth - box.clientWidth : -1 }
+          })
+          check({ ...at, size: `${w}×700` }, `${devices} computers share the row equally, and their names and what they do can be read`, !row.cut.length && row.wide.length === devices && row.over <= 0 && Math.max(...row.wide) - Math.min(...row.wide) < 1, JSON.stringify(row))
+        }
+      }
+      await page.close()
+    }
+
+    // Where the wide grid scrolls a tile of the next row is always cut by its edge: everybody sees that there's more
+    {
+      const page = await browser.newPage({ viewport: { width: 1274, height: 841 }, colorScheme: theme })
+      const add = await open(page, `mock=online&os=${os}&pick=60&devices=5`)
+      await add.click()
+      await page.locator('[data-index="0"]').waitFor()
+      await page.waitForTimeout(1500)
+      const wrong = []
+      for (const [w, from, to] of [[1274, 760, 960], [1600, 860, 1080]])
+        for (let h = from; h <= to; h += 7) {
+          await page.setViewportSize({ width: w, height: h })
+          await page.waitForTimeout(60)
+          const now = await page.evaluate(() => {
+            const box = document.querySelector('[class*="scroller"]')
+            const { bottom } = box.getBoundingClientRect()
+            const cells = [...box.querySelectorAll('[data-cell]')].map((c) => c.getBoundingClientRect()).filter((c) => c.top < bottom)
+            const last = Math.max(...cells.map((c) => c.top))
+            const keys = [...document.querySelectorAll('[class*="wideFoot"] button')].map((k) => k.getBoundingClientRect())
+            const card = document.querySelector('[data-stage-card]').getBoundingClientRect()
+            return { mode: document.querySelector('[data-wide]')?.dataset.wide, strip: Math.round(bottom - last), cell: Math.round(cells[0].height), under: Math.round(card.bottom - Math.max(...keys.map((k) => k.bottom))) }
+          })
+          if (now.mode !== 'scrolls' || now.strip < 16 || now.strip > now.cell - 22 || now.under < 14) wrong.push(`${w}×${h}: ${JSON.stringify(now)}`)
+        }
+      check(at, `where the wide grid scrolls a strip of the next row shows, at every height`, !wrong.length, wrong.slice(0, 4).join('; '))
       await page.close()
     }
 
@@ -455,7 +508,7 @@ for (const os of oses) {
       const many = await grid('60')
       const across = Math.min(6, Math.floor((many.card.w - 48) / (tw + 30)))
       check(here, `sixty: ${across} in a row, and the grid scrolls`, many.mode === 'scrolls' && many.scrolls && rows(many)[0].length === across, says([many.mode, many.scrolls, rows(many)[0].length]))
-      check(here, `…the title at the top, the keys at the bottom, + Add among them`, near(many.title.y - many.card.y, 24) && near(many.card.y + many.card.h - many.keys[0].y - many.keys[0].h, 32) && many.keys.map((k) => k.name).join() === 'Clear,Add more,Send to 3 computers' && near(many.keysW, 600), says([many.title, many.keys, many.card]))
+      check(here, `…the title at the top, the keys at the bottom, + Add among them`, near(many.title.y - many.card.y, 24) && near(many.card.y + many.card.h - many.keys[0].y - many.keys[0].h, 25, 7.5) && many.keys.map((k) => k.name).join() === 'Clear,Add more,Send to 3 computers' && near(many.keysW, 600), says([many.title, many.keys, many.card]))
       await page.locator('[class*="scroller"]').evaluate((el) => el.scrollTo(0, el.scrollHeight))
       await page.waitForTimeout(300)
       const end = await look()

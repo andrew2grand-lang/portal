@@ -1905,6 +1905,9 @@ export function installMockCore(scenario: string, os: Os) {
         case 'portal_writing':
           unkept = !!a.on
           return null
+        // (what `copyPrivate` and `&clip=private` have put there says so; `slow` holds the answer back)
+        case 'portal_is_private_copy':
+          return String(a.text).includes('hunter2')
         case 'portal_draft':
           return draft
         case 'portal_keep_draft':

@@ -597,7 +597,9 @@
   margin-top: var(--ready-one-keys-gap);
 }
 
-/* More than fits: only the grid scrolls, filled from the left */
+/* More than fits: only the grid scrolls, filled from the left. A strip of the next row always shows (`stripFor`): the
+   space under the keys gives way for it, then the one over them, then the one round the title (14, 12, 8 and 8 px of
+   `--give`). Below 0 there's that much more over the keys */
 .pane[data-wide='scrolls'] {
   justify-content: flex-start;
 }
@@ -607,17 +609,17 @@
 .pane[data-wide='scrolls'] > .body {
   flex: 1 1 0;
   align-self: stretch;
-  margin-top: 8px;
+  margin-top: calc(8px - clamp(0px, var(--give, 0px) - 26px, 8px));
 }
 .pane[data-wide='scrolls'] .scroller {
   overflow-y: auto;
-  padding: calc(var(--ready-wide-head-gap) - 8px) var(--stage-pad) var(--space-5);
+  padding: calc(var(--ready-wide-head-gap) - 8px - clamp(0px, var(--give, 0px) - 34px, 8px)) var(--stage-pad) var(--space-5);
   -webkit-mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
   mask: linear-gradient(180deg, #000 calc(100% - var(--fade)), transparent);
 }
 .pane[data-wide='scrolls'] .scroller[data-more] {
-  --fade: 28px;
+  --fade: 20px;
 }
 .pane[data-wide='scrolls'] > .wideFoot {
-  margin-block: var(--space-7) var(--space-8);
+  margin-block: calc(var(--space-7) - clamp(0px, var(--give, 0px) - 14px, 12px) - min(0px, var(--give, 0px))) calc(var(--space-8) - clamp(0px, var(--give, 0px), 14px));
 }

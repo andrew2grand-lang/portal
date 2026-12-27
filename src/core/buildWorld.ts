@@ -17,7 +17,7 @@ export interface CoreUi {
   /** Settings opened at one of its tabs, and when it was asked for */
   helpTopic?: string
   /** The page that Received came over */
-  back?: Panel
+  back?: Panel | 'send'
   topicAt?: number
   connect: { busy: boolean; error?: string }
   dev: DevState
