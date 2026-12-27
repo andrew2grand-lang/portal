@@ -749,6 +749,139 @@ async fn whoever_is_in_the_doorway_when_it_closes_hears_goodbye_too() {
 
 // ---- two programs with one pairing key (Mission 12 §35) ----
 
+/// What the scripted computer has of a file that's sent to it, byte by byte.
+#[derive(Default)]
+struct Holds {
+    bytes: Vec<u8>,
+    /// The hash that came at its end.
+    end: Option<[u8; 32]>,
+}
+
+impl Holds {
+    fn goes_on_from(&self, tid: TransferId) -> Msg {
+        let (n, hash) = (self.bytes.len() as u64, *blake3::hash(&self.bytes).as_bytes());
+        Msg::ResumeFrom { tid, dirs: 0, file: 0, offset: n, bytes: n, prefix: Some(proto::B32(hash)) }
+    }
+
+    /// Takes what comes, as a real one does, until `enough` or the connection has gone. False: gone.
+    async fn takes(&mut self, c: &mut Conn, enough: impl Fn(&Self, &Inbound) -> bool) -> bool {
+        while let Some(m) = c.sink.recv().await {
+            match &m {
+                Inbound::Data(d) => self.bytes.extend_from_slice(d),
+                Inbound::Msg(Msg::File { from, .. }) => {
+                    assert!([0, self.bytes.len() as u64].contains(from), "from {from}, of {} here", self.bytes.len());
+                    self.bytes.truncate(*from as usize);
+                }
+                Inbound::Msg(Msg::FileEnd { blake3, .. }) => self.end = Some(blake3.0),
+                Inbound::Msg(Msg::Progress { tid, .. }) => {
+                    let _ = c.link.try_send(Msg::Progress { tid: *tid, bytes: self.bytes.len() as u64 });
+                }
+                _ => {}
+            }
+            if enough(self, &m) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// The file changed there while the connection was gone, so it comes from its start; and while that first answer
+/// is looked at, or has just begun, a second connection takes over. Never a mix of two versions: what arrives is
+/// checked against what was read there. And it ends at once. (As it was: the sender still counted the half it had
+/// sent before, so it waited a minute at 100 % for that much to arrive; outage case 15.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_changed_meanwhile_comes_whole_even_when_the_connection_changes_too() {
+    const SIZE: usize = 24 << 20;
+    // After how long the second one takes over: none does; at once; while it's under way
+    for over in [None, Some(ms(0)), Some(ms(4)), Some(ms(60)), Some(ms(350))] {
+        let s = Script::with(true, |c| c.fault_rate = Some(24 << 20)).await;
+        let film = s.node.dir.path().join("film.mov");
+        write_marked(&film, SIZE as u64);
+        let mut c = s.connect().await;
+        s.node.core.send(&s.me.device_id, vec![film.clone()]).await.unwrap();
+        let tid = s.until_one_is(TransferPhase::Offered).await;
+        c.link.send(Msg::Accept { tid }).await.unwrap();
+        let mut has = Holds::default();
+        assert!(has.takes(&mut c, |h, _| h.bytes.len() >= SIZE / 2).await, "half of it");
+        c.link.close();
+        s.until_none_is_open("the first").await;
+        let mut now = std::fs::read(&film).unwrap();
+        now[1 << 20] ^= 1;
+        std::fs::write(&film, &now).unwrap();
+
+        let asks = |m: &Msg| matches!(m, Msg::ResumeAsk { tid: of } if *of == tid);
+        let mut c = s.connect().await;
+        assert!(c.hears(asks).await, "{over:?}: it asks what's here");
+        c.link.send(has.goes_on_from(tid)).await.unwrap();
+        if let Some(after) = over {
+            sleep(after).await;
+            let mut second = s.connect().await;
+            second.says_quiet(&c, ms(3000));
+            assert!(second.hears(is_use).await, "{over:?}: it moves over to the second");
+            c.link.close();
+            has.takes(&mut c, |_, _| false).await;
+            second.link.send(has.goes_on_from(tid)).await.unwrap();
+            c = second;
+        }
+        let all = has.takes(&mut c, |h, _| h.end.is_some());
+        assert!(tokio::time::timeout(ms(6000), all).await.unwrap(), "{over:?}: its end comes");
+        assert_eq!(has.end, Some(*blake3::hash(&has.bytes).as_bytes()), "{over:?}: what's here is what was read there");
+        assert!(has.bytes == now, "{over:?}: and that's the file as it is now");
+        let done = has.takes(&mut c, |_, m| matches!(m, Inbound::Msg(Msg::Done { .. })));
+        assert!(tokio::time::timeout(ms(1500), done).await.unwrap_or(false), "{over:?}: and that this was all");
+    }
+}
+
+/// Both come back at once while something is sent: the sender asks what already arrived, the receiver says so by
+/// itself in the same moment, and the sender goes on. A receiver that was busy just then read the question only
+/// when bytes were coming already, took it for a new one and closed the connection that worked (outage case 17, 3
+/// times in 40, always on the side that receives). A question while bytes keep coming is from before.
+#[tokio::test]
+async fn a_question_from_before_it_went_on_doesnt_end_the_connection() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let tid = TransferId::from_number(5);
+    begins_to_send(&mut c, tid, 24 << 18).await;
+    c.link.send(Msg::ResumeAsk { tid }).await.unwrap();
+    for _ in 0..20 {
+        c.link.send_data(vec![7; 1 << 18]).await.unwrap();
+        sleep(ms(150)).await;
+        assert!(c.is_open(), "it goes on over the connection it's on");
+    }
+    let now = s.node.core.snapshot().await.unwrap();
+    assert_eq!(now.transfer().map(|t| (t.phase, t.bytes)), Some((TransferPhase::Running, 21 << 18)));
+}
+
+/// …and one that asks and sends nothing more has really begun anew: a new connection sorts it out.
+#[tokio::test]
+async fn a_question_after_which_nothing_comes_still_gets_a_fresh_connection() {
+    let s = Script::new(true).await;
+    let mut c = s.connect().await;
+    let tid = TransferId::from_number(5);
+    begins_to_send(&mut c, tid, 1 << 22).await;
+    c.link.send(Msg::ResumeAsk { tid }).await.unwrap();
+    let asked = std::time::Instant::now();
+    while c.is_open() {
+        assert!(asked.elapsed() < ms(4000), "the two stay out of step");
+        sleep(ms(20)).await;
+    }
+    let mut again = s.connect().await;
+    assert!(again.hears(|m| matches!(m, Msg::ResumeFrom { tid: of, .. } if *of == tid)).await, "and it goes on there");
+}
+
+/// The script offers so many bytes, and a quarter of a megabyte of them has arrived.
+async fn begins_to_send(c: &mut Conn, tid: TransferId, size: u64) {
+    c.link.send(offer_of(tid, size)).await.unwrap();
+    assert!(c.hears(|m| matches!(m, Msg::Accept { .. })).await);
+    let name = format!("{tid}.bin");
+    let begins = Msg::File { tid, idx: 0, path: vec![name], size, mtime: None, from: 0, bundle: false };
+    c.link.send_ordered(begins).await.unwrap();
+    sleep(ms(400)).await; // (how far it is, is said now and then)
+    c.link.send_data(vec![7; 1 << 18]).await.unwrap();
+    assert!(c.hears(|m| matches!(m, Msg::Progress { bytes, .. } if *bytes >= 1 << 18)).await, "it's there");
+}
+
 /// "Which one of the two": never that one, for as long as the one in use is there.
 const NOT_KNOWN: &str = "unknown";
 
@@ -1210,15 +1343,46 @@ async fn what_was_kept_goes_before_something_new_is_refused_for_space() {
     assert!(a.hears(gone).await, "what was kept is gone");
 }
 
+/// …and when it wouldn't be enough, it isn't touched.
+#[tokio::test]
+async fn what_was_kept_stays_when_something_new_is_refused_all_the_same() {
+    let s = Script::with(true, |c| c.fault_free_space = Some(68 << 20)).await;
+    let (tid, new) = (TransferId::from_number(5), TransferId::from_number(6));
+    let mut a = given_up_with_a_megabyte_there(&s, tid).await;
+    a.link.send(offer_of(new, 6 << 20)).await.unwrap();
+    let no = |m: &Msg| matches!(m, Msg::Decline { tid: of, reason: DeclineReason::NoSpace { .. } } if *of == new);
+    assert!(a.hears(no).await, "there's no room for it");
+    a.link.send(Msg::ResumeAsk { tid }).await.unwrap();
+    assert!(a.hears(|m| goes_on_from_there(m, tid)).await, "all of the first one is still there");
+}
+
 /// Given up, Ithmo opened again, and the same file sent once more: that's the one that counts. Whoever still
 /// knows the first one hears that it's over, or the file would arrive twice.
 #[tokio::test]
 async fn one_that_was_given_up_doesnt_come_beside_the_same_sent_again() {
+    assert!(
+        ends_when_the_film_is_sent_again(&["film.mov"]).await,
+        "whoever asks for the first one hears that it's over"
+    );
+}
+
+/// …but not when it was only a part of it: the rest would come nowhere.
+#[tokio::test]
+async fn one_that_was_given_up_can_still_go_on_when_only_a_part_of_it_is_sent_again() {
+    assert!(
+        !ends_when_the_film_is_sent_again(&["film.mov", "sound.wav"]).await,
+        "it's over, and the sound came nowhere"
+    );
+}
+
+/// These are sent and given up, and the film alone is sent once more. Is the first send over with that?
+async fn ends_when_the_film_is_sent_again(first: &[&str]) -> bool {
     let s = Script::new(true).await;
     let c = s.connect().await;
-    let file = s.node.dir.path().join("film.mov");
-    write_marked(&file, 64 << 20);
-    s.node.core.send(&s.me.device_id, vec![file.clone()]).await.unwrap();
+    let files: Vec<_> = first.iter().map(|n| s.node.dir.path().join(n)).collect();
+    files.iter().for_each(|f| write_marked(f, 64 << 20));
+    let file = files[0].clone();
+    s.node.core.send(&s.me.device_id, files).await.unwrap();
     let tid = s.until_one_is(TransferPhase::Offered).await;
     c.link.send(Msg::Accept { tid }).await.unwrap();
     assert_eq!(s.until_one_is(TransferPhase::Running).await, tid);
@@ -1251,7 +1415,7 @@ async fn one_that_was_given_up_doesnt_come_beside_the_same_sent_again() {
         over.get().is_some()
     };
     assert!(b.hears(answer).await, "an answer");
-    assert_eq!(over.get(), Some(true), "it's over, and doesn't come beside the new one");
+    over.get().unwrap()
 }
 
 /// It ended here because something went wrong over there: whoever asks later hears that it isn't here

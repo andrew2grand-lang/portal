@@ -4,7 +4,7 @@ import { Key } from '../../components/Key/Key'
 import { SyncToggle } from '../../components/SyncToggle/SyncToggle'
 import { usePortal } from '../../engine/context'
 import { clipStatus, nowhereToSend } from '../../engine/clipboard'
-import { clipTargets } from '../../engine/views'
+import { clipTargets, shownClipTargets } from '../../engine/views'
 import { More } from '../../components/More/More'
 import type { MoreItem } from '../../components/More/More'
 import type { ClipId } from '../../engine/ids'
@@ -57,9 +57,11 @@ export function ClipboardView() {
     doesn't wait for a transfer. With nobody there it's grey, and says why. */
 function SendClipboard() {
   const { world, dispatch } = usePortal()
-  const { to, away } = clipTargets(world)
+  const { to } = clipTargets(world)
+  // (what's said and drawn: `shownTargets`)
+  const shown = shownClipTargets(world)
   const why = useId()
-  const nobody = to.length === 0
+  const nobody = shown.to.length === 0
   return (
     <div className={s.sendClip}>
       <Key
@@ -68,7 +70,8 @@ function SendClipboard() {
         lit
         icon={<ClipboardIcon />}
         className={s.sendClipKey}
-        disabled={nobody}
+        disabled={to.length === 0}
+        grey={nobody}
         aria-describedby={nobody ? why : undefined}
         onClick={() => dispatch({ type: 'sendClipboard', ids: to.map((p) => p.id) })}
       >
@@ -76,7 +79,7 @@ function SendClipboard() {
       </Key>
       {/* (one line, always there: nothing moves when a computer comes or goes) */}
       <p id={why} className={s.clipNote}>
-        {nobody ? nowhereToSend(away) : 'Copied files go with Send clipboard.'}
+        {nobody ? nowhereToSend(shown.away) : 'Copied files go with Send clipboard.'}
       </p>
     </div>
   )
