@@ -128,16 +128,16 @@ async function markedAndAdded(t) {
     await until('both are on the send list', async () => (await page.on('2 items')) && !(await system.picker()), 10_000)
     await t.home()
   })
-  await check('Add files: a folder is marked, and then a file’s name typed: the file is added, and it says that the folder wasn’t', async () => {
+  // (as soon as something is typed, Windows takes the mark off the folder, in plain sight: nothing goes missing
+  // in silence. Should another Windows leave it, Ithmo says "1 folder wasn’t added": portal-sys/src/pick.rs)
+  await check('Add files: a folder is marked, and then a file’s name typed: the mark goes, and the file is added', async () => {
     await opens()
     await system.ask('dialog mark', { names: [photos] })
     await system.ask('dialog type', { text: note })
     const { names: marked } = await system.ask('dialog marked')
-    if (!marked.includes(photos)) throw new Error(`the folder isn’t marked any more once something is typed: ${marked.join(', ') || 'nothing is'}`)
+    if (marked.length) throw new Error(`still marked: ${marked.join(', ')}`)
     await system.ask('dialog key')
     await until('the file is on the send list', async () => (await page.on('1 item')) && !(await system.picker()), 10_000)
-    await until('it says that a folder wasn’t added', () => page.says('1 folder wasn’t added'))
-    await picks(t, { name: 'Add folder', place: 'Note “1 folder wasn’t added”' }, true)
     await t.home()
   })
   if (await system.picker()) await system.closePicker()
