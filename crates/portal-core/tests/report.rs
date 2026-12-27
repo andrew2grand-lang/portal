@@ -566,6 +566,8 @@ const WORDED_ELSEWHERE: &[(&str, &str)] = &[
     ("src/node/mod.rs", "advice"),
     ("src/node/xfer.rs", "msg.clone()"),
     ("src/node/xfer.rs", "words"),
+    ("src/node/xfer.rs", "text.clone()"),
+    ("src/node/resume.rs", "text.clone()"),
     ("../../src-tauri/src/bridge.rs", "pressed_line(&key, failed.as_deref())"),
     // by who calls the function this is in (`calls` reads those too)
     ("src/node/netwatch.rs", "what"),

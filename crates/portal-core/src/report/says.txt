@@ -394,6 +394,7 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + last before the end the router answered of first heard from it after nothing heard ended a connection made here there from
 + it spoke again on the same connection closes decided there the other one is quiet answers has been for longer than better
 + no network at another router reported by the app after about min
++ whoever is on it knows the transfer
 # (numbers' units)
 + bytes KB MB GB TB KB/s MB/s GB/s s ms h min px
 # (what a copy holds, how a computer is reached, what it is)
