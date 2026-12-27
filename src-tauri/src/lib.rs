@@ -349,14 +349,6 @@ pub fn run() {
                 instance::window_closed();
                 window::hide(window.app_handle(), "closed; Ithmo goes on without it");
             }
-            // The pop-up is there for as long as Ithmo is. It has nothing to close it with, so this comes from
-            // outside ("End task", taskkill), and it would never have come up again
-            if window.label() == popup::LABEL
-                && let WindowEvent::CloseRequested { api, .. } = event
-                && !shell::QUITTING.load(Ordering::SeqCst)
-            {
-                api.prevent_close();
-            }
             if window.label() == shell::MAIN
                 && let WindowEvent::Focused(_) | WindowEvent::Resized(_) = event
             {
