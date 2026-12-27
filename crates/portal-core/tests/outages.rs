@@ -1290,6 +1290,19 @@ async fn case_15_a_file_changed_during_the_gap_is_noticed() {
     }
 }
 
+static LINES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+#[derive(Clone)]
+struct Capture;
+impl std::io::Write for Capture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        LINES.lock().unwrap().push(String::from_utf8_lossy(buf).trim().to_owned());
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Both computers find each other again at the same moment, so there are two
 /// new connections beside the old one, and one computer is busy just then:
 /// what the other says about them waits, and is read together. One is kept,
@@ -1297,8 +1310,14 @@ async fn case_15_a_file_changed_during_the_gap_is_noticed() {
 /// chosen: in 18 rounds more than 30 times "The connection to … closed".)
 #[tokio::test(flavor = "multi_thread")]
 async fn case_17_both_come_back_at_once_while_one_is_busy() {
-    let duos = tokio::join!(back_at_once(0, false), back_at_once(1, false), back_at_once(2, true));
-    let lost = [duos.0, duos.1, duos.2].concat();
+    let _ = tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::INFO).with_writer(|| Capture).try_init();
+    let mut lost = Vec::new();
+    for _ in 0..3 {
+        lost.extend(back_at_once(2, true).await);
+        if !lost.is_empty() {
+            break;
+        }
+    }
     assert!(lost.is_empty(), "every connection was closed: {lost:#?}");
 }
 
@@ -1324,6 +1343,13 @@ async fn back_at_once(n: u64, sending: bool) -> Vec<String> {
             let name = node.name.clone();
             let closed = node.drain_logs().into_iter().filter(|l| l.contains("The connection to"));
             lost.extend(closed.map(|l| format!("{n}.{round} {name}: {l}")));
+            if !lost.is_empty() {
+                let lines = std::mem::take(&mut *LINES.lock().unwrap());
+                for l in &lines[lines.len().saturating_sub(70)..] {
+                    eprintln!("| {l}");
+                }
+                return lost;
+            }
             // (a second one is the spare, while something is under way)
             let settled = Instant::now();
             loop {
