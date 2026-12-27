@@ -422,7 +422,7 @@
     --pick-panel-pad: 6px;
   }
   /* …and a page to write on has all there is: what's asked above it can wait until it's closed */
-  .top:has(~ * [data-needs-room]) {
+  .top:has(~ * [data-needs-room]):not(:has(~ * [data-kept] [data-needs-room])) {
     display: none;
   }
 }

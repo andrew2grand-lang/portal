@@ -7,7 +7,7 @@
    (engine/shelfNote.ts).
    A private one is dots, as in the box and in its row, until somebody presses
    Reveal; until then a kept one's text isn't even in the window. */
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { motion } from 'motion/react'
 import { ArrowsInSimpleIcon, EyeIcon, EyeSlashIcon } from '@phosphor-icons/react'
@@ -19,6 +19,7 @@ import type { Note, PageOf, Place } from '../../engine/shelfNote'
 import type { ShelfEdited } from '../../engine/types'
 import { onHidden } from '../../engine/showing'
 import { useSide } from '../WindowContext'
+import { KeptContext } from './KeptContext'
 import { Lock, RemoveKey } from './ShelfParts'
 import { goTo, placeOf } from './textPlace'
 import { useAsFile } from './useAsFile'
@@ -63,9 +64,10 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
   const small = () => onSmall?.(placeOf(field.current))
   // Esc: the same as the arrows. On the document, so that the Shelf under it, which
   // listens on the window, hears that it was meant for the page.
-  const esc = useRef(small)
+  const kept = useContext(KeptContext)
+  const esc = useRef<(() => void) | null>(small)
   useEffect(() => {
-    esc.current = small
+    esc.current = kept ? null : small
   })
   const undo = () => {
     const at = placeOf(field.current)
@@ -74,7 +76,7 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || composing(e)) return
+      if (e.key !== 'Escape' || e.defaultPrevented || composing(e) || !esc.current) return
       e.preventDefault()
       esc.current()
     }

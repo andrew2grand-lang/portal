@@ -17,7 +17,7 @@ export type NoteWords = Omit<Note, 'id'>
     Received; and a picture that can't be made, whose icon just stays.) */
 export type CanFail = Exclude<
   Action['type'],
-  | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'saidInNote' | 'startAgain' | 'openReport' | 'closeReport'
+  | 'showReceived' | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'saidInNote' | 'startAgain' | 'openReport' | 'closeReport'
   // (that's `reveal`, once the sheet is closed)
   | 'showReport'
   | 'connect' | 'setShortcut' | 'fixFirewall' | 'copyReceived' | 'preview'

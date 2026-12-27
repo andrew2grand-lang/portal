@@ -573,6 +573,8 @@ export interface World {
   /** When the search for other computers (re)started, epoch ms */
   searchStartedAt: number
   panel: Panel | null
+  /** Received came over this page: Done leads back to it (Mission 12, item 10) */
+  back?: Panel
   /** "Report a problem", open over whatever screen is there */
   report?: ReportState
   /** Settings opened by a note's key, or by one of Help's: the tab */
@@ -688,6 +690,8 @@ export type Action =
   /** The same items again, after a stop or a cancel */
   | { type: 'sendAgain'; id: TransferId }
   /** `asked`: where files go from now on was asked there, and nothing else was chosen */
+  /** A delivery is done, and a page is open: Received comes over it */
+  | { type: 'showReceived' }
   | { type: 'dismiss'; id: TransferId; asked?: boolean }
   /** A key of the note showing, by its place, and its × */
   | { type: 'noteKey'; id: number; key: number }

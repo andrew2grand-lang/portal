@@ -21,7 +21,7 @@ import { answerNote, askedStill, busyNote, closeKind, closeNote, putNote } from 
 import type { Asking } from '../engine/notes'
 import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
-import { looksForComputers, screenName, sending, targets } from '../engine/views'
+import { looksForComputers, screenName, sending, shownSessions, targets } from '../engine/views'
 import { fileMade, fileSent, fileStands, forgetChanges, itemsAre, wouldBeLost, writing } from '../engine/shelfNote'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
@@ -431,7 +431,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         (paths) => {
           if (!paths.length) return
           // The device panel opens the chooser if there's a choice of where
-          patchUi({ panel: null, chooseAt: Date.now() })
+          patchUi({ panel: null, back: undefined, chooseAt: Date.now() })
           takePaths(paths)
         },
         (e: unknown) => fail(refused({ type: 'takeStaged' }, forPerson(e), latest.current, hostSide), 'takeStaged', e),
@@ -503,7 +503,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           void core.saveSettings({ sendTo: a.ids }).catch(report)
           return
         case 'openPanel':
-          patchUi({ panel: a.panel, helpTopic: a.topic, topicAt: a.topic ? performance.now() : undefined, connect: { busy: false } })
+          patchUi({ panel: a.panel, back: undefined, helpTopic: a.topic, topicAt: a.topic ? performance.now() : undefined, connect: { busy: false } })
           // History: its whole list, from the core (Send shows the newest few)
           if (a.panel === 'history') core.history().then((list) => patchUi({ history: list.map(historyEntry) }), report)
           // Pair another computer: look again, so every computer nearby shows (Mission 05 §1.8)
@@ -952,10 +952,19 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         case 'unqueueNext':
           void core.unqueueNext(a.id).catch(report)
           return
-        case 'dismiss':
+        case 'showReceived':
+          setUi((u) => (u.panel ? { ...u, panel: null, back: u.panel } : u))
+          return
+        case 'dismiss': {
           if (a.asked) core.saveSettings({ placeAsked: true }).catch(report)
           void core.dismiss(a.id).catch(report)
+          // It came over a page: back there, as it was (with the last of them)
+          const { back } = latest.current
+          if (!back || shownSessions(latest.current).some((s) => s.id !== a.id)) return
+          patchUi({ panel: back, back: undefined })
+          if (back === 'history') core.history().then((list) => patchUi({ history: list.map(historyEntry) }), report)
           return
+        }
         case 'dev':
           setUi((u) => {
             const dev = { ...u.dev, ...a.patch }
@@ -1011,7 +1020,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         patchUi({ dragOver: false })
       } else if (payload.type === 'drop') {
         // (dropped on the Shelf or in Settings they'd join a send that nobody sees there)
-        patchUi({ dragOver: false, panel: null })
+        patchUi({ dragOver: false, panel: null, back: undefined })
         // Mission 08 §6.3: kept even with nothing paired or connected; the
         // send list says what's needed ("Pair a computer to send these")
         takePaths(payload.paths)

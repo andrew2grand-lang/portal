@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { DotsThreeIcon, DownloadSimpleIcon, FolderOpenIcon, PlusIcon } from '@phosphor-icons/react'
 import { Choice } from '../../components/Choice/Choice'
@@ -19,6 +19,7 @@ import { RestartAnswers, notKept } from '../RestartAsk'
 import { useRestart } from '../useRestart'
 import { DeviceIcon } from '../PortalWindow'
 import { presenceOf, statusWord } from '../deviceWords'
+import { KeptContext } from './KeptContext'
 import s from './Stage.module.css'
 import { receiveWays, shortFolder } from './where'
 import { PairingLocked } from './Connection'
@@ -47,13 +48,15 @@ const remembered: { tab: SettingsTab } = { tab: 'general' }
 
 /** A Settings page: Esc closes it (like Done or Back) */
 function SetPage({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const kept = useContext(KeptContext)
   useEffect(() => {
+    if (kept) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !composing(e)) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, kept])
   return <div className={s.setPage}>{children}</div>
 }
 

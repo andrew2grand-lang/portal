@@ -16,6 +16,8 @@ export interface CoreUi {
   reportKept?: Kept | null
   /** Settings opened at one of its tabs, and when it was asked for */
   helpTopic?: string
+  /** The page that Received came over */
+  back?: Panel
   topicAt?: number
   connect: { busy: boolean; error?: string }
   dev: DevState
@@ -333,6 +335,7 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     })),
     searchStartedAt: now - (snap?.searchMs ?? 0),
     panel: ui.panel,
+    back: ui.back,
     report: ui.report,
     helpTopic: ui.helpTopic,
     topicAt: ui.topicAt,
