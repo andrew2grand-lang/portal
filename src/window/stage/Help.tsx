@@ -1,6 +1,7 @@
 /* Help (Mission 10 §6, Mission 11 §11.1): seven topics with a small icon each, every one a
    short list of questions. An answer's first line says what to do, in the strongest text
    colour; why comes under it, a shade quieter; then a key that goes where it sends you.
+   Below them, on the first page, the key that brings the tips back (Mission 12, item 40).
    Search keeps working. The words are in engine/help.ts. */
 import { ArchiveIcon, CaretRightIcon, ClipboardIcon, LifebuoyIcon, LockSimpleIcon, MagnifyingGlassIcon, PaperPlaneTiltIcon, RocketLaunchIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
@@ -10,7 +11,7 @@ import { opensSheet } from '../../components/Sheet/opensSheet'
 import { TextField } from '../../components/TextField/TextField'
 import { WifiIcon } from '../../components/WifiIcon/WifiIcon'
 import { usePortal } from '../../engine/context'
-import { helpTopics, searchHelp } from '../../engine/help'
+import { TIPS_AGAIN, helpTopics, offersTips, searchHelp } from '../../engine/help'
 import type { HelpKey, HelpTopicId } from '../../engine/help'
 import { useSide } from '../WindowContext'
 import s from './Stage.module.css'
@@ -44,11 +45,11 @@ export function HelpView() {
   const press = (k: HelpKey) => {
     if ('panel' in k) dispatch({ type: 'openPanel', panel: k.panel, topic: k.tab })
     else if ('url' in k) dispatch({ type: 'openUrl', url: k.url })
-    else if (k.does === 'report') dispatch({ type: 'openReport' })
-    else {
-      dispatch({ type: 'showTipsAgain' })
-      setTipsBack(true)
-    }
+    else dispatch({ type: 'openReport' })
+  }
+  const tipsAgain = () => {
+    dispatch({ type: 'showTipsAgain' })
+    setTipsBack(true)
   }
   return (
     <Pane onClose={() => dispatch({ type: 'openPanel', panel: null })}>
@@ -86,11 +87,6 @@ export function HelpView() {
                                 {k.label}
                               </Key>
                             ))}
-                            {tipsBack && x.keys.some((k) => 'does' in k && k.does === 'tips') && (
-                              <span className={s.helpDone} role="status">
-                                They’ll show again.
-                              </span>
-                            )}
                           </div>
                         )}
                       </div>
@@ -102,6 +98,16 @@ export function HelpView() {
           </section>
         ))}
       </div>
+      {offersTips(shown) && (
+        <div className={s.helpEnd}>
+          <Key size="sm" onClick={tipsAgain}>
+            {TIPS_AGAIN}
+          </Key>
+          <span className={s.helpDone} role="status">
+            {tipsBack && 'They’ll show again.'}
+          </span>
+        </div>
+      )}
     </Pane>
   )
 }

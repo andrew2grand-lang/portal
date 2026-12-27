@@ -10,7 +10,7 @@ import { PortalContext } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
 import { windowShows } from '../engine/showing'
-import { resetTips } from '../engine/tips'
+import { resetTips, skipTips } from '../engine/tips'
 import { fileName, keeps, opensWith } from '../engine/report'
 import type { Action, Panel, QueuedItem, ReportState } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
@@ -592,6 +592,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         // "seen" is stored. Pairing is the normal pairing screen: with nothing
         // paired the window shows it by itself.
         case 'endWelcome':
+          if (a.skip) skipTips()
           patchUi({ welcomeDone: true })
           core.saveSettings({ firstRun: 'done' }).catch(report)
           return

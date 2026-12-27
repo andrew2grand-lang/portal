@@ -734,8 +734,8 @@ export type Action =
   | { type: 'setOpenAtLogin'; value: boolean }
   | { type: 'setAppearance'; value: Appearance }
   /** The welcome's Get started or Skip: on to the normal pairing screen, or
-      straight to the app when a computer is already paired */
-  | { type: 'endWelcome' }
+      straight to the app when a computer is already paired. `skip`: without the tips (Mission 12, item 34) */
+  | { type: 'endWelcome'; skip?: boolean }
   /** Settings → Advanced → Show the welcome again (support and the owner's
       test rounds; it clears the tips too and starts from a clean window) */
   | { type: 'showWelcomeAgain' }

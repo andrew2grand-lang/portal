@@ -1466,6 +1466,14 @@
   gap: var(--space-2);
   margin-top: 6px;
 }
+/* Below the topics: the tips' key, in line with what's in the cards */
+.helpEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 4px 2px;
+}
 .helpDone {
   color: var(--text-3);
   font-size: var(--text-sm);

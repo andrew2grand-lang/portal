@@ -292,8 +292,6 @@ const CASES = [
       attempt(no, async () => {
         await page.getByRole('button', { name: 'Settings', exact: true }).click()
         await page.getByRole('button', { name: 'Help', exact: true }).click()
-        const question = page.getByRole('button', { name: 'How do I see the tips again?' })
-        await question.click()
         await asked(page)
         await page.getByRole('button', { name: 'Show tips again' }).click()
         await page.waitForTimeout(100)

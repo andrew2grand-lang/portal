@@ -109,7 +109,42 @@ const sendClipboard = async (p) => {
   await press(p, 'Send clipboard')
 }
 
-/* ---- The cases: [name, the preview's query, what's done and seen, size] ------------------- */
+/** Nobody has seen a tip here yet */
+const NO_TIPS_SEEN = '[]'
+/** The title of the tip that shows; null: none */
+const tip = (p) => p.evaluate(() => document.querySelector('[data-note-kind="tip"] [data-note-title]')?.textContent.trim() ?? null)
+/** Opens this page (if it isn't already), and its tip comes and is put away; or there's none in a good while */
+const tipOn = async (p, place, comes) => {
+  await press(p, place)
+  if (comes) {
+    await p.waitForSelector('[data-note-kind="tip"]', { timeout: 3000 }).catch(() => {
+      throw new Error(`${place} has no tip`)
+    })
+    // (seen, once it has been there a second)
+    await p.waitForFunction((id) => localStorage.getItem('ithmo.tips.seen')?.includes(id), place.toLowerCase(), { timeout: 4000 })
+    if (place !== 'Shelf') await p.locator('[data-note-kind="tip"]').getByRole('button', { name: 'Dismiss' }).click()
+    return
+  }
+  await p.waitForTimeout(1800)
+  equal(await tip(p), null, `the tip on ${place}`)
+}
+/** Settings → Advanced → Show the welcome again, and one of its two keys */
+const welcomeAgain = async (p, name) => {
+  await press(p, 'Settings')
+  await press(p, 'Advanced')
+  await press(p, 'Show the welcome again')
+  await press(p, name)
+  await key(p, 'Settings').waitFor()
+}
+/** Help's first page, nothing opened there and nothing searched for */
+const tipsAgain = async (p) => {
+  await press(p, 'Settings')
+  await press(p, 'Help')
+  await press(p, 'Show tips again')
+  await p.getByText('They’ll show again.').waitFor()
+}
+
+/* ---- The cases: [name, the preview's query, what's done and seen, size, the tips seen before: all] --- */
 
 const CASES = [
   ['a private copy: what it says', 'online&clip=private', async (p) => {
@@ -420,6 +455,47 @@ const CASES = [
     equal(await p.getByRole('textbox', { name: 'New name' }).inputValue(), 'Office P', 'the field holds')
   }],
 
+  // The first-time tips, which stand where a note would (Mission 12, items 34 and 40)
+  ['the welcome’s Get started: each page shows its tip, once', 'online&shelf=1', async (p) => {
+    await welcomeAgain(p, 'Get started')
+    for (const place of ['Send', 'Clipboard', 'Shelf']) await tipOn(p, place, true)
+    for (const place of ['Send', 'Clipboard', 'Shelf']) await tipOn(p, place, false)
+  }, [552, 780], NO_TIPS_SEEN],
+  ['the welcome’s Skip: no page shows one; Show tips again brings them back', 'online&shelf=1', async (p) => {
+    await welcomeAgain(p, 'Skip, I’ll explore myself')
+    for (const place of ['Send', 'Clipboard', 'Shelf']) await tipOn(p, place, false)
+    await tipsAgain(p)
+    for (const place of ['Send', 'Clipboard', 'Shelf']) await tipOn(p, place, true)
+  }, [552, 780], NO_TIPS_SEEN],
+  ['Show tips again on Help’s first page: the tips come, a finished delivery on screen or not', 'done-in&shelf=1', async (p) => {
+    await tipsAgain(p)
+    for (const place of ['Clipboard', 'Shelf']) await tipOn(p, place, true)
+    await press(p, 'Send')
+    await press(p, 'Done')
+    await tipOn(p, 'Send', true)
+  }],
+  ['none while a delivery is under way', 'receiving&long=1&shelf=1', async (p) => {
+    await tipsAgain(p)
+    for (const place of ['Clipboard', 'Shelf', 'Send']) await tipOn(p, place, false)
+  }],
+  ['none over a page somebody writes on: opened before it comes, or while it’s there', 'online&shelf=1', async (p) => {
+    const open = () => p.locator('[role="dialog"]').waitFor()
+    // (one that had just come goes as the page comes: a moment)
+    const none = async (what) => {
+      await p.waitForTimeout(400)
+      for (let i = 0; i < 20; i++, await p.waitForTimeout(100)) ok(!(await tip(p)), `${what}: “${await tip(p)}” is over the page`)
+    }
+    await press(p, 'Shelf')
+    await press(p, 'Open as a page')
+    await open()
+    await none('opened before it comes')
+    await press(p, 'Make it small')
+    await tipOn(p, 'Shelf', true)
+    await press(p, 'Open this item')
+    await open()
+    await none('opened while it’s there')
+  }, [552, 780], NO_TIPS_SEEN],
+
   // The two switches
   ['Settings → General: Show pop-ups, and Say when a copy isn’t shared', 'online', async (p) => {
     await press(p, 'Settings')
@@ -444,12 +520,12 @@ const ran = queue.length
 await Promise.all(
   Array.from({ length: Number(arg('jobs', '4')) }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
-      const [[name, query, run, size = [552, 780]], os, theme] = next
+      const [[name, query, run, size = [552, 780], seen = '["send","clipboard","shelf"]'], os, theme] = next
       const page = await browser.newPage({ viewport: { width: size[0], height: size[1] }, colorScheme: theme })
       page.setDefaultTimeout(8000)
       try {
         await page.addInitScript(CLOCK)
-        await page.addInitScript(() => localStorage.setItem('ithmo.tips.seen', '["send","clipboard","shelf"]'))
+        await page.addInitScript((seen) => localStorage.setItem('ithmo.tips.seen', seen), seen)
         // (the other computer is called Desk PC on both systems here: the words are what's looked at)
         await page.goto(`${base}?mock=${query}&os=${os}${query.includes('peer=') ? '' : '&peer=Desk PC'}`)
         await key(page, 'Settings').waitFor({ timeout: 45_000 })

@@ -3,7 +3,7 @@
    answer's first line says what to do, why comes second if it's needed at all, and an answer that
    sends somebody somewhere has a key that goes there. It never says what is no longer true. */
 import { describe, expect, it } from 'vitest'
-import { HELP_TOPIC_IDS, helpTopics, searchHelp } from './help'
+import { HELP_TOPIC_IDS, TIPS_AGAIN, helpTopics, offersTips, searchHelp } from './help'
 import type { HelpQuestion } from './help'
 import type { UpdateInfo } from './types'
 import { restartLabel } from './updates'
@@ -87,8 +87,14 @@ describe('an answer that sends somebody somewhere has a key that goes there', ()
       })
     })
   })
-  it('Show tips again and the report have theirs', () => {
-    expect(questions('mac').filter((x) => x.keys?.some((k) => 'does' in k && k.does === 'tips')).length).toBe(1)
+  // (Mission 12, item 40: the key itself stands on Help's first page, below the topics)
+  it('one answer says where Show tips again is, and it’s found by its name; the report has its key', () => {
+    for (const side of SIDES) {
+      expect(questions(side).filter((x) => x.a.includes(TIPS_AGAIN)).map((x) => x.q)).toEqual(['How do I see the tips again?'])
+      expect(offersTips(helpTopics(side))).toBe(true)
+      expect(offersTips(searchHelp(helpTopics(side), 'show tips'))).toBe(true)
+      expect(offersTips(searchHelp(helpTopics(side), 'wi-fi'))).toBe(false)
+    }
     expect(about('win', /report it/).keys).toEqual([{ label: 'Report a problem', does: 'report' }])
   })
 })

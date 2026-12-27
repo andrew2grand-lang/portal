@@ -21,6 +21,7 @@ import { onHidden } from '../../engine/showing'
 import { useSide } from '../WindowContext'
 import { KeptContext } from './KeptContext'
 import { Lock, RemoveKey } from './ShelfParts'
+import { pageOpens } from './openPage'
 import { goTo, placeOf } from './textPlace'
 import { useAsFile } from './useAsFile'
 import { useLate } from './useLate'
@@ -59,6 +60,9 @@ export function NotePage({ id, item, note, changed, apart, shown: readable = fal
     if (id) writeChange(patch)
     else writeNote(patch)
   }
+
+  // (before it's drawn: the tip on the Shelf goes with its coming)
+  useLayoutEffect(pageOpens, [])
 
   /* ---- Out ---- */
   const small = () => onSmall?.(placeOf(field.current))
