@@ -17,7 +17,7 @@ export type NoteWords = Omit<Note, 'id'>
     Received; and a picture that can't be made, whose icon just stays.) */
 export type CanFail = Exclude<
   Action['type'],
-  | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'saidInNote' | 'startAgain' | 'openReport' | 'closeReport'
+  | 'showReceived' | 'setMode' | 'dev' | 'unqueue' | 'clearQueue' | 'recentRemove' | 'ownerSkip' | 'shelfHide' | 'chooseTargetShown' | 'noteKey' | 'noteClose' | 'startAgain' | 'openReport' | 'closeReport'
   // (that's `reveal`, once the sheet is closed)
   | 'showReport'
   | 'connect' | 'setShortcut' | 'fixFirewall' | 'copyReceived' | 'preview'
@@ -91,6 +91,10 @@ function clipRefused(a: Extract<Action, { type: 'sendClipboard' | 'sendText' }>,
   }
   return failed('clipboard', not, said ?? 'It’s still on the clipboard here.', [again(a)])
 }
+
+/** Windows: marked in the file dialog, and there's no path to them (a phone's folder, say) */
+export const notAdded = (n: number): NoteWords =>
+  failed('files', n === 1 ? '1 item wasn’t added' : `${n} items weren’t added`, `${n === 1 ? 'It isn’t' : 'They aren’t'} on a disk of this PC. Copy ${n === 1 ? 'it' : 'them'} there first.`)
 
 const nameOf = (w: World, id: DeviceId) => w.peers.find((p) => p.id === id)?.name ?? 'That computer'
 
@@ -200,7 +204,6 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   openPanel: (a) => (a.panel === 'history' ? ['history', 'The history couldn’t be read', 'It’s still on this computer.'] : ['pairing', 'The search didn’t start again', `${APP_NAME} goes on looking by itself.`]),
   clearHistory: ['history', 'The history wasn’t cleared', 'It’s all still there.'],
   historyRemove: (a) => (a.ids ? ['history', 'That’s still in the history', 'It couldn’t be removed.'] : ['history', 'The history wasn’t cleared', 'It’s all still there.']),
-  historyUndo: (a, said) => failed('history', 'The history isn’t back', said ?? 'It couldn’t be brought back.', said ? [] : [again(a)]),
   checkUpdates: ['update', 'Couldn’t check for updates', `${APP_NAME} stays as it is.`],
   restartToUpdate: ['update', 'The update didn’t start', `${APP_NAME} stays as it is.`],
   updateLater: ['update', 'The update still waits', 'It couldn’t be put off.'],
@@ -264,9 +267,9 @@ export function filesNote(said: string, paths: string[], w: World): NoteWords {
   }
 }
 
-/** What the core says when something was sent: "Sent to Desk PC (text, 1.2 KB). Paste it there with ⌘V. …" The foot
-    has room for its first words; that it didn't go everywhere is a note */
-export function sentWords(answer: string, w: World): { said: Omit<Said, 'at'> } | { note: NoteWords } {
+/** What the core says when something was sent: "Sent to Desk PC (text, 1.2 KB). Paste it there with ⌘V. …" Good
+    news says it in a few words; that it didn't go everywhere has a line of its own */
+export function sentWords(answer: string, w: World): { said: Said } | { note: NoteWords } {
   const file = /too big for a clipboard, so it’s being sent to (.+) as a file instead/.exec(answer)
   if (file) return { said: { text: `It’s going to ${file[1]} as a file`, more: 'It’s too big for a clipboard.' } }
   const sent = /^(Sent to .+) \([^()]*\)\. (.*)$/s.exec(answer)
@@ -313,8 +316,8 @@ export function notSent(refusals: { id: DeviceId; why: string | undefined }[], p
 /** A change was saved while another computer had changed the same text: both are there */
 export const keptBeside: NoteWords = { kind: 'shelf', icon: 'ok', title: { words: 'This was changed on another computer' }, line: 'Yours is kept beside it.', keys: [], failed: false }
 
-/** Good news that the foot has no room for (a long name in a small window) */
-export const saidNote = ({ text, more }: Pick<Said, 'text' | 'more'>): NoteWords => ({ kind: 'said', icon: 'ok', title: { words: text }, line: more ?? '', keys: [], failed: false })
+/** Good news: where every other message stands, at every size (Mission 12, item 33) */
+export const saidNote = ({ text, more }: Said): NoteWords => ({ kind: 'said', icon: 'ok', title: { words: text }, line: more ?? '', keys: [], failed: false })
 
 /** A key of a note was pressed, and what went wrong is nothing a person can read */
 export const NOT_THIS_TIME = 'That didn’t work this time.'

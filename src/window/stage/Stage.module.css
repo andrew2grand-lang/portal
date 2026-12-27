@@ -16,6 +16,11 @@
   box-shadow: inset 0 0 0 1px var(--surface-shell-ring);
 }
 
+/* (all of it is behind Received that came over it) */
+.shell[hidden] {
+  display: none;
+}
+
 .core {
   position: relative;
   flex: 1;
@@ -1237,22 +1242,6 @@
   color: var(--text-1);
 }
 
-.undoBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  background: var(--surface-sunken);
-  font-size: var(--text-sm);
-}
-.undoBar p {
-  margin: 0;
-  color: var(--text-2);
-}
-
 /* ---- Rows: nearby computers, several transfers ---------------------------------- */
 .rows {
   display: flex;
@@ -1467,6 +1456,14 @@
   gap: var(--space-2);
   margin-top: 6px;
 }
+/* Below the topics: the tips' key, in line with what's in the cards */
+.helpEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 4px 2px;
+}
 .helpDone {
   color: var(--text-3);
   font-size: var(--text-sm);
@@ -1527,6 +1524,9 @@
   flex: 1;
   display: flex;
   min-height: 0;
+}
+.bare[hidden] {
+  display: none;
 }
 .setPage {
   flex: 1;
@@ -3201,6 +3201,7 @@ button.success:focus-visible {
 }
 .lookingRings[data-short] {
   height: var(--looking-rings-h-short);
+  margin-block: calc(var(--space-1) * -1);
   mask-image: none;
 }
 .lookingRings[data-found] {
@@ -3271,16 +3272,23 @@ button.success:focus-visible {
   overflow: hidden;
   text-align: center;
 }
-.waitCard[data-size='small'] {
+/* A low card: the rings on the left, the words on the right, the two together in the middle */
+.waitCard:not([data-size='full']) {
   flex-direction: row;
-  justify-content: flex-start;
-  gap: var(--space-3);
+  gap: var(--space-5);
   text-align: left;
+}
+.waitCard[data-size='lowest'] {
+  gap: 14px;
+  padding-block: var(--space-2);
 }
 .waitCardText {
   display: grid;
   gap: 2px;
   min-width: 0;
+}
+.waitCard:not([data-size='full']) > .waitCardText {
+  max-width: var(--waiting-words);
 }
 .waitCardTitle {
   margin: 0;

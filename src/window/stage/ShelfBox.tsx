@@ -1,7 +1,7 @@
 /* The Shelf's small box (board 4; Mission 11 §6, ref 04). One line as before,
    with the keys beside it. From the second line on the text has the whole width
    and the keys stand in a row under it; it grows up to six lines, then it
-   scrolls. The arrows open the same text as a page. */
+   scrolls. The arrows open the same text as a page, at the same place in it. */
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import { ArrowsOutSimpleIcon } from '@phosphor-icons/react'
@@ -9,8 +9,9 @@ import { Key } from '../../components/Key/Key'
 import { composing } from '../../engine/composing'
 import { usePortal, useReducedMotionPref } from '../../engine/context'
 import { AS_FILE, TOO_LONG, beginKeeping, endKeeping, enoughToMeasure, noteKept, shapeOf, tooLong, useWriting, writeNote } from '../../engine/shelfNote'
-import type { Note, Shape } from '../../engine/shelfNote'
+import type { Note, Place, Shape } from '../../engine/shelfNote'
 import { Lock } from './ShelfParts'
+import { placeOf } from './textPlace'
 import { useAsFile } from './useAsFile'
 import { useLate } from './useLate'
 import { useMore } from './useMore'
@@ -19,13 +20,12 @@ import { usePrivateCopy } from './usePrivateCopy'
 import n from './Shelf.module.css'
 
 interface Props {
-  /** Opens the page, with the cursor where it is in the text */
-  onOpen: (caret: number | null) => void
+  /** Opens the page, at the place where somebody is in the text */
+  onOpen: (place: Place | null) => void
   field: RefObject<HTMLTextAreaElement | null>
-  arrows: RefObject<HTMLButtonElement | null>
 }
 
-export function NoteBox({ onOpen, field, arrows }: Props) {
+export function NoteBox({ onOpen, field }: Props) {
   const { world, dispatch } = usePortal()
   const { note, keeping } = useWriting()
   const late = useLate(keeping.includes('note'))
@@ -52,7 +52,8 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
   useLayoutEffect(() => {
     if (reduced && document.activeElement === field.current) row.current?.scrollIntoView({ block: 'nearest' })
   }, [reduced, shape.lines])
-  const caret = useRef<number | null>(null)
+  /** Somebody has been in it: the cursor is where they left it, and not where the browser puts it */
+  const been = useRef(false)
 
   // Empty again only once the core has it: a text it refuses is still there
   const add = () => {
@@ -110,22 +111,18 @@ export function NoteBox({ onOpen, field, arrows }: Props) {
           autoCapitalize="off"
           data-secret={note.private ? '' : undefined}
           onChange={(e) => writeNote({ text: e.target.value })}
+          onFocus={() => (been.current = true)}
           {...usePrivateCopy(note.private)}
-          onBlur={(e) => (caret.current = e.target.selectionStart)}
         />
       </div>
       <div ref={row} className={n.row}>
         <button
-          ref={arrows}
           type="button"
           tabIndex={0}
           className={n.arrows}
           aria-label="Open as a page"
           title="Open as a page"
-          onClick={() => {
-            onOpen(caret.current)
-            caret.current = null
-          }}
+          onClick={() => onOpen(been.current ? placeOf(field.current) : null)}
         >
           <ArrowsOutSimpleIcon aria-hidden />
         </button>

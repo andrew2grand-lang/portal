@@ -71,6 +71,19 @@ export async function receiving(t) {
     await t.home()
   }
 
+  // Mission 12, item 10
+  await check('A delivery is done while Settings is open: Received comes over it, and Done leads back to the same tab', async () => {
+    await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'always' })
+    await page.press({ name: 'Settings', place: 'Title bar' }, 'Settings opens', () => page.on('Settings'))
+    const tab = { name: 'Devices', role: 'tab', place: 'Settings' }
+    await page.press(tab, 'its rows are there', async () => (await page.has(tab))?.on)
+    await studio.send(files.file('while in Settings.txt', 300))
+    await until('Received comes by itself', () => page.on('Received'), 15_000)
+    await page.press({ name: 'Done', place: 'Received' }, 'Settings is there again, on the same tab', async () => (await page.on('Settings')) && (await page.has(tab))?.on && !(await t.transfer(studio)))
+    await page.invoke('portal_set_incoming', { peerId: studio.id, value: 'ask' })
+  })
+  await t.home()
+
   await check('Received: what was left out is named', async () => {
     const folder = files.folder('Linked', { 'real.txt': 100 })
     symlinkSync(files.file('elsewhere.txt'), join(folder, 'shortcut.txt'))

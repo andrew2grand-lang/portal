@@ -496,6 +496,10 @@
   }
  },
  {
+  "cmd": "portal_pick",
+  "args": {}
+ },
+ {
   "cmd": "portal_describe",
   "args": {
    "paths": [
@@ -511,6 +515,12 @@
  },
  {
   "cmd": "portal_thumbnail",
+  "args": {
+   "path": "/Users/sam/Pictures/Harbour at dusk.jpg"
+  }
+ },
+ {
+  "cmd": "portal_picture",
   "args": {
    "path": "/Users/sam/Pictures/Harbour at dusk.jpg"
   }
@@ -644,10 +654,6 @@
   "args": {
    "ids": null
   }
- },
- {
-  "cmd": "portal_history_undo",
-  "args": {}
  },
  {
   "cmd": "portal_clear_history",
@@ -1139,6 +1145,10 @@
  },
  {
   "cmd": "portal_login_item_available",
+  "args": {}
+ },
+ {
+  "cmd": "portal_login_item_on",
   "args": {}
  },
  {

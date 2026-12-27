@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { sleep, until } from '../lib/wait.mjs'
-import { closesNote } from './common.mjs'
+import { closesNote, MB, SLOW } from './common.mjs'
 import { closeWindow } from './window.mjs'
 
 const SCREEN = 'Copy here, paste there'
@@ -111,18 +111,31 @@ export async function clipboard(t) {
     await page.press(opens, 'it says all of it', () => page.says(last))
     await page.press(opens, 'it’s closed', async () => !(await page.says(last)))
   })
-  await check('Send clipboard is there during a transfer, too, and the copy arrives meanwhile', async () => {
-    await page.invoke('portal_pause_clip_sync', { minutes: null })
-    // (offered, and not answered yet: that computer is busy)
-    studio.now()
-    await page.invoke('portal_send', { peerIds: [studio.id], paths: [t.files.file('waits for an answer.bin', 5000)] })
-    await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 8000)
-    await t.go('Clipboard', SCREEN)
-    const text = await copy()
-    await page.press(on('Send clipboard'), 'it’s on the other computer’s clipboard', async () => (await theirs())?.text === text)
-    await studio.order('decline')
-    await page.invoke('portal_resume_clip_sync')
-  })
+  for (const way of ['send', 'receive'])
+    await check(`Send clipboard is there during a ${way}, too, and the copy arrives meanwhile`, async () => {
+      await page.invoke('portal_pause_clip_sync', { minutes: null })
+      studio.line.rate = SLOW
+      const path = t.files.file(`a long ${way}.mov`, 40 * MB)
+      if (way === 'send') {
+        studio.now()
+        await page.invoke('portal_send', { peerIds: [studio.id], paths: [path] })
+        await studio.event('transfer', (x) => x.direction === 'in' && x.phase === 'offered', 8000)
+        await studio.order('accept')
+      } else {
+        await studio.send(path)
+        await until('it asks', async () => (await t.transfer(studio))?.phase === 'offered')
+        await page.invoke('portal_accept', { transferId: (await t.transfer(studio)).id, always: false })
+      }
+      const goesOn = async () => (await t.transfer(studio))?.phase === 'running'
+      await until('it’s on its way', goesOn, 15_000)
+      await t.go('Clipboard', SCREEN)
+      const text = await copy()
+      await page.press(on('Send clipboard'), 'it’s on the other computer’s clipboard', async () => (await theirs())?.text === text)
+      if (!(await goesOn())) throw new Error('the transfer was over before the copy was there')
+      studio.line.rate = Infinity
+      await page.invoke('portal_resume_clip_sync')
+      await t.clear()
+    })
   await t.home()
   await t.go('Clipboard', SCREEN)
   await check('One picture copied in the file manager is on the other computer as a picture, by itself; two of them aren’t', async () => {
@@ -137,6 +150,15 @@ export async function clipboard(t) {
     await system.copy({ files: [one, two] })
     await sleep(2500)
     if ((await theirs())?.image) throw new Error('two pictures went across by themselves')
+  })
+  await check('A PNG and a JPEG copied as files over there are pictures on this computer’s clipboard, ready to paste', async () => {
+    const shares = (await studio.status()).peers.find((p) => p.paired)?.clip?.mine === true
+    if (!shares) await studio.order('sync on')
+    for (const [name, size] of [['theirs one.png', [48, 32]], ['theirs two.jpg', [24, 16]]]) {
+      await studio.order(`copy-file ${t.files.picture(name)}`)
+      await until(`the system’s own clipboard holds a picture of ${size.join(' by ')}`, async () => String((await system.clipboard()).picture) === String(size), 15_000)
+    }
+    if (!shares) await studio.order('sync off')
   })
 
   // What Ithmo has to say is in its window only while that's in front (else it's the pop-up's: popup.mjs)
@@ -204,7 +226,7 @@ export async function clipboard(t) {
     await asks()
     await page.press({ name: 'Put on Shelf', place }, 'it’s on the Shelf, as private', async () => {
       const it = (await page.snap()).shelf.find((i) => i.private)
-      return it && (await page.invoke('portal_shelf_reveal', { id: it.id })) === text && !(await page.note())
+      return it && (await page.invoke('portal_shelf_reveal', { id: it.id })) === text && page.notes('Kept on the Shelf, private')
     })
     await asks()
     await page.press({ name: 'Send anyway', place }, 'it’s on the other computer’s clipboard, marked private there, too', isPrivateThere)

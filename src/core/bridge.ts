@@ -3,14 +3,17 @@
 import { invoke as ask } from '@tauri-apps/api/core'
 import type { ClipId, DeviceId, HistoryId, NextId, ShelfId, TransferId } from '../engine/ids'
 import type { ShelfDraft, ShelfEdited, ShelfSeen } from '../engine/types'
-import { whileWorking } from './working'
+import { OPENS, whileWorking } from './working'
 
 /** What the window asks for by itself: everything else is a key somebody pressed */
 const BY_ITSELF = new Set([
-  'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail',
-  'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available',
+  'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail', 'portal_picture',
+  'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available', 'portal_login_item_on',
   'portal_writing', 'portal_draft', 'portal_keep_draft',
 ])
+
+/** What opens a window of the system's: the key that did it isn't at work for as long as that's open */
+const OPENS_ONE = new Set(['portal_pick'])
 
 /** Calls the core. A key's press goes into the log with what came of it (Mission 11 §12.7): its name and, when it
     didn't work, the sentence the person got; never what it was pressed with */
@@ -19,7 +22,7 @@ function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!BY_ITSELF.has(cmd)) {
     const pressed = (failed: string | null) => void ask('portal_pressed', { key: cmd.replace('portal_', '').replaceAll('_', ' '), failed }).catch(() => {})
     answer.then(() => pressed(null), (e: unknown) => pressed(String(e)))
-    whileWorking(answer)
+    whileWorking(answer, OPENS_ONE.has(cmd) ? OPENS : undefined)
   }
   return answer
 }
@@ -651,12 +654,17 @@ export const core = {
   saveSettings: (patch: SettingsPatch) => invoke<void>('portal_save_settings', { patch }),
   /** One transfer per device; says per device what didn't start */
   send: (peerIds: DeviceId[], paths: string[]) => invoke<CoreSendResult[]>('portal_send', { peerIds, paths }),
+  /** Windows' own file dialog, which hands over the folders that are marked, too. null: Cancel */
+  pick: () => invoke<{ paths: string[]; leftOut: number } | null>('portal_pick'),
   describe: (paths: string[]) => invoke<(CoreItem | null)[]>('portal_describe', { paths }),
   /** A small picture of an image on the send list, as a data: URL (null: not one this computer can read) */
   preview: (path: string) => invoke<string | null>('portal_preview', { path }),
   /** A thumbnail for the Ready to send grid (Mission 10 §10): a JPEG or PNG of at most 256 px as a data: URL,
       made off the UI thread, three at a time, and cached. null: none can be made (the tile keeps its type icon) */
   thumbnail: (path: string) => invoke<string | null>('portal_thumbnail', { path }),
+  /** The one picture that stands large on Ready to send in a wide window (Mission 12, item 6): at most 1600 px, and never
+      larger than it is. null: none can be made */
+  picture: (path: string) => invoke<string | null>('portal_picture', { path }),
   accept: (transferId: TransferId, always: boolean) => invoke<void>('portal_accept', { transferId, always }),
   decline: (transferId: TransferId) => invoke<void>('portal_decline', { transferId }),
   cancel: (transferId: TransferId) => invoke<void>('portal_cancel', { transferId }),
@@ -677,7 +685,6 @@ export const core = {
   clipNotNow: (peerId: DeviceId) => invoke<void>('portal_clip_not_now', { peerId }),
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
   historyRemove: (ids: HistoryId[] | null) => invoke<void>('portal_history_remove', { ids }),
-  historyUndo: () => invoke<void>('portal_history_undo'),
   clearHistory: () => invoke<void>('portal_clear_history'),
   fixFirewall: () => invoke<string>('portal_fix_firewall'),
   dismiss: (transferId: TransferId) => invoke<void>('portal_dismiss', { transferId }),
@@ -751,4 +758,6 @@ export const core = {
   setShortcut: (shortcut: string) => invoke<CoreShortcut>('portal_set_shortcut', { shortcut }),
   /** Whether this build can have an Open at login switch: only a build made on GitHub's computers */
   loginItemAvailable: () => invoke<boolean>('portal_login_item_available'),
+  /** Windows: does it really start Ithmo at login? null: not on Windows, ask the plugin */
+  loginItemOn: () => invoke<boolean | null>('portal_login_item_on'),
 }

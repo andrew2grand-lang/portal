@@ -9,7 +9,8 @@
 //   - one at a time: what came of a press shows at once, what was there waits behind it and is counted;
 //   - every message of the core has its words and its keys, and each key asks the core for that;
 //   - what the window couldn't do is said with a key that does it: a setting, a send, a file;
-//   - the foot says good news only, on one line: nothing for a copy made here, no tick on "Not synced";
+//   - good news stands in the same place, never in the foot's row (Mission 12, item 33), and goes by itself:
+//     nothing for a copy made here, no tick on "Not synced"; what came by itself waits, but not for long;
 //   - Settings → General has the two switches, and each saves what it says.
 // Where it may stand is overlap.mjs's (NOTES), how it comes and goes frames.mjs's.
 //
@@ -40,7 +41,7 @@ const note = (p) =>
     if (!el) return null
     const text = (x) => el.querySelector(`[data-note-${x}]`)?.textContent.trim() ?? ''
     const keys = [...el.querySelectorAll('[data-note-keys] button')].map((b) => b.textContent.trim())
-    return { title: text('title'), line: text('line'), keys, more: text('more'), alert: !!el.querySelector('[role="alert"]') }
+    return { title: text('title'), line: text('line'), keys, more: text('more'), alert: !!el.querySelector('[role="alert"]'), good: !!el.querySelector('[data-icon="ok"]') }
   }, NOTE)
 /** Until the note is this one (or `null`: until there's none) */
 const until = async (p, want, ms = 3000) => {
@@ -52,15 +53,31 @@ const until = async (p, want, ms = 3000) => {
   }
   throw new Error(`the note should be ${want ? JSON.stringify(want) : 'gone'}, and is ${JSON.stringify(now)}`)
 }
-/** What the window's foot says ('': nothing) */
-const foot = (p) => p.evaluate(() => [...document.querySelectorAll('[data-message]')].at(-1)?.textContent.trim() ?? '')
-const footSays = async (p, want) => {
-  let now = ''
+/** What's in the window's foot: Details, History and the arrow, and never a message (Mission 12, item 33) */
+const foot = (p) => p.evaluate(() => [...document.querySelectorAll('[data-foot]')].at(-1)?.innerText.replace(/\s+/g, ' ').trim() ?? '')
+const FOOT = 'Details History'
+/** Good news: a note with a tick, no key and nothing in the foot */
+const good = async (p, title, line) => {
+  const words = (is, want) => (want instanceof RegExp ? want.test(is) : want === undefined || is === want)
+  let now = null
   for (const t0 = Date.now(); Date.now() - t0 < 3000; await p.waitForTimeout(40)) {
-    now = await foot(p)
-    if (want instanceof RegExp ? want.test(now) : now === want) return
+    now = await note(p)
+    if (now && words(now.title, title) && words(now.line, line)) {
+      ok(!now.keys.length && !now.alert && now.good, `good news is a note with a tick, and no keys: ${JSON.stringify(now)}`)
+      equal(await foot(p), FOOT, 'in the foot')
+      return
+    }
   }
-  throw new Error(`the foot should say ${want}, and says “${now}”`)
+  throw new Error(`the note should say ${title}, and is ${JSON.stringify(now)}`)
+}
+/** The note with this title is gone, and nothing or good news stands there */
+const dealtWith = async (p, title) => {
+  let now = null
+  for (const t0 = Date.now(); Date.now() - t0 < 3000; await p.waitForTimeout(40)) {
+    now = await note(p)
+    if (!now || (now.good && now.title !== title)) return
+  }
+  throw new Error(`the note should be dealt with, and is ${JSON.stringify(now)}`)
 }
 /** What the core was asked for since the last look: [{ cmd, args }] */
 const asked = (p, cmd) => p.evaluate((cmd) => window.__mock.calls.splice(0).filter((c) => c.cmd === cmd).map((c) => c.args), cmd)
@@ -109,7 +126,42 @@ const sendClipboard = async (p) => {
   await press(p, 'Send clipboard')
 }
 
-/* ---- The cases: [name, the preview's query, what's done and seen, size] ------------------- */
+/** Nobody has seen a tip here yet */
+const NO_TIPS_SEEN = '[]'
+/** The title of the tip that shows; null: none */
+const tip = (p) => p.evaluate(() => document.querySelector('[data-note-kind="tip"] [data-note-title]')?.textContent.trim() ?? null)
+/** Opens this page (if it isn't already), and its tip comes and is put away; or there's none in a good while */
+const tipOn = async (p, place, comes) => {
+  await press(p, place)
+  if (comes) {
+    await p.waitForSelector('[data-note-kind="tip"]', { timeout: 3000 }).catch(() => {
+      throw new Error(`${place} has no tip`)
+    })
+    // (seen, once it has been there a second)
+    await p.waitForFunction((id) => localStorage.getItem('ithmo.tips.seen')?.includes(id), place.toLowerCase(), { timeout: 4000 })
+    if (place !== 'Shelf') await p.locator('[data-note-kind="tip"]').getByRole('button', { name: 'Dismiss' }).click()
+    return
+  }
+  await p.waitForTimeout(1800)
+  equal(await tip(p), null, `the tip on ${place}`)
+}
+/** Settings → Advanced → Show the welcome again, and one of its two keys */
+const welcomeAgain = async (p, name) => {
+  await press(p, 'Settings')
+  await press(p, 'Advanced')
+  await press(p, 'Show the welcome again')
+  await press(p, name)
+  await key(p, 'Settings').waitFor()
+}
+/** Help's first page, nothing opened there and nothing searched for */
+const tipsAgain = async (p) => {
+  await press(p, 'Settings')
+  await press(p, 'Help')
+  await press(p, 'Show tips again')
+  await p.getByText('They’ll show again.').waitFor()
+}
+
+/* ---- The cases: [name, the preview's query, what's done and seen, size, the tips seen before: all] --- */
 
 const CASES = [
   ['a private copy: what it says', 'online&clip=private', async (p) => {
@@ -118,7 +170,7 @@ const CASES = [
     equal(n.line, 'Tor Browser asks other apps not to share what you copy there. Password managers do the same.', 'its line')
     equal(n.keys, ['Put on Shelf', 'Send anyway'], 'its keys')
     ok(n.alert, 'a screen reader isn’t told at once (role="alert")')
-    equal(await foot(p), '', 'and the foot says nothing beside it')
+    equal(await foot(p), FOOT, 'in the foot')
     ok(!(await p.evaluate((sel) => document.querySelector(sel).contains(document.activeElement), NOTE)), 'it took the focus')
   }],
   ['a private copy from an app nobody can name', 'online&clip=private&app=none', async (p) => {
@@ -133,17 +185,15 @@ const CASES = [
     await sendClipboard(p)
     await until(p, { title: PRIVATE })
     await press(p, 'Send anyway')
-    await until(p, null)
     equal(await asked(p, 'portal_send_private'), [{ count: 41 }], 'the core was asked')
-    await footSays(p, /^Sent to Desk PC/)
+    await good(p, /^Sent to Desk PC/)
   }],
   ['Put on Shelf keeps that copy', 'online&clip=private', async (p) => {
     await sendClipboard(p)
     await until(p, { title: PRIVATE })
     await press(p, 'Put on Shelf')
-    await until(p, null)
     equal(await asked(p, 'portal_clip_to_shelf'), [{ count: 41 }], 'the core was asked')
-    await footSays(p, 'Kept on the Shelf, private')
+    await good(p, 'Kept on the Shelf, private')
   }],
   ['something else was copied since: it says so, its keys go, and then it does', 'online&clip=private', async (p) => {
     await sendClipboard(p)
@@ -241,16 +291,14 @@ const CASES = [
     await mock(p, 'refuse', 'portal_send_clipboard', null)
     await mock(p, 'copyAgain')
     await press(p, 'Try again')
-    await until(p, null)
-    await footSays(p, /^Sent to Desk PC/)
+    await good(p, /^Sent to Desk PC/)
   }],
   ['nobody there: it can wait on the Shelf', 'online&clip=history&refuse=portal_send_clipboard:Desk PC isn’t connected right now.', async (p) => {
     await sendClipboard(p)
     await until(p, { title: 'Clipboard not sent', keys: ['Try again', 'Put on Shelf'] })
     await press(p, 'Put on Shelf')
-    await until(p, null)
     equal(await asked(p, 'portal_clip_to_shelf'), [{ count: null }], 'the core was asked')
-    await footSays(p, 'Kept on the Shelf')
+    await good(p, 'Kept on the Shelf')
   }],
   ['nothing on the clipboard: no key helps, and it goes by itself', 'online&clip=history&refuse=portal_send_clipboard:The clipboard is empty. Copy something first.', async (p) => {
     await sendClipboard(p)
@@ -280,15 +328,14 @@ const CASES = [
         await until(p, { title, line: sample.line, keys: sample.keys.map((x) => x.label) })
         await asked(p, '')
         await p.locator(NOTE).getByRole('button', { name: k.label, exact: true }).click()
-        await until(p, null)
+        await dealtWith(p, title)
         equal(await asked(p, 'portal_note_press'), [{ id: i + 1, does: k.does }], `${k.label} asked for`)
       }
     },
   ]),
-  ['the core’s good news is in the foot', 'online', async (p) => {
+  ['the core’s good news', 'online', async (p) => {
     await mock(p, 'note', 'clipboard_sent')
-    await footSays(p, 'Clipboard sent to Desk PC')
-    equal(await note(p), null, 'and no note')
+    await good(p, 'Clipboard sent to Desk PC')
   }],
   ['the core says no to a key: said in the note', 'online', async (p) => {
     await mock(p, 'refuse', 'portal_note_press', 'Desk PC isn’t connected right now.')
@@ -348,34 +395,51 @@ const CASES = [
     ok(await key(p, 'Add folder').isVisible(), 'the list is there, counting for ever')
   }],
 
-  // The foot
+  // Good news
   ['a copy made here says nothing; one from the other computer does', 'online', async (p) => {
     await mock(p, 'copy', 'here')
     await p.waitForTimeout(500)
-    equal(await foot(p), '', 'for a copy made here, the foot says')
+    equal(await note(p), null, 'for a copy made here, the note')
     await mock(p, 'copy', 'there')
-    await footSays(p, /^From Desk PC, ready to paste/)
+    await good(p, /^From Desk PC, ready to paste/)
   }],
   ['“Not synced” and “Shelf full” are no good news', 'online', async (p) => {
     // (the core's message brings it, as a note; what it told the system's notifications is nothing for the window)
     for (const [name, title, body] of [['not_synced', 'Not synced', 'Too big for the clipboard. Send it as a file.'], ['shelf_full', 'Shelf full', 'Items from Desk PC weren’t kept. Remove some to make room.']]) {
       await mock(p, 'notice', title, body)
       await p.waitForTimeout(300)
-      equal([await foot(p), await note(p)], ['', null], 'the foot, and the note')
+      equal(await note(p), null, 'the note')
       await mock(p, 'note', name)
       await until(p, { title })
-      equal(await foot(p), '', 'the foot says')
+      equal((await note(p)).good, false, 'a tick on it')
       await p.locator(NOTE).getByRole('button', { name: 'Dismiss' }).click()
       await until(p, null)
     }
   }],
-  ['the foot keeps to one line; what doesn’t fit goes in the note', 'online&clip=history&peer=DESKTOP-4F7K2Q_Marketing_Department', async (p) => {
-    const line = () => p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Details').parentElement.getBoundingClientRect().height)
-    const before = await line()
+  ['good news goes by itself, and what stood there is back', 'online&clip=private&shelf=1', async (p) => {
     await sendClipboard(p)
-    await until(p, { title: 'Sent to DESKTOP-4F7K2Q_Marketing_Department', keys: [] })
-    equal(await line(), before, 'the foot’s height')
-    await footSays(p, '')
+    await until(p, { title: PRIVATE })
+    await press(p, 'Shelf')
+    await press(p, 'Copy')
+    await good(p, 'Copied')
+    equal((await note(p)).more, '1 more', 'what waits behind it')
+    await jump(p, 6500)
+    await until(p, { title: PRIVATE, more: '' })
+  }],
+  ['news that nobody pressed for never takes a question’s place, and isn’t told late', 'online&clip=private', async (p) => {
+    await sendClipboard(p)
+    await until(p, { title: PRIVATE })
+    await mock(p, 'copy', 'there')
+    await p.waitForTimeout(400)
+    await until(p, { title: PRIVATE, more: '1 more' })
+    await jump(p, 6500)
+    await until(p, { title: PRIVATE, more: '' })
+    await p.locator(NOTE).getByRole('button', { name: 'Dismiss' }).click()
+    await until(p, null)
+  }],
+  ['the longest name there is, in the smallest window', 'online&clip=history&peer=DESKTOP-4F7K2Q_Marketing_Department', async (p) => {
+    await sendClipboard(p)
+    await good(p, 'Sent to DESKTOP-4F7K2Q_Marketing_Department')
   }, [420, 560]],
 
   // The app says where to go: its pop-up was pressed (`open_at` in src-tauri/src/window.rs)
@@ -420,6 +484,47 @@ const CASES = [
     equal(await p.getByRole('textbox', { name: 'New name' }).inputValue(), 'Office P', 'the field holds')
   }],
 
+  // The first-time tips, which stand where a note would (Mission 12, items 34 and 40)
+  ['the welcome’s Get started: each page shows its tip, once', 'online&shelf=1', async (p) => {
+    await welcomeAgain(p, 'Get started')
+    for (const place of ['Send', 'Clipboard', 'Shelf']) await tipOn(p, place, true)
+    for (const place of ['Send', 'Clipboard', 'Shelf']) await tipOn(p, place, false)
+  }, [552, 780], NO_TIPS_SEEN],
+  ['the welcome’s Skip: no page shows one; Show tips again brings them back', 'online&shelf=1', async (p) => {
+    await welcomeAgain(p, 'Skip, I’ll explore myself')
+    for (const place of ['Send', 'Clipboard', 'Shelf']) await tipOn(p, place, false)
+    await tipsAgain(p)
+    for (const place of ['Send', 'Clipboard', 'Shelf']) await tipOn(p, place, true)
+  }, [552, 780], NO_TIPS_SEEN],
+  ['Show tips again on Help’s first page: the tips come, a finished delivery on screen or not', 'done-in&shelf=1', async (p) => {
+    await tipsAgain(p)
+    for (const place of ['Clipboard', 'Shelf']) await tipOn(p, place, true)
+    await press(p, 'Send')
+    await press(p, 'Done')
+    await tipOn(p, 'Send', true)
+  }],
+  ['none while a delivery is under way', 'receiving&long=1&shelf=1', async (p) => {
+    await tipsAgain(p)
+    for (const place of ['Clipboard', 'Shelf', 'Send']) await tipOn(p, place, false)
+  }],
+  ['none over a page somebody writes on: opened before it comes, or while it’s there', 'online&shelf=1', async (p) => {
+    const open = () => p.locator('[role="dialog"]').waitFor()
+    // (one that had just come goes as the page comes: a moment)
+    const none = async (what) => {
+      await p.waitForTimeout(400)
+      for (let i = 0; i < 20; i++, await p.waitForTimeout(100)) ok(!(await tip(p)), `${what}: “${await tip(p)}” is over the page`)
+    }
+    await press(p, 'Shelf')
+    await press(p, 'Open as a page')
+    await open()
+    await none('opened before it comes')
+    await press(p, 'Make it small')
+    await tipOn(p, 'Shelf', true)
+    await press(p, 'Open this item')
+    await open()
+    await none('opened while it’s there')
+  }, [552, 780], NO_TIPS_SEEN],
+
   // The two switches
   ['Settings → General: Show pop-ups, and Say when a copy isn’t shared', 'online', async (p) => {
     await press(p, 'Settings')
@@ -444,12 +549,12 @@ const ran = queue.length
 await Promise.all(
   Array.from({ length: Number(arg('jobs', '4')) }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
-      const [[name, query, run, size = [552, 780]], os, theme] = next
+      const [[name, query, run, size = [552, 780], seen = '["send","clipboard","shelf"]'], os, theme] = next
       const page = await browser.newPage({ viewport: { width: size[0], height: size[1] }, colorScheme: theme })
       page.setDefaultTimeout(8000)
       try {
         await page.addInitScript(CLOCK)
-        await page.addInitScript(() => localStorage.setItem('ithmo.tips.seen', '["send","clipboard","shelf"]'))
+        await page.addInitScript((seen) => localStorage.setItem('ithmo.tips.seen', seen), seen)
         // (the other computer is called Desk PC on both systems here: the words are what's looked at)
         await page.goto(`${base}?mock=${query}&os=${os}${query.includes('peer=') ? '' : '&peer=Desk PC'}`)
         await key(page, 'Settings').waitFor({ timeout: 45_000 })

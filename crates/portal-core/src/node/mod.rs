@@ -306,13 +306,12 @@ enum Cmd {
     CopyText(String, bool, oneshot::Sender<Result<(), String>>),
     ClearClips,
     RemoveClip(ClipId),
-    Shutdown(crate::transfer::journal::Stopped, oneshot::Sender<()>),
+    Shutdown(crate::transfer::journal::Stopped, Duration, oneshot::Sender<()>),
     Continue(TransferId, oneshot::Sender<Result<(), String>>),
     SendTheRest(TransferId, oneshot::Sender<Result<(), String>>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
     HistorySendAgain(HistoryId, oneshot::Sender<Result<(), String>>),
     HistoryRemove(Option<Vec<HistoryId>>),
-    HistoryUndo(oneshot::Sender<Result<(), String>>),
     ClearHistory,
     Pause(TransferId),
     Resume(TransferId),
@@ -619,10 +618,15 @@ impl Core {
     /// Stopping for `why` (what was under way goes on by itself at the next
     /// launch, whatever it is).
     pub async fn shutdown_for(&self, why: crate::transfer::journal::Stopped) {
+        self.shutdown_within(why, QUIT_WITHIN).await;
+    }
+
+    /// …in this time: a computer that's being shut down gives nobody longer.
+    pub async fn shutdown_within(&self, why: crate::transfer::journal::Stopped, limit: Duration) {
         // (at the same time: what's typed is written down, whatever the rest of it waits for)
         let drafts = self.drafts.clone();
-        let written = tokio::task::spawn_blocking(move || drafts.close(Duration::from_secs(2)));
-        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, done)), written);
+        let written = tokio::task::spawn_blocking(move || drafts.close(limit.min(Duration::from_secs(2))));
+        let _ = tokio::join!(self.call(|done| Cmd::Shutdown(why, limit, done)), written);
     }
 
     /// History (Mission 07 §4.4.2): every kept entry, newest first, with
@@ -638,17 +642,12 @@ impl Core {
     }
 
     /// History's ✕ (one entry) or Clear all (`None`): off the list, the
-    /// files stay; Clear all can be undone for a few seconds.
+    /// files stay.
     pub async fn history_remove(&self, ids: Option<Vec<HistoryId>>) {
         let _ = self.tx.send(Cmd::HistoryRemove(ids)).await;
     }
 
-    /// Undo, a few seconds after History's ✕ or Clear all.
-    pub async fn history_undo(&self) -> Result<(), String> {
-        self.call(Cmd::HistoryUndo).await.map_err(|e| e.to_string())?
-    }
-
-    /// Settings → Advanced → Clear transfer history (no Undo there).
+    /// Settings → Advanced → Clear transfer history.
     pub async fn clear_history(&self) {
         let _ = self.tx.send(Cmd::ClearHistory).await;
     }
@@ -1074,8 +1073,6 @@ struct Node {
     saves: crate::desk::Saves,
     /// Delivered transfers (Mission 07 §4.4.2)
     history: crate::history::History,
-    /// What History's last ✕ or Clear all took off, for Undo
-    history_undo: Option<(Instant, Vec<crate::history::Entry>)>,
     /// Test fault: (cut after this many bytes, already cut).
     cut: Option<(u64, Arc<std::sync::atomic::AtomicBool>)>,
     /// Files that are only in the cloud, being fetched (Mission 12 §36).
@@ -1286,7 +1283,6 @@ impl Node {
             journal,
             saves,
             history,
-            history_undo: None,
             cut,
             cloud,
             clip: Default::default(),
@@ -1340,8 +1336,8 @@ impl Node {
         loop {
             tokio::select! {
                 cmd = cmd_rx.recv() => match cmd {
-                    Some(Cmd::Shutdown(why, done)) => {
-                        let by = Instant::now() + QUIT_WITHIN;
+                    Some(Cmd::Shutdown(why, limit, done)) => {
+                        let by = Instant::now() + limit;
                         self.stopping = Some(why);
                         self.save_next(Some(why));
                         let links: Vec<Link> = self.links.values().cloned().collect();
@@ -1930,22 +1926,10 @@ impl Node {
             }
             Cmd::HistoryRemove(ids) => {
                 // Ids the window had; one that isn't there any more changes nothing
-                match self.history.remove(ids.as_deref()) {
-                    Ok(gone) => self.history_undo = (!gone.is_empty()).then(|| (Instant::now(), gone)),
-                    Err(e) => self.say("history", "Couldn’t change the history", Some(e.to_string()), Some(Tone::Warn)),
+                if let Err(e) = self.history.remove(ids.as_deref()) {
+                    self.say("history", "Couldn’t change the history", Some(e.to_string()), Some(Tone::Warn));
                 }
                 self.dirty = true;
-            }
-            Cmd::HistoryUndo(reply) => {
-                let back = match self.history_undo.take() {
-                    None => Err("Nothing to undo.".to_owned()),
-                    Some((at, _)) if at.elapsed() > shelf::UNDO_FOR => Err("Too late to undo.".to_owned()),
-                    Some((_, entries)) => {
-                        self.history.restore(entries).map_err(|e| format!("Couldn’t bring them back: {e}"))
-                    }
-                };
-                self.dirty = true;
-                let _ = reply.send(back);
             }
             Cmd::ClearHistory => {
                 if let Err(e) = self.history.clear() {

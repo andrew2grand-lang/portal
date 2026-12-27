@@ -522,9 +522,10 @@ fn heard(asked: portal_sys::one::Asked) -> State {
     state
 }
 
-/// Versions up to beta.5 don't know the turn, and there can be several of them at once: then none of them
-/// is right, and they end, as when Windows shuts down. What they were sending goes on here. A single one
-/// that's well is the one that runs, and the plugin hands this launch over to it, as ever.
+/// Versions up to beta.5 don't know the turn, and there could be several of them at once. They end, as when
+/// Windows shuts down, and what they were sending goes on here. Also one that's alone and well: whoever
+/// starts this version wants this one, and what the plugin (2.5.5) hands over that one's (2.5.2) wouldn't
+/// understand, so nothing would open.
 #[cfg(windows)]
 fn older_ones(identifier: &str) {
     use portal_sys::one;
@@ -535,11 +536,6 @@ fn older_ones(identifier: &str) {
         return;
     }
     let older = one::whole_ones();
-    if let [only] = older[..]
-        && answers(identifier, only.pid) == Some(true)
-    {
-        return;
-    }
     for it in &older {
         let heard = one::asked_to_end(it, Duration::from_secs(3));
         let how = match () {
@@ -547,7 +543,7 @@ fn older_ones(identifier: &str) {
             _ if portal_sys::process::terminate(it.pid) => "ended by force",
             _ => "still there",
         };
-        tracing::warn!(target: "launch", "one of {} older Ithmos that ran at the same time (process {}): {how}", older.len(), it.pid);
+        tracing::warn!(target: "launch", "one of {} older Ithmos that still ran (process {}): {how}", older.len(), it.pid);
     }
     let until = Instant::now() + Duration::from_secs(5);
     while one::there(&mark) && Instant::now() < until {

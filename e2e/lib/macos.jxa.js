@@ -130,6 +130,16 @@ const can = {
     return { top: icons.position()[1], high: icons.size()[1] }
   },
   /** Quit, in the menu that this program's icon in the Dock has */
+  /** "quit", with the reason that the Mac gives when somebody logs out ('why?': 'rlgo') */
+  'end session'({ pid }) {
+    const code = (four) => [...four].reduce((n, c) => n * 256 + c.charCodeAt(0), 0)
+    const to = $.NSAppleEventDescriptor.descriptorWithProcessIdentifier(pid)
+    const event = $.NSAppleEventDescriptor.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(code('aevt'), code('quit'), to, -1, 0)
+    event.setAttributeDescriptorForKeyword($.NSAppleEventDescriptor.descriptorWithEnumCode(code('rlgo')), code('why?'))
+    const noAnswer = 1
+    event.sendEventWithOptionsTimeoutError(noAnswer, 5, null)
+    return {}
+  },
   'quit in the dock'({ pid }) {
     const icons = Application('System Events').processes.byName('Dock').lists[0].uiElements()
     const names = ['Ithmo', program(pid).name()]
@@ -149,7 +159,8 @@ const can = {
   clipboard() {
     const files = ObjC.deepUnwrap(pasteboard().propertyListForType('NSFilenamesPboardType'))
     const kinds = ObjC.deepUnwrap(pasteboard().pasteboardItems.valueForKey('types')) ?? []
-    return { files: files ?? [], text: ObjC.unwrap(pasteboard().stringForType('public.utf8-plain-text')) ?? null, secret: kinds.flat().includes(SECRET) }
+    const picture = ObjC.deepUnwrap(pasteboard().types)?.some((t) => /png|tiff/i.test(t)) ? $.NSImage.alloc.initWithPasteboard(pasteboard()).representations.objectAtIndex(0) : null
+    return { files: files ?? [], text: ObjC.unwrap(pasteboard().stringForType('public.utf8-plain-text')) ?? null, picture: picture && [Number(picture.pixelsWide), Number(picture.pixelsHigh)], secret: kinds.flat().includes(SECRET) }
   },
   copy({ text, textOf, files, private: secret }) {
     void pasteboard().clearContents // (without brackets: that's how this bridge calls it)

@@ -179,7 +179,7 @@ function useCancel(session: Session) {
       <Key key="keep" ref={keepKey} variant="ink" lit onClick={keep}>
         {keepWords(session)}
       </Key>
-      <Key key="stop" onClick={sure(stop)}>
+      <Key key="stop" variant="remove" onClick={sure(stop)}>
         {out ? 'Stop sending' : 'Stop receiving'}
       </Key>
     </Actions>

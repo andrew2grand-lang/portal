@@ -534,12 +534,10 @@ export interface ClipboardInfo {
   items: ClipItem[]
 }
 
-/** Good news, in the window's foot for a few seconds: one line. `more` is said where there's room for it
-    ("Sent to Desk PC" · "Paste it there with ⌘V."); what doesn't fit at all goes in a note */
+/** Good news, in a note for a few seconds (noteWords.ts, `saidNote`): "Sent to Desk PC" · "Paste it there with ⌘V." */
 export interface Said {
   text: string
   more?: string
-  at: number
 }
 
 export type NoteIcon = 'lock' | 'ok' | 'warn' | 'photo' | 'file' | 'folder' | 'laptop' | 'desktop'
@@ -615,6 +613,8 @@ export interface World {
   /** When the search for other computers (re)started, epoch ms */
   searchStartedAt: number
   panel: Panel | null
+  /** Received came over this page: Done leads back to it (Mission 12, item 10) */
+  back?: Panel
   /** "Report a problem", open over whatever screen is there */
   report?: ReportState
   /** Settings opened by a note's key, or by one of Help's: the tab */
@@ -646,8 +646,6 @@ export interface World {
   chooseAt?: number
   /** A private Shelf item revealed for a few seconds (memory only) */
   revealed?: { id: ShelfId; text: string }
-  /** Undo after History's Clear all, until then (epoch ms) */
-  historyUndoUntil?: number
   /** "Is this your computer?" left unanswered this session: asked again
       next time Ithmo opens */
   ownerSkipped: string[]
@@ -660,10 +658,8 @@ export interface World {
   mode: Mode
   /** Every transfer on screen, oldest first */
   sessions: Session[]
-  /** What failed or needs a decision: the first one shows, the others wait */
+  /** What failed or needs a decision, and good news: the first one shows, the others wait */
   notes: Note[]
-  /** The good news of the moment */
-  said?: Said
   logs: LogLine[]
   dev: DevState
   appearance: Appearance
@@ -703,7 +699,6 @@ export type Action =
   | { type: 'clearHistory' }
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
   | { type: 'historyRemove'; ids: HistoryId[] | null }
-  | { type: 'historyUndo' }
   /** A picture of a finished transfer's image (the success screen), once */
   | { type: 'preview'; path: string }
   | { type: 'chooseTargetShown' }
@@ -732,12 +727,12 @@ export type Action =
   /** The same items again, after a stop or a cancel */
   | { type: 'sendAgain'; id: TransferId }
   /** `asked`: where files go from now on was asked there, and nothing else was chosen */
+  /** A delivery is done, and a page is open: Received comes over it */
+  | { type: 'showReceived' }
   | { type: 'dismiss'; id: TransferId; asked?: boolean }
   /** A key of the note showing, by its place, and its × */
   | { type: 'noteKey'; id: number; key: number }
   | { type: 'noteClose'; id: number }
-  /** The good news doesn't fit in the foot: it goes in a note */
-  | { type: 'saidInNote' }
   | { type: 'setMode'; mode: Mode }
   /** Where files and the clipboard go (remembered) */
   | { type: 'setTarget'; ids: DeviceId[] }
@@ -774,8 +769,8 @@ export type Action =
   | { type: 'setOpenAtLogin'; value: boolean }
   | { type: 'setAppearance'; value: Appearance }
   /** The welcome's Get started or Skip: on to the normal pairing screen, or
-      straight to the app when a computer is already paired */
-  | { type: 'endWelcome' }
+      straight to the app when a computer is already paired. `skip`: without the tips (Mission 12, item 34) */
+  | { type: 'endWelcome'; skip?: boolean }
   /** Settings → Advanced → Show the welcome again (support and the owner's
       test rounds; it clears the tips too and starts from a clean window) */
   | { type: 'showWelcomeAgain' }

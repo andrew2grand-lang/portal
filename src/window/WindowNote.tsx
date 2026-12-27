@@ -1,6 +1,7 @@
-/* What failed or needs a decision, in a note over the window's foot (Mission 11 §7.2, ref 05): what happened, one
-   or two lines about it, at most two keys and a ×. One at a time; the next waits, and is counted. With a key on it
-   it stays until it's dealt with or closed; without, for eight seconds. It never takes the focus and never lies over
+/* Every message of the window's (Mission 11 §7.2, ref 05; Mission 12, item 33): what failed or needs a decision, and
+   good news. What happened, one or two lines about it, at most two keys and a ×. One at a time; the next waits, and is
+   counted. With a key on it it stays until it's dealt with or closed; without, for some seconds. It stands over the
+   lower part of the card, in the middle, at every size, never in the foot's row. It never takes the focus and never lies over
    a main key (useFreeSpot.ts). What it says: engine/noteWords.ts, and the core (core/messages.ts).
    A first-time tip (Tip.tsx) stands in the same place, when there's nothing to say. */
 import { useId, useLayoutEffect, useRef } from 'react'
@@ -19,8 +20,9 @@ import { Tip, useTip } from './Tip'
 import { useFreeSpot } from './useFreeSpot'
 import s from './WindowNote.module.css'
 
-/** One that only says something goes by itself after this long (ms) */
+/** One that only says something goes by itself after this long (ms); good news a little sooner */
 const STAYS = 8000
+const GOOD_STAYS = 6000
 
 const ICONS: Record<NoteIcon, typeof XIcon> = {
   lock: LockSimpleIcon,
@@ -60,7 +62,7 @@ function Card({ note, more, settle }: { note: Note; more: number; settle: (el: H
     if (card.current) settle(card.current)
   }, [settle])
   const close = () => dispatch({ type: 'noteClose', id: note.id })
-  const { hold, letGo } = useClock(note.keys.length === 0 ? STAYS : null, close)
+  const { hold, letGo } = useClock(note.keys.length > 0 ? null : note.kind === 'said' ? GOOD_STAYS : STAYS, close)
   const focus = useFocusBack(card)
   // Esc closes it only when the focus is in it: anywhere else it means something else
   const onKeyDown = (e: KeyboardEvent) => {
