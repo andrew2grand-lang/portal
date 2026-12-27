@@ -848,7 +848,7 @@ async fn a_receive_waits_for_the_program_that_knows_it_when_the_other_side_decid
 #[tokio::test]
 async fn an_answer_of_unknown_is_asked_about_for_ten_seconds() {
     let s = Script::new(true).await;
-    let mut c = s.connect().await;
+    let c = s.connect().await;
     let file = s.node.dir.path().join("film.mov");
     write_marked(&file, 64 << 20);
     s.node.core.send(&s.me.device_id, vec![file]).await.unwrap();
@@ -901,7 +901,7 @@ async fn an_answer_of_unknown_is_asked_about_for_ten_seconds() {
 #[tokio::test]
 async fn one_that_was_given_up_is_over_once_its_put_away() {
     let s = Script::new(true).await;
-    let mut c = s.connect().await;
+    let c = s.connect().await;
     let file = s.node.dir.path().join("film.mov");
     write_marked(&file, 64 << 20);
     s.node.core.send(&s.me.device_id, vec![file]).await.unwrap();
@@ -931,7 +931,7 @@ async fn one_that_was_given_up_is_over_once_its_put_away() {
 async fn whoever_asks_to_go_on_wins_over_unknown() {
     for decides in [true, false] {
         let s = Script::new(decides).await;
-        let mut c = s.connect().await;
+        let c = s.connect().await;
         let file = s.node.dir.path().join("film.mov");
         write_marked(&file, 64 << 20);
         s.node.core.send(&s.me.device_id, vec![file]).await.unwrap();
@@ -1055,6 +1055,7 @@ async fn nothing_takes_the_place_of_a_connection_that_answers() {
         let now = s.node.core.link_stats().await;
         assert_eq!(now.since[&s.me.device_id], since, "it stays where it is (decides here: {decides}, runs: {runs})");
         assert!(c.is_open() && other.is_open(), "and nobody closes anything");
-        s.shows(ms(0), if runs { &[(tid, TransferPhase::Running)] } else { &[] }).await;
+        let still = if runs { vec![(tid, TransferPhase::Running)] } else { vec![] };
+        s.shows(ms(0), &still).await;
     }
 }
