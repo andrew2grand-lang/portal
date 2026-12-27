@@ -380,6 +380,8 @@ pub struct MemoryClipboard(
     std::sync::Mutex<Option<Contents>>,
     /// `that_tells`.
     std::sync::Mutex<Teller>,
+    /// `slow_to_write`.
+    std::sync::atomic::AtomicU64,
 );
 
 /// Who hears of every change, on a clipboard that tells of them.
@@ -406,6 +408,7 @@ impl Default for MemoryClipboard {
             std::sync::atomic::AtomicU64::new(0),
             std::sync::Mutex::new(None),
             std::sync::Mutex::default(),
+            std::sync::atomic::AtomicU64::new(0),
         )
     }
 }
@@ -430,9 +433,13 @@ impl MemoryClipboard {
         }
         count
     }
-    /// Another app copied `c`.
+    /// Whoever puts files on it hears for this long only that they're there, not that it's done.
+    pub fn slow_to_write(&self, for_ms: u64) {
+        self.8.store(for_ms, std::sync::atomic::Ordering::SeqCst);
+    }
+    /// Another app copied `c`, as a Mac's own apps write it.
     pub fn copy(&self, c: Contents) {
-        self.copy_from_page(c, None);
+        self.set(Read::Contents { contents: c, ours: false, beside: Beside { page: None, native: true } });
     }
     /// The same in a browser, which says what kind of page it's from ("https:"),
     /// or in its own window, where it says nothing.
@@ -560,6 +567,7 @@ impl ClipboardIo for MemoryClipboard {
     fn write_files(&self, paths: &[std::path::PathBuf], picture: Option<&Picture>) -> std::io::Result<u64> {
         let n = self.set(Read::Files(paths.to_vec()));
         *self.4.lock().unwrap_or_else(|e| e.into_inner()) = picture.cloned().map(|p| (p, n));
+        std::thread::sleep(std::time::Duration::from_millis(self.8.load(std::sync::atomic::Ordering::SeqCst)));
         Ok(n)
     }
 }
