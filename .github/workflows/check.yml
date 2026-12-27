@@ -29,6 +29,6 @@ jobs:
           set -- ${{ matrix.what }}
           times=$1; shift
           bad=0
-          for i in $(seq $times); do node scripts/with-dev-server.mjs scripts/$@ > out.txt 2>&1 || { bad=$((bad+1)); echo "== time $i"; grep -A2 "✗" out.txt | head -20; }; grep "wasn’t ready\|hadn’t drawn" out.txt; tail -1 out.txt; done
+          for i in $(seq $times); do node scripts/with-dev-server.mjs scripts/$@ > out.txt 2>&1 || { bad=$((bad+1)); echo "== time $i"; grep -A2 "✗" out.txt | head -20 || true; }; grep "wasn’t ready\|hadn’t drawn" out.txt || true; tail -1 out.txt; done
           echo "failed: $bad of $times"
           [ $bad = 0 ]
