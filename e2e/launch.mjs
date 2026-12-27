@@ -6,15 +6,22 @@
 //
 //   node e2e/launch.mjs <path to the built app>
 //
+// OLDER: the program of an older version, and PEER: the second computer (examples/peer), for the part
+// "older".
+//
 // LAUNCH_ONLY="quit together": only these parts, while something is being tried (their names are
 // in `part('…')` below).
 //
 // Only on GitHub's computers: it ends Ithmo processes and writes settings in the
 // real profile (CLAUDE.md, "This Mac": never on someone's own).
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
+import { same } from './lib/files.mjs'
+import { Peer } from './lib/peer.mjs'
+import { relay } from './lib/relay.mjs'
 import { system } from './lib/system.mjs'
 import { addRule, freeze as freezeOnWindows, markFile, removeRules, rulesFor, rulesWrong, webviewFolder, webviews } from './windows.mjs'
 
@@ -50,9 +57,10 @@ const logSize = () => (existsSync(logFile) ? statSync(logFile).size : 0)
 const logFrom = (offset) => (existsSync(logFile) ? readFileSync(logFile).subarray(offset).toString('utf8') : '')
 const children = new Set()
 
-function start(...args) {
+const start = (...args) => startFrom(app, args)
+function startFrom(exe, args = [], env = process.env) {
   const offset = logSize()
-  const child = spawn(app, args, { stdio: 'ignore', detached: false })
+  const child = spawn(exe, args, { stdio: 'ignore', detached: false, env })
   children.add(child)
   return { child, offset }
 }
@@ -118,12 +126,14 @@ async function oneIthmo() {
   const isOne = ({ all, port }, shown = 1) => all.length === 1 && all[0].windows === 1 && all[0].shown === shown && all[0].icons === 1 && port
 
   /** One Ithmo: one process with one window, that's on screen (`shown`: 0, that isn't), one icon beside the
-      clock, on its usual port. And it stays like that */
+      clock, on its usual port. And it stays like that. Two whole ones are wrong at once, also when one of
+      them goes again */
   async function one({ shown = 1, ms = 15_000 } = {}) {
     const end = Date.now() + ms
     let now
     do {
       now = await ithmos()
+      if (now.all.filter((i) => i.windows && i.icons).length > 1) return { ok: false, said: `two whole ones at once: ${inWords(now)}` }
       if (isOne(now, shown)) {
         await sleep(500)
         now = await ithmos()
@@ -159,6 +169,49 @@ async function oneIthmo() {
     if (!it.ok) throw new Error(`a fresh one didn’t open: ${it.said}`)
     return it.id
   }
+  const nothingRuns = async () => {
+    killAll()
+    await until2(async () => !(await ithmos()).all.length, 10_000)
+    await sleep(500)
+  }
+  /** Its big window, as Windows has it (also one that isn't on screen) */
+  const big = async (id) => (await desk.ask('windows')).windows.find((w) => w.Title === 'Ithmo' && !w.Tool && w.W > 100 && w.Id === id && w.Class !== '#32770')
+  /** A plain message of Ithmo's own, before it has a window: its words */
+  const message = async (ms) => {
+    const box = await until2(async () => (await desk.ask('windows')).windows.find((w) => w.Class === '#32770' && w.Visible), ms)
+    return box && { ...box, says: (await desk.ask('message')).says }
+  }
+  /** Their pages, each asked what a press in it would ask: Edge's own way in, for whoever was started with this */
+  const reachable = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333 --remote-allow-origins=*' }
+  async function pages() {
+    const all = await fetch('http://127.0.0.1:9333/json').then((r) => r.json(), () => [])
+    return Promise.all(
+      all
+        .filter((p) => p.type === 'page' && !/view=/.test(p.url))
+        .map(async ({ webSocketDebuggerUrl }) => {
+          const line = new WebSocket(webSocketDebuggerUrl)
+          await new Promise((done, not) => Object.assign(line, { onopen: done, onerror: () => not(new Error('its page can’t be reached')) }))
+          let n = 0
+          const evaluate = (expression) =>
+            new Promise((done, not) => {
+              const id = ++n
+              const heard = ({ data }) => {
+                const said = JSON.parse(data)
+                if (said.id !== id) return
+                line.removeEventListener('message', heard)
+                const wrong = said.error?.message ?? said.result?.exceptionDetails?.exception?.value ?? said.result?.exceptionDetails?.text
+                if (wrong) not(new Error(`${expression.slice(0, 120)}: ${wrong}`))
+                else done(said.result.result.value)
+              }
+              line.addEventListener('message', heard)
+              line.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }))
+              setTimeout(() => not(new Error(`${expression.slice(0, 120)}: no answer`)), 10_000)
+            })
+          const invoke = (cmd, args = {}) => evaluate(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)})`)
+          return { invoke, text: () => evaluate('document.body.innerText'), close: () => line.close() }
+        }),
+    )
+  }
   /** The same thing so many times. One line for all of them: how many were right, and what the first of
       the others looked like */
   async function rounds(name, times, once) {
@@ -167,6 +220,8 @@ async function oneIthmo() {
       const offset = logSize()
       try {
         const it = await once(i)
+        const second = /.*(port 47920 is taken|is open on this computer).*/.exec(logFrom(offset))
+        if (it.ok && second) wrong.push(`there was another whole one: ${second[0]}`)
         if (!it.ok) wrong.push(`${it.said}; the log: ${tail(logFrom(offset), 25)}`)
       } catch (e) {
         wrong.push(e.message)
@@ -207,6 +262,10 @@ async function oneIthmo() {
       const gone = await until2(async () => !(await ithmos()).all.some((i) => i.shown || i.icons), 700)
       check('Quit takes the window and the icon away at once', gone, inWords(await ithmos()))
       await until2(() => !alive(id), 10_000)
+      // (that alone would be so with an Ithmo that just ends quickly: it hides them before it does anything else)
+      const when = (what) => Date.parse(`${new RegExp(`^(\\S+)Z\\s.*${what}`, 'm').exec(logFrom(offset))?.[1]}Z`)
+      const [pressed, hidden, ended] = ['launch: Quit was pressed', 'the window is hidden: Quit', 'launch: Ithmo has ended'].map(when)
+      check('  they go first, and only then does it end', hidden - pressed < 200 && hidden <= ended, `hidden ${hidden - pressed} ms after the press, ended after ${ended - pressed} ms`)
       check('  and the log says that Quit was pressed, and that Ithmo has ended', /launch: Quit was pressed/.test(logFrom(offset)) && /launch: Ithmo has ended/.test(logFrom(offset)), tail(logFrom(offset), 6))
       check('  and nothing of it runs any more', !alive(id) && !(await ithmos()).all.length)
     }
@@ -357,6 +416,266 @@ async function oneIthmo() {
       const again = await one()
       const look = again.ok ? await until2(async () => (await drawn(again)).fine, 10_000) : false
       check('  opened again, there’s something in it', look, again.ok ? (await drawn(again)).said : again.said)
+    }
+
+    // 13. One that runs from another folder (installed elsewhere, a copy) is the one that runs all the same
+    if (part('elsewhere')) {
+      await nothingRuns()
+      const aside = join(mkdtempSync(join(tmpdir(), 'ithmo-elsewhere-')), basename(app))
+      copyFileSync(app, aside)
+      startFrom(aside, ['--hidden'])
+      const there = await one({ shown: 0, ms: 60_000 })
+      const offset = logSize()
+      start()
+      const opened = await one()
+      check('One runs from another folder: started from here, its window opens', there.ok && opened.ok && opened.id === there.id, `${opened.said}; the log: ${tail(logFrom(offset), 5)}`)
+      if (alive(there.id)) freeze(there.id)
+      await sleep(14_000)
+      start()
+      const after = await one({ ms: 45_000 })
+      check('  and when that one hangs, it’s ended and this one opens', after.ok && after.id !== there.id && !alive(there.id), after.said)
+    }
+
+    // 14. One that was started as an administrator, and then a plain start (GitHub's account is an
+    //     administrator, so the start is the one that's made plain)
+    if (part('administrator')) {
+      await nothingRuns()
+      start('--hidden')
+      const it = await one({ shown: 0, ms: 60_000 })
+      const offset = logSize()
+      const plain = spawnSync('runas', ['/trustlevel:0x20000', resolve(app)], { encoding: 'utf8', timeout: 20_000 })
+      await until2(() => pidsIn(logFrom(offset)).length, 15_000)
+      const opened = await one()
+      check('One runs as an administrator: a plain start opens its window, and is no second one', it.ok && pidsIn(logFrom(offset)).length === 1 && opened.ok && opened.id === it.id, `${opened.said}; runas: ${plain.status} ${plain.stdout?.trim()} ${plain.stderr?.trim()}; the log: ${tail(logFrom(offset), 6)}`)
+    }
+
+    // 15. Whatever a start gives up on, somebody reads why: here something has the turn and never says a word
+    if (part('stuck')) {
+      await nothingRuns()
+      const holds = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', "$m = New-Object Threading.Mutex($true, 'com.ithmo.desktop-turn'); [Console]::Out.WriteLine('held'); Start-Sleep 600"], { stdio: ['ignore', 'pipe', 'ignore'] })
+      await new Promise((r) => holds.stdout.once('data', r))
+      const { child } = start()
+      const box = await message(100_000)
+      check('A start that can’t go on says so, and what to do', /Task Manager/.test(box?.says ?? ''), box ? box.says : 'there was no message')
+      await desk.picture(resolve('e2e-shots', 'a start that gives up.png'))
+      if (box) await desk.ask('close', { handle: box.Handle })
+      check('  and then it ends', await until2(() => !alive(child.pid), 5000))
+      holds.kill()
+    }
+
+    // 16. What's changed in each of two Ithmos on one folder is still there. Up to beta.5 each kept it all in
+    //     its own memory and wrote the whole file: the last one won. (The second one was made by the first
+    //     one's hidden window being closed. With one Ithmo both changes are made in that)
+    if (part('two')) {
+      await nothingRuns()
+      startFrom(app, [], reachable)
+      const first = await one({ ms: 60_000 })
+      if (first.ok) await desk.ask('ask to close', { of: first.id, kind: 'com.ithmo.desktop-sic' })
+      await sleep(1000)
+      startFrom(app, [], reachable)
+      await sleep(12_000)
+      const all = await pages()
+      const say = randomBytes(4).toString('hex')
+      const changes = [
+        ['portal_save_settings', { patch: { deviceName: 'Studio iMac' } }],
+        ['portal_save_settings', { patch: { showPopups: false } }],
+        ['portal_shelf_add', { name: '', text: `First ${say}`, private: false }],
+        ['portal_shelf_add', { name: '', text: `Second ${say}`, private: false }],
+      ]
+      for (const [i, [cmd, args]] of changes.entries()) {
+        await all[i % all.length].invoke(cmd, args)
+        await sleep(300)
+      }
+      for (const p of all) p.close()
+      const ran = inWords(await ithmos())
+      await nothingRuns()
+      startFrom(app, [], reachable)
+      await one({ ms: 60_000 })
+      const [page] = await pages()
+      const now = await page.invoke('portal_snapshot')
+      page.close()
+      const has = { name: now.me.name, popups: now.me.showPopups, shelf: now.shelf.filter((i) => i.preview?.includes(say)).length }
+      check('Two starts on one folder, and something changed in each: all of it is there', has.name === 'Studio iMac' && has.popups === false && has.shelf === 2, `${JSON.stringify(has)}; ${ran}`)
+      await nothingRuns()
+      writeFileSync(settings, JSON.stringify(kept))
+    }
+
+    // 17. Restart Ithmo to update: the next one gets the words that this one was started with, also
+    //     "quietly". But somebody pressed a key for it
+    if (part('restart')) {
+      const version = join(dataDir, 'last-version')
+      await fresh()
+      await nothingRuns()
+      writeFileSync(version, '0.0.1')
+      start('--hidden')
+      const updated = await one({ ms: 60_000 })
+      check('The first start of a new version comes with its window, though the last one was started quietly', updated.ok, updated.said)
+      await nothingRuns()
+      start('--hidden')
+      const login = await one({ shown: 0, ms: 60_000 })
+      check('  and the next login is quiet again', login.ok, login.said)
+      for (const [how, words] of [['quietly', ['--hidden']], ['by a person', []]]) {
+        await nothingRuns()
+        start(...words)
+        const before = await one({ shown: words.length ? 0 : 1, ms: 60_000 })
+        const offset = logSize()
+        start('--restart-now')
+        await until2(() => /launch: ready/.test(logFrom(offset)), 60_000)
+        const after = await one({ ms: 30_000 })
+        check(`It was started ${how}, and starts itself again: one Ithmo, and its window`, before.ok && after.ok && after.id !== before.id, `${after.said}; the log: ${tail(logFrom(offset), 12)}`)
+      }
+    }
+
+    // 18. The computer is shut down: Windows ends WebView2 while Ithmo is still being asked, and that isn't
+    //     mended then. If somebody stops the shutdown, it is
+    if (part('session')) {
+      await nothingRuns()
+      await fresh()
+      let offset = logSize()
+      await desk.ask('session asks')
+      process.kill(webviews().find((w) => w.browser).pid)
+      await sleep(2500)
+      const meanwhile = /the window is made anew/.test(logFrom(offset))
+      await desk.ask('session tells', { ends: false })
+      const again = await until2(() => /the window is made anew/.test(logFrom(offset)), 8000)
+      check('The session was going to end, WebView2 went, and somebody stopped it: the window is made anew only then', !meanwhile && again && (await one()).ok, `${meanwhile ? 'it was made anew in the middle of it; ' : ''}the log: ${tail(logFrom(offset), 8)}`)
+      const id = await fresh()
+      offset = logSize()
+      await desk.ask('session asks')
+      process.kill(webviews().find((w) => w.browser).pid)
+      await sleep(400)
+      await desk.ask('session tells', { ends: true })
+      await until2(() => !alive(id), 10_000)
+      const log = logFrom(offset)
+      check('The session ends, and WebView2 is ended first: Ithmo ends in good order all the same', !alive(id) && /goodbye said in/.test(log) && /launch: Ithmo has ended/.test(log) && !/made anew/.test(log), tail(log, 8))
+    }
+
+    // 19. What's drawn, in the harder cases
+    if (part('again')) {
+      const handle = async (id) => (await big(id))?.Handle
+      const looks = async (it) => it?.at && (await desk.ask('colours', it.at)).colours > 40
+      const endsWebView = async () => {
+        const browser = webviews().find((w) => w.browser)
+        if (browser) process.kill(browser.pid)
+        return !!browser
+      }
+      const anew = (offset, times = 1, ms = 15_000) => until2(() => (logFrom(offset).match(/the window is made anew/g) ?? []).length >= times, ms)
+
+      await nothingRuns()
+      let id = await fresh()
+      await sleep(3000)
+      let offset = logSize()
+      await desk.ask('minimise', { handle: await handle(id) })
+      await sleep(700)
+      await endsWebView()
+      await anew(offset)
+      await sleep(700)
+      const w = await big(id)
+      check('WebView2 is ended while the window is minimised: it still has its key on the taskbar', w?.Visible && w.Minimised, w ? `${w.Visible ? 'shown' : 'hidden'}, ${w.Minimised ? 'minimised' : 'not minimised'}` : 'there’s no window')
+      if (w) await desk.ask('restore', { handle: w.Handle })
+      check('  and there’s something in it when it’s opened there', await until2(async () => looks((await one({ ms: 3000 })).ok && (await ithmos()).all[0]), 10_000))
+
+      // What was waiting under Ready to send is still there: the window's page is a new one
+      await nothingRuns()
+      const list = [1, 2].map((i) => join(mkdtempSync(join(tmpdir(), 'ithmo-ready-')), `ready ${i}.txt`))
+      for (const path of list) writeFileSync(path, 'x')
+      startFrom(app, ['--send', ...list], reachable)
+      await one({ ms: 60_000 })
+      const waiting = () => until2(async () => {
+        const [page] = await pages()
+        const text = page && (await page.text().catch(() => ''))
+        page?.close()
+        return text && list.every((path) => text.includes(basename(path, '.txt')))
+      }, 15_000)
+      const were = await waiting()
+      offset = logSize()
+      await endsWebView()
+      await anew(offset)
+      check('WebView2 is ended while files wait under Ready to send: they’re still there', were && (await waiting()), were ? '' : 'they weren’t there before either')
+
+      // It ends again and again: made anew more slowly each time. But somebody who wants it gets it at once
+      await nothingRuns()
+      id = await fresh()
+      await desk.ask('close', { handle: await handle(id) })
+      await sleep(500)
+      offset = logSize()
+      for (let i = 1; i <= 3; i++) {
+        await until2(endsWebView, 10_000)
+        await anew(offset, i)
+        await sleep(1500)
+      }
+      await until2(endsWebView, 10_000)
+      await sleep(300)
+      const began = Date.now()
+      start()
+      const soon = await until2(async () => looks((await ithmos()).all[0]), 9000)
+      check('WebView2 ends again and again: opened by a person, the window is there at once', soon && (await one()).ok, `${Date.now() - began} ms; the log: ${tail(logFrom(offset), 8)}`)
+
+      await nothingRuns()
+      await fresh()
+      await sleep(3000)
+      offset = logSize()
+      const stop = Date.now() + 9000
+      while (Date.now() < stop) {
+        const page = webviews().find((x) => x.type === 'renderer')
+        if (page) kill(page.pid)
+      }
+      const times = (logFrom(offset).match(/the page is loaded again/g) ?? []).length
+      check('The page crashes again and again: it’s loaded again, and not without end', times >= 2 && times <= 4, `${times} times in 9 s`)
+    }
+
+    // 20. Two older ones at once, and one of them is just sending: the new one ends them, and the rest goes
+    if (part('older') && process.env.OLDER && process.env.PEER) {
+      const line = await relay()
+      const root = mkdtempSync(join(tmpdir(), 'ithmo-older-'))
+      const dirs = { data: join(root, 'data'), receive: join(root, 'received') }
+      for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true })
+      const studio = await Peer.start(resolve(process.env.PEER), { name: 'Studio iMac', toldPort: line.port, ...dirs })
+      line.to = studio.port
+      try {
+        await nothingRuns()
+        const older = resolve(process.env.OLDER)
+        startFrom(older, [], reachable)
+        await one({ ms: 60_000 })
+        await sleep(3000)
+        const [page] = await pages()
+        const { id: peerId } = await page.invoke('portal_connect', { address: `127.0.0.1:${line.port}` })
+        await page.invoke('portal_pair', { peerId })
+        await studio.event('pairing', (x) => x.step === 'asked')
+        await studio.order('show-code')
+        const { code } = await studio.event('pairing', (x) => x.code)
+        await page.invoke('portal_pairing', { action: { type: 'code', code } })
+        await studio.event('pairing', (x) => x.step === 'paired')
+        await studio.order('incoming always')
+        const film = join(root, 'film for the evening.mov')
+        writeFileSync(film, randomBytes(60 * 1024 * 1024))
+        line.rate = 4 * 1024 * 1024
+        studio.now()
+        await page.invoke('portal_send', { peerIds: [peerId], paths: [film] })
+        const { id } = await studio.event('transfer', (x) => x.phase === 'running')
+        page.close()
+        const [{ id: first }] = (await ithmos()).all
+        await desk.ask('ask to close', { of: first, kind: 'com.ithmo.desktop-sic' })
+        await sleep(800)
+        startFrom(older, [], reachable)
+        await sleep(6000)
+        const both = (await ithmos()).all.length
+        const offset = logSize()
+        start()
+        const it = await one({ ms: 30_000 })
+        const how = [...logFrom(offset).matchAll(/older Ithmos.*\): (.+?)\r?$/gm)].map((m) => m[1])
+        check('Two older ones run, and one of them is sending: a new one ends them in good order', both === 2 && it.ok && how.length === 2 && how.every((h) => h === 'ended'), `${both} of them; ${how.join(', ')}; ${it.said}`)
+        line.rate = Infinity
+        const done = await studio.event('transfer', (x) => x.phase === 'done', 60_000).catch((e) => e)
+        check('  and the rest of what was sent goes by itself, and is the same there', !(done instanceof Error) && same(film, join(done.result.savedTo, basename(film))), done instanceof Error ? `${id}: ${done.message}` : '')
+      } finally {
+        await studio.quit()
+        line.close()
+        await nothingRuns()
+        // (that one knew the second computer, and not all of today's settings)
+        writeFileSync(settings, JSON.stringify(kept))
+        copyFileSync('crates/portal-core/tests/fixtures/paired-0.3.1/a/peers.json', join(dataDir, 'peers.json'))
+      }
     }
 
     const now = JSON.parse(readFileSync(settings, 'utf8'))
@@ -525,7 +844,7 @@ try {
     }
 
     // ---- Mission 12, item 32: whatever is pressed, one Ithmo runs, and its window opens ----
-    if (['quit', 'together', 'asked', 'taskmanager', 'quiet', 'drawn'].some(part)) await oneIthmo()
+    if (['quit', 'together', 'asked', 'taskmanager', 'quiet', 'drawn', 'elsewhere', 'administrator', 'stuck', 'two', 'restart', 'session', 'again', 'older'].some(part)) await oneIthmo()
   }
 } finally {
   killAll()

@@ -382,6 +382,64 @@ mod tests {
             assert!(second.ours(Duration::from_secs(2)), "and at once when it's free");
         }
 
+        /// A lock that somebody else has, with no more rights to it for anybody than these: as a plain start
+        /// finds the one of an Ithmo that was started as an administrator. (GitHub's account is one itself.)
+        fn locked(name: &str, rights: u32) -> impl FnOnce() {
+            use windows::Win32::Foundation::CloseHandle;
+            use windows::Win32::Security::*;
+            use windows::Win32::System::Threading::CreateMutexW;
+            use windows::core::HSTRING;
+            let (has, had) = channel();
+            let (go, goes) = channel::<()>();
+            let name = HSTRING::from(name);
+            let holds = std::thread::spawn(move || {
+                let (mut list, mut who) = ([0u32; 32], [0u32; 32]);
+                let mut size = size_of_val(&who) as u32;
+                let mut about = SECURITY_DESCRIPTOR::default();
+                // SAFETY: Windows' own way to write down who may do what, into memory of ours that's large enough.
+                let lock = unsafe {
+                    let who = PSID(who.as_mut_ptr().cast());
+                    CreateWellKnownSid(WinWorldSid, None, Some(who), &mut size).unwrap();
+                    let list = list.as_mut_ptr().cast::<ACL>();
+                    InitializeAcl(list, 128, ACL_REVISION).unwrap();
+                    AddAccessAllowedAce(list, ACL_REVISION, rights, who).unwrap();
+                    let described = PSECURITY_DESCRIPTOR((&raw mut about).cast());
+                    InitializeSecurityDescriptor(described, 1).unwrap();
+                    SetSecurityDescriptorDacl(described, true, Some(list), false).unwrap();
+                    let with = SECURITY_ATTRIBUTES {
+                        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                        lpSecurityDescriptor: described.0,
+                        bInheritHandle: false.into(),
+                    };
+                    CreateMutexW(Some(&with), true, &name).unwrap()
+                };
+                has.send(()).unwrap();
+                let _ = goes.recv();
+                // SAFETY: our own, and closed once.
+                unsafe { CloseHandle(lock).unwrap() };
+            });
+            had.recv().unwrap();
+            move || {
+                drop(go);
+                holds.join().unwrap();
+            }
+        }
+
+        #[test]
+        fn the_turn_of_one_that_runs_as_an_administrator_is_waited_for_like_any_other() {
+            const WAITS: u32 = 0x0010_0000;
+            const ONLY_LOOKS: u32 = 0x0002_0000;
+            for (rights, what) in [(WAITS, "it may be waited for"), (ONLY_LOOKS, "not even that")] {
+                let name = name(what);
+                let ends = locked(&name, rights);
+                assert!(there(&name), "{what}: it's there");
+                let turn = Turn::named(&name).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(!turn.ours(Duration::from_millis(50)), "{what}: somebody has it");
+                ends();
+                assert!(turn.ours(Duration::from_secs(2)), "{what}: and now it's free");
+            }
+        }
+
         #[test]
         fn a_mark_that_nobody_holds_isnt_there() {
             assert!(!there(&name("nobody")));

@@ -111,6 +111,11 @@ mod tests {
         assert_eq!(right("D:\\ITHMO\\ithmo.EXE").as_deref(), Some("\"D:\\ITHMO\\ithmo.EXE\""));
         // the plugin puts a space behind the path also when there's nothing more
         assert_eq!(right("C:\\Ithmo\\Ithmo.exe ").as_deref(), Some("\"C:\\Ithmo\\Ithmo.exe\""));
+        // letters whose small form is longer or shorter: the marks still stand where the path ends
+        for folder in ["İİİ", "ẞẞ", "KK"] {
+            let line = format!("C:\\{folder}\\Ithmo.exe --hidden");
+            assert_eq!(right(&line), Some(format!("\"C:\\{folder}\\Ithmo.exe\" --hidden")));
+        }
     }
 
     #[test]
