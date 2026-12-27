@@ -16,17 +16,18 @@ Branch `mission-12-connection`. Brief and plan: see `docs/PLAN-12.md`.
 | 14 Any network will do | done, 27 Dec | (words) | `old-parts.test.ts` keeps "on the same Wi-Fi" out of everything that ships; `addresses.rs`, `both_on_another_network_find_each_other_by_themselves` and `both_move_to_another_network_in_the_middle_of_a_send` (goes on after 1.9 s, no question, the file is right): Linux, CI on real Windows, this Mac (loopback, made-up networks). |
 | 13 An address changes | done, 27 Dec | no fault | `addresses.rs`, `an_address_that_changes_while_nothing_runs_is_hardly_seen`: Linux, CI on real Windows, this Mac (loopback). It passes on the code as it was, too. |
 | 42 The log holds a day | done, 27 Dec | `node/attempts.rs` and the hourly lines in `node/mod.rs` measured with a clock that stands still while a Mac sleeps: with its lid shut, "ten minutes" were an hour. | Red with the old behaviour switched back on: 786 KB (52150459910). Green: `attempts.rs`, a made-up day like his in less than 512 KB, with what happened once still in it; `calm.rs`. Measured on his logs by kind of line only: the busiest four hours come to 81 KB, where they were 510. |
-| 2 Reconnecting after a drop | done but for the real Mac | see "Item 2, point by point" | Red with the old behaviour switched back on (52150459910). Green: unit tests in `effort.rs`, `cands.rs`, `node/mod.rs`; the outage table 35 of 35 on Linux (52150266473). The real Mac's test hasn't run. |
+| 2 Reconnecting after a drop | done but for the real Mac's test, and what follows from it | see "Item 2, point by point" | Red with the old behaviour switched back on (52150459910). Green: unit tests in `effort.rs`, `cands.rs`, `node/mod.rs`; the outage table 35 of 35 on Linux (52150266473). The real Mac's test hasn't run. |
 | 43 A send that starts slowly | done, 27 Dec | not known; the log now says band and link speed. See "Item 43: what doesn't set the pace" | Red with the old behaviour switched back on (unit test 52150459910). `tests/reconnect.rs`, `a_send_that_changes_pace_says_so_on_both_sides`: a line that carries 3, then 12, then 3 MB/s; both sides write that it begins, doubles and halves. Red without the lines (52154683914), green on Linux (52163934171) and CI on real Windows (52161757101). On this Mac the system answers "5 GHz, 292 Mbit/s" without a question to anybody. What it says on real Windows: only that the call compiles and answers there (`linkspeed.rs`). |
 
 ### Item 2, point by point
 
 - **The goal** is counted from when the two computers can reach each other, not from when the Wi-Fi is back: `tests/outages.rs`, `docs/MANUAL-TESTS.md`. (The outage tests always measured it that way.)
-- **Do Ithmo's own tries start macOS's 20 s?** By the log, yes: "host is down (64)" stands there 493 times for an address that only Ithmo tried, and macOS says that without asking only after about five questions nobody answered. So on a Mac, after a change of network, the broadcast and the mDNS question go first, and an address is tried on a sign of the computer, on a press, or after 3 s. The test on a real Mac is written and hasn't run: `tests/system.rs`, `five_unanswered_tries_make_a_mac_send_nothing_for_twenty_seconds` (ignored; `check.yml`'s Mac runs it). If it says no, take `careful` out of `node/effort.rs`.
+- **Do Ithmo's own tries start macOS's 20 s?** Open: the test for a real Mac is written and hasn't run (`tests/system.rs`, `five_unanswered_tries_make_a_mac_send_nothing_for_twenty_seconds`, ignored; `check.yml`'s Mac runs it). The log speaks for yes: "host is down (64)" stands there 493 times for an address that only Ithmo tried. What follows from a yes is built and kept out of here, on the local branch `mission-12-asks-first`: after a change of network the broadcast and the mDNS question go first, and an address is tried on a sign of the computer, on a press, or after 3 s. (To bring it in: revert the commit "A Mac tries an address at once after a change of network, as before", and pick the branch's last one.)
 - **IPv6 on the PC:** none of its 56 connections was over IPv6, it never told of an IPv6 address of its own, and all 1,374 tries at one say "no route": its network card has no IPv6 address at all, so IPv6 is switched off there. It's no second way in. An address that can't be reached from here isn't tried any more (`node/cands.rs`).
 - **How far a try got** is in the log: "reset", "reset in TLS", "reset after TLS", and on a Mac "no hardware address (64)" (`node/mod.rs`, `Got`).
 - **"First heard from it after …"** counted mDNS answers, which other computers and the system itself remember from before it went. Only what comes from the computer itself counts now (`node/trust.rs`, `on_sign`).
-- **Second connections in the first seconds** are meant: both sides dial, and for ten seconds after an outage a spare is kept (Mission 11 §2.5). The silence of 3 s, 6 s after a reconnect, is what the spare is for.
+- **Second connections in the first seconds** are meant: both sides dial, and for ten seconds after an outage a spare is kept (Mission 11 §2.5). In the Mac's log of 25 Dec at 18:48:52 (one) and 18:48:59 (three within 14 ms, one of them stays as the spare). Test: `tests/outages.rs` case 17, 18 rounds in which both come back at once.
+- **The silence of 3 s, 6 s after a reconnect:** the same log, 18:48:56 to 18:48:59. Its own line says "3.0 s without a connection … ended: it spoke again on the same connection": the network was silent for both, nothing was lost, and it went on from 29 % where it stood. Test: `tests/outages.rs` case 13 (the first connection afterwards goes quiet).
 - **Help** says that some routers take up to a minute.
 
 ### Item 43: what doesn't set the pace
@@ -36,30 +37,56 @@ Branch `mission-12-connection`. Brief and plan: see `docs/PLAN-12.md`.
 - **Found on the way:** a wait that's over already costs 10 ms on Windows (measured, 80 times), and the tests' made-up lines did one for every 64 KB: no more than 6 MB/s where nothing should limit them. They don't any more (outage table 35 of 35 with that, 52165537463). It wasn't the cause: with that mended there were slow rounds too (27 and 64 MB/s).
 - So the owner's first 60 s at 3 MB/s are still open. A Mac on the slower band would explain them, and from now on the log says so.
 
+## The independent review (27 Dec), point by point
+
+Each was looked up in the code first; all of them were right. "Red" is a run without the repair, "green" one with it.
+
+| Point | What became of it | Proof |
+|---|---|---|
+| 1 Nothing can be pressed in the five seconds | mended: the core says `arriving`, and Send, Send clipboard and the tile accept it (`engine/views.ts`, `canGet`); the press shows the computer at once | red here, then green: `Clipboard.test.tsx`, `ReadyGrid.test.tsx`; `tests/system.rs`, `a_press_for_it_shows_it_at_once` |
+| 2 "Asleep" over a send that moves | mended: Resume, here or there, shows the computer at once, and so does whatever is under way | `tests/system.rs`, `a_resume_for_it_shows_it_at_once`: red 52168080207, green 52170530810 |
+| 3 An awake Mac hides itself | mended: only real sleep counts, by the systems' two clocks (`portal-sys/src/clock.rs`); the clock on the wall and a late core aren't asked any more | `tests/system.rs`, `one_that_was_held_up_doesnt_say_that_its_asleep`, green 52170530810 (Linux); `netwatch.rs`, `clock.rs` |
+| 4 "Try again now" is dead for three seconds | mended: it tries from the first moment of "Reconnecting"; each computer has its own second, "Look again" too | outage case 18, pressed early: red 52168955188 ("nothing happens"), green 52168930231 |
+| 5 The log hides when connections came and went | mended: only errors, warnings and tries that found nobody are counted; the count has the last one's time and says how long after the first; it's written when Ithmo ends, too | `calm.rs`, `attempts.rs` (the made-up day still fits), green 52170530810 |
+| 6 What's kept after "unknown" | mended, both | `two_links.rs`, `one_that_was_given_up_doesnt_come_beside_the_same_sent_again`, `what_was_kept_goes_before_something_new_is_refused_for_space`, green 52170530810 |
+| 7 Words that aren't true | mended, all four | `disconnect.rs`, `two_links.rs` (`a_goodbye_without_a_reason_…`), `deviceWords.test.ts`, `shown.rs`: green 52170895600 |
+| 8 "Asks around first" is undone at once | mended on `mission-12-asks-first`, where that change waits for the test on a real Mac | unit test there, not run |
+| 12: what it said last is lost in a restart | mended: it's saved with the computer until it's seen again | `addresses.rs`, `what_it_said_last_is_remembered_over_a_restart_here`, green 52170895600 |
+| 12: the menu with several away | mended: the first sentence of the window's card, from the same file | `deviceWords.test.ts` green here; `tray.rs` compiles and runs with the push |
+| From the core's whole run: `launch.rs`, `doctor.rs` | mended: the test measures when they're linked, and when it's shown (at once by the one that has just started); the Connection check has the short sentence again | `launch.rs`, 34 pairs: green 52170544636; `doctor.rs`: green 52170493074 |
+
+**A fault of mine that no point named:** outage case 17 failed 3 times in 40 with item 35 (52169421760), and never in 40 before it (52169442723): while something is sent and both computers come back at once, every connection was closed for a moment. OPEN
+
+**The runs quoted above that ended red:** 52150266473 and 52150286973 had one failure each, `one_that_wakes_for_three_seconds_never_shows_as_there_either`: the five seconds were counted over a silence. That was mended after them (green 52150340672, 52150363651).
+
+**Pictures looked at for item 12**, each in dark and light: the tile and the card on Send (552 × 780 and 420 × 560: not found, asleep, closed, another network), the page of a transfer (the same, and "Trying"), Clipboard (552 × 780, all four). Settings' devices, Help and the menu have only the words' tests: they show plain text.
+
 ## Decisions (the main session numbers them in DECISIONS.md)
 
 - **Nothing takes the place of a connection that answers, but the word of the program at its other end** (§35). Each connection has a name only its two ends know (from TLS), so another program with the same key can't speak for it. Wider than "while bytes move": also between two files nothing is thrown away. One that has gone silent is still replaced within 2 s.
 - **"Unknown" is asked about for 10 s, on every connection to that computer; then the send stops, and what has arrived stays for a day** (§35). It goes on by itself if the program that knows it asks in that time. Deleted only after a person's Cancel, or when a day is over.
 - **"Cancelled by" is said only after a person's press** (§35). An answer of "unknown" and a failed start are told as what they are, also to the other side.
 - **At rest after 10 s, not after a minute** (§5): "Desk PC can’t be reached. It carries on by itself when it’s back." Counted from the last word heard. "Try again now" stands at the end of the orb's row in every state in which nobody answers, so Cancel, Pause and "+" never move; with the numbers folded into one line it takes their place, because they stand still then. It isn't there where a try can't help (this computer is offline, or a person paused).
-- **"Try again now" shows for four seconds that it tries, also when nobody is there** (§5), so that a press is always answered; pressed twice within a second it's one press.
+- **"Try again now" shows for four seconds that it tries, also when nobody is there, and then what it was before** (§5), so that a press is always answered; pressed twice within a second it's one press.
 - **After a goodbye nobody is let in, and a connection that ends without a word within 3 s of one doesn't undo it** (§5): the other side dials again in the same moment, and older versions still open the door.
 - **"Asleep" and "Ithmo is closed there" only after a goodbye; "On another network" after 10 s there; anything else "Not found"** (§12).
 - **After 10 s a computer that isn't found is no longer "Connecting…"** (§12; it was 20 s): the same ten seconds everywhere.
 - **A wake that only the clock knows of is a short one with the lid shut** (§21): such a Mac looks for nobody but whom a transfer waits for, and says "asleep" to whom nothing waits for. It counts as awake once the system says so, somebody presses something, or after a minute.
 - **A computer that just came back shows as there after 5 s; at once if something waits for it or somebody presses for it** (§21). Only what the screen reads waits: a send, the clipboard and the Shelf don't.
-- **On a Mac, after a change of network, an address is tried on a sign, on a press, or after 3 s; the broadcast and the mDNS question go at once** (§2). Windows tries at once, as before: it has no such wait.
 - **An IPv6 address isn't tried from a computer that has none** (§2).
-- **The same line within ten minutes becomes a count in the log** (§42), written at once, after 10, 100 and 1,000 times, and at the end. What happened once is never held back.
+- **The same failure within ten minutes becomes a count in the log** (§42): errors, warnings, and tries that found nobody. Written at once, after 10, 100 and 1,000 times, when the ten minutes are over (with the last one's time) and when Ithmo ends. What happens is written each time.
+- **A computer that was back for a moment and says it's asleep isn't dialled for 30 s** (§21): a shut Mac lets everybody in while it's awake, and was connected to nine times in three short wakes. Once it's opened it connects by itself.
+- **The report holds the newest 400 KB, the log a day** (§42): of a day as busy as 26 December a report has about 21 hours. "Save report stays as it is."
 - **On Windows only the link speed is written down, not the band** (§43): Windows 11 asks for the location permission before it tells the channel.
 
 ## Needs the owner
 
+- **A word besides his four** (§12): when somebody pressed Disconnect on the other computer, its tile here says "Disconnected", and the card "Desk PC disconnected from this computer. Press Connect there." Ithmo knows it, and "Not found" wouldn't be true.
 - Whether a shut Mac really stays "Asleep" on the others (§21), and what a Mac does in the first seconds after a Wi-Fi drop (§2), can't be tried here: the MacBook Air, lid shut for ten minutes, with the PC's window open.
 
 ## For the next one who carries on
 
-- **To start on a GitHub Mac** (ignored everywhere else): `cargo test -p portal-core --test system -- --ignored five_unanswered_tries_make_a_mac_send_nothing_for_twenty_seconds`. `check.yml`'s Mac job runs it with the others of `system`. If it fails with "never: Ithmo's tries don't start it", take `careful` out of `node/effort.rs` (§2: "If not, change nothing").
+- **To start on a GitHub Mac** (ignored everywhere else): `cargo test -p portal-core --test system -- --ignored five_unanswered_tries_make_a_mac_send_nothing_for_twenty_seconds`. `check.yml`'s Mac job runs it with the others of `system`. Passes: bring in `mission-12-asks-first`. Fails with "never: Ithmo's tries don't start it": change nothing.
 - Trying things on GitHub: the branches `mission-12-connection-try…` were only for that and can go.
 
 - Before each push the commit itself is built, in `.claude/worktrees/m12-2-pushed`: the worktree holds the next items too, and 35's first push was picked out of it and didn't compile (7d27a0f).
