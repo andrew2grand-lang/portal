@@ -423,7 +423,7 @@ impl Node {
             Reader::Watch(count, _) => {
                 Seen { came: Some(*count).filter(|c| self.clip.found.is_none_or(|(was, _)| was != *c)), looking: false }
             }
-            Reader::Button(..) => self.seen(),
+            Reader::Button(..) => self.seen_of_it(),
         };
         // (by itself only while somebody's there it's shared with: a photo takes a moment to read)
         let goes = matches!(who, Reader::Button(..)) || self.clip_syncing();
@@ -720,7 +720,7 @@ impl Node {
     /// still that copy. One that was marked private is kept locked.
     pub(super) fn cmd_clip_to_shelf(&mut self, count: Option<u64>, reply: Answer<()>) {
         let (io, tx, held) = (self.cfg.clipboard.clone(), self.internal_tx.clone(), self.held_text());
-        let seen = self.seen();
+        let seen = self.seen_of_it();
         tokio::task::spawn_blocking(move || {
             let app = io.source_app();
             let made = seen.made(&*io, io.change_count(), app.as_deref());
@@ -758,7 +758,7 @@ impl Node {
     }
 
     /// For a look that somebody asked for: what's known of the copy that's there.
-    fn seen(&self) -> Seen {
+    fn seen_of_it(&self) -> Seen {
         Seen { came: self.clip.came, looking: self.clip_watching() }
     }
 
