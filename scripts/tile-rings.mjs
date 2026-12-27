@@ -7,7 +7,9 @@
 //     up to 10 px too far right, pushed by its glow, and nothing here looked at one);
 //   - every size and offset inside the cluster is a whole, even number of pixels, so the centres
 //     land on pixel boundaries and nothing is left to be rounded differently by a layer;
-//   - the cluster's box is the outermost ring (or the tile), so it takes exactly its room.
+//   - the cluster's box is the outermost ring (or the tile), so it takes exactly its room;
+//   - waiting and looking there are three rings, never one, at any size (Mission 12, item 1), and on
+//     the waiting card none is cut off.
 // This proves the geometry. How the Mac web view paints it while the window moves is the owner's
 // last check (docs/MANUAL-TESTS.md).
 //
@@ -22,10 +24,11 @@ const channel = engine === 'msedge' || engine === 'chrome' ? engine : undefined
 const browser = await launcher.launch({ channel })
 console.log(`engine: ${engine} ${browser.version()}`)
 
-// the scenes that draw a cluster: waiting (every computer asleep; in a short window its tile has no
-// rings), looking, the welcome
+// the scenes that draw a cluster: waiting (every computer asleep, with and without files on the list),
+// looking, the welcome
 const SCENES = [
   ['waiting', '?mock=offline&os=mac&devices=2&away=1'],
+  ['waiting with files', '?mock=offline&os=mac&pick=mixed', (page) => page.getByRole('button', { name: 'Add files', exact: true }).first().click()],
   ['looking', '?mock=searching&os=mac'],
   ['welcome', '?mock=first-run&os=mac'],
 ]
@@ -60,6 +63,11 @@ function measure() {
         boxIsOutermost: Math.abs(rb.width - Math.max(tb.width, ...rings.map((b) => b.width))) < 0.01,
         rings: rings.length,
         tile: tb.width,
+        // (the looking screen's rings fade out at their edges on purpose)
+        cut: (() => {
+          const card = tile.closest('[class*="waitCard"]')
+          return card ? Math.round(Math.max(0, r(card).top - rb.top, rb.bottom - r(card).bottom, r(card).left - rb.left)) : 0
+        })(),
       }
     })
 }
@@ -79,6 +87,8 @@ async function check(page, scene, dpr) {
       note('the tile is off its box’s middle', `${at}: ${c.middle.map((v) => Math.round(v * 10) / 10).join(' px right, ')} px down`)
     if (c.fractional.length) note(`a part is not on whole pixels (${[...new Set(c.fractional)].join(', ')})`, at)
     if (c.odd.length) note(`a part has an odd size (${[...new Set(c.odd)].join(', ')})`, at)
+    if (scene !== 'welcome' && c.rings !== 3) note('fewer than three rings', at)
+    if (c.cut) note('a ring is cut off at the card’s edge', `${at}: ${c.cut} px`)
     if (!c.boxIsOutermost) note('the box is not the outermost ring', at)
   }
 }
@@ -86,8 +96,9 @@ async function check(page, scene, dpr) {
 for (const dpr of [1, 1.25, 1.5, 2]) {
   const ctx = await browser.newContext({ deviceScaleFactor: dpr, viewport: { width: 552, height: 780 } })
   const page = await ctx.newPage()
-  for (const [scene, query] of SCENES) {
+  for (const [scene, query, act] of SCENES) {
     await page.goto(`${base}${query}`)
+    await act?.(page)
     await page.waitForSelector('[data-tile]', { state: 'attached', timeout: 8000 })
     await page.waitForTimeout(900)
     // sizes: widths from the minimum, heights through the card's three steps and the welcome's two
@@ -104,7 +115,7 @@ for (const dpr of [1, 1.25, 1.5, 2]) {
 await browser.close()
 
 // every form it's drawn in was really there to measure (a check that finds nothing passes too easily)
-for (const n of [0, 1, 2, 3]) if (!seen.has(n)) note('never on screen, so never checked', `a tile with ${n} rings`)
+for (const n of [2, 3]) if (!seen.has(n)) note('never on screen, so never checked', `a tile with ${n} rings`)
 
 console.log(`${clusters} clusters measured`)
 if (bad.size === 0) {

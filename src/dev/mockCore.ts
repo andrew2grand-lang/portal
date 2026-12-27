@@ -944,7 +944,6 @@ export function installMockCore(scenario: string, os: Os) {
     if (last) snap = { ...snap, peers: snap.peers.map((p) => (p.id === last.id ? notYours(p, false) : p)) }
   }
   let history = [...snap.transfers.filter((t) => t.phase === 'done').map((t, i) => historyOf(t, i)), ...historyFor(s, os, snap.peers)]
-  let historyGone: typeof history = []
   let stagedTaken = false
   let removedShelf: CoreSnapshot['shelf'] = []
   let update = updateFor(params.get('update'))
@@ -1535,18 +1534,10 @@ export function installMockCore(scenario: string, os: Os) {
           history = []
           push({ ...snap, history: [], historyCount: 0 })
           return null
-        // History's ✕ (ids) or Clear all (null), and Undo for Clear all
+        // History's ✕ (ids) or Clear all (null)
         case 'portal_history_remove': {
           const ids = a.ids as string[] | null
-          historyGone = history.filter((h) => !ids || ids.includes(h.id))
           history = history.filter((h) => ids && !ids.includes(h.id))
-          push({ ...snap, history: history.slice(0, 3), historyCount: history.length })
-          return null
-        }
-        case 'portal_history_undo': {
-          if (!historyGone.length) throw 'Nothing to undo.'
-          history = [...history, ...historyGone].sort((x, y) => y.atMs - x.atMs)
-          historyGone = []
           push({ ...snap, history: history.slice(0, 3), historyCount: history.length })
           return null
         }
@@ -1678,6 +1669,7 @@ export function installMockCore(scenario: string, os: Os) {
           //   many     500 photos (no stutter, memory stays small); a number: so many
           //   names    long and odd names: a folder, no type, a shortcut, photos with no thumbnail
           //   folders  four folders
+          //   doc      one document; tiny: one picture of 64 px (Mission 12, item 6)
           const pickSet = params.get('pick')
           if (!dir && pickSet === 'few') return [`${home}${sep}Pictures${sep}Harbour at dusk.jpg`, `${home}${sep}Pictures${sep}IMG_2042.jpg`]
           if (!dir && pickSet === 'one')
@@ -1697,6 +1689,8 @@ export function installMockCore(scenario: string, os: Os) {
               `${home}${sep}Desktop${sep}Shortcut to Notes.lnk`,
               `${home}${sep}Documents${sep}Site photos`,
             ]
+          if (!dir && pickSet === 'doc') return [`${home}${sep}Documents${sep}Budget 2027 final FINAL v3.xlsx`]
+          if (!dir && pickSet === 'tiny') return [`${home}${sep}Pictures${sep}favicon.png`]
           if (!dir && pickSet === 'folders')
             return [`${home}${sep}Documents${sep}Site photos`, `${home}${sep}Documents${sep}Invoices`, `${home}${sep}Documents${sep}Plans`, `${home}${sep}Desktop${sep}Archive`]
           // `&pick=mixed`: photos and Office files (the owner's Send review)
@@ -1731,6 +1725,16 @@ export function installMockCore(scenario: string, os: Os) {
           if (/\.(heic|heif)$/i.test(name) && os === 'win') return null
           if (/broken/i.test(name)) return null
           return new Promise((done) => window.setTimeout(() => done(mockThumbnail(name)), (params.get('thumbs') === 'late' ? 700 : 60) + (hashOf(name) % 240)))
+        }
+        // Mission 12, item 6: the one picture that stands large in a wide window. The same drawing, as large as a photo;
+        // `favicon.png` is as small as its name says, and a frame is no place for it
+        case 'portal_picture': {
+          const name = String(a.path ?? '').split(/[\\/]/).pop() ?? ''
+          if (!/\.(jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif)$/i.test(name)) return null
+          if (/broken/i.test(name) || (/\.(heic|heif)$/i.test(name) && os === 'win')) return null
+          const px = /favicon/i.test(name) ? 64 : 1600
+          const sized = decodeURIComponent(mockThumbnail(name)).replace(/width='(\d+)' height='(\d+)'/, (_, w: string, h: string) => `width='${px}' height='${Math.round((px * Number(h)) / Number(w))}'`)
+          return new Promise((done) => window.setTimeout(() => done(sized.replace(/^(data:[^,]*,)(.*)$/s, (_, type: string, svg: string) => type + encodeURIComponent(svg))), 120))
         }
         case 'plugin:autostart|is_enabled':
           return false

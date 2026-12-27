@@ -46,7 +46,7 @@ export function Welcome() {
         <Key variant="ink" lit size="lg" className={s.start} onClick={() => dispatch({ type: 'endWelcome' })}>
           Get started
         </Key>
-        <button type="button" className={s.skip} onClick={() => dispatch({ type: 'endWelcome' })}>
+        <button type="button" className={s.skip} onClick={() => dispatch({ type: 'endWelcome', skip: true })}>
           Skip, I’ll explore myself
         </button>
       </div>

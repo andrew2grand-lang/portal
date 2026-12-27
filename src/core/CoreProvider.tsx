@@ -10,19 +10,19 @@ import { PortalContext } from '../engine/context'
 import { loadDev, saveDev } from '../engine/devPrefs'
 import { themeFor, useThemeEffect } from '../engine/theme'
 import { windowShows } from '../engine/showing'
-import { resetTips } from '../engine/tips'
+import { resetTips, skipTips } from '../engine/tips'
 import { fileName, keeps, opensWith } from '../engine/report'
 import type { Action, Panel, QueuedItem, ReportState } from '../engine/types'
 import { shortcutLabel } from '../engine/shortcut'
 import { etaWords } from '../engine/format'
 import { isImageName } from '../engine/fileKinds'
 import type { DeviceId, TransferId } from '../engine/ids'
-import { answerNote, askedStill, busyNote, closeKind, closeNote, putNote } from '../engine/notes'
+import { answerNote, askedStill, busyNote, closeKind, closeNote, onScreen, putNote } from '../engine/notes'
 import type { Asking } from '../engine/notes'
 import { NOT_THIS_TIME, aboutKind, filesNote, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
-import { looksForComputers, screenName, sending, targets } from '../engine/views'
-import { fileMade, fileSent, fileStands, wouldBeLost, writing } from '../engine/shelfNote'
+import { looksForComputers, screenName, sending, shownSessions, targets } from '../engine/views'
+import { fileMade, fileSent, fileStands, forgetChanges, itemsAre, wouldBeLost, writing } from '../engine/shelfNote'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
 import { LINKS, reportForm } from '../links'
@@ -50,7 +50,7 @@ const PLACES: Record<CorePlaceToOpen, { panel: Panel | null; topic?: string }> =
   devices: { panel: 'settings', topic: 'devices' },
 }
 
-/** How long good news stays in the foot (ms) */
+/** Good news that waits behind another note is news for this long (ms) */
 const SAID_FOR = 6000
 /** After "Copied", where there's room for it */
 const PASTE_IT = 'Paste it anywhere.'
@@ -113,21 +113,21 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
   /** What failed or needs a decision: a note over the foot, until it's dealt with (Mission 11 §7.2) */
   const noteIds = useRef(0)
   /** What the core has waiting for an answer, by its last news */
-  const asksNow = useRef<Asking>({ wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false })
+  const asksNow = useRef<Asking>({ wants_to_send: false, wants_to_pair: false, pairing_locked: false, transfer: false, sent: false })
   const note = useCallback((words: NoteWords, news = false) => {
     const id = ++noteIds.current
     // (what it's about may be there already, and no news comes of it before it's over: a "Send again" that
     // was refused changes nothing in the core)
     setUi((u) => ({ ...u, notes: askedStill(putNote(u.notes, { ...words, id }, news), asksNow.current) }))
   }, [])
-  /** Good news: one line in the foot, for a few seconds. `more` where there's room for it */
+  /** Good news, in the same place (Mission 12, item 33). What came of a press shows at once. `news`, which came by
+      itself, waits its turn; but told late it's news no more: it goes unsaid when its time is over */
   const saidTimer = useRef(0)
-  const say = useCallback((text: string, more?: string) => {
-    const at = Date.now()
-    patchUi({ said: { text, more, at } })
+  const say = useCallback((text: string, more?: string, news = false) => {
+    note(saidNote({ text, more }), news)
     window.clearTimeout(saidTimer.current)
-    saidTimer.current = window.setTimeout(() => setUi((u) => (u.said?.at === at ? { ...u, said: undefined } : u)), SAID_FOR)
-  }, [patchUi])
+    if (news) saidTimer.current = window.setTimeout(() => setUi((u) => (u.notes[0]?.kind === 'said' ? u : { ...u, notes: closeKind(u.notes, 'said') })), SAID_FOR)
+  }, [note])
   /** A line in Details with the technical reason, which is said nowhere else; and in the console (in beta.1
       Settings failed only there) */
   const log = useCallback((text: string, what: string, e: unknown) => {
@@ -179,8 +179,10 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       // snapshot (that's history, not news), and not a copy made here: Recent has those too
       const seen = lastClip.current
       const came = seen === null ? undefined : value.clips.find((c) => c.id > seen && c.fromId !== value.me.id)
-      if (came) say(`From ${came.from}, ready to paste`)
+      if (came) say(`From ${came.from}, ready to paste`, undefined, true)
       lastClip.current = value.clips[0]?.id ?? seen ?? 0
+      // What was typed into an item that another computer has removed goes into the Shelf's box
+      if (!small) itemsAre(value.shelf.map((i) => i.id))
       // A note that was too long for the Shelf goes from its box once it has arrived as a file
       const { asFile } = writing()
       if (asFile) {
@@ -196,6 +198,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         wants_to_pair: !!value.pairing && !value.pairing.mine && value.pairing.step === 'asked',
         pairing_locked: value.me.pairingLocked,
         transfer: value.transfers.some((t) => !!t.asks),
+        sent: value.transfers.some((t) => t.direction === 'out' && t.phase === 'done'),
       }
       asksNow.current = asking
       setUi((u) => {
@@ -229,7 +232,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       } else if (payload.type === 'note') {
         const words = fromCore(payload.id, payload.message)
         if ('note' in words) note(words.note, true)
-        else say(words.said.text)
+        else if (!onScreen(payload.message, latest.current)) say(words.said.text, undefined, true)
       }
       // (a 'notice' was for the system's notifications: what the window has to say comes as a 'note')
     })
@@ -263,7 +266,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
       void unlisten.then((f) => f())
       void unlistenUpdate.then((f) => f())
     }
-  }, [patchUi, say, note, log, live])
+  }, [patchUi, say, note, log, live, small])
 
   // Follow the system appearance unless the dev panel picks one
   useEffect(() => {
@@ -317,8 +320,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
     }
   }, [snap, logs, ui, mountedAt, shown])
   const latest = useRef(world)
-  // (before the layout effects of what's on the screen: a line in the foot that finds no room for itself asks for a
-  // note at once, and that one is looked for here)
+  // (before the layout effects of what's on the screen, which may ask for something at once)
   useInsertionEffect(() => {
     latest.current = world
   })
@@ -433,7 +435,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         (paths) => {
           if (!paths.length) return
           // The device panel opens the chooser if there's a choice of where
-          patchUi({ panel: null, chooseAt: Date.now() })
+          patchUi({ panel: null, back: undefined, chooseAt: Date.now() })
           takePaths(paths)
         },
         (e: unknown) => fail(refused({ type: 'takeStaged' }, forPerson(e), latest.current, hostSide), 'takeStaged', e),
@@ -481,13 +483,6 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         case 'noteClose':
           setUi((u) => ({ ...u, notes: closeNote(u.notes, a.id) }))
           return
-        case 'saidInNote': {
-          const { said } = latest.current
-          if (!said) return
-          patchUi({ said: undefined })
-          note(saidNote(said))
-          return
-        }
         case 'startAgain':
           // A private note on the Shelf is only in this page's memory: it's shown, and the note with the key stays
           if (wouldBeLost()) {
@@ -505,7 +500,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           void core.saveSettings({ sendTo: a.ids }).catch(report)
           return
         case 'openPanel':
-          patchUi({ panel: a.panel, helpTopic: a.topic, topicAt: a.topic ? performance.now() : undefined, connect: { busy: false } })
+          patchUi({ panel: a.panel, back: undefined, helpTopic: a.topic, topicAt: a.topic ? performance.now() : undefined, connect: { busy: false } })
           // History: its whole list, from the core (Send shows the newest few)
           if (a.panel === 'history') core.history().then((list) => patchUi({ history: list.map(historyEntry) }), report)
           // Pair another computer: look again, so every computer nearby shows (Mission 05 §1.8)
@@ -595,6 +590,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         // "seen" is stored. Pairing is the normal pairing screen: with nothing
         // paired the window shows it by itself.
         case 'endWelcome':
+          if (a.skip) skipTips()
           patchUi({ welcomeDone: true })
           core.saveSettings({ firstRun: 'done' }).catch(report)
           return
@@ -768,6 +764,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         // Mission 10 §5: no "Removed · Undo" row (it made the list jump); the Shelf's × is a
         // double press, Clear Shelf asks first
         case 'shelfRemove':
+          forgetChanges(a.ids)
           void core.shelfRemove(a.ids).catch(report)
           return
         case 'shelfCopy': {
@@ -928,21 +925,8 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
             .historyRemove(a.ids)
             .then(() => core.history())
             .then((list) => patchUi({ history: list.map(historyEntry) }), report)
-          // Clear all can be undone for a few seconds, as on the Shelf
-          if (a.ids === null) {
-            const until = Date.now() + 8000
-            patchUi({ historyUndoUntil: until })
-            window.setTimeout(() => setUi((u) => (u.historyUndoUntil === until ? { ...u, historyUndoUntil: undefined } : u)), 8000)
-          }
           return
         }
-        case 'historyUndo':
-          patchUi({ historyUndoUntil: undefined })
-          core
-            .historyUndo()
-            .then(() => core.history())
-            .then((list) => patchUi({ history: list.map(historyEntry) }), report)
-          return
         case 'preview': {
           // Asked once per file ('' while it's being made, or if it can't be)
           if (latest.current.previews?.[a.path] !== undefined) return
@@ -966,10 +950,19 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         case 'unqueueNext':
           void core.unqueueNext(a.id).catch(report)
           return
-        case 'dismiss':
+        case 'showReceived':
+          setUi((u) => (u.panel ? { ...u, panel: null, back: u.panel } : u))
+          return
+        case 'dismiss': {
           if (a.asked) core.saveSettings({ placeAsked: true }).catch(report)
           void core.dismiss(a.id).catch(report)
+          // It came over a page: back there, as it was (with the last of them)
+          const { back } = latest.current
+          if (!back || shownSessions(latest.current).some((s) => s.id !== a.id)) return
+          patchUi({ panel: back, back: undefined })
+          if (back === 'history') core.history().then((list) => patchUi({ history: list.map(historyEntry) }), report)
           return
+        }
         case 'dev':
           setUi((u) => {
             const dev = { ...u.dev, ...a.patch }
@@ -1036,7 +1029,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
         patchUi({ dragOver: false })
       } else if (payload.type === 'drop') {
         // (dropped on the Shelf or in Settings they'd join a send that nobody sees there)
-        patchUi({ dragOver: false, panel: null })
+        patchUi({ dragOver: false, panel: null, back: undefined })
         // Mission 08 §6.3: kept even with nothing paired or connected; the
         // send list says what's needed ("Pair a computer to send these")
         takePaths(payload.paths)

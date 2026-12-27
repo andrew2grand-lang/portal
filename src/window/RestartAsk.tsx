@@ -19,6 +19,7 @@ export function RestartAnswers({ size = 'sm', lit, onAnswered }: { size?: KeySiz
     <>
       <Key
         size={size}
+        variant="remove"
         onClick={() => {
           onAnswered()
           dispatch({ type: 'restartToUpdate', anyway: true })

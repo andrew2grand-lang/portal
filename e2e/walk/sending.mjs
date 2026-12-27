@@ -434,8 +434,8 @@ export async function adding(t) {
   })
   await t.home()
   await check('Cancel is for all of it: also for what had arrived whole before the added ones began', async () => {
-    // (more than lies in the system's own buffers: 20 MB were all out on a new Linux before the second one came,
-    // and what comes after that goes as a transfer of its own)
+    // (27 Dec, on GitHub's Linux, with 20 MB: the second one came after 1 s of 7 and still went as a transfer of its
+    // own, without a word in the log. Why isn't known yet; the log says it from now on)
     const first = 45 * MB
     await goes(t, studio, files.file('first.mov', first))
     await add('It goes next.', files.file('second.mov', 60 * MB))

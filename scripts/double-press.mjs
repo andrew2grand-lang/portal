@@ -4,6 +4,8 @@
 //     and its keys are heard from the moment it shows something;
 //   - the Shelf's ×, by a double click or a held Return: red, and nothing is removed;
 //   - "Clear transfer history": a double click asks, and clears nothing;
+//   - History's "Clear all" (Mission 12, item 41): the first press turns it red and keeps everything, the second one
+//     empties the list; a press elsewhere, Esc or 3 seconds turn it back;
 //   - Send, pressed again before the core has answered: everything goes once;
 //   - a file dropped on the Shelf while a send is under way: the window shows the send it joins.
 //
@@ -95,6 +97,43 @@ const CASES = [
       if ((await told(page, 'portal_clear_history')).length) return no('a double click clears it')
       if (await key(page, 'Keep').count()) await key(page, 'Keep').click()
     }
+  }],
+  ['History’s Clear all', 'online', async (page, no) => {
+    await key(page, 'History').click()
+    const rows = page.locator('[data-stage-view="history"] li')
+    await rows.first().waitFor()
+    const count = await rows.count()
+    const [clear, red] = [key(page, 'Clear all'), key(page, 'Clear all: press again')]
+    const keeps = async (what) => {
+      if ((await rows.count()) !== count || (await told(page, 'portal_history_remove')).length) no(`${what} clears it`)
+    }
+    const back = async (what) => {
+      await clear.waitFor({ timeout: 1000 }).catch(() => no(`${what} doesn’t turn it back`))
+      await keeps(what)
+    }
+    const before = await clear.boundingBox()
+    await clear.dblclick()
+    if (!(await red.waitFor({ timeout: 1000 }).then(() => true, () => false))) return no('a double click doesn’t leave it red')
+    await keeps('a double click')
+    const after = await red.boundingBox()
+    if (Math.abs(after.width - before.width) > 1 || Math.abs(after.x - before.x) > 1) no(`it changes its size: ${before.width} before, ${after.width} red`)
+    await page.keyboard.press('Escape')
+    await back('Esc')
+    await clear.click()
+    await red.waitFor()
+    await page.getByRole('heading', { name: 'History' }).click()
+    await back('a press elsewhere')
+    await clear.click()
+    await red.waitFor()
+    await page.waitForTimeout(2300)
+    if (!(await red.count())) no('it turns back before 3 seconds')
+    await page.waitForTimeout(900)
+    await back('waiting 3 seconds')
+    await clear.click()
+    await page.waitForTimeout(PAUSE)
+    await red.click()
+    await page.getByText('Nothing in History.').waitFor({ timeout: 2000 }).catch(() => no('and a real second press doesn’t clear it'))
+    if (await key(page, 'Undo').count()) no('there’s still an Undo')
   }],
   ['Send, before the core has answered', 'online&pick=mixed', async (page, no) => {
     await key(page, 'Add files').click()

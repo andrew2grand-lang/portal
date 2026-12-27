@@ -414,8 +414,16 @@ export async function popup(t) {
       await until(`Ithmo says “${words}”`, () => page.on(words), 10_000)
       await seconds(3)
       if (await d.window()) throw new Error(`the pop-up says “${(await d.pop())?.title}”, too`)
+      if (await page.says(/ sent to /)) throw new Error('its foot says it, too')
       await t.clear()
     }
+    // (while another page is open its foot says it)
+    await t.go('Clipboard', 'Copy here, paste there')
+    await sends(files.file('sent meanwhile.pdf', 3000))
+    await until('the foot says that it’s sent', () => page.says(`sent meanwhile.pdf sent to ${studio.name}`), 5000)
+    if (await d.window()) throw new Error(`the pop-up says “${(await d.pop())?.title}”, too`)
+    await t.home()
+    await t.clear()
   })
   await check('Its window closed, and “Bring Ithmo forward” on: the pop-up and the window, both, and the window shows Received', async () => {
     await set({ bringForward: true })

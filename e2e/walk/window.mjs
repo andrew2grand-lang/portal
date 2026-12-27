@@ -300,7 +300,7 @@ export async function losing(t) {
     if (there.length !== 1) throw new Error(`it’s on the Shelf ${there.length} times`)
     await page.invoke('portal_shelf_remove', { ids: [there[0].id] })
   })
-  if (!system.tray) return
+  if (!system.tray) return t.home()
   await check('Quit with a note that isn’t private: nothing is asked, and it’s there again', async () => {
     await types('Milk, eggs')
     // (at once: what was typed last is written before Ithmo ends)

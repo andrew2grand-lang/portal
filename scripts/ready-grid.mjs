@@ -23,6 +23,16 @@
 //      on looks like any other tile; a screen reader hears what went. The ring is what the eye
 //      sees: a tile's edge differs from the same tile's edge at rest, however it's drawn. (Which
 //      element has the focus says nothing: in WebKit it had it, and showed nothing.)
+//      The dashed Add more is their last stop (Mission 12, item 30): Enter and Space open its menu.
+// The wide window (Mission 12, item 6, refs 01 and 02): from 900 px on, in a card at least 480 px high:
+//   6. One thing: its picture 62 % of the card's height wide (336 to 560 px), 10 : 7, the words and the keys
+//      under it (520 px, Send 1.7 times as wide), all of it in the middle both ways; a picture that's too
+//      small for that is a drawn page in the same frame.
+//   7. More: the title over centred rows of at most five, the dashed tile the last, the keys (600 px) under
+//      them; what doesn't fit scrolls between the title and the keys, up to six across, with + Add among them.
+//   8. From one to two, and from fitting to scrolling, in one step: no frame shows a third layout.
+//   9. The keys on the keyboard work there too, and so do the computers' tiles: equally wide, the + at the end.
+//      A smaller window, or a lower one, is as it was.
 // Types without a picture (HEIC on Windows, a damaged photo, no type, a folder, a
 //   shortcut) show their icon, never a blank or a broken tile.
 //
@@ -106,6 +116,43 @@ const WITHOUT_FOCUS_VISIBLE = () => {
   for (const sheet of document.styleSheets) change(sheet.cssRules)
 }
 
+/** Runs in the page: how what's ready to send stands (Mission 12, item 6) */
+const WIDE = () => {
+  const at = (el) => {
+    const { x, y, width: w, height: h } = el.getBoundingClientRect()
+    return { x, y, w, h }
+  }
+  const card = document.querySelector('[data-stage-card]')
+  const pane = card.querySelector('[aria-label="Send list"]').closest('[data-stage-view]').firstElementChild
+  const words = (el) => el && { ...at(el), text: el.textContent, size: parseFloat(getComputedStyle(el).fontSize) }
+  const [title, sub] = [pane.querySelector('h2'), pane.querySelector('[class*="_sub_"]')]
+  const foot = pane.querySelector('[data-main-keys]')
+  const keys = [...foot.querySelectorAll('button')].map((b) => ({ ...at(b), name: b.getAttribute('aria-label') ?? b.textContent.trim() }))
+  const cells = [...pane.querySelectorAll('[data-cell]')].map((c) => ({ ...at(c), add: !c.querySelector('[data-index]') })).sort((a, b) => a.y - b.y || a.x - b.x)
+  const scroller = pane.querySelector('[class*="scroller"]')
+  const c = at(card)
+  // Everything that stands in the middle: how far off it is, sideways and up and down
+  const tiles = [...pane.querySelectorAll('[data-index]')].map((t) => at(t))
+  const all = [at(title), at(sub), ...tiles, ...cells, ...keys]
+  const [left, right, top, bottom] = [Math.min(...all.map((r) => r.x)), Math.max(...all.map((r) => r.x + r.w)), Math.min(...all.map((r) => r.y)), Math.max(...all.map((r) => r.y + r.h))]
+  return {
+    mode: pane.getAttribute('data-wide'),
+    card: c,
+    title: words(title),
+    sub: words(sub),
+    name: words(pane.querySelector('[class*="oneName"]')),
+    tiles,
+    cells,
+    keys,
+    keysW: keys.at(-1).x + keys.at(-1).w - keys[0].x,
+    adds: pane.querySelectorAll('[aria-haspopup="menu"]').length,
+    photos: pane.querySelectorAll('img[class*="photo"]').length,
+    pages: pane.querySelectorAll('[class*="_page_"]').length,
+    scrolls: scroller.scrollHeight > scroller.clientHeight + 2,
+    off: [(left + right) / 2 - c.x - c.w / 2, (top + bottom) / 2 - c.y - c.h / 2].map((n) => Math.round(n * 10) / 10),
+  }
+}
+
 const tokenPx = (page, name) =>
   page.evaluate((n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n)), name)
 
@@ -182,11 +229,11 @@ for (const os of oses) {
       check(at, `one tile is in the tab order`, tabbable === 1, `${tabbable}`)
       await page.locator('[data-index="0"]').focus()
       const seq = []
-      for (const k of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'Home']) {
+      for (const k of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'ArrowLeft', 'Home']) {
         await page.keyboard.press(k)
         seq.push(await index())
       }
-      check(at, `arrow keys, Home and End move between tiles`, seq.join(',') === '1,2,5,4,1,5,0', seq.join(','))
+      check(at, `arrow keys, Home and End move between tiles, Add more the last`, seq.join(',') === '1,2,5,4,1,(BUTTON),5,0', seq.join(','))
       await page.mouse.move(2, 2)
       await page.waitForTimeout(300)
       const hidden = await page.locator('[class*="tileWrap"]').nth(3).locator('button[class*="remove"]').evaluate((el) => getComputedStyle(el).opacity)
@@ -241,11 +288,12 @@ for (const os of oses) {
       check(at, `the first arrow key shows a ring, without a click`, ring.length === 1, places(ring))
       await press('Home')
       const seq = []
-      for (const k of ['', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'Home']) {
+      for (const k of ['', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'End', 'ArrowLeft', 'Home']) {
         if (k) await press(k)
         seq.push((await ringed()).join('+') || '-')
       }
-      check(at, `…and arrows, Home and End move it`, seq.join(',') === '0,1,2,5,4,1,5,0', seq.join(','))
+      // (on Add more no item has it: Delete would take nothing)
+      check(at, `…and arrows, Home and End move it`, seq.join(',') === '0,1,2,5,4,1,-,5,0', seq.join(','))
 
       await grid()
       await page.evaluate(() => window.__mock.dropFiles(['Notes.txt', 'Minutes.pdf']))
@@ -284,6 +332,9 @@ for (const os of oses) {
       check(at, `Backspace does the same`, (await page.locator('[data-index]').count()) === 4 && ring.includes(1), `${await page.locator('[data-index]').count()} tiles; ${places(ring)}`)
       await press('End')
       await press('Delete')
+      check(at, `Delete on Add more takes nothing`, (await page.locator('[data-index]').count()) === 4, `${await page.locator('[data-index]').count()} tiles`)
+      await press('ArrowLeft')
+      await press('Delete')
       ring = await ringed()
       check(at, `after Delete on the last tile the one before it has the ring`, (await page.locator('[data-index]').count()) === 3 && ring.includes(2), `${await page.locator('[data-index]').count()} tiles; ${places(ring)}`)
 
@@ -307,6 +358,181 @@ for (const os of oses) {
       await press('PageUp')
       ring = await ringed()
       check(at, `Page Up brings it back`, far > 5 && ring.includes(0) && !ring.includes(far), places(ring))
+      await page.close()
+    }
+
+    // The dashed tile is the arrows' last stop (Mission 12, item 30), whatever the window's size
+    for (const [w, h] of [[552, 780], [1274, 841]]) {
+      const here = { ...at, size: `${w}×${h}` }
+      const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: theme })
+      // (one thing alone in a wide window has no dashed tile: its + Add is a key)
+      for (const [pick, n] of [...(w < 900 ? [['one', 1]] : []), ['5', 5], ['mixed', 6], ['60', 60]]) {
+        const add = await open(page, `mock=online&os=${os}&pick=${pick}`)
+        await add.click()
+        await page.locator('[data-index="0"]').waitFor()
+        await page.waitForTimeout(1900)
+        await page.mouse.move(2, 2)
+        const press = (k) => page.keyboard.press(k)
+        const on = () =>
+          page.evaluate(() => {
+            const el = document.activeElement
+            const add = el?.closest('[data-cell]') && !el.hasAttribute('data-index')
+            const [marked, box] = [[...document.querySelectorAll('[data-current]')], add ? el.querySelector('[class*="addBox"]') : null]
+            const [r, v] = [el.getBoundingClientRect(), document.querySelector('[class*="scroller"]').getBoundingClientRect()]
+            return { at: add ? 'Add more' : (el?.getAttribute('data-index') ?? el?.tagName), marks: marked.length, ring: box ? getComputedStyle(box).boxShadow !== 'none' : null, seen: r.top >= v.top - 8 && r.bottom <= v.bottom + 1 }
+          })
+        const menu = () => page.getByRole('menu', { name: 'Add more' })
+        const says = (o) => `${n} items: ${JSON.stringify(o)}`
+        await press('ArrowRight')
+        await press('End')
+        const end = await on()
+        check(here, `the arrows’ last stop is Add more (${n})`, end.at === 'Add more' && end.ring && end.marks === 1 && end.seen, says(end))
+        await press('ArrowRight')
+        check(here, `…and there it ends (${n})`, (await on()).at === 'Add more', says(await on()))
+        await press('ArrowLeft')
+        check(here, `…back to the last item (${n})`, (await on()).at === String(n - 1), says(await on()))
+        await press('ArrowRight')
+        check(here, `…and there again from the last item (${n})`, (await on()).at === 'Add more', says(await on()))
+        // Down from the row above it, wherever that ends
+        await press('Home')
+        const way = []
+        for (let i = 0; i < 40 && way.at(-1) !== 'Add more'; i++) {
+          const before = way.at(-1)
+          await press('ArrowDown')
+          way.push((await on()).at)
+          if (way.at(-1) === before) await press('ArrowRight')
+        }
+        check(here, `…and with ↓ alone (→ in the last row) (${n})`, way.at(-1) === 'Add more', says(way))
+        for (const k of ['Enter', ' ']) {
+          await press(k)
+          const opened = await menu().waitFor({ timeout: 1500 }).then(() => true, () => false)
+          const first = await page.evaluate(() => document.activeElement?.textContent)
+          await press('Escape')
+          await page.waitForTimeout(150)
+          check(here, `${k === ' ' ? 'Space' : k} opens its menu, Esc closes it, and the arrows go on (${n})`, opened && first === 'Add files' && !(await menu().count()) && (await on()).at === 'Add more', says([opened, first, await on()]))
+        }
+        await press('ArrowUp')
+        const up = await on()
+        check(here, `↑ leads back among the items (${n})`, n === 1 || /^\d+$/.test(up.at), says(up))
+      }
+      await page.close()
+    }
+
+    // 6 to 9: the wide window
+    for (const [w, h] of [[1082, 780], [1274, 841], [1440, 900], [1919, 1065]]) {
+      const here = { ...at, size: `${w}×${h}` }
+      const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: theme })
+      const near = (a, b, by = 1) => Math.abs(a - b) <= by
+      const look = () => page.evaluate(WIDE)
+      const grid = async (pick, devices = 3) => {
+        const add = await open(page, `mock=online&os=${os}&pick=${pick}&devices=${devices}`)
+        await add.click()
+        await page.locator('[data-index="0"]').waitFor()
+        await page.mouse.move(2, 2)
+        await page.waitForTimeout(2300)
+        return look()
+      }
+      const says = (o) => JSON.stringify(o)
+
+      const one = await grid('one', 2)
+      const frame = Math.min(560, Math.max(336, one.card.h * 0.62))
+      check(here, `one thing: its picture is ${Math.round(frame)} px wide, 10 : 7`, one.mode === 'one' && near(one.tiles[0].w, frame, 2) && near(one.tiles[0].w / one.tiles[0].h, 10 / 7, 0.02), says([one.mode, one.tiles[0], one.card.h]))
+      check(here, `…with the picture in it`, one.photos === 1)
+      check(here, `…its words under it: “Ready to send”, the name, the size and where it goes`, one.title.text === 'Ready to send' && one.title.size === 30 && near(one.title.y - one.tiles[0].y - one.tiles[0].h, 26) && one.name.w <= 420 && one.name.text.endsWith('.png') && / to MacBook Pro and Studio iMac$| to Desk PC and Studio iMac$/.test(one.sub.text), says([one.title, one.name, one.sub]))
+      check(here, `…and the keys: Clear, Add, Send, 520 px, Send 1.7 times as wide`, one.keys.map((k) => k.name).join() === 'Clear,Add more,Send to 2 computers' && near(one.keysW, 520) && near(one.keys[2].w / one.keys[0].w, 1.7, 0.03) && near(one.keys[0].w, one.keys[1].w) && near(one.keys[0].y - one.sub.y - one.sub.h, 32), says([one.keys, one.keysW, one.sub]))
+      check(here, `…all of it in the middle, both ways`, one.off.every((o) => Math.abs(o) <= 2), says(one.off))
+      check(here, `…with one + Add`, one.adds === 1, `${one.adds}`)
+
+      const six = await grid('mixed')
+      const [tw, th] = w >= 1500 ? [190, 144] : [160, 122]
+      const rows = (l) => [...Map.groupBy(l.cells, (c) => c.y).values()]
+      check(here, `six: tiles of ${tw}×${th}`, six.mode === 'fits' && six.tiles.every((t) => near(t.w, tw, 0.5) && near(t.h, th, 0.5)), says([six.mode, six.tiles[0]]))
+      check(here, `…five in a row, then the last and the dashed one in the middle`, rows(six).map((r) => r.length).join() === '5,2' && rows(six).every((r) => near((r[0].x + r.at(-1).x + r.at(-1).w) / 2, six.card.x + six.card.w / 2, 1.5)) && six.cells.at(-1).add, says(rows(six).map((r) => r.map((c) => c.x))))
+      check(here, `…“6 items ready to send”, and the keys: Clear, Send, 600 px`, six.title.text === '6 items ready to send' && six.sub.text === '112 MB to 3 computers' && six.keys.map((k) => k.name).join() === 'Clear,Send to 3 computers' && near(six.keysW, 600) && near(six.keys[1].w / six.keys[0].w, 1.7, 0.03), says([six.title.text, six.sub.text, six.keys]))
+      check(here, `…all of it in the middle, both ways`, six.off.every((o) => Math.abs(o) <= 2), says(six.off))
+      check(here, `…with one Add more, and none in the title’s row`, six.adds === 1, `${six.adds}`)
+
+      const many = await grid('60')
+      const across = Math.min(6, Math.floor((many.card.w - 48) / (tw + 30)))
+      check(here, `sixty: ${across} in a row, and the grid scrolls`, many.mode === 'scrolls' && many.scrolls && rows(many)[0].length === across, says([many.mode, many.scrolls, rows(many)[0].length]))
+      check(here, `…the title at the top, the keys at the bottom, + Add among them`, near(many.title.y - many.card.y, 24) && near(many.card.y + many.card.h - many.keys[0].y - many.keys[0].h, 32) && many.keys.map((k) => k.name).join() === 'Clear,Add more,Send to 3 computers' && near(many.keysW, 600), says([many.title, many.keys, many.card]))
+      await page.locator('[class*="scroller"]').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+      await page.waitForTimeout(300)
+      const end = await look()
+      const last = rows(end).at(-1)
+      check(here, `…filled from the left, the dashed one last`, last.at(-1).add && near(last[0].x, rows(end)[0][0].x), says(last))
+
+      // From one to two and back, and from fitting to scrolling: what's drawn on every frame
+      await grid('one', 2)
+      const step = async (what, act, want) => {
+        await page.evaluate(`window.__wide = []; window.__stop = false; (() => { const look = ${WIDE.toString()}; const tick = () => { const l = look(); window.__wide.push([l.mode, l.title.text, l.title.y, l.keys.map((k) => k.name + k.x + ',' + k.y).join(' '), l.tiles[0]?.w].join(' | ')); if (!window.__stop) requestAnimationFrame(tick) }; tick() })()`)
+        await act()
+        await page.waitForTimeout(900)
+        const drawn = await page.evaluate(() => ((window.__stop = true), window.__wide))
+        const layouts = drawn.filter((l, i) => l !== drawn[i - 1])
+        check(here, what, layouts.length === 2 && layouts[1].startsWith(want), layouts.join('  →  '))
+      }
+      const drop = (n) => page.evaluate((n) => window.__mock.dropFiles(Array.from({ length: n }, (_, i) => `Minutes ${i + 1}.pdf`)), n)
+      // (the size of what was dropped is counted a moment later: that's a line of words, not a layout)
+      await step('from one to two in one step', () => drop(1), 'fits')
+      await step('…and back', async () => {
+        await page.locator('[data-index="1"]').click()
+        await page.keyboard.press('Delete')
+      }, 'one')
+      await step('from fitting to scrolling in one step', () => drop(30), 'scrolls')
+
+      // The keyboard, and Delete
+      await grid('mixed')
+      await page.locator('[data-index="0"]').click()
+      const seq = []
+      for (const k of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Home']) {
+        await page.keyboard.press(k)
+        seq.push(await page.evaluate(() => document.querySelector('[data-current]')?.getAttribute('data-index') ?? '-'))
+      }
+      check(here, `arrow keys go to what stands nearest`, seq.join() === '1,2,5,1,0', seq.join())
+      await page.keyboard.press('Delete')
+      await page.waitForTimeout(600)
+      const five = await look()
+      check(here, `Delete takes the marked one, and the rest stands in the middle again`, five.tiles.length === 5 && rows(five).every((r) => near((r[0].x + r.at(-1).x + r.at(-1).w) / 2, five.card.x + five.card.w / 2, 1.5)), says(rows(five).map((r) => r.map((c) => c.x))))
+
+      // One that's too small to stand so large, a document, a folder: a drawing in the same frame
+      for (const pick of ['tiny', 'doc']) {
+        const drawn = await grid(pick, 2)
+        check(here, `${pick === 'tiny' ? 'a picture of 64 px' : 'a document'}: a drawn page in the same frame`, drawn.photos === 0 && drawn.pages === 1 && near(drawn.tiles[0].w, frame, 2), says([drawn.photos, drawn.pages, drawn.tiles[0]]))
+      }
+      await page.close()
+    }
+    // The computers share the row from 900 px on, on every page; below that, and with one, it's as it was
+    for (const [w, h, devices, equal] of [[900, 640, 2, true], [1082, 780, 3, true], [1919, 1065, 5, true], [899, 780, 2, false]]) {
+      const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: theme })
+      await open(page, `mock=online&os=${os}&devices=${devices}`)
+      for (const place of ['Send', 'Clipboard', 'Shelf']) {
+        await page.getByRole('button', { name: place, exact: true }).first().click()
+        await page.waitForTimeout(500)
+        const row = await page.evaluate(() => {
+          const at = (el) => el.getBoundingClientRect()
+          const picks = [...document.querySelectorAll('[aria-label="Send to"] [role="checkbox"]')].map((el) => at(el))
+          const plus = at(document.querySelector('[aria-label="Send to"]').parentElement.lastElementChild)
+          return { w: picks.map((r) => r.width), gap: plus.left - picks.at(-1).right }
+        })
+        const same = Math.max(...row.w) - Math.min(...row.w) <= 1
+        check({ ...at, size: `${w}×${h}` }, equal ? `${devices} computers share the row equally, the + at its end (${place})` : `below 900 px a computer’s tile is as wide as it was (${place})`, same && (equal ? row.gap >= 7 && row.gap <= 13 : row.w[0] === 280), JSON.stringify(row))
+      }
+      await page.close()
+    }
+    // …and a window that's wide, but low: as before
+    {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 700 }, colorScheme: theme })
+      const add = await open(page, `mock=online&os=${os}&pick=mixed`)
+      await add.click()
+      await page.locator('[data-index="5"]').waitFor()
+      await page.waitForTimeout(1800)
+      const low = await page.evaluate(WIDE)
+      check({ ...at, size: '1280×700' }, `a wide window whose card is lower than 480 px is as it was`, low.mode === null && low.title.text === '6 items', JSON.stringify([low.mode, low.title.text, low.card.h]))
+      await page.setViewportSize({ width: 1280, height: 841 })
+      await page.waitForTimeout(400)
+      const high = await page.evaluate(WIDE)
+      check({ ...at, size: '1280×841' }, `…and the wide one as soon as it’s higher`, high.mode === 'fits', `${high.mode}`)
       await page.close()
     }
 

@@ -273,6 +273,26 @@ async fn a_picture_that_arrived_and_was_copied_never_goes_back_by_dictating() {
     }
 }
 
+/// Dictated words that are there for longer than most, 1.3 s: nobody copied them, whenever Ithmo happens to look.
+#[tokio::test]
+async fn dictated_words_that_stay_a_little_longer_arent_said_either() {
+    for clip in [MemoryClipboard::that_tells(), MemoryClipboard::default()] {
+        let mut t = two_with(clip).await;
+        t.on_pc.copy(text("what was there"));
+        t.mac_gets(&text("what was there")).await;
+        let _ = t.pc.drain_logs_keeping(|_| true);
+        for n in 0..6 {
+            tokio::time::sleep(ms(700 + 90 * n)).await;
+            t.on_pc.copy_private_from(MARK, None);
+            tokio::time::sleep(ms(1300)).await;
+            t.on_pc.copy(text("what was there"));
+        }
+        tokio::time::sleep(ms(2000)).await;
+        let (_, said) = t.pc.drain_logs_keeping(|e| matches!(e, Event::News(_)));
+        assert!(said.is_empty(), "{:?}: {said:?}", t.on_pc);
+    }
+}
+
 /// Mission 12, items 19 and 3 together: a picture file that was copied goes across once, and not again when a
 /// dictation puts the file back.
 #[tokio::test]
