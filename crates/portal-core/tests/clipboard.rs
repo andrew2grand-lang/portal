@@ -1050,9 +1050,12 @@ async fn a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac() {
     assert!(asks.to.is_empty() && asks.private.as_ref().is_some_and(|p| p.guessed && p.app.is_none()), "{asks:?}");
     assert!(asks.said.starts_with("This may be a password"), "{asks:?}");
     assert_eq!(pc_clip.current(), Read::Empty);
-    // While it's paused nobody looks either; and back on, it's still what it was
+    // While it's paused it isn't read either, but which app was in front is known; back on, it's still what it was
     mac.core.pause_clip_sync(None).await;
+    mac_clip.set_front(Some("com.google.Chrome"), Some("Google Chrome"));
     mac_clip.copy_from_page(text("hunter23"), None);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    mac_clip.set_front(ithmo, None);
     assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
     mac.core.resume_clip_sync().await;
     tokio::time::sleep(Duration::from_millis(1200)).await;
@@ -1091,6 +1094,67 @@ async fn a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac() {
         mac_clip.set_front(ithmo, None);
         assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"], "dictated: {dictates}");
     }
+}
+
+/// The first walk on a Mac: with sharing paused, or its switch off for good, every copy was "from before Ithmo
+/// looked", and Send clipboard called an ordinary app's plain words a password from the browser. Nothing has to
+/// be read to know which app was in front when the clipboard changed.
+#[tokio::test]
+async fn send_clipboard_sends_what_an_ordinary_app_copied_while_sharing_was_off_on_a_mac() {
+    let ithmo = Some("com.ithmo.desktop");
+    let (terminal, chrome) = (Some("com.googlecode.iterm2"), Some("com.google.Chrome"));
+    let mac_clip = Arc::new(MemoryClipboard::default());
+    let (mine, pc_clip) = (mac_clip.clone(), Arc::new(MemoryClipboard::default()));
+    let (theirs, again) = (pc_clip.clone(), mac_clip.clone());
+    let mut mac = start("MacBook Pro", move |c| c.clipboard = mine).await;
+    let mut pc = start("Desk PC", move |c| c.clipboard = theirs).await;
+    pair(&mut mac, &mut pc).await;
+    let idp = pc.id().await;
+    send_mine(&mut mac, &idp, true).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let copied_in = async |app: Option<&str>, words: &str| {
+        mac_clip.set_front(app, None);
+        mac_clip.copy_from_page(text(words), None);
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        mac_clip.set_front(ithmo, None);
+    };
+    // Copied while it's shared, and only then is the switch pressed: Ithmo saw it come
+    copied_in(terminal, "ls 1").await;
+    arrives(&pc_clip, holds(&text("ls 1"))).await;
+    mac.core.pause_clip_sync(None).await;
+    assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"]);
+    mac.core.resume_clip_sync().await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"], "nothing has changed since");
+    // While it's off, and after a restart with the switch still off
+    mac.core.pause_clip_sync(None).await;
+    for time in 1..=2 {
+        for (app, words) in [(terminal, "ls 2"), (ithmo, "ls 3")] {
+            copied_in(app, &format!("{words}, {time}")).await;
+            assert!(!holds(&text(&format!("{words}, {time}")))(&pc_clip.current()), "it went by itself");
+            let sent = mac.core.send_clipboard(None).await.unwrap();
+            assert_eq!(sent.to, ["Desk PC"], "{app:?}, {time}: {sent:?}");
+            arrives(&pc_clip, holds(&text(&format!("{words}, {time}")))).await;
+        }
+        copied_in(chrome, "hunter22").await;
+        let asks = mac.core.send_clipboard(None).await.unwrap();
+        assert!(asks.private.is_some_and(|p| p.guessed && p.app.is_some()), "a password from Chrome's own window");
+        assert!(mac.core.snapshot().await.unwrap().clips.iter().all(|c| !c.preview.contains("hunter")));
+        if time == 1 {
+            let clip = again.clone();
+            mac = opened_as(mac, "test", move |c| c.clipboard = clip).await;
+            mac.wait_for("connected", common::paired_online).await;
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            // (this one is from before it was opened)
+            assert!(mac.core.send_clipboard(None).await.unwrap().private.is_some());
+        }
+    }
+    // Back on: the terminal's is still the terminal's, and doesn't go by itself
+    copied_in(terminal, "ls 4").await;
+    mac.core.resume_clip_sync().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!holds(&text("ls 4"))(&pc_clip.current()));
+    assert_eq!(mac.core.send_clipboard(None).await.unwrap().to, ["Desk PC"]);
 }
 
 /// Second look: those words stay "maybe a password" however a dictation puts them back. But somebody who copies

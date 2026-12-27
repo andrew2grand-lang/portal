@@ -79,23 +79,6 @@ On screen after what it's about: "wants to send" 0.09 to 0.14 s, "arrived" with 
 - 10 should have been tried and weren't, because the check's right click missed: "Copy image" in the normal windows of Edge and Chrome, "Copy email address" everywhere, words from a PDF in Edge.
   The click is mended, but **not tried yet**: the step `browser-markers` of run 52173219869 (`mission-12-all`) shows whether it hits, and what those ten copies do.
 
-### The second look (six points), and what became of each
-All red first in run 52175238166 (Linux), each for its own fault; green: SECOND-GREEN
-| Point | Was it right | What there is now | Test |
-|---|---|---|---|
-| 1 point 9's repair lets item 3 back in on a Mac | yes: the old copy went on the first dictation | a Mac: only one single change is a new copy of the same thing. An app that counts two for each copy isn't sent once more. Windows keeps its 60 ms | `a_copy_that_took_two_changes_never_goes_again_because_somebody_dictates` |
-| 2 "Not shared" while dictating over a password | yes: it named the app that somebody dictated into | that app is never taken for the one that made a copy; only one that's sure is (its mark says so, one copy right after the other in it, or it stayed and was said) | `dictating_over_a_password_never_says_not_shared` |
-| 3 four browsers' names for their own pages | yes | `comet:`, `whale:`, `atlas:`, `browser:`, and `thorium:` as a guess; the comment says what each of `BROWSERS` writes | `the_browsers_own_pages_count_as_private_whatever_was_copied_there` |
-| 4 Firefox's address bar | FIREFOX | see "Browsers" | `browser-markers.mjs` |
-| 5 a picture on the Desktop waits after every start | yes | the places are kept in `places.json` for one version of Ithmo; a new version asks by Send clipboard again. Downloads (or wherever things arrive) opens with the first thing that arrives, **if the folder may be read** (below) | `pictures_on_the_desktop_go_by_themselves_once_that_was_opened_also_after_a_restart`, `a_picture_where_a_mac_would_ask_first_isnt_read_by_itself` |
-| 6 "maybe a password" until Ithmo closes | yes | a new copy of the same words is judged by itself; a dictation that puts them back isn't one | `words_from_before_ithmo_looked_are_judged_anew_when_somebody_copies_them_again` |
-
-**5, one thing isn't as it was decided, for a reason.** "Open as soon as Ithmo itself has saved something there and could read it" would have brought up macOS's question because
-of a copy in Finder: an app may always read what it created itself, asked or not (Apple, WWDC 2019, session 701: "So long as your app is accessing files it created or which the user
-selected, no consent prompts are necessary"). So its own file proves nothing. The folder is asked instead, in the way that never brings up a question (the same talk: "apps can test whether
-a given file is readable or writable without triggering consent prompts"): `access` on the folder, `portal_sys::fs::may_read`. **Not tried on a real Mac yet**: nothing here or on GitHub has shown what it answers
-before and after somebody has allowed it. Says it no although it's allowed, one press on Send clipboard opens the place, as on the Desktop.
-
 **Not mended, on purpose**
 - 10, after a restart: sends to several computers that were still under way then are said one by one. What belongs together isn't written to the drive.
 - 6: somebody copies a password in an app on a Mac, leaves it on the clipboard and dictates into the same app: "Not shared" comes once for it. Nothing on a Mac tells that from a second password copied there.
