@@ -44,6 +44,15 @@ describe('where a note stands', () => {
     const things = [main(653, 708), key(475, 597, 40, 510), key(379, 402, 200, 350), key(229, 323, 190, 360)]
     expect(spot(things)).toBe(475 - GAP)
   })
+  // (the second look at Mission 12: "3 items arrived" lay on Pause and × of a send that was under way)
+  it('not over the keys in a list’s rows, where there’s room beside them; where there’s none, as low as ever: the list can be scrolled', () => {
+    const row = (top: number): Under => ({ box: box(top, top + 40, 430, 520), weight: 'row' })
+    expect(spot([main(653, 708), row(300)])).toBe(653 - GAP)
+    expect(spot([main(653, 708), row(560)])).toBe(560 - GAP)
+    expect(spot([main(653, 708), row(300), row(400), row(500), row(600)])).toBe(653 - GAP)
+    // …and never for the price of another key
+    expect(spot([main(653, 708), row(600), key(480, 520)], { top: 440 })).toBe(653 - GAP)
+  })
   it('never out of the area at the top, however tall it is', () => {
     expect(spot([main(300, 700)], {}, 129)).toBe(728) // there's no place at all: the foot, as ever
     expect(spot([main(400, 700)], {}, 129)).toBe(400 - GAP)
