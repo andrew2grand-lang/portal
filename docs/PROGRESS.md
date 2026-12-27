@@ -46,6 +46,10 @@ and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`.
 | `nothing_kept.rs`, at_the_very_end…, Windows, `61df03c` | everything on that computer crawled (an answer came 4.2 s late); no wrong state | **GitHub's machine**, proved by repeating it (`mission-12-rare`, run 52136785970: 1 of 60 on Windows, 0 of 60 on Linux): in the one that failed all twelve cores "woke from sleep" at the same instant, so the computer had stood still for nine seconds. The test waits longer now; what it asserts is the same |
 | `outages.rs` case 8b, Windows, `61df03c` | the other computer said "asleep", and the sender showed "reconnecting" for 1.6 s first | **Ithmo's own fault**, part of item 5, lane 2 has it. Repeated on `mission-12-rare` (run 52137561587): 1 of 20 on Windows, the same three changes; 0 of 20 on Linux |
 | `frames.mjs`, `note-next`, Edge, `4c84f67` (24 Dec, before this mission) | a wait of 60 s ran out | didn't come back: 0 of 20 in Edge on Windows (`mission-12-rare`, run 52140169878), and green on `main`. GitHub's machine, as far as can be told |
+| `frames.mjs`, `drop-blip`, Edge, `565a93f` | again a page that wasn't ready within 60 s, another case | open: the check now says how far such a page got, and loads it once more; repeated on `mission-12-rare` |
+| `overlap.mjs`, `shelf-too-long`, Edge, `565a93f` | one page needed more than 3.4 s for 78 KB of text; it's measured at 14 sizes, so it stood there 14 times | a slow moment; the wait is longer now, repeated 20 times on `mission-12-rare` |
+| The walk, "Cancel is for all of it…", Linux, `565a93f` | the second file had gone on its own, so Cancel asked with other words | the walk's: 20 MB lay in Linux's own buffers before the second file was added. The first file is 45 MB now; the buffers are measured on `mission-12-rare` |
+| `two_receivers.rs`, Windows, `mission-12-one-try` | "the PC was held back: 7.0 MB/s" | **GitHub's machine**: alone and without a limit it did only 7 MB/s, too |
 
 ## What worked in beta.5, and the test that holds it (item 44, brief §0.4)
 
