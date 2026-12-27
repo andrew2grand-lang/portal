@@ -1094,6 +1094,7 @@ async fn one_picture_file_goes_as_a_picture_and_other_files_wait_for_send_clipbo
     assert!(s.clips.iter().all(|c| c.kind == "image"), "{:?}", s.clips);
 
     pc_clip.copy(text("what the PC has now"));
+    arrives(&mac_clip, holds(&text("what the PC has now"))).await;
     for files in [vec![shot.clone(), photo.clone()], vec![plan], vec![large], vec![dir.path().to_path_buf()]] {
         mac_clip.copy_files(files.clone());
         tokio::time::sleep(Duration::from_millis(1300)).await;
