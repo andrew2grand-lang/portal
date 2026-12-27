@@ -28,10 +28,15 @@ use crate::preview::is_image_name;
 pub const THUMB_PX: u32 = 256;
 
 /// The longest side of the one picture that stands large on Ready to send, in a
-/// wide window (Mission 12, item 6): at most 560 × 392 points, so this is sharp
-/// at 2×, for a photo that's far wider than high too. One that's smaller comes
-/// as large as it is, and the window sees whether that's enough.
+/// wide window (Mission 12, item 6): at most 560 × 392 points. One that's
+/// smaller comes as large as it is, and the window sees whether that's enough.
 pub const PICTURE_PX: u32 = 1600;
+
+/// …so much of it is enough for that place at 2×. One that's far higher than
+/// wide (a screenshot of a whole page), or the other way round, is larger than
+/// [`PICTURE_PX`] so that its short side has it, up to this.
+const PICTURE_COVERS: (u32, u32) = (1120, 784);
+const PICTURE_MOST: u32 = 6000;
 
 /// JPEG quality: a photo's thumbnail at 256 px stays around 10 to 25 KB
 const JPEG_QUALITY: u8 = 78;
@@ -71,15 +76,23 @@ pub fn format_for(name: &str) -> Format {
 /// The thumbnail of the image file at `path` as a `data:image/…;base64,…` URL,
 /// made now (no cache). None if it isn't an image this computer can read.
 pub fn make(path: &Path) -> Option<String> {
-    make_at(path, THUMB_PX)
+    made(path, THUMB_PX).map(url)
 }
 
 /// The same, large: for one picture alone.
 pub fn picture(path: &Path) -> Option<String> {
-    make_at(path, PICTURE_PX)
+    let first = made(path, PICTURE_PX)?;
+    let (w, h) = sides(&first.1).unwrap_or_default();
+    // (one that's smaller than that is as large as it is)
+    if w.max(h) < PICTURE_PX || w >= PICTURE_COVERS.0 && h >= PICTURE_COVERS.1 {
+        return Some(url(first));
+    }
+    let more = (f64::from(PICTURE_COVERS.0) / f64::from(w)).max(f64::from(PICTURE_COVERS.1) / f64::from(h));
+    let px = (f64::from(PICTURE_PX) * more).ceil().min(f64::from(PICTURE_MOST)) as u32;
+    made(path, px).or(Some(first)).map(url)
 }
 
-fn make_at(path: &Path, px: u32) -> Option<String> {
+fn made(path: &Path, px: u32) -> Option<(Format, Vec<u8>)> {
     let name = path.file_name()?.to_string_lossy().into_owned();
     if !is_image_name(&name) {
         return None;
@@ -90,12 +103,34 @@ fn make_at(path: &Path, px: u32) -> Option<String> {
         return None;
     }
     let format = format_for(&name);
-    let bytes = render(path, format, px)?;
+    Some((format, render(path, format, px)?))
+}
+
+fn url((format, bytes): (Format, Vec<u8>)) -> String {
     let mime = match format {
         Format::Jpeg => "image/jpeg",
         Format::Png => "image/png",
     };
-    Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+    format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// How wide and high it is, by the head of a PNG or a JPEG that was made here.
+/// (A Mac's build has no `image` crate to ask: ImageIO makes them there.)
+fn sides(b: &[u8]) -> Option<(u32, u32)> {
+    let long = |at: usize| Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?));
+    let short = |at: usize| Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?));
+    if b.starts_with(b"\x89PNG") {
+        return Some((long(16)?, long(20)?));
+    }
+    // A JPEG: from one part to the next, up to the one with the frame
+    let mut at = 2;
+    while b.get(at)? == &0xff {
+        if matches!(b.get(at + 1)?, 0xc0..=0xc2) {
+            return Some((short(at + 7)?.into(), short(at + 5)?.into()));
+        }
+        at += 2 + usize::from(short(at + 2)?);
+    }
+    None
 }
 
 #[cfg(target_os = "macos")]
@@ -374,6 +409,18 @@ pub(crate) mod tests {
         assert_eq!(sides("small.jpg"), Some((300, 200)), "it isn't blown up");
         assert_eq!(sides("phone.jpg"), Some((40, 80)), "the right way up");
         assert_eq!(sides("notes.txt"), None);
+        // A screenshot of a whole page: its short side counts, not that its long one was made 1600
+        write_jpeg(&path("page.jpg"), &photo(1200, 4200, 3));
+        let (w, h) = sides("page.jpg").unwrap();
+        assert!((1120..=1200).contains(&w) && h >= 784, "{w} x {h}: the original is large enough");
+        write_jpeg(&path("wide.jpg"), &photo(3000, 500, 3));
+        assert_eq!(sides("wide.jpg").map(|s| s.1), Some(500), "never larger than it is");
+        for (format, name) in [(Format::Jpeg, "large.jpg"), (Format::Png, "phone.jpg")] {
+            let bytes = render(&path(name), format, PICTURE_PX).unwrap();
+            let read = image::load_from_memory(&bytes).unwrap();
+            assert_eq!(super::sides(&bytes), Some((read.width(), read.height())), "{name} by its head");
+        }
+        assert_eq!(super::sides(b"nothing of the kind"), None);
         // (the same on Windows, where the `image` crate makes it)
         let jpeg = render_with_image_crate(&path("large.jpg"), Format::Jpeg, PICTURE_PX, MAX_DECODE_BYTES).unwrap();
         assert_eq!(image::load_from_memory(&jpeg).unwrap().width(), PICTURE_PX);

@@ -730,6 +730,12 @@
   "args": {}
  },
  {
+  "cmd": "portal_is_private_copy",
+  "args": {
+   "text": "Milk, eggs"
+  }
+ },
+ {
   "cmd": "portal_keep_draft",
   "args": {
    "draft": {

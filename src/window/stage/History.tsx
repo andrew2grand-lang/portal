@@ -4,6 +4,7 @@ import { usePortal } from '../../engine/context'
 import { formatBytes, plural } from '../../engine/format'
 import type { HistoryEntry } from '../../engine/types'
 import { FileGlyph, Head, Pane } from './parts'
+import { focusTitle } from '../focusTitle'
 import { TwiceKey } from './TwiceKey'
 import { ago } from './where'
 import s from './Stage.module.css'
@@ -107,7 +108,10 @@ export function HistoryView() {
         sub={list === undefined ? undefined : list.length ? 'Sent and received, newest first.' : 'Nothing in History.'}
         aside={
           list?.length ? (
-            <TwiceKey label="Clear all" className={s.historyClear} onSure={() => dispatch({ type: 'historyRemove', ids: null })} />
+            <TwiceKey label="Clear all" className={s.historyClear} onSure={() => {
+                dispatch({ type: 'historyRemove', ids: null })
+                focusTitle() // (the key goes with the list)
+              }} />
           ) : undefined
         }
       />

@@ -119,7 +119,7 @@ export function Stage() {
   const sessions = shownSessions(world)
   const t = reduced ? fadeOnly : materialize
   const screens = [
-    ...(world.back && world.back !== view && sessions.length ? [{ key: world.back as string, view: world.back as ViewKind, kept: true }] : []),
+    ...(world.back && world.back !== 'send' && world.back !== view && sessions.length ? [{ key: world.back as string, view: world.back as ViewKind, kept: true }] : []),
     { key: stageKey(world), view, kept: false },
   ]
 

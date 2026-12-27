@@ -9,7 +9,7 @@ import { OPENS, whileWorking } from './working'
 const BY_ITSELF = new Set([
   'portal_snapshot', 'portal_logs', 'portal_looking', 'portal_screen', 'portal_describe', 'portal_preview', 'portal_thumbnail', 'portal_picture',
   'portal_history', 'portal_take_staged', 'portal_update_status', 'portal_shortcut', 'portal_login_item_available', 'portal_login_item_on',
-  'portal_writing', 'portal_draft', 'portal_keep_draft', 'portal_ready', 'portal_keep_ready',
+  'portal_writing', 'portal_draft', 'portal_keep_draft', 'portal_is_private_copy', 'portal_ready', 'portal_keep_ready',
 ])
 
 /** What opens a window of the system's: the key that did it isn't at work for as long as that's open */
@@ -709,6 +709,8 @@ export const core = {
   restartToUpdate: (anyway: boolean) => invoke<void>('portal_update_restart', { anyway }),
   /** What was typed for the Shelf and isn't kept on it yet, from before a start (Mission 12, item 27) */
   draft: () => invoke<ShelfDraft>('portal_draft'),
+  /** Something was pasted into a note: is it a private copy? */
+  isPrivateCopy: (text: string) => invoke<boolean>('portal_is_private_copy', { text }),
   /** That's what's typed by now, never anything private. False: what was handed over before couldn't be written */
   keepDraft: (draft: ShelfDraft) => invoke<boolean>('portal_keep_draft', { draft }),
   /** Something typed on the Shelf would be lost (it's private), or no more: yes or no, never what. No update restarts over it by itself */
