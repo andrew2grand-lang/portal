@@ -114,7 +114,7 @@ mod tests {
         // letters whose small form is longer or shorter: the marks still stand where the path ends
         for folder in ["İİİ", "ẞẞ", "KK"] {
             let line = format!("C:\\{folder}\\Ithmo.exe --hidden");
-            assert_eq!(right(&line), Some(format!("\"C:\\{folder}\\Ithmo.exe\" --hidden")));
+            assert_eq!(quoted(&line, "Ithmo.exe"), Some(format!("\"C:\\{folder}\\Ithmo.exe\" --hidden")));
         }
     }
 
