@@ -296,6 +296,22 @@ launch the running Ithmo has been quiet for {n} s: looking again
 launch it <answered again|is already gone>: not ending it
 launch still nothing: ending it and starting fresh
 launch ended process {n}: <gone|still there>
+launch the running Ithmo is ending: waiting until it has
+launch the running Ithmo <is ending|may be ended in a moment|doesn't answer yet>: waiting
+launch still waiting for it after {n} s: giving up
+launch nobody can say whose turn it is: {words}
+launch handed over to the running Ithmo (process {n})
+launch it was ended by force right after that: starting in its place
+launch one of {n} older Ithmos that ran at the same time (process {n}): <ended|ended by force|still there>
+launch started quietly while it runs: nothing to show
+launch asked to close from outside
+launch Quit was pressed
+launch Ithmo has ended
+launch one of WebView2’s processes has ended or hangs: kind {n} (<main|popup|accept>)
+launch WebView2 doesn’t say when it ends: {words}
+launch the window is made anew: WebView2 <has ended|doesn’t answer> (calls that failed meanwhile: {n})
+launch the page is loaded again
+launch the window couldn’t be made anew: {words}
 launch this launch was waiting on process {n}, silent for {n} s
 launch the window thread has not answered for {n} s (last step: {words})
 launch the window thread answered again
@@ -303,6 +319,7 @@ launch nobody can ask whether this copy answers: {words}
 launch couldn't <start the watchdog|start the handover watcher|queue the appearance change>: {words}
 window the window is {words}
 window couldn't keep where the window is: {words}
+window the window that nobody draws any more didn’t go: {words}
 log send with: {n} <item|items> staged
 log update check: a feed has nothing published yet (only test builds so far)
 log update check: the feed says {words} for the oldest macOS
@@ -414,6 +431,6 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + NotShared ClipboardSent ClipboardNotSent Arrived WantsToSend WantsToPair Stopped NotSynced ShelfFull PairingLocked NotDone
 + Forward There PopUp Note Nowhere pop-up pressed
 + its icon in the Dock its icon beside the clock Open in its menu Send with the small window didn’t open a notification was clicked
-+ Quit with a note that isn’t kept
++ Quit with a note that isn’t kept it was made anew
 + the tray's view isn't there so the icon won't take drops no tray view found switching the theme System Light Dark
 + sleep network changes disk_full access_denied corrupt read_failed cancelled expired unknown protocol io lost

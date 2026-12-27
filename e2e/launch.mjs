@@ -257,6 +257,31 @@ async function oneIthmo() {
       })
     }
 
+    // …and the real Task Manager: its list, "Ithmo" typed into it, and Del, which is End task
+    if (part('taskmanager')) {
+      const tries = []
+      for (const wait of [300, 1200]) {
+        const offset = logSize()
+        const id = await fresh()
+        spawn('taskmgr.exe', [], { stdio: 'ignore', shell: true })
+        await sleep(6000)
+        await desk.ask('task manager', { name: 'Ithmo' })
+        const closing = await until2(async () => /the window is hidden: closed/.test(logFrom(offset)), 4000)
+        await sleep(wait)
+        start()
+        await sleep(3000)
+        const it = await one()
+        tries.push(`${wait} ms: ${closing ? 'its window was closed' : 'nothing came of it'}; ${it.said}; the log: ${tail(logFrom(offset), 30)}`)
+        await desk.picture(resolve('e2e-shots', `task manager ${wait}.png`))
+        check(`End task in the real Task Manager, opened again ${wait} ms later: one Ithmo, and its window opens`, closing && it.ok, it.said)
+        check('  and it opens once: it never shows in the one that’s being ended', !/Ithmo was started again/.test(logFrom(offset)))
+        spawnSync('taskkill', ['/F', '/IM', 'Taskmgr.exe'])
+        killAll()
+        await sleep(1500)
+      }
+      console.log(`(the real Task Manager)\n  ${tries.join('\n  ')}`)
+    }
+
     // 11. Open at login starts it with --hidden: only a start by a person brings the window
     if (part('quiet')) {
       const quietly = async () => {
@@ -284,6 +309,8 @@ async function oneIthmo() {
         return { fine: colours > 40 && black < 50, said: `${colours} colours, ${black} % black` }
       }
       const comesBack = async (what, find) => {
+        killAll() // (one whose window is empty looks well from outside)
+        await sleep(1000)
         await fresh()
         const before = await one()
         const seen = await until2(async () => (await drawn(before)).fine, 20_000)
@@ -301,10 +328,15 @@ async function oneIthmo() {
         }, 15_000)
         const took = Date.now() - began
         const log = logFrom(offset)
-        check(`${what}: the window is made anew, and it isn’t empty`, back && (await one()).ok, `${took} ms; ${look.said}; ${inWords(await ithmos())}; the log: ${tail(log, 12)}`)
+        check(`${what}: the window is there again, and it isn’t empty`, back && (await one()).ok, `${took} ms; ${look.said}; ${inWords(await ithmos())}; the log: ${tail(log, 12)}`)
         await desk.picture(resolve('e2e-shots', `${what}.png`))
-        const said = /^(\S+)Z\s.*launch: the window is made anew/m.exec(log)
+        const said = /^(\S+)Z\s.*launch: (the window is made anew|the page is loaded again)/m.exec(log)
         check('  within 2 s', said && Date.parse(`${said[1]}Z`) - began < 2000, said ? `${Date.parse(`${said[1]}Z`) - began} ms` : 'the log doesn’t say that it was')
+        // (the new one ends with Ithmo, too, whatever ends that)
+        const now = webviews()
+        for (const { id } of (await ithmos()).all) process.kill(id)
+        const gone = await until2(async () => webviews().length === 0, 5000)
+        check('  and what draws it now still ends with Ithmo', now.length && gone && !/can’t be tied/.test(log), `${now.length} processes; ${webviews().length} left`)
         const errors = log.split('\n').filter((l) => /0x8007139F/.test(l)).length
         check('  the error that comes with it is logged once at most', errors <= 1, `${errors} times`)
       }
@@ -489,7 +521,7 @@ try {
     }
 
     // ---- Mission 12, item 32: whatever is pressed, one Ithmo runs, and its window opens ----
-    if (['quit', 'together', 'asked', 'quiet', 'drawn'].some(part)) await oneIthmo()
+    if (['quit', 'together', 'asked', 'taskmanager', 'quiet', 'drawn'].some(part)) await oneIthmo()
   }
 } finally {
   killAll()
