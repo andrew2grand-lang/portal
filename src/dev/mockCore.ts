@@ -382,6 +382,9 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
   const moving = { ...base, bytes: 280_000_000 }
   /** Its connection is gone, or somebody paused it */
   const held = { ...moving, phase: 'paused' as const }
+  /** …and one whose files come from the cloud first */
+  const photos = { ...base, items: [{ name: 'Client photos', folder: true, bytes: 58_800_000, files: 27 }], totalBytes: 58_800_000, fileCount: 27 }
+  const fromCloud = { place: os === 'mac' ? ('icloud' as const) : ('one_drive' as const), files: 3, of: 27, bytes: 6_500_000, total: 58_800_000, added: false, over: false }
   const added = (asks: boolean) => ({ ...moving, totalBytes: base.totalBytes + 568_000_000, added: { items: 3, files: 214, bytes: 568_000_000, asks } })
   switch (s) {
     case 'offer-in':
@@ -405,6 +408,16 @@ function transfersForScenario(s: Scenario, os: Os): CoreTransfer[] {
     case 'waiting':
       return [{ ...moving, shown: 'waiting' }]
     case 'from-cloud':
+      return [{ ...photos, fromCloud }]
+    case 'from-cloud-in':
+      return [{ ...photos, direction: 'in', fromCloud }]
+    case 'cloud-asks': {
+      const files = Number(new URLSearchParams(window.location.search).get('missed') ?? 1)
+      const why = os === 'mac' ? 'iCloud didn’t answer. Is this Mac online?' : 'OneDrive isn’t running on this PC.'
+      const items = Array.from({ length: Math.min(files, 50) }, (_, i) => ({ path: `Client photos/IMG_${2042 + i}${i === 1 ? ' the whole family by the lake at sunset' : ''}.heic`, why: i === 2 ? 'There’s no room for it on this Mac.' : why }))
+      return [{ ...photos, phase: 'paused', shown: 'asks', asks: { why: 'cloud', place: fromCloud.place, files, rest: 27 - Math.min(files, 26), items } }]
+    }
+    case 'back-in-cloud':
       return [{ ...moving, shown: 'waiting', cloud: 'IMG_2042 the whole family by the lake at sunset.heic' }]
     case 'reconnecting':
       return [{ ...held, shown: 'reconnecting' }]
@@ -558,6 +571,9 @@ function transferLogs(s: Scenario, os: Os): CoreLogLine[] {
     case 'many-sending':
     case 'waiting':
     case 'from-cloud':
+    case 'from-cloud-in':
+    case 'cloud-asks':
+    case 'back-in-cloud':
     case 'finishing':
       return [offer, accepted]
     case 'added':
@@ -1155,10 +1171,21 @@ export function installMockCore(scenario: string, os: Os) {
   // a state can't turn into another while it's being measured.
   const still = params.get('still') === '1'
   const finishing = new Set<string>()
+  let cloudAt = Date.now()
   window.setInterval(() => {
     if (still) return
     for (const t of snap.transfers) {
       if (t.phase !== 'running' || t.shown !== 'moving') continue
+      // All that's only in the cloud comes first (Mission 12 §36); the core tells of it twice a second
+      const c = t.fromCloud
+      if (c && !c.over) {
+        if (Date.now() - cloudAt < 500) continue
+        cloudAt = Date.now()
+        const files = Math.min(c.of, c.files + 2)
+        const next = { ...c, files, bytes: Math.round((c.total * files) / c.of), over: c.files >= c.of }
+        setTransfers((ts) => ts.map((x) => (x.id === t.id ? { ...x, fromCloud: next.over && t.direction === 'in' ? null : next } : x)))
+        continue
+      }
       const own = t.totalBytes - (t.added?.bytes ?? 0)
       if (t.bytes >= own && t.added) {
         // Everything it had is out: what was added joins it (node/join.rs)
@@ -1449,9 +1476,14 @@ export function installMockCore(scenario: string, os: Os) {
             window.setTimeout(
               () =>
                 done(
-                  paths.map((p) => {
+                  paths.map((p, i) => {
                     const name = p.split(/[\\/]/).pop() ?? p
-                    return name.startsWith('Shortcut') ? null : holds(name)
+                    if (name.startsWith('Shortcut')) return null
+                    // `&cloud=12`: so many files of the first one are only in the cloud; `&room=20`: there's room for so many MB
+                    const [what, up] = [holds(name), Number(params.get('cloud') ?? 0)]
+                    if (!up || i) return what
+                    const files = Math.min(up, what.files)
+                    return { ...what, cloud: { place: os === 'mac' ? 'icloud' : 'one_drive', files, bytes: Math.round((what.bytes * files) / what.files), room: Number(params.get('room') ?? 90_000) * 1_000_000 } }
                   }),
                 ),
               1500,
@@ -1636,6 +1668,11 @@ export function installMockCore(scenario: string, os: Os) {
           const asks = snap.transfers.find((t) => t.id === tid)?.asks
           if (!asks) return null
           if (asks.why === 'gone') throw `“${asks.name}” still isn’t there.`
+          setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
+          return null
+        }
+        case 'portal_send_the_rest': {
+          if (snap.transfers.find((t) => t.id === tid)?.asks?.why !== 'cloud') throw 'It isn’t waiting for that any more.'
           setTransfers((ts) => ts.map((t) => (t.id === tid ? { ...t, phase: 'running' as const, shown: 'moving' as const, asks: null } : t)))
           return null
         }

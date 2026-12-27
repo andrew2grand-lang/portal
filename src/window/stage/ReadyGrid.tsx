@@ -23,7 +23,7 @@ import { LeftOut } from './LeftOut'
 import { WaitingCard } from './WaitingCard'
 import { AddMenu, AddTile } from './AddMenu'
 import { targets } from './where'
-import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, placeOf, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView } from './readyLogic'
+import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, placeOf, readyNotes, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView } from './readyLogic'
 import { useArrival } from './useArrival'
 import { useMore } from './useMore'
 import { thumbs, useThumb } from './useThumb'
@@ -379,6 +379,12 @@ export function ReadyGrid() {
           <AddMenu word="Add" size="md" />
         </div>
         <p className={g.sub}>{readySub(state)}</p>
+        {/* What will happen with them (Mission 12) */}
+        {readyNotes(items, world.me.self).map((note) => (
+          <p key={note} className={g.sub}>
+            {note}
+          </p>
+        ))}
       </div>
       <div className={g.body} data-over={world.dragOver ? '' : undefined}>
         <Tiles items={items} one={!!asleep}>

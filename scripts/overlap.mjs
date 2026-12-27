@@ -562,7 +562,17 @@ const CASES = [
   ['asks-twice', 'asks-twice'],
   ['asks-twice-in', 'asks-twice-in'],
   ['waiting-there', 'waiting-there'],
-  ['from-cloud', 'from-cloud'],
+  // Mission 12 §36: with a line for each under "ready to send", and a list of what didn’t come
+  ['ready-cloud', 'online&pick=few&cloud=1', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+  }],
+  ['ready-cloud-no-room', 'online&pick=few&cloud=1&room=1', async (p) => {
+    await pick(p, 'Add files')
+    await p.waitForTimeout(2600)
+  }],
+  ['cloud-asks-many', 'cloud-asks&missed=12'],
+  ['cloud-asks-card', 'cloud-asks&missed=12', (p) => pick(p, 'Show all 12')],
   ['next', 'next'],
   ['nearby-three', 'nearby&devices=3'],
 ]
@@ -658,6 +668,7 @@ const MAY_BE_EMPTY = [
   { is: ({ screen }) => ['searching', 'nearby', 'add'].includes(screen), why: 'it looks for computers: what it has found is all there is' },
   { is: ({ ready }) => ready, why: 'what’s ready to send starts at the top, as in any folder: few items, few tiles' },
   { is: ({ going }) => going, why: '§9: a send stays at the top, and its keys at the bottom; its open list is as long as what’s in it' },
+  { is: ({ notHere }) => notHere, why: 'Mission 12, ref 07: what didn’t come from the cloud stands at the top like a send, and its keys at the bottom' },
   { is: ({ asks }) => asks, why: 'a question about what’s coming: as many rows as it has, and its keys at the bottom like a send’s' },
   { is: ({ screen }) => ['sessions', 'history', 'shelf', 'clipboard', 'details', 'help', 'doctor'].includes(screen), why: 'a list is as long as what’s in it' },
   { is: ({ screen }) => ['settings', 'about', 'advanced', 'connect'].includes(screen), why: 'a page of settings is as long as its rows' },
@@ -915,6 +926,7 @@ function seenInCard(HOLE) {
     ready: !!card.querySelector('[aria-label="Send list"]'),
     going,
     asks: key('Accept'),
+    notHere: !!card.querySelector('[data-asks="cloud"]'),
     rows: card.querySelectorAll('li').length,
   }
 }

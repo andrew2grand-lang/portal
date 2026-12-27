@@ -233,6 +233,21 @@ export interface HistoryEntry {
   reveal?: string
 }
 
+/** Where files are that aren’t on the computer that sends them */
+export type CloudPlace = 'icloud' | 'one_drive' | 'google_drive' | 'dropbox' | 'other'
+
+/** Files that are only in the cloud come first, all of them: how far that is, in files and bytes of what’s
+    only there. `added`: only files that were added. `over`: they’re here, and now they’re sent */
+export interface FromCloud {
+  place: CloudPlace
+  files: number
+  of: number
+  bytes: number
+  total: number
+  added: boolean
+  over: boolean
+}
+
 /** What a transfer that can't go on by itself asks: Ithmo closed unexpectedly
     twice at the same place; what's left to send is gone; or the file that was
     on its way changed while Ithmo was closed */
@@ -241,6 +256,8 @@ export type Asks =
   | { why: 'gone'; name: string; more: number }
   | { why: 'changed'; name: string }
   | { why: 'away'; name: string }
+  /** These didn’t come from the cloud, and nothing has gone yet (Mission 12 §36) */
+  | { why: 'cloud'; place: CloudPlace; files: number; rest: number; items: ListedItem[] }
 
 /** One transfer with one device */
 export interface Session {
@@ -281,6 +298,8 @@ export interface Session {
   waitingThere?: boolean
   /** It waits for this file, which is only in the cloud and is being fetched */
   cloud?: string
+  /** Before anything goes: all that’s only in the cloud, here or on the computer that sends */
+  fromCloud?: FromCloud
   /** Cancelled by a person on the other computer (Mission 08 §2.3) */
   cancelledBy?: string
   /** The percentage is known for sure (false: don't show one) */
@@ -390,6 +409,8 @@ export interface QueuedItem {
   count?: number
   /** Unreadable, or a link: it won't be sent */
   unusable?: boolean
+  /** What of it is only in the cloud (`room`: so much this computer could still take, if it says) */
+  cloud?: { place: CloudPlace; files: number; bytes: number; room: number | null }
   /** An image: a small picture of it, as a data: URL (the owner's Send review) */
   preview?: string
 }
@@ -641,6 +662,8 @@ export type Action =
   | { type: 'cancel'; id: TransferId }
   /** Resume, or Send again, on a transfer that asks (`Asks`) */
   | { type: 'continue'; id: TransferId }
+  /** What didn’t come from the cloud stays behind */
+  | { type: 'sendTheRest'; id: TransferId }
   | { type: 'pause'; id: TransferId }
   | { type: 'historySendAgain'; id: HistoryId }
   /** Mission 08 §6.1: Copy on a delivery (its id) */

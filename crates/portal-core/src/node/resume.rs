@@ -126,12 +126,9 @@ impl Node {
     /// Sender: streams the planned files from `start` over `link`.
     pub(super) fn spawn_send(&mut self, tid: TransferId, link: &Link, start: Start, bytes: u64) {
         let here = self.this_computer();
-        let faults = send::Faults {
-            cut_at: self.cut.clone(),
-            rate: self.cfg.fault_rate,
-            hash_rate: self.cfg.fault_hash_rate,
-            cloud: self.cfg.fault_cloud.clone(),
-        };
+        let faults =
+            send::Faults { cut_at: self.cut.clone(), rate: self.cfg.fault_rate, hash_rate: self.cfg.fault_hash_rate };
+        let cloud = self.cloud.clone();
         let stall = self.cfg.stall;
         let kind = self.link_kind(&link.info().remote, Some(link.info().local.ip()), None);
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
@@ -168,6 +165,8 @@ impl Node {
                 let asks = asks.clone();
                 tokio::spawn(async move { asks.send(Internal::Ask(tid, ask)).await });
             }),
+            cloud,
+            coming: t.coming.clone(),
         };
         let (tid, internal) = (t.tid, self.internal_tx.clone());
         tokio::spawn(async move {
@@ -195,10 +194,13 @@ impl Node {
         let (name, pct, bytes, total) = (t.peer_name.clone(), t.percent(), t.moved_bytes(), t.total());
         let (peer, dir) = (t.peer.clone(), t.dir);
         let (manual, rev, tell) = (t.manual, t.manual_rev, std::mem::take(&mut t.tell_pause));
+        let coming = t.coming.clone();
         if let Some(reason) = t.ended_there.take() {
             return self.paused_ended_there(tid, reason);
         }
         if let Some(who) = manual {
+            // (what it has asked the cloud for isn't waited for: for how long nobody knows)
+            coming.lock().unwrap_or_else(|e| e.into_inner()).take();
             // A person paused it (Mission 07 §4.4.1): expected, so no notice;
             // it waits for Resume, here or there, and nothing else.
             t.pending = None;
@@ -536,7 +538,7 @@ impl Node {
     // ---- what it asks (Mission 11 §2.7) ----------------------------------------
 
     /// It can't go on by itself: says why here, and the other side waits.
-    fn ask_person(&mut self, tid: TransferId, asks: Asks) {
+    pub(super) fn ask_person(&mut self, tid: TransferId, asks: Asks) {
         let Some(t) = find_mut(&mut self.transfers, tid) else { return };
         t.asks = Some(asks.clone());
         (t.asked, t.stands_said) = (None, (None, 0));
@@ -557,6 +559,11 @@ impl Node {
             Asks::Changed { name: file } => {
                 format!("“{file}” changed while {APP_NAME} was closed; it waits for Send again")
             }
+            Asks::Cloud { place, files, .. } => format!(
+                "{} didn’t come from {}; the transfer with {name} waits for Try again or Send the rest",
+                super::xfer::plural(*files, "file", "files"),
+                place.name()
+            ),
             Asks::Away { name: folder } => {
                 format!("“{folder}” isn’t there, where files are saved; what comes from {name} waits for it")
             }
@@ -582,7 +589,7 @@ impl Node {
     }
 
     /// Nothing is asked any more: it goes on.
-    fn asked_enough(&mut self, tid: TransferId) {
+    pub(super) fn asked_enough(&mut self, tid: TransferId) {
         let Some(t) =
             find_mut(&mut self.transfers, tid).filter(|t| t.phase == TransferPhase::Paused && t.asks.is_some())
         else {

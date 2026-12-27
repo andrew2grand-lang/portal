@@ -7,11 +7,13 @@ import { useState } from 'react'
 import { AnimatePresence, motion, useMotionValueEvent, useTransform } from 'motion/react'
 import { Orb } from '../../components/Orb/Orb'
 import { orbSpeed } from '../../components/Orb/speed'
-import { useLive } from '../../engine/context'
-import { etaWords, formatSpeed, ofTotal, overLink } from '../../engine/format'
+import { cloudNumbers, useLive } from '../../engine/context'
+import { etaWords, formatBytes, formatSpeed, ofTotal, overLink, plural } from '../../engine/format'
 import { slowWords } from '../../engine/report'
+import { cloudFirst } from '../../engine/transferState'
 import type { TransferState } from '../../engine/transferState'
-import type { Link, Session } from '../../engine/types'
+import type { FromCloud, Link, Session } from '../../engine/types'
+import { payloadFiles, payloadTitle } from '../../engine/words'
 import { SpeedInfo, SpeedInfoPicture } from './SpeedInfo'
 import t from './Transfer.module.css'
 
@@ -29,11 +31,13 @@ const FINISHING = etaWords({ kind: 'finishing' })
 const coarse = (share: number) => Math.floor(share * 10) * 10
 
 export function Meter({ session, state, name, link, folded = false }: { session: Session; state: TransferState; name: string; link: Link; folded?: boolean }) {
-  const { progress, bytes, rate, eta } = useLive(session.id)
   const out = session.direction === 'out'
-  const total = session.payload.totalBytes
+  // Files come from the cloud first (Mission 12 §36): here that has this meter for itself; the other computer has nothing to count yet
+  const first = cloudFirst(session)
+  const { progress, bytes, rate, eta } = useLive(first && out ? cloudNumbers(session.id) : session.id)
+  const total = first && out ? first.total : session.payload.totalBytes
   /** After a crash the sender may only know how far it got once the other side says */
-  const known = session.percentKnown !== false
+  const known = first ? out : session.percentKnown !== false
   const percent = useTransform(progress, (p) => String(percentOf(p)))
   // These change a few times in a whole transfer: nothing else draws it again
   const look = (p: number) => ({ said: coarse(p), some: p > 0, full: percentOf(p) >= 100 })
@@ -52,7 +56,7 @@ export function Meter({ session, state, name, link, folded = false }: { session:
   useMotionValueEvent(rate, 'change', (r) => setPace(orbSpeed(r)))
 
   const live = state.numbers === 'live'
-  const sizes = useTransform(() => (known ? ofTotal(bytes.get(), total) : ofTotal(total, total).replace(/^.* of /, '')))
+  const sizes = useTransform(() => (first && !out ? '' : known ? ofTotal(bytes.get(), total, !!first) : ofTotal(total, total).replace(/^.* of /, '')))
   const rest = useTransform(() => {
     if (state.numbers !== 'live') return state.numbers
     const [r, left] = [rate.get(), eta.get()]
@@ -63,6 +67,7 @@ export function Meter({ session, state, name, link, folded = false }: { session:
   // Both places have the same words, and one of them is seen. In the other the ⓘ is only its picture
   const numbers = (seen: boolean) => (
     <>
+      {first && <span>{out ? `${filesOf(first)} · ` : whatComes(session)}</span>}
       <span className={t.sizes} data-live={live ? '' : undefined}>
         <motion.span>{sizes}</motion.span>
         {state.numbers !== '' && ' · '}
@@ -78,6 +83,7 @@ export function Meter({ session, state, name, link, folded = false }: { session:
       data-meter=""
       data-folded={folded ? '' : undefined}
       data-dim={state.dim ? '' : undefined}
+      data-first={first && (out ? 'here' : 'there')}
     >
       <span className={t.digits} data-some={at.some ? '' : undefined} data-full={at.full ? '' : undefined} data-unknown={known ? undefined : ''} aria-hidden>
         <motion.span>{percent}</motion.span>
@@ -100,7 +106,7 @@ export function Meter({ session, state, name, link, folded = false }: { session:
       <div
         className={t.bar}
         role="progressbar"
-        aria-label={out ? `Sending to ${name}` : `Receiving from ${name}`}
+        aria-label={first && out ? state.title : out ? `Sending to ${name}` : `Receiving from ${name}`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={known ? at.said : undefined}
@@ -115,6 +121,15 @@ export function Meter({ session, state, name, link, folded = false }: { session:
       </p>
     </div>
   )
+}
+
+/** "3 of 27 files" */
+const filesOf = (c: FromCloud) => `${c.files} of ${plural(c.of, 'file')}`
+
+/** "Client photos · 27 files · 58.8 MB": what the other computer gets ready to send */
+function whatComes({ payload }: Session): string {
+  const files = payloadFiles(payload)
+  return [payloadTitle(payload), files > 1 && plural(files, 'file'), formatBytes(payload.totalBytes)].filter(Boolean).join(' · ')
 }
 
 /** Two slim bars in the middle of the orb's place (§3.6): a sign, not a key */

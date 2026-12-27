@@ -128,6 +128,9 @@ stream receiving, 1 MiB chunks, BLAKE3 per file
 stream its link to {computer} is gone at {n} % ({words})
 stream {computer} answers, but nothing has moved for 5 s ({n} %)
 stream “{file}” is only in the cloud; it goes on once it’s here
+cloud Getting {n} <file|files> from {words} first
+cloud All {n} files are here from {words}
+cloud The file is here from {words}
 speed {computer}: {n} MB/s over the last 10 s, at {n} %
 speed done with {computer}: {size} in {n} s; first byte {words} after it started, then {words} until done; over {words}
 speed Average speed {n} MB/s
@@ -175,6 +178,7 @@ pause “{file}” isn’t on {words} any more; the transfer with {computer} wai
 pause “{file}” and {words} aren’t on {words} any more; the transfer with {computer} waits for them
 pause “{file}” changed while Ithmo was closed; it waits for Send again
 pause “{file}” isn’t there, where files are saved; what comes from {computer} waits for it
+pause {n} <file|files> didn’t come from {words}; the transfer with {computer} waits for Try again or Send the rest
 resume asking {computer} what already arrived
 resume {size} of {size} are here; asking {computer} to continue from file {n} of {n}
 resume {computer} has {size} of {size}: continuing from {n} % (file {n} of {n})

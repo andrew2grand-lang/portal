@@ -143,6 +143,7 @@ async fn the_core_answers_as_the_table_says() {
             bridge::portal_pause,
             bridge::portal_resume,
             bridge::portal_continue,
+            bridge::portal_send_the_rest,
             bridge::portal_send_again,
             bridge::portal_dismiss,
             bridge::portal_pair,

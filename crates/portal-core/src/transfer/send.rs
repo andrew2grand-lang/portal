@@ -21,7 +21,8 @@ use std::time::{Duration, Instant};
 use portal_sys::fs::{Stamp, stamp, stamp_of};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::plan::{Planned, PlannedFile};
+use super::cloud::{Cloud, Coming, Fetched, Fetching};
+use super::plan::{Behind, Planned, PlannedFile};
 use super::{CHUNK, Failure, Progress, left_out};
 use crate::events::Asks;
 use crate::net::link::{Inbound, Link};
@@ -48,15 +49,12 @@ enum ReadItem {
         rel: Vec<String>,
         size: u64,
         reason: SkipReason,
-        why: Why,
+        why: Behind,
     },
     /// Still re-reading the part the receiver has (this many bytes so far).
     Checking(u64),
     Failed(Failure),
 }
-
-/// More exactly why, and which cloud it should have come from (Mission 12 §37).
-type Why = (Option<NotSent>, Option<CloudPlace>);
 
 /// Where a (resumed) transfer starts: folder entries, file index, byte, and
 /// the receiver's hash of that file's first `offset` bytes.
@@ -159,37 +157,6 @@ pub struct Faults {
     pub rate: Option<u64>,
     /// Re-read the part the receiver already has at most this many bytes per second.
     pub hash_rate: Option<u64>,
-    pub cloud: Option<Arc<InCloud>>,
-}
-
-/// Fault injection for tests: the file of this name is only in the cloud. It's
-/// here after so long, once, or it doesn't come at all: then the system says this.
-#[derive(Debug)]
-pub struct InCloud {
-    pub file: String,
-    pub takes: Duration,
-    pub fails: Option<i32>,
-    pub came: AtomicBool,
-}
-
-impl InCloud {
-    fn has(&self, src: &Path) -> bool {
-        src.file_name().is_some_and(|n| *n == *self.file) && !self.came.load(Ordering::SeqCst)
-    }
-
-    fn fetch(&self) -> std::io::Result<()> {
-        std::thread::sleep(self.takes);
-        self.came.store(self.fails.is_none(), Ordering::SeqCst);
-        self.fails.map_or(Ok(()), |code| Err(std::io::Error::from_raw_os_error(code)))
-    }
-}
-
-/// Reads until all of it is here. (Some systems fetch the whole file for its
-/// first byte, others only what's read.)
-fn read_through(src: &Path) -> std::io::Result<()> {
-    let (mut file, mut buf) = (std::fs::File::open(src)?, vec![0u8; CHUNK]);
-    while file.read(&mut buf)? > 0 && portal_sys::fs::only_in_cloud(src) {}
-    Ok(())
 }
 
 pub struct SendCtx {
@@ -209,7 +176,14 @@ pub struct SendCtx {
     /// Files joined it on an earlier run: the receiver hears so first.
     pub grown: bool,
     pub ask: AskCore,
+    /// Files that are only in the cloud are asked for here, and what this transfer waits for of them: a run
+    /// that goes on after a drop finds it as it was (Mission 12 §36).
+    pub cloud: Cloud,
+    pub coming: Waiting,
 }
+
+/// Of one transfer, for all its runs.
+pub type Waiting = Arc<Mutex<Option<Waits>>>;
 
 /// What a run asks the core, where everything it had is out (Mission 11 §3.2).
 pub enum Ask {
@@ -217,7 +191,22 @@ pub enum Ask {
     More(oneshot::Sender<Option<Arc<Planned>>>),
     /// The receiver can't take the ones that joined last: the plan without them.
     NotTaken(oneshot::Sender<Arc<Planned>>),
+    /// These came from the cloud, and have this date now; these didn't, and stay behind: the plan with that.
+    Fetched(Arrivals, oneshot::Sender<Arc<Planned>>),
 }
+
+/// By their place in the plan.
+#[derive(Clone, Debug, Default)]
+pub struct Arrivals {
+    pub here: Vec<(usize, Option<Mtime>)>,
+    pub behind: Vec<(usize, Behind)>,
+}
+
+/// While files come from the cloud no byte moves: the other side hears this often that this one is still
+/// there, and how far it is…
+const SAYS_SO: Duration = Duration::from_secs(2);
+/// …and this side looks this often.
+const LOOKS: Duration = Duration::from_millis(100);
 
 pub type AskCore = Box<dyn Fn(Ask) + Send + Sync>;
 
@@ -227,16 +216,21 @@ pub type AskCore = Box<dyn Fn(Ask) + Send + Sync>;
 const LAST_WORD: Duration = Duration::from_secs(2);
 
 pub async fn run(ctx: SendCtx) -> Result<Summary, Failure> {
-    let SendCtx { link, planned, start, inbound, cancel, progress, here, faults, stall, trail, grown, ask } = ctx;
+    let SendCtx { link, planned, start, inbound, cancel, progress, here, faults, stall, trail, grown, ask, .. } = ctx;
+    let (cloud, coming) = (ctx.cloud, ctx.coming);
     let tid = planned.offer.tid;
-    let mut run = Run { link: link.clone(), tid, inbound, cancel, progress, stall, ask, all_out: false };
+    let mut run = Run { link: link.clone(), tid, inbound, cancel, progress, stall, ask, cloud, coming, all_out: false };
     let sent = run.send(planned, start, grown, |p, s| (p, s, here, faults.clone(), trail.clone())).await;
+    // (after a drop it goes on, and finds what it waits for where it was)
+    if !matches!(sent, Err(Failure::Lost)) {
+        run.waits_for(None);
+    }
     let Err(why) = &sent else { return sent };
     // Nothing still queued may go out after it
     link.discard_queued();
     let reason = match why {
-        // (paused: the link went, or a person pressed Pause)
-        Failure::Lost | Failure::CancelledThere { .. } => return sent,
+        // (paused: the link went, or a person pressed Pause; or this side asks its person)
+        Failure::Lost | Failure::CancelledThere { .. } | Failure::NotHere(_) => return sent,
         Failure::CancelledHere => CancelReason::User,
         f => CancelReason::Error { code: f.code().into(), msg: f.detail() },
     };
@@ -256,6 +250,8 @@ struct Run {
     progress: Progress,
     stall: Duration,
     ask: AskCore,
+    cloud: Cloud,
+    coming: Waiting,
     /// The receiver has heard that this is all, and saves it.
     all_out: bool,
 }
@@ -284,6 +280,7 @@ impl Run {
                     planned = self.core(Ask::NotTaken).await?;
                 }
             }
+            planned = self.fetch_first(planned, &start).await?;
             self.leg(leg(planned.clone(), start)).await?;
             let Some(more) = self.core(Ask::More).await? else { break };
             let end = planned.size();
@@ -298,17 +295,85 @@ impl Run {
         }
     }
 
+    /// (What's new is there before what was goes: a file that both wait for is never let go of.)
+    fn waits_for(&self, waits: Option<Waits>) {
+        *self.coming.lock().unwrap_or_else(|e| e.into_inner()) = waits;
+    }
+
+    /// What's only in the cloud is fetched first, all of it (Mission 12 §36), and here's the plan with that. No
+    /// byte moves meanwhile, and both sides know why. Cancel, Pause and a lost connection are heard at once.
+    async fn fetch_first(&mut self, planned: Arc<Planned>, start: &Start) -> Result<Arc<Planned>, Failure> {
+        let from = start.file as usize;
+        // Files that joined a send whose own are out already
+        let added = from > 0;
+        // (after a drop: the same list, so that it goes on counting where it was)
+        let before = self.coming.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|w| w.needs.clone());
+        let (cloud, list) = (self.cloud.clone(), planned.clone());
+        let look = move || {
+            let needs = before.unwrap_or_else(|| Arc::new(needs(&cloud, &list, from)));
+            let left = || needs.iter().filter(|n| cloud.has(&n.src));
+            let bytes: u64 = left().map(|n| n.size).sum();
+            let room = left().next().and_then(|n| cloud.room(&n.src)).is_none_or(|room| room >= bytes);
+            let fetching = (room && !needs.is_empty()).then(|| cloud.ask(needs.iter().map(|n| n.src.clone())));
+            (needs, fetching)
+        };
+        let work = tokio::task::spawn_blocking(look);
+        let (needs, fetching) = self.during(work).await?.map_err(|_| Failure::Lost)?;
+        let Some(first) = needs.first() else { return Ok(planned) };
+        let place = left_out::cloud_of(&first.src);
+        let came = match fetching {
+            Some(fetching) => {
+                self.waits_for(Some(Waits { needs: needs.clone(), fetching }));
+                let (link, tid, progress) = (self.link.clone(), self.tid, self.progress.clone());
+                let every = SAYS_SO.min(self.stall / 4);
+                let all = wait(link, tid, progress, self.coming.clone(), (place, added), every);
+                self.during(all).await?
+            }
+            None => vec![Fetched::Not(Some(NotSent::CloudNoRoom)); needs.len()],
+        };
+        let mut arrivals = Arrivals::default();
+        for (n, f) in needs.iter().zip(came) {
+            match f {
+                Fetched::Not(why) => {
+                    let cloud = Some(left_out::cloud_of(&n.src));
+                    arrivals.behind.push((n.at, Behind { why, cloud }));
+                }
+                _ => arrivals.here.push((n.at, None)),
+            }
+        }
+        // (of a bundle one is enough)
+        arrivals.behind.dedup_by_key(|(at, _)| *at);
+        // Their dates as they are now: that they came from the cloud is no change
+        let list = planned.clone();
+        let work = tokio::task::spawn_blocking(move || {
+            for (at, date) in &mut arrivals.here {
+                let meta = list.files.get(*at).and_then(|f| std::fs::metadata(&f.src).ok());
+                *date = meta.and_then(|m| super::plan::mtime_of(&m));
+            }
+            arrivals
+        });
+        let mut arrivals = self.during(work).await?.map_err(|_| Failure::Lost)?;
+        // The person here decides about what didn't come, unless there's nothing to decide: none of it can go. And
+        // what was added holds up nothing that has gone already: it's named at the end.
+        let goes = planned.files.iter().skip(from).filter(|f| f.behind.is_none()).count();
+        let asks = !added && !arrivals.behind.is_empty() && goes > arrivals.behind.len();
+        let not_here = if asks { std::mem::take(&mut arrivals.behind) } else { Vec::new() };
+        let planned = self.core(|reply| Ask::Fetched(arrivals.clone(), reply)).await?;
+        self.progress.set_coming(None);
+        self.waits_for(None);
+        if asks { Err(Failure::NotHere(not_here)) } else { Ok(planned) }
+    }
+
     /// Everything that's in the plan, from `start` on.
     async fn leg(&mut self, (planned, start, here, faults, trail): Leg) -> Result<(), Failure> {
         let (tid, link) = (self.tid, self.link.clone());
         let (tx, rx) = mpsc::channel::<ReadItem>(8);
         let (notes, hash_rate, keepalive) = (self.progress.clone(), faults.hash_rate, self.stall / 4);
-        let cloud = faults.cloud.clone();
+        let cloud = self.cloud.clone();
         let (list, info) = (planned.clone(), link.info());
         let knows = Knows { left_out: info.can_move, again: info.can_grow };
         std::thread::spawn(move || {
-            let cloud = cloud.as_deref();
-            let reader = Reader { knows, here, keepalive, hash_rate, cloud, notes: &notes, trail: &trail, tx };
+            let reader = Reader { knows, here, keepalive, hash_rate, cloud: &cloud, notes: &notes, trail: &trail, tx };
             reader.all(&list.files, start)
         });
         let dirs: Vec<_> = planned.dirs.iter().skip(start.dirs as usize).cloned().collect();
@@ -393,6 +458,74 @@ impl Run {
     }
 }
 
+/// A file that has to be read for one in the plan, and is only in the cloud.
+struct Need {
+    at: usize,
+    src: PathBuf,
+    size: u64,
+}
+
+/// What a transfer has asked the cloud for: it's still there when a run goes on after a drop.
+pub struct Waits {
+    needs: Arc<Vec<Need>>,
+    fetching: Fetching,
+}
+
+fn needs(cloud: &Cloud, planned: &Planned, from: usize) -> Vec<Need> {
+    let files = planned.files.iter().enumerate().skip(from).filter(|(_, f)| f.behind.is_none());
+    let all = files.flat_map(|(at, f)| f.sources().map(move |(src, size)| (at, src, size)));
+    all.filter(|(_, src, _)| cloud.has(src)).map(|(at, src, size)| Need { at, src: src.to_owned(), size }).collect()
+}
+
+/// Waits until each of them is here or won't come, and tells both sides how far they are, `every` so often.
+async fn wait(
+    link: Link,
+    tid: TransferId,
+    progress: Progress,
+    waiting: Waiting,
+    (place, added): (CloudPlace, bool),
+    every: Duration,
+) -> Vec<Fetched> {
+    let mut said: Option<Instant> = None;
+    loop {
+        let (now, all) = {
+            let waiting = waiting.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(w) = waiting.as_ref() else { return Vec::new() };
+            let all: Vec<Fetched> = w.fetching.look().collect();
+            (so_far(&w.needs, &all, place, added), all)
+        };
+        progress.set_coming(Some(now));
+        let over = !all.iter().any(|f| matches!(f, Fetched::Comes(_)));
+        if over || said.is_none_or(|at| at.elapsed() >= every) {
+            said = Some(Instant::now());
+            if link.info().can_cloud {
+                let Coming { files, of, bytes, total, .. } = now;
+                link.try_send(Msg::FromCloud { tid, on: !over, place, files, of, bytes, total, asks: false, added });
+            }
+            // (a sign of life for the run over there, which answers it; an older version hears nothing else)
+            link.try_send(Msg::Progress { tid, bytes: progress.bytes() });
+        }
+        if over {
+            return all;
+        }
+        tokio::time::sleep(LOOKS).await;
+    }
+}
+
+fn so_far(needs: &[Need], all: &[Fetched], place: CloudPlace, added: bool) -> Coming {
+    let of = needs.len() as u64;
+    let mut now = Coming { place, files: 0, of, bytes: 0, total: needs.iter().map(|n| n.size).sum(), added };
+    for (n, f) in needs.iter().zip(all) {
+        now.bytes += match f {
+            Fetched::Here => n.size,
+            Fetched::Comes(got) => (*got).min(n.size),
+            Fetched::Not(_) => 0,
+        };
+        now.files += u64::from(*f == Fetched::Here);
+    }
+    now
+}
+
 fn unexpected(msg: Msg) -> Failure {
     Failure::Protocol(format!("unexpected while sending: {msg:?}"))
 }
@@ -446,7 +579,7 @@ async fn pump(
             ReadItem::End { idx, hash, changing } => {
                 link.send_ordered(Msg::FileEnd { tid, idx, blake3: B32(hash), changing }).await.map_err(lost)?;
             }
-            ReadItem::Skip { idx, rel, size, reason, why: (why, cloud) } => {
+            ReadItem::Skip { idx, rel, size, reason, why: Behind { why, cloud } } => {
                 if let Some((_, went)) = of.filter(|(last, _)| *last == idx) {
                     progress.set(progress.bytes().saturating_sub(went));
                 }
@@ -505,12 +638,13 @@ enum Stop {
     FromTheStart,
     /// It got shorter while it was read, or something in it has gone.
     Cut,
-    Unreadable(Why),
+    Unreadable(Behind),
     Failed(Failure),
 }
 
 /// It can't be read, and nobody says more about it.
-const UNREADABLE: Stop = Stop::Unreadable((None, None));
+const UNREADABLE: Stop = Stop::Unreadable(NO_REASON);
+const NO_REASON: Behind = Behind { why: None, cloud: None };
 
 /// Reads and hashes what's sent, in 1 MiB chunks. Blocking.
 struct Reader<'a> {
@@ -519,7 +653,7 @@ struct Reader<'a> {
     /// The receiver hears at least this often that this side is still there.
     keepalive: Duration,
     hash_rate: Option<u64>,
-    cloud: Option<&'a InCloud>,
+    cloud: &'a Cloud,
     notes: &'a Progress,
     trail: &'a Trail,
     tx: mpsc::Sender<ReadItem>,
@@ -554,10 +688,14 @@ impl Reader<'_> {
         // be told that the rest won't come
         let must = from > 0 && !self.knows.left_out;
         let skip = |reason, why| Some(ReadItem::Skip { idx, rel: f.rel.clone(), size: f.size, reason, why });
+        // It didn't come from the cloud, and the rest goes without it
+        if let Some(behind) = f.behind {
+            return skip(SkipReason::Unreadable, behind);
+        }
         let failed = |what: String| Some(ReadItem::Failed(Failure::ReadFailed(what)));
         // Gone since it was chosen: left out, and the rest go on.
         if std::fs::metadata(&f.src).is_err() {
-            return if must { failed(shown) } else { skip(SkipReason::Gone, (None, None)) };
+            return if must { failed(shown) } else { skip(SkipReason::Gone, NO_REASON) };
         }
         let mut twice = false;
         loop {
@@ -592,7 +730,7 @@ impl Reader<'_> {
                 }
                 Err(Stop::Unreadable(why)) if !must => skip(SkipReason::Unreadable, why),
                 Err(Stop::Unreadable(_)) => failed(shown),
-                Err(Stop::Cut) if self.knows.again => skip(SkipReason::Unreadable, (None, None)),
+                Err(Stop::Cut) if self.knows.again => skip(SkipReason::Unreadable, NO_REASON),
                 Err(Stop::Cut) => failed(format!("{shown} changed while sending")),
                 Err(Stop::Failed(f)) => Some(ReadItem::Failed(f)),
             };
@@ -628,29 +766,39 @@ impl Reader<'_> {
         })
     }
 
-    /// One that's only in the cloud has to come first, and whoever reads it waits
-    /// until the system has fetched it, however long that takes (Mission 11
-    /// §13.7). The person here reads which one it is. If it doesn't come, without
-    /// a network say, it's left out like one that can't be read. True: it was
-    /// fetched. (`name`: what goes; for something in a bundle, the bundle.)
+    /// All that's only in the cloud was fetched before the first of them went (`Run::fetch_first`). The system
+    /// can have put one back there since: it's fetched again, and the person here reads which one it is
+    /// (Mission 11 §13.7). If it doesn't come it's left out like one that can't be read. True: it was fetched.
+    /// (`name`: what goes; for something in a bundle, the bundle.)
     fn fetch(&self, src: &Path, name: &str) -> Result<bool, Stop> {
-        let made_up = self.cloud.filter(|c| c.has(src));
-        if made_up.is_none() && !portal_sys::fs::only_in_cloud(src) {
+        if !self.cloud.has(src) {
             return Ok(false);
         }
         self.notes.set_fetching(Some(name));
-        let came = self.meanwhile(|| made_up.map_or_else(|| read_through(src), InCloud::fetch));
+        let (one, mut quiet) = (self.cloud.ask(vec![src.to_owned()]), Quiet(Instant::now()));
+        let came = loop {
+            match one.look().next() {
+                Some(Fetched::Here) | None => break Ok(true),
+                Some(Fetched::Not(why)) => {
+                    break Err(Stop::Unreadable(Behind { why, cloud: Some(left_out::cloud_of(src)) }));
+                }
+                // (nobody listens any more: it isn't waited for)
+                Some(Fetched::Comes(_)) if self.tx.is_closed() => break Err(Stop::Over),
+                Some(Fetched::Comes(_)) => {}
+            }
+            if let Err(over) = self.still_here(&mut quiet, 0) {
+                break Err(over);
+            }
+            std::thread::sleep(LOOKS);
+        };
         self.notes.set_fetching(None);
-        came?.map(|()| true).map_err(|e| {
-            tracing::info!("{} didn't come from the cloud: {e}", src.display());
-            Stop::Unreadable((left_out::why(&e, true), Some(left_out::cloud_of(src))))
-        })
+        came
     }
 
     /// Its hash, and whether it's still what was read.
     fn file(&self, idx: u64, f: &PlannedFile, mut from: u64, prefix: Option<B32>) -> Result<([u8; 32], bool), Stop> {
         let shown = f.rel.join("/");
-        self.fetch(&f.src, f.name())?;
+        let fetched = self.fetch(&f.src, f.name())?;
         let trouble = |e: std::io::Error| match e.kind() {
             std::io::ErrorKind::UnexpectedEof => Stop::Cut,
             _ => Stop::Failed(Failure::ReadFailed(format!("{shown}: {e}"))),
@@ -660,13 +808,14 @@ impl Reader<'_> {
         // Can't be opened (no permission, locked): left out
         let mut file = std::fs::File::open(&f.src).map_err(|e| {
             tracing::debug!("{shown}: {e}");
-            Stop::Unreadable((left_out::why(&e, false), None))
+            Stop::Unreadable(Behind { why: left_out::why(&e, false), cloud: None })
         })?;
         let was = stamp_of(&file).ok();
         let meta = file.metadata().map_err(trouble)?;
         let (size, mtime) = (meta.len(), super::plan::mtime_of(&meta));
         // Send the file as it is now; say so if it changed since it was chosen.
-        if mark.is_none() && (size, mtime) != (f.size, f.mtime) {
+        // (one that has just come from the cloud has another date for it: that's no change)
+        if mark.is_none() && (size, mtime) != (f.size, f.mtime) && !(fetched && size == f.size) {
             if from > 0 {
                 return Err(Stop::FromTheStart);
             }
@@ -994,8 +1143,16 @@ mod tests {
         let said = notes.clone();
         let reader = std::thread::spawn(move || {
             let (here, keepalive, knows) = ("this Mac", Duration::from_secs(9), Knows { left_out: true, again: false });
-            let reader =
-                Reader { knows, here, keepalive, hash_rate: rate, cloud: None, notes: &notes, trail: &trail, tx };
+            let reader = Reader {
+                knows,
+                here,
+                keepalive,
+                hash_rate: rate,
+                cloud: &Cloud::default(),
+                notes: &notes,
+                trail: &trail,
+                tx,
+            };
             reader.all(&files, start)
         });
         let (mut bytes, mut hashes) = (Vec::new(), Vec::new());
@@ -1025,7 +1182,7 @@ mod tests {
                 here: "this Mac",
                 keepalive,
                 hash_rate: None,
-                cloud: None,
+                cloud: &Cloud::default(),
                 notes: &notes,
                 trail: &trail,
                 tx,
@@ -1162,6 +1319,7 @@ mod tests {
             size: meta.len(),
             mtime: crate::transfer::plan::mtime_of(&meta),
             bundle: None,
+            behind: None,
         }
     }
 

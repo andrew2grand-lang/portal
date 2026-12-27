@@ -481,6 +481,7 @@ export function sessionOf(t: CoreTransfer): Session {
     failure: t.failure ?? undefined,
     asks: t.asks ?? undefined,
     cloud: t.cloud ?? undefined,
+    fromCloud: t.fromCloud ?? undefined,
     waitingThere: (t.phase === 'paused' && t.shown === 'waiting') || undefined,
     cancelledBy: t.cancelledBy ?? undefined,
     percentKnown: t.percentKnown,

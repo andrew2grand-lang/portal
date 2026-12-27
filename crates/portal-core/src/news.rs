@@ -67,6 +67,13 @@ pub enum News {
         transfer: TransferId,
         why: String,
     },
+    /// Files that are only in the cloud didn't come, and nothing goes until somebody has said what to do
+    /// (Mission 12 §36).
+    CloudAsks {
+        transfer: TransferId,
+        what: String,
+        why: String,
+    },
     /// A copy that didn't sync by itself. `file`: it's too big for that, and can go as a file.
     NotSynced {
         why: String,
@@ -335,7 +342,9 @@ impl News {
             News::Arrived { .. } => Kind::Arrived,
             News::WantsToSend { .. } => Kind::WantsToSend,
             News::WantsToPair { .. } => Kind::WantsToPair,
-            News::Stopped { .. } | News::NothingSent { .. } | News::NothingArrived { .. } => Kind::Stopped,
+            News::Stopped { .. } | News::NothingSent { .. } | News::NothingArrived { .. } | News::CloudAsks { .. } => {
+                Kind::Stopped
+            }
             News::NotSynced { .. } => Kind::NotSynced,
             News::ShelfFull { .. } => Kind::ShelfFull,
             News::PairingLocked { .. } => Kind::PairingLocked,
@@ -416,7 +425,7 @@ impl News {
                 let line = "Your other computers have it there too".into();
                 (Icon::Ok, Title::of("On the Shelf"), line, vec![], false, Some(2500))
             }
-            News::NotDone { what, why } => {
+            News::CloudAsks { what, why, .. } | News::NotDone { what, why } => {
                 (Icon::Warn, Title::of(what.clone()), one_line(why), vec![key(Does::Open)], true, Some(8000))
             }
         };
@@ -511,6 +520,14 @@ mod tests {
             (
                 News::NothingArrived { transfer: tid, why: "OneDrive isn’t running on Desk PC.".into() },
                 ("Nothing arrived", "OneDrive isn’t running on Desk PC", "Open", Some(8000)),
+            ),
+            (
+                News::CloudAsks {
+                    transfer: tid,
+                    what: "1 file didn’t come from iCloud".into(),
+                    why: "iCloud didn’t answer. Is this Mac online?".into(),
+                },
+                ("1 file didn’t come from iCloud", "iCloud didn’t answer", "Open", Some(8000)),
             ),
             (
                 News::NotSynced { why: "Too big".into(), file: true },

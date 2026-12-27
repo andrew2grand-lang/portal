@@ -161,6 +161,15 @@ const CASES = [
     await t.change('a new one each time', () => pick('New folder each time'), { stays: true })
   }],
   ['left-out', 'done-in&devices=2', (t) => openClose(t, { kind: 'sheet', name: 'left-out' }, () => key(t.page, 'Show the 2 items left out').click())],
+  // Files come from the cloud first, and then they're sent (Mission 12 §36): one screen, nothing moves; the same there
+  ['cloud-then-send', 'from-cloud&still=1&devices=2', async (t) => {
+    const all = { place: 'icloud', files: 27, of: 27, bytes: 58_800_000, total: 58_800_000, added: false }
+    await t.change('they’re here, and the send begins', () => t.mock('set', { fromCloud: { ...all, over: true } }), { stays: true, mayMove: ['keys'] })
+    await t.change('it goes', () => t.mock('set', { bytes: 20_000_000 }), { stays: true })
+  }],
+  ['cloud-then-receive', 'from-cloud-in&still=1&devices=2', async (t) => {
+    await t.change('they come', () => t.mock('set', { fromCloud: null, bytes: 2_000_000 }), { stays: true, mayMove: ['keys', 'meter'] })
+  }],
   ['settings', 'online&devices=2', (t) => tabs(t, 'Settings', 'Advanced', 'Back', 'Done', 'History', 'History')],
   ['help', 'online&devices=2', (t) => tabs(t, 'Settings', 'Help')],
   ['details', 'sending&long=1&devices=2', (t) => tabs(t, 'Details', 'Details')],

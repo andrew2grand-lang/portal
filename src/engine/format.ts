@@ -76,11 +76,12 @@ export const overLink: Record<Link, string> = {
 }
 
 /** "368 of 633 MB", "1.2 of 3.2 GB": in the unit of the whole from start to
-    end (Mission 11 §3.5) */
-export function ofTotal(done: number, total: number): string {
+    end (Mission 11 §3.5). `fine`: with a decimal up to 100: "6.5 of 58.8 MB", where there's no speed
+    beside it to look at (Mission 12 §36) */
+export function ofTotal(done: number, total: number, fine = false): string {
   const [size, unit] = total >= 1e9 ? [1e9, 'GB'] : total >= 1e6 ? [1e6, 'MB'] : total >= 1e3 ? [1e3, 'KB'] : [1, 'B']
   // A decimal where a whole number would say too little, the same for both
-  const decimals = size >= 1e6 && total / size < 10 ? 1 : 0
+  const decimals = size >= 1e6 && total / size < (fine ? 100 : 10) ? 1 : 0
   const say = (n: number) => (n > 0 ? (n / size).toFixed(decimals) : '0')
   return `${say(Math.min(done, total))} of ${say(total)} ${unit}`
 }

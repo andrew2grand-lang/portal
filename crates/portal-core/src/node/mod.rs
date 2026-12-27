@@ -5,6 +5,7 @@ mod attempts;
 mod before;
 mod cands;
 mod clip;
+mod cloud;
 mod connect;
 mod door;
 mod effort;
@@ -113,8 +114,8 @@ pub struct Config {
     /// Fault injection for tests: re-read a resumed file's first part at
     /// most this many bytes per second.
     pub fault_hash_rate: Option<u64>,
-    /// Fault injection for tests: this file of a send is only in the cloud.
-    pub fault_cloud: Option<Arc<crate::transfer::send::InCloud>>,
+    /// Fault injection for tests: these files are only in the cloud.
+    pub fault_cloud: Option<Arc<crate::transfer::cloud::InCloud>>,
     /// Fault injection for tests: the receiver's check of what already
     /// arrived (before it continues a paused transfer) takes this much
     /// longer, like a slow disk.
@@ -305,6 +306,7 @@ enum Cmd {
     RemoveClip(ClipId),
     Shutdown(crate::transfer::journal::Stopped, oneshot::Sender<()>),
     Continue(TransferId, oneshot::Sender<Result<(), String>>),
+    SendTheRest(TransferId, oneshot::Sender<Result<(), String>>),
     History(oneshot::Sender<Vec<crate::events::HistoryView>>),
     HistorySendAgain(HistoryId, oneshot::Sender<Result<(), String>>),
     HistoryRemove(Option<Vec<HistoryId>>),
@@ -643,6 +645,11 @@ impl Core {
         self.call(|tx| Cmd::Continue(tid, tx)).await.map_err(|e| e.to_string())?
     }
 
+    /// Send the rest, pressed on a send whose files didn't all come from the cloud (`Asks::Cloud`).
+    pub async fn send_the_rest(&self, tid: TransferId) -> Result<(), String> {
+        self.call(|tx| Cmd::SendTheRest(tid, tx)).await.map_err(|e| e.to_string())?
+    }
+
     /// Pause pressed on a transfer (either side; Mission 07 §4.4.1).
     pub async fn pause(&self, tid: TransferId) {
         let _ = self.tx.send(Cmd::Pause(tid)).await;
@@ -883,7 +890,12 @@ enum Internal {
     Planned(crate::proto::TransferId, Result<crate::transfer::plan::Planned, String>, Option<String>),
     Sent(crate::proto::TransferId, Result<crate::proto::Summary, crate::transfer::Failure>),
     /// What was added for a device with a send under way, listed (`join`).
-    Listed(DeviceId, Vec<NextId>, Result<crate::transfer::plan::Planned, String>),
+    Listed(
+        DeviceId,
+        Vec<NextId>,
+        Result<crate::transfer::plan::Planned, String>,
+        Option<crate::transfer::cloud::Fetching>,
+    ),
     /// A send has put out everything it had.
     Ask(TransferId, crate::transfer::send::Ask),
     /// What joined it is saved with it (or why not).
@@ -1025,6 +1037,8 @@ struct Node {
     history_undo: Option<(Instant, Vec<crate::history::Entry>)>,
     /// Test fault: (cut after this many bytes, already cut).
     cut: Option<(u64, Arc<std::sync::atomic::AtomicBool>)>,
+    /// Files that are only in the cloud, being fetched (Mission 12 §36).
+    cloud: crate::transfer::cloud::Cloud,
     clip: clip::ClipState,
     facts: DoctorFacts,
     doctor: Vec<crate::doctor::Check>,
@@ -1100,7 +1114,8 @@ impl Node {
             can: if cfg.fault_cannot_move {
                 Vec::new()
             } else {
-                [crate::proto::CAN_MOVE, crate::proto::CAN_GROW].map(str::to_owned).to_vec()
+                use crate::proto::{CAN_CLOUD, CAN_GROW, CAN_MOVE};
+                [CAN_MOVE, CAN_GROW, CAN_CLOUD].map(str::to_owned).to_vec()
             },
             now: None, // (said by the handshake)
         }));
@@ -1153,6 +1168,7 @@ impl Node {
         let mut history = crate::history::History::open(&cfg.data_dir);
         history.save_with(saves.clone());
         store.save_with(saves.clone());
+        let cloud = crate::transfer::cloud::Cloud::new(cfg.fault_cloud.clone());
         let cut = cfg.fault_cut_at.map(|at| (at, Arc::default()));
         let turned_away: Arc<RwLock<HashSet<Fingerprint>>> = Default::default();
         let shut: Arc<AtomicBool> = Default::default();
@@ -1230,6 +1246,7 @@ impl Node {
             history,
             history_undo: None,
             cut,
+            cloud,
             clip: Default::default(),
             facts: DoctorFacts::default(),
             doctor: Vec::new(),
@@ -1851,6 +1868,9 @@ impl Node {
             }
             Cmd::Shutdown(..) => unreachable!("handled in run"),
             Cmd::Continue(tid, heard) => self.answer_asks(tid, Some(heard)),
+            Cmd::SendTheRest(tid, heard) => {
+                let _ = heard.send(self.send_the_rest(tid));
+            }
             Cmd::History(reply) => {
                 let _ = reply.send(self.history.entries().iter().map(|e| self.history_view(e)).collect());
             }
@@ -2022,7 +2042,7 @@ impl Node {
             }
             Internal::Planned(tid, result, saved) => self.on_planned(tid, result, saved),
             Internal::Sent(tid, outcome) => self.on_sent(tid, outcome),
-            Internal::Listed(peer, ids, plan) => self.on_listed(peer, ids, plan),
+            Internal::Listed(peer, ids, plan, coming) => self.on_listed(peer, ids, plan, coming),
             Internal::Ask(tid, ask) => self.on_ask(tid, ask),
             Internal::JoinedSaved(ids, failed) => self.on_joined_saved(ids, failed),
             Internal::MayGrow(tid, offer, reply) => self.on_may_grow(tid, offer, reply),
@@ -2333,6 +2353,10 @@ impl Node {
             Msg::Kept { tid, bytes } => self.on_kept(&link, tid, bytes),
             Msg::More { tid, items, files, bytes } => {
                 self.on_more(&link, tid, join::More { items, amount: Amount { bytes, files } })
+            }
+            Msg::FromCloud { tid, on, place, files, of, bytes, total, added, .. } => {
+                let now = crate::transfer::cloud::Coming { place, files, of, bytes, total, added };
+                self.on_from_cloud(&link, tid, on, now)
             }
             msg @ (Msg::Cancel { tid, .. } | Msg::Complete { tid, .. })
                 if xfer::find(&self.transfers, tid)

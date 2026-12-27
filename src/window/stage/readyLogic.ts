@@ -6,6 +6,8 @@
    hard-codes a look. */
 import { formatBytes, plural } from '../../engine/format'
 import { isImageName, officeKind } from '../../engine/fileKinds'
+import type { QueuedItem } from '../../engine/types'
+import { cloudName } from '../../engine/clouds'
 import { names } from '../../engine/words'
 import { rowsInView } from './rowLogic'
 
@@ -91,6 +93,25 @@ export function readySub(s: ReadyState): string {
   if (s.busy.length) return `${size}, next for ${where(s.busy)}`
   if (s.away.length) return `${size}, waiting for ${where(s.away)}`
   return `${size}, choose a computer to send to`
+}
+
+/** What will happen with these, in a line each, under "ready to send" (Mission 12): files that are only in the
+    cloud are downloaded first (§36). `self`: "this Mac" or "this PC" */
+export function readyNotes(items: Pick<QueuedItem, 'kind' | 'count' | 'unusable' | 'cloud'>[], self: string): string[] {
+  const usable = items.filter((i) => !i.unusable)
+  const up = usable.flatMap((i) => i.cloud ?? [])
+  const files = up.reduce((n, c) => n + c.files, 0)
+  if (!files) return []
+  const all = usable.reduce((n, i) => n + (i.kind === 'folder' ? (i.count ?? 0) : 1), 0)
+  const bytes = up.reduce((n, c) => n + c.bytes, 0)
+  // (two clouds at once have no name together)
+  const from = cloudName[up.every((c) => c.place === up[0].place) ? up[0].place : 'other']
+  const one = files === 1
+  const there = files < all ? `${files} of ${all} ${one ? 'is' : 'are'} in ${from}` : one ? `It’s in ${from}` : `All ${files} are in ${from}`
+  // (it's the same drive for all of them, as good as always)
+  const room = up.find((c) => c.room !== null)?.room ?? null
+  if (room !== null && room < bytes) return [`${there}, and there’s no room for ${one ? 'it' : 'them'} on ${self}: that takes ${formatBytes(bytes)}.`]
+  return [`${there}. ${one ? 'It’ll' : 'They’ll'} be downloaded first.`]
 }
 
 /** The main key: "Send to [icon] Desk PC", "Send to 2 computers", "Send next to …",

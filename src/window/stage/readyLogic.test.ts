@@ -2,7 +2,7 @@
    Columns for a width, the header's words, the one-row cut with "+3 more",
    the arrow keys, what gets focus after a removal, and what a tile shows. */
 import { describe, expect, it } from 'vitest'
-import { columnsFor, columnsWanted, focusAfterRemove, itemsTitle, moveFocus, placeOf, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView } from './readyLogic'
+import { columnsFor, columnsWanted, focusAfterRemove, itemsTitle, moveFocus, placeOf, readySub, rowCut, scrollFor, sendWords, splitExtension, readyNotes, tileLook, tilesInView } from './readyLogic'
 
 describe('splitExtension: a long name keeps its ending', () => {
   // "black-noisy-backgro…" told nobody what kind of file it was (the fresh-eyes review)
@@ -261,5 +261,32 @@ describe('scrollTo: the row of the current tile is wholly in view, over the fade
   it('up: the first row brings the space above it along', () => {
     expect(at(0, 500)).toBe(0)
     expect(at(3, 500)).toBe(134)
+  })
+})
+
+/* Mission 12 §36 */
+describe('readyNotes: what will happen with them', () => {
+  const file = (over: object = {}) => ({ kind: 'file' as const, ...over })
+  const up = (files: number, bytes = 1_000_000, over: object = {}) => ({ place: 'icloud' as const, files, bytes, room: 90_000_000_000, ...over })
+  const say = (...items: Parameters<typeof readyNotes>[0]) => readyNotes(items, 'this Mac')
+  it('nothing, when all of them are here', () => {
+    expect(say(file(), { kind: 'folder', count: 26 })).toEqual([])
+  })
+  it('counts files, in folders too', () => {
+    expect(say({ kind: 'folder', count: 26, cloud: up(11) }, file({ cloud: up(1) }))).toEqual(['12 of 27 are in iCloud. They’ll be downloaded first.'])
+    expect(say({ kind: 'folder', count: 27, cloud: up(27) })).toEqual(['All 27 are in iCloud. They’ll be downloaded first.'])
+    expect(say(file({ cloud: up(1) }))).toEqual(['It’s in iCloud. It’ll be downloaded first.'])
+    expect(say(file({ cloud: up(1) }), file())).toEqual(['1 of 2 is in iCloud. It’ll be downloaded first.'])
+  })
+  it('names the cloud, unless there are two', () => {
+    expect(say(file({ cloud: up(1, 5, { place: 'one_drive' }) }), file())).toEqual(['1 of 2 is in OneDrive. It’ll be downloaded first.'])
+    expect(say(file({ cloud: up(1, 5, { place: 'one_drive' }) }), file({ cloud: up(1) }))).toEqual(['All 2 are in the cloud. They’ll be downloaded first.'])
+  })
+  it('says before when there’s no room for them here', () => {
+    expect(say({ kind: 'folder', count: 27, cloud: up(12, 58_800_000, { room: 20_000_000 }) })).toEqual(['12 of 27 are in iCloud, and there’s no room for them on this Mac: that takes 58.8 MB.'])
+    expect(say(file({ cloud: up(1, 58_800_000, { room: null }) }))).toEqual(['It’s in iCloud. It’ll be downloaded first.'])
+  })
+  it('leaves out what can’t be sent', () => {
+    expect(say(file({ unusable: true, cloud: up(1) }), file())).toEqual([])
   })
 })
