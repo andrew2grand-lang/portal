@@ -57,7 +57,7 @@ On screen after what it's about: "wants to send" 0.09 to 0.14 s, "arrived" with 
 ### The independent review (14 points), and what became of each
 | Point | Was it right | What there is now | Test, red first in run 52163358085 where it says so |
 |---|---|---|---|
-| 1 a password from before Ithmo looked (Mac) | yes | such words, with no page, no Mac's own writing and no web address beside them, may be a password: not in Recent, Send clipboard asks | `a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac` (red first), `windows_knows_the_app_of_a_copy_from_before_ithmo_looked` |
+| 1 a password from before Ithmo looked (Mac) | yes | such words, with no page, no Mac's own writing and no web address beside them, may be a password: not in Recent, Send clipboard asks | `a_copy_from_before_ithmo_looked_may_be_a_password_on_a_mac` (red first; after a dictation as well: red first, run 52166757622), `windows_knows_the_app_of_a_copy_from_before_ithmo_looked` |
 | 2 pages of extensions | yes | `chrome-extension:`, `moz-extension:`, `chrome-untrusted:`, `devtools:` stay, whoever is in front; the browsers' PDF viewer is an ordinary page | `browser.rs` |
 | 3 more browsers | yes, as far as it can be looked up | Windows: Thorium, LibreWolf, Waterfox, Floorp, Zen (their build files and installers). Mac: ChatGPT Atlas, Yandex, Whale (their entries in Homebrew's list) | `browser.rs` |
 | 4 Copy on Received sends the picture back | yes | the files' fingerprint is noted before they're written | `copy_on_a_delivery_never_sends_it_back_however_long_the_clipboard_takes` (red first) |
@@ -66,12 +66,18 @@ On screen after what it's about: "wants to send" 0.09 to 0.14 s, "arrived" with 
 | 7 `vscode-file:` with Chrome in front | yes | kinds of page that no browser has aren't a browser's on a Mac; Windows knows the app | `browser.rs` |
 | 8 never tried in real browsers | yes | a PDF's words, "Copy email address", "Copy text from image" in `browser-markers.mjs` | see "Browsers" below |
 | 9 a real repeat copy is swallowed | yes | changes within 60 ms are one copy (Windows); an app that changes it twice each time is known by its last copy (a Mac) | `copied_once_more_in_an_app_that_changes_the_clipboard_twice_goes_again` (red first) |
-| 10 a send to three is said in parts | yes, for the busy one | it waits for a computer that was busy, unless that one has gone away | `a_send_to_several_is_said_once_also_when_one_of_them_was_busy` |
+| 10 a send to three is said in parts | yes, for the busy one | it waits for a computer that was busy, unless that one has gone away | `a_send_to_several_is_said_once_also_when_one_of_them_was_busy` (red first, run 52165830724) |
 | 11 only one of several bars is over | yes | the window hears of each | `a_send_to_three_is_over_for_each_of_the_three_bars`, `moment.test.ts` |
 | 12 WebKit moves the page sideways | yes | the strip under the key clips its light, on three pages; in a wide window all of the light is there | `overlap.mjs` in WebKit |
 | 13 a row opens with 8 MB of text | yes | the first 64 KB, and "This is the beginning. Copy gives all of it." | `an_item_of_recent_opens_whole…`, `clip-recent.mjs` |
 | 14 Enter does nothing while words are marked | yes | it does | `clip-recent.mjs` |
 | macOS asks whether Ithmo may read a folder | right, by Apple's documents; not tried here | see "Needs the owner" | `a_picture_where_a_mac_would_ask_first_isnt_read_by_itself` |
+
+**Browsers** (GitHub's Windows, run 52165861289: Firefox, Edge and Chrome, normal and private windows, 79 ways of copying)
+- 61 tried, none of them goes or stays where it shouldn't. New and right: words from a PDF in Firefox and Chrome, "Copy image" in Firefox's normal window.
+- 8 can't be tried there: a browser's own "Copy password" (it asks for the computer's password), `about:mozilla` in Playwright's Firefox, "Copy text from image" (the browser fetches that part first).
+- 10 should have been tried and weren't, because the check's right click missed: "Copy image" in the normal windows of Edge and Chrome, "Copy email address" everywhere, words from a PDF in Edge.
+  The click is mended, but **not tried yet**: the step `browser-markers` of run 52173219869 (`mission-12-all`) shows whether it hits, and what those ten copies do.
 
 **Not mended, on purpose**
 - 10, after a restart: sends to several computers that were still under way then are said one by one. What belongs together isn't written to the drive.
@@ -109,6 +115,12 @@ On screen after what it's about: "wants to send" 0.09 to 0.14 s, "arrived" with 
 - **23, 11, 39, 38, 25:** `popup` in the walk: "sent" and "arrived" with another program in front, Ithmo in front (none), pop-ups off, both ways with the window coming forward, Received at once; and `several`: one message to two computers.
 - **18, 19, 28:** `clipboard` in the walk: Send clipboard during a send and a delivery, a PNG and a JPEG copied as files in both directions, a row that opens, the bookmark and its red Remove.
 - **3:** `idle.mjs` with `mac`: twice a second the change number has to stay inside the budget.
+
+## Not proved when this was written (27 Dec, 22:40)
+- The ten browser copies above.
+- Clippy on `clipboard.rs` after its last change (a test's type was too long for it): job `windows-rest` of run 52173224283. `scan.yml` runs Clippy on `portal-scan` only, not on the core.
+- `wifi.rs`, `a_slow_link_with_latency_is_used_at_close_to_full_speed`, not of this lane: red once on Windows inside the full check (13.9 and 13.1 of 16 MB/s, 14.4 wanted, run 52167536735), green by itself there (run 52170572698). Why it was slow isn't known.
+- Everything under "For the main session's Mac run".
 
 ## Needs the owner
 - 24: pictures that a browser takes itself (Edge's Web capture) say "Not shared" now. Should they go? (Now: they stay, one press sends them.)
