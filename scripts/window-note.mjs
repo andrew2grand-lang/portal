@@ -394,6 +394,15 @@ const CASES = [
     await until(p, { title: 'What you added couldn’t be read', keys: ['Try again'] })
     ok(await key(p, 'Add folder').isVisible(), 'the list is there, counting for ever')
   }],
+  ['Windows: folders were marked, and a name was typed: it says so, and Add folder', 'online&pick=folders-left&os=win', async (p) => {
+    await press(p, 'Add files')
+    await until(p, { title: '2 folders weren’t added', line: 'What you typed was added. Add the folders here.', keys: ['Add folder'] })
+    ok(await p.getByRole('heading', { name: /items?$/ }).first().isVisible(), 'what was typed is on the list')
+    await asked(p, '')
+    await p.locator(NOTE).getByRole('button', { name: 'Add folder' }).click()
+    await until(p, null)
+    equal((await asked(p, 'plugin:dialog|open')).map((a) => a.options.directory), [true], 'the system’s dialog for folders opens')
+  }],
 
   // Good news
   ['a copy made here says nothing; one from the other computer does', 'online', async (p) => {

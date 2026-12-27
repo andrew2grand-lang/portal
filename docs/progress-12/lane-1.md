@@ -35,6 +35,38 @@ e2e run 52146100116: beta.5's code with only the new checks (branch `mission-12-
 - Not tried: the owner's own PC ("untested on real hardware"). His step 2 is that.
 - "Restart Ithmo to update": it's the same way out (`app.restart()` ends this one before the next gets its turn; the installer starts the new one after this one has ended). Tried with the installer here; the update from the real beta.4 and beta.5 is the last round's.
 
+### The runs before the review, on `eb5ff658`
+e2e 52152340753 (start and end) 42 of 42; build 52152379270 (the installer, with an older one that's alone) 30 of 30; the walk 52152334842 on Windows: all 81 checks right, "opens where that was" among them. (What it calls wrong are keys that a part of the walk doesn't press.)
+
+## The review (13 points), and what became of each
+All 13 were right. Red: e2e runs 52161644401 and 52161650646, check 52164676984, all with the old code and only the new checks (branches `mission-12-one-red3`, `-red4`), on GitHub's real Windows. Green: see "The green runs after the review".
+
+| Point | What it did (red) | Now |
+|---|---|---|
+| **1** runs from another folder | the start waits and nothing opens, not after 15 s either; if that one hangs, never | whoever owns the window that a start asks is Ithmo, from any folder. A start that gives up (60 s instead of 90) says so in a plain window: Task Manager, or restart the PC |
+| **2** runs as an administrator | `CreateMutexW`: "Access is denied. (os error 5)", and the start went on as a second one | the lock is opened for waiting only; if even that isn't allowed, it's tried again until its owner has gone. A process that's closed to us counts as running (before: as gone). **GitHub's own account doesn't show the fault in the real app** (its administrator's locks are open to its plain starts), so what proves it is a test with a lock whose rights are written by hand |
+| **3** no window until Quit | opened while it was being made anew: 9 s of nothing | opening it makes one at once, also when it couldn't be made before; and whoever opens it meanwhile gets it in front |
+| **4** a real shutdown | the window was made anew in the middle of it, and no goodbye, nothing saved | nothing is built while the session ends (Windows' own question about that, and WM_QUERYENDSESSION); if somebody stops the shutdown, it's made then |
+| **5** folders vanish | a folder marked and a name typed: not a word | "1 folder wasn’t added", key Add folder. If Windows' list can't be read, the dialog is asked; if that doesn't say it either, "Folders may be missing" |
+| **6** minimised window | hidden after it was made anew: no key on the taskbar | shown without the keyboard, then minimised |
+| **7** a page that crashes at once | loaded 14 times in 9 s | the same pauses as for the window |
+| **8** the pop-up | gone until the next start | it stays when something asks all windows to close |
+| **9** Restart after a quiet start | no window | the first start of a version is never quiet, nor one after "Restart". **This also covers the owner's update from beta.5,** whose own code hands `--hidden` on: the new version decides |
+| **10** the log's goodbye | "goodbye said" also when the time ran out | said only when the connections were closed and everything saved in time |
+| **11** quotation marks | none for a path with letters like İ | `to_ascii_lowercase` |
+| **12** files under Ready to send | gone when the page was loaded or made anew | the app keeps the list while it runs, and the page asks for it |
+| **13** Enter in the dialog | a folder alone opens (as in every dialog of Windows'). **But a file and a folder marked, and Enter: only the file, not a word** (it goes past the key) | asked once more when the dialog says that it's through (`OnFileOk`, as the brief had it) |
+
+The proofs that were missing:
+- **Two on one folder:** with every start handed over there's only one. `e2e/launch.mjs` "two" closes the first one's hidden window (what made a second one up to beta.5), starts another, changes two settings and two Shelf items, in each that runs, and finds all four after a new start.
+- **Quit:** hidden 5 ms after the press, ended after 12 ms, by the log's times. (That it's gone is no proof: beta.5 just ended quickly.)
+- **Older ones that send:** two real beta.5 at once, paired with a second computer, one of them sending (`launch.mjs` "older").
+- **Always exactly one:** two whole ones are wrong at once, not only if they stay; and no start of a round may say "port 47920 is taken" or "is open on this computer".
+- **`app.restart()`** in the real app, after a quiet start and an ordinary one (`--restart-now`, which only a debug build knows).
+- **5:** the walk allows Windows 1 s now. It still accepts "asleep" for "closed": item 12 isn't on the common branch yet. Whoever brings the two together changes `/^(asleep|closed)$/` in `closing` (`e2e/walk/window.mjs`).
+- **45 after an update:** icon, and opening it then, in `e2e/install.mjs`.
+- **31, a phone's folder: untested on real Windows.** Only the words are tried.
+
 ## Decisions (the main session numbers them in DECISIONS.md)
 - **32: who runs has the turn**, a lock that Windows itself hands on when whoever has it ends (`portal_sys::one`), not the plugin's hidden window or its mark: it's the only thing that's true also after End task and a crash. The plugin (2.5.5) stays for older versions and the installer.
 - **32: a start is handed over by Ithmo's own way,** a window that isn't on the desktop, so no End task or taskkill finds it. Closed from outside less than 2.2 s ago (End task, but also Alt+F4 and the taskbar: from inside they look the same), a start waits, because End task ends Ithmo 0.9 to 1.8 s after that; then it opens the window and watches up to the 5th second whether it's ended all the same. After Ithmo's own × nobody waits.
@@ -43,6 +75,9 @@ e2e run 52146100116: beta.5's code with only the new checks (branch `mission-12-
 - **5: at the end of the session nobody is asked about a text on the Shelf** (as before on a Mac): Ithmo never holds that up. 0.9 s at most, then the system goes on.
 - **31: Windows has a dialog of its own for "Add files",** the system's, called by Ithmo itself: title "Add files and folders", key "Add". "Add folder" and the Mac's dialogs stay the plugin's.
 - **45: an old entry gets its quotation marks when the window reads the switch** (at each start), only if it's there and on. What Task Manager says is read again each time Settings opens and when somebody comes back to it.
+- **32: a start that can't go on shows a plain window of Windows' own** (Ithmo has none yet): "Ithmo can’t open: another Ithmo is still running, and it doesn’t answer. End it in Task Manager, or restart this PC. Then open Ithmo again."
+- **32: the first start of a version is never quiet,** because it's the one after an update that somebody pressed for, and the old version hands on its own words. The price: installed by hand and not started, the window shows at the next login, once.
+- **31: what's typed counts, and folders that are marked then are said, not added.** Files that were marked stand in the line themselves and are typed over in plain sight.
 - **32: an empty window comes back at most three times a minute at once,** then with a pause of 10 s and more, so that something that ends again and again isn't started without end.
 
 ## Needs the owner
@@ -52,4 +87,5 @@ Nothing to decide. To know: when Ithmo is ended in Task Manager it can't say goo
 - **Untested on real hardware:** all four items on the owner's own PC; the end of a real Windows session (the walk sends what Windows sends); a Mac's real logout; a phone's folder marked in "Add files".
 - **On a Mac, not seen yet:** `closing` in the walk (its `end session` sends "quit" with the reason "logging out", `e2e/lib/macos.jxa.js`), and `e2e/launch.mjs`, whose start waits for one that's ending there, too. Both run with `mac.yml`.
 - "Restart Ithmo to update" from the real beta.4 and beta.5 inside the app is the last round's. The installer over beta.4 was tried here.
-- Side branches of this lane, only for runs: `mission-12-one-try`, `mission-12-one-red` (its run says nothing), `mission-12-one-red2` (the red run of 5, 31 and 45). They can go.
+- Side branches of this lane, only for runs: `mission-12-one-try` (I once pushed over it by force, against the lanes' rule; only this one, and nothing is lost: the old commits are in the local branch `mission-12-one-pieces`), `mission-12-one-red` (its run says nothing), `-red2` (5, 31, 45), `-red3` and `-red4` (the review). They can go.
+- **A Mac's Ithmo from another folder that hangs** still swallows a start there (known since Mission 10; the plugin hands over by its socket). Not touched.
