@@ -2666,6 +2666,25 @@ button.success:focus-visible {
   font-size: var(--text-sm);
   line-height: var(--leading-snug);
 }
+/* A lit key across a page that scrolls: this strip under it is as wide as the page, since the key's light is
+   wider than the key, and ends where the page does. (That the page itself clips isn't enough: WebKit lets it be
+   moved all the same.) `--beside`: what the page has left and right of its column, as `--stage-side` there */
+.sendClip,
+.ownerKey {
+  --beside: max(var(--stage-pad), calc((100vw - var(--column) - 2 * (var(--stage-margin) + 6px)) / 2));
+  margin: 0 calc(-1 * var(--beside));
+  padding: 0 var(--beside);
+  overflow-x: clip;
+}
+@media (min-width: 905px) {
+  /* (a tenth of the column: there's room for all of it) */
+  .sendClip,
+  .ownerKey {
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+}
 .ownerDone {
   width: 100%;
 }
@@ -2880,14 +2899,10 @@ button.success:focus-visible {
 .sendClipKey {
   width: 100%;
 }
-/* As wide as the page: the key's light is wider, and ends where the page does */
 .sendClip {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin: 0 calc(-1 * var(--stage-side));
-  padding: 0 var(--stage-side);
-  overflow-x: clip;
 }
 .clipNote {
   color: var(--text-2);
@@ -2921,12 +2936,14 @@ button.success:focus-visible {
 .clipKeep {
   display: inline-flex;
   --key-sm-text: var(--text-2);
+}
+.clipKeep button {
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-out);
 }
-.clip:hover .clipKeep,
-.clip:has(:focus-visible) .clipKeep,
-.clipKeep[data-kept] {
+.clip:hover .clipKeep button,
+.clip:has(:focus-visible) .clipKeep button,
+.clipKeep[data-kept] button {
   opacity: 1;
 }
 /* Filled in the colour of the words: white in dark, near black in light */
