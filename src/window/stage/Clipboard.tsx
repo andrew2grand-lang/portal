@@ -227,6 +227,8 @@ function ClipRow({ item, whole, onPress }: { item: ClipItem; whole?: ClipWhole; 
         onPress()
       }}
     >
+      {/* One key as large as the row, under its other keys and what's open (named as on the Shelf: what it is, and then its words) */}
+      {opens && <button type="button" tabIndex={0} className={s.clipOpen} aria-label="Open this item" aria-describedby={whole ? undefined : line} aria-expanded={!!whole} aria-controls={whole ? all : undefined} />}
       <span className={s.clipIcon} data-picture={item.thumb ? '' : undefined} aria-hidden>
         {item.thumb ? (
           <img src={item.thumb} alt="" className={s.clipThumb} />
@@ -239,20 +241,14 @@ function ClipRow({ item, whole, onPress }: { item: ClipItem; whole?: ClipWhole; 
         )}
       </span>
       <div className={s.clipText}>
-        {opens ? (
-          // (named as on the Shelf: what it is, and then its words)
-          <button type="button" tabIndex={0} className={s.clipOpen} aria-label="Open this item" aria-describedby={line} aria-expanded={!!whole} aria-controls={whole ? all : undefined}>
-            {/* One line, cut with … (board 2); Copy gives it whole */}
-            <span id={line} className={s.clipPreview} data-ellipsis="">
-              {title}
-            </span>
-          </button>
+        {typeof whole?.text === 'string' ? (
+          <WholeText id={all} text={whole.text} />
         ) : (
-          <p className={s.clipPreview} data-ellipsis="">
+          // One line, cut with … (board 2); Copy gives it whole
+          <p id={line} className={s.clipPreview} data-ellipsis="">
             {title}
           </p>
         )}
-        {typeof whole?.text === 'string' && <WholeText id={all} text={whole.text} />}
         <p className={s.clipMeta}>
           From {from} · {ago(item.at)}
         </p>

@@ -2933,22 +2933,23 @@ button.success:focus-visible {
 .clipKeep[data-kept] {
   --key-sm-text: var(--text-1);
 }
-.clip[data-opens] {
-  cursor: pointer;
+.clipRecent .clip {
+  position: relative;
 }
 .clipOpen {
-  display: block;
-  width: 100%;
+  position: absolute;
+  inset: 0;
   padding: 0;
   border: 0;
+  border-radius: inherit;
   background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: inherit;
+  cursor: pointer;
 }
-.clipOpen > .clipPreview {
-  display: block;
+/* (above it, and with a press of their own) */
+.clipKeys,
+.clipWhole,
+.clipPicture {
+  position: relative;
 }
 /* (the ring goes round what opens: the row) */
 .clipOpen:focus-visible {
@@ -2967,14 +2968,6 @@ button.success:focus-visible {
 }
 .clipRecent .clip[data-open]:has(.clipOpen:focus-visible) {
   box-shadow: inset 0 0 0 1px var(--hairline), var(--focus-ring);
-}
-/* The whole text takes the line's place */
-.clip[data-open] .clipOpen:has(+ .clipWhole) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
 }
 .clipWhole {
   max-height: var(--clip-whole-max, 40vh);
