@@ -10,9 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
-        round: [1, 2]
+        # test file, the test, how often alone, how often with its whole file
         what:
-          - "nothing_kept at_the_very_end"
+          - "outages case_08 20 0"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -25,12 +25,12 @@ jobs:
         with:
           shared-key: windows
           save-if: false
-      - name: Alone 20 times, then the whole file 10 times
+      - name: Alone, then the whole file, again and again
         run: |
           set -- ${{ matrix.what }}
           cargo test -p portal-core --test $1 --locked --no-run
           bad=0
-          for i in $(seq 20); do cargo test -q -p portal-core --test $1 --locked -- $2 > out.txt 2>&1 || { bad=$((bad+1)); echo "== alone, time $i"; tail -60 out.txt; }; grep "finished in" out.txt; done
-          for i in $(seq 10); do cargo test -q -p portal-core --test $1 --locked > out.txt 2>&1 || { bad=$((bad+1)); echo "== the file, time $i"; tail -80 out.txt; }; grep "finished in" out.txt; done
-          echo "failed: $bad of 30"
+          for i in $(seq $3); do cargo test -q -p portal-core --test $1 --locked -- $2 > out.txt 2>&1 || { bad=$((bad+1)); echo "== alone, time $i"; tail -60 out.txt; }; grep "finished in" out.txt; done
+          for i in $(seq $4); do cargo test -q -p portal-core --test $1 --locked > out.txt 2>&1 || { bad=$((bad+1)); echo "== the file, time $i"; tail -80 out.txt; }; grep "finished in" out.txt; done
+          echo "failed: $bad of $(($3 + $4))"
           [ $bad = 0 ]
