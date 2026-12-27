@@ -225,7 +225,7 @@ const CASES = [
   // …with the question about the clipboard over them, as right after pairing
   ['done-first-notice', 'done-first&clip=request'],
   ['done-many-notice', 'done-many&clip=request&put=together'],
-  // The owner's History fix: a ✕ on each row, Clear all, Undo
+  // The owner's History fix: a ✕ on each row, Clear all, pressed twice
   ['history', 'online', async (p) => {
     const seeAll = p.getByRole('button', { name: 'See all', exact: true })
     if (await seeAll.count()) await seeAll.first().click()
@@ -250,6 +250,8 @@ const CASES = [
     }
     await p.waitForTimeout(700)
     await pick(p, 'Clear all')
+    await p.waitForTimeout(500) // (sooner it's the second half of a double click)
+    await p.getByRole('button', { name: 'Clear all: press again', exact: true }).click()
     await p.waitForTimeout(400)
   }],
   ['failed', 'failed'],

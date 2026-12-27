@@ -944,7 +944,6 @@ export function installMockCore(scenario: string, os: Os) {
     if (last) snap = { ...snap, peers: snap.peers.map((p) => (p.id === last.id ? notYours(p, false) : p)) }
   }
   let history = [...snap.transfers.filter((t) => t.phase === 'done').map((t, i) => historyOf(t, i)), ...historyFor(s, os, snap.peers)]
-  let historyGone: typeof history = []
   let stagedTaken = false
   let removedShelf: CoreSnapshot['shelf'] = []
   let update = updateFor(params.get('update'))
@@ -1535,18 +1534,10 @@ export function installMockCore(scenario: string, os: Os) {
           history = []
           push({ ...snap, history: [], historyCount: 0 })
           return null
-        // History's ✕ (ids) or Clear all (null), and Undo for Clear all
+        // History's ✕ (ids) or Clear all (null)
         case 'portal_history_remove': {
           const ids = a.ids as string[] | null
-          historyGone = history.filter((h) => !ids || ids.includes(h.id))
           history = history.filter((h) => ids && !ids.includes(h.id))
-          push({ ...snap, history: history.slice(0, 3), historyCount: history.length })
-          return null
-        }
-        case 'portal_history_undo': {
-          if (!historyGone.length) throw 'Nothing to undo.'
-          history = [...history, ...historyGone].sort((x, y) => y.atMs - x.atMs)
-          historyGone = []
           push({ ...snap, history: history.slice(0, 3), historyCount: history.length })
           return null
         }

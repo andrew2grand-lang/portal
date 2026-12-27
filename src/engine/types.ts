@@ -625,8 +625,6 @@ export interface World {
   chooseAt?: number
   /** A private Shelf item revealed for a few seconds (memory only) */
   revealed?: { id: ShelfId; text: string }
-  /** Undo after History's Clear all, until then (epoch ms) */
-  historyUndoUntil?: number
   /** "Is this your computer?" left unanswered this session: asked again
       next time Ithmo opens */
   ownerSkipped: string[]
@@ -678,7 +676,6 @@ export type Action =
   | { type: 'clearHistory' }
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
   | { type: 'historyRemove'; ids: HistoryId[] | null }
-  | { type: 'historyUndo' }
   /** A picture of a finished transfer's image (the success screen), once */
   | { type: 'preview'; path: string }
   | { type: 'chooseTargetShown' }

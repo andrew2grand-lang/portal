@@ -199,7 +199,6 @@ const WORDS: { [K in CanFail]: Row<Extract<Action, { type: K }>> } = {
   openPanel: (a) => (a.panel === 'history' ? ['history', 'The history couldn’t be read', 'It’s still on this computer.'] : ['pairing', 'The search didn’t start again', `${APP_NAME} goes on looking by itself.`]),
   clearHistory: ['history', 'The history wasn’t cleared', 'It’s all still there.'],
   historyRemove: (a) => (a.ids ? ['history', 'That’s still in the history', 'It couldn’t be removed.'] : ['history', 'The history wasn’t cleared', 'It’s all still there.']),
-  historyUndo: (a, said) => failed('history', 'The history isn’t back', said ?? 'It couldn’t be brought back.', said ? [] : [again(a)]),
   checkUpdates: ['update', 'Couldn’t check for updates', `${APP_NAME} stays as it is.`],
   restartToUpdate: ['update', 'The update didn’t start', `${APP_NAME} stays as it is.`],
   updateLater: ['update', 'The update still waits', 'It couldn’t be put off.'],

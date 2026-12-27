@@ -102,7 +102,6 @@ const examples: { [K in keyof Core]: Parameters<Core[K]>[] } = {
   putAway: [[TID, 'loose'], [TID, 'together'], [TID, 'app_folder'], [TID, 'numbered']],
   clipNotNow: [[ID]],
   historyRemove: [[[historyId('00000000000000ab')]], [null]],
-  historyUndo: [[]],
   clearHistory: [[]],
   fixFirewall: [[]],
   dismiss: [[TID]],

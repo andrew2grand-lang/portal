@@ -186,7 +186,7 @@ const cases = [
   // Mission 07: History, Send with Ithmo (staged, the chooser open), the Shelf's ✕ on hover
   // The owner's round: History is the link beside Details, at every size
   ['history', 'online', steps(press('History'))],
-  ['history-cleared', 'online', steps(press('History'), press('Clear all'))],
+  ['history-clear-red', 'online', steps(press('History'), press('Clear all'))],
   // The owner's success screen (option A), received and sent
   ...['photo', 'portrait', 'pdf', 'word', 'folder', 'three'].map((g) => [`done-in-${g}`, `done-in&got=${g}`]),
   ['done-out-photo', 'done-out&got=photo'],

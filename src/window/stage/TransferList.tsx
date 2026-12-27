@@ -97,7 +97,7 @@ function TransferRow({ session: x }: { session: Session }) {
       </div>
       {asking ? (
         <div className={s.rowKeys}>
-          <Key size="sm" onClick={stop.sure(() => dispatch({ type: 'cancel', id: x.id }))}>
+          <Key size="sm" variant="remove" onClick={stop.sure(() => dispatch({ type: 'cancel', id: x.id }))}>
             Stop
           </Key>
           <Key ref={stop.keepKey} size="sm" variant="ink" onClick={stop.keep}>

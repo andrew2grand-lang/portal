@@ -45,9 +45,6 @@ export interface CoreUi {
   target?: DeviceId[]
   /** A private Shelf item shown for a few seconds (never saved anywhere) */
   revealed?: { id: ShelfId; text: string }
-  /** Undo after a removal from the Shelf, until then (epoch ms) */
-  /** Undo after History's Clear all, until then (epoch ms) */
-  historyUndoUntil?: number
   /** "Is this your computer?" left this session */
   ownerSkipped?: DeviceId[]
   /** Send's Recent shows only deliveries after this (epoch ms; kept on this
@@ -321,7 +318,6 @@ export function buildWorld(snap: CoreSnapshot | null, logs: LogRun[], ui: CoreUi
     history: ui.history,
     chooseAt: ui.chooseAt,
     revealed: ui.revealed,
-    historyUndoUntil: ui.historyUndoUntil,
     ownerSkipped: ui.ownerSkipped ?? [],
     previews: ui.previews ?? {},
     copied: ui.copied,

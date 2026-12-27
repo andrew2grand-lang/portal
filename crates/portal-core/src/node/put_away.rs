@@ -445,8 +445,8 @@ impl Node {
         self.leaving.remove(&tid);
     }
 
-    /// Where a delivery's things are now, in its own lines of History (and in
-    /// those that Undo may still put back); `then`, once that's on the drive.
+    /// Where a delivery's things are now, in its own lines of History; `then`,
+    /// once that's on the drive.
     fn tell_history(
         &mut self,
         moved: &[(PathBuf, PathBuf)],
@@ -454,9 +454,6 @@ impl Node {
         then: impl FnOnce() + Send + 'static,
     ) -> JoinHandle<()> {
         if !moved.is_empty() {
-            if let Some((_, gone)) = &mut self.history_undo {
-                crate::history::moved_in(gone, lines, moved);
-            }
             if let Err(e) = self.history.moved(lines, moved) {
                 self.say("history", "Couldn’t save where a delivery is now", Some(e.to_string()), Some(Tone::Dim));
             }

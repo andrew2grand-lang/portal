@@ -31,7 +31,6 @@ const EXAMPLES: { [K in CanFail]: Extract<Action, { type: K }> } = {
   copyDownloadLink: { type: 'copyDownloadLink' },
   clearHistory: { type: 'clearHistory' },
   historyRemove: { type: 'historyRemove', ids: [historyId('01')] },
-  historyUndo: { type: 'historyUndo' },
   shelfAdd: { type: 'shelfAdd', name: '', text: 'hello', private: false },
   shelfEdit: { type: 'shelfEdit', id: shelfId('01'), text: 'hello again', private: true, seen: { text: 'hello', private: false, stamp: 1 } },
   shelfRead: { type: 'shelfRead', id: shelfId('01'), answered: () => {} },
@@ -109,7 +108,6 @@ const ANSWERS: [Action, string[]][] = [
   [EXAMPLES.pairCode, ['Type the 6 digits shown on Desk PC.']],
   [EXAMPLES.openFile, ['It isn’t in Downloads any more. It may have been moved or deleted.', 'That file can’t be opened from here.']],
   [EXAMPLES.continue, ['“plan.pdf” still isn’t there.']],
-  [EXAMPLES.historyUndo, ['Too late to undo.', 'Nothing to undo.']],
   [EXAMPLES.putAway, ['That isn’t here any more.', 'That can’t be chosen here.']],
   [EXAMPLES.sendAgain, ['There’s nothing to send again.', 'Desk PC isn’t connected right now.']],
   [EXAMPLES.historySendAgain, ['That isn’t in History any more.', 'That was moved or deleted.', 'Desk PC isn’t paired any more.']],
@@ -171,7 +169,7 @@ describe('every failure in the window', () => {
     expect(none).toEqual(['setOpenAtLogin'])
   })
   it('has no Try again where the core’s answer will be the same', () => {
-    for (const [a, why] of [[EXAMPLES.putAway, 'That can’t be chosen here.'], [EXAMPLES.pairCode, 'Type the 6 digits shown on Desk PC.'], [EXAMPLES.historyUndo, 'Too late to undo.'], [EXAMPLES.pair, 'Finish the pairing that’s in progress first.'], [EXAMPLES.copyClip, 'That item isn’t kept any more.']] as [Action, string][])
+    for (const [a, why] of [[EXAMPLES.putAway, 'That can’t be chosen here.'], [EXAMPLES.pairCode, 'Type the 6 digits shown on Desk PC.'], [EXAMPLES.pair, 'Finish the pairing that’s in progress first.'], [EXAMPLES.copyClip, 'That item isn’t kept any more.']] as [Action, string][])
       expect(labels(said(a, why)), why).toEqual([])
   })
   it('Try again does the same thing once more', () => {
@@ -201,7 +199,6 @@ describe('the core’s sentences that something helps with', () => {
   })
   it('any other sentence of the core is shown as it is', () => {
     expect(said(EXAMPLES.continue, '“plan.pdf” still isn’t there.')).toMatchObject({ title: { words: 'The transfer can’t go on yet' }, line: '“plan.pdf” still isn’t there.' })
-    expect(said(EXAMPLES.historyUndo, 'Too late to undo.').line).toBe('Too late to undo.')
   })
 })
 

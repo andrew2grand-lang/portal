@@ -646,10 +646,6 @@
   }
  },
  {
-  "cmd": "portal_history_undo",
-  "args": {}
- },
- {
   "cmd": "portal_clear_history",
   "args": {}
  },

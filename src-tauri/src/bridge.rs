@@ -418,12 +418,6 @@ pub async fn portal_history_remove(bridge: State<'_, Bridge>, ids: Option<Vec<Hi
     Ok(())
 }
 
-/// Undo, a few seconds after History's Clear all.
-#[tauri::command]
-pub async fn portal_history_undo(bridge: State<'_, Bridge>) -> Result<(), String> {
-    bridge.core.history_undo().await
-}
-
 /// Settings → Advanced → Clear transfer history.
 #[tauri::command]
 pub async fn portal_clear_history(bridge: State<'_, Bridge>) -> Result<(), String> {

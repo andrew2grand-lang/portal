@@ -241,7 +241,6 @@ pub fn run() {
             bridge::portal_put_away,
             bridge::portal_clip_not_now,
             bridge::portal_history_remove,
-            bridge::portal_history_undo,
             bridge::portal_clear_history,
             bridge::portal_resume,
             bridge::portal_send_again,

@@ -914,21 +914,8 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
             .historyRemove(a.ids)
             .then(() => core.history())
             .then((list) => patchUi({ history: list.map(historyEntry) }), report)
-          // Clear all can be undone for a few seconds, as on the Shelf
-          if (a.ids === null) {
-            const until = Date.now() + 8000
-            patchUi({ historyUndoUntil: until })
-            window.setTimeout(() => setUi((u) => (u.historyUndoUntil === until ? { ...u, historyUndoUntil: undefined } : u)), 8000)
-          }
           return
         }
-        case 'historyUndo':
-          patchUi({ historyUndoUntil: undefined })
-          core
-            .historyUndo()
-            .then(() => core.history())
-            .then((list) => patchUi({ history: list.map(historyEntry) }), report)
-          return
         case 'preview': {
           // Asked once per file ('' while it's being made, or if it can't be)
           if (latest.current.previews?.[a.path] !== undefined) return

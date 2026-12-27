@@ -220,7 +220,7 @@ export function ClearShelf({ shared }: { shared: Peer[] }) {
         </Key>
         <Key
           size="sm"
-          variant="danger"
+          variant="remove"
           onClick={sure(() => {
             keep()
             dispatch({ type: 'shelfRemove', ids: null })

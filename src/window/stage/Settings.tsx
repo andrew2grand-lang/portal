@@ -204,7 +204,7 @@ function ClearHistory({ count }: { count: number }) {
       </Key>
       <Key
         size="sm"
-        variant="danger"
+        variant="remove"
         onClick={sure(() => {
           keep()
           dispatch({ type: 'clearHistory' })
@@ -340,7 +340,7 @@ function DeviceCard({ device, shelved }: { device: Peer; shelved: number }) {
           <p className={s.deviceMeta}>
             {`Remove ${device.name}? Nothing more goes either way${shelved ? `, and its Shelf items leave` : ''}. Received files stay.`}
           </p>
-          <Key size="sm" variant="danger" onClick={() => dispatch({ type: 'removePeer', id: device.id })}>
+          <Key size="sm" variant="remove" onClick={() => dispatch({ type: 'removePeer', id: device.id })}>
             Remove
           </Key>
           <Key size="sm" onClick={() => setMode('view')}>

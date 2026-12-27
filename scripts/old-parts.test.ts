@@ -99,6 +99,14 @@ const PARTS: Part[] = [
     unlike: ['Leave them loose', '// it keeps the editing going'],
   },
   {
+    part: 'Undo after History’s Clear all',
+    why: 'Clear all asks with a second press, as the Shelf’s Remove does, and then it’s done (Mission 12, item 41)',
+    in: SHIPPED,
+    finds: /history_?undo/i,
+    like: ["| { type: 'historyUndo' }", "historyUndo: () => invoke<void>('portal_history_undo'),", 'Cmd::HistoryUndo(reply) => {', '{world.historyUndoUntil && ('],
+    unlike: ['Cmd::HistoryRemove(ids) => {', "case 'undoChange':"],
+  },
+  {
     part: 'a message in the window’s foot',
     why: 'every message stands in one place, over the lower part of the card; between Details and the arrow nobody looks (Mission 12, item 33)',
     in: WINDOW,

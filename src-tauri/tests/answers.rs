@@ -136,7 +136,6 @@ async fn the_core_answers_as_the_table_says() {
             bridge::portal_put_away,
             bridge::portal_history_send_again,
             bridge::portal_history_remove,
-            bridge::portal_history_undo,
             bridge::portal_accept,
             bridge::portal_decline,
             bridge::portal_cancel,

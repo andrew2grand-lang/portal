@@ -671,7 +671,6 @@ export const core = {
   clipNotNow: (peerId: DeviceId) => invoke<void>('portal_clip_not_now', { peerId }),
   /** History's ✕ (ids) or Clear all (null): off the list, the files stay */
   historyRemove: (ids: HistoryId[] | null) => invoke<void>('portal_history_remove', { ids }),
-  historyUndo: () => invoke<void>('portal_history_undo'),
   clearHistory: () => invoke<void>('portal_clear_history'),
   fixFirewall: () => invoke<string>('portal_fix_firewall'),
   dismiss: (transferId: TransferId) => invoke<void>('portal_dismiss', { transferId }),
