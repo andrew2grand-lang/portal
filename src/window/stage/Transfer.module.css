@@ -508,6 +508,31 @@
 .addedToggle[aria-expanded='true'] svg {
   rotate: 180deg;
 }
+.addedToggle:disabled {
+  visibility: hidden;
+}
+/* × has its place, and the red Remove lies over it and over what stands before it: nothing moves when it turns (as
+   on the Shelf) */
+.takeOff {
+  position: relative;
+  flex: none;
+  width: var(--key-sm-height);
+  height: var(--key-sm-height);
+}
+.takeOff > [data-armed] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+}
+.added:has([data-armed]) .addedToggle,
+.row:has([data-armed]) .size {
+  visibility: hidden;
+}
+.addedBox .row .size {
+  min-width: var(--take-off-size);
+  text-align: right;
+}
 .addedWords strong {
   color: var(--text-1);
   font-weight: var(--weight-semibold);

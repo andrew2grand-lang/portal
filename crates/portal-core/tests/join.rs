@@ -754,6 +754,21 @@ async fn an_older_version_hears_nothing_of_it() {
     }
 }
 
+/// …and × on one that has joined is no fault: an older version hands no reason back, and this one knows it.
+#[tokio::test]
+async fn taken_off_with_an_older_version_there_is_no_fault() {
+    let mut two = Two::with(slow, |c| c.fault_cannot_take_off = true).await;
+    let tid = two.film().await;
+    two.add(vec![two.file("small.mov", MB), two.file("large.mov", 40 * MB)]).await;
+    let s = two.mac.wait_for_within(LONG, "they've joined", |s| added(s).joined.len() == 2).await;
+    let large = added(&s).joined.iter().find(|t| t.name == "large.mov").unwrap().id;
+    two.mac.core.take_off(tid, Some(vec![large])).await.unwrap();
+    let (sent, _) = two.both_done().await;
+    let r = sent.result.unwrap();
+    assert_eq!((sent.missed.is_none(), r.files, r.skipped, r.notes.len()), (true, 2, 0, 0), "{:?}", r.notes);
+    two.arrived(&["film.mov", "small.mov"]);
+}
+
 /// 5,000 of them: both list them at once, and one can be taken off.
 #[tokio::test]
 async fn five_thousand_added_things_are_listed_on_both_sides() {

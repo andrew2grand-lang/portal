@@ -21,7 +21,7 @@ import { answerNote, askedStill, busyNote, closeKind, closeNote, onScreen, putNo
 import type { Asking } from '../engine/notes'
 import { NOT_THIS_TIME, aboutKind, arrivedNote, filesNote, foldersNotAdded, keptBeside, notAdded, notSent, nothingTicked, privateNote, refused, saidNote, sentWords, startNote } from '../engine/noteWords'
 import type { NoteWords } from '../engine/noteWords'
-import { looksForComputers, receivedIds, screenName, sending, targets } from '../engine/views'
+import { askedNow, looksForComputers, receivedIds, screenName, sending, targets } from '../engine/views'
 import { fileMade, fileSent, fileStands, forgetChanges, itemsAre, wouldBeLost, writing } from '../engine/shelfNote'
 import { hostSide } from '../platform'
 import { readyLayout } from '../brand'
@@ -981,7 +981,7 @@ export function CoreProvider({ children, small = false }: { children: ReactNode;
           return
         case 'showReceived':
           // (nothing is said about it any more: it's there)
-          setUi((u) => ({ ...u, panel: null, back: u.panel ?? u.back ?? 'send', notes: closeKind(u.notes, 'arrived') }))
+          setUi((u) => ({ ...u, panel: null, back: u.panel ?? u.back ?? 'send', asked: askedNow(latest.current), notes: closeKind(u.notes, 'arrived') }))
           return
         case 'sayArrived': {
           const session = latest.current.sessions.find((s) => s.id === a.id)

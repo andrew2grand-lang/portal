@@ -278,6 +278,11 @@ pub struct Offer {
     pub skipped: Vec<SkipNote>,
     /// Always Both since Mission 02 (Mission 01 builds require the field).
     pub sender_role: Role,
+    /// What was chosen, in the order it was chosen in: the places in `items` (Mission 12 §20). Absent before
+    /// 0.6.0-beta.6, and when that's the order by name: without it, that's what both sides take. Only the first
+    /// thousand; what isn't in it follows by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chosen: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -341,7 +346,8 @@ pub struct Summary {
     /// Which names changed (the first 50), so the sender can say which.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renames: Vec<RenameNote>,
-    /// Files left out while sending (couldn't be read, or gone), the first 50.
+    /// Files left out while sending, the first 50: those that somebody misses (couldn't be read, or gone) before the
+    /// others.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skips: Vec<SkipNote>,
     /// Files that had arrived and weren't there any more when they were to be
@@ -351,6 +357,10 @@ pub struct Summary {
     /// Files that were still being changed while they were sent (`FileEnd`).
     #[serde(default, skip_serializing_if = "Named::is_empty")]
     pub changing: Named,
+    /// What somebody took off the send again (Mission 12 §17): how many of the `skipped` files that was, and which
+    /// things, by name. Absent before 0.6.0-beta.6.
+    #[serde(default, skip_serializing_if = "Named::is_empty")]
+    pub taken_off: Named,
 }
 
 /// Files there's something to say about: how many, and the first 50 of them, by

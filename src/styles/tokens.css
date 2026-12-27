@@ -165,6 +165,7 @@
   --items-head: 57px; /* the item in flight, and Show all */
   --items-added: 49px; /* "3 more items added" */
   --item-row: 52px; /* a row of the open list (Rows.tsx reads it) */
+  --take-off-size: 58px; /* in the list of what was added: room before × for the red Remove, 66 px wider */
   --add-row-h: 44px; /* "Add to this send"; Cancel's question takes its place */
   --way-dim: 0.55; /* the bar while nobody is there to take anything */
   /* ---- The Shelf: room to write (Mission 11 §6; ref 04). In rem where words are in it ---- */

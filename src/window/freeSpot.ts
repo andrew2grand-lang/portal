@@ -9,10 +9,11 @@ export interface Box {
   bottom: number
 }
 
-/** What lies under it. A `main` key is never covered; another `key` only where there's no room without */
+/** What lies under it. A `main` key is never covered; another `key` only where there's no room without; and the keys in
+    a list's `row` only where there's no free place at all: that list can be scrolled out from under it */
 export interface Under {
   box: Box
-  weight: 'main' | 'key'
+  weight: 'main' | 'key' | 'row'
 }
 
 /** Between it and a key (px) */
@@ -26,16 +27,19 @@ const apart = (a: number, b: number, c: number, d: number) => Math.max(0, Math.m
 
 /** The lower edge of its best place in `area`, where it stands in the middle. Its places are the foot of the
     area, and right over each key in it: one of these is the lowest there is, so no others are looked at. */
-export function freeSpot({ width, height }: { width: number; height: number }, area: Box, things: Under[]): number {
+export function freeSpot({ width, height }: { width: number; height: number }, area: Box, all: Under[]): number {
   const left = (area.left + area.right - width) / 2
-  const covers = (bottom: number) =>
+  const covers = (bottom: number, things: Under[]) =>
     things.reduce((sum, { box, weight }) => {
       const over = apart(left, left + width, box.left, box.right) * apart(bottom - height, bottom, box.top, box.bottom)
       return sum + (over && weight === 'main' ? NEVER + over : over)
     }, 0)
-  const places = [area.bottom, ...things.map((t) => t.box.top - GAP)]
-    .filter((bottom) => bottom <= area.bottom && bottom - height >= area.top)
-    .map((bottom) => ({ bottom, cost: covers(bottom) }))
+  const there = [area.bottom, ...all.map((t) => t.box.top - GAP)].filter((bottom) => bottom <= area.bottom && bottom - height >= area.top)
+  const free = there.filter((bottom) => !covers(bottom, all))
+  if (free.length) return Math.max(...free)
+  const keys = all.filter((t) => t.weight !== 'row')
+  const places = there
+    .map((bottom) => ({ bottom, cost: covers(bottom, keys) }))
     .sort((a, b) => a.cost - b.cost || b.bottom - a.bottom)
   const [best] = places
   return best && best.cost < NEVER ? best.bottom : area.bottom
