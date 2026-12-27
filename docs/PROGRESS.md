@@ -27,7 +27,7 @@ and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`.
 | What | State | Proof |
 |---|---|---|
 | Pack ignored and unpacked | done | `.gitignore`, `57dec76`; `git ls-files docs/design-refs-12` is empty |
-| `check.yml` quicker (§0.2) | done, first run under way | five jobs instead of one of 41 minutes, one cache, every step kept (`16e12d0`) |
+| `check.yml` quicker (§0.2) | done: 15 minutes instead of 41, with an empty cache | five jobs instead of one, one cache, every step kept (`16e12d0`); run 52135228677: the longest Windows job took 15 min, `long-outages` 17 |
 | beta.5 beside beta.4 as the older version (§0.7) | done | `old_version.rs` 4 of 4 and `outages.rs` cases 12a to 12d against the real beta.5 core (loopback, this Mac); both versions in `long-outages` |
 | The new messages' shapes (5, 15, 17, 36, 37) | done | `tests/proto.rs`, 17 (`61df03c`) |
 | Plan, where items touch | done | `docs/PLAN-12.md` |
@@ -37,6 +37,14 @@ and a branch `mission-12-one`, `-connection`, `-files`, `-clipboard`, `-window`.
 | Hour | Where every lane is |
 |---|---|
 | 1 | all five started |
+
+## Checks that failed once (Mission 12): none is forgotten
+
+| Check, where | What it showed | Verdict |
+|---|---|---|
+| `nothing_kept.rs`, at_the_very_end…, Windows, `61df03c` | everything on that computer crawled (an answer came 4.2 s late); no wrong state | likely GitHub's drive; repeated on `mission-12-rare`, run 52136785970 |
+| `outages.rs` case 8b, Windows, `61df03c` | the other computer said "asleep", and the sender showed "reconnecting" for 1.6 s first | **likely Ithmo's own fault**, and part of item 5: lane 2 has it; the four sleep cases are repeated 20 times on `mission-12-rare` |
+| `frames.mjs`, `note-next`, Edge, `4c84f67` (24 Dec, before this mission) | a wait of 60 s ran out | open: does it come back? |
 
 ## What worked in beta.5, and the test that holds it (item 44, brief §0.4)
 
