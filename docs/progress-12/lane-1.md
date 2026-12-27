@@ -74,6 +74,17 @@ The proofs that were missing:
 - **The installer:** build 52165206119, 32 of 32.
 - **My own check spoiled the common walk once** (52165622546): it left a question open, the part ended early, and the test's other program went on typing into Ithmo ("Receptionsdf"). Mended in `c7b164dd`.
 
+## The second look (7 points), and what became of each
+Red: e2e 52175184372 (start and end) and 52175187869 (walk), check 52175185265, on `mission-12-one-red6`: today's code with the new checks, the repairs for 1, 6 and 7 not written yet, and those of 3 and 5 taken out by hand. Green: e2e 52175418235, 15 of 15, on `mission-12-one-try4`. All on GitHub's real Windows.
+
+1. **A goodbye lost at shutdown: mended.** Red: WebView2 ended first, then the session, 0 to 600 ms later: **6 of 8 times no goodbye and nothing saved.** Green: 8 of 8, once each. `tao` finds its own handler taken while a window is being built, swallows the panic and calls `exit(0)`; so Ithmo's own ear (`hear_of_the_session`) says goodbye and saves first (`when_it_does`), and `QUITTING` keeps it to once. **Not proved: the pop-up's part.** 7 tries, 0 to 560 ms after the shortcut that builds the pop-up, said goodbye on the old code, too: that moment can't be hit here. It goes the same way now.
+2. **Row 5 and the decision for 31 say it as it is:** the note about folders is a safety net that never came up in the real dialog.
+3. **The pop-up that stays:** PENDING3
+4. **Two on one folder: now seen failing,** with two real beta.5, in the check itself: a new name and one of two Shelf items were lost. Today's code keeps all four.
+5. **A process that's closed to us:** PENDING5
+6. **A window that can't be made at all: has its check.** Its data folder is in the way: Ithmo goes on with its icon and without a window, writes down that it couldn't (after 60 tries now, not 500), and whoever opens it once it can gets it. **To know:** the first try blocks the window thread for about a minute (WebView2 waits that long), and whoever opens Ithmo during that time sees nothing yet.
+7. **Picked while the page has crashed:** PENDING7
+
 ## Decisions (the main session numbers them in DECISIONS.md)
 - **32: who runs has the turn**, a lock that Windows itself hands on when whoever has it ends (`portal_sys::one`), not the plugin's hidden window or its mark: it's the only thing that's true also after End task and a crash. The plugin (2.5.5) stays for older versions and the installer.
 - **32: a start is handed over by Ithmo's own way,** a window that isn't on the desktop, so no End task or taskkill finds it. Closed from outside less than 2.2 s ago (End task, but also Alt+F4 and the taskbar: from inside they look the same), a start waits, because End task ends Ithmo 0.9 to 1.8 s after that; then it opens the window and watches up to the 5th second whether it's ended all the same. After Ithmo's own × nobody waits.
