@@ -116,7 +116,7 @@ On screen after what it's about: "wants to send" 0.09 to 0.14 s, "arrived" with 
 - **18, 19, 28:** `clipboard` in the walk: Send clipboard during a send and a delivery, a PNG and a JPEG copied as files in both directions, a row that opens, the bookmark and its red Remove.
 - **3:** `idle.mjs` with `mac`: twice a second the change number has to stay inside the budget.
 
-## Not proved when this was written (27 Dec, 22:40)
+## Not proved when this was written (27 Dec, 22:20)
 - The ten browser copies above.
 - Clippy on `clipboard.rs` after its last change (a test's type was too long for it): job `windows-rest` of run 52173224283. `scan.yml` runs Clippy on `portal-scan` only, not on the core.
 - `wifi.rs`, `a_slow_link_with_latency_is_used_at_close_to_full_speed`, not of this lane: red once on Windows inside the full check (13.9 and 13.1 of 16 MB/s, 14.4 wanted, run 52167536735), green by itself there (run 52170572698). Why it was slow isn't known.
