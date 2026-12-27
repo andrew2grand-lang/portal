@@ -26,7 +26,7 @@ import { Actions } from './parts'
 import { LeftOut } from './LeftOut'
 import { WaitingCard } from './WaitingCard'
 import { AddMenu, AddTile } from './AddMenu'
-import { targets } from './where'
+import { shownTargets, targets } from './where'
 import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, lineOf, pictureFrame, placeOf, readyNotes, readySub, rowCut, scrollFor, sendWords, splitExtension, stripFor, tileLook, tilesInView, wideGrid, wideSub, wideTitle } from './readyLogic'
 import { useArrival } from './useArrival'
 import { useLargePicture } from './useLargePicture'
@@ -392,7 +392,9 @@ export function ReadyGrid() {
     const ready = items.filter((i) => !i.unusable)
     return { ready, counting: items.some((i) => i.kind === null), bytes: ready.reduce((n, i) => n + (i.bytes ?? 0), 0) }
   }, [items])
-  const { to, busy, away } = targets(world)
+  const { to, busy, away } = shownTargets(world)
+  // (a press goes to one that has just come back, too, before anything shows it as there)
+  const takes = targets(world)
   const paired = world.peers.filter((p) => p.paired)
   const asleep = allAsleep(world)
   const live = world.sessions.filter((x) => x.phase === 'transfer' || x.phase === 'paused' || x.phase === 'offer').length
@@ -431,7 +433,7 @@ export function ReadyGrid() {
     </div>
   )
   const send = paired.length ? (
-    <Key variant="ink" lit disabled={!ready.length || counting || (!to.length && !busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
+    <Key variant="ink" lit grey={!to.length && !busy.length} disabled={!ready.length || counting || (!takes.to.length && !takes.busy.length)} onClick={() => dispatch({ type: 'sendQueue' })}>
       <span className={g.sendTo}>
         <ArrowUpRightIcon aria-hidden className={g.sendArrow} />
         {words.verb}
