@@ -311,7 +311,7 @@ launch still nothing: ending it and starting fresh
 launch ended process {n}: <gone|still there>
 launch the running Ithmo is ending: waiting until it has
 launch the running Ithmo <is ending|may be ended in a moment|doesn't answer yet>: waiting
-launch still waiting for it after {n} s: giving up
+launch this start ends here: <it has waited long enough|the one that hangs can’t be ended|an older one can’t be ended>
 launch nobody can say whose turn it is: {words}
 launch handed over to the running Ithmo (process {n})
 launch it was ended by force right after that: starting in its place
@@ -321,6 +321,9 @@ launch asked to close from outside
 launch Quit was pressed
 launch Ithmo has ended
 launch the session is ending: goodbye said in {n} ms
+launch the session is ending: not everything was said or saved after {n} ms
+launch the page couldn’t be loaded again: {words}
+launch which version this is couldn’t be written down: {words}
 launch one of WebView2’s processes has ended or hangs: kind {n} (<main|popup|accept>)
 launch WebView2 doesn’t say when it ends: {words}
 launch the window is made anew: WebView2 <has ended|doesn’t answer> (calls that failed meanwhile: {n})
@@ -333,6 +336,7 @@ launch nobody can ask whether this copy answers: {words}
 launch couldn't <start the watchdog|start the handover watcher|queue the appearance change>: {words}
 window the window is {words}
 window couldn't keep where the window is: {words}
+window there’s no window to show, so one is made: {words}
 window the window that nobody draws any more didn’t go: {words}
 log send with: {n} <item|items> staged
 log update check: a feed has nothing published yet (only test builds so far)

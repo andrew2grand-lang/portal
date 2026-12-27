@@ -10,7 +10,8 @@
 #[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has this list; tried on every system"))]
 fn quoted(line: &str, program: &str) -> Option<String> {
     let line = line.trim();
-    let end = line.to_lowercase().find(&format!("\\{}", program.to_lowercase()))? + 1 + program.len();
+    // (only the plain letters: another one's small form can be longer, and what's found would be elsewhere)
+    let end = line.to_ascii_lowercase().find(&format!("\\{}", program.to_ascii_lowercase()))? + 1 + program.len();
     let (path, rest) = (line.get(..end)?, line.get(end..)?);
     let ends_there = rest.is_empty() || rest.starts_with(' ');
     (!path.contains('"') && ends_there).then(|| format!("\"{path}\"{rest}"))
@@ -114,7 +115,7 @@ mod tests {
         // letters whose small form is longer or shorter: the marks still stand where the path ends
         for folder in ["İİİ", "ẞẞ", "KK"] {
             let line = format!("C:\\{folder}\\Ithmo.exe --hidden");
-            assert_eq!(right(&line), Some(format!("\"C:\\{folder}\\Ithmo.exe\" --hidden")));
+            assert_eq!(quoted(&line, "Ithmo.exe"), Some(format!("\"C:\\{folder}\\Ithmo.exe\" --hidden")));
         }
     }
 

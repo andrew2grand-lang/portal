@@ -668,6 +668,15 @@ async function oneIthmo() {
         line.rate = Infinity
         const done = await studio.event('transfer', (x) => x.phase === 'done', 60_000).catch((e) => e)
         check('  and the rest of what was sent goes by itself, and is the same there', !(done instanceof Error) && same(film, join(done.result.savedTo, basename(film))), done instanceof Error ? `${id}: ${done.message}` : '')
+        // …and one that belongs to an administrator, which a plain start may not end. (If Windows lets it, fine)
+        await nothingRuns()
+        startFrom(older)
+        const theirs = await one({ ms: 60_000 })
+        const since = logSize()
+        spawnSync('runas', ['/trustlevel:0x20000', resolve(app)], { stdio: 'ignore', timeout: 20_000 })
+        const box = await message(25_000)
+        const left = (await ithmos()).all.filter((i) => i.windows && i.icons)
+        check('An older one runs as an administrator: a plain start takes its place, or says why it can’t; never two', theirs.ok && left.length === 1 && (box ? left[0].id === theirs.id && /Task Manager/.test(box.says) : left[0].id !== theirs.id), `${box?.says ?? 'no message'}; ${inWords(await ithmos())}; the log: ${tail(logFrom(since), 5)}`)
       } finally {
         await studio.quit()
         line.close()

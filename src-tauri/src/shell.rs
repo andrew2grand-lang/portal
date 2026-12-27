@@ -273,13 +273,20 @@ pub fn session_ends(app: &AppHandle) {
     }
     let began = std::time::Instant::now();
     crate::instance::ending();
+    let mut done = false;
     if let Some(core) = app.try_state::<crate::bridge::Bridge>().map(|bridge| bridge.core.clone()) {
         let why = portal_core::transfer::journal::Stopped::Quit;
-        let done = core.shutdown_within(why, SESSION_ENDS_WITHIN);
+        let goodbye = core.shutdown_within(why, SESSION_ENDS_WITHIN);
         // (a core that's stuck holds nothing up either)
-        tauri::async_runtime::block_on(portal_core::in_time::within(SESSION_ENDS_WITHIN, done));
+        done = tauri::async_runtime::block_on(portal_core::in_time::within(SESSION_ENDS_WITHIN, goodbye)) == Some(true);
     }
-    tracing::info!(target: "launch", "the session is ending: goodbye said in {} ms", began.elapsed().as_millis());
+    tracing::info!(target: "launch", "the session is ending: {}", goodbye_in_words(done, began.elapsed()));
+}
+
+/// For the log: only a goodbye that was said counts as one.
+fn goodbye_in_words(done: bool, took: std::time::Duration) -> String {
+    let ms = took.as_millis();
+    if done { format!("goodbye said in {ms} ms") } else { format!("not everything was said or saved after {ms} ms") }
 }
 
 /// Opens what the person most likely wants: the offer if one waits, else the
@@ -517,6 +524,13 @@ mod tests {
         });
         h.settle();
         assert_eq!(h.fake.painted.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_log_says_goodbye_only_when_it_was_said() {
+        let ms = Duration::from_millis;
+        assert_eq!(goodbye_in_words(true, ms(42)), "goodbye said in 42 ms");
+        assert!(!goodbye_in_words(false, ms(900)).contains("goodbye"));
     }
 
     /// Mission 11 §10: a window that shows before its page has painted shows this

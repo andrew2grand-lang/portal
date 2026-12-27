@@ -43,6 +43,16 @@ fn a_process_that_isnt_there_isnt_running() {
     assert_eq!(exe_path(pid), None);
 }
 
+/// Windows' own "System" is always there, and closed to everybody else. An Ithmo that was started as an
+/// administrator is as closed to a plain start, which up to now took it for gone.
+#[cfg(windows)]
+#[test]
+fn one_that_is_closed_to_us_is_still_running() {
+    const SYSTEM: u32 = 4;
+    assert!(is_running(SYSTEM));
+    assert!(!portal_sys::process::wait_for_end(SYSTEM, std::time::Duration::from_millis(60)));
+}
+
 #[test]
 fn terminate_ends_a_running_process() {
     let mut c = sleeper();
