@@ -131,6 +131,8 @@ stream its link to {computer} is gone at {n} % ({words})
 stream {computer} answers, but nothing has moved for 5 s ({n} %)
 stream “{file}” is only in the cloud; it goes on once it’s here
 speed {computer}: {n} MB/s over the last 10 s, at {n} %
+speed {computer}: begins, over <a direct cable|Ethernet|Wi-Fi|the network> ({words})
+speed {computer}: from {n} to {n} MB/s, over <a direct cable|Ethernet|Wi-Fi|the network> ({words})
 speed done with {computer}: {size} in {n} s; first byte {words} after it started, then {words} until done; over {words}
 speed Average speed {n} MB/s
 skip Left out {file}
@@ -424,12 +426,14 @@ clipboard Not sent again: the clipboard went back to the copy before the private
 + last before the end the router answered of first heard from it after nothing heard ended a connection made here there from
 + it spoke again on the same connection closes decided there the other one is quiet answers has been for longer than better
 + no network at another router reported by the app after about min
++ its speed isn't told
++ the same more times so far in ten minutes
 + whoever is on it knows the transfer
 # (why a file didn't go, Mission 12 §37)
 + iCloud OneDrive Google Drive Dropbox the cloud’s app isn’t running signed online didn’t answer is there’s room allowed
 + another has them they were moved or deleted couldn’t be read none of went could saved
 # (numbers' units)
-+ bytes KB MB GB TB KB/s MB/s GB/s s ms h min px
++ bytes KB MB GB TB KB/s MB/s GB/s Mbit/s GHz s ms h min px
 # (what a copy holds, how a computer is reached, what it is)
 + text html rtf png text+html text+rtf text+html+png html+png text+rtf+html text+rtf+html+png image rich private Ithmo's own busy empty files
 + protocol port version key typed by hand dialled incoming broadcast mDNS known address IPv4 IPv6 unknown none middle
