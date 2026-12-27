@@ -2,7 +2,7 @@
    Columns for a width, the header's words, the one-row cut with "+3 more",
    the arrow keys, what gets focus after a removal, and what a tile shows. */
 import { describe, expect, it } from 'vitest'
-import { columnsFor, columnsWanted, focusAfterRemove, itemsTitle, largeEnough, lineOf, moveFocus, pictureFrame, placeOf, readyNotes, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView, wideGrid, wideSub, wideTitle } from './readyLogic'
+import { GIVES, STRIP, columnsFor, columnsWanted, focusAfterRemove, itemsTitle, largeEnough, lineOf, moveFocus, pictureFrame, placeOf, readyNotes, readySub, rowCut, scrollFor, sendWords, splitExtension, stripFor, tileLook, tilesInView, wideGrid, wideSub, wideTitle } from './readyLogic'
 
 describe('splitExtension: a long name keeps its ending', () => {
   // "black-noisy-backgro…" told nobody what kind of file it was (the fresh-eyes review)
@@ -124,6 +124,15 @@ describe('moveFocus: arrow keys between tiles', () => {
     expect(moveFocus('ArrowDown', 4, 7, 3)).toBe(6)
     expect(moveFocus('ArrowDown', 6, 7, 3)).toBe(6)
     expect(moveFocus('ArrowDown', 5, 6, 3)).toBe(5)
+  })
+  // (the walk: End, and Delete takes it off. Add more is one step on)
+  it('with Add more as the last tile End goes to the last file, and the arrow from there to Add more', () => {
+    for (const centred of [0, 8]) {
+      expect(moveFocus('End', 0, 8, 3, 2, centred, 7)).toBe(6)
+      expect(moveFocus('End', 7, 8, 3, 2, centred, 7)).toBe(6)
+      expect(moveFocus('ArrowRight', 6, 8, 3, 2, centred, 7)).toBe(7)
+    }
+    expect(moveFocus('End', 1, 2, 3, 2, 0, 1)).toBe(0)
   })
   it('Home and End go to the first and the last', () => {
     expect(moveFocus('Home', 4, 7, 3)).toBe(0)
@@ -342,6 +351,18 @@ describe('the wide window: how the tiles stand', () => {
   it('the narrowest wide window has four in a row', () => {
     expect(wideGrid(61, room(860, 600), sizes).cols).toBe(4)
   })
+  // (the review of Mission 12: 14 items, and the third row began 8 px under the edge: nothing said that there's more)
+  it('when it scrolls a strip of the next row always shows: the space over the keys and round the title gives way', () => {
+    for (const { pitch, cellHeight } of [sizes, large])
+      for (let view = 200; view <= 900; view++) {
+        const give = stripFor(view, pitch, cellHeight)
+        const strip = (view + give) % pitch
+        expect(give, `${view}`).toBeLessThanOrEqual(GIVES)
+        // (a tile that's cut: with its name in view it looks as if that were all)
+        expect(strip >= STRIP && strip <= cellHeight - 24, `${view} px + ${give}: ${strip} of the next row`).toBe(true)
+      }
+    expect([332, 400, 310].map((view) => stripFor(view, 170, 146))).toEqual([26, 0, -18])
+  })
 })
 
 describe('the wide window: one picture', () => {
@@ -363,6 +384,9 @@ describe('the wide window: one picture', () => {
     expect([largeEnough({ w: 1600, h: 900 }, frame), largeEnough({ w: 362, h: 253 }, frame)]).toEqual([true, true])
     // it fills the frame: both sides count
     expect([largeEnough({ w: 361, h: 900 }, frame), largeEnough({ w: 1600, h: 200 }, frame), largeEnough({ w: 64, h: 64 }, frame)]).toEqual([false, false, false])
+    // (the review of Mission 12: on a Retina screen a picture of 480 × 340 was drawn twice as large as it is)
+    const pictures = [{ w: 480, h: 340 }, { w: 724, h: 506 }]
+    expect([1, 1.5, 2].map((density) => pictures.map((p) => largeEnough(p, frame, density)))).toEqual([[true, true], [false, true], [false, true]])
   })
 })
 

@@ -27,7 +27,7 @@ import { LeftOut } from './LeftOut'
 import { WaitingCard } from './WaitingCard'
 import { AddMenu, AddTile } from './AddMenu'
 import { targets } from './where'
-import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, lineOf, pictureFrame, placeOf, readyNotes, readySub, rowCut, scrollFor, sendWords, splitExtension, tileLook, tilesInView, wideGrid, wideSub, wideTitle } from './readyLogic'
+import { CELL_MIN_FALLBACK, columnsFor, columnsWanted, itemsTitle, lineOf, pictureFrame, placeOf, readyNotes, readySub, rowCut, scrollFor, sendWords, splitExtension, stripFor, tileLook, tilesInView, wideGrid, wideSub, wideTitle } from './readyLogic'
 import { useArrival } from './useArrival'
 import { useLargePicture } from './useLargePicture'
 import { useMore } from './useMore'
@@ -362,6 +362,8 @@ interface Wide {
   scrolls: boolean
   /** One thing alone: its picture's frame */
   frame?: { w: number; h: number }
+  /** So much more of the grid has to be in view (`stripFor`) */
+  give?: number
 }
 
 /** A drawing (a page, a folder) keeps its proportion to its tile: on whole pixels, four by four (tokens.css) */
@@ -416,6 +418,8 @@ export function ReadyGrid() {
     const { room, sizes } = has
     if (items.length === 1) wide = { cols: 1, scrolls: false, frame: pictureFrame(room.height, room.head + room.notes + sizes.headGap + sizes.keysGap + sizes.keys + 2 * sizes.pad) }
     else wide = wideGrid(items.length + 1, room, sizes)
+    // (the space over the title, under it, and over and under the keys: the stylesheet's)
+    if (wide.scrolls) wide.give = stripFor(room.height - sizes.side - room.head - 28 - room.notes - 28 - sizes.keys - 32, sizes.pitch, sizes.cellHeight)
   }
   const under = lineOf(wide ? wideSub(state) : readySub(state), readyNotes(items, world.me.self))
   const first = to[0] ?? busy[0]
@@ -455,7 +459,7 @@ export function ReadyGrid() {
       className={`${s.pane} ${g.pane}`}
       data-wide={wide ? (wide.frame ? 'one' : wide.scrolls ? 'scrolls' : 'fits') : undefined}
       data-over={wide && world.dragOver ? '' : undefined}
-      style={wide?.frame && drawnFor(wide.frame)}
+      style={wide?.frame ? drawnFor(wide.frame) : wide?.give ? ({ '--give': `${wide.give}px` } as CSSProperties) : undefined}
     >
       <div className={g.top}>
         <div ref={head}>
